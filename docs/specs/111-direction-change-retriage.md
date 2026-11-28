@@ -171,4 +171,9 @@ The question's wording goes in `skills/github-issue-triage/references/comments.m
 
 ## Issues
 
+- shipmill/shipmill#1889: S-111-1, S-111-2, S-111-3
+- shipmill/shipmill#1890: S-111-4, S-111-5, S-111-6, S-111-7
+- shipmill/shipmill#1891: S-111-8, S-111-9, S-111-10, S-111-11
+- shipmill/shipmill#1892: S-111-12, S-111-13, S-111-14
+
 ## Verification
