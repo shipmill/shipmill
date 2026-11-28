@@ -154,7 +154,7 @@ For each open issue:
                    docs/product/ is newer than the newest trusted triage comment naming
                    one of them, read with one GraphQL query per run, only when such a
                    line is read; the line's other paths read by the tags as above
-  TRIAGED         triaged, nothing pending (clarify, waiting on the reporter, ...). A
+  TRIAGED          triaged, nothing pending (clarify, waiting on the reporter, ...). A
                    goal's plan (labelled goal-plan, spec 028) whose newest triage comment
                    is product intake's own, "Triage: **plan**", reads TRIAGED whatever the
                    rest of that comment says: the maintainer's answer moves it, not triage.
