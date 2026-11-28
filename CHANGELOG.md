@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.197.0] - 2026-11-28
+
+### Added
+
+- A postponed issue whose `Revisit on:` line names `docs/product.md` or `docs/product/**` comes back as soon as the direction changes on the default branch, not at the next stable release: in a checkout with `docs/product.md`, `triage_state.py` reads it REVISIT, `direction changed in <sha7> after the postpone`, when the default branch's newest commit changing `docs/product.md` or a file under `docs/product/` is newer than the newest trusted triage comment, read with one GraphQL query per run and only when such a line is read; the line's other paths read by the stable tags as before (spec 111) (#1889)
+
+### Fixed
+
+- `shipmill status --item` says a postponed issue waiting on `docs/product.md` or `docs/product/**` moves on a commit to the direction on the default branch, in a checkout with `docs/product.md`, as triage reads it since spec 111, and a stable release that changes its other paths as before (#1895)
+
 ## [0.196.3] - 2026-11-28
 
 ### Fixed
@@ -3440,7 +3450,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.196.3...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.197.0...HEAD
+[0.197.0]: https://github.com/shipmill/shipmill/compare/v0.196.3...v0.197.0
 [0.196.3]: https://github.com/shipmill/shipmill/compare/v0.196.2...v0.196.3
 [0.196.2]: https://github.com/shipmill/shipmill/compare/v0.196.1...v0.196.2
 [0.196.1]: https://github.com/shipmill/shipmill/compare/v0.196.0...v0.196.1
