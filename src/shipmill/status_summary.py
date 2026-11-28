@@ -297,12 +297,14 @@ class Summary:
             lines.append(f"  {label:<{WIDTH}}  {', '.join(parts) or 'none'}")
         return "\n".join(lines) + "\n"
 
-    def record(self) -> dict[str, object]:
+    def record(self, now: dt.datetime) -> dict[str, object]:
+        """S-091-8, S-091-13: the summary's parts, and `text`, what text(now) prints"""
         return {
             "repo": self.repo,
             "gate": self.gate.record(),
             "totals": {"issues": self.issues, "pulls": self.pulls},
             "split": self.split.record(),
+            "text": self.text(now),
         }
 
 

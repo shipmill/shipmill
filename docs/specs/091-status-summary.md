@@ -111,7 +111,8 @@ own conditions alone; an item of another repo or a closed one adds nothing.
            "running": {"session": "...", "item": "..."}, "result": {"session": "...", "item": "...", "at": "..."},
            "result_error": null, "landed": {"number": 1592, "at": "..."}},
   "totals": {"issues": 87, "pulls": 6},
-  "split": {"maintainer": {"issues": [1604], "pulls": [1598]}, "agent": {...}, "attention": {...}, "nobody": {...}}
+  "split": {"maintainer": {"issues": [1604], "pulls": [1598]}, "agent": {...}, "attention": {...}, "nobody": {...}},
+  "text": "shipmill/shipmill: 87 open issues, 6 pull requests\n  gate             RUNNING 4 min ago: ...\n"
 }
 ```
 
@@ -119,6 +120,9 @@ own conditions alone; an item of another repo or a closed one adds nothing.
 recorded, `no_launchd`, `no_job`, `not_loaded`, or `never_ticked`, and `no_tick_fix` its fix;
 both are null when `tick.json` is there or can't be read, so a reader marks only `not_loaded`
 and `never_ticked` as broken. Each split names its numbers, ascending.
+`text` is the text `status --summary` prints for the same read at the same time, its trailing
+newline included, so a tool that shows the summary and acts on its state reads it once
+(shipmill/shipmill#1885).
 
 ### Reads
 
@@ -149,6 +153,7 @@ as `shipmill status` exits 2.
 - S-091-10: without `tick.json` the gate line says why, from this host's launchd as `shipmill factory`'s gate check reads the job: no launchd on this host or no launchd job on this host (the gate may run on another host), the job installed but not loaded, or the job loaded and never ticked
 - S-091-11: the text prints the fix for a missing, unloaded, or never-ticked job on a line under the gate line, and `--json`'s `gate` carries `no_tick_reason` (`no_launchd`, `no_job`, `not_loaded`, `never_ticked`) and `no_tick_fix`
 - S-091-12: with `tick.json` there or unreadable, the summary reads no launchd job: it runs no `launchctl`, and `no_tick_reason` and `no_tick_fix` are null
+- S-091-13: `--json` carries `text`, the exact output `status --summary` prints for the same read at the same time
 
 ## Out of scope
 
@@ -167,6 +172,7 @@ as `shipmill status` exits 2.
 
 - shipmill/shipmill#1522: S-091-1, S-091-2, S-091-3, S-091-4, S-091-5, S-091-6, S-091-7, S-091-8, S-091-9
 - shipmill/shipmill#1900: S-091-10, S-091-11, S-091-12
+- shipmill/shipmill#1885: S-091-13
 
 ## Verification
 

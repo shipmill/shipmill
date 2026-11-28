@@ -24,6 +24,7 @@ from shipmill.status_summary import (
     NoTick,
     NoTickReason,
     Split,
+    Summary,
     linked,
     own_holder,
     read_gate_state,
@@ -258,7 +259,7 @@ def test_s091_8_json_is_one_object(tmp_path: Path, capsys: pytest.CaptureFixture
     code, out, _ = run_summary(root, capsys, "--json")
     assert code == 0 and out.count("\n") == 1
     found = json.loads(out)
-    assert set(found) == {"repo", "gate", "totals", "split"}
+    assert set(found) == {"repo", "gate", "totals", "split", "text"}  # text: S-091-13
     assert found["repo"] == REPO
     assert found["totals"] == {"issues": 1, "pulls": 1}
     assert found["gate"] == {
@@ -285,6 +286,30 @@ def test_s091_8_json_is_one_object(tmp_path: Path, capsys: pytest.CaptureFixture
 def test_s091_8_split_numbers_ascend() -> None:
     issues = [Issue(n, "TRIAGED", verdict="opportunity", proposal=True) for n in (30, 4, 17)]
     assert holders(facts(issues=issues)).issues[Holder.MAINTAINER] == (4, 17, 30)
+
+
+def test_s091_13_json_text_is_the_text_summary_prints(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    landed = Landed(1592, NOW - dt.timedelta(hours=1))
+    found = Split({Holder.MAINTAINER: (4,), Holder.NOBODY: (3, 7)}, {Holder.AGENT: (9,)})
+    summary = Summary(REPO, GateState(True, landed=landed), 3, 1, found)
+    record = summary.record(NOW)
+    assert record["text"] == summary.text(NOW) and summary.text(NOW).endswith("\n")
+    assert {k: v for k, v in record.items() if k != "text"} == {
+        "repo": REPO,
+        "gate": summary.gate.record(),
+        "totals": {"issues": 3, "pulls": 1},
+        "split": found.record(),
+    }
+    # one fixture both ways: the JSON's text is what the text run prints, the gate line's
+    # times aside, which are the clock's
+    root = configured(repo_with_release(tmp_path / "repo"))
+    _, out, _ = run_summary(root, capsys)
+    _, as_json, _ = run_summary(root, capsys, "--json")
+    text = json.loads(as_json)["text"]
+    assert isinstance(text, str) and text.endswith("\n")
+    printed, carried = out.splitlines(), text.splitlines()
+    assert carried[0] == printed[0] and carried[2:] == printed[2:]
+    assert carried[1].startswith(printed[1].rsplit(" ", 3)[0])
 
 
 def test_s091_9_summary_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
