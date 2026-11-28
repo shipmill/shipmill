@@ -146,8 +146,15 @@ For each open issue:
                    segment, anything else itself. No stable tag before the comment, or a
                    compare that lists 300 files (GitHub's cap), reads REVISIT as without
                    the line; a line that isn't backticked paths separated by commas
-                   reads REVISIT at once, "revisit line unreadable: <the line>"
-  TRIAGED          triaged, nothing pending (clarify, waiting on the reporter, ...). A
+                   reads REVISIT at once, "revisit line unreadable: <the line>". When the
+                   current directory has docs/product.md, the line's `docs/product.md`
+                   and `docs/product/**` are read by time instead (spec 111): REVISIT,
+                   "direction changed in <sha7> after the postpone", when the default
+                   branch's newest commit changing docs/product.md or a file under
+                   docs/product/ is newer than the newest trusted triage comment naming
+                   one of them, read with one GraphQL query per run, only when such a
+                   line is read; the line's other paths read by the tags as above
+  TRIAGED         triaged, nothing pending (clarify, waiting on the reporter, ...). A
                    goal's plan (labelled goal-plan, spec 028) whose newest triage comment
                    is product intake's own, "Triage: **plan**", reads TRIAGED whatever the
                    rest of that comment says: the maintainer's answer moves it, not triage.
@@ -2286,6 +2293,86 @@ def glob_match(path: str, filename: str) -> bool:
     return glob_regex(path).fullmatch(filename) is not None
 
 
+# Spec 111: the direction's paths a postpone names, read by time against the default branch
+DIRECTION_PATHS = ("docs/product.md", "docs/product/**")
+# The default branch's newest commit changing each direction path; GitHub's history path
+# takes a directory, so "docs/product" is any file under it
+DIRECTION_HISTORY = """
+query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef {
+      target {
+        ... on Commit {
+          file: history(first: 1, path: "docs/product.md") { nodes { oid committedDate } }
+          folder: history(first: 1, path: "docs/product") { nodes { oid committedDate } }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+class DirectionHistory:
+    """The default branch's newest commit changing docs/product.md or a file under
+    docs/product/ (spec 111), read with one GraphQL query the first time it is asked for and
+    never again in the run (D-58)"""
+
+    def __init__(self, owner: str, name: str, run: Runner = gh_graphql) -> None:
+        self.owner = owner
+        self.name = name
+        self.run = run
+        self.read = False
+        self.commit: tuple[dt.datetime, str] | None = None
+
+    def newest(self) -> tuple[dt.datetime, str] | None:
+        """The newest direction commit's time and oid, or None when no commit changed either path"""
+        if not self.read:
+            self.commit = self.query()
+            self.read = True
+        return self.commit
+
+    def query(self) -> tuple[dt.datetime, str] | None:
+        variables: Variables = {"owner": self.owner, "name": self.name}
+        try:
+            data = repository(self.run, DIRECTION_HISTORY, variables)
+        except ResourceLimitsExceeded:
+            fail(f"{self.owner}/{self.name}: GitHub's resource limits rejected the direction's history")
+        if "defaultBranchRef" not in data:
+            fail(f"{self.owner}/{self.name}: the direction's history answered no defaultBranchRef")
+        ref = data["defaultBranchRef"]
+        if ref is None:  # a repository with no default branch has no direction commit
+            return None
+        target = dig(ref, "target")
+        found: list[tuple[dt.datetime, str]] = []
+        for alias in ("file", "folder"):
+            nodes = dig(target, alias, "nodes")
+            if not isinstance(nodes, list):
+                fail(f"{self.owner}/{self.name}: the direction's history answered no {alias} history")
+            for node in nodes:
+                oid, date = dig(node, "oid"), dig(node, "committedDate")
+                if not isinstance(oid, str) or not oid or not isinstance(date, str):
+                    fail(f"{self.owner}/{self.name}: the direction's history answered a commit without oid or date")
+                found.append((timestamp(date), oid))
+        return max(found) if found else None
+
+
+def direction_changed(triaged: list[dict[str, Any]], direction: DirectionHistory, bot_login: str | None) -> str | None:
+    """The short oid of the default branch's newest direction commit when it is newer than
+    the newest trusted triage comment (D-16) and that comment's ``Revisit on:`` line names a
+    direction path; None otherwise, the history then read only when such a line names one"""
+    trusted = [c for c in triaged if by_trusted(c, bot_login)]
+    if not trusted:
+        return None
+    recorded = revisit_line(trusted[-1]["body"])
+    if recorded is None or recorded[0] is None or not any(p in DIRECTION_PATHS for p in recorded[0]):
+        return None
+    commit = direction.newest()
+    if commit is None or not commit[0] > timestamp(trusted[-1]["createdAt"]):
+        return None
+    return commit[1][:7]
+
+
 class Revisits:
     """What a postponed issue's ``Revisit on:`` line is read against (spec 061): the newest
     stable tag created before its comment, paging back through older tags only when none is in
@@ -2300,9 +2387,12 @@ class Revisits:
         pattern: re.Pattern[str] = STABLE,
         run: Runner = gh_graphql,
         execute: Execute = capture,
+        direction: DirectionHistory | None = None,
     ) -> None:
         self.owner = owner
         self.name = name
+        # Spec 111: with it, a line's direction paths are read by time, not by the tags
+        self.direction = direction
         self.tags = tags  # the first query's tags connection, oldest first; paged further back here
         self.pattern = pattern
         self.run = run
@@ -2310,6 +2400,11 @@ class Revisits:
         self.sizes = dict(SIZES)
         self.seen: set[str] = set()
         self.compares: dict[tuple[str, str], list[str] | None] = {}
+
+    def tagged(self, paths: list[str]) -> list[str]:
+        """The paths read against the tags: all of them, or with ``direction`` those other
+        than the direction's (spec 111)"""
+        return paths if self.direction is None else [p for p in paths if p not in DIRECTION_PATHS]
 
     def base(self, moment: dt.datetime) -> str | None:
         """The newest stable tag created before ``moment``, or None when there is none"""
@@ -2385,6 +2480,8 @@ class Revisits:
             when = moment_or_none(dig(triaged[-1], "createdAt")) if triaged else None
             if recorded is None or recorded[0] is None or when is None or not when < stable[0]:
                 continue
+            if not self.tagged(recorded[0]):  # spec 111: only direction paths, read by time
+                continue
             nodes = dig(self.tags, "nodes")
             before = stable_in_hand([t for t in nodes if (tag_moment(t) or when) < when], self.pattern)
             if before is not None:
@@ -2441,28 +2538,41 @@ def tag_date(tag: dict[str, Any], moment: dt.datetime) -> bool:
 
 
 def postponed_state(
-    triaged: list[dict[str, Any]], stable: tuple[dt.datetime, str] | None, note: str, revisits: Revisits | None
+    triaged: list[dict[str, Any]],
+    stable: tuple[dt.datetime, str] | None,
+    note: str,
+    revisits: Revisits | None,
+    bot_login: str | None = None,
 ) -> tuple[str, str]:
     """A postponed issue's REVISIT or POSTPONED (spec 061). Without a ``Revisit on:`` line in
     its newest triage comment, REVISIT once that comment is older than the newest stable tag;
     with one, only when a file it names changed between the newest stable tag before the
     comment and the newest one. No such base tag, a compare that can't list every file, or no
     ``revisits`` to read it with, reads REVISIT as without the line; an unreadable line reads
-    REVISIT so a session rewrites it"""
+    REVISIT so a session rewrites it. With ``revisits``' direction (spec 111), the line's
+    direction paths are read by time instead: REVISIT when the default branch's newest
+    direction commit is newer than the newest trusted triage comment; its other paths read by
+    the tags, and a line of direction paths alone reads no tag"""
     recorded = revisit_line(triaged[-1]["body"]) if triaged else None
     if recorded is not None and recorded[0] is None:
         return "REVISIT", f"revisit line unreadable: {recorded[1][:UNREADABLE_CUT]}"
+    direction = revisits.direction if revisits is not None else None
+    if direction is not None:
+        changed = direction_changed(triaged, direction, bot_login)
+        if changed is not None:
+            return "REVISIT", f"direction changed in {changed} after the postpone"
     # Comments come oldest first: a re-decision after the tag clears REVISIT
     when = timestamp(triaged[-1]["createdAt"]) if triaged else None
-    if stable is not None and when is not None and when < stable[0]:
+    # None: read without the line; empty: only direction paths, which no tag reads
+    paths = None if recorded is None or revisits is None else revisits.tagged(recorded[0] or [])
+    if stable is not None and when is not None and when < stable[0] and paths != []:
         said = f"postponed before {stable[1]}"
-        if recorded is None or revisits is None:
+        if paths is None:
             return "REVISIT", said
         base = revisits.base(when)
         files = None if base is None else revisits.changed(base, stable[1])
         if files is None:
             return "REVISIT", said
-        paths = recorded[0] or []
         hit = next((f for f in files if any(glob_match(p, f) for p in paths)), None)
         if hit is not None:
             return "REVISIT", f"{said}; {hit} changed"
@@ -2669,7 +2779,7 @@ def classify_open(
             return parent_check(comments, bot_login, [closes[r] for r in waits if r in closes], shown)
         if own_work:
             if reasoned:
-                return postponed_state(triaged, stable, note, revisits)
+                return postponed_state(triaged, stable, note, revisits, bot_login)
             return parent_check(comments, bot_login, own_ends, told)
         return "DONE_NOT_CLOSED", note
     unfilled = unfilled_dependencies(issue)
@@ -2713,12 +2823,12 @@ def classify_open(
             return parent_check(comments, bot_login, [closes[r] for r in waits if r in closes], shown)
         if own_work:
             if reasoned:
-                return postponed_state(triaged, stable, note, revisits)
+                return postponed_state(triaged, stable, note, revisits, bot_login)
             return parent_check(comments, bot_login, own_ends, told)
         if not human:
             return "UNBLOCKED", shown
     if reasoned:
-        return postponed_state(triaged, stable, note, revisits)
+        return postponed_state(triaged, stable, note, revisits, bot_login)
     if human:
         # Every hold has closed: the person's turn starts at the newest close
         ends = [timestamp(closes[r]) for r in waits if r in closes and states.get(r) in CLOSED_STATES]
@@ -3800,7 +3910,9 @@ def main() -> int:
     ahead = Ahead()
     data = fetch(args.repo, max(args.closed, 1), stable_pattern, labels=args.label, run=ahead.graphql, ahead=ahead)
     owner, _, name = args.repo.partition("/")  # fetch checked it is owner/name
-    revisits = Revisits(owner, name, data["tags"], stable_pattern, execute=ahead)
+    # Spec 111: a checkout with the direction reads a postpone's direction paths by time
+    direction = DirectionHistory(owner, name, ahead.graphql) if Path("docs/product.md").is_file() else None
+    revisits = Revisits(owner, name, data["tags"], stable_pattern, execute=ahead, direction=direction)
     revisits.start(ahead, data["open"]["nodes"], args.marker, args.postponed_label)
     if any(isinstance(dig(issue, "body"), str) and build_spec(issue) for issue in data["open"]["nodes"]):
         # veto_windows' first call (fetch_decided_prs), made only when an open issue is a build issue
