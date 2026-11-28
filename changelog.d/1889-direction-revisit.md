@@ -1,0 +1,3 @@
+### Added
+
+- A postponed issue whose `Revisit on:` line names `docs/product.md` or `docs/product/**` comes back as soon as the direction changes on the default branch, not at the next stable release: in a checkout with `docs/product.md`, `triage_state.py` reads it REVISIT, `direction changed in <sha7> after the postpone`, when the default branch's newest commit changing `docs/product.md` or a file under `docs/product/` is newer than the newest trusted triage comment, read with one GraphQL query per run and only when such a line is read; the line's other paths read by the stable tags as before (spec 111) (#1889)
