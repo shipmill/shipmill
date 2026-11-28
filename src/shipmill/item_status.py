@@ -921,6 +921,31 @@ def issue_conditions(facts: Facts, issue: Issue) -> list[Condition]:
     return state_conditions(facts, issue)
 
 
+# Spec 111 (#1889): a postpone's paths triage_state.py reads by time against the default
+# branch, in a checkout with docs/product.md, as its DIRECTION_PATHS
+DIRECTION_PATHS = ("docs/product.md", "docs/product/**")
+# triage_state.py's POSTPONED note follows the paths with the issue's linked pull requests
+LINKED_PULLS = re.compile(r"(?: #\d+:[a-z]+(?:\(part\))?)+$")
+
+
+def postponed_until(facts: Facts, paths: str | None) -> str:
+    """#1895: what moves a POSTPONED issue whose note waits on ``paths``: a commit to the
+    direction for its direction paths, in a checkout with docs/product.md, and a stable
+    release that changes the others"""
+    if not paths:
+        return "the next stable release, when triage revisits it"
+    tagged = "a stable release that changes "
+    if not (facts.checkout / "docs" / "product.md").is_file():
+        return tagged + paths
+    named = LINKED_PULLS.sub("", paths).split(", ")
+    direction = [p for p in named if p in DIRECTION_PATHS]
+    if not direction:
+        return tagged + paths
+    others = [p for p in named if p not in DIRECTION_PATHS]
+    moved = "a commit to the direction on the default branch that changes " + ", ".join(direction)
+    return f"{moved}, or {tagged}{', '.join(others)}" if others else moved
+
+
 def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
     """S-088-6, S-088-8: the issue's triage_state.py state and its note"""
     state, note = issue.state, issue.note
@@ -995,8 +1020,7 @@ def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
         return found or [Condition("blocked", Who.EVENT, "the items it waits on closing or merging", where=own)]
     if state == "POSTPONED":
         paths = note.removeprefix("waits on ") if note.startswith("waits on ") else None
-        when = "a stable release that changes " + paths if paths else "the next stable release, when triage revisits it"
-        return [Condition("postponed", Who.EVENT, when, where=Holder.POSTPONED)]
+        return [Condition("postponed", Who.EVENT, postponed_until(facts, paths), where=Holder.POSTPONED)]
     if state == "WITH_PERSON":
         people = " ".join([*(f"@{p}" for p in issue.assignees), *issue.teams])
         if assigned_to_maintainer(facts, issue):  # S-094-4: it waits on them, whoever else it waits on
