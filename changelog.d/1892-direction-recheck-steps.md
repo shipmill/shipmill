@@ -1,3 +1,0 @@
-### Added
-
-- A direction change now reaches the sessions too (spec 111): github-issue-triage triages a REVISIT with a direction note again against today's direction with a new verdict comment, and reopens a DECLINE_RECHECK issue, its own won't fix, to triage it again; product intake rewrites an open opportunity's `Serves:` line on GOAL_GONE and asks the maintainer, never reopening, on an accepted GOAL_GONE or a DECLINE_RECHECK opportunity, with the direction recheck question and its `<!-- shipmill:direction-recheck <id> -->` marker line in both skills' references; the gate hands intake's two states in tier 7 with the plans (#1892)

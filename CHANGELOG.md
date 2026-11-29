@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.199.0] - 2026-11-29
+
+### Added
+
+- `intake_state.py` reads the direction once a run, when the checkout has `docs/product.md`, and reads an open or accepted opportunity whose `Serves:` names a goal the direction no longer lists or records as dropped as GOAL_GONE, and a declined one whose reason names a non-goal it no longer lists as DECLINE_RECHECK, both exit 1 until the App's `<!-- shipmill:direction-recheck <id> -->` comment asks about it; a declined opportunity's requests still read as declined, and `--plans` shares the one `product show --json --local` read (spec 111) (#1891)
+- A direction change now reaches the sessions too (spec 111): github-issue-triage triages a REVISIT with a direction note again against today's direction with a new verdict comment, and reopens a DECLINE_RECHECK issue, its own won't fix, to triage it again; product intake rewrites an open opportunity's `Serves:` line on GOAL_GONE and asks the maintainer, never reopening, on an accepted GOAL_GONE or a DECLINE_RECHECK opportunity, with the direction recheck question and its `<!-- shipmill:direction-recheck <id> -->` marker line in both skills' references; the gate hands intake's two states in tier 7 with the plans (#1892)
+
 ## [0.198.0] - 2026-11-29
 
 ### Added
@@ -3456,7 +3463,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.198.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.199.0...HEAD
+[0.199.0]: https://github.com/shipmill/shipmill/compare/v0.198.0...v0.199.0
 [0.198.0]: https://github.com/shipmill/shipmill/compare/v0.197.0...v0.198.0
 [0.197.0]: https://github.com/shipmill/shipmill/compare/v0.196.3...v0.197.0
 [0.196.3]: https://github.com/shipmill/shipmill/compare/v0.196.2...v0.196.3
