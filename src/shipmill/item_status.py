@@ -567,6 +567,13 @@ def goal_condition(facts: Facts, goal: GoalState) -> Condition:
             Who.MAINTAINER,
             f"answer plan #{goal.on}; {status} {goal.on} says what holds it",
         )
+    if goal.state == "GOAL_WRITTEN" and goal.holder == "none":  # #1905: no plan is due
+        return Condition(
+            "written: no plan is due",
+            Who.EVENT,
+            "a plan falls due: a request, an accepted opportunity, or no open work serving it",
+            where=Holder.NOBODY,
+        )
     if goal.state == "GOAL_WRITTEN":
         return Condition("written: a plan is due", Who.AGENT, "a product intake pass proposes its plan")
     if goal.holder == "maintainer":  # planned, its check holds: the Met edit is the maintainer's to merge

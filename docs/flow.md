@@ -90,7 +90,7 @@ A goal, its plan, and the projects the plan files each have a state (spec 106), 
 | State | Read when | Holder | Moved by |
 |---|---|---|---|
 | proposed | an open issue labelled `goal-proposal` by a trusted author or the App | the maintainer | writing it into the direction and closing the issue, or closing it as not planned |
-| written | in the direction, with no `Met:` or `Dropped:` sentence, and not planned | an agent (a plan is due), or the maintainer (a plan waits for the answer) | an accepted plan |
+| written | in the direction, with no `Met:` or `Dropped:` sentence, and not planned | an agent (a plan is due), the maintainer (a plan waits for the answer), or nobody (no plan is due) | an accepted plan |
 | planned | an accepted plan of the goal is open, or a project head of one of its plans | its projects | its last project closing, when its check is read again |
 | met | its text ends `. Met: <YYYY-MM-DD>` | nobody | nothing |
 | dropped | its text ends `. Dropped: <YYYY-MM-DD>: <reason>` | nobody | nothing |
