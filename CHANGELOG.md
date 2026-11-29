@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.200.1] - 2026-11-29
+
+### Fixed
+
+- product-intake's `plans.py` reads a goal recorded as met or dropped (`. Met: <date>`, `. Dropped: <date>: <reason>`, spec 106) as a goal of kind goal, as `shipmill product check` does, instead of stopping on its horizon (#1903)
+
 ## [0.200.0] - 2026-11-29
 
 ### Changed
@@ -3469,7 +3475,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.200.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.200.1...HEAD
+[0.200.1]: https://github.com/shipmill/shipmill/compare/v0.200.0...v0.200.1
 [0.200.0]: https://github.com/shipmill/shipmill/compare/v0.199.0...v0.200.0
 [0.199.0]: https://github.com/shipmill/shipmill/compare/v0.198.0...v0.199.0
 [0.198.0]: https://github.com/shipmill/shipmill/compare/v0.197.0...v0.198.0
