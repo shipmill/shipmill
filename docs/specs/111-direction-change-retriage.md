@@ -1,6 +1,6 @@
 # S-111: A direction change brings the open issues it touches back to triage
 
-status: approved
+status: built
 serves: G-5
 
 ## Problem
@@ -177,3 +177,18 @@ The question's wording goes in `skills/github-issue-triage/references/comments.m
 - shipmill/shipmill#1892: S-111-12, S-111-13, S-111-14
 
 ## Verification
+
+- S-111-1: `test_s111_1_*` (tests/test_direction_revisit.py) reads a postponed issue whose `Revisit on:` names the direction paths as REVISIT, `direction changed in <sha7> after the postpone`, for a default-branch commit to `docs/product.md` or under `docs/product/` newer than the comment with no stable tag after it, the newest of the two paths counting, and the postpone dated by the newest trusted triage comment, holds
+- S-111-2: `test_s111_2_*` (tests/test_direction_revisit.py) reads POSTPONED, `waits on docs/product.md, docs/product/**`, for a direction commit older than the comment or none on the default branch, the direction paths never read by the stable tags, and REVISIT when another path on the line changed by spec 061's reading, holds
+- S-111-3: `test_s111_3_*` (tests/test_direction_revisit.py) reads one GraphQL query per run naming both paths for any number of postponed issues, none without a direction path on the line, and the script running it once in a checkout with the direction and never without `docs/product.md`, holds
+- S-111-4: `test_s111_4_*` (tests/test_direction_ids_revisit.py) reads REVISIT noted `serves G-n, which the direction no longer lists` or `records as dropped`, a met or listed goal changing nothing, the newest trusted verdict read, one `product show` only for a verdict naming an id, and exit 2 on a direction out of shape, holds
+- S-111-5: `test_s111_5_*` (tests/test_direction_ids_revisit.py) reads an open won't fix on a non-goal gone as REVISIT, `hits N-n, which the direction no longer lists`, and one on a listed non-goal as before, holds
+- S-111-6: `test_s111_6_*` (tests/test_direction_ids_revisit.py) reads REVISIT over NEEDS_PR, UNBLOCKED, TRIAGED, and POSTPONED only: IN_PROGRESS with an open pull request, BLOCKED and every other state standing, and a `plan` or `opportunity` verdict read as before, holds
+- S-111-7: `test_s111_7_*` (tests/test_direction_ids_revisit.py) reads a closed not-planned won't fix on a non-goal gone as DECLINE_RECHECK, `N-n is no longer a non-goal`, in ACTION, an untrusted author's comment and, with `--trusted-only`, an outsider's issue reading nothing, one search of at most 100 issues (none on a `--label` run), the script exiting 1, and no chain started from it, holds
+- S-111-8: `test_s111_8_*` (tests/test_intake_direction_recheck.py) reads OPPORTUNITY_OPEN, ACCEPTED, and ACCEPTED_INTO serving a goal gone or dropped as GOAL_GONE (HANDED_OFF standing, a met goal or a home's goal changing nothing), the `--bot-login`'s marker line of its own settling it as `asked about G-n`, one `product show` only when an id is named, and the script exiting 1, holds
+- S-111-9: `test_s111_9_*` (tests/test_intake_direction_recheck.py) reads a decline whose reason names a non-goal gone as DECLINE_RECHECK with no member reading NEW_FEEDBACK, and DECLINED again on the `--bot-login`'s marker after the close but not before it, holds
+- S-111-10: `test_s111_10_*` (tests/test_intake_direction_recheck.py) reads a marker by an OWNER, a MEMBER, an outsider, or another Bot settling neither state, and nothing settling without `--bot-login`, holds
+- S-111-11: `test_s111_11_*` (tests/test_intake_direction_recheck.py) reads both scripts without `docs/product.md` printing byte for byte their output before spec 111, with no `product show`, no search, and no direction query, holds
+- S-111-12: `test_s111_12_*` (tests/test_direction_recheck_steps.py) reads intake's own GOAL_GONE and DECLINE_RECHECK lines as `GOAL_GONE #10; DECLINE_RECHECK #12` on the PLANS row, an agent's action with numbers only and no feedback row, a gate walk over the sweep handing that row in tier 7, an outsider's opportunity in untrusted, and triage_state's DECLINE_RECHECK an ISSUES kind of tier 6, holds; `watch_state.py` needed no change, #1898 having put both in `OPPORTUNITY_ACTION`
+- S-111-13: `test_s111_13_*` (tests/test_direction_recheck_steps.py) reads github-issue-triage's step 7 and rubric giving REVISIT with a direction note (triage again against today's direction, a new verdict comment) and DECLINE_RECHECK (reopen, its won't fix triage's own in `triage-verdict`, then triage again, a user's request to product intake), and product-intake's table giving GOAL_GONE (rewrite `Serves:` on an OPPORTUNITY_OPEN, ask on an ACCEPTED or ACCEPTED_INTO one) and DECLINE_RECHECK (never reopen, ask one needs-decision question with the marker line), holds
+- S-111-14: `test_s111_14_*` (tests/test_direction_recheck_steps.py) reads the same two questions in `comments.md` and `opportunity.md`, each with the needs-decision marker, the `<!-- shipmill:direction-recheck <id> -->` line of its own, the zone `scope` named for the protocol's zone line, `@{login} Decision needed:` naming the id and `{sha7}`, two options with one recommended (keep under a listed goal or decline; reopen or keep declined), and the question as posted settling GOAL_GONE and DECLINE_RECHECK through `intake_state.py`, holds

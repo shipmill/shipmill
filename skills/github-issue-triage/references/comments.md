@@ -161,6 +161,36 @@ The direction is the maintainer's to change; if it changes, this can be reopened
 
 In a component (`[product] home`), a request that hits a non-goal of the product, one `shipmill product show` prints under `## Product non-goals (<owner/home>)`, is **won't fix** too, citing it as `<owner/home> N-n` (spec 071): `Triage: **won't fix**: it hits <owner/home> N-n, "{the non-goal's words}".` The direction it names is the home's, the maintainer's to change. While `shipmill product show` exits 2 on the home's direction, post no verdict on new behaviour (triage-rubric.md, The direction).
 
+## The direction recheck
+
+An id the direction no longer lists (spec 111). On an issue, triage decides again with no question: REVISIT with a direction note gets a new verdict comment, and DECLINE_RECHECK is reopened and triaged again (SKILL.md, step 7). On an opportunity the call is the maintainer's (D-10), so product intake asks this question once, through the [needs-decision protocol](needs-decision.md) with the `needs-decision` label, its zone `scope` on the zone line under the marker, above the recheck line: on an accepted opportunity that reads GOAL_GONE, and on a declined one that reads DECLINE_RECHECK. `{sha7}` is the commit on the default branch that removed or dropped the id (`git log -- docs/product.md docs/product/`). The `<!-- shipmill:direction-recheck {id} -->` line stays on a line of its own: `intake_state.py` reads the question by it, from the `--bot-login` only, and reads the opportunity's own state again once it is posted. For a goal:
+
+```markdown
+<!-- shipmill:needs-decision -->
+<!-- shipmill:direction-recheck {G-n} -->
+@{login} Decision needed: you accepted this opportunity for {G-n}, which the direction {no longer lists | records as dropped} since {sha7}; does it stay, under a goal the direction lists?
+
+1. Keep it under {G-m}, "{the goal's words}" (recommended): {why the outcome reaches that goal}; reply `accept {G-m}` and shipmill rewrites its `Serves:` line to {G-m}
+2. Decline it: close it yourself as not planned with the reason, and its requests are never proposed again
+
+Reply here with a number or your own answer; shipmill takes this up on the tick after your reply.
+```
+
+When no listed goal fits, the option to decline it comes first with the `(recommended)` mark, and the other reads `Keep it under a goal you add to the direction`. For a non-goal:
+
+```markdown
+<!-- shipmill:needs-decision -->
+<!-- shipmill:direction-recheck {N-n} -->
+@{login} Decision needed: this opportunity was declined on {N-n}, "{the non-goal's words}", which the direction no longer lists since {sha7}; should it be proposed again?
+
+1. Reopen it (recommended): reopen this issue yourself, and it waits for your accept or decline with its {N} requests as evidence
+2. Keep it declined: nothing changes, and its requests are never proposed again
+
+Reply here with a number or your own answer; shipmill takes this up on the tick after your reply. Only you reopen it: shipmill never does (D-10).
+```
+
+Recommend keeping it declined first when the recorded reason gave more than the non-goal. Taking up `accept {G-m}`, rewrite the body's `Serves:` line to name {G-m}: `intake_state.py` reads an accept naming a goal only on an opportunity labelled accepted from 2026-11-27 on (spec 106), and the line is what it reads on every other one. Product intake's copy of both is in its [opportunity.md](../../product-intake/references/opportunity.md), The direction recheck, word for word.
+
 ## Clarify
 
 ```markdown
