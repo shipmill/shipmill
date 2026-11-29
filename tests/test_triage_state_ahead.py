@@ -174,8 +174,14 @@ def run_script(fakes: Path, answers_file: Path, log: Path, seed: str) -> subproc
         "FAKE_GH_LOG": str(log),
         "FAKE_GH_SEED": seed,
     }
+    # a checkout without docs/product.md: spec 111's reads stay off
     return subprocess.run(
-        [sys.executable, str(SCRIPT), "o/r", "--json"], capture_output=True, text=True, check=False, env=env
+        [sys.executable, str(SCRIPT), "o/r", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+        cwd=fakes.parent,
     )
 
 

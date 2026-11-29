@@ -440,7 +440,8 @@ def test_s041_23_the_script_reads_hold_unlinked_for_an_issue_and_not_a_pull_requ
     env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
     script = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
     cmd = [sys.executable, str(script), "o/r", "--json", "--bot-login", BOT]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
+    # a checkout without docs/product.md: spec 111's reads stay off
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
     assert proc.returncode == 1, proc.stderr
     rows = [json.loads(line) for line in proc.stdout.splitlines()]
     assert [(r["state"], r["note"]) for r in rows] == [("HOLD_UNLINKED", "unlinked o/r#12 | o/r#12:open o/r#20:open")]

@@ -153,7 +153,21 @@ For each open issue:
                    branch's newest commit changing docs/product.md or a file under
                    docs/product/ is newer than the newest trusted triage comment naming
                    one of them, read with one GraphQL query per run, only when such a
-                   line is read; the line's other paths read by the tags as above
+                   line is read; the line's other paths read by the tags as above.
+                   With docs/product.md, also where it would read NEEDS_PR, UNBLOCKED,
+                   TRIAGED, or POSTPONED (spec 111), when its newest triage comment by an
+                   OWNER, MEMBER, or COLLABORATOR or the --bot-login (D-16) names an id
+                   the direction no longer lists: its first line's "Serves: G-n" (or
+                   "Serves: G-2, G-3") names a goal `shipmill product show --json --local`
+                   lists no more, "serves G-n, which the direction no longer lists", or
+                   lists with state "dropped", "serves G-n, which the direction records as
+                   dropped" (a met goal changes nothing); or it is "Triage: **won't fix**:
+                   it hits N-n" for a non-goal it lists no more, "hits N-n, which the
+                   direction no longer lists". Product intake's own verdict, plan or
+                   opportunity, isn't read so, nor is a product home's "<owner/home> G-n".
+                   The direction is read with `uvx shipmill==<the plugin's version>`, once
+                   per run, only when such a verdict names an id; no uvx, a broken
+                   plugin.json, or a failed read exits 2
   TRIAGED          triaged, nothing pending (clarify, waiting on the reporter, ...). A
                    goal's plan (labelled goal-plan, spec 028) whose newest triage comment
                    is product intake's own, "Triage: **plan**", reads TRIAGED whatever the
@@ -374,6 +388,17 @@ updates it), read in the first query and paged past 50:
                    nothing else, SUSPECT_CLOSE and VERIFY_CLOSED included, and one without
                    such a veto reports nothing here
 
+When the current directory has docs/product.md (spec 111), for each closed issue found by one
+search per run, repo:<owner/repo> is:issue is:closed reason:"not planned" "it hits", of at
+most 100 issues:
+  DECLINE_RECHECK  closed as not planned, and its newest triage comment by an OWNER, MEMBER,
+                   or COLLABORATOR or the --bot-login (D-16) is "Triage: **won't fix**: it
+                   hits N-n" for a non-goal the direction (read as REVISIT reads it) no
+                   longer lists, noted "N-n is no longer a non-goal": reopen it and triage it
+                   again. With --trusted-only, one opened by anyone else reads nothing (D-16);
+                   a closed issue VETOED reads nothing else. Without docs/product.md, or
+                   with --label (a read of the open issues carrying one), no search runs
+
 With --json, an open direction issue's line (spec 034: labelled shipmill-direction, the
 marker <!-- shipmill-direction --> as its body's first line, opened by an OWNER, MEMBER, or
 COLLABORATOR or the --bot-login) carries "direction": true, whatever its state, so
@@ -424,8 +449,8 @@ Exit 0 when nothing needs action, 1 when any issue is NEW, NEEDS_PR, UNBLOCKED, 
 MALFORMED_DEPENDS, HOLD_UNLINKED, CYCLE, SPEC_REFUSED, REVISIT, DONE_NOT_CLOSED, DECIDED, RELAY_REFUSED, VETOED,
 SUSPECT_CLOSE,
 HANDOFF_DUE, STALE_HANDOFF,
-VERIFY_DUE, NO_ASSIGNEE, ASSIGN_DUE, VERIFY_CLOSED, OFF_MILESTONE, or AGENT_DRAFT (never for NEEDS_DECISION,
-UNTRUSTED, UPSTREAM, UPSTREAM_UNOWNED, WITH_PERSON, or AGENT_DRAFT_HELD),
+VERIFY_DUE, NO_ASSIGNEE, ASSIGN_DUE, VERIFY_CLOSED, OFF_MILESTONE, AGENT_DRAFT, or DECLINE_RECHECK
+(never for NEEDS_DECISION, UNTRUSTED, UPSTREAM, UPSTREAM_UNOWNED, WITH_PERSON, or AGENT_DRAFT_HELD),
 1 too when any is CHECK_FAILED (spec 042), 2 on bad input (an issue with more than 100
 labels) or a gh failure. It pages past 20 open issues and an issue's 50 comments, 50
 cross-references, 50 blocking issues, or 50 sub-issues, and back through tags to the
@@ -973,6 +998,7 @@ ACTION = {
     "OFF_MILESTONE",
     "STALE_HANDOFF",  # #1313: a person's item whose sub-issue parent closed: close it or say why it waits
     "AGENT_DRAFT",  # D-67 (#914): the App's own draft, nothing open on it: a session resumes it
+    "DECLINE_RECHECK",  # spec 111: a closed Won't fix whose non-goal the direction no longer lists
 }
 # Spec 088: the bold words a triage comment the skills write starts with, past the marker
 # (references/comments.md), as a TRIAGED line's verdict; a word outside them names none, so no
@@ -2373,6 +2399,211 @@ def direction_changed(triaged: list[dict[str, Any]], direction: DirectionHistory
     return commit[1][:7]
 
 
+# Spec 111: the ids a verdict names, compared with the direction as it is. A verdict line's
+# goals, as pr_gate.py's _VERDICT_GOALS reads them; a product home's `<owner/home> G-n` is no match
+VERDICT_SERVES = re.compile(r"\bServes:\s*(G-[1-9][0-9]*(?:\s*,\s*G-[1-9][0-9]*)*)")
+GOAL_IDS = re.compile(r"G-[1-9][0-9]*")
+NON_GOAL_ID = re.compile(r"N-[1-9][0-9]*")
+# A Won't fix (non-goal) past the marker, comments.md's `**won't fix**: it hits N-n, "..."`
+WONT_FIX_HITS = re.compile(r"\*\*won['’]t fix\*\*:[ \t]*it hits (N-[1-9][0-9]*)(?![\w-])")
+GOAL_STATES = ("met", "dropped")  # spec 106: a goal's state in `product show --json`, or null
+DROPPED = "dropped"
+# The states a verdict naming an id the direction no longer lists reads REVISIT over; every
+# other stands (S-111-6), as does product intake's own verdict on its proposal
+DIRECTION_REVISITED = frozenset({"NEEDS_PR", "UNBLOCKED", "TRIAGED", "POSTPONED"})
+INTAKE_VERDICTS = ("opportunity", "plan")
+# Spec 111: the closed requests a Won't fix (non-goal) declined, one search per run
+DECLINED_SEARCH = 'repo:{repo} is:issue is:closed reason:"not planned" "it hits"'
+DECLINED_FIRST = 100
+DECLINED_QUERY = f"""
+query($q: String!) {{
+  search(query: $q, type: ISSUE, first: {DECLINED_FIRST}) {{
+    nodes {{
+      ... on Issue {{
+        number title state stateReason {AUTHOR}
+        comments(last: {COMMENTS_CAP}) {{ nodes {{ {COMMENT} }} }}
+      }}
+    }}
+  }}
+}}
+"""
+DECLINE_RECHECK = "DECLINE_RECHECK"
+
+
+def product_show(execute: Execute = capture) -> Callable[[], str]:
+    """The direction of the checkout in the current directory, as `uvx shipmill==<the plugin's
+    version> product show --json --local` prints it (spec 111, as intake_state.py --plans reads
+    its goals): --local, so a component reads only its own ids (spec 071). Run once more with
+    uv's index refreshed when uv found no such version (#597); no uvx, a broken plugin.json, or
+    a failed run exits 2"""
+
+    def read() -> str:
+        ws = watch_module()
+        try:
+            cli: list[str] = ws.shipmill_cli()
+        except ws.Refused as refused:
+            fail(str(refused).removeprefix("error: "))
+        cmd = [*cli, "product", "show", "--json", "--local"]
+        try:
+            proc: subprocess.CompletedProcess[str] = ws.pinned(cmd, execute)
+        except FileNotFoundError:
+            fail("uvx is not on PATH: a checkout with docs/product.md reads its direction with `shipmill product show`")
+        if proc.returncode != 0:
+            fail(f"shipmill product show failed with exit {proc.returncode}: {proc.stderr.strip()}")
+        return proc.stdout
+
+    return read
+
+
+def direction_ids(text: str) -> tuple[dict[str, str | None], frozenset[str]]:
+    """`shipmill product show --json`'s goals, each id with its state (spec 106: met, dropped,
+    or null, absent read as null), and its non-goal ids, strictly"""
+    try:
+        record = json.loads(text)
+    except json.JSONDecodeError as exc:
+        fail(f"shipmill product show printed no JSON: {exc}")
+    if not isinstance(record, dict):
+        fail("shipmill product show --json printed no object")
+    for key in ("goals", "non_goals"):
+        if not isinstance(record.get(key), list):
+            fail(f"shipmill product show --json printed no `{key}` list")
+    goals: dict[str, str | None] = {}
+    for entry in record["goals"]:
+        ident = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(ident, str) or GOAL_IDS.fullmatch(ident) is None:
+            fail(f"shipmill product show --json listed a goal without a G-n id: {entry!r}")
+        state = entry.get("state")
+        if state is not None and state not in GOAL_STATES:
+            fail(f"shipmill product show --json listed a goal whose state isn't met, dropped, or null: {entry!r}")
+        goals[ident] = state
+    non_goals: set[str] = set()
+    for entry in record["non_goals"]:
+        ident = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(ident, str) or NON_GOAL_ID.fullmatch(ident) is None:
+            fail(f"shipmill product show --json listed a non-goal without an N-n id: {entry!r}")
+        non_goals.add(ident)
+    return goals, frozenset(non_goals)
+
+
+class DirectionIds:
+    """The direction's goal and non-goal ids (spec 111), read with ``read`` (product_show) the
+    first time a verdict names one and never again in the run"""
+
+    def __init__(self, read: Callable[[], str]) -> None:
+        self.read = read
+        self.found: tuple[dict[str, str | None], frozenset[str]] | None = None
+
+    def ids(self) -> tuple[dict[str, str | None], frozenset[str]]:
+        if self.found is None:
+            self.found = direction_ids(self.read())
+        return self.found
+
+    def goal_gone(self, goal: str) -> str | None:
+        """The note of a verdict serving ``goal`` when the direction no longer lists it or
+        records it as dropped; None while it is listed, met included"""
+        goals = self.ids()[0]
+        if goal not in goals:
+            return f"serves {goal}, which the direction no longer lists"
+        if goals[goal] == DROPPED:
+            return f"serves {goal}, which the direction records as dropped"
+        return None
+
+    def non_goal_gone(self, non_goal: str) -> bool:
+        return non_goal not in self.ids()[1]
+
+
+def trusted_verdict(comments: list[dict[str, Any]], marker: str, bot_login: str | None) -> str | None:
+    """The newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the --bot-login
+    (D-16), its body; None without one"""
+    found = [c["body"] for c in comments if c["body"].lstrip().startswith(marker) and by_trusted(c, bot_login)]
+    return found[-1] if found else None
+
+
+def declined_on(body: str, marker: str) -> str | None:
+    """The non-goal a Won't fix (non-goal) verdict hits, `<marker> **won't fix**: it hits N-n`
+    on its first line; None for any other verdict, or a product home's `<owner/home> N-n`"""
+    hit = WONT_FIX_HITS.match(first_line(body)[len(marker) :].lstrip())
+    return hit.group(1) if hit else None
+
+
+def direction_gone(
+    comments: list[dict[str, Any]], marker: str, bot_login: str | None, direction: DirectionIds
+) -> str | None:
+    """Spec 111: why an open issue's newest trusted verdict names an id the direction no longer
+    lists, the first goal of its `Serves:` no longer listed or dropped, or the non-goal its
+    Won't fix hits no longer listed; None otherwise, and for product intake's own verdict, a
+    `plan` or an `opportunity`. The direction is read only when the verdict names an id"""
+    body = trusted_verdict(comments, marker, bot_login)
+    if body is None or verdict_word(body, marker) in INTAKE_VERDICTS:
+        return None
+    served = VERDICT_SERVES.search(first_line(body))
+    if served is not None:
+        for goal in GOAL_IDS.findall(served.group(1)):
+            gone = direction.goal_gone(goal)
+            if gone is not None:
+                return gone
+        return None
+    hit = declined_on(body, marker)
+    if hit is not None and direction.non_goal_gone(hit):
+        return f"hits {hit}, which the direction no longer lists"
+    return None
+
+
+def direction_revisit(
+    issue: dict[str, Any],
+    state: tuple[str, str],
+    marker: str,
+    bot_login: str | None,
+    direction: DirectionIds | None,
+) -> tuple[str, str]:
+    """An open issue's state with spec 111's reading of its verdict's ids: REVISIT, noted
+    direction_gone's way, over NEEDS_PR, UNBLOCKED, TRIAGED, or POSTPONED; every other state, and
+    every state without ``direction``, as given"""
+    if direction is None or state[0] not in DIRECTION_REVISITED:
+        return state
+    gone = direction_gone(issue["comments"]["nodes"], marker, bot_login, direction)
+    return state if gone is None else ("REVISIT", gone)
+
+
+def declined_rows(
+    repo: str,
+    marker: str,
+    bot_login: str | None,
+    direction: DirectionIds,
+    trusted_only: bool = False,
+    run: Runner = gh_graphql,
+) -> list[dict[str, Any]]:
+    """Spec 111's DECLINE_RECHECK lines: each closed issue, closed as not planned, whose newest
+    trusted triage comment (D-16) is a Won't fix (non-goal) hitting an N-n the direction no
+    longer lists, noted `N-n is no longer a non-goal`. Found with one search of at most 100
+    issues; with ``trusted_only``, one whose author isn't trusted reads nothing (D-16)"""
+    response = run(DECLINED_QUERY, {"q": DECLINED_SEARCH.format(repo=repo)})
+    if resource_limited(response):
+        fail(f"{repo}: GitHub's resource limits rejected the declined requests' search")
+    if response.get("errors"):
+        fail(f"GitHub GraphQL errors: {json.dumps(response['errors'])}")
+    nodes = dig(response, "data", "search", "nodes")
+    if not isinstance(nodes, list):
+        fail(f"{repo}: the declined requests' search answered no nodes")
+    rows: list[dict[str, Any]] = []
+    for issue in nodes:
+        number, title, comments = dig(issue, "number"), dig(issue, "title"), dig(issue, "comments", "nodes")
+        if type(number) is not int or not isinstance(title, str) or not isinstance(comments, list):
+            fail(f"{repo}: the declined requests' search answered an issue without number, title, or comments")
+        if issue.get("state") != "CLOSED" or issue.get("stateReason") != "NOT_PLANNED":
+            continue
+        author, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
+        if trusted_only and not trusted(author, association, bot_login):
+            continue
+        body = trusted_verdict(comments, marker, bot_login)
+        hit = None if body is None else declined_on(body, marker)
+        if hit is not None and direction.non_goal_gone(hit):
+            rows.append(
+                {"number": number, "state": DECLINE_RECHECK, "title": title, "note": f"{hit} is no longer a non-goal"}
+            )
+    return rows
+
+
 class Revisits:
     """What a postponed issue's ``Revisit on:`` line is read against (spec 061): the newest
     stable tag created before its comment, paging back through older tags only when none is in
@@ -2886,9 +3117,13 @@ def triage_verdict(issue: dict[str, Any], marker: str) -> str | None:
     the marker when it is one of TRIAGE_VERDICTS, or one of them followed by more words (as
     "postponed to 1.1" reads postponed); None otherwise"""
     triage = [c["body"].lstrip() for c in issue["comments"]["nodes"] if c["body"].lstrip().startswith(marker)]
-    if not triage:
-        return None
-    found = VERDICT_WORD.match(triage[-1][len(marker) :].lstrip())
+    return verdict_word(triage[-1], marker) if triage else None
+
+
+def verdict_word(body: str, marker: str) -> str | None:
+    """triage_verdict's reading of one triage comment, its body past leading blanks starting
+    with the marker"""
+    found = VERDICT_WORD.match(body.lstrip()[len(marker) :].lstrip())
     if found is None:
         return None
     word = " ".join(found.group(1).split()).lower().replace("\u2019", "'")
@@ -3836,7 +4071,7 @@ def main() -> int:
             "(a person's item) STALE_HANDOFF (its parent closed, or a linked PR merged after its hand-off) "
             "NO_ASSIGNEE ASSIGN_DUE HANDOFF_DUE WITH_PERSON VERIFY_DUE; "
             "for a closed issue "
-            "SUSPECT_CLOSE VERIFY_CLOSED VETOED; for a parent with a ## Check VERIFY_DUE CHECK_FAILED "
+            "SUSPECT_CLOSE VERIFY_CLOSED VETOED DECLINE_RECHECK; for a parent with a ## Check VERIFY_DUE CHECK_FAILED "
             "WITH_PERSON, closed VERIFY_CLOSED. The module docstring defines each."
         ),
     )
@@ -3910,8 +4145,15 @@ def main() -> int:
     ahead = Ahead()
     data = fetch(args.repo, max(args.closed, 1), stable_pattern, labels=args.label, run=ahead.graphql, ahead=ahead)
     owner, _, name = args.repo.partition("/")  # fetch checked it is owner/name
-    # Spec 111: a checkout with the direction reads a postpone's direction paths by time
-    direction = DirectionHistory(owner, name, ahead.graphql) if Path("docs/product.md").is_file() else None
+    # Spec 111: a checkout with the direction reads a postpone's direction paths by time, the
+    # ids a verdict names against the direction itself, and the closed requests declined on one
+    steered = Path("docs/product.md").is_file()
+    direction = DirectionHistory(owner, name, ahead.graphql) if steered else None
+    ids = DirectionIds(product_show()) if steered else None
+    # a --label run reads only the open issues carrying one, so no closed request's search
+    declines = steered and not args.label
+    if declines:  # declined_rows' one search, started early (#1469)
+        ahead.start_graphql(DECLINED_QUERY, {"q": DECLINED_SEARCH.format(repo=args.repo)})
     revisits = Revisits(owner, name, data["tags"], stable_pattern, execute=ahead, direction=direction)
     revisits.start(ahead, data["open"]["nodes"], args.marker, args.postponed_label)
     if any(isinstance(dig(issue, "body"), str) and build_spec(issue) for issue in data["open"]["nodes"]):
@@ -3959,7 +4201,10 @@ def main() -> int:
     )  # #1802: a started project's head and check
 
     def read(issue: dict[str, Any], cycle: Cycle | None = None) -> tuple[str, str]:
-        return gates[issue["number"]] or classify_open(
+        gate = gates[issue["number"]]
+        if gate is not None:
+            return gate
+        found = classify_open(
             issue,
             args.marker,
             args.postponed_label,
@@ -3977,6 +4222,7 @@ def main() -> int:
             project=held.get(issue["number"]),
             started=started.get(issue["number"]),
         )
+        return direction_revisit(issue, found, args.marker, args.bot_login, ids)
 
     # An issue on a loop that waits on a question, or reads MALFORMED_DEPENDS (read before
     # CYCLE, so it reads so whatever its loop), breaks the loop: the others wait on it (spec 041)
@@ -4036,6 +4282,11 @@ def main() -> int:
             row["teams"] = list(resolve(issue, roles)[1])
         rows.append(row)
     rows += closed_rows(data, args.closed, args.hold_label, args.incident_label, args.bot_login, maintainers)
+    if ids is not None and declines:
+        # Spec 111: a closed issue VETOED reads nothing else, so it gets no second line
+        vetoed_closed = {r["number"] for r in rows if r.get("closed")}
+        declined = declined_rows(args.repo, args.marker, args.bot_login, ids, args.trusted_only, ahead.graphql)
+        rows += [r for r in declined if r["number"] not in vetoed_closed]
 
     order = [
         "SUSPECT_CLOSE",
@@ -4058,6 +4309,7 @@ def main() -> int:
         "CYCLE",
         "SPEC_REFUSED",
         "REVISIT",
+        DECLINE_RECHECK,
         "NEW",
         "NEEDS_PR",
         "AGENT_DRAFT",

@@ -221,7 +221,8 @@ def run_script(tmp_path: Path, errors: list[dict[str, Any]]) -> subprocess.Compl
     data.write_text(json.dumps({"errors": errors, "first": first_page([hold])}), encoding="utf-8")
     env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
     cmd = [sys.executable, str(SCRIPT), "o/r", "--json"]
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
+    # a checkout without docs/product.md: spec 111's reads stay off
+    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
 
 
 def test_s017_5_the_script_classifies_on_text_holds_and_notes_it_once(tmp_path: Path) -> None:

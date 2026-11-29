@@ -239,7 +239,12 @@ ISSUE_LINES = (
 )
 # read for recently closed issues, not open ones: a close to check, each state on its line
 # with what checking it takes (a person's item closed by hand: its ## Check, spec 017)
-CLOSED_LINES = (("suspect close", "SUSPECT_CLOSE", ""), ("verify close", "VERIFY_CLOSED", ": run its ## Check"))
+# spec 111: a closed won't fix whose non-goal the direction no longer lists, to triage again
+CLOSED_LINES = (
+    ("suspect close", "SUSPECT_CLOSE", ""),
+    ("verify close", "VERIFY_CLOSED", ": run its ## Check"),
+    ("recheck close", "DECLINE_RECHECK", ": its non-goal is gone"),
+)
 CLOSED_STATES = {state for _, state, _ in CLOSED_LINES}
 # spec 088: the verdicts triage_state.py names on a TRIAGED line, the bold words the skills'
 # triage comments start with (its TRIAGE_VERDICTS; tests/test_status_item.py keeps them equal)

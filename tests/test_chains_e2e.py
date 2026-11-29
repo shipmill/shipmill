@@ -245,7 +245,8 @@ class World:
             gh.chmod(0o700)
         env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
         cmd = [sys.executable, str(TRIAGE), repo, "--json", "--bot-login", f"{BOT}[bot]", "--trusted-only"]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
+        # a checkout without docs/product.md: spec 111's reads stay off
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=self.tmp)
         assert proc.returncode in (0, 1), proc.stderr
         rows = [json.loads(line) for line in proc.stdout.splitlines()]
         return proc.returncode, {f"{repo}#{r['number']}": (r["state"], r["note"]) for r in rows}
