@@ -401,6 +401,33 @@ def test_s111_7_the_script_reads_decline_recheck_and_revisit_and_exits_1(tmp_pat
     assert [c for c in calls if c.startswith("uvx")] == ["uvx product show --json --local"]
 
 
+def test_s111_7_a_label_run_makes_no_search(tmp_path: Path) -> None:
+    # --label reads only the open issues carrying one (the gate's tier 4): no closed request's line
+    checkout = tmp_path / "checkout"
+    (checkout / "docs").mkdir(parents=True)
+    (checkout / "docs" / "product.md").write_text("# Demo\n", encoding="utf-8")
+    proc, calls = run_script(tmp_path, checkout, "--label", "needs-decision")
+    assert proc.returncode == 1, proc.stderr
+    rows = [(r["number"], r["state"]) for r in map(json.loads, proc.stdout.splitlines())]
+    assert rows == [(7, "REVISIT"), (8, "NEEDS_PR")]
+    assert "search" not in calls
+
+
+def test_s111_7_a_decline_recheck_issue_starts_no_chain() -> None:
+    # it is closed: watch_state.py walks chains from the open issues only
+    path = SCRIPT.parents[2] / "github-ship-watch" / "scripts" / "watch_state.py"
+    spec = importlib.util.spec_from_file_location("ws_decline_chain", path)
+    assert spec is not None and spec.loader is not None
+    ws = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = ws
+    spec.loader.exec_module(ws)
+    lines = [
+        {"number": 7, "state": "NEEDS_PR", "title": "t", "note": ""},
+        {"number": 11, "state": "DECLINE_RECHECK", "title": "t", "note": "N-4 is no longer a non-goal"},
+    ]
+    assert ws.chain_starts("o/r", "\n".join(map(json.dumps, lines))) == ["o/r#7"]
+
+
 def test_without_docs_product_md_the_script_runs_no_search_and_reads_no_direction(tmp_path: Path) -> None:
     # S-111-11's triage_state.py half; intake_state.py's is #1891's
     bare = tmp_path / "bare"

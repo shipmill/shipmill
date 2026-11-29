@@ -396,8 +396,8 @@ most 100 issues:
                    hits N-n" for a non-goal the direction (read as REVISIT reads it) no
                    longer lists, noted "N-n is no longer a non-goal": reopen it and triage it
                    again. With --trusted-only, one opened by anyone else reads nothing (D-16);
-                   a closed issue VETOED reads nothing else. Without docs/product.md, no
-                   search runs
+                   a closed issue VETOED reads nothing else. Without docs/product.md, or
+                   with --label (a read of the open issues carrying one), no search runs
 
 With --json, an open direction issue's line (spec 034: labelled shipmill-direction, the
 marker <!-- shipmill-direction --> as its body's first line, opened by an OWNER, MEMBER, or
@@ -4150,7 +4150,9 @@ def main() -> int:
     steered = Path("docs/product.md").is_file()
     direction = DirectionHistory(owner, name, ahead.graphql) if steered else None
     ids = DirectionIds(product_show()) if steered else None
-    if steered:  # declined_rows' one search, started early (#1469)
+    # a --label run reads only the open issues carrying one, so no closed request's search
+    declines = steered and not args.label
+    if declines:  # declined_rows' one search, started early (#1469)
         ahead.start_graphql(DECLINED_QUERY, {"q": DECLINED_SEARCH.format(repo=args.repo)})
     revisits = Revisits(owner, name, data["tags"], stable_pattern, execute=ahead, direction=direction)
     revisits.start(ahead, data["open"]["nodes"], args.marker, args.postponed_label)
@@ -4280,7 +4282,7 @@ def main() -> int:
             row["teams"] = list(resolve(issue, roles)[1])
         rows.append(row)
     rows += closed_rows(data, args.closed, args.hold_label, args.incident_label, args.bot_login, maintainers)
-    if ids is not None:
+    if ids is not None and declines:
         # Spec 111: a closed issue VETOED reads nothing else, so it gets no second line
         vetoed_closed = {r["number"] for r in rows if r.get("closed")}
         declined = declined_rows(args.repo, args.marker, args.bot_login, ids, args.trusted_only, ahead.graphql)

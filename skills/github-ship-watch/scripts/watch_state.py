@@ -4940,9 +4940,10 @@ def feedback_rows(
     return Feedback(rows, frozenset(untrusted))
 
 
-# triage_state.py's states of an issue that isn't open (SUSPECT_CLOSE, VERIFY_CLOSED), or
-# that no unattended pass reads the links of (UNTRUSTED, D-16): no chain starts from one
-NOT_CHAIN_STARTS = frozenset({"SUSPECT_CLOSE", "VERIFY_CLOSED", "UNTRUSTED"})
+# triage_state.py's states of an issue that isn't open (SUSPECT_CLOSE, VERIFY_CLOSED,
+# DECLINE_RECHECK), or that no unattended pass reads the links of (UNTRUSTED, D-16): no chain
+# starts from one
+NOT_CHAIN_STARTS = frozenset({"SUSPECT_CLOSE", "VERIFY_CLOSED", "DECLINE_RECHECK", "UNTRUSTED"})
 CHAIN_REF = re.compile(r"^(?P<repo>[\w.-]+/[\w.-]+)#[1-9]\d*$")
 NAMED_REF = re.compile(r"(?<![\w.-])[\w.-]+/[\w.-]+#[1-9]\d*\b")  # the item a chains.py error names
 
