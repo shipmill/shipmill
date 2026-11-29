@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.200.0] - 2026-11-29
+
+### Changed
+
+- `shipmill status --summary` says why no tick is recorded, from this host's launchd as `shipmill factory` reads the gate's job: no launchd or no launchd job on this host (the gate may run on another host), the job installed but not loaded, or the job loaded and never ticked, with `factory`'s fix on a line under the gate line; `--json`'s `gate` carries `no_tick_reason` and `no_tick_fix` (spec 091) (#1900)
+
 ## [0.199.0] - 2026-11-29
 
 ### Added
@@ -3463,7 +3469,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.199.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.200.0...HEAD
+[0.200.0]: https://github.com/shipmill/shipmill/compare/v0.199.0...v0.200.0
 [0.199.0]: https://github.com/shipmill/shipmill/compare/v0.198.0...v0.199.0
 [0.198.0]: https://github.com/shipmill/shipmill/compare/v0.197.0...v0.198.0
 [0.197.0]: https://github.com/shipmill/shipmill/compare/v0.196.3...v0.197.0
