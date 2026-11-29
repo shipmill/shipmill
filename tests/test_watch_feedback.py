@@ -430,7 +430,8 @@ def test_s074_8_shipmill_status_lists_both_rows_with_their_fix() -> None:
 @pytest.mark.parametrize("read", [["--no-host"], ["--sweep"], ["--tier", "7"]], ids=["full", "sweep", "tier7"])
 def test_s074_9_no_row_holds_an_issues_title_or_body(propose: Host, read: list[str]) -> None:
     table = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(propose.work), *read]
-    proc = subprocess.run(table, capture_output=True, text=True, env=propose.env, check=False)
+    # in the checkout, which has no docs/product.md: triage_state.py's spec 111 reads stay off
+    proc = subprocess.run(table, capture_output=True, text=True, env=propose.env, check=False, cwd=propose.work)
     assert proc.returncode in (0, 1), proc.stderr
     assert "FEEDBACK_DUE" in proc.stdout and SECRET not in proc.stdout
     as_json = propose.watch(*read)

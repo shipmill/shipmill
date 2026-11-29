@@ -134,7 +134,8 @@ def run_triage(tmp_path: Path, nodes: list[dict[str, Any]], *args: str) -> subpr
     data.write_text(json.dumps({"data": {"repository": first_page(nodes)}}), encoding="utf-8")
     env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
     cmd = [sys.executable, str(TRIAGE), "o/r", "--json", *args]
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
+    # a checkout without docs/product.md: spec 111's reads stay off
+    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
 
 
 def test_s038_13_a_repo_whose_only_open_issue_reads_upstream_exits_0(tmp_path: Path) -> None:

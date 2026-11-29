@@ -177,6 +177,8 @@ with open(os.environ["FAKE_GH_LOG"], "a") as log:
         log.write(("direction" if "defaultBranchRef" in sys.argv[4] else "graphql") + "\\n")
 if sys.argv[1:3] != ["api", "graphql"]:
     print(json.dumps({{"files": [{{"filename": "docs/product.md"}}]}}))
+elif "search(" in sys.argv[4]:  # spec 111's declined requests: none
+    print(json.dumps({{"data": {{"search": {{"nodes": []}}}}}}))
 elif "defaultBranchRef" in sys.argv[4]:
     print(open(os.environ["FAKE_GH_HISTORY"]).read())
 else:

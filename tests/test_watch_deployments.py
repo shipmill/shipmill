@@ -120,7 +120,8 @@ def report(tmp_path: Path, deployments: str) -> tuple[subprocess.CompletedProces
     sh("commit", "-q", "-m", "start")
     sh("push", "-q", "origin", "main")
     cmd = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(work), "--json", "--no-host"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+    # in the checkout, which has no docs/product.md: triage_state.py's spec 111 reads stay off
+    proc = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False, cwd=work)
     return proc, [json.loads(line) for line in log.read_text().splitlines()]
 
 

@@ -108,6 +108,8 @@ elif args[:2] == ["api", "graphql"] and "issues(" in joined:  # intake_state.py 
     print(json.dumps({"data": {"repository": {"hasDiscussionsEnabled": False, "issues": {**page, "nodes": []}}}}))
 elif args[:2] == ["api", "graphql"] and "folder:" in joined:  # the postmortems
     print(json.dumps({"data": {"repository": {"ref": {"oid": "c" * 40}, "folder": None}}}))
+elif args[:2] == ["api", "graphql"] and "search(" in joined:  # triage_state.py's declined requests (spec 111)
+    print(json.dumps({"data": {"search": {"nodes": []}}}))
 elif args[:2] == ["api", "graphql"]:  # chains.py: no item is readable, so the walk is one CHAIN_UNREADABLE row
     sys.stderr.write("gh: no chains here\\n")
     sys.exit(1)
@@ -173,7 +175,10 @@ class Host:
         """One run as shipmill status makes it, and every gh call it made"""
         self.log.write_text("", encoding="utf-8")
         cmd = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(self.work), "--json", "--no-host"]
-        proc = subprocess.run([*cmd, *flags, "--bot-login", BOT], capture_output=True, text=True, env=self.env)
+        # in the checkout, which has no docs/product.md: triage_state.py's spec 111 reads stay off
+        proc = subprocess.run(
+            [*cmd, *flags, "--bot-login", BOT], capture_output=True, text=True, env=self.env, cwd=self.work
+        )
         calls = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
         return proc, calls
 

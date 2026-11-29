@@ -474,7 +474,8 @@ class Product:
             executable(bin_dir / "gh", FAKE_GH.format(python=sys.executable))
         env = {"PATH": os.pathsep.join([str(bin_dir), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
         cmd = self.ws.triage_command(repo, BOT, True, home)
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
+        # its checkout, which has no docs/product.md: spec 111's reads stay off
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=self.checkouts[repo])
         assert proc.returncode in (0, 1), proc.stderr
         rows = [json.loads(line) for line in proc.stdout.splitlines()]
         return proc.returncode, {f"{repo}#{r['number']}": (r["state"], r["note"]) for r in rows}

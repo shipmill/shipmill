@@ -850,6 +850,7 @@ TRIAGE_ACTION = {
     "OFF_MILESTONE",
     STALE_HANDOFF,  # #1313: a person's item whose parent closed, an ISSUES row of its own with its fix
     "AGENT_DRAFT",  # D-67 (#914): this script's AGENT_DRAFT row hands the draft itself, so it is in ISSUES_OPEN
+    "DECLINE_RECHECK",  # spec 111: a closed Won't fix whose non-goal is gone, an issue triage owes (tier 6)
 }
 VETOED = "VETOED"  # triage_state.py's state and this script's row for an unanswered veto (spec 030)
 BASE_RED = "BASE_RED"  # spec 079: the default branch read anything but GREEN by base_red.py

@@ -268,8 +268,14 @@ def test_s061_14_the_script_reads_the_compare_for_a_postponed_issue(tmp_path: Pa
         "FAKE_GH_DATA": str(data),
         "FAKE_GH_LOG": str(log),
     }
+    # a checkout without docs/product.md: spec 111's reads stay off
     proc = subprocess.run(
-        [sys.executable, str(SCRIPT), "o/r", "--json"], capture_output=True, text=True, check=False, env=env
+        [sys.executable, str(SCRIPT), "o/r", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+        cwd=tmp_path,
     )
     assert proc.returncode == 1, proc.stderr
     assert [json.loads(line) for line in proc.stdout.splitlines()] == [

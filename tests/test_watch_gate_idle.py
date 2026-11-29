@@ -55,6 +55,8 @@ elif args[:2] == ["api", "graphql"] and any("open:" in a for a in args):
         "vetoable": {**page, "nodes": []},
     }
     print(json.dumps({"data": {"repository": repository}}))
+elif args[:2] == ["api", "graphql"] and any("search(" in a for a in args):  # triage_state.py's declines (spec 111)
+    print(json.dumps({"data": {"search": {"nodes": []}}}))
 elif args[:2] == ["api", "graphql"] and any("issues(" in a for a in args):  # intake_state.py (spec 074)
     print(json.dumps({"data": {"repository": {"hasDiscussionsEnabled": False, "issues": {**page, "nodes": []}}}}))
 elif args[:1] == ["api"] and "marketplace.json" in " ".join(args):
@@ -118,7 +120,8 @@ class Host:
 
     def watch(self, *flags: str) -> subprocess.CompletedProcess[str]:
         cmd = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(self.work), "--json", *flags]
-        return subprocess.run(cmd, capture_output=True, text=True, env=self.env, check=False)
+        # in the checkout, which has no docs/product.md: triage_state.py's spec 111 reads stay off
+        return subprocess.run(cmd, capture_output=True, text=True, env=self.env, check=False, cwd=self.work)
 
 
 def rows(proc: subprocess.CompletedProcess[str]) -> list[dict[str, object]]:
