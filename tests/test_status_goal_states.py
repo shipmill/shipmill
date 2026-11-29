@@ -103,6 +103,15 @@ def test_s106_25_a_goal_names_its_state_holder_and_what_moves_it(ws: ModuleType,
     assert conditions(found, 45)[0][:2] == ("a goal proposal: waits on your answer", Who.MAINTAINER)
 
 
+def test_s106_25_a_written_goal_held_by_nobody_owes_no_plan() -> None:
+    """#1905: a written goal with no plan due reads holder none, and no agent owes it a plan"""
+    found = facts(Row("GOAL_STATE", REPO, "G-5 GOAL_WRITTEN holder=none", False))
+    bucket, conds = goal_of(found, "G-5")
+    assert (bucket, conds[0][:2]) == ("written", ("written: no plan is due", Who.EVENT))
+    due = facts(Row("GOAL_STATE", REPO, "G-5 GOAL_WRITTEN holder=agent", False))
+    assert goal_of(due, "G-5")[1][0][:2] == ("written: a plan is due", Who.AGENT)
+
+
 def test_s106_25_a_plan_names_its_answer_date_overdue_past_it(ws: ModuleType, ist: ModuleType) -> None:
     found = read(ws, ist)
     assert conditions(found, 61)[0] == (

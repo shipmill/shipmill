@@ -21,6 +21,11 @@ def plan(ist: ModuleType, ident: str, number: int, state: str) -> Any:
     return ist.PlanRow(ident, state, f"Plan for {ident}", "", number, "plan", BOT, "NONE")
 
 
+def due(ist: ModuleType, ident: str, state: str = "PLAN_DUE", note: str = "no-work") -> Any:
+    """A goal's own plan row, PLAN_DUE or PLAN_WAITS, as plan_due reads it"""
+    return ist.PlanRow(ident, state, f"Goal {ident}", note)
+
+
 def proposal(number: int, association: str = "OWNER", author: str = "maintainer") -> dict[str, Any]:
     return {
         "number": number,
@@ -60,6 +65,7 @@ def test_s106_4_each_goal_of_kind_goal_reads_its_state(ist: ModuleType) -> None:
         goal(ist, "G-6"),
     ]
     plans = [plan(ist, "G-2", 20, "PLAN_FILED"), plan(ist, "G-3", 21, "PLAN_OPEN"), plan(ist, "G-6", 22, "PLAN_DONE")]
+    plans.append(due(ist, "G-1"))
     head_row = ist.project_row(head(30, (check(), sub(31))), BOT)
     found = rows(ist, goals, plans, [ist.replace(head_row, parent=22)])
     assert found == {
@@ -72,6 +78,24 @@ def test_s106_4_each_goal_of_kind_goal_reads_its_state(ist: ModuleType) -> None:
     }
     accepted = rows(ist, [goal(ist, "G-2")], [plan(ist, "G-2", 20, "PLAN_ACCEPTED")])
     assert accepted["G-2"][0] == "GOAL_PLANNED"
+
+
+def test_s106_4_a_written_goal_is_the_agents_only_when_a_plan_is_due(ist: ModuleType) -> None:
+    """#1905: the goal row follows the same run's plan rows; no PLAN_DUE, no agent owes a plan"""
+    goals = [goal(ist, "G-1"), goal(ist, "G-2"), goal(ist, "G-3"), goal(ist, "G-4")]
+    plans = [
+        due(ist, "G-1"),
+        due(ist, "G-2", "PLAN_WAITS", "no-work; waits for room"),
+        plan(ist, "G-4", 22, "PLAN_DONE"),
+    ]
+    assert rows(ist, goals, plans) == {
+        "G-1": ("GOAL_WRITTEN", "agent", "a plan is due"),
+        "G-2": ("GOAL_WRITTEN", "agent", "a plan waits: no-work; waits for room"),
+        "G-3": ("GOAL_WRITTEN", None, "no plan is due"),  # served by open work, say: plan_due read no row
+        "G-4": ("GOAL_WRITTEN", None, "no plan is due"),  # its last plan is done
+    }
+    overdue = rows(ist, [goal(ist, "G-3", past=True)])
+    assert overdue["G-3"] == ("GOAL_OVERDUE", "agent", "past 2026-12-31; no plan is due")
 
 
 def test_s106_4_a_measure_and_a_goal_of_no_kind_read_no_row(ist: ModuleType) -> None:
@@ -89,7 +113,7 @@ def test_s106_4_a_trusted_goal_proposal_reads_proposed(ist: ModuleType) -> None:
 
 
 def test_s106_4_json_carries_state_holder_and_by(ist: ModuleType) -> None:
-    (row,) = ist.goal_rows([goal(ist, "G-1")], [], [], [], BOT, set(), set())
+    (row,) = ist.goal_rows([goal(ist, "G-1")], [due(ist, "G-1")], [], [], BOT, set(), set())
     assert ist.goal_json(row) == {
         "kind": "goal-state",
         "goal": "G-1",
@@ -121,7 +145,7 @@ def test_s106_4_the_goals_horizon_is_read_strictly(ist: ModuleType) -> None:
 
 def test_s106_5_a_goal_past_its_horizon_reads_overdue_until_the_bots_review(ist: ModuleType) -> None:
     goals = [goal(ist, "G-1", past=True), goal(ist, "G-2", by="0.7.0", past=None), goal(ist, "G-3", past=False)]
-    found = rows(ist, goals, tagged={"0.7.0"})
+    found = rows(ist, goals, [due(ist, "G-1"), due(ist, "G-2")], tagged={"0.7.0"})
     assert found["G-1"] == ("GOAL_OVERDUE", "agent", "past 2026-12-31; a plan is due")
     assert found["G-2"] == ("GOAL_OVERDUE", "agent", "release 0.7.0 tagged; a plan is due")
     assert found["G-3"][0] == "GOAL_WRITTEN"
