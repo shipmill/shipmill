@@ -3,20 +3,36 @@
 import dataclasses
 import datetime as dt
 import json
+import plistlib
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from shipmill import cli_command
 from shipmill.autonomy import Autonomy, AutonomyPolicy
-from shipmill.cli import main
+from shipmill.cli import _parser, _status, main
 from shipmill.errors import ReleaseError
 from shipmill.gate import LAST_RESULT, RECORD, TICK, LastResult, Launch, Running, TickRecord, save_launch
 from shipmill.gitrepo import Git
 from shipmill.item_status import Condition, Who
+from shipmill.launchd import label
 from shipmill.status import Facts, Issue, Pull, Row
-from shipmill.status_summary import GateState, Holder, Split, linked, own_holder, read_gate_state, resolve, split
+from shipmill.status_summary import (
+    GateState,
+    Holder,
+    NoTick,
+    NoTickReason,
+    Split,
+    linked,
+    own_holder,
+    read_gate_state,
+    read_no_tick,
+    resolve,
+    split,
+)
 from shipmill.walk import Landed
+from tests import test_app
 from tests.test_status_item import NONE, WRITES, Fake
 from tests.test_status_picture import REPO, facts, gate, host, repo_with_release
 
@@ -54,10 +70,16 @@ def configured(root: Path) -> Path:
     return root
 
 
-def run_summary(root: Path, capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, SummaryFake]:
-    fake = SummaryFake()
-    code = main(["--repo", str(root), "status", "--summary", *args], state=fake, login=host)
-    return code, capsys.readouterr().out, fake
+def run_summary(
+    root: Path, capsys: pytest.CaptureFixture[str], *args: str, platform: str = "linux", fake: SummaryFake | None = None
+) -> tuple[int, str, SummaryFake]:
+    """The summary on a host of platform whose home is beside the checkout, so no job of the
+    machine running the tests is read"""
+    found = SummaryFake() if fake is None else fake
+    parsed = _parser().parse_args(["--repo", str(root), "status", "--summary", *args])
+    api, signer = test_app.FakeApi(), test_app.FakeSigner()
+    code = _status(root, parsed, found, api, signer, host, home=root.parent / "home", platform=platform)
+    return code, capsys.readouterr().out, found
 
 
 def test_s091_1_summary_prints_totals_gate_and_the_four_lines_in_order(
@@ -243,6 +265,8 @@ def test_s091_8_json_is_one_object(tmp_path: Path, capsys: pytest.CaptureFixture
         "configured": True,
         "tick": None,
         "tick_error": None,
+        "no_tick_reason": "no_launchd",
+        "no_tick_fix": None,
         "running": None,
         "running_error": None,
         "result": None,
@@ -293,7 +317,8 @@ def test_1855_summary_prints_the_same_lines_on_a_fixed_report(
     assert lines[0] == f"{REPO}: 1 open issue, 1 pull request"
     # the gate line's times are the clock's: no tick, no session, no result, and #8 landed
     assert lines[1].startswith(
-        "  gate             no tick recorded; no session runs; no session has ended with a result yet; last landed #8 "
+        "  gate             no tick recorded (no launchd on this host: the gate may run on another host);"
+        " no session runs; no session has ended with a result yet; last landed #8 "
     )
     assert lines[2:] == [
         "  waits on you     1 issue",
@@ -320,3 +345,91 @@ def test_s091_1_a_gate_without_agents_reads_none(tmp_path: Path, capsys: pytest.
     _, out, _ = run_summary(root, capsys)
     assert out.splitlines()[1] == "  gate             none: no [agents] in .github/shipmill.toml"
     assert gate().agents is not None  # the unit facts' gate is configured
+
+
+class Launchd(SummaryFake):
+    """The summary's reads on a Mac whose `launchctl print` exits code: 0 loaded, else not"""
+
+    def __init__(self, code: int) -> None:
+        super().__init__()
+        self.code = code
+
+    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        if cmd[0] == "launchctl":
+            self.seen.append(cmd)
+            return subprocess.CompletedProcess(cmd, self.code, "state = running\n" if self.code == 0 else "", "")
+        return super().__call__(cmd)
+
+
+def install_job(home: Path) -> Path:
+    plist = home / "Library" / "LaunchAgents" / f"{label(REPO)}.plist"
+    plist.parent.mkdir(parents=True)
+    plist.write_bytes(plistlib.dumps({"Label": label(REPO), "ProgramArguments": ["shipmill", "gate"]}))
+    return plist
+
+
+def test_s091_10_no_tick_names_what_the_hosts_launchd_shows(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    off_mac = read_no_tick(REPO, home, "linux", Launchd(0), 501, "shipmill")
+    assert off_mac == NoTick(NoTickReason.NO_LAUNCHD, None)
+    assert read_no_tick(REPO, home, "darwin", Launchd(0), 501, "shipmill") == NoTick(
+        NoTickReason.NO_JOB, f"shipmill launchd {REPO}"
+    )
+    plist = install_job(home)
+    assert read_no_tick(REPO, home, "darwin", Launchd(113), 501, "shipmill") == NoTick(
+        NoTickReason.NOT_LOADED, f"launchctl bootstrap gui/501 {plist}"
+    )
+    loaded = Launchd(0)
+    assert read_no_tick(REPO, home, "darwin", loaded, 501, "shipmill") == NoTick(
+        NoTickReason.NEVER_TICKED, "shipmill factory"
+    )
+    assert loaded.seen == [["launchctl", "print", f"gui/501/{label(REPO)}"]]
+    shown = {
+        NoTickReason.NO_LAUNCHD: "no launchd on this host: the gate may run on another host",
+        NoTickReason.NO_JOB: "no launchd job on this host: the gate may run on another host",
+        NoTickReason.NOT_LOADED: "launchd job installed but not loaded",
+        NoTickReason.NEVER_TICKED: "launchd job loaded, never ticked",
+    }
+    state = tmp_path / "state"
+    state.mkdir()
+    for reason, words in shown.items():
+        found = read_gate_state(state, True, None, lambda r=reason: NoTick(r, None))  # type: ignore[misc]
+        assert found.text(NOW).startswith(f"no tick recorded ({words}); no session runs;")
+
+
+def test_s091_11_the_summary_prints_the_fix_and_json_carries_the_reason(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = configured(repo_with_release(tmp_path / "repo"))
+    code, out, _ = run_summary(root, capsys, platform="darwin", fake=Launchd(0))
+    lines = out.splitlines()
+    assert code == 0
+    assert lines[1].startswith("  gate             no tick recorded (no launchd job on this host: the gate may run")
+    assert lines[2] == f"                   fix: {cli_command()} launchd {REPO}"
+    assert lines[3:] == [
+        "  waits on you     1 issue",
+        "  agent takes it   1 pull request",
+        "  needs attention  none",
+        "  waits on nobody  none",
+    ]
+    install_job(root.parent / "home")
+    _, out, _ = run_summary(root, capsys, "--json", platform="darwin", fake=Launchd(0))
+    gate_record = json.loads(out)["gate"]
+    assert (gate_record["no_tick_reason"], gate_record["no_tick_fix"]) == ("never_ticked", f"{cli_command()} factory")
+
+
+def test_s091_12_a_recorded_tick_reads_no_launchd_job(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = configured(repo_with_release(tmp_path / "repo"))
+    install_job(root.parent / "home")
+    state = Git(root).root / ".git" / "shipmill"
+    state.mkdir()
+    write_tick(state, "QUIET")
+    code, out, fake = run_summary(root, capsys, "--json", platform="darwin", fake=Launchd(113))
+    assert code == 0 and not any(c[0] == "launchctl" for c in fake.seen)
+    gate_record = json.loads(out)["gate"]
+    assert (gate_record["no_tick_reason"], gate_record["no_tick_fix"]) == (None, None)
+    (state / TICK).write_text("{", encoding="utf-8")
+    _, out, fake = run_summary(root, capsys, platform="darwin", fake=Launchd(113))
+    assert out.splitlines()[1].startswith(f"  gate             unread {TICK}: ")
+    assert not any(c[0] == "launchctl" for c in fake.seen)
+    assert GateState(True).fix is None

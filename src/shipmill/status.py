@@ -839,6 +839,22 @@ def _plist_path(repo: str, home: Path) -> Path:
     return home / "Library" / "LaunchAgents" / f"{label(repo)}.plist"
 
 
+def job_plist(repo: str, home: Path) -> Path:
+    """The gate's launchd job file for the repo, where `shipmill launchd` writes it"""
+    return _plist_path(repo, home)
+
+
+def launchctl_printed(repo: str, uid: int, run: StateRunner) -> str | None:
+    """`launchctl print` of the repo's gate job: its output, or None when the job isn't loaded"""
+    proc = run(["launchctl", "print", f"gui/{uid}/{label(repo)}"])
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def load_fix(uid: int, plist: Path) -> str:
+    """The command that loads an installed gate job"""
+    return f"launchctl bootstrap gui/{uid} {shlex.quote(str(plist))}"
+
+
 def _plist(path: Path) -> dict[str, object]:
     with path.open("rb") as handle:
         plist = plistlib.load(handle)
@@ -916,8 +932,7 @@ def read_gate(
             key = _job_key(plist)
             found_args = plist.get("ProgramArguments")
             job_args = [str(a) for a in found_args] if isinstance(found_args, list) else None
-            proc = run(["launchctl", "print", f"gui/{uid}/{label(repo)}"])
-            printed = proc.stdout if proc.returncode == 0 else None
+            printed = launchctl_printed(repo, uid, run)
             log_path = plist.get("StandardOutPath")
             log = Path(log_path) if isinstance(log_path, str) else None
             files = JobFiles(plist_path, log, uid)
@@ -1234,7 +1249,7 @@ def offline_shown(job: Job, now: dt.datetime) -> str:
 
 def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobProblem]:
     if not job.loaded:
-        load = f"launchctl bootstrap gui/{job.files.uid} {shlex.quote(str(job.files.plist))}"
+        load = load_fix(job.files.uid, job.files.plist)
         return [JobProblem(Verdict.STUCK, "the gate's launchd job is installed but not loaded", "not loaded", load)]
     found = []
     record = current_tick(gate.tick, job)

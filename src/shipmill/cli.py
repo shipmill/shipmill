@@ -4493,16 +4493,22 @@ def _status_summary(
 ) -> int:
     """Spec 091: the summary of the checkout's repo, as text or one JSON object: the open items'
     readings, the default branch's last landed pull request beside them, then the gate's state
-    files, each failing on its own part (D-55). None of the host's other checks is read: they
-    are shipmill factory's, and watch_state.py reads only the sections the open items' rows
-    come from (#1855): its lines are those items' placings and the gate's state files"""
+    files, each failing on its own part (D-55). Without a tick, the gate's launchd job says
+    why (S-091-10); none of the host's other checks is read: they are shipmill factory's, and
+    watch_state.py reads only the sections the open items' rows come from (#1855): its lines
+    are those items' placings and the gate's state files"""
     with ThreadPoolExecutor(max_workers=1) as side:
         landed = side.submit(status_summary.read_landed, slug, run)
         read = _read_open(
             top, slug, run, resolved, autonomy, environments, home, platform, when, bot_login, open_items=True
         )
         found = status_summary.split(read.facts, read.detail, read.window)
-        state = status_summary.read_gate_state(state_dir(Git(top)), read.facts.gate.agents is not None, landed.result())
+
+        def no_tick() -> status_summary.NoTick:  # S-091-10: read only when no tick is recorded
+            return status_summary.read_no_tick(slug, home, platform, run, os.getuid(), cli_command())
+
+        configured = read.facts.gate.agents is not None
+        state = status_summary.read_gate_state(state_dir(Git(top)), configured, landed.result(), no_tick)
     summary = status_summary.summarize(read.facts, state, found)
     sys.stdout.write(json.dumps(summary.record()) + "\n" if as_json else summary.text(when))
     return 0
