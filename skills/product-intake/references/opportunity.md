@@ -90,14 +90,14 @@ The first line is the held marker and nothing else. It starts with no `Triage:` 
 
 ## The direction recheck
 
-The direction no longer lists an id an opportunity was accepted or declined on (spec 111, SKILL.md's GOAL_GONE and DECLINE_RECHECK). Ask once, on the opportunity, through github-issue-triage's [needs-decision protocol](../../github-issue-triage/references/needs-decision.md) with the `needs-decision` label, its zone `scope` on the zone line under the marker, posted through `shipmill gh`; change nothing else on it, and never reopen a declined one (D-10). `{sha7}` is the commit on the default branch that removed or dropped the id (`git log -- docs/product.md docs/product/`). The `<!-- shipmill:direction-recheck {id} -->` line stays on a line of its own: `intake_state.py` reads the question by it, from the `--bot-login` only, and on a declined opportunity only after its close. For a goal, on an ACCEPTED or ACCEPTED_INTO opportunity:
+The direction no longer lists an id an opportunity was accepted or declined on (spec 111, SKILL.md's GOAL_GONE and DECLINE_RECHECK). Ask once, on the opportunity, through github-issue-triage's [needs-decision protocol](../../github-issue-triage/references/needs-decision.md) with the `needs-decision` label, its zone `scope` on the zone line under the marker, above the recheck line, posted through `shipmill gh`; change nothing else on it, and never reopen a declined one (D-10). `{sha7}` is the commit on the default branch that removed or dropped the id (`git log -- docs/product.md docs/product/`). The `<!-- shipmill:direction-recheck {id} -->` line stays on a line of its own: `intake_state.py` reads the question by it, from the `--bot-login` only, and on a declined opportunity only after its close. For a goal, on an ACCEPTED or ACCEPTED_INTO opportunity:
 
 ```markdown
 <!-- shipmill:needs-decision -->
 <!-- shipmill:direction-recheck {G-n} -->
 @{login} Decision needed: you accepted this opportunity for {G-n}, which the direction {no longer lists | records as dropped} since {sha7}; does it stay, under a goal the direction lists?
 
-1. Keep it under {G-m}, "{the goal's words}" (recommended): {why the outcome reaches that goal}; reply `accept {G-m}` and it goes on to {G-m}'s plan
+1. Keep it under {G-m}, "{the goal's words}" (recommended): {why the outcome reaches that goal}; reply `accept {G-m}` and shipmill rewrites its `Serves:` line to {G-m}
 2. Decline it: close it yourself as not planned with the reason, and its requests are never proposed again
 
 Reply here with a number or your own answer; shipmill takes this up on the tick after your reply.
@@ -116,4 +116,4 @@ When no listed goal fits, the option to decline it comes first with the `(recomm
 Reply here with a number or your own answer; shipmill takes this up on the tick after your reply. Only you reopen it: shipmill never does (D-10).
 ```
 
-Recommend keeping it declined first when the recorded reason gave more than the non-goal. The same question is in github-issue-triage's [comments.md](../../github-issue-triage/references/comments.md), The direction recheck, word for word.
+Recommend keeping it declined first when the recorded reason gave more than the non-goal. Taking up `accept {G-m}`, rewrite the body's `Serves:` line to name {G-m}: `intake_state.py` reads an accept naming a goal only on an opportunity labelled accepted from 2026-11-27 on (spec 106), and the line is what it reads on every other one. The same question is in github-issue-triage's [comments.md](../../github-issue-triage/references/comments.md), The direction recheck, word for word.

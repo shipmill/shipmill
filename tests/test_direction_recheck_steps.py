@@ -178,7 +178,11 @@ def test_s111_14_both_skills_give_the_same_two_questions() -> None:
     assert len(questions(COMMENTS)) == 2
     for path in (COMMENTS, OPPORTUNITY):
         prose = " ".join(section(path).split())
-        assert "its zone `scope` on the zone line under the marker" in prose and "`{sha7}` is the commit" in prose
+        assert "its zone `scope` on the zone line under the marker, above the recheck line" in prose
+        assert "`{sha7}` is the commit" in prose
+        # the accept is taken up in the body: intake reads `accept G-m` only on an accept from spec 106 on
+        assert "reply `accept {G-m}` and shipmill rewrites its `Serves:` line to {G-m}" in prose
+        assert "Taking up `accept {G-m}`, rewrite the body's `Serves:` line to name {G-m}" in prose
 
 
 @pytest.mark.parametrize(("index", "ident"), [(0, "{G-n}"), (1, "{N-n}")])
@@ -210,3 +214,6 @@ def test_s111_14_the_posted_question_settles_goal_gone_and_decline_recheck(ist: 
     decline = declined(12, 2, REASON, by_app(posted[1]))
     found = recheck(ist, [issue(2)], [accepted, decline])
     assert found == {11: ("ACCEPTED", "asked about G-9"), 12: ("DECLINED", REASON)}
+    # the answer taken up: `Serves:` rewritten to a listed goal reads ACCEPTED, no GOAL_GONE again
+    rewritten = serving(11, "Serves: G-1.", 1, labels=("planned",))
+    assert recheck(ist, [issue(1)], [rewritten])[11][0] == "ACCEPTED"
