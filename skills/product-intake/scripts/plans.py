@@ -120,6 +120,9 @@ GOAL_FORM = "`<outcome>. Check: <check>. By: <YYYY-MM-DD or X.Y.Z>`"
 MEASURE_FORM = "`Held: <statement>. Threshold: <threshold>. Source: <source>`"
 HORIZON_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 HORIZON_RELEASE = re.compile(r"^v?(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$")
+# Where a goal's end starts (spec 106): the first `. Met: ` or `. Dropped: ` right after
+# `. By: <horizon>`, as src/shipmill/product.py reads it, so a dropped reason may hold any text
+GOAL_END_AT = re.compile(r"\. By: (?:[0-9]{4}-[0-9]{2}-[0-9]{2}|v?[0-9]+\.[0-9]+\.[0-9]+)(?=\. (?:Met|Dropped): )")
 HORIZON_FORM = "a date, `YYYY-MM-DD`, or a release, `X.Y.Z` with an optional `v`, with nothing after it"
 DIRECTION_MEASURE = re.compile(r"^  measure: \S.*$")
 DIRECTION_SERVES = re.compile(r"^  serves: \S.*$")
@@ -185,7 +188,11 @@ def goal_kind(text: str) -> str | None:
     the first `. Check: ` and the last `. By: `; `measure` for `Held: <statement>. Threshold:
     <threshold>. Source: <source>`, split at the first `. Threshold: ` and the last `. Source: `;
     None for a text with neither form's labels. A malformed one is refused (ValueError) with
-    the rule"""
+    the rule. A goal's end sentence right after its horizon, `. Met: <date>` or `. Dropped:
+    <date>: <reason>` (spec 106), is cut first; its own form is `shipmill product check`'s"""
+    ended = GOAL_END_AT.search(text)
+    if ended is not None:
+        text = text[: ended.end()]
     goal = LABEL_CHECK in text or LABEL_BY in text
     measure = text.startswith(LABEL_HELD) or LABEL_THRESHOLD in text or LABEL_SOURCE in text
     if goal and measure:
