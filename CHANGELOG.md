@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.198.0] - 2026-11-29
+
+### Added
+
+- A verdict the direction no longer supports comes back to triage: in a checkout with `docs/product.md`, `triage_state.py` reads an open issue REVISIT where it would read NEEDS_PR, UNBLOCKED, TRIAGED, or POSTPONED when its newest trusted triage comment serves a goal `shipmill product show --json --local` no longer lists (`serves G-n, which the direction no longer lists`) or records as dropped, or is a won't fix hitting a non-goal it no longer lists (`hits N-n, which the direction no longer lists`), and reads a closed, not planned issue declined on such a non-goal as DECLINE_RECHECK, `N-n is no longer a non-goal`, an action found with one search per run; product intake's own plan and opportunity verdicts aren't read this way, and a checkout without the direction reads as before (spec 111) (#1890)
+
 ## [0.197.0] - 2026-11-28
 
 ### Added
@@ -3450,7 +3456,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.197.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.198.0...HEAD
+[0.198.0]: https://github.com/shipmill/shipmill/compare/v0.197.0...v0.198.0
 [0.197.0]: https://github.com/shipmill/shipmill/compare/v0.196.3...v0.197.0
 [0.196.3]: https://github.com/shipmill/shipmill/compare/v0.196.2...v0.196.3
 [0.196.2]: https://github.com/shipmill/shipmill/compare/v0.196.1...v0.196.2
