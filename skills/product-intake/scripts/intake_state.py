@@ -48,6 +48,22 @@ For each opportunity:
   MERGED            closed as a duplicate of another opportunity; it groups nothing, so its
                     members read NEW_FEEDBACK until the surviving opportunity lists them
 
+When the current directory has docs/product.md (spec 111), the direction is read as --plans
+reads it below, once a run and only when an opportunity names an id, and two action states
+read over an opportunity's own (a product home's `<owner/home> G-n` or `N-n` is not read):
+  GOAL_GONE         OPPORTUNITY_OPEN, ACCEPTED, or ACCEPTED_INTO, and its body's `Serves:`
+                    names a goal the direction no longer lists, noted `serves G-n, which the
+                    direction no longer lists`, or records as dropped, noted `serves G-n,
+                    which the direction records as dropped`. Once a comment by the
+                    --bot-login has the line <!-- shipmill:direction-recheck G-n --> (anyone
+                    else's is none), it reads its own state, noted `asked about G-n`
+  DECLINE_RECHECK   DECLINED, and its reason names a non-goal N-n the direction no longer
+                    lists, noted `declined on N-n, which the direction no longer lists`; it
+                    reads DECLINED again once a comment by the --bot-login after the close
+                    has the line <!-- shipmill:direction-recheck N-n -->. Its members still
+                    read as declined
+Without docs/product.md neither is read, and nothing more runs.
+
 For feedback and members:
   NEW_FEEDBACK      feedback that no opportunity lists (a MERGED one aside)
   OVERLAP           listed by more than one opportunity that is open or declined
@@ -112,8 +128,9 @@ GOAL_OVERDUE, an action, for a written or planned goal past its date or with its
 tagged, until the --bot-login's goal-review issue names that goal and horizon. With --json each
 has kind "goal-state", goal, number, state, holder, and by.
 
-With --json, each NEW_FEEDBACK and ACCEPTED line, and each ACCEPTED_INTO, GOAL_PROPOSAL_DUE,
-GOAL_PROPOSED, and NEEDS_GOAL line (spec 106), also has (spec 074): author, the opener's
+With --json, each NEW_FEEDBACK and ACCEPTED line, each ACCEPTED_INTO, GOAL_PROPOSAL_DUE,
+GOAL_PROPOSED, and NEEDS_GOAL line (spec 106), and each GOAL_GONE and DECLINE_RECHECK line
+(spec 111), also has (spec 074): author, the opener's
 login (a Bot's ending [bot], as --bot-login spells it) or null when GitHub returns none;
 association, the opener's author association, null for a discussion; and handed, the
 createdAt of the issue's newest trusted triage comment, as feedback reads it, when its
@@ -121,7 +138,7 @@ verdict is opportunity (triage's hand-off), else null, and null for an ACCEPTED
 opportunity. The text output has none of them.
 
 With --plans (spec 028), the goals of the direction come next, read with
-`uvx shipmill==<version> product show --section goals --json --local` in the current
+`uvx shipmill==<version> product show --json --local` (one read a run, spec 111's too) in the current
 directory (--local: the repo's own goals, never a component's product home's, spec 071)
 (the version in the plugin's .claude-plugin/plugin.json, spec 031, run once more with
 `--refresh-package shipmill` when uv finds no such version, #597; --tool runs `uvx --from
@@ -252,7 +269,7 @@ condition as written, "met_at": ISO 8601 UTC, the date's 00:00, the item's close
 tag's time, null while not met} (spec 098); no other row has it.
 
 Exit 0 when nothing needs action, 1 when any row is NEW_FEEDBACK, ACCEPTED, NO_REASON,
-OVERLAP, PLAN_DUE, PLAN_ANSWERED, PLAN_ACCEPTED, PLAN_DONE, PLAN_HOLD_MET, or PLAN_MALFORMED
+OVERLAP, GOAL_GONE, DECLINE_RECHECK, PLAN_DUE, PLAN_ANSWERED, PLAN_ACCEPTED, PLAN_DONE, PLAN_HOLD_MET, or PLAN_MALFORMED
 (PLAN_HELD and HELD are no action), 2 on bad input (an
 issue with more than 100 labels, a malformed config or goals, an existing item naming no
 issue) or a gh failure. Needs the gh CLI, authenticated, and with --plans uvx and git.
@@ -317,6 +334,16 @@ ACTION = {"NEW_FEEDBACK", "ACCEPTED", "NO_REASON", "OVERLAP"}  # HELD is no acti
 # spec 106: an accepted opportunity's goal; GOAL_PROPOSAL_DUE is an action, ACCEPTED_INTO (its
 # goal's plan takes it), GOAL_PROPOSED, and NEEDS_GOAL (the maintainer's answer) are none
 ACTION |= {"GOAL_PROPOSAL_DUE"}
+# spec 111: an opportunity naming an id the direction no longer lists, read only when the current
+# directory has docs/product.md; both are actions until the --bot-login's recheck marker settles them
+GOAL_GONE = "GOAL_GONE"
+DECLINE_RECHECK = "DECLINE_RECHECK"
+ACTION |= {GOAL_GONE, DECLINE_RECHECK}
+DIRECTION_FILE = Path("docs/product.md")
+GOAL_GONE_FROM = ("OPPORTUNITY_OPEN", "ACCEPTED", "ACCEPTED_INTO")  # a HANDED_OFF one is triage's
+RECHECKED = re.compile(r"^<!-- shipmill:direction-recheck ([GN]-[1-9][0-9]*) -->$")
+# a non-goal id a decline reason names; one after a product home, `<owner/home> N-n`, is the home's (spec 071)
+REASON_NON_GOAL = re.compile(r"(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)[ \t]+)?(?<![\w-])(N-[1-9][0-9]*)(?![\w-])")
 HELD_MARKER = "<!-- shipmill:intake-held -->"  # spec 101: the first line of intake's held comment
 PROPOSE = re.compile(r"^propose\.?$", re.IGNORECASE)  # spec 101: the maintainer asks for a held outcome by name
 ORDER = (
@@ -1216,26 +1243,41 @@ def run_uvx(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, capture_output=True, text=True, check=False)
 
 
-def uvx_goals(
+def uvx_direction(
     tool: str | None, execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = run_uvx
-) -> GoalsReader:
-    """The default goals reader: the direction of the checkout in the current directory, with
-    --local: parse_goals reads only its own goals, so a component never reads its product
-    home's here, and a home it can't read doesn't stop it (spec 071, #1417). A pinned shipmill
-    uv finds no version of runs once more with its index refreshed, as watch_state.py's
-    pinned does (#597)"""
+) -> Callable[[], str]:
+    """The direction of the checkout in the current directory, `shipmill product show --json
+    --local`'s output, run the first time it is called and never again in the run: --plans and
+    --goals read its goals, and spec 111's recheck its goals and non-goals, from the one read.
+    --local, so a component never reads its product home's here, and a home it can't read doesn't
+    stop it (spec 071, #1417). A pinned shipmill uv finds no version of runs once more with its
+    index refreshed, as watch_state.py's pinned does (#597); no uvx or a failed run exits 2"""
+    cache: list[str] = []
 
-    def read() -> list[Goal]:
-        cmd = [*shipmill_command(tool), "product", "show", "--section", "goals", "--json", "--local"]
-        try:
-            proc: subprocess.CompletedProcess[str] = watch_module().pinned(cmd, execute)
-        except FileNotFoundError:
-            fail("uvx is not on PATH: --plans reads the goals with `shipmill product show`")
-        if proc.returncode != 0:
-            fail(f"shipmill product show failed with exit {proc.returncode}: {proc.stderr.strip()}")
-        return parse_goals(proc.stdout)
+    def read() -> str:
+        if not cache:
+            cmd = [*shipmill_command(tool), "product", "show", "--json", "--local"]
+            try:
+                proc: subprocess.CompletedProcess[str] = watch_module().pinned(cmd, execute)
+            except FileNotFoundError:
+                fail("uvx is not on PATH: intake reads the direction with `shipmill product show`")
+            if proc.returncode != 0:
+                fail(f"shipmill product show failed with exit {proc.returncode}: {proc.stderr.strip()}")
+            cache.append(proc.stdout)
+        return cache[0]
 
     return read
+
+
+def uvx_goals(
+    tool: str | None,
+    execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = run_uvx,
+    direction: Callable[[], str] | None = None,
+) -> GoalsReader:
+    """The default goals reader: parse_goals on ``direction`` (uvx_direction's read, by default
+    a new one), so it reads only the checkout's own goals"""
+    read = direction or uvx_direction(tool, execute)
+    return lambda: parse_goals(read())
 
 
 def triage_room(repo: str, bot_login: str | None, script: Path = TRIAGE_STATE) -> RoomReader:
@@ -3688,6 +3730,119 @@ def opportunity_goals(
     return rows
 
 
+def parse_non_goals(text: str) -> frozenset[str]:
+    """`shipmill product show --json`'s non-goal ids, strictly (spec 111)"""
+    try:
+        record = json.loads(text)
+    except json.JSONDecodeError as exc:
+        fail(f"shipmill product show printed no JSON: {exc}")
+    listed = record.get("non_goals") if isinstance(record, dict) else None
+    if not isinstance(listed, list):
+        fail("shipmill product show --json printed no `non_goals` list")
+    found: set[str] = set()
+    for entry in listed:
+        ident = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(ident, str) or re.fullmatch(r"N-[1-9][0-9]*", ident) is None:
+            fail(f"shipmill product show --json listed a non-goal without an N-n id: {entry!r}")
+        found.add(ident)
+    return frozenset(found)
+
+
+class DirectionIds:
+    """The direction's goals, each with its state, and its non-goal ids (spec 111), parsed from
+    ``read`` (uvx_direction's) the first time an opportunity names an id, and never again"""
+
+    def __init__(self, read: Callable[[], str]) -> None:
+        self.read = read
+        self.found: tuple[dict[str, str | None], frozenset[str]] | None = None
+
+    def ids(self) -> tuple[dict[str, str | None], frozenset[str]]:
+        if self.found is None:
+            text = self.read()
+            self.found = {g.id: g.state for g in parse_goals(text)}, parse_non_goals(text)
+        return self.found
+
+    def goal_gone(self, goal: str) -> str | None:
+        """Why an opportunity serving ``goal`` reads GOAL_GONE; None while it is listed, met included"""
+        goals = self.ids()[0]
+        if goal not in goals:
+            return f"serves {goal}, which the direction no longer lists"
+        if goals[goal] == "dropped":
+            return f"serves {goal}, which the direction records as dropped"
+        return None
+
+    def non_goal_gone(self, non_goal: str) -> bool:
+        return non_goal not in self.ids()[1]
+
+
+def served_goals(body: str) -> list[str]:
+    """The goal ids the body's `Serves:` lines name, in order, each once; a product home's
+    `<owner/home> G-n` is none"""
+    found: list[str] = []
+    for m in SERVES.finditer(body):
+        found += [g for g in GOAL_ID.findall(m.group(1)) if g not in found]
+    return found
+
+
+def reason_non_goals(reason: str) -> list[str]:
+    """The non-goal ids a decline reason names, in order, each once; a product home's
+    `<owner/home> N-n` is none"""
+    found: list[str] = []
+    for m in REASON_NON_GOAL.finditer(reason):
+        if m.group(1) is None and m.group(2) not in found:
+            found.append(m.group(2))
+    return found
+
+
+def direction_asked(issue: dict[str, Any], bot_login: str | None, after: dt.datetime | None = None) -> set[str]:
+    """The ids the --bot-login's comments (newer than ``after``, when given) carry a recheck
+    marker line for, `<!-- shipmill:direction-recheck <id> -->` on a line of its own (spec 111);
+    anyone else's marker is none (S-111-10)"""
+    if bot_login is None:
+        return set()
+    found: set[str] = set()
+    for comment in (issue.get("comments") or {}).get("nodes") or []:
+        if PLANS.login(comment.get("author")).lower() != bot_login.lower():
+            continue
+        if after is not None and timestamp(comment["createdAt"]) <= after:
+            continue
+        for line in (comment.get("body") or "").splitlines():
+            marked = RECHECKED.fullmatch(line.strip())
+            if marked is not None:
+                found.add(marked.group(1))
+    return found
+
+
+def direction_recheck(found: list[Item], intake: Intake, direction: DirectionIds, bot_login: str | None) -> list[Item]:
+    """Spec 111 over the opportunity rows: GOAL_GONE for an OPPORTUNITY_OPEN, ACCEPTED, or
+    ACCEPTED_INTO opportunity whose body's `Serves:` names a goal the direction no longer lists or
+    records as dropped, until the --bot-login asked about it (its own state then, noted `asked
+    about G-n`); DECLINE_RECHECK for a DECLINED one whose reason names a non-goal the direction no
+    longer lists, until a --bot-login comment after the close asked about it (DECLINED then, as
+    before). Every other row as given; the direction is read only when a row names an id"""
+    issues = {int(i["number"]): i for i in intake.opportunity_issues}
+    rows: list[Item] = []
+    for item in found:
+        issue = issues.get(item.number) if item.kind == "opportunity" else None
+        if issue is not None and item.state in GOAL_GONE_FROM:
+            gone = [(g, n) for g in served_goals(issue.get("body") or "") for n in [direction.goal_gone(g)] if n]
+            asked = direction_asked(issue, bot_login) if gone else set()
+            due = [(g, n) for g, n in gone if g not in asked]
+            if due:
+                item = replace(item, state=GOAL_GONE, note=due[0][1])
+            elif gone:
+                item = replace(item, note=f"asked about {gone[0][0]}")
+        elif issue is not None and item.state == "DECLINED":
+            ids = [n for n in reason_non_goals(item.note) if direction.non_goal_gone(n)]
+            asked = direction_asked(issue, bot_login, timestamp(issue["closedAt"])) if ids else set()
+            due = [n for n in ids if n not in asked]
+            if due:
+                note = f"declined on {due[0]}, which the direction no longer lists"
+                item = replace(item, state=DECLINE_RECHECK, note=note)
+        rows.append(item)
+    return rows
+
+
 def show(row: Item) -> str:
     detail = []
     if row.kind == "opportunity":
@@ -3702,6 +3857,7 @@ def show(row: Item) -> str:
 # the lines the watch places (spec 074), and the accepted opportunities that name their goal,
 # whose opener the watch's trust reads before a session starts for one (spec 106, D-16)
 PLACED = {"NEW_FEEDBACK", "ACCEPTED", "ACCEPTED_INTO", "GOAL_PROPOSAL_DUE", "GOAL_PROPOSED", "NEEDS_GOAL"}
+PLACED |= {GOAL_GONE, DECLINE_RECHECK}  # spec 111: the watch's trust reads their opener too (D-16)
 
 
 def json_row(row: Item) -> dict[str, Any]:
@@ -3856,8 +4012,9 @@ def main() -> int:
     direction: list[Goal] = []
     checked: set[str] = set()  # spec 106: goals whose finished plan's check holds
     readings: list[tuple[Goal, GoalReport]] = []  # spec 110: each goal's reading in spec 027's report
+    read_direction = uvx_direction(args.tool)  # read at most once a run, and only when asked for
     if args.plans or args.goals:  # the goals are read once; --goals reads the plans to place each goal
-        direction = uvx_goals(args.tool)()
+        direction = uvx_goals(args.tool, direction=read_direction)()
         # spec 106: an accepted opportunity names its goal, and its goal's plan takes it
         reads = accepted_reads(args.repo, args.accepted_label, gh_graphql) if direction else {}
         found = opportunity_goals(found, intake, direction, reads, args.marker, args.bot_login, maintainers)
@@ -3912,6 +4069,8 @@ def main() -> int:
         goal_states = goal_rows(
             direction, planned, heads, intake.open_issues, args.bot_login, tagged, reviews, frozenset(checked)
         )
+    if DIRECTION_FILE.is_file():  # spec 111: without the direction nothing more is read (S-111-11)
+        found = direction_recheck(found, intake, DirectionIds(read_direction), args.bot_login)
     planned = planned if args.plans else []
     heads = heads if args.projects else []
     shown = Shown(autonomy, outcomes, projects, overdue, found, planned, heads, goal_states, readings)

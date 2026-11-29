@@ -781,8 +781,9 @@ PROJECT_STATES = frozenset(
     }
 )
 PROJECT_HOLDERS = frozenset({"start", "agents", "maintainer", "checker", "agent"})  # or null, a closed head's
-# GOAL_PROPOSAL_DUE opens the goal proposal, NEEDS_GOAL's session asks once which goal it serves
-OPPORTUNITY_ACTION = ("GOAL_PROPOSAL_DUE", "NEEDS_GOAL")
+# GOAL_PROPOSAL_DUE opens the goal proposal, NEEDS_GOAL's session asks once which goal it serves;
+# spec 111's GOAL_GONE and DECLINE_RECHECK name an id the direction no longer lists
+OPPORTUNITY_ACTION = ("GOAL_PROPOSAL_DUE", "NEEDS_GOAL", "GOAL_GONE", "DECLINE_RECHECK")
 OPPORTUNITY_GOAL_STATES = frozenset({*OPPORTUNITY_ACTION, "ACCEPTED_INTO", "GOAL_PROPOSED"})
 # every state the PLANS row lists, in its order
 PLANS_ACTION = (*PLAN_ACTION, *GOAL_ACTION, *OPPORTUNITY_ACTION, *PROJECT_ACTION)

@@ -498,9 +498,7 @@ def test_plans_read_the_components_own_goals_so_an_unreadable_home_never_stops_t
         run=Fake(),
     )
     assert [(r.goal, r.state, r.note) for r in found] == [("G-1", "PLAN_DUE", "no-work")]
-    assert ran == [
-        ["uvx", "--from", "shipmill==1.2.3", "shipmill", "product", "show", "--section", "goals", "--json", "--local"]
-    ]
+    assert ran == [["uvx", "--from", "shipmill==1.2.3", "shipmill", "product", "show", "--json", "--local"]]
 
 
 @pytest.mark.parametrize(
