@@ -495,6 +495,15 @@ def test_s105_9_check_reads_each_goals_kind_from_the_direction(plans: ModuleType
     assert plans.goal_ids(kinded) == frozenset({"G-3", "G-4", "G-5", "G-6", "G-7"})
 
 
+def test_s106_1_a_met_or_dropped_goal_reads_as_kind_goal(plans: ModuleType) -> None:
+    goal = "Ship it. Check: it ships. By: 2026-12-31"
+    assert plans.goal_kind(f"{goal}. Met: 2026-11-29") == "goal"
+    assert plans.goal_kind(f"{goal}. Dropped: 2026-11-29: moot. By: 2027-01-01, Threshold: x") == "goal"
+    assert plans.goal_kind("A release. Check: it is out. By: v0.7.0. Met: 2026-11-29") == "goal"
+    with pytest.raises(ValueError, match="a horizon is"):
+        plans.goal_kind(f"{goal}. Shipped: 2026-11-29")
+
+
 def test_s105_9_check_reads_this_repositorys_direction(plans: ModuleType) -> None:
     kinds = plans.goal_kinds(SCRIPT.parents[3])
     assert kinds["G-1"] == "measure" and kinds["G-3"] == "goal"
