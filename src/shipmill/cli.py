@@ -46,6 +46,9 @@
   queue           read-only: who holds each open issue and pull request, why, and what clears
                   it, from one read of the repo's facts; --json for one object with a record
                   per item, --fleet for every gate job on this host, one repo at a time (spec 094)
+  history         read-only: what the gate did, one line per tick from its journal, with the
+                  end of each session it launched; --since today|<N>h|<N>d|DATE|TIME (default
+                  today), --json for one object, --fleet for every gate job on this host (spec 113)
   factory         read-only: this host's machinery for the repo, one line per check (gate,
                   sessions, github app, shipmill, checkout, worktrees), each run on its own;
                   --json for one JSON object (spec 044)
@@ -201,6 +204,7 @@ from shipmill import (
     status,
     status_summary,
 )
+from shipmill import history as history_mod
 from shipmill import queue as queue_mod
 from shipmill import verify as verifying
 from shipmill.agents import (
@@ -215,6 +219,7 @@ from shipmill.agents import (
     identity_choices,
 )
 from shipmill.app import (
+    APP_KEY,
     BOT_IDS,
     CACHE,
     HELPERS,
@@ -291,6 +296,7 @@ from shipmill.app_gh import (
     hold_decided,
     hold_method,
     hold_relay_mention,
+    hold_relay_question,
     hold_short_head,
     is_read,
     label_edit,
@@ -303,6 +309,7 @@ from shipmill.app_gh import (
     product_refusal,
     pull_url,
     read_refusal,
+    relay_comment,
     repo_value,
     run_gh,
     sent_texts,
@@ -481,7 +488,8 @@ from shipmill.propose import close_released, propose, run_url
 from shipmill.roles import LoginReader
 from shipmill.ruleset import ruleset as branch_ruleset
 from shipmill.stamp import notes, sync
-from shipmill.tick_read import TickReads
+from shipmill.tick_read import Reader as ReadIdentity
+from shipmill.tick_read import TickReads, no_state, reads_line
 from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
@@ -828,6 +836,16 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--fleet", action="store_true", help="read every gate job's repo on this host, one at a time, from its checkout"
     )
+
+    p = sub.add_parser("history", help="print what the gate did, one line per tick, with each session's end (spec 113)")
+    p.add_argument(
+        "--since",
+        default="today",
+        metavar="WHEN",
+        help="today (the default), <N>h, <N>d, YYYY-MM-DD, or an ISO time with its offset",
+    )
+    p.add_argument("--json", action="store_true", help="print one JSON object")
+    p.add_argument("--fleet", action="store_true", help="read every gate job's journal on this host, by its checkout")
 
     p = sub.add_parser("factory", help="print this host's machinery for the repo, one line per check (spec 044)")
     p.add_argument(
@@ -1226,6 +1244,34 @@ def _parser() -> argparse.ArgumentParser:
         dropping,
     ):  # also after it: `product check --repo DIR`
         each.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
+    planning = acting.add_parser(
+        "plans",
+        help="print the plan and goal rows, as the wheel's intake_state.py --plans --goals --json prints them, and "
+        "exit with its code (spec 112)",
+    )
+    planning.add_argument("slug", metavar="owner/name", help="the GitHub repo")
+    planning.add_argument(
+        "--checkout", type=Path, default=Path("."), help="the repo's checkout intake_state.py runs in (default: .)"
+    )
+    planning.add_argument("--bot-login", help="passed to intake_state.py: the login shipmill's sessions write as")
+    planning.add_argument(
+        "--wip", type=int, help="passed to intake_state.py: no-work plans wait while N are in progress"
+    )
+
+    p = sub.add_parser("goals", help="read the goals' report (spec 112)")
+    goals_acting = p.add_subparsers(dest="goals", required=True)
+    reporting = goals_acting.add_parser(
+        "report",
+        help="print spec 027's report per goal, as the wheel's retro.py gather --goals --json prints it, and exit "
+        "with its code (spec 112)",
+    )
+    reporting.add_argument("slug", metavar="owner/name", help="the GitHub repo")
+    reporting.add_argument(
+        "--checkout", type=Path, default=Path("."), help="passed to retro.py: the repo's checkout (default: .)"
+    )
+    reporting.add_argument(
+        "--bot", action="append", default=[], help="passed to retro.py: a trusted comment author (repeatable)"
+    )
 
     # spec 107: one command per entity, its verb after it (#1789); --by names who decided
     def relay_args(q: argparse.ArgumentParser) -> None:
@@ -1481,6 +1527,7 @@ def main(
     record_reads: area_record.Reads | None = None,
     chains: link.ChainsRunner | None = None,
     item_state: _ItemState | None = None,
+    read_runner: _ReadRun | None = None,
 ) -> int:
     """github stands in for gh, http for the health checks, sessions for `claude agents`, api
     for GitHub's REST API, signer for openssl, stdin for git's credential request, state for
@@ -1502,7 +1549,8 @@ def main(
     (spec 073), and gh_feed for running `shipmill gh`'s gh with the stdin the leak check read
     (spec 081), and record_reads for the issues and deployments `decide record` reads, and
     `decide classify` when the base's levels ask for the production record (spec 083),
-    and chains for the chains.py `link` and `unlink` run (spec 041),
+    and chains for the chains.py `link` and `unlink` run (spec 041), and read_runner for each
+    gh read and script of the read commands spec 112 runs as the App, with its environment,
     as tests pass fakes; stdin is also a `shipmill gh` merge's --body-file -, and
     gh_capture also the gh whose output `spec open` reads"""
     refused.begin()  # each refused key is said once per command, however often it loads the config
@@ -1583,6 +1631,10 @@ def main(
             getattr(args, "no_text", False),
         )
         return link.run_link(request, root, chains or link.run_chains)
+    # spec 112: a person's read commands read as the App, with the read token in their reads alone
+    person = _person_reads(state, read_runner, env, user_home, api or UrllibApi(), signer or Openssl())
+    if args.command == "goals" or (args.command == "product" and args.product == "plans"):
+        return _report_read(args, person.runner)  # spec 112: the wheel's script, passed through
     if args.command == "plugin-clean":  # needs no --repo and no config (spec 039)
         where = stdin or sys.stdin
         return plugin_clean.clean(claude or run_command, user_home, args.apply, where.isatty(), print)
@@ -1604,12 +1656,32 @@ def main(
     if args.command == "status":
         host = login or (lambda: host_login(root))
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
-        return _status(root, args, state or run_state, hub_api, hub_signer, host, home, gate_maintainer=maintainer)
+        return _status(
+            root,
+            args,
+            state or run_state,
+            hub_api,
+            hub_signer,
+            host,
+            home,
+            gate_maintainer=maintainer,
+            reads=person.state_runner,
+        )
+    if args.command == "history":
+        return _history(root, args, home if home is not None else Path.home(), dt.datetime.now(dt.UTC))
     if args.command == "queue":
         host = login or (lambda: host_login(root))
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
         return _queue_command(
-            root, args, state or run_state, hub_api, hub_signer, host, home, gate_maintainer=maintainer
+            root,
+            args,
+            state or run_state,
+            hub_api,
+            hub_signer,
+            host,
+            home,
+            gate_maintainer=maintainer,
+            reads=person.state_runner,
         )
     if args.command == "factory":
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
@@ -2072,9 +2144,17 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         print(
             json.dumps(tick_record(decision, launched, waiting, pruned, args.dry_run) | {"refused": refusals}, indent=2)
         )
-    else:
-        print("\n".join(tick_lines(decision, launched, waiting, pruned, args.dry_run)))
+    else:  # spec 113 (S-113-7): each line starts with its UTC time, so a log line has its place in the day
+        print(
+            "\n".join(stamped(tick_lines(decision, launched, waiting, pruned, args.dry_run), dt.datetime.now(dt.UTC)))
+        )
     return _gate_exit(decision)
+
+
+def stamped(lines: Sequence[str], when: dt.datetime) -> list[str]:
+    """Spec 113 (S-113-7): each of a tick's text lines starts with the UTC time it was printed"""
+    stamp = when.astimezone(dt.UTC).isoformat(timespec="seconds")
+    return [f"{stamp} {line}" for line in lines]
 
 
 def _credential(given: Path | None, home: Path) -> Credential:
@@ -2375,6 +2455,8 @@ def _gh(
     home: Path,
     runner: GhRunner,
     readers: _GhReaders,
+    *,
+    composed_relay: bool = False,
 ) -> int:
     """Spec 012: gh as the App when the checkout's config sets [agents] app_id; gh's exit code.
     With app_id set any failure to get the token exits 2 and gh never runs (D-14), and so does
@@ -2413,7 +2495,12 @@ def _gh(
     D-104, `hold_decided`). shipmill's own `--status` of `issue|pr comment <n>` never reaches gh:
     refused from the args alone before any token (S-090-4), it reads the item's comments as the
     identity the write goes out as and turns the comment into the create, or the PATCH, of the
-    writer's one status comment, which then runs every hold and check above (spec 090)"""
+    writer's one status comment, which then runs every hold and check above (spec 090). In every
+    mode a relay with an answer line (`Decision by ...`) on an item carrying no needs-decision
+    question by the App or an OWNER, MEMBER, or COLLABORATOR exits 2 before gh runs, its comments
+    read with the identity the write goes out as, save a veto relay after a decided marker (#1947,
+    `hold_relay_question`); composed_relay, which only `_through_gh` passes for the relay a
+    command of specs 107 and 108 composed and read back, skips that read"""
     api, signer = hub.api, hub.signer
     leading = _leading(passed)
     key = leading.key
@@ -2500,6 +2587,9 @@ def _gh(
         origin = _known_origin(top) if top is not None and readable else None
         if edit is not None:
             gh_args = edited_args(edit, _gh_default(environ, origin), binary, env, readers.current)
+        relay = None if composed_relay or edit is not None else relay_comment(gh_args)
+        if relay is not None:  # #1947: the host's login asks as a person, so no bot login tells its questions
+            hold_relay_question(relay, _gh_default(environ, origin), binary, env, readers.current, None)
         deciding = decided_comment(gh_args, edit)
         if deciding is not None:  # S-030-25, D-104: a decision on a known vulnerability is asked
             hold_decided(deciding, _gh_default(environ, origin), binary, env, readers.current)
@@ -2552,6 +2642,9 @@ def _gh(
     if closing is not None:  # #1313: as the App, no parent closes over a person's open sub-issue
         hold_close(closing, _gh_default(environ, _known_origin(top)), binary, as_app(environ, token), readers.current)
     env = as_app(environ, token)
+    relay = None if composed_relay or edit is not None else relay_comment(gh_args)
+    if relay is not None:  # #1947: as the App, before gh runs
+        hold_relay_question(relay, _gh_default(environ, _known_origin(top)), binary, env, readers.current, bot_login)
     deciding = decided_comment(gh_args, edit)
     if deciding is not None:  # S-030-25, D-104: as the App, before gh runs
         hold_decided(deciding, _gh_default(environ, _known_origin(top)), binary, env, readers.current)
@@ -3020,13 +3113,18 @@ def _gh_product(
     binary = resolve_gh(state_dir(Git(top)) / HELPERS, environ.get("PATH", ""))
     cache = state_dir(Git(top)) / product_cache(coordinated.partition("/")[0])
     now = dt.datetime.now(dt.UTC)
+    path = key or session_key(app_id, environ, home)
     try:
-        token = product_token(cache, covered, app_id, key or session_key(app_id, environ, home), now, signer, api)
+        token = product_token(cache, covered, app_id, path, now, signer, api)
     except NotInstalled as exc:
         raise ReleaseError(f"{exc}; install it with `{cli_command()} app-install {' '.join(covered)}`") from None
     env = {**as_app(environ, token), "GH_REPO": target}
     if edit is not None:
         gh_args = edited_args(edit, target, binary, env, current)
+    relay = None if edit is not None else relay_comment(gh_args)
+    if relay is not None:  # #1947: with the product's token, the App's bot login read only when needed
+        bot_login = functools.partial(app_login(signer, api), app_id, path)
+        hold_relay_question(relay, target, binary, env, current, bot_login)
     deciding = decided_comment(gh_args, edit)
     if deciding is not None:  # S-030-25, D-104
         hold_decided(deciding, target, binary, env, current)
@@ -3627,12 +3725,13 @@ class _AnswerHub:
         with tempfile.NamedTemporaryFile("w", suffix=".md", dir=folder, delete=False, encoding="utf-8") as file:
             file.write(body)
         written = Path(file.name)
-        try:
-            out = self._run(
-                [group, "comment", str(item.number), "-R", self._repo, "--body-file", str(written)], f"{group} comment"
-            )
+        argv = [group, "comment", str(item.number), "-R", self._repo, "--body-file", str(written)]
+        try:  # #1947: the relay answer.compose read back, so shipmill gh reads no question for it
+            code, out = _through_gh(self._top, self._path, argv, composed_relay=True)
         finally:
             written.unlink()
+        if code != 0:
+            raise ReleaseError(f"gh {group} comment exited {code}")
         lines = [line.strip() for line in out.splitlines() if line.strip()]
         if not lines:
             raise ReleaseError(f"gh {group} comment printed no comment URL")
@@ -3655,6 +3754,122 @@ def _intake_runner(state: StateRunner | None) -> _IntakeRunner:
     if state is not None:
         return lambda cmd, cwd: state(cmd)
     return lambda cmd, cwd: subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=cwd)
+
+
+_RETRO = ("github-ship-watch", "scripts", "retro.py")
+_INTAKE_STATE = ("product-intake", "scripts", "intake_state.py")
+
+# (command, cwd, env) -> its run; cwd None: this process's, env None: this process's own
+type _ReadRun = Callable[[list[str], Path | None, Mapping[str, str] | None], subprocess.CompletedProcess[str]]
+type _CwdRunner = Callable[[list[str], Path | None], subprocess.CompletedProcess[str]]  # (command, cwd)
+
+
+def _run_read(cmd: list[str], cwd: Path | None, env: Mapping[str, str] | None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        cmd, capture_output=True, text=True, check=False, cwd=cwd, env=None if env is None else dict(env)
+    )
+
+
+def _reads_github(cmd: Sequence[str]) -> bool:
+    """S-112-17: a gh read, or a script the read command runs (each one sys.executable runs),
+    takes the read token; any other process (launchctl, sysctl) never sees it"""
+    return bool(cmd) and cmd[0] in ("gh", sys.executable)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _PersonReads:
+    """Spec 112, A person's read commands read as the App: with the checkout's [agents] app_id,
+    `status`, `queue` without --fleet, `goals report`, and `product plans` give each gh read and
+    script they run the App's read token (spec 093's, through tick_read.settle, with the key a
+    session uses: SHIPMILL_APP_KEY, else the default path) in that one command's environment,
+    never in os.environ; a mint that fails with a shipmill error reads as the host. Settled once
+    per command, before any read, with its one `reads as` line on stderr (S-112-20)"""
+
+    run: _ReadRun
+    environ: Mapping[str, str]
+    home: Path
+    api: Api
+    signer: Signer
+
+    def env(self, top: Path, repo: str) -> dict[str, str] | None:
+        """The read token's environment as the App, None as the host"""
+        git = Git(top)
+        if git.ok("rev-parse", "--git-common-dir"):
+            named = self.environ.get(APP_KEY, "")
+            key = Path(named).expanduser() if named else None
+            clock = partial(dt.datetime.now, dt.UTC)
+            settled = tick_settle(top, repo, state_dir(git), key, self.home, clock, self.signer, self.api, write=True)
+        else:
+            settled = no_state(top, f"{top} is not a git checkout, so it has no state folder for the read token")
+        reads = TickReads(settled, self.environ)
+        env = reads.env()
+        found = reads.reads_as
+        if found is None:
+            raise ReleaseError("the read command's reads were never settled")
+        line = reads_line(found, app_id_of(top) if found.identity is ReadIdentity.APP else None)
+        if line is not None:
+            print(line, file=sys.stderr)
+        return env
+
+    def runner(self, top: Path, repo: str) -> _CwdRunner:
+        """Each command run in cwd, a GitHub read with the settled environment (S-112-17)"""
+        env = self.env(top, repo)
+        return lambda cmd, cwd: self.run(cmd, cwd, env if _reads_github(cmd) else None)
+
+    def state_runner(self, top: Path, repo: str) -> StateRunner:
+        found = self.runner(top, repo)
+        return lambda cmd: found(cmd, None)
+
+
+def _person_reads(
+    state: StateRunner | None,
+    read_runner: _ReadRun | None,
+    environ: Mapping[str, str],
+    home: Path,
+    api: Api,
+    signer: Signer,
+) -> _PersonReads:
+    """read_runner, a test's, sees each read's environment; state, a test's runner without
+    one, stands in for every run as before"""
+    if read_runner is not None:
+        return _PersonReads(read_runner, environ, home, api, signer)
+    if state is None:
+        return _PersonReads(_run_read, environ, home, api, signer)
+    legacy = state
+
+    def stand_in(cmd: list[str], cwd: Path | None, env: Mapping[str, str] | None) -> subprocess.CompletedProcess[str]:
+        return legacy(cmd)
+
+    return _PersonReads(stand_in, environ, home, api, signer)
+
+
+def _report_read(args: argparse.Namespace, reads: Callable[[Path, str], _CwdRunner]) -> int:
+    """Spec 112: `goals report` runs the wheel's retro.py gather --goals (S-112-22), `product
+    plans` its intake_state.py --plans --goals in the checkout (S-112-23); each prints the
+    script's stdout unchanged, passes its stderr through, and exits with its code. A malformed
+    owner/name or a --checkout that isn't a folder exits 2 before the script runs; then reads,
+    given the checkout and the repo, settles whose reads the script's are (S-112-17)"""
+    repo = deprecations_report.RepoName(args.slug).value
+    checkout: Path = args.checkout
+    if not checkout.is_dir():
+        raise ReleaseError(f"--checkout {checkout} is not a folder")
+    run = reads(checkout.resolve(), repo)
+    if args.command == "goals":
+        cmd = [sys.executable, str(skills_dir().joinpath(*_RETRO)), "gather", repo, "--goals"]
+        cmd += ["--checkout", str(checkout), "--json"]
+        for bot in args.bot:
+            cmd += ["--bot", bot]
+        proc = run(cmd, Path("."))
+    else:
+        cmd = [sys.executable, str(skills_dir().joinpath(*_INTAKE_STATE)), repo, "--plans", "--goals", "--json"]
+        if args.bot_login is not None:
+            cmd += ["--bot-login", args.bot_login]
+        if args.wip is not None:
+            cmd += ["--wip", str(args.wip)]
+        proc = run(cmd, checkout)
+    sys.stderr.write(proc.stderr)
+    sys.stdout.write(proc.stdout)
+    return proc.returncode
 
 
 def _move(
@@ -4016,9 +4231,11 @@ class _RevertHub:
         self._write(["issue", "reopen", str(number), "-R", self._repo], f"gh issue reopen {number}")
 
 
-def _through_gh(top: Path, path: _GhPath, gh_args: list[str]) -> tuple[int, str]:
+def _through_gh(top: Path, path: _GhPath, gh_args: list[str], *, composed_relay: bool = False) -> tuple[int, str]:
     """gh's exit code and output for gh_args, run as `shipmill gh` runs them (`_gh`), its output
-    read through the capture"""
+    read through the capture. composed_relay: gh_args post the relay a command of specs 107 and
+    108 composed and read back against its own reader, which answers a question, a plan, a
+    project, or an opportunity, so `_gh` reads no needs-decision question for it (#1947)"""
     said: list[str] = []
     capture = path.readers.current
 
@@ -4027,7 +4244,7 @@ def _through_gh(top: Path, path: _GhPath, gh_args: list[str]) -> tuple[int, str]
         said.append(out)
         return code
 
-    code = _gh(top, gh_args, path.reach, path.environ, path.home, runner, path.readers)
+    code = _gh(top, gh_args, path.reach, path.environ, path.home, runner, path.readers, composed_relay=composed_relay)
     return code, "".join(said)
 
 
@@ -4194,6 +4411,7 @@ def _status(
     platform: str = sys.platform,
     now: dt.datetime | None = None,
     gate_maintainer: str = "",
+    reads: Callable[[Path, str], StateRunner] | None = None,
 ) -> int:
     """Specs 008 and 009: the factory's picture for the checkout's repo, or with --rows or
     --json github-ship-watch's report passed through; exit 1 when a row needs action, 2 when
@@ -4201,7 +4419,8 @@ def _status(
     do (S-036-5), the maintainer, when the config lists nobody, the gate's SHIPMILL_MAINTAINER
     (gate_maintainer) when non-empty, else the host's login (login, #1314); a malformed
     [agents.roles], a malformed gate_maintainer, or an unreadable login needed for it exits 2
-    before any read"""
+    before any read. reads, given the checkout and the repo, settles whose reads every form's
+    are and replaces run (spec 112); the host's login is read apart, never with its token"""
     git = Git(root)
     if not git.ok("rev-parse", "--show-toplevel"):  # S-008-9: first, before any other git call
         raise ReleaseError(f"{root} is not a git checkout; run status in a checkout of the repo, or pass --repo PATH")
@@ -4222,6 +4441,8 @@ def _status(
     resolved = roles.resolve(roles.configured(top), login, gate_maintainer)
     # S-040-10: the picture and --json show the levels; a malformed [autonomy] exits 2 first
     autonomy, environments = status.read_autonomy(top) if not args.rows else (AutonomyPolicy(), ())
+    if reads is not None:  # S-112-17: after every check that exits before a read
+        run = reads(top, slug)
     home = home if home is not None else Path.home()
     when = now if now is not None else dt.datetime.now(dt.UTC)
 
@@ -4610,9 +4831,12 @@ def _queue_command(
     platform: str = sys.platform,
     now: dt.datetime | None = None,
     gate_maintainer: str = "",
+    reads: Callable[[Path, str], StateRunner] | None = None,
 ) -> int:
     """Spec 094: who holds each open issue and pull request of the repo, why, and what clears
-    it, or with --fleet of every gate job's repo on this host; it only reads"""
+    it, or with --fleet of every gate job's repo on this host; it only reads. Without --fleet,
+    reads, given the checkout and the repo, settles whose reads they are and replaces run
+    (spec 112); --fleet keeps reading as the person"""
     home = home if home is not None else Path.home()
     when = now if now is not None else dt.datetime.now(dt.UTC)
 
@@ -4623,13 +4847,14 @@ def _queue_command(
             print(f"shipmill: the App's bot login is unknown, so its questions read unanswered: {exc}", file=sys.stderr)
             return None
 
-    def read(top: Path, slug: str) -> queue_mod.Queue:
+    def read(top: Path, slug: str, settle: bool = False) -> queue_mod.Queue:
         resolved = roles.resolve(roles.configured(top), login, gate_maintainer)
         autonomy, environments = status.read_autonomy(top)
+        through = reads(top, slug) if settle and reads is not None else run  # S-112-17
         # #1921: the open items' rows alone, as status --summary reads them (#1855): each record is
         # built from them, and no goal's trigger or report is read (#1866)
         found = _read_open(
-            top, slug, run, resolved, autonomy, environments, home, platform, when, bot_login, open_items=True
+            top, slug, through, resolved, autonomy, environments, home, platform, when, bot_login, open_items=True
         )
         return queue_mod.queue(found.facts, found.detail, found.window)
 
@@ -4648,8 +4873,40 @@ def _queue_command(
             raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo, such as owner/name")
     else:
         check_checkout(Git(top), slug)
-    found = read(top, slug)
+    found = read(top, slug, settle=True)
     sys.stdout.write(json.dumps(found.record()) + "\n" if args.json else found.text())
+    return 0
+
+
+def _history(root: Path, args: argparse.Namespace, home: Path, now: dt.datetime) -> int:
+    """Spec 113: the gate's journal since --since, read from the checkout's state folder; with
+    --fleet, every gate job's on this host, in plist order, each from its job's WorkingDirectory.
+    It reads no GitHub and writes nothing"""
+    since = history_mod.since_of(args.since, now)
+    if not args.fleet:
+        git = Git(root)
+        if not git.ok("rev-parse", "--show-toplevel"):
+            raise ReleaseError(f"{root} is not a git checkout; run history in the gate's checkout, or pass --repo PATH")
+        entries = history_mod.read(state_dir(git), since)
+        if args.json:
+            print(json.dumps({"since": since.isoformat(), "ticks": [e.record() for e in entries]}))
+        else:
+            sys.stdout.write(history_mod.text(entries))
+        return 0
+    repos: list[dict[str, object]] = []
+    out = []
+    for repo in gate_repos(home):
+        job = read_job(repo, home)
+        checkout = None if job is None else job.get("WorkingDirectory")
+        if not isinstance(checkout, str):
+            raise ReleaseError(f"the launchd job for {repo} has no WorkingDirectory")
+        entries = history_mod.read(state_dir(Git(Path(checkout))), since)
+        repos.append({"repo": repo, "ticks": [e.record() for e in entries]})
+        out.append(history_mod.text(entries, repo))
+    if args.json:
+        print(json.dumps({"since": since.isoformat(), "repos": repos}))
+    else:
+        sys.stdout.write("".join(out))
     return 0
 
 

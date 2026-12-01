@@ -1737,12 +1737,16 @@ def hold_refs(issue: dict[str, Any], repo: tuple[str, str]) -> dict[tuple[str, s
     #N right after one, which is one of repo's own (owner, name). The issue itself is never
     one, in any spelling (#1005): "#126 keeps waiting on #125" on #125 says what waits on it.
     A status comment, its first line STATUS_MARKER, holds nothing: its "waits on #12" is a
-    session's progress, never a hold (spec 090)"""
+    session's progress, never a hold (spec 090). A relay, its first line DECISION_BY, holds by
+    its answer line alone, as parse_relay reads it (D-93): its header, Basis and Note are the
+    session's words around the answer, never a hold (#1976)"""
     refs: dict[tuple[str, str, int], int] = {}
     for i, c in enumerate(issue["comments"]["nodes"]):
-        if first_line(c["body"]) == STATUS_MARKER:
+        head = first_line(c["body"])
+        if head == STATUS_MARKER:
             continue
-        for line in c["body"].splitlines():
+        said = c["body"] if DECISION_BY.match(head) is None else retro_module().parse_relay(c["body"]).answer
+        for line in said.splitlines():
             for sentence in SENTENCE.split(line):
                 if holds_this_issue(sentence):
                     refs.update(((m["owner"], m["name"], int(m["num"])), i) for m in UPSTREAM.finditer(sentence))
@@ -1762,19 +1766,21 @@ def unlinked_holds(
     home: str | None = None,
 ) -> list[Ref]:
     """Spec 041 (#1645): the issues the agent's newest word on the issue (its newest comment with
-    the agent marker, or by the --bot-login, that is neither a status comment nor a
-    needs-decision question) names as a hold (hold_refs) that are still open and that neither a
-    Depends on line of the body nor a native relation records, sorted. Only the newest counts,
-    so a hold a later comment or an unlink took up, or a question's options, never ask for the
-    link again. Only an item read as an issue (issues) counts: a pull request takes no link from
-    an issue (S-017-9), so a hold on one, such as a spec pull request's, stays its comment. In a
-    component (home names another repo), only an issue of the repo itself, the only link
-    chains.py writes there (S-038-11). A person's comment is theirs to word: never unlinked"""
+    the agent marker, or by the --bot-login, that is neither a status comment, a needs-decision
+    question, nor a relay, the maintainer's answer, D-93, #1976) names as a hold (hold_refs) that
+    are still open and that neither a Depends on line of the body nor a native relation records,
+    sorted. Only the newest counts, so a hold a later comment or an unlink took up, or a
+    question's options, never ask for the link again. Only an item read as an issue (issues)
+    counts: a pull request takes no link from an issue (S-017-9), so a hold on one, such as a
+    spec pull request's, stays its comment. In a component (home names another repo), only an
+    issue of the repo itself, the only link chains.py writes there (S-038-11). A person's
+    comment is theirs to word: never unlinked"""
     agents = [
         c
         for c in issue["comments"]["nodes"]
         if (by_agent(c["body"]) or (bot_login is not None and same_login(login(c.get("author")), bot_login)))
         and first_line(c["body"]) not in (STATUS_MARKER, DECISION_MARKER)
+        and DECISION_BY.match(first_line(c["body"])) is None
     ]
     if not agents:
         return []

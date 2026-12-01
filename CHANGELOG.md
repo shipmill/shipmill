@@ -7,6 +7,52 @@ bot.
 
 ## [Unreleased]
 
+## [0.205.2] - 2026-12-01
+
+### Fixed
+
+- `shipmill status --summary` and `shipmill queue` start the intake read of their open items beside the repo view and the landing branch's fetch instead of after them, about a second off each run; a goal id's `status --item` still waits for the fetch (#1975)
+- `triage_state.py` no longer reads a relayed decision as the agent's hold: a relay's `Basis:` and `Note:` name no hold, so a Note mentioning another item's `Depends on` line neither asks for a link (HOLD_UNLINKED) nor blocks the issue, while a relayed answer that says the issue waits still holds it (#1976)
+
+## [0.205.1] - 2026-12-01
+
+### Fixed
+
+- History: a `PRS_OPEN` finding keeps its pull requests' numbers in `ticks.jsonl`, and a launch's line in `shipmill history` names the numbers its findings name, such as `LAUNCH PRS_OPEN owner/repo #8 #9: session ...` (#1972)
+
+## [0.205.0] - 2026-12-01
+
+### Added
+
+- `shipmill gate` hands an idle subject that names nothing to wait on once more after `[agents] idle_days` (default 3, 0 never): its new hand records `"wake": "idle"` in `handed.json` and is never due again until the subject changes, and the session's prompt names it with `, idle <n> d` and a line asking it to act, post its hold with the waits-on marker, or ask one needs-decision question; the gate itself writes nothing on GitHub to wake it (spec 092) (#1657)
+
+### Changed
+
+- With `[agents] app_id`, the read commands you run yourself (`shipmill status` in every form, `shipmill queue` without `--fleet`, `shipmill goals report`, and `shipmill product plans`) read GitHub as the App with spec 093's read-only token, passed to their own reads alone and cached with the gate's in `app-token-tick.json`, and say so on stderr: `reads as app <app_id>`, or `reads as host: <why>` when the token can't be minted, with the same report on stdout (#1936)
+
+## [0.204.0] - 2026-12-01
+
+### Added
+
+- A gate keeps its history (spec 113): each tick appends its record, end, launched session, and findings to `ticks.jsonl`, each launched session's end, duration, subtype, and cost go in `sessions.jsonl`, `shipmill history [--since] [--json] [--fleet]` prints one line per tick, and each line of the gate's text log starts with its UTC time; both journals keep 30 days, and a session log not written for 30 days is deleted, save those `gate.json` and `handed.json` name (D-122) (#1965)
+
+## [0.203.0] - 2026-12-01
+
+### Added
+
+- `shipmill goals report <owner/repo>` prints spec 027's goal report, as the wheel's `retro.py gather --goals --json` prints it, and `shipmill product plans <owner/repo>` the plan and goal rows, as its `intake_state.py --plans --goals --json` prints them; each passes `--checkout` and its script's flags, and exits with the script's code, so a session or a `## Check` names no script path (spec 112) (#1934)
+
+### Fixed
+
+- `pr_gate.py` reads a pull request NEEDS_DECISION, `needs-decision: #N waits on its question`, while an issue it closes or names as `Part of #N` carries the `needs-decision` label and its newest trusted question has no answer, so a pull request can no longer settle in code the question put to the maintainer (#1942)
+- `pr_gate.py` also takes the allowed files of an agent's pull request (spec 085) from the issue its head branch names, `<prefix>/<N>-<slug>`, whatever its body links, so a body edited to drop its `Part of #N` no longer clears a `files:` hold (#1943)
+- product-intake relays a maintainer's answer on a goal plan with `shipmill goal-plan answer`, no longer by a hand-written `shipmill gh issue comment` that `shipmill gh` refuses on a plan, which carries no needs-decision question; that refusal now names `goal-plan answer` beside `decision answer` (#1962)
+
+### Changed
+
+- github-pr-triage's `pr_gate.py` reads a pull request that would otherwise be READY as BLOCKED, exit 4, with a `behind: the head lacks origin/<base> at <sha7>` line, while its head lacks the current head of the branch it targets, so a pull request merely behind is rebased and its CI runs before it lands, and two pull requests green on stale bases no longer turn the default branch red together (#1944)
+- `shipmill gh issue comment`, `pr comment`, a close's `--comment`, and `gh api` on an item's comments refuse with exit 2 a relayed answer (`Decision by ...` with an answer line) on an item that carries no needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR, naming `shipmill decision answer` and saying to post the question first: pr_gate.py counts only an answer after its question, so such a relay made the gate ask again. A veto relay after a decided marker still posts, and the relays `shipmill decision answer`, `goal-plan answer`, `project`, and `opportunity` compose go through as before (#1947)
+
 ## [0.202.0] - 2026-12-01
 
 ### Added
@@ -3499,7 +3545,12 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.202.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.205.2...HEAD
+[0.205.2]: https://github.com/shipmill/shipmill/compare/v0.205.1...v0.205.2
+[0.205.1]: https://github.com/shipmill/shipmill/compare/v0.205.0...v0.205.1
+[0.205.0]: https://github.com/shipmill/shipmill/compare/v0.204.0...v0.205.0
+[0.204.0]: https://github.com/shipmill/shipmill/compare/v0.203.0...v0.204.0
+[0.203.0]: https://github.com/shipmill/shipmill/compare/v0.202.0...v0.203.0
 [0.202.0]: https://github.com/shipmill/shipmill/compare/v0.201.0...v0.202.0
 [0.201.0]: https://github.com/shipmill/shipmill/compare/v0.200.2...v0.201.0
 [0.200.2]: https://github.com/shipmill/shipmill/compare/v0.200.1...v0.200.2

@@ -67,6 +67,8 @@ from shipmill.version import Version
 # cli.run's "shipmill: <error>", uvx's "error: ...", or a traceback
 DECISION = re.compile(r"^[A-Z][A-Z_]*: ")
 FAILURE = re.compile(r"^(?:shipmill: |error: |Traceback )")
+# spec 113 (S-113-7): the UTC time `shipmill gate` starts each of its text lines with
+STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 ")
 UV_CAUSE = re.compile(r"^\s+Caused by: (.*)$")  # the chain uv prints under its `error:` line
 # #848: uv couldn't reach the index: its fetch failed on DNS or on the connection itself
 UV_OFFLINE = re.compile(r"^(?:dns error\b|client error \(Connect\)$)")
@@ -537,7 +539,8 @@ def parse_job(
     code = re.search(r"^\tlast exit code = (.+)$", printed or "", re.MULTILINE)
     last, traceback = None, False
     causes: list[str] | None = None  # an `error:` line's `Caused by:` chain, as uv prints it
-    for line in (log or "").splitlines():
+    for stamped in (log or "").splitlines():
+        line = STAMP.sub("", stamped, count=1)  # spec 113: a gate line's time, which no reader matches on
         if DECISION.match(line) or FAILURE.match(line):
             last, traceback = line, line.startswith("Traceback ")
             causes = [line.removeprefix("error: ")] if line.startswith("error: ") else None
@@ -1175,8 +1178,9 @@ TICK_WAITS = frozenset({Action.CLAUDE_AUTH.value, Action.GITHUB_AUTH.value, Acti
 
 def current_tick(record: TickRecord | None, job: Job) -> TickRecord | None:
     """S-048-12: tick.json when it is the tick behind the log's last decision or failure line,
-    else None. The log's lines carry no time, so the record is current when that line is its
-    own: `<action>: <reason>` for a decision, `shipmill: <reason>` for ERROR. A later tick that
+    else None. parse_job drops the UTC time a line starts with (spec 113), so the record is
+    current when that line is its own: `<action>: <reason>` for a decision, `shipmill: <reason>`
+    for ERROR. A later tick that
     wrote none (a shipmill before spec 048, or a crash, S-048-10) left another line, so the
     record is older than it and the log reads as spec 009 does. A reason with a newline in it
     (GitHub's answer body in GITHUB_AUTH's) is printed over several lines, the first of which is

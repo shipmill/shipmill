@@ -13,7 +13,7 @@ passed, and a breaking change waits for the maintainer's hand start.
 Run the tool with:
 
 ```bash
-CR="uvx shipmill==0.202.0"
+CR="uvx shipmill==0.205.2"
 ```
 
 the release this plugin pins, from PyPI (spec 031), in every session, a headless gate's
@@ -1108,7 +1108,9 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    - **A failing tick** (spec 048): `CLAUDE_AUTH` (a login's or a token file's),
      `GITHUB_AUTH`, `HOOKS_FAILED`, or a shipmill error exits 2; every other tick exits 0.
      Each real tick writes `shipmill/tick.json` beside `gate.json`: its decision, or `ERROR`
-     with the error's first line, its fix, and since when and how many ticks in a row failed
+     with the error's first line, its fix, and since when and how many ticks in a row failed,
+     and appends it to `ticks.jsonl` with each launched session's end in `sessions.jsonl`
+     (30 days kept); `$CR history --since today` prints the day, one line per tick (spec 113)
    - **GITHUB_AUTH** (spec 048): before a launch, after the Claude Code preflight, the gate
      reads the repo as its sessions will write: with `app_id` a token it mints and caches
      nowhere, else the host's gh login. A failure, or a failed App check before the state
