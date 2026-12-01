@@ -4142,6 +4142,84 @@ def test_1330_an_unhandled_veto_in_a_cut_off_thread_reads_as_before(tmp_path: Pa
     assert (proc.returncode, proc.stdout) == (gate.BLOCKED, MAIN_BLOCKED + VETOED_LINE + "\n"), proc.stderr
 
 
+# #1943: an agent branch's name, <prefix>/<N>-<slug> (D-91's shape), names an issue whose allowed files hold
+# the PR whatever its body links, so dropping the body's `Part of #N` drops no files: hold (spec 085)
+BRANCH_HELD = MAIN_READY.replace("READY", "NEEDS_DECISION")
+
+
+def files_verdict(*files: str, when: str = at(9)) -> dict[str, Any]:
+    """The App's implement verdict on an issue, its `- Files:` line naming files in backticks"""
+    named = ", ".join(f"`{f}`" for f in files)
+    body = f"Triage: **implement**.\n\n- Files: {named}\n\n<!-- shipmill:agent -->\n"
+    return comment(body, when, login="shipmill-demo", association="NONE", bot=True)
+
+
+def branch_gate(
+    tmp_path: Path,
+    body: str,
+    branch: str,
+    issues: dict[int, dict[str, Any]],
+    files: tuple[str, ...] = ("src/a.py", LOG),
+    login: str = "app/shipmill-demo",
+) -> subprocess.CompletedProcess[str]:
+    """The gate on #7, a green PR changing files from the head branch branch, outside a checkout"""
+    data = pr(body=body, files=files, login=login)
+    threads = {7: {**thread(), "headRefName": branch}}  # the PR's thread, as its GraphQL read asks it
+    return run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, threads=threads, issues=issues)
+
+
+@pytest.mark.parametrize("branch", ["docs/12-record-the-decision", "fix/12-y"])
+def test_1943_a_body_dropping_its_link_keeps_the_branch_issues_allowance(tmp_path: Path, branch: str) -> None:
+    """#1720 rewrote its body without `Part of #1706` and read READY: the branch still names #12"""
+    proc = branch_gate(tmp_path, "Record the decision", branch, {12: thread(files_verdict("src/a.py"))})
+    line = f"  files: {LOG} is outside what #12 allows\n"
+    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, BRANCH_HELD + line), proc.stderr
+    (query,) = [a for c in gh_calls(tmp_path) for a in c["args"] if a.startswith("query=") and "pullRequest(" in a]
+    assert "pullRequest(number: 7) { headRefName " in query
+    assert calls_of(tmp_path).count("graphql") == 1  # the branch's issue, which the body doesn't name
+
+
+def test_1943_a_branch_and_a_body_naming_different_issues_check_both_allowances(tmp_path: Path) -> None:
+    issues = {12: thread(files_verdict("src/a.py")), 13: thread(files_verdict(LOG))}
+    assert branch_gate(tmp_path, "Part of #13", "fix/12-y", issues).stdout == MAIN_READY
+    ci = ".github/workflows/ci.yml"
+    proc = branch_gate(tmp_path, "Part of #13", "fix/12-y", issues, files=("src/a.py", LOG, ci))
+    line = f"  files: {ci} is outside what #12, #13 allow\n"
+    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, BRANCH_HELD + line), proc.stderr
+
+
+def test_1943_a_branch_naming_the_issue_the_body_links_reads_as_before(tmp_path: Path) -> None:
+    proc = branch_gate(tmp_path, "Part of #12", "fix/12-y", {12: thread(files_verdict("src/a.py"))})
+    line = f"  files: {LOG} is outside what #12 allows\n"
+    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, BRANCH_HELD + line), proc.stderr
+    assert "graphql" not in calls_of(tmp_path)  # the body's issue thread is read already
+
+
+@pytest.mark.parametrize(
+    ("branch", "issues"),
+    [
+        pytest.param("amy/record-the-decision", {12: thread(files_verdict("src/a.py"))}, id="no number"),
+        pytest.param("12-record-the-decision", {12: thread(files_verdict("src/a.py"))}, id="no prefix"),
+        pytest.param("fix/12", {12: thread(files_verdict("src/a.py"))}, id="no slug"),
+        pytest.param("fix/99-gone", {}, id="no such issue"),
+        pytest.param("fix/12-a-pr", {12: {"__typename": "PullRequest"}}, id="a pull request"),
+        pytest.param("fix/12-y", {12: thread(files_verdict("src/a.py", when=at(11)))}, id="a verdict after the PR"),
+    ],
+)
+def test_1943_a_branch_naming_no_issue_with_an_allowance_reads_as_before(
+    tmp_path: Path, branch: str, issues: dict[int, dict[str, Any]]
+) -> None:
+    proc = branch_gate(tmp_path, "Record the decision", branch, issues)
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+def test_1943_a_persons_pr_on_an_issue_branch_reads_as_before(tmp_path: Path) -> None:
+    proc = branch_gate(
+        tmp_path, "Record the decision", "fix/12-y", {12: thread(files_verdict("src/a.py"))}, login="amy"
+    )
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
 # #1482: a maintainer's veto relayed by a session through the App (D-103)
 RELAY_HEADER = "Decision by `@romamo`, relayed by Claude Code"
 RELAYED_VETO = relay(RELAY_HEADER, "own: veto keep the old workflow")
