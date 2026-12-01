@@ -7,6 +7,23 @@ bot.
 
 ## [Unreleased]
 
+## [0.203.0] - 2026-12-01
+
+### Added
+
+- `shipmill goals report <owner/repo>` prints spec 027's goal report, as the wheel's `retro.py gather --goals --json` prints it, and `shipmill product plans <owner/repo>` the plan and goal rows, as its `intake_state.py --plans --goals --json` prints them; each passes `--checkout` and its script's flags, and exits with the script's code, so a session or a `## Check` names no script path (spec 112) (#1934)
+
+### Fixed
+
+- `pr_gate.py` reads a pull request NEEDS_DECISION, `needs-decision: #N waits on its question`, while an issue it closes or names as `Part of #N` carries the `needs-decision` label and its newest trusted question has no answer, so a pull request can no longer settle in code the question put to the maintainer (#1942)
+- `pr_gate.py` also takes the allowed files of an agent's pull request (spec 085) from the issue its head branch names, `<prefix>/<N>-<slug>`, whatever its body links, so a body edited to drop its `Part of #N` no longer clears a `files:` hold (#1943)
+- product-intake relays a maintainer's answer on a goal plan with `shipmill goal-plan answer`, no longer by a hand-written `shipmill gh issue comment` that `shipmill gh` refuses on a plan, which carries no needs-decision question; that refusal now names `goal-plan answer` beside `decision answer` (#1962)
+
+### Changed
+
+- github-pr-triage's `pr_gate.py` reads a pull request that would otherwise be READY as BLOCKED, exit 4, with a `behind: the head lacks origin/<base> at <sha7>` line, while its head lacks the current head of the branch it targets, so a pull request merely behind is rebased and its CI runs before it lands, and two pull requests green on stale bases no longer turn the default branch red together (#1944)
+- `shipmill gh issue comment`, `pr comment`, a close's `--comment`, and `gh api` on an item's comments refuse with exit 2 a relayed answer (`Decision by ...` with an answer line) on an item that carries no needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR, naming `shipmill decision answer` and saying to post the question first: pr_gate.py counts only an answer after its question, so such a relay made the gate ask again. A veto relay after a decided marker still posts, and the relays `shipmill decision answer`, `goal-plan answer`, `project`, and `opportunity` compose go through as before (#1947)
+
 ## [0.202.0] - 2026-12-01
 
 ### Added
@@ -3499,7 +3516,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.202.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.203.0...HEAD
+[0.203.0]: https://github.com/shipmill/shipmill/compare/v0.202.0...v0.203.0
 [0.202.0]: https://github.com/shipmill/shipmill/compare/v0.201.0...v0.202.0
 [0.201.0]: https://github.com/shipmill/shipmill/compare/v0.200.2...v0.201.0
 [0.200.2]: https://github.com/shipmill/shipmill/compare/v0.200.1...v0.200.2
