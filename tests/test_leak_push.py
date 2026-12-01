@@ -477,3 +477,29 @@ def test_1931_a_url_of_another_repo_with_nothing_there_reads_every_commit(box: B
     git = Offline(box.root, listing="")
     assert commits_read(git, Push("https://github.com/acme/other.git", ("main",))) == {pushed[:7], new[:7]}
     assert git.listed == ["https://github.com/acme/other.git"]
+
+
+class Recording(Offline):
+    """An Offline Git that keeps what each `rev-list --stdin` reads on its stdin"""
+
+    def __init__(self, root: Path, listing: str | None = None) -> None:
+        super().__init__(root, listing)
+        self.fed: list[str] = []
+
+    def run(self, *args: str, stdin: bytes | None = None) -> str:
+        if args[:1] == ("rev-list",) and "--stdin" in args and stdin is not None:
+            self.fed.append(stdin.decode())
+        return super().run(*args, stdin=stdin)
+
+
+def test_1931_destination_tips_reach_rev_list_as_negated_lines(box: Box) -> None:
+    """S-081-9: each tip the destination has is a `^<sha>` line, which every git reads; a
+    `--not` line on rev-list's stdin needs git 2.42, so no line starts with `--`"""
+    pushed = box.git.sha()
+    new = box.commit({"notes.md": "one\n"})
+    git = Recording(box.root, listing=f"{pushed}\trefs/heads/main\n")
+    assert commits_read(git, Push("https://github.com/acme/other.git", ("main",))) == {new[:7]}
+    assert len(git.fed) == 1
+    lines = git.fed[0].splitlines()
+    assert f"^{pushed}" in lines
+    assert not any(line.startswith("--") for line in lines)
