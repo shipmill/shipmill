@@ -1228,6 +1228,34 @@ def _parser() -> argparse.ArgumentParser:
         dropping,
     ):  # also after it: `product check --repo DIR`
         each.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
+    planning = acting.add_parser(
+        "plans",
+        help="print the plan and goal rows, as the wheel's intake_state.py --plans --goals --json prints them, and "
+        "exit with its code (spec 112)",
+    )
+    planning.add_argument("slug", metavar="owner/name", help="the GitHub repo")
+    planning.add_argument(
+        "--checkout", type=Path, default=Path("."), help="the repo's checkout intake_state.py runs in (default: .)"
+    )
+    planning.add_argument("--bot-login", help="passed to intake_state.py: the login shipmill's sessions write as")
+    planning.add_argument(
+        "--wip", type=int, help="passed to intake_state.py: no-work plans wait while N are in progress"
+    )
+
+    p = sub.add_parser("goals", help="read the goals' report (spec 112)")
+    goals_acting = p.add_subparsers(dest="goals", required=True)
+    reporting = goals_acting.add_parser(
+        "report",
+        help="print spec 027's report per goal, as the wheel's retro.py gather --goals --json prints it, and exit "
+        "with its code (spec 112)",
+    )
+    reporting.add_argument("slug", metavar="owner/name", help="the GitHub repo")
+    reporting.add_argument(
+        "--checkout", type=Path, default=Path("."), help="passed to retro.py: the repo's checkout (default: .)"
+    )
+    reporting.add_argument(
+        "--bot", action="append", default=[], help="passed to retro.py: a trusted comment author (repeatable)"
+    )
 
     # spec 107: one command per entity, its verb after it (#1789); --by names who decided
     def relay_args(q: argparse.ArgumentParser) -> None:
@@ -1585,6 +1613,8 @@ def main(
             getattr(args, "no_text", False),
         )
         return link.run_link(request, root, chains or link.run_chains)
+    if args.command == "goals" or (args.command == "product" and args.product == "plans"):
+        return _report_read(args, _intake_runner(state))  # spec 112: the wheel's script, passed through
     if args.command == "plugin-clean":  # needs no --repo and no config (spec 039)
         where = stdin or sys.stdin
         return plugin_clean.clean(claude or run_command, user_home, args.apply, where.isatty(), print)
@@ -3676,6 +3706,37 @@ def _intake_runner(state: StateRunner | None) -> _IntakeRunner:
     if state is not None:
         return lambda cmd, cwd: state(cmd)
     return lambda cmd, cwd: subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=cwd)
+
+
+_RETRO = ("github-ship-watch", "scripts", "retro.py")
+_INTAKE_STATE = ("product-intake", "scripts", "intake_state.py")
+
+
+def _report_read(args: argparse.Namespace, run: _IntakeRunner) -> int:
+    """Spec 112: `goals report` runs the wheel's retro.py gather --goals (S-112-22), `product
+    plans` its intake_state.py --plans --goals in the checkout (S-112-23); each prints the
+    script's stdout unchanged, passes its stderr through, and exits with its code. A malformed
+    owner/name or a --checkout that isn't a folder exits 2 before the script runs"""
+    repo = deprecations_report.RepoName(args.slug).value
+    checkout: Path = args.checkout
+    if not checkout.is_dir():
+        raise ReleaseError(f"--checkout {checkout} is not a folder")
+    if args.command == "goals":
+        cmd = [sys.executable, str(skills_dir().joinpath(*_RETRO)), "gather", repo, "--goals"]
+        cmd += ["--checkout", str(checkout), "--json"]
+        for bot in args.bot:
+            cmd += ["--bot", bot]
+        proc = run(cmd, Path("."))
+    else:
+        cmd = [sys.executable, str(skills_dir().joinpath(*_INTAKE_STATE)), repo, "--plans", "--goals", "--json"]
+        if args.bot_login is not None:
+            cmd += ["--bot-login", args.bot_login]
+        if args.wip is not None:
+            cmd += ["--wip", str(args.wip)]
+        proc = run(cmd, checkout)
+    sys.stderr.write(proc.stderr)
+    sys.stdout.write(proc.stdout)
+    return proc.returncode
 
 
 def _move(
