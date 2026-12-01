@@ -155,6 +155,16 @@ change is the same (S-085-14, D-109), and so does an answer carried over a rebas
 verdict written after the PR opened widens nothing. A
 person's PR, and an agent's whose issues declare none or that names no issue, is judged as before.
 
+An issue's open question (#1942): an open PR, whoever opened it, reads NEEDS_DECISION,
+`  needs-decision: #N waits on its question`, while an issue it closes or names as `Part of #N`
+carries the `needs-decision` label and its newest needs-decision question (by the --bot-login or an
+OWNER, MEMBER, or COLLABORATOR, as the answer below reads one) has no answer after it (a trusted
+person's reply or the --bot-login's relay naming the maintainer, retro.py's answers_at), so a PR
+can't settle in code the question put to the maintainer. The label and the thread come from the
+issue threads the veto reads (no new read); an issue's thread cut off at 100 comments with no such
+question among them holds it too. Only that answer, or the label coming off, lifts it: an answer
+on the PR doesn't, nor does an outsider's comment on the issue, which neither asks nor answers.
+
 A draft PR is read as DRAFT, whatever its checks, plan, or zones, and the gate reads neither its
 files nor its zones (D-67). A person's draft belongs to them: it enters triage once marked ready.
 A draft the --bot-login authored has no owner once its session ended (#914): its line says so, and
@@ -435,6 +445,7 @@ class Gate:
     files: tuple[str, ...] = ()  # an agent's changed files its issues don't allow, or why that can't be read (spec 085)
     carried: str = ""  # the answer carried over a rebase that only brought main's changes (S-055-20, D-108)
     behind: str = ""  # why an otherwise READY head lacks its base branch's current tip (#1944)
+    questions: tuple[str, ...] = ()  # the issues it names that wait on their question: only it lifts them (#1942)
 
     @property
     def verdict(self) -> int:
@@ -448,7 +459,7 @@ class Gate:
             return REFUSED
         if self.never:
             return MAINTAINER_ONLY
-        if self.asks or self.spec_asks or self.files:
+        if self.asks or self.spec_asks or self.files or self.questions:
             return NEEDS_DECISION
         if self.base_red or any(c.done and c.conclusion not in GREEN for c in self.checks):
             return FAILED
@@ -1967,6 +1978,8 @@ FORCE_PUSHES = (
     "timelineItems(last: 100, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { pageInfo { hasPreviousPage } "
     "nodes { ... on HeadRefForcePushedEvent { createdAt beforeCommit { oid } } } }"
 )
+# an issue's thread, and its labels: a needs-decision label holds a pull request naming it (#1942)
+ISSUE_THREAD = f"{THREAD} labels(first: 100) {{ nodes {{ name }} }}"
 OPENED_BY = "author { __typename login } authorAssociation"  # who opened the pull request (S-055-7)
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 # the head a question on a pull request was asked at, in full: its hidden line under `CI on <sha7>: ...`
@@ -2017,12 +2030,13 @@ Issues = dict[int, dict | None]  # the named issues' threads, by number (None: n
 
 def threads_of(data: dict, number: int, repo: str | None) -> tuple[dict, Issues]:
     """The pull request's thread and, in the same GraphQL read, the threads of the issues it closes
-    or names as Part of #N (named_issues), which the veto (#1309) and the answer (spec 055) read;
-    without such an issue, pr_thread's read alone"""
+    or names as Part of #N (named_issues), with their labels (ISSUE_THREAD), which the veto (#1309),
+    the answer (spec 055), and an issue's open question (#1942) read; without such an issue,
+    pr_thread's read alone"""
     numbers = named_issues(data, number)
     if not numbers:
         return pr_thread(number, repo), {}
-    found, nodes = repository_of(numbers, number, repo, THREAD, pull_field(number))
+    found, nodes = repository_of(numbers, number, repo, ISSUE_THREAD, pull_field(number))
     node = found.get("pullRequest")
     if not isinstance(node, dict):
         raise GateError(f"GitHub's GraphQL gave no thread for #{number}: {found!r}")
@@ -2310,6 +2324,56 @@ def newest_question(comments: list[dict], bots: frozenset[str]) -> int | None:
         if rt.first_line(comments[i]["body"]) == rt.NEEDS_DECISION_MARK and rt.trusted(comments[i], bots):
             return i
     return None
+
+
+# #1942: an issue the pull request names that waits on its needs-decision question holds it
+WAITS_ON_QUESTION = "#{issue} waits on its question"
+
+
+def label_names(node: dict, where: str) -> frozenset[str]:
+    """An issue's label names, from its labels as ISSUE_THREAD asks them, which GitHub answers
+    whenever asked: a node without the field (a read that didn't ask it) has none, and any other
+    shape the gate can't read stops it"""
+    if "labels" not in node:
+        return frozenset()
+    labels = node["labels"]
+    nodes = labels.get("nodes") if isinstance(labels, dict) else None
+    if not isinstance(nodes, list) or not all(isinstance(n, dict) and isinstance(n.get("name"), str) for n in nodes):
+        raise GateError(f"the labels of {where} are not {{nodes: [{{name}}]}}: {labels!r}")
+    return frozenset(n["name"] for n in nodes)
+
+
+def open_questions(
+    data: dict, number: int, issues: Issues, bot_login: str | None, maintainers: Container[str]
+) -> tuple[str, ...]:
+    """The needs-decision lines of a pull request, whoever opened it, naming each issue it closes or
+    names as Part of #N (named_issues) that carries the needs-decision label (triage_state.py's
+    DECISION_LABEL) while its newest question (newest_question: by the --bot-login or an OWNER,
+    MEMBER, or COLLABORATOR) has no answer after it as retro.py's answers_at reads one (a trusted
+    person's reply, or the --bot-login's relay naming a maintainer), from the threads threads_of
+    read (#1942). A thread cut off at 100 comments with no question among them holds it too, since
+    its question may be older; an issue without the label, or a number that is no issue, holds
+    nothing. Only the answer on that issue, or the label coming off, lifts it: an answer on the pull
+    request doesn't"""
+    rt = retro()
+    bots = frozenset({bot_login}) if bot_login else frozenset()
+    label = triage_state().DECISION_LABEL
+    found: list[str] = []
+    for n in named_issues(data, number):
+        node = issues.get(n)
+        if not isinstance(node, dict) or node.get("__typename") != "Issue":
+            continue
+        if label not in label_names(node, f"#{n}"):
+            continue
+        comments, whole = comments_of(node, f"#{n}")
+        asked = newest_question(comments, bots)
+        if asked is None:
+            if not whole:
+                found.append(WAITS_ON_QUESTION.format(issue=n))
+            continue
+        if rt.newest_answer_at(comments[asked + 1 :], bots, maintainers) is None:
+            found.append(WAITS_ON_QUESTION.format(issue=n))
+    return tuple(found)
 
 
 def issue_question(
@@ -2973,7 +3037,7 @@ def render(gate: Gate) -> str:
     lines += [f"  refused: {reason}" for reason in gate.refused]
     lines += [f"  spec: {reason}" for reason in (*gate.spec, *gate.spec_asks)]
     lines += [f"  maintainer-only: {reason}" for reason in gate.never]
-    lines += [f"  needs-decision: {reason}" for reason in gate.asks]
+    lines += [f"  needs-decision: {reason}" for reason in (*gate.asks, *gate.questions)]
     lines += [f"  files: {line}" for line in gate.files]
     lines += [f"  accepted: {gate.carried}"] if gate.carried else []
     lines += [f"  notify: {reason}" for reason in gate.notices]
@@ -3101,7 +3165,9 @@ def main() -> int:
                     # a maintainer's veto relayed by the --bot-login counts too (D-103, #1482)
                     # a permission it can't read stops the gate there rather than dropping the veto (#1569)
                     vetoes = vetoes_of(data, number, thread, issues, args.bot_login, who.vetoing)
-                    judged = replace(judged, vetoes=vetoes)
+                    # an issue it names that waits on its question holds it, whoever opened it (#1942)
+                    questions = open_questions(data, number, issues, args.bot_login, who)
+                    judged = replace(judged, vetoes=vetoes, questions=questions)
                 if thread is not None and issues is not None and agent:  # the files its issues allow (spec 085)
                     files = files_hold(data, number, args.repo, thread, issues, args.bot_login, base)
                     judged = replace(judged, files=files)

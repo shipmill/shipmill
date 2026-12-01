@@ -4270,3 +4270,90 @@ def test_1944_a_pr_held_otherwise_keeps_its_verdict_and_reads_no_compare(tmp_pat
     proc = run_gate(tmp_path, None, {7: data}, behind={f"{BASE_SHA}...{HEAD_SHA}": 2})
     assert proc.returncode == gate.FAILED, proc.stdout + proc.stderr
     assert "behind:" not in proc.stdout and compares(tmp_path) == []
+
+
+# #1942: an issue the PR closes or is part of, holding an unanswered needs-decision question, holds the PR
+MAIN_HELD = MAIN_READY.replace("READY", "NEEDS_DECISION")
+WAITS_LINE = "  needs-decision: #12 waits on its question\n"
+
+
+def labelled(node: dict[str, Any], *names: str) -> dict[str, Any]:
+    """An issue's thread with its labels, as the issue threads' GraphQL read asks them (#1942)"""
+    return {**node, "labels": {"nodes": [{"name": name} for name in names]}}
+
+
+@pytest.mark.parametrize("body", ["Fixes #12", "Part of #12"])
+@pytest.mark.parametrize(
+    ("author", "association"),
+    [(APP_AUTHOR, "NONE"), ({"login": "eve", "__typename": "User"}, "NONE")],
+    ids=["the App's PR", "an outsider's PR"],
+)
+def test_1942_an_unanswered_question_on_a_named_issue_holds_the_pr(
+    tmp_path: Path, body: str, author: dict[str, Any], association: str
+) -> None:
+    """#1751 merged `Fixes #1734` minutes after #1734 asked: the question waits on the maintainer,
+    whoever opened the PR, and the issue's thread is the one the veto reads already"""
+    issue = labelled(thread(asked(at(9)), created=at(7)), "needs-decision")
+    data = pr(body=body, login="amy")
+    proc = run_gate(
+        tmp_path,
+        None,
+        {7: data},
+        "--bot-login",
+        BOT,
+        threads={7: thread(author=author, association=association)},
+        issues={12: issue},
+    )
+    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, MAIN_HELD + WAITS_LINE), proc.stderr
+    closing = ["graphql"] if body.startswith("Fixes") else []  # the closing keyword's own read (D-76)
+    assert [c for c in calls_of(tmp_path) if c in ("thread", "graphql")] == [*closing, "thread"]
+    (query,) = [a for c in gh_calls(tmp_path) for a in c["args"] if a.startswith("query=") and "pullRequest(" in a]
+    assert "... on Issue { createdAt comments(last: 100)" in query and "labels(first: 100) { nodes { name } }" in query
+
+
+@pytest.mark.parametrize(
+    "comments",
+    [
+        pytest.param((asked(at(9)), comment("2", at(10))), id="answered, another option too"),
+        pytest.param((asked(at(9)), relay(RELAY_HEADER, "1", at(10))), id="answered by a relay"),
+        pytest.param((comment(QUESTION, at(9), login="eve", association="CONTRIBUTOR"),), id="an outsider's question"),
+        pytest.param((), id="no question"),
+    ],
+)
+def test_1942_an_answered_or_untrusted_question_holds_nothing(
+    tmp_path: Path, comments: tuple[dict[str, Any], ...]
+) -> None:
+    issue = labelled(thread(*comments, created=at(7)), "needs-decision")
+    proc = veto_gate(tmp_path, issues={12: issue}, permissions={"romamo": "admin"})
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+def test_1942_the_label_off_holds_nothing(tmp_path: Path) -> None:
+    issue = labelled(thread(asked(at(9)), created=at(7)), "bug")
+    proc = veto_gate(tmp_path, issues={12: issue})
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+def test_1942_an_outsiders_reply_answers_nothing(tmp_path: Path) -> None:
+    issue = labelled(
+        thread(asked(at(9)), comment("1", at(10), login="eve", association="NONE"), created=at(7)), "needs-decision"
+    )
+    proc = veto_gate(tmp_path, issues={12: issue})
+    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, MAIN_HELD + WAITS_LINE), proc.stderr
+
+
+def test_1942_an_answer_on_the_pr_lifts_its_own_asks_but_not_the_issues_question(
+    tmp_path: Path, directed: Path
+) -> None:
+    """the PR's answered question covers its protected file; the issue's own question still waits"""
+    issue = labelled(thread(asked(at(9)), created=at(7)), "needs-decision")
+    data = headed(files=("src/land.py",), body=ISSUE_BODIES[1])
+    proc = protected(tmp_path, directed, data, thread(asked(), comment("1", at(12))), issues={12: issue})
+    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, MAIN_HELD + WAITS_LINE), proc.stderr
+
+
+def test_1942_a_cut_off_thread_with_no_question_in_reach_holds_the_pr(tmp_path: Path) -> None:
+    """the labelled issue's question may be older than its newest 100 comments: it fails closed"""
+    issue = labelled(thread(comment("a note", at(9)), created=at(7), whole=False), "needs-decision")
+    proc = veto_gate(tmp_path, issues={12: issue})
+    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, MAIN_HELD + WAITS_LINE), proc.stderr
