@@ -285,6 +285,7 @@ Python 3.10+, standard library only.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import datetime as dt
 import importlib.util
 import json
@@ -637,13 +638,22 @@ def load_plans() -> ModuleType:
 PLANS = load_plans()
 
 
-def gh_graphql(query: str, variables: Variables) -> dict[str, Any]:
-    """The default runner: one ``gh api graphql`` call"""
+def graphql_command(query: str, variables: Variables) -> list[str]:
+    """One ``gh api graphql`` call's command"""
     cmd = ["gh", "api", "graphql", "-f", f"query={query}"]
     for key, value in variables.items():
         # -F sends an int as a number; -f keeps a string a string (a cursor, a numeric repo name)
         cmd += ["-F" if isinstance(value, int) else "-f", f"{key}={value}"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return cmd
+
+
+def run_gh(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    """gh's run, its output captured; what it says is read by graphql_answer, in the main thread"""
+    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+
+def graphql_answer(proc: subprocess.CompletedProcess[str]) -> dict[str, Any]:
+    """A ``gh api graphql`` run's answer; a failed run writes gh's stderr and exits 2"""
     if proc.returncode != 0:
         sys.stderr.write(proc.stderr)
         raise SystemExit(2)
@@ -651,14 +661,40 @@ def gh_graphql(query: str, variables: Variables) -> dict[str, Any]:
     return response
 
 
+def gh_graphql(query: str, variables: Variables) -> dict[str, Any]:
+    """The default runner: one ``gh api graphql`` call"""
+    return graphql_answer(run_gh(graphql_command(query, variables)))
+
+
+class Ahead:
+    """A runner whose reads started ahead run beside each other on a pool (#1979). ahead(query,
+    variables) starts gh's run at once, in a worker that only runs it; the call that later asks
+    for the same read, in the order the serial reads ask, takes its result and reads it as
+    gh_graphql does, in the main thread, so a failed read stops the run where and as it did: its
+    stderr written then, exit 2, and an exception the run raised raised there unchanged. Any
+    other read runs then, as gh_graphql runs it. Only the main thread starts or takes a read"""
+
+    def __init__(self, pool: concurrent.futures.ThreadPoolExecutor) -> None:
+        self.pool = pool
+        self.started: dict[tuple[str, str], concurrent.futures.Future[subprocess.CompletedProcess[str]]] = {}
+
+    @staticmethod
+    def key(query: str, variables: Variables) -> tuple[str, str]:
+        return query, json.dumps(variables, sort_keys=True)
+
+    def ahead(self, query: str, variables: Variables) -> None:
+        self.started[self.key(query, variables)] = self.pool.submit(run_gh, graphql_command(query, variables))
+
+    def __call__(self, query: str, variables: Variables) -> dict[str, Any]:
+        future = self.started.pop(self.key(query, variables), None)
+        return gh_graphql(query, variables) if future is None else graphql_answer(future.result())
+
+
 def gh_graphql_unreadable(query: str, variables: Variables) -> dict[str, Any]:
     """gh_graphql for a held plan's item (spec 098): a failed call whose answer is data with only
     NOT_FOUND or FORBIDDEN errors, as GitHub gives for an item or repository the token can't
     read, is that answer; every other failure still exits 2"""
-    cmd = ["gh", "api", "graphql", "-f", f"query={query}"]
-    for key, value in variables.items():
-        cmd += ["-F" if isinstance(value, int) else "-f", f"{key}={value}"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = run_gh(graphql_command(query, variables))
     if proc.returncode != 0:
         try:
             answer = json.loads(proc.stdout)
@@ -1249,6 +1285,27 @@ def run_uvx(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, capture_output=True, text=True, check=False)
 
 
+PRODUCT_SHOW = ("product", "show", "--json", "--local")  # the direction's read, after the CLI's command
+
+
+def served(
+    cmd: list[str],
+    future: concurrent.futures.Future[subprocess.CompletedProcess[str]],
+    execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = run_uvx,
+) -> Callable[[list[str]], subprocess.CompletedProcess[str]]:
+    """execute, whose first run of cmd takes future's result (#1979): the direction's read,
+    started ahead, read where the serial run read it; an exception its run raised is raised
+    there, and a retry (#597) or any other command runs as execute runs it"""
+    pending = [future]
+
+    def run(given: list[str]) -> subprocess.CompletedProcess[str]:
+        if pending and given == cmd:
+            return pending.pop().result()
+        return execute(given)
+
+    return run
+
+
 def uvx_direction(
     tool: str | None, execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = run_uvx
 ) -> Callable[[], str]:
@@ -1262,7 +1319,7 @@ def uvx_direction(
 
     def read() -> str:
         if not cache:
-            cmd = [*shipmill_command(tool), "product", "show", "--json", "--local"]
+            cmd = [*shipmill_command(tool), *PRODUCT_SHOW]
             try:
                 proc: subprocess.CompletedProcess[str] = watch_module().pinned(cmd, execute)
             except FileNotFoundError:
@@ -3234,6 +3291,17 @@ def project_action(
     return replace(read, state="PROJECT_IDLE", note=note, base=read.state)
 
 
+def head_reads(owner: str, name: str, now: dt.datetime) -> tuple[tuple[str, str, Variables], ...]:
+    """fetch_projects' two reads, each heads' states, query, and variables: the open heads, and
+    the heads closed within PROJECT_DAYS days of now"""
+    since = (now - dt.timedelta(days=PROJECT_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return ("OPEN", OPEN_HEADS, {"owner": owner, "name": name}), (
+        "CLOSED",
+        CLOSED_HEADS,
+        {"owner": owner, "name": name, "since": since},
+    )
+
+
 def fetch_projects(
     repo: str,
     bot_login: str | None,
@@ -3246,11 +3314,8 @@ def fetch_projects(
     an open head's action over its state (project_action); a head's sub-issues and its check
     issue's parts read in full (#1827, read_in_full)"""
     owner, name = split_repo(repo)
-    since = (now - dt.timedelta(days=PROJECT_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     found: list[ProjectRow] = []
-    for states, after in (("OPEN", None), ("CLOSED", since)):
-        query = OPEN_HEADS if states == "OPEN" else CLOSED_HEADS
-        variables: Variables = {"owner": owner, "name": name, **({"since": after} if after else {})}
+    for states, query, variables in head_reads(owner, name, now):
         heads, _ = paged(run, query, variables, "issues")
         for head in heads:
             if states == "CLOSED" and timestamp(str(head.get("closedAt"))) < now - dt.timedelta(days=PROJECT_DAYS):
@@ -3980,6 +4045,59 @@ def output(shown: Shown, as_json: bool) -> list[str]:
     return lines
 
 
+AHEAD_READS = 9  # the most reads start_reads starts: a worker each, so none waits for another
+
+
+def lists_goals(proc: subprocess.CompletedProcess[str]) -> bool:
+    """Whether a `shipmill product show --json` run printed a goal, read loosely: it decides only
+    whether the plans' reads start ahead (#1979); parse_goals reads the same run strictly, where
+    the serial run read it"""
+    if proc.returncode != 0:
+        return False
+    try:
+        record = json.loads(proc.stdout)
+    except ValueError:
+        return False
+    goals = record.get("goals") if isinstance(record, dict) else None
+    return isinstance(goals, list) and bool(goals)
+
+
+def start_reads(
+    args: argparse.Namespace, now: dt.datetime, pool: concurrent.futures.ThreadPoolExecutor
+) -> tuple[Ahead, Callable[[list[str]], subprocess.CompletedProcess[str]]]:
+    """#1979: the reads that take no other read's result start at once, beside each other, each
+    only when the run reads it: fetch's open issues and opportunities, the direction's read with
+    --plans or --goals, the heads (as of now) with --projects or --goals, and the open plan
+    issues with --plans or --projects; once the direction's run is done, and only when it lists
+    a goal, accepted_reads' read and fetch_plans' open pull requests and plan issues. Each is
+    read where the serial run read it, so a failed one stops the run as it did (Ahead, served).
+    The runner and the uvx executor that take their results"""
+    owner, name = split_repo(args.repo)
+    base: Variables = {"owner": owner, "name": name}
+    reads = Ahead(pool)
+    reads.ahead(OPEN_ISSUES, base)
+    reads.ahead(OPPORTUNITIES, {**base, "label": args.label})
+    show: concurrent.futures.Future[subprocess.CompletedProcess[str]] | None = None
+    cmd: list[str] = []
+    if args.plans or args.goals:
+        ws = watch_module()
+        try:
+            cmd = [*ws.shipmill_cli(args.tool, ws.PLUGIN_JSON), *PRODUCT_SHOW]
+        except ws.Refused:
+            cmd = []  # not started: uvx_direction refuses it where the serial run did
+        show = pool.submit(run_uvx, cmd) if cmd else None
+    if args.projects or args.goals:
+        for _, query, variables in head_reads(owner, name, now):
+            reads.ahead(query, variables)
+    if args.plans or args.projects:
+        reads.ahead(OPEN_PLAN_ISSUES, {**base, "label": PLAN_LABEL})
+    if show is not None and show.exception() is None and lists_goals(show.result()):
+        reads.ahead(ACCEPTED_OPPORTUNITIES, {**base, "label": args.accepted_label})
+        reads.ahead(PULLS, base)
+        reads.ahead(PLAN_ISSUES, {**base, "label": PLAN_LABEL})
+    return reads, run_uvx if show is None else served(cmd, show)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("repo", help="owner/name")
@@ -4050,6 +4168,10 @@ def main() -> int:
     autonomy = intake_autonomy(config)
     product_gh = ProductGh(Path.cwd().resolve())
     product = product_of(args.repo, config, product_gh.home_config)
+    now = dt.datetime.now(UTC)  # the heads' read starts ahead, so their `now` is the run's start
+    # #1979: the reads that take no other's result start now; the pool's workers are joined at
+    # exit, a failed run's too, as concurrent.futures joins them
+    reads, execute = start_reads(args, now, concurrent.futures.ThreadPoolExecutor(max_workers=AHEAD_READS))
     intake = fetch(
         args.repo,
         label=args.label,
@@ -4059,6 +4181,7 @@ def main() -> int:
         categories=set(args.category) if args.category else None,
         autonomy=autonomy,
         bot_login=args.bot_login,
+        run=reads,
     )
     local_open = sum(1 for issue in intake.opportunity_issues if issue["state"] == "OPEN")
     outcomes = outcomes_in_flight(product, local_open, args.label, product_gh)
@@ -4067,16 +4190,16 @@ def main() -> int:
     direction: list[Goal] = []
     checked: set[str] = set()  # spec 106: goals whose finished plan's check holds
     readings: list[tuple[Goal, GoalReport]] = []  # spec 110: each goal's reading in spec 027's report
-    read_direction = uvx_direction(args.tool)  # read at most once a run, and only when asked for
+    read_direction = uvx_direction(args.tool, execute)  # read at most once a run, and only when asked for
     triggers = not args.no_goal_triggers  # #1866: without them, spec 027's report is never read
     if args.plans or args.goals:  # the goals are read once; --goals reads the plans to place each goal
         direction = uvx_goals(args.tool, direction=read_direction)()
         # spec 106: an accepted opportunity names its goal, and its goal's plan takes it
-        reads = accepted_reads(args.repo, args.accepted_label, gh_graphql) if direction else {}
-        found = opportunity_goals(found, intake, direction, reads, args.marker, args.bot_login, maintainers)
+        accepted = accepted_reads(args.repo, args.accepted_label, reads) if direction else {}
+        found = opportunity_goals(found, intake, direction, accepted, args.marker, args.bot_login, maintainers)
         into: dict[str, tuple[int, dt.datetime]] = {}
         for item in sorted(found, key=lambda i: i.number):
-            accepted_at = reads[item.number].at if item.number in reads else None
+            accepted_at = accepted[item.number].at if item.number in accepted else None
             if item.state == "ACCEPTED_INTO" and accepted_at is not None and item.note not in into:
                 into[item.note] = (item.number, accepted_at)
         # every opportunity, open or closed: a plan item's head may close before its plan does
@@ -4097,12 +4220,12 @@ def main() -> int:
             maintainers=maintainers,
             holds=gh_holds(args.repo, gh_graphql_unreadable, dt.datetime.now(UTC), stable),
             triggers=triggers,
+            run=reads,
         )
     heads: list[ProjectRow] = []
     projects = None
     if args.projects or args.goals:  # spec 106: the heads; --goals reads them for a planned goal
-        now = dt.datetime.now(UTC)
-        heads = fetch_projects(args.repo, args.bot_login, now, gh_graphql, args.marker, maintainers)
+        heads = fetch_projects(args.repo, args.bot_login, now, reads, args.marker, maintainers)
     others: dict[str, list[ProjectRow]] = {}
     overdue: tuple[str, ...] = ()
     if args.plans or args.projects:  # spec 106: the product, as [agents] projects reads it
@@ -4110,7 +4233,7 @@ def main() -> int:
         if args.projects:  # with [agents] projects, the product's active count
             projects = projects_active(limits, heads, product_gh, args.bot_login, others)
         owner, name = split_repo(args.repo)
-        here, _ = paged(gh_graphql, OPEN_PLAN_ISSUES, {"owner": owner, "name": name, "label": PLAN_LABEL}, "issues")
+        here, _ = paged(reads, OPEN_PLAN_ISSUES, {"owner": owner, "name": name, "label": PLAN_LABEL}, "issues")
         when = dt.datetime.now(UTC)
         own = (args.repo, gh_holds(args.repo, gh_graphql_unreadable, when, stable), frozenset(g.id for g in direction))
         issues = product_plan_issues(limits, here, product_gh)
@@ -4121,7 +4244,7 @@ def main() -> int:
     goal_states: list[GoalRow] = []
     if args.goals:  # spec 106: a row per goal of kind goal, and per goal proposal
         goal_states = goal_state_rows(
-            args.repo, direction, planned, heads, intake.open_issues, args.bot_login, checked, gh_graphql, triggers
+            args.repo, direction, planned, heads, intake.open_issues, args.bot_login, checked, reads, triggers
         )
     if DIRECTION_FILE.is_file():  # spec 111: without the direction nothing more is read (S-111-11)
         found = direction_recheck(found, intake, DirectionIds(read_direction), args.bot_login)
