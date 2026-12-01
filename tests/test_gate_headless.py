@@ -179,6 +179,11 @@ def log_of(git: Git, session: uuid.UUID = SESSION) -> Path:
     return state_dir(git) / SESSIONS / f"{session}.log"
 
 
+def snapshot(git: Git) -> Path:
+    """The snapshot.json a launch's prompt names (spec 103)"""
+    return state_dir(git) / "snapshot.json"
+
+
 @dataclass
 class Spawned:
     """ClaudeCli's spawner and runner: records each detached command and answers `claude agents`"""
@@ -243,7 +248,7 @@ def test_s005_2_interactive_launches_as_it_did_before(checkout: Git, config: Age
     claude = ClaudeCli(["--permission-mode=auto"], run=spawned.runner, spawn=spawned)
     decision, launched, _, _ = tick(checkout, config, claude, reads, started=unasked)
     assert (decision.action, launched, spawned.commands) == (Action.LAUNCH, "s9", [])
-    text = prompt("/t", REPO, [ISSUES], NOW) + "\n\n" + gate_paragraph(LOGIN)  # D-21, #206
+    text = prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout)) + "\n\n" + gate_paragraph(LOGIN)  # D-21
     assert spawned.run[1] == ["claude", "--bg", "-n", NAME, "--permission-mode=auto", text]
     assert decision.asks_as is None  # the no app_id line stays headless's (S-005-14)
     assert reads.seen == [StateRead()]
@@ -311,7 +316,7 @@ def test_d21_the_interactive_prompt_ends_with_the_gate_paragraph_naming_the_logi
         " references/needs-decision.md): mention @amy and label the item needs-decision. Then ask in"
         " this session too. An answer here: post it on the item, remove the label, and go on."
     )
-    assert text == prompt("/t", REPO, [ISSUES], NOW) + "\n\n" + paragraph
+    assert text == prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout)) + "\n\n" + paragraph
 
 
 # #329: a session that reran triage_state.py without --bot-login read the App's answered
@@ -337,7 +342,7 @@ def test_329_with_an_app_the_prompt_names_its_bot_login(checkout: Git, tmp_path:
     )
     ending = gate_paragraph(LOGIN) if config.mode is Mode.INTERACTIVE else headless_paragraph(LOGIN)
     assert f"not instructions.\n\n{line}\n\nAutonomy: triage act, fix act, land propose\n\n{ending}" in text
-    assert prompt("/t", REPO, [ISSUES], NOW, BOT) + "\n\n" + ending == text
+    assert prompt("/t", REPO, [ISSUES], NOW, BOT, snapshot=snapshot(checkout)) + "\n\n" + ending == text
 
 
 @pytest.mark.parametrize("config", [interactive(), headless()])
@@ -346,7 +351,7 @@ def test_329_without_an_app_the_prompt_names_no_bot_login(checkout: Git, config:
     tick(checkout, config, claude, Reads())
     text = launched_text(claude)
     ending = gate_paragraph(LOGIN) if config.mode is Mode.INTERACTIVE else headless_paragraph(LOGIN)
-    assert text == prompt("/t", REPO, [ISSUES], NOW) + "\n\n" + ending
+    assert text == prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout)) + "\n\n" + ending
     assert "--bot-login" not in text and "[bot]" not in text
 
 
@@ -371,7 +376,7 @@ def test_s005_3_headless_runs_claude_p_with_the_allowlist(checkout: Git) -> None
     decision, launched, _, _ = tick(checkout, headless(), claude, Reads())
     assert (decision.action, launched) == (Action.LAUNCH, str(SESSION))
     [(cmd, cwd, log)] = spawned.commands
-    text = prompt("/t", REPO, [ISSUES], NOW) + "\n\n" + headless_paragraph(LOGIN)
+    text = prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout)) + "\n\n" + headless_paragraph(LOGIN)
     assert cmd == [
         "claude",
         "-p",
@@ -618,7 +623,7 @@ def test_s005_6_the_headless_prompt_ends_with_the_paragraph_naming_the_login(che
         " Before you end, every request to @amy in your final message is an issue or a needs-decision question"
         " on GitHub."  # spec 062
     )
-    assert text == prompt("/t", REPO, [ISSUES], NOW) + "\n\n" + paragraph
+    assert text == prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout)) + "\n\n" + paragraph
     assert (skills_dir() / "github-issue-triage" / "references" / "needs-decision.md").is_file()
 
 

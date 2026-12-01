@@ -89,7 +89,10 @@ def test_s052_10_a_tick_with_plugin_update_launches_as_without_it_and_names_the_
 
     assert with_key.action is Action.LAUNCH
     assert dataclasses.replace(with_key, refused=()) == without  # the same decision, the same work
-    assert launched_with == launched_without and refused_claude.launched == plain_claude.launched
+    assert launched_with == launched_without
+    # spec 103: each prompt names its own checkout's snapshot.json, the rest is the same
+    named = [(n, t.replace(str(state_dir(refused)), "STATE")) for n, t in refused_claude.launched]
+    assert named == [(n, t.replace(str(state_dir(plain)), "STATE")) for n, t in plain_claude.launched]
     assert with_key.refused == (PLUGIN_UPDATE,) and without.refused == ()
 
     first = tick_lines(with_key, launched_with, (), (), dry_run=False)[0]

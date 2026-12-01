@@ -1,0 +1,71 @@
+"""The gate's snapshot (spec 103, Part 2): what a walk that launches a session read, so the
+session's first `watch_state.py --snapshot` prints it instead of reading the state again.
+
+snapshot.json, in the gate's state directory, holds the walk's start (at), the state read's
+flags (D-16: rows read with other flags are other rows), the pre-check's reads the tick made
+(the snapshot's version of the forge), the tiers the walk read, and the rows they printed with
+the sweep's, as `watch_state.py --json` prints them. Like known.json it is a cache of the forge
+(N-2): watch_state.py uses it only when the pre-check, read again, shows nothing moved.
+"""
+
+import datetime as dt
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from shipmill.findings import ISSUES, Finding
+from shipmill.walk import SWEPT, write
+
+SNAPSHOT = "snapshot.json"
+
+
+def printed(row: Finding) -> dict[str, object]:
+    """A row as `watch_state.py --json` printed it: heads on a PRS_OPEN row that has some,
+    expedite when set, and impact on every ISSUES row, as each tier 4 and 6 read prints it"""
+    found: dict[str, object] = {
+        "state": row.state,
+        "subject": row.subject,
+        "detail": row.detail,
+        "agent": row.agent,
+        "fix": row.fix,
+    }
+    if row.heads:
+        found["heads"] = {str(number): sha for number, sha in row.heads}
+    if row.expedite:
+        found["expedite"] = True
+    if row.state == ISSUES:
+        found["impact"] = [[number, held] for number, held in row.impact]
+    return found
+
+
+def snapshot_rows(walked: Sequence[Finding], swept: Sequence[Finding]) -> list[dict[str, object]]:
+    """The rows the walk's tiers printed, then every row the sweep stored, each once: a walk's
+    rows hold the sweep's of the tiers it read, which come from the sweep here"""
+    found: list[dict[str, object]] = []
+    for row in [*(r for r in walked if r.state not in SWEPT), *swept]:
+        record = printed(row)
+        if record not in found:
+            found.append(record)
+    return found
+
+
+def save_snapshot(
+    path: Path,
+    at: dt.datetime,
+    flags: Sequence[str],
+    precheck: Sequence[Mapping[str, str | None]],
+    tiers: Sequence[int],
+    walked: Sequence[Finding],
+    swept: Sequence[Finding],
+) -> None:
+    """snapshot.json, written to a temporary file and moved into place, as the gate's other
+    state files are, so a session never reads half of one"""
+    write(
+        path,
+        {
+            "at": at.isoformat(),
+            "flags": list(flags),
+            "precheck": [dict(read) for read in precheck],
+            "tiers": list(tiers),
+            "rows": snapshot_rows(walked, swept),
+        },
+    )
