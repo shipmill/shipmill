@@ -219,6 +219,7 @@ from shipmill.agents import (
     identity_choices,
 )
 from shipmill.app import (
+    APP_KEY,
     BOT_IDS,
     CACHE,
     HELPERS,
@@ -487,7 +488,8 @@ from shipmill.propose import close_released, propose, run_url
 from shipmill.roles import LoginReader
 from shipmill.ruleset import ruleset as branch_ruleset
 from shipmill.stamp import notes, sync
-from shipmill.tick_read import TickReads
+from shipmill.tick_read import Reader as ReadIdentity
+from shipmill.tick_read import TickReads, no_state, reads_line
 from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
@@ -1525,6 +1527,7 @@ def main(
     record_reads: area_record.Reads | None = None,
     chains: link.ChainsRunner | None = None,
     item_state: _ItemState | None = None,
+    read_runner: _ReadRun | None = None,
 ) -> int:
     """github stands in for gh, http for the health checks, sessions for `claude agents`, api
     for GitHub's REST API, signer for openssl, stdin for git's credential request, state for
@@ -1546,7 +1549,8 @@ def main(
     (spec 073), and gh_feed for running `shipmill gh`'s gh with the stdin the leak check read
     (spec 081), and record_reads for the issues and deployments `decide record` reads, and
     `decide classify` when the base's levels ask for the production record (spec 083),
-    and chains for the chains.py `link` and `unlink` run (spec 041),
+    and chains for the chains.py `link` and `unlink` run (spec 041), and read_runner for each
+    gh read and script of the read commands spec 112 runs as the App, with its environment,
     as tests pass fakes; stdin is also a `shipmill gh` merge's --body-file -, and
     gh_capture also the gh whose output `spec open` reads"""
     refused.begin()  # each refused key is said once per command, however often it loads the config
@@ -1627,8 +1631,10 @@ def main(
             getattr(args, "no_text", False),
         )
         return link.run_link(request, root, chains or link.run_chains)
+    # spec 112: a person's read commands read as the App, with the read token in their reads alone
+    person = _person_reads(state, read_runner, env, user_home, api or UrllibApi(), signer or Openssl())
     if args.command == "goals" or (args.command == "product" and args.product == "plans"):
-        return _report_read(args, _intake_runner(state))  # spec 112: the wheel's script, passed through
+        return _report_read(args, person.runner)  # spec 112: the wheel's script, passed through
     if args.command == "plugin-clean":  # needs no --repo and no config (spec 039)
         where = stdin or sys.stdin
         return plugin_clean.clean(claude or run_command, user_home, args.apply, where.isatty(), print)
@@ -1650,14 +1656,32 @@ def main(
     if args.command == "status":
         host = login or (lambda: host_login(root))
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
-        return _status(root, args, state or run_state, hub_api, hub_signer, host, home, gate_maintainer=maintainer)
+        return _status(
+            root,
+            args,
+            state or run_state,
+            hub_api,
+            hub_signer,
+            host,
+            home,
+            gate_maintainer=maintainer,
+            reads=person.state_runner,
+        )
     if args.command == "history":
         return _history(root, args, home if home is not None else Path.home(), dt.datetime.now(dt.UTC))
     if args.command == "queue":
         host = login or (lambda: host_login(root))
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
         return _queue_command(
-            root, args, state or run_state, hub_api, hub_signer, host, home, gate_maintainer=maintainer
+            root,
+            args,
+            state or run_state,
+            hub_api,
+            hub_signer,
+            host,
+            home,
+            gate_maintainer=maintainer,
+            reads=person.state_runner,
         )
     if args.command == "factory":
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
@@ -3735,16 +3759,101 @@ def _intake_runner(state: StateRunner | None) -> _IntakeRunner:
 _RETRO = ("github-ship-watch", "scripts", "retro.py")
 _INTAKE_STATE = ("product-intake", "scripts", "intake_state.py")
 
+# (command, cwd, env) -> its run; cwd None: this process's, env None: this process's own
+type _ReadRun = Callable[[list[str], Path | None, Mapping[str, str] | None], subprocess.CompletedProcess[str]]
+type _CwdRunner = Callable[[list[str], Path | None], subprocess.CompletedProcess[str]]  # (command, cwd)
 
-def _report_read(args: argparse.Namespace, run: _IntakeRunner) -> int:
+
+def _run_read(cmd: list[str], cwd: Path | None, env: Mapping[str, str] | None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        cmd, capture_output=True, text=True, check=False, cwd=cwd, env=None if env is None else dict(env)
+    )
+
+
+def _reads_github(cmd: Sequence[str]) -> bool:
+    """S-112-17: a gh read, or a script the read command runs (each one sys.executable runs),
+    takes the read token; any other process (launchctl, sysctl) never sees it"""
+    return bool(cmd) and cmd[0] in ("gh", sys.executable)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _PersonReads:
+    """Spec 112, A person's read commands read as the App: with the checkout's [agents] app_id,
+    `status`, `queue` without --fleet, `goals report`, and `product plans` give each gh read and
+    script they run the App's read token (spec 093's, through tick_read.settle, with the key a
+    session uses: SHIPMILL_APP_KEY, else the default path) in that one command's environment,
+    never in os.environ; a mint that fails with a shipmill error reads as the host. Settled once
+    per command, before any read, with its one `reads as` line on stderr (S-112-20)"""
+
+    run: _ReadRun
+    environ: Mapping[str, str]
+    home: Path
+    api: Api
+    signer: Signer
+
+    def env(self, top: Path, repo: str) -> dict[str, str] | None:
+        """The read token's environment as the App, None as the host"""
+        git = Git(top)
+        if git.ok("rev-parse", "--git-common-dir"):
+            named = self.environ.get(APP_KEY, "")
+            key = Path(named).expanduser() if named else None
+            clock = partial(dt.datetime.now, dt.UTC)
+            settled = tick_settle(top, repo, state_dir(git), key, self.home, clock, self.signer, self.api, write=True)
+        else:
+            settled = no_state(top, f"{top} is not a git checkout, so it has no state folder for the read token")
+        reads = TickReads(settled, self.environ)
+        env = reads.env()
+        found = reads.reads_as
+        if found is None:
+            raise ReleaseError("the read command's reads were never settled")
+        line = reads_line(found, app_id_of(top) if found.identity is ReadIdentity.APP else None)
+        if line is not None:
+            print(line, file=sys.stderr)
+        return env
+
+    def runner(self, top: Path, repo: str) -> _CwdRunner:
+        """Each command run in cwd, a GitHub read with the settled environment (S-112-17)"""
+        env = self.env(top, repo)
+        return lambda cmd, cwd: self.run(cmd, cwd, env if _reads_github(cmd) else None)
+
+    def state_runner(self, top: Path, repo: str) -> StateRunner:
+        found = self.runner(top, repo)
+        return lambda cmd: found(cmd, None)
+
+
+def _person_reads(
+    state: StateRunner | None,
+    read_runner: _ReadRun | None,
+    environ: Mapping[str, str],
+    home: Path,
+    api: Api,
+    signer: Signer,
+) -> _PersonReads:
+    """read_runner, a test's, sees each read's environment; state, a test's runner without
+    one, stands in for every run as before"""
+    if read_runner is not None:
+        return _PersonReads(read_runner, environ, home, api, signer)
+    if state is None:
+        return _PersonReads(_run_read, environ, home, api, signer)
+    legacy = state
+
+    def stand_in(cmd: list[str], cwd: Path | None, env: Mapping[str, str] | None) -> subprocess.CompletedProcess[str]:
+        return legacy(cmd)
+
+    return _PersonReads(stand_in, environ, home, api, signer)
+
+
+def _report_read(args: argparse.Namespace, reads: Callable[[Path, str], _CwdRunner]) -> int:
     """Spec 112: `goals report` runs the wheel's retro.py gather --goals (S-112-22), `product
     plans` its intake_state.py --plans --goals in the checkout (S-112-23); each prints the
     script's stdout unchanged, passes its stderr through, and exits with its code. A malformed
-    owner/name or a --checkout that isn't a folder exits 2 before the script runs"""
+    owner/name or a --checkout that isn't a folder exits 2 before the script runs; then reads,
+    given the checkout and the repo, settles whose reads the script's are (S-112-17)"""
     repo = deprecations_report.RepoName(args.slug).value
     checkout: Path = args.checkout
     if not checkout.is_dir():
         raise ReleaseError(f"--checkout {checkout} is not a folder")
+    run = reads(checkout.resolve(), repo)
     if args.command == "goals":
         cmd = [sys.executable, str(skills_dir().joinpath(*_RETRO)), "gather", repo, "--goals"]
         cmd += ["--checkout", str(checkout), "--json"]
@@ -4302,6 +4411,7 @@ def _status(
     platform: str = sys.platform,
     now: dt.datetime | None = None,
     gate_maintainer: str = "",
+    reads: Callable[[Path, str], StateRunner] | None = None,
 ) -> int:
     """Specs 008 and 009: the factory's picture for the checkout's repo, or with --rows or
     --json github-ship-watch's report passed through; exit 1 when a row needs action, 2 when
@@ -4309,7 +4419,8 @@ def _status(
     do (S-036-5), the maintainer, when the config lists nobody, the gate's SHIPMILL_MAINTAINER
     (gate_maintainer) when non-empty, else the host's login (login, #1314); a malformed
     [agents.roles], a malformed gate_maintainer, or an unreadable login needed for it exits 2
-    before any read"""
+    before any read. reads, given the checkout and the repo, settles whose reads every form's
+    are and replaces run (spec 112); the host's login is read apart, never with its token"""
     git = Git(root)
     if not git.ok("rev-parse", "--show-toplevel"):  # S-008-9: first, before any other git call
         raise ReleaseError(f"{root} is not a git checkout; run status in a checkout of the repo, or pass --repo PATH")
@@ -4330,6 +4441,8 @@ def _status(
     resolved = roles.resolve(roles.configured(top), login, gate_maintainer)
     # S-040-10: the picture and --json show the levels; a malformed [autonomy] exits 2 first
     autonomy, environments = status.read_autonomy(top) if not args.rows else (AutonomyPolicy(), ())
+    if reads is not None:  # S-112-17: after every check that exits before a read
+        run = reads(top, slug)
     home = home if home is not None else Path.home()
     when = now if now is not None else dt.datetime.now(dt.UTC)
 
@@ -4718,9 +4831,12 @@ def _queue_command(
     platform: str = sys.platform,
     now: dt.datetime | None = None,
     gate_maintainer: str = "",
+    reads: Callable[[Path, str], StateRunner] | None = None,
 ) -> int:
     """Spec 094: who holds each open issue and pull request of the repo, why, and what clears
-    it, or with --fleet of every gate job's repo on this host; it only reads"""
+    it, or with --fleet of every gate job's repo on this host; it only reads. Without --fleet,
+    reads, given the checkout and the repo, settles whose reads they are and replaces run
+    (spec 112); --fleet keeps reading as the person"""
     home = home if home is not None else Path.home()
     when = now if now is not None else dt.datetime.now(dt.UTC)
 
@@ -4731,13 +4847,14 @@ def _queue_command(
             print(f"shipmill: the App's bot login is unknown, so its questions read unanswered: {exc}", file=sys.stderr)
             return None
 
-    def read(top: Path, slug: str) -> queue_mod.Queue:
+    def read(top: Path, slug: str, settle: bool = False) -> queue_mod.Queue:
         resolved = roles.resolve(roles.configured(top), login, gate_maintainer)
         autonomy, environments = status.read_autonomy(top)
+        through = reads(top, slug) if settle and reads is not None else run  # S-112-17
         # #1921: the open items' rows alone, as status --summary reads them (#1855): each record is
         # built from them, and no goal's trigger or report is read (#1866)
         found = _read_open(
-            top, slug, run, resolved, autonomy, environments, home, platform, when, bot_login, open_items=True
+            top, slug, through, resolved, autonomy, environments, home, platform, when, bot_login, open_items=True
         )
         return queue_mod.queue(found.facts, found.detail, found.window)
 
@@ -4756,7 +4873,7 @@ def _queue_command(
             raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo, such as owner/name")
     else:
         check_checkout(Git(top), slug)
-    found = read(top, slug)
+    found = read(top, slug, settle=True)
     sys.stdout.write(json.dumps(found.record()) + "\n" if args.json else found.text())
     return 0
 

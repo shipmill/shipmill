@@ -162,6 +162,32 @@ def settle(
     return settled
 
 
+def no_state(root: Path, why: str) -> Settle:
+    """Spec 112: the settle of a checkout with no state folder to cache the read token in, such
+    as a folder outside git: the host, `no [agents] app_id` without an App, else why (an error
+    reading the config included, as settle says it)"""
+
+    def settled() -> tuple[ReadsAs, str | None]:
+        try:
+            app_id = app_id_of(root)
+        except ReleaseError as exc:
+            return _host(exc), None
+        return (WITHOUT_APP if app_id is None else ReadsAs(Reader.HOST, why)), None
+
+    return settled
+
+
+def reads_line(reads_as: ReadsAs, app_id: int | None) -> str | None:
+    """S-112-20: the one stderr line of a person's read command: `reads as app <app_id>` when
+    its reads went as the App, `reads as host: <why>` when an App is configured and they fell
+    back (S-093-9's why), and none without an App"""
+    if reads_as.identity is Reader.APP:
+        if app_id is None:
+            raise ValueError("reads as the App names its app_id")
+        return f"reads as app {app_id}"
+    return f"reads as host: {reads_as.why}" if reads_as.fell_back else None
+
+
 def _host(exc: ReleaseError) -> ReadsAs:
     """S-093-9: the host, with the error's first line as why"""
     lines = str(exc).strip().splitlines()

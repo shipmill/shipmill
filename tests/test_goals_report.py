@@ -18,15 +18,15 @@ class Runner:
 
     def __init__(self, code: int = 0, out: str = REPORT, err: str = "") -> None:
         self.code, self.out, self.err = code, out, err
-        self.runs: list[tuple[list[str], Path]] = []
+        self.runs: list[tuple[list[str], Path | None]] = []
 
-    def __call__(self, cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    def __call__(self, cmd: list[str], cwd: Path | None) -> subprocess.CompletedProcess[str]:
         self.runs.append((cmd, cwd))
         return subprocess.CompletedProcess(cmd, self.code, self.out, self.err)
 
 
 def _read(argv: list[str], runner: Runner) -> int:
-    return _report_read(_parser().parse_args(argv), runner)
+    return _report_read(_parser().parse_args(argv), lambda checkout, repo: runner)
 
 
 def test_s112_22_goals_report_runs_retro_gather_with_the_checkout_default(capsys: pytest.CaptureFixture[str]) -> None:
@@ -82,14 +82,17 @@ def test_s112_23_product_plans_passes_bot_login_and_wip(capsys: pytest.CaptureFi
     assert capsys.readouterr().err == "intake_state.py: error\n"
 
 
-def test_s112_22_main_runs_goals_report_through_the_state_runner(capsys: pytest.CaptureFixture[str]) -> None:
+def test_s112_22_main_runs_goals_report_through_the_state_runner(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     seen: list[list[str]] = []
 
     def state(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         seen.append(cmd)
         return subprocess.CompletedProcess(cmd, 1, REPORT, "")
 
-    assert main(["goals", "report", "acme/widget"], state=state) == 1
+    # a checkout with no config: the repo's own would read as its App (spec 112)
+    assert main(["goals", "report", "acme/widget", "--checkout", str(tmp_path)], state=state) == 1
     assert seen[0][2:4] == ["gather", "acme/widget"]
     assert capsys.readouterr().out == REPORT
 
