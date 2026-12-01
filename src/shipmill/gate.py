@@ -32,6 +32,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 
+from shipmill import history as journal
 from shipmill import land_window
 from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
 from shipmill.agents import AgentsConfig, Mode, RolesConfig
@@ -465,6 +466,7 @@ class Decision:
     verify_notice: str | None = None  # its one notification per failing fingerprint (S-064-8); None: none due
     denied: tuple[str, ...] = ()  # what the tick did about each tool the last session was denied (S-095-7)
     reads_as: ReadsAs | None = None  # whose budget the tick's reads drew on (spec 093); None: it read nothing
+    history_error: str | None = None  # the first line of the history step's failure (spec 113); None: it worked
 
 
 def refused_suffix(refusals: Iterable[Refusal]) -> str:
@@ -3305,6 +3307,7 @@ def gate(
     sandbox: Sandboxer | None = None,
     host_seams: HostSeams | None = None,
     reads: TickReads | None = None,
+    clock: Callable[[], dt.datetime] = utc_now,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -3520,7 +3523,8 @@ def gate(
             found = read[0] if read else ()
             named = exc.fix or DRY_RUN_FIX
             reads_as = None if reads is None else reads.reads_as
-            record_tick(tick, previous, now, ERROR, error_line(exc), named, True, None, None, found, reads_as)
+            failed = record_tick(tick, previous, now, ERROR, error_line(exc), named, True, None, None, found, reads_as)
+            history_step(state_dir(git), failed, clock(), None, None)  # S-113-1: an ERROR tick is journalled too
         raise
     found = read[0] if read else ()
     decision = replace(decision, refused=found, reads_as=None if reads is None else reads.reads_as)
@@ -3530,11 +3534,84 @@ def gate(
         fails = failing(decision)
         flight = decision.in_flight
         reason, running = decision.reason, decision.running
-        record_tick(tick, previous, now, action, reason, fix, fails, running, flight, found, decision.reads_as)
+        recorded = record_tick(
+            tick, previous, now, action, reason, fix, fails, running, flight, found, decision.reads_as
+        )
+        decision = replace(decision, history_error=history_step(state_dir(git), recorded, clock(), decision, launched))
     hours = (lambda: 0) if prune_hours is None else prune_hours
     run, pruned = prune_step(state_dir(git) / PRUNE, hours, worktrees, now, dry_run)
     caught = catch_up_step(git, catch_up, dry_run)
     return replace(decision, prune=run, catch_up=caught), launched, waiting, pruned
+
+
+# spec 113: the decisions a tick reaches only once no session of the gate runs, so every session a
+# journalled LAUNCH started, save this tick's, has ended (S-113-3)
+SETTLED = frozenset(
+    {
+        Action.QUIET,
+        Action.UNCHANGED,
+        Action.SESSION_DEAD,
+        Action.PAUSED,
+        Action.LAUNCH,
+        Action.PYPI_WAIT,
+        Action.HOOKS_FAILED,
+    }
+)
+
+
+def session_close(state: Path, tick: journal.TickLine) -> journal.SessionEnd:
+    """Spec 113 (S-113-3): a journalled session's end, read once from its log: the log's last
+    write is its end, and its last `result` event gives its subtype, cost, and duration. A
+    session with no log, an interactive one's, ended at a time no one recorded. A field of a
+    type Claude Code doesn't write fails, its fix reading the log"""
+    session = tick.session
+    if session is None:
+        raise ValueError("session_close needs a LAUNCH tick")
+    log = session_log(state, session)
+    if not log.is_file():
+        return journal.SessionEnd(session, tick.item, tick.at, None, None, None, None)
+    ended = dt.datetime.fromtimestamp(log.stat().st_mtime, tz=dt.UTC)
+    events = log_events(log, session, tail_lines(log)) if is_stream_json(log) else []
+    try:
+        return journal.result_end(session, tick.item, tick.at, ended, events)
+    except ValueError as exc:
+        raise ReleaseError(f"session {session}'s log {log} is malformed: {exc}", f"tail -n 20 {log}") from None
+
+
+def history_step(
+    state: Path, record: TickRecord, ended: dt.datetime, decision: Decision | None, launched: str | None
+) -> str | None:
+    """Spec 113, after tick.json: the tick's line goes in ticks.jsonl, tick.json's record with
+    its end, the session it launched and its item, its tier, and its findings (S-113-1); then,
+    on a tick no session runs through, each journalled session without an end, save the one this
+    tick launched, gets its line in sessions.jsonl (S-113-3); then both journals drop what is older than RETENTION and
+    the session logs not written for as long go, save those gate.json and handed.json name
+    (S-113-5, D-122). As the prune (D-56), a shipmill error is its first line and changes
+    nothing else in the tick; None when it worked"""
+    try:
+        ticks, ends_path = state / journal.TICKS, state / journal.SESSIONS_JOURNAL
+        last = load_launch(state / RECORD)
+        item = last.item if launched is not None and last is not None and last.session == launched else None
+        line = record.record() | {
+            "ended": ended.isoformat(),
+            "session": launched,
+            "item": item,
+            "tier": None if decision is None else decision.tier,
+            "findings": [] if decision is None else journal.noted(decision.work),
+        }
+        journal.append(ticks, line)
+        if decision is not None and decision.action in SETTLED:
+            for tick in journal.unended(journal.load_ticks(ticks), journal.load_sessions(ends_path)):
+                if tick.session != launched:  # this tick's own session has only just started
+                    journal.append(ends_path, session_close(state, tick).record())
+        journal.prune_journal(ticks, "at", ended)
+        journal.prune_journal(ends_path, "launched", ended)
+        named = {h.session for h in Handed.load(state / HANDED).hands.values()}
+        named |= set() if last is None else {last.session}
+        journal.prune_logs(state / SESSIONS, ended, named)
+    except ReleaseError as exc:
+        return error_line(exc)
+    return None
 
 
 def catch_up_step(git: Git, enabled: Callable[[], bool] | None, dry_run: bool) -> CatchUp | None:
@@ -3859,6 +3936,7 @@ def tick_record(
         "running": None if decision.running is None else decision.running.record(),  # S-048-16
         "in_flight": None if decision.in_flight is None else decision.in_flight.record(),  # S-048-25
         READS_AS: None if decision.reads_as is None else decision.reads_as.record(),  # S-093-10
+        "history_error": decision.history_error,  # spec 113: null when the journal step worked
     }
 
 
@@ -3924,6 +4002,8 @@ def tick_lines(
         lines.append(f"  prune due at {due.at.isoformat(timespec='minutes')}")
     if decision.prune is not None and decision.prune.error is not None:
         lines.append(f"  prune failed: {decision.prune.error}")
+    if decision.history_error is not None:  # spec 113
+        lines.append(f"  history failed: {decision.history_error}")
     caught = None if decision.catch_up is None else decision.catch_up.line(dry_run)
     if caught is not None:  # #886: what moved, or would, or why it failed; nothing when nothing moved
         lines.append(f"  {caught}")
