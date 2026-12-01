@@ -15,7 +15,18 @@ from shipmill.autonomy import HOLD_LABEL, Autonomy, Source, StageKind, StageLeve
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner
-from shipmill.item_links import Holds, ItemRef, Links, Reach, local_holds, merged, waiters
+from shipmill.item_links import (
+    FAILED,
+    PENDING,
+    Holds,
+    ItemRef,
+    Links,
+    Reach,
+    check_of,
+    local_holds,
+    merged,
+    waiters,
+)
 from shipmill.land_window import LandWindow
 from shipmill.status import (
     CLOSED_STATES,
@@ -51,8 +62,6 @@ PAUSE_CAUSES = {
     "github_limit": "GitHub's rate limit",
     "disk": "a full disk",
 }
-FAILED = frozenset({"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"})
-PENDING = frozenset({"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"})
 
 
 class Kind(StrEnum):
@@ -162,13 +171,7 @@ def parse_pull_detail(text: str) -> PullDetail:
 
 
 def pull_detail(raw: dict[str, Any]) -> PullDetail:
-    checks = []
-    for c in raw.get("statusCheckRollup") or ():
-        if c.get("__typename") == "StatusContext":
-            checks.append(Check(str(c["context"]), str(c["state"])))
-        else:
-            status, conclusion = str(c.get("status") or ""), str(c.get("conclusion") or "")
-            checks.append(Check(str(c["name"]), conclusion if status == "COMPLETED" else status or "PENDING"))
+    checks = [Check(*check_of(c)) for c in raw.get("statusCheckRollup") or ()]
     labels = tuple(str(label["name"]) for label in raw.get("labels") or ())
     return PullDetail(tuple(checks), str(raw.get("reviewDecision") or ""), labels)
 
@@ -1246,4 +1249,4 @@ def _links(facts: Facts, item: ItemRef, reach: Reach) -> Links:
         return bucket(facts, number, Kind.PULL) if (facts.repo.casefold(), number) in pulls else None
 
     blocks = () if reach.chain_error is not None else waiters(item, holds, local)
-    return Links(item, reach.read.step, blocks, reach.chain_error, reach.read.closes)
+    return Links(item, reach.read.step, blocks, reach.chain_error, reach.read.closes, reach.read.pulls)

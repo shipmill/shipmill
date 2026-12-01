@@ -9,6 +9,7 @@ import re
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner, last_line, skills_dir
@@ -30,9 +31,31 @@ PROJECT_DUE = re.compile(r"project #[1-9]\d*: check #(?P<check>[1-9]\d*) due\b")
 WAITING_STATES = frozenset({"BLOCKED", "CYCLE"})  # chains.py show's open issue held by an open item
 CHAIN_BUCKET = {"BLOCKED": "parked", "CYCLE": "to triage"}  # the picture's line for each (ISSUE_LINES)
 
+# a check's conclusion or state that failed, or that hasn't finished (item_status.py reads them too)
+FAILED = frozenset({"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"})
+PENDING = frozenset({"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"})
+# S-104-3: what pr: says of each mergeStateStatus, {base} the pull request's base branch
+MERGEABILITY = {
+    "CLEAN": "mergeable",
+    "HAS_HOOKS": "mergeable",
+    "UNSTABLE": "mergeable",
+    "BEHIND": "behind {base}",
+    "DIRTY": "conflicts with {base}",
+    "BLOCKED": "blocked by branch protection",
+    "DRAFT": "a draft",
+    "UNKNOWN": "mergeability not computed yet",
+}
+
 CLOSING = (
     f"closingIssuesReferences(first: {CLOSING_LIMIT}) " + "{ nodes { number state repository { nameWithOwner } } }"
 )
+# S-104-3: an open closing pull request's state, for its pr: line (and its merge: line, #1986)
+PULL_FIELDS = """title isDraft mergeStateStatus baseRefName
+          labels(first: 100) { nodes { name } }
+          files(first: 100) { nodes { path } }
+          commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+            __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state }
+          } } } } } }"""
 ITEM_QUERY = """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
@@ -41,7 +64,7 @@ query($owner: String!, $name: String!, $number: Int!) {
       ... on Issue {
         comments(last: 100) { nodes { body createdAt authorAssociation author { __typename login } } }
         closedByPullRequestsReferences(first: 20, includeClosedPrs: false) {
-          nodes { number state repository { nameWithOwner } CLOSING_FIELDS }
+          nodes { number state repository { nameWithOwner } CLOSING_FIELDS PULL_FIELDS }
         }
       }
       ... on PullRequest {
@@ -51,7 +74,7 @@ query($owner: String!, $name: String!, $number: Int!) {
     }
   }
 }
-""".replace("CLOSING_FIELDS", CLOSING)
+""".replace("CLOSING_FIELDS", CLOSING).replace("PULL_FIELDS", PULL_FIELDS)
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -119,27 +142,68 @@ class Waiter:
 
 
 @dataclass(frozen=True, slots=True)
+class OpenPull:
+    """S-104-3: an open pull request that closes the item, as the item's read gives it: checks
+    are each check's name and state, a CheckRun's conclusion once completed, else its status, or
+    a StatusContext's state"""
+
+    ref: ItemRef
+    title: str
+    draft: bool
+    merge_state: str
+    base: str
+    labels: tuple[str, ...]
+    files: tuple[str, ...]
+    checks: tuple[tuple[str, str], ...]
+
+    def checks_text(self) -> str:
+        """passing, failing: <names>, pending: <names>, or none"""
+        failing = [name for name, state in self.checks if state in FAILED]
+        pending = [name for name, state in self.checks if state in PENDING]
+        if failing:
+            return "failing: " + ", ".join(dict.fromkeys(failing))
+        if pending:
+            return "pending: " + ", ".join(dict.fromkeys(pending))
+        return "passing" if self.checks else "none"
+
+    def mergeability(self) -> str:
+        """The table's words for its mergeStateStatus; one outside GitHub's enum is said unread"""
+        said = MERGEABILITY.get(self.merge_state)
+        if said is None:
+            return f"mergeability unread: GitHub gave mergeStateStatus {self.merge_state}"
+        return said.format(base=self.base)
+
+    def line(self, home: ItemRef) -> str:
+        return f'  pr:      {self.ref.shown(home)} "{self.title}": checks {self.checks_text()}, {self.mergeability()}'
+
+
+@dataclass(frozen=True, slots=True)
 class ItemRead:
-    """The item's own GraphQL read: its newest trusted hand-off's step and its closing pull requests"""
+    """The item's own GraphQL read: its newest trusted hand-off's step, its closing pull
+    requests, and the state of each open one that closes it (S-104-3, none for a pull request)"""
 
     step: Step | None
     closes: tuple[Closing, ...]
+    pulls: tuple[OpenPull, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class Links:
-    """What --item prints after the conditions: step, blocks (or why it can't be read), closes"""
+    """What --item prints after the conditions: step, each open closing pull request's pr:,
+    blocks (or why it can't be read), closes"""
 
     item: ItemRef
     step: Step | None
     blocks: tuple[Waiter, ...]
     blocks_error: str | None
     closes: tuple[Closing, ...]
+    pulls: tuple[OpenPull, ...] = ()
 
     def lines(self) -> list[str]:
         found = []
         if self.step is not None:
             found.append(f"  step:    {self.step.text} (handoff, {self.step.date})")
+        found += [p.line(self.item) for p in self.pulls]  # S-104-3
         if self.blocks_error is not None:
             found.append(f"  blocks:  unread: {self.blocks_error}")
         elif self.blocks:
@@ -240,6 +304,36 @@ def _open_closing(node: dict[str, object]) -> tuple[ItemRef, ...]:
     return tuple(sorted({_ref(n).key: _ref(n) for n in nodes if n["state"] == "OPEN"}.values()))
 
 
+def check_of(raw: dict[str, Any]) -> tuple[str, str]:
+    """A check's name and state: a StatusContext's context and state, a CheckRun's name and its
+    conclusion once completed, else its status"""
+    if raw.get("__typename") == "StatusContext":
+        return str(raw["context"]), str(raw["state"])
+    status, conclusion = str(raw.get("status") or ""), str(raw.get("conclusion") or "")
+    return str(raw["name"]), conclusion if status == "COMPLETED" else status or "PENDING"
+
+
+def _open_pull(node: dict[str, Any]) -> OpenPull:
+    """S-104-3: an open closing pull request's node; a field of another type fails the read. Its
+    title is its author's text, so its control characters never reach the terminal"""
+    title, draft, state, base = node["title"], node["isDraft"], node["mergeStateStatus"], node["baseRefName"]
+    if not (isinstance(title, str) and isinstance(draft, bool) and isinstance(state, str) and isinstance(base, str)):
+        raise ReleaseError(f"gh api graphql gave a malformed pull request {_ref(node)}")
+    commits = node["commits"]["nodes"]
+    rollup = commits[-1]["commit"]["statusCheckRollup"] if commits else None
+    contexts = () if rollup is None else rollup["contexts"]["nodes"]
+    return OpenPull(
+        _ref(node),
+        " ".join(CONTROL.sub(" ", title).split()),
+        draft,
+        state,
+        base,
+        tuple(str(label["name"]) for label in node["labels"]["nodes"]),
+        tuple(str(f["path"]) for f in node["files"]["nodes"]),
+        tuple(check_of(c) for c in contexts),
+    )
+
+
 def parse_item_read(text: str, item: ItemRef, bot_login: str | None) -> ItemRead:
     """The item's GraphQL answer: an issue's open closing pull requests, each with the open
     issues it closes, or a pull request's own; a malformed answer fails the read"""
@@ -253,9 +347,9 @@ def parse_item_read(text: str, item: ItemRef, bot_login: str | None) -> ItemRead
     if node["__typename"] == "PullRequest":
         own = _open_closing(node)
         return ItemRead(step, (Closing(item, own),) if own else ())
-    pulls = [p for p in node["closedByPullRequestsReferences"]["nodes"] if p["state"] == "OPEN"]
-    closes = tuple(Closing(_ref(p), _open_closing(p)) for p in sorted(pulls, key=lambda p: _ref(p)))
-    return ItemRead(step, tuple(c for c in closes if c.issues))
+    pulls = sorted((p for p in node["closedByPullRequestsReferences"]["nodes"] if p["state"] == "OPEN"), key=_ref)
+    closes = tuple(Closing(_ref(p), _open_closing(p)) for p in pulls)
+    return ItemRead(step, tuple(c for c in closes if c.issues), tuple(_open_pull(p) for p in pulls))
 
 
 def read_item(item: ItemRef, bot_login: str | None, run: StateRunner) -> ItemRead:
