@@ -104,6 +104,39 @@ def test_s092_12_the_script_keeps_a_proposal_triaged(tmp_path: Path, label: str)
     assert [r[:2] for r in read_rows(proc)] == [(7, "TRIAGED")]
 
 
+def handed(updated: str, by: str = "OWNER") -> dict[str, Any]:
+    """A user's request #7 triage handed to product intake (newest triage comment
+    `Triage: **opportunity**` by an author of association ``by``), last updated at ``updated``"""
+    item = triaged(updated)
+    item["comments"]["nodes"].append(
+        {
+            "body": "Triage: **opportunity**: handed to product intake",
+            "createdAt": "2026-11-03T09:00:00Z",
+            "author": {"login": "maintainer", "__typename": "User"},
+            "authorAssociation": by,
+        }
+    )
+    return item
+
+
+def test_s092_12_a_request_handed_to_intake_keeps_reading_triaged(ts: ModuleType) -> None:
+    for days in (7, 8, 30, 400):
+        assert read(ts, handed(ago(days)), 7) == ("TRIAGED", "")
+    # an outsider's verdict (D-16) neither spares a request nor makes one
+    note = "triaged 2026-11-03, nothing since (8 d): plan, postpone, or close"
+    assert read(ts, handed(ago(8), by="NONE"), 7) == ("PARKED_DUE", note)
+
+
+def test_s092_12_the_script_keeps_a_grouped_request_triaged(tmp_path: Path) -> None:
+    opportunity = triaged(LONG_AGO, ("opportunity",), number=8)
+    opportunity["body"] = "## Outcome\n\nFaster\n\n## Evidence\n\n- #7\n"
+    proc = run_script(tmp_path, [handed(LONG_AGO), opportunity], "--parked-days", "7")
+    assert proc.returncode == 0, proc.stderr  # nothing for an agent: both wait on the maintainer
+    rows = [json.loads(r) for r in proc.stdout.splitlines()]
+    assert [(r["number"], r["state"]) for r in rows] == [(7, "TRIAGED"), (8, "TRIAGED")]
+    assert rows[0]["grouped"] == [8]  # S-094-6's link to its opportunity stays
+
+
 @pytest.mark.parametrize("value", ["-1", "x", "7.5", "91", "", " 7"])
 def test_s092_11_a_bad_parked_days_exits_2_with_argparses_error(value: str) -> None:
     proc = subprocess.run(
