@@ -133,7 +133,12 @@ or built spec the PR renames, named by its old path. Outside a checkout it isn't
 
 The files its issues allow (spec 085): an agent's open PR, not a draft, is checked against the
 allowed files of each issue it closes or names as `Part of #N`, read from the issue threads the veto
-reads (no new read). An issue's allowance is its newest comment whose first line, past its leading
+reads (no new read), and of the issue its head branch names, `<prefix>/<N>-<slug>` (D-91's shape,
+such as `fix/1943-y`; the headRefName the PR's thread read asks), whatever its body links, so a body
+edited to drop its link drops no hold (#1943): when the body doesn't name that issue, one GraphQL
+read of its thread; a branch of another shape, or a number that is no issue, names none, and a
+branch and a body naming different issues are checked against both, as several named issues are.
+An issue's allowance is its newest comment whose first line, past its leading
 `<!-- shipmill:... -->` marker lines, starts `Triage: **implement**` or `Proposed plan:`, by the
 --bot-login or an OWNER, MEMBER, or COLLABORATOR, created before the PR: the backticked paths of
 each of its `Files:` lines outside a fence (after an optional list bullet) add up; without such a
@@ -1992,8 +1997,8 @@ NO_HEAD = "the question names no head: ask again with its `<!-- shipmill:head <s
 
 
 def pull_field(number: int) -> str:
-    """The GraphQL field of pull request number's thread"""
-    return f"pullRequest(number: {number}) {{ {OPENED_BY} {THREAD} {FORCE_PUSHES} }}"
+    """The GraphQL field of pull request number's thread, and its head branch's name (#1943)"""
+    return f"pullRequest(number: {number}) {{ headRefName {OPENED_BY} {THREAD} {FORCE_PUSHES} }}"
 
 
 def thread_read(number: int) -> list[str]:
@@ -2218,14 +2223,54 @@ def files_problem(named: list[str]) -> str:
     return ""
 
 
+# #1943: an agent branch's name, <prefix>/<N>-<slug> (D-91's shape, such as fix/1943-y), names issue N
+BRANCH_ISSUE = re.compile(r"[A-Za-z0-9._-]+/([1-9][0-9]*)-[A-Za-z0-9._-]+")
+
+
+def branch_issue(thread: dict, number: int) -> int | None:
+    """The issue the pull request's head branch names, `<prefix>/<N>-<slug>` (BRANCH_ISSUE), from its
+    headRefName, which pull_field asks and GitHub answers whenever asked: a thread without the field
+    (a read that didn't ask it), a name of another shape, or the pull request's own number names
+    none, and a name that is no string stops the gate (#1943)"""
+    if "headRefName" not in thread:
+        return None
+    name = thread["headRefName"]
+    if not isinstance(name, str):
+        raise GateError(f"#{number}'s headRefName is not a branch name: {name!r}")
+    found = BRANCH_ISSUE.fullmatch(name)
+    if found is None:
+        return None
+    issue = int(found.group(1))
+    return issue if issue <= GRAPHQL_INT and issue != number else None
+
+
+def scoped_issues(data: dict, number: int, thread: dict) -> list[int]:
+    """The issues whose allowed files hold the pull request (spec 085): those it closes or names as
+    Part of #N (named_issues) and the one its head branch names (branch_issue), whatever the body
+    links, so a body edited to drop its link drops no hold (#1943)"""
+    named = named_issues(data, number)
+    extra = branch_issue(thread, number)
+    return named if extra is None or extra in named else sorted({*named, extra})
+
+
+def with_branch_issue(data: dict, number: int, repo: str | None, thread: dict, issues: Issues) -> Issues:
+    """issues, the threads threads_of read, and the thread of the issue the head branch names when
+    the body names it not: one GraphQL read then, a number that is no issue answering None (#1943)"""
+    extra = branch_issue(thread, number)
+    if extra is None or extra in issues:
+        return issues
+    return {**issues, **issues_of([extra], number, repo, THREAD)[1]}
+
+
 def files_hold(
     data: dict, number: int, repo: str | None, thread: dict, issues: Issues, bot_login: str | None, base: Base
 ) -> tuple[str, ...]:
-    """The files: lines of an agent's open pull request (spec 085), from the threads threads_of read:
-    each named issue's allowance that can't be read, else the changed paths outside the declared
-    allowances (files_outside); none when no named issue declares one, and then the files aren't read"""
+    """The files: lines of an agent's open pull request (spec 085), from the threads threads_of read
+    and with_branch_issue's: each scoped issue's (scoped_issues: named, or its branch's) allowance
+    that can't be read, else the changed paths outside the declared allowances (files_outside); none
+    when no scoped issue declares one, and then the files aren't read"""
     opened = moment(thread.get("createdAt"), f"#{number}'s createdAt")
-    found = [allowance(issues.get(n), n, opened, bot_login) for n in named_issues(data, number)]
+    found = [allowance(issues.get(n), n, opened, bot_login) for n in scoped_issues(data, number, thread)]
     unread = tuple(a.unread for a in found if a.unread)
     if unread:
         return unread
@@ -3169,7 +3214,9 @@ def main() -> int:
                     questions = open_questions(data, number, issues, args.bot_login, who)
                     judged = replace(judged, vetoes=vetoes, questions=questions)
                 if thread is not None and issues is not None and agent:  # the files its issues allow (spec 085)
-                    files = files_hold(data, number, args.repo, thread, issues, args.bot_login, base)
+                    # the issue its branch names holds it too, whatever its body links (#1943)
+                    scoped = with_branch_issue(data, number, args.repo, thread, issues)
+                    files = files_hold(data, number, args.repo, thread, scoped, args.bot_login, base)
                     judged = replace(judged, files=files)
                     if base.ids is not None:  # the plan serves a goal its issues' verdicts name (#1767)
                         missed = serves_missed(data, number, thread, issues, args.bot_login, base.ids)
