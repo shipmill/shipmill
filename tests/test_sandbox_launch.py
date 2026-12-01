@@ -57,6 +57,7 @@ from .test_gate_headless import (
     interactive,
     login,
     same,
+    snapshot,
 )
 from .test_launchd import nothing, tools
 
@@ -171,7 +172,9 @@ def test_s087_2_a_sandboxed_launch_passes_one_settings_json_with_the_env_and_the
     assert isinstance(env, dict)
     assert env[GATE_SESSION] == "1" and env[MAINTAINER] == LOGIN
     assert set(settings) == {"env", "sandbox", "permissions"}
-    assert cmd[-1] == prompt("/t", REPO, [ISSUES], NOW) + "\n\n" + headless_paragraph(LOGIN)
+    assert cmd[-1] == prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout)) + "\n\n" + headless_paragraph(
+        LOGIN
+    )
 
 
 def test_s087_2_with_an_app_the_env_is_the_sessions_and_holds_no_more_than_the_two_folders(
@@ -204,7 +207,7 @@ def test_s087_2_an_interactive_launch_is_unchanged_and_never_builds_a_sandbox(ch
         raise AssertionError("an interactive launch builds no sandbox")
 
     assert tick(checkout, interactive(), claude, unbuilt) == (Action.LAUNCH, "s9")  # type: ignore[arg-type]
-    text = prompt("/t", REPO, [ISSUES], NOW) + "\n\n" + gate_paragraph(LOGIN)
+    text = prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout)) + "\n\n" + gate_paragraph(LOGIN)
     assert spawned.run[1] == ["claude", "--bg", "-n", NAME, "--permission-mode=auto", text]
     assert spawned.commands == []
 
@@ -532,7 +535,7 @@ def test_s087_19_without_sandbox_a_headless_launch_is_the_one_before_this_spec(c
     claude = ClaudeCli(["--allowedTools", "Bash(npm *)"], run=spawned.runner, spawn=spawned)
     assert tick(checkout, headless(), claude, None) == (Action.LAUNCH, str(SESSION))
     [(cmd, _, _)] = spawned.commands
-    text = prompt("/t", REPO, [ISSUES], NOW) + "\n\n" + headless_paragraph(LOGIN)
+    text = prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout)) + "\n\n" + headless_paragraph(LOGIN)
     assert cmd == [
         "claude",
         "-p",

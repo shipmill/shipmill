@@ -213,7 +213,10 @@ def test_s087_9_a_tick_launches_without_the_key_and_names_it(tmp_path: Path) -> 
     with_key, launched_with = run(malformed, malformed_claude)
 
     assert with_key.action is Action.LAUNCH  # the session starts, without the key
-    assert launched_with == launched_without and malformed_claude.launched == plain_claude.launched
+    assert launched_with == launched_without
+    # spec 103: each prompt names its own checkout's snapshot.json, the rest is the same
+    named = [(n, t.replace(str(state_dir(malformed)), "STATE")) for n, t in malformed_claude.launched]
+    assert named == [(n, t.replace(str(state_dir(plain)), "STATE")) for n, t in plain_claude.launched]
     assert with_key.refused == (_refusal(),)
     first = tick_lines(with_key, launched_with, (), (), dry_run=False)[0]
     assert first.endswith("; refused: [agents.sandbox] domains (spec 087)")

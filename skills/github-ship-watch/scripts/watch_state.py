@@ -6,7 +6,7 @@ Usage: watch_state.py <owner/repo> [--repo-dir PATH] [--releases N] [--grace MIN
                       [--tool SPEC] [--incident-label LABEL] [--json]
                       [--bot-login LOGIN] [--trusted-only]
                       [--role NAME=FILLER[,FILLER...] ...] [--no-host] [--no-trends]
-                      [--item N | --open-items]
+                      [--item N | --open-items | --snapshot FILE]
        watch_state.py <owner/repo> --host {sessions,shipmill} [--host-wide] [--repo-dir PATH] [--json]
        watch_state.py <owner/repo> (--tier N [--known FILE] | --sweep) [--repo-dir PATH] [--json] ...
 
@@ -685,6 +685,16 @@ open, the open pull requests, the open incidents, and the newest workflow runs, 
 and 3 make no gh read of them again, and base_read or not; a workflow none of those runs
 belongs to is read with gh run list.
 
+--snapshot FILE (spec 103) is a gate session's first read: FILE is the snapshot.json the gate
+wrote before it launched the session, the rows its walk's tiers printed and its sweep's. They
+are printed, as --json or the table, with one stderr line `read from the gate's snapshot of
+<at> (tiers <span>)`, only when the snapshot is fresh: it is the JSON the gate writes, taken
+less than 15 minutes ago with this run's --role, --trusted-only, and --bot-login, and
+precheck.py, run again now, reads every one of its reads unmoved; then no other read is made.
+Anything else reads the state as without --snapshot, after one stderr line `snapshot not used:
+<why>`. It goes with the full report alone, never --tier, --sweep, --host, --item, or
+--open-items, and no other state script takes it: a read before a write stays fresh.
+
 Every shipmill command runs as `uvx shipmill==<version>`, the version in the plugin's own
 .claude-plugin/plugin.json three folders above scripts/ (spec 031), or as `uvx --from <tool>
 shipmill` with --tool.
@@ -1121,10 +1131,7 @@ class Row:
         return self.state in ACTION and not self.report_only
 
     def text(self) -> str:
-        line = f"{self.state:<14} {self.subject:<16} {self.detail}"
-        if self.fix is None or self.detail.endswith(self.fix):
-            return line
-        return f"{line}\n{FIX_INDENT}fix: {self.fix}"
+        return row_text(self.state, self.subject, self.detail, self.fix)
 
     def json(self) -> dict[str, Any]:
         found: dict[str, Any] = {
@@ -1141,6 +1148,14 @@ class Row:
         if self.impact is not None:
             found["impact"] = [[number, held] for number, held in self.impact]
         return found
+
+
+def row_text(state: str, subject: str, detail: str, fix: str | None) -> str:
+    """A row as the table prints it: its fix on a line of its own, unless the detail ends with it"""
+    line = f"{state:<14} {subject:<16} {detail}"
+    if fix is None or detail.endswith(fix):
+        return line
+    return f"{line}\n{FIX_INDENT}fix: {fix}"
 
 
 def plugin_version(path: Path = PLUGIN_JSON) -> str:
@@ -7622,6 +7637,140 @@ def tier_rows(tier: int, args: argparse.Namespace, repo_dir: Path, known: Known 
     return issue_rows(args, repo_dir, text, known)
 
 
+# -- the gate's snapshot (spec 103, Part 2) ---------------------------------------------------
+
+PRECHECK_SCRIPT = Path(__file__).resolve().parent / "precheck.py"
+SNAPSHOT_FRESH = dt.timedelta(minutes=15)  # a snapshot this old or older is read again
+SNAPSHOT_KEYS = frozenset({"at", "flags", "precheck", "tiers", "rows"})
+SNAPSHOT_ROW = frozenset({"state", "subject", "detail", "agent", "fix"})
+SNAPSHOT_ROW_EXTRA = frozenset({"heads", "expedite", "impact"})  # as Row.json prints them, when it does
+
+
+@functools.cache
+def precheck_module() -> ModuleType:
+    """precheck.py, where the pre-check's digest rules live once (spec 103)"""
+    spec = importlib.util.spec_from_file_location("shipmill_watch_precheck", PRECHECK_SCRIPT)
+    if spec is None or spec.loader is None:
+        raise Refused(f"error: can't load {PRECHECK_SCRIPT}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # its dataclasses look their module up by name
+    spec.loader.exec_module(module)
+    return module
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """A fresh snapshot's rows, each as --json printed it, and what its stderr line names"""
+
+    at: str
+    tiers: tuple[int, ...]
+    rows: tuple[dict[str, Any], ...]
+
+    def printed(self, as_json: bool) -> list[str]:
+        """Its rows as --json or the table prints them, incidents and holds first as ordered() puts them"""
+        lead = len(LEAD)
+        shown = sorted(self.rows, key=lambda r: LEAD.index(r["state"]) if r["state"] in LEAD else lead)
+        if as_json:
+            return [json.dumps(r, sort_keys=True) for r in shown]
+        return [row_text(r["state"], r["subject"], r["detail"], r["fix"]) for r in shown]
+
+    @property
+    def action(self) -> bool:
+        """Whether a row needs action, so the watch exits 1, as the rows' own read does"""
+        return any(r["state"] in ACTION for r in self.rows)
+
+    def line(self) -> str:
+        tiers = self.tiers
+        span = "none" if not tiers else str(tiers[0]) if len(tiers) == 1 else f"{tiers[0]}-{tiers[-1]}"
+        return f"read from the gate's snapshot of {self.at} (tiers {span})"
+
+
+def state_flags(args: argparse.Namespace) -> list[str]:
+    """The flags a row depends on, in the order shipmill gate's StateRead.flags() writes them:
+    each --role, then --trusted-only, then --bot-login (D-16)"""
+    roles = [item for role in args.role for item in ("--role", role)]
+    trusted = ["--trusted-only"] if args.trusted_only else []
+    bot = [] if args.bot_login is None else ["--bot-login", args.bot_login]
+    return roles + trusted + bot
+
+
+def snapshot_row(data: object) -> dict[str, Any]:
+    """One snapshot row, as --json printed it; ValueError on any other shape"""
+    if not isinstance(data, dict) or not SNAPSHOT_ROW <= set(data) <= SNAPSHOT_ROW | SNAPSHOT_ROW_EXTRA:
+        raise ValueError(f"a row needs state, subject, detail, agent, and fix, got {str(data)[:200]}")
+    texts = [data[key] for key in ("state", "subject", "detail")]
+    if not all(isinstance(t, str) for t in texts) or not isinstance(data["agent"], bool):
+        raise ValueError(f"a row needs string state, subject, and detail, and a boolean agent: {str(data)[:200]}")
+    if data["fix"] is not None and not isinstance(data["fix"], str):
+        raise ValueError(f"a row's fix must be a string or null: {str(data)[:200]}")
+    if data["state"] in FIXED and not data["fix"]:
+        raise ValueError(f"a {data['state']} row needs a fix: {str(data)[:200]}")
+    return data
+
+
+def snapshot_of(data: object) -> tuple[str, dt.datetime, list[str], list[Any], tuple[int, ...], list[Any]]:
+    """The snapshot the gate writes: at, flags, precheck, tiers, and rows; ValueError otherwise"""
+    if not isinstance(data, dict) or set(data) != SNAPSHOT_KEYS:
+        raise ValueError(f"expected exactly {', '.join(sorted(SNAPSHOT_KEYS))}")
+    at = data["at"]
+    if not isinstance(at, str):
+        raise ValueError("at must be a time")
+    moment = dt.datetime.fromisoformat(at)
+    if moment.tzinfo is None:
+        raise ValueError("at must name its UTC offset")
+    flags = data["flags"]
+    if not isinstance(flags, list) or not all(isinstance(f, str) for f in flags):
+        raise ValueError("flags must be a list of strings")
+    kept = precheck_module().kept_of(data["precheck"])
+    if not kept:
+        raise ValueError("it holds no pre-check read, so nothing shows the forge unchanged")
+    tiers = data["tiers"]
+    if not isinstance(tiers, list) or not all(isinstance(t, int) and not isinstance(t, bool) for t in tiers):
+        raise ValueError("tiers must be a list of tier numbers")
+    if not set(tiers) <= set(TIERS):
+        raise ValueError(f"tiers must be among {sorted(TIERS)}")
+    rows = data["rows"]
+    if not isinstance(rows, list):
+        raise ValueError("rows must be a list")
+    return at, moment, flags, kept, tuple(tiers), rows
+
+
+def fresh_snapshot(
+    path: Path,
+    flags: Sequence[str],
+    now: dt.datetime,
+    transport: Callable[[str, str | None], tuple[int, str | None, str]],
+) -> Snapshot | str:
+    """S-103-14, S-103-15: the snapshot at path when it is fresh (the JSON the gate writes, its
+    at less than SNAPSHOT_FRESH before now, its flags this run's, and every pre-check read it
+    holds unmoved when read again through transport), else why not. The pre-check is read last,
+    so a snapshot refused on its own reads nothing"""
+    if not path.is_file():
+        return f"no file at {path}"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"{path} can't be read: {exc}"
+    try:
+        at, moment, theirs, kept, tiers, listed = snapshot_of(json.loads(text))
+        rows = tuple(snapshot_row(r) for r in listed)
+    except ValueError as exc:  # json.JSONDecodeError and a bad time are ones
+        return f"{path} is not the snapshot the gate writes: {exc}"
+    if now - moment >= SNAPSHOT_FRESH:
+        return f"it was taken at {at}, 15 minutes or more ago"
+    if moment > now:
+        return f"it was taken at {at}, after now"
+    if list(theirs) != list(flags):
+        return f"it was read with other flags: {' '.join(theirs) or 'none'}, not {' '.join(flags) or 'none'}"
+    script = precheck_module()
+    moved = [r.kept.path for r in script.precheck([k.path for k in kept], kept, transport) if r.moved]
+    if moved:
+        return f"the forge moved since the gate read it: {moved[0]}" + (
+            f" and {len(moved) - 1} more" if moved[1:] else ""
+        )
+    return Snapshot(at, tiers, rows)
+
+
 def arguments() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("repo", help="owner/name")
@@ -7695,6 +7844,12 @@ def arguments() -> argparse.ArgumentParser:
         help="print only the full report's rows `shipmill status --summary` and `shipmill queue` read: --item's"
         " sections, for every open item at once, without the rows only an --item read prints (#1855), and"
         " without the PLANS row's goal parts, as no goal's trigger is read (#1866)",
+    )
+    parser.add_argument(
+        "--snapshot",
+        type=Path,
+        metavar="FILE",
+        help="the gate's snapshot.json: print its rows when it is fresh, else read the state as without it (spec 103)",
     )
     return parser
 
@@ -8113,6 +8268,12 @@ def main() -> int:
         parser.error("--item reads the full report's rows: it goes without --tier, --sweep, and --host")
     if args.open_items and (args.item is not None or args.tier is not None or args.sweep or args.host is not None):
         parser.error("--open-items reads the full report's rows: it goes without --item, --tier, --sweep, and --host")
+    if args.snapshot is not None and (
+        args.item is not None or args.open_items or args.tier is not None or args.sweep or args.host is not None
+    ):
+        parser.error(
+            "--snapshot reads the gate's rows: it goes without --item, --open-items, --tier, --sweep, and --host"
+        )
     if "/" not in args.repo:
         parser.error("repo must be owner/name")
     if not 1 <= args.releases <= 20:
@@ -8127,6 +8288,15 @@ def main() -> int:
     if policy_file(repo_dir) is not None:  # first, as shipmill checks it before the config's other keys
         check_requires((repo_dir / POLICY).read_text(encoding="utf-8"), POLICY)
     now = dt.datetime.now(dt.timezone.utc)  # noqa: UP017 (dt.UTC needs 3.11)
+    if args.snapshot is not None:  # spec 103: the gate's rows when nothing moved since it read them
+        transport = precheck_module().gh_transport(str(repo_dir))
+        found = fresh_snapshot(args.snapshot.absolute(), state_flags(args), now, transport)
+        if isinstance(found, Snapshot):
+            sys.stderr.write(f"{found.line()}\n")
+            for line in found.printed(args.json):
+                print(line)
+            return 1 if found.action else 0
+        sys.stderr.write(f"snapshot not used: {found}\n")
     if args.sweep:
         rows = [r for r in report_rows(args, repo_dir, now, host=False) if r.state in SWEPT]
     elif args.tier is not None:
