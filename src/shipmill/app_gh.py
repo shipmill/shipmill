@@ -1793,16 +1793,22 @@ def decided_comment(args: Sequence[str], edit: BodyEdit | None) -> DecidedCommen
     comment = posted_comment(args)
     if comment is None or DECIDED_MARK.search(comment.body) is None:
         return None
+    repo, number, branch = _posted_on(args, comment)
+    return DecidedComment(comment.what, repo, number, branch, None, comment.body)
+
+
+def _posted_on(args: Sequence[str], comment: PostedComment) -> tuple[str | None, int | None, str | None]:
+    """The item the comment gh's args post goes on, as `_target` reads it: its repo as named,
+    its number, or a pull request's branch"""
     if args[0] == "api":
         positional, _ = _scan(args[1:], _API_LONG, _API_SHORT)
         api = _API_ITEM_COMMENTS.fullmatch(_endpoint(positional[0]))
         if api is None:  # posted_comment read it as one
             raise ReleaseError(f"{comment.what}: its item can't be told from {positional[0]!r}")
-        return DecidedComment(comment.what, api.group(1), int(api.group(2)), None, None, comment.body)
+        return api.group(1), int(api.group(2)), None
     group = _GROUP_FLAGS[args[0]]
     sub = _scan(args[1:], group.long, group.short)[0][0]
-    repo, number, branch = _target(args, _CLOSE_FLAGS if (args[0], sub) in _CLOSES else _COMMENT_FLAGS)
-    return DecidedComment(comment.what, repo, number, branch, None, comment.body)
+    return _target(args, _CLOSE_FLAGS if (args[0], sub) in _CLOSES else _COMMENT_FLAGS)
 
 
 def _filled(repo: str | None, default: str | None) -> str | None:
@@ -1869,6 +1875,113 @@ def hold_decided(
         f"{head}: {item} names {named}, and a decision on a known vulnerability is asked whatever its zone's level "
         "(D-104, spec 030). Ask it instead: a comment whose first line is `<!-- shipmill:needs-decision -->`, then "
         "the needs-decision label (github-issue-triage's needs-decision.md, Asking)"
+    )
+
+
+# -- #1947: a relay answers a needs-decision question the item already carries ---------------------
+
+# every page of an item's comments, one JSON line each: (login, author association, body)
+_THREAD_JQ = '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // "")] | @json'
+
+
+@dataclass(frozen=True, slots=True)
+class RelayComment:
+    """A relay with an answer line that gh's args post: the command as a refusal names it, the
+    item it goes on as `_target` reads it, and its body"""
+
+    what: str
+    repo: str | None
+    number: int | None
+    branch: str | None
+    body: str
+
+
+def relay_comment(args: Sequence[str]) -> RelayComment | None:
+    """#1947: the comment gh's args post once `marked_args` made them, when its first line is a
+    `Decision by` relay header with an answer line past it, as answer.answers reads it; None for
+    every other call, and for an edit or a status comment, which posts no new relay"""
+    comment = posted_comment(args)
+    if comment is None or DECISION_BY.match(first_line(comment.body)) is None:
+        return None
+    from shipmill import answer  # answer reads triage_state.py through decision_label, which imports this module
+
+    if not answer.answers(comment.body):
+        return None
+    repo, number, branch = _posted_on(args, comment)
+    return RelayComment(comment.what, repo, number, branch, comment.body)
+
+
+def _told(bot_login: Callable[[], str], refused: str) -> Callable[[], str]:
+    """bot_login, its failure refusing the write with the reason it couldn't be read"""
+
+    def login() -> str:
+        try:
+            return bot_login()
+        except ReleaseError as exc:
+            raise ReleaseError(
+                f"{refused}, and the App's bot login, which tells its questions, can't be read: {exc}"
+            ) from None
+
+    return login
+
+
+def hold_relay_question(
+    relay: RelayComment,
+    default: str | None,
+    binary: Path,
+    env: Mapping[str, str],
+    capture: GhCapture,
+    bot_login: Callable[[], str] | None,
+) -> None:
+    """#1947: exit 2 before gh runs when the relay's item carries no needs-decision question by
+    an OWNER, MEMBER, or COLLABORATOR, or by the App (bot_login, None as the host) for it to
+    answer, read from the item's comments through gh with env in one call (one more for a pull
+    request named by its branch): pr_gate.py counts only an answer after its question (S-055-5),
+    so the gate would ask again. A veto relay after a decided marker passes (D-103). Fails
+    closed: an item or comments that can't be read refuse the relay"""
+    from shipmill import answer  # as in relay_comment
+
+    head = f"{relay.what} is refused"
+    why = "shipmill gh reads its item's comments for the needs-decision question a relay answers (#1947)"
+    repo = _filled(relay.repo, default)
+    if repo is None:
+        raise ReleaseError(f"{head}: {why}, and can't tell the item's repo here; name it with -R owner/name")
+
+    def read(argv: list[str], what: str) -> str:
+        code, out = capture([str(binary), *argv], env)
+        if code != 0:
+            raise ReleaseError(f"{head}: {why}, and {what} can't be read (gh {' '.join(argv[:2])} exited {code})")
+        return out
+
+    number = relay.number
+    if number is None and relay.branch is not None:
+        out = read(["pr", "view", relay.branch, "-R", repo, "--json", "number", "--jq", ".number"], "its pull request")
+        if _NUMBER.fullmatch(out.strip()) is None:
+            raise ReleaseError(f"{head}: {why}, and gh named its pull request {out.strip()[:80]!r}, not a number")
+        number = int(out.strip())
+    if number is None:
+        raise ReleaseError(f"{head}: {why}, and the args name no item; name it by its number or URL")
+    item = f"{repo}#{number}"
+    comments: list[tuple[str, str, str]] = []
+    thread = read(["api", "--paginate", f"repos/{repo}/issues/{number}/comments", "--jq", _THREAD_JQ], item)
+    for line in thread.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            raise ReleaseError(f"{head}: {why}, and {item}'s comments aren't JSON") from None
+        if not isinstance(row, list) or len(row) != 3 or not all(isinstance(part, str) for part in row):
+            raise ReleaseError(f"{head}: {why}, and gh printed {line[:80]!r}, not a comment of {item}")
+        comments.append((row[0], row[1], row[2]))
+    if not answer.unasked(relay.body, comments, None if bot_login is None else _told(bot_login, f"{head}: {why}")):
+        return
+    raise ReleaseError(
+        f"{head}: {item} carries no needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR for its "
+        "relay to answer, and pr_gate.py counts only an answer after its question (S-055-5), so the gate would ask "
+        "again. Post the question first, a comment whose first line is `<!-- shipmill:needs-decision -->` "
+        f"(needs-decision.md, Asking), then relay the answer with `{cli_command()} decision answer {number} <option> "
+        "--by <login>` (or `--own <text>`)"
     )
 
 
