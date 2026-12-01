@@ -432,7 +432,7 @@ GOAL_PART = re.compile(
 PROPOSAL_PART = re.compile(r"#(?P<number>[1-9]\d*) GOAL_PROPOSED holder=(?P<holder>[a-z]+)")
 PLAN_PART = re.compile(
     r"#(?P<number>[1-9]\d*) (?:(?P<state>PLAN_OPEN|PLAN_OVERDUE) answer_by=(?P<date>\d{4}-\d{2}-\d{2})"
-    r"|PLAN_REPLACED replaced_by=#(?P<by>[1-9]\d*))"
+    r"|PLAN_REPLACED replaced_by=#(?P<by>[1-9]\d*)|PLAN_ANSWERED answer=(?P<answer>edit))"
 )
 HEAD_PART = re.compile(
     r"#(?P<number>[1-9]\d*) (?P<state>PROJECT_[A-Z_]+) holder=(?P<holder>[a-z]+)"
@@ -591,7 +591,14 @@ def goal_condition(facts: Facts, goal: GoalState) -> Condition:
 
 
 def plan_condition(plan: re.Match[str]) -> Condition:
-    """S-106-25: an open plan's answer date, overdue past it, or the plan that replaced it"""
+    """S-106-25: an open plan's answer date, overdue past it, the plan that replaced it, or its
+    send-back (#1925): an edit newer than its revision, product intake's to revise"""
+    if plan["answer"] is not None:
+        return Condition(
+            "triaged as plan and sent back with an edit: waits on product intake to revise it",
+            Who.AGENT,
+            "a product intake pass revises the plan, then the plan waits on your answer again",
+        )
     if plan["by"] is not None:
         return Condition(
             f"triaged as plan: replaced by #{plan['by']}, waits on product intake to close it",
