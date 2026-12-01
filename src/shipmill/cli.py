@@ -4619,7 +4619,11 @@ def _queue_command(
     def read(top: Path, slug: str) -> queue_mod.Queue:
         resolved = roles.resolve(roles.configured(top), login, gate_maintainer)
         autonomy, environments = status.read_autonomy(top)
-        found = _read_open(top, slug, run, resolved, autonomy, environments, home, platform, when, bot_login)
+        # #1921: the open items' rows alone, as status --summary reads them (#1855): each record is
+        # built from them, and no goal's trigger or report is read (#1866)
+        found = _read_open(
+            top, slug, run, resolved, autonomy, environments, home, platform, when, bot_login, open_items=True
+        )
         return queue_mod.queue(found.facts, found.detail, found.window)
 
     if args.fleet:
