@@ -1,0 +1,3 @@
+### Changed
+
+- `shipmill gh issue comment`, `pr comment`, a close's `--comment`, and `gh api` on an item's comments refuse with exit 2 a relayed answer (`Decision by ...` with an answer line) on an item that carries no needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR, naming `shipmill decision answer` and saying to post the question first: pr_gate.py counts only an answer after its question, so such a relay made the gate ask again. A veto relay after a decided marker still posts, and the relays `shipmill decision answer`, `goal-plan answer`, `project`, and `opportunity` compose go through as before (#1947)

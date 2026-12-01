@@ -291,6 +291,7 @@ from shipmill.app_gh import (
     hold_decided,
     hold_method,
     hold_relay_mention,
+    hold_relay_question,
     hold_short_head,
     is_read,
     label_edit,
@@ -303,6 +304,7 @@ from shipmill.app_gh import (
     product_refusal,
     pull_url,
     read_refusal,
+    relay_comment,
     repo_value,
     run_gh,
     sent_texts,
@@ -2405,6 +2407,8 @@ def _gh(
     home: Path,
     runner: GhRunner,
     readers: _GhReaders,
+    *,
+    composed_relay: bool = False,
 ) -> int:
     """Spec 012: gh as the App when the checkout's config sets [agents] app_id; gh's exit code.
     With app_id set any failure to get the token exits 2 and gh never runs (D-14), and so does
@@ -2443,7 +2447,12 @@ def _gh(
     D-104, `hold_decided`). shipmill's own `--status` of `issue|pr comment <n>` never reaches gh:
     refused from the args alone before any token (S-090-4), it reads the item's comments as the
     identity the write goes out as and turns the comment into the create, or the PATCH, of the
-    writer's one status comment, which then runs every hold and check above (spec 090)"""
+    writer's one status comment, which then runs every hold and check above (spec 090). In every
+    mode a relay with an answer line (`Decision by ...`) on an item carrying no needs-decision
+    question by the App or an OWNER, MEMBER, or COLLABORATOR exits 2 before gh runs, its comments
+    read with the identity the write goes out as, save a veto relay after a decided marker (#1947,
+    `hold_relay_question`); composed_relay, which only `_through_gh` passes for the relay a
+    command of specs 107 and 108 composed and read back, skips that read"""
     api, signer = hub.api, hub.signer
     leading = _leading(passed)
     key = leading.key
@@ -2530,6 +2539,9 @@ def _gh(
         origin = _known_origin(top) if top is not None and readable else None
         if edit is not None:
             gh_args = edited_args(edit, _gh_default(environ, origin), binary, env, readers.current)
+        relay = None if composed_relay or edit is not None else relay_comment(gh_args)
+        if relay is not None:  # #1947: the host's login asks as a person, so no bot login tells its questions
+            hold_relay_question(relay, _gh_default(environ, origin), binary, env, readers.current, None)
         deciding = decided_comment(gh_args, edit)
         if deciding is not None:  # S-030-25, D-104: a decision on a known vulnerability is asked
             hold_decided(deciding, _gh_default(environ, origin), binary, env, readers.current)
@@ -2582,6 +2594,9 @@ def _gh(
     if closing is not None:  # #1313: as the App, no parent closes over a person's open sub-issue
         hold_close(closing, _gh_default(environ, _known_origin(top)), binary, as_app(environ, token), readers.current)
     env = as_app(environ, token)
+    relay = None if composed_relay or edit is not None else relay_comment(gh_args)
+    if relay is not None:  # #1947: as the App, before gh runs
+        hold_relay_question(relay, _gh_default(environ, _known_origin(top)), binary, env, readers.current, bot_login)
     deciding = decided_comment(gh_args, edit)
     if deciding is not None:  # S-030-25, D-104: as the App, before gh runs
         hold_decided(deciding, _gh_default(environ, _known_origin(top)), binary, env, readers.current)
@@ -3050,13 +3065,18 @@ def _gh_product(
     binary = resolve_gh(state_dir(Git(top)) / HELPERS, environ.get("PATH", ""))
     cache = state_dir(Git(top)) / product_cache(coordinated.partition("/")[0])
     now = dt.datetime.now(dt.UTC)
+    path = key or session_key(app_id, environ, home)
     try:
-        token = product_token(cache, covered, app_id, key or session_key(app_id, environ, home), now, signer, api)
+        token = product_token(cache, covered, app_id, path, now, signer, api)
     except NotInstalled as exc:
         raise ReleaseError(f"{exc}; install it with `{cli_command()} app-install {' '.join(covered)}`") from None
     env = {**as_app(environ, token), "GH_REPO": target}
     if edit is not None:
         gh_args = edited_args(edit, target, binary, env, current)
+    relay = None if edit is not None else relay_comment(gh_args)
+    if relay is not None:  # #1947: with the product's token, the App's bot login read only when needed
+        bot_login = functools.partial(app_login(signer, api), app_id, path)
+        hold_relay_question(relay, target, binary, env, current, bot_login)
     deciding = decided_comment(gh_args, edit)
     if deciding is not None:  # S-030-25, D-104
         hold_decided(deciding, target, binary, env, current)
@@ -3657,12 +3677,13 @@ class _AnswerHub:
         with tempfile.NamedTemporaryFile("w", suffix=".md", dir=folder, delete=False, encoding="utf-8") as file:
             file.write(body)
         written = Path(file.name)
-        try:
-            out = self._run(
-                [group, "comment", str(item.number), "-R", self._repo, "--body-file", str(written)], f"{group} comment"
-            )
+        argv = [group, "comment", str(item.number), "-R", self._repo, "--body-file", str(written)]
+        try:  # #1947: the relay answer.compose read back, so shipmill gh reads no question for it
+            code, out = _through_gh(self._top, self._path, argv, composed_relay=True)
         finally:
             written.unlink()
+        if code != 0:
+            raise ReleaseError(f"gh {group} comment exited {code}")
         lines = [line.strip() for line in out.splitlines() if line.strip()]
         if not lines:
             raise ReleaseError(f"gh {group} comment printed no comment URL")
@@ -4077,9 +4098,11 @@ class _RevertHub:
         self._write(["issue", "reopen", str(number), "-R", self._repo], f"gh issue reopen {number}")
 
 
-def _through_gh(top: Path, path: _GhPath, gh_args: list[str]) -> tuple[int, str]:
+def _through_gh(top: Path, path: _GhPath, gh_args: list[str], *, composed_relay: bool = False) -> tuple[int, str]:
     """gh's exit code and output for gh_args, run as `shipmill gh` runs them (`_gh`), its output
-    read through the capture"""
+    read through the capture. composed_relay: gh_args post the relay a command of specs 107 and
+    108 composed and read back against its own reader, which answers a question, a plan, a
+    project, or an opportunity, so `_gh` reads no needs-decision question for it (#1947)"""
     said: list[str] = []
     capture = path.readers.current
 
@@ -4088,7 +4111,7 @@ def _through_gh(top: Path, path: _GhPath, gh_args: list[str]) -> tuple[int, str]
         said.append(out)
         return code
 
-    code = _gh(top, gh_args, path.reach, path.environ, path.home, runner, path.readers)
+    code = _gh(top, gh_args, path.reach, path.environ, path.home, runner, path.readers, composed_relay=composed_relay)
     return code, "".join(said)
 
 

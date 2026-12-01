@@ -215,6 +215,41 @@ def open_question(item: Item, bot_login: str) -> str | None:
     return comments[asked][2]
 
 
+def answers(body: str) -> bool:
+    """#1947: whether body is a relay with an answer line: its first line the `Decision by`
+    header and, past it, an answer line as retro.py's parse_relay reads one (D-93)"""
+    ts = _triage()
+    rt = ts.retro_module()
+    if rt.DECISION_BY.match(ts.first_line(body)) is None:
+        return False
+    return bool(rt.parse_relay(body).answer)
+
+
+def unasked(body: str, comments: list[tuple[str, str, str]], bot_login: Callable[[], str] | None) -> bool:
+    """#1947: whether the relay body, which `answers`, would answer nothing on an item whose
+    comments are (login, author association, body), oldest first: the item carries no
+    needs-decision question by an OWNER, MEMBER, or COLLABORATOR, nor by the App's bot_login when
+    one is given, read by triage_state.py's `question`, so pr_gate.py counts it as no answer
+    (S-055-5). A veto relay (`own: veto ...`) after a decided marker by such an author answers
+    that decision instead (D-103). bot_login is asked only when no person's comment settles it"""
+    ts = _triage()
+    vetoing = ts.VETO.match(ts.retro_module().parse_relay(body).answer) is not None
+    decided = [
+        (author, association)
+        for author, association, text in comments
+        if ts.DECIDED_MARKER.fullmatch(ts.first_line(text)) is not None
+    ]
+
+    def settled(login: str | None) -> bool:
+        if ts.question(comments, login) is not None:
+            return True
+        return vetoing and any(ts.trusted(author, association, login) for author, association in decided)
+
+    if settled(None):
+        return False
+    return bot_login is None or not settled(bot_login())
+
+
 def option_line(question: str, number: str) -> str:
     """`<k>. <the option's name as listed>`, for an option the question lists; refused otherwise"""
     rt = _triage().retro_module()
