@@ -287,10 +287,16 @@ def step_of(body: str) -> str | None:
     else:
         first = next((line.strip() for line in lines if line.strip()), "")
         text = MENTIONS.sub("", first)
-    text = " ".join(CONTROL.sub(" ", text).split())
+    text = cleaned(text)
     if not text:
         return None
     return text if len(text) <= STEP_LIMIT else text[: STEP_LIMIT - 1].rstrip() + "…"
+
+
+def cleaned(text: str) -> str:
+    """An author's text as a line shows it: its control characters (CONTROL) become spaces and
+    its whitespace collapses, so its escape sequences never reach the terminal"""
+    return " ".join(CONTROL.sub(" ", text).split())
 
 
 def title_of(text: str | None) -> str | None:
@@ -298,7 +304,7 @@ def title_of(text: str | None) -> str | None:
     are and whitespace collapsed, cut at TITLE_LIMIT; None for none, or a title of nothing else"""
     if text is None:
         return None
-    shown = " ".join(CONTROL.sub(" ", text).split())
+    shown = cleaned(text)
     if not shown:
         return None
     return shown if len(shown) <= TITLE_LIMIT else shown[: TITLE_LIMIT - 1].rstrip() + "…"
@@ -350,7 +356,7 @@ def _open_pull(node: dict[str, Any]) -> OpenPull:
     contexts = () if rollup is None else rollup["contexts"]["nodes"]
     return OpenPull(
         _ref(node),
-        " ".join(CONTROL.sub(" ", title).split()),
+        cleaned(title),
         draft,
         state,
         base,
