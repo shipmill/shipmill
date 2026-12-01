@@ -265,6 +265,11 @@ Part 3, the patched tier 6 read:
 
 ## Issues
 
+- shipmill/shipmill#1949: S-103-1, S-103-2, S-103-3, S-103-4, S-103-5, S-103-6, S-103-7, S-103-8, S-103-9, S-103-10, S-103-11
+- shipmill/shipmill#1950: S-103-12, S-103-13, S-103-14, S-103-15, S-103-16
+- shipmill/shipmill#1951: S-103-17, S-103-18, S-103-19, S-103-20, S-103-21
+- shipmill/shipmill#1952: S-103-22
+
 ## Verification
 
 Filled in when the spec reaches `built`: one line per criterion id, saying how it was

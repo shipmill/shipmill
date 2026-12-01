@@ -497,6 +497,7 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/walk.py, src/shipmill/gate.py, src/shipmill/agents.py, src/shipmill/github.py, src/shipmill/cli.py, skills/github-ship-watch/scripts/watch_state.py, skills/github-ship-watch/SKILL.md, skills/shipmill-setup/SKILL.md, docs/install.md, docs/specs/046-*, shipmill gate, [agents] sweep_hours, cursor.json, sweep.json, handed.json
 - Enforced by: the tests of spec 046, S-046-3's in tests/test_gate_walk.py
 - Supersedes: D-57
+- Superseded by: D-118
 
 ## D-59: Setup removes a committed shipmill plugin unless the repo opts in
 
@@ -983,3 +984,12 @@ entry that supersedes it, never by editing an old one.
 - Why: Spec 092's outcome is that parked work wakes in every connected repo, which the maintainer approved with the spec (D-111); an opt-in would leave it off everywhere until each repo sets a key, and the one-time burst of woken hands after the upgrade is accepted
 - Applies to: src/shipmill/agents.py, src/shipmill/walk.py, src/shipmill/gate.py, skills/github-issue-triage/scripts/triage_state.py, docs/specs/092-parked-work-wakes.md, [agents] idle_days, [agents] parked_days
 - Enforced by: tests/test_parked_wakes.py (S-092-1)
+
+## D-118: A gate tick pre-checks with conditional REST reads before its change check, and reuses the hold read between change checks
+
+- Decided: 2026-12-01, in shipmill/shipmill#1697
+- Rule: A shipmill gate tick's first GitHub read is a pre-check: conditional REST reads (If-None-Match) of the newest updated issue or pull request, the default head, the latest release, each watched workflow's newest 10 runs (the policy's release workflow and each [operate] workflow), and the repo's newest 10 Actions runs, each reduced to a digest kept in precheck.json. The change check of D-58 is unchanged in what it reads (one GraphQL query since the cursor and one runs read per watched workflow) and still walks the tiers as D-58 says, but it runs only when the pre-check moved, a move is pending, a gate-side change is due, or 60 minutes passed since the last one, and at most once in any --every minutes (default 15). The hold (gh issue list) is read on each tick that runs the change check, before it, and kept in precheck.json; a tick that runs no change check decides HELD, busy, still working, or QUIET from the kept hold and reads nothing else from GitHub. A launch only ever follows a change check, so a launch always follows a fresh hold read (D-15). shipmill launchd runs the gate every --check-every minutes (default 5) and passes --every to it
+- Why: Spec 103 (#1626): a change waited up to 15 minutes for the next tick, and polling more often multiplied the change check's GraphQL points. 304 answers cost no rate limit, so a pre-check every 5 minutes notices a change within minutes at no more GraphQL points an hour; reading the hold on every tick would cost 12 GraphQL requests an hour at 5 minutes. The maintainer took every recommendation of spec 103 on shipmill/shipmill#1697 (item 1, this refinement of D-58), with the default pre-check interval set to 5 minutes, not 2, to keep uvx starts down across a host's gates
+- Applies to: src/shipmill/walk.py, src/shipmill/gate.py, src/shipmill/agents.py, src/shipmill/github.py, src/shipmill/cli.py, src/shipmill/launchd.py, skills/github-ship-watch/scripts/watch_state.py, skills/github-ship-watch/scripts/precheck.py, skills/github-ship-watch/SKILL.md, skills/shipmill-setup/SKILL.md, docs/install.md, docs/specs/046-*, docs/specs/103-*, shipmill gate, shipmill launchd, [agents] sweep_hours, cursor.json, sweep.json, handed.json, precheck.json
+- Enforced by: the tests of spec 046, S-046-3's in tests/test_gate_walk.py, and spec 103's S-103-1 to S-103-11 (built in shipmill/shipmill#1949)
+- Supersedes: D-58
