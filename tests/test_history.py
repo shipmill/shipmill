@@ -122,6 +122,12 @@ def test_s113_1_findings_keep_kind_and_numbers_never_the_detail() -> None:
     ]
 
 
+def test_s113_1_a_prs_open_finding_keeps_its_pull_requests_numbers() -> None:
+    """#1972: PRS_OPEN's numbers are its detail, only `#N` tokens; a detail with text adds none"""
+    rows = [Finding("PRS_OPEN", "romamo/demo", "#8 #9", True), Finding("CI_RED", "romamo/demo", "#7 failed", True)]
+    assert history.noted(rows) == [{"kind": "PRS_OPEN", "numbers": [8, 9]}, {"kind": "CI_RED", "numbers": []}]
+
+
 def test_s113_2_a_launch_names_its_session_and_item(repo: Checkout) -> None:
     decision, launched, *_ = tick(repo, FakeClaude())
     assert (decision.action, launched) == (Action.LAUNCH, "s1")
@@ -265,6 +271,29 @@ def test_s113_6_history_prints_a_line_per_tick_with_the_sessions_end(
         "LAUNCH ISSUES NEW romamo/demo: session abc, ended "
         f"{history.local(NOW + dt.timedelta(minutes=33))} after 28 min, success, $1.23"
     )
+
+
+def test_s113_6_a_launch_line_names_the_numbers_of_its_findings(
+    repo: Checkout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#1972: a tick launching on PRS_OPEN with two pull requests journals both and prints them"""
+    state = gate_state(repo)
+    record = TickRecord(NOW, "LAUNCH", "work", None, None)
+    decision = Decision(Action.LAUNCH, "work", (Finding("PRS_OPEN", REPO, "#8 #9", True),))
+    save_launch(state / RECORD, Launch("fp", "s9", NOW, item=f"PRS_OPEN {REPO}"))
+    assert history_step(state, record, LATER, decision, "s9") is None
+    [line] = journal(state)
+    assert line["findings"] == [{"kind": "PRS_OPEN", "numbers": [8, 9]}]
+    assert main(["--repo", str(repo.root / GATE), "history", "--since", NOW.isoformat()]) == 0
+    [printed] = capsys.readouterr().out.splitlines()
+    assert printed.endswith(f"LAUNCH PRS_OPEN {REPO} #8 #9: session s9, still running or not read yet")
+
+
+def test_s113_6_a_journal_line_with_malformed_findings_fails_naming_it(tmp_path: Path) -> None:
+    bad = launch_line("abc", NOW) | {"findings": [{"kind": "PRS_OPEN", "numbers": ["8"]}]}
+    history.append(tmp_path / history.TICKS, bad)
+    with pytest.raises(ReleaseError, match="line 1 is malformed"):
+        history.read(tmp_path, NOW)
 
 
 def test_s113_6_since_leaves_out_older_ticks_and_json_is_one_object(
