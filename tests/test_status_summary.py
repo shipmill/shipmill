@@ -72,14 +72,19 @@ def configured(root: Path) -> Path:
 
 
 def run_summary(
-    root: Path, capsys: pytest.CaptureFixture[str], *args: str, platform: str = "linux", fake: SummaryFake | None = None
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    *args: str,
+    platform: str = "linux",
+    fake: SummaryFake | None = None,
+    now: dt.datetime | None = None,
 ) -> tuple[int, str, SummaryFake]:
     """The summary on a host of platform whose home is beside the checkout, so no job of the
     machine running the tests is read"""
     found = SummaryFake() if fake is None else fake
     parsed = _parser().parse_args(["--repo", str(root), "status", "--summary", *args])
     api, signer = test_app.FakeApi(), test_app.FakeSigner()
-    code = _status(root, parsed, found, api, signer, host, home=root.parent / "home", platform=platform)
+    code = _status(root, parsed, found, api, signer, host, home=root.parent / "home", platform=platform, now=now)
     return code, capsys.readouterr().out, found
 
 
@@ -300,16 +305,13 @@ def test_s091_13_json_text_is_the_text_summary_prints(tmp_path: Path, capsys: py
         "totals": {"issues": 3, "pulls": 1},
         "split": found.record(),
     }
-    # one fixture both ways: the JSON's text is what the text run prints, the gate line's
-    # times aside, which are the clock's
+    # one fixture both ways at one now: the JSON's text is what the text run prints, byte for
+    # byte, the gate line's ages included
     root = configured(repo_with_release(tmp_path / "repo"))
-    _, out, _ = run_summary(root, capsys)
-    _, as_json, _ = run_summary(root, capsys, "--json")
-    text = json.loads(as_json)["text"]
-    assert isinstance(text, str) and text.endswith("\n")
-    printed, carried = out.splitlines(), text.splitlines()
-    assert carried[0] == printed[0] and carried[2:] == printed[2:]
-    assert carried[1].startswith(printed[1].rsplit(" ", 3)[0])
+    _, out, _ = run_summary(root, capsys, now=NOW)
+    _, as_json, _ = run_summary(root, capsys, "--json", now=NOW)
+    assert "last landed #8 1 h ago" in out
+    assert json.loads(as_json)["text"] == out
 
 
 def test_s091_9_summary_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
