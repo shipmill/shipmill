@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.206.0] - 2026-12-01
+
+### Changed
+
+- Spec 104 (`status --item` says why an item can't move) lists its build issues, #1982 to #1987 (#1627), and decision D-123 records that under `[agents] parked_days` a request triage handed to product intake keeps reading TRIAGED like a goal plan and an opportunity, as the maintainer chose on #1970 (#1658)
+- `shipmill gate` first runs a cheap pre-check, conditional REST reads (ETag or a kept digest) of the newest updated issue or pull request, the default head, the latest release, each watched workflow's newest 10 runs, and the repo's newest 10 Actions runs, kept in `precheck.json`, and runs the GraphQL change check only on a move or a change due on the gate's side, or 60 minutes after the last one, at most once every `--every` minutes (default 15); a tick that runs none decides from the hold it last read. `shipmill launchd` gains `--check-every` (default 5), the job's interval, and passes `--every` to the gate, so a job written again notices a change within minutes at no more GraphQL points; `tick.json` and `shipmill gate --json` record the pre-check (spec 103) (#1949)
+
 ## [0.205.2] - 2026-12-01
 
 ### Fixed
@@ -3545,7 +3552,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.205.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.206.0...HEAD
+[0.206.0]: https://github.com/shipmill/shipmill/compare/v0.205.2...v0.206.0
 [0.205.2]: https://github.com/shipmill/shipmill/compare/v0.205.1...v0.205.2
 [0.205.1]: https://github.com/shipmill/shipmill/compare/v0.205.0...v0.205.1
 [0.205.0]: https://github.com/shipmill/shipmill/compare/v0.204.0...v0.205.0
