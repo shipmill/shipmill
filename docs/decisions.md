@@ -991,3 +991,30 @@ entry that supersedes it, never by editing an old one.
 - Why: Spec 103 (#1626): a change waited up to 15 minutes for the next tick, and polling more often multiplied the change check's GraphQL points. 304 answers cost no rate limit, so a pre-check every 5 minutes notices a change within minutes at no more GraphQL points an hour; reading the hold on every tick would cost 12 GraphQL requests an hour at 5 minutes. The maintainer took every recommendation of spec 103 on shipmill/shipmill#1697 (item 1, this refinement of D-58), with the default pre-check interval set to 5 minutes, not 2, to keep uvx starts down across a host's gates
 - Applies to: src/shipmill/walk.py, src/shipmill/gate.py, src/shipmill/agents.py, src/shipmill/github.py, src/shipmill/cli.py, src/shipmill/launchd.py, skills/github-ship-watch/scripts/watch_state.py, skills/github-ship-watch/scripts/precheck.py, skills/github-ship-watch/SKILL.md, skills/shipmill-setup/SKILL.md, docs/install.md, docs/specs/046-*, docs/specs/103-*, shipmill gate, shipmill launchd, [agents] sweep_hours, cursor.json, sweep.json, handed.json, precheck.json
 - Enforced by: the tests of spec 046, S-046-3's in tests/test_gate_walk.py, and spec 103's S-103-1 to S-103-11 (built in shipmill/shipmill#1949)
+
+## D-119: A pull request lands only on a head that holds its base's tip
+
+- Decided: 2026-12-01, in shipmill/shipmill#1944
+- Rule: pr_gate.py reads a pull request that would otherwise be READY as BLOCKED, with a behind: line, while its head lacks the current tip of the branch it targets, read with GitHub's compare; github-pr-triage rebases or updates it and its CI runs again before it lands
+- Why: Two pull requests green on stale bases merged minutes apart and turned main red together (#1596, #1593); a repository ruleset would do it server-side but each connected repo would have to set one
+- Applies to: skills/github-pr-triage/scripts/pr_gate.py, skills/github-pr-triage/references/landing.md
+- Enforced by: pr_gate.py's behind check, tests/test_pr_gate.py test_1944_*
+- Zone: contract-change (notify, veto until 2026-12-02T14:00:00Z)
+
+## D-120: shipmill gh posts a relayed answer only under a question
+
+- Decided: 2026-12-01, in shipmill/shipmill#1947
+- Rule: shipmill gh refuses with exit 2 a relay with an answer line on an item that has no needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR; the spec 107 and 108 commands relay through their own route, and a veto relay after a decided marker passes
+- Why: A relay posted before its question is no answer (S-055-5), so the gate asked again and the answer was relayed twice (#1718, #1719, #1775); refusing at the write tells the session at once and keeps the answer bound to its question
+- Applies to: src/shipmill/app_gh.py, src/shipmill/cli.py, src/shipmill/answer.py
+- Enforced by: app_gh.py's relay-question hold, tests/test_app_gh_relay_question.py
+- Zone: contract-change (notify, veto until 2026-12-02T14:00:00Z)
+
+## D-121: A files: hold reads the issue an agent's branch names
+
+- Decided: 2026-12-01, in shipmill/shipmill#1943
+- Rule: pr_gate.py's spec 085 files: check takes the issues the pull request's body links and the issue an agent branch's name gives, <prefix>/<N>-<slug>, and applies each one's allowance, so editing the body never drops the hold
+- Why: An agent dropped its Part of line from the body and the files: hold cleared (#1720); the branch name stays with the pull request, and needs no stored state
+- Applies to: skills/github-pr-triage/scripts/pr_gate.py
+- Enforced by: pr_gate.py's scoped_issues, tests/test_pr_gate.py test_1943_*
+- Zone: contract-change (notify, veto until 2026-12-02T14:00:00Z)
