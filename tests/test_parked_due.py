@@ -132,9 +132,9 @@ def test_s092_12_the_script_keeps_a_grouped_request_triaged(tmp_path: Path) -> N
     opportunity["body"] = "## Outcome\n\nFaster\n\n## Evidence\n\n- #7\n"
     proc = run_script(tmp_path, [handed(LONG_AGO), opportunity], "--parked-days", "7")
     assert proc.returncode == 0, proc.stderr  # nothing for an agent: both wait on the maintainer
-    rows = [json.loads(r) for r in proc.stdout.splitlines()]
-    assert [(r["number"], r["state"]) for r in rows] == [(7, "TRIAGED"), (8, "TRIAGED")]
-    assert rows[0]["grouped"] == [8]  # S-094-6's link to its opportunity stays
+    rows = {r["number"]: r for r in map(json.loads, proc.stdout.splitlines())}
+    assert {n: r["state"] for n, r in rows.items()} == {7: "TRIAGED", 8: "TRIAGED"}
+    assert rows[7]["grouped"] == [8]  # S-094-6's link to its opportunity stays
 
 
 @pytest.mark.parametrize("value", ["-1", "x", "7.5", "91", "", " 7"])

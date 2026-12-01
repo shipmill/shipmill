@@ -195,8 +195,10 @@ For each open issue:
                    date that of its newest triage comment. An action: a session decides
                    it again by references/triage-rubric.md, and its triage comment moves
                    updatedAt. A goal's plan or an opportunity (labelled goal-plan or
-                   opportunity) waits on the maintainer's answer and keeps reading
-                   TRIAGED. Without the flag, or with 0, every such issue reads TRIAGED
+                   opportunity), or a request handed to product intake (its newest
+                   trusted triage verdict opportunity), waits on the maintainer's answer
+                   and keeps reading TRIAGED. Without the flag, or with 0, every such
+                   issue reads TRIAGED
   NEEDS_DECISION   labelled needs-decision and its question has no reply: a headless
                    session asked the user and left it (references/needs-decision.md).
                    The question is the newest comment whose first line is the marker
@@ -3970,15 +3972,33 @@ def parked_days(text: str) -> int:
     return int(text)
 
 
+def handed_to_intake(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool:
+    """Spec 092 (S-092-12): whether the issue is a request triage handed to product intake: the
+    verdict of its newest triage comment by a trusted author (D-16), as verdict_word reads it,
+    is opportunity. An outsider's triage comment neither hands a request over nor takes it back"""
+    verdicts = [
+        body
+        for author, association, body in comment_tuples(issue)
+        if body.lstrip().startswith(marker) and trusted(author, association, bot_login)
+    ]
+    return bool(verdicts) and verdict_word(verdicts[-1], marker) == "opportunity"
+
+
 def parked_due(
-    issue: dict[str, Any], found: tuple[str, str], marker: str, days: int, now: dt.datetime
+    issue: dict[str, Any],
+    found: tuple[str, str],
+    marker: str,
+    days: int,
+    now: dt.datetime,
+    bot_login: str | None = None,
 ) -> tuple[str, str]:
     """Spec 092 (S-092-11, S-092-12): the issue's state ``found`` as PARKED_DUE when it reads
     TRIAGED, ``days`` is not 0, and its updatedAt is ``days`` days or more before ``now``, its
     note naming the date of its newest triage comment and how long nothing happened on it;
     any other reading as it is. A goal's plan and an opportunity (labelled goal-plan or
-    opportunity) wait on the maintainer's answer and keep reading TRIAGED"""
-    if found[0] != "TRIAGED" or days == 0 or proposal(issue):
+    opportunity), and a request handed to product intake (its newest trusted triage verdict
+    opportunity), wait on the maintainer's answer and keep reading TRIAGED"""
+    if found[0] != "TRIAGED" or days == 0 or proposal(issue) or handed_to_intake(issue, marker, bot_login):
         return found
     span = now - timestamp(issue["updatedAt"])
     triaged = [c for c in issue["comments"]["nodes"] if c["body"].lstrip().startswith(marker)]
@@ -4172,7 +4192,8 @@ def main() -> int:
         metavar="N",
         help=(
             "read a TRIAGED issue whose updatedAt is N days or more ago as PARKED_DUE, save one labelled"
-            " goal-plan or opportunity: the config's [agents] parked_days (spec 092); 0, the default, never"
+            " goal-plan or opportunity or handed to product intake (its newest trusted triage verdict"
+            " opportunity): the config's [agents] parked_days (spec 092); 0, the default, never"
         ),
     )
     args = parser.parse_args()
@@ -4281,7 +4302,7 @@ def main() -> int:
             started=started.get(issue["number"]),
         )
         revisited = direction_revisit(issue, found, args.marker, args.bot_login, ids)
-        return parked_due(issue, revisited, args.marker, args.parked_days, now)
+        return parked_due(issue, revisited, args.marker, args.parked_days, now, args.bot_login)
 
     # An issue on a loop that waits on a question, or reads MALFORMED_DEPENDS (read before
     # CYCLE, so it reads so whatever its loop), breaks the loop: the others wait on it (spec 041)
