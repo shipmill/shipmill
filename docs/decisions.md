@@ -537,6 +537,7 @@ entry that supersedes it, never by editing an old one.
 - Why: shipmill/shipmill#761 closed spec 040's window on schedule. Released, it would have made `[agents] prs` exit 2 on every gate tick in each connected repo that still set it, so the gate stopped before doing anything; and once `prs` was deleted, a repo whose prompt said "merge when green" would have stopped merging without an error, since an absent `land` takes `propose`. The `agent-autonomy` upgrade meant to migrate those repos first is opened by a repo's own release workflow, so it had reached two connected repos of eight, while one user-scope plugin reaches every gate on a host in the same release. Tools that run unattended retire config the same way: accept and warn, migrate in place, and remove only on evidence that nothing uses it
 - Applies to: src/shipmill/agents.py, src/shipmill/autonomy.py, src/shipmill/policy.py, src/shipmill/roadmap.py, src/shipmill/doctor.py, src/shipmill/upgrades.py, skills/github-ship-watch/scripts/watch_state.py, docs/release-lanes.md, docs/specs/040-agent-autonomy.md, [agents] prs, [agents] prompt, [roadmap], deprecated config keys
 - Enforced by: review, and `tests/test_autonomy_prompt.py` (`test_d63_a_config_from_before_spec_040_keeps_loading_and_landing`)
+- Superseded by: D-117
 
 ## D-64: A refused config key stops only the feature it configures, and is refused no sooner than 14 days after its deprecation
 
@@ -975,3 +976,12 @@ entry that supersedes it, never by editing an old one.
 - Why: Two project checks (#1796, #1797) were filed with a ## Check that starts with a write, which spec 042 says a check never does, and their sessions closed them at a decided comment instead of asking. Zone rule-departure, decided by `@romamo`'s answer on #1852 (option 1, relayed 2026-11-28)
 - Applies to: skills/product-intake/SKILL.md, skills/product-intake/references/plan.md, skills/github-issue-triage/references/triage-rubric.md, skills/github-issue-triage/references/needs-decision.md, docs/specs/042-parent-check.md, docs/specs/106-goal-plan-project-states.md
 - Enforced by: review, and tests/test_read_only_checks_docs.py for the instructions
+
+## D-117: idle_days and parked_days apply their defaults without the keys, an exception to D-63
+
+- Decided: 2026-12-01, in shipmill/shipmill#1663
+- Rule: As D-63, save for [agents] idle_days and parked_days (spec 092): their defaults, 3 and 7, apply to every config with an [agents] table, one that sets neither key included, so a repo's gate wakes idle subjects and returns parked issues to triage on the upgrade alone; 0 turns each off; every other new default still follows D-63. This refines D-63
+- Why: Spec 092's outcome is that parked work wakes in every connected repo, which the maintainer approved with the spec (D-111); an opt-in would leave it off everywhere until each repo sets a key, and the one-time burst of woken hands after the upgrade is accepted
+- Applies to: src/shipmill/agents.py, src/shipmill/walk.py, src/shipmill/gate.py, skills/github-issue-triage/scripts/triage_state.py, docs/specs/092-parked-work-wakes.md, [agents] idle_days, [agents] parked_days
+- Enforced by: tests/test_parked_wakes.py (S-092-1)
+- Supersedes: D-63
