@@ -249,6 +249,12 @@ scripts are.
 The build issues, filled in once they are filed: one `- owner/repo#N: S-NNN-1, S-NNN-2` per
 line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
 
+- shipmill/shipmill#1932: S-112-1, S-112-2, S-112-3, S-112-4, S-112-5, S-112-6, S-112-7
+- shipmill/shipmill#1935: S-112-8, S-112-9, S-112-10, S-112-11
+- shipmill/shipmill#1933: S-112-12, S-112-13, S-112-14, S-112-15, S-112-16
+- shipmill/shipmill#1934: S-112-22, S-112-23
+- shipmill/shipmill#1936: S-112-17, S-112-18, S-112-19, S-112-20, S-112-21, S-112-24
+
 ## Verification
 
 Filled in when the spec reaches `built`: one line per criterion id, saying how it was
