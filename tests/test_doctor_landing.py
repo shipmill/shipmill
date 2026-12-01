@@ -15,7 +15,7 @@ from shipmill.landing import ACTIONS_BOT, ACTIONS_ID, Classic, GhRules, Unreadab
 
 from .conftest import POLICY, Repo
 
-REPO = "o/demo"
+REPO = "shipmill/demo"
 APP = 42
 CALLER_TEXT = """\
 jobs:
