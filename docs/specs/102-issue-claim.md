@@ -71,9 +71,10 @@ reach a checkout.
   tick exactly one takes it
 - **Renew, take over a lapsed claim, or release:** write a new claim commit whose parent is the
   claim commit read, and move the ref to it with GraphQL's `updateRefs` mutation, its
-  `beforeOid` the tip read and its `afterOid` the new commit. GitHub refuses a move whose
-  `beforeOid` isn't the ref's tip, so a writer that read a claim another writer has since
-  replaced loses
+  `beforeOid` the tip read and its `afterOid` the new commit. `updateRefs` takes the
+  repository's GraphQL node id, so the first move reads it with one GraphQL `repository { id }`
+  query, once per client. GitHub refuses a move whose `beforeOid` isn't the ref's tip, so a
+  writer that read a claim another writer has since replaced loses
 - A writer may renew or release only a claim whose holder is its own; it may take over only a
   lapsed one. A **release** writes `until` as the time of the write, so the claim lapses at once
   and no ref is deleted (a delete can't be made conditional)
@@ -93,8 +94,9 @@ alone, then reads their messages with one GraphQL query per 100 claims, an alias
 above is no claim (it holds nothing) and is named in `shipmill claim --list`'s output as
 `unreadable`.
 
-**Probed before the build.** Two probes on a scratch repo as the App, decided on
-shipmill/shipmill#1701, settle the calls; the build may start:
+**Probed before the build.** Two probes as the App, decided on shipmill/shipmill#1701, settle
+the calls; the build may start. Both ran on shipmill/shipmill itself, the only repo the App is
+installed on, under throwaway refs `refs/shipmill/probe/...` deleted afterwards:
 
 - The first found that `PATCH repos/<repo>/git/refs/...` with `force: false` moved a ref under
   `refs/shipmill/` to a sibling commit, not a fast-forward, with no 422; that GraphQL's
@@ -198,7 +200,7 @@ A new command (`src/shipmill/cli.py`):
 - S-102-13: `shipmill claim --list` prints the live claims as `#<N> <holder> until <time>`, oldest `until` first, leaves lapsed ones out, names a claim commit whose message isn't the three lines as `unreadable`, and `--json` prints the same as a list
 - S-102-14: `shipmill claim` exits 2 on a malformed number, a `--minutes` outside 15 to 1440, or `--release` without a holder, before any write
 - S-102-15: `[agents] claim_minutes` defaults to 60 and the config refuses a value that isn't an integer from 15 to 1440; `shipmill doctor` warns when it isn't more than the launchd job's interval
-- S-102-16: a claim's create, renewal, take-over, and release call only the `git/commits` and `git/refs` endpoints, GraphQL's `updateRefs` mutation, and the REST read-back of the ref after a failed `updateRefs`, and no issue, comment, label, or pull request endpoint, and a subject whose only writes since its hand are its claim's still reads idle under S-061-4
+- S-102-16: a claim's create, renewal, take-over, and release call only the `git/commits` and `git/refs` endpoints, GraphQL's `updateRefs` mutation, the one GraphQL `repository { id }` read per client that `updateRefs` needs, and the REST read-back of the ref after a failed `updateRefs`, and no issue, comment, label, or pull request endpoint, and a subject whose only writes since its hand are its claim's still reads idle under S-061-4
 - S-102-17: `skills/github-issue-resolve/SKILL.md`, `skills/github-issue-triage/SKILL.md`, `skills/github-issue-triage/references/implementer-brief.md`, `skills/shipmill-setup/SKILL.md`, and `docs/install.md` say what "The skills claim before they work" says
 
 ## Out of scope
