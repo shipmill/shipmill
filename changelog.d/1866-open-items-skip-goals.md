@@ -1,3 +1,0 @@
-### Fixed
-
-- `shipmill status --summary`, `shipmill queue`, and `shipmill status --item <number>` no longer run the goals' report (`retro.py gather --goals`), which took minutes on a repo with open goals that have no plan: `intake_state.py`'s new `--no-goal-triggers` skips each goal's PLAN_DUE and PLAN_WAITS rows and with them the report, `watch_state.py --open-items` and an `--item` read of a number pass it, and `queue` reads `--open-items` as the summary does. Their output is unchanged; `watch_state.py --open-items`'s PLANS row no longer names goal ids, and only `status --item G-<n>` reads the goals whole (#1866, #1924, #1921)

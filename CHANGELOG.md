@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.201.0] - 2026-12-01
+
+### Fixed
+
+- `shipmill status --summary`, `shipmill queue`, and `shipmill status --item <number>` no longer run the goals' report (`retro.py gather --goals`), which took minutes on a repo with open goals that have no plan: `intake_state.py`'s new `--no-goal-triggers` skips each goal's PLAN_DUE and PLAN_WAITS rows and with them the report, `watch_state.py --open-items` and an `--item` read of a number pass it, and `queue` reads `--open-items` as the summary does. Their output is unchanged; `watch_state.py --open-items`'s PLANS row no longer names goal ids, and only `status --item G-<n>` reads the goals whole (#1866, #1924, #1921)
+- `shipmill status --item` of a goal plan the maintainer sent back with an edit, newer than its last revision, names product intake as the holder (`waits on product intake to revise it`), from a `#N PLAN_ANSWERED answer=edit` part of the watch's `--item` PLAN_STATE row; once intake posts the revision it names the maintainer again. Before, it read the generic plan row, so the maintainer's edit looked uncounted (#1925)
+
+### Added
+
+- `shipmill decision answer --basis item|round|standing` writes the relay grammar's `Basis:` line after the answer line, so a relay of an answer given in a review round or by a standing approval records it; a plan, project, or opportunity answer refuses it (#1920)
+
 ## [0.200.2] - 2026-11-29
 
 ### Fixed
@@ -3481,7 +3492,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.200.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.201.0...HEAD
+[0.201.0]: https://github.com/shipmill/shipmill/compare/v0.200.2...v0.201.0
 [0.200.2]: https://github.com/shipmill/shipmill/compare/v0.200.1...v0.200.2
 [0.200.1]: https://github.com/shipmill/shipmill/compare/v0.200.0...v0.200.1
 [0.200.0]: https://github.com/shipmill/shipmill/compare/v0.199.0...v0.200.0
