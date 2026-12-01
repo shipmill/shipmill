@@ -8,7 +8,10 @@ Usage: triage_state.py <owner/repo> [--marker "Triage:"] [--postponed-label post
                        [--role NAME=FILLER[,FILLER...] ...] [--label LABEL ...]
 
 For each open issue:
-  NEW              no comment starts with the triage marker
+  NEW              no comment starts with the triage marker; or it has the postponed
+                   label and no triage comment by an OWNER, MEMBER, or COLLABORATOR or
+                   the --bot-login (D-16), its note "postponed label without a triage
+                   comment" (#1766)
   NEEDS_PR         triaged "implement", no linked PR
   IN_PROGRESS      a linked PR is open
   AGENT_DRAFT      with --bot-login, every linked open PR is a draft the --bot-login
@@ -44,7 +47,12 @@ For each open issue:
                    line is context). A sentence ends at ".", "!", or "?" followed
                    by a space and a capital letter (not after "e.g.", "i.e.",
                    "cf.", or "vs."), so a hold word in one sentence of a
-                   paragraph doesn't hold on a link in another (#309). A status
+                   paragraph doesn't hold on a link in another (#309). The
+                   sentence must say this issue is held (#1868): a hold phrase in
+                   quotes or a code span quotes words and holds nothing, and a
+                   sentence naming an issue or pull request before its first hold
+                   phrase reports on that item's hold ("o/r#618 is on hold while
+                   ...") and holds nothing. A status
                    comment (its first line <!-- shipmill:status -->, spec 090)
                    holds nothing. Or,
                    once triaged, its body has a "Depends on owner/repo#N" line (or
@@ -122,8 +130,10 @@ For each open issue:
                    rules (BLOCKED "labelled blocked", POSTPONED, or its verdict). A
                    sub-issue, a hold whose close time is unknown, one the newest
                    triage comment names, and a person's item's holds count
-                   whenever they closed
-  POSTPONED        has the postponed label. When its newest triage comment has a line
+                   whenever they closed. A goal's plan never reads UNBLOCKED (below)
+  POSTPONED        has the postponed label and a triage comment by an OWNER, MEMBER, or
+                   COLLABORATOR or the --bot-login (D-16), or is a person's item (#1766);
+                   with none it reads NEW. When its newest triage comment has a line
                    "Revisit on: `<path>`, `<path>`" (spec 061), its note is "waits on
                    <paths>"
   REVISIT          postponed before the newest stable tag: decide again. Stable means
@@ -136,11 +146,38 @@ For each open issue:
                    segment, anything else itself. No stable tag before the comment, or a
                    compare that lists 300 files (GitHub's cap), reads REVISIT as without
                    the line; a line that isn't backticked paths separated by commas
-                   reads REVISIT at once, "revisit line unreadable: <the line>"
+                   reads REVISIT at once, "revisit line unreadable: <the line>". When the
+                   current directory has docs/product.md, the line's `docs/product.md`
+                   and `docs/product/**` are read by time instead (spec 111): REVISIT,
+                   "direction changed in <sha7> after the postpone", when the default
+                   branch's newest commit changing docs/product.md or a file under
+                   docs/product/ is newer than the newest trusted triage comment naming
+                   one of them, read with one GraphQL query per run, only when such a
+                   line is read; the line's other paths read by the tags as above.
+                   With docs/product.md, also where it would read NEEDS_PR, UNBLOCKED,
+                   TRIAGED, or POSTPONED (spec 111), when its newest triage comment by an
+                   OWNER, MEMBER, or COLLABORATOR or the --bot-login (D-16) names an id
+                   the direction no longer lists: its first line's "Serves: G-n" (or
+                   "Serves: G-2, G-3") names a goal `shipmill product show --json --local`
+                   lists no more, "serves G-n, which the direction no longer lists", or
+                   lists with state "dropped", "serves G-n, which the direction records as
+                   dropped" (a met goal changes nothing); or it is "Triage: **won't fix**:
+                   it hits N-n" for a non-goal it lists no more, "hits N-n, which the
+                   direction no longer lists". Product intake's own verdict, plan or
+                   opportunity, isn't read so, nor is a product home's "<owner/home> G-n".
+                   The direction is read with `uvx shipmill==<the plugin's version>`, once
+                   per run, only when such a verdict names an id; no uvx, a broken
+                   plugin.json, or a failed read exits 2
   TRIAGED          triaged, nothing pending (clarify, waiting on the reporter, ...). A
                    goal's plan (labelled goal-plan, spec 028) whose newest triage comment
                    is product intake's own, "Triage: **plan**", reads TRIAGED whatever the
                    rest of that comment says: the maintainer's answer moves it, not triage.
+                   Once its holds (its filed items) have all closed, such a plan, its
+                   newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the
+                   --bot-login being that one, reads TRIAGED with the note "work closed;
+                   product intake reports the outcome" (spec 097), never UNBLOCKED or
+                   VERIFY_DUE: product intake closes it with its outcome, never triage
+                   with the parent's close comment. While a hold is open it reads BLOCKED.
                    With --json its line carries "verdict", the bold word of its newest
                    triage comment when it is one the skills write (opportunity, feature,
                    clarify, needs a decision, plan, postponed, won't fix, duplicate,
@@ -246,7 +283,16 @@ it reads:
                    first line is <!-- shipmill:still-waits -->, by the --bot-login or an
                    OWNER, MEMBER, or COLLABORATOR without the agent marker (D-62), ends it;
                    a reopen and a new close of the parent re-arm it. Read before
-                   OFF_MILESTONE and every state below, and an action
+                   OFF_MILESTONE and every state below, and an action. It reads so too
+                   where it would read WITH_PERSON (below), after every hold, when a pull
+                   request linking it (a closing keyword or "Part of #N", by the #416 and
+                   #1678 rules, not reverted per spec 079) merged after its newest
+                   hand-off (#1871): the handed steps may be done on main, so read those
+                   pull requests against them and post a done report naming them, or the
+                   still-waits comment naming the steps left. Its note is "#M #N merged
+                   after the hand-off", each such pull request. A still-waits comment, as
+                   above, created after the newest such merge ends it, until a newer one
+                   merges; with --json its line has no "assignees" or "teams"
 After that and OFF_MILESTONE, it reads NO_ASSIGNEE (without --role) or ASSIGN_DUE (with it), else
 UNFILLED, MALFORMED_DEPENDS, HOLD_UNLINKED, CYCLE, SPEC_REFUSED, BLOCKED, REVISIT, or POSTPONED as any issue
 would, else, with every hold closed, one of:
@@ -264,7 +310,9 @@ would, else, with every hold closed, one of:
                    <!-- shipmill:handoff -->, by an OWNER, MEMBER, or COLLABORATOR or
                    the --bot-login; a marker comment by anyone else never counts
   WITH_PERSON      a hand-off came after its newest hold closed and no done report
-                   followed it: it waits on the person, however long (not an action).
+                   followed it, and no pull request linking it merged after it unless a
+                   still-waits comment followed the newest such merge (else STALE_HANDOFF,
+                   #1871): it waits on the person, however long (not an action).
                    With --json, its line has an "assignees" list of the logins it waits
                    on too, and without --role flags no other state's line has one. With
                    them, its line and HANDOFF_DUE's carry "assignees" (empty for a
@@ -280,8 +328,9 @@ UNBLOCKED, one of these. So does an issue with the section and no sub-issue, not
 person's item, once its own work merged (#1671): a merged PR links it (a closer or "Part
 of #N", not reverted), where it would read UNBLOCKED, DONE_NOT_CLOSED, NEEDS_PR, TRIAGED,
 or NEW, its closed holds' closes and those PRs' merges dating its comments; labelled
-postponed, it reads POSTPONED. With no such PR, its holds all closed (merged PRs among
-them, as a feature issue's spec PR), it reads UNBLOCKED, work to build or split (#1027).
+postponed with a trusted triage comment (#1766), it reads POSTPONED. With no such PR,
+its holds all closed (merged PRs among them, as a feature issue's spec PR), it reads
+UNBLOCKED, work to build or split (#1027).
 Without the section it reads as before:
   VERIFY_DUE       no check-failed comment came after the newest close among its holds:
                    run its ## Check. Its note is the children's progress and its holds
@@ -339,6 +388,17 @@ updates it), read in the first query and paged past 50:
                    nothing else, SUSPECT_CLOSE and VERIFY_CLOSED included, and one without
                    such a veto reports nothing here
 
+When the current directory has docs/product.md (spec 111), for each closed issue found by one
+search per run, repo:<owner/repo> is:issue is:closed reason:"not planned" "it hits", of at
+most 100 issues:
+  DECLINE_RECHECK  closed as not planned, and its newest triage comment by an OWNER, MEMBER,
+                   or COLLABORATOR or the --bot-login (D-16) is "Triage: **won't fix**: it
+                   hits N-n" for a non-goal the direction (read as REVISIT reads it) no
+                   longer lists, noted "N-n is no longer a non-goal": reopen it and triage it
+                   again. With --trusted-only, one opened by anyone else reads nothing (D-16);
+                   a closed issue VETOED reads nothing else. Without docs/product.md, or
+                   with --label (a read of the open issues carrying one), no search runs
+
 With --json, an open direction issue's line (spec 034: labelled shipmill-direction, the
 marker <!-- shipmill-direction --> as its body's first line, opened by an OWNER, MEMBER, or
 COLLABORATOR or the --bot-login) carries "direction": true, whatever its state, so
@@ -389,8 +449,8 @@ Exit 0 when nothing needs action, 1 when any issue is NEW, NEEDS_PR, UNBLOCKED, 
 MALFORMED_DEPENDS, HOLD_UNLINKED, CYCLE, SPEC_REFUSED, REVISIT, DONE_NOT_CLOSED, DECIDED, RELAY_REFUSED, VETOED,
 SUSPECT_CLOSE,
 HANDOFF_DUE, STALE_HANDOFF,
-VERIFY_DUE, NO_ASSIGNEE, ASSIGN_DUE, VERIFY_CLOSED, OFF_MILESTONE, or AGENT_DRAFT (never for NEEDS_DECISION,
-UNTRUSTED, UPSTREAM, UPSTREAM_UNOWNED, WITH_PERSON, or AGENT_DRAFT_HELD),
+VERIFY_DUE, NO_ASSIGNEE, ASSIGN_DUE, VERIFY_CLOSED, OFF_MILESTONE, AGENT_DRAFT, or DECLINE_RECHECK
+(never for NEEDS_DECISION, UNTRUSTED, UPSTREAM, UPSTREAM_UNOWNED, WITH_PERSON, or AGENT_DRAFT_HELD),
 1 too when any is CHECK_FAILED (spec 042), 2 on bad input (an issue with more than 100
 labels) or a gh failure. It pages past 20 open issues and an issue's 50 comments, 50
 cross-references, 50 blocking issues, or 50 sub-issues, and back through tags to the
@@ -398,7 +458,7 @@ newest stable one, with one query when nothing is capped. A page GitHub rejects 
 resource limits is asked again at half the size, down to 10 items; one rejected at 10
 fails with one error line. When GitHub's schema has no blockedBy, subIssues, or parent (an
 undefinedField error naming one, such as a GitHub Enterprise Server without issue
-dependencies), it classifies on the text holds alone, with no OFF_MILESTONE or STALE_HANDOFF,
+dependencies), it classifies on the text holds alone, with no OFF_MILESTONE or parent-closed STALE_HANDOFF,
 and prints one "note: native relations unavailable: <first error line>" line to stderr; any other gh error, an error
 on one issue's relations too, still exits 2. Needs the gh
 CLI, authenticated. Python 3.10+, standard library only.
@@ -456,7 +516,10 @@ NATIVE_FIELDS = ("blockedBy", "subIssues")
 NATIVE_NODES = (
     "pageInfo { hasNextPage endCursor } nodes { number state stateReason closedAt repository { nameWithOwner } }"
 )
-NATIVE = "".join(f"\n        {field}(first: 50) {{ {NATIVE_NODES} }}" for field in NATIVE_FIELDS)
+# A sub-issue's title and body tell a project's check issue (spec 106): the head is held without one
+SUB_NODES = NATIVE_NODES.replace("nodes { number", "nodes { number title body", 1)
+FIELD_NODES = {"blockedBy": NATIVE_NODES, "subIssues": SUB_NODES}
+NATIVE = "".join(f"\n        {field}(first: 50) {{ {FIELD_NODES[field]} }}" for field in NATIVE_FIELDS)
 # A build issue's feature issue is its sub-issue parent, whose milestone it should share; a
 # person's item reads STALE_HANDOFF once its parent closed (#1313), from the same field
 # (spec 022): one field of the same query, never a call per issue
@@ -560,7 +623,7 @@ query($owner: String!, $name: String!, $size: Int!, $number: Int!, $cursor: Stri
       """
         + field
         + "(first: $size, after: $cursor) { "
-        + NATIVE_NODES
+        + FIELD_NODES[field]
         + """ }
     }
   }
@@ -871,6 +934,10 @@ LONGEST_WINDOW = dt.timedelta(hours=168)  # veto_hours' ceiling (spec 030)
 # triage comment on a plan starts with, "Triage: **plan**. ..."
 PLAN_LABEL = "goal-plan"
 PLAN_VERDICT = "**plan**"
+# Spec 097: a plan whose holds have all closed reads TRIAGED with this note, never UNBLOCKED
+PLAN_WORK_CLOSED = "work closed; product intake reports the outcome"
+# #1766: the note of a NEW issue labelled postponed that no trusted triage comment gave a reason
+POSTPONED_UNTRIAGED = "postponed label without a triage comment"
 # A person's item (spec 017): its assignees do it, a hand-off comment tells them it is
 # their turn, and a verified comment records that a session checked a close by hand
 HUMAN_LABEL = "human"
@@ -931,6 +998,7 @@ ACTION = {
     "OFF_MILESTONE",
     "STALE_HANDOFF",  # #1313: a person's item whose sub-issue parent closed: close it or say why it waits
     "AGENT_DRAFT",  # D-67 (#914): the App's own draft, nothing open on it: a session resumes it
+    "DECLINE_RECHECK",  # spec 111: a closed Won't fix whose non-goal the direction no longer lists
 }
 # Spec 088: the bold words a triage comment the skills write starts with, past the marker
 # (references/comments.md), as a TRIAGED line's verdict; a word outside them names none, so no
@@ -987,6 +1055,9 @@ KEYWORDS = r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)"
 LINE_CLOSER = re.compile(rf"^\s*(?:[-*]\s*)?{KEYWORDS}:?\s+#(\d+)\b", re.IGNORECASE)
 TITLE_CLOSER = re.compile(rf"\b{KEYWORDS}:?\s+#(\d+)\b", re.IGNORECASE)
 CODE_SPAN = re.compile(r"`+[^`]*`+")
+# Quoted text and code spans of a sentence: a hold phrase in one quotes words ("put on hold",
+# a label's description) and holds nothing (#1868)
+QUOTED = re.compile(r"`+[^`]*`+|\"[^\"]*\"|“[^”]*”")
 FENCE = re.compile(r"^[ \t]*(?:```|~~~)")
 # A PR's "Part of #N" (#1678): at the start of a body line or sentence, or in the title, outside code;
 # a mid-sentence, backticked, or fenced one links nothing
@@ -1651,20 +1722,33 @@ def upstream_refs(issue: dict[str, Any], repo: tuple[str, str]) -> list[tuple[st
     return sorted(hold_refs(issue, repo))
 
 
+def holds_this_issue(sentence: str) -> bool:
+    """Whether a sentence of a comment says the issue carrying it is held (#1868): it has a
+    hold phrase outside quotes and code spans, which quote words rather than say them, and
+    names no issue or pull request before its first one, which would make that item the
+    sentence's subject ("o/r#618 is on hold while ..." reports another item's hold)"""
+    found = HOLD.search(QUOTED.sub(lambda m: "_" * len(m[0]), sentence))
+    return found is not None and DEPENDENCY.search(sentence, 0, found.start()) is None
+
+
 def hold_refs(issue: dict[str, Any], repo: tuple[str, str]) -> dict[tuple[str, str, int], int]:
     """Each issue or pull request a hold comment names, with the index of the newest
     comment naming it: an owner/repo#N or URL in a sentence with a hold phrase, or a plain
     #N right after one, which is one of repo's own (owner, name). The issue itself is never
     one, in any spelling (#1005): "#126 keeps waiting on #125" on #125 says what waits on it.
     A status comment, its first line STATUS_MARKER, holds nothing: its "waits on #12" is a
-    session's progress, never a hold (spec 090)"""
+    session's progress, never a hold (spec 090). A relay, its first line DECISION_BY, holds by
+    its answer line alone, as parse_relay reads it (D-93): its header, Basis and Note are the
+    session's words around the answer, never a hold (#1976)"""
     refs: dict[tuple[str, str, int], int] = {}
     for i, c in enumerate(issue["comments"]["nodes"]):
-        if first_line(c["body"]) == STATUS_MARKER:
+        head = first_line(c["body"])
+        if head == STATUS_MARKER:
             continue
-        for line in c["body"].splitlines():
+        said = c["body"] if DECISION_BY.match(head) is None else retro_module().parse_relay(c["body"]).answer
+        for line in said.splitlines():
             for sentence in SENTENCE.split(line):
-                if HOLD.search(sentence):
+                if holds_this_issue(sentence):
                     refs.update(((m["owner"], m["name"], int(m["num"])), i) for m in UPSTREAM.finditer(sentence))
                     refs.update(((*repo, int(m["num"])), i) for m in SAME_REPO.finditer(sentence))
     own = fold((*repo, int(issue["number"])))
@@ -1682,19 +1766,21 @@ def unlinked_holds(
     home: str | None = None,
 ) -> list[Ref]:
     """Spec 041 (#1645): the issues the agent's newest word on the issue (its newest comment with
-    the agent marker, or by the --bot-login, that is neither a status comment nor a
-    needs-decision question) names as a hold (hold_refs) that are still open and that neither a
-    Depends on line of the body nor a native relation records, sorted. Only the newest counts,
-    so a hold a later comment or an unlink took up, or a question's options, never ask for the
-    link again. Only an item read as an issue (issues) counts: a pull request takes no link from
-    an issue (S-017-9), so a hold on one, such as a spec pull request's, stays its comment. In a
-    component (home names another repo), only an issue of the repo itself, the only link
-    chains.py writes there (S-038-11). A person's comment is theirs to word: never unlinked"""
+    the agent marker, or by the --bot-login, that is neither a status comment, a needs-decision
+    question, nor a relay, the maintainer's answer, D-93, #1976) names as a hold (hold_refs) that
+    are still open and that neither a Depends on line of the body nor a native relation records,
+    sorted. Only the newest counts, so a hold a later comment or an unlink took up, or a
+    question's options, never ask for the link again. Only an item read as an issue (issues)
+    counts: a pull request takes no link from an issue (S-017-9), so a hold on one, such as a
+    spec pull request's, stays its comment. In a component (home names another repo), only an
+    issue of the repo itself, the only link chains.py writes there (S-038-11). A person's
+    comment is theirs to word: never unlinked"""
     agents = [
         c
         for c in issue["comments"]["nodes"]
         if (by_agent(c["body"]) or (bot_login is not None and same_login(login(c.get("author")), bot_login)))
         and first_line(c["body"]) not in (STATUS_MARKER, DECISION_MARKER)
+        and DECISION_BY.match(first_line(c["body"])) is None
     ]
     if not agents:
         return []
@@ -2239,6 +2325,291 @@ def glob_match(path: str, filename: str) -> bool:
     return glob_regex(path).fullmatch(filename) is not None
 
 
+# Spec 111: the direction's paths a postpone names, read by time against the default branch
+DIRECTION_PATHS = ("docs/product.md", "docs/product/**")
+# The default branch's newest commit changing each direction path; GitHub's history path
+# takes a directory, so "docs/product" is any file under it
+DIRECTION_HISTORY = """
+query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef {
+      target {
+        ... on Commit {
+          file: history(first: 1, path: "docs/product.md") { nodes { oid committedDate } }
+          folder: history(first: 1, path: "docs/product") { nodes { oid committedDate } }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+class DirectionHistory:
+    """The default branch's newest commit changing docs/product.md or a file under
+    docs/product/ (spec 111), read with one GraphQL query the first time it is asked for and
+    never again in the run (D-58)"""
+
+    def __init__(self, owner: str, name: str, run: Runner = gh_graphql) -> None:
+        self.owner = owner
+        self.name = name
+        self.run = run
+        self.read = False
+        self.commit: tuple[dt.datetime, str] | None = None
+
+    def newest(self) -> tuple[dt.datetime, str] | None:
+        """The newest direction commit's time and oid, or None when no commit changed either path"""
+        if not self.read:
+            self.commit = self.query()
+            self.read = True
+        return self.commit
+
+    def query(self) -> tuple[dt.datetime, str] | None:
+        variables: Variables = {"owner": self.owner, "name": self.name}
+        try:
+            data = repository(self.run, DIRECTION_HISTORY, variables)
+        except ResourceLimitsExceeded:
+            fail(f"{self.owner}/{self.name}: GitHub's resource limits rejected the direction's history")
+        if "defaultBranchRef" not in data:
+            fail(f"{self.owner}/{self.name}: the direction's history answered no defaultBranchRef")
+        ref = data["defaultBranchRef"]
+        if ref is None:  # a repository with no default branch has no direction commit
+            return None
+        target = dig(ref, "target")
+        found: list[tuple[dt.datetime, str]] = []
+        for alias in ("file", "folder"):
+            nodes = dig(target, alias, "nodes")
+            if not isinstance(nodes, list):
+                fail(f"{self.owner}/{self.name}: the direction's history answered no {alias} history")
+            for node in nodes:
+                oid, date = dig(node, "oid"), dig(node, "committedDate")
+                if not isinstance(oid, str) or not oid or not isinstance(date, str):
+                    fail(f"{self.owner}/{self.name}: the direction's history answered a commit without oid or date")
+                found.append((timestamp(date), oid))
+        return max(found) if found else None
+
+
+def direction_changed(triaged: list[dict[str, Any]], direction: DirectionHistory, bot_login: str | None) -> str | None:
+    """The short oid of the default branch's newest direction commit when it is newer than
+    the newest trusted triage comment (D-16) and that comment's ``Revisit on:`` line names a
+    direction path; None otherwise, the history then read only when such a line names one"""
+    trusted = [c for c in triaged if by_trusted(c, bot_login)]
+    if not trusted:
+        return None
+    recorded = revisit_line(trusted[-1]["body"])
+    if recorded is None or recorded[0] is None or not any(p in DIRECTION_PATHS for p in recorded[0]):
+        return None
+    commit = direction.newest()
+    if commit is None or not commit[0] > timestamp(trusted[-1]["createdAt"]):
+        return None
+    return commit[1][:7]
+
+
+# Spec 111: the ids a verdict names, compared with the direction as it is. A verdict line's
+# goals, as pr_gate.py's _VERDICT_GOALS reads them; a product home's `<owner/home> G-n` is no match
+VERDICT_SERVES = re.compile(r"\bServes:\s*(G-[1-9][0-9]*(?:\s*,\s*G-[1-9][0-9]*)*)")
+GOAL_IDS = re.compile(r"G-[1-9][0-9]*")
+NON_GOAL_ID = re.compile(r"N-[1-9][0-9]*")
+# A Won't fix (non-goal) past the marker, comments.md's `**won't fix**: it hits N-n, "..."`
+WONT_FIX_HITS = re.compile(r"\*\*won['’]t fix\*\*:[ \t]*it hits (N-[1-9][0-9]*)(?![\w-])")
+GOAL_STATES = ("met", "dropped")  # spec 106: a goal's state in `product show --json`, or null
+DROPPED = "dropped"
+# The states a verdict naming an id the direction no longer lists reads REVISIT over; every
+# other stands (S-111-6), as does product intake's own verdict on its proposal
+DIRECTION_REVISITED = frozenset({"NEEDS_PR", "UNBLOCKED", "TRIAGED", "POSTPONED"})
+INTAKE_VERDICTS = ("opportunity", "plan")
+# Spec 111: the closed requests a Won't fix (non-goal) declined, one search per run
+DECLINED_SEARCH = 'repo:{repo} is:issue is:closed reason:"not planned" "it hits"'
+DECLINED_FIRST = 100
+DECLINED_QUERY = f"""
+query($q: String!) {{
+  search(query: $q, type: ISSUE, first: {DECLINED_FIRST}) {{
+    nodes {{
+      ... on Issue {{
+        number title state stateReason {AUTHOR}
+        comments(last: {COMMENTS_CAP}) {{ nodes {{ {COMMENT} }} }}
+      }}
+    }}
+  }}
+}}
+"""
+DECLINE_RECHECK = "DECLINE_RECHECK"
+
+
+def product_show(execute: Execute = capture) -> Callable[[], str]:
+    """The direction of the checkout in the current directory, as `uvx shipmill==<the plugin's
+    version> product show --json --local` prints it (spec 111, as intake_state.py --plans reads
+    its goals): --local, so a component reads only its own ids (spec 071). Run once more with
+    uv's index refreshed when uv found no such version (#597); no uvx, a broken plugin.json, or
+    a failed run exits 2"""
+
+    def read() -> str:
+        ws = watch_module()
+        try:
+            cli: list[str] = ws.shipmill_cli()
+        except ws.Refused as refused:
+            fail(str(refused).removeprefix("error: "))
+        cmd = [*cli, "product", "show", "--json", "--local"]
+        try:
+            proc: subprocess.CompletedProcess[str] = ws.pinned(cmd, execute)
+        except FileNotFoundError:
+            fail("uvx is not on PATH: a checkout with docs/product.md reads its direction with `shipmill product show`")
+        if proc.returncode != 0:
+            fail(f"shipmill product show failed with exit {proc.returncode}: {proc.stderr.strip()}")
+        return proc.stdout
+
+    return read
+
+
+def direction_ids(text: str) -> tuple[dict[str, str | None], frozenset[str]]:
+    """`shipmill product show --json`'s goals, each id with its state (spec 106: met, dropped,
+    or null, absent read as null), and its non-goal ids, strictly"""
+    try:
+        record = json.loads(text)
+    except json.JSONDecodeError as exc:
+        fail(f"shipmill product show printed no JSON: {exc}")
+    if not isinstance(record, dict):
+        fail("shipmill product show --json printed no object")
+    for key in ("goals", "non_goals"):
+        if not isinstance(record.get(key), list):
+            fail(f"shipmill product show --json printed no `{key}` list")
+    goals: dict[str, str | None] = {}
+    for entry in record["goals"]:
+        ident = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(ident, str) or GOAL_IDS.fullmatch(ident) is None:
+            fail(f"shipmill product show --json listed a goal without a G-n id: {entry!r}")
+        state = entry.get("state")
+        if state is not None and state not in GOAL_STATES:
+            fail(f"shipmill product show --json listed a goal whose state isn't met, dropped, or null: {entry!r}")
+        goals[ident] = state
+    non_goals: set[str] = set()
+    for entry in record["non_goals"]:
+        ident = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(ident, str) or NON_GOAL_ID.fullmatch(ident) is None:
+            fail(f"shipmill product show --json listed a non-goal without an N-n id: {entry!r}")
+        non_goals.add(ident)
+    return goals, frozenset(non_goals)
+
+
+class DirectionIds:
+    """The direction's goal and non-goal ids (spec 111), read with ``read`` (product_show) the
+    first time a verdict names one and never again in the run"""
+
+    def __init__(self, read: Callable[[], str]) -> None:
+        self.read = read
+        self.found: tuple[dict[str, str | None], frozenset[str]] | None = None
+
+    def ids(self) -> tuple[dict[str, str | None], frozenset[str]]:
+        if self.found is None:
+            self.found = direction_ids(self.read())
+        return self.found
+
+    def goal_gone(self, goal: str) -> str | None:
+        """The note of a verdict serving ``goal`` when the direction no longer lists it or
+        records it as dropped; None while it is listed, met included"""
+        goals = self.ids()[0]
+        if goal not in goals:
+            return f"serves {goal}, which the direction no longer lists"
+        if goals[goal] == DROPPED:
+            return f"serves {goal}, which the direction records as dropped"
+        return None
+
+    def non_goal_gone(self, non_goal: str) -> bool:
+        return non_goal not in self.ids()[1]
+
+
+def trusted_verdict(comments: list[dict[str, Any]], marker: str, bot_login: str | None) -> str | None:
+    """The newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the --bot-login
+    (D-16), its body; None without one"""
+    found = [c["body"] for c in comments if c["body"].lstrip().startswith(marker) and by_trusted(c, bot_login)]
+    return found[-1] if found else None
+
+
+def declined_on(body: str, marker: str) -> str | None:
+    """The non-goal a Won't fix (non-goal) verdict hits, `<marker> **won't fix**: it hits N-n`
+    on its first line; None for any other verdict, or a product home's `<owner/home> N-n`"""
+    hit = WONT_FIX_HITS.match(first_line(body)[len(marker) :].lstrip())
+    return hit.group(1) if hit else None
+
+
+def direction_gone(
+    comments: list[dict[str, Any]], marker: str, bot_login: str | None, direction: DirectionIds
+) -> str | None:
+    """Spec 111: why an open issue's newest trusted verdict names an id the direction no longer
+    lists, the first goal of its `Serves:` no longer listed or dropped, or the non-goal its
+    Won't fix hits no longer listed; None otherwise, and for product intake's own verdict, a
+    `plan` or an `opportunity`. The direction is read only when the verdict names an id"""
+    body = trusted_verdict(comments, marker, bot_login)
+    if body is None or verdict_word(body, marker) in INTAKE_VERDICTS:
+        return None
+    served = VERDICT_SERVES.search(first_line(body))
+    if served is not None:
+        for goal in GOAL_IDS.findall(served.group(1)):
+            gone = direction.goal_gone(goal)
+            if gone is not None:
+                return gone
+        return None
+    hit = declined_on(body, marker)
+    if hit is not None and direction.non_goal_gone(hit):
+        return f"hits {hit}, which the direction no longer lists"
+    return None
+
+
+def direction_revisit(
+    issue: dict[str, Any],
+    state: tuple[str, str],
+    marker: str,
+    bot_login: str | None,
+    direction: DirectionIds | None,
+) -> tuple[str, str]:
+    """An open issue's state with spec 111's reading of its verdict's ids: REVISIT, noted
+    direction_gone's way, over NEEDS_PR, UNBLOCKED, TRIAGED, or POSTPONED; every other state, and
+    every state without ``direction``, as given"""
+    if direction is None or state[0] not in DIRECTION_REVISITED:
+        return state
+    gone = direction_gone(issue["comments"]["nodes"], marker, bot_login, direction)
+    return state if gone is None else ("REVISIT", gone)
+
+
+def declined_rows(
+    repo: str,
+    marker: str,
+    bot_login: str | None,
+    direction: DirectionIds,
+    trusted_only: bool = False,
+    run: Runner = gh_graphql,
+) -> list[dict[str, Any]]:
+    """Spec 111's DECLINE_RECHECK lines: each closed issue, closed as not planned, whose newest
+    trusted triage comment (D-16) is a Won't fix (non-goal) hitting an N-n the direction no
+    longer lists, noted `N-n is no longer a non-goal`. Found with one search of at most 100
+    issues; with ``trusted_only``, one whose author isn't trusted reads nothing (D-16)"""
+    response = run(DECLINED_QUERY, {"q": DECLINED_SEARCH.format(repo=repo)})
+    if resource_limited(response):
+        fail(f"{repo}: GitHub's resource limits rejected the declined requests' search")
+    if response.get("errors"):
+        fail(f"GitHub GraphQL errors: {json.dumps(response['errors'])}")
+    nodes = dig(response, "data", "search", "nodes")
+    if not isinstance(nodes, list):
+        fail(f"{repo}: the declined requests' search answered no nodes")
+    rows: list[dict[str, Any]] = []
+    for issue in nodes:
+        number, title, comments = dig(issue, "number"), dig(issue, "title"), dig(issue, "comments", "nodes")
+        if type(number) is not int or not isinstance(title, str) or not isinstance(comments, list):
+            fail(f"{repo}: the declined requests' search answered an issue without number, title, or comments")
+        if issue.get("state") != "CLOSED" or issue.get("stateReason") != "NOT_PLANNED":
+            continue
+        author, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
+        if trusted_only and not trusted(author, association, bot_login):
+            continue
+        body = trusted_verdict(comments, marker, bot_login)
+        hit = None if body is None else declined_on(body, marker)
+        if hit is not None and direction.non_goal_gone(hit):
+            rows.append(
+                {"number": number, "state": DECLINE_RECHECK, "title": title, "note": f"{hit} is no longer a non-goal"}
+            )
+    return rows
+
+
 class Revisits:
     """What a postponed issue's ``Revisit on:`` line is read against (spec 061): the newest
     stable tag created before its comment, paging back through older tags only when none is in
@@ -2253,9 +2624,12 @@ class Revisits:
         pattern: re.Pattern[str] = STABLE,
         run: Runner = gh_graphql,
         execute: Execute = capture,
+        direction: DirectionHistory | None = None,
     ) -> None:
         self.owner = owner
         self.name = name
+        # Spec 111: with it, a line's direction paths are read by time, not by the tags
+        self.direction = direction
         self.tags = tags  # the first query's tags connection, oldest first; paged further back here
         self.pattern = pattern
         self.run = run
@@ -2263,6 +2637,11 @@ class Revisits:
         self.sizes = dict(SIZES)
         self.seen: set[str] = set()
         self.compares: dict[tuple[str, str], list[str] | None] = {}
+
+    def tagged(self, paths: list[str]) -> list[str]:
+        """The paths read against the tags: all of them, or with ``direction`` those other
+        than the direction's (spec 111)"""
+        return paths if self.direction is None else [p for p in paths if p not in DIRECTION_PATHS]
 
     def base(self, moment: dt.datetime) -> str | None:
         """The newest stable tag created before ``moment``, or None when there is none"""
@@ -2338,6 +2717,8 @@ class Revisits:
             when = moment_or_none(dig(triaged[-1], "createdAt")) if triaged else None
             if recorded is None or recorded[0] is None or when is None or not when < stable[0]:
                 continue
+            if not self.tagged(recorded[0]):  # spec 111: only direction paths, read by time
+                continue
             nodes = dig(self.tags, "nodes")
             before = stable_in_hand([t for t in nodes if (tag_moment(t) or when) < when], self.pattern)
             if before is not None:
@@ -2394,28 +2775,41 @@ def tag_date(tag: dict[str, Any], moment: dt.datetime) -> bool:
 
 
 def postponed_state(
-    triaged: list[dict[str, Any]], stable: tuple[dt.datetime, str] | None, note: str, revisits: Revisits | None
+    triaged: list[dict[str, Any]],
+    stable: tuple[dt.datetime, str] | None,
+    note: str,
+    revisits: Revisits | None,
+    bot_login: str | None = None,
 ) -> tuple[str, str]:
     """A postponed issue's REVISIT or POSTPONED (spec 061). Without a ``Revisit on:`` line in
     its newest triage comment, REVISIT once that comment is older than the newest stable tag;
     with one, only when a file it names changed between the newest stable tag before the
     comment and the newest one. No such base tag, a compare that can't list every file, or no
     ``revisits`` to read it with, reads REVISIT as without the line; an unreadable line reads
-    REVISIT so a session rewrites it"""
+    REVISIT so a session rewrites it. With ``revisits``' direction (spec 111), the line's
+    direction paths are read by time instead: REVISIT when the default branch's newest
+    direction commit is newer than the newest trusted triage comment; its other paths read by
+    the tags, and a line of direction paths alone reads no tag"""
     recorded = revisit_line(triaged[-1]["body"]) if triaged else None
     if recorded is not None and recorded[0] is None:
         return "REVISIT", f"revisit line unreadable: {recorded[1][:UNREADABLE_CUT]}"
+    direction = revisits.direction if revisits is not None else None
+    if direction is not None:
+        changed = direction_changed(triaged, direction, bot_login)
+        if changed is not None:
+            return "REVISIT", f"direction changed in {changed} after the postpone"
     # Comments come oldest first: a re-decision after the tag clears REVISIT
     when = timestamp(triaged[-1]["createdAt"]) if triaged else None
-    if stable is not None and when is not None and when < stable[0]:
+    # None: read without the line; empty: only direction paths, which no tag reads
+    paths = None if recorded is None or revisits is None else revisits.tagged(recorded[0] or [])
+    if stable is not None and when is not None and when < stable[0] and paths != []:
         said = f"postponed before {stable[1]}"
-        if recorded is None or revisits is None:
+        if paths is None:
             return "REVISIT", said
         base = revisits.base(when)
         files = None if base is None else revisits.changed(base, stable[1])
         if files is None:
             return "REVISIT", said
-        paths = recorded[0] or []
         hit = next((f for f in files if any(glob_match(p, f) for p in paths)), None)
         if hit is not None:
             return "REVISIT", f"{said}; {hit} changed"
@@ -2467,6 +2861,8 @@ def classify_open(
     revisits: Revisits | None = None,
     window: str | None = None,
     issues: Container[Ref] = frozenset(),
+    project: str | None = None,
+    started: Started | None = None,
 ) -> tuple[str, str]:
     """An open issue's state once gated found none; ``issues`` are the holds read as issues,
     the only ones HOLD_UNLINKED names (#1645); ``closes`` says when each closed hold
@@ -2482,10 +2878,20 @@ def classify_open(
     issue reads REVISIT on every stable tag, as one without the line does. ``window``, a build
     issue's hold by its spec's approval at notify (veto_windows, spec 067), reads BLOCKED, its
     note first, whether triaged or not; without it the issue reads as before. A person's item
-    whose sub-issue parent closed reads STALE_HANDOFF before any of these (stale_handoff, #1313)"""
+    whose sub-issue parent closed reads STALE_HANDOFF before any of these (stale_handoff, #1313).
+    ``project``, the issue's note in held_projects, reads BLOCKED with it after that (spec 106).
+    ``started``, the started project the issue heads or checks (started_projects, #1802): its
+    check issue never reads NEW, but BLOCKED until the project's work is done and then by its
+    ## Check; its head is never held on its check issue, and reads BLOCKED on it once done"""
     stale = stale_handoff(issue, bot_login)
     if stale is not None:
         return stale
+    if project is not None:  # S-106-16: a held project is not split into issues
+        return "BLOCKED", project
+    if started is not None and int(issue["number"]) == started.check:
+        return project_check(issue, started, states, repo, bot_login)
+    if started is not None and started.done:  # #1802: the head waits on its check
+        return "BLOCKED", started.head_note()
     missed = off_milestone(issue, repo) if milestone else None
     if missed is not None:
         return "OFF_MILESTONE", missed
@@ -2496,6 +2902,10 @@ def classify_open(
     human = bool(own_roles)
     triaged = [c for c in issue["comments"]["nodes"] if c["body"].lstrip().startswith(marker)]
     triage = [c["body"] for c in triaged]
+    # #1766: the postponed label holds the issue only once a trusted triage comment gives its
+    # reason (D-16), a person's item from the start; labelled without one, it reads NEW below
+    labelled = postponed in labels
+    reasoned = labelled and (human or any(by_trusted(c, bot_login) for c in triaged))
     # Spec 079: a merged #N whose revert #R the --bot-login reopened the issue over closes it
     # no more while #R stands (open or merged); once #R closed unmerged, #N counts again
     standing = {
@@ -2545,6 +2955,8 @@ def classify_open(
     # and a sub-issue (child), and a parent's starts with how many of its children closed
     texts = {fold(r): r for r in named}
     native = native_holds(issue) if held else {}
+    if started is not None:  # #1802: a head is never held on its own check issue as on a child
+        native = {r: v for r, v in native.items() if fold(r) != fold((*repo, started.check))}
     states = {**states}
     closes = {**(closes or {})}
     marks: dict[Ref, str] = {}
@@ -2603,8 +3015,8 @@ def classify_open(
         if children and checked:
             return parent_check(comments, bot_login, [closes[r] for r in waits if r in closes], shown)
         if own_work:
-            if postponed in labels:
-                return postponed_state(triaged, stable, note, revisits)
+            if reasoned:
+                return postponed_state(triaged, stable, note, revisits, bot_login)
             return parent_check(comments, bot_login, own_ends, told)
         return "DONE_NOT_CLOSED", note
     unfilled = unfilled_dependencies(issue)
@@ -2640,21 +3052,27 @@ def classify_open(
         if still or not waits:
             coordinator = home_hold_note(still, states, repo, home)
             return "BLOCKED", " | ".join([shown, coordinator]) if coordinator else (shown or "labelled blocked")
+        if not human and goal_plan(issue, marker, bot_login):
+            # S-097-5: a plan's work closed is product intake's to close with its outcome, never
+            # triage's with the parent's close comment, nor run as a ## Check
+            return "TRIAGED", PLAN_WORK_CLOSED
         if not human and children and checked:
             return parent_check(comments, bot_login, [closes[r] for r in waits if r in closes], shown)
         if own_work:
-            if postponed in labels:
-                return postponed_state(triaged, stable, note, revisits)
+            if reasoned:
+                return postponed_state(triaged, stable, note, revisits, bot_login)
             return parent_check(comments, bot_login, own_ends, told)
         if not human:
             return "UNBLOCKED", shown
-    if postponed in labels:
-        return postponed_state(triaged, stable, note, revisits)
+    if reasoned:
+        return postponed_state(triaged, stable, note, revisits, bot_login)
     if human:
         # Every hold has closed: the person's turn starts at the newest close
         ends = [timestamp(closes[r]) for r in waits if r in closes and states.get(r) in CLOSED_STATES]
         since = max(ends, default=None)
-        return person_state(issue["comments"]["nodes"], people, bot_login, since, shown, teams)
+        # #1871: its own merged PRs (a closer or "Part of #N", not reverted), each with its merge
+        merges = [(n, at) for n in built for at in merge_times(issue, [n])[-1:]]
+        return person_state(issue["comments"]["nodes"], people, bot_login, since, shown, teams, merges)
     # An answer relayed from a session after the label came off, no triage comment after it: it
     # still waits to be taken up, as a reply does while the label is on; one out of the relay
     # grammar is not counted (D-93), and with the label off nobody else asks again (#1302)
@@ -2668,6 +3086,9 @@ def classify_open(
         # #1671: nothing holds it and no PR is open, and a "Part of #N" PR merged: its ## Check
         # is due, its comments dated against those merges
         return parent_check(comments, bot_login, own_ends, told)
+    if labelled:
+        # #1766: nobody trusted said why it waits, so a session triages it
+        return "NEW", f"{POSTPONED_UNTRIAGED} {note}" if note else POSTPONED_UNTRIAGED
     if not triage:
         return "NEW", note
     if PLAN_LABEL in labels and triage[-1].lstrip()[len(marker) :].lstrip().lower().startswith(PLAN_VERDICT):
@@ -2702,9 +3123,13 @@ def triage_verdict(issue: dict[str, Any], marker: str) -> str | None:
     the marker when it is one of TRIAGE_VERDICTS, or one of them followed by more words (as
     "postponed to 1.1" reads postponed); None otherwise"""
     triage = [c["body"].lstrip() for c in issue["comments"]["nodes"] if c["body"].lstrip().startswith(marker)]
-    if not triage:
-        return None
-    found = VERDICT_WORD.match(triage[-1][len(marker) :].lstrip())
+    return verdict_word(triage[-1], marker) if triage else None
+
+
+def verdict_word(body: str, marker: str) -> str | None:
+    """triage_verdict's reading of one triage comment, its body past leading blanks starting
+    with the marker"""
+    found = VERDICT_WORD.match(body.lstrip()[len(marker) :].lstrip())
     if found is None:
         return None
     word = " ".join(found.group(1).split()).lower().replace("\u2019", "'")
@@ -2819,6 +3244,21 @@ def relay_refused_to(comments: list[tuple[str, str, str]], asked: int, at: int) 
 def trusted(author: str, association: str, bot_login: str | None) -> bool:
     """D-16: an OWNER, MEMBER, or COLLABORATOR, or the sessions' own bot"""
     return association in TRUSTED or (bot_login is not None and same_login(author, bot_login))
+
+
+def goal_plan(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool:
+    """S-097-5: whether the issue is a goal's plan (spec 028): labelled goal-plan, and its
+    newest triage comment by a trusted author (D-16) is product intake's "Triage: **plan**",
+    its filed line form "Triage: **plan**: accepted and filed: ..." too. An outsider's triage
+    comment neither makes a plan nor takes one away"""
+    if PLAN_LABEL not in {n["name"] for n in issue["labels"]["nodes"]}:
+        return False
+    verdicts = [
+        body.lstrip()
+        for author, association, body in comment_tuples(issue)
+        if body.lstrip().startswith(marker) and trusted(author, association, bot_login)
+    ]
+    return bool(verdicts) and verdicts[-1][len(marker) :].lstrip().lower().startswith(PLAN_VERDICT)
 
 
 def vetoes(comment: tuple[str, str, str], bot_login: str | None) -> bool:
@@ -3000,11 +3440,15 @@ def person_state(
     since: dt.datetime | None,
     shown: str,
     teams: tuple[str, ...] = (),
+    merges: Sequence[tuple[int, str]] = (),
 ) -> tuple[str, str]:
     """A person's item with nothing holding it: HANDOFF_DUE until a trusted hand-off comes
     after its newest hold closed (``since``, None when it never had one), then WITH_PERSON
     until a done report follows the newest such hand-off, then VERIFY_DUE. ``teams``, its
-    roles' teams (spec 036), are named with its assignees"""
+    roles' teams (spec 036), are named with its assignees. ``merges``, each merged pull
+    request linking it (not reverted) with its mergedAt: one merged after the newest hand-off
+    reads STALE_HANDOFF where it would read WITH_PERSON (#1871), until a still-waits comment
+    after the newest such merge"""
     who = " ".join([*(f"@{p}" for p in people), *teams])
     handoffs = [
         i
@@ -3019,7 +3463,164 @@ def person_state(
     for c in reversed(comments[newest + 1 :]):
         if done_report(c, people, bot_login):
             return "VERIFY_DUE", f"done reported by @{login(c.get('author'))}"
+    handed = timestamp(comments[newest]["createdAt"])
+    after = {n: timestamp(at) for n, at in merges if timestamp(at) > handed}
+    if after and not still_waits(comments, bot_login, max(after.values())):
+        # #1871: the handed work may be done on main: a session reads those PRs against its steps
+        return "STALE_HANDOFF", " ".join(f"#{n}" for n in sorted(after)) + " merged after the hand-off"
     return "WITH_PERSON", f"with {who} since {comments[newest]['createdAt']}"
+
+
+PROJECT_LABEL = "project"
+PROJECT_HELD_LABEL = "held"
+CHECK_TITLE = "Check: "
+CHECK_SECTION = re.compile(r"^##[ \t]+Check[ \t]*$", re.MULTILINE)
+
+
+def node_labels(node: dict[str, Any]) -> set[str]:
+    return {n["name"] for n in ((node.get("labels") or {}).get("nodes") or [])}
+
+
+def is_check(node: dict[str, Any]) -> bool:
+    """spec 042's check issue, as intake_state.py reads a project's: a title starting `Check: `
+    and a `## Check` section"""
+    titled = str(node.get("title") or "").startswith(CHECK_TITLE)
+    return titled and CHECK_SECTION.search(node.get("body") or "") is not None
+
+
+def held_head(node: dict[str, Any]) -> bool:
+    """S-106-16: a project's head reading held, as intake_state.py --projects reads it: labelled
+    project, and labelled held or with no check issue among its sub-issues (every page read by
+    then). Read without sub-issues (a forge that refused them), a head unlabelled held reads as
+    any parent: no check issue can be told there"""
+    names = node_labels(node)
+    if PROJECT_LABEL not in names:
+        return False
+    if PROJECT_HELD_LABEL in names:
+        return True
+    subs = node.get("subIssues")
+    return subs is not None and not any(is_check(sub) for sub in subs.get("nodes") or [])
+
+
+def held_projects(issues: list[dict[str, Any]], repo: tuple[str, str]) -> dict[int, str]:
+    """S-106-16: the note `project #<head> held` for each open held head of the repo, each of
+    its open sub-issues, and each open sub-issue of a check issue under a head labelled held
+    (the parts two levels deep), read from the open issues' own sub-issues, so the query reads
+    no parent's; every other issue reads as any parent does. The labels aren't checked for
+    their author: a hold only stops work, and only someone with write access makes an issue
+    another's sub-issue"""
+    here = f"{repo[0]}/{repo[1]}".lower()
+    by_number = {int(i["number"]): i for i in issues}
+
+    def own_open(node: dict[str, Any]) -> bool:
+        where = str((node.get("repository") or {}).get("nameWithOwner") or here).lower()
+        return where == here and node.get("state") == "OPEN"
+
+    found: dict[int, str] = {}
+    for issue in issues:
+        if not held_head(issue):
+            continue
+        note = f"project #{issue['number']} held"
+        found[int(issue["number"])] = note
+        labelled = PROJECT_HELD_LABEL in node_labels(issue)
+        for sub in (issue.get("subIssues") or {}).get("nodes") or []:
+            if not own_open(sub):
+                continue
+            found.setdefault(int(sub["number"]), note)
+            check = by_number.get(int(sub["number"]))
+            if labelled and check is not None and is_check(sub):
+                for part in (check.get("subIssues") or {}).get("nodes") or []:
+                    if own_open(part):
+                        found.setdefault(int(part["number"]), note)
+    return found
+
+
+class Started:
+    """#1802: a started project, its head open, not held, with an open check issue of this
+    repo among its sub-issues. ``done`` once its work is: every part closed (the head's other
+    sub-issues and the check issue's), no pull request linked to the head open, and, with no
+    part filed, one of them merged (the head built like any issue, its PRs saying
+    `Part of #<head>`). ``ends`` are the parts' closes and those PRs' merges"""
+
+    def __init__(self, head: int, check: int, done: bool, ends: list[str], progress: str) -> None:
+        self.head, self.check, self.done, self.ends, self.progress = head, check, done, ends, progress
+
+    def head_note(self) -> str:
+        return f"project #{self.head}: check #{self.check} due {self.progress}"
+
+    def waits_note(self) -> str:
+        return f"project #{self.head}: check waits on its work {self.progress}"
+
+
+class Work:
+    """#1802: a started project's work as project_work reads it: whether it is done, the head's
+    merged pull requests that count, whether one linked to it is open, and the note on its progress"""
+
+    def __init__(self, done: bool, merged: list[int], opened: bool, progress: str) -> None:
+        self.done, self.merged, self.opened, self.progress = done, merged, opened, progress
+
+
+def project_work(
+    head: dict[str, Any], parts: Sequence[dict[str, Any]], bot_login: str | None, unmerged: Callable[[int], bool]
+) -> Work:
+    """#1802, S-106-29: a started project's work is done once every part is closed, no pull
+    request linked to the head is open, and, with no part filed, one of them merged (the head
+    built like any issue, its PRs saying `Part of #<head>`). A merged PR whose revert the
+    --bot-login reopened the head over is no merged work while the revert stands, that is
+    unless ``unmerged`` says the revert was closed unmerged (spec 079, as classify_open reads
+    it), and the revert itself is no work of the head's. Read from the head's timelineItems
+    (linked_prs) and comments; intake_state.py --projects reads its heads with it too"""
+    standing = {n: r for n, r in reverts(head, bot_login).items() if not unmerged(r)}
+    prs = [p for p in linked_prs(head) if p[0] not in standing.values()]
+    merged = [n for n, s, _ in prs if s == "MERGED" and n not in standing]
+    open_parts = sum(1 for p in parts if p.get("state") == "OPEN")
+    opened = any(s == "OPEN" for _, s, _ in prs)
+    done = open_parts == 0 and not opened and bool(parts or merged)
+    progress = f"{open_parts} of {len(parts)} parts open"
+    if not parts:
+        progress = "no part filed, a PR open" if opened else f"no part filed, {len(merged)} PR merged"
+    return Work(done, merged, opened, progress)
+
+
+def started_projects(
+    issues: list[dict[str, Any]],
+    repo: tuple[str, str],
+    bot_login: str | None = None,
+    states: Mapping[Ref, str] | None = None,
+) -> dict[int, Started]:
+    """#1802: each started project, keyed by its head's number and by its check issue's, read
+    from the open issues' own sub-issues and linked PRs. A head read without sub-issues (a forge
+    that refused them) starts none: no check issue can be told there. A merged PR whose revert
+    the --bot-login reopened the head over is no merged work while the revert stands (spec 079,
+    as classify_open reads it), and the revert itself is no work of the head's"""
+    here = f"{repo[0]}/{repo[1]}".lower()
+    by_number = {int(i["number"]): i for i in issues}
+    found: dict[int, Started] = {}
+    for head in issues:
+        if PROJECT_LABEL not in node_labels(head) or held_head(head) or head.get("subIssues") is None:
+            continue
+        subs = head["subIssues"].get("nodes") or []
+        check = next(
+            (
+                s
+                for s in subs
+                if is_check(s)
+                and s.get("state") == "OPEN"
+                and str((s.get("repository") or {}).get("nameWithOwner") or here).lower() == here
+            ),
+            None,
+        )
+        if check is None:
+            continue
+        number = int(check["number"])
+        inner = ((by_number.get(number) or {}).get("subIssues") or {}).get("nodes") or []
+        parts = [s for s in subs if not is_check(s)] + list(inner)
+        work = project_work(head, parts, bot_login, lambda r: (states or {}).get((*repo, r)) == "CLOSED_UNMERGED")
+        ends = [str(p["closedAt"]) for p in parts if p.get("closedAt")] + merge_times(head, work.merged)
+        started = Started(int(head["number"]), number, work.done, ends, f"({work.progress})")
+        found[started.head] = started
+        found.setdefault(number, started)
+    return found
 
 
 def stale_handoff(issue: dict[str, Any], bot_login: str | None) -> tuple[str, str] | None:
@@ -3034,17 +3635,24 @@ def stale_handoff(issue: dict[str, Any], bot_login: str | None) -> tuple[str, st
     if not parent or parent.get("state") != "CLOSED" or not person_item(issue):
         return None
     closed = parent.get("closedAt")
-    if closed:
-        since = timestamp(closed)
-        for c in issue["comments"]["nodes"]:
-            if timestamp(c["createdAt"]) <= since or not marked(c["body"], STILL_WAITS_MARKER):
-                continue
-            author, association = login(c.get("author")), str(c.get("authorAssociation") or "NONE")
-            if (bot_login is not None and same_login(author, bot_login)) or by_person(
-                author, association, c["body"], bot_login
-            ):
-                return None
+    if closed and still_waits(issue["comments"]["nodes"], bot_login, timestamp(closed)):
+        return None
     return "STALE_HANDOFF", f"parent {parent['repository']['nameWithOwner']}#{parent['number']} closed"
+
+
+def still_waits(comments: list[dict[str, Any]], bot_login: str | None, since: dt.datetime) -> bool:
+    """Whether a comment created after ``since`` has <!-- shipmill:still-waits --> as its first
+    line, by the --bot-login or an OWNER, MEMBER, or COLLABORATOR without the agent marker
+    (D-62): it ends STALE_HANDOFF (#1313, #1871)"""
+    for c in comments:
+        if timestamp(c["createdAt"]) <= since or not marked(c["body"], STILL_WAITS_MARKER):
+            continue
+        author, association = login(c.get("author")), str(c.get("authorAssociation") or "NONE")
+        if (bot_login is not None and same_login(author, bot_login)) or by_person(
+            author, association, c["body"], bot_login
+        ):
+            return True
+    return False
 
 
 def parent_check(comments: list[dict[str, Any]], bot_login: str | None, ends: list[str], shown: str) -> tuple[str, str]:
@@ -3067,6 +3675,25 @@ def parent_check(comments: list[dict[str, Any]], bot_login: str | None, ends: li
     if failed:
         return "CHECK_FAILED", f"check failed {failed[-1]['createdAt']} {shown}"
     return "VERIFY_DUE", f"{shown}: run its ## Check"
+
+
+def project_check(
+    issue: dict[str, Any], started: Started, states: dict[Ref, str], repo: tuple[str, str], bot_login: str | None
+) -> tuple[str, str]:
+    """#1802: a started project's check issue is no work to triage. BLOCKED `project #<head>:
+    check waits on its work` until the project's work is done (Started), then BLOCKED on any
+    of its own holds still open (its `Depends on` lines and the issues it is blocked by; its
+    sub-issues are the project's parts), else by its ## Check as a parent's (parent_check)"""
+    if not started.done:
+        return "BLOCKED", started.waits_note()
+    native = {r: s for r, (kind, s, _) in native_holds(issue).items() if kind == "native"}
+    named = {fold(r) for r in dependency_refs(issue, repo)} | {fold(r) for r in native}
+    read = {**{fold(r): s for r, s in states.items()}, **{fold(r): s for r, s in native.items()}}
+    still = sorted(r for r in named if read.get(r) not in CLOSED_STATES)
+    if still:
+        shown = " ".join(f"{r[0]}/{r[1]}#{r[2]}:{read.get(r, '?').lower()}" for r in still)
+        return "BLOCKED", f"{shown} project #{started.head}"
+    return parent_check(issue["comments"]["nodes"], bot_login, started.ends, f"project #{started.head}")
 
 
 def check_waiting(
@@ -3447,9 +4074,10 @@ def main() -> int:
             "UNBLOCKED POSTPONED REVISIT TRIAGED NEEDS_DECISION DECIDED RELAY_REFUSED VETOED UNTRUSTED UPSTREAM "
             "UPSTREAM_UNOWNED OFF_MILESTONE; "
             "for an issue labelled human or role:<name> "
-            "(a person's item) STALE_HANDOFF NO_ASSIGNEE ASSIGN_DUE HANDOFF_DUE WITH_PERSON VERIFY_DUE; "
+            "(a person's item) STALE_HANDOFF (its parent closed, or a linked PR merged after its hand-off) "
+            "NO_ASSIGNEE ASSIGN_DUE HANDOFF_DUE WITH_PERSON VERIFY_DUE; "
             "for a closed issue "
-            "SUSPECT_CLOSE VERIFY_CLOSED VETOED; for a parent with a ## Check VERIFY_DUE CHECK_FAILED "
+            "SUSPECT_CLOSE VERIFY_CLOSED VETOED DECLINE_RECHECK; for a parent with a ## Check VERIFY_DUE CHECK_FAILED "
             "WITH_PERSON, closed VERIFY_CLOSED. The module docstring defines each."
         ),
     )
@@ -3523,7 +4151,16 @@ def main() -> int:
     ahead = Ahead()
     data = fetch(args.repo, max(args.closed, 1), stable_pattern, labels=args.label, run=ahead.graphql, ahead=ahead)
     owner, _, name = args.repo.partition("/")  # fetch checked it is owner/name
-    revisits = Revisits(owner, name, data["tags"], stable_pattern, execute=ahead)
+    # Spec 111: a checkout with the direction reads a postpone's direction paths by time, the
+    # ids a verdict names against the direction itself, and the closed requests declined on one
+    steered = Path("docs/product.md").is_file()
+    direction = DirectionHistory(owner, name, ahead.graphql) if steered else None
+    ids = DirectionIds(product_show()) if steered else None
+    # a --label run reads only the open issues carrying one, so no closed request's search
+    declines = steered and not args.label
+    if declines:  # declined_rows' one search, started early (#1469)
+        ahead.start_graphql(DECLINED_QUERY, {"q": DECLINED_SEARCH.format(repo=args.repo)})
+    revisits = Revisits(owner, name, data["tags"], stable_pattern, execute=ahead, direction=direction)
     revisits.start(ahead, data["open"]["nodes"], args.marker, args.postponed_label)
     if any(isinstance(dig(issue, "body"), str) and build_spec(issue) for issue in data["open"]["nodes"]):
         # veto_windows' first call (fetch_decided_prs), made only when an open issue is a build issue
@@ -3564,9 +4201,16 @@ def main() -> int:
     # Spec 067: the build issues of a spec approved at notify wait out its veto window
     windows = veto_windows(args.repo, issues, args.bot_login, run=ahead.graphql, maintainers=maintainers)
     grouped = grouped_in(issues, (owner, name))  # #1643: the requests open opportunities name
+    held = held_projects(issues, (owner, name))  # spec 106: a held project's issues wait
+    started = started_projects(
+        issues, (owner, name), args.bot_login, states
+    )  # #1802: a started project's head and check
 
     def read(issue: dict[str, Any], cycle: Cycle | None = None) -> tuple[str, str]:
-        return gates[issue["number"]] or classify_open(
+        gate = gates[issue["number"]]
+        if gate is not None:
+            return gate
+        found = classify_open(
             issue,
             args.marker,
             args.postponed_label,
@@ -3581,7 +4225,10 @@ def main() -> int:
             revisits=revisits,
             window=windows.get(issue["number"]),
             issues=read_issues | frozenset(native),
+            project=held.get(issue["number"]),
+            started=started.get(issue["number"]),
         )
+        return direction_revisit(issue, found, args.marker, args.bot_login, ids)
 
     # An issue on a loop that waits on a question, or reads MALFORMED_DEPENDS (read before
     # CYCLE, so it reads so whatever its loop), breaks the loop: the others wait on it (spec 041)
@@ -3641,6 +4288,11 @@ def main() -> int:
             row["teams"] = list(resolve(issue, roles)[1])
         rows.append(row)
     rows += closed_rows(data, args.closed, args.hold_label, args.incident_label, args.bot_login, maintainers)
+    if ids is not None and declines:
+        # Spec 111: a closed issue VETOED reads nothing else, so it gets no second line
+        vetoed_closed = {r["number"] for r in rows if r.get("closed")}
+        declined = declined_rows(args.repo, args.marker, args.bot_login, ids, args.trusted_only, ahead.graphql)
+        rows += [r for r in declined if r["number"] not in vetoed_closed]
 
     order = [
         "SUSPECT_CLOSE",
@@ -3654,6 +4306,7 @@ def main() -> int:
         "CHECK_FAILED",
         "ASSIGN_DUE",
         "HANDOFF_DUE",
+        "STALE_HANDOFF",  # #1871: it had no place here, so a line of it failed the sort
         "NO_ASSIGNEE",
         "UNBLOCKED",
         "UNFILLED",
@@ -3662,6 +4315,7 @@ def main() -> int:
         "CYCLE",
         "SPEC_REFUSED",
         "REVISIT",
+        DECLINE_RECHECK,
         "NEW",
         "NEEDS_PR",
         "AGENT_DRAFT",

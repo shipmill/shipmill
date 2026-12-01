@@ -164,14 +164,15 @@ def test_feedback_is_what_triage_left_to_intake(ist: ModuleType) -> None:
 
 
 def test_1628_a_postponed_issue_or_a_persons_item_is_never_feedback(ist: ModuleType) -> None:
-    """#1628: triage_state.py reads an issue labelled postponed as POSTPONED, whatever its
-    comments say, and one labelled human or role:<name> as a person's item, so intake must
-    not read either as a request to group"""
+    """#1628: triage_state.py reads an issue labelled postponed with a trusted triage comment
+    as POSTPONED, whatever that comment says, and one labelled human or role:<name> as a
+    person's item, so intake must not read either as a request to group. Labelled postponed
+    with no trusted triage comment, triage reads it NEW (#1766), and so it is feedback"""
     handed = triage_template("Opportunity")
     fake = Fake(
         [
             issue(1),  # an ordinary request: still feedback
-            issue(2, labels=("postponed",)),  # postponed with no Triage: comment
+            issue(2, labels=("postponed",)),  # postponed with no Triage: comment: NEW in triage (#1766)
             issue(3, labels=("role:maintainer", "postponed")),
             issue(4, labels=("human",)),
             issue(5, labels=("role:infra",)),
@@ -183,7 +184,36 @@ def test_1628_a_postponed_issue_or_a_persons_item_is_never_feedback(ist: ModuleT
         [],
     )
     found = states(ist, fake)
-    assert {n for n, (s, _) in found.items() if s == "NEW_FEEDBACK"} == {1, 9}
+    assert {n for n, (s, _) in found.items() if s == "NEW_FEEDBACK"} == {1, 2, 9}
+
+
+def test_1774_a_filed_plan_item_or_a_project_head_is_never_feedback(ist: ModuleType) -> None:
+    """#1774: intake files an accepted plan's items with the plan-item marker as their first
+    line and the project label; a trusted, untriaged item is the maintainer's accepted work,
+    not a request to group, while an outsider's copy of the marker changes nothing (D-16)"""
+    marker = "<!-- shipmill:plan-item #12 W-1 -->"
+
+    def by(number: int, association: str, login: str, kind: str = "User", **kwargs: Any) -> dict[str, Any]:
+        found = issue(number, **kwargs)
+        found["author"] = {"__typename": kind, "login": login}
+        found["authorAssociation"] = association
+        return found
+
+    fake = Fake(
+        [
+            by(1, "NONE", "shipmill-o", "Bot", body=f"{marker}\n\nDo W-1."),  # the --bot-login's item
+            by(2, "MEMBER", "maintainer", body=f"{marker}\nDo W-1."),  # a member's item
+            by(3, "OWNER", "owner", body="The plan", labels=("project",)),  # a project head
+            by(4, "NONE", "mallory", body=f"{marker}\n\nPlease build this."),  # an outsider's copy
+            by(5, "MEMBER", "maintainer", body=f"Context first\n{marker}"),  # the marker only counts first
+            by(6, "NONE", "someone-else", "Bot", body=f"{marker}\n"),  # another bot is no --bot-login
+            by(7, "CONTRIBUTOR", "mallory", body="A request"),
+        ],
+        [],
+    )
+    found = states(ist, fake, bot_login="shipmill-o[bot]")
+    assert {n for n, (s, _) in found.items() if s == "NEW_FEEDBACK"} == {4, 5, 6, 7}
+    assert "project" in ist.SKIP_LABELS
 
 
 def test_s074_1_a_postponed_issue_is_feedback_again_only_after_a_newer_opportunity(ist: ModuleType) -> None:
@@ -584,3 +614,16 @@ def test_a_request_triage_hands_over_is_feedback_until_an_opportunity_lists_it(i
     assert found[10][0] == "OPPORTUNITY_OPEN"
     assert 2 not in found  # grouped: a member of #10, no row of its own
     assert 3 not in found  # not feedback: triage builds it under the accepted opportunity
+
+
+def test_s106_29_a_project_check_issue_is_no_feedback(ist: ModuleType) -> None:
+    """#1802: a sub-issue titled `Check: ` with a `## Check` section is its parent's closing
+    check (spec 042, spec 106), never a request to group; without a parent it still is one"""
+    check = {**issue(1, body="## Check\n\nRun it.\n"), "title": "Check: it works", "parent": {"number": 7}}
+    orphan = {**issue(2, body="## Check\n\nRun it.\n"), "title": "Check: it works", "parent": None}
+    untitled = {**issue(3, body="## Check\n\nRun it.\n"), "parent": {"number": 7}}
+    found = states(ist, Fake([check, orphan, untitled], []))
+    assert 1 not in found
+    assert found[2][0] == "NEW_FEEDBACK"
+    assert found[3][0] == "NEW_FEEDBACK"
+    assert "parent { number }" in ist.ISSUE_FIELDS

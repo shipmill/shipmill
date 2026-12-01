@@ -76,3 +76,44 @@ Quote the reason without an issue number right after a hold phrase ("waits on #4
 ```markdown
 Triage: **opportunity**: this outcome shipped through #{opportunity}{, released in {version}}. If something is still missing, say what, and it will be grouped as a new request.
 ```
+
+## On a request held at the limit
+
+With `[agents] outcomes` and no room (SKILL.md, step 3, spec 101), a request that would start a new outcome gets this comment instead of an opportunity, posted through `shipmill gh`, which adds the agent marker `intake_state.py` reads it by:
+
+```markdown
+<!-- shipmill:intake-held -->
+This asks for a new outcome, and it waits for room: {K} of {N} outcomes are in flight under `[agents] outcomes`, the most this product carries at once. Once one of them closes, held requests are proposed in the order they were held, this one among them. The maintainer can have it proposed now by replying `propose`.
+```
+
+The first line is the held marker and nothing else. It starts with no `Triage:` marker, so the request's triage verdict stays triage's hand-off, and it never holds the word "implement". Post it once per request: one that already reads HELD gets no second comment.
+
+## The direction recheck
+
+The direction no longer lists an id an opportunity was accepted or declined on (spec 111, SKILL.md's GOAL_GONE and DECLINE_RECHECK). Ask once, on the opportunity, through github-issue-triage's [needs-decision protocol](../../github-issue-triage/references/needs-decision.md) with the `needs-decision` label, its zone `scope` on the zone line under the marker, above the recheck line, posted through `shipmill gh`; change nothing else on it, and never reopen a declined one (D-10). `{sha7}` is the commit on the default branch that removed or dropped the id (`git log -- docs/product.md docs/product/`). The `<!-- shipmill:direction-recheck {id} -->` line stays on a line of its own: `intake_state.py` reads the question by it, from the `--bot-login` only, and on a declined opportunity only after its close. For a goal, on an ACCEPTED or ACCEPTED_INTO opportunity:
+
+```markdown
+<!-- shipmill:needs-decision -->
+<!-- shipmill:direction-recheck {G-n} -->
+@{login} Decision needed: you accepted this opportunity for {G-n}, which the direction {no longer lists | records as dropped} since {sha7}; does it stay, under a goal the direction lists?
+
+1. Keep it under {G-m}, "{the goal's words}" (recommended): {why the outcome reaches that goal}; reply `accept {G-m}` and shipmill rewrites its `Serves:` line to {G-m}
+2. Decline it: close it yourself as not planned with the reason, and its requests are never proposed again
+
+Reply here with a number or your own answer; shipmill takes this up on the tick after your reply.
+```
+
+When no listed goal fits, the option to decline it comes first with the `(recommended)` mark, and the other reads `Keep it under a goal you add to the direction`. For a non-goal, on a DECLINED opportunity:
+
+```markdown
+<!-- shipmill:needs-decision -->
+<!-- shipmill:direction-recheck {N-n} -->
+@{login} Decision needed: this opportunity was declined on {N-n}, "{the non-goal's words}", which the direction no longer lists since {sha7}; should it be proposed again?
+
+1. Reopen it (recommended): reopen this issue yourself, and it waits for your accept or decline with its {N} requests as evidence
+2. Keep it declined: nothing changes, and its requests are never proposed again
+
+Reply here with a number or your own answer; shipmill takes this up on the tick after your reply. Only you reopen it: shipmill never does (D-10).
+```
+
+Recommend keeping it declined first when the recorded reason gave more than the non-goal. Taking up `accept {G-m}`, rewrite the body's `Serves:` line to name {G-m}: `intake_state.py` reads an accept naming a goal only on an opportunity labelled accepted from 2026-11-27 on (spec 106), and the line is what it reads on every other one. The same question is in github-issue-triage's [comments.md](../../github-issue-triage/references/comments.md), The direction recheck, word for word.

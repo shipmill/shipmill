@@ -552,8 +552,14 @@ def test_s094_14_triage_state_prints_an_open_parent(tmp_path: Path, state: str, 
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"data": {"repository": first_page([item])}}), encoding="utf-8")
     env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+    # a checkout without docs/product.md: spec 111's reads stay off
     proc = subprocess.run(
-        [sys.executable, str(TRIAGE_STATE), "o/r", "--json"], capture_output=True, text=True, check=False, env=env
+        [sys.executable, str(TRIAGE_STATE), "o/r", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+        cwd=tmp_path,
     )
     line = json.loads(proc.stdout.splitlines()[0])
     assert line["number"] == 7, proc.stderr
@@ -710,8 +716,14 @@ def test_s094_6_triage_state_marks_proposals_and_the_requests_an_opportunity_nam
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"data": {"repository": first_page([opportunity, plan, *requests])}}), encoding="utf-8")
     env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+    # a checkout without docs/product.md: spec 111's reads stay off
     proc = subprocess.run(
-        [sys.executable, str(TRIAGE_STATE), "o/r", "--json"], capture_output=True, text=True, check=False, env=env
+        [sys.executable, str(TRIAGE_STATE), "o/r", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+        cwd=tmp_path,
     )
     lines = {r["number"]: r for r in map(json.loads, proc.stdout.splitlines()) if r.get("state") == "TRIAGED"}
     assert sorted(lines) == [10, 11, 12, 13, 14, 15, 16], proc.stderr

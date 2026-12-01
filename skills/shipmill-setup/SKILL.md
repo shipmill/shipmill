@@ -13,7 +13,7 @@ passed, and a breaking change waits for the maintainer's hand start.
 Run the tool with:
 
 ```bash
-CR="uvx shipmill==0.179.3"
+CR="uvx shipmill==0.205.2"
 ```
 
 the release this plugin pins, from PyPI (spec 031), in every session, a headless gate's
@@ -498,10 +498,10 @@ last session ended dead, it walks the work tiers in order and stops at the first
 session was handed within `retry_hours` (`handed.json`): 1 production (INCIDENT_OPEN,
 OPERATE_FAILED), 2 the release lane, 3 open PRs to land, 4 vetoes and decided items, 5
 upgrades and upstream reports, 6 the other issues triage owes, one item per triage state, and 7
-direction, plans, accepted opportunities, and handed-over requests (D-69 retired tier 8, notices). It reads a tier only when every tier above it is empty or
+direction, plans, direction proposals, accepted opportunities, and handed-over requests (D-69 retired tier 8, notices). It reads a tier only when every tier above it is empty or
 handed, and hands the session that one item, with its tier and its fix line, so a stuck
 item never holds back the next. The timed sections (BOT_STALLED, UPGRADE_PENDING,
-UPSTREAM_DUE, DIRECTION_PENDING, PLANS, SPEC_DUE, FEEDBACK_DUE) come from a sweep every
+UPSTREAM_DUE, DIRECTION_PENDING, PLANS, DIRECTION_DUE, SPEC_DUE, FEEDBACK_DUE) come from a sweep every
 `[agents] sweep_hours` (default 6, `sweep.json`). The
 decision line says how far the walk went (`read tiers 1-3`), and `--json` adds `walk` and
 `item`. `--walk` walks and `--sweep` sweeps whether or not they are due, for a run by hand;
@@ -632,6 +632,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    app_id = 123456    # replace with the App ID step 3 prints; sessions write as its bot
    mode = "interactive" # step 4's answer: sessions ask you; "headless": they ask on GitHub
    # wip = 3          # at most 3 issues in progress at once (1..100); unset: no limit
+   # outcomes = 5     # at most 5 open opportunities at once for the product (1..100, spec 101); set in the home only
+   # projects = 2     # at most 2 projects active or in focus at once for the product (1..100, spec 106); set in the home only
    # author = "app"   # whose account agents' issues, PRs, merges go out as (spec 051); unset: the App's, no trailer
    # merge = "merge"  # land with a merge commit, each commit of a branch kept (spec 072, D-96); unset: "squash"
    ```
@@ -757,8 +759,24 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    file for people. Write their words into the file's fixed structure, each item
    one line with its id from 1 (`- U-1: ...`, `- G-1: ...`, `- N-1: ...`, `- Q-1: ...`),
    run `$CR product check` until it exits 0, and commit the file in the same pull request
-   as the `[agents]` section. For each goal you write, offer a measure from the registry
-   of spec 027, `<metric> <comparison> <target>` with a comparison of `<`, `<=`, `>`, or
+   as the `[agents]` section.
+
+   Each goal is one of two kinds (spec 105), and you ask the maintainer which, goal by
+   goal: a **goal** ends when its check passes, so it needs the check (what shows it is
+   met, one line) and a horizon (a date `YYYY-MM-DD` or a release `X.Y.Z`); a **standing
+   measure** is held for good, so it needs its threshold (the level it is held at) and its
+   source (where its value is read). Write the goal's line with its words (`- G-n:
+   <outcome>`), then give it its kind with `$CR product goal G-n --check "<check>" --by
+   <horizon>` or `$CR product held G-n --threshold "<threshold>" --source "<source>"`,
+   never by hand. Never pick the kind, the check, the horizon, the threshold, or the
+   source for the maintainer: a goal they can't place yet is a question for them, as a
+   missing section is. `$CR product met` and `$CR product drop` refuse a goal written
+   without a kind, and product intake proposes a plan for a goal from its check
+   ([goals.md](https://github.com/shipmill/shipmill/blob/main/docs/goals.md) walks one
+   goal from written to met). For each goal you write, offer a measure from the registry
+   of spec 027 only once it is a standing measure, since a goal ends on its check and
+   `$CR product goal` refuses one with a measure line, while `$CR product held` keeps it:
+   `<metric> <comparison> <target>` with a comparison of `<`, `<=`, `>`, or
    `>=`: `deploy_frequency` (`<n>/week`), `lead_time_median`, `lead_time_p90`,
    `time_to_restore_median`, `issue_to_release_median`, `issue_to_release_p90`, and issue to
    release by stage (spec 066) `issue_to_agent_comment_median`, `issue_to_agent_comment_p90`,
@@ -767,7 +785,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    `pr_to_merge_median`, `pr_to_merge_p90`, `merge_to_release_median`,
    `merge_to_release_p90`, and the agent quality measures (spec 078) `review_time_median`,
    `review_time_p90` (`<n>h` or `<n>d`), `change_failure_rate`, `human_touch`, `agent_share`,
-   `first_pass_merge_rate`, `plan_match` (`<n>%`), such as
+   `first_pass_merge_rate`, `plan_match`, and the decided work GitHub credits (spec 109)
+   `decided_credited`, `decided_written_as_decider` (`<n>%`), such as
    `issue_to_release_median < 2d`. Write only the measures the maintainer gives, each with
    `$CR product measure G-n "<metric> <comparison> <target>"`, never by hand; a goal they
    give no measure gets none, and you never pick the metric or the target for them. Never invent a goal, a user, a non-goal, or a quality-bar
@@ -1089,7 +1108,9 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    - **A failing tick** (spec 048): `CLAUDE_AUTH` (a login's or a token file's),
      `GITHUB_AUTH`, `HOOKS_FAILED`, or a shipmill error exits 2; every other tick exits 0.
      Each real tick writes `shipmill/tick.json` beside `gate.json`: its decision, or `ERROR`
-     with the error's first line, its fix, and since when and how many ticks in a row failed
+     with the error's first line, its fix, and since when and how many ticks in a row failed,
+     and appends it to `ticks.jsonl` with each launched session's end in `sessions.jsonl`
+     (30 days kept); `$CR history --since today` prints the day, one line per tick (spec 113)
    - **GITHUB_AUTH** (spec 048): before a launch, after the Claude Code preflight, the gate
      reads the repo as its sessions will write: with `app_id` a token it mints and caches
      nowhere, else the host's gh login. A failure, or a failed App check before the state

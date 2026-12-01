@@ -126,6 +126,11 @@ pattern = 'uvx shipmill==\d+\.\d+\.\d+(?= product show )'
 replace = 'uvx shipmill=={version}'
 
 [[version_lines]]
+file = "skills/github-issue-triage/references/needs-decision.md"
+pattern = 'uvx shipmill==\d+\.\d+\.\d+(?= decision answer )'
+replace = 'uvx shipmill=={version}'
+
+[[version_lines]]
 file = "skills/product-intake/references/plan.md"
 pattern = 'uvx shipmill==\d+\.\d+\.\d+'
 replace = 'uvx shipmill=={version}'
@@ -151,6 +156,7 @@ prompt = "/shipmill:github-issue-triage {repo} triage the new issues; merge when
 retry_hours = 24
 app_id = 5209412   # gated sessions write as shipmill-romamo[bot] (spec 004)
 mode = "headless"  # what the gate runs; written out, not left to the default (D-20)
+projects = 3      # active projects at once in this product (spec 106): the maintainer's 2-3 per venture, 2026-11-27
 
 [autonomy]
 triage = "act"

@@ -26,6 +26,9 @@ _MAX_WAIT_MINUTES = 15
 _STALL_MINUTES = 30  # a headless session whose log is silent this long is stopped (spec 048)
 _MAX_STALL_MINUTES = 24 * 60  # a day
 _MAX_WIP = 100
+_IDLE_DAYS = 3  # an idle subject that names nothing to wait on is handed once more after this (spec 092)
+_PARKED_DAYS = 7  # a TRIAGED issue with nothing new on it goes back to triage after this (spec 092)
+_MAX_DAYS = 90
 # deprecated and ignored in 0.60.0 (S-031-21), refused since: dropped on load, it turns nothing
 # off (spec 052, D-64)
 PLUGIN_UPDATE_REMOVED = catalogue.PLUGIN_UPDATE.removed
@@ -328,6 +331,8 @@ class AgentsConfig:
     retry_hours: int  # unchanged findings start a new session after this
     prune_hours: int = _PRUNE_HOURS  # the gate prunes landed worktrees this often; 0: every tick (spec 045)
     sweep_hours: int = _SWEEP_HOURS  # the gate reads the timed sections this often (spec 046)
+    idle_days: int = _IDLE_DAYS  # an idle subject naming nothing to wait on is handed again after this; 0: never
+    parked_days: int = _PARKED_DAYS  # a TRIAGED issue with nothing new goes back to triage after this; 0: never
     catch_up: bool = True  # each tick fast-forwards the local default branch when it can't lose work (#886, D-66)
     notify: bool = True  # a desktop notification when a session waits on you
     remind_hours: int = _REMIND_HOURS  # repeat it while the session still waits
@@ -337,6 +342,12 @@ class AgentsConfig:
     app_id: int | None = None  # sessions write as this GitHub App (spec 004, D-14); None: the host's gh login
     mode: Mode = Mode.INTERACTIVE  # headless: `claude -p` (spec 005); either mode asks via needs-decision (D-21)
     wip: int | None = None  # at most this many issues in progress at once, read by triage (D-32); None: no limit
+    # at most this many outcomes (open opportunities) in flight at once for the product, set in
+    # its home (spec 101); None: no limit
+    outcomes: int | None = None
+    # at most this many projects active or in focus at once for the product, set in its home
+    # (spec 106); None: no limit
+    projects: int | None = None
     roles: RolesConfig = RolesConfig()  # [agents.roles]: who receives a step an agent can't do (spec 036)
     plugin: Plugin = Plugin.HOST  # [agents] plugin: per person, or committed for the repo (spec 033)
     identity: WriteAs = WriteAs.APP  # [agents] identity: who `shipmill gh` writes as without app_id (spec 037)
@@ -365,6 +376,8 @@ class AgentsConfig:
             "retry_hours",
             "prune_hours",
             "sweep_hours",
+            "idle_days",
+            "parked_days",
             "catch_up",
             "notify",
             "remind_hours",
@@ -373,6 +386,8 @@ class AgentsConfig:
             "app_id",
             "mode",
             "wip",
+            "outcomes",
+            "projects",
             "roles",
             "plugin",
             "identity",
@@ -407,14 +422,19 @@ class AgentsConfig:
         remind = table.integer("remind_hours", default=_REMIND_HOURS, low=1, high=_MAX_HOURS)
         max_wait = table.integer("max_wait_minutes", default=_MAX_WAIT_MINUTES, low=0, high=_MAX_HOURS * 60)
         stall = table.integer("stall_minutes", default=_STALL_MINUTES, low=0, high=_MAX_STALL_MINUTES)
+        idle_days = table.integer("idle_days", default=_IDLE_DAYS, low=0, high=_MAX_DAYS)
+        parked_days = table.integer("parked_days", default=_PARKED_DAYS, low=0, high=_MAX_DAYS)
         assert retry is not None and prune_hours is not None and sweep_hours is not None  # defaults were given
         assert remind is not None and max_wait is not None and stall is not None
+        assert idle_days is not None and parked_days is not None
         return cls(
             prompt=prompt,
             prs=table.boolean("prs", default=False) if "prs" in table.raw else None,
             retry_hours=retry,
             prune_hours=prune_hours,
             sweep_hours=sweep_hours,
+            idle_days=idle_days,
+            parked_days=parked_days,
             catch_up=table.boolean("catch_up", default=True),
             notify=table.boolean("notify", default=True),
             remind_hours=remind,
@@ -423,6 +443,8 @@ class AgentsConfig:
             app_id=app_id,
             mode=table.enum("mode", Mode, default=Mode.INTERACTIVE),
             wip=table.integer("wip", default=None, low=1, high=_MAX_WIP),
+            outcomes=table.integer("outcomes", default=None, low=1, high=_MAX_WIP),  # S-101-1: wip's ceiling
+            projects=table.integer("projects", default=None, low=1, high=_MAX_WIP),  # S-106-13: wip's ceiling
             roles=roles,
             plugin=plugin_of(table),
             identity=identity,
@@ -460,6 +482,8 @@ class AgentsConfig:
         product = ProductConfig.read(top, agents.app_id)  # the gate refuses a bad [product] too
         if product is not None:
             product.refuse_self(repo)
+            product.refuse_outcomes(agents.outcomes)
+            product.refuse_projects(agents.projects)
         return agents.with_autonomy(AutonomyPolicy.parse(top.table("autonomy", optional=True)))
 
     def with_autonomy(self, autonomy: AutonomyPolicy) -> AgentsConfig:
@@ -613,6 +637,28 @@ class ProductConfig:
             f"so its session writes only {own} and reads the product's other repos only with "
             f"`{cli_command()} gh --product <their repo>` (D-84); report work for another repo in "
             "this repo, labelled upstream"
+        )
+
+    def refuse_outcomes(self, outcomes: int | None) -> None:
+        """S-101-2: a product's [agents] outcomes is set once, in its home; a component that
+        sets it is refused, naming the home whose config holds the limit"""
+        if self.home is None or outcomes is None:
+            return
+        raise ReleaseError(
+            f"{CONFIG_PATH}: [agents] outcomes is set in a component of {self.home} ([product] home), but a "
+            f"product's limit is set once, in its home (spec 101); delete it here and set it in {self.home}'s "
+            f"{CONFIG_PATH}"
+        )
+
+    def refuse_projects(self, projects: int | None) -> None:
+        """S-106-28: a product's [agents] projects is set once, in its home; a component that
+        sets it is refused, naming the home whose config holds the limit"""
+        if self.home is None or projects is None:
+            return
+        raise ReleaseError(
+            f"{CONFIG_PATH}: [agents] projects is set in a component of {self.home} ([product] home), but a "
+            f"product's limit is set once, in its home (spec 106); delete it here and set it in {self.home}'s "
+            f"{CONFIG_PATH}"
         )
 
     def lists(self, repo: str) -> bool:

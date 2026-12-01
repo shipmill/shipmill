@@ -98,7 +98,7 @@ def test_s074_3_intake_state_runs_without_plans_and_with_them(ws: ModuleType, tm
     ws.intake_run("o/r", tmp_path, False, "shipmill==1.2.3", BOT, 3, execute, roles=["maintainer=amy"])
     assert asked[-1][1:] == [str(ws.INTAKE_STATE), "o/r", "--json", "--bot-login", BOT]
     ws.intake_run("o/r", tmp_path, True, None, BOT, 3, execute, roles=["maintainer=amy"])
-    want = [str(ws.INTAKE_STATE), "o/r", "--plans", "--json", "--wip", "3", "--bot-login", BOT]
+    want = [str(ws.INTAKE_STATE), "o/r", "--plans", "--goals", "--projects", "--json", "--wip", "3", "--bot-login", BOT]
     assert asked[-1][1:] == [*want, "--role", "maintainer=amy"]
     # a run that exits 2 stops the watch
     for plans in (False, True):
@@ -377,7 +377,7 @@ def test_s074_7_the_full_report_lists_an_outsiders_request_in_untrusted(tmp_path
 
 
 def test_s074_8_tier_7_and_the_swept_sections_match_in_both_files(ws: ModuleType) -> None:
-    tier = ("DIRECTION_PENDING", "PLANS", "SPEC_DUE", "FEEDBACK_DUE")
+    tier = ("DIRECTION_PENDING", "PLANS", "DIRECTION_DUE", "SPEC_DUE", "FEEDBACK_DUE")  # S-110-8: after PLANS
     assert ws.TIERS[7] == gate_walk.TIERS[7] == tier
     assert {"SPEC_DUE", "FEEDBACK_DUE"} <= set(ws.SWEPT) and {"SPEC_DUE", "FEEDBACK_DUE"} <= gate_walk.SWEPT
     assert set(ws.SWEPT) == gate_walk.SWEPT
@@ -430,7 +430,8 @@ def test_s074_8_shipmill_status_lists_both_rows_with_their_fix() -> None:
 @pytest.mark.parametrize("read", [["--no-host"], ["--sweep"], ["--tier", "7"]], ids=["full", "sweep", "tier7"])
 def test_s074_9_no_row_holds_an_issues_title_or_body(propose: Host, read: list[str]) -> None:
     table = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(propose.work), *read]
-    proc = subprocess.run(table, capture_output=True, text=True, env=propose.env, check=False)
+    # in the checkout, which has no docs/product.md: triage_state.py's spec 111 reads stay off
+    proc = subprocess.run(table, capture_output=True, text=True, env=propose.env, check=False, cwd=propose.work)
     assert proc.returncode in (0, 1), proc.stderr
     assert "FEEDBACK_DUE" in proc.stdout and SECRET not in proc.stdout
     as_json = propose.watch(*read)

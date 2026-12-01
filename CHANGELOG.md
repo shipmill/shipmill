@@ -7,6 +7,355 @@ bot.
 
 ## [Unreleased]
 
+## [0.205.2] - 2026-12-01
+
+### Fixed
+
+- `shipmill status --summary` and `shipmill queue` start the intake read of their open items beside the repo view and the landing branch's fetch instead of after them, about a second off each run; a goal id's `status --item` still waits for the fetch (#1975)
+- `triage_state.py` no longer reads a relayed decision as the agent's hold: a relay's `Basis:` and `Note:` name no hold, so a Note mentioning another item's `Depends on` line neither asks for a link (HOLD_UNLINKED) nor blocks the issue, while a relayed answer that says the issue waits still holds it (#1976)
+
+## [0.205.1] - 2026-12-01
+
+### Fixed
+
+- History: a `PRS_OPEN` finding keeps its pull requests' numbers in `ticks.jsonl`, and a launch's line in `shipmill history` names the numbers its findings name, such as `LAUNCH PRS_OPEN owner/repo #8 #9: session ...` (#1972)
+
+## [0.205.0] - 2026-12-01
+
+### Added
+
+- `shipmill gate` hands an idle subject that names nothing to wait on once more after `[agents] idle_days` (default 3, 0 never): its new hand records `"wake": "idle"` in `handed.json` and is never due again until the subject changes, and the session's prompt names it with `, idle <n> d` and a line asking it to act, post its hold with the waits-on marker, or ask one needs-decision question; the gate itself writes nothing on GitHub to wake it (spec 092) (#1657)
+
+### Changed
+
+- With `[agents] app_id`, the read commands you run yourself (`shipmill status` in every form, `shipmill queue` without `--fleet`, `shipmill goals report`, and `shipmill product plans`) read GitHub as the App with spec 093's read-only token, passed to their own reads alone and cached with the gate's in `app-token-tick.json`, and say so on stderr: `reads as app <app_id>`, or `reads as host: <why>` when the token can't be minted, with the same report on stdout (#1936)
+
+## [0.204.0] - 2026-12-01
+
+### Added
+
+- A gate keeps its history (spec 113): each tick appends its record, end, launched session, and findings to `ticks.jsonl`, each launched session's end, duration, subtype, and cost go in `sessions.jsonl`, `shipmill history [--since] [--json] [--fleet]` prints one line per tick, and each line of the gate's text log starts with its UTC time; both journals keep 30 days, and a session log not written for 30 days is deleted, save those `gate.json` and `handed.json` name (D-122) (#1965)
+
+## [0.203.0] - 2026-12-01
+
+### Added
+
+- `shipmill goals report <owner/repo>` prints spec 027's goal report, as the wheel's `retro.py gather --goals --json` prints it, and `shipmill product plans <owner/repo>` the plan and goal rows, as its `intake_state.py --plans --goals --json` prints them; each passes `--checkout` and its script's flags, and exits with the script's code, so a session or a `## Check` names no script path (spec 112) (#1934)
+
+### Fixed
+
+- `pr_gate.py` reads a pull request NEEDS_DECISION, `needs-decision: #N waits on its question`, while an issue it closes or names as `Part of #N` carries the `needs-decision` label and its newest trusted question has no answer, so a pull request can no longer settle in code the question put to the maintainer (#1942)
+- `pr_gate.py` also takes the allowed files of an agent's pull request (spec 085) from the issue its head branch names, `<prefix>/<N>-<slug>`, whatever its body links, so a body edited to drop its `Part of #N` no longer clears a `files:` hold (#1943)
+- product-intake relays a maintainer's answer on a goal plan with `shipmill goal-plan answer`, no longer by a hand-written `shipmill gh issue comment` that `shipmill gh` refuses on a plan, which carries no needs-decision question; that refusal now names `goal-plan answer` beside `decision answer` (#1962)
+
+### Changed
+
+- github-pr-triage's `pr_gate.py` reads a pull request that would otherwise be READY as BLOCKED, exit 4, with a `behind: the head lacks origin/<base> at <sha7>` line, while its head lacks the current head of the branch it targets, so a pull request merely behind is rebased and its CI runs before it lands, and two pull requests green on stale bases no longer turn the default branch red together (#1944)
+- `shipmill gh issue comment`, `pr comment`, a close's `--comment`, and `gh api` on an item's comments refuse with exit 2 a relayed answer (`Decision by ...` with an answer line) on an item that carries no needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR, naming `shipmill decision answer` and saying to post the question first: pr_gate.py counts only an answer after its question, so such a relay made the gate ask again. A veto relay after a decided marker still posts, and the relays `shipmill decision answer`, `goal-plan answer`, `project`, and `opportunity` compose go through as before (#1947)
+
+## [0.202.0] - 2026-12-01
+
+### Added
+
+- Decision D-117 records that `[agents] idle_days` and `parked_days` apply their defaults, 3 and 7, to a config that sets neither key, an exception to D-63 the maintainer chose on #1663, so parked work wakes in every connected repo on the upgrade alone (#1656)
+- Gate: an idle hand records the item its subject's newest waits-on marker by the bot names as `waits` in `handed.json`, and the change check reads those items (one GraphQL query per 100, none when no idle hand has `waits`), so an idle subject is handed again on the first tick after what it waits on changes, in any repo; `[agents]` reads `idle_days` (default 3) and `parked_days` (default 7), each 0 to 90, which later builds of spec 092 act on (#1656)
+
+## [0.201.0] - 2026-12-01
+
+### Fixed
+
+- `shipmill status --summary`, `shipmill queue`, and `shipmill status --item <number>` no longer run the goals' report (`retro.py gather --goals`), which took minutes on a repo with open goals that have no plan: `intake_state.py`'s new `--no-goal-triggers` skips each goal's PLAN_DUE and PLAN_WAITS rows and with them the report, `watch_state.py --open-items` and an `--item` read of a number pass it, and `queue` reads `--open-items` as the summary does. Their output is unchanged; `watch_state.py --open-items`'s PLANS row no longer names goal ids, and only `status --item G-<n>` reads the goals whole (#1866, #1924, #1921)
+- `shipmill status --item` of a goal plan the maintainer sent back with an edit, newer than its last revision, names product intake as the holder (`waits on product intake to revise it`), from a `#N PLAN_ANSWERED answer=edit` part of the watch's `--item` PLAN_STATE row; once intake posts the revision it names the maintainer again. Before, it read the generic plan row, so the maintainer's edit looked uncounted (#1925)
+
+### Added
+
+- `shipmill decision answer --basis item|round|standing` writes the relay grammar's `Basis:` line after the answer line, so a relay of an answer given in a review round or by a standing approval records it; a plan, project, or opportunity answer refuses it (#1920)
+
+## [0.200.2] - 2026-11-29
+
+### Fixed
+
+- `intake_state.py --goals` reads a written goal as the agent's (`a plan is due`) only when the same run's plan rows read a PLAN_DUE row for it, `a plan waits: <note>` on a PLAN_WAITS row, and otherwise `no plan is due` with no holder, which `shipmill status --item G-n` explains as owing no plan; before, a goal served by open work read as an agent owing a plan nobody would write (#1905)
+
+## [0.200.1] - 2026-11-29
+
+### Fixed
+
+- product-intake's `plans.py` reads a goal recorded as met or dropped (`. Met: <date>`, `. Dropped: <date>: <reason>`, spec 106) as a goal of kind goal, as `shipmill product check` does, instead of stopping on its horizon (#1903)
+
+## [0.200.0] - 2026-11-29
+
+### Changed
+
+- `shipmill status --summary` says why no tick is recorded, from this host's launchd as `shipmill factory` reads the gate's job: no launchd or no launchd job on this host (the gate may run on another host), the job installed but not loaded, or the job loaded and never ticked, with `factory`'s fix on a line under the gate line; `--json`'s `gate` carries `no_tick_reason` and `no_tick_fix` (spec 091) (#1900)
+
+## [0.199.0] - 2026-11-29
+
+### Added
+
+- `intake_state.py` reads the direction once a run, when the checkout has `docs/product.md`, and reads an open or accepted opportunity whose `Serves:` names a goal the direction no longer lists or records as dropped as GOAL_GONE, and a declined one whose reason names a non-goal it no longer lists as DECLINE_RECHECK, both exit 1 until the App's `<!-- shipmill:direction-recheck <id> -->` comment asks about it; a declined opportunity's requests still read as declined, and `--plans` shares the one `product show --json --local` read (spec 111) (#1891)
+- A direction change now reaches the sessions too (spec 111): github-issue-triage triages a REVISIT with a direction note again against today's direction with a new verdict comment, and reopens a DECLINE_RECHECK issue, its own won't fix, to triage it again; product intake rewrites an open opportunity's `Serves:` line on GOAL_GONE and asks the maintainer, never reopening, on an accepted GOAL_GONE or a DECLINE_RECHECK opportunity, with the direction recheck question and its `<!-- shipmill:direction-recheck <id> -->` marker line in both skills' references; the gate hands intake's two states in tier 7 with the plans (#1892)
+
+## [0.198.0] - 2026-11-29
+
+### Added
+
+- A verdict the direction no longer supports comes back to triage: in a checkout with `docs/product.md`, `triage_state.py` reads an open issue REVISIT where it would read NEEDS_PR, UNBLOCKED, TRIAGED, or POSTPONED when its newest trusted triage comment serves a goal `shipmill product show --json --local` no longer lists (`serves G-n, which the direction no longer lists`) or records as dropped, or is a won't fix hitting a non-goal it no longer lists (`hits N-n, which the direction no longer lists`), and reads a closed, not planned issue declined on such a non-goal as DECLINE_RECHECK, `N-n is no longer a non-goal`, an action found with one search per run; product intake's own plan and opportunity verdicts aren't read this way, and a checkout without the direction reads as before (spec 111) (#1890)
+
+## [0.197.0] - 2026-11-28
+
+### Added
+
+- A postponed issue whose `Revisit on:` line names `docs/product.md` or `docs/product/**` comes back as soon as the direction changes on the default branch, not at the next stable release: in a checkout with `docs/product.md`, `triage_state.py` reads it REVISIT, `direction changed in <sha7> after the postpone`, when the default branch's newest commit changing `docs/product.md` or a file under `docs/product/` is newer than the newest trusted triage comment, read with one GraphQL query per run and only when such a line is read; the line's other paths read by the stable tags as before (spec 111) (#1889)
+
+### Fixed
+
+- `shipmill status --item` says a postponed issue waiting on `docs/product.md` or `docs/product/**` moves on a commit to the direction on the default branch, in a checkout with `docs/product.md`, as triage reads it since spec 111, and a stable release that changes its other paths as before (#1895)
+
+## [0.196.3] - 2026-11-28
+
+### Fixed
+
+- `retro.py gather --goals` and `--decisions` read the direction, the specs, and the config at the checkout's `origin/HEAD` commit, so a shared main copy that lags a fetch no longer fails `status` with exit 2 (#1876)
+
+## [0.196.2] - 2026-11-28
+
+### Fixed
+
+- A person's item whose steps merged pull requests already did no longer waits on its people: `triage_state.py` reads it STALE_HANDOFF, an action, where it would read WITH_PERSON, once a pull request linking it (a closing keyword or `Part of #N`, not reverted per spec 079) merged after its newest hand-off, its note `#M merged after the hand-off`; a session posts the done report naming those pull requests, so it reads VERIFY_DUE and its `## Check` runs, or the still-waits comment naming the steps left, which ends the state until a newer such merge. A STALE_HANDOFF line no longer fails the script's sort, which lacked the state (#1871)
+- A session landing or triaging PRs messages about a pull request only the session that owns its branch, the one in the worktree that has it checked out or the agent it dispatched to open it, naming the branch and the commit; when no session matches, it writes the note in the PR's status comment instead of messaging every session listed, so an offer to hold a PR or a note about a late push no longer reaches a session that never touched it (#1872)
+
+## [0.196.1] - 2026-11-28
+
+### Fixed
+
+- A comment that reports on another item's hold no longer holds the issue carrying it: `triage_state.py` reads a hold phrase in quotes or a code span as quoted words, and a sentence that names an item before its hold phrase as that item's hold, so a check result quoting a label's "put on hold" beside another item's link reads as no hold (#1868)
+
+## [0.196.0] - 2026-11-28
+
+### Changed
+
+- github-ship-watch's DIRECTION_DUE session opens each due goal's `Direction:` proposal as the App after `retro.py dedupe`, citing the goal's reading and the command the maintainer would run, and writes nothing else; the watch now opens the direction proposals without a scheduled weekly retro, whose other parts stay an option you schedule, and `docs/flow.md` gives the GOALS and DIRECTION_DUE rows (spec 110) (#1840)
+- A project's `## Check` is written to run by reading alone; a check whose only form is a write asks the maintainer at once, and a check that didn't run is never closed at a `decided` comment, only on the maintainer's "close it unchecked" answer (D-116) (#1852)
+
+## [0.195.0] - 2026-11-28
+
+### Added
+
+- The registry metrics `decided_credited` and `decided_written_as_decider` (unit `ratio`, target `<n>%`): a measure in `docs/product.md` can hold on the share of the decided work GitHub credits to every decider, or written as the decider with the agent as co-author; `shipmill product check` refuses an `h`, `d`, or `/week` target for them, the weekly retro reads them from metrics.py's Decided work credited and Decided work written as the decider, and shipmill-setup offers them (#1835)
+- `watch_state.py`'s full report prints a report-only `GOALS` row with each goal's measure reading (status, value, weeks met, its spec 106 state, stalled weeks), and a `DIRECTION_DUE` action for a goal met for 4 weeks or stalled whose `Direction:` proposal isn't open or declined by a trusted author; the gate hands it in tier 7 right after PLANS, from the sweep, and a malformed `goal-report` line stops the watch with exit 2 (spec 110) (#1839)
+
+### Fixed
+
+- Tests: the pinned-CLI test of `retro.py` loads `watch_state` itself, so it passes run alone and under xdist (#1844)
+- `decision answer` on a `goal-plan` issue with no open needs-decision question names `goal-plan answer <n> accept|decline|hold|send-back --by <login>` in its refusal, and the `[autonomy]` comment `init` writes says intake is observe or propose, never act, and that under propose it still groups and files, leaving only the maintainer's accept or decline to a person (#1850)
+- github-ship-watch's description names the status questions ("what's the status", "what's open", "who holds what", "why is an issue not moving") and `shipmill status` (`--summary`, `--item N`), so an agent asked for the status routes to the skill that knows the command instead of assembling it from `gh issue list` (#1854)
+- `shipmill status --summary` reads only the sections its lines come from: watch_state.py's new `--open-items` reads the sections `--item` reads, for every open item at once, and skips the releases, deployments, postmortems, chains, drift, active runs, and the host's rows, so the summary no longer waits as long as the full report; its output is unchanged (#1855)
+
+## [0.194.1] - 2026-11-28
+
+### Fixed
+
+- Projects: `intake_state.py --projects` gives an open head whose check issue closed the holder `agent`, matching `status --item`, and docs/flow.md names both cases of closing (#1851)
+
+## [0.194.0] - 2026-11-28
+
+### Changed
+
+- Gate: with `[agents] app_id` set, a tick's own GitHub reads (the hold check, the change check, the subjects' reads, and each tier and sweep of `watch_state.py`) run as the App with the tick's read token, in each read command's environment, so they draw on the App's rate limit, not the maintainer's; `gh api user` and the sessions never get it. A failed mint reads as the host and the tick's line ends `; reads as host: <why>`; `tick.json` and `shipmill gate --json` record `reads_as` (#1654)
+
+### Added
+
+- `metrics.py` measures whether GitHub credits the work a person decided: right after Agent share, Decided work credited (the decided pull requests merged in the window whose merge commit credits every decider spec 049 names) and Decided work written as the decider (those whose merge commit's author is a decider with an App's bot as co-author), each "no data" without a decided merge, with a per-login `people` list in `--json` only (#1834)
+- `intake_state.py --plans --goals --json` prints a `goal-report` line per goal of the direction, in its order, with the goal's kind, its measure's status and value, the weeks met in a row, whether it stalled, and whether it ended, read from the one spec 027 report its plan triggers read; a report that can't be read exits 2 (spec 110) (#1838)
+
+### Fixed
+
+- `chains.py link --child` (and `shipmill link --child`) works again: a second `PARENT` constant had replaced the parent read's GraphQL query with a field list, so every sub-issue link failed with a GraphQL parse error (#1836)
+- Status: `status --item` on a project head whose check issue is closed says the check ran and a gate session closes the head, not that the check waits to be run (#1845)
+
+## [0.193.6] - 2026-11-27
+
+### Fixed
+
+- `shipmill status --item <n>` reads no plan, goal, or retro for an item that isn't a plan, a goal proposal, or an opportunity: `watch_state.py --item` runs `intake_state.py` with `--projects` alone, and starts its intake and triage reads before the default branch's fetch. On a repo with 120 open items a project head's answer took 17 to 19 seconds and about 22 GraphQL points instead of 405 seconds and 398 (#1831)
+
+## [0.193.5] - 2026-11-27
+
+### Fixed
+
+- `intake_state.py --projects` reads a project head with more than 20 sub-issues, or a check issue with more than 10 parts, in full with a follow-up query on that issue, instead of failing the whole repo's read (#1827)
+- `shipmill project add`, `focus`, and `hold`, and `opportunity accept`, create the label they add when the repository lacks it, before the relay, so a missing `project`, `focus`, `held`, or `planned` label no longer leaves a posted relay with its label step failed, and a rerun no longer posts a second relay; a label that can't be created exits 2 with nothing written, and `--dry-run` names it as its own step (#1828)
+
+## [0.193.4] - 2026-11-27
+
+### Fixed
+
+- `intake_state.py --plans` reads spec 027's goal report (`retro.py gather --goals`): a goal the report reads stalled gets a `stalled` plan, waiting for room under `--wip` like `no-work`, a goal whose measure it reads met gets no `no-work` plan, and a report that can't be read exits 2 (#1764)
+
+## [0.193.3] - 2026-11-27
+
+### Fixed
+
+- `shipmill status --item` no longer reads a started project's head as waiting on its own check issue: the check issue waits on the head's work, then the head on its due check, and `intake_state.py --projects` reads a head whose `Part of #<head>` pull requests merged as closing, so it stops counting against `[agents] projects` (spec 106, S-106-30)
+- `shipmill status` gives every state the watch prints a deliberate place: the App's held drafts leave the "other" line for the drafts line, the `--item`-only rows are silent, and the rows it still shows under "other" (a plan due, a red default branch, a land window's queue, and the rest no other line says) are named on a list with why, which a test checks against `watch_state.py`'s rows (#1824)
+
+## [0.193.2] - 2026-11-27
+
+### Fixed
+
+- `shipmill status` no longer lists the watch's report-only PLAN_FILED row under "other": an accepted plan waiting on its items with another parent stays silent in the summary, since it waits on its work rather than on you, and `shipmill status --item` still says what it waits on (#1787)
+
+## [0.193.1] - 2026-11-27
+
+### Fixed
+
+- `shipmill status --item` and `shipmill queue` no longer show the maintainer as the holder of an accepted goal plan whose kept items all have another parent: the watch carries such a plan in a report-only PLAN_FILED row, `#N(another parent: #a, #b)`, that starts no session, and the plan reads as waiting on those open items, then on product intake once its work has closed (PLAN_DONE) (#1724)
+- A started project's head is no longer held on its own check issue: a head with no parts is built like any issue, its pull requests saying `Part of #<head>`, and once its work is done it reads BLOCKED on its check; the check issue reads BLOCKED until then and VERIFY_DUE after, never NEW, and product intake reads no check issue as feedback (spec 106, S-106-29, #1802)
+
+## [0.193.0] - 2026-11-27
+
+### Added
+
+- `shipmill project check <head> --title "<what will be true>" --check-file <path>` files a project's check issue (`Check: <title>` with its `## Check`, and `## Cleanup` from `--cleanup-file`) and links it as the head's sub-issue; it refuses a head that has an open check issue already (spec 108, #1811)
+- `shipmill opportunity decline <n> --by <login> --reason "<why>"` records the maintainer's decline as a relay, then closes the opportunity as not planned, and `shipmill opportunity accept <n> G-<n>|new --by <login>` on an opportunity not yet `planned` adds `planned` after its relay (D-115); product intake reads a relayed decline's reason from its line, and the credit names the maintainer a relayed accept names (spec 108, #1812)
+- Each lifecycle command (`shipmill project`, `opportunity`, `goal-plan answer`, `decision answer`) prints the item's state after the move's URL, as `shipmill status --item` reads it, and product intake, the needs-decision protocol, and the flow name spec 108's commands as the way a session makes each move (spec 108, #1813)
+
+## [0.192.0] - 2026-11-27
+
+### Fixed
+
+- `retro.py dedupe` also searches the closed issues by each title's words, and a proposal whose title matches one closed as not planned reads `DECLINED` (a `declined` field in `--json`, exit 1) so the weekly retro no longer reopens a declined `Direction: G-n met` or `stalled` proposal; one closed as completed still reads NEW (#1765)
+- An issue labelled `postponed` with no `Triage:` comment by an OWNER, MEMBER, or COLLABORATOR or the `--bot-login` reads NEW in `triage_state.py`, its note `postponed label without a triage comment`, so a session triages it instead of skipping it for good; `intake_state.py` reads the label the same way, and an issue postponed with a trusted triage comment reads POSTPONED or REVISIT as before (#1766)
+
+### Changed
+
+- `pr_gate.py` refuses an agent's pull request whose plan's `Serves:` names none of the goals the newest trusted `Triage:` verdict of an issue it closes or is `Part of` names (`Serves: quality bar` included), read from the issue threads it already reads; a verdict naming no goal accepts the plan as before. github-issue-resolve, triaging an issue itself, reads the direction's Goals and Non-goals and applies triage's rule (#1767)
+
+### Added
+
+- Commands that write the maintainer's answer a session heard, in the form its reader counts, as `shipmill gh` writes, and remove `needs-decision`: `shipmill decision answer <n> <option>|--own`, `shipmill goal-plan answer <n> accept|decline|hold|send-back`, `shipmill project continue|hold|stop <n>`, and `shipmill opportunity accept <n> G-<n>|new`, each with `--by <login>`; each refuses before writing any answer its reader wouldn't count (spec 107, #1783)
+- `shipmill project add|focus|unfocus|resume <n> --by <login>` record the maintainer's move on a project as a relay, then move its label (`project`, `focus`, `held`), and `shipmill project hold` now labels the head `held` after its comment; each refuses a move the head's reader wouldn't count, and `resume` waits for a free slot under `[agents] projects` (spec 108, #1810)
+
+## [0.191.0] - 2026-11-27
+
+### Changed
+
+- Setup and docs: `shipmill-setup` asks whether each goal ends on a check or is held at a threshold and writes it with `product goal` or `product held`, offering a registry measure only for a standing measure; `docs/direction.md`'s example has one goal and one standing measure; the new `docs/goals.md`, linked from the README and `docs/install.md`, walks one goal from written to met (#1788)
+
+## [0.190.1] - 2026-11-27
+
+### Fixed
+
+- Product intake no longer lists a filed plan item, or an issue labelled `project`, as NEW_FEEDBACK until triage gives it a verdict: an issue whose body's first line is the plan-item marker, written by the `--bot-login` or an OWNER, MEMBER, or COLLABORATOR, is the maintainer's accepted work, and an outsider's copy of the marker changes nothing (#1774)
+
+## [0.190.0] - 2026-11-27
+
+### Added
+
+- `shipmill status --item G-3` names a goal's state, who holds it, and what moves it, and `--item N` does so for a goal plan (`answer due <date>, overdue` past its date) and a project's head (a held one names what it waits for: `plan #P overdue`, `a free slot: K of N active`, or `held by the maintainer`); the watch runs product intake with `--goals` and `--projects` and lists GOAL_OVERDUE, PLAN_REPLACED, PROJECT_START_DUE, PROJECT_IDLE, PROJECT_STOP_DUE, GOAL_PROPOSAL_DUE, and NEEDS_GOAL on the PLANS row, so the gate starts a session for each, trusting an accepted opportunity by its opener (intake's lines for those states now carry `author` and `association`) and a replaced plan only for a trusted newer one; intake's `--json` first line names the product's overdue plans (`overdue`) while any is; `fleet.py queue` shows an overdue plan as an overdue `PLAN` row and an opportunity that names no goal as an `OPPORTUNITY` row; docs/flow.md gives the states, labels, and markers, and spec 106 is built (#1743)
+
+## [0.189.0] - 2026-11-26
+
+### Added
+
+- An accepted opportunity names its goal (spec 106): with `--plans`, one accepted from this release on reads ACCEPTED_INTO the goal a trusted `accept G-<n>` reply or its one-goal `Serves:` line names, GOAL_PROPOSAL_DUE (an action) for `accept new goal` until the App's `goal-proposal` issue is its parent, then GOAL_PROPOSED, or NEEDS_GOAL for no goal still open; one accepted before keeps its path to the spec gate. A goal reads PLAN_DUE for a request or an accepted opportunity even with an open plan, the older open plan reads PLAN_REPLACED (an action) by the newer, and a replaced plan is no decline. A plan's `feature` item naming an accepted opportunity files no issue: the opportunity, labelled `project` and linked as the plan's sub-issue, is its head (#1742)
+
+## [0.188.0] - 2026-11-26
+
+### Changed
+
+- `pr_gate.py` prints a `no checks: none ran on <sha7>` line under a PENDING PR whose head ran no checks at all, so a repository that runs no CI on pull requests no longer reads as CI still running; the verdict and its exit code are unchanged (#1776)
+
+## [0.187.0] - 2026-11-26
+
+### Added
+
+- A goal plan's answer date (spec 106): a PLAN_OPEN plan's note ends `answer by <date>`, seven days after its newest revision or its re-check after a hold, or the date the newest trusted `answer by YYYY-MM-DD` reply sets (a reply that answers nothing), and `--json` gives it as `answer_by`; past that date in UTC the plan reads PLAN_OVERDUE, no action. The ship watch accepts PLAN_OVERDUE and still lists the plan as waiting on the maintainer (#1738)
+- Projects start in turn (spec 106): `intake_state.py --projects` reads PROJECT_START_DUE, an action, for the product's held heads while the room under `[agents] projects` is above 0 (without the key, every held head), a filed plan item's first by its plan's accept time and Work order, then heads with no plan by when they were labelled; product-intake's skill gives its step, the check issue filed first. While a plan of any repo of the product reads PLAN_OVERDUE, no head starts and every `no-work` plan of the product reads PLAN_WAITS `plan <owner/repo>#P overdue`; a requested plan is still proposed (#1740)
+
+## [0.186.0] - 2026-11-26
+
+### Changed
+
+- Spec 105 (a goal or a standing measure) is built and verified, and `docs/direction.md` lists `shipmill product goal` and `shipmill product held` beside `product measure` (#1691)
+
+### Added
+
+- A goal or a standing measure (spec 105): `shipmill product goal G-n --check <check> --by <horizon>` rewrites a goal in the working tree as `<outcome>. Check: <check>. By: <horizon>`, keeping its outcome, and `shipmill product held G-n --threshold <threshold> --source <source>` rewrites it as `Held: <statement>. Threshold: <threshold>. Source: <source>`, keeping its statement and its measure line; each prints the line, edits a Goals section moved to `docs/product/` where it lives, and exits 2 writing nothing for the other kind (naming `product edit`), a horizon that is neither a date nor a version, or, for `goal`, a goal with a measure line (naming `product measure G-n --clear`). `product add` and `product edit` now refuse a text that would leave the direction failing `product check`, such as a malformed goal, with exit 2 and the lines `product check` gives, writing nothing (#1730)
+- A goal plan follows its goal's kind (spec 105): `plans.py check` reads each goal's kind from `docs/product.md` and wants `Check:` and `By:` in the Goal section for a goal, `Threshold:`, `Source:`, then `Measure:` for a standing measure, and `Measure:` alone for a goal in neither form, exiting 2 naming a missing line, a line of the other kind, or one given twice; `Follows:` comes after the last of them. `intake_state.py --plans` reads a goal's `kind` from `product show --json` and proposes no `no-work` plan for a measure, which is planned only on request (`requested in #N`) (#1731)
+- Product intake holds a new outcome while `[agents] outcomes` has no room: `intake_state.py` reads a request with intake's held comment HELD, `held since <date>`, which never sets exit 1; once room comes back held requests read NEW_FEEDBACK first, oldest held first, and the maintainer's `propose` reply asks for one by name past the limit; the skill gains the HELD state, the hold in its workflow, a hard rule, the room in its report, and the held comment's template (spec 101) (#1733)
+- A goal of kind goal ends met or dropped (spec 106): the direction records `. Met: <date>` or `. Dropped: <date>: <reason>` after its horizon, `product check` refuses either on a measure or a goal of no kind, a bad date, an empty reason, or both, `product show --json` gives every goal `state` and `ended`, and `shipmill product met G-n [--on DATE]` and `shipmill product drop G-n --reason TEXT` write the sentence. A met or dropped goal reads no plan trigger, and `specs.py check` refuses a draft or approved spec that serves one. A spec's new `stopped` status needs no Verification section, and `specs.py split` refuses it (#1736)
+- Goal states (spec 106): `intake_state.py --goals` reads GOAL_PROPOSED (a trusted `goal-proposal` issue), then for each goal of kind goal GOAL_MET, GOAL_DROPPED, GOAL_PLANNED (an accepted plan open, or a project head of one of its plans), or GOAL_WRITTEN, with `state`, `holder`, and `by` in `--json`, and GOAL_OVERDUE, an action, for a written or planned goal past its date or with its release tagged, until the App's `goal-review` issue names that goal and horizon. product-intake's skill gives GOAL_OVERDUE's question (extend, rewrite, or drop, the edit a pull request only the maintainer merges) and PLAN_DONE's `Goal check:` line with the pull request proposing the goal met (#1737)
+- Projects (spec 106): `intake_state.py --projects` reads each head issue labelled `project` (a trusted author's, or labelled by someone other than its opener) as PROJECT_HELD, PROJECT_ACTIVE, PROJECT_FOCUS, PROJECT_CLOSING (its note the check issue's unchecked `## Cleanup` lines), PROJECT_CLOSED, or PROJECT_STOPPED, from its `Check: ` sub-issue and its parts, with `state`, `holder`, `check`, and `parts` in `--json`. `[agents] projects = N` caps the product's projects active or in focus at once (1 to wip's ceiling, set in the home only, a component that sets it refused naming the home), counted across the product's repos through `shipmill gh --product`, one call per owner, and printed as `projects active: K of N (product <owner/home>)`. An accepted plan's filed `feature` and `fix` items are labelled `project` (#1739)
+- Projects (spec 106): `intake_state.py --projects` reads PROJECT_IDLE, an action, for an active, in-focus, or closing head whose tree (its comments, check issue, parts, and the pull requests closing them) has had no update for 14 days and no needs-decision question by the `--bot-login` since, and PROJECT_STOP_DUE, an action, on a trusted `stop: <reason>` reply or a `stop` answering that question; a stopped project's row names the reason from its stop record. `triage_state.py` reads a held project's head and its open sub-issues as BLOCKED `project #<head> held`, so nothing is split or built for it. product-intake's skill gives the idle question, the stop's steps, and matches a new request against a stopped project as against a declined opportunity (#1741)
+
+### Fixed
+
+- `shipmill product measure` checks the direction it would leave, as `product add` and `product edit` do: a measure line under a goal of kind goal is refused with exit 2 and `product check`'s lines, writing nothing, instead of leaving `docs/product.md` failing `product check` (#1759)
+
+## [0.185.0] - 2026-11-26
+
+### Changed
+
+- Spec 098 (the maintainer holds a goal plan until a condition they name) is marked built, its Verification naming the tests that check each criterion on the code (#1683)
+- `shipmill status --item` follows a held goal plan: while held, its holder is `postponed`, waiting on the event `held until <condition>`; once the hold is met, product intake's re-check holds it; once re-checked, it waits on the maintainer's answer again. `shipmill status` adds no WAITS ON YOU reason for a held plan or one whose re-check is due. The watch's `--item` read gains a `PLAN_HELD` row naming each held plan's condition, which the full report doesn't list (spec 098) (#1734)
+
+### Added
+
+- The direction tells a goal from a standing measure (spec 105): `shipmill product check` reads each goal of `## Goals` as a goal, `<outcome>. Check: <check>. By: <YYYY-MM-DD or X.Y.Z>`, a measure, `Held: <statement>. Threshold: <threshold>. Source: <source>`, or neither, and refuses a malformed one, or a `  measure:` line under a goal, naming the file, the line, the goal, and the form it takes; `shipmill product show --json` gives every goal its `kind`, `outcome`, `check`, `by`, `past`, `held`, `threshold`, and `source`, and a component reads its product's goals the same way (#1726)
+- product-intake's `intake_state.py` counts the product's outcomes in flight under `[agents] outcomes`: every open opportunity of the repo, or of the product's home and its listed repos (read through `shipmill gh --product`, one call per owner; a component reads the limit from its home's config), printed as `outcomes in flight: K of N` and as an `outcomes` key on `--json`'s first line; without the key its output is unchanged, and the watch accepts the new key and makes no FEEDBACK_DUE row for a held request (#1728)
+
+## [0.184.0] - 2026-11-26
+
+### Changed
+
+- `fleet.py queue` times a goal plan re-checked after its hold was met from the later of its newest revision and the hold's `met_at`, so a plan held for a month doesn't come back as the oldest item; a held plan, and one whose re-check is due, stay off the queue. product-intake's skill and the plan's triage line give the `hold until <a date, #N, or release>` answer, and the ship-watch skill's Fleet section says a held plan is no `PLAN` row until its condition is met (spec 098) (#1732)
+
+## [0.183.0] - 2026-11-26
+
+### Changed
+
+- Specs 098, 101, 105 and 106 name their build issues: #1729, #1732 and #1734 for holding a goal plan (#1683), #1727, #1728 and #1733 for limiting the outcomes that wait on the maintainer (#1510), #1726, #1730 and #1731 for telling a goal from a standing measure (#1691), and #1736 to #1743 for the states of a goal, a plan, and a project (#1688)
+- `doctor`'s `claude auth` row names the token file's fingerprint (the name of its pause record), the date the file was written and its expiry a year later, and whether a pause record holds for it, naming a still-held record for the fingerprint the gate's last launch ran with, which the file no longer holds, as stale; it reads the records and writes none, and the row now FAILs once the token is past a year, with the same fix as its WARN at 330 days (#1725)
+
+### Added
+
+- `[agents] outcomes` in `.github/shipmill.toml`: the most outcomes (open opportunities) the product keeps in flight at once, from 1 up to `[agents] wip`'s ceiling; a bad value is refused naming the key, and a component (`[product] home`) that sets it is refused naming the home, where the product's limit is set (spec 101) (#1727)
+- Product intake: the maintainer holds a goal plan with `hold until <YYYY-MM-DD | #N | owner/repo#N | release>`; `intake_state.py --plans` reads it PLAN_HELD, no action, and once the condition is met PLAN_HOLD_MET, an action the watch's PLANS row lists, until the App's `<!-- shipmill:plan-recheck -->` comment returns it to PLAN_OPEN `hold met: ...`; `--json` rows carry `hold` (`until`, `met_at`), and `--stable-tag-regex` sets which tags are a release (spec 098) (#1729)
+
+## [0.182.0] - 2026-11-26
+
+### Changed
+
+- Spec 097 (a finished plan says whether the goal moved) is marked built, its Verification naming the tests that check each criterion on the code (#1682)
+- A goal plan whose filed work has all closed now reads TRIAGED in `triage_state.py`, with the note `work closed; product intake reports the outcome`, instead of UNBLOCKED, so triage leaves it to product intake to close with its outcome rather than closing it with the parent's close comment (spec 097) (#1711)
+
+### Added
+
+- Decision D-114 records that an accepted goal plan's existing items of this repository become its sub-issues, so a plan of existing work waits on its items and closes like any plan, refining D-38 and spec 028 (#1706)
+- `intake_state.py --plans` reads a partial accept of a goal plan (spec 096): `accept W-1, W-3` keeps the items named and `accept except W-2` drops them, directly or relayed (D-68); an accepted row's `--json` line has `kept` and `dropped`, the filing reader looks at the kept items alone and the note names `dropped: <ids>`, any other first line starting with the word `accept` reads PLAN_ANSWERED `unclear accept: <rule>` until the --bot-login's needs-decision question makes it PLAN_OPEN `unclear accept asked`, and a PLAN_DUE row's `dropped` lists the items the goal's earlier plans dropped (#1708)
+- Product intake files only the items a partially accepted goal plan kept (`accept W-1, W-3` or `accept except W-2`), names the dropped ones in its filed line, asks once about an unclear accept, and never proposes a dropped item again unless the maintainer asks; the watch leaves a plan whose unclear accept was asked to its needs-decision question (#1709)
+- `intake_state.py --plans` reads a finished goal plan (spec 097): an open accepted plan whose filed items and `existing` items of this repository have all closed reads PLAN_DONE, an action, its note naming each item, its issue, and how it closed, and a goal's newest plan closed as completed with no trusted `<!-- shipmill:plan-outcome -->` comment after its last close reads PLAN_DONE `closed without an outcome`, with no `no-work` row for its goal meanwhile; once the outcome is posted, the goal's PLAN_DUE and PLAN_WAITS notes end `; follows #P` and their `--json` rows carry `follows` and `missing`, the outcome's `Still missing:` items (#1710)
+- A finished goal plan reports its outcome (spec 097): the watch lists PLAN_DONE in the PLANS row as an action, so `shipmill gate` starts product intake for it; product-intake's skill and plan.md give its step, checking the Order's end state against trusted text, closing an open plan as completed, and posting the `<!-- shipmill:plan-outcome -->` comment with its `Holds:` and `Still missing:` lists; the goal's next plan writes `Follows: #P` after `Measure:`, which `plans.py check` accepts once there and refuses anywhere else, and answers each missing line (#1712)
+
+### Fixed
+
+- An accepted goal plan whose items are all existing issues no longer stays on the maintainer's list: product intake links each existing item of the repository as a sub-issue of the plan (one with another parent is named instead) and posts the filed line, so the plan waits on its items and closes with its outcome once they close (#1706)
+- `shipmill status --item`, `shipmill queue` and `status --summary` read a goal plan the maintainer accepted, with items still to file (`PLAN_ACCEPTED`), as product intake's: it waits on an agent to file its items, not on the maintainer's answer (#1707)
+
+## [0.181.0] - 2026-11-26
+
+### Changed
+
+- Specs 096 and 097 name their build issues: #1708 and #1709 for accepting part of a plan (#1681), and #1710 to #1712 for a finished plan's outcome (#1682)
+
+## [0.180.0] - 2026-11-26
+
+### Changed
+
+- Specs 099 and 102 name their build issues: #1698, #1699, #1700 for finding a spec's contradictions (#1146), and #1701 to #1704 for claiming an issue (#1511)
+
 ## [0.179.3] - 2026-11-26
 
 ### Fixed
@@ -3196,7 +3545,48 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.179.3...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.205.2...HEAD
+[0.205.2]: https://github.com/shipmill/shipmill/compare/v0.205.1...v0.205.2
+[0.205.1]: https://github.com/shipmill/shipmill/compare/v0.205.0...v0.205.1
+[0.205.0]: https://github.com/shipmill/shipmill/compare/v0.204.0...v0.205.0
+[0.204.0]: https://github.com/shipmill/shipmill/compare/v0.203.0...v0.204.0
+[0.203.0]: https://github.com/shipmill/shipmill/compare/v0.202.0...v0.203.0
+[0.202.0]: https://github.com/shipmill/shipmill/compare/v0.201.0...v0.202.0
+[0.201.0]: https://github.com/shipmill/shipmill/compare/v0.200.2...v0.201.0
+[0.200.2]: https://github.com/shipmill/shipmill/compare/v0.200.1...v0.200.2
+[0.200.1]: https://github.com/shipmill/shipmill/compare/v0.200.0...v0.200.1
+[0.200.0]: https://github.com/shipmill/shipmill/compare/v0.199.0...v0.200.0
+[0.199.0]: https://github.com/shipmill/shipmill/compare/v0.198.0...v0.199.0
+[0.198.0]: https://github.com/shipmill/shipmill/compare/v0.197.0...v0.198.0
+[0.197.0]: https://github.com/shipmill/shipmill/compare/v0.196.3...v0.197.0
+[0.196.3]: https://github.com/shipmill/shipmill/compare/v0.196.2...v0.196.3
+[0.196.2]: https://github.com/shipmill/shipmill/compare/v0.196.1...v0.196.2
+[0.196.1]: https://github.com/shipmill/shipmill/compare/v0.196.0...v0.196.1
+[0.196.0]: https://github.com/shipmill/shipmill/compare/v0.195.0...v0.196.0
+[0.195.0]: https://github.com/shipmill/shipmill/compare/v0.194.1...v0.195.0
+[0.194.1]: https://github.com/shipmill/shipmill/compare/v0.194.0...v0.194.1
+[0.194.0]: https://github.com/shipmill/shipmill/compare/v0.193.6...v0.194.0
+[0.193.6]: https://github.com/shipmill/shipmill/compare/v0.193.5...v0.193.6
+[0.193.5]: https://github.com/shipmill/shipmill/compare/v0.193.4...v0.193.5
+[0.193.4]: https://github.com/shipmill/shipmill/compare/v0.193.3...v0.193.4
+[0.193.3]: https://github.com/shipmill/shipmill/compare/v0.193.2...v0.193.3
+[0.193.2]: https://github.com/shipmill/shipmill/compare/v0.193.1...v0.193.2
+[0.193.1]: https://github.com/shipmill/shipmill/compare/v0.193.0...v0.193.1
+[0.193.0]: https://github.com/shipmill/shipmill/compare/v0.192.0...v0.193.0
+[0.192.0]: https://github.com/shipmill/shipmill/compare/v0.191.0...v0.192.0
+[0.191.0]: https://github.com/shipmill/shipmill/compare/v0.190.1...v0.191.0
+[0.190.1]: https://github.com/shipmill/shipmill/compare/v0.190.0...v0.190.1
+[0.190.0]: https://github.com/shipmill/shipmill/compare/v0.189.0...v0.190.0
+[0.189.0]: https://github.com/shipmill/shipmill/compare/v0.188.0...v0.189.0
+[0.188.0]: https://github.com/shipmill/shipmill/compare/v0.187.0...v0.188.0
+[0.187.0]: https://github.com/shipmill/shipmill/compare/v0.186.0...v0.187.0
+[0.186.0]: https://github.com/shipmill/shipmill/compare/v0.185.0...v0.186.0
+[0.185.0]: https://github.com/shipmill/shipmill/compare/v0.184.0...v0.185.0
+[0.184.0]: https://github.com/shipmill/shipmill/compare/v0.183.0...v0.184.0
+[0.183.0]: https://github.com/shipmill/shipmill/compare/v0.182.0...v0.183.0
+[0.182.0]: https://github.com/shipmill/shipmill/compare/v0.181.0...v0.182.0
+[0.181.0]: https://github.com/shipmill/shipmill/compare/v0.180.0...v0.181.0
+[0.180.0]: https://github.com/shipmill/shipmill/compare/v0.179.3...v0.180.0
 [0.179.3]: https://github.com/shipmill/shipmill/compare/v0.179.2...v0.179.3
 [0.179.2]: https://github.com/shipmill/shipmill/compare/v0.179.1...v0.179.2
 [0.179.1]: https://github.com/shipmill/shipmill/compare/v0.179.0...v0.179.1

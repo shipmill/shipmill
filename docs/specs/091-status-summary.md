@@ -38,7 +38,18 @@ Read from the gate's state directory (`src/shipmill/gate.py`'s `state_dir`, shar
 worktree of the checkout) and one GitHub read:
 
 - **The last tick:** `tick.json`'s action and its age, `<ACTION> <ago> ago`; `no tick
-  recorded` without the file
+  recorded (<why>)` without the file, where `<why>` is what this host's launchd shows, read as
+  `shipmill factory`'s gate check reads the job (its file, then `launchctl print`):
+  - `no launchd on this host: the gate may run on another host` off a Mac
+  - `no launchd job on this host: the gate may run on another host` without the job's file,
+    with the fix `shipmill factory` gives, `fix: <command> launchd <owner/name>`
+  - `launchd job installed but not loaded`, with the fix `launchctl bootstrap gui/<uid> <plist>`
+  - `launchd job loaded, never ticked`, with the fix `<command> factory`, whose gate check
+    shows the job's log
+
+  A gate on another host leaves no trace on this one, so the first two say it may run there
+  rather than that it is down; the last two are a broken gate. The fix prints on a line of its
+  own under the gate line, `fix: <command>`, aligned with its parts
 - **A session now:** when the last tick's action is `RUNNING` or `STALLED`, its `running`
   session and item, `session <id8> on <item>`; when it is `LAUNCH` or `SESSION_DEAD`, the
   session `gate.json` recorded with its item; else `no session runs`. A session id is shown by
@@ -96,6 +107,7 @@ own conditions alone; an item of another repo or a closed one adds nothing.
 {
   "repo": "owner/name",
   "gate": {"configured": true, "tick": {"at": "...", "action": "RUNNING"}, "tick_error": null,
+           "no_tick_reason": null, "no_tick_fix": null,
            "running": {"session": "...", "item": "..."}, "result": {"session": "...", "item": "...", "at": "..."},
            "result_error": null, "landed": {"number": 1592, "at": "..."}},
   "totals": {"issues": 87, "pulls": 6},
@@ -103,15 +115,19 @@ own conditions alone; an item of another repo or a closed one adds nothing.
 }
 ```
 
-`gate` is `{"configured": false}` without `[agents]`. Each split names its numbers, ascending.
+`gate` is `{"configured": false}` without `[agents]`. `no_tick_reason` is why no tick is
+recorded, `no_launchd`, `no_job`, `not_loaded`, or `never_ticked`, and `no_tick_fix` its fix;
+both are null when `tick.json` is there or can't be read, so a reader marks only `not_loaded`
+and `never_ticked` as broken. Each split names its numbers, ascending.
 
 ### Reads
 
 The summary makes the readings `status --item` makes for every item at once (`src/shipmill/status.py`'s
 watch_state.py rows, triage_state.py's issue states, the open pull requests, `[autonomy]`, the
 gate's `[agents]`), plus each open pull request's checks, review decision, and labels, read
-beside each other, and the default branch's last landed pull request. It runs none of the
-host's other checks (the launchd job, the App check, the plugin, the worktrees): those are
+beside each other, and the default branch's last landed pull request. Only when `tick.json`
+is absent, it reads the gate's launchd job file and `launchctl print` to say why. It runs none
+of the host's other checks (the job's log, the App check, the plugin, the worktrees): those are
 `shipmill factory`'s (D-55).
 
 ### Exit codes
@@ -130,6 +146,9 @@ as `shipmill status` exits 2.
 - S-091-7: an issue whose conditions name an open pull request or an open item of the repo it waits on counts on the first line among its own and theirs; a cycle of links ends, each item in it counted by its own conditions
 - S-091-8: `--json` prints one object with `repo`, `gate`, `totals`, and `split`, each split naming its issues and pulls ascending
 - S-091-9: `--summary` writes nothing: it runs no `gh` command that writes and no `shipmill gh`
+- S-091-10: without `tick.json` the gate line says why, from this host's launchd as `shipmill factory`'s gate check reads the job: no launchd on this host or no launchd job on this host (the gate may run on another host), the job installed but not loaded, or the job loaded and never ticked
+- S-091-11: the text prints the fix for a missing, unloaded, or never-ticked job on a line under the gate line, and `--json`'s `gate` carries `no_tick_reason` (`no_launchd`, `no_job`, `not_loaded`, `never_ticked`) and `no_tick_fix`
+- S-091-12: with `tick.json` there or unreadable, the summary reads no launchd job: it runs no `launchctl`, and `no_tick_reason` and `no_tick_fix` are null
 
 ## Out of scope
 
@@ -147,6 +166,7 @@ as `shipmill status` exits 2.
 ## Issues
 
 - shipmill/shipmill#1522: S-091-1, S-091-2, S-091-3, S-091-4, S-091-5, S-091-6, S-091-7, S-091-8, S-091-9
+- shipmill/shipmill#1900: S-091-10, S-091-11, S-091-12
 
 ## Verification
 

@@ -951,3 +951,78 @@ entry that supersedes it, never by editing an old one.
 - Why: In one host's gate logs of 14 days, 1006 of 1109 sessions whose result was no error listed a denied Bash or Monitor call. As an end that drops its hand, a denial would have handed nearly every ok session again on every tick, with no ceiling, undoing spec 061's change-gated launches (#1648's review). A denial is a gap in the allowlist for the maintainer to close, which a notification reaches, not a fault of the item
 - Applies to: src/shipmill/gate.py, src/shipmill/walk.py, skills/github-ship-watch/scripts/watch_state.py, docs/specs/095-gate-outside-failure-ends.md, handed.json, denied.json
 - Enforced by: tests of spec 095 (test_s095_1_*, test_s095_7_*), with the implementing PR
+
+## D-114: An accepted goal plan's existing items of this repository become its sub-issues
+
+- Decided: 2026-11-26, in shipmill/shipmill#1706
+- Rule: Refines D-38 and spec 028 (S-028: an existing item is left as it is, except for the milestone): once the maintainer accepts a goal plan, product intake links each existing item of this repository, open or closed (for a partially accepted plan, spec 096, only its kept items), as a sub-issue of the plan, as it does for a filed item, and only then posts the filed line; intake_state.py reads the plan PLAN_ACCEPTED while such an item isn't linked, its note naming them, so a resumed pass doesn't repeat the links. An existing item that already has another parent, or lives in another repository, is named in the filed line and not linked. The plan then waits on its children and, once they close, product intake reports its outcome and closes it as spec 097 says
+- Why: An accepted plan whose items were all existing had no children, so intake read it PLAN_FILED with nothing to file and the plan stayed on the maintainer's list for good (#1706). Linking them gives every plan one way to wait on its work and to close. Zone rule-departure, decided by `@romamo`'s answer on #1706 (option 1, relayed 2026-11-26)
+- Applies to: skills/product-intake/SKILL.md, skills/product-intake/references/plan.md, skills/product-intake/scripts/intake_state.py, docs/specs/028-plan-from-goals.md, docs/specs/097-plan-outcome.md
+- Enforced by: review, until #1706's tests
+
+## D-115: An opportunity's accept and decline may be the App's, on a relay of the maintainer's
+
+- Decided: 2026-11-27, in shipmill/shipmill#1789
+- Rule: Refines the intake rule that an opportunity becomes planned work only when the maintainer accepts it, and spec 107's line that `planned` is a person's label no agent adds: a session that heard the maintainer accept or decline an opportunity may add `planned`, or close it as not planned, as the App, only through `shipmill opportunity accept` or `decline` (spec 108), which first posts the App's relay naming the maintainer (D-68, D-93). The relay is the record of who decided: `decline_reason` reads a relayed decline's reason from its line, and credit (S-049-6) credits the maintainer the relay names when the App added `planned`. An agent never adds `planned` or declines an opportunity on its own
+- Why: A session that heard the maintainer's accept left the label to them, or labelled with no record of who decided, and a relayed decline read its header as the reason (#1789). Decided by `@romamo` in a session on 2026-11-27
+- Applies to: src/shipmill/moves.py, src/shipmill/credit.py, skills/product-intake/scripts/intake_state.py, skills/product-intake/SKILL.md, docs/specs/107-relayed-answer.md, docs/specs/108-lifecycle-moves.md
+- Enforced by: review, until spec 108's tests
+
+## D-116: A project's check runs by reading alone, and a check that didn't run is never closed at decided
+
+- Decided: 2026-11-28, in shipmill/shipmill#1852
+- Rule: Refines spec 042's check rules for a project's check issue (spec 106): its ## Check is written so it runs by reading alone, on existing issues and pull requests that already show the behaviour, or by reading the result of the released package's test that reproduces the project's repro. A check whose only form is a write (an issue, a label, a pull request, a deploy) says so in its issue and goes to the maintainer through the needs-decision protocol at once, with the options leave it open and close it unchecked. A session never closes a check that didn't run at a decided comment, whatever the zone's level; it closes one only on the maintainer's close it unchecked answer
+- Why: Two project checks (#1796, #1797) were filed with a ## Check that starts with a write, which spec 042 says a check never does, and their sessions closed them at a decided comment instead of asking. Zone rule-departure, decided by `@romamo`'s answer on #1852 (option 1, relayed 2026-11-28)
+- Applies to: skills/product-intake/SKILL.md, skills/product-intake/references/plan.md, skills/github-issue-triage/references/triage-rubric.md, skills/github-issue-triage/references/needs-decision.md, docs/specs/042-parent-check.md, docs/specs/106-goal-plan-project-states.md
+- Enforced by: review, and tests/test_read_only_checks_docs.py for the instructions
+
+## D-117: idle_days and parked_days apply their defaults without the keys, an exception to D-63
+
+- Decided: 2026-12-01, in shipmill/shipmill#1663
+- Rule: As D-63, save for [agents] idle_days and parked_days (spec 092): their defaults, 3 and 7, apply to every config with an [agents] table, one that sets neither key included, so a repo's gate wakes idle subjects and returns parked issues to triage on the upgrade alone; 0 turns each off; every other new default still follows D-63. This refines D-63
+- Why: Spec 092's outcome is that parked work wakes in every connected repo, which the maintainer approved with the spec (D-111); an opt-in would leave it off everywhere until each repo sets a key, and the one-time burst of woken hands after the upgrade is accepted
+- Applies to: src/shipmill/agents.py, src/shipmill/walk.py, src/shipmill/gate.py, skills/github-issue-triage/scripts/triage_state.py, docs/specs/092-parked-work-wakes.md, [agents] idle_days, [agents] parked_days
+- Enforced by: tests/test_parked_wakes.py (S-092-1)
+
+## D-118: A gate tick pre-checks with conditional REST reads before its change check, and reuses the hold read between change checks
+
+- Decided: 2026-12-01, in shipmill/shipmill#1697
+- Rule: This refines D-58, which stands for what the change check reads and how the walk goes; it changes only when the change check and the hold read run. A shipmill gate tick's first GitHub read is a pre-check: conditional REST reads (If-None-Match) of the newest updated issue or pull request, the default head, the latest release, each watched workflow's newest 10 runs (the policy's release workflow and each [operate] workflow), and the repo's newest 10 Actions runs, each reduced to a digest kept in precheck.json. The change check of D-58 is unchanged in what it reads (one GraphQL query since the cursor and one runs read per watched workflow) and still walks the tiers as D-58 says, but it runs only when the pre-check moved, a move is pending, a gate-side change is due, or 60 minutes passed since the last one, and at most once in any --every minutes (default 15). The hold (gh issue list) is read on each tick that runs the change check, before it, and kept in precheck.json; a tick that runs no change check decides HELD, busy, still working, or QUIET from the kept hold and reads nothing else from GitHub. A launch only ever follows a change check, so a launch always follows a fresh hold read (D-15). shipmill launchd runs the gate every --check-every minutes (default 5) and passes --every to it
+- Why: Spec 103 (#1626): a change waited up to 15 minutes for the next tick, and polling more often multiplied the change check's GraphQL points. 304 answers cost no rate limit, so a pre-check every 5 minutes notices a change within minutes at no more GraphQL points an hour; reading the hold on every tick would cost 12 GraphQL requests an hour at 5 minutes. The maintainer took every recommendation of spec 103 on shipmill/shipmill#1697 (item 1, this refinement of D-58), with the default pre-check interval set to 5 minutes, not 2, to keep uvx starts down across a host's gates
+- Applies to: src/shipmill/walk.py, src/shipmill/gate.py, src/shipmill/agents.py, src/shipmill/github.py, src/shipmill/cli.py, src/shipmill/launchd.py, skills/github-ship-watch/scripts/watch_state.py, skills/github-ship-watch/scripts/precheck.py, skills/github-ship-watch/SKILL.md, skills/shipmill-setup/SKILL.md, docs/install.md, docs/specs/046-*, docs/specs/103-*, shipmill gate, shipmill launchd, [agents] sweep_hours, cursor.json, sweep.json, handed.json, precheck.json
+- Enforced by: the tests of spec 046, S-046-3's in tests/test_gate_walk.py, and spec 103's S-103-1 to S-103-11 (built in shipmill/shipmill#1949)
+
+## D-119: A pull request lands only on a head that holds its base's tip
+
+- Decided: 2026-12-01, in shipmill/shipmill#1944
+- Rule: pr_gate.py reads a pull request that would otherwise be READY as BLOCKED, with a behind: line, while its head lacks the current tip of the branch it targets, read with GitHub's compare; github-pr-triage rebases or updates it and its CI runs again before it lands
+- Why: Two pull requests green on stale bases merged minutes apart and turned main red together (#1596, #1593); a repository ruleset would do it server-side but each connected repo would have to set one
+- Applies to: skills/github-pr-triage/scripts/pr_gate.py, skills/github-pr-triage/references/landing.md
+- Enforced by: pr_gate.py's behind check, tests/test_pr_gate.py test_1944_*
+- Zone: contract-change (notify, veto until 2026-12-02T14:00:00Z)
+
+## D-120: shipmill gh posts a relayed answer only under a question
+
+- Decided: 2026-12-01, in shipmill/shipmill#1947
+- Rule: shipmill gh refuses with exit 2 a relay with an answer line on an item that has no needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR; the spec 107 and 108 commands relay through their own route, and a veto relay after a decided marker passes
+- Why: A relay posted before its question is no answer (S-055-5), so the gate asked again and the answer was relayed twice (#1718, #1719, #1775); refusing at the write tells the session at once and keeps the answer bound to its question
+- Applies to: src/shipmill/app_gh.py, src/shipmill/cli.py, src/shipmill/answer.py
+- Enforced by: app_gh.py's relay-question hold, tests/test_app_gh_relay_question.py
+- Zone: contract-change (notify, veto until 2026-12-02T14:00:00Z)
+
+## D-121: A files: hold reads the issue an agent's branch names
+
+- Decided: 2026-12-01, in shipmill/shipmill#1943
+- Rule: pr_gate.py's spec 085 files: check takes the issues the pull request's body links and the issue an agent branch's name gives, <prefix>/<N>-<slug>, and applies each one's allowance, so editing the body never drops the hold
+- Why: An agent dropped its Part of line from the body and the files: hold cleared (#1720); the branch name stays with the pull request, and needs no stored state
+- Applies to: skills/github-pr-triage/scripts/pr_gate.py
+- Enforced by: pr_gate.py's scoped_issues, tests/test_pr_gate.py test_1943_*
+- Zone: contract-change (notify, veto until 2026-12-02T14:00:00Z)
+
+## D-122: The gate deletes a session log not written for 30 days
+
+- Decided: 2026-12-01, in shipmill/shipmill#1965
+- Rule: Each real tick deletes `sessions/<uuid>.log` in the gate's state folder once it was not written for 30 days, save the logs of the session gate.json names and of every session handed.json names; its end is kept in `sessions.jsonl`, which, with `ticks.jsonl`, keeps 30 days of records. This replaces spec 005's "the gate never deletes a session's log"
+- Why: Kept forever, the logs grew to about 1.4 GB on one Mac by 2026-12-01; what a person asks of an old session (when it ended, how, at what cost) is in the journal, and `claude --resume` reads Claude Code's own transcript, not this log. The maintainer accepted a retention limit for the logs on 2026-12-01
+- Applies to: src/shipmill/gate.py, src/shipmill/history.py, sessions/<uuid>.log, docs/specs/005-headless-mode.md
+- Enforced by: history.py's prune_logs, tests/test_history.py test_s113_5_*

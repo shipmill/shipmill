@@ -409,6 +409,8 @@ def test_every_argument_after_gh_goes_to_gh(tmp_path: Path, host: Host, args: li
 BARE_RELAY = "Decision by @romamo, relayed by Claude Code\n\nAnswered in the session: 1. Take it"
 SPAN_RELAY = "Decision by `@romamo`, relayed by Claude Code\n\nAnswered in the session: 1. Take it"
 SPAN_LINE = "Decision by `@romamo`, relayed by Claude Code"
+# #1947: the maintainer's needs-decision question on item 5, one comment as shipmill gh reads it
+ASKED_ROW = json.dumps(["romamo", "OWNER", "<!-- shipmill:needs-decision -->\n@romamo Decision needed: which one?"])
 
 
 def _comment_args(tmp_path: Path, how: str, body: str) -> tuple[list[str], io.StringIO | None]:
@@ -484,7 +486,7 @@ def test_1491_a_code_span_relay_and_the_comments_that_mention_on_purpose_still_p
         home=host.home,
         gh_runner=runner,
         gh_feed=lambda argv, env, fed: runner(argv, env),
-        gh_capture=lambda argv, env: (0, "a thread naming no advisory\n"),  # S-030-25 reads a decided comment's item
+        gh_capture=lambda argv, env: (0, f"{ASKED_ROW}\n"),  # S-030-25's item and #1947's question, no advisory
         stdin=stdin,
     )
     assert code == 0
@@ -664,5 +666,6 @@ def test_1484_a_relay_out_of_its_grammar_exits_2(tmp_path: Path, host: Host, gro
 )
 def test_1484_a_relay_in_its_grammar_still_posts(tmp_path: Path, host: Host, lines: list[str]) -> None:
     body = "\n\n".join([RELAY_HEADER, *lines])
-    runner = as_app_1484(tmp_path, host, ["pr", "comment", "41", "--body-file", _body_file(tmp_path, body)])
+    args = ["pr", "comment", "41", "--body-file", _body_file(tmp_path, body)]
+    runner = as_app_1484(tmp_path, host, args, ItemReads([(BOT, "NONE", HEADED)]))  # #1947: under its question
     assert len(runner.calls) == 1

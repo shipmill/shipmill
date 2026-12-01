@@ -120,8 +120,14 @@ def test_s022_12_the_script_reports_off_milestone_and_exits_1(tmp_path: Path) ->
     page = first_page([build(None, "1.5.0")])
     data.write_text(json.dumps({"data": {"repository": page}}), encoding="utf-8")
     env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+    # a checkout without docs/product.md: spec 111's reads stay off
     proc = subprocess.run(
-        [sys.executable, str(SCRIPT), "o/r", "--json"], capture_output=True, text=True, check=False, env=env
+        [sys.executable, str(SCRIPT), "o/r", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+        cwd=tmp_path,
     )
     assert proc.returncode == 1, proc.stderr
     assert [json.loads(line) for line in proc.stdout.splitlines()] == [
@@ -152,6 +158,7 @@ def test_s022_12_an_off_milestone_issue_with_an_open_pr_still_counts_against_the
         text=True,
         check=False,
         env=env,
+        cwd=tmp_path,  # a checkout without docs/product.md: spec 111's reads stay off
     )
     assert proc.returncode == 1, proc.stderr
     lines = [json.loads(line) for line in proc.stdout.splitlines()]

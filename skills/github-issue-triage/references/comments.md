@@ -10,7 +10,7 @@ Write each body to a file and post it with `gh issue comment <n> --body-file <fi
 
 ## Status comment
 
-Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill gh issue comment <n> --status --body-file <file>`, or `shipmill gh pr comment <n> --status --body-file <file>`, each run as `uvx shipmill==0.179.3 gh ...`, the release the plugin pins. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `--status` refuses a bare `@login`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
+Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill gh issue comment <n> --status --body-file <file>`, or `shipmill gh pr comment <n> --status --body-file <file>`, each run as `uvx shipmill==0.205.2 gh ...`, the release the plugin pins. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `--status` refuses a bare `@login`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
 
 These stay new comments, since they reach someone or a reader dates them by their place in the thread:
 
@@ -161,6 +161,36 @@ The direction is the maintainer's to change; if it changes, this can be reopened
 
 In a component (`[product] home`), a request that hits a non-goal of the product, one `shipmill product show` prints under `## Product non-goals (<owner/home>)`, is **won't fix** too, citing it as `<owner/home> N-n` (spec 071): `Triage: **won't fix**: it hits <owner/home> N-n, "{the non-goal's words}".` The direction it names is the home's, the maintainer's to change. While `shipmill product show` exits 2 on the home's direction, post no verdict on new behaviour (triage-rubric.md, The direction).
 
+## The direction recheck
+
+An id the direction no longer lists (spec 111). On an issue, triage decides again with no question: REVISIT with a direction note gets a new verdict comment, and DECLINE_RECHECK is reopened and triaged again (SKILL.md, step 7). On an opportunity the call is the maintainer's (D-10), so product intake asks this question once, through the [needs-decision protocol](needs-decision.md) with the `needs-decision` label, its zone `scope` on the zone line under the marker, above the recheck line: on an accepted opportunity that reads GOAL_GONE, and on a declined one that reads DECLINE_RECHECK. `{sha7}` is the commit on the default branch that removed or dropped the id (`git log -- docs/product.md docs/product/`). The `<!-- shipmill:direction-recheck {id} -->` line stays on a line of its own: `intake_state.py` reads the question by it, from the `--bot-login` only, and reads the opportunity's own state again once it is posted. For a goal:
+
+```markdown
+<!-- shipmill:needs-decision -->
+<!-- shipmill:direction-recheck {G-n} -->
+@{login} Decision needed: you accepted this opportunity for {G-n}, which the direction {no longer lists | records as dropped} since {sha7}; does it stay, under a goal the direction lists?
+
+1. Keep it under {G-m}, "{the goal's words}" (recommended): {why the outcome reaches that goal}; reply `accept {G-m}` and shipmill rewrites its `Serves:` line to {G-m}
+2. Decline it: close it yourself as not planned with the reason, and its requests are never proposed again
+
+Reply here with a number or your own answer; shipmill takes this up on the tick after your reply.
+```
+
+When no listed goal fits, the option to decline it comes first with the `(recommended)` mark, and the other reads `Keep it under a goal you add to the direction`. For a non-goal:
+
+```markdown
+<!-- shipmill:needs-decision -->
+<!-- shipmill:direction-recheck {N-n} -->
+@{login} Decision needed: this opportunity was declined on {N-n}, "{the non-goal's words}", which the direction no longer lists since {sha7}; should it be proposed again?
+
+1. Reopen it (recommended): reopen this issue yourself, and it waits for your accept or decline with its {N} requests as evidence
+2. Keep it declined: nothing changes, and its requests are never proposed again
+
+Reply here with a number or your own answer; shipmill takes this up on the tick after your reply. Only you reopen it: shipmill never does (D-10).
+```
+
+Recommend keeping it declined first when the recorded reason gave more than the non-goal. Taking up `accept {G-m}`, rewrite the body's `Serves:` line to name {G-m}: `intake_state.py` reads an accept naming a goal only on an opportunity labelled accepted from 2026-11-27 on (spec 106), and the line is what it reads on every other one. Product intake's copy of both is in its [opportunity.md](../../product-intake/references/opportunity.md), The direction recheck, word for word.
+
 ## Clarify
 
 ```markdown
@@ -236,7 +266,7 @@ A report with a `## Check` reads VERIFY_DUE in place of CLOSE_DUE `completed`: t
 
 ## Hold (blocked on something outside the repo)
 
-Keep "On hold" and the upstream link in one sentence of one line, because `triage_state.py` reads that sentence to report BLOCKED and later UNBLOCKED. A sentence ends at ".", "!", or "?" before a capital letter (not after "e.g.", "i.e.", "cf.", or "vs."), so a hold word elsewhere in a paragraph doesn't hold on the links it names:
+Keep "On hold" and the upstream link in one sentence of one line, because `triage_state.py` reads that sentence to report BLOCKED and later UNBLOCKED. A sentence ends at ".", "!", or "?" before a capital letter (not after "e.g.", "i.e.", "cf.", or "vs."), so a hold word elsewhere in a paragraph doesn't hold on the links it names. Start the sentence with the hold phrase ("On hold:", "Waits on", "Blocked by"), before any reference: a sentence that names an item before its hold phrase reports on that item's hold, and a hold phrase in quotes or a code span quotes words, so neither holds the issue (#1868):
 
 ```markdown
 On hold: {why, e.g. #PR goes below the spec's default of 5 rotated files}, decided in {owner/repo#N}. {What stays ready meanwhile, e.g. "#59 stays open, rebased onto main".}
@@ -344,6 +374,21 @@ Closing: its parent {owner/repo#N} closed, and {the step was done in ... / the s
 Its parent {owner/repo#N} closed, and this step still waits on `@{assignee}`: {why it is still needed}.
 ```
 
+**STALE_HANDOFF**, its note `#M merged after the hand-off` (#1871), and those pull requests did every step the hand-off names: the done report, posted by the App as the `--bot-login` (D-62 counts it), so the item reads VERIFY_DUE and its `## Check` runs next. Its first line starts with `Done`; name each pull request, and mention nobody (D-61):
+
+```markdown
+Done: the steps of the hand-off are on `main`: {step} in #{M}, {step} in #{N}.
+
+What's left is its ## Check: {the check, quoted}, run by {the session / someone other than its author, as the check asks}.
+```
+
+**STALE_HANDOFF**, its note `#M merged after the hand-off`, and steps remain: the still-waits comment naming them, which ends the state until a newer pull request linking the item merges. Post it once, and mention nobody:
+
+```markdown
+<!-- shipmill:still-waits -->
+#{M} merged after the hand-off and did {the steps it did}; these steps still wait on `@{assignee}`: {the steps left}.
+```
+
 **NO_ASSIGNEE** gets no comment and no question: it means the state was read without the `--role` flags, so read it again with them ([triage-rubric.md](triage-rubric.md), A person's item). The roles say who does a step, so a session never asks. Only an ASSIGN_DUE assignment GitHub refuses goes to the maintainer, through the [needs-decision protocol](needs-decision.md): name the users it couldn't assign and GitHub's message, and recommend assigning the maintainer.
 
 A check the session can't run: a question through the [needs-decision protocol](needs-decision.md), in its format, with its marker and the `needs-decision` label. Say what the report claims and why the check can't run here, and give two options, the recommended one first, as the protocol asks: close it on the report when other evidence backs the report (a log line, a page that changed), it isn't done when nothing but the report does (then it comes first, with the `(recommended)` mark and why):
@@ -372,6 +417,8 @@ Closing this as done.
 ```
 
 A child closed as not planned doesn't stop the close; say so in its line. A feature issue first gets its spec verified ([spec-gate.md](spec-gate.md), Verify the whole spec). A parent with a `## Check` never takes this comment: it closes on its check, below.
+
+A goal plan (labelled `goal-plan`, its newest trusted triage comment product intake's `Triage: **plan**`) whose work has closed reads TRIAGED, `work closed; product intake reports the outcome`, never UNBLOCKED (spec 097): it is product intake's to close with its outcome, and triage never closes it with the parent's close comment. Leave it open: product intake closes it and posts whether the goal moved.
 
 ## A parent's check
 

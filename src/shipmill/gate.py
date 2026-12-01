@@ -32,6 +32,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 
+from shipmill import history as journal
 from shipmill import land_window
 from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
 from shipmill.agents import AgentsConfig, Mode, RolesConfig
@@ -64,7 +65,7 @@ from shipmill.findings import PRS_OPEN as PRS_OPEN
 from shipmill.findings import Finding as Finding
 from shipmill.findings import fingerprint as fingerprint
 from shipmill.findings import parse_findings as parse_findings
-from shipmill.github import UPGRADE_LABEL, GitHub
+from shipmill.github import UPGRADE_LABEL, GhCli, GitHub
 from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, GitHubPreflight
 from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
@@ -87,6 +88,7 @@ from shipmill.refused import CATALOGUE, Refusal
 from shipmill.roles import GATE_MAINTAINER, LoginReader, ResolvedRole, arguments
 from shipmill.sandbox import Sandbox, SandboxConfig, Where
 from shipmill.sandbox import launch as sandbox_launch
+from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.upgrades import Proposals, offers, propose
 from shipmill.upgrades import pending as pending_upgrades
 from shipmill.verify import Planner, Verified
@@ -107,9 +109,12 @@ from shipmill.walk import (
     Hand,
     Handed,
     Landed,
+    Marker,
     Rows,
     Source,
     Swept,
+    Waited,
+    WaitedItem,
     Walked,
     base_read,
     base_reading,
@@ -120,6 +125,7 @@ from shipmill.walk import (
     malformed,
     queued,
     tier_of,
+    waited_items,
     waits,
     walk,
     watched,
@@ -451,6 +457,7 @@ class Decision:
     walk: WalkRun | None = None  # how far the tick's walk went (spec 046); None: the tick read no state
     tier: int | None = None  # the tier of the item a LAUNCH hands (spec 046)
     subjects: tuple[int, ...] = ()  # the subjects of a LAUNCH's item cut to those not taken (spec 061); (): whole
+    idle: tuple[tuple[int, int], ...] = ()  # a LAUNCH's subjects whose idle hand was due, with its days (spec 092)
     running: Running | None = None  # the session a RUNNING or STALLED tick waits on (S-048-16); None otherwise
     in_flight: InFlight | None = None  # what a QUIET tick says is in flight (spec 048); None otherwise
     refused: tuple[Refusal, ...] = ()  # the catalogued keys the config sets, which the tick runs without (S-052-10)
@@ -459,6 +466,8 @@ class Decision:
     verify: str | None = None  # the check of [agents] verify a launch ran (S-064-6); None: none ran
     verify_notice: str | None = None  # its one notification per failing fingerprint (S-064-8); None: none due
     denied: tuple[str, ...] = ()  # what the tick did about each tool the last session was denied (S-095-7)
+    reads_as: ReadsAs | None = None  # whose budget the tick's reads drew on (spec 093); None: it read nothing
+    history_error: str | None = None  # the first line of the history step's failure (spec 113); None: it worked
 
 
 def refused_suffix(refusals: Iterable[Refusal]) -> str:
@@ -542,7 +551,9 @@ def walked_decision(found: Walked, sessions: Sequence[Session], retry: dt.timede
         heaviest = found.item.first_by_impact  # spec 086: why it came first, from the digits parsed (D-16)
         by_impact = "" if heaviest is None else f", first by impact: #{heaviest[0]} holds {heaviest[1]} open issue(s)"
         reason = f"{found.item.brief()} needs an agent (tier {found.tier}){by_impact}; {read}"
-        return Decision(Action.LAUNCH, reason, (found.item,), finished, tier=found.tier, subjects=found.cut)
+        return Decision(
+            Action.LAUNCH, reason, (found.item,), finished, tier=found.tier, subjects=found.cut, idle=found.idle
+        )
     if found.taken is not None and found.hand is not None and found.subject is not None and found.hand.idle:
         reason = (
             f"every item was handed; the first, {found.subject}, went to session {found.hand.session},"
@@ -616,6 +627,7 @@ def prompt(
     roles: Sequence[ResolvedRole] = (),
     levels: Levels = DEFAULT_LEVELS,
     subjects: Sequence[int] = (),
+    idle: Sequence[tuple[int, int]] = (),
 ) -> str:
     """The session's prompt lists each finding by state and subject only, never its detail
     (#114), with its tier and its fix line, built from trusted values only (spec 046); bot,
@@ -623,12 +635,21 @@ def prompt(
     roles the state read passed (spec 036), add role_line; levels, the agent stages' levels
     (spec 040), add their Autonomy: line after it, in every prompt. subjects, a cut item's
     numbers (spec 061), digits the gate parsed, follow its brief, with CUT_LINE under the list;
-    a finding with impact (spec 086) adds impact_line under it"""
-    named = f": {' '.join(f'#{int(n)}' for n in subjects)}" if subjects else ""
+    a finding with impact (spec 086) adds impact_line under it. idle, the subjects handed because
+    their idle hand was due and its whole days (spec 092): the item names its subjects, a due one
+    followed by `, idle <n> d`, and each due one adds idle_line under the list"""
+    days = {int(n): int(d) for n, d in idle}
+
+    def named(f: Finding) -> str:
+        numbers = subjects or ((subjects_of(f) or ()) if days else ())
+        tokens = [f"#{int(n)}" + (f", idle {days[n]} d" if n in days else "") for n in numbers]
+        return f": {' '.join(tokens)}" if tokens else ""
+
     found = "\n".join(
-        f"- {f.brief()}{named} (tier {tier_of(f)})" + ("" if f.fix is None else f"\n  fix: {f.fix}") for f in work
+        f"- {f.brief()}{named(f)} (tier {tier_of(f)})" + ("" if f.fix is None else f"\n  fix: {f.fix}") for f in work
     )
     notes = [CUT_LINE] if subjects else []
+    notes += [idle_line(n, d) for n, d in days.items()]
     notes += [line for f in work if (line := impact_line(f)) is not None]
     cut_line = "".join(f"\n{line}" for line in notes)
     stamp = now.isoformat(timespec="minutes")
@@ -642,6 +663,16 @@ def prompt(
 
 
 CUT_LINE = "Work on the numbers named; the others were handed to an earlier session and nothing changed on them since."
+
+
+def idle_line(number: int, days: int) -> str:
+    """Spec 092 (S-092-9): the line a prompt gains for a subject handed because its idle hand
+    was due, from the digits the gate parsed and computed alone (D-16)"""
+    return (
+        f"#{int(number)} waited {int(days)} d with nothing changed since a session wrote nothing on it:"
+        " act on it if you can; else post its hold with the waits-on marker naming the open item it waits"
+        " on, or ask the maintainer one needs-decision question naming the one step that clears it."
+    )
 
 
 def impact_line(item: Finding) -> str | None:
@@ -675,9 +706,10 @@ def headless_prompt(
     roles: Sequence[ResolvedRole] = (),
     levels: Levels = DEFAULT_LEVELS,
     subjects: Sequence[int] = (),
+    idle: Sequence[tuple[int, int]] = (),
 ) -> str:
     """The mode 1 prompt with the headless paragraph at its end"""
-    return f"{prompt(template, repo, work, now, bot, roles, levels, subjects)}\n\n{headless_paragraph(login)}"
+    return f"{prompt(template, repo, work, now, bot, roles, levels, subjects, idle)}\n\n{headless_paragraph(login)}"
 
 
 def gate_paragraph(login: str) -> str:
@@ -702,9 +734,10 @@ def interactive_prompt(
     roles: Sequence[ResolvedRole] = (),
     levels: Levels = DEFAULT_LEVELS,
     subjects: Sequence[int] = (),
+    idle: Sequence[tuple[int, int]] = (),
 ) -> str:
     """The mode 1 prompt with the gate paragraph at its end"""
-    return f"{prompt(template, repo, work, now, bot, roles, levels, subjects)}\n\n{gate_paragraph(login)}"
+    return f"{prompt(template, repo, work, now, bot, roles, levels, subjects, idle)}\n\n{gate_paragraph(login)}"
 
 
 def refuse_headless_args(args: Sequence[str], sandboxed: bool = False) -> None:
@@ -981,13 +1014,16 @@ def watch_command(
     tier: int | None = None,
     sweep: bool = False,
     known: Path | None = None,
-    item: int | None = None,
+    item: int | str | None = None,
+    open_items: bool = False,
 ) -> list[str]:
     """The gate reads JSON lines; `shipmill status` prints the table unless asked (S-008-7).
     Without host the host's sessions and shipmill rows are left out, for status's picture to
     read each on its own (#745). The gate's walk reads one tier, given what its change check
     read as known, or the sweep (spec 046); status passes neither and reads every section,
-    and `status --item` its item, the rows it can be named in alone (#1469)"""
+    and `status --item` its item, the rows it can be named in alone (#1469): a number, or a
+    goal id (S-106-25); `status --summary` the sections every open item's rows come from,
+    open_items (#1855)"""
     script = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
     return [
         sys.executable,
@@ -1001,6 +1037,7 @@ def watch_command(
         *(["--known", str(known)] if known is not None else []),
         *(["--sweep"] if sweep else []),
         *([] if item is None else ["--item", str(item)]),
+        *(["--open-items"] if open_items else []),
         *read.flags(),
     ]
 
@@ -1011,14 +1048,19 @@ def state_failed(proc: subprocess.CompletedProcess[str]) -> bool:
     return proc.returncode not in (0, 1) or (proc.returncode == 1 and not proc.stdout.strip())
 
 
-def run_state(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+def run_state(cmd: list[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    """watch_state.py in the gate's own environment, or in env when given (the tick's read
+    token, S-093-2), which every script it runs in turn inherits"""
+    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=None if env is None else dict(env))
 
 
 StateRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]
+# (command, env) -> its run; env None: the gate's own
+EnvStateRunner = Callable[[list[str], Mapping[str, str] | None], subprocess.CompletedProcess[str]]
 
 
 GhRunner = Callable[[list[str], Path], str]  # (command, cwd) -> its stdout
+ReadRunner = Callable[[list[str], Path, Mapping[str, str] | None], str]  # (command, cwd, env) -> its stdout
 
 
 def incident_label(root: Path) -> str:
@@ -1104,11 +1146,63 @@ class WatchState:
         """The issue subjects' updatedAt (spec 061): one GraphQL query per 100 of them"""
         return issue_updates(self._repo, numbers, self._graphql)
 
-    def waited(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]:
+    def waited(self, numbers: Sequence[int]) -> Mapping[int, Marker]:
         """Spec 089 (S-089-12): for each subject whose newest waits-on marker is by the bot, the
-        updatedAt of the item it names; none without an App's bot, since only its marker counts"""
+        item it names and what GitHub says of it; none without an App's bot, since only its
+        marker counts"""
         bot = self._read.bot_login
         return {} if bot is None else waits(self._repo, numbers, bot, self._graphql)
+
+    def waited_items(self, items: Sequence[Waited]) -> Mapping[Waited, WaitedItem]:
+        """Spec 092 (S-092-4): the updatedAt and closed of the items idle hands wait on, one
+        GraphQL query per 100 of them by URL"""
+        return waited_items(items, self._graphql)
+
+
+def tick_state(
+    repo: str,
+    workspace: Path,
+    state: Path,
+    now: dt.datetime,
+    reads: TickReads,
+    gh: ReadRunner = run_command,
+    run: EnvStateRunner = run_state,
+) -> Callable[[StateRead], WatchState]:
+    """S-093-1, S-093-2: the tick's state read, whose every gh read (the change check's query,
+    each workflow's runs, the land window's last held merge, the subjects' updatedAt, the
+    waits-on markers) and every watch_state.py tier and sweep run in the environment reads
+    gives that one command: GH_TOKEN the tick's read token as the App, the gate's own as the
+    host"""
+
+    def source(read: StateRead) -> WatchState:
+        return WatchState(
+            repo,
+            workspace,
+            read,
+            state,
+            now,
+            lambda cmd, cwd: gh(cmd, cwd, reads.env()),
+            lambda cmd: run(cmd, reads.env()),
+        )
+
+    return source
+
+
+class OpenIssues(Protocol):
+    def open_issues(self, label: str) -> list[str]: ...
+
+
+def gh_in(workspace: Path, env: Mapping[str, str] | None) -> OpenIssues:
+    """gh in the checkout, in env; None: the gate's own"""
+    return GhCli(workspace, env=env)
+
+
+def tick_hold(
+    workspace: Path, reads: TickReads, cli: Callable[[Path, Mapping[str, str] | None], OpenIssues] = gh_in
+) -> Callable[[], Hold]:
+    """S-093-1: the hold check, the tick's first GitHub read, through gh in the environment reads
+    gives it; env None is the gate's own"""
+    return lambda: Hold.read(cli(workspace, reads.env()))
 
 
 def as_source(found: Source | Sequence[Finding]) -> Source:
@@ -2313,6 +2407,7 @@ def tick_walk(
     upgrades: Callable[[], SweptUpgrades] | None = None,
     permissions: Callable[[], SweptPermissions] | None = None,
     ends: Callable[[str], End | None] | None = None,
+    idle_days: int = 0,
 ) -> Ticked:
     """The change check, then the sweep when due, then the walk (spec 046). A headless gate's
     tick gets here only once no session of it runs, so each hand without an end first records
@@ -2336,7 +2431,10 @@ def tick_walk(
     found idle stays past retry_hours, marked so, and is no change by itself (S-061-8). Once
     the last session ended, its hand of a pull request now labelled needs-decision and updated
     since the hand comes off, so an answer that came in while it ran is handed on the next tick
-    (#1447)"""
+    (#1447). An idle hand with waits whose item the change check reads updated after the hand
+    loses its idle mark and waits, a change, so the walk hands its subject again (spec 092). An
+    idle hand due after idle_days ([agents] idle_days, 0 never) is a change on the gate's side,
+    once: the walk hands its subject, and the new hand records wake, never due (S-092-5, S-092-7)"""
     cursor = Cursor.load(state / CURSOR)
     recorded = (state / HANDED).is_file()
     handed = Handed.load(state / HANDED)
@@ -2371,6 +2469,12 @@ def tick_walk(
     asked = handed if last is None or dead is not None else handed.unasked(last.session, changes.pulls)
     dropped = len(asked.hands) < len(handed.hands)
     handed = asked
+    # spec 092 (S-092-3, S-092-4): the items idle hands wait on, read only when one names one; an
+    # idle hand whose item was updated since it loses its mark, so the walk reads its subject again
+    named = handed.waiting()
+    waited = source.waited_items(named) if named else {}
+    stirred = handed.stirred(waited)
+    handed = handed.unmarked(stirred)
     sweeping = sweep_now or known is None or known.due(now, sweep_hours)
     change = (
         walk_now
@@ -2383,6 +2487,8 @@ def tick_walk(
         or unseen  # a capped one holds its item: its expiry is the change
         or dropped  # #1447: an ended session's question on a pull request
         or ended  # spec 089: a hand dropped on its session's end, its item handed again
+        or bool(stirred)  # spec 092: an item an idle subject waits on changed
+        or handed.due(now, idle_days, waited)  # S-092-5: an idle subject handed once after idle_days
     )
     if cursor is not None and not change and not sweeping:
         since = cursor.at.isoformat(timespec="minutes")
@@ -2395,7 +2501,16 @@ def tick_walk(
     held = None if noticed is None else noticed.stored
     swept = Swept(now, tuple(source.sweep(changes)), changes.tag, kept, held) if sweeping or known is None else known
     found: Walked = walk(
-        source, changes, swept, handed, now, retry, lands(land), None if dead is None else dead.session
+        source,
+        changes,
+        swept,
+        handed,
+        now,
+        retry,
+        lands(land),
+        None if dead is None else dead.session,
+        idle_days,
+        waited,
     )
     decision = replace(
         walked_decision(found, sessions, retry, land),
@@ -2567,6 +2682,7 @@ TICK_KEYS = {"at", "action", "reason", "fix", "failing", "running", "in_flight"}
 # S-052-10: written only when the config sets a refused key, so a tick.json without a refusal
 # reads as before in a shipmill that predates the key
 REFUSED = "refused"
+READS_AS = "reads_as"  # spec 093: a tick.json written before it lacks the key, read as null (S-093-12)
 TICK_ACTIONS = frozenset({a.value for a in Action} | {ERROR})
 
 
@@ -2575,8 +2691,8 @@ class TickRecord:
     """tick.json (spec 048): when the tick started, its decision or ERROR, the reason or the
     error's first line, the fix, the run of failing ticks it belongs to (None on a tick that
     doesn't fail), the session a RUNNING or STALLED tick waits on, what a QUIET tick says is
-    in flight, and the refused keys the tick ran without (S-052-10), as `shipmill gate --json`
-    prints them"""
+    in flight, the refused keys the tick ran without (S-052-10), and whose budget its reads
+    drew on (spec 093, None when it read nothing), as `shipmill gate --json` prints them"""
 
     at: dt.datetime
     action: str
@@ -2586,6 +2702,7 @@ class TickRecord:
     running: Running | None = None
     in_flight: InFlight | None = None
     refused: tuple[Refusal, ...] = ()
+    reads_as: ReadsAs | None = None
 
     def __post_init__(self) -> None:
         if self.action not in TICK_ACTIONS:
@@ -2600,6 +2717,7 @@ class TickRecord:
             "failing": None if self.failing is None else self.failing.record(),
             "running": None if self.running is None else self.running.record(),
             "in_flight": None if self.in_flight is None else self.in_flight.record(),
+            READS_AS: None if self.reads_as is None else self.reads_as.record(),
         }
         if self.refused:
             found[REFUSED] = [r.record() for r in self.refused]
@@ -2736,8 +2854,10 @@ def load_tick(path: Path) -> TickRecord | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or set(data) - {REFUSED} != TICK_KEYS:
-            raise ValueError(f"expected exactly {', '.join(sorted(TICK_KEYS))}, and {REFUSED} with a refusal")
+        if not isinstance(data, dict) or set(data) - {REFUSED, READS_AS} != TICK_KEYS:
+            raise ValueError(
+                f"expected exactly {', '.join(sorted(TICK_KEYS))}, {READS_AS}, and {REFUSED} with a refusal"
+            )
         run = data["failing"]
         if run is not None and (not isinstance(run, dict) or set(run) != {"since", "count"}):
             raise ValueError("failing: expected exactly since and count, or null")
@@ -2752,6 +2872,7 @@ def load_tick(path: Path) -> TickRecord | None:
             _running(data["running"]),
             _in_flight(data["in_flight"]),
             _refused(data.get(REFUSED, [])),
+            ReadsAs.of(data.get(READS_AS)),  # S-093-12: absent in one written before spec 093
         )
     except ValueError as exc:  # json.JSONDecodeError is one
         raise malformed(path, exc) from None
@@ -2776,6 +2897,7 @@ def record_tick(
     running: Running | None,
     in_flight: InFlight | None = None,
     refused: tuple[Refusal, ...] = (),
+    reads_as: ReadsAs | None = None,
 ) -> TickRecord:
     """Spec 048: write this tick's tick.json after previous, the one load_tick read when the
     tick started. A failing tick after a failing one keeps its since and counts one more; one
@@ -2785,7 +2907,7 @@ def record_tick(
     if fails:
         before = None if previous is None else previous.failing
         run = Failing(now, 1) if before is None else Failing(before.since, before.count + 1)
-    record = TickRecord(now, action, reason, fix, run, running, in_flight, refused)
+    record = TickRecord(now, action, reason, fix, run, running, in_flight, refused, reads_as)
     save_tick(path, record)
     return record
 
@@ -3223,6 +3345,8 @@ def gate(
     usage: UsageProbe | None = None,
     sandbox: Sandboxer | None = None,
     host_seams: HostSeams | None = None,
+    reads: TickReads | None = None,
+    clock: Callable[[], dt.datetime] = utc_now,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -3244,8 +3368,10 @@ def gate(
     any session is stopped or started, so a failure stops none and starts none (D-14). The
     decision then names the bot as its identity. app_key_named (`--app-key`) without app_id
     is refused where the config is read, after the refresh, so a checkout the app_id change
-    hasn't reached yet still moves. The gate never changes its own environment: its reads
-    (the findings, the hold, `claude agents`) keep the host's gh login (spec 004). A LAUNCH
+    hasn't reached yet still moves. The gate never changes its own environment: the findings and
+    the hold read through reads (spec 093), which gives each read command its own environment,
+    with the tick's read token as the App, and `claude agents` and the host's login keep the
+    gate's own. A LAUNCH
     in either mode reads the host's login with login, dry run or not, after the App check,
     and its prompt ends with the paragraph that names it: the gate paragraph, or in headless
     mode the headless one (D-21), so a failed read starts nothing. A real refresh_checkout
@@ -3377,7 +3503,12 @@ def gate(
     host_seams, the host's pause (spec 095, HostSeams), is read after the credential's: a github_limit
     or disk end writes it, and while it holds the tick reads PAUSED; None, as in tests that don't
     exercise it, reads none. After the decision, the last session that ended with a result sends
-    one notification per tool it was denied, whatever its end (denied_step)"""
+    one notification per tool it was denied, whatever its end (denied_step)
+
+    reads is the tick's reads (spec 093, TickReads), settled at its first GitHub read by the
+    findings and hold the CLI builds with it; the decision, tick.json, and an ERROR tick's
+    tick.json record whose budget they drew on, None when nothing was read (S-093-12). None, as
+    in tests that don't exercise it, records none"""
     tick = state_dir(git) / TICK  # first: a folder with no git directory has nowhere to record an error
     previous = None if dry_run else load_tick(tick)
     read: list[tuple[Refusal, ...]] = []  # the refusals of the tick's last config read, if it read one
@@ -3427,22 +3558,99 @@ def gate(
             denied=denied_step(state_dir(git), ended_session(git, decision), config, notifier, repo, now, dry_run),
         )
     except ReleaseError as exc:
-        if not dry_run:
+        if not dry_run:  # S-093-11: the reads it made before it failed, as the App or the host
             found = read[0] if read else ()
-            record_tick(tick, previous, now, ERROR, error_line(exc), exc.fix or DRY_RUN_FIX, True, None, None, found)
+            named = exc.fix or DRY_RUN_FIX
+            reads_as = None if reads is None else reads.reads_as
+            failed = record_tick(tick, previous, now, ERROR, error_line(exc), named, True, None, None, found, reads_as)
+            history_step(state_dir(git), failed, clock(), None, None)  # S-113-1: an ERROR tick is journalled too
         raise
     found = read[0] if read else ()
-    decision = replace(decision, refused=found)
+    decision = replace(decision, refused=found, reads_as=None if reads is None else reads.reads_as)
     if not dry_run:
         fix = decision_fix(decision)
         action = decision.action.value
         fails = failing(decision)
         flight = decision.in_flight
-        record_tick(tick, previous, now, action, decision.reason, fix, fails, decision.running, flight, found)
+        reason, running = decision.reason, decision.running
+        recorded = record_tick(
+            tick, previous, now, action, reason, fix, fails, running, flight, found, decision.reads_as
+        )
+        decision = replace(decision, history_error=history_step(state_dir(git), recorded, clock(), decision, launched))
     hours = (lambda: 0) if prune_hours is None else prune_hours
     run, pruned = prune_step(state_dir(git) / PRUNE, hours, worktrees, now, dry_run)
     caught = catch_up_step(git, catch_up, dry_run)
     return replace(decision, prune=run, catch_up=caught), launched, waiting, pruned
+
+
+# spec 113: the decisions a tick reaches only once no session of the gate runs, so every session a
+# journalled LAUNCH started, save this tick's, has ended (S-113-3)
+SETTLED = frozenset(
+    {
+        Action.QUIET,
+        Action.UNCHANGED,
+        Action.SESSION_DEAD,
+        Action.PAUSED,
+        Action.LAUNCH,
+        Action.PYPI_WAIT,
+        Action.HOOKS_FAILED,
+    }
+)
+
+
+def session_close(state: Path, tick: journal.TickLine) -> journal.SessionEnd:
+    """Spec 113 (S-113-3): a journalled session's end, read once from its log: the log's last
+    write is its end, and its last `result` event gives its subtype, cost, and duration. A
+    session with no log, an interactive one's, ended at a time no one recorded. A field of a
+    type Claude Code doesn't write fails, its fix reading the log"""
+    session = tick.session
+    if session is None:
+        raise ValueError("session_close needs a LAUNCH tick")
+    log = session_log(state, session)
+    if not log.is_file():
+        return journal.SessionEnd(session, tick.item, tick.at, None, None, None, None)
+    ended = dt.datetime.fromtimestamp(log.stat().st_mtime, tz=dt.UTC)
+    events = log_events(log, session, tail_lines(log)) if is_stream_json(log) else []
+    try:
+        return journal.result_end(session, tick.item, tick.at, ended, events)
+    except ValueError as exc:
+        raise ReleaseError(f"session {session}'s log {log} is malformed: {exc}", f"tail -n 20 {log}") from None
+
+
+def history_step(
+    state: Path, record: TickRecord, ended: dt.datetime, decision: Decision | None, launched: str | None
+) -> str | None:
+    """Spec 113, after tick.json: the tick's line goes in ticks.jsonl, tick.json's record with
+    its end, the session it launched and its item, its tier, and its findings (S-113-1); then,
+    on a tick no session runs through, each journalled session without an end, save the one this
+    tick launched, gets its line in sessions.jsonl (S-113-3); then both journals drop what is older than RETENTION and
+    the session logs not written for as long go, save those gate.json and handed.json name
+    (S-113-5, D-122). As the prune (D-56), a shipmill error is its first line and changes
+    nothing else in the tick; None when it worked"""
+    try:
+        ticks, ends_path = state / journal.TICKS, state / journal.SESSIONS_JOURNAL
+        last = load_launch(state / RECORD)
+        item = last.item if launched is not None and last is not None and last.session == launched else None
+        line = record.record() | {
+            "ended": ended.isoformat(),
+            "session": launched,
+            "item": item,
+            "tier": None if decision is None else decision.tier,
+            "findings": [] if decision is None else journal.noted(decision.work),
+        }
+        journal.append(ticks, line)
+        if decision is not None and decision.action in SETTLED:
+            for tick in journal.unended(journal.load_ticks(ticks), journal.load_sessions(ends_path)):
+                if tick.session != launched:  # this tick's own session has only just started
+                    journal.append(ends_path, session_close(state, tick).record())
+        journal.prune_journal(ticks, "at", ended)
+        journal.prune_journal(ends_path, "launched", ended)
+        named = {h.session for h in Handed.load(state / HANDED).hands.values()}
+        named |= set() if last is None else {last.session}
+        journal.prune_logs(state / SESSIONS, ended, named)
+    except ReleaseError as exc:
+        return error_line(exc)
+    return None
 
 
 def catch_up_step(git: Git, enabled: Callable[[], bool] | None, dry_run: bool) -> CatchUp | None:
@@ -3617,6 +3825,7 @@ def decided(
         proposal,
         noticing,
         partial(hand_end, state, last) if headless else None,
+        agents.idle_days,
     )
     waits = waiting_rows(ticked, source, state / DECISIONS, repo) if headless else []
     if ticked.swept is not None and not dry_run:  # every read went through: the sweep stands, whatever the decision
@@ -3677,8 +3886,20 @@ def decided(
     name = f"{session_name(repo)} {now:%Y-%m-%d %H:%M}"
     (item,) = decision.work
     told = headless_prompt if headless else interactive_prompt  # built once the item is cut (spec 061)
-    text = told(agents.prompt, repo, decision.work, now, host, read.bot_login, read.roles, levels, decision.subjects)
+    text = told(
+        agents.prompt,
+        repo,
+        decision.work,
+        now,
+        host,
+        read.bot_login,
+        read.roles,
+        levels,
+        decision.subjects,
+        decision.idle,
+    )
     pulls = ticked.changes.pulls
+    woke = [n for n, _ in decision.idle]  # spec 092: their new hands record wake
     # the run of dead sessions is this item's: another item starts its own (S-046-15)
     deaths = None if dead is None or last is None or item_key(item) != last.fingerprint else dead.deaths
     if dead is not None and dead.end in CAUSED and deaths is not None:  # S-089-6, S-095-2: no attempt counted
@@ -3686,14 +3907,14 @@ def decided(
     if not headless:
         launched = claude.launch(git.root, name, text, env, token)
         save_launch(record, Launch(item_key(item), launched, now, None, deaths, item.brief(), credential=current))
-        settled(ticked.handed.handing(item, launched, now, pulls))
+        settled(ticked.handed.handing(item, launched, now, pulls, woke))
         return decision, launched, waiting
     session_id = new_session()
     log = session_log(state, str(session_id))
     pid = claude.start(git.root, name, text, session_id, log, env, token, maintainer=host, sandbox=confined)
     process = Process(pid, started(pid))
     save_launch(record, Launch(item_key(item), str(session_id), now, process, deaths, item.brief(), credential=current))
-    settled(ticked.handed.handing(item, str(session_id), now, pulls))
+    settled(ticked.handed.handing(item, str(session_id), now, pulls, woke))
     return replace(decision, follow=f"tail -f {log}"), str(session_id), waiting
 
 
@@ -3724,10 +3945,12 @@ def handed_off(decision: Decision, source: Source, changes: Changes) -> Decision
             asks_as=None,
             tier=None,
             subjects=(),
+            idle=(),
         )
     if len(still) == len(numbers):
         return decision
-    return replace(decision, work=(cut(item, still),), subjects=still)
+    idle = tuple((n, d) for n, d in decision.idle if n in still)
+    return replace(decision, work=(cut(item, still),), subjects=still, idle=idle)
 
 
 def tick_record(
@@ -3738,7 +3961,8 @@ def tick_record(
     tick that launches nothing); auth, token-file or login (spec 035), preflight the Claude
     Code login preflight's verdict (#500), null when none ran, and in_flight what a QUIET tick
     says is in flight (S-048-25), null on any other decision; catch_up what the default
-    branch's catch-up did (#886), null when it is off. The CLI adds refused, the
+    branch's catch-up did (#886), null when it is off; reads_as whose budget the tick's reads drew
+    on, as tick.json records it (spec 093), null when it read nothing. The CLI adds refused, the
     checkout's refused keys (S-052-11); tick.json's refused is the tick's own (S-052-10)"""
     return {
         "action": decision.action.value,
@@ -3765,6 +3989,8 @@ def tick_record(
         "item": decision.work[0].brief() if len(decision.work) == 1 else None,
         "running": None if decision.running is None else decision.running.record(),  # S-048-16
         "in_flight": None if decision.in_flight is None else decision.in_flight.record(),  # S-048-25
+        READS_AS: None if decision.reads_as is None else decision.reads_as.record(),  # S-093-10
+        "history_error": decision.history_error,  # spec 113: null when the journal step worked
     }
 
 
@@ -3774,7 +4000,8 @@ def tick_lines(
     """`shipmill gate`'s text: the decision (` as <slug>[bot]` when it launches as an App, then
     each refused key, S-052-10, then a swept tick's config-upgrade proposal, S-047-10, and its
     permission notice, S-060-8, then the
-    check of [agents] verify a launch ran, S-064-6), the
+    check of [agents] verify a launch ran, S-064-6, then `; reads as host: <why>` when an App's
+    reads fell back to the host, S-093-9), the
     branch the refresh detached the checkout from, one line
     per blocked session, the work and the launch, then one per pruned worktree, or the prune's
     failure (spec 045), then the default branch's catch-up when it moved, would, or failed (#886)"""
@@ -3784,7 +4011,10 @@ def tick_lines(
         who += " as token file"
     swept = "" if decision.upgrades is None else f"; {decision.upgrades}"  # S-047-10: a swept tick's proposal
     swept += "" if decision.permissions is None else f"; {decision.permissions}"  # S-060-8: then its notice
-    tail = "" if decision.verify is None else f"; verify: {decision.verify}"  # S-064-6: last on the line
+    tail = "" if decision.verify is None else f"; verify: {decision.verify}"  # S-064-6
+    reads_as = decision.reads_as
+    if reads_as is not None and reads_as.fell_back:  # S-093-9: an App's reads that went as the host, last
+        tail += f"; reads as host: {reads_as.why}"
     lines = [f"{decision.action.value}: {decision.reason}{who}{refused_suffix(decision.refused)}{swept}{tail}"]
     if decision.auth_notice is not None:
         lines.append(f"  {decision.auth_notice}")
@@ -3826,6 +4056,8 @@ def tick_lines(
         lines.append(f"  prune due at {due.at.isoformat(timespec='minutes')}")
     if decision.prune is not None and decision.prune.error is not None:
         lines.append(f"  prune failed: {decision.prune.error}")
+    if decision.history_error is not None:  # spec 113
+        lines.append(f"  history failed: {decision.history_error}")
     caught = None if decision.catch_up is None else decision.catch_up.line(dry_run)
     if caught is not None:  # #886: what moved, or would, or why it failed; nothing when nothing moved
         lines.append(f"  {caught}")

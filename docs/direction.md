@@ -67,6 +67,13 @@ The structure is fixed, so code reads it without a model:
   name the goals of the product's home direction it serves on one line right under its item
   line, or under its measure line: `  serves: G-2, G-4` (spec 071). `product check` refuses
   the line in any other repo, the home included
+- A goal of kind goal (`<outcome>. Check: <check>. By: <horizon>`, spec 105) ends with one
+  more sentence once it is over, the maintainer's record (spec 106): `. Met: <YYYY-MM-DD>`, or
+  `. Dropped: <YYYY-MM-DD>: <reason>`. `product check` refuses either on a standing measure or
+  a goal of no kind, a date that is no calendar date, an empty reason, or both at once. A met
+  or dropped goal keeps its id, so references to it still resolve; it reads no plan trigger,
+  and `specs.py check` refuses a draft or approved spec that serves it. `product show --json`
+  gives every goal `state` (`met`, `dropped`, or null) and `ended` (that date, or null)
 
 In a component, `product check` also reads the home's direction, as committed on its default
 branch, and refuses a serves line naming a goal the home's Goals don't list; `product show`
@@ -93,8 +100,8 @@ Acme turns a folder of photos into a printed album in one command.
 
 ## Goals
 
-- G-1: An album from 200 photos in under a minute
-- G-2: Albums print correctly at the three largest print shops
+- G-1: Albums print correctly at the three largest print shops. Check: a test album prints without a layout error at each of the three. By: 2027-03-31
+- G-2: Held: An album from 200 photos in under a minute. Threshold: 60 seconds on the reference laptop. Source: the album benchmark in CI
 
 ## Non-goals
 
@@ -105,12 +112,16 @@ Acme turns a folder of photos into a printed album in one command.
 - Q-1: A new release opens every album the last one saved
 ```
 
-shipmill's own direction is [product.md](product.md).
+G-1 is a goal: it ends once its check passes. G-2 is a standing measure: it is held for
+good. shipmill's own direction is [product.md](product.md), and [goals.md](goals.md) walks
+one goal from written to met: the plan product intake proposes for it, your answers, the
+projects it files, and how you record it met or dropped.
 
 ## Who changes it
 
 Only you. The shipmill-setup skill writes the first version from your answers when it
-connects `[agents]`, and never invents a goal. Afterwards an agent may propose an edit in a
+connects `[agents]`, asks whether each goal ends on a check or is held at a threshold, and
+never invents a goal or picks its check, horizon, threshold, or source. Afterwards an agent may propose an edit in a
 pull request, but the merge gate holds any pull request that touches `docs/product.md` or
 `docs/product/` for your decision; the agents never merge one on their own judgment.
 
@@ -127,7 +138,13 @@ still lands through a pull request:
 | `shipmill product edit <id> "<text>"` | Rewrites one item's text; its id stays |
 | `shipmill product retire <id>` | Removes one item; its id is never handed out again |
 | `shipmill product measure <G-n> "<metric> <comparison> <target>"` | Writes the goal's measure line, or replaces the one it has (spec 027); `--clear` removes it |
+| `shipmill product goal <G-n> --check "<check>" --by <horizon>` | Rewrites the goal as a goal, `<outcome>. Check: <check>. By: <horizon>`, keeping its outcome, and prints the line (spec 105); the horizon is a date, `YYYY-MM-DD`, or a release, `X.Y.Z`. Exits 2 on a measure, a malformed horizon, or a goal with a measure line |
+| `shipmill product held <G-n> --threshold "<threshold>" --source "<source>"` | Rewrites the goal as a standing measure, `Held: <statement>. Threshold: <threshold>. Source: <source>`, keeping its statement and its measure line, and prints the line (spec 105). Exits 2 on a goal |
+| `shipmill product met <G-n> [--on YYYY-MM-DD]` | Records a goal of kind goal as met: appends `. Met: <date>` to its text, the date today in UTC unless given (spec 106); refuses a measure, a goal of no kind, and one already met or dropped |
+| `shipmill product drop <G-n>` | Records a goal of kind goal as dropped, with `--reason "<reason>"`: appends `. Dropped: <today>: <reason>` (spec 106); refuses as `met` does |
 | `shipmill product serves <G-n> <G-n> ...` | In a component (`[product] home`), writes the goal's serves line naming the goals of the product's home direction it serves, or replaces the one it has (spec 071); `--clear` removes it |
+
+Without `uv tool install shipmill`, run each as `uvx shipmill product ...`.
 
 Each takes `--repo DIR` (default: the current directory). An edit command exits 2 without
 writing when the file doesn't pass `check` first. In a session with the shipmill plugin,

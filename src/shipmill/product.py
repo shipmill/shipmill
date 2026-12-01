@@ -9,8 +9,12 @@ carry one measure on the line right after it, `  measure: <metric> <comparison> 
 the maintainer merges a change to it (D-34); the edit commands at the end write one item
 line, or a goal's measure or serves line, in the working tree, never a commit. `check` and
 `read` also read it as committed at a git ref (spec 034), so the watch checks the default
-branch's direction rather than whatever the checkout holds"""
+branch's direction rather than whatever the checkout holds. A goal's text is of one of two
+kinds (spec 105), a goal, `<outcome>. Check: <check>. By: <horizon>`, or a standing measure,
+`Held: <statement>. Threshold: <threshold>. Source: <source>`, or of neither, as written
+before spec 105"""
 
+import datetime as dt
 import posixpath
 import re
 from collections.abc import Callable, Iterable, Sequence
@@ -43,6 +47,11 @@ _SERVES_LIKE = re.compile(r"^\s*serves:")  # any line that tries to be a serves 
 _SERVES_LINE = re.compile(r"^  serves: (?P<text>\S.*)$")
 _SERVES_FORM = "`  serves: G-n[, G-n ...]`"
 _GOAL_ID = re.compile(r"G-[1-9][0-9]*")
+_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_RELEASE = re.compile(r"v?(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
+_CHECK, _BY = ". Check: ", ". By: "  # a goal's labels, case-sensitive and spaced as written
+_HELD, _THRESHOLD, _SOURCE = "Held: ", ". Threshold: ", ". Source: "  # a measure's
+_MET, _DROPPED = ". Met: ", ". Dropped: "  # a goal's end, the maintainer's record (spec 106)
 
 
 class Unit(StrEnum):
@@ -75,6 +84,9 @@ class Metric(StrEnum):
     ISSUE_TO_RELEASE_P90 = "issue_to_release_p90"  # Issue to release, p90
     HUMAN_TOUCH = "human_touch"  # Human touch
     AGENT_SHARE = "agent_share"  # Agent share
+    # Decided work GitHub credits to its deciders (spec 109)
+    DECIDED_CREDITED = "decided_credited"  # Decided work credited
+    DECIDED_WRITTEN_AS_DECIDER = "decided_written_as_decider"  # Decided work written as the decider
     # Issue to release by stage (spec 066)
     ISSUE_TO_AGENT_COMMENT_MEDIAN = "issue_to_agent_comment_median"  # Issue to first agent comment
     ISSUE_TO_AGENT_COMMENT_P90 = "issue_to_agent_comment_p90"
@@ -109,6 +121,8 @@ _METRIC_UNITS = {
     Metric.ISSUE_TO_RELEASE_P90: Unit.HOURS,
     Metric.HUMAN_TOUCH: Unit.RATIO,
     Metric.AGENT_SHARE: Unit.RATIO,
+    Metric.DECIDED_CREDITED: Unit.RATIO,
+    Metric.DECIDED_WRITTEN_AS_DECIDER: Unit.RATIO,
     Metric.ISSUE_TO_AGENT_COMMENT_MEDIAN: Unit.HOURS,
     Metric.ISSUE_TO_AGENT_COMMENT_P90: Unit.HOURS,
     Metric.ISSUE_TO_PR_MEDIAN: Unit.HOURS,
@@ -195,6 +209,280 @@ def _in_unit(number: float, suffix: str) -> float:
             return number / 100
         case _:
             return number
+
+
+class GoalKind(StrEnum):
+    """What a goal of the direction is (spec 105): a goal, which ends when its check passes, or a
+    standing measure, held at its threshold for good. A goal written in neither form has none"""
+
+    GOAL = "goal"
+    MEASURE = "measure"
+
+    @property
+    def form(self) -> str:
+        """How a goal of this kind is written, as the refusals name it"""
+        return _KIND_FORMS[self]
+
+
+_KIND_FORMS = {
+    GoalKind.GOAL: "`<outcome>. Check: <check>. By: <YYYY-MM-DD or X.Y.Z>`",
+    GoalKind.MEASURE: "`Held: <statement>. Threshold: <threshold>. Source: <source>`",
+}
+_HORIZON_FORM = "a date, `YYYY-MM-DD`, or a release, `X.Y.Z` with an optional `v`, with nothing after it"
+
+
+@dataclass(frozen=True, slots=True)
+class Horizon:
+    """When a goal is due (spec 105): a calendar date, or a release; `text` is as written, a
+    release's `v` included. Built by `parse`"""
+
+    text: str
+    date: dt.date | None  # None for a release
+
+    def __post_init__(self) -> None:
+        if self.date is None and _RELEASE.fullmatch(self.text) is None:
+            raise ReleaseError(f"a horizon is {_HORIZON_FORM}; got `{self.text}`")
+        if self.date is not None and self.text != self.date.isoformat():
+            raise ReleaseError(f"a date horizon is written `{self.date.isoformat()}`; got `{self.text}`")
+
+    @classmethod
+    def parse(cls, text: str) -> Horizon:
+        """`YYYY-MM-DD`, a valid calendar date, or `X.Y.Z` with an optional `v`; refused naming the form"""
+        if _DATE.fullmatch(text) is None:
+            return cls(text, None)
+        try:
+            day = dt.date.fromisoformat(text)
+        except ValueError:
+            raise ReleaseError(f"a horizon is {_HORIZON_FORM}; `{text}` is not a calendar date") from None
+        return cls(text, day)
+
+    @property
+    def release(self) -> str | None:
+        """The release, as written; None for a date"""
+        return self.text if self.date is None else None
+
+    def past(self, today: dt.date) -> bool | None:
+        """For a date, whether it has ended by `today` in UTC, so false on the date itself; None
+        for a release, whose passing the consumer reads from the forge's tags"""
+        return None if self.date is None else today > self.date
+
+    def record(self) -> dict[str, str]:
+        return {"release": self.text} if self.date is None else {"date": self.text}
+
+    def __str__(self) -> str:
+        return self.text
+
+
+_END_FORM = "`. Met: <YYYY-MM-DD>` or `. Dropped: <YYYY-MM-DD>: <reason>`, after its horizon"
+
+
+@dataclass(frozen=True, slots=True)
+class GoalEnd:
+    """How a goal of kind goal ended (spec 106): met on a date, or dropped on a date for a
+    reason; the maintainer's record in the direction (D-34). Built by `parse`, or by
+    `product met` and `product drop`"""
+
+    on: dt.date
+    reason: str | None  # None for met; a dropped goal's, one non-empty line
+
+    def __post_init__(self) -> None:
+        if self.reason is not None and (not self.reason.strip() or "\n" in self.reason):
+            raise ReleaseError(f"a dropped goal's reason is one non-empty line; a goal ends {_END_FORM}")
+
+    @property
+    def state(self) -> str:
+        """`met` or `dropped`, as `product show --json` gives it"""
+        return "met" if self.reason is None else "dropped"
+
+    @classmethod
+    def parse(cls, text: str) -> GoalEnd:
+        """`. Met: <date>` or `. Dropped: <date>: <reason>`, the date a valid calendar date"""
+        label = _MET if text.startswith(_MET) else _DROPPED
+        rest = text[len(label) :]
+        written, reason = rest, ""
+        if label == _MET and _DROPPED in rest:
+            raise ReleaseError(f"a goal ends met or dropped, not both; a goal ends {_END_FORM}")
+        if label == _DROPPED:  # `<date>: <reason>`; a date with no reason, colon or not, names none
+            written, _, reason = rest.partition(": ")
+            written = written.removesuffix(":")
+        day = cls.day(written)
+        if label == _DROPPED and not reason.strip():
+            raise ReleaseError(f"a dropped goal names its reason; a goal ends {_END_FORM}")
+        return cls(day, reason if label == _DROPPED else None)
+
+    @staticmethod
+    def day(written: str) -> dt.date:
+        """An end's date, `YYYY-MM-DD` and a valid calendar date"""
+        if _DATE.fullmatch(written) is None:
+            raise ReleaseError(f"`{written}` is no date `YYYY-MM-DD`; a goal ends {_END_FORM}")
+        try:
+            return dt.date.fromisoformat(written)
+        except ValueError:
+            raise ReleaseError(f"`{written}` is not a calendar date; a goal ends {_END_FORM}") from None
+
+    def __str__(self) -> str:
+        if self.reason is None:
+            return f"{_MET}{self.on.isoformat()}"
+        return f"{_DROPPED}{self.on.isoformat()}: {self.reason}"
+
+
+# Where a goal's end starts: the first `. Met: ` or `. Dropped: ` right after `. By: <horizon>`,
+# so an outcome or a check may hold either label, and a dropped goal's reason any text
+_ENDS_AT = re.compile(r"\. By: (?:[0-9]{4}-[0-9]{2}-[0-9]{2}|v?[0-9]+\.[0-9]+\.[0-9]+)(?=\. (?:Met|Dropped): )")
+# An end sentence anywhere, with its date: on a text that isn't a goal of kind goal, refused
+_ANY_END = re.compile(r"\. (?:Met|Dropped): [0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def _split_end(text: str) -> tuple[str, GoalEnd | None]:
+    """A goal's text before its end sentence, and the end, the sentence right after its horizon;
+    refused when it is malformed or names both. Text with no end reads as a whole"""
+    found = _ENDS_AT.search(text)
+    if found is None:
+        return text, None
+    return text[: found.end()], GoalEnd.parse(text[found.end() :])
+
+
+@dataclass(frozen=True, slots=True)
+class GoalForm:
+    """A goal of kind goal: `<outcome>. Check: <check>. By: <horizon>`, read by splitting at the
+    first `. Check: ` and the last `. By: `, so the outcome and the check may hold a period; it may
+    end with one more sentence, `. Met: <date>` or `. Dropped: <date>: <reason>` (spec 106)"""
+
+    outcome: str
+    check: str
+    by: Horizon
+    end: GoalEnd | None = None
+
+    def __post_init__(self) -> None:
+        written = f"{self.outcome}{_CHECK}{self.check}{_BY}{self.by}"
+        if _kind(written) is not GoalKind.GOAL or _goal_parts(written) != (self.outcome, self.check, self.by.text):
+            raise ReleaseError(f"`{written}` doesn't read back as this goal; a goal is {GoalKind.GOAL.form}")
+        if _ENDS_AT.search(written) is not None:
+            raise ReleaseError(f"`{written}` holds an end before its own; a goal ends {_END_FORM}")
+
+    @property
+    def kind(self) -> GoalKind:
+        return GoalKind.GOAL
+
+    def __str__(self) -> str:
+        return f"{self.outcome}{_CHECK}{self.check}{_BY}{self.by}{'' if self.end is None else self.end}"
+
+
+@dataclass(frozen=True, slots=True)
+class MeasureForm:
+    """A goal of kind measure: `Held: <statement>. Threshold: <threshold>. Source: <source>`,
+    read by splitting at the first `. Threshold: ` and the last `. Source: `"""
+
+    held: str
+    threshold: str
+    source: str
+
+    def __post_init__(self) -> None:
+        written = str(self)
+        if _kind(written) is not GoalKind.MEASURE or _measure_parts(written) != (
+            self.held,
+            self.threshold,
+            self.source,
+        ):
+            raise ReleaseError(f"`{written}` doesn't read back as this measure; a measure is {GoalKind.MEASURE.form}")
+
+    @property
+    def kind(self) -> GoalKind:
+        return GoalKind.MEASURE
+
+    def __str__(self) -> str:
+        return f"{_HELD}{self.held}{_THRESHOLD}{self.threshold}{_SOURCE}{self.source}"
+
+
+def read_goal(text: str) -> GoalForm | MeasureForm | None:
+    """A goal's text read for its kind (spec 105): its goal form, its measure form, or None for a
+    text with neither form's labels; refused (ReleaseError) naming what is wrong and the form it
+    takes, the rule `product check` gives after the goal's id"""
+    head, end = _split_end(text)
+    if end is None and _ANY_END.search(text) is not None and _kind(text) is not GoalKind.GOAL:
+        raise ReleaseError(f"only a goal of kind goal ends met or dropped; a goal is {GoalKind.GOAL.form}")
+    match _kind(head):
+        case GoalKind.GOAL:
+            outcome, check, horizon = _goal_parts(head)
+            try:
+                by = Horizon.parse(horizon)
+            except ReleaseError as exc:
+                raise ReleaseError(f"{exc}; a goal is {GoalKind.GOAL.form}") from None
+            return GoalForm(outcome, check, by, end)
+        case GoalKind.MEASURE:
+            return MeasureForm(*_measure_parts(text))
+        case None:
+            return None
+
+
+def _kind(text: str) -> GoalKind | None:
+    """The kind a goal's labels give it; refused when it holds both forms' labels"""
+    goal = _CHECK in text or _BY in text
+    measure = text.startswith(_HELD) or _THRESHOLD in text or _SOURCE in text
+    if goal and measure:
+        raise ReleaseError(
+            "the text holds both a goal's labels (`. Check: `, `. By: `) and a measure's (`Held: `, "
+            f"`. Threshold: `, `. Source: `); a goal is {GoalKind.GOAL.form}, a measure is {GoalKind.MEASURE.form}"
+        )
+    if text.startswith(_HELD):
+        return GoalKind.MEASURE
+    return GoalKind.GOAL if goal else None
+
+
+def _goal_parts(text: str) -> tuple[str, str, str]:
+    """The outcome, the check, and the horizon as written: split at the first `. Check: ` and
+    the last `. By: `, each non-empty"""
+    form = GoalKind.GOAL.form
+    check_at, by_at = text.find(_CHECK), text.rfind(_BY)
+    if check_at < 0:
+        raise ReleaseError(f"`. By: ` with no `. Check: ` before it; a goal is {form}")
+    if by_at < check_at:
+        raise ReleaseError(f"`. Check: ` with no `. By: ` after it; a goal is {form}")
+    parts = text[:check_at], text[check_at + len(_CHECK) : by_at], text[by_at + len(_BY) :]
+    for name, part in zip(("outcome", "check", "horizon"), parts, strict=True):
+        if not part.strip():
+            raise ReleaseError(f"its {name} is empty; a goal is {form}")
+    return parts
+
+
+def _measure_parts(text: str) -> tuple[str, str, str]:
+    """The statement, the threshold, and the source as written: after `Held: `, split at the
+    first `. Threshold: ` and the last `. Source: `, each non-empty"""
+    form = GoalKind.MEASURE.form
+    threshold_at, source_at = text.find(_THRESHOLD), text.rfind(_SOURCE)
+    if threshold_at < 0 or source_at < threshold_at:
+        raise ReleaseError(f"`Held: ` with no `. Threshold: ` and then `. Source: ` after it; a measure is {form}")
+    parts = (
+        text[len(_HELD) : threshold_at],
+        text[threshold_at + len(_THRESHOLD) : source_at],
+        text[source_at + len(_SOURCE) :],
+    )
+    for name, part in zip(("statement", "threshold", "source"), parts, strict=True):
+        if not part.strip():
+            raise ReleaseError(f"its {name} is empty; a measure is {form}")
+    return parts
+
+
+def _form_record(form: GoalForm | MeasureForm | None, today: dt.date) -> dict[str, Any]:
+    """The fields `product show --json` gives every goal (S-105-4), the other kinds' null, and
+    its `state` (`met`, `dropped`, or null) and `ended` (that date, or null, S-106-2)"""
+    keys = ("kind", "outcome", "check", "by", "past", "held", "threshold", "source", "state", "ended")
+    record: dict[str, Any] = dict.fromkeys(keys)
+    if form is not None:
+        record["kind"] = form.kind.value
+    match form:
+        case GoalForm():
+            record |= {
+                "outcome": form.outcome,
+                "check": form.check,
+                "by": form.by.record(),
+                "past": form.by.past(today),
+            }
+            if form.end is not None:
+                record |= {"state": form.end.state, "ended": form.end.on.isoformat()}
+        case MeasureForm():
+            record |= {"held": form.held, "threshold": form.threshold, "source": form.source}
+    return record
 
 
 class Prefix(StrEnum):
@@ -331,13 +619,23 @@ class Item:
     measure: Measure | None = None  # only a goal carries one (spec 027)
     serves: Serves | None = None  # only a component's goal carries one (spec 071)
 
-    def record(self) -> dict[str, Any]:
+    @property
+    def form(self) -> GoalForm | MeasureForm | None:
+        """A goal's text read for its kind (spec 105); None for a goal of neither kind and for
+        every other item, whose text is not read for one. Refused (ReleaseError) for a goal
+        `product check` refuses, which a direction that was read never holds"""
+        return read_goal(self.text) if self.id.prefix is Prefix.GOAL else None
+
+    def record(self, *, today: dt.date) -> dict[str, Any]:
         """A goal's record has a `measure` key, null without one, and a `serves` list, empty
-        without one; other items have neither"""
+        without one; other items have neither. A goal's record also has its kind's fields
+        (spec 105), those of the other kinds null; `past` reads its date horizon against
+        `today`, the date in UTC"""
         record: dict[str, Any] = {"id": str(self.id), "text": self.text}
         if self.id.prefix is Prefix.GOAL:
             record["measure"] = None if self.measure is None else self.measure.record()
             record["serves"] = [] if self.serves is None else self.serves.ids()
+            record |= _form_record(self.form, today)
         return record
 
     def lines(self) -> str:
@@ -390,19 +688,20 @@ class Direction:
     def all_items(self) -> tuple[Item, ...]:
         return self.users + self.goals + self.non_goals + self.quality
 
-    def record(self, sections: Sequence[Section] = ()) -> dict[str, Any]:
-        """The JSON shape of spec 024: the whole direction, or only the sections given"""
+    def record(self, sections: Sequence[Section] = (), *, today: dt.date) -> dict[str, Any]:
+        """The JSON shape of spec 024: the whole direction, or only the sections given; a goal's
+        `past` reads against `today`, the date in UTC (spec 105)"""
         if not sections:
-            return {"name": self.name} | self._record(Section)
-        return self._record(sections)
+            return {"name": self.name} | self._record(Section, today)
+        return self._record(sections, today)
 
-    def _record(self, sections: Iterable[Section]) -> dict[str, Any]:
+    def _record(self, sections: Iterable[Section], today: dt.date) -> dict[str, Any]:
         record: dict[str, Any] = {}
         for section in _ordered(sections):
             if section is Section.MISSION:
                 record[section.key] = self.mission
             else:
-                record[section.key] = [item.record() for item in self.items(section)]
+                record[section.key] = [item.record(today=today) for item in self.items(section)]
         return record
 
     def render(self, sections: Sequence[Section] = ()) -> str:
@@ -527,6 +826,26 @@ class _WorkTree:
         except UnicodeDecodeError as exc:
             raise ReleaseError(f"{path} is not UTF-8 text: {exc}") from None
         return _split(text)
+
+
+@dataclass(frozen=True, slots=True)
+class _Pending:
+    """The working tree with one file's edit applied but not yet written: what `check` would
+    read once it is, so an edit that breaks the grammar is refused before a byte is written"""
+
+    root: Path
+    path: Path  # relative to the repo, as the parser names it
+    text: str
+    ref: None = None
+
+    def is_file(self, relative: Path) -> bool:
+        return _WorkTree(self.root).is_file(relative)
+
+    def contained(self, relative: Path, under: Path) -> bool:
+        return _WorkTree(self.root).contained(relative, under)
+
+    def lines(self, relative: Path) -> list[Line]:
+        return _split(self.text) if relative == self.path else _WorkTree(self.root).lines(relative)
 
 
 _SYMLINK = "120000"  # the git mode of a symbolic link, whose blob is the link's target
@@ -673,11 +992,12 @@ class Inherited:
         goals, its non-goals with non-goals, both when none is asked"""
         return tuple(s for s in _INHERITED if not sections or s in sections)
 
-    def record(self, sections: Sequence[Section]) -> dict[str, Any]:
-        """The `product` key of `product show --json` (S-071-5)"""
+    def record(self, sections: Sequence[Section], *, today: dt.date) -> dict[str, Any]:
+        """The `product` key of `product show --json` (S-071-5), its goals read for their kind as
+        this repo's are (spec 105)"""
         record: dict[str, Any] = {"home": self.home, "name": self.direction.name}
         for section in self.wanted(sections):
-            record[section.key] = [item.record() for item in self.direction.items(section)]
+            record[section.key] = [item.record(today=today) for item in self.direction.items(section)]
         return record
 
     def render(self, sections: Sequence[Section]) -> str:
@@ -970,6 +1290,13 @@ class _Parser:
                 self.fail(body.path, number, f"{item.id} again; it is already on {first}")
                 continue
             self.seen[item.id] = f"{body.path}:{number}"
+            try:
+                if prefix is Prefix.GOAL:  # S-105-2: a goal's text read for its kind, refused when malformed
+                    read_goal(item.text)
+            except ReleaseError as exc:
+                self.fail(body.path, number, f"{item.id}: {exc}")
+                broken = True
+                continue
             items.append(item)
             previous = _Previous.ITEM
         if section.required and not items and not broken:
@@ -1000,6 +1327,15 @@ class _Parser:
             where = "after a blank line" if previous is _Previous.BLANK else "before any goal"
             self.fail(body.path, number, f"a measure line sits right under its goal's item line; this one is {where}")
             return _Previous.BROKEN
+        goal = items[-1]
+        if isinstance(goal.form, GoalForm):
+            self.fail(
+                body.path,
+                number,
+                f"{goal.id} is a goal, which ends on its check, so it carries no measure line; a metric held for "
+                f"good is a measure, {GoalKind.MEASURE.form}: rewrite {goal.id} as one, or delete the line",
+            )
+            return _Previous.MEASURED
         written = _MEASURE_LINE.match(line)
         if written is None:
             self.fail(
@@ -1130,19 +1466,100 @@ def add(root: Path, section: Section, text: LineText) -> Edited:
         index = document.insert(filled[-1][0], [line])  # right after the last item
     else:
         index = document.insert(document.section_start(body.heading - 1), [line], pad=True)
-    document.write()
+    _write_checked(root, body.path, document)  # S-105-8: a malformed goal's text is refused
     return Edited(body.path, index + 1, line)
 
 
 def edit(root: Path, id: ItemId, text: LineText) -> Edited:
     """Rewrite one item's text; its id stays"""
     _, bodies = _editable(root)
+    return _rewrite(root, bodies, id, str(text))
+
+
+def goal(root: Path, id: ItemId, checked: LineText, by: Horizon) -> Edited:
+    """Rewrite a goal into the goal form, `<outcome>. Check: <check>. By: <horizon>` (S-105-6),
+    keeping its outcome: the text before its `. Check: `, or the whole text of a goal of no kind.
+    Refused for a measure, rewritten only with `product edit`, and for a goal with a measure
+    line, which a goal of kind goal never carries"""
+    item, bodies = _goal_item(root, id)
+    match item.form:
+        case MeasureForm():
+            raise ReleaseError(
+                f"{id} is a measure, {GoalKind.MEASURE.form}; turn it into a goal by rewriting its whole text with "
+                f'`{cli_command()} product edit {id} "<outcome>. Check: <check>. By: <horizon>"`; nothing was written'
+            )
+        case GoalForm(end=GoalEnd() as ended):
+            raise ReleaseError(
+                f"{id} is {ended.state} on {ended.on.isoformat()}, the maintainer's record (spec 106); an ended goal "
+                f"is rewritten only with `{cli_command()} product edit`; nothing was written"
+            )
+        case GoalForm(outcome=outcome):
+            pass
+        case None:
+            outcome = item.text
+    if item.measure is not None:
+        raise ReleaseError(
+            f"{id} carries a measure line, `{item.measure.text}`, and a goal ends on its check, so it carries none; "
+            f"remove the line with `{cli_command()} product measure {id} --clear`, or keep it and write {id} as a "
+            f"measure with `{cli_command()} product held {id} --threshold <threshold> --source <source>`; "
+            "nothing was written"
+        )
+    return _rewrite(root, bodies, id, str(GoalForm(outcome, str(checked), by)))
+
+
+def held(root: Path, id: ItemId, threshold: LineText, source: LineText) -> Edited:
+    """Rewrite a goal into the measure form, `Held: <statement>. Threshold: <threshold>. Source:
+    <source>` (S-105-7), keeping its statement: the text between `Held: ` and its `. Threshold: `,
+    or the whole text of a goal of no kind, and its measure line. Refused for a goal of kind
+    goal, rewritten only with `product edit`"""
+    item, bodies = _goal_item(root, id)
+    match item.form:
+        case GoalForm():
+            raise ReleaseError(
+                f"{id} is a goal, {GoalKind.GOAL.form}; turn it into a measure by rewriting its whole text with "
+                f'`{cli_command()} product edit {id} "Held: <statement>. Threshold: <threshold>. Source: <source>"`; '
+                "nothing was written"
+            )
+        case MeasureForm(held=statement):
+            pass
+        case None:
+            statement = item.text
+    return _rewrite(root, bodies, id, str(MeasureForm(statement, str(threshold), str(source))))
+
+
+def _goal_item(root: Path, id: ItemId) -> tuple[Item, dict[Section, _Body]]:
+    """The goal `id` of a direction `check` passes, and each section's lines; refused for an id
+    that is not a goal's or that the direction doesn't hold"""
+    if id.prefix is not Prefix.GOAL:
+        raise ReleaseError(f"only a goal is written in a goal's or a measure's form; {id} is not a G-n id")
+    direction, bodies = _editable(root)
+    _located(bodies, id)  # an unknown id is refused naming `product ids`
+    return next(item for item in direction.goals if item.id == id), bodies
+
+
+def _rewrite(root: Path, bodies: dict[Section, _Body], id: ItemId, text: str) -> Edited:
+    """Rewrite one item's line, in the file its section lives in; the lines under it stay"""
     body, number = _located(bodies, id)
-    line = f"- {Item(id, str(text))}"
+    line = f"- {Item(id, text)}"
     document = Document.read(root / body.path)
     document.replace(number - 1, line)
-    document.write()
+    _write_checked(root, body.path, document)
     return Edited(body.path, number, line)
+
+
+def _write_checked(root: Path, path: Path, document: Document) -> None:
+    """Write the edited file only when the direction it leaves passes `check`; else refuse
+    (exit 2) with the lines `check` would give, writing nothing (S-105-8)"""
+    parser = _Parser(_Pending(root, path, document.text()))
+    parser.direction()
+    parser.place(root)
+    if parser.problems:
+        listed = "\n".join(f"  {p}" for p in parser.problems)
+        raise ReleaseError(
+            f"the edit would leave {DIRECTION} failing `{cli_command()} product check`, so nothing was written:\n"
+            f"{listed}"
+        )
+    document.write()
 
 
 def retire(root: Path, id: ItemId) -> Edited:
@@ -1169,7 +1586,9 @@ def retire(root: Path, id: ItemId) -> Edited:
 
 def measure(root: Path, id: ItemId, written: Measure | None) -> Edited | None:
     """Write a goal's measure line right under its item line, replacing the one it has, or
-    remove it when `written` is None (spec 027). None when there was nothing to remove"""
+    remove it when `written` is None (spec 027). None when there was nothing to remove. Refused,
+    writing nothing, when the direction it would leave fails `check`, as a measure line under a
+    goal of kind goal does (S-105-8)"""
     if id.prefix is not Prefix.GOAL:
         raise ReleaseError(f"only a goal carries a measure; {id} is not a G-n id")
     direction, bodies = _editable(root)
@@ -1181,14 +1600,14 @@ def measure(root: Path, id: ItemId, written: Measure | None) -> Edited | None:
             return None
         removed = document.content(number)
         document.delete(number)
-        document.write()
+        _write_checked(root, body.path, document)
         return Edited(body.path, number + 1, removed)
     line = str(written)
     if had:
         document.replace(number, line)  # the measure line, right under the item line
     else:
         document.insert(number, [line])
-    document.write()
+    _write_checked(root, body.path, document)
     return Edited(body.path, number + 1, line)
 
 
@@ -1220,6 +1639,24 @@ def serves(root: Path, id: ItemId, written: Serves | None) -> Edited | None:
         document.insert(index, [line])
     document.write()
     return Edited(body.path, index + 1, line)
+
+
+def end(root: Path, id: ItemId, ended: GoalEnd) -> Edited:
+    """S-106-2: end a goal of kind goal, met or dropped, by appending its sentence to its text;
+    refused for a measure, a goal of kind none, and a goal that already ended. The id stays"""
+    if id.prefix is not Prefix.GOAL:
+        raise ReleaseError(f"only a goal ends met or dropped; {id} is not a G-n id")
+    direction, bodies = _editable(root)
+    goal = next((item for item in direction.goals if item.id == id), None)
+    if goal is None:
+        raise ReleaseError(f"no {id} in {DIRECTION}; `{cli_command()} product ids` lists its ids")
+    form = goal.form
+    if not isinstance(form, GoalForm):
+        kind = "a standing measure" if isinstance(form, MeasureForm) else "a goal of kind none"
+        raise ReleaseError(f"{id} is {kind}; only a goal of kind goal, {GoalKind.GOAL.form}, ends met or dropped")
+    if form.end is not None:
+        raise ReleaseError(f"{id} is already {form.end.state} on {form.end.on.isoformat()}; nothing was written")
+    return _rewrite(root, bodies, id, str(replace(form, end=ended)))
 
 
 def _editable(root: Path) -> tuple[Direction, dict[Section, _Body]]:

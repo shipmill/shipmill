@@ -242,7 +242,7 @@ def test_status_is_required_and_a_built_spec_is_verified(tmp_path: Path) -> None
     )
     out = specs(root, "check").stdout
     assert "001-built.md" not in out
-    assert "002-odd.md:3: status must be one of draft, approved, built, got 'done'" in out
+    assert "002-odd.md:3: status must be one of draft, approved, built, stopped, got 'done'" in out
     assert "003-none.md:1: no status line" in out
     assert "004-unverified.md:1: built, but lists no build issues" in out
     assert "004-unverified.md:1: built, but Verification doesn't name S-004-2" in out
@@ -627,8 +627,11 @@ def test_s024_6_goals_moved_to_docs_product_are_read_from_their_file(tmp_path: P
 
 def test_s024_6_reads_the_same_goals_as_shipmill_product(tmp_path: Path) -> None:
     ours = (ROOT / "docs" / "product.md").read_text()
-    goals = [str(item.id) for item in product.read(ROOT).goals]
-    files = {f"{k:03d}-g.md": serving(spec(f"{k:03d}"), g) for k, g in enumerate(goals, 1)}
+    listed = product.read(ROOT).goals
+    goals = [str(item.id) for item in listed]
+    # an approved spec serves only a goal still open (S-106-3), so a met or dropped one gets none
+    open_goals = [str(i.id) for i in listed if not (isinstance(i.form, product.GoalForm) and i.form.end is not None)]
+    files = {f"{k:03d}-g.md": serving(spec(f"{k:03d}"), g) for k, g in enumerate(open_goals, 1)}
     root = direction(repo(tmp_path, **files), ours)
     assert specs(root, "check").stdout == ""
     beyond = max(int(g.split("-")[1]) for g in goals) + 1

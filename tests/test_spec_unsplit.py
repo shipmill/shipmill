@@ -192,8 +192,14 @@ def tier_6(
         "FAKE_PULLS": json.dumps(by_sha),
     }
     cmd = [sys.executable, str(WATCH), "o/r", "--repo-dir", str(work), "--json", "--tier", "6"]
+    # a current directory without docs/product.md: triage_state.py's spec 111 reads stay off
     done = subprocess.run(
-        [*cmd, "--known", str(tmp_path / "known.json")], capture_output=True, text=True, env=env, check=False
+        [*cmd, "--known", str(tmp_path / "known.json")],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+        cwd=tmp_path,
     )
     assert done.returncode in (0, 1), done.stderr
     rows = [json.loads(r) for r in done.stdout.splitlines()]
@@ -300,8 +306,14 @@ def test_s053_12_triage_state_prints_the_specs_an_open_issue_links(tmp_path: Pat
         "FAKE_FIRST": str(tmp_path / "first.json"),
         "FAKE_PULLS": "{}",
     }
+    # a checkout without docs/product.md: spec 111's reads stay off
     done = subprocess.run(
-        [sys.executable, str(TRIAGE), "o/r", "--json"], capture_output=True, text=True, env=env, check=False
+        [sys.executable, str(TRIAGE), "o/r", "--json"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+        cwd=tmp_path,
     )
     assert done.returncode in (0, 1), done.stderr
     lines = {json.loads(r)["number"]: json.loads(r) for r in done.stdout.splitlines()}

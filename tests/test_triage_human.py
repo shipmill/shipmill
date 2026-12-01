@@ -287,7 +287,8 @@ def run_script(tmp_path: Path, first: dict[str, Any], *flags: str) -> subprocess
     data.write_text(json.dumps({"first": first, "comments": comments}), encoding="utf-8")
     env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
     cmd = [sys.executable, str(SCRIPT), "o/r", "--json", "--bot-login", BOT, *flags]
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
+    # a checkout without docs/product.md: spec 111's reads stay off
+    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
 
 
 @pytest.mark.parametrize(

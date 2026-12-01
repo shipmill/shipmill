@@ -448,8 +448,12 @@ and shared by every worktree:
   mode `0700`, rewritten before each launch. They run the gate's own shipmill (`python -m
   shipmill app-token`) with the App's id, key path, repo, and checkout as arguments, and
   hold no token
-- `sessions/<uuid>.log`, in headless mode: each session's output, appended; the gate never
-  deletes one
+- `sessions/<uuid>.log`, in headless mode: each session's output, appended; a tick deletes
+  one not written for 30 days, save the logs of the sessions `gate.json` and `handed.json`
+  name (D-122, spec 113)
+- `ticks.jsonl`: one line per real tick, `tick.json`'s record with its end, the session it
+  launched, and its findings; `sessions.jsonl`: one line per ended session, its end, duration,
+  `subtype`, and cost; both keep 30 days and `shipmill history` reads them (spec 113)
 - `needs-decision.json`, in headless mode: one entry per item waiting on a decision,
   `{"<n>": {"since": ..., "notified": ...}}`, with `waiting.json`'s rules: an entry is
   dropped once its item no longer waits, and `notified` stays `null` with `app_id` set or

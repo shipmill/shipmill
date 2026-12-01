@@ -86,6 +86,7 @@ with open(os.environ["FAKE_GH_CALLS"], "a") as calls:
     calls.write(json.dumps({{"args": args, "GH_REPO": os.environ.get("GH_REPO")}}) + "\\n")
 files = re.compile(r"repos/(.+)/pulls/([0-9]+)/files[?]per_page=100")
 reviews = re.compile(r"repos/[^/]+/[^/]+/pulls/([0-9]+)/reviews[?]per_page=100")
+compare = re.compile(r"repos/[^/]+/[^/]+/compare/([^/]+)")  # <base tip>...<head> (#1944)
 base = fake["base"]
 if args[:2] == ["pr", "view"]:
     print(json.dumps(fake[args[2]]))
@@ -110,6 +111,9 @@ elif args[:2] == ["issue", "list"]:  # the open incidents, by the label read fro
 elif args[0] == "api" and any(re.fullmatch(r"repos/.+/deployments", a) for a in args):  # newest first (#1481)
     environment = [a for a in args if a.startswith("environment=")][0].partition("=")[2]
     print(json.dumps(fake["deployments"].get(environment, [])[:1]))
+elif args[0] == "api" and any(compare.fullmatch(a) for a in args):  # the tip's commits the head lacks (#1944)
+    basehead = [compare.fullmatch(a) for a in args if compare.fullmatch(a)][0].group(1)
+    print(json.dumps(fake.get("behind", {{}}).get(basehead, 0)))  # as gh --jq .behind_by prints it
 elif args[:2] == ["pr", "diff"]:
     sys.exit("HTTP 406: Sorry, the diff exceeded the maximum number of files (300)")
 elif args[0] == "api" and any(reviews.fullmatch(a) for a in args):  # the review records (spec 055)
@@ -290,6 +294,7 @@ def run_gate(
     holds: tuple[int, ...] = (),
     deployments: dict[str, list[dict[str, Any]]] | None = None,
     incidents: dict[str, list[dict[str, Any]]] | None = None,
+    behind: dict[str, Any] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """The gate with --checkout work, or, for None, run in a folder outside any checkout; issues
     are what GitHub's GraphQL answers for the repo demo/app's numbers; base, the base branch head's
@@ -316,6 +321,9 @@ def run_gate(
         "holds": list(holds),
         "deployments": deployments or {},
         "incidents": incidents or {},
+        # GitHub's compare of the base's tip with a head, by `<tip>...<head>`: the tip's commits the
+        # head lacks (default 0: every head contains the tip, #1944)
+        "behind": behind or {},
     }
     data.write_text(json.dumps(fake), encoding="utf-8")
     env = {
@@ -587,6 +595,24 @@ def test_a_pending_checks_line_says_queued_or_running_since_its_start(tmp_path: 
         "  pending: lint (queued)",
         "  pending: ci/legacy (pending)",
     ]
+
+
+# #1776: a PR whose head ran no checks says so, so PENDING doesn't read as CI still running
+
+
+def test_1776_a_pr_with_no_checks_says_none_ran_on_its_head(tmp_path: Path) -> None:
+    proc = run_gate(tmp_path, None, {7: with_rollup()})
+    assert proc.returncode == gate.PENDING == 3, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines() == [
+        f"#7 PENDING state=OPEN mergeable=MERGEABLE base=main head={HEAD_SHA} checks=0 green=0 pending=0 failed=0",
+        f"  no checks: none ran on {HEAD_SHA[:7]}; a repository that runs no CI on pull requests stays PENDING",
+    ]
+
+
+def test_1776_a_pending_check_prints_no_no_checks_line(tmp_path: Path) -> None:
+    proc = run_gate(tmp_path, None, {7: with_rollup(downstream("IN_PROGRESS", None, "test"))})
+    assert proc.returncode == gate.PENDING, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[1:] == ["  pending: test (running)"]
 
 
 def test_s032_14_neutral_and_success_downstream_checks_are_green(tmp_path: Path) -> None:
@@ -1265,6 +1291,7 @@ BASE_READS = ["status", "check-runs"]  # the base head's checks, one read per en
 THREAD_READ = ["thread"]  # an open PR's thread and its issues', one read for the veto and the answer (#1309)
 CLOSERS_READ = ["graphql"]  # the issues PLAN's Fixes #7 names, read for a ## Check (D-76)
 REVIEWS_READ = ["reviews"]  # an agent's code PR's review records, read once it reads READY otherwise (spec 055)
+COMPARE_READ = ["compare"]  # an otherwise READY head against its base's tip, read last (#1944)
 
 
 def test_630_a_pr_of_more_than_300_files_is_read_through_the_files_api(tmp_path: Path, directed: Path) -> None:
@@ -1292,7 +1319,7 @@ def test_630_r_names_the_repo_the_files_api_reads(tmp_path: Path, directed: Path
 def test_630_a_pr_gh_pr_view_lists_whole_reads_no_more(tmp_path: Path, directed: Path) -> None:
     proc = run_gate(tmp_path, directed, {7: pr(files=tuple(f"src/m{i}.py" for i in range(100)))}, "--bot-login", BOT)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *REVIEWS_READ]
+    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *REVIEWS_READ, *COMPARE_READ]
 
 
 def test_630_a_list_short_of_changed_files_stops_the_gate(tmp_path: Path, directed: Path) -> None:
@@ -1371,6 +1398,9 @@ def calls_of(tmp_path: Path) -> list[str]:
     kinds = []
     for call in gh_calls(tmp_path):
         args = call["args"]
+        if any(a.startswith("repos/") and "/compare/" in a for a in args):  # the base's tip and the head (#1944)
+            kinds.append("compare")
+            continue
         if any(a.startswith("repos/") and a.endswith("/deployments") for a in args):
             kinds.append("deployments")
             continue
@@ -1487,6 +1517,7 @@ def test_s053_10_a_spec_pr_naming_an_open_issue_is_not_refused(tmp_path: Path, d
         "graphql",
         *THREAD_READ,
         *BASE_READS,
+        *COMPARE_READ,
     ]  # one read for every line's issue
 
 
@@ -1494,8 +1525,8 @@ def test_s053_10_r_names_the_repo_the_issues_are_read_from(tmp_path: Path, direc
     git(directed, "remote", "set-url", "origin", "git@github.com:demo/app.git")
     proc = run_gate(tmp_path, directed, {7: spec_pr()}, "--bot-login", BOT, "-R", "github.com/demo/app", issues=ISSUES)
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
-    [_, files, graphql, threads, status, runs] = gh_calls(tmp_path)
-    for call in (files, graphql, threads, status, runs):
+    [_, files, graphql, threads, status, runs, compared] = gh_calls(tmp_path)
+    for call in (files, graphql, threads, status, runs, compared):
         assert call["args"][:3] == ["api", "--hostname", "github.com"]
         assert call["GH_REPO"] == "github.com/demo/app"
     assert graphql["args"][3:8] == ["graphql", "-F", "owner={owner}", "-F", "repo={repo}"]
@@ -1511,14 +1542,15 @@ def test_s053_10_r_names_the_repo_the_issues_are_read_from(tmp_path: Path, direc
 def test_s053_10_a_pr_that_only_edits_a_spec_is_not_checked(tmp_path: Path, directed: Path, kw: Any) -> None:
     proc = run_gate(tmp_path, directed, {7: spec_pr(body=PLAN, **kw)}, "--bot-login", BOT, issues=ISSUES)
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
-    assert calls_of(tmp_path) == ["pr view", "files", *CLOSERS_READ, *THREAD_READ, *BASE_READS]  # no spec issue to read
+    # no spec issue to read
+    assert calls_of(tmp_path) == ["pr view", "files", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *COMPARE_READ]
 
 
 def test_s053_10_a_pr_adding_no_spec_path_reads_nothing_more(tmp_path: Path, directed: Path) -> None:
     files = ("docs/specs/TEMPLATE.md", "docs/specs/README.md", "docs/specs/54-short.md", "src/app.py")
     proc = run_gate(tmp_path, directed, {7: spec_pr(body=PLAN, files=files)}, "--bot-login", BOT, issues=ISSUES)
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
-    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *REVIEWS_READ]
+    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *REVIEWS_READ, *COMPARE_READ]
 
 
 def test_s053_9_a_failing_issue_read_exits_1(tmp_path: Path, directed: Path) -> None:
@@ -1611,7 +1643,7 @@ def test_965_one_read_holds_every_issue_the_keywords_name(tmp_path: Path) -> Non
 def test_965_a_keyword_that_names_nothing_reads_nothing(tmp_path: Path, commits: tuple[str, ...], body: str) -> None:
     proc = run_gate(tmp_path, None, {7: part_of(commits, body=body)}, issues=CLOSING)
     assert (proc.returncode, proc.stdout, proc.stderr) == (0, MAIN_READY, "")
-    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *BASE_READS]
+    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *BASE_READS, *COMPARE_READ]
 
 
 def test_965_a_closed_issue_a_pull_request_or_no_issue_with_a_check_is_ready(tmp_path: Path) -> None:
@@ -3422,7 +3454,7 @@ def test_s055_15_a_renamed_files_old_path_is_a_file_it_touches(tmp_path: Path, o
     data = pr(files=("docs/guide.md",), renamed={"docs/guide.md": old})
     proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: []})
     assert proc.returncode == code, proc.stdout + proc.stderr
-    assert calls_of(tmp_path)[-2:] == (["files", "reviews"] if code else ["check-runs", "files"])
+    assert calls_of(tmp_path)[-2:] == (["files", "reviews"] if code else ["files", "compare"])
 
 
 @pytest.mark.parametrize(
@@ -4110,6 +4142,84 @@ def test_1330_an_unhandled_veto_in_a_cut_off_thread_reads_as_before(tmp_path: Pa
     assert (proc.returncode, proc.stdout) == (gate.BLOCKED, MAIN_BLOCKED + VETOED_LINE + "\n"), proc.stderr
 
 
+# #1943: an agent branch's name, <prefix>/<N>-<slug> (D-91's shape), names an issue whose allowed files hold
+# the PR whatever its body links, so dropping the body's `Part of #N` drops no files: hold (spec 085)
+BRANCH_HELD = MAIN_READY.replace("READY", "NEEDS_DECISION")
+
+
+def files_verdict(*files: str, when: str = at(9)) -> dict[str, Any]:
+    """The App's implement verdict on an issue, its `- Files:` line naming files in backticks"""
+    named = ", ".join(f"`{f}`" for f in files)
+    body = f"Triage: **implement**.\n\n- Files: {named}\n\n<!-- shipmill:agent -->\n"
+    return comment(body, when, login="shipmill-demo", association="NONE", bot=True)
+
+
+def branch_gate(
+    tmp_path: Path,
+    body: str,
+    branch: str,
+    issues: dict[int, dict[str, Any]],
+    files: tuple[str, ...] = ("src/a.py", LOG),
+    login: str = "app/shipmill-demo",
+) -> subprocess.CompletedProcess[str]:
+    """The gate on #7, a green PR changing files from the head branch branch, outside a checkout"""
+    data = pr(body=body, files=files, login=login)
+    threads = {7: {**thread(), "headRefName": branch}}  # the PR's thread, as its GraphQL read asks it
+    return run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, threads=threads, issues=issues)
+
+
+@pytest.mark.parametrize("branch", ["docs/12-record-the-decision", "fix/12-y"])
+def test_1943_a_body_dropping_its_link_keeps_the_branch_issues_allowance(tmp_path: Path, branch: str) -> None:
+    """#1720 rewrote its body without `Part of #1706` and read READY: the branch still names #12"""
+    proc = branch_gate(tmp_path, "Record the decision", branch, {12: thread(files_verdict("src/a.py"))})
+    line = f"  files: {LOG} is outside what #12 allows\n"
+    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, BRANCH_HELD + line), proc.stderr
+    (query,) = [a for c in gh_calls(tmp_path) for a in c["args"] if a.startswith("query=") and "pullRequest(" in a]
+    assert "pullRequest(number: 7) { headRefName " in query
+    assert calls_of(tmp_path).count("graphql") == 1  # the branch's issue, which the body doesn't name
+
+
+def test_1943_a_branch_and_a_body_naming_different_issues_check_both_allowances(tmp_path: Path) -> None:
+    issues = {12: thread(files_verdict("src/a.py")), 13: thread(files_verdict(LOG))}
+    assert branch_gate(tmp_path, "Part of #13", "fix/12-y", issues).stdout == MAIN_READY
+    ci = ".github/workflows/ci.yml"
+    proc = branch_gate(tmp_path, "Part of #13", "fix/12-y", issues, files=("src/a.py", LOG, ci))
+    line = f"  files: {ci} is outside what #12, #13 allow\n"
+    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, BRANCH_HELD + line), proc.stderr
+
+
+def test_1943_a_branch_naming_the_issue_the_body_links_reads_as_before(tmp_path: Path) -> None:
+    proc = branch_gate(tmp_path, "Part of #12", "fix/12-y", {12: thread(files_verdict("src/a.py"))})
+    line = f"  files: {LOG} is outside what #12 allows\n"
+    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, BRANCH_HELD + line), proc.stderr
+    assert "graphql" not in calls_of(tmp_path)  # the body's issue thread is read already
+
+
+@pytest.mark.parametrize(
+    ("branch", "issues"),
+    [
+        pytest.param("amy/record-the-decision", {12: thread(files_verdict("src/a.py"))}, id="no number"),
+        pytest.param("12-record-the-decision", {12: thread(files_verdict("src/a.py"))}, id="no prefix"),
+        pytest.param("fix/12", {12: thread(files_verdict("src/a.py"))}, id="no slug"),
+        pytest.param("fix/99-gone", {}, id="no such issue"),
+        pytest.param("fix/12-a-pr", {12: {"__typename": "PullRequest"}}, id="a pull request"),
+        pytest.param("fix/12-y", {12: thread(files_verdict("src/a.py", when=at(11)))}, id="a verdict after the PR"),
+    ],
+)
+def test_1943_a_branch_naming_no_issue_with_an_allowance_reads_as_before(
+    tmp_path: Path, branch: str, issues: dict[int, dict[str, Any]]
+) -> None:
+    proc = branch_gate(tmp_path, "Record the decision", branch, issues)
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+def test_1943_a_persons_pr_on_an_issue_branch_reads_as_before(tmp_path: Path) -> None:
+    proc = branch_gate(
+        tmp_path, "Record the decision", "fix/12-y", {12: thread(files_verdict("src/a.py"))}, login="amy"
+    )
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
 # #1482: a maintainer's veto relayed by a session through the App (D-103)
 RELAY_HEADER = "Decision by `@romamo`, relayed by Claude Code"
 RELAYED_VETO = relay(RELAY_HEADER, "own: veto keep the old workflow")
@@ -4182,3 +4292,146 @@ def test_1309_a_vetoed_pr_reads_blocked_over_a_decision_or_red_ci(tmp_path: Path
     assert proc.returncode == gate.BLOCKED, proc.stdout + proc.stderr
     assert proc.stdout.splitlines()[0].startswith("#7 BLOCKED ")
     assert VETOED_LINE in proc.stdout.splitlines()
+
+
+# #1944: a head that lacks its base branch's current tip doesn't land: two PRs green on stale bases
+# merged minutes apart and turned main red together, so a PR merely behind is rebased first
+
+
+COMPARE = f"repos/{{owner}}/{{repo}}/compare/{BASE_SHA}...{HEAD_SHA}"
+BEHIND_LINE = f"  behind: the head lacks origin/main at {BASE_SHA[:7]}"
+
+
+def compares(tmp_path: Path) -> list[list[str]]:
+    return [c["args"] for c in gh_calls(tmp_path) if any("/compare/" in a for a in c["args"])]
+
+
+@pytest.mark.parametrize("inside", [False, True])
+def test_1944_a_head_lacking_the_bases_tip_reads_blocked(tmp_path: Path, inside: bool) -> None:
+    work = checkout(tmp_path, {}) if inside else None
+    data = pr(body="Fixes #7", login="amy")
+    proc = run_gate(tmp_path, work, {7: data}, behind={f"{BASE_SHA}...{HEAD_SHA}": 2})
+    assert (proc.returncode, proc.stdout) == (gate.BLOCKED, MAIN_BLOCKED + BEHIND_LINE + "\n"), proc.stderr
+
+
+def test_1944_a_head_containing_the_bases_tip_stays_ready(tmp_path: Path) -> None:
+    proc = run_gate(tmp_path, None, {7: pr(body="Fixes #7", login="amy")})
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+    assert compares(tmp_path) == [["api", COMPARE, "--jq", ".behind_by"]]
+
+
+def test_1944_a_stacked_pr_is_read_against_the_branch_it_targets(tmp_path: Path) -> None:
+    """a stacked PR's base is its dependency's branch: its tip, not main's, is the one the head must hold"""
+    tip = "fea7012345678"
+    data = {**pr(body="Fixes #7", login="amy"), "baseRefName": "feature"}
+    proc = run_gate(tmp_path, None, {7: data}, base={"sha": tip}, behind={f"{tip}...{HEAD_SHA}": 1})
+    assert proc.returncode == gate.BLOCKED, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[1:] == [f"  behind: the head lacks origin/feature at {tip[:7]}"]
+    assert compares(tmp_path) == [["api", f"repos/{{owner}}/{{repo}}/compare/{tip}...{HEAD_SHA}", "--jq", ".behind_by"]]
+
+
+@pytest.mark.parametrize("answer", ["null", "-1", '"2"'])
+def test_1944_an_unreadable_compare_stops_the_gate(tmp_path: Path, answer: str) -> None:
+    """never READY on a compare it can't read: the gate stops, exit 2"""
+    proc = run_gate(
+        tmp_path, None, {7: pr(body="Fixes #7", login="amy")}, behind={f"{BASE_SHA}...{HEAD_SHA}": json.loads(answer)}
+    )
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert proc.stdout == ""
+    assert proc.stderr.startswith("pr_gate: GitHub's compare of main@ba5e012 with the head"), proc.stderr
+
+
+def test_1944_a_pr_held_otherwise_keeps_its_verdict_and_reads_no_compare(tmp_path: Path) -> None:
+    """behind only takes READY's place: a red PR reads FAILED, as before"""
+    data = pr(body="Fixes #7", login="amy")
+    data["statusCheckRollup"] = [{"name": "test", "status": "COMPLETED", "conclusion": "FAILURE"}]
+    proc = run_gate(tmp_path, None, {7: data}, behind={f"{BASE_SHA}...{HEAD_SHA}": 2})
+    assert proc.returncode == gate.FAILED, proc.stdout + proc.stderr
+    assert "behind:" not in proc.stdout and compares(tmp_path) == []
+
+
+# #1942: an issue the PR closes or is part of, holding an unanswered needs-decision question, holds the PR
+MAIN_HELD = MAIN_READY.replace("READY", "NEEDS_DECISION")
+WAITS_LINE = "  needs-decision: #12 waits on its question\n"
+
+
+def labelled(node: dict[str, Any], *names: str) -> dict[str, Any]:
+    """An issue's thread with its labels, as the issue threads' GraphQL read asks them (#1942)"""
+    return {**node, "labels": {"nodes": [{"name": name} for name in names]}}
+
+
+@pytest.mark.parametrize("body", ["Fixes #12", "Part of #12"])
+@pytest.mark.parametrize(
+    ("author", "association"),
+    [(APP_AUTHOR, "NONE"), ({"login": "eve", "__typename": "User"}, "NONE")],
+    ids=["the App's PR", "an outsider's PR"],
+)
+def test_1942_an_unanswered_question_on_a_named_issue_holds_the_pr(
+    tmp_path: Path, body: str, author: dict[str, Any], association: str
+) -> None:
+    """#1751 merged `Fixes #1734` minutes after #1734 asked: the question waits on the maintainer,
+    whoever opened the PR, and the issue's thread is the one the veto reads already"""
+    issue = labelled(thread(asked(at(9)), created=at(7)), "needs-decision")
+    data = pr(body=body, login="amy")
+    proc = run_gate(
+        tmp_path,
+        None,
+        {7: data},
+        "--bot-login",
+        BOT,
+        threads={7: thread(author=author, association=association)},
+        issues={12: issue},
+    )
+    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, MAIN_HELD + WAITS_LINE), proc.stderr
+    closing = ["graphql"] if body.startswith("Fixes") else []  # the closing keyword's own read (D-76)
+    assert [c for c in calls_of(tmp_path) if c in ("thread", "graphql")] == [*closing, "thread"]
+    (query,) = [a for c in gh_calls(tmp_path) for a in c["args"] if a.startswith("query=") and "pullRequest(" in a]
+    assert "... on Issue { createdAt comments(last: 100)" in query and "labels(first: 100) { nodes { name } }" in query
+
+
+@pytest.mark.parametrize(
+    "comments",
+    [
+        pytest.param((asked(at(9)), comment("2", at(10))), id="answered, another option too"),
+        pytest.param((asked(at(9)), relay(RELAY_HEADER, "1", at(10))), id="answered by a relay"),
+        pytest.param((comment(QUESTION, at(9), login="eve", association="CONTRIBUTOR"),), id="an outsider's question"),
+        pytest.param((), id="no question"),
+    ],
+)
+def test_1942_an_answered_or_untrusted_question_holds_nothing(
+    tmp_path: Path, comments: tuple[dict[str, Any], ...]
+) -> None:
+    issue = labelled(thread(*comments, created=at(7)), "needs-decision")
+    proc = veto_gate(tmp_path, issues={12: issue}, permissions={"romamo": "admin"})
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+def test_1942_the_label_off_holds_nothing(tmp_path: Path) -> None:
+    issue = labelled(thread(asked(at(9)), created=at(7)), "bug")
+    proc = veto_gate(tmp_path, issues={12: issue})
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+def test_1942_an_outsiders_reply_answers_nothing(tmp_path: Path) -> None:
+    issue = labelled(
+        thread(asked(at(9)), comment("1", at(10), login="eve", association="NONE"), created=at(7)), "needs-decision"
+    )
+    proc = veto_gate(tmp_path, issues={12: issue})
+    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, MAIN_HELD + WAITS_LINE), proc.stderr
+
+
+def test_1942_an_answer_on_the_pr_lifts_its_own_asks_but_not_the_issues_question(
+    tmp_path: Path, directed: Path
+) -> None:
+    """the PR's answered question covers its protected file; the issue's own question still waits"""
+    issue = labelled(thread(asked(at(9)), created=at(7)), "needs-decision")
+    data = headed(files=("src/land.py",), body=ISSUE_BODIES[1])
+    proc = protected(tmp_path, directed, data, thread(asked(), comment("1", at(12))), issues={12: issue})
+    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, MAIN_HELD + WAITS_LINE), proc.stderr
+
+
+def test_1942_a_cut_off_thread_with_no_question_in_reach_holds_the_pr(tmp_path: Path) -> None:
+    """the labelled issue's question may be older than its newest 100 comments: it fails closed"""
+    issue = labelled(thread(comment("a note", at(9)), created=at(7), whole=False), "needs-decision")
+    proc = veto_gate(tmp_path, issues={12: issue})
+    assert (proc.returncode, proc.stdout) == (gate.NEEDS_DECISION, MAIN_HELD + WAITS_LINE), proc.stderr

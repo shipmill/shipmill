@@ -67,6 +67,8 @@ from shipmill.version import Version
 # cli.run's "shipmill: <error>", uvx's "error: ...", or a traceback
 DECISION = re.compile(r"^[A-Z][A-Z_]*: ")
 FAILURE = re.compile(r"^(?:shipmill: |error: |Traceback )")
+# spec 113 (S-113-7): the UTC time `shipmill gate` starts each of its text lines with
+STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 ")
 UV_CAUSE = re.compile(r"^\s+Caused by: (.*)$")  # the chain uv prints under its `error:` line
 # #848: uv couldn't reach the index: its fetch failed on DNS or on the connection itself
 UV_OFFLINE = re.compile(r"^(?:dns error\b|client error \(Connect\)$)")
@@ -163,7 +165,46 @@ PLACED = {
     CHAIN_STALLED,  # spec 086: the stalled chains line says it, with its fix
     *(state for _, state in INTAKE_LINES),  # spec 074: their own lines, with their fix
     PLAN_OPEN,  # #1680: the goal plan line says it, each plan a reason that waits on you
+    # #1787: silent here, never on the goal plan line: such a plan waits on its open items with
+    # another parent, not on you, and `status --item` says so (#1724)
+    "PLAN_FILED",
+    # #1824: the App's held drafts, report-only: the drafts line lists each, and a question-held
+    # one is in NEEDS_DECISION too
+    "AGENT_DRAFT_HELD",
+    # #1824: in a watch_state.py --item read only, never in the full report status reads
+    "PLAN_HELD",
+    "GOAL_STATE",
+    "PLAN_STATE",
+    "PROJECT_STATE",
 }
+# #1824: watch_state.py's rows shown on the "other" line on purpose, in their own words with
+# their fix, since no other line of the summary says them; tests/test_status_placed.py fails
+# on a state the watch prints that is in neither this nor PLACED
+OTHER_ROWS = frozenset(
+    {
+        "PLANS",  # an action: a goal's plan needs a product-intake session
+        "AGENT_DRAFT",  # an action: a session marks the App's drafts ready and lands them
+        "BASE_RED",  # an action: the default branch reads red, with its repair or question
+        "DIRECTION_MISSING",  # an action: the direction's answer is the maintainer's (D-34)
+        "DIRECTION_PENDING",  # an action: a session asks for the direction or takes up its answer
+        "DIRECTION_DUE",  # an action: a session opens a due goal's Direction proposal (spec 110)
+        "GOALS",  # report-only: each goal's measure reading beside its state (spec 110)
+        "LAND_DUE",  # an action: the land window is open for a queued pull request
+        "UPSTREAM_DUE",  # an action: the coordinator routes, closes, or checks upstream reports
+        "UPSTREAM_ASKED",  # an action: an upstream report's question waits on the maintainer
+        "UPSTREAM_UNREADABLE",  # an action: the upstream reports weren't read
+        "VETOED",  # an action: a veto to take up, a pull request's on no other line
+        "PYPI_WAIT",  # report-only: names the reads this report lacks, with the publish fix
+        "DEPLOYMENTS_FORBIDDEN",  # report-only: environments not read, with the App's grant as fix
+        "DRIFT",  # report-only: a trend past its baseline, with the trends.py report as fix
+        "GATE_IDLE",  # report-only: an item the gate hands no session until it changes
+        "GATE_PAUSED",  # report-only: no session starts on the paused credential or host (S-089-13)
+        "GATE_RETRY",  # report-only: an item in the gate's backoff, its time and count (S-089-13)
+        "LAND_QUEUED",  # report-only: a pull request queued for the land window, and why it waits
+        "REQUESTER_REPORT",  # report-only: a requester's reply to a notice, a possible regression
+        "UPSTREAM_UNTRUSTED",  # report-only: an outsider's upstream report, an interactive review's
+    }
+)
 # the release rows the repo line names in place of "release ok" (S-009-17)
 RELEASE_PROBLEMS = ("BOT_FAILED", "BOT_STALLED", "BOT_PLAN_FAILED", "WORK_BRANCH_STALE", "NOT_PUBLISHED")
 
@@ -200,7 +241,12 @@ ISSUE_LINES = (
 )
 # read for recently closed issues, not open ones: a close to check, each state on its line
 # with what checking it takes (a person's item closed by hand: its ## Check, spec 017)
-CLOSED_LINES = (("suspect close", "SUSPECT_CLOSE", ""), ("verify close", "VERIFY_CLOSED", ": run its ## Check"))
+# spec 111: a closed won't fix whose non-goal the direction no longer lists, to triage again
+CLOSED_LINES = (
+    ("suspect close", "SUSPECT_CLOSE", ""),
+    ("verify close", "VERIFY_CLOSED", ": run its ## Check"),
+    ("recheck close", "DECLINE_RECHECK", ": its non-goal is gone"),
+)
 CLOSED_STATES = {state for _, state, _ in CLOSED_LINES}
 # spec 088: the verdicts triage_state.py names on a TRIAGED line, the bold words the skills'
 # triage comments start with (its TRIAGE_VERDICTS; tests/test_status_item.py keeps them equal)
@@ -493,7 +539,8 @@ def parse_job(
     code = re.search(r"^\tlast exit code = (.+)$", printed or "", re.MULTILINE)
     last, traceback = None, False
     causes: list[str] | None = None  # an `error:` line's `Caused by:` chain, as uv prints it
-    for line in (log or "").splitlines():
+    for stamped in (log or "").splitlines():
+        line = STAMP.sub("", stamped, count=1)  # spec 113: a gate line's time, which no reader matches on
         if DECISION.match(line) or FAILURE.match(line):
             last, traceback = line, line.startswith("Traceback ")
             causes = [line.removeprefix("error: ")] if line.startswith("error: ") else None
@@ -795,6 +842,22 @@ def _plist_path(repo: str, home: Path) -> Path:
     return home / "Library" / "LaunchAgents" / f"{label(repo)}.plist"
 
 
+def job_plist(repo: str, home: Path) -> Path:
+    """The gate's launchd job file for the repo, where `shipmill launchd` writes it"""
+    return _plist_path(repo, home)
+
+
+def launchctl_printed(repo: str, uid: int, run: StateRunner) -> str | None:
+    """`launchctl print` of the repo's gate job: its output, or None when the job isn't loaded"""
+    proc = run(["launchctl", "print", f"gui/{uid}/{label(repo)}"])
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def load_fix(uid: int, plist: Path) -> str:
+    """The command that loads an installed gate job"""
+    return f"launchctl bootstrap gui/{uid} {shlex.quote(str(plist))}"
+
+
 def _plist(path: Path) -> dict[str, object]:
     with path.open("rb") as handle:
         plist = plistlib.load(handle)
@@ -872,8 +935,7 @@ def read_gate(
             key = _job_key(plist)
             found_args = plist.get("ProgramArguments")
             job_args = [str(a) for a in found_args] if isinstance(found_args, list) else None
-            proc = run(["launchctl", "print", f"gui/{uid}/{label(repo)}"])
-            printed = proc.stdout if proc.returncode == 0 else None
+            printed = launchctl_printed(repo, uid, run)
             log_path = plist.get("StandardOutPath")
             log = Path(log_path) if isinstance(log_path, str) else None
             files = JobFiles(plist_path, log, uid)
@@ -1116,8 +1178,9 @@ TICK_WAITS = frozenset({Action.CLAUDE_AUTH.value, Action.GITHUB_AUTH.value, Acti
 
 def current_tick(record: TickRecord | None, job: Job) -> TickRecord | None:
     """S-048-12: tick.json when it is the tick behind the log's last decision or failure line,
-    else None. The log's lines carry no time, so the record is current when that line is its
-    own: `<action>: <reason>` for a decision, `shipmill: <reason>` for ERROR. A later tick that
+    else None. parse_job drops the UTC time a line starts with (spec 113), so the record is
+    current when that line is its own: `<action>: <reason>` for a decision, `shipmill: <reason>`
+    for ERROR. A later tick that
     wrote none (a shipmill before spec 048, or a crash, S-048-10) left another line, so the
     record is older than it and the log reads as spec 009 does. A reason with a newline in it
     (GitHub's answer body in GITHUB_AUTH's) is printed over several lines, the first of which is
@@ -1190,7 +1253,7 @@ def offline_shown(job: Job, now: dt.datetime) -> str:
 
 def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobProblem]:
     if not job.loaded:
-        load = f"launchctl bootstrap gui/{job.files.uid} {shlex.quote(str(job.files.plist))}"
+        load = load_fix(job.files.uid, job.files.plist)
         return [JobProblem(Verdict.STUCK, "the gate's launchd job is installed but not loaded", "not loaded", load)]
     found = []
     record = current_tick(gate.tick, job)

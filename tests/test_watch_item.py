@@ -16,7 +16,10 @@ from types import ModuleType
 import pytest
 
 from shipmill import item_status
-from shipmill.status import parse_rows
+from shipmill.status import Issue, Pull, parse_rows
+from shipmill.status_summary import Split, split
+from tests.test_status_item import NONE
+from tests.test_status_picture import facts
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -105,6 +108,8 @@ elif args[:2] == ["api", "graphql"] and "issues(" in joined:  # intake_state.py 
     print(json.dumps({"data": {"repository": {"hasDiscussionsEnabled": False, "issues": {**page, "nodes": []}}}}))
 elif args[:2] == ["api", "graphql"] and "folder:" in joined:  # the postmortems
     print(json.dumps({"data": {"repository": {"ref": {"oid": "c" * 40}, "folder": None}}}))
+elif args[:2] == ["api", "graphql"] and "search(" in joined:  # triage_state.py's declined requests (spec 111)
+    print(json.dumps({"data": {"search": {"nodes": []}}}))
 elif args[:2] == ["api", "graphql"]:  # chains.py: no item is readable, so the walk is one CHAIN_UNREADABLE row
     sys.stderr.write("gh: no chains here\\n")
     sys.exit(1)
@@ -114,6 +119,8 @@ elif args[:1] == ["api"] and "/commits/" in joined:  # base_red.py: a green defa
     print(json.dumps({"sha": "c" * 40, "statuses": [], "total_count": 0}) if "/status?" in joined else "")
 elif args[:1] == ["api"] and "/issues?" in joined:  # base_red.py's open items, the direction issues
     print("")
+elif args[:1] == ["api"] and re.fullmatch(r"repos/o/r/issues/\\d+", args[1]):  # #1831: an item's labels
+    print("[]")
 else:
     sys.stderr.write("unexpected gh call: " + joined + "\\n")
     sys.exit(1)
@@ -168,7 +175,10 @@ class Host:
         """One run as shipmill status makes it, and every gh call it made"""
         self.log.write_text("", encoding="utf-8")
         cmd = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(self.work), "--json", "--no-host"]
-        proc = subprocess.run([*cmd, *flags, "--bot-login", BOT], capture_output=True, text=True, env=self.env)
+        # in the checkout, which has no docs/product.md: triage_state.py's spec 111 reads stay off
+        proc = subprocess.run(
+            [*cmd, *flags, "--bot-login", BOT], capture_output=True, text=True, env=self.env, cwd=self.work
+        )
         calls = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
         return proc, calls
 
@@ -276,6 +286,66 @@ def test_1469_item_reads_no_pull_request_the_trusted_only_report_leaves_unread(w
     assert not any(c[:2] == ["pr", "list"] for c in item_calls)
 
 
+# #1855: the fixture's open issues and pull requests, which shipmill status --summary explains each of
+OPEN_ITEMS = (3, 4, 5, 6, 12, 20, 30, 40)
+
+
+def test_1855_open_items_prints_the_full_reports_rows_every_open_item_reads(host: Host, full: list[str]) -> None:
+    proc, _ = host.watch("--open-items")
+    assert proc.returncode in (0, 1), proc.stderr
+    shown = proc.stdout.splitlines()
+    assert shown and [line for line in full if line in shown] == shown  # the full report's, in its order
+    for number in OPEN_ITEMS:
+        assert [line for line in shown if read_by_status(line, number)] == [
+            line for line in full if read_by_status(line, number)
+        ], number
+
+
+def summary_split(lines: list[str], hold: bool) -> object:
+    """status --summary's split of the fixture's open items, from these rows, with or without
+    the hold, under which every item is the maintainer's"""
+    rows = [r for r in parse_rows("".join(f"{line}\n" for line in lines)) if hold or r.state != "HOLD"]
+    issues = [Issue(12, "NEW"), Issue(20, "NEEDS_DECISION"), Issue(30, "NEW"), Issue(40, "NEW")]
+    pulls = [Pull(n, n == 6, "CLEAN", "main") for n in (3, 4, 5, 6)]
+    return split(facts(*rows, issues=issues, pulls=pulls), lambda _: NONE, None)
+
+
+@pytest.mark.parametrize("hold", [True, False])
+def test_1855_the_summary_places_the_open_items_as_from_the_full_report(
+    host: Host, full: list[str], hold: bool
+) -> None:
+    proc, _ = host.watch("--open-items")
+    found = summary_split(proc.stdout.splitlines(), hold)
+    assert found == summary_split(full, hold)
+    assert isinstance(found, Split)
+    holders = {h for h, ns in (*found.issues.items(), *found.pulls.items()) if ns}
+    assert len(holders) == (1 if hold else 3), holders  # without the hold, the rows place them apart
+
+
+def test_1855_open_items_skips_the_reads_no_row_the_summary_reads_comes_from(host: Host) -> None:
+    _, full_calls = host.watch()
+    proc, open_calls = host.watch("--open-items")
+    assert proc.returncode in (0, 1) and proc.stdout, proc.stderr
+    shown = [" ".join(c) for c in open_calls]
+    skipped = (
+        "/deployments",
+        "Ready to",
+        "run list",
+        "--label opportunity --label planned",
+        "--state closed --label incident",
+    )
+    for read in skipped:
+        assert any(read in " ".join(c) for c in full_calls), read
+        assert not any(read in c for c in shown), read
+    assert len(open_calls) < len(full_calls)
+
+
+@pytest.mark.parametrize("flags", [["--item", "12"], ["--tier", "3"], ["--sweep"], ["--host", "sessions"]])
+def test_1855_open_items_goes_without_item_tier_sweep_and_host(flags: list[str]) -> None:
+    proc = subprocess.run([sys.executable, str(SCRIPT), "o/r", "--open-items", *flags], capture_output=True, text=True)
+    assert proc.returncode == 2 and "--open-items reads the full report's rows" in proc.stderr
+
+
 @pytest.mark.parametrize("flags", [["--tier", "3"], ["--sweep"], ["--host", "sessions"]])
 def test_1469_item_goes_without_tier_sweep_and_host(flags: list[str]) -> None:
     proc = subprocess.run([sys.executable, str(SCRIPT), "o/r", "--item", "12", *flags], capture_output=True, text=True)
@@ -292,3 +362,62 @@ def test_1469_the_item_rule_is_shipmill_status_own(ws: ModuleType) -> None:
     assert ws.OWN_NUMBER.pattern == item_status.OWN_NUMBER.pattern
     whole = {"HOLD", "NEEDS_DECISION", "PRS_OPEN", "PRS_PARKED"}  # what item_status reads whole
     assert whole == ws.ITEM_WHOLE
+
+
+@pytest.mark.parametrize(
+    ("item", "labels", "plans"),
+    [
+        ("G-3", None, True),  # a goal reads GOAL_STATE and the PLANS row naming it
+        (12, [], False),
+        (12, ["bug", "project", "held"], False),  # a project head reads PROJECT_STATE, from --projects
+        (12, ["goal-plan"], True),
+        (12, ["goal-proposal"], True),
+        (12, ["opportunity", "planned"], True),  # ACCEPTED_INTO or SPEC_DUE, which --plans decides
+    ],
+)
+def test_1831_an_item_read_reads_plans_and_goals_only_for_an_item_they_can_name(
+    ws: ModuleType, item: int | str, labels: list[str] | None, plans: bool
+) -> None:
+    asked: list[list[str]] = []
+
+    def read(cmd: list[str]) -> str:
+        asked.append(cmd)
+        return json.dumps(labels)
+
+    assert ws.item_plans("o/r", item, read) is plans
+    assert asked == ([] if labels is None else [["gh", "api", "repos/o/r/issues/12", "--jq", "[.labels[].name]"]])
+
+
+def test_1831_an_unreadable_label_list_stops_the_item_read(ws: ModuleType) -> None:
+    with pytest.raises(ws.Refused, match="o/r#12's labels"):
+        ws.item_plans("o/r", 12, lambda cmd: json.dumps({"labels": "bug"}))
+
+
+def test_1831_an_item_read_of_the_heads_alone_runs_intake_state_with_projects(ws: ModuleType, tmp_path: Path) -> None:
+    asked: list[list[str]] = []
+
+    def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
+        asked.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    ws.intake_run("o/r", tmp_path, True, "t", BOT, 3, execute, roles=["maintainer=amy"], projects_only=True)
+    want = [str(ws.INTAKE_STATE), "o/r", "--projects", "--json", "--tool", "t", "--bot-login", BOT]
+    assert asked[-1][1:] == [*want, "--role", "maintainer=amy"]  # no --wip: it goes with --plans
+    ws.intake_run("o/r", tmp_path, False, "t", BOT, 3, execute, projects_only=True)  # no direction: no flag
+    assert asked[-1][1:] == [str(ws.INTAKE_STATE), "o/r", "--json", "--bot-login", BOT]
+
+
+def test_1831_an_item_read_in_a_planned_checkout_reads_no_plan_goal_or_retro(tmp_path: Path) -> None:
+    """With docs/product.md, an item no plan or goal row can name runs intake_state.py with
+    --projects alone: --plans would read the goals through uvx, which fails here"""
+    host = Host(tmp_path)
+    (tmp_path / "fakes" / "uvx").write_text(f"#!{sys.executable}\nimport sys\nsys.exit('uvx was run')\n")
+    (tmp_path / "fakes" / "uvx").chmod(0o700)
+    (host.work / "docs").mkdir()
+    (host.work / "docs" / "product.md").write_text("# Direction\n", encoding="utf-8")
+    item, calls = host.watch("--item", "12")
+    assert item.returncode in (0, 1), item.stderr
+    assert ["api", "repos/o/r/issues/12", "--jq", "[.labels[].name]"] in calls
+    assert any(r["subject"] == "ISSUES NEW #12" for r in map(json.loads, item.stdout.splitlines()))
+    full, _ = host.watch()
+    assert full.returncode == 2 and "uvx was run" in full.stderr  # the full report reads the plans

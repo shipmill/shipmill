@@ -13,7 +13,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -86,14 +86,24 @@ TIERS: dict[int, tuple[str, ...]] = {
             "REVISIT",
         )
     ),
-    # spec 074: an accepted opportunity for the spec gate, then the requests handed to intake
-    7: ("DIRECTION_PENDING", "PLANS", "SPEC_DUE", "FEEDBACK_DUE"),
+    # spec 110: a goal due for a direction proposal, right after the plans; spec 074: an
+    # accepted opportunity for the spec gate, then the requests handed to intake
+    7: ("DIRECTION_PENDING", "PLANS", "DIRECTION_DUE", "SPEC_DUE", "FEEDBACK_DUE"),
 }
 UNPLACED = 6  # the tier of a kind no tier names
 READ = (1, 2, 3, 4, 6)  # the tiers a walk reads from GitHub; 5 and 7 come from the sweep
 # the timed sections; D-69 (#921) retired UNANNOUNCED, so a sweep.json row of it is never an item
 SWEPT = frozenset(
-    {"BOT_STALLED", "UPGRADE_PENDING", "UPSTREAM_DUE", "DIRECTION_PENDING", "PLANS", "SPEC_DUE", "FEEDBACK_DUE"}
+    {
+        "BOT_STALLED",
+        "UPGRADE_PENDING",
+        "UPSTREAM_DUE",
+        "DIRECTION_PENDING",
+        "PLANS",
+        "DIRECTION_DUE",  # spec 110
+        "SPEC_DUE",
+        "FEEDBACK_DUE",
+    }
 )
 DECISION_LABEL = "needs-decision"  # github-issue-triage's needs-decision.md
 WAITING_TIER = 4  # the tier whose read holds the items waiting on a decision
@@ -349,13 +359,36 @@ class End(enum.StrEnum):
 BACKOFF = (dt.timedelta(minutes=15), dt.timedelta(hours=1), dt.timedelta(hours=4))
 
 
+WAITED_REPO = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+"  # owner/name, safe inside a query
+WAITED = re.compile(rf"({WAITED_REPO})#([1-9]\d*)")  # a waited item as handed.json's waits names it
+
+
+@dataclass(frozen=True, slots=True)
+class Waited:
+    """The item a subject's newest waits-on marker names: its repo (owner/name) and number"""
+
+    repo: str
+    number: int
+
+    def __post_init__(self) -> None:
+        if re.fullmatch(WAITED_REPO, self.repo) is None or self.number < 1:
+            raise ValueError(f"a waited item is owner/name#N, got {self.repo!r}#{self.number!r}")
+
+    @property
+    def named(self) -> str:
+        return f"{self.repo}#{self.number}"
+
+
 @dataclass(frozen=True, slots=True)
 class Hand:
     """One hand in handed.json: the session it went to, and when; for a pull request subject
     the head it had then (spec 061); idle once a walk past retry_hours found nothing changed on
     its subject since; ended, how its session ended, None while it runs (spec 089); errors, the
     error ends in a row on its key, carried to the hand that replaces it, and until, when an
-    error end's backoff hands it again, in place of retry_hours (S-089-11)"""
+    error end's backoff hands it again, in place of retry_hours (S-089-11); waits, on an idle
+    hand alone, the item its subject's newest waits-on marker by the bot named when the walk
+    marked it idle (spec 092); wake, the hand of a subject handed once more because its idle
+    hand was due (S-092-5), which is never due again, idle or not (S-092-7)"""
 
     session: str
     at: dt.datetime
@@ -364,18 +397,35 @@ class Hand:
     ended: End | None = None
     errors: int = 0
     until: dt.datetime | None = None
+    waits: Waited | None = None
+    wake: bool = False
 
     def __post_init__(self) -> None:
         if isinstance(self.errors, bool) or not isinstance(self.errors, int) or self.errors < 0:
             raise ValueError(f"errors must be a count, got {self.errors!r}")
         if self.until is not None and (self.ended is not End.ERROR or self.errors < 1):
             raise ValueError("only a hand whose session ended error is held until a time")
+        if self.waits is not None and not self.idle:
+            raise ValueError("only an idle hand waits on an item")
+
+    def due(self, now: dt.datetime, idle_days: int, read: Mapping[Waited, WaitedItem]) -> bool:
+        """Spec 092 (S-092-6): an idle hand idle_days (not 0) or more old, save one whose waits
+        names an item not read as closed (open, or unread), which waits on that item instead,
+        whatever its age; one whose waits names a closed item is due as one without waits. A
+        hand with wake is never due: a subject is handed on time once per idle stretch (S-092-7)"""
+        if not self.idle or self.wake or idle_days == 0:
+            return False
+        if self.waits is not None and ((item := read.get(self.waits)) is None or not item.closed):
+            return False
+        return now - self.at >= dt.timedelta(days=idle_days)
 
     def record(self) -> dict[str, object]:
         found: dict[str, object] = {"session": self.session, "at": self.at.isoformat()}
         if self.head is not None:
             found |= {"head": self.head.sha, "rollup": self.head.rollup}
         found |= {"idle": True} if self.idle else {}
+        found |= {} if self.waits is None else {"waits": self.waits.named}
+        found |= {"wake": WAKE} if self.wake else {}
         found |= {} if self.ended is None else {"ended": self.ended.value}
         found |= {"errors": self.errors} if self.errors else {}
         return found | ({} if self.until is None else {"until": self.until.isoformat()})
@@ -393,11 +443,12 @@ class Hand:
         delay of BACKOFF after the death, or for retry_hours once the run is past it"""
         errors = self.errors + 1
         delay = BACKOFF[errors - 1] if errors <= len(BACKOFF) else retry
-        return replace(self, errors=errors, until=died + delay, idle=False)
+        return replace(self, errors=errors, until=died + delay, idle=False, waits=None)
 
 
 HAND_KEYS = frozenset({"session", "at"})
-HAND_EXTRA = frozenset({"idle", "ended", "errors", "until"})
+HAND_EXTRA = frozenset({"idle", "waits", "wake", "ended", "errors", "until"})
+WAKE = "idle"  # a hand's wake in handed.json: why the gate handed its subject on time (spec 092)
 PULL_KEYS = frozenset({"head", "rollup"})
 ENDS = ", ".join(e.value for e in End)
 # ends that drop their hand and count no attempt: the wait is the credential's pause (S-089-4), the
@@ -410,7 +461,8 @@ def hand_of(key: str, entry: object) -> Hand:
     while its session runs, loads with ended None (S-089-2)"""
     if not isinstance(entry, dict) or not HAND_KEYS <= set(entry) <= HAND_KEYS | PULL_KEYS | HAND_EXTRA:
         raise ValueError(
-            f"{key}: expected session and at, head and rollup or neither, and idle, ended, errors, until or not"
+            f"{key}: expected session and at, head and rollup or neither,"
+            " and idle, waits, wake, ended, errors, until or not"
         )
     if not isinstance(entry["session"], str) or not entry["session"]:
         raise ValueError(f"{key}: session must be a non-empty string")
@@ -427,6 +479,20 @@ def hand_of(key: str, entry: object) -> Hand:
         raise ValueError(f"{key}: idle must be true or false")
     if idle and SUBJECT_KEY.fullmatch(key) is None:
         raise ValueError(f"{key}: only a subject's hand is idle")
+    waits = None
+    if "waits" in entry:  # spec 092 (S-092-2)
+        named = entry["waits"]
+        found = WAITED.fullmatch(named) if isinstance(named, str) else None
+        if found is None:
+            raise ValueError(f"{key}: waits must be <owner/repo>#<N>, got {named!r}")
+        if not idle:
+            raise ValueError(f"{key}: only an idle hand has waits")
+        waits = Waited(found[1], int(found[2]))
+    wake = "wake" in entry  # spec 092 (S-092-5)
+    if wake and entry["wake"] != WAKE:
+        raise ValueError(f"{key}: wake must be {WAKE!r}, got {entry['wake']!r}")
+    if wake and SUBJECT_KEY.fullmatch(key) is None:
+        raise ValueError(f"{key}: only a subject's hand has wake")
     ended = None
     if "ended" in entry:
         if not isinstance(entry["ended"], str) or entry["ended"] not in End:
@@ -438,7 +504,7 @@ def hand_of(key: str, entry: object) -> Hand:
     until = moment(entry["until"], f"{key}.until") if "until" in entry else None
     if until is not None and (ended is not End.ERROR or errors < 1):
         raise ValueError(f"{key}: only a hand whose session ended error, with errors, has until")
-    return Hand(entry["session"], moment(entry["at"], f"{key}.at"), head, idle, ended, errors, until)
+    return Hand(entry["session"], moment(entry["at"], f"{key}.at"), head, idle, ended, errors, until, waits, wake)
 
 
 @dataclass(frozen=True, slots=True)
@@ -452,7 +518,11 @@ class Handed:
     the session handed it) and `at` (when, an ISO 8601 time with its offset); a pull request
     subject's also `head` (its head SHA) and `rollup` (its head's check rollup state, or null
     with no checks) from the change check; `"idle": true` once a walk past retry_hours found
-    its subject unchanged since `at` (absent otherwise); and `ended`, how its session ended (ok,
+    its subject unchanged since `at` (absent otherwise), with `waits`, `<owner/repo>#<N>`, when
+    its subject's newest waits-on marker by the bot named an item then (spec 092; absent
+    otherwise, and on every hand without idle); `"wake": "idle"` on a subject's hand when the
+    gate handed it because its idle hand was due after [agents] idle_days (spec 092; absent
+    otherwise, and kept when it turns idle); and `ended`, how its session ended (ok,
     limit, auth, error, github_limit, or disk), once a tick found the session gone
     (absent while it runs, spec 089, spec 095).
     It is a cache of the gate's own launches: deleted, every subject reads not taken and is
@@ -535,10 +605,18 @@ class Handed:
 
         return Handed({k: h for k, h in self.hands.items() if not asked(k, h)})
 
-    def handing(self, item: Finding, session: str, now: dt.datetime, pulls: Mapping[int, Pull] | None = None) -> Handed:
+    def handing(
+        self,
+        item: Finding,
+        session: str,
+        now: dt.datetime,
+        pulls: Mapping[int, Pull] | None = None,
+        woke: Collection[int] = (),
+    ) -> Handed:
         """A launch's hands: one per subject of the (cut) item, a pull request's with its head
         from the change check (S-061-1), else the item's fingerprint; each carries the run of
-        error ends of the hand it replaces (S-089-11)"""
+        error ends of the hand it replaces (S-089-11). A subject in woke, handed because its idle
+        hand was due, gets a hand with wake (S-092-5); every other one a hand without (S-092-7)"""
         numbers = subjects(item)
         if numbers is None:
             key = item_key(item)
@@ -548,8 +626,13 @@ class Handed:
         for n in numbers:
             pull = found.get(n)
             key = subject_key(item, n)
-            new[key] = Hand(session, now, None if pull is None else pull.head, errors=self.errors(key))
+            head = None if pull is None else pull.head
+            new[key] = Hand(session, now, head, errors=self.errors(key), wake=n in woke)
         return Handed({**self.hands, **new})
+
+    def due(self, now: dt.datetime, idle_days: int, read: Mapping[Waited, WaitedItem]) -> bool:
+        """Spec 092 (S-092-5): an idle hand due after idle_days, a change on the gate's side"""
+        return any(h.due(now, idle_days, read) for h in self.hands.values())
 
     def carrying(self, session: str, errors: int) -> Handed:
         """The hands of session whose end isn't recorded yet carry at least errors error ends
@@ -600,15 +683,27 @@ class Handed:
                 found[k] = replace(h, errors=0)
         return Handed(found)
 
-    def marked(self, keys: Iterable[str]) -> Handed:
-        """These hands marked idle"""
-        idle = set(keys)
-        return Handed({k: replace(h, idle=True) if k in idle else h for k, h in self.hands.items()})
+    def marked(self, found: Mapping[str, Waited | None]) -> Handed:
+        """These hands marked idle, each with the item its subject waits on, if any (spec 092)"""
+        return Handed({k: replace(h, idle=True, waits=found[k]) if k in found else h for k, h in self.hands.items()})
 
     def unmarked(self, keys: Iterable[str]) -> Handed:
-        """These hands no longer marked idle"""
+        """These hands no longer marked idle, nor waiting on an item"""
         busy = set(keys)
-        return Handed({k: replace(h, idle=False) if k in busy else h for k, h in self.hands.items()})
+        return Handed({k: replace(h, idle=False, waits=None) if k in busy else h for k, h in self.hands.items()})
+
+    def waiting(self) -> list[Waited]:
+        """Spec 092: the items the idle hands' waits name, each once, for the change check"""
+        return sorted({h.waits for h in self.hands.values() if h.waits is not None}, key=lambda w: (w.repo, w.number))
+
+    def stirred(self, read: Mapping[Waited, WaitedItem]) -> list[str]:
+        """Spec 092 (S-092-3): the idle hands whose waits names an item updated after the hand's
+        at, as the change check read it; an item it read no answer for (null) stirs none"""
+        return [
+            k
+            for k, h in self.hands.items()
+            if h.waits is not None and (item := read.get(h.waits)) is not None and item.updated > h.at
+        ]
 
 
 # -- the change check --------------------------------------------------------------------------
@@ -1019,25 +1114,25 @@ def issue_updates(repo: str, numbers: Iterable[int], graphql: GraphQL) -> dict[i
 
 # spec 089: a session that leaves a subject unchanged because it waits on another item names it
 # in a comment on the subject whose first line is this marker, posted as the --bot-login
-WAITED_REPO = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+"  # owner/name, safe inside a query
 WAITS_ON = re.compile(rf"<!-- shipmill:waits-on ({WAITED_REPO})#([1-9]\d*) -->")
 WAIT_COMMENTS = 50  # the newest comments of a subject read for its marker
 
 
 @dataclass(frozen=True, slots=True)
-class Waited:
-    """The item a subject's newest waits-on marker names: its repo (owner/name) and number"""
+class WaitedItem:
+    """What GitHub says of a waited item: when it was last updated, and whether it is closed"""
 
-    repo: str
-    number: int
+    updated: dt.datetime
+    closed: bool
 
-    def __post_init__(self) -> None:
-        if re.fullmatch(WAITED_REPO, self.repo) is None or self.number < 1:
-            raise ValueError(f"a waited item is owner/name#N, got {self.repo!r}#{self.number!r}")
 
-    @property
-    def named(self) -> str:
-        return f"{self.repo}#{self.number}"
+@dataclass(frozen=True, slots=True)
+class Marker:
+    """A subject's newest waits-on marker by the bot (spec 089): the item it names, and that item
+    as GitHub answered it, None when it answered null (gone, or a repo the token can't read)"""
+
+    item: Waited
+    read: WaitedItem | None
 
 
 def waits_query(numbers: Sequence[int]) -> str:
@@ -1088,8 +1183,9 @@ def waited_query(items: Sequence[Waited]) -> str:
     a resource() it can't resolve (gone, or a repo the token can't read) with null alone, where a
     repository() or issueOrPullRequest() it can't resolve adds a NOT_FOUND error, on which gh api
     graphql exits 1 and the tick would fail on every walk while the marker stands. A URL's owner
-    reads only as GitHub spells it: a marker naming it in another case wakes nothing"""
-    updated = "... on Issue { updatedAt } ... on PullRequest { updatedAt }"
+    reads only as GitHub spells it: a marker naming it in another case wakes nothing. Each item's
+    closed too, which spec 092 reads"""
+    updated = "... on Issue { updatedAt closed } ... on PullRequest { updatedAt closed }"
     aliases = " ".join(
         f'w{i}: resource(url: "https://github.com/{w.repo}/issues/{w.number}") {{ {updated} }}'
         for i, w in enumerate(items)
@@ -1097,11 +1193,11 @@ def waited_query(items: Sequence[Waited]) -> str:
     return f"query {{ {aliases} }}"
 
 
-def waited_updates(items: Iterable[Waited], graphql: GraphQL) -> dict[Waited, dt.datetime]:
-    """The updatedAt of the items markers name, one query per PAGE of them; an item GitHub
-    answers null for (gone, or a repo the token can't read) is left out: nothing woke"""
+def waited_items(items: Iterable[Waited], graphql: GraphQL) -> dict[Waited, WaitedItem]:
+    """The updatedAt and closed of the items markers name, one query per PAGE of them; an item
+    GitHub answers null for (gone, or a repo the token can't read) is left out: nothing woke"""
     wanted = sorted(set(items), key=lambda w: (w.repo, w.number))
-    found: dict[Waited, dt.datetime] = {}
+    found: dict[Waited, WaitedItem] = {}
     for start in range(0, len(wanted), PAGE):
         chunk = wanted[start : start + PAGE]
         answer = graphql(waited_query(chunk), {})
@@ -1112,17 +1208,20 @@ def waited_updates(items: Iterable[Waited], graphql: GraphQL) -> dict[Waited, dt
             node = data.get(f"w{i}")
             if node is None:
                 continue
-            if not isinstance(node, dict) or "updatedAt" not in node:
-                raise ReleaseError(f"gh api graphql printed {str(node)[:200]} for {w.named}, not its updatedAt")
-            found[w] = moment(node["updatedAt"], f"{w.named}'s updatedAt")
+            if not isinstance(node, dict) or "updatedAt" not in node or not isinstance(node.get("closed"), bool):
+                raise ReleaseError(
+                    f"gh api graphql printed {str(node)[:200]} for {w.named}, not its updatedAt and closed"
+                )
+            found[w] = WaitedItem(moment(node["updatedAt"], f"{w.named}'s updatedAt"), node["closed"])
     return found
 
 
-def waits(repo: str, numbers: Iterable[int], bot: str, graphql: GraphQL) -> dict[int, dt.datetime]:
-    """Spec 089: for each subject whose newest bot marker names an item, that item's updatedAt"""
+def waits(repo: str, numbers: Iterable[int], bot: str, graphql: GraphQL) -> dict[int, Marker]:
+    """Spec 089: for each subject whose newest bot marker names an item, that item and what
+    GitHub says of it (None when it answered null)"""
     marked = waits_on(repo, numbers, bot, graphql)
-    updated = waited_updates(marked.values(), graphql) if marked else {}
-    return {n: updated[w] for n, w in marked.items() if w in updated}
+    read = waited_items(marked.values(), graphql) if marked else {}
+    return {n: Marker(w, read.get(w)) for n, w in marked.items()}
 
 
 def queued(changes: Changes, label: str) -> bool:
@@ -1219,14 +1318,16 @@ def last_landed(default: Mapping[str, Any]) -> Landed | None:
 
 class Source(Protocol):
     """Where a walk reads the state: the change check, one tier, the sweep, the updatedAt of
-    issue subjects past retry_hours (spec 061), and, for subjects past it, the updatedAt of the
-    item each one's newest waits-on marker by the bot names (waited, spec 089)"""
+    issue subjects past retry_hours (spec 061), for subjects past it the item each one's newest
+    waits-on marker by the bot names and what GitHub says of it (waited, spec 089), and for the
+    change check the items idle hands wait on (waited_items, spec 092)"""
 
     def changes(self, since: dt.datetime | None) -> Changes: ...
     def tier(self, number: int, changes: Changes) -> list[Finding]: ...
     def sweep(self, changes: Changes) -> list[Finding]: ...
     def issues(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]: ...
-    def waited(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]: ...
+    def waited(self, numbers: Sequence[int]) -> Mapping[int, Marker]: ...
+    def waited_items(self, items: Sequence[Waited]) -> Mapping[Waited, WaitedItem]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -1243,7 +1344,10 @@ class Rows:
     def issues(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]:
         return {}
 
-    def waited(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]:
+    def waited(self, numbers: Sequence[int]) -> Mapping[int, Marker]:
+        return {}
+
+    def waited_items(self, items: Sequence[Waited]) -> Mapping[Waited, WaitedItem]:
         return {}
 
     def tier(self, number: int, changes: Changes) -> list[Finding]:
@@ -1262,7 +1366,8 @@ class Walked:
     the walk left it. subject: the key of the first handed item's first subject when it has
     subjects (spec 061), hand being that subject's hand. cut: the subjects of an item cut to
     those not taken, () for an item handed whole. handed: handed.json with the hands this walk
-    found idle marked so"""
+    found idle marked so. idle: the item's subjects handed because their idle hand was due
+    (spec 092), each with the whole days since that hand, digits the gate computed (D-16)"""
 
     item: Finding | None
     tier: int | None
@@ -1274,6 +1379,7 @@ class Walked:
     subject: str | None = None
     cut: tuple[int, ...] = ()
     handed: Handed = Handed()
+    idle: tuple[tuple[int, int], ...] = ()
 
 
 def idle(hand: Hand, number: int, pulls: Mapping[int, Pull], issues: Mapping[int, dt.datetime]) -> bool:
@@ -1287,10 +1393,11 @@ def idle(hand: Hand, number: int, pulls: Mapping[int, Pull], issues: Mapping[int
     return updated is not None and untouched(hand, updated)
 
 
-def woken(hand: Hand, waited: dt.datetime | None) -> bool:
+def woken(hand: Hand, marker: Marker | None) -> bool:
     """Spec 089 (S-089-12): the item the subject's newest waits-on marker by the bot names was
-    updated after the hand, so the subject is no longer idle; False with no such marker"""
-    return waited is not None and waited > hand.at
+    updated after the hand, so the subject is no longer idle; False with no such marker, or one
+    whose item GitHub answered null for"""
+    return marker is not None and marker.read is not None and marker.read.updated > hand.at
 
 
 def untouched(hand: Hand, updated: dt.datetime) -> bool:
@@ -1308,6 +1415,8 @@ def walk(
     retry: dt.timedelta,
     lands: bool,
     dead: str | None = None,
+    idle_days: int = 0,
+    waited_read: Mapping[Waited, WaitedItem] | None = None,
 ) -> Walked:
     """Read the tiers in order and stop at the first item not handed within retry: tiers 1, 3,
     4, and 6 from their own read, tier 2 from its read and the sweep's BOT_STALLED, 5 and 7
@@ -1323,11 +1432,16 @@ def walk(
     is never idle (spec 061), nor is one whose session ended anything but ok (S-089-3), nor one
     whose newest waits-on marker by the bot names an item updated since the hand (S-089-12). The
     updatedAt of a tier's issue subjects past retry, and the markers of its subjects past retry,
-    are each read once for the tier, in one query per PAGE, and not at all when it has none"""
+    are each read once for the tier, in one query per PAGE, and not at all when it has none. A
+    hand marked idle records the item its subject's marker names, if any, as waits (S-092-2).
+    A subject whose hand reads idle and is due after idle_days (Hand.due, 0 never) is not taken:
+    it is handed again as a changed one is, and named in Walked.idle (S-092-5); whether its
+    waits names a closed item is read from waited_read, the change check's read, and the markers'"""
     read: list[int] = []
+    waited = dict(waited_read or {})
     rows: list[Finding] = []
     taken: tuple[Finding, Hand, str | None] | None = None
-    marked: list[str] = []
+    marked: dict[str, Waited | None] = {}
     met: set[str] = set()  # the subjects this walk met
     for number in TIERS:
         found: list[Finding] = []
@@ -1344,6 +1458,7 @@ def walk(
         items = order(f for f in mine if (f.agent and f.state not in LANDING) or (lands and f.state in LANDING))
         issues = source.issues(past) if (past := past_issues(items, changes, handed, now, retry)) else {}
         woke = source.waited(late) if (late := past_subjects(items, handed, now, retry)) else {}
+        waited |= {m.item: m.read for m in woke.values() if m.read is not None}
         for item in items:
             hand = handed.taken(item, now, retry)
             numbers = subjects(item)
@@ -1354,6 +1469,7 @@ def walk(
                 kept = handed.marked(marked).unmarked(unmet(handed, met, changes))
                 return Walked(item, number, None, None, tuple(read), tuple(rows), swept, handed=kept)
             left: list[int] = []
+            due: list[tuple[int, int]] = []
             first: tuple[str, Hand] | None = None
             for n in numbers:
                 key = subject_key(item, n)
@@ -1369,8 +1485,14 @@ def walk(
                     and idle(given, n, changes.pulls, issues)
                     and not woken(given, woke.get(n))
                 ):
-                    marked.append(key)
-                    first = first or (key, replace(given, idle=True))
+                    waits = None if (marker := woke.get(n)) is None else marker.item
+                    parked = replace(given, idle=True, waits=waits)
+                    if parked.due(now, idle_days, waited):  # spec 092: handed once more, on time
+                        left.append(n)
+                        due.append((n, (now - given.at).days))
+                        continue
+                    marked[key] = waits
+                    first = first or (key, parked)
                 else:
                     left.append(n)  # changed since its hand: handed again, its hand replaced
             if left:
@@ -1385,6 +1507,7 @@ def walk(
                     swept,
                     cut=() if whole else tuple(left),
                     handed=handed.marked(marked).unmarked(unmet(handed, met, changes)),
+                    idle=tuple(due),
                 )
             if first is not None:
                 taken = taken or (item, first[1], first[0])

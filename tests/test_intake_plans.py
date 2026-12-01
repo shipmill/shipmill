@@ -1,9 +1,11 @@
 """intake_state.py --plans: the goals a plan is due for (spec 028, #510), without gh or the network"""
 
+import datetime as dt
 import importlib.util
 import re
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -26,6 +28,24 @@ def ist() -> ModuleType:
 
 def at(hour: int) -> str:
     return f"2026-10-01T{hour:02d}:00:00Z"
+
+
+# The plans here are read a day after they were written, so no answer date (spec 106) has
+# passed; the date is spec 106's to prove (tests/test_intake_plans_answer_by.py), so these
+# helpers set the note's `answer by <date>` aside and test what they did before
+PLANS_NOW = dt.datetime(2026, 10, 2, 12, tzinfo=dt.UTC)
+ANSWER_BY = re.compile(r"(?:; )?answer by [0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
+def undated(note: str) -> str:
+    return ANSWER_BY.sub("", note)
+
+
+def undated_json(line: dict[str, Any]) -> dict[str, Any]:
+    found = {k: v for k, v in line.items() if k != "answer_by"}
+    if isinstance(found.get("note"), str):
+        found["note"] = undated(found["note"])
+    return found
 
 
 def comment(
@@ -85,6 +105,14 @@ def plan(number: int, goal: str, **kwargs: Any) -> dict[str, Any]:
     return issue(number, body=body, labels=("goal-plan",), **opener)
 
 
+def reported(plan_issue: dict[str, Any], missing: str = "- nothing") -> dict[str, Any]:
+    """The plan closed as completed, with the App's outcome comment after its close (spec 097)"""
+    body = f"<!-- shipmill:plan-outcome -->\nThe work closed.\n\nHolds:\n- nothing\n\nStill missing:\n{missing}\n"
+    outcome = {**comment(body, author="shipmill-app", bot=True), "createdAt": "2026-10-02T10:05:00Z"}
+    plan_issue["comments"]["nodes"].append(outcome)
+    return plan_issue
+
+
 def spec(status: str, served: str) -> str:
     return f"# S-030: A thing\n\nstatus: {status}\nserves: {served}\n\n## Problem\n\nserves: G-9\n"
 
@@ -101,6 +129,8 @@ class Fake:
         specs: dict[str, str] | None = None,
         carriers: list[dict[str, Any]] | None = None,
         milestones: dict[int, str | None] | None = None,
+        states: Mapping[int, tuple[str, str | None]] | None = None,
+        parents: Mapping[int, tuple[str, int] | None] | None = None,
     ) -> None:
         self.opened = opened or []
         self.opportunities = opportunities or []
@@ -109,6 +139,11 @@ class Fake:
         self.specs = specs or {}
         self.carriers = carriers or []  # the issues the plan-item marker search finds
         self.milestones = milestones or {}  # each existing item's milestone
+        self.states = states or {}  # each item's issue (state, stateReason), open when not given (spec 097)
+        # each existing item's parent (owner/name, number), None for none; when not given, the
+        # plan whose items were read last, so an existing item is its sub-issue (#1706)
+        self.parents = parents or {}
+        self.plan = 0
         self.asked: list[str] = []
 
     @staticmethod
@@ -119,6 +154,7 @@ class Fake:
         self.asked.append(query)
         if "search(type: ISSUE" in query:
             (plan_issue,) = [p for p in self.plans if p["number"] == variables["number"]]
+            self.plan = plan_issue["number"]
             subs = {"pageInfo": {"hasNextPage": False}, "nodes": []}
             found = {"issueCount": len(self.carriers), "nodes": self.carriers}
             repo_issue = {"number": plan_issue["number"], "body": plan_issue["body"], "subIssues": subs}
@@ -128,6 +164,19 @@ class Fake:
             titles = {n: self.milestones[n] for n in numbers}
             aliased = {f"e{n}": {"milestone": {"title": t} if t else None} for n, t in titles.items()}
             return {"data": {"repository": aliased}}
+        states = [int(n) for n in re.findall(r"\bs(\d+): issue\(", query)]
+        if states:
+            found_states = {n: self.states.get(n, ("OPEN", None)) for n in states}
+            nodes = {f"s{n}": {"state": s, "stateReason": r} for n, (s, r) in found_states.items()}
+            return {"data": {"repository": nodes}}
+        parented = [int(n) for n in re.findall(r"\bp(\d+): issue\(", query)]
+        if parented:
+            found_parents = {n: self.parents.get(n, ("o/r", self.plan)) for n in parented}
+            parent_nodes = {
+                f"p{n}": {"parent": None if p is None else {"number": p[1], "repository": {"nameWithOwner": p[0]}}}
+                for n, p in found_parents.items()
+            }
+            return {"data": {"repository": parent_nodes}}
         if "labels: [$label]" in query:
             chosen = self.plans if variables["label"] == "goal-plan" else self.opportunities
             repo: dict[str, Any] = {"issues": self.page(chosen)}
@@ -151,7 +200,8 @@ def due(
     *,
     wip: int | None = None,
     room: int = 1,
-    goals: list[tuple[str, str]] = GOALS,
+    # (id, text), (id, text, kind), or (id, text, kind, state)
+    goals: Sequence[tuple[str, str] | tuple[str, str, str | None] | tuple[str, str, str | None, str | None]] = GOALS,
     bot_login: str | None = BOT,
 ) -> dict[str, tuple[str, str]]:
     """Each goal's plan row as (state, note); records the WIP limits the room was read for"""
@@ -174,7 +224,8 @@ def due(
     found = ist.fetch_plans(
         "o/r",
         intake,
-        goals=lambda: [ist.Goal(i, t) for i, t in goals],
+        now=PLANS_NOW,
+        goals=lambda: [ist.Goal(*g) for g in goals],
         marker="Triage:",
         bot_login=bot_login,
         wip=wip,
@@ -182,7 +233,7 @@ def due(
         run=fake,
     )
     assert len(asked) <= 1  # the room is read once at most
-    return {r.goal: (r.state, r.note) for r in found if r.kind == "goal"}
+    return {r.goal: (r.state, undated(r.note)) for r in found if r.kind == "goal"}
 
 
 def test_s028_1_a_goal_nothing_serves_reads_no_work(ist: ModuleType) -> None:
@@ -220,7 +271,7 @@ def test_s028_1_closed_built_or_unrelated_work_serves_nothing(ist: ModuleType) -
 
 
 def test_s028_1_an_open_plan_item_serves_its_plans_goal(ist: ModuleType) -> None:
-    accepted = plan(20, "G-1", state="CLOSED", reason="COMPLETED")
+    accepted = reported(plan(20, "G-1", state="CLOSED", reason="COMPLETED"))  # S-097-6: with its outcome
     item = issue(21, body="<!-- shipmill:plan-item #20 W-1 -->\nA feature.", author="shipmill-app", bot=True)
     assert set(due(ist, Fake([item], plans=[accepted]))) == {"G-2", "G-3"}
     member = issue(22, body="<!-- shipmill:plan-item #20 W-2 -->\nA fix.", association="MEMBER")
@@ -232,7 +283,7 @@ def test_s028_1_an_open_plan_item_serves_its_plans_goal(ist: ModuleType) -> None
 def test_s028_2_no_work_is_not_raised_after_a_declined_newest_plan(ist: ModuleType) -> None:
     declined = plan(20, "G-1", state="CLOSED", reason="NOT_PLANNED")
     assert set(due(ist, Fake(plans=[declined]))) == {"G-2", "G-3"}
-    redone = plan(30, "G-1", state="CLOSED", reason="COMPLETED")  # a newer plan, done: proposed again
+    redone = reported(plan(30, "G-1", state="CLOSED", reason="COMPLETED"))  # newer, done, outcome posted: again
     assert set(due(ist, Fake(plans=[declined, redone]))) == {"G-1", "G-2", "G-3"}
     newer_declined = plan(40, "G-1", state="CLOSED", reason="NOT_PLANNED")
     assert set(due(ist, Fake(plans=[redone, newer_declined]))) == {"G-2", "G-3"}
@@ -327,7 +378,15 @@ def test_s028_4_the_room_is_read_only_when_a_goal_waits_on_it(ist: ModuleType) -
     )
     goals = [ist.Goal(i, t) for i, t in GOALS]
     found = ist.fetch_plans(
-        "o/r", intake, goals=lambda: goals, marker="Triage:", bot_login=None, wip=1, room=never, run=Fake([served])
+        "o/r",
+        intake,
+        now=PLANS_NOW,
+        goals=lambda: goals,
+        marker="Triage:",
+        bot_login=None,
+        wip=1,
+        room=never,
+        run=Fake([served]),
     )
     assert found == []
 
@@ -344,6 +403,44 @@ def test_plans_add_two_queries_to_intakes(ist: ModuleType) -> None:
     fake = Fake()
     due(ist, fake)
     assert len(fake.asked) == 4  # open issues, opportunities, then pull requests with specs, plan issues
+
+
+KINDED: list[tuple[str, str, str | None]] = [
+    ("G-1", "Ship. Check: c. By: 2026-12-31", "goal"),
+    ("G-2", "Held: a bar. Threshold: t. Source: s", "measure"),
+    ("G-3", "People hear", None),
+]
+
+
+def test_s105_10_a_measure_reads_no_no_work_plan(ist: ModuleType) -> None:
+    assert due(ist, Fake(), goals=KINDED) == {"G-1": ("PLAN_DUE", "no-work"), "G-3": ("PLAN_DUE", "no-work")}
+    assert due(ist, Fake(), goals=KINDED, wip=2, room=0) == {
+        "G-1": ("PLAN_WAITS", "no-work; waits for room"),
+        "G-3": ("PLAN_WAITS", "no-work; waits for room"),
+    }
+    # a goal and a goal of no kind read every trigger as before
+    assert due(ist, Fake(), goals=[(i, t) for i, t, _ in KINDED[::2]]) == due(ist, Fake(), goals=KINDED[::2])
+
+
+def test_s105_10_a_measure_reads_its_request_as_before(ist: ModuleType) -> None:
+    request = issue(25, title="Plan G-2", labels=("goal-plan",), association="OWNER")
+    assert due(ist, Fake([request]), goals=KINDED, wip=2, room=0) == {
+        "G-2": ("PLAN_DUE", "requested in #25"),
+        "G-1": ("PLAN_WAITS", "no-work; waits for room"),
+        "G-3": ("PLAN_WAITS", "no-work; waits for room"),
+    }
+    open_plan = plan(20, "G-2")  # an open plan still means no row
+    assert "G-2" not in due(ist, Fake([open_plan, request], plans=[open_plan]), goals=KINDED)
+
+
+def test_s105_10_the_goals_kind_is_read_strictly(ist: ModuleType) -> None:
+    text = '{"goals": [{"id": "G-1", "text": "Ship", "kind": "measure"}, {"id": "G-2", "text": "x", "kind": null}]}'
+    assert ist.parse_goals(text) == [ist.Goal("G-1", "Ship", "measure"), ist.Goal("G-2", "x", None)]
+    goal = '{"goals": [{"id": "G-1", "text": "Ship", "kind": "goal"}]}'
+    assert ist.parse_goals(goal) == [ist.Goal("G-1", "Ship", "goal")]
+    for bad in ('"standing"', '"Measure"', "1", "[]"):
+        with pytest.raises(SystemExit):
+            ist.parse_goals('{"goals": [{"id": "G-1", "text": "Ship", "kind": ' + bad + "}]}")
 
 
 def test_the_goals_are_read_strictly(ist: ModuleType) -> None:
@@ -392,6 +489,7 @@ def test_plans_read_the_components_own_goals_so_an_unreadable_home_never_stops_t
     found = ist.fetch_plans(
         "o/r",
         intake,
+        now=PLANS_NOW,
         goals=ist.uvx_goals("shipmill==1.2.3", component_uvx(ran)),
         marker="Triage:",
         bot_login=BOT,
@@ -400,9 +498,7 @@ def test_plans_read_the_components_own_goals_so_an_unreadable_home_never_stops_t
         run=Fake(),
     )
     assert [(r.goal, r.state, r.note) for r in found] == [("G-1", "PLAN_DUE", "no-work")]
-    assert ran == [
-        ["uvx", "--from", "shipmill==1.2.3", "shipmill", "product", "show", "--section", "goals", "--json", "--local"]
-    ]
+    assert ran == [["uvx", "--from", "shipmill==1.2.3", "shipmill", "product", "show", "--json", "--local"]]
 
 
 @pytest.mark.parametrize(
@@ -481,6 +577,7 @@ def plan_states(
     found = ist.fetch_plans(
         "o/r",
         intake,
+        now=PLANS_NOW,
         goals=lambda: [ist.Goal(i, t) for i, t in GOALS],
         marker="Triage:",
         bot_login=bot_login,
@@ -490,7 +587,7 @@ def plan_states(
         filing=filing if filing is not None else (lambda issue, plan: ("PLAN_ACCEPTED", "unfiled")),
         maintainers=maintainers,
     )
-    return {r.number: (r.state, r.note) for r in found if r.kind == "plan"}
+    return {r.number: (r.state, undated(r.note)) for r in found if r.kind == "plan"}
 
 
 def state_of(ist: ModuleType, plan_issue: dict[str, Any], **kwargs: Any) -> tuple[str, str]:
@@ -538,9 +635,9 @@ def test_s028_9_an_accept_reads_accepted(ist: ModuleType, association: str, firs
         ("decline", "decline"),
         ("Decline: not this quarter", "decline"),
         ("declined, too broad", "decline"),
-        ("accept.. but split W-2", "edit"),
+        ("accept.. but split W-2", "unclear accept: words past the ids"),  # spec 096: an unclear accept
         ("accepted", "edit"),
-        ("accept W-2 only", "edit"),
+        ("accept W-2 only", "unclear accept: words past the ids"),
         ("Please split W-2 in two", "edit"),
         ("I don't accept this", "edit"),
     ],
@@ -614,7 +711,7 @@ def test_s028_18_a_relayed_accept_naming_a_maintainer_reads_accepted(ist: Module
         ("decline: not this quarter", "decline"),
         ("Decline", "decline"),
         ("Split W-2 in two", "edit"),
-        ("accept W-2 only", "edit"),
+        ("accept W-2 only", "unclear accept: words past the ids"),  # spec 096: an unclear accept
     ],
 )
 def test_s028_18_a_relayed_decline_or_edit_reads_answered(ist: ModuleType, answer: str, note: str) -> None:
@@ -822,12 +919,13 @@ def test_s028_12_a_plan_closed_as_not_planned_reads_declined_with_the_reason(ist
     assert state_of(ist, silent) == ("PLAN_DECLINED", "closed as not planned with no reason")
     malformed = open_plan(20, body="broken", state="CLOSED", reason="NOT_PLANNED")
     assert state_of(ist, malformed) == ("PLAN_DECLINED", "closed as not planned with no reason")
-    done = open_plan(20, state="CLOSED", reason="COMPLETED")
+    done = reported(open_plan(20, state="CLOSED", reason="COMPLETED"))  # S-097-3: its outcome posted
     assert plan_states(ist, Fake(plans=[done])) == {}
 
 
 def test_plan_rows_needing_action_exit_1(ist: ModuleType) -> None:
-    assert {"PLAN_DUE", "PLAN_MALFORMED", "PLAN_ANSWERED", "PLAN_ACCEPTED"} == ist.PLAN_ACTION
+    actions = {"PLAN_DUE", "PLAN_MALFORMED", "PLAN_ANSWERED", "PLAN_ACCEPTED", "PLAN_DONE", "PLAN_HOLD_MET"}
+    assert actions | {"PLAN_REPLACED"} == ist.PLAN_ACTION  # PLAN_HOLD_MET: spec 098; PLAN_REPLACED: spec 106
 
 
 def test_a_plans_older_comments_are_paged_back(ist: ModuleType) -> None:
@@ -843,3 +941,501 @@ def test_a_plans_older_comments_are_paged_back(ist: ModuleType) -> None:
             return super().__call__(query, variables)
 
     assert plan_states(ist, Older(plans=[paged]))[20] == ("PLAN_ACCEPTED", "unfiled")
+
+
+# -- a finished plan says whether the goal moved (spec 097, #1710)
+
+
+def work_done(
+    ist: ModuleType, states: Mapping[int, tuple[str, str | None]], milestone: str = "none", existing: str | None = None
+) -> Any:
+    """Plan #20 accepted with W-2 and W-3 filed as #301 and #302; W-1 is #212 and W-4 other/x#5"""
+    accepted = open_plan(20, owner("accept", 10), body=full_plan(milestone=milestone))
+    carriers = [carrier(301, "W-2", milestone=existing), carrier(302, "W-3", milestone=existing)]
+    fake = Fake(plans=[accepted], carriers=carriers, milestones={212: existing}, states=states)
+    return plan_states(ist, fake, filing=ist.gh_filing("o/r", BOT, fake))[20], fake
+
+
+def test_s097_1_an_accepted_plan_whose_work_closed_reads_done(ist: ModuleType) -> None:
+    closed = {212: ("CLOSED", "COMPLETED"), 301: ("CLOSED", "NOT_PLANNED"), 302: ("CLOSED", "COMPLETED")}
+    note = "work closed: W-1 #212 completed, W-2 #301 not planned, W-3 #302 completed"
+    assert work_done(ist, closed)[0] == ("PLAN_DONE", note)
+    assert work_done(ist, closed, milestone="v1", existing="v1")[0] == ("PLAN_DONE", note)
+    assert "PLAN_DONE" in ist.PLAN_ACTION  # exit 1
+    duplicate = {**closed, 302: ("CLOSED", "DUPLICATE"), 212: ("CLOSED", None)}
+    assert work_done(ist, duplicate)[0] == (
+        "PLAN_DONE",
+        "work closed: W-1 #212 closed, W-2 #301 not planned, W-3 #302 duplicate",
+    )
+
+
+@pytest.mark.parametrize("still_open", [212, 301, 302])
+def test_s097_1_with_an_item_still_open_it_reads_filed(ist: ModuleType, still_open: int) -> None:
+    closed = {n: ("CLOSED", "COMPLETED") for n in (212, 301, 302) if n != still_open}
+    assert work_done(ist, closed)[0] == ("PLAN_FILED", "filed: #301, #302")
+
+
+def test_s097_1_partial_accept_kept_items_only(ist: ModuleType) -> None:
+    """S-096-6 with S-097-1: a dropped item neither holds a partly accepted plan open nor counts"""
+
+    def read(carriers: list[dict[str, Any]], states: Mapping[int, tuple[str, str | None]]) -> Any:
+        accepted = open_plan(20, owner("accept except W-3", 10))
+        fake = Fake(plans=[accepted], carriers=carriers, states=states)
+        return plan_states(ist, fake, filing=ist.gh_filing("o/r", BOT, fake))[20], fake
+
+    closed = {212: ("CLOSED", "COMPLETED"), 301: ("CLOSED", "COMPLETED")}
+    done = ("PLAN_DONE", "work closed: W-1 #212 completed, W-2 #301 completed; dropped: W-3")
+    assert read([carrier(301, "W-2")], closed)[0] == done  # the dropped W-3 stays unfiled
+    by_hand, fake = read([carrier(301, "W-2"), carrier(302, "W-3")], closed)  # a dropped item filed, still open
+    assert by_hand == done
+    assert not any("s302:" in q for q in fake.asked)  # never read
+    still_open = {212: ("CLOSED", "COMPLETED")}
+    assert read([carrier(301, "W-2")], still_open)[0] == ("PLAN_FILED", "filed: #301; dropped: W-3")
+
+
+def test_s097_1_states_are_read_only_once_the_plan_reads_filed(ist: ModuleType) -> None:
+    accepted = open_plan(20, owner("accept", 10), body=full_plan())
+    fake = Fake(plans=[accepted], carriers=[carrier(301, "W-2")])
+    assert plan_states(ist, fake, filing=ist.gh_filing("o/r", BOT, fake))[20] == ("PLAN_ACCEPTED", "not filed: W-3")
+    assert not any(re.search(r"\bs\d+: issue\(", q) for q in fake.asked)
+
+
+def test_s097_2_an_existing_item_of_another_repo_is_never_read(ist: ModuleType) -> None:
+    closed = {212: ("CLOSED", "COMPLETED"), 301: ("CLOSED", "COMPLETED"), 302: ("CLOSED", "COMPLETED")}
+    (state, note), fake = work_done(ist, closed)
+    assert state == "PLAN_DONE" and "W-4" not in note  # other/x#5, open or not, holds nothing
+    asked = [q for q in fake.asked if re.search(r"\bs\d+: issue\(", q)]
+    assert len(asked) == 1 and "s212: issue(" in asked[0] and "s5:" not in asked[0]
+
+
+def test_s097_3_the_newest_completed_plan_without_an_outcome_reads_done(ist: ModuleType) -> None:
+    older = open_plan(20, state="CLOSED", reason="COMPLETED")
+    newest = open_plan(30, state="CLOSED", reason="COMPLETED")
+    assert plan_states(ist, Fake(plans=[older, newest])) == {30: ("PLAN_DONE", "closed without an outcome")}
+    assert plan_states(ist, Fake(plans=[older, reported(open_plan(30, state="CLOSED", reason="COMPLETED"))])) == {}
+    declined = open_plan(30, state="CLOSED", reason="NOT_PLANNED")
+    assert plan_states(ist, Fake(plans=[older, declined])) == {
+        30: ("PLAN_DECLINED", "closed as not planned with no reason")
+    }
+    other_goal = open_plan(40, body=full_plan(goal="G-2"), state="CLOSED", reason="COMPLETED")
+    assert plan_states(ist, Fake(plans=[older, other_goal])) == {
+        20: ("PLAN_DONE", "closed without an outcome"),
+        40: ("PLAN_DONE", "closed without an outcome"),
+    }
+
+
+def outcome_by(minutes: int, **who: Any) -> dict[str, Any]:
+    """An outcome comment the given minutes after the plan's close (negative: before it)"""
+    body = "<!-- shipmill:plan-outcome -->\nThe work closed.\n\nStill missing:\n- nothing"
+    agent = who.pop("agent", False)
+    made = comment(body + (AGENT if agent else ""), **who)
+    minute = 60 + minutes
+    stamp = f"2026-10-02T{9 + minute // 60:02d}:{minute % 60:02d}:00Z"
+    return {**made, "createdAt": stamp}
+
+
+@pytest.mark.parametrize(
+    ("outcome", "counts"),
+    [
+        (outcome_by(5, author="shipmill-app", bot=True), True),
+        (outcome_by(5, author="shipmill-app", bot=True, agent=True), True),
+        (outcome_by(0, author="maintainer", association="OWNER"), True),
+        (outcome_by(5, author="maintainer", association="MEMBER"), True),
+        (outcome_by(5, author="maintainer", association="COLLABORATOR"), True),
+        (outcome_by(5, author="maintainer", association="MEMBER", agent=True), False),  # D-62: an agent's text
+        (outcome_by(5, author="drive-by", association="CONTRIBUTOR"), False),
+        (outcome_by(5, author="drive-by", association="NONE"), False),
+        (outcome_by(-5, author="shipmill-app", bot=True), False),  # before the last close
+    ],
+)
+def test_s097_4_only_a_trusted_outcome_after_the_close_counts(
+    ist: ModuleType, outcome: dict[str, Any], counts: bool
+) -> None:
+    done = open_plan(30, outcome, state="CLOSED", reason="COMPLETED")
+    assert plan_states(ist, Fake(plans=[done])) == ({} if counts else {30: ("PLAN_DONE", "closed without an outcome")})
+
+
+def test_s097_4_the_first_line_is_the_marker(ist: ModuleType) -> None:
+    quoted = {**outcome_by(5, author="shipmill-app", bot=True)}
+    quoted["body"] = "As said:\n<!-- shipmill:plan-outcome -->\nStill missing:\n- nothing"
+    done = open_plan(30, quoted, state="CLOSED", reason="COMPLETED")
+    assert plan_states(ist, Fake(plans=[done])) == {30: ("PLAN_DONE", "closed without an outcome")}
+    no_login = open_plan(30, outcome_by(5, author="shipmill-app", bot=True), state="CLOSED", reason="COMPLETED")
+    assert plan_states(ist, Fake(plans=[no_login]), bot_login=None) == {30: ("PLAN_DONE", "closed without an outcome")}
+
+
+def test_s097_6_no_no_work_row_while_the_newest_plan_reads_done(ist: ModuleType) -> None:
+    done = plan(30, "G-1", state="CLOSED", reason="COMPLETED")
+    assert set(due(ist, Fake(plans=[done]))) == {"G-2", "G-3"}
+    assert set(due(ist, Fake(plans=[done]), wip=1, room=0)) == {"G-2", "G-3"}  # no PLAN_WAITS either
+    request = issue(25, title="Plan G-1", labels=("goal-plan",), association="OWNER")
+    assert due(ist, Fake([request], plans=[done]))["G-1"] == ("PLAN_DUE", "requested in #25")  # a request still is
+    filed_open = plan(40, "G-1")  # a newer open plan: its goal reads nothing
+    assert set(due(ist, Fake(plans=[done, filed_open]))) == {"G-2", "G-3"}
+
+
+# -- accepting part of a plan in one reply (spec 096, #1708)
+
+ALL = ["W-1", "W-2", "W-3", "W-4"]
+
+
+def plan_rows_of(ist: ModuleType, fake: Fake, *, filing: Any = None, **kwargs: Any) -> dict[Any, Any]:
+    """Each row's --json line, by plan number for a plan issue's row and by goal for a goal's"""
+    intake = ist.fetch(
+        "o/r",
+        label="opportunity",
+        accepted="planned",
+        marker="Triage:",
+        skip=set(ist.SKIP_LABELS),
+        categories=None,
+        autonomy="propose",
+        run=fake,
+    )
+    found = ist.fetch_plans(
+        "o/r",
+        intake,
+        now=PLANS_NOW,
+        goals=lambda: [ist.Goal(i, t) for i, t in GOALS],
+        marker="Triage:",
+        bot_login=kwargs.get("bot_login", BOT),
+        wip=None,
+        room=lambda limit: 1,
+        run=fake,
+        filing=filing if filing is not None else (lambda issue, plan: ("PLAN_ACCEPTED", "unfiled")),
+        maintainers=kwargs.get("maintainers", frozenset()),
+    )
+    return {(r.number if r.kind == "plan" else r.goal): undated_json(ist.plan_json(r)) for r in found}
+
+
+def answered(ist: ModuleType, *comments: str | dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+    """The --json line of plan #20 (full_plan's W-1 to W-4) with these comments"""
+    found: dict[str, Any] = plan_rows_of(ist, Fake(plans=[open_plan(20, *comments)]), **kwargs)[20]
+    return found
+
+
+@pytest.mark.parametrize("first", ["accept W-1, W-3", "Accept w-1 w-3", "ACCEPT W-1,W-3.", "accept W-3 ,  W-1"])
+def test_s096_1_accept_naming_ids_keeps_them_and_drops_the_rest(ist: ModuleType, first: str) -> None:
+    row = answered(ist, owner(f"{first}\nW-2 can wait.", 10))
+    assert (row["state"], row["note"]) == ("PLAN_ACCEPTED", "unfiled; dropped: W-2, W-4")
+    assert (row["kept"], row["dropped"]) == (["W-1", "W-3"], ["W-2", "W-4"])
+
+
+@pytest.mark.parametrize("first", ["accept except W-2", "Accept EXCEPT w-2.", "accept except,W-2"])
+def test_s096_2_accept_except_drops_the_ids_and_keeps_the_rest(ist: ModuleType, first: str) -> None:
+    row = answered(ist, owner(first, 10))
+    assert (row["state"], row["note"]) == ("PLAN_ACCEPTED", "unfiled; dropped: W-2")
+    assert (row["kept"], row["dropped"]) == (["W-1", "W-3", "W-4"], ["W-2"])
+
+
+@pytest.mark.parametrize("first", ["accept", "Accept.", "accept W-1, W-2, W-3, W-4", "accept W-4 W-3 W-2 W-1."])
+def test_s096_3_a_full_accept_keeps_every_item_and_names_no_drop(ist: ModuleType, first: str) -> None:
+    row = answered(ist, owner(first, 10))
+    assert (row["state"], row["note"], row["kept"], row["dropped"]) == ("PLAN_ACCEPTED", "unfiled", ALL, [])
+
+
+def test_s096_3_only_an_accepted_row_has_kept_and_dropped(ist: ModuleType) -> None:
+    for comments in ((), (owner("Split W-2", 10),), (owner("accept W-9", 10),)):
+        row = answered(ist, *comments)
+        assert "kept" not in row and "dropped" not in row, row
+
+
+@pytest.mark.parametrize(
+    ("first", "rule"),
+    [
+        ("accept W-9", "W-9 is not in the plan"),
+        ("accept W-1, w-01", "W-01 is not in the plan"),
+        ("accept W-1, W-3, w-1", "W-1 is named twice"),
+        ("accept except", "no item named"),
+        ("accept except.", "no item named"),
+        ("accept ,", "no item named"),
+        ("accept except W-1 W-2, W-3, W-4", "drops every item"),
+        ("accept W-1 except W-2", "both a kept and a dropped list"),
+        ("accept W-1, W-3 for now", "words past the ids"),
+        ("accept: W-1", "words past the ids"),
+        ("accept-ish", "words past the ids"),
+    ],
+)
+def test_s096_4_an_unclear_accept_reads_answered_with_its_rule(ist: ModuleType, first: str, rule: str) -> None:
+    row = answered(ist, owner(f"{first}\nThanks.", 10))
+    assert (row["state"], row["note"]) == ("PLAN_ANSWERED", f"unclear accept: {rule}")
+    assert row["state"] in ist.PLAN_ACTION  # exit 1
+
+
+@pytest.mark.parametrize("first", ["accepted", "Accepted W-1, W-3", "acceptable", "Acceptable except W-2"])
+def test_s096_4_accepted_or_acceptable_is_still_an_edit(ist: ModuleType, first: str) -> None:
+    row = answered(ist, owner(first, 10))
+    assert (row["state"], row["note"]) == ("PLAN_ANSWERED", "edit")
+
+
+def asked(hour: int, *, bot: bool = True) -> dict[str, Any]:
+    """The needs-decision question on an unclear accept, by the --bot-login or by a maintainer"""
+    body = "<!-- shipmill:needs-decision -->\n@maintainer Decision needed: `accept W-9` names no item." + AGENT
+    if bot:
+        return comment(body, hour, author="shipmill-app", bot=True)
+    return comment(body, hour, author="maintainer", association="OWNER")
+
+
+def test_s096_5_the_bot_logins_question_makes_an_unclear_accept_wait(ist: ModuleType) -> None:
+    row = answered(ist, owner("accept W-9", 10), asked(11))
+    assert (row["state"], row["note"]) == ("PLAN_OPEN", "unclear accept asked")
+    assert row["state"] not in ist.PLAN_ACTION
+
+
+@pytest.mark.parametrize(
+    ("answer", "state", "note"),
+    [
+        ("accept W-1, W-3", "PLAN_ACCEPTED", "unfiled; dropped: W-2, W-4"),
+        ("decline: not now", "PLAN_ANSWERED", "decline"),
+        ("Split W-2", "PLAN_ANSWERED", "edit"),
+        ("accept W-8", "PLAN_ANSWERED", "unclear accept: W-8 is not in the plan"),  # newer than the question
+    ],
+)
+def test_s096_5_an_answer_after_the_question_is_read_anew(ist: ModuleType, answer: str, state: str, note: str) -> None:
+    row = answered(ist, owner("accept W-9", 10), asked(11), owner(answer, 12))
+    assert (row["state"], row["note"]) == (state, note)
+
+
+def test_s096_5_anyone_elses_or_an_older_question_changes_nothing(ist: ModuleType) -> None:
+    unclear = ("PLAN_ANSWERED", "unclear accept: W-9 is not in the plan")
+    for comments in (
+        (owner("accept W-9", 10), asked(11, bot=False)),  # a maintainer's marker
+        (asked(10), owner("accept W-9", 11)),  # older than the unclear accept
+        (owner("accept W-9", 10), comment("<!-- shipmill:needs-decision -->\nx", 11, author="drive-by")),
+    ):
+        row = answered(ist, *comments)
+        assert (row["state"], row["note"]) == unclear
+    no_login = answered(ist, owner("accept W-9", 10), asked(11), bot_login=None)
+    assert (no_login["state"], no_login["note"]) == unclear
+
+
+def partly(ist: ModuleType, first: str, milestone: str, carriers: list[dict[str, Any]], existing: str | None) -> Any:
+    accepted = open_plan(20, owner(first, 10), body=full_plan(milestone=milestone))
+    fake = Fake(plans=[accepted], carriers=carriers, milestones={212: existing})
+    row = plan_rows_of(ist, fake, filing=ist.gh_filing("o/r", BOT, fake))[20]
+    return (row["state"], row["note"]), fake
+
+
+def test_s096_6_the_filing_reads_the_kept_items_alone(ist: ModuleType) -> None:
+    kept_w2 = [carrier(301, "W-2", milestone="v1")]
+    assert partly(ist, "accept except W-3", "v1", kept_w2, "v1")[0] == ("PLAN_FILED", "filed: #301; dropped: W-3")
+    by_hand = [*kept_w2, carrier(302, "W-3", milestone="v0")]  # a dropped item someone filed by hand
+    assert partly(ist, "accept except W-3", "v1", by_hand, "v1")[0] == ("PLAN_FILED", "filed: #301; dropped: W-3")
+    expected = ("PLAN_ACCEPTED", "not filed: W-3; dropped: W-1, W-2, W-4")
+    assert partly(ist, "accept W-3", "v1", [], None)[0] == expected
+    _, fake = partly(ist, "accept W-3", "v1", [], None)
+    assert not any(re.search(r"\be\d+: issue\(", q) for q in fake.asked)  # the dropped W-1 is never read
+    outside = ("PLAN_ACCEPTED", "not filed: W-3; not in milestone v1: #212; dropped: W-2, W-4")
+    assert partly(ist, "accept W-1, W-3", "v1", [], None)[0] == outside
+    stray = ("PLAN_ACCEPTED", "not in milestone v1: #301; dropped: W-1, W-3, W-4")
+    assert partly(ist, "accept W-2", "v1", [carrier(301, "W-2", milestone="v0")], None)[0] == stray
+    assert partly(ist, "accept W-2", "none", [carrier(301, "W-2")], None)[0] == (
+        "PLAN_FILED",
+        "filed: #301; dropped: W-1, W-3, W-4",
+    )
+
+
+@pytest.mark.parametrize(
+    ("answer", "kept", "dropped"),
+    [("accept W-1, W-3", ["W-1", "W-3"], ["W-2", "W-4"]), ("accept except W-2", ["W-1", "W-3", "W-4"], ["W-2"])],
+)
+def test_s096_7_a_relayed_partial_accept_reads_the_same(
+    ist: ModuleType, answer: str, kept: list[str], dropped: list[str]
+) -> None:
+    row = answered(ist, relay(answer, 10), maintainers=MAINTAINERS)
+    assert (row["state"], row["kept"], row["dropped"]) == ("PLAN_ACCEPTED", kept, dropped)
+
+
+def test_s096_7_a_relayed_unclear_accept_is_unclear_and_anyone_elses_relay_nothing(ist: ModuleType) -> None:
+    row = answered(ist, relay("accept W-1 except W-2", 10), maintainers=MAINTAINERS)
+    assert (row["state"], row["note"]) == ("PLAN_ANSWERED", "unclear accept: both a kept and a dropped list")
+    other = answered(ist, relay("accept W-1, W-3", 10, named="`@someone`"), maintainers=MAINTAINERS)
+    assert (other["state"], other["note"]) == ("PLAN_OPEN", "")
+
+
+def test_s096_8_a_partial_accept_goes_stale_as_an_accept_does(ist: ModuleType) -> None:
+    edited = open_plan(20, owner("accept W-1, W-3", 10), edited="2026-10-01T10:00:01Z")
+    row = plan_rows_of(ist, Fake(plans=[edited]))[20]
+    assert (row["state"], row["note"]) == ("PLAN_OPEN", "edited after accept")
+    assert "kept" not in row
+    revision = answered(ist, owner("accept except W-2", 10), revised(2, 11))
+    assert (revision["state"], revision["note"]) == ("PLAN_OPEN", "")
+    by_person = answered(ist, owner("accept except W-2", 10), revised(2, 11, association="OWNER"))
+    assert by_person["state"] == "PLAN_ACCEPTED"  # only the --bot-login revises
+
+
+def closed_plan(number: int, first: str | None, reason: str, goal: str = "G-1") -> dict[str, Any]:
+    comments = [owner(first, 10)] if first else []
+    return open_plan(number, *comments, body=full_plan(goal=goal), state="CLOSED", reason=reason)
+
+
+def test_s096_9_a_due_plan_lists_what_earlier_plans_dropped(ist: ModuleType) -> None:
+    plans = [  # each goal's newest plan has its outcome: without one its goal reads no PLAN_DUE (S-097-6)
+        reported(closed_plan(24, "accept W-1, W-3", "COMPLETED")),
+        closed_plan(20, "accept except W-2", "COMPLETED"),
+        closed_plan(21, "accept", "COMPLETED"),  # fully accepted: none
+        closed_plan(22, "accept W-1", "NOT_PLANNED"),  # its decline holds: none
+        closed_plan(23, "accept W-9", "COMPLETED"),  # unclear: none
+        reported(closed_plan(25, "accept W-2", "COMPLETED", goal="G-2")),
+    ]
+    rows = plan_rows_of(ist, Fake(plans=plans))
+    assert rows["G-1"]["state"] == "PLAN_DUE"
+    assert rows["G-1"]["dropped"] == [
+        {"plan": 20, "id": "W-2", "text": "A release cut"},
+        {"plan": 24, "id": "W-2", "text": "A release cut"},
+        {"plan": 24, "id": "W-4", "text": "other/x#5"},
+    ]
+    assert [d["id"] for d in rows["G-2"]["dropped"]] == ["W-1", "W-3", "W-4"]
+    assert rows["G-2"]["dropped"][1] == {"plan": 25, "id": "W-3", "text": "The lane stalls"}
+    assert rows["G-3"]["dropped"] == [] and "kept" not in rows["G-3"]
+
+
+def test_s096_9_an_open_plans_drop_counts_and_a_closed_plans_comments_are_paged(ist: ModuleType) -> None:
+    open_one = open_plan(20, owner("accept except W-2", 10))
+    found = ist.dropped_items([open_one], frozenset({"G-1"}), "Triage:", BOT, frozenset())
+    assert found == {"G-1": ({"plan": 20, "id": "W-2", "text": "A release cut"},)}
+    done = reported(closed_plan(20, None, "COMPLETED"))  # its outcome posted (S-097-6)
+    done["comments"]["pageInfo"] = {"hasPreviousPage": True, "startCursor": "c1"}
+    older = {"pageInfo": {"hasPreviousPage": False, "startCursor": None}, "nodes": [owner("accept W-2", 10)]}
+
+    class Older(Fake):
+        def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+            if "before: $cursor" in query:
+                return {"data": {"repository": {"issue": {"comments": older}}}}
+            return super().__call__(query, variables)
+
+    rows = plan_rows_of(ist, Older(plans=[done]))
+    assert [d["id"] for d in rows["G-1"]["dropped"]] == ["W-1", "W-3", "W-4"]
+
+
+def goal_rows(ist: ModuleType, fake: Fake, *, wip: int | None = None, room: int = 1) -> dict[str, dict[str, Any]]:
+    intake = ist.fetch(
+        "o/r",
+        label="opportunity",
+        accepted="planned",
+        marker="Triage:",
+        skip=set(ist.SKIP_LABELS),
+        categories=None,
+        autonomy="propose",
+        run=fake,
+    )
+    found = ist.fetch_plans(
+        "o/r",
+        intake,
+        now=PLANS_NOW,
+        goals=lambda: [ist.Goal(i, t) for i, t in GOALS],
+        marker="Triage:",
+        bot_login=BOT,
+        wip=wip,
+        room=lambda limit: room,
+        run=fake,
+    )
+    return {r.goal: ist.plan_json(r) for r in found if r.kind == "goal"}
+
+
+def test_s097_7_the_next_plan_follows_the_finished_one(ist: ModuleType) -> None:
+    missing = "- the release cut runs on its own\n- the lane reports a stall"
+    done = reported(plan(30, "G-1", state="CLOSED", reason="COMPLETED"), missing)
+    row = goal_rows(ist, Fake(plans=[plan(20, "G-1", state="CLOSED", reason="COMPLETED"), done]))["G-1"]
+    assert (row["state"], row["note"], row["follows"]) == ("PLAN_DUE", "no-work; follows #30", 30)
+    assert row["missing"] == ["the release cut runs on its own", "the lane reports a stall"]
+    waits = goal_rows(ist, Fake(plans=[done]), wip=1, room=0)["G-1"]
+    assert (waits["state"], waits["note"], waits["follows"]) == (
+        "PLAN_WAITS",
+        "no-work; waits for room; follows #30",
+        30,
+    )
+    request = issue(25, title="Plan G-1", labels=("goal-plan",), association="OWNER")
+    requested = goal_rows(ist, Fake([request], plans=[done]))["G-1"]
+    assert (requested["note"], requested["missing"]) == ("requested in #25; follows #30", missing_items(missing))
+    assert "follows" not in goal_rows(ist, Fake(plans=[done]))["G-2"]
+
+
+def missing_items(text: str) -> list[str]:
+    return [line[2:] for line in text.splitlines()]
+
+
+def test_s097_7_nothing_missing_is_an_empty_list(ist: ModuleType) -> None:
+    done = reported(plan(30, "G-1", state="CLOSED", reason="COMPLETED"))
+    row = goal_rows(ist, Fake(plans=[done]))["G-1"]
+    assert (row["follows"], row["missing"]) == (30, [])
+    assert ist.still_missing("Still missing:\n\n- Nothing\n") == ()
+    assert ist.still_missing("Holds:\n- a\n\nStill missing:\n- b\n- c\n\n<!-- shipmill:agent -->") == ("b", "c")
+    assert ist.still_missing("No list here") == ()
+
+
+def test_s097_3_a_finished_plans_comments_are_paged_back(ist: ModuleType) -> None:
+    done = open_plan(30, comment("+1", 12), state="CLOSED", reason="COMPLETED")
+    done["comments"]["pageInfo"] = {"hasPreviousPage": True, "startCursor": "c1"}
+    outcome = outcome_by(5, author="shipmill-app", bot=True)
+    older = {"pageInfo": {"hasPreviousPage": False, "startCursor": None}, "nodes": [outcome]}
+
+    class Older(Fake):
+        def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+            if "before: $cursor" in query:
+                assert variables["number"] == 30
+                return {"data": {"repository": {"issue": {"comments": older}}}}
+            return super().__call__(query, variables)
+
+    assert plan_states(ist, Older(plans=[done])) == {}
+
+
+# -- an accepted plan's existing items become its sub-issues (D-114, #1706)
+
+
+def existing_plan() -> str:
+    """A plan whose items are all existing: two of this repo's, one of another repo"""
+    return full_plan().replace(
+        "- W-1 existing: #212\n- W-2 feature: A release cut\n- W-3 fix: The lane stalls (after W-2)\n"
+        "- W-4 existing: other/x#5\n",
+        "- W-1 existing: #212\n- W-2 existing: #213\n- W-3 existing: other/x#5\n",
+    )
+
+
+def linked(
+    ist: ModuleType,
+    parents: Mapping[int, tuple[str, int] | None],
+    *,
+    answer: str = "accept",
+    body: str = "",
+    states: Mapping[int, tuple[str, str | None]] | None = None,
+) -> Any:
+    accepted = open_plan(20, owner(answer, 10), body=body or existing_plan())
+    fake = Fake(plans=[accepted], parents=parents, states=states)
+    return plan_states(ist, fake, filing=ist.gh_filing("o/r", BOT, fake))[20], fake
+
+
+def test_1706_an_accepted_plan_reads_accepted_until_its_existing_items_are_its_sub_issues(ist: ModuleType) -> None:
+    assert linked(ist, {212: None, 213: None})[0] == ("PLAN_ACCEPTED", "not linked: #212, #213")
+    assert linked(ist, {213: None})[0] == ("PLAN_ACCEPTED", "not linked: #213")  # #212 is the plan's already
+    done, fake = linked(ist, {})  # both are #20's sub-issues: nothing left to do, nothing new to file
+    assert done == ("PLAN_FILED", "nothing to file")
+    # one batched read of this repo's existing items, never another repo's
+    (asked,) = [q for q in fake.asked if re.search(r"\bp\d+: issue\(", q)]
+    assert "p212: issue(" in asked and "p213: issue(" in asked and "p5:" not in asked
+    assert "parent" in asked
+    # beside work still to file, the note names both
+    mixed = linked(ist, {212: None}, body=full_plan())[0]
+    assert mixed == ("PLAN_ACCEPTED", "not filed: W-2, W-3; not linked: #212")
+
+
+def test_1706_a_closed_existing_item_is_linked_too_before_the_plan_reads_done(ist: ModuleType) -> None:
+    closed = {212: ("CLOSED", "COMPLETED"), 213: ("CLOSED", "NOT_PLANNED")}
+    assert linked(ist, {212: None}, states=closed)[0] == ("PLAN_ACCEPTED", "not linked: #212")
+    note = "work closed: W-1 #212 completed, W-2 #213 not planned"
+    assert linked(ist, {}, states=closed)[0] == ("PLAN_DONE", note)  # S-097-1 once they are its children
+
+
+def test_1706_an_existing_item_with_another_parent_is_named_and_never_holds_the_plan(ist: ModuleType) -> None:
+    other = {212: ("o/r", 99), 213: ("other/x", 20)}  # another issue of this repo, and #20 of another repo
+    assert linked(ist, other)[0] == ("PLAN_FILED", "nothing to file; another parent: #212, #213")
+    mixed = linked(ist, {212: ("o/r", 99), 213: None})[0]
+    assert mixed == ("PLAN_ACCEPTED", "not linked: #213; another parent: #212")
+    assert linked(ist, {212: ("O/R", 20), 213: None})[0] == ("PLAN_ACCEPTED", "not linked: #213")  # any case
+
+
+def test_1706_a_partial_accept_links_its_kept_existing_items_alone(ist: ModuleType) -> None:
+    (state, note), fake = linked(ist, {212: None, 213: None}, answer="accept except W-2")
+    assert (state, note) == ("PLAN_ACCEPTED", "not linked: #212; dropped: W-2")
+    assert not any("p213:" in q for q in fake.asked)  # a dropped existing item is never read
+    kept = linked(ist, {213: None}, answer="accept W-1, W-3")[0]
+    assert kept == ("PLAN_FILED", "nothing to file; dropped: W-2")

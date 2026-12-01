@@ -5,15 +5,20 @@ where each opportunity issue is in the maintainer's accept or decline.
 Usage: intake_state.py <owner/repo> [--config PATH] [--label opportunity]
                        [--accepted-label planned] [--marker "Triage:"] [--skip-label L]...
                        [--category C]... [--json] [--bot-login LOGIN]
-                       [--plans [--wip N] [--tool SPEC] [--role NAME=FILLER[,FILLER...]]...]
+                       [--plans [--wip N] [--tool SPEC] [--role NAME=FILLER[,FILLER...]]...
+                                [--stable-tag-regex REGEX]]
 
 Feedback is an open issue, or an open discussion when the repo enables Discussions, that:
-  - carries none of SKIP_LABELS (bug, roadmap, and shipmill's own labels, goal-plan among
-    them, so a plan issue or a request for one is never feedback), no --skip-label
-    (repeatable, added to SKIP_LABELS), and not --label
-  - is not triage's by its labels, whatever its comments say: not labelled postponed (it
-    reads POSTPONED there), human, or role:<name> (a person's item; these two compared
-    case-insensitively), as triage_state.py reads them
+  - carries none of SKIP_LABELS (bug, roadmap, and shipmill's own labels, goal-plan and
+    project among them, so a plan issue, a request for one, or a project head is never
+    feedback), no --skip-label (repeatable, added to SKIP_LABELS), and not --label
+  - is not a filed plan item: its body's first line the plan-item marker
+    (<!-- shipmill:plan-item #P W-n -->) by an OWNER, MEMBER, or COLLABORATOR or the
+    --bot-login (D-16; an outsider's copy of the marker changes nothing)
+  - is not triage's by its labels, as triage_state.py reads them: not labelled human or
+    role:<name> (a person's item; compared case-insensitively), whatever its comments say,
+    nor postponed with a triage comment by an OWNER, MEMBER, or COLLABORATOR or the
+    --bot-login (it reads POSTPONED there; with none it reads NEW, #1766)
   - has no triage verdict of implement, feature, duplicate, won't fix, or postponed: the
     verdict is the first bold word of the newest comment starting with --marker
     ("Triage: **implement**") by an OWNER, MEMBER, or COLLABORATOR or the --bot-login (D-16;
@@ -43,6 +48,22 @@ For each opportunity:
   MERGED            closed as a duplicate of another opportunity; it groups nothing, so its
                     members read NEW_FEEDBACK until the surviving opportunity lists them
 
+When the current directory has docs/product.md (spec 111), the direction is read as --plans
+reads it below, once a run and only when an opportunity names an id, and two action states
+read over an opportunity's own (a product home's `<owner/home> G-n` or `N-n` is not read):
+  GOAL_GONE         OPPORTUNITY_OPEN, ACCEPTED, or ACCEPTED_INTO, and its body's `Serves:`
+                    names a goal the direction no longer lists, noted `serves G-n, which the
+                    direction no longer lists`, or records as dropped, noted `serves G-n,
+                    which the direction records as dropped`. Once a comment by the
+                    --bot-login has the line <!-- shipmill:direction-recheck G-n --> (anyone
+                    else's is none), it reads its own state, noted `asked about G-n`
+  DECLINE_RECHECK   DECLINED, and its reason names a non-goal N-n the direction no longer
+                    lists, noted `declined on N-n, which the direction no longer lists`; it
+                    reads DECLINED again once a comment by the --bot-login after the close
+                    has the line <!-- shipmill:direction-recheck N-n -->. Its members still
+                    read as declined
+Without docs/product.md neither is read, and nothing more runs.
+
 For feedback and members:
   NEW_FEEDBACK      feedback that no opportunity lists (a MERGED one aside)
   OVERLAP           listed by more than one opportunity that is open or declined
@@ -52,7 +73,65 @@ opportunity itself. The first line (text) or the first JSON line is the [autonom
 level from the shipmill config (.github/shipmill.toml in the current directory; none
 means the default, propose).
 
-With --json, each NEW_FEEDBACK and ACCEPTED line also has (spec 074): author, the opener's
+With [agents] outcomes = N (spec 101), the product's outcomes in flight are counted: every
+open --label issue of the product's repos, whatever it reads (OPPORTUNITY_OPEN, ACCEPTED,
+HANDED_OFF), each once. The product is the repo alone without [product] (or with standalone);
+in its home ([product] repos), the home and every listed repo; in a component ([product]
+home), the home and every repo the home lists, the limit read from the home's config on its
+default branch (a component that sets the key itself is refused). Other repos are read with
+`shipmill gh --product <repo> api graphql`, one call per owner, and a count that fails exits 2
+naming the step and the repo. The text output's second line is then `outcomes in flight: K
+of N (product <owner/home>)`, and --json's first line gains "outcomes": {"limit": N,
+"in_flight": K, "room": R}, R being N - K and never below 0. Without the key nothing is
+counted and both outputs are as before (a component still reads its home's config to know).
+With the key, a request issue is held when its newest comment whose first line is
+<!-- shipmill:intake-held --> carries the agent marker (D-62), is by the --bot-login or an
+OWNER, MEMBER, or COLLABORATOR (D-16), and is newer than its newest trusted triage comment:
+  HELD              a held request while the room is 0, noted `held since <date>` (the held
+                    comment's, UTC); no action, so it never sets exit 1
+A held request reads NEW_FEEDBACK noted `held since <date>` once the room is above 0, and
+NEW_FEEDBACK noted `asked by name`, whatever the room, when a reply newer than the held
+comment has the first line `propose` (any case, an optional final period), by an OWNER,
+MEMBER, or COLLABORATOR other than the --bot-login, with no agent marker. NEW_FEEDBACK and
+HELD rows print held requests first, oldest held comment first, then the rest as before. A
+discussion is never held: its comments aren't read.
+A component whose home's config can't be read (no read token, a home that doesn't list it, no
+config on its default branch) has no limit either: output and exit code are as before, with
+one `note:` line on stderr naming the failed read and the home.
+
+With --projects (spec 106), a row per project head after the plan rows: an issue labelled
+project, opened by an OWNER, MEMBER, or COLLABORATOR or the --bot-login, or labelled project by
+someone other than its opener; one per open head and per head closed within 30 days.
+PROJECT_HELD (labelled held, or no check issue), PROJECT_ACTIVE (its check issue, the sub-issue
+titled `Check: ` with a `## Check` section, open, and a part open or none filed), PROJECT_FOCUS
+(active and labelled focus), PROJECT_CLOSING (its check issue open and every part, the head's
+other sub-issues and the check issue's, closed; the note its unchecked `## Cleanup` lines or
+`no cleanup listed`), PROJECT_CLOSED (closed as completed), PROJECT_STOPPED (closed as not
+planned with the --bot-login's `<!-- shipmill:project-stopped -->` comment, its note the
+reason on the record's next line). Over an open head's state, two actions (exit 1):
+PROJECT_STOP_DUE when the newest trusted reply's first line is `stop: <reason>`, or `stop`
+answering the --bot-login's question with the reason on its next line (a relay naming a
+maintainer counts, with --role); PROJECT_IDLE for an active, in-focus, or closing head whose
+tree (its comments, check issue, parts, and the pull requests closing them) has had no update
+for 14 days and no needs-decision question by the --bot-login since.
+With --json each has kind "project", state, holder, check, and parts {"open", "closed"}. With
+[agents] projects = N, the product's heads reading active or in focus are counted, the product
+read as for [agents] outcomes; the text output then prints `projects active: K of N (product
+<owner/home>)` after the outcomes line, and --json's first line gains "projects": {"limit": N,
+"active": K, "room": R}. While a plan of the product reads PLAN_OVERDUE, --json's first line
+also carries "overdue": ["<owner/repo>#P", ...], so a held head can name what it waits for.
+
+With --goals (spec 106), a row per goal after those: GOAL_PROPOSED for an open goal-proposal
+issue by a trusted author or the --bot-login, then per goal of kind goal GOAL_MET, GOAL_DROPPED,
+GOAL_PLANNED (an accepted plan open, or a project head of one of its plans), or GOAL_WRITTEN
+(held by the agent while a plan is due or waits for room, by nobody when none is due);
+GOAL_OVERDUE, an action, for a written or planned goal past its date or with its release
+tagged, until the --bot-login's goal-review issue names that goal and horizon. With --json each
+has kind "goal-state", goal, number, state, holder, and by.
+
+With --json, each NEW_FEEDBACK and ACCEPTED line, each ACCEPTED_INTO, GOAL_PROPOSAL_DUE,
+GOAL_PROPOSED, and NEEDS_GOAL line (spec 106), and each GOAL_GONE and DECLINE_RECHECK line
+(spec 111), also has (spec 074): author, the opener's
 login (a Bot's ending [bot], as --bot-login spells it) or null when GitHub returns none;
 association, the opener's author association, null for a discussion; and handed, the
 createdAt of the issue's newest trusted triage comment, as feedback reads it, when its
@@ -60,7 +139,7 @@ verdict is opportunity (triage's hand-off), else null, and null for an ACCEPTED
 opportunity. The text output has none of them.
 
 With --plans (spec 028), the goals of the direction come next, read with
-`uvx shipmill==<version> product show --section goals --json --local` in the current
+`uvx shipmill==<version> product show --json --local` (one read a run, spec 111's too) in the current
 directory (--local: the repo's own goals, never a component's product home's, spec 071)
 (the version in the plugin's .claude-plugin/plugin.json, spec 031, run once more with
 `--refresh-package shipmill` when uv finds no such version, #597; --tool runs `uvx --from
@@ -82,14 +161,41 @@ first line is the plan marker <!-- shipmill:plan goal=G-n rev=k -->) reads:
                                      body's first line is <!-- shipmill:plan-item #P W-n -->,
                                      opened by an OWNER, MEMBER, or COLLABORATOR or the
                                      --bot-login, under plan #P of the goal); never for a
-                                     goal whose newest plan was closed as not planned
-                    stalled          spec 027's report says the goal is stalled; spec 027
-                                     isn't built yet, so this trigger never fires
+                                     goal whose newest plan was closed as not planned or
+                                     reads PLAN_DONE (spec 097: the outcome comes first),
+                                     nor for a goal whose measure spec 027's report reads
+                                     met
+                    stalled          spec 027's report says the goal is stalled, whatever
+                                     serves it and after a declined plan too
   PLAN_WAITS        with --wip N, a no-work or stalled trigger holds while
                     `triage_state.py --wip N` reports no room left; the note is the
                     trigger and "waits for room". A request never waits
+Spec 027's report is `retro.py gather <repo> --goals --checkout <the current directory>
+--json` (github-ship-watch's, with the --bot-login as --bot), run once, and only when a goal
+reaches the stalled and no-work triggers; a gather that fails (a checkout without
+origin/HEAD among its causes), a report without the direction, a goal it leaves out, or one
+it lists malformed exits 2, never read as not stalled (#1764).
+With --plans and --goals together (spec 110), that report is read on every run whose direction
+lists a goal, still once, and --json prints after every other line one line per goal of the
+direction, in its order, with kind "goal-report": goal, goal_kind (its kind, or null), status
+(met, not met, no data, or no measure), value_text (metrics.py's text for the value, null for
+no measure), met_weeks, stalled, weeks_unserved, and ended (its state: met, dropped, or null).
+A report that can't be read exits 2 as above, never a line reading no data; the text output
+prints none of these lines.
+With --no-goal-triggers beside --plans (#1866), no goal's PLAN_DUE or PLAN_WAITS row is read,
+so spec 027's report never is, nor the room under --wip, and no goal-report line prints; each
+plan issue's row, the opportunity rows, and the project rows read as without it. With --goals
+too it prints the goal proposals' GOAL_PROPOSED rows alone, as a goal's own state reads its
+triggers; watch_state.py's --open-items and its --item read of a number pass it.
+A goal the direction records as met or dropped (its `state`, spec 106) reads no trigger, not
+even a request's. A goal whose `kind` is measure (spec 105, a standing measure) is planned only on request:
+it reads `requested in #N` alone, never a no-work or stalled PLAN_DUE or PLAN_WAITS. A goal
+of kind goal, or with no kind (null, or absent from an older shipmill), reads every trigger.
 A goal with an open plan issue reads nothing, whatever its trigger; nor does a goal no
-trigger holds for.
+trigger holds for. When the goal's newest plan was closed as completed with a trusted outcome
+after its last close (spec 097), its PLAN_DUE and PLAN_WAITS notes end `; follows #P`, and
+with --json the row has follows (P) and missing: the outcome's `Still missing:` list items
+in order, empty for `- nothing`.
 
 Then one row per plan issue: an issue labelled goal-plan whose first line opens the plan
 marker, well-formed or not, or that the --bot-login opened. Its answer is the newest
@@ -104,30 +210,75 @@ in a code span, naming a maintainer the --role flags give (--role maintainer=<lo
 `shipmill roles --flags` prints them; without them no relay counts) is that maintainer's
 answer, read from its first non-blank line after the relay line (D-68):
   PLAN_OPEN         open, with no answer; or its answer is an accept older than the
-                    body's last edit, noted "edited after accept"
+                    body's last edit, noted "edited after accept"; or its answer is an
+                    unclear accept and a comment by the --bot-login whose first line is
+                    <!-- shipmill:needs-decision --> is newer, noted "unclear accept asked";
+                    or (spec 098) its answer is a hold whose condition was met and a
+                    comment by the --bot-login whose first line is
+                    <!-- shipmill:plan-recheck --> is newer than the hold and its met_at,
+                    noted "hold met: <what>"; or a hold whose rest is not one condition,
+                    noted "hold not read: <the first line>", or names an item GitHub answers
+                    null for, noted "hold not read: <ref> can't be read"
+  PLAN_HELD         (spec 098) open, the answer's first line is `hold until <condition>`
+                    (any case, an optional final period), the condition exactly one of
+                    YYYY-MM-DD (met at 00:00 UTC that day), #N or owner/repo#N (met once
+                    that issue or pull request closed, one read per held plan), or
+                    `release` (met once a tag matching --stable-tag-regex, default vX.Y.Z,
+                    was created after the hold), and it isn't met; noted "until <condition>"
+                    as written. A hold is never an edit, and a body edit leaves it as it is
+  PLAN_HOLD_MET     (spec 098) a hold whose condition was met and no re-check is newer;
+                    noted "hold met: <date | ref closed | tag>; re-check due"
   PLAN_ANSWERED     open, and the answer's first line starts with `decline` (any case;
-                    noted "decline") or is anything but an accept (noted "edit")
-  PLAN_ACCEPTED     open, the answer's first line is `accept` (any case, an optional
-                    final period), and a feature or fix item has no issue carrying its
-                    plan-item marker (as `plans.py items` reads it), or the Milestone names
-                    a title and a filed item or an existing item of this repo isn't in it;
-                    the note names them
-  PLAN_FILED        accepted, and neither holds
+                    noted "decline"), starts with the word `accept` but is none of the
+                    accept forms (noted "unclear accept: <rule>", spec 096), or is anything
+                    else (noted "edit"; `accepted` and `acceptable` start no accept)
+  PLAN_ACCEPTED     open, the answer's first line is an accept (spec 096): `accept`,
+                    `accept W-1, W-3` (keeps those), or `accept except W-2` (drops those),
+                    any case, ids separated by commas, spaces, or both, an optional final
+                    period, the ids those of the body's Work section; and a kept feature or
+                    fix item has no issue carrying its plan-item marker (as `plans.py items`
+                    reads it), or the Milestone names a title and a kept filed item or a
+                    kept existing item of this repo isn't in it, or a kept existing item of
+                    this repo, open or closed, has no parent, so it isn't yet the plan's
+                    sub-issue (D-114, "not linked: #n"); the note names them, then
+                    "another parent: #n" for a kept existing item whose parent is another
+                    issue (named, never holding the plan), then `dropped: <ids>` after a
+                    partial accept
+  PLAN_FILED        accepted, and none holds, and a kept item's issue of this repo (a
+                    filed item's, or an existing item here) is still open; the note names
+                    "another parent: #n" and the dropped ids too
+  PLAN_DONE         (spec 097) accepted, none holds, and every such issue is closed,
+                    noted "work closed: W-1 #a completed, W-2 #b not planned, ..." (an
+                    existing item of another repo is not read, and a dropped item never
+                    counts; the note names the dropped ids too); or the goal's newest plan
+                    is closed as completed with no outcome comment at or after its last
+                    close, noted "closed without an outcome". An outcome comment's first
+                    line is <!-- shipmill:plan-outcome -->, by the --bot-login or an OWNER,
+                    MEMBER, or COLLABORATOR, and never a trusted author's other than the
+                    --bot-login carrying the agent marker
   PLAN_MALFORMED    open, and `plans.py check` refuses the body; the note names the first
                     line and rule
   PLAN_DECLINED     closed as not planned; the note is the reason: the rest of the newest
                     answer starting with `decline`, else the first comment from an hour
                     before the close on, as for an opportunity
-A plan closed as completed or as a duplicate reads nothing. With --json, each plan row has
+Any other plan closed as completed, or as a duplicate, reads nothing. With --json, each plan row has
 goal, kind (goal for a goal's row, plan for a plan issue's), number, state, title, note, and
 author: the plan issue's opener, a Bot's login ending [bot] as --bot-login spells it, or
 null on a goal's row (watch_state.py's trust filter reads it, D-16); and association: the
-opener's author association, null on a goal's row (#1680).
+opener's author association, null on a goal's row (#1680). A PLAN_ACCEPTED or PLAN_FILED row
+also has kept and dropped, the ids in Work order (dropped empty for a full accept), and a
+PLAN_DUE row has dropped: each item an earlier plan of the goal, open or closed as completed,
+dropped by its newest answer, as {"plan": P, "id": "W-n", "text": ...} (spec 096); the
+comments of a plan closed as completed are paged back to its first for it. A PLAN_HELD row,
+a PLAN_HOLD_MET row, and a PLAN_OPEN row whose hold was met have hold: {"until": the
+condition as written, "met_at": ISO 8601 UTC, the date's 00:00, the item's closedAt, or the
+tag's time, null while not met} (spec 098); no other row has it.
 
 Exit 0 when nothing needs action, 1 when any row is NEW_FEEDBACK, ACCEPTED, NO_REASON,
-OVERLAP, PLAN_DUE, PLAN_ANSWERED, PLAN_ACCEPTED, or PLAN_MALFORMED, 2 on bad input (an
+OVERLAP, GOAL_GONE, DECLINE_RECHECK, PLAN_DUE, PLAN_ANSWERED, PLAN_ACCEPTED, PLAN_DONE, PLAN_HOLD_MET, or PLAN_MALFORMED
+(PLAN_HELD and HELD are no action), 2 on bad input (an
 issue with more than 100 labels, a malformed config or goals, an existing item naming no
-issue) or a gh failure. Needs the gh CLI, authenticated, and with --plans uvx.
+issue) or a gh failure. Needs the gh CLI, authenticated, and with --plans uvx and git.
 Python 3.10+, standard library only.
 """
 
@@ -153,6 +304,14 @@ except ModuleNotFoundError:  # Python 3.10: the config is read with regexes inst
 
 CONFIG = Path(".github/shipmill.toml")
 INTAKE_LEVELS = ("observe", "propose")  # shipmill's autonomy: intake never acts
+OUTCOMES_CEILING = 100  # spec 101: [agents] outcomes' ceiling, wip's (src/shipmill/agents.py's _MAX_WIP)
+PLAIN_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+ARRAY_KEYS = ("repos",)  # the keys the 3.10 reader reads as a one-line array of strings: [product] repos
+# The product home's config on its default branch (HEAD), read in a component (spec 101)
+HOME_CONFIG = (
+    "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) "
+    '{ object(expression: "HEAD:.github/shipmill.toml") { ... on Blob { text } } } }'
+)
 # Labels whose issues are never feedback: bugs, tracking issues, and shipmill's own. Extend
 # the list here for every repo, or per run with --skip-label
 SKIP_LABELS = (
@@ -164,9 +323,10 @@ SKIP_LABELS = (
     "release-blocker",
     "milestone-proposal",
     "goal-plan",  # a goal's plan, or the maintainer's request for one (spec 028): never a request for a feature
+    "project",  # a project head or a filed plan item: the maintainer's accepted work (spec 106, #1774)
 )
-# Triage's own, whatever its comments say (#1628), as triage_state.py reads them: an issue
-# labelled postponed (its --postponed-label default) reads POSTPONED, and one labelled human
+# Triage's own (#1628), as triage_state.py reads them: an issue labelled postponed (its
+# --postponed-label default) with a trusted triage comment reads POSTPONED (#1766), and one labelled human
 # or role:<name>, compared case-insensitively, is a person's item (spec 017, spec 036)
 POSTPONED_LABEL = "postponed"
 HUMAN_LABEL = "human"
@@ -176,12 +336,28 @@ SKIP_CATEGORIES = ("Announcements",)
 CLOSING_VERDICTS = ("implement", "feature", "duplicate", "won't fix", "won’t fix", "wont fix", "postpone")
 OWN_VERDICT = "opportunity"  # intake's triage comment on an opportunity it opens
 REASON_WINDOW = dt.timedelta(hours=1)  # "close with comment" posts the comment just before the close
-ACTION = {"NEW_FEEDBACK", "ACCEPTED", "NO_REASON", "OVERLAP"}
+ACTION = {"NEW_FEEDBACK", "ACCEPTED", "NO_REASON", "OVERLAP"}  # HELD is no action (spec 101)
+# spec 106: an accepted opportunity's goal; GOAL_PROPOSAL_DUE is an action, ACCEPTED_INTO (its
+# goal's plan takes it), GOAL_PROPOSED, and NEEDS_GOAL (the maintainer's answer) are none
+ACTION |= {"GOAL_PROPOSAL_DUE"}
+# spec 111: an opportunity naming an id the direction no longer lists, read only when the current
+# directory has docs/product.md; both are actions until the --bot-login's recheck marker settles them
+GOAL_GONE = "GOAL_GONE"
+DECLINE_RECHECK = "DECLINE_RECHECK"
+ACTION |= {GOAL_GONE, DECLINE_RECHECK}
+DIRECTION_FILE = Path("docs/product.md")
+GOAL_GONE_FROM = ("OPPORTUNITY_OPEN", "ACCEPTED", "ACCEPTED_INTO")  # a HANDED_OFF one is triage's
+RECHECKED = re.compile(r"^<!-- shipmill:direction-recheck ([GN]-[1-9][0-9]*) -->$")
+# a non-goal id a decline reason names; one after a product home, `<owner/home> N-n`, is the home's (spec 071)
+REASON_NON_GOAL = re.compile(r"(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)[ \t]+)?(?<![\w-])(N-[1-9][0-9]*)(?![\w-])")
+HELD_MARKER = "<!-- shipmill:intake-held -->"  # spec 101: the first line of intake's held comment
+PROPOSE = re.compile(r"^propose\.?$", re.IGNORECASE)  # spec 101: the maintainer asks for a held outcome by name
 ORDER = (
     "OVERLAP",
     "NO_REASON",
     "ACCEPTED",
     "NEW_FEEDBACK",
+    "HELD",
     "OPPORTUNITY_OPEN",
     "HANDED_OFF",
     "DECLINED",
@@ -203,7 +379,7 @@ COMMENTS = f"comments(last: {PAGE}) {{ pageInfo {{ hasPreviousPage startCursor }
 OLDER = f"comments(last: {PAGE}, before: $cursor) {{ pageInfo {{ hasPreviousPage startCursor }} nodes {{ "
 ISSUE_FIELDS = (
     """
-        number title url state stateReason closedAt body milestone { title }
+        number title url state stateReason closedAt body milestone { title } parent { number }
         author { __typename login } authorAssociation
         labels(first: 100) { pageInfo { hasNextPage } nodes { name } }
         reactions(content: THUMBS_UP) { totalCount }
@@ -290,6 +466,8 @@ Runner = Callable[[str, Variables], dict[str, Any]]
 PLAN_LABEL = "goal-plan"
 WATCH_STATE = Path(__file__).resolve().parents[2] / "github-ship-watch" / "scripts" / "watch_state.py"
 TRIAGE_STATE = Path(__file__).resolve().parents[2] / "github-issue-triage" / "scripts" / "triage_state.py"
+RETRO = Path(__file__).resolve().parents[2] / "github-ship-watch" / "scripts" / "retro.py"  # spec 027's report
+REPORT_STATUSES = ("met", "not met", "no data", "no measure")  # retro.py's, a goal's measure status
 PLAN_ITEM = re.compile(r"^<!-- shipmill:plan-item #([1-9][0-9]*) W-[1-9][0-9]* -->$")
 GOAL_ID = re.compile(r"(?<![\w-])G-[1-9][0-9]*(?![\w-])")
 SERVES = re.compile(r"(?<![\w-])Serves:[ \t]*(G-[1-9][0-9]*(?:[ \t]*,[ \t]*G-[1-9][0-9]*)*)")
@@ -299,22 +477,76 @@ SPEC_SERVES = re.compile(r"^serves:(.*)$")
 NOT_SPECS = ("TEMPLATE.md", "README.md")  # as specs.py skips them
 SERVING_STATUSES = ("draft", "approved")
 AUTOMATIC = ("no-work", "stalled")  # the triggers that wait for room under --wip
-PLAN_ACTION = {"PLAN_DUE", "PLAN_MALFORMED", "PLAN_ANSWERED", "PLAN_ACCEPTED"}
+# PLAN_REPLACED (spec 106): an older open plan of a goal, to be closed for the newer one
+PLAN_ACTION = {"PLAN_DUE", "PLAN_MALFORMED", "PLAN_ANSWERED", "PLAN_ACCEPTED", "PLAN_DONE", "PLAN_HOLD_MET"}
+PLAN_ACTION |= {"PLAN_REPLACED"}
+# PLAN_OVERDUE (spec 106): an open plan past its answer date, no action
 PLAN_ORDER = (
     "PLAN_DUE",
     "PLAN_MALFORMED",
     "PLAN_ANSWERED",
     "PLAN_ACCEPTED",
+    "PLAN_DONE",
+    "PLAN_HOLD_MET",
+    "PLAN_REPLACED",
     "PLAN_WAITS",
     "PLAN_OPEN",
+    "PLAN_OVERDUE",
+    "PLAN_HELD",
     "PLAN_FILED",
     "PLAN_DECLINED",
 )
+READ_CLOSED = ("NOT_PLANNED", "COMPLETED")  # the closed plans whose comments are paged back to their first
 PLAN_OPENER = "<!-- shipmill:plan "  # a first line that means to be the plan marker, well-formed or not
 SHIPMILL_MARKER = "<!-- shipmill:"  # a session's own marked comment, never an answer
 REVISED = re.compile(r"^<!-- shipmill:plan-revised rev=([1-9][0-9]*) -->$")
-ACCEPT = re.compile(r"^accept\.?$", re.IGNORECASE)
+# spec 106: a trusted reply whose first line sets the plan's answer date; it answers nothing
+ANSWER_BY = re.compile(r"^answer by ([0-9]{4}-[0-9]{2}-[0-9]{2})\.?$", re.IGNORECASE)
+ANSWER_DAYS = 7  # a plan's answer is due this many days after its newest revision (or re-check)
+# spec 096: a first line starting with the word `accept` (not `accepted` or `acceptable`) is
+# an accept, `accept`, `accept W-1, W-3`, or `accept except W-2`, or an unclear one
+ACCEPT_WORD = re.compile(r"^accept(?!\w)", re.IGNORECASE)
+EXCEPT_WORD = "except"
+ID_SHAPE = re.compile(r"^w-[0-9]+$", re.IGNORECASE)
+ID_SEPARATORS = re.compile(r"[\s,]+")
+DECISION_MARKER = "<!-- shipmill:needs-decision -->"  # triage_state.py's: the first line of a session's question
+OUTCOME_MARKER = "<!-- shipmill:plan-outcome -->"  # spec 097: the first line of a finished plan's outcome
+STILL_MISSING = "Still missing:"  # the outcome's list of what the plan's end state still lacks
+NOTHING = "nothing"  # `- nothing`: a list with no part
+# How a closed item closed, as a plan's PLAN_DONE note names it (spec 097)
+CLOSED_AS = {"COMPLETED": "completed", "NOT_PLANNED": "not planned", "DUPLICATE": "duplicate"}
 DECLINE = re.compile(r"^decline", re.IGNORECASE)
+RELAYED_DECLINE = re.compile(r"^decline:[ \t]*(\S.*?)[ \t]*$", re.IGNORECASE)  # spec 108's relayed decline
+# spec 098: a first line starting `hold until` is a hold, never an edit; its rest is one condition
+HOLD = re.compile(r"^hold\s+until(?![\w-])", re.IGNORECASE)
+HOLD_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+HOLD_RELEASE = "release"
+RECHECK_MARKER = "<!-- shipmill:plan-recheck -->"  # spec 098: the first line of a held plan's re-check
+UTC = dt.timezone.utc  # noqa: UP017 (dt.UTC needs 3.11)
+# triage_state.py's STABLE and how it reads a tag's time (spec 061): a test checks they agree
+STABLE = re.compile(r"^v?\d+\.\d+\.\d+$")
+TAG_NODES = "nodes { name target { ... on Tag { tagger { date } } ... on Commit { committedDate } } }"
+TAGS = (
+    """
+query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    tags: refs(refPrefix: "refs/tags/", last: 50, orderBy: {field: TAG_COMMIT_DATE, direction: ASC}) {
+      """
+    + TAG_NODES
+    + """
+    }
+  }
+}
+"""
+)
+HELD_ITEM = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issueOrPullRequest(number: $number) { ... on Issue { state closedAt } ... on PullRequest { state closedAt } }
+  }
+}
+"""
+UNREADABLE = frozenset({"NOT_FOUND", "FORBIDDEN"})  # chains.py's: no such repo or item, or no access
 # An answer given in a session and relayed by the --bot-login (D-68): the first line is the
 # needs-decision relay, the login bare or in a code span (D-61). Copied from triage_state.py's
 # LOGIN_PATTERN and DECISION_BY, which the skill scripts can't import from each other; a test
@@ -417,6 +649,32 @@ def gh_graphql(query: str, variables: Variables) -> dict[str, Any]:
         raise SystemExit(2)
     response: dict[str, Any] = json.loads(proc.stdout)
     return response
+
+
+def gh_graphql_unreadable(query: str, variables: Variables) -> dict[str, Any]:
+    """gh_graphql for a held plan's item (spec 098): a failed call whose answer is data with only
+    NOT_FOUND or FORBIDDEN errors, as GitHub gives for an item or repository the token can't
+    read, is that answer; every other failure still exits 2"""
+    cmd = ["gh", "api", "graphql", "-f", f"query={query}"]
+    for key, value in variables.items():
+        cmd += ["-F" if isinstance(value, int) else "-f", f"{key}={value}"]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        try:
+            answer = json.loads(proc.stdout)
+        except ValueError:
+            answer = None
+        errors = answer.get("errors") if isinstance(answer, dict) else None
+        if isinstance(answer, dict) and isinstance(errors, list) and errors and unreadable(errors):
+            return answer
+        sys.stderr.write(proc.stderr)
+        raise SystemExit(2)
+    response: dict[str, Any] = json.loads(proc.stdout)
+    return response
+
+
+def unreadable(errors: list[Any]) -> bool:
+    return all(isinstance(e, dict) and e.get("type") in UNREADABLE for e in errors)
 
 
 def split_repo(repo: str) -> tuple[str, str]:
@@ -561,15 +819,37 @@ def timestamp(text: str) -> dt.datetime:
 def decline_reason(issue: dict[str, Any], marker: str, bot_login: str | None = None) -> str | None:
     """The first line of the oldest comment that isn't a trusted triage comment, from an hour
     before the close on: the maintainer's reason, not a later reply on the closed issue; None
-    when there is none. Anyone else's `Triage:` comment is an ordinary comment here (#1384)"""
+    when there is none. Anyone else's `Triage:` comment is an ordinary comment here (#1384). A
+    --bot-login relay (spec 108, D-115) gives the text after `decline:` on its line after the
+    header, not the header: the close is the decision, and the relay only carries its reason"""
     closed = timestamp(issue["closedAt"]) - REASON_WINDOW
     for comment in issue["comments"]["nodes"]:
         triage = verdict(comment["body"], marker) is not None and PLANS.trusted(comment, bot_login)
         if not triage and timestamp(comment["createdAt"]) >= closed:
-            lines = [line.strip() for line in comment["body"].splitlines() if line.strip()]
+            relayed = relay_text(comment, bot_login)
+            lines = [line.strip() for line in (relayed or comment["body"]).splitlines() if line.strip()]
             if lines:
-                return lines[0]
+                found = RELAYED_DECLINE.match(lines[0]) if relayed is not None else None
+                return lines[0] if found is None else found.group(1)
     return None
+
+
+def relay_text(comment: dict[str, Any], bot_login: str | None) -> str | None:
+    """The text a --bot-login comment whose first line is a `Decision by` relay header carries:
+    from its next non-blank line up to a `Note:` line, the agent marker left out; None for any
+    other comment. Whom the header names is relayed_answer's to judge"""
+    if bot_login is None or PLANS.login(comment.get("author")).lower() != bot_login.lower():
+        return None
+    head, _, rest = (comment.get("body") or "").strip().partition("\n")
+    if DECISION_BY.match(head.strip()) is None:
+        return None
+    read: list[str] = []
+    for line in rest.splitlines():
+        if line.strip().casefold().startswith(NOTE_START):
+            break
+        if not AGENT_MARKER.fullmatch(line.strip()):
+            read.append(line)
+    return "\n".join(read).strip() or None
 
 
 def opportunity_state(
@@ -595,15 +875,26 @@ def skip_labels(extra: list[str]) -> set[str]:
     return {*SKIP_LABELS, *extra}
 
 
-def triage_owns(names: set[str]) -> bool:
-    """Labelled postponed, or a person's item (human or role:<name>, any case) (#1628)"""
-    folded = {n.lower() for n in names}
-    return POSTPONED_LABEL in names or HUMAN_LABEL in folded or any(n.startswith(ROLE_PREFIX) for n in folded)
+def triage_owns(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool:
+    """Labelled postponed with a trusted triage comment (#1766: without one, triage reads it
+    NEW), or a person's item (human or role:<name>, any case) (#1628)"""
+    folded = {n.lower() for n in labels(issue)}
+    if HUMAN_LABEL in folded or any(n.startswith(ROLE_PREFIX) for n in folded):
+        return True
+    return POSTPONED_LABEL in labels(issue) and trusted_triage(issue, marker, bot_login) is not None
+
+
+def plan_item(issue: dict[str, Any], bot_login: str | None) -> bool:
+    """An accepted plan's filed item (#1774): its body's first line the plan-item marker, by
+    the --bot-login or an OWNER, MEMBER, or COLLABORATOR (D-16); an outsider's copy is none"""
+    return PLAN_ITEM.match(PLANS.first_line(issue.get("body") or "")) is not None and PLANS.trusted(issue, bot_login)
 
 
 def is_feedback(issue: dict[str, Any], skip: set[str], marker: str, bot_login: str | None = None) -> bool:
     names = labels(issue)
-    if names & skip or triage_owns(names):
+    if names & skip or triage_owns(issue, marker, bot_login) or plan_item(issue, bot_login):
+        return False
+    if is_check(issue) and issue.get("parent"):  # #1802: a check issue is its parent's closing check
         return False
     found = trusted_verdict(issue, marker, bot_login)
     return found is None or not found.startswith(CLOSING_VERDICTS)
@@ -626,6 +917,52 @@ class Item:
     author: str | None = None
     association: str | None = None
     handed: str | None = None
+    # spec 101: the createdAt of the request's newest held comment newer than its newest
+    # trusted triage comment, None without one; and whether a trusted `propose` reply is newer
+    held: str | None = None
+    asked: bool = False
+
+
+def held_comment(issue: dict[str, Any], marker: str, bot_login: str | None) -> dict[str, Any] | None:
+    """The request's newest held comment (spec 101): first line the held marker, the agent
+    marker in its body (D-62), by the --bot-login or an OWNER, MEMBER, or COLLABORATOR (D-16),
+    and newer than the newest trusted triage comment; None without one"""
+    triage = trusted_triage(issue, marker, bot_login)
+    since = None if triage is None else timestamp(triage["createdAt"])
+    for comment in reversed(issue["comments"]["nodes"]):
+        body = comment.get("body")
+        if not isinstance(body, str) or PLANS.first_line(body) != HELD_MARKER:
+            continue
+        if not AGENT_MARKER.search(body) or not PLANS.trusted(comment, bot_login):
+            continue
+        if since is not None and timestamp(comment["createdAt"]) <= since:
+            return None
+        found: dict[str, Any] = comment
+        return found
+    return None
+
+
+def asked_by_name(issue: dict[str, Any], held: dict[str, Any], bot_login: str | None) -> bool:
+    """A reply newer than the held comment whose first line is `propose` (any case, an optional
+    final period), from an OWNER, MEMBER, or COLLABORATOR other than the --bot-login, with no
+    agent marker (spec 101). A reply whose author or body can't be read is an agent's (D-62)"""
+    since = timestamp(held["createdAt"])
+    for comment in issue["comments"]["nodes"]:
+        body, author = comment.get("body"), comment.get("author")
+        if not isinstance(body, str) or not author or timestamp(comment["createdAt"]) <= since:
+            continue
+        if str(comment.get("authorAssociation") or "NONE") not in PLANS.TRUSTED or AGENT_MARKER.search(body):
+            continue
+        if bot_login is not None and PLANS.login(author).lower() == bot_login.lower():
+            continue
+        if PROPOSE.match(PLANS.first_line(body)):
+            return True
+    return False
+
+
+def held_date(created: str) -> str:
+    """A held comment's date, YYYY-MM-DD in UTC"""
+    return timestamp(created).astimezone(UTC).date().isoformat()
 
 
 @dataclass
@@ -660,20 +997,25 @@ def fetch(
     for issue in opened + opps:
         complete_comments(run, owner, name, issue, marker, bot_login)
     thumbs = {i["number"]: i["reactions"]["totalCount"] for i in opened + opps}
-    feedback = [
-        Item(
-            i["number"],
-            "issue",
-            i["title"],
-            i["reactions"]["totalCount"],
-            feedback=True,
-            author=opener(i),
-            association=i.get("authorAssociation"),
-            handed=handed_at(i, marker, bot_login),
+    feedback = []
+    for i in opened:
+        if not is_feedback(i, skip, marker, bot_login):
+            continue
+        held = held_comment(i, marker, bot_login)
+        feedback.append(
+            Item(
+                i["number"],
+                "issue",
+                i["title"],
+                i["reactions"]["totalCount"],
+                feedback=True,
+                author=opener(i),
+                association=i.get("authorAssociation"),
+                handed=handed_at(i, marker, bot_login),
+                held=None if held is None else str(held["createdAt"]),
+                asked=held is not None and asked_by_name(i, held, bot_login),
+            )
         )
-        for i in opened
-        if is_feedback(i, skip, marker, bot_login)
-    ]
     if first["hasDiscussionsEnabled"]:
         discussions, _ = paged(run, DISCUSSIONS, base, "discussions")
         for d in discussions:
@@ -711,8 +1053,31 @@ def member_thumbs(run: Runner, owner: str, name: str, numbers: list[int]) -> dic
     return found
 
 
-def rows(intake: Intake) -> list[Item]:
-    """The opportunities with their evidence, then NEW_FEEDBACK and OVERLAP"""
+def feedback_state(item: Item, room: int | None) -> tuple[str, str]:
+    """A request no opportunity lists (spec 101): with a limit, a held request reads HELD at
+    room 0 and NEW_FEEDBACK above it, noted `held since <date>`, or NEW_FEEDBACK noted `asked
+    by name` whatever the room; without a limit (room None) every one reads NEW_FEEDBACK as before"""
+    if room is None or item.held is None:
+        return "NEW_FEEDBACK", item.kind
+    if item.asked:
+        return "NEW_FEEDBACK", "asked by name"
+    return ("HELD" if room == 0 else "NEW_FEEDBACK"), f"held since {held_date(item.held)}"
+
+
+EARLIEST = dt.datetime.min.replace(tzinfo=UTC)
+
+
+def row_order(row: Item, room: int | None) -> tuple[int, int, dt.datetime, int]:
+    """The rows' order: by state, then, with a limit, held requests first, oldest held comment
+    first (spec 101), then newest number first as before"""
+    if room is None or row.held is None or row.state not in ("NEW_FEEDBACK", "HELD"):
+        return ORDER.index(row.state), 1, EARLIEST, -row.number
+    return ORDER.index(row.state), 0, timestamp(row.held), -row.number
+
+
+def rows(intake: Intake, room: int | None = None) -> list[Item]:
+    """The opportunities with their evidence, then NEW_FEEDBACK, HELD (with a limit's room,
+    spec 101), and OVERLAP"""
     listed: dict[int, list[int]] = {}
     found = [
         replace(o, thumbs=o.thumbs + sum(intake.thumbs.get(m, 0) for m in o.members)) for o in intake.opportunities
@@ -723,8 +1088,7 @@ def rows(intake: Intake) -> list[Item]:
                 listed.setdefault(m, []).append(o.number)
     for item in intake.feedback:
         if item.number not in listed:
-            item.state = "NEW_FEEDBACK"
-            item.note = item.kind
+            item.state, item.note = feedback_state(item, room)
             found.append(item)
     states = {o.number: o.state for o in intake.opportunities}
     titles = {i.number: (i.kind, i.title) for i in intake.feedback}
@@ -734,17 +1098,25 @@ def rows(intake: Intake) -> list[Item]:
             kind, title = titles.get(number, ("member", ""))
             shown = ", ".join(f"#{o}:{states[o].lower()}" for o in live)
             found.append(Item(number, kind, title, intake.thumbs.get(number, 0), state="OVERLAP", note=shown))
-    found.sort(key=lambda r: (ORDER.index(r.state), -r.number))
+    found.sort(key=lambda r: row_order(r, room))
     return found
 
 
 # -- goal plans (spec 028): which goals a plan is due for
 
 
+GOAL_KINDS = ("goal", "measure")  # spec 105: a goal's kind in `product show --json`, or null
+GOAL_ENDS = ("met", "dropped")  # spec 106: a goal's state in `product show --json`, or null
+
+
 @dataclass(frozen=True)
 class Goal:
     id: str  # G-<n>
     text: str
+    kind: str | None = None  # spec 105: goal, measure, or None for neither form (or a shipmill before it)
+    state: str | None = None  # spec 106: met, dropped, or None while open (or a shipmill before it)
+    by: str | None = None  # spec 105: a goal's horizon as written, a date or a release; None otherwise
+    past: bool | None = None  # spec 105: a date horizon has ended; None for a release or no horizon
 
 
 @dataclass
@@ -757,6 +1129,18 @@ class PlanRow:
     kind: str = "goal"  # goal: a row per goal (PLAN_DUE, PLAN_WAITS); plan: a row per plan issue
     author: str | None = None  # a plan issue's opener, as --bot-login spells a login; None for a goal's row
     association: str | None = None  # the opener's author association (#1680); None for a goal's row
+    # spec 096: an accepted plan's kept and dropped ids, in Work order, None on any other row;
+    # on a PLAN_DUE row, dropped holds each item an earlier plan of the goal dropped instead
+    kept: tuple[str, ...] | None = None
+    dropped: tuple[Any, ...] | None = None
+    # spec 097: on a goal's row after a finished plan with a trusted outcome, that plan's
+    # number and the outcome's `Still missing:` items; None otherwise
+    follows: int | None = None
+    missing: tuple[str, ...] | None = None
+    # spec 098: on a PLAN_HELD, PLAN_HOLD_MET, or a re-checked PLAN_OPEN row, the hold's
+    # condition as written and when it was met (ISO 8601 UTC, None while not met); None otherwise
+    hold: tuple[str, str | None] | None = None
+    answer_by: str | None = None  # spec 106: a PLAN_OPEN or PLAN_OVERDUE row's answer date, YYYY-MM-DD
 
 
 # Reads the direction's goals, in the direction's order
@@ -765,8 +1149,44 @@ GoalsReader = Callable[[], list[Goal]]
 RoomReader = Callable[[int], int]
 
 
+@dataclass(frozen=True)
+class GoalReport:
+    """What spec 027's report says of one goal: its measure's status this week and metrics.py's
+    text for its value (None for no measure), the weeks in a row it was met, whether it is
+    stalled, and the weeks in a row nothing served it"""
+
+    status: str
+    stalled: bool
+    value_text: str | None = None
+    met_weeks: int = 0
+    weeks_unserved: int = 0
+
+    @property
+    def met(self) -> bool:
+        return self.status == "met"
+
+
+# Reads spec 027's report per goal, by goal id
+ReportReader = Callable[[], dict[str, GoalReport]]
+
+
+def once(read: ReportReader) -> ReportReader:
+    """The reader that runs read the first time it is called and returns that report after, so
+    the plan triggers and the goal-report lines read one report per run (S-110-1)"""
+    cache: list[dict[str, GoalReport]] = []
+
+    def cached() -> dict[str, GoalReport]:
+        if not cache:
+            cache.append(read())
+        return cache[0]
+
+    return cached
+
+
 def parse_goals(text: str) -> list[Goal]:
-    """`shipmill product show --section goals --json`'s output, strictly"""
+    """`shipmill product show --section goals --json`'s output, strictly; a goal's `kind`
+    (spec 105) is `goal`, `measure`, or null, and its `state` (spec 106) `met`, `dropped`, or
+    null; either absent reads as null, as a pinned shipmill before those specs prints it"""
     try:
         record = json.loads(text)
     except json.JSONDecodeError as exc:
@@ -780,7 +1200,22 @@ def parse_goals(text: str) -> list[Goal]:
         text_ = entry.get("text") if isinstance(entry, dict) else None
         if not isinstance(ident, str) or not GOAL_ID.fullmatch(ident) or not isinstance(text_, str):
             fail(f"shipmill product show --json listed a goal that isn't an id and a text: {entry!r}")
-        goals.append(Goal(ident, text_))
+        kind = entry.get("kind")
+        if kind is not None and kind not in GOAL_KINDS:
+            fail(f"shipmill product show --json listed a goal whose kind isn't goal, measure, or null: {entry!r}")
+        state = entry.get("state")
+        if state is not None and state not in GOAL_ENDS:
+            fail(f"shipmill product show --json listed a goal whose state isn't met, dropped, or null: {entry!r}")
+        by, past = entry.get("by"), entry.get("past")
+        horizon = None
+        if by is not None:
+            values = list(by.values()) if isinstance(by, dict) and set(by) in ({"date"}, {"release"}) else []
+            if len(values) != 1 or not isinstance(values[0], str) or not values[0]:
+                fail(f"shipmill product show --json listed a goal whose by isn't a date or a release: {entry!r}")
+            horizon = values[0]
+        if past is not None and not isinstance(past, bool):
+            fail(f"shipmill product show --json listed a goal whose past isn't true, false, or null: {entry!r}")
+        goals.append(Goal(ident, text_, kind, state, horizon, past))
     return goals
 
 
@@ -814,26 +1249,41 @@ def run_uvx(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, capture_output=True, text=True, check=False)
 
 
-def uvx_goals(
+def uvx_direction(
     tool: str | None, execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = run_uvx
-) -> GoalsReader:
-    """The default goals reader: the direction of the checkout in the current directory, with
-    --local: parse_goals reads only its own goals, so a component never reads its product
-    home's here, and a home it can't read doesn't stop it (spec 071, #1417). A pinned shipmill
-    uv finds no version of runs once more with its index refreshed, as watch_state.py's
-    pinned does (#597)"""
+) -> Callable[[], str]:
+    """The direction of the checkout in the current directory, `shipmill product show --json
+    --local`'s output, run the first time it is called and never again in the run: --plans and
+    --goals read its goals, and spec 111's recheck its goals and non-goals, from the one read.
+    --local, so a component never reads its product home's here, and a home it can't read doesn't
+    stop it (spec 071, #1417). A pinned shipmill uv finds no version of runs once more with its
+    index refreshed, as watch_state.py's pinned does (#597); no uvx or a failed run exits 2"""
+    cache: list[str] = []
 
-    def read() -> list[Goal]:
-        cmd = [*shipmill_command(tool), "product", "show", "--section", "goals", "--json", "--local"]
-        try:
-            proc: subprocess.CompletedProcess[str] = watch_module().pinned(cmd, execute)
-        except FileNotFoundError:
-            fail("uvx is not on PATH: --plans reads the goals with `shipmill product show`")
-        if proc.returncode != 0:
-            fail(f"shipmill product show failed with exit {proc.returncode}: {proc.stderr.strip()}")
-        return parse_goals(proc.stdout)
+    def read() -> str:
+        if not cache:
+            cmd = [*shipmill_command(tool), "product", "show", "--json", "--local"]
+            try:
+                proc: subprocess.CompletedProcess[str] = watch_module().pinned(cmd, execute)
+            except FileNotFoundError:
+                fail("uvx is not on PATH: intake reads the direction with `shipmill product show`")
+            if proc.returncode != 0:
+                fail(f"shipmill product show failed with exit {proc.returncode}: {proc.stderr.strip()}")
+            cache.append(proc.stdout)
+        return cache[0]
 
     return read
+
+
+def uvx_goals(
+    tool: str | None,
+    execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = run_uvx,
+    direction: Callable[[], str] | None = None,
+) -> GoalsReader:
+    """The default goals reader: parse_goals on ``direction`` (uvx_direction's read, by default
+    a new one), so it reads only the checkout's own goals"""
+    read = direction or uvx_direction(tool, execute)
+    return lambda: parse_goals(read())
 
 
 def triage_room(repo: str, bot_login: str | None, script: Path = TRIAGE_STATE) -> RoomReader:
@@ -853,6 +1303,72 @@ def triage_room(repo: str, bot_login: str | None, script: Path = TRIAGE_STATE) -
         if not isinstance(room, int):
             fail(f"triage_state.py --wip --json printed no room line: {lines[-1:]!r}")
         return room
+
+    return read
+
+
+def parse_goal_report(text: str) -> dict[str, GoalReport]:
+    """`retro.py gather --goals --json`'s report per goal (spec 027), strictly: each goal's id,
+    its measure's status and value text, the weeks met in a row, whether it is stalled, and the
+    weeks unserved. A report that can't be read exits 2 naming why, never read as "not stalled"
+    (#1764) nor as "no data" (S-110-2)"""
+    try:
+        record = json.loads(text)
+    except json.JSONDecodeError as exc:
+        fail(f"retro.py gather --goals printed no JSON: {exc}")
+    goals = record.get("goals") if isinstance(record, dict) else None
+    if not isinstance(goals, dict):
+        fail("retro.py gather --goals --json printed no `goals` report")
+    if goals.get("direction") is not True:
+        fail("retro.py gather --goals read no direction (docs/product.md) in the checkout --plans reads")
+    listed = goals.get("goals")
+    if not isinstance(listed, list):
+        fail("retro.py gather --goals --json printed no `goals` list")
+    found: dict[str, GoalReport] = {}
+    for entry in listed:
+        ident = entry.get("id") if isinstance(entry, dict) else None
+        status = entry.get("status") if isinstance(entry, dict) else None
+        stalled = entry.get("stalled") if isinstance(entry, dict) else None
+        keys = ("value_text", "met_weeks", "weeks_unserved")  # spec 110's, beside the two #1764 reads
+        text, met_weeks, unserved = (entry.get(k) for k in keys) if isinstance(entry, dict) else (None, None, None)
+        well_formed = isinstance(entry, dict) and set(keys) <= set(entry) and status in REPORT_STATUSES
+        well_formed &= text is None or (isinstance(text, str) and status != "no measure")
+        if (
+            not well_formed
+            or not isinstance(ident, str)
+            or GOAL_ID.fullmatch(ident) is None
+            or ident in found
+            or not isinstance(stalled, bool)
+            or not isinstance(met_weeks, int)
+            or not isinstance(unserved, int)
+            or not a_count(met_weeks)
+            or not a_count(unserved)
+        ):
+            fail(f"retro.py gather --goals --json listed a goal it doesn't report as spec 027 says: {entry!r}")
+        found[ident] = GoalReport(str(status), stalled, text, met_weeks, unserved)
+    return found
+
+
+def a_count(value: object) -> bool:
+    """A non-negative int, a bool not among them"""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def retro_report(repo: str, bot_login: str | None, checkout: Path, script: Path = RETRO) -> ReportReader:
+    """The default report reader: `retro.py gather <repo> --goals --checkout <checkout> --json`,
+    spec 027's report, with the --bot-login as --bot so the App's verdicts count (D-29); a gather
+    that fails (a checkout without origin/HEAD, a gh failure) exits 2 naming it"""
+
+    def read() -> dict[str, GoalReport]:
+        cmd = [sys.executable, str(script), "gather", repo, "--goals", "--checkout", str(checkout), "--json"]
+        cmd += ["--bot", bot_login] if bot_login else []
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if proc.returncode != 0:
+            fail(
+                f"retro.py gather --goals failed with exit {proc.returncode}: {proc.stderr.strip()}; "
+                "--plans reads spec 027's report from it"
+            )
+        return parse_goal_report(proc.stdout)
 
     return read
 
@@ -914,12 +1430,25 @@ def plan_rows(
     bot_login: str | None,
     wip: int | None,
     room: RoomReader,
+    maintainers: frozenset[str] = frozenset(),
+    checked: set[str] | None = None,
+    into: dict[str, tuple[int, dt.datetime]] | None = None,
+    report: ReportReader | None = None,
 ) -> list[PlanRow]:
-    """One PLAN_DUE or PLAN_WAITS row per goal a trigger holds for and no open plan has"""
+    """One PLAN_DUE or PLAN_WAITS row per goal a trigger holds for and no open plan has; a
+    PLAN_DUE row's dropped lists the items the goal's earlier plans dropped (spec 096). After
+    the goal's newest plan closed as completed with a trusted outcome, the row follows it (its
+    note ends `; follows #P`, with the outcome's `Still missing:` items); without an outcome,
+    that plan reads PLAN_DONE and no `no-work` row is read for its goal (spec 097). report is
+    spec 027's report, read once and only when a goal reaches the `stalled` and `no-work`
+    triggers: a goal it reads stalled reads `stalled`, and one whose measure it reads met reads
+    no `no-work` (#1764); main always passes it, and without one neither is read"""
     listed = {g.id for g in goals}
+    cut = dropped_items(plan_issues, frozenset(listed), marker, bot_login, maintainers)
     plans_of: dict[int, str] = {}  # each plan issue's goal
-    newest: dict[str, dict[str, Any]] = {}  # each goal's newest plan issue
+    newest = newest_plans(plan_issues)  # each goal's newest plan issue
     planned: set[str] = set()  # goals with an open plan issue
+    opened: dict[str, dt.datetime] = {}  # spec 106: when each goal's newest open plan was opened
     for issue in plan_issues:
         goal = plan_goal(issue)
         if goal is None:
@@ -927,9 +1456,36 @@ def plan_rows(
         plans_of[issue["number"]] = goal
         if issue["state"] == "OPEN":
             planned.add(goal)
-        if goal not in newest or issue["number"] > newest[goal]["number"]:
-            newest[goal] = issue
-    declined = {g for g, i in newest.items() if i["state"] == "CLOSED" and i["stateReason"] == "NOT_PLANNED"}
+            at = timestamp(issue["createdAt"])
+            opened[goal] = max(opened.get(goal, at), at)
+    # a replaced plan (spec 106) is neither declined nor answered: its goal's no-work trigger reads on
+    declined = {
+        g
+        for g, i in newest.items()
+        if i["state"] == "CLOSED" and i["stateReason"] == "NOT_PLANNED" and not replaced(i, bot_login)
+    }
+    finished: set[str] = set()  # goals whose newest plan reads PLAN_DONE `closed without an outcome`
+    follows: dict[str, tuple[int, tuple[str, ...]]] = {}  # the plan a goal's next one follows, and what it left missing
+    for goal, issue in newest.items():
+        if issue["state"] != "CLOSED" or issue["stateReason"] != "COMPLETED":
+            continue
+        found = plan_outcome(issue, bot_login)
+        if found is None:
+            finished.add(goal)
+        elif goal_check_holds(found.get("body") or ""):  # spec 106: the Met pull request waits
+            finished.add(goal)
+            if checked is not None:
+                checked.add(goal)
+        else:
+            follows[goal] = (issue["number"], still_missing(found.get("body") or ""))
+
+    def row(goal: Goal, state: str, note: str, number: int | None = None) -> PlanRow:
+        dropped = cut.get(goal.id, ()) if state == "PLAN_DUE" else None  # spec 096: a PLAN_DUE row's alone
+        if goal.id not in follows:
+            return PlanRow(goal.id, state, goal.text, note, number, dropped=dropped)
+        plan, missing = follows[goal.id]
+        note = f"{note}; follows #{plan}"
+        return PlanRow(goal.id, state, goal.text, note, number, dropped=dropped, follows=plan, missing=missing)
 
     served: set[str] = set()
     for text in specs:
@@ -954,29 +1510,151 @@ def plan_rows(
         named = goal_ids(issue.get("title") or "")
         if len(named) == 1 and named <= listed:
             (goal,) = named
+            asked_at = timestamp(issue["createdAt"]) if issue.get("createdAt") else None
+            if goal in opened and (asked_at is None or asked_at <= opened[goal]):
+                continue  # S-106-10: a plan opened since the request answers it
             requests[goal] = min(requests.get(goal, issue["number"]), issue["number"])
 
     found: list[PlanRow] = []
     left: int | None = None  # the room under --wip, read once and only when a goal waits on it
+    reports: dict[str, GoalReport] | None = None  # spec 027's report, read once and only when needed
     for goal in goals:
+        if goal.state is not None:  # S-106-3: a met or dropped goal reads no trigger, a request's either
+            continue
+        if goal.id in requests:  # S-106-10: with or without an open plan, which the new one replaces
+            number = requests[goal.id]
+            found.append(row(goal, "PLAN_DUE", f"requested in #{number}", number))
+            continue
+        accepted = (into or {}).get(goal.id)
+        latest = newest.get(goal.id)  # its newest plan in any state: a declined one answered it too
+        if accepted is not None and (latest is None or accepted[1] > timestamp(latest["createdAt"])):
+            found.append(row(goal, "PLAN_DUE", f"opportunity #{accepted[0]} accepted", accepted[0]))  # S-106-22
+            continue
         if goal.id in planned:
             continue
-        if goal.id in requests:
-            number = requests[goal.id]
-            found.append(PlanRow(goal.id, "PLAN_DUE", goal.text, f"requested in #{number}", number))
+        if goal.kind == "measure":  # spec 105: a standing measure is planned only on request
             continue
-        # `stalled` reads spec 027's report, which isn't built: until it is, it never fires
-        if goal.id in served or goal.id in declined:
-            continue
-        trigger = "no-work"
+        reading = GoalReport("no measure", stalled=False)
+        if report is not None:  # spec 027's report (#1764): a goal it leaves out can't be read
+            reports = report() if reports is None else reports
+            if goal.id not in reports:
+                fail(f"retro.py gather --goals reported no {goal.id}, a goal the direction lists")
+            reading = reports[goal.id]
+        if reading.stalled:  # spec 028: a stalled goal is planned again, after a decline too
+            trigger = "stalled"
+        elif goal.id in served or goal.id in declined or goal.id in finished or reading.met:
+            continue  # the outcome comes first, and a goal spec 027 reports met needs no work (spec 028)
+        else:
+            trigger = "no-work"
         if wip is not None:
             left = room(wip) if left is None else left
             if left <= 0:
-                found.append(PlanRow(goal.id, "PLAN_WAITS", goal.text, f"{trigger}; waits for room"))
+                found.append(row(goal, "PLAN_WAITS", f"{trigger}; waits for room"))
                 continue
-        found.append(PlanRow(goal.id, "PLAN_DUE", goal.text, trigger))
+        found.append(row(goal, "PLAN_DUE", trigger))
     found.sort(key=lambda r: PLAN_ORDER.index(r.state))
     return found
+
+
+def dropped_items(
+    plan_issues: list[dict[str, Any]],
+    goals: frozenset[str],
+    marker: str,
+    bot_login: str | None,
+    maintainers: frozenset[str],
+) -> dict[str, tuple[dict[str, Any], ...]]:
+    """Each goal's items its plans dropped (spec 096): from every plan issue of the goal, open or
+    closed as completed, whose newest answer is a partial accept, each as {plan, id, text}, the
+    text from that plan's body, by plan number and then in Work order. A plan closed as not
+    planned adds none: its decline already holds"""
+    found: dict[str, list[dict[str, Any]]] = {}
+    for issue in sorted(plan_issues, key=lambda i: int(i["number"])):
+        if not is_plan(issue, bot_login) or (issue["state"] == "CLOSED" and issue["stateReason"] != "COMPLETED"):
+            continue
+        plan, _ = PLANS.parse(issue.get("body") or "", goals)
+        if plan is None:
+            continue
+        answer = plan_answer(issue, bot_login, marker, maintainers)
+        if answer is None or answer.kind != "accept" or edited_after(issue, answer):
+            continue
+        reading = read_accept(PLANS.first_line(answer.body), tuple(i.id for i in plan.items))
+        if isinstance(reading, str):
+            continue
+        for item in plan.items:
+            if item.id in reading.dropped:
+                found.setdefault(plan.goal, []).append({"plan": issue["number"], "id": item.id, "text": item.text})
+    return {goal: tuple(items) for goal, items in found.items()}
+
+
+def newest_plans(plan_issues: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Each goal's newest plan issue: the highest number whose first-line marker names it"""
+    newest: dict[str, dict[str, Any]] = {}
+    for issue in plan_issues:
+        goal = plan_goal(issue)
+        if goal is not None and (goal not in newest or issue["number"] > newest[goal]["number"]):
+            newest[goal] = issue
+    return newest
+
+
+def plan_outcome(issue: dict[str, Any], bot_login: str | None) -> dict[str, Any] | None:
+    """A closed plan's newest outcome comment (spec 097): its first line is the plan-outcome
+    marker, by the --bot-login or an OWNER, MEMBER, or COLLABORATOR (D-29), never a trusted
+    author's other than the --bot-login carrying the agent marker (D-62), and posted at or
+    after the plan's last close; None without one"""
+    if not issue.get("closedAt"):
+        return None
+    closed = timestamp(issue["closedAt"])
+    found: dict[str, Any] | None = None
+    for comment in issue["comments"]["nodes"]:
+        body = comment.get("body") or ""
+        if PLANS.first_line(body) != OUTCOME_MARKER or not PLANS.trusted(comment, bot_login):
+            continue
+        by_bot = bot_login is not None and PLANS.login(comment.get("author")).lower() == bot_login.lower()
+        if not by_bot and AGENT_MARKER.search(body):
+            continue
+        at = timestamp(comment["createdAt"])
+        if at >= closed and (found is None or at >= timestamp(found["createdAt"])):
+            found = comment
+    return found
+
+
+GOAL_CHECK = re.compile(r"^Goal check:[ \t]*holds\b", re.IGNORECASE | re.MULTILINE)
+
+
+REPLACED_MARKER = re.compile(r"^<!-- shipmill:plan-replaced #([1-9][0-9]*) -->$")
+
+
+def replaced(issue: dict[str, Any], bot_login: str | None) -> bool:
+    """spec 106: a plan the App closed for a newer one: its comment whose first line is
+    `<!-- shipmill:plan-replaced #<new> -->`, by the --bot-login alone"""
+    return bot_login is not None and any(
+        PLANS.login(c.get("author")).lower() == bot_login.lower()
+        and REPLACED_MARKER.match(PLANS.first_line(c.get("body") or "")) is not None
+        for c in (issue.get("comments") or {}).get("nodes") or []
+    )
+
+
+def goal_check_holds(body: str) -> bool:
+    """spec 106: a finished plan's trusted outcome says its goal's check holds; the goal reads
+    planned, and no plan is proposed for it, until the maintainer merges the goal met"""
+    return GOAL_CHECK.search(body) is not None
+
+
+def still_missing(body: str) -> tuple[str, ...]:
+    """The list items under an outcome's `Still missing:` line, in order; none for `- nothing`"""
+    lines = body.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() != STILL_MISSING:
+            continue
+        items: list[str] = []
+        for rest in lines[index + 1 :]:
+            text = rest.strip()
+            if text.startswith("- "):
+                items.append(text[2:].strip())
+            elif text or items:
+                break
+        return () if [i.casefold() for i in items] == [NOTHING] else tuple(items)
+    return ()
 
 
 # -- goal plans (spec 028): where each plan issue stands
@@ -994,7 +1672,9 @@ def is_plan(issue: dict[str, Any], bot_login: str | None) -> bool:
 
 @dataclass(frozen=True)
 class Answer:
-    kind: str  # accept, decline, or edit
+    # accept (a first line starting with the word, clear or not: read_accept reads it), decline,
+    # hold (a first line starting `hold until`, well-formed or not: read_hold reads it, spec 098), or edit
+    kind: str
     at: dt.datetime
     body: str
 
@@ -1094,11 +1774,224 @@ def plan_answer(
             if not answerer(comment, bot_login, marker):
                 continue
             answer = body
+        if ANSWER_BY.match(PLANS.first_line(answer)):  # spec 106: it sets the answer date, no answer
+            continue
         if found is None or at >= found.at:
             first = PLANS.first_line(answer)
-            kind = "accept" if ACCEPT.match(first) else "decline" if DECLINE.match(first) else "edit"
-            found = Answer(kind, at, answer)
+            found = Answer(answer_kind(first), at, answer)
     return found
+
+
+def answer_kind(first: str) -> str:
+    """An answer's kind from its first line: accept, decline, hold (spec 098), or edit"""
+    if ACCEPT_WORD.match(first):
+        return "accept"
+    if DECLINE.match(first):
+        return "decline"
+    return "hold" if HOLD.match(first) else "edit"
+
+
+@dataclass(frozen=True)
+class Hold:
+    """A well-formed hold (spec 098): its condition as written, the comment's time, and the
+    one condition it names: a date, an item (owner, name, number; owner and name empty for
+    `#N`, this repository), or a release"""
+
+    until: str
+    at: dt.datetime
+    date: dt.date | None = None
+    item: tuple[str, str, int] | None = None
+
+
+def read_hold(answer: Answer) -> Hold | None:
+    """A hold answer's condition: `hold until <YYYY-MM-DD | #N | owner/repo#N | release>`, any
+    case, an optional final period; None when its rest is not exactly one of them"""
+    first = PLANS.first_line(answer.body)
+    rest = HOLD.sub("", first, count=1).strip()
+    if rest.endswith("."):
+        rest = rest[:-1].rstrip()
+    if rest.lower() == HOLD_RELEASE:
+        return Hold(rest, answer.at)
+    if HOLD_DATE.match(rest):
+        try:
+            day = dt.date.fromisoformat(rest)
+        except ValueError:
+            return None
+        return Hold(rest, answer.at, date=day)
+    ref = EXISTING_REF.match(rest)
+    if ref is not None:
+        return Hold(rest, answer.at, item=(ref.group(1) or "", ref.group(2) or "", int(ref.group(3))))
+    return None
+
+
+@dataclass(frozen=True)
+class HoldMet:
+    """How a hold's condition reads: met at a time (None while not), what met it as a note
+    names it, or unreadable (an item GitHub answers null for)"""
+
+    at: dt.datetime | None
+    what: str = ""
+    unreadable: bool = False
+
+
+# Reads whether a hold's condition is met
+HoldReader = Callable[[Hold], HoldMet]
+
+
+def utc(moment: dt.datetime) -> str:
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def gh_holds(repo: str, run: Runner, now: dt.datetime, stable: re.Pattern[str] = STABLE) -> HoldReader:
+    """The default hold reader (spec 098): a date from now; an item with one GraphQL read, an
+    item or repository GitHub answers null for unreadable; a release from the newest tags, read
+    once a run, as triage_state.py reads a stable tag's time"""
+    owner, name = split_repo(repo)
+    tags: list[tuple[dt.datetime, str]] = []
+    read_tags = False
+
+    def read(hold: Hold) -> HoldMet:
+        nonlocal read_tags
+        if hold.date is not None:
+            midnight = dt.datetime(hold.date.year, hold.date.month, hold.date.day, tzinfo=UTC)
+            return HoldMet(midnight if now >= midnight else None, hold.until)
+        if hold.item is not None:
+            item_owner, item_name, number = hold.item
+            item_owner, item_name = (item_owner, item_name) if item_owner else (owner, name)
+            response = run(HELD_ITEM, {"owner": item_owner, "name": item_name, "number": number})
+            errors = response.get("errors") or []
+            if errors and not unreadable(errors):
+                fail(f"GitHub GraphQL errors: {json.dumps(errors)}")
+            node = ((response.get("data") or {}).get("repository") or {}).get("issueOrPullRequest")
+            if node is None:
+                return HoldMet(None, hold.until, unreadable=True)
+            if node.get("state") == "OPEN":
+                return HoldMet(None, f"{hold.until} closed")
+            closed = node.get("closedAt")
+            if not closed:
+                fail(f"{item_owner}/{item_name}#{number} is {node.get('state')!r} with no closedAt")
+            return HoldMet(timestamp(str(closed)), f"{hold.until} closed")
+        if not read_tags:
+            data = repository(run, TAGS, {"owner": owner, "name": name})
+            for tag in data["tags"]["nodes"]:
+                target = tag.get("target") or {}
+                date = (target.get("tagger") or {}).get("date") or target.get("committedDate")
+                if date and stable.match(tag["name"]):
+                    tags.append((timestamp(date), tag["name"]))
+            read_tags = True
+        after = sorted(t for t in tags if t[0] > hold.at)
+        return HoldMet(after[0][0], after[0][1]) if after else HoldMet(None, "")
+
+    return read
+
+
+def rechecked(issue: dict[str, Any], bot_login: str | None, hold: Hold, met: dt.datetime) -> bool:
+    """A comment by the --bot-login whose first line is the plan-recheck marker, newer than the
+    hold's met_at and than the hold itself (spec 098); anyone else's counts for nothing"""
+    if bot_login is None:
+        return False
+    for comment in issue["comments"]["nodes"]:
+        by_bot = PLANS.login(comment.get("author")).lower() == bot_login.lower()
+        first = PLANS.first_line(comment.get("body") or "")
+        at = timestamp(comment["createdAt"])
+        if by_bot and first == RECHECK_MARKER and at > met and at > hold.at:
+            return True
+    return False
+
+
+def revision_at(issue: dict[str, Any], bot_login: str | None) -> dt.datetime:
+    """When the plan's newest revision was written: its opening, or the newest `plan-revised`
+    comment by the --bot-login whose rev is higher than the revision before it, as plan_answer
+    reads it"""
+    since, rev = timestamp(issue["createdAt"]), 0
+    for comment in sorted(issue["comments"]["nodes"], key=lambda c: timestamp(c["createdAt"])):
+        revised = REVISED.match(PLANS.first_line(comment.get("body") or ""))
+        by_bot = bot_login is not None and PLANS.login(comment.get("author")).lower() == bot_login.lower()
+        at = timestamp(comment["createdAt"])
+        if revised is not None and by_bot and int(revised.group(1)) > rev and at >= since:
+            rev, since = int(revised.group(1)), at
+    return since
+
+
+def recheck_at(issue: dict[str, Any], bot_login: str | None, met: dt.datetime) -> dt.datetime | None:
+    """The time of the --bot-login's newest plan-recheck comment after the hold was met (spec
+    098), from which a re-checked plan's answer date counts (spec 106); None without one"""
+    times = [
+        timestamp(c["createdAt"])
+        for c in issue["comments"]["nodes"]
+        if bot_login is not None
+        and PLANS.login(c.get("author")).lower() == bot_login.lower()
+        and PLANS.first_line(c.get("body") or "") == RECHECK_MARKER
+        and timestamp(c["createdAt"]) > met
+    ]
+    return max(times) if times else None
+
+
+def answer_date(
+    issue: dict[str, Any], since: dt.datetime, bot_login: str | None, marker: str, maintainers: frozenset[str]
+) -> dt.date:
+    """S-106-7: a plan's answer date, ANSWER_DAYS days after since (its newest revision, or its
+    re-check), unless a trusted reply newer than since whose first line is `answer by
+    YYYY-MM-DD` sets another (an OWNER, MEMBER, or COLLABORATOR other than the --bot-login, or
+    the --bot-login's relay naming a maintainer, D-68); the newest such reply counts, and an
+    invalid date in it is no date set"""
+    found: tuple[dt.datetime, dt.date] | None = None
+    for comment in issue["comments"]["nodes"]:
+        at = timestamp(comment["createdAt"])
+        if at <= since:
+            continue
+        body = relayed_answer(comment, bot_login, marker, maintainers)
+        if body is None and answerer(comment, bot_login, marker):
+            body = comment.get("body") or ""
+        written = ANSWER_BY.match(PLANS.first_line(body or ""))
+        if written is None:
+            continue
+        try:
+            day = dt.date.fromisoformat(written.group(1))
+        except ValueError:
+            continue
+        if found is None or at >= found[0]:
+            found = (at, day)
+    return found[1] if found is not None else (since + dt.timedelta(days=ANSWER_DAYS)).date()
+
+
+def dated(
+    row: PlanRow,
+    issue: dict[str, Any],
+    now: dt.datetime,
+    bot_login: str | None,
+    marker: str,
+    maintainers: frozenset[str],
+) -> PlanRow:
+    """S-106-7, S-106-8: a PLAN_OPEN row with its answer date, its note ending `answer by
+    <date>`, and PLAN_OVERDUE in its place once that date has ended in UTC. A re-checked plan's
+    seven days count from its re-check; a held plan (PLAN_HELD, PLAN_HOLD_MET) has none"""
+    if row.state != "PLAN_OPEN":
+        return row
+    since = revision_at(issue, bot_login)
+    if row.hold is not None and row.hold[1] is not None:  # spec 098: re-checked after its hold was met
+        since = recheck_at(issue, bot_login, timestamp(row.hold[1])) or since
+    day = answer_date(issue, since, bot_login, marker, maintainers)
+    note = "; ".join(part for part in (row.note, f"answer by {day.isoformat()}") if part)
+    state = "PLAN_OVERDUE" if now.astimezone(UTC).date() > day else "PLAN_OPEN"
+    return replace(row, state=state, note=note, answer_by=day.isoformat())
+
+
+def held_row(
+    issue: dict[str, Any], answer: Answer, bot_login: str | None, holds: HoldReader
+) -> tuple[str, str, tuple[str, str | None] | None]:
+    """A plan whose answer is a hold (spec 098): (state, note, the --json hold)"""
+    hold = read_hold(answer)
+    if hold is None:
+        return "PLAN_OPEN", f"hold not read: {PLANS.first_line(answer.body)}", None
+    met = holds(hold)
+    if met.unreadable:
+        return "PLAN_OPEN", f"hold not read: {hold.until} can't be read", None
+    if met.at is None:
+        return "PLAN_HELD", f"until {hold.until}", (hold.until, None)
+    if rechecked(issue, bot_login, hold, met.at):
+        return "PLAN_OPEN", f"hold met: {met.what}", (hold.until, utc(met.at))
+    return "PLAN_HOLD_MET", f"hold met: {met.what}; re-check due", (hold.until, utc(met.at))
 
 
 def decline_text(answer: Answer) -> str:
@@ -1106,6 +1999,64 @@ def decline_text(answer: Answer) -> str:
     rest = DECLINE.sub("", answer.body.strip(), count=1).lstrip(" \t:.,;-—–")
     lines = [line.strip() for line in rest.splitlines() if line.strip()]
     return lines[0] if lines else ""
+
+
+@dataclass(frozen=True)
+class Accept:
+    """What an accept keeps and drops, each in Work order (spec 096)"""
+
+    kept: tuple[str, ...]
+    dropped: tuple[str, ...]
+
+
+def read_accept(first: str, ids: tuple[str, ...]) -> Accept | str:
+    """An accept's first line read against the Work ids of the body it was given on: `accept`,
+    `accept W-1, W-3`, or `accept except W-2` (any case, ids separated by commas, spaces, or
+    both, an optional final period); for an unclear accept, the rule it breaks"""
+    rest = ACCEPT_WORD.sub("", first.strip(), count=1).strip()
+    if rest.endswith("."):
+        rest = rest[:-1].rstrip()
+    if not rest:
+        return Accept(ids, ())
+    tokens = [t for t in ID_SEPARATORS.split(rest) if t]
+    excepting = bool(tokens) and tokens[0].lower() == EXCEPT_WORD
+    named: list[str] = []
+    for token in tokens[1:] if excepting else tokens:
+        if token.lower() == EXCEPT_WORD:
+            return "words past the ids" if excepting else "both a kept and a dropped list"
+        if not ID_SHAPE.match(token):
+            return "words past the ids"
+        ident = "W-" + token[2:]
+        if ident not in ids:
+            return f"{ident} is not in the plan"
+        if ident in named:
+            return f"{ident} is named twice"
+        named.append(ident)
+    if not named:
+        return "no item named"
+    kept = tuple(i for i in ids if (i in named) != excepting)
+    if not kept:
+        return "drops every item"
+    return Accept(kept, tuple(i for i in ids if i not in kept))
+
+
+def edited_after(issue: dict[str, Any], answer: Answer) -> bool:
+    """The body was edited after the answer: an accept read against it reads nothing (spec 028)"""
+    edited = issue.get("lastEditedAt")
+    return bool(edited) and timestamp(edited) > answer.at
+
+
+def unclear_asked(issue: dict[str, Any], bot_login: str | None, answer: Answer) -> bool:
+    """A comment by the --bot-login whose first line is the needs-decision marker, newer than
+    the unclear accept: the session asked, and the plan waits again (spec 096)"""
+    if bot_login is None:
+        return False
+    for comment in issue["comments"]["nodes"]:
+        by_bot = PLANS.login(comment.get("author")).lower() == bot_login.lower()
+        first = PLANS.first_line(comment.get("body") or "")
+        if by_bot and first == DECISION_MARKER and timestamp(comment["createdAt"]) > answer.at:
+            return True
+    return False
 
 
 def complete_plan_comments(run: Runner, owner: str, name: str, issue: dict[str, Any]) -> None:
@@ -1125,7 +2076,7 @@ def complete_plan_comments(run: Runner, owner: str, name: str, issue: dict[str, 
         comments["pageInfo"] = page["pageInfo"]
 
 
-# Where an accepted plan's filing stands: (PLAN_ACCEPTED or PLAN_FILED, the note)
+# Where an accepted plan's filing stands: (PLAN_ACCEPTED, PLAN_FILED, or PLAN_DONE, the note)
 FilingReader = Callable[[dict[str, Any], Any], tuple[str, str]]
 
 
@@ -1137,14 +2088,20 @@ def plan_state(
     bot_login: str | None,
     filing: FilingReader,
     maintainers: frozenset[str] = frozenset(),
+    newest: bool = False,
+    holds: HoldReader | None = None,
 ) -> PlanRow | None:
-    """A plan issue's row; None for a plan closed but not as not planned"""
+    """A plan issue's row; None for a plan closed but not as not planned, save its goal's
+    newest plan closed as completed with no trusted outcome after its last close, which reads
+    PLAN_DONE (spec 097). A hold answer reads by holds (spec 098)"""
     goal = plan_goal(issue)
     title = issue.get("title") or ""
     number = issue["number"]
     if issue["state"] == "CLOSED":
-        if issue["stateReason"] != "NOT_PLANNED":
-            return None
+        if issue["stateReason"] == "COMPLETED" and newest and plan_outcome(issue, bot_login) is None:
+            return PlanRow(goal, "PLAN_DONE", title, "closed without an outcome", number, "plan")
+        if issue["stateReason"] != "NOT_PLANNED" or replaced(issue, bot_login):
+            return None  # a replaced plan is no decline (spec 106)
         answer = plan_answer(issue, bot_login, marker, maintainers)
         reason = decline_text(answer) if answer is not None and answer.kind == "decline" else ""
         reason = reason or decline_reason(issue, marker, bot_login) or "closed as not planned with no reason"
@@ -1157,13 +2114,27 @@ def plan_state(
     answer = plan_answer(issue, bot_login, marker, maintainers)
     if answer is None:
         return PlanRow(goal, "PLAN_OPEN", title, "", number, "plan")
+    if answer.kind == "hold":
+        if holds is None:
+            fail(f"plan #{number} is held, and no hold reader was given")
+        state, note, hold = held_row(issue, answer, bot_login, holds)
+        return PlanRow(goal, state, title, note, number, "plan", hold=hold)
     if answer.kind != "accept":
         return PlanRow(goal, "PLAN_ANSWERED", title, answer.kind, number, "plan")
-    edited = issue.get("lastEditedAt")
-    if edited and timestamp(edited) > answer.at:
+    if edited_after(issue, answer):
         return PlanRow(goal, "PLAN_OPEN", title, "edited after accept", number, "plan")
-    state, note = filing(issue, plan)
-    return PlanRow(goal, state, title, note, number, "plan")
+    reading = read_accept(PLANS.first_line(answer.body), tuple(i.id for i in plan.items))
+    if isinstance(reading, str):
+        if unclear_asked(issue, bot_login, answer):
+            return PlanRow(goal, "PLAN_OPEN", title, "unclear accept asked", number, "plan")
+        return PlanRow(goal, "PLAN_ANSWERED", title, f"unclear accept: {reading}", number, "plan")
+    if not reading.dropped:
+        state, note = filing(issue, plan)
+    else:  # the filing reader looks at the kept items alone
+        kept = tuple(i for i in plan.items if i.id in reading.kept)
+        state, note = filing(issue, replace(plan, items=kept))
+        note = "; ".join(part for part in (note, f"dropped: {', '.join(reading.dropped)}") if part)
+    return PlanRow(goal, state, title, note, number, "plan", kept=reading.kept, dropped=reading.dropped)
 
 
 def plan_issue_rows(
@@ -1174,16 +2145,42 @@ def plan_issue_rows(
     bot_login: str | None,
     filing: FilingReader,
     maintainers: frozenset[str] = frozenset(),
+    holds: HoldReader | None = None,
+    now: dt.datetime | None = None,
 ) -> list[PlanRow]:
     found: list[PlanRow] = []
+    now = now or dt.datetime.now(UTC)
+    newest = {issue["number"] for issue in newest_plans(plan_issues).values()}
+    # S-106-10: of a goal's open plans, all but the newest read PLAN_REPLACED by it
+    open_of: dict[str, list[dict[str, Any]]] = {}
+    for issue in plan_issues:
+        goal = plan_goal(issue)
+        if goal is not None and issue["state"] == "OPEN" and is_plan(issue, bot_login):
+            open_of.setdefault(goal, []).append(issue)
+    newer: dict[int, int] = {}
+    for issues in open_of.values():
+        ordered = sorted(issues, key=lambda i: (timestamp(i["createdAt"]), int(i["number"])))
+        newer |= {int(i["number"]): int(ordered[-1]["number"]) for i in ordered[:-1]}
     for issue in plan_issues:
         if is_plan(issue, bot_login):
             row = plan_state(
-                issue, goals=goals, marker=marker, bot_login=bot_login, filing=filing, maintainers=maintainers
+                issue,
+                goals=goals,
+                marker=marker,
+                bot_login=bot_login,
+                filing=filing,
+                maintainers=maintainers,
+                newest=issue["number"] in newest,
+                holds=holds,
             )
-            if row is not None:
-                opener = PLANS.login(issue.get("author"))
-                found.append(replace(row, author=opener, association=str(issue.get("authorAssociation") or "NONE")))
+            if row is None:
+                continue
+            if int(issue["number"]) in newer:  # S-106-10: the newer plan of its goal replaces it
+                row = replace(row, state="PLAN_REPLACED", note=f"by #{newer[int(issue['number'])]}")
+            else:
+                row = dated(row, issue, now, bot_login, marker, maintainers)
+            opener = PLANS.login(issue.get("author"))
+            found.append(replace(row, author=opener, association=str(issue.get("authorAssociation") or "NONE")))
     return found
 
 
@@ -1204,38 +2201,131 @@ def existing_milestones(run: Runner, owner: str, name: str, numbers: list[int]) 
     return found
 
 
-def gh_filing(repo: str, bot_login: str | None, run: Runner) -> FilingReader:
-    """The default filing reader: plans.py's items query, and the existing items' milestones"""
+def existing_parents(run: Runner, owner: str, name: str, numbers: list[int]) -> dict[int, tuple[str, int] | None]:
+    """The parent of each issue of this repo, as (owner/name in lower case, number), or None
+    with none, 50 to a query (D-114)"""
+    found: dict[int, tuple[str, int] | None] = {}
+    for start in range(0, len(numbers), 50):
+        chunk = numbers[start : start + 50]
+        parts = " ".join(
+            f"p{n}: issue(number: {n}) {{ parent {{ number repository {{ nameWithOwner }} }} }}" for n in chunk
+        )
+        query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
+        data = repository(run, query, {"owner": owner, "name": name})
+        for n in chunk:
+            node = data.get(f"p{n}")
+            if node is None:
+                fail(f"no issue #{n} in {owner}/{name}, which a plan names as an existing item")
+            parent = node.get("parent")
+            if parent is None:
+                found[n] = None
+                continue
+            repo = str((parent.get("repository") or {}).get("nameWithOwner") or "")
+            if not repo or not isinstance(parent.get("number"), int):
+                fail(f"#{n} in {owner}/{name} has a parent with no repository or number")
+            found[n] = (repo.lower(), int(parent["number"]))
+    return found
+
+
+def closed_states(run: Runner, owner: str, name: str, numbers: list[int]) -> dict[int, str | None]:
+    """How each issue of this repo closed, 50 to a query (spec 097): `completed`, `not
+    planned`, `duplicate`, or `closed` with no reason given; None while it is open"""
+    found: dict[int, str | None] = {}
+    for start in range(0, len(numbers), 50):
+        chunk = numbers[start : start + 50]
+        parts = " ".join(f"s{n}: issue(number: {n}) {{ state stateReason }}" for n in chunk)
+        query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
+        data = repository(run, query, {"owner": owner, "name": name})
+        for n in chunk:
+            node = data.get(f"s{n}")
+            if node is None:
+                fail(f"no issue #{n} in {owner}/{name}, which a plan's item names")
+            reason = str(node.get("stateReason") or "")
+            found[n] = None if node.get("state") != "CLOSED" else CLOSED_AS.get(reason, "closed")
+    return found
+
+
+OPPORTUNITY_ITEM = re.compile(r"^#([1-9][0-9]*)\b")  # spec 106: a feature item naming an accepted opportunity
+
+
+def gh_filing(
+    repo: str, bot_login: str | None, run: Runner, opportunities: dict[int, set[str]] | None = None
+) -> FilingReader:
+    """The default filing reader: plans.py's items query, and the existing items' milestones and
+    parents (D-114); once the plan reads filed, how its items' issues closed (spec 097). A
+    feature item whose text starts `#N`, N an opportunity of this repo (opportunities, by its
+    labels), files no issue (S-106-23): the opportunity is its carrier, linked as the plan's
+    sub-issue and labelled `project`, the note naming one not yet labelled"""
     owner, name = split_repo(repo)
+    opportunities = opportunities or {}
+
+    def opportunity(item: Any) -> int | None:
+        named = OPPORTUNITY_ITEM.match(item.text) if item.kind == "feature" else None
+        return int(named.group(1)) if named is not None and int(named.group(1)) in opportunities else None
 
     def read(issue: dict[str, Any], plan: Any) -> tuple[str, str]:
         try:
             _, filed = PLANS.plan_carriers(f"{owner}/{name}#{issue['number']}", bot_login, run)
         except PLANS.PlanError as exc:
             fail(str(exc))
-        unfiled = [item.id for item, carrier in filed if item.kind in FILED_KINDS and carrier is None]
+        kept = {item.id for item in plan.items}  # a partial accept's plan holds its kept items alone (spec 096)
+        filed = [(item, carrier) for item, carrier in filed if item.id in kept]
+        unfiled = [
+            item.id
+            for item, carrier in filed
+            if item.kind in FILED_KINDS and carrier is None and opportunity(item) is None
+        ]
         carried = [carrier for item, carrier in filed if item.kind in FILED_KINDS and carrier is not None]
+        # each item's issue of this repo, in Work order: a filed item's carrier, an existing item here
+        work: list[tuple[str, int]] = []
+        here: list[int] = []
+        unlabelled: list[int] = []
+        for item, carrier in filed:
+            named = opportunity(item) if carrier is None else None
+            if named is not None:  # S-106-23: the opportunity is the item's head
+                here.append(named)
+                work.append((item.id, named))
+                if PROJECT_LABEL not in opportunities[named]:
+                    unlabelled.append(named)
+                continue
+            if item.kind in FILED_KINDS and carrier is not None:
+                work.append((item.id, carrier.number))
+            ref = EXISTING_REF.match(item.text) if item.kind == "existing" else None
+            if ref is None:
+                continue
+            named = (ref.group(1) or owner, ref.group(2) or name)
+            if (named[0].lower(), named[1].lower()) == (owner.lower(), name.lower()):  # another repo's: unread
+                here.append(int(ref.group(3)))
+                work.append((item.id, int(ref.group(3))))
         outside: list[int] = []
         if plan.milestone is not None:
             outside += [c.number for c in carried if c.milestone != plan.milestone]
-            here: list[int] = []
-            for item, _ in filed:
-                ref = EXISTING_REF.match(item.text) if item.kind == "existing" else None
-                if ref is None:
-                    continue
-                named = (ref.group(1) or owner, ref.group(2) or name)
-                if (named[0].lower(), named[1].lower()) == (owner.lower(), name.lower()):
-                    here.append(int(ref.group(3)))
             titles = existing_milestones(run, owner, name, sorted(set(here)))
             outside += [n for n in sorted(set(here)) if titles[n] != plan.milestone]
+        # D-114: each existing item of this repo becomes the plan's sub-issue, open or closed; one
+        # with another parent is named and holds nothing, as GitHub gives an issue one parent
+        parents = existing_parents(run, owner, name, sorted(set(here))) if here else {}
+        ours = (f"{owner}/{name}".lower(), int(issue["number"]))
+        unlinked = [n for n, parent in parents.items() if parent is None]
+        elsewhere = [n for n, parent in parents.items() if parent is not None and parent != ours]
         notes = []
         if unfiled:
             notes.append(f"not filed: {', '.join(unfiled)}")
         if outside:
             notes.append(f"not in milestone {plan.milestone}: {', '.join(f'#{n}' for n in sorted(set(outside)))}")
+        if unlinked:
+            notes.append(f"not linked: {', '.join(f'#{n}' for n in unlinked)}")
+        if unlabelled:
+            notes.append(f"not labelled project: {', '.join(f'#{n}' for n in unlabelled)}")
+        other = f"another parent: {', '.join(f'#{n}' for n in elsewhere)}" if elsewhere else ""
         if notes:
-            return "PLAN_ACCEPTED", "; ".join(notes)
-        return "PLAN_FILED", f"filed: {', '.join(f'#{c.number}' for c in carried)}" if carried else "nothing to file"
+            return "PLAN_ACCEPTED", "; ".join([*notes, other] if other else notes)
+        closed = closed_states(run, owner, name, sorted({n for _, n in work}))
+        if all(closed[n] is not None for _, n in work):
+            listed = ", ".join(f"{ident} #{n} {closed[n]}" for ident, n in work)
+            return "PLAN_DONE", f"work closed: {listed}" if listed else "work closed: no item of this repository"
+        filed_note = f"filed: {', '.join(f'#{c.number}' for c in carried)}" if carried else "nothing to file"
+        return "PLAN_FILED", "; ".join([filed_note, other] if other else [filed_note])
 
     return read
 
@@ -1263,41 +2353,80 @@ def fetch_plans(
     run: Runner = gh_graphql,
     filing: FilingReader | None = None,
     maintainers: frozenset[str] = frozenset(),
+    holds: HoldReader | None = None,
+    now: dt.datetime | None = None,
+    stable: re.Pattern[str] = STABLE,
+    checked: set[str] | None = None,
+    into: dict[str, tuple[int, dt.datetime]] | None = None,
+    opportunities: dict[int, set[str]] | None = None,
+    report: ReportReader | None = None,
+    readings: list[tuple[Goal, GoalReport]] | None = None,
+    triggers: bool = True,
 ) -> list[PlanRow]:
     """The plan rows: two queries more than fetch, the open pull requests with the specs at the
     default branch's head, and the plan issues; then a plan's older comments when it has more
-    than PAGE, and for each accepted plan its items' issues; triage_state.py only when a goal
-    waits on --wip"""
+    than PAGE, for each accepted plan its items' issues, and for each held plan its item, or
+    the tags once (spec 098); triage_state.py only when a goal waits on --wip, and spec 027's
+    report only when a goal reaches the `stalled` and `no-work` triggers (#1764) or readings is
+    given. Given readings (spec 110), it gains each goal of the direction, in its order, with
+    what that same report, read once, says of it. Without triggers (--no-goal-triggers,
+    #1866), no goal's row is read, so neither the report nor the room is, and every plan
+    issue's row is as with them"""
     owner, name = split_repo(repo)
+    if holds is None:
+        holds = gh_holds(repo, run, now or dt.datetime.now(UTC), stable)
     base: Variables = {"owner": owner, "name": name}
     direction = goals()
     if not direction:
         return []
+    if readings is not None and report is None:
+        fail("the goal-report lines read spec 027's report, and none was given")
+    if readings is not None and not triggers:
+        fail("the goal-report lines read spec 027's report, which --no-goal-triggers never reads")
+    report = once(report) if report is not None and triggers else None
     pulls, first = paged(run, PULLS, base, "pullRequests")
     plan_issues, _ = paged(run, PLAN_ISSUES, {**base, "label": PLAN_LABEL}, "issues")
     for issue in plan_issues:
-        if is_plan(issue, bot_login) and (issue["state"] == "OPEN" or issue["stateReason"] == "NOT_PLANNED"):
+        # a plan closed as completed too: the items its newest answer dropped stay dropped (spec
+        # 096), and a goal's newest one's outcome comment is read (spec 097)
+        if is_plan(issue, bot_login) and (issue["state"] == "OPEN" or issue["stateReason"] in READ_CLOSED):
             complete_plan_comments(run, owner, name, issue)
     by_issue = plan_issue_rows(
         plan_issues,
         goals=frozenset(g.id for g in direction),
         marker=marker,
         bot_login=bot_login,
-        filing=filing or gh_filing(repo, bot_login, run),
+        filing=filing or gh_filing(repo, bot_login, run, opportunities or {}),
         maintainers=maintainers,
+        holds=holds,
+        now=now,
     )
-    by_goal = plan_rows(
-        direction,
-        open_issues=intake.open_issues,
-        opportunities=intake.opportunity_issues,
-        plan_issues=plan_issues,
-        pulls=pulls,
-        specs=spec_texts(first.get("specs")),
-        marker=marker,
-        bot_login=bot_login,
-        wip=wip,
-        room=room,
+    by_goal = (
+        plan_rows(
+            direction,
+            maintainers=maintainers,
+            open_issues=intake.open_issues,
+            opportunities=intake.opportunity_issues,
+            plan_issues=plan_issues,
+            pulls=pulls,
+            specs=spec_texts(first.get("specs")),
+            marker=marker,
+            bot_login=bot_login,
+            wip=wip,
+            room=room,
+            checked=checked,
+            into=into,
+            report=report,
+        )
+        if triggers
+        else []
     )
+    if readings is not None and report is not None:  # S-110-1: the report the triggers read
+        reports = report()
+        left_out = [g.id for g in direction if g.id not in reports]
+        if left_out:
+            fail(f"retro.py gather --goals reported no {', '.join(left_out)}, a goal the direction lists")
+        readings.extend((goal, reports[goal.id]) for goal in direction)
     found = by_goal + by_issue
     found.sort(key=lambda r: PLAN_ORDER.index(r.state))
     return found
@@ -1324,7 +2453,11 @@ def config_file(given: Path | None) -> Path | None:
 
 def config_values(path: Path, table: str, keys: tuple[str, ...]) -> dict[str, object]:
     """The keys a config table sets, of those asked for"""
-    text = path.read_text(encoding="utf-8")
+    return text_values(path.read_text(encoding="utf-8"), path, table, keys)
+
+
+def text_values(text: str, path: Path | str, table: str, keys: tuple[str, ...]) -> dict[str, object]:
+    """The keys a config's text sets in a table, of those asked for; path names it in an error"""
     if tomllib is not None:
         try:
             raw = tomllib.loads(text)
@@ -1337,7 +2470,7 @@ def config_values(path: Path, table: str, keys: tuple[str, ...]) -> dict[str, ob
     return config_values_310(text, path, table, keys)
 
 
-def config_values_310(text: str, path: Path, table: str, keys: tuple[str, ...]) -> dict[str, object]:
+def config_values_310(text: str, path: Path | str, table: str, keys: tuple[str, ...]) -> dict[str, object]:
     unreadable = f"{path}: can't read [{table}] on Python 3.10: use 3.11+, or plain key = value lines in [{table}]"
     body: list[str] | None = None
     current = ""
@@ -1358,13 +2491,16 @@ def config_values_310(text: str, path: Path, table: str, keys: tuple[str, ...]) 
             if not re.match(rf"^\s*[\"']?{re.escape(key)}[\"']?\s*=", line):
                 continue
             value = re.match(
-                r"^[^=]*=\s*(?:\"([^\"\\]*)\"|'([^']*)'|(-?\d+)|(true|false))\s*(?:#.*)?$",
+                r"^[^=]*=\s*(?:\"([^\"\\]*)\"|'([^']*)'|(-?\d+)|(true|false)"
+                r"|\[\s*((?:\"[^\"\\]*\"\s*,\s*)*(?:\"[^\"\\]*\"\s*,?\s*)?)\])\s*(?:#.*)?$",
                 line,
             )
-            if value is None:
+            if value is None or (value.group(5) is not None and key not in ARRAY_KEYS):
                 fail(unreadable)
             text_value = value.group(1) if value.group(1) is not None else value.group(2)
-            if text_value is not None:
+            if value.group(5) is not None:  # a one-line array of plain strings, such as [product] repos
+                found[key] = re.findall(r"\"([^\"\\]*)\"", value.group(5))
+            elif text_value is not None:
                 found[key] = text_value
             elif value.group(3) is not None:
                 found[key] = int(value.group(3))
@@ -1384,6 +2520,1376 @@ def intake_autonomy(path: Path | None) -> str:
     return level
 
 
+# -- spec 101: [agents] outcomes, how many outcomes the product has in flight at once, and its
+# open opportunities across the product's repos
+
+
+@dataclass(frozen=True)
+class Product:
+    """Where the product's limit is set and the repos whose open opportunities count"""
+
+    home: str  # owner/name: the repo whose config sets the limit, the checkout's own outside a component
+    repos: tuple[str, ...]  # every repo of the product, the checkout's own first, none twice
+    limit: int | None  # [agents] outcomes (or projects); None without the key, and then nothing is counted
+
+
+@dataclass(frozen=True)
+class Outcomes:
+    """The --json first line's outcomes and the text output's second line"""
+
+    home: str
+    limit: int
+    in_flight: int
+
+    @property
+    def room(self) -> int:
+        return max(self.limit - self.in_flight, 0)
+
+    def json(self) -> dict[str, int]:
+        return {"limit": self.limit, "in_flight": self.in_flight, "room": self.room}
+
+    def line(self) -> str:
+        return f"outcomes in flight: {self.in_flight} of {self.limit} (product {self.home})"
+
+
+def outcomes_limit(value: object, where: Path | str, key: str = "outcomes") -> int:
+    """[agents] outcomes (or projects, spec 106), checked as src/shipmill/agents.py reads it: an
+    integer from 1 to wip's ceiling"""
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= OUTCOMES_CEILING:
+        fail(f"{where}: [agents] {key} must be an integer from 1 to {OUTCOMES_CEILING}, got {value!r}")
+    return value
+
+
+def product_repos(value: object, where: Path | str) -> list[str]:
+    """[product] repos, each owner/name"""
+    if not isinstance(value, list) or not all(isinstance(r, str) and PLAIN_REPO.fullmatch(r) for r in value):
+        fail(f"{where}: [product] repos must be a list of owner/name, got {value!r}")
+    return list(value)
+
+
+def unique(repos: list[str]) -> tuple[str, ...]:
+    """The repos in order, a repo named twice (in any case) kept once"""
+    seen: set[str] = set()
+    kept = []
+    for repo in repos:
+        if repo.lower() not in seen:
+            seen.add(repo.lower())
+            kept.append(repo)
+    return tuple(kept)
+
+
+# Reads a config from a repo's default branch: its text, or None when it has none; raises
+# Unreadable when the read fails
+HomeReader = Callable[[str], str | None]
+
+
+class Unreadable(Exception):
+    """A `shipmill gh --product` read that failed, its message naming the step and the repo"""
+
+
+def unlimited(home: str, repo: str, reason: str, key: str = "outcomes") -> Product:
+    """A component whose home's config can't be read: no limit, as without the key (S-101-3),
+    and one note on stderr naming the failed read so it isn't silent"""
+    sys.stderr.write(f"note: no [agents] {key} limit, the home's config is unreadable: {reason}\n")
+    return Product(home, (repo,), None)
+
+
+def product_of(repo: str, path: Path | None, read_home: HomeReader, key: str = "outcomes") -> Product:
+    """The product the checkout's config places repo in (spec 101). A lone repo, or one whose
+    [product] says standalone, is its own product; in the product's home ([product] repos), the
+    home and the repos it lists; in a component ([product] home), the limit and the repos are
+    read from the home's config on its default branch, through read_home, and a component that
+    sets [agents] outcomes itself is refused, naming the home. A home whose config can't be read
+    (read_home raises Unreadable, or the home has none) sets no limit: the run goes on as before
+    with one note on stderr (S-101-3). [product] repos is read only with a limit, so a run without
+    one reads the config as before. key is the limit's: outcomes, or projects with --projects
+    (S-106-28), read the same way"""
+    if path is None:
+        return Product(repo, (repo,), None)
+    product = config_values(path, "product", ("home", "standalone"))
+    local = config_values(path, "agents", (key,))
+    home = None if product.get("standalone") is True else product.get("home")
+    if home is not None:
+        if not isinstance(home, str) or not PLAIN_REPO.fullmatch(home):
+            fail(f"{path}: [product] home must be owner/name, got {home!r}")
+        if key in local:
+            fail(f"{path}: [agents] {key} is the product's, set in its home {home}'s {CONFIG}, not in a component")
+        where = f"{home}:{CONFIG}"
+        try:
+            text = read_home(home)
+        except Unreadable as failed:
+            return unlimited(home, repo, str(failed), key)
+        if text is None:
+            reason = f"reading the product's limit: GitHub has no {where} on its default branch"
+            return unlimited(home, repo, reason, key)
+        found = text_values(text, where, "agents", (key,))
+        if key not in found:
+            return Product(home, (repo,), None)
+        limit = outcomes_limit(found[key], where, key)
+        listed = product_repos(text_values(text, where, "product", ("repos",)).get("repos", []), where)
+        return Product(home, unique([repo, home, *listed]), limit)
+    if key not in local:
+        return Product(repo, (repo,), None)
+    limit = outcomes_limit(local[key], path, key)
+    listed = [] if product.get("standalone") is True else config_values(path, "product", ("repos",)).get("repos", [])
+    return Product(repo, unique([repo, *product_repos(listed, path)]), limit)
+
+
+class ProductGh:
+    """`shipmill gh --product <repo> api graphql` from the checkout, as triage_state.py --home
+    runs it (spec 065): `uvx shipmill==<the plugin's version> --repo <the checkout> gh`, run
+    once more with uv's index refreshed when uv found no such version (#597), the coordinator's
+    token in the home (D-83) and the read token in a component (D-84). A read that fails raises
+    Unreadable naming the step and the repo, never reading it as empty: a count exits 2 on it,
+    and a component reading its home's limit goes on with none (S-101-3)"""
+
+    def __init__(self, here: Path, execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = run_uvx):
+        self.here = here
+        self.execute = execute
+
+    def graphql(self, via: str, query: str, variables: dict[str, str], step: str) -> dict[str, Any]:
+        top = next((d for d in (self.here, *self.here.parents) if (d / ".git").exists()), self.here)
+        cmd = [*shipmill_command(None), "--repo", str(top), "gh", "--product", via, "api", "graphql"]
+        cmd += ["-f", f"query={query}"]
+        for key, value in variables.items():
+            cmd += ["-f", f"{key}={value}"]
+        try:
+            proc: subprocess.CompletedProcess[str] = watch_module().pinned(cmd, self.execute)
+        except FileNotFoundError:
+            raise Unreadable(f"{step}: uvx is not on PATH, and {via} is read with `shipmill gh --product`") from None
+        said = (proc.stderr or "").strip().splitlines()
+        if proc.returncode != 0:
+            exited = f"{step}: shipmill gh --product {via} exited {proc.returncode}"
+            raise Unreadable(exited + (f": {said[0]}" if said else ""))
+        try:
+            response = json.loads(proc.stdout)
+        except ValueError:
+            raise Unreadable(f"{step}: shipmill gh --product {via} printed no JSON: {proc.stdout[:200]!r}") from None
+        if not isinstance(response, dict) or response.get("errors"):
+            raise Unreadable(f"{step}: shipmill gh --product {via} answered {json.dumps(response)[:300]}")
+        data: dict[str, Any] = response.get("data") or {}
+        return data
+
+    def home_config(self, home: str) -> str | None:
+        """The home's config on its default branch, None when it has none; raises Unreadable
+        when the read fails or GitHub returns no such repository to the token"""
+        owner, name = split_repo(home)
+        step = f"reading the product's limit from {home}:{CONFIG}"
+        node = self.graphql(home, HOME_CONFIG, {"owner": owner, "name": name}, step).get("repository")
+        if node is None:
+            raise Unreadable(f"{step}: GitHub returned no repository {home}")
+        blob = node.get("object")
+        return None if blob is None else str(blob.get("text") or "")
+
+
+def count_query(repos: list[str]) -> str:
+    """One query that counts each repo's open issues labelled $label"""
+    parts = []
+    for i, repo in enumerate(repos):
+        owner, name = split_repo(repo)
+        where = f"owner: {json.dumps(owner)}, name: {json.dumps(name)}"
+        parts.append(f"r{i}: repository({where}) {{ issues(labels: [$label], states: OPEN) {{ totalCount }} }}")
+    return "query($label: String!) { " + " ".join(parts) + " }"
+
+
+def outcomes_in_flight(product: Product, local_open: int, label: str, gh: ProductGh) -> Outcomes | None:
+    """The product's open opportunities (spec 101): the checkout's own, local_open, as fetch read
+    them, and every other repo's, counted with one `shipmill gh --product` per owner, its repo the
+    home when the owner's repos include it, else the owner's first. Open is all that counts:
+    OPPORTUNITY_OPEN, ACCEPTED, and HANDED_OFF, an expedite or fixed-date one like any other.
+    None without a limit, and then nothing is read"""
+    if product.limit is None:
+        return None
+    owners: dict[str, list[str]] = {}
+    for repo in product.repos[1:]:
+        owners.setdefault(repo.partition("/")[0].lower(), []).append(repo)
+    total = local_open
+    for group in owners.values():
+        via = next((r for r in group if r.lower() == product.home.lower()), group[0])
+        step = f"counting the open opportunities of {', '.join(group)}"
+        try:
+            data = gh.graphql(via, count_query(group), {"label": label}, step)
+        except Unreadable as failed:
+            fail(str(failed))
+        for i, repo in enumerate(group):
+            count = ((data.get(f"r{i}") or {}).get("issues") or {}).get("totalCount")
+            if not isinstance(count, int) or isinstance(count, bool):
+                fail(f"{step}: GitHub returned no open issue count for {repo}")
+            total += count
+    return Outcomes(product.home, product.limit, total)
+
+
+def first_line(
+    autonomy: str, outcomes: Outcomes | None, projects: Projects | None = None, overdue: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    """--json's first line: the autonomy, and with a limit the outcomes (spec 101) and the
+    projects (spec 106); with --projects, the product's overdue plans as owner/repo#P while any
+    is (S-106-25: what a held head waits for)"""
+    line: dict[str, Any] = {"autonomy": autonomy}
+    if outcomes is not None:
+        line["outcomes"] = outcomes.json()
+    if projects is not None:
+        line["projects"] = projects.json()
+    if overdue:
+        line["overdue"] = list(overdue)
+    return line
+
+
+# -- spec 106: projects, a head issue labelled `project` with its `Check: ` issue and parts, and
+# [agents] projects, how many of the product's run at once
+
+PROJECT_LABEL = "project"
+PROJECT_HELD_LABEL = "held"
+PROJECT_FOCUS_LABEL = "focus"
+STOP_RECORD = "<!-- shipmill:project-stopped -->"  # the --bot-login's record on a stopped head
+PROJECT_DAYS = 30  # a head closed within this many days still prints its row
+CHECK_TITLE = "Check: "
+CHECK_SECTION = re.compile(r"^##[ \t]+Check[ \t]*$", re.MULTILINE)
+CLEANUP_SECTION = re.compile(r"^##[ \t]+Cleanup[ \t]*$", re.MULTILINE)
+UNCHECKED = re.compile(r"^[ \t]*[-*][ \t]+\[ \][ \t]+(.+?)[ \t]*$", re.MULTILINE)
+# The page sizes keep each read to a few of the host's rate-limit points (#1459): GitHub charges
+# a query by its worst case, one request per node of each nested connection, so a page of heads
+# with their sub-issues and those sub-issues' own is small; tests/test_intake_projects.py pins them
+PROJECT_PAGE = 10  # heads per page of the checkout's own read
+PRODUCT_HEADS = 25  # open heads per repo in a product count, refused past it
+# sub-issues of a head, and of each of its sub-issues (the check issue's parts); the checkout's
+# own read pages a head or check issue with more (#1827, read_in_full), a product count refuses it
+PROJECT_SUBS = 20
+PROJECT_PARTS = 10
+# the states a head reads, and who holds each (spec 106's table): its start, agents and the
+# maintainer's steps, the maintainer's steps first, the person who runs the check, none
+PROJECT_HOLDERS = {
+    "PROJECT_HELD": "start",
+    "PROJECT_ACTIVE": "agents",
+    "PROJECT_FOCUS": "maintainer",
+    "PROJECT_CLOSING": "checker",
+    "PROJECT_CLOSED": None,
+    "PROJECT_STOPPED": None,
+    "PROJECT_IDLE": "agent",  # S-106-17: a session asks the maintainer continue, hold, or stop
+    "PROJECT_START_DUE": "agent",  # S-106-14: a session files its check issue, or removes `held`
+    "PROJECT_STOP_DUE": "agent",  # S-106-18: a session stops it
+}
+# S-106-31: a closing head's note once its check issue closed with the head still open
+CHECKED_NOTE = re.compile(r"check #[1-9][0-9]* closed; the head is open")
+PROJECT_COUNTED = ("PROJECT_ACTIVE", "PROJECT_FOCUS")  # S-106-28: held and closing heads count nothing
+# each starts a session (exit 1); PROJECT_START_DUE (spec 106): a held head whose turn has come
+PROJECT_ACTION = frozenset({"PROJECT_IDLE", "PROJECT_STOP_DUE", "PROJECT_START_DUE"})
+WORK_ITEM = re.compile(r"^<!-- shipmill:plan-item #([1-9][0-9]*) W-([1-9][0-9]*) -->$")
+IDLE_DAYS = 14  # S-106-17: a tree with no update this long reads PROJECT_IDLE
+# S-106-18: a stop, `stop: <reason>` as a reply's first line, or `stop` answering the idle
+# question with the reason on its next line
+STOP_LINE = re.compile(r"^stop:[ \t]*(\S.*?)[ \t]*$", re.IGNORECASE)
+STOP_ANSWER = re.compile(r"^stop\.?$", re.IGNORECASE)
+# the pull requests that close the head or one of its sub-issues, read for an open head of the
+# checkout's own only (the idle read); a part's pull request moves the part's own updatedAt
+LINKED = "closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { updatedAt } }"
+# S-106-29: the pull requests linked to an open head of the checkout's own, as triage_state.py's
+# linked_prs reads them (a closing keyword, a `Part of #<head>`, or a link by hand), its work
+# done once they merged; a head with more refuses the read
+HEAD_PRS = 50
+WORK = (
+    f"prs: timelineItems(itemTypes: [CROSS_REFERENCED_EVENT, CONNECTED_EVENT], first: {HEAD_PRS}) {{"
+    " pageInfo { hasNextPage } nodes {"
+    " ... on CrossReferencedEvent { willCloseTarget isCrossRepository"
+    " source { ... on PullRequest { number state title body mergedAt updatedAt } } }"
+    " ... on ConnectedEvent { subject { ... on PullRequest { number state mergedAt updatedAt } } } } }"
+)
+
+
+PART_FIELDS = "number state updatedAt"  # a check issue's part's fields
+# #1827: a connection with more than its first read is read again in full by a follow-up query
+# on its one issue, in pages of PROJECT_SUBS sub-issues of a head, PARTS_PAGE parts of a check
+PARTS_PAGE = 100
+ISSUE_SUBS = (
+    "query($owner: String!, $name: String!, $number: Int!, $first: Int!, $cursor: String) {"
+    " repository(owner: $owner, name: $name) { issue(number: $number) {"
+    " subIssues(first: $first, after: $cursor) { totalCount pageInfo { hasNextPage endCursor }"
+    " nodes { FIELDS } } } } }"
+)
+
+
+def sub_fields(linked: str, summary: bool) -> str:
+    """A head's sub-issue's fields, as GraphQL text (head_fields' linked and summary)"""
+    parts = (
+        "subIssuesSummary { total completed }"
+        if summary
+        else f"subIssues(first: {PROJECT_PARTS}) {{ totalCount nodes {{ {PART_FIELDS} }} }}"
+    )
+    return f"number title body state updatedAt {linked}\n    {parts}"
+
+
+def head_fields(linked: str, summary: bool = False, work: bool = True) -> str:
+    """A head's fields, as GraphQL text; linked adds the head's and its sub-issues' pull requests;
+    work the head's linked ones (WORK); summary reads each sub-issue's own sub-issues as counts
+    (subIssuesSummary), no connection"""
+    work_fields = WORK if work else ""
+    return f"""
+number title body state stateReason createdAt closedAt author {{ __typename login }} authorAssociation {linked}
+{work_fields}
+parent {{ number }}
+labels(first: 100) {{ pageInfo {{ hasNextPage }} nodes {{ name }} }}
+timelineItems(itemTypes: [LABELED_EVENT], first: 20) {{
+  nodes {{ ... on LabeledEvent {{ createdAt label {{ name }} actor {{ __typename login }} }} }}
+}}
+comments(last: 30) {{ nodes {{ author {{ __typename login }} authorAssociation body createdAt }} }}
+subIssues(first: {PROJECT_SUBS}) {{
+  totalCount
+  nodes {{
+    {sub_fields(linked, summary)}
+  }}
+}}
+"""
+
+
+# a closed head's and a product count's: the states alone, a check issue's parts as counts, so
+# an owner's repos cost a point or two (a part closed as not planned that GitHub doesn't count
+# completed leaves the head active: counted, never a slot given away)
+COUNT_FIELDS = head_fields("", summary=True)  # an open head's of another repo of the product
+LOCAL_FIELDS = head_fields(LINKED)  # an open head's of the checkout's own
+CLOSED_FIELDS = head_fields("", summary=True, work=False)  # a closed head's: its work is no longer read
+
+
+def projects_query(states: str, fields: str) -> str:
+    """One page of the checkout's heads in states, oldest first; the closed ones since $since"""
+    return (
+        "query($owner: String!, $name: String!, $since: DateTime, $cursor: String) {"
+        " repository(owner: $owner, name: $name) {"
+        f' issues(labels: ["{PROJECT_LABEL}"], states: {states}, first: {PROJECT_PAGE}, after: $cursor,'
+        " filterBy: {since: $since}, orderBy: {field: CREATED_AT, direction: ASC}) {"
+        " pageInfo { hasNextPage endCursor } nodes { " + fields + " } } } }"
+    )
+
+
+OPEN_HEADS = projects_query("OPEN", LOCAL_FIELDS)
+CLOSED_HEADS = projects_query("CLOSED", CLOSED_FIELDS)
+
+
+@dataclass(frozen=True)
+class ProjectRow:
+    """One head's row (S-106-12): its state, note, holder, check issue, and parts"""
+
+    number: int
+    state: str
+    title: str
+    note: str
+    check: int | None
+    parts_open: int
+    parts_closed: int
+    base: str | None = None  # an action's state underneath it, PROJECT_IDLE's and PROJECT_STOP_DUE's
+    parent: int | None = None  # the head's sub-issue parent, its plan for a filed item (spec 106's goal rows)
+    work: int | None = None  # a filed plan item's W-n, from its plan-item marker: its place in the plan's Work
+    labelled: str | None = None  # when it was labelled project, ISO 8601 (the order of heads with no plan)
+
+    @property
+    def holder(self) -> str | None:
+        """S-106-31: a closing head whose check issue closed is an agent's: the check ran, and
+        triage reads the head UNBLOCKED, so a gate session closes it"""
+        if self.state == "PROJECT_CLOSING" and CHECKED_NOTE.fullmatch(self.note):
+            return "agent"
+        return PROJECT_HOLDERS[self.state]
+
+    @property
+    def counted(self) -> bool:
+        """S-106-28: active or in focus, under an action too"""
+        return (self.base or self.state) in PROJECT_COUNTED
+
+
+@dataclass(frozen=True)
+class Projects:
+    """--json's first line's projects and the text output's projects line (S-106-28)"""
+
+    home: str
+    limit: int
+    active: int
+
+    @property
+    def room(self) -> int:
+        return max(self.limit - self.active, 0)
+
+    def json(self) -> dict[str, int]:
+        return {"limit": self.limit, "active": self.active, "room": self.room}
+
+    def line(self) -> str:
+        return f"projects active: {self.active} of {self.limit} (product {self.home})"
+
+
+def is_head(head: dict[str, Any], bot_login: str | None) -> bool:
+    """A head is labelled `project` and was opened by an OWNER, MEMBER, or COLLABORATOR or the
+    --bot-login, or labelled `project` by a person other than its opener, or by the --bot-login:
+    GitHub lets only a person with triage access label another's issue, while a label an issue
+    form adds on opening is the opener's own. Another bot's label counts for nothing, as an
+    outsider's text can make a workflow add one (D-16)"""
+    if PROJECT_LABEL not in labels(head):
+        return False
+    # logins as --bot-login spells them: GraphQL gives a Bot's without "[bot]" (plans.py's login)
+    author = PLANS.login(head.get("author"))
+    if bot_login is not None and author.lower() == bot_login.lower():
+        return True
+    if str(head.get("authorAssociation") or "NONE") in PLANS.TRUSTED:
+        return True
+    for event in (head.get("timelineItems") or {}).get("nodes") or []:
+        if (event.get("label") or {}).get("name") != PROJECT_LABEL:
+            continue
+        actor = event.get("actor")
+        if not actor or not actor.get("login"):
+            continue
+        login = PLANS.login(actor)
+        if bot_login is not None and login.lower() == bot_login.lower():
+            return True
+        if actor.get("__typename") == "User" and login != author:
+            return True
+    return False
+
+
+def complete(connection: dict[str, Any], what: str) -> list[dict[str, Any]]:
+    """A sub-issue connection's nodes, refused when GitHub has more than the page read"""
+    nodes: list[dict[str, Any]] = connection.get("nodes") or []
+    if int(connection.get("totalCount") or 0) > len(nodes):
+        fail(f"{what} has {connection['totalCount']} sub-issues, more than intake_state.py reads ({len(nodes)})")
+    return nodes
+
+
+def is_short(connection: dict[str, Any]) -> bool:
+    """A sub-issue connection GitHub has more of than its nodes read"""
+    return int(connection.get("totalCount") or 0) > len(connection.get("nodes") or [])
+
+
+def issue_subs(
+    run: Runner, owner: str, name: str, number: int, fields: str, first: int, counted: int
+) -> dict[str, Any]:
+    """#1827: every sub-issue of issue #number, with fields, in pages of first, as one
+    connection (its totalCount, its nodes); complete() refuses it still short. A first page
+    counting other than the head query's read (counted) is refused: the sub-issue's number may
+    name another issue in owner/name, a check issue of another repo's (chains.py's own_check)"""
+    query = ISSUE_SUBS.replace("FIELDS", fields)
+    nodes: list[dict[str, Any]] = []
+    cursor: str | None = None
+    seen: set[str] = set()
+    while True:
+        variables: Variables = {"owner": owner, "name": name, "number": number, "first": first}
+        issue = repository(run, query, {**variables, **({"cursor": cursor} if cursor else {})}).get("issue")
+        if issue is None:
+            fail(f"no issue #{number} in {owner}/{name} in the GraphQL response")
+        connection = issue["subIssues"]
+        if not nodes and int(connection["totalCount"]) != counted:
+            fail(
+                f"#{number} has {connection['totalCount']} sub-issues in {owner}/{name}, where the first read"
+                f" counted {counted}: another repo's issue, or one changed between the reads"
+            )
+        nodes += connection["nodes"]
+        info = connection["pageInfo"]
+        if not info["hasNextPage"]:
+            return {"totalCount": connection["totalCount"], "nodes": nodes}
+        cursor = info["endCursor"]
+        if not cursor or cursor in seen:
+            fail(f"GitHub reported more sub-issues of #{number}, but the page cursor did not advance ({cursor!r})")
+        seen.add(cursor)
+
+
+def read_in_full(run: Runner, owner: str, name: str, head: dict[str, Any], linked: str, summary: bool) -> None:
+    """#1827: a head's sub-issues and its check issues' parts read in full, in place, each with
+    more than the head query read paged by a follow-up query on its issue; the sub-issues with
+    the fields the head query read them with (sub_fields' linked and summary)"""
+    subs = head.get("subIssues") or {}
+    if is_short(subs):
+        fields = sub_fields(linked, summary)
+        counted = int(subs["totalCount"])
+        head["subIssues"] = issue_subs(run, owner, name, int(head["number"]), fields, PROJECT_SUBS, counted)
+    for sub in (head.get("subIssues") or {}).get("nodes") or []:
+        parts = sub.get("subIssues")
+        if parts is not None and is_check(sub) and is_short(parts):
+            counted = int(parts["totalCount"])
+            sub["subIssues"] = issue_subs(run, owner, name, int(sub["number"]), PART_FIELDS, PARTS_PAGE, counted)
+
+
+def is_check(sub: dict[str, Any]) -> bool:
+    """spec 042's check issue: a title starting `Check: ` and a `## Check` section"""
+    return (
+        str(sub.get("title") or "").startswith(CHECK_TITLE) and CHECK_SECTION.search(sub.get("body") or "") is not None
+    )
+
+
+def cleanup_note(body: str) -> str:
+    """The unchecked `- [ ]` lines of the check issue's `## Cleanup` section, or `no cleanup listed`"""
+    found = CLEANUP_SECTION.search(body)
+    if found is None:
+        return "no cleanup listed"
+    section = body[found.end() :]
+    following = re.search(r"^##[ \t]", section, re.MULTILINE)
+    lines = UNCHECKED.findall(section if following is None else section[: following.start()])
+    return "cleanup: " + "; ".join(lines) if lines else "no cleanup listed"
+
+
+def stopped(head: dict[str, Any], bot_login: str | None) -> str | None:
+    """The --bot-login's stop record on the head, a comment whose first line is the marker: its
+    reason, the first line after the marker that isn't the agent marker (S-106-21), or `stopped`
+    when it gives none; None without a record"""
+    if bot_login is None:
+        return None
+    for comment in reversed((head.get("comments") or {}).get("nodes") or []):
+        body = (comment.get("body") or "").strip()
+        first, _, rest = body.partition("\n")
+        if PLANS.login(comment.get("author")).lower() != bot_login.lower() or first.strip() != STOP_RECORD:
+            continue
+        reason = next(
+            (ln.strip() for ln in rest.splitlines() if ln.strip() and not AGENT_MARKER.fullmatch(ln.strip())), ""
+        )
+        return f"stopped: {reason}" if reason else "stopped"
+    return None
+
+
+def triage_module() -> ModuleType:
+    """github-issue-triage's triage_state.py, loaded once: a project's work as triage reads it"""
+    loaded = sys.modules.get("shipmill_triage_state")
+    if loaded is not None:
+        return loaded
+    spec = importlib.util.spec_from_file_location("shipmill_triage_state", TRIAGE_STATE)
+    if spec is None or spec.loader is None:
+        fail(f"can't load {TRIAGE_STATE}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # its dataclasses look their module up by name
+    spec.loader.exec_module(module)
+    return module
+
+
+def head_work(head: dict[str, Any], parts: list[dict[str, Any]], bot_login: str | None) -> Any:
+    """S-106-29: a started project's work as triage_state.py's started_projects reads it
+    (project_work), from the head's linked pull requests (WORK) and comments; None for a head
+    read without them (a closed head's). A revert is read closed unmerged
+    only when the head links it so; otherwise its merged pull request counts for nothing"""
+    prs = head.get("prs")
+    if prs is None:
+        return None
+    if (prs.get("pageInfo") or {}).get("hasNextPage"):
+        fail(f"project #{head['number']} has more than {HEAD_PRS} cross-references, more than intake_state.py reads")
+    nodes = prs.get("nodes") or []
+    closed = {
+        int(pr["number"])
+        for node in nodes
+        for pr in [node.get("subject", node.get("source")) or {}]
+        if pr.get("state") == "CLOSED" and pr.get("number") is not None
+    }
+    view = {"number": head["number"], "timelineItems": {"nodes": nodes}, "comments": head.get("comments") or {}}
+    view["comments"] = {"nodes": view["comments"].get("nodes") or []}
+    return triage_module().project_work(view, parts, bot_login, lambda revert: revert in closed)
+
+
+def project_row(head: dict[str, Any], bot_login: str | None) -> ProjectRow | None:
+    """S-106-12: the state a head reads, None for an issue that is no head (not labelled
+    `project`, or not by a trusted author) and for a head closed otherwise than completed or
+    stopped. Its check issue is the head's sub-issue titled `Check: ` with a `## Check` section,
+    an open one first; its parts are the head's other sub-issues and the check issue's"""
+    if not is_head(head, bot_login):
+        return None
+    number, title = int(head["number"]), str(head.get("title") or "")
+    subs = complete(head.get("subIssues") or {}, f"project #{number}")
+    checks = [sub for sub in subs if is_check(sub)]
+    check = next((c for c in checks if c["state"] == "OPEN"), checks[0] if checks else None)
+    parts = [sub for sub in subs if not is_check(sub)]  # a second check issue is no part
+    counted = (check or {}).get("subIssuesSummary")  # a product count's: the check's parts as counts
+    if check is not None and counted is None:
+        parts += complete(check.get("subIssues") or {}, f"check issue #{check['number']}")
+    open_parts = sum(1 for part in parts if part["state"] == "OPEN")
+    all_parts = len(parts)
+    if counted is not None:
+        open_parts += int(counted["total"]) - int(counted["completed"])
+        all_parts += int(counted["total"])
+    check_number = None if check is None else int(check["number"])
+
+    parent = (head.get("parent") or {}).get("number")
+    item = WORK_ITEM.match(PLANS.first_line(head.get("body") or ""))
+    work = int(item.group(2)) if item is not None and parent is not None and int(item.group(1)) == parent else None
+    events = (head.get("timelineItems") or {}).get("nodes") or []
+    labelled = next(
+        (
+            str(e["createdAt"])
+            for e in events
+            if (e.get("label") or {}).get("name") == PROJECT_LABEL and e.get("createdAt")
+        ),
+        None,
+    )
+
+    def row(state: str, note: str) -> ProjectRow:
+        closed = all_parts - open_parts
+        return ProjectRow(
+            number, state, title, note, check_number, open_parts, closed, parent=parent, work=work, labelled=labelled
+        )
+
+    if head["state"] != "OPEN":
+        if head.get("stateReason") == "COMPLETED":
+            return row("PROJECT_CLOSED", "closed as completed")
+        record = stopped(head, bot_login) if head.get("stateReason") == "NOT_PLANNED" else None
+        return None if record is None else row("PROJECT_STOPPED", record)
+    names = labels(head)
+    if PROJECT_HELD_LABEL in names:
+        return row("PROJECT_HELD", f"labelled {PROJECT_HELD_LABEL}")
+    if check is None:
+        return row("PROJECT_HELD", "no check issue")
+    if check["state"] != "OPEN":  # checked, but the head is still open: whoever closes it next
+        return row("PROJECT_CLOSING", f"check #{check_number} closed; the head is open")
+    done_parts = parts
+    if counted is not None:  # the check issue's parts as counts: as many closed and open parts
+        shut = int(counted["completed"])
+        done_parts = parts + [{"state": "CLOSED"}] * shut + [{"state": "OPEN"}] * (int(counted["total"]) - shut)
+    work = head_work(head, done_parts, bot_login)
+    if (all_parts and open_parts == 0) if work is None else work.done:  # S-106-29: its work done
+        return row("PROJECT_CLOSING", cleanup_note(check.get("body") or ""))
+    focus = PROJECT_FOCUS_LABEL in names
+    note = f"{open_parts} of {all_parts} parts open" if all_parts else "no part filed"
+    if work is not None and work.opened and open_parts == 0:  # S-106-29: a pull request on the head is open
+        note += ", a PR open"
+    return row("PROJECT_FOCUS" if focus else "PROJECT_ACTIVE", note)
+
+
+def is_question(comment: dict[str, Any], bot_login: str | None) -> bool:
+    """A needs-decision question by the --bot-login (its first line the marker)"""
+    by_bot = bot_login is not None and PLANS.login(comment.get("author")).lower() == bot_login.lower()
+    return by_bot and PLANS.first_line(comment.get("body") or "") == DECISION_MARKER
+
+
+def stop_reason(head: dict[str, Any], bot_login: str | None, marker: str, maintainers: frozenset[str]) -> str | None:
+    """S-106-18: the reason of a stop, when the newest trusted reply on the head is one: a
+    first line `stop: <reason>`, or `stop` answering the --bot-login's question before it, the
+    reason on its next non-blank line. A reply is an OWNER's, MEMBER's, or COLLABORATOR's other
+    than the --bot-login, or the --bot-login's relay of a maintainer's answer (D-16, D-68); a
+    newer reply that is no stop lifts it, and an untrusted one changes nothing"""
+    comments = sorted((head.get("comments") or {}).get("nodes") or [], key=lambda c: timestamp(c["createdAt"]))
+    asked = False
+    newest: tuple[str, bool] | None = None  # the newest reply, and whether a question came before it
+    for comment in comments:
+        if is_question(comment, bot_login):
+            asked = True
+            continue
+        answer = relayed_answer(comment, bot_login, marker, maintainers)
+        if answer is None and answerer(comment, bot_login, marker):
+            answer = comment.get("body") or ""
+        if answer is not None:
+            newest = (answer, asked)
+            asked = False  # a bare `stop` answers only the question right before it
+    if newest is None:
+        return None
+    lines = [ln.strip() for ln in newest[0].strip().splitlines() if ln.strip()]
+    line = STOP_LINE.match(lines[0]) if lines else None
+    if line is not None:
+        return line.group(1)
+    if newest[1] and lines and STOP_ANSWER.match(lines[0]) and len(lines) > 1:
+        return lines[1]
+    return None
+
+
+def tree_updated(head: dict[str, Any], bot_login: str | None) -> dt.datetime:
+    """S-106-17: the tree's last update: its parts' and check issue's, the pull requests that
+    close any of them or the head, and the head's comments, the --bot-login's questions left
+    out (a question is no change), or its opening. The head's own updatedAt isn't read: the
+    question itself would move it"""
+    times = [timestamp(head["createdAt"])]
+    times += [timestamp(c["createdAt"]) for c in head["comments"]["nodes"] if not is_question(c, bot_login)]
+
+    def linked(node: dict[str, Any]) -> list[dt.datetime]:
+        refs = (node.get("closedByPullRequestsReferences") or {}).get("nodes") or []
+        return [timestamp(p["updatedAt"]) for p in refs]
+
+    times += linked(head)
+    nodes = (head.get("prs") or {}).get("nodes") or []
+    # the pull requests linked to the head as triage_state.py's linked_prs reads them; one that
+    # only mentions it, or one of another repo, is no work of the head's
+    view = {"number": head["number"], "timelineItems": {"nodes": nodes}}
+    own = {n for n, _, _ in triage_module().linked_prs(view)} if nodes else set()
+    for node in nodes:
+        pr = node.get("subject", node.get("source")) or {}
+        if pr.get("number") in own and pr.get("updatedAt"):
+            times.append(timestamp(pr["updatedAt"]))
+    for sub in (head.get("subIssues") or {}).get("nodes") or []:
+        times += [timestamp(sub["updatedAt"]), *linked(sub)]
+        for part in (sub.get("subIssues") or {}).get("nodes") or []:
+            times += [timestamp(part["updatedAt"]), *linked(part)]
+    return max(times)
+
+
+def project_action(
+    head: dict[str, Any],
+    read: ProjectRow,
+    bot_login: str | None,
+    now: dt.datetime,
+    marker: str,
+    maintainers: frozenset[str],
+) -> ProjectRow:
+    """An open head's action over its state: PROJECT_STOP_DUE on a stop (S-106-18), else
+    PROJECT_IDLE for an active, in-focus, or closing head whose tree has had no update for
+    IDLE_DAYS days and no question by the --bot-login since (S-106-17); its state otherwise"""
+    if head["state"] != "OPEN":
+        return read
+    reason = stop_reason(head, bot_login, marker, maintainers)
+    if reason is not None:
+        return replace(read, state="PROJECT_STOP_DUE", note=f"stop: {reason}", base=read.state)
+    if read.state not in ("PROJECT_ACTIVE", "PROJECT_FOCUS", "PROJECT_CLOSING"):
+        return read
+    last = tree_updated(head, bot_login)
+    if now - last < dt.timedelta(days=IDLE_DAYS):
+        return read
+    comments = (head.get("comments") or {}).get("nodes") or []
+    if any(is_question(c, bot_login) and timestamp(c["createdAt"]) > last for c in comments):
+        return read  # the idle question waits for its answer
+    note = f"no change since {last.strftime('%Y-%m-%d')}"
+    return replace(read, state="PROJECT_IDLE", note=note, base=read.state)
+
+
+def fetch_projects(
+    repo: str,
+    bot_login: str | None,
+    now: dt.datetime,
+    run: Runner,
+    marker: str = "Triage:",
+    maintainers: frozenset[str] = frozenset(),
+) -> list[ProjectRow]:
+    """S-106-12: a row per open head and per head closed within PROJECT_DAYS days, oldest first,
+    an open head's action over its state (project_action); a head's sub-issues and its check
+    issue's parts read in full (#1827, read_in_full)"""
+    owner, name = split_repo(repo)
+    since = (now - dt.timedelta(days=PROJECT_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    found: list[ProjectRow] = []
+    for states, after in (("OPEN", None), ("CLOSED", since)):
+        query = OPEN_HEADS if states == "OPEN" else CLOSED_HEADS
+        variables: Variables = {"owner": owner, "name": name, **({"since": after} if after else {})}
+        heads, _ = paged(run, query, variables, "issues")
+        for head in heads:
+            if states == "CLOSED" and timestamp(str(head.get("closedAt"))) < now - dt.timedelta(days=PROJECT_DAYS):
+                continue
+            if is_head(head, bot_login):  # an issue that is no head costs no follow-up query
+                linked, summary = (LINKED, False) if states == "OPEN" else ("", True)
+                read_in_full(run, owner, name, head, linked, summary)
+            read = project_row(head, bot_login)
+            if read is not None:
+                found.append(project_action(head, read, bot_login, now, marker, maintainers))
+    return found
+
+
+def heads_query(repos: list[str]) -> str:
+    """One query that reads each repo's open heads, as fetch_projects reads them"""
+    parts = []
+    for i, repo in enumerate(repos):
+        owner, name = split_repo(repo)
+        where = f"owner: {json.dumps(owner)}, name: {json.dumps(name)}"
+        connection = f'issues(labels: ["{PROJECT_LABEL}"], states: OPEN, first: {PRODUCT_HEADS})'
+        parts.append(f"r{i}: repository({where}) {{ {connection} {{ totalCount nodes {{ {COUNT_FIELDS} }} }} }}")
+    return "query { " + " ".join(parts) + " }"
+
+
+def projects_active(
+    product: Product,
+    local: list[ProjectRow],
+    gh: ProductGh,
+    bot_login: str | None,
+    seen: dict[str, list[ProjectRow]] | None = None,
+) -> Projects | None:
+    """S-106-28: the product's heads reading active or in focus: the checkout's own, local, and
+    every other repo's, read with one `shipmill gh --product` per owner (its repo the home when
+    the owner's repos include it, else the owner's first) and read as fetch_projects reads them.
+    A read that fails exits 2 naming the repos, never counted as empty. None without a limit,
+    and then nothing is read. seen, when given, gets each other repo's heads (spec 106's start
+    order reads them)"""
+    if product.limit is None:
+        return None
+    owners: dict[str, list[str]] = {}
+    for repo in product.repos[1:]:
+        owners.setdefault(repo.partition("/")[0].lower(), []).append(repo)
+    total = sum(1 for r in local if r.counted)
+    for group in owners.values():
+        via = next((r for r in group if r.lower() == product.home.lower()), group[0])
+        step = f"counting the active projects of {', '.join(group)}"
+        try:
+            data = gh.graphql(via, heads_query(group), {}, step)
+        except Unreadable as failed:
+            fail(str(failed))
+        for i, repo in enumerate(group):
+            issues = (data.get(f"r{i}") or {}).get("issues")
+            if not isinstance(issues, dict) or not isinstance(issues.get("totalCount"), int):
+                fail(f"{step}: GitHub returned no open heads for {repo}")
+            if issues["totalCount"] > len(issues.get("nodes") or []):
+                fail(f"{step}: {repo} has {issues['totalCount']} open heads, more than intake_state.py reads")
+            for head in issues.get("nodes") or []:
+                read = project_row(head, bot_login)
+                if read is not None and seen is not None:
+                    seen.setdefault(repo, []).append(read)
+                if read is not None and read.counted:
+                    total += 1
+    return Projects(product.home, product.limit, total)
+
+
+# -- spec 106: an overdue plan stops the product's new starts, and held heads start in turn
+
+OPEN_PLAN_ISSUES = PLAN_ISSUES.replace(
+    "issues(labels: [$label], first:", "issues(labels: [$label], states: OPEN, first:"
+)
+if OPEN_PLAN_ISSUES == PLAN_ISSUES:
+    raise RuntimeError("OPEN_PLAN_ISSUES no longer narrows PLAN_ISSUES to open plans")
+
+
+def unmet(hold: Hold) -> HoldMet:
+    """Another repo's held plan reads held: its hold isn't read here, and a held plan is never
+    overdue (spec 106's product read stays one query a repo)"""
+    return HoldMet(None, hold.until)
+
+
+@dataclass(frozen=True)
+class ProductPlans:
+    """What the product's open plans say (spec 106): the overdue ones, as owner/repo#P, and when
+    each accepted plan was accepted, by (owner/repo lowercased, P)"""
+
+    overdue: tuple[str, ...]
+    accepted: dict[tuple[str, int], dt.datetime]
+
+
+def read_product_plans(
+    issues: dict[str, list[dict[str, Any]]],
+    now: dt.datetime,
+    bot_login: str | None,
+    marker: str,
+    maintainers: frozenset[str],
+    own: tuple[str, HoldReader, frozenset[str]] | None = None,
+) -> ProductPlans:
+    """S-106-9, S-106-14: each repo's open plan issues read as --plans reads them: overdue past
+    its answer date, or accepted at its answer's time. own is the checkout's repo, its hold
+    reader, and its direction's goals, so its plans read exactly as --plans prints them; another
+    repo's held plan reads held, and its goals are each plan's own"""
+    overdue: list[str] = []
+    accepted: dict[tuple[str, int], dt.datetime] = {}
+    for repo, plans in issues.items():
+        for issue in plans:
+            if issue.get("state") != "OPEN" or not is_plan(issue, bot_login):
+                continue
+            goal = plan_goal(issue)
+            mine = own is not None and repo.lower() == own[0].lower()
+            goals = own[2] if own is not None and mine and own[2] else frozenset({goal} if goal else set())
+            row = plan_state(
+                issue,
+                goals=goals,
+                marker=marker,
+                bot_login=bot_login,
+                filing=lambda issue, plan: ("PLAN_FILED", ""),
+                maintainers=maintainers,
+                holds=own[1] if own is not None and mine else unmet,
+            )
+            if row is None:
+                continue
+            row = dated(row, issue, now, bot_login, marker, maintainers)
+            if row.state == "PLAN_OVERDUE":
+                overdue.append(f"{repo}#{issue['number']}")
+            answer = plan_answer(issue, bot_login, marker, maintainers)
+            if row.state in ("PLAN_ACCEPTED", "PLAN_FILED") and answer is not None and answer.kind == "accept":
+                accepted[(repo.lower(), int(issue["number"]))] = answer.at
+    return ProductPlans(tuple(sorted(overdue)), accepted)
+
+
+def product_plan_issues(product: Product, here: list[dict[str, Any]], gh: ProductGh) -> dict[str, list[dict[str, Any]]]:
+    """The open plan issues of every repo of the product: the checkout's own, here, and every
+    other repo's through `shipmill gh --product`, a query a page; a read that fails exits 2
+    naming the repo"""
+    found = {product.repos[0]: here}
+    for repo in product.repos[1:]:
+        owner, name = split_repo(repo)
+        nodes: list[dict[str, Any]] = []
+        cursor: str | None = None
+        while True:
+            variables = {"owner": owner, "name": name, "label": PLAN_LABEL, **({"cursor": cursor} if cursor else {})}
+            step = f"reading the open plans of {repo}"
+            try:
+                data = gh.graphql(repo, OPEN_PLAN_ISSUES, variables, step)
+            except Unreadable as failed:
+                fail(str(failed))
+            issues = (data.get("repository") or {}).get("issues")
+            if not isinstance(issues, dict):
+                fail(f"{step}: GitHub returned no issues for {repo}")
+            nodes += issues["nodes"]
+            if not issues["pageInfo"]["hasNextPage"]:
+                break
+            cursor = issues["pageInfo"]["endCursor"]
+        found[repo] = nodes
+    return found
+
+
+def overdue_waits(rows: list[PlanRow], overdue: tuple[str, ...]) -> list[PlanRow]:
+    """S-106-9: while a plan of the product reads PLAN_OVERDUE, a goal's no-work PLAN_DUE reads
+    PLAN_WAITS `plan <owner/repo>#P overdue`; a request's PLAN_DUE stays"""
+    if not overdue:
+        return rows
+    note = f"plan {overdue[0]} overdue"
+    found = []
+    for row in rows:
+        automatic = row.kind == "goal" and row.state in ("PLAN_DUE", "PLAN_WAITS") and row.note.startswith("no-work")
+        found.append(replace(row, state="PLAN_WAITS", note=note, dropped=None) if automatic else row)
+    return found
+
+
+def start_due(
+    heads: dict[str, list[ProjectRow]],
+    here: str,
+    projects: Projects | None,
+    plans: ProductPlans,
+) -> list[ProjectRow]:
+    """S-106-14: the checkout's heads, its held ones read PROJECT_START_DUE in their turn. With
+    room under [agents] projects (no limit: every held head), and no plan of the product
+    overdue, the product's held heads start as many as the room, a filed plan item's first, by
+    its plan's accept time across the product and then its Work order, then heads with no
+    accepted plan by when they were labelled; each repo's pass starts its own alone"""
+    held = [(repo, h) for repo, rows in heads.items() for h in rows if h.state == "PROJECT_HELD"]
+    if plans.overdue:
+        room = 0
+    elif projects is None:
+        room = len(held)
+    else:
+        room = projects.room
+
+    def turn(entry: tuple[str, ProjectRow]) -> tuple[Any, ...]:
+        repo, head = entry
+        accepted = plans.accepted.get((repo.lower(), head.parent)) if head.parent is not None else None
+        if accepted is not None:  # an item with no marker comes after its plan's numbered ones
+            return (0, accepted.isoformat(), head.work if head.work is not None else 10**9, repo.lower(), head.number)
+        return (1, head.labelled or "9999", 0, repo.lower(), head.number)  # never labelled: last
+
+    chosen = {(repo.lower(), head.number) for repo, head in sorted(held, key=turn)[:room]}
+    found = []
+    for head in heads.get(here, []):
+        if (here.lower(), head.number) in chosen:
+            head = replace(head, state="PROJECT_START_DUE", note="its turn to start", base=head.state)
+        found.append(head)
+    return found
+
+
+def show_project(row: ProjectRow) -> str:
+    return f"{row.state:<17} #{row.number:<6} {row.note}  {row.title}"
+
+
+def project_json(row: ProjectRow) -> dict[str, Any]:
+    """A project row's --json line (S-106-12): state, holder, check (null without one), and parts"""
+    return {
+        "kind": "project",
+        "number": row.number,
+        "state": row.state,
+        "title": row.title,
+        "note": row.note,
+        "holder": row.holder,
+        "check": row.check,
+        "parts": {"open": row.parts_open, "closed": row.parts_closed},
+    }
+
+
+# -- spec 106: a goal's state, read from the direction, its plans, and its projects
+
+GOAL_PROPOSAL_LABEL = "goal-proposal"
+GOAL_REVIEW_LABEL = "goal-review"
+# the --bot-login's goal-review issue for a goal past its horizon, its first line (S-106-5)
+OVERDUE_MARKER = re.compile(r"^<!-- shipmill:goal-overdue (G-[1-9][0-9]*) by=(\S+) -->$")
+GOAL_REVIEWS = """
+query($owner: String!, $name: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    issues(labels: ["goal-review"], first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: ASC}) {
+      pageInfo { hasNextPage endCursor } nodes { number body author { __typename login } }
+    }
+  }
+}
+"""
+# the goal rows' holders (spec 106's table)
+GOAL_ACTION = frozenset({"GOAL_OVERDUE"})
+
+
+@dataclass(frozen=True)
+class GoalRow:
+    """One goal's row (S-106-4): its state, holder, and horizon; a proposal's row has no goal id
+    and the proposal issue's number"""
+
+    goal: str | None
+    state: str
+    title: str
+    note: str
+    holder: str | None
+    by: str | None
+    number: int | None = None
+
+
+def release_tagged(repo: str, releases: list[str], run: Runner) -> set[str]:
+    """S-106-5: the release horizons with a tag of that version on the forge, `X.Y.Z` or
+    `vX.Y.Z` (a stable version, no pre-release), read with one query for them all"""
+    if not releases:
+        return set()
+    owner, name = split_repo(repo)
+    parts = []
+    for i, release in enumerate(releases):
+        bare = release.removeprefix("v")
+        refs = (f"refs/tags/{bare}", f"refs/tags/v{bare}")
+        parts += [f"t{i}a: ref(qualifiedName: {json.dumps(refs[0])}) {{ name }}"]
+        parts += [f"t{i}b: ref(qualifiedName: {json.dumps(refs[1])}) {{ name }}"]
+    query = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { " + " ".join(parts)
+    data = repository(run, query + " } }", {"owner": owner, "name": name})
+    return {r for i, r in enumerate(releases) if data.get(f"t{i}a") or data.get(f"t{i}b")}
+
+
+def reviewed(repo: str, bot_login: str | None, run: Runner) -> set[tuple[str, str]]:
+    """S-106-5: each (goal, horizon) a goal-review issue by the --bot-login names on its first
+    line; anyone else's marker counts for nothing"""
+    owner, name = split_repo(repo)
+    issues, _ = paged(run, GOAL_REVIEWS, {"owner": owner, "name": name}, "issues")
+    found: set[tuple[str, str]] = set()
+    for issue in issues:
+        by_bot = bot_login is not None and PLANS.login(issue.get("author")).lower() == bot_login.lower()
+        marker = OVERDUE_MARKER.match(PLANS.first_line(issue.get("body") or ""))
+        if by_bot and marker is not None:
+            found.add((marker.group(1), marker.group(2)))
+    return found
+
+
+def goal_state_rows(
+    repo: str,
+    direction: list[Goal],
+    planned: list[PlanRow],
+    heads: list[ProjectRow],
+    open_issues: list[dict[str, Any]],
+    bot_login: str | None,
+    checked: set[str],
+    run: Runner,
+    triggers: bool = True,
+) -> list[GoalRow]:
+    """--goals' rows: goal_rows on the release tags and the goal reviews, read for them. A goal's
+    own state reads its triggers' rows, so without triggers (--no-goal-triggers, #1866) the
+    goal proposals' rows alone, with no read"""
+    if not triggers:
+        return goal_rows([], planned, heads, open_issues, bot_login, set(), set())
+    releases = sorted({g.by for g in direction if g.kind == "goal" and g.by is not None and g.past is None})
+    tagged = release_tagged(repo, releases, run)
+    reviews = reviewed(repo, bot_login, run)
+    return goal_rows(direction, planned, heads, open_issues, bot_login, tagged, reviews, frozenset(checked))
+
+
+def goal_rows(
+    goals: list[Goal],
+    plans: list[PlanRow],
+    heads: list[ProjectRow],
+    open_issues: list[dict[str, Any]],
+    bot_login: str | None,
+    tagged: set[str],
+    reviews: set[tuple[str, str]],
+    checked: frozenset[str] = frozenset(),
+) -> list[GoalRow]:
+    """S-106-4, S-106-5: a row per open goal-proposal issue by a trusted author or the
+    --bot-login, then one per goal of kind goal: met or dropped from the direction; planned
+    while an accepted plan of it is open (PLAN_ACCEPTED or PLAN_FILED) or a project head whose
+    parent is one of its plans is open; written otherwise, held by the agent only while plans
+    reads a PLAN_DUE or PLAN_WAITS row for it and by nobody when no plan is due (#1905). A
+    written or planned goal whose date horizon has ended, or whose release is tagged, reads
+    GOAL_OVERDUE until the --bot-login's goal-review issue names that goal and horizon. A
+    measure and a goal of no kind read none"""
+    found: list[GoalRow] = []
+    for issue in open_issues:
+        if GOAL_PROPOSAL_LABEL not in labels(issue) or not PLANS.trusted(issue, bot_login):
+            continue
+        number = int(issue["number"])
+        title = str(issue.get("title") or "")
+        found.append(GoalRow(None, "GOAL_PROPOSED", title, "waits on your answer", "maintainer", None, number))
+    plans_of: dict[str, list[PlanRow]] = {}
+    triggers: dict[str, PlanRow] = {}  # #1905: each goal's own PLAN_DUE or PLAN_WAITS row from plan_due
+    for plan in plans:
+        if plan.kind == "plan" and plan.goal is not None:
+            plans_of.setdefault(plan.goal, []).append(plan)
+        elif plan.kind == "goal" and plan.goal is not None and plan.state in ("PLAN_DUE", "PLAN_WAITS"):
+            triggers[plan.goal] = plan
+    ended = ("PROJECT_CLOSED", "PROJECT_STOPPED")
+    open_heads = {h.parent: h.number for h in heads if h.parent is not None and h.state not in ended}
+    for goal in goals:
+        if goal.kind != "goal":
+            continue
+        if goal.state is not None:
+            found.append(GoalRow(goal.id, f"GOAL_{goal.state.upper()}", goal.text, goal.state, None, goal.by))
+            continue
+        mine = plans_of.get(goal.id, [])
+        accepted = [p for p in mine if p.state in ("PLAN_ACCEPTED", "PLAN_FILED")]
+        project = next((open_heads[p.number] for p in mine if p.number in open_heads), None)
+        own = [p for p in mine if p.state not in ("PLAN_DECLINED", "PLAN_DONE")]
+        holder: str | None
+        if accepted:
+            state, note, holder = "GOAL_PLANNED", f"plan #{accepted[0].number} accepted", "projects"
+        elif project is not None:
+            state, note, holder = "GOAL_PLANNED", f"project #{project} open", "projects"
+        elif goal.id in checked:
+            state, note, holder = "GOAL_PLANNED", "its check holds; the goal met waits on your merge", "maintainer"
+        elif own and own[0].state == "PLAN_OPEN":
+            state, note, holder = "GOAL_WRITTEN", f"plan #{own[0].number} waits on your answer", "maintainer"
+        elif own:
+            state, note, holder = "GOAL_WRITTEN", f"plan #{own[0].number} reads {own[0].state}", "agent"
+        elif goal.id in triggers and triggers[goal.id].state == "PLAN_DUE":
+            state, note, holder = "GOAL_WRITTEN", "a plan is due", "agent"
+        elif goal.id in triggers:
+            state, note, holder = "GOAL_WRITTEN", f"a plan waits: {triggers[goal.id].note}", "agent"
+        else:  # #1905: plan_due read no trigger (served by open work, declined, done, or met)
+            state, note, holder = "GOAL_WRITTEN", "no plan is due", None
+        due = goal.past is True or (goal.by is not None and goal.past is None and goal.by in tagged)
+        due = due and goal.id not in checked  # its check holds: the goal met waits, not a new horizon
+        if due and goal.by is not None and (goal.id, goal.by) not in reviews:
+            when = f"past {goal.by}" if goal.past else f"release {goal.by} tagged"
+            found.append(GoalRow(goal.id, "GOAL_OVERDUE", goal.text, f"{when}; {note}", "agent", goal.by))
+            continue
+        found.append(GoalRow(goal.id, state, goal.text, note, holder, goal.by))
+    return found
+
+
+def show_goal(row: GoalRow) -> str:
+    where = row.goal if row.goal is not None else f"#{row.number}"
+    return f"{row.state:<16} {where:<7} {row.note}  {row.title}"
+
+
+def goal_json(row: GoalRow) -> dict[str, Any]:
+    """A goal row's --json line (S-106-4): state, holder, and by (the horizon, or null)"""
+    return {
+        "kind": "goal-state",
+        "goal": row.goal,
+        "number": row.number,
+        "state": row.state,
+        "title": row.title,
+        "note": row.note,
+        "holder": row.holder,
+        "by": row.by,
+    }
+
+
+def goal_report_json(goal: Goal, reading: GoalReport) -> dict[str, Any]:
+    """S-110-1: a goal's --json line from spec 027's report: its kind (spec 105) and state
+    (spec 106) from the direction, beside its measure's reading"""
+    return {
+        "kind": "goal-report",
+        "goal": goal.id,
+        "goal_kind": goal.kind,
+        "status": reading.status,
+        "value_text": reading.value_text,
+        "met_weeks": reading.met_weeks,
+        "stalled": reading.stalled,
+        "weeks_unserved": reading.weeks_unserved,
+        "ended": goal.state,
+    }
+
+
+# -- spec 106: an accepted opportunity names the goal it serves
+
+# Opportunities accepted (labelled) from this time on name their goal; one accepted before
+# spec 106's build keeps its path to the spec gate (S-106-24)
+GOAL_ACCEPTS_FROM = dt.datetime(2026, 11, 27, tzinfo=UTC)
+ACCEPT_GOAL = re.compile(r"^accept[ \t]+(G-[1-9][0-9]*)[ \t]*\.?$", re.IGNORECASE)
+ACCEPT_NEW_GOAL = re.compile(r"^accept[ \t]+new[ \t]+goal[ \t]*\.?$", re.IGNORECASE)
+NEW_GOAL = "new goal"
+ACCEPTED_OPPORTUNITIES = """
+query($owner: String!, $name: String!, $label: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    issues(labels: [$label], states: OPEN, first: 50, after: $cursor, orderBy: {field: CREATED_AT, direction: ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number parent { number }
+        timelineItems(itemTypes: [LABELED_EVENT], last: 10) {
+          nodes { ... on LabeledEvent { createdAt label { name } } }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+@dataclass(frozen=True)
+class Accepted:
+    """When an open opportunity was labelled accepted, and its sub-issue parent (spec 106)"""
+
+    at: dt.datetime | None
+    parent: int | None
+
+
+def accepted_reads(repo: str, label: str, run: Runner) -> dict[int, Accepted]:
+    """Each open issue labelled the accept label: when the label was last added, and its parent"""
+    owner, name = split_repo(repo)
+    nodes, _ = paged(run, ACCEPTED_OPPORTUNITIES, {"owner": owner, "name": name, "label": label}, "issues")
+    found: dict[int, Accepted] = {}
+    for node in nodes:
+        events = (node.get("timelineItems") or {}).get("nodes") or []
+        times = [timestamp(e["createdAt"]) for e in events if (e.get("label") or {}).get("name") == label]
+        found[int(node["number"])] = Accepted(max(times) if times else None, (node.get("parent") or {}).get("number"))
+    return found
+
+
+def accept_goal(issue: dict[str, Any], marker: str, bot_login: str | None, maintainers: frozenset[str]) -> str | None:
+    """S-106-22: the goal an accepted opportunity serves: the newest trusted reply whose first
+    line is `accept G-<n>` or `accept new goal` (the App's relay naming a maintainer too, D-68),
+    else the one goal its body's `Serves:` line names; None with neither"""
+    named: str | None = None
+    for comment in (issue.get("comments") or {}).get("nodes") or []:
+        answer = relayed_answer(comment, bot_login, marker, maintainers)
+        if answer is None and answerer(comment, bot_login, marker):
+            answer = comment.get("body") or ""
+        first = PLANS.first_line(answer or "")
+        goal = ACCEPT_GOAL.match(first)
+        if goal is not None:
+            named = goal.group(1).upper()
+        elif ACCEPT_NEW_GOAL.match(first):
+            named = NEW_GOAL
+    if named is not None:
+        return named
+    goals = serves(issue.get("body") or "")
+    return next(iter(goals)) if len(goals) == 1 else None
+
+
+def opportunity_goals(
+    found: list[Item],
+    intake: Intake,
+    goals: list[Goal],
+    reads: dict[int, Accepted],
+    marker: str,
+    bot_login: str | None,
+    maintainers: frozenset[str],
+) -> list[Item]:
+    """S-106-22, S-106-24: an ACCEPTED opportunity accepted from GOAL_ACCEPTS_FROM on reads by
+    the goal it names: ACCEPTED_INTO `G-<n>` for a goal of kind goal still open (written or
+    planned); for `accept new goal`, GOAL_PROPOSAL_DUE until the App's open `goal-proposal`
+    issue is its sub-issue parent, then GOAL_PROPOSED; NEEDS_GOAL for no goal, or one that is a
+    measure, of no kind, met, dropped, or not listed. Any other opportunity reads as before"""
+    issues = {int(i["number"]): i for i in intake.opportunity_issues}
+    proposals = {
+        int(i["number"])
+        for i in intake.open_issues
+        if GOAL_PROPOSAL_LABEL in labels(i)
+        and bot_login is not None
+        and PLANS.login(i.get("author")).lower() == bot_login.lower()
+    }
+    open_goals = {g.id for g in goals if g.kind == "goal" and g.state is None}
+    rows = []
+    for item in found:
+        read = reads.get(item.number)
+        issue = issues.get(item.number)
+        if item.state != "ACCEPTED" or read is None or issue is None or read.at is None or read.at < GOAL_ACCEPTS_FROM:
+            rows.append(item)
+            continue
+        goal = accept_goal(issue, marker, bot_login, maintainers)
+        if goal == NEW_GOAL:
+            if read.parent in proposals:
+                item = replace(item, state="GOAL_PROPOSED", note=f"goal proposal #{read.parent} waits on your answer")
+            else:
+                item = replace(item, state="GOAL_PROPOSAL_DUE", note="open its goal proposal")
+        elif goal in open_goals:
+            item = replace(item, state="ACCEPTED_INTO", note=goal)
+        else:
+            why = "names no goal" if goal is None else f"{goal} is no goal still open"
+            item = replace(item, state="NEEDS_GOAL", note=f"{why}: answer `accept G-<n>` or `accept new goal`")
+        rows.append(item)
+    return rows
+
+
+def parse_non_goals(text: str) -> frozenset[str]:
+    """`shipmill product show --json`'s non-goal ids, strictly (spec 111)"""
+    try:
+        record = json.loads(text)
+    except json.JSONDecodeError as exc:
+        fail(f"shipmill product show printed no JSON: {exc}")
+    listed = record.get("non_goals") if isinstance(record, dict) else None
+    if not isinstance(listed, list):
+        fail("shipmill product show --json printed no `non_goals` list")
+    found: set[str] = set()
+    for entry in listed:
+        ident = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(ident, str) or re.fullmatch(r"N-[1-9][0-9]*", ident) is None:
+            fail(f"shipmill product show --json listed a non-goal without an N-n id: {entry!r}")
+        found.add(ident)
+    return frozenset(found)
+
+
+class DirectionIds:
+    """The direction's goals, each with its state, and its non-goal ids (spec 111), parsed from
+    ``read`` (uvx_direction's) the first time an opportunity names an id, and never again"""
+
+    def __init__(self, read: Callable[[], str]) -> None:
+        self.read = read
+        self.found: tuple[dict[str, str | None], frozenset[str]] | None = None
+
+    def ids(self) -> tuple[dict[str, str | None], frozenset[str]]:
+        if self.found is None:
+            text = self.read()
+            self.found = {g.id: g.state for g in parse_goals(text)}, parse_non_goals(text)
+        return self.found
+
+    def goal_gone(self, goal: str) -> str | None:
+        """Why an opportunity serving ``goal`` reads GOAL_GONE; None while it is listed, met included"""
+        goals = self.ids()[0]
+        if goal not in goals:
+            return f"serves {goal}, which the direction no longer lists"
+        if goals[goal] == "dropped":
+            return f"serves {goal}, which the direction records as dropped"
+        return None
+
+    def non_goal_gone(self, non_goal: str) -> bool:
+        return non_goal not in self.ids()[1]
+
+
+def served_goals(body: str) -> list[str]:
+    """The goal ids the body's `Serves:` lines name, in order, each once; a product home's
+    `<owner/home> G-n` is none"""
+    found: list[str] = []
+    for m in SERVES.finditer(body):
+        found += [g for g in GOAL_ID.findall(m.group(1)) if g not in found]
+    return found
+
+
+def reason_non_goals(reason: str) -> list[str]:
+    """The non-goal ids a decline reason names, in order, each once; a product home's
+    `<owner/home> N-n` is none"""
+    found: list[str] = []
+    for m in REASON_NON_GOAL.finditer(reason):
+        if m.group(1) is None and m.group(2) not in found:
+            found.append(m.group(2))
+    return found
+
+
+def direction_asked(issue: dict[str, Any], bot_login: str | None, after: dt.datetime | None = None) -> set[str]:
+    """The ids the --bot-login's comments (newer than ``after``, when given) carry a recheck
+    marker line for, `<!-- shipmill:direction-recheck <id> -->` on a line of its own (spec 111);
+    anyone else's marker is none (S-111-10)"""
+    if bot_login is None:
+        return set()
+    found: set[str] = set()
+    for comment in (issue.get("comments") or {}).get("nodes") or []:
+        if PLANS.login(comment.get("author")).lower() != bot_login.lower():
+            continue
+        if after is not None and timestamp(comment["createdAt"]) <= after:
+            continue
+        for line in (comment.get("body") or "").splitlines():
+            marked = RECHECKED.fullmatch(line.strip())
+            if marked is not None:
+                found.add(marked.group(1))
+    return found
+
+
+def direction_recheck(found: list[Item], intake: Intake, direction: DirectionIds, bot_login: str | None) -> list[Item]:
+    """Spec 111 over the opportunity rows: GOAL_GONE for an OPPORTUNITY_OPEN, ACCEPTED, or
+    ACCEPTED_INTO opportunity whose body's `Serves:` names a goal the direction no longer lists or
+    records as dropped, until the --bot-login asked about it (its own state then, noted `asked
+    about G-n`); DECLINE_RECHECK for a DECLINED one whose reason names a non-goal the direction no
+    longer lists, until a --bot-login comment after the close asked about it (DECLINED then, as
+    before). Every other row as given; the direction is read only when a row names an id"""
+    issues = {int(i["number"]): i for i in intake.opportunity_issues}
+    rows: list[Item] = []
+    for item in found:
+        issue = issues.get(item.number) if item.kind == "opportunity" else None
+        if issue is not None and item.state in GOAL_GONE_FROM:
+            gone = [(g, n) for g in served_goals(issue.get("body") or "") for n in [direction.goal_gone(g)] if n]
+            asked = direction_asked(issue, bot_login) if gone else set()
+            due = [(g, n) for g, n in gone if g not in asked]
+            if due:
+                item = replace(item, state=GOAL_GONE, note=due[0][1])
+            elif gone:
+                item = replace(item, note=f"asked about {gone[0][0]}")
+        elif issue is not None and item.state == "DECLINED":
+            ids = [n for n in reason_non_goals(item.note) if direction.non_goal_gone(n)]
+            asked = direction_asked(issue, bot_login, timestamp(issue["closedAt"])) if ids else set()
+            due = [n for n in ids if n not in asked]
+            if due:
+                note = f"declined on {due[0]}, which the direction no longer lists"
+                item = replace(item, state=DECLINE_RECHECK, note=note)
+        rows.append(item)
+    return rows
+
+
 def show(row: Item) -> str:
     detail = []
     if row.kind == "opportunity":
@@ -1395,7 +3901,10 @@ def show(row: Item) -> str:
     return f"#{row.number:<5} {row.state:<16} {row.title[:70]}  [{'; '.join(detail)}]"
 
 
-PLACED = {"NEW_FEEDBACK", "ACCEPTED"}  # the lines the watch places (spec 074)
+# the lines the watch places (spec 074), and the accepted opportunities that name their goal,
+# whose opener the watch's trust reads before a session starts for one (spec 106, D-16)
+PLACED = {"NEW_FEEDBACK", "ACCEPTED", "ACCEPTED_INTO", "GOAL_PROPOSAL_DUE", "GOAL_PROPOSED", "NEEDS_GOAL"}
+PLACED |= {GOAL_GONE, DECLINE_RECHECK}  # spec 111: the watch's trust reads their opener too (D-16)
 
 
 def json_row(row: Item) -> dict[str, Any]:
@@ -1416,9 +3925,59 @@ def json_row(row: Item) -> dict[str, Any]:
 
 def plan_json(row: PlanRow) -> dict[str, Any]:
     """A plan row's --json line: its opener and their author association, which the watch's
-    trust reads (D-16, #1680), null on a goal's row"""
-    found = {"goal": row.goal, "kind": row.kind, "number": row.number, "state": row.state, "title": row.title}
-    return {**found, "note": row.note, "author": row.author, "association": row.association}
+    trust reads (D-16, #1680), null on a goal's row; an accepted plan's row also has kept and
+    dropped, and a PLAN_DUE row dropped, the items the goal's earlier plans dropped (spec 096)"""
+    found: dict[str, Any] = {"goal": row.goal, "kind": row.kind, "number": row.number, "state": row.state}
+    found.update(title=row.title, note=row.note, author=row.author, association=row.association)
+    if row.kept is not None:
+        found["kept"] = list(row.kept)
+    if row.dropped is not None:
+        found["dropped"] = list(row.dropped)
+    if row.follows is not None:  # spec 097: the finished plan a goal's row follows, and what it left missing
+        found.update(follows=row.follows, missing=list(row.missing or ()))
+    if row.hold is not None:  # spec 098: a held plan's condition and when it was met
+        found["hold"] = {"until": row.hold[0], "met_at": row.hold[1]}
+    if row.answer_by is not None:  # spec 106: a PLAN_OPEN or PLAN_OVERDUE plan's answer date
+        found["answer_by"] = row.answer_by
+    return found
+
+
+@dataclass(frozen=True)
+class Shown:
+    """What one run prints, in the order it prints it"""
+
+    autonomy: str
+    outcomes: Outcomes | None
+    projects: Projects | None
+    overdue: tuple[str, ...]
+    found: list[Item]
+    planned: list[PlanRow]
+    heads: list[ProjectRow]
+    goal_states: list[GoalRow]
+    readings: list[tuple[Goal, GoalReport]]
+
+
+def output(shown: Shown, as_json: bool) -> list[str]:
+    """The run's lines: with --json one JSON line per row, the goal-report lines last
+    (S-110-1); the text output prints a table, and no goal-report line"""
+    if as_json:
+        lines = [json.dumps(first_line(shown.autonomy, shown.outcomes, shown.projects, shown.overdue))]
+        lines += [json.dumps(json_row(r), sort_keys=True) for r in shown.found]
+        lines += [json.dumps(plan_json(p), sort_keys=True) for p in shown.planned]
+        lines += [json.dumps(project_json(h), sort_keys=True) for h in shown.heads]
+        lines += [json.dumps(goal_json(g), sort_keys=True) for g in shown.goal_states]
+        lines += [json.dumps(goal_report_json(g, r), sort_keys=True) for g, r in shown.readings]
+        return lines
+    lines = [f"intake autonomy: {shown.autonomy}"]
+    if shown.outcomes is not None:
+        lines.append(shown.outcomes.line())
+    if shown.projects is not None:
+        lines.append(shown.projects.line())
+    lines += [show(r) for r in shown.found]
+    lines += [show_plan(p) for p in shown.planned]
+    lines += [show_project(h) for h in shown.heads]
+    lines += [show_goal(g) for g in shown.goal_states]
+    return lines
 
 
 def main() -> int:
@@ -1436,6 +3995,18 @@ def main() -> int:
     parser.add_argument("--plans", action="store_true", help="also report the goals a plan is due for (spec 028)")
     parser.add_argument("--wip", type=int, help="with --plans: no-work plans wait while N issues are in progress")
     parser.add_argument(
+        "--projects", action="store_true", help="also report the projects, heads labelled project (spec 106)"
+    )
+    parser.add_argument(
+        "--goals", action="store_true", help="also report each goal's state, and the goal proposals (spec 106)"
+    )
+    parser.add_argument(
+        "--no-goal-triggers",
+        action="store_true",
+        help="with --plans: no PLAN_DUE or PLAN_WAITS row per goal, so spec 027's report (retro.py gather --goals) "
+        "is never read; with --goals, the goal proposals' rows alone (#1866)",
+    )
+    parser.add_argument(
         "--bot-login", help="the login shipmill's sessions write as (<slug>[bot]); its triage comments count (D-16)"
     )
     parser.add_argument(
@@ -1449,9 +4020,19 @@ def main() -> int:
         help="with --plans: a role's resolved fillers, as `shipmill roles --flags` prints them; a relayed answer "
         "counts only when it names a maintainer (D-68)",
     )
+    parser.add_argument(
+        "--stable-tag-regex",
+        default=STABLE.pattern,
+        help="with --plans: tags that count as stable releases for a plan held `until release` (spec 098), "
+        "as triage_state.py's flag, e.g. '^\\d{4}\\.\\d{2}' for CalVer",
+    )
     args = parser.parse_args()
-    if not args.plans and (args.wip is not None or args.role):
-        parser.error("--wip and --role go with --plans")
+    if not args.plans and args.wip is not None:
+        parser.error("--wip goes with --plans")
+    if not args.plans and args.no_goal_triggers:
+        parser.error("--no-goal-triggers goes with --plans")
+    if not (args.plans or args.projects or args.goals) and args.role:
+        parser.error("--role goes with --plans, --projects, or --goals")
     if args.wip is not None and args.wip < 1:
         parser.error("--wip must be at least 1")
     if args.bot_login is not None and not args.bot_login.strip():
@@ -1460,8 +4041,15 @@ def main() -> int:
         maintainers = maintainer_logins(args.role)
     except ValueError as exc:
         parser.error(str(exc))
+    try:
+        stable = re.compile(args.stable_tag_regex)
+    except re.error as exc:
+        parser.error(f"--stable-tag-regex: {exc}")
 
-    autonomy = intake_autonomy(config_file(args.config))
+    config = config_file(args.config)
+    autonomy = intake_autonomy(config)
+    product_gh = ProductGh(Path.cwd().resolve())
+    product = product_of(args.repo, config, product_gh.home_config)
     intake = fetch(
         args.repo,
         label=args.label,
@@ -1472,32 +4060,80 @@ def main() -> int:
         autonomy=autonomy,
         bot_login=args.bot_login,
     )
-    found = rows(intake)
+    local_open = sum(1 for issue in intake.opportunity_issues if issue["state"] == "OPEN")
+    outcomes = outcomes_in_flight(product, local_open, args.label, product_gh)
+    found = rows(intake, None if outcomes is None else outcomes.room)
     planned: list[PlanRow] = []
-    if args.plans:
+    direction: list[Goal] = []
+    checked: set[str] = set()  # spec 106: goals whose finished plan's check holds
+    readings: list[tuple[Goal, GoalReport]] = []  # spec 110: each goal's reading in spec 027's report
+    read_direction = uvx_direction(args.tool)  # read at most once a run, and only when asked for
+    triggers = not args.no_goal_triggers  # #1866: without them, spec 027's report is never read
+    if args.plans or args.goals:  # the goals are read once; --goals reads the plans to place each goal
+        direction = uvx_goals(args.tool, direction=read_direction)()
+        # spec 106: an accepted opportunity names its goal, and its goal's plan takes it
+        reads = accepted_reads(args.repo, args.accepted_label, gh_graphql) if direction else {}
+        found = opportunity_goals(found, intake, direction, reads, args.marker, args.bot_login, maintainers)
+        into: dict[str, tuple[int, dt.datetime]] = {}
+        for item in sorted(found, key=lambda i: i.number):
+            accepted_at = reads[item.number].at if item.number in reads else None
+            if item.state == "ACCEPTED_INTO" and accepted_at is not None and item.note not in into:
+                into[item.note] = (item.number, accepted_at)
+        # every opportunity, open or closed: a plan item's head may close before its plan does
+        named = {int(i["number"]): labels(i) for i in intake.opportunity_issues}
         planned = fetch_plans(
             args.repo,
             intake,
-            goals=uvx_goals(args.tool),
+            checked=checked,
+            into=into,
+            opportunities=named,
+            goals=lambda: direction,
             marker=args.marker,
             bot_login=args.bot_login,
             wip=args.wip,
             room=triage_room(args.repo, args.bot_login),
+            report=retro_report(args.repo, args.bot_login, Path.cwd().resolve()) if triggers else None,
+            readings=readings if args.plans and args.goals and triggers else None,  # spec 110: the goal-report lines
             maintainers=maintainers,
+            holds=gh_holds(args.repo, gh_graphql_unreadable, dt.datetime.now(UTC), stable),
+            triggers=triggers,
         )
-    if args.json:
-        print(json.dumps({"autonomy": autonomy}))
-        for r in found:
-            print(json.dumps(json_row(r), sort_keys=True))
-        for p in planned:
-            print(json.dumps(plan_json(p), sort_keys=True))
-    else:
-        print(f"intake autonomy: {autonomy}")
-        for r in found:
-            print(show(r))
-        for p in planned:
-            print(show_plan(p))
+    heads: list[ProjectRow] = []
+    projects = None
+    if args.projects or args.goals:  # spec 106: the heads; --goals reads them for a planned goal
+        now = dt.datetime.now(UTC)
+        heads = fetch_projects(args.repo, args.bot_login, now, gh_graphql, args.marker, maintainers)
+    others: dict[str, list[ProjectRow]] = {}
+    overdue: tuple[str, ...] = ()
+    if args.plans or args.projects:  # spec 106: the product, as [agents] projects reads it
+        limits = product_of(args.repo, config, product_gh.home_config, "projects")
+        if args.projects:  # with [agents] projects, the product's active count
+            projects = projects_active(limits, heads, product_gh, args.bot_login, others)
+        owner, name = split_repo(args.repo)
+        here, _ = paged(gh_graphql, OPEN_PLAN_ISSUES, {"owner": owner, "name": name, "label": PLAN_LABEL}, "issues")
+        when = dt.datetime.now(UTC)
+        own = (args.repo, gh_holds(args.repo, gh_graphql_unreadable, when, stable), frozenset(g.id for g in direction))
+        issues = product_plan_issues(limits, here, product_gh)
+        product_plans = read_product_plans(issues, when, args.bot_login, args.marker, maintainers, own)
+        planned = overdue_waits(planned, product_plans.overdue)  # S-106-9
+        overdue = product_plans.overdue if args.projects else ()
+        heads = start_due({args.repo: heads, **others}, args.repo, projects, product_plans)  # S-106-14
+    goal_states: list[GoalRow] = []
+    if args.goals:  # spec 106: a row per goal of kind goal, and per goal proposal
+        goal_states = goal_state_rows(
+            args.repo, direction, planned, heads, intake.open_issues, args.bot_login, checked, gh_graphql, triggers
+        )
+    if DIRECTION_FILE.is_file():  # spec 111: without the direction nothing more is read (S-111-11)
+        found = direction_recheck(found, intake, DirectionIds(read_direction), args.bot_login)
+    planned = planned if args.plans else []
+    heads = heads if args.projects else []
+    shown = Shown(autonomy, outcomes, projects, overdue, found, planned, heads, goal_states, readings)
+    for line in output(shown, args.json):
+        print(line)
     actions = any(r.state in ACTION for r in found) or any(p.state in PLAN_ACTION for p in planned)
+    actions = (
+        actions or any(h.state in PROJECT_ACTION for h in heads) or any(g.state in GOAL_ACTION for g in goal_states)
+    )
     return 1 if actions else 0
 
 

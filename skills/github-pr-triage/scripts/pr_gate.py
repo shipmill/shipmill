@@ -8,6 +8,16 @@ And does it keep to the repo's direction (spec 024)?
   `Serves:` names goal ids docs/product.md lists, `quality bar`, or quality-bar ids it
   lists, alone (`Q-6`) or as `quality bar (Q-4, Q-6)`; without a
   docs/product.md the plan isn't checked. A person's PR is never refused for its plan
+- An agent's open PR whose plan has one `Serves:` line names a goal of each issue it closes or
+  names as `Part of #N` whose triage verdict names goals (#1767): the issue's newest comment whose
+  first line, past its leading `<!-- shipmill:... -->` marker lines, starts `Triage:`, by the
+  --bot-login or an OWNER, MEMBER, or COLLABORATOR, created before the PR (the allowance's
+  newest-wins rule below, spec 085), its first line's `Serves: G-n` or `Serves: G-2, G-3`; read
+  from the issue threads the veto reads (no new read). A plan naming none of them, `quality bar`
+  included, is REFUSED, `  refused: `Serves:` names <the plan's>, but the triage verdict on #N
+  serves <its goals>: name one of its goals`. A verdict naming no goal (a bug fix, `Serves no
+  goal`), or no verdict, leaves the plan as above; a goal the direction no longer lists counts
+  for nothing, since the plan can't name it
 - A PR whose files match a REVIEW.md Protected areas glob, or that edits docs/product.md
   or docs/product/, waits on the maintainer (needs-decision) until their answer on GitHub
   accepts it (below)
@@ -123,7 +133,12 @@ or built spec the PR renames, named by its old path. Outside a checkout it isn't
 
 The files its issues allow (spec 085): an agent's open PR, not a draft, is checked against the
 allowed files of each issue it closes or names as `Part of #N`, read from the issue threads the veto
-reads (no new read). An issue's allowance is its newest comment whose first line, past its leading
+reads (no new read), and of the issue its head branch names, `<prefix>/<N>-<slug>` (D-91's shape,
+such as `fix/1943-y`; the headRefName the PR's thread read asks), whatever its body links, so a body
+edited to drop its link drops no hold (#1943): when the body doesn't name that issue, one GraphQL
+read of its thread; a branch of another shape, or a number that is no issue, names none, and a
+branch and a body naming different issues are checked against both, as several named issues are.
+An issue's allowance is its newest comment whose first line, past its leading
 `<!-- shipmill:... -->` marker lines, starts `Triage: **implement**` or `Proposed plan:`, by the
 --bot-login or an OWNER, MEMBER, or COLLABORATOR, created before the PR: the backticked paths of
 each of its `Files:` lines outside a fence (after an optional list bullet) add up; without such a
@@ -145,6 +160,16 @@ change is the same (S-085-14, D-109), and so does an answer carried over a rebas
 verdict written after the PR opened widens nothing. A
 person's PR, and an agent's whose issues declare none or that names no issue, is judged as before.
 
+An issue's open question (#1942): an open PR, whoever opened it, reads NEEDS_DECISION,
+`  needs-decision: #N waits on its question`, while an issue it closes or names as `Part of #N`
+carries the `needs-decision` label and its newest needs-decision question (by the --bot-login or an
+OWNER, MEMBER, or COLLABORATOR, as the answer below reads one) has no answer after it (a trusted
+person's reply or the --bot-login's relay naming the maintainer, retro.py's answers_at), so a PR
+can't settle in code the question put to the maintainer. The label and the thread come from the
+issue threads the veto reads (no new read); an issue's thread cut off at 100 comments with no such
+question among them holds it too. Only that answer, or the label coming off, lifts it: an answer
+on the PR doesn't, nor does an outsider's comment on the issue, which neither asks nor answers.
+
 A draft PR is read as DRAFT, whatever its checks, plan, or zones, and the gate reads neither its
 files nor its zones (D-67). A person's draft belongs to them: it enters triage once marked ready.
 A draft the --bot-login authored has no owner once its session ended (#914): its line says so, and
@@ -164,6 +189,15 @@ previous attempt on the head (its check suite and name) failed reads `  base: pe
 rerunning on <base>@<sha7>`, and a verdict that would otherwise read READY (or a later verdict
 READY gives way to: UNREVIEWED, QUEUED) reads PENDING; a first attempt still running keeps the
 verdict, as before, and a green rerun keeps it too.
+
+A head behind its base (#1944): a PR that would otherwise read READY, past its review record, reads
+BLOCKED, `  behind: the head lacks origin/<base> at <sha7>`, while its head lacks the base branch's
+current head, the commit whose checks the gate read above: the base the PR targets, so a stacked
+PR's is its dependency's branch. One read a PR and pass, `repos/<o>/<r>/compare/<tip>...<head>`
+(`--jq .behind_by`), the tip's commits the head lacks; an answer that isn't a count stops the gate,
+exit 2, so no head reads READY on it. Two PRs green on bases that lack each other turned main red
+together (#1596, #1593): a PR merely behind is rebased, its CI runs on the result, and it lands on
+the gate's next read.
 
 A revert (spec 079): a PR the --bot-login authored whose body has a `Reverts #N` line (retro.py's
 REVERTS) and a `Repairs:` line, both outside a fence, and that would otherwise read READY, reads
@@ -247,22 +281,25 @@ or gh failed; 3 a check is still pending, on the PR's head or a base check rerun
 (#1310) (or --wait timed out); 4 a PR is not open, conflicts, or holds an unhandled veto
 (#1309) or one a thread cut off at 100 comments can't place (#1330), or is the App's revert
 below [autonomy] revert = "act" (spec 079), or an open incident on the latest deploy holds it
-(#1481); 5 a PR needs the
+(#1481), or its head lacks its base's current head (#1944); 5 a PR needs the
 maintainer's decision; 6 an agent's PR is refused for its plan, a spec PR names no open feature
 issue, or a PR's closing keyword names a Part of issue, an open one with a ## Check (D-76), or an
 open pull request, or its title or a commit writes a Dependabot alert as #N (#1321); 7 a PR only
 the maintainer merges, by hand (a `never` zone); 8 a draft PR (D-67); 9 an agent's code PR no review record
 covers (spec 055); 10 a held PR waits for the land window or its spacing (spec 056); 2 bad
 arguments, a base branch the checkout lacks, a git failure, a REVIEW.md, docs/product.md, or
-config the gate can't read, or a `shipmill decide classify` or `shipmill window` that fails or
-prints what the gate can't read. With several PRs the exit code is
+config the gate can't read, a compare of the base's head with the PR's that isn't a count
+(#1944), or a `shipmill decide classify` or `shipmill window` that fails or prints what the gate
+can't read. With several PRs the exit code is
 the worst verdict's, ranked 0, 1, 3, 10, 9, 4, 8, 5, 7, 6.
 
 --wait polls while the worst verdict is PENDING, or is NEEDS_DECISION and a NEEDS_DECISION PR has
 a check still pending on its own head (#1028): the question waits until its CI finished, and the
 exit code and its ranking stay as above. A base check is pending only while it reruns a failure
 (#1310), a PR with no checks has none pending, and every other verdict, UNREVIEWED and QUEUED
-too, stops the wait.
+too, stops the wait. A PR whose head ran no checks at all reads PENDING with a `no checks: none
+ran on <sha7>` line (#1776): a repository that runs no CI on pull requests stays PENDING, so
+--wait polls it until its timeout.
 """
 
 from __future__ import annotations
@@ -412,6 +449,8 @@ class Gate:
     incidents: tuple[str, ...] = ()  # the open incidents on the latest deploy that hold it (#1481)
     files: tuple[str, ...] = ()  # an agent's changed files its issues don't allow, or why that can't be read (spec 085)
     carried: str = ""  # the answer carried over a rebase that only brought main's changes (S-055-20, D-108)
+    behind: str = ""  # why an otherwise READY head lacks its base branch's current tip (#1944)
+    questions: tuple[str, ...] = ()  # the issues it names that wait on their question: only it lifts them (#1942)
 
     @property
     def verdict(self) -> int:
@@ -425,7 +464,7 @@ class Gate:
             return REFUSED
         if self.never:
             return MAINTAINER_ONLY
-        if self.asks or self.spec_asks or self.files:
+        if self.asks or self.spec_asks or self.files or self.questions:
             return NEEDS_DECISION
         if self.base_red or any(c.done and c.conclusion not in GREEN for c in self.checks):
             return FAILED
@@ -438,7 +477,7 @@ class Gate:
             return PENDING
         if self.unreviewed:
             return UNREVIEWED
-        if self.revert or self.incidents:  # only an otherwise READY PR carries them (spec 079, #1481)
+        if self.behind or self.revert or self.incidents:  # only an otherwise READY PR carries them (#1944, spec 079)
             return BLOCKED
         if self.queued:  # QUEUED only takes READY's place (spec 056)
             return QUEUED
@@ -669,20 +708,37 @@ def direction_ids(read: Callable[[str], str | None]) -> frozenset[str]:
     return frozenset(ids)
 
 
-def plan_problems(body: str, ids: frozenset[str]) -> list[str]:
-    """Why a PR body's plan doesn't hold: no `## Plan` section, a missing field, or a
-    `Serves:` naming something other than listed goal ids, `quality bar`, or listed quality-bar
-    ids, alone (`Q-6`) or in `quality bar (Q-4, Q-6)`"""
+def plan_fields(body: str) -> dict[str, list[str]] | str:
+    """The `## Plan` section's field lines, each field's values in order, or why there is no one
+    section to read them from"""
     plans = [lines for level, heading, lines in sections(body) if level == 2 and heading == "Plan"]
     if not plans:
-        return ["no `## Plan` section; an agent's pull request carries its plan (Serves, Files, Order, Proof)"]
+        return "no `## Plan` section; an agent's pull request carries its plan (Serves, Files, Order, Proof)"
     if len(plans) > 1:
-        return ["a second `## Plan` section; the body holds one"]
+        return "a second `## Plan` section; the body holds one"
     fields: dict[str, list[str]] = {}
     for _, line in plans[0]:
         field = _PLAN_FIELD.match(line)
         if field is not None:
             fields.setdefault(field.group(1), []).append(field.group(2).strip())
+    return fields
+
+
+def plan_serves(body: str) -> str | None:
+    """The plan's one non-empty `Serves:` line, or None when plan_problems refuses it for that line"""
+    fields = plan_fields(body)
+    if isinstance(fields, str) or len(fields.get("Serves", [])) != 1:
+        return None
+    return fields["Serves"][0] or None
+
+
+def plan_problems(body: str, ids: frozenset[str]) -> list[str]:
+    """Why a PR body's plan doesn't hold: no `## Plan` section, a missing field, or a
+    `Serves:` naming something other than listed goal ids, `quality bar`, or listed quality-bar
+    ids, alone (`Q-6`) or in `quality bar (Q-4, Q-6)`"""
+    fields = plan_fields(body)
+    if isinstance(fields, str):
+        return [fields]
     problems = [f"the plan has no `{name}:` line" for name in PLAN_FIELDS if name not in fields]
     problems += [f"the plan has {len(v)} `{k}:` lines; it holds one" for k, v in fields.items() if len(v) > 1]
     serves = fields.get("Serves", [""])[0]
@@ -1553,6 +1609,17 @@ def base_head(branch: str, number: int, repo: str | None, config: str | None = N
     return sha, not_released(entries, config, read)
 
 
+def behind(branch: str, tip: str, head: str, number: int, repo: str | None) -> str:
+    """The `behind:` line when head lacks tip, the base branch's current head, else "" (#1944):
+    GitHub's compare of tip with head, whose behind_by counts the tip's commits the head lacks. A
+    compare that isn't a count stops the gate, so no head reads READY on it"""
+    cmd, env = api([f"repos/{{owner}}/{{repo}}/compare/{tip}...{head}", "--jq", ".behind_by"], repo)
+    out = gh(cmd, number, env).strip()
+    if not out.isascii() or not out.isdigit():
+        raise GateError(f"GitHub's compare of {branch}@{tip[:7]} with the head {head[:7]} is not a count: {out!r}")
+    return f"the head lacks origin/{branch} at {tip[:7]}" if int(out) else ""
+
+
 RELEASE_KEYS = ("dispatch", "after_publish")  # a lane's workflows shipmill dispatches for a tag
 
 
@@ -1916,6 +1983,8 @@ FORCE_PUSHES = (
     "timelineItems(last: 100, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { pageInfo { hasPreviousPage } "
     "nodes { ... on HeadRefForcePushedEvent { createdAt beforeCommit { oid } } } }"
 )
+# an issue's thread, and its labels: a needs-decision label holds a pull request naming it (#1942)
+ISSUE_THREAD = f"{THREAD} labels(first: 100) {{ nodes {{ name }} }}"
 OPENED_BY = "author { __typename login } authorAssociation"  # who opened the pull request (S-055-7)
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 # the head a question on a pull request was asked at, in full: its hidden line under `CI on <sha7>: ...`
@@ -1928,8 +1997,8 @@ NO_HEAD = "the question names no head: ask again with its `<!-- shipmill:head <s
 
 
 def pull_field(number: int) -> str:
-    """The GraphQL field of pull request number's thread"""
-    return f"pullRequest(number: {number}) {{ {OPENED_BY} {THREAD} {FORCE_PUSHES} }}"
+    """The GraphQL field of pull request number's thread, and its head branch's name (#1943)"""
+    return f"pullRequest(number: {number}) {{ headRefName {OPENED_BY} {THREAD} {FORCE_PUSHES} }}"
 
 
 def thread_read(number: int) -> list[str]:
@@ -1966,12 +2035,13 @@ Issues = dict[int, dict | None]  # the named issues' threads, by number (None: n
 
 def threads_of(data: dict, number: int, repo: str | None) -> tuple[dict, Issues]:
     """The pull request's thread and, in the same GraphQL read, the threads of the issues it closes
-    or names as Part of #N (named_issues), which the veto (#1309) and the answer (spec 055) read;
-    without such an issue, pr_thread's read alone"""
+    or names as Part of #N (named_issues), with their labels (ISSUE_THREAD), which the veto (#1309),
+    the answer (spec 055), and an issue's open question (#1942) read; without such an issue,
+    pr_thread's read alone"""
     numbers = named_issues(data, number)
     if not numbers:
         return pr_thread(number, repo), {}
-    found, nodes = repository_of(numbers, number, repo, THREAD, pull_field(number))
+    found, nodes = repository_of(numbers, number, repo, ISSUE_THREAD, pull_field(number))
     node = found.get("pullRequest")
     if not isinstance(node, dict):
         raise GateError(f"GitHub's GraphQL gave no thread for #{number}: {found!r}")
@@ -2153,14 +2223,54 @@ def files_problem(named: list[str]) -> str:
     return ""
 
 
+# #1943: an agent branch's name, <prefix>/<N>-<slug> (D-91's shape, such as fix/1943-y), names issue N
+BRANCH_ISSUE = re.compile(r"[A-Za-z0-9._-]+/([1-9][0-9]*)-[A-Za-z0-9._-]+")
+
+
+def branch_issue(thread: dict, number: int) -> int | None:
+    """The issue the pull request's head branch names, `<prefix>/<N>-<slug>` (BRANCH_ISSUE), from its
+    headRefName, which pull_field asks and GitHub answers whenever asked: a thread without the field
+    (a read that didn't ask it), a name of another shape, or the pull request's own number names
+    none, and a name that is no string stops the gate (#1943)"""
+    if "headRefName" not in thread:
+        return None
+    name = thread["headRefName"]
+    if not isinstance(name, str):
+        raise GateError(f"#{number}'s headRefName is not a branch name: {name!r}")
+    found = BRANCH_ISSUE.fullmatch(name)
+    if found is None:
+        return None
+    issue = int(found.group(1))
+    return issue if issue <= GRAPHQL_INT and issue != number else None
+
+
+def scoped_issues(data: dict, number: int, thread: dict) -> list[int]:
+    """The issues whose allowed files hold the pull request (spec 085): those it closes or names as
+    Part of #N (named_issues) and the one its head branch names (branch_issue), whatever the body
+    links, so a body edited to drop its link drops no hold (#1943)"""
+    named = named_issues(data, number)
+    extra = branch_issue(thread, number)
+    return named if extra is None or extra in named else sorted({*named, extra})
+
+
+def with_branch_issue(data: dict, number: int, repo: str | None, thread: dict, issues: Issues) -> Issues:
+    """issues, the threads threads_of read, and the thread of the issue the head branch names when
+    the body names it not: one GraphQL read then, a number that is no issue answering None (#1943)"""
+    extra = branch_issue(thread, number)
+    if extra is None or extra in issues:
+        return issues
+    return {**issues, **issues_of([extra], number, repo, THREAD)[1]}
+
+
 def files_hold(
     data: dict, number: int, repo: str | None, thread: dict, issues: Issues, bot_login: str | None, base: Base
 ) -> tuple[str, ...]:
-    """The files: lines of an agent's open pull request (spec 085), from the threads threads_of read:
-    each named issue's allowance that can't be read, else the changed paths outside the declared
-    allowances (files_outside); none when no named issue declares one, and then the files aren't read"""
+    """The files: lines of an agent's open pull request (spec 085), from the threads threads_of read
+    and with_branch_issue's: each scoped issue's (scoped_issues: named, or its branch's) allowance
+    that can't be read, else the changed paths outside the declared allowances (files_outside); none
+    when no scoped issue declares one, and then the files aren't read"""
     opened = moment(thread.get("createdAt"), f"#{number}'s createdAt")
-    found = [allowance(issues.get(n), n, opened, bot_login) for n in named_issues(data, number)]
+    found = [allowance(issues.get(n), n, opened, bot_login) for n in scoped_issues(data, number, thread)]
     unread = tuple(a.unread for a in found if a.unread)
     if unread:
         return unread
@@ -2200,6 +2310,57 @@ def changed_paths(data: dict, number: int, repo: str | None) -> tuple[str, ...]:
     return (*data["files"], *data["previous"])
 
 
+# #1767: the triage verdict whose goals an agent's plan serves, and the gate's line for one it misses
+VERDICT = "Triage:"
+_VERDICT_GOALS = re.compile(r"\bServes:\s*(G-[1-9][0-9]*(?:\s*,\s*G-[1-9][0-9]*)*)")
+SERVES_MISSED = "`Serves:` names {serves}, but the triage verdict on #{issue} serves {goals}: name one of its goals"
+
+
+def verdict_goals(node: object, issue: int, opened: datetime, bot_login: str | None) -> tuple[str, ...]:
+    """The goals issue's triage verdict serves (#1767), read from its thread as GraphQL gives it
+    (THREAD): the newest comment whose first line past its leading marker lines (allowing_line)
+    starts `Triage:`, by the --bot-login or an OWNER, MEMBER, or COLLABORATOR (retro.py's trusted),
+    created before the pull request opened, the allowance's newest-wins rule (spec 085, D-106); the
+    goal ids its line's `Serves: G-n` or `Serves: G-2, G-3` names. None without such a comment (a
+    thread cut off at 100 comments with none among them too), a verdict naming no goal (a bug fix,
+    `Serves no goal`), or a number that is no issue: the plan is then read as before"""
+    if not isinstance(node, dict) or node.get("__typename") != "Issue":
+        return ()
+    rt = retro()
+    bots = frozenset({bot_login}) if bot_login else frozenset()
+    comments, _ = comments_of(node, f"#{issue}")
+    lines = [
+        allowing_line(c["body"])
+        for c in comments
+        if allowing_line(c["body"]).startswith(VERDICT)
+        and rt.trusted(c, bots)
+        and moment(c["createdAt"], f"a comment of #{issue}'s createdAt") < opened
+    ]
+    found = _VERDICT_GOALS.search(lines[-1]) if lines else None
+    return tuple(_GOAL.findall(found.group(1))) if found else ()
+
+
+def serves_missed(
+    data: dict, number: int, thread: dict, issues: Issues, bot_login: str | None, ids: frozenset[str]
+) -> tuple[str, ...]:
+    """The refused: lines of an agent's pull request whose plan's `Serves:` names none of the goals
+    an issue's triage verdict serves (verdict_goals) that the direction still lists (ids; a plan
+    can't name an unlisted one), one for each such issue it closes or names as Part of #N, from the
+    threads threads_of read (#1767); none for a plan without one `Serves:` line, which
+    plan_problems refuses already"""
+    serves = plan_serves(str(data.get("body") or ""))
+    if serves is None:
+        return ()
+    named = {part.strip() for part in _QUALITY_IDS.sub(QUALITY_BAR, serves).split(",")}
+    opened = moment(thread.get("createdAt"), f"#{number}'s createdAt")
+    found: list[str] = []
+    for n in named_issues(data, number):
+        goals = tuple(g for g in verdict_goals(issues.get(n), n, opened, bot_login) if g in ids)
+        if goals and not named.intersection(goals):
+            found.append(SERVES_MISSED.format(serves=serves, issue=n, goals=", ".join(goals)))
+    return tuple(found)
+
+
 def newest_question(comments: list[dict], bots: frozenset[str]) -> int | None:
     """The index of the newest needs-decision question, as retro.py reads one: its first line is
     the marker, by an OWNER, MEMBER, or COLLABORATOR or the --bot-login"""
@@ -2208,6 +2369,56 @@ def newest_question(comments: list[dict], bots: frozenset[str]) -> int | None:
         if rt.first_line(comments[i]["body"]) == rt.NEEDS_DECISION_MARK and rt.trusted(comments[i], bots):
             return i
     return None
+
+
+# #1942: an issue the pull request names that waits on its needs-decision question holds it
+WAITS_ON_QUESTION = "#{issue} waits on its question"
+
+
+def label_names(node: dict, where: str) -> frozenset[str]:
+    """An issue's label names, from its labels as ISSUE_THREAD asks them, which GitHub answers
+    whenever asked: a node without the field (a read that didn't ask it) has none, and any other
+    shape the gate can't read stops it"""
+    if "labels" not in node:
+        return frozenset()
+    labels = node["labels"]
+    nodes = labels.get("nodes") if isinstance(labels, dict) else None
+    if not isinstance(nodes, list) or not all(isinstance(n, dict) and isinstance(n.get("name"), str) for n in nodes):
+        raise GateError(f"the labels of {where} are not {{nodes: [{{name}}]}}: {labels!r}")
+    return frozenset(n["name"] for n in nodes)
+
+
+def open_questions(
+    data: dict, number: int, issues: Issues, bot_login: str | None, maintainers: Container[str]
+) -> tuple[str, ...]:
+    """The needs-decision lines of a pull request, whoever opened it, naming each issue it closes or
+    names as Part of #N (named_issues) that carries the needs-decision label (triage_state.py's
+    DECISION_LABEL) while its newest question (newest_question: by the --bot-login or an OWNER,
+    MEMBER, or COLLABORATOR) has no answer after it as retro.py's answers_at reads one (a trusted
+    person's reply, or the --bot-login's relay naming a maintainer), from the threads threads_of
+    read (#1942). A thread cut off at 100 comments with no question among them holds it too, since
+    its question may be older; an issue without the label, or a number that is no issue, holds
+    nothing. Only the answer on that issue, or the label coming off, lifts it: an answer on the pull
+    request doesn't"""
+    rt = retro()
+    bots = frozenset({bot_login}) if bot_login else frozenset()
+    label = triage_state().DECISION_LABEL
+    found: list[str] = []
+    for n in named_issues(data, number):
+        node = issues.get(n)
+        if not isinstance(node, dict) or node.get("__typename") != "Issue":
+            continue
+        if label not in label_names(node, f"#{n}"):
+            continue
+        comments, whole = comments_of(node, f"#{n}")
+        asked = newest_question(comments, bots)
+        if asked is None:
+            if not whole:
+                found.append(WAITS_ON_QUESTION.format(issue=n))
+            continue
+        if rt.newest_answer_at(comments[asked + 1 :], bots, maintainers) is None:
+            found.append(WAITS_ON_QUESTION.format(issue=n))
+    return tuple(found)
 
 
 def issue_question(
@@ -2861,18 +3072,23 @@ def render(gate: Gate) -> str:
     ]
     lines += [f"  failed: {c.name} ({c.conclusion})" for c in failed]
     lines += [f"  pending: {c.name} ({c.waits})" for c in pending]
+    if not gate.checks and gate.verdict == PENDING:  # the PR head's own checks, not the base's (D-75, #1776)
+        lines.append(
+            f"  no checks: none ran on {gate.head[:7]}; a repository that runs no CI on pull requests stays PENDING"
+        )
     lines += [f"  base: red: {line}" for line in gate.base_red]
     lines += [f"  base: repairs: {line}" for line in gate.base_repairs]
     lines += [f"  base: pending: {line}" for line in gate.base_pending]
     lines += [f"  refused: {reason}" for reason in gate.refused]
     lines += [f"  spec: {reason}" for reason in (*gate.spec, *gate.spec_asks)]
     lines += [f"  maintainer-only: {reason}" for reason in gate.never]
-    lines += [f"  needs-decision: {reason}" for reason in gate.asks]
+    lines += [f"  needs-decision: {reason}" for reason in (*gate.asks, *gate.questions)]
     lines += [f"  files: {line}" for line in gate.files]
     lines += [f"  accepted: {gate.carried}"] if gate.carried else []
     lines += [f"  notify: {reason}" for reason in gate.notices]
     lines += [f"  decided: {veto}" for veto in gate.vetoes]
     lines += [f"  unreviewed: {gate.unreviewed}"] if gate.verdict == UNREVIEWED else []
+    lines += [f"  behind: {gate.behind}"] if gate.behind else []
     lines += [f"  revert: {gate.revert}"] if gate.revert else []
     lines += [f"  incident: {line}" for line in gate.incidents]
     if gate.verdict == QUEUED:
@@ -2994,10 +3210,17 @@ def main() -> int:
                     # a maintainer's veto relayed by the --bot-login counts too (D-103, #1482)
                     # a permission it can't read stops the gate there rather than dropping the veto (#1569)
                     vetoes = vetoes_of(data, number, thread, issues, args.bot_login, who.vetoing)
-                    judged = replace(judged, vetoes=vetoes)
+                    # an issue it names that waits on its question holds it, whoever opened it (#1942)
+                    questions = open_questions(data, number, issues, args.bot_login, who)
+                    judged = replace(judged, vetoes=vetoes, questions=questions)
                 if thread is not None and issues is not None and agent:  # the files its issues allow (spec 085)
-                    files = files_hold(data, number, args.repo, thread, issues, args.bot_login, base)
+                    # the issue its branch names holds it too, whatever its body links (#1943)
+                    scoped = with_branch_issue(data, number, args.repo, thread, issues)
+                    files = files_hold(data, number, args.repo, thread, scoped, args.bot_login, base)
                     judged = replace(judged, files=files)
+                    if base.ids is not None:  # the plan serves a goal its issues' verdicts name (#1767)
+                        missed = serves_missed(data, number, thread, issues, args.bot_login, base.ids)
+                        judged = replace(judged, refused=(*judged.refused, *missed))
                 if thread is not None and notify_zone(zones, ACCEPTED_SPEC):  # spec 067
                     why = decided(data, number, args.repo, args.bot_login, bases.checkout, thread)
                     if why is not None:
@@ -3023,6 +3246,11 @@ def main() -> int:
                 if judged.verdict == READY and agent and not docs_only(data, number, args.repo):
                     why = unreviewed(data, number, args.repo, args.bot_login, bases.checkout, bases.inside)
                     judged = replace(judged, unreviewed=why)
+                # a head without its base branch's current tip is rebased first, so two PRs green on
+                # stale bases never land together (#1944); the tip is the one the base checks read
+                if judged.verdict == READY:
+                    branch = str(data["baseRefName"])
+                    judged = replace(judged, behind=behind(branch, heads[branch][0], judged.head, number, args.repo))
                 # the App's revert waits for a person below [autonomy] revert = "act" (spec 079)
                 if judged.verdict == READY and own and is_revert(str(data.get("body") or "")):
                     judged = replace(judged, revert=revert_hold(base.revert, number, args.repo))
