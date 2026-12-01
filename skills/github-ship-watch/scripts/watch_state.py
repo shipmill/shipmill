@@ -906,6 +906,8 @@ GATES = Path(".local/share/shipmill/gates")
 # the gate log's decision lines: QUIET, LAUNCH, RUNNING, WAITING, UNCHANGED, HELD,
 # PYPI_WAIT, HOOKS_FAILED, CLAUDE_AUTH, SESSION_DEAD, or an error
 GATE_DECISION = re.compile(r"^(?:[A-Z][A-Z_]*|error): ")
+# shipmill's spec 113: the UTC time `shipmill gate` starts each of its text lines with
+GATE_STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 ")
 SESSION_DEAD = "SESSION_DEAD: "  # the gate's last session ended dead and it starts another (#500)
 AUTH_FIX = "claude auth login"  # shipmill's claude_auth.FIX
 # shipmill's claude_token.rejected_fix: a dead session's fix when the gate uses a token file (spec 035)
@@ -5612,7 +5614,7 @@ def loop_row(
         if code:
             parts.append(f"last exit {code.group(1)}")
     if log is not None:
-        decisions = [line for line in log.splitlines() if GATE_DECISION.match(line)]
+        decisions = gate_decisions(log)
         if decisions:
             parts.append(f"last: {decisions[-1]}")
     return Row("LOOP", label, "; ".join(parts))
@@ -5667,6 +5669,12 @@ def launchd_rows(repo: str, now: dt.datetime) -> list[Row]:
     return [loop_row(label, plist, printed, log, now), *dead]
 
 
+def gate_decisions(log: str) -> list[str]:
+    """The gate log's decision lines, each without the UTC time a gate since spec 113 starts it with"""
+    lines = (GATE_STAMP.sub("", line, count=1) for line in log.splitlines())
+    return [line for line in lines if GATE_DECISION.match(line)]
+
+
 def dead_rows(label: str, log: str | None, log_path: str | None) -> list[Row]:
     """#500: GATE_SESSIONS_DEAD when the gate log's last decision is SESSION_DEAD, the gate's
     sessions ending right after they start (a run of them in a row when it says so). The fix is
@@ -5674,7 +5682,7 @@ def dead_rows(label: str, log: str | None, log_path: str | None) -> list[Row]:
     `claude setup-token` fix (spec 035), a `tail` of the
     session's log, or an interactive session's `claude logs <id>`, else a tail of the gate's
     own log"""
-    decisions = [line for line in (log or "").splitlines() if GATE_DECISION.match(line)]
+    decisions = gate_decisions(log or "")
     if not decisions or not decisions[-1].startswith(SESSION_DEAD):
         return []
     line = decisions[-1]

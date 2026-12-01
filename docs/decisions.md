@@ -1018,3 +1018,11 @@ entry that supersedes it, never by editing an old one.
 - Applies to: skills/github-pr-triage/scripts/pr_gate.py
 - Enforced by: pr_gate.py's scoped_issues, tests/test_pr_gate.py test_1943_*
 - Zone: contract-change (notify, veto until 2026-12-02T14:00:00Z)
+
+## D-122: The gate deletes a session log not written for 30 days
+
+- Decided: 2026-12-01, in shipmill/shipmill#1965
+- Rule: Each real tick deletes `sessions/<uuid>.log` in the gate's state folder once it was not written for 30 days, save the logs of the session gate.json names and of every session handed.json names; its end is kept in `sessions.jsonl`, which, with `ticks.jsonl`, keeps 30 days of records. This replaces spec 005's "the gate never deletes a session's log"
+- Why: Kept forever, the logs grew to about 1.4 GB on one Mac by 2026-12-01; what a person asks of an old session (when it ended, how, at what cost) is in the journal, and `claude --resume` reads Claude Code's own transcript, not this log. The maintainer accepted a retention limit for the logs on 2026-12-01
+- Applies to: src/shipmill/gate.py, src/shipmill/history.py, sessions/<uuid>.log, docs/specs/005-headless-mode.md
+- Enforced by: history.py's prune_logs, tests/test_history.py test_s113_5_*

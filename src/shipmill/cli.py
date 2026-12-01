@@ -46,6 +46,9 @@
   queue           read-only: who holds each open issue and pull request, why, and what clears
                   it, from one read of the repo's facts; --json for one object with a record
                   per item, --fleet for every gate job on this host, one repo at a time (spec 094)
+  history         read-only: what the gate did, one line per tick from its journal, with the
+                  end of each session it launched; --since today|<N>h|<N>d|DATE|TIME (default
+                  today), --json for one object, --fleet for every gate job on this host (spec 113)
   factory         read-only: this host's machinery for the repo, one line per check (gate,
                   sessions, github app, shipmill, checkout, worktrees), each run on its own;
                   --json for one JSON object (spec 044)
@@ -201,6 +204,7 @@ from shipmill import (
     status,
     status_summary,
 )
+from shipmill import history as history_mod
 from shipmill import queue as queue_mod
 from shipmill import verify as verifying
 from shipmill.agents import (
@@ -830,6 +834,16 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--fleet", action="store_true", help="read every gate job's repo on this host, one at a time, from its checkout"
     )
+
+    p = sub.add_parser("history", help="print what the gate did, one line per tick, with each session's end (spec 113)")
+    p.add_argument(
+        "--since",
+        default="today",
+        metavar="WHEN",
+        help="today (the default), <N>h, <N>d, YYYY-MM-DD, or an ISO time with its offset",
+    )
+    p.add_argument("--json", action="store_true", help="print one JSON object")
+    p.add_argument("--fleet", action="store_true", help="read every gate job's journal on this host, by its checkout")
 
     p = sub.add_parser("factory", help="print this host's machinery for the repo, one line per check (spec 044)")
     p.add_argument(
@@ -1637,6 +1651,8 @@ def main(
         host = login or (lambda: host_login(root))
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
         return _status(root, args, state or run_state, hub_api, hub_signer, host, home, gate_maintainer=maintainer)
+    if args.command == "history":
+        return _history(root, args, home if home is not None else Path.home(), dt.datetime.now(dt.UTC))
     if args.command == "queue":
         host = login or (lambda: host_login(root))
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
@@ -2104,9 +2120,17 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         print(
             json.dumps(tick_record(decision, launched, waiting, pruned, args.dry_run) | {"refused": refusals}, indent=2)
         )
-    else:
-        print("\n".join(tick_lines(decision, launched, waiting, pruned, args.dry_run)))
+    else:  # spec 113 (S-113-7): each line starts with its UTC time, so a log line has its place in the day
+        print(
+            "\n".join(stamped(tick_lines(decision, launched, waiting, pruned, args.dry_run), dt.datetime.now(dt.UTC)))
+        )
     return _gate_exit(decision)
+
+
+def stamped(lines: Sequence[str], when: dt.datetime) -> list[str]:
+    """Spec 113 (S-113-7): each of a tick's text lines starts with the UTC time it was printed"""
+    stamp = when.astimezone(dt.UTC).isoformat(timespec="seconds")
+    return [f"{stamp} {line}" for line in lines]
 
 
 def _credential(given: Path | None, home: Path) -> Credential:
@@ -4734,6 +4758,38 @@ def _queue_command(
         check_checkout(Git(top), slug)
     found = read(top, slug)
     sys.stdout.write(json.dumps(found.record()) + "\n" if args.json else found.text())
+    return 0
+
+
+def _history(root: Path, args: argparse.Namespace, home: Path, now: dt.datetime) -> int:
+    """Spec 113: the gate's journal since --since, read from the checkout's state folder; with
+    --fleet, every gate job's on this host, in plist order, each from its job's WorkingDirectory.
+    It reads no GitHub and writes nothing"""
+    since = history_mod.since_of(args.since, now)
+    if not args.fleet:
+        git = Git(root)
+        if not git.ok("rev-parse", "--show-toplevel"):
+            raise ReleaseError(f"{root} is not a git checkout; run history in the gate's checkout, or pass --repo PATH")
+        entries = history_mod.read(state_dir(git), since)
+        if args.json:
+            print(json.dumps({"since": since.isoformat(), "ticks": [e.record() for e in entries]}))
+        else:
+            sys.stdout.write(history_mod.text(entries))
+        return 0
+    repos: list[dict[str, object]] = []
+    out = []
+    for repo in gate_repos(home):
+        job = read_job(repo, home)
+        checkout = None if job is None else job.get("WorkingDirectory")
+        if not isinstance(checkout, str):
+            raise ReleaseError(f"the launchd job for {repo} has no WorkingDirectory")
+        entries = history_mod.read(state_dir(Git(Path(checkout))), since)
+        repos.append({"repo": repo, "ticks": [e.record() for e in entries]})
+        out.append(history_mod.text(entries, repo))
+    if args.json:
+        print(json.dumps({"since": since.isoformat(), "repos": repos}))
+    else:
+        sys.stdout.write("".join(out))
     return 0
 
 
