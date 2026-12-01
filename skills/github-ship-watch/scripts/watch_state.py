@@ -4335,6 +4335,22 @@ def plan_wip(table: dict[str, str] | None, policy: Path) -> int | None:
     return int(value)
 
 
+ALL_GOALS = "all"  # --plans --goals --projects: the goals whole, their triggers and report among them
+GOAL_PROPOSALS = "proposals"  # --no-goal-triggers too: the goal proposals' states alone (#1866)
+NO_GOALS = "none"  # --plans --projects --no-goal-triggers: no goal's row (#1866)
+
+
+def intake_goals(item: int | str | None) -> str:
+    """#1866: how an --item or --open-items (item None) read runs intake_state.py's goals. Only a
+    goal id's read reads them whole, spec 027's report (retro.py gather --goals) among them, for
+    its GOAL_STATE and PLANS rows; an issue or pull request number's reads the goal proposals'
+    states alone, the only goal-state part `shipmill status --item` reads of a number; and
+    --open-items' reads no goal's row, as none names an issue or pull request"""
+    if isinstance(item, str):
+        return ALL_GOALS
+    return NO_GOALS if item is None else GOAL_PROPOSALS
+
+
 def intake_run(
     repo: str,
     repo_dir: Path,
@@ -4345,6 +4361,7 @@ def intake_run(
     execute: Spawn = spawn,
     roles: Sequence[str] = (),
     projects_only: bool = False,
+    goals: str = ALL_GOALS,
 ) -> str:
     """intake_state.py --json's lines, run once per repo in the checkout, where it reads the
     config (spec 074). With plans (a checkout with docs/product.md, spec 028) it runs with
@@ -4353,10 +4370,19 @@ def intake_run(
     or --tool's when a person passed one), with wip as --wip and each of roles as a --role, so
     a relayed answer naming a maintainer counts (D-68); without, none of those flags. With
     projects_only beside plans, --projects alone, still with --tool and the roles: an --item
-    read of an item no plan or goal row can name (#1831). A failure
+    read of an item no plan or goal row can name (#1831). With goals GOAL_PROPOSALS, also
+    --no-goal-triggers, and with NO_GOALS, --plans --projects --no-goal-triggers (intake_goals,
+    #1866). A failure
     (exit 2) stops the watch, save the pinned shipmill's "no version" error, which it has
     retried already: that raises PypiWait (#597)"""
-    flags = (["--projects"] if projects_only else ["--plans", "--goals", "--projects"]) if plans else []
+    if goals not in (ALL_GOALS, GOAL_PROPOSALS, NO_GOALS):
+        raise ValueError(f"intake_run's goals is {goals!r}, not one of {ALL_GOALS}, {GOAL_PROPOSALS}, {NO_GOALS}")
+    read = {
+        ALL_GOALS: ["--plans", "--goals", "--projects"],
+        GOAL_PROPOSALS: ["--plans", "--goals", "--projects", "--no-goal-triggers"],
+        NO_GOALS: ["--plans", "--projects", "--no-goal-triggers"],
+    }[goals]
+    flags = (["--projects"] if projects_only else read) if plans else []
     cmd = [sys.executable, str(INTAKE_STATE), repo, *flags, "--json"]
     if plans:
         cmd += ["--tool", tool] if tool is not None else []
@@ -7629,8 +7655,9 @@ def arguments() -> argparse.ArgumentParser:
     parser.add_argument(
         "--open-items",
         action="store_true",
-        help="print only the full report's rows `shipmill status --summary` reads: --item's sections, for"
-        " every open item at once, without the rows only an --item read prints (#1855)",
+        help="print only the full report's rows `shipmill status --summary` and `shipmill queue` read: --item's"
+        " sections, for every open item at once, without the rows only an --item read prints (#1855), and"
+        " without the PLANS row's goal parts, as no goal's trigger is read (#1866)",
     )
     return parser
 
@@ -7868,9 +7895,9 @@ def item_labels(repo: str, number: int, read: Callable[[list[str]], str] = run) 
 
 def item_plans(repo: str, item: int | str, read: Callable[[list[str]], str] = run) -> bool:
     """#1831: whether an --item read runs intake_state.py with --plans and --goals, the reads of
-    the plans, the goals, and the retro: for a goal id, or an item labelled one of
-    PLAN_ROW_LABELS; any other item reads the project heads alone, as no other row of theirs
-    can name it"""
+    the plans and the goals (and the retro for a goal id alone, intake_goals): for a goal id, or
+    an item labelled one of PLAN_ROW_LABELS; any other item reads the project heads alone, as no
+    other row of theirs can name it"""
     return isinstance(item, str) or bool(item_labels(repo, item, read) & PLAN_ROW_LABELS)
 
 
@@ -7887,9 +7914,14 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> lis
     reason is the planner's, is read only with a release due. The triage read, the longest,
     and an intake read of the heads alone start before the default branch's read and fetch,
     which neither needs (#1831). With --open-items (#1855) the same sections are read for every
-    open item at once, as `shipmill status --summary` explains each: the intake reads the plans
-    as the full report does, and none of the rows only an --item read prints is added (the held
-    plans, the goals', plans', and project heads' states), so every row is the full report's"""
+    open item at once, as `shipmill status --summary` and `shipmill queue` explain each: the
+    intake reads the plans as the full report does, and none of the rows only an --item read
+    prints is added (the held plans, the goals', plans', and project heads' states), so every
+    row is the full report's, save the PLANS row's parts naming a goal id. Neither --open-items
+    nor an --item read of a number reads a goal's trigger or spec 027's report (#1866,
+    intake_goals): the PLANS row has no PLAN_DUE or GOAL_OVERDUE part naming a goal, and an
+    --item read of a number's GOAL_STATE row names the goal proposals alone; only an --item
+    read of a goal id reads the goals whole"""
     policy = policy_file(repo_dir)
     text = None if policy is None else (repo_dir / policy).read_text(encoding="utf-8")
     read = None if policy is None or text is None else config(text, policy, args.incident_label)
@@ -7921,6 +7953,7 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> lis
                 wip,
                 roles=args.role if planned else (),
                 projects_only=projects_only,
+                goals=intake_goals(args.item),  # #1866: the goals' report for a goal id's read alone
             )
         except PypiWait as wait:
             return wait
@@ -7934,7 +7967,7 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> lis
         # requests unread (D-16), so neither starts before the intake's lines say it's read
         triage_read = None if args.trusted_only else pool.submit(triage)
         # #1831: with --trusted-only the plans' read is what keeps an outsider's plan in UNTRUSTED (D-16)
-        every = args.item is None  # --open-items: every open item's rows, the full report's alone
+        every = args.item is None  # --open-items: every open item's rows, the full report's (#1866: no goal's)
         projects_only = planned and not args.trusted_only and not every and not item_plans(args.repo, args.item)
         # the heads alone start now; the plans' read runs retro.py, which checks the checkout
         # against origin/HEAD, so it starts after the fetch, as in the full report
@@ -8065,7 +8098,7 @@ def main() -> int:
         rows = tier_rows(args.tier, args, repo_dir, known, now)
     elif args.item is not None:
         rows = [r for r in item_rows(args, repo_dir, now) if item_row(r, args.item)]
-    elif args.open_items:  # #1855: every row item_rows reads is the full report's
+    elif args.open_items:  # #1855: every row item_rows reads is the full report's, but no goal's part (#1866)
         rows = item_rows(args, repo_dir, now)
     else:
         rows = report_rows(args, repo_dir, now)
