@@ -13,7 +13,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -387,7 +387,8 @@ class Hand:
     error ends in a row on its key, carried to the hand that replaces it, and until, when an
     error end's backoff hands it again, in place of retry_hours (S-089-11); waits, on an idle
     hand alone, the item its subject's newest waits-on marker by the bot named when the walk
-    marked it idle (spec 092)"""
+    marked it idle (spec 092); wake, the hand of a subject handed once more because its idle
+    hand was due (S-092-5), which is never due again, idle or not (S-092-7)"""
 
     session: str
     at: dt.datetime
@@ -397,6 +398,7 @@ class Hand:
     errors: int = 0
     until: dt.datetime | None = None
     waits: Waited | None = None
+    wake: bool = False
 
     def __post_init__(self) -> None:
         if isinstance(self.errors, bool) or not isinstance(self.errors, int) or self.errors < 0:
@@ -409,8 +411,9 @@ class Hand:
     def due(self, now: dt.datetime, idle_days: int, read: Mapping[Waited, WaitedItem]) -> bool:
         """Spec 092 (S-092-6): an idle hand idle_days (not 0) or more old, save one whose waits
         names an item not read as closed (open, or unread), which waits on that item instead,
-        whatever its age; one whose waits names a closed item is due as one without waits"""
-        if not self.idle or idle_days == 0:
+        whatever its age; one whose waits names a closed item is due as one without waits. A
+        hand with wake is never due: a subject is handed on time once per idle stretch (S-092-7)"""
+        if not self.idle or self.wake or idle_days == 0:
             return False
         if self.waits is not None and ((item := read.get(self.waits)) is None or not item.closed):
             return False
@@ -422,6 +425,7 @@ class Hand:
             found |= {"head": self.head.sha, "rollup": self.head.rollup}
         found |= {"idle": True} if self.idle else {}
         found |= {} if self.waits is None else {"waits": self.waits.named}
+        found |= {"wake": WAKE} if self.wake else {}
         found |= {} if self.ended is None else {"ended": self.ended.value}
         found |= {"errors": self.errors} if self.errors else {}
         return found | ({} if self.until is None else {"until": self.until.isoformat()})
@@ -443,7 +447,8 @@ class Hand:
 
 
 HAND_KEYS = frozenset({"session", "at"})
-HAND_EXTRA = frozenset({"idle", "waits", "ended", "errors", "until"})
+HAND_EXTRA = frozenset({"idle", "waits", "wake", "ended", "errors", "until"})
+WAKE = "idle"  # a hand's wake in handed.json: why the gate handed its subject on time (spec 092)
 PULL_KEYS = frozenset({"head", "rollup"})
 ENDS = ", ".join(e.value for e in End)
 # ends that drop their hand and count no attempt: the wait is the credential's pause (S-089-4), the
@@ -456,7 +461,8 @@ def hand_of(key: str, entry: object) -> Hand:
     while its session runs, loads with ended None (S-089-2)"""
     if not isinstance(entry, dict) or not HAND_KEYS <= set(entry) <= HAND_KEYS | PULL_KEYS | HAND_EXTRA:
         raise ValueError(
-            f"{key}: expected session and at, head and rollup or neither, and idle, waits, ended, errors, until or not"
+            f"{key}: expected session and at, head and rollup or neither,"
+            " and idle, waits, wake, ended, errors, until or not"
         )
     if not isinstance(entry["session"], str) or not entry["session"]:
         raise ValueError(f"{key}: session must be a non-empty string")
@@ -482,6 +488,11 @@ def hand_of(key: str, entry: object) -> Hand:
         if not idle:
             raise ValueError(f"{key}: only an idle hand has waits")
         waits = Waited(found[1], int(found[2]))
+    wake = "wake" in entry  # spec 092 (S-092-5)
+    if wake and entry["wake"] != WAKE:
+        raise ValueError(f"{key}: wake must be {WAKE!r}, got {entry['wake']!r}")
+    if wake and SUBJECT_KEY.fullmatch(key) is None:
+        raise ValueError(f"{key}: only a subject's hand has wake")
     ended = None
     if "ended" in entry:
         if not isinstance(entry["ended"], str) or entry["ended"] not in End:
@@ -493,7 +504,7 @@ def hand_of(key: str, entry: object) -> Hand:
     until = moment(entry["until"], f"{key}.until") if "until" in entry else None
     if until is not None and (ended is not End.ERROR or errors < 1):
         raise ValueError(f"{key}: only a hand whose session ended error, with errors, has until")
-    return Hand(entry["session"], moment(entry["at"], f"{key}.at"), head, idle, ended, errors, until, waits)
+    return Hand(entry["session"], moment(entry["at"], f"{key}.at"), head, idle, ended, errors, until, waits, wake)
 
 
 @dataclass(frozen=True, slots=True)
@@ -509,7 +520,9 @@ class Handed:
     with no checks) from the change check; `"idle": true` once a walk past retry_hours found
     its subject unchanged since `at` (absent otherwise), with `waits`, `<owner/repo>#<N>`, when
     its subject's newest waits-on marker by the bot named an item then (spec 092; absent
-    otherwise, and on every hand without idle); and `ended`, how its session ended (ok,
+    otherwise, and on every hand without idle); `"wake": "idle"` on a subject's hand when the
+    gate handed it because its idle hand was due after [agents] idle_days (spec 092; absent
+    otherwise, and kept when it turns idle); and `ended`, how its session ended (ok,
     limit, auth, error, github_limit, or disk), once a tick found the session gone
     (absent while it runs, spec 089, spec 095).
     It is a cache of the gate's own launches: deleted, every subject reads not taken and is
@@ -592,10 +605,18 @@ class Handed:
 
         return Handed({k: h for k, h in self.hands.items() if not asked(k, h)})
 
-    def handing(self, item: Finding, session: str, now: dt.datetime, pulls: Mapping[int, Pull] | None = None) -> Handed:
+    def handing(
+        self,
+        item: Finding,
+        session: str,
+        now: dt.datetime,
+        pulls: Mapping[int, Pull] | None = None,
+        woke: Collection[int] = (),
+    ) -> Handed:
         """A launch's hands: one per subject of the (cut) item, a pull request's with its head
         from the change check (S-061-1), else the item's fingerprint; each carries the run of
-        error ends of the hand it replaces (S-089-11)"""
+        error ends of the hand it replaces (S-089-11). A subject in woke, handed because its idle
+        hand was due, gets a hand with wake (S-092-5); every other one a hand without (S-092-7)"""
         numbers = subjects(item)
         if numbers is None:
             key = item_key(item)
@@ -605,8 +626,13 @@ class Handed:
         for n in numbers:
             pull = found.get(n)
             key = subject_key(item, n)
-            new[key] = Hand(session, now, None if pull is None else pull.head, errors=self.errors(key))
+            head = None if pull is None else pull.head
+            new[key] = Hand(session, now, head, errors=self.errors(key), wake=n in woke)
         return Handed({**self.hands, **new})
+
+    def due(self, now: dt.datetime, idle_days: int, read: Mapping[Waited, WaitedItem]) -> bool:
+        """Spec 092 (S-092-5): an idle hand due after idle_days, a change on the gate's side"""
+        return any(h.due(now, idle_days, read) for h in self.hands.values())
 
     def carrying(self, session: str, errors: int) -> Handed:
         """The hands of session whose end isn't recorded yet carry at least errors error ends
@@ -1340,7 +1366,8 @@ class Walked:
     the walk left it. subject: the key of the first handed item's first subject when it has
     subjects (spec 061), hand being that subject's hand. cut: the subjects of an item cut to
     those not taken, () for an item handed whole. handed: handed.json with the hands this walk
-    found idle marked so"""
+    found idle marked so. idle: the item's subjects handed because their idle hand was due
+    (spec 092), each with the whole days since that hand, digits the gate computed (D-16)"""
 
     item: Finding | None
     tier: int | None
@@ -1352,6 +1379,7 @@ class Walked:
     subject: str | None = None
     cut: tuple[int, ...] = ()
     handed: Handed = Handed()
+    idle: tuple[tuple[int, int], ...] = ()
 
 
 def idle(hand: Hand, number: int, pulls: Mapping[int, Pull], issues: Mapping[int, dt.datetime]) -> bool:
@@ -1387,6 +1415,8 @@ def walk(
     retry: dt.timedelta,
     lands: bool,
     dead: str | None = None,
+    idle_days: int = 0,
+    waited_read: Mapping[Waited, WaitedItem] | None = None,
 ) -> Walked:
     """Read the tiers in order and stop at the first item not handed within retry: tiers 1, 3,
     4, and 6 from their own read, tier 2 from its read and the sweep's BOT_STALLED, 5 and 7
@@ -1403,8 +1433,12 @@ def walk(
     whose newest waits-on marker by the bot names an item updated since the hand (S-089-12). The
     updatedAt of a tier's issue subjects past retry, and the markers of its subjects past retry,
     are each read once for the tier, in one query per PAGE, and not at all when it has none. A
-    hand marked idle records the item its subject's marker names, if any, as waits (S-092-2)"""
+    hand marked idle records the item its subject's marker names, if any, as waits (S-092-2).
+    A subject whose hand reads idle and is due after idle_days (Hand.due, 0 never) is not taken:
+    it is handed again as a changed one is, and named in Walked.idle (S-092-5); whether its
+    waits names a closed item is read from waited_read, the change check's read, and the markers'"""
     read: list[int] = []
+    waited = dict(waited_read or {})
     rows: list[Finding] = []
     taken: tuple[Finding, Hand, str | None] | None = None
     marked: dict[str, Waited | None] = {}
@@ -1424,6 +1458,7 @@ def walk(
         items = order(f for f in mine if (f.agent and f.state not in LANDING) or (lands and f.state in LANDING))
         issues = source.issues(past) if (past := past_issues(items, changes, handed, now, retry)) else {}
         woke = source.waited(late) if (late := past_subjects(items, handed, now, retry)) else {}
+        waited |= {m.item: m.read for m in woke.values() if m.read is not None}
         for item in items:
             hand = handed.taken(item, now, retry)
             numbers = subjects(item)
@@ -1434,6 +1469,7 @@ def walk(
                 kept = handed.marked(marked).unmarked(unmet(handed, met, changes))
                 return Walked(item, number, None, None, tuple(read), tuple(rows), swept, handed=kept)
             left: list[int] = []
+            due: list[tuple[int, int]] = []
             first: tuple[str, Hand] | None = None
             for n in numbers:
                 key = subject_key(item, n)
@@ -1449,8 +1485,14 @@ def walk(
                     and idle(given, n, changes.pulls, issues)
                     and not woken(given, woke.get(n))
                 ):
-                    marked[key] = None if (marker := woke.get(n)) is None else marker.item
-                    first = first or (key, replace(given, idle=True, waits=marked[key]))
+                    waits = None if (marker := woke.get(n)) is None else marker.item
+                    parked = replace(given, idle=True, waits=waits)
+                    if parked.due(now, idle_days, waited):  # spec 092: handed once more, on time
+                        left.append(n)
+                        due.append((n, (now - given.at).days))
+                        continue
+                    marked[key] = waits
+                    first = first or (key, parked)
                 else:
                     left.append(n)  # changed since its hand: handed again, its hand replaced
             if left:
@@ -1465,6 +1507,7 @@ def walk(
                     swept,
                     cut=() if whole else tuple(left),
                     handed=handed.marked(marked).unmarked(unmet(handed, met, changes)),
+                    idle=tuple(due),
                 )
             if first is not None:
                 taken = taken or (item, first[1], first[0])
