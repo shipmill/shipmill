@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.205.1] - 2026-12-01
+
+### Fixed
+
+- History: a `PRS_OPEN` finding keeps its pull requests' numbers in `ticks.jsonl`, and a launch's line in `shipmill history` names the numbers its findings name, such as `LAUNCH PRS_OPEN owner/repo #8 #9: session ...` (#1972)
+
 ## [0.205.0] - 2026-12-01
 
 ### Added
@@ -3532,7 +3538,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.205.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.205.1...HEAD
+[0.205.1]: https://github.com/shipmill/shipmill/compare/v0.205.0...v0.205.1
 [0.205.0]: https://github.com/shipmill/shipmill/compare/v0.204.0...v0.205.0
 [0.204.0]: https://github.com/shipmill/shipmill/compare/v0.203.0...v0.204.0
 [0.203.0]: https://github.com/shipmill/shipmill/compare/v0.202.0...v0.203.0
