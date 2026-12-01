@@ -176,10 +176,10 @@ def local_links(facts: Facts) -> tuple[Holds, dict[int, str]]:
     facts already hold, and the bucket of each, as --item reads them (S-088-14); and its pull
     requests held by their Depends on lines, parked (S-041-22)"""
     opened = [i for i in facts.issues if i.state not in CLOSED_STATES and not i.closed]
-    holds = local_holds(facts.repo, [(i.number, i.state, i.note) for i in opened])
-    buckets = {ref.number: bucket(facts, ref.number, Kind.ISSUE) for ref, _, _ in holds.values()}
+    holds = local_holds(facts.repo, [(i.number, i.state, i.note, i.title) for i in opened])  # S-104-11: their titles
+    buckets = {ref.number: bucket(facts, ref.number, Kind.ISSUE) for ref, _, _, _ in holds.values()}
     pulls = item_status.pull_holds(facts)
-    buckets |= {ref.number: bucket(facts, ref.number, Kind.PULL) for ref, _, _ in pulls.values()}
+    buckets |= {ref.number: bucket(facts, ref.number, Kind.PULL) for ref, _, _, _ in pulls.values()}
     return holds | pulls, buckets
 
 
