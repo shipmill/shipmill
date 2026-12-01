@@ -353,7 +353,24 @@ def read_cached(path: Path) -> dict[str, Any]:
         raise fail(f"{path}: its key's end is not a time with its offset: {key['end']!r}{fix}")
     if key_name(key) != path.stem:
         raise fail(f"{path}: its key doesn't hash to its name{fix}")
+    if not (
+        isinstance(report["start"], str)
+        and isinstance(report["end"], str)
+        and isinstance(report["measures"], list)
+        and same_moment(report["start"], key["start"])
+        and same_moment(report["end"], key["end"])
+    ):
+        raise fail(f"{path}: its report is not metrics.py's JSON for its key's window{fix}")
     return found
+
+
+def same_moment(text: str, other: str) -> bool:
+    """Whether two times with their offsets name the same instant; a malformed one names none"""
+    try:
+        moment, then = timestamp(text), timestamp(other)
+    except ValueError:
+        return False
+    return moment.tzinfo is not None and then.tzinfo is not None and moment == then
 
 
 @dataclass

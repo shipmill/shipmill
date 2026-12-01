@@ -2564,6 +2564,9 @@ def test_s112_5_the_open_week_and_one_ended_under_an_hour_ago_always_run_and_are
         pytest.param('{"report": {}}', id="no key"),
         pytest.param('{"key": {"repo": "o/r"}, "report": {"start": "", "end": "", "measures": []}}', id="a short key"),
         pytest.param("hash", id="a key that doesn't hash to its name"),
+        pytest.param("bounds", id="a report whose bounds aren't times"),
+        pytest.param("other-week", id="a report of another week"),
+        pytest.param("measures", id="a report whose measures aren't a list"),
     ],
 )
 def test_s112_6_a_malformed_cache_file_exits_2_naming_it(
@@ -2578,6 +2581,15 @@ def test_s112_6_a_malformed_cache_file_exits_2_naming_it(
     if content == "hash":
         other = {**read.key(week), "repo": "o/other"}
         content = json.dumps({"key": other, "report": {"start": "", "end": "", "measures": []}})
+    # a key that hashes to its name, with a report gather never writes for it
+    since, until = rt.iso_z(week.start), rt.iso_z(week.end)
+    bad_reports: dict[str, dict[str, Any]] = {
+        "bounds": {"start": 5, "end": 6, "measures": []},
+        "other-week": {"start": rt.iso_z(week.start - dt.timedelta(days=7)), "end": since, "measures": []},
+        "measures": {"start": since, "end": until, "measures": "none"},
+    }
+    if content in bad_reports:
+        content = json.dumps({"key": read.key(week), "report": bad_reports[content]})
     path.write_text(content, encoding="utf-8")
     for step in (read, read.prune):
         with pytest.raises(SystemExit) as stopped:
