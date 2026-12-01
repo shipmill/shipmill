@@ -213,7 +213,8 @@ def _commits(git: Git, remote: str, sources: Sequence[str]) -> list[str]:
     same = _same_remotes(git, names, remote)
     if same:
         return git.run(*order, *sources, "--not", *(f"--remotes={name}" for name in same)).split()
-    asked = "".join(f"{line}\n" for line in [*sources, "--not", *_tips(git, remote)])  # tips may be many
+    # tips may be many, so they go on stdin, each as `^<sha>`: a `--not` line there needs git 2.42
+    asked = "".join(f"{line}\n" for line in [*sources, *(f"^{tip}" for tip in _tips(git, remote))])
     return git.run(*order, "--stdin", stdin=asked.encode()).split()
 
 
