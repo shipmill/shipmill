@@ -1981,7 +1981,9 @@ def hold_relay_question(
         "relay to answer, and pr_gate.py counts only an answer after its question (S-055-5), so the gate would ask "
         "again. Post the question first, a comment whose first line is `<!-- shipmill:needs-decision -->` "
         f"(needs-decision.md, Asking), then relay the answer with `{cli_command()} decision answer {number} <option> "
-        "--by <login>` (or `--own <text>`)"
+        f"--by <login>` (or `--own <text>`). A goal plan carries no question: relay its answer with `{cli_command()} "
+        f"goal-plan answer {number} accept|decline|hold|send-back --by <login>`, and a project's or an "
+        f"opportunity's move with `{cli_command()} project` or `{cli_command()} opportunity`"
     )
 
 
