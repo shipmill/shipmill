@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.207.0] - 2026-12-01
+
+### Changed
+
+- A gate session starts from the gate's read: a walk that launches a session first writes `snapshot.json` in the gate's state directory (the walk's start, the state read's flags, the pre-check's reads, the tiers it read, and the rows they and the sweep printed), and the prompt says `Run watch_state.py --snapshot <path> for the details` in place of "Rerun watch_state.py for the details". `watch_state.py --snapshot FILE` prints those rows, with `read from the gate's snapshot of <at> (tiers <span>)` on stderr, when the snapshot is under 15 minutes old, was read with the same `--role`, `--trusted-only`, and `--bot-login`, and the pre-check, read again, shows nothing moved; otherwise it reads the state as without it, after `snapshot not used: <why>`. No other state script takes `--snapshot`, so a read before a write stays fresh (spec 103) (#1950)
+- `shipmill status --summary` and `shipmill queue` read product intake faster: `intake_state.py --plans --projects` starts the reads that take no other read's result (the open issues, the opportunities, the direction, the accepted opportunities, the open pull requests, the plan issues, the heads, the open plans) at once, beside each other, and reads them in the order it did, so its rows, its exit code, and a failed read's message are unchanged (#1979)
+
+### Added
+
+- Status: `shipmill status --item` on an issue prints a `pr:` line for each open pull request that closes it, with its title, its checks (`passing`, `failing: <names>`, `pending: <names>`, or `none`), and its mergeability from `mergeStateStatus`, all from the item's one GraphQL read, with no `gh pr view` (#1985)
+
 ## [0.206.0] - 2026-12-01
 
 ### Changed
@@ -3552,7 +3563,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.206.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.207.0...HEAD
+[0.207.0]: https://github.com/shipmill/shipmill/compare/v0.206.0...v0.207.0
 [0.206.0]: https://github.com/shipmill/shipmill/compare/v0.205.2...v0.206.0
 [0.205.2]: https://github.com/shipmill/shipmill/compare/v0.205.1...v0.205.2
 [0.205.1]: https://github.com/shipmill/shipmill/compare/v0.205.0...v0.205.1
