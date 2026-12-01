@@ -585,13 +585,28 @@ STEPS = (
 )
 
 
-def pull_ref(number: int, state: str = "OPEN", closes: tuple[tuple[str, int, str], ...] = ()) -> dict[str, object]:
+def pull_ref(
+    number: int,
+    state: str = "OPEN",
+    closes: tuple[tuple[str, int, str], ...] = (),
+    merge: str = "CLEAN",
+    contexts: tuple[dict[str, object], ...] = (),
+) -> dict[str, object]:
+    """A closing pull request's node, with the state S-104-3's pr: line reads"""
     issues = [{"number": n, "state": s, "repository": {"nameWithOwner": r}} for r, n, s in closes]
+    rollup = {"contexts": {"nodes": list(contexts)}} if contexts else None
     return {
         "number": number,
         "state": state,
         "repository": {"nameWithOwner": REPO},
         "closingIssuesReferences": {"nodes": issues},
+        "title": f"Pull request {number}",
+        "isDraft": merge == "DRAFT",
+        "mergeStateStatus": merge,
+        "baseRefName": "main",
+        "labels": {"nodes": []},
+        "files": {"nodes": []},
+        "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]},
     }
 
 
@@ -620,8 +635,9 @@ def test_s088_16_the_issues_check_prints_the_three_lines(tmp_path: Path, capsys:
     code = main(["--repo", str(root), "status", "--item", "4"], state=fake, login=host)
     out = capsys.readouterr().out
     assert code == 0
-    assert out.splitlines()[-3:] == [
+    assert out.splitlines()[-4:] == [
         "  step:    Merge #97; Run its migration on production (handoff, 2026-11-17)",
+        '  pr:      #5 "Pull request 5": checks none, mergeable',  # S-104-3
         "  blocks:  acme/rest#262 (parked: waits on this) -> acme/rest#263 (parked: waits on #262)"
         " -> acme/os#399 (parked: waits on acme/rest#263)",
         "  closes:  #4, #71 (by #5)",
