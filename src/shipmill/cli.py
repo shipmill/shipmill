@@ -1242,6 +1242,12 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("number", type=int, help="the issue or pull request")
     q.add_argument("option", nargs="?", help="the option's number, as the question lists it")
     q.add_argument("--own", help="the maintainer's own words (`own: <words>`), in place of an option")
+    q.add_argument(
+        "--basis",
+        choices=tuple(answer.Basis),
+        help="a `Basis:` line after the answer: the user answered this item, a round of several, or by a standing "
+        "approval (D-93)",
+    )
     relay_args(q)
 
     p = sub.add_parser("goal-plan", help="relay the maintainer's answer to a goal's plan (spec 107)")
@@ -3548,6 +3554,7 @@ def _answer(
         reason=getattr(args, "reason", None),
         goal=getattr(args, "goal", None),
         note=args.note,
+        basis=None if getattr(args, "basis", None) is None else answer.Basis(args.basis),
         relayed_by=args.relayed_by,
         dry_run=args.dry_run,
     )
