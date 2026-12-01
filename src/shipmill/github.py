@@ -789,6 +789,24 @@ def parse_open_pulls(text: str) -> list[PullRequest]:
     return sorted(pulls, key=lambda p: p.number)
 
 
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree, the same in every repository
+MESSAGES_PER_QUERY = 100  # commits whose messages one GraphQL query reads (spec 102)
+_SHA = re.compile(r"^[0-9a-f]{40}$")
+_REPOSITORY = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name)"  # its fields follow
+
+
+class RefNotMoved(ReleaseError):
+    """GraphQL's updateRefs failed: refused because the tip moved, or failed for another reason"""
+
+
+@dataclass(frozen=True)
+class RefTip:
+    """A ref by its full name and the sha it points to"""
+
+    ref: str
+    sha: str
+
+
 _INSTALL_GH = "install GitHub's CLI, https://cli.github.com"
 GH_MISSING = f"gh not found on PATH; {_INSTALL_GH}"
 
@@ -820,6 +838,7 @@ class GhCli:
         self.changelog = changelog
         self.env = None if env is None else dict(env)
         self._url: str | None = None
+        self._repository_id: str | None = None
 
     def _run(self, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
         # gh reads and writes UTF-8, whatever the locale says
@@ -1310,6 +1329,121 @@ class GhCli:
             )
         )  # fmt: skip
         return parse_expedite_outcomes(found)
+
+    def create_commit(self, message: str, parents: Sequence[str]) -> str:
+        """A commit on the empty tree with the message and parents, by `POST git/commits`
+        (spec 102: `POST git/trees` refuses an empty tree, so it is named directly); its sha"""
+        body = json.dumps({"message": message, "tree": EMPTY_TREE, "parents": list(parents)})
+        found = json.loads(
+            self._gh("api", "-X", "POST", "repos/{owner}/{repo}/git/commits", "--input", "-", stdin=body)
+        )
+        return _sha_of(found.get("sha") if isinstance(found, dict) else None, "gh api git/commits")
+
+    def create_ref(self, ref: str, sha: str) -> bool:
+        """Create the ref at the commit by `POST git/refs`; False when GitHub refuses it with
+        422, a ref that exists (spec 102), and any other failure raises naming the ref"""
+        args = ("api", "-X", "POST", "repos/{owner}/{repo}/git/refs", "--input", "-")
+        proc = self._run(*args, stdin=json.dumps({"ref": ref, "sha": sha}))
+        if proc.returncode == 0:
+            return True
+        if re.search(r"\bHTTP 422\b", proc.stderr):
+            return False
+        raise _failure(args, proc.stderr)
+
+    def update_ref(self, ref: str, before: str, after: str) -> None:
+        """Move the ref from before to after with GraphQL's `updateRefs`, which refuses a move
+        whose before isn't the tip; RefNotMoved on any failure, since GitHub's refusal is an
+        untyped error (spec 102) the caller reads the ref back to tell apart"""
+        mutation = "mutation($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }"
+        moves = [{"name": ref, "beforeOid": before, "afterOid": after}]
+        variables = {"input": {"repositoryId": self.repository_id(), "refUpdates": moves}}
+        body = json.dumps({"query": mutation, "variables": variables})
+        proc = self._run("api", "graphql", "--input", "-", stdin=body)
+        answer = _json_or_none(proc.stdout)
+        if proc.returncode != 0 or not isinstance(answer, dict) or answer.get("errors"):
+            told = proc.stderr.strip() or proc.stdout.strip()
+            raise RefNotMoved(f"updateRefs moving {ref} from {before} to {after} failed: {told[:300]}")
+
+    def ref_tip(self, ref: str) -> str:
+        """The sha the ref points to, by REST `GET git/ref/...`; Missing when there is no such ref"""
+        if not ref.startswith("refs/"):
+            raise ReleaseError(f"a ref is read by its full name, refs/...; got {ref!r}")
+        found = self._api("-X", "GET", f"repos/{{owner}}/{{repo}}/git/ref/{ref.removeprefix('refs/')}")
+        target = found.get("object") if isinstance(found, dict) else None
+        return _sha_of(target.get("sha") if isinstance(target, dict) else None, f"gh api git/ref for {ref}")
+
+    def repository_id(self) -> str:
+        """The repository's GraphQL node id, asked of GitHub once"""
+        if self._repository_id is None:
+            found = self.graphql(f"{_REPOSITORY} {{ id }} }}")
+            node = _repository(found)
+            if node is None or not isinstance(node.get("id"), str) or not node["id"]:
+                raise ReleaseError(f"gh api graphql printed no repository id: {str(found)[:300]}")
+            self._repository_id = str(node["id"])
+        return self._repository_id
+
+    def matching_refs(self, prefix: str) -> list[RefTip]:
+        """Every ref under the prefix with its tip, by REST `git/matching-refs`, across its
+        pages (spec 102: GraphQL's `refs(refPrefix:)` lists nothing outside heads and tags)"""
+        if not prefix.startswith("refs/") or not prefix.endswith("/"):
+            raise ReleaseError(f"a ref prefix is refs/.../; got {prefix!r}")
+        where = f"repos/{{owner}}/{{repo}}/git/matching-refs/{prefix.removeprefix('refs/')}?per_page=100"
+        return [_ref_tip(entry, prefix) for entry in self._pages(where)]
+
+    def commit_messages(self, shas: Sequence[str]) -> dict[str, str]:
+        """Each commit's message by its sha, one GraphQL query of aliased `object(oid:)` per
+        MESSAGES_PER_QUERY; an object that isn't a commit has none and is left out, and one
+        GitHub doesn't have is refused"""
+        wanted = list(dict.fromkeys(shas))
+        messages: dict[str, str] = {}
+        for start in range(0, len(wanted), MESSAGES_PER_QUERY):
+            chunk = wanted[start : start + MESSAGES_PER_QUERY]
+            aliases = " ".join(
+                f"c{i}: object(oid: {json.dumps(_sha_of(sha, 'a commit asked'))}) {{ ... on Commit {{ message }} }}"
+                for i, sha in enumerate(chunk)
+            )
+            messages.update(parse_commit_messages(self.graphql(f"{_REPOSITORY} {{ {aliases} }} }}"), chunk))
+        return messages
+
+
+def _repository(found: Any) -> dict[str, Any] | None:
+    """A GraphQL answer's data.repository, None when it has none"""
+    data = found.get("data") if isinstance(found, dict) else None
+    repository = data.get("repository") if isinstance(data, dict) else None
+    return repository if isinstance(repository, dict) else None
+
+
+def _sha_of(value: object, where: str) -> str:
+    if not isinstance(value, str) or not _SHA.match(value):
+        raise ReleaseError(f"{where} gave {value!r}, not a commit sha")
+    return value
+
+
+def _ref_tip(entry: Any, prefix: str) -> RefTip:
+    target = entry.get("object") if isinstance(entry, dict) else None
+    ref = entry.get("ref") if isinstance(entry, dict) else None
+    if not isinstance(ref, str) or not ref.startswith(prefix) or not isinstance(target, dict):
+        raise ReleaseError(f"gh api git/matching-refs printed {str(entry)[:300]}, not a ref under {prefix}")
+    return RefTip(ref, _sha_of(target.get("sha"), f"gh api git/matching-refs for {ref}"))
+
+
+def parse_commit_messages(found: Any, shas: Sequence[str]) -> dict[str, str]:
+    """commit_messages' GraphQL answer for the shas, aliased `c<i>` in order"""
+    repository = _repository(found)
+    if repository is None or found.get("errors"):
+        raise ReleaseError(f"gh api graphql printed no commits: {str(found)[:300]}")
+    messages: dict[str, str] = {}
+    for i, sha in enumerate(shas):
+        node = repository.get(f"c{i}")
+        if not isinstance(node, dict):
+            raise ReleaseError(f"GitHub has no object {sha}")
+        message = node.get("message")
+        if message is None:
+            continue  # not a commit: no message
+        if not isinstance(message, str):
+            raise ReleaseError(f"gh api graphql printed {str(node)[:300]} for {sha}, not a commit's message")
+        messages[sha] = message
+    return messages
 
 
 def parse_expedite_outcomes(found: Any) -> list[Outcome]:
