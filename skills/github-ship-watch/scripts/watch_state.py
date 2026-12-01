@@ -488,7 +488,10 @@ Agents (all reported, never an action by itself):
                   the main checkout, else the checkout), <git rev-parse --git-common-dir>/
                   shipmill; oldest first. Subject the hand's `<kind> #<N>`; detail `idle since
                   <YYYY-MM-DD HH:MM> UTC (<age> ago): session <id> wrote nothing on it; waits
-                  for a change`. No file, or no idle hand, no row; a handed.json that isn't the
+                  for a change`, or, for a hand whose waits names the item its subject's newest
+                  waits-on marker by the bot named (D-111, S-092-14), `... session <id> wrote
+                  nothing on it; waits on <owner/repo>#<N>`, which shipmill queue and status
+                  --item read as a wait on that item. No file, or no idle hand, no row; a handed.json that isn't the
                   JSON object of hands the gate writes exits 2. In the full report and
                   --no-host, never --tier, --sweep, or --host. Reported, never an action
   GATE_PAUSED     spec 089: the credential the gate's sessions use (its job's --claude-token
@@ -5832,9 +5835,10 @@ def moment_of(value: object) -> dt.datetime | None:
     return when if when is not None and when.tzinfo is not None else None
 
 
-def idle_hand(path: Path, key: object, entry: object) -> tuple[str, dt.datetime] | None:
-    """A hand of handed.json, checked as shipmill's walk.hand_of reads it: its session and at
-    when it is marked idle, None when it isn't; anything else the gate never writes is refused"""
+def idle_hand(path: Path, key: object, entry: object) -> tuple[str, dt.datetime, str | None] | None:
+    """A hand of handed.json, checked as shipmill's walk.hand_of reads it: its session, at, and
+    the item its waits names (None without one, #1981) when it is marked idle, None when it
+    isn't; anything else the gate never writes is refused"""
     where = f"error: {path}: {key}"
     if not isinstance(entry, dict) or not HAND_KEYS <= set(entry) <= HAND_KEYS | PULL_KEYS | HAND_EXTRA:
         raise Refused(
@@ -5874,7 +5878,7 @@ def idle_hand(path: Path, key: object, entry: object) -> tuple[str, dt.datetime]
         return None
     if not isinstance(key, str) or SUBJECT_KEY.fullmatch(key) is None:
         raise Refused(f"{where}: only a subject's hand, `<kind> #<N>`, is idle")
-    return session, when.astimezone(dt.timezone.utc)  # noqa: UP017 (dt.UTC needs 3.11)
+    return session, when.astimezone(dt.timezone.utc), entry.get("waits")  # noqa: UP017 (dt.UTC needs 3.11)
 
 
 def idle_rows(path: Path, now: dt.datetime) -> list[Row]:
@@ -5894,15 +5898,15 @@ def idle_rows(path: Path, now: dt.datetime) -> list[Row]:
     for key, entry in data.items():
         hand = idle_hand(path, key, entry)
         if hand is not None:
-            idle.append((hand[1], key, hand[0]))
+            idle.append((hand[1], key, hand[0], hand[2]))
     return [
         Row(
             "GATE_IDLE",
             key,
             f"idle since {at:%Y-%m-%d %H:%M} UTC ({ago(now - at)} ago): session {session} wrote nothing on it;"
-            " waits for a change",
+            + (" waits for a change" if waits is None else f" waits on {waits}"),  # S-092-14
         )
-        for at, key, session in sorted(idle)
+        for at, key, session, waits in sorted(idle, key=lambda h: (h[0], h[1]))
     ]
 
 

@@ -199,6 +199,11 @@ def items(
     links = {n: linked(facts.repo, i, opened) for n, i in issues.items()}
     pull_waits = {p.number: item_status.pull_waits(facts, p.number) for p in facts.pulls}
     links |= {n: pull_links(facts.repo, n, on, opened) for n, on in pull_waits.items() if on}
+    # #1981: an idle item counts with the open item its hand waits on, as --item reads it
+    idle = {n: (on,) for n in kinds if (on := item_status.idle_waits(facts, n)) is not None}
+    links |= {
+        n: tuple(dict.fromkeys((*links.get(n, ()), *pull_links(facts.repo, n, on, opened)))) for n, on in idle.items()
+    }
     todo = list(kinds if start is None else start)
     conditions: dict[int, tuple[Condition, ...]] = {}
     while todo:  # the closure over links, each item explained once
@@ -229,7 +234,11 @@ def items(
             None if issue is None else item_status.accepts(facts, issue),
             decided.reason,
             decided.clears,
-            pull_waits.get(n, ()) if issue is None else waits_on(facts.repo, issue),
+            tuple(
+                dict.fromkeys(
+                    (*(pull_waits.get(n, ()) if issue is None else waits_on(facts.repo, issue)), *idle.get(n, ()))
+                )
+            ),
             conditions[n],
             blocking(facts.repo, n, holds, buckets),
             None if issue is None else issue.parent,
