@@ -164,7 +164,13 @@ push would send:
 
 - **The commits:** those reachable from each pushed ref and from no remote-tracking ref of
   that remote (`git rev-list <sources> --not --remotes=<remote>`); with no refspec, the
-  current branch. A refspec that only deletes sends none
+  current branch. A refspec that only deletes sends none. A push that names a URL or a path
+  instead of a configured remote reads what the destination lacks (#1931): the commits no
+  remote-tracking ref of a configured remote whose fetch or push URL is that repo reaches
+  (compared without scheme, userinfo, `.git` suffix, or slashes at the ends, the
+  `user@host:path` form as the `ssh://` one, the host in any case); with no such remote, the
+  commits none of the destination's ref tips (`git ls-remote <url>`) reaches, a tip this
+  checkout lacks left out. A destination `ls-remote` can't read is a check that can't finish
 - **Per commit:** its message, the paths it adds, changes, or renames to, and the added lines
   of its diff against its first parent, binary files left out. Each commit is read by
   itself, so a line added in one commit and removed in a later one is still found. The rest

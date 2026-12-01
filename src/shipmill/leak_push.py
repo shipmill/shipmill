@@ -3,8 +3,9 @@ push`, S-081-9, S-081-10).
 
 Only what the push sends is read, never the rest of the tree or history:
 
-- the commits reachable from each pushed ref and from no remote-tracking ref of the remote,
-  each read by itself against its first parent: its message, the paths it adds, changes, or
+- the commits reachable from each pushed ref and from no remote-tracking ref of the remote (for
+  a push to a URL, of the remotes with that URL, else from none of the destination's ref tips
+  this checkout has, #1931), each read by itself against its first parent: its message, the paths it adds, changes, or
   renames to, and the lines it adds (binary files left out), so a line one commit adds and a
   later one removes is still read
 - the destination ref names
@@ -125,6 +126,95 @@ def _remote(git: Git, push: Push) -> str:
         if found is not None:
             return found
     return "origin"
+
+
+_SCHEMED = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*)://([^/]*)(.*)")  # scheme://[userinfo@]host[:port]/path
+_SCP = re.compile(r"([^/:]+):(.*)")  # [user@]host:path, git's scp form: no `/` before its `:`
+
+
+@dataclass(frozen=True, slots=True)
+class _Place:
+    """Where a URL points, so two spellings of one repo compare equal: its host in lower case,
+    without userinfo (empty for a path on this machine), and its path without a `.git` suffix,
+    slashes at its ends, or, for a host, a leading slash. The port is kept"""
+
+    host: str
+    path: str
+
+    @classmethod
+    def of(cls, url: str) -> _Place:
+        schemed = _SCHEMED.fullmatch(url)
+        scp = _SCP.fullmatch(url) if schemed is None else None
+        if schemed is not None and schemed.group(1).lower() != "file":
+            host, path = schemed.group(2).rpartition("@")[2], schemed.group(3)
+        elif scp is not None:
+            host, path = scp.group(1).rpartition("@")[2], scp.group(2)
+        else:
+            host, path = "", schemed.group(3) if schemed is not None else url
+        path = path.rstrip("/").removesuffix(".git").rstrip("/")
+        return cls(host.lower(), path.lstrip("/") if host else path)
+
+
+def _is_url(remote: str) -> bool:
+    """Whether a push's remote, which names no configured remote, is a URL or a path"""
+    return ":" in remote or "/" in remote
+
+
+def _anonymous(url: str) -> str:
+    """url without the userinfo of its scheme://user:secret@host form"""
+    schemed = _SCHEMED.fullmatch(url)
+    if schemed is None or "@" not in schemed.group(2):
+        return url
+    return f"{schemed.group(1)}://{schemed.group(2).rpartition('@')[2]}{schemed.group(3)}"
+
+
+def _same_remotes(git: Git, names: Sequence[str], url: str) -> list[str]:
+    """The configured remotes whose fetch or push URL is url's repo"""
+    place = _Place.of(url)
+    same: list[str] = []
+    for name in names:
+        urls = git.run("remote", "get-url", "--all", name).splitlines()
+        urls += git.run("remote", "get-url", "--push", "--all", name).splitlines()
+        if any(_Place.of(found) == place for found in urls):
+            same.append(name)
+    return same
+
+
+def _tips(git: Git, url: str) -> list[str]:
+    """The commits url's refs point to that this checkout has; one it lacks can't be excluded"""
+    if url.startswith("-"):
+        raise ReleaseError(f"the push's remote `{_anonymous(url)}` starts with `-`; the leak check can't read it")
+    try:
+        listed = git.run("ls-remote", "--", url)
+    except ReleaseError as error:
+        said = str(error).replace(url, _anonymous(url))
+        raise ReleaseError(
+            f"the leak check can't read what {_anonymous(url)} already has, so it can't tell what the push"
+            f" sends: {said}"
+        ) from None
+    shas = list(dict.fromkeys(line.split("\t", 1)[0] for line in listed.splitlines() if line))
+    if not shas:
+        return []
+    asked = "".join(f"{sha}^{{commit}}\n" for sha in shas).encode()
+    found = git.run("cat-file", "--batch-check=%(objectname)", stdin=asked).splitlines()
+    return [line for line in found if not line.endswith(" missing")]
+
+
+def _commits(git: Git, remote: str, sources: Sequence[str]) -> list[str]:
+    """The commits a push of sources to remote sends, oldest first: those no remote-tracking ref
+    of remote reaches. For a remote that is a URL, those no tracking ref of a remote with that
+    URL reaches, else none of the destination's ref tips this checkout has (#1931)"""
+    if not sources:
+        return []
+    order = ("rev-list", "--reverse", "--topo-order")
+    names = git.run("remote").split()
+    if remote in names or not _is_url(remote):
+        return git.run(*order, *sources, "--not", f"--remotes={remote}").split()
+    same = _same_remotes(git, names, remote)
+    if same:
+        return git.run(*order, *sources, "--not", *(f"--remotes={name}" for name in same)).split()
+    asked = "".join(f"{line}\n" for line in [*sources, "--not", *_tips(git, remote)])  # tips may be many
+    return git.run(*order, "--stdin", stdin=asked.encode()).split()
 
 
 def _remote_repo(git: Git, remote: str) -> str | None:
@@ -263,12 +353,7 @@ def outgoing(git: Git, push: Push) -> Outgoing:
                 f"the push's source `{source}` {MISSING_REF}: it names no object, so the leak check"
                 " can't read what the push sends"
             )
-    shas = (
-        git.run("rev-list", "--reverse", "--topo-order", *sources, "--not", f"--remotes={remote}").split()
-        if sources
-        else []
-    )
-    for sha in shas:
+    for sha in _commits(git, remote, sources):
         commit = _commit(git, sha)
         short = sha[:SHORT]
         texts.append(Text(f"commit {short}'s message", commit.message))
