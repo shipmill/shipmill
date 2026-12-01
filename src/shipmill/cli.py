@@ -1837,7 +1837,8 @@ def main(
             for flag, given in (("--operate", args.operate), ("--no-fragments", args.no_fragments)):
                 if given:
                     raise ReleaseError(f"--caller writes only {CALLER}, from the existing policy; drop {flag}")
-            path = init_caller(root, args.ci, args.force, runs_on, land_as_app=args.land_as_app)
+            origin = _known_origin(root) if args.land_as_app else None  # the owner the opt-in needs (#1967)
+            path = init_caller(root, args.ci, args.force, runs_on, land_as_app=args.land_as_app, repo=origin)
             print(f"wrote {path.relative_to(root)}")
             if args.land_as_app:
                 print(
@@ -1862,7 +1863,13 @@ def main(
             print(f"next: run `{cli_command()} doctor`")
             return 0
         initialized = init(
-            root, args.ci, args.force, fragments=not args.no_fragments, runs_on=runs_on, land_as_app=args.land_as_app
+            root,
+            args.ci,
+            args.force,
+            fragments=not args.no_fragments,
+            runs_on=runs_on,
+            land_as_app=args.land_as_app,
+            repo=_known_origin(root) if args.land_as_app else None,
         )
         for path in initialized.written:
             print(f"wrote {path.relative_to(root)}")
