@@ -689,8 +689,9 @@ belongs to is read with gh run list.
 wrote before it launched the session, the rows its walk's tiers printed and its sweep's. They
 are printed, as --json or the table, with one stderr line `read from the gate's snapshot of
 <at> (tiers <span>)`, only when the snapshot is fresh: it is the JSON the gate writes, taken
-less than 15 minutes ago with this run's --role, --trusted-only, and --bot-login, and
-precheck.py, run again now, reads every one of its reads unmoved; then no other read is made.
+less than 15 minutes ago with this run's --role, --trusted-only, and --bot-login, of this
+repo, and precheck.py, run again now, reads every one of its reads unmoved; then no other read
+is made.
 Anything else reads the state as without --snapshot, after one stderr line `snapshot not used:
 <why>`. It goes with the full report alone, never --tier, --sweep, --host, --item, or
 --open-items, and no other state script takes it: a read before a write stays fresh.
@@ -7737,14 +7738,15 @@ def snapshot_of(data: object) -> tuple[str, dt.datetime, list[str], list[Any], t
 
 def fresh_snapshot(
     path: Path,
+    repo: str,
     flags: Sequence[str],
     now: dt.datetime,
     transport: Callable[[str, str | None], tuple[int, str | None, str]],
 ) -> Snapshot | str:
     """S-103-14, S-103-15: the snapshot at path when it is fresh (the JSON the gate writes, its
-    at less than SNAPSHOT_FRESH before now, its flags this run's, and every pre-check read it
-    holds unmoved when read again through transport), else why not. The pre-check is read last,
-    so a snapshot refused on its own reads nothing"""
+    at less than SNAPSHOT_FRESH before now, its flags this run's, every pre-check read it holds
+    one of repo's, and each unmoved when read again through transport), else why not. The
+    pre-check is read last, so a snapshot refused on its own reads nothing"""
     if not path.is_file():
         return f"no file at {path}"
     try:
@@ -7762,6 +7764,9 @@ def fresh_snapshot(
         return f"it was taken at {at}, after now"
     if list(theirs) != list(flags):
         return f"it was read with other flags: {' '.join(theirs) or 'none'}, not {' '.join(flags) or 'none'}"
+    other = next((k.path for k in kept if not k.path.startswith(f"repos/{repo}/")), None)
+    if other is not None:  # its rows are another repo's, whatever that repo's reads say (D-16)
+        return f"it read another repo: {other}"
     script = precheck_module()
     moved = [r.kept.path for r in script.precheck([k.path for k in kept], kept, transport) if r.moved]
     if moved:
@@ -8290,7 +8295,7 @@ def main() -> int:
     now = dt.datetime.now(dt.timezone.utc)  # noqa: UP017 (dt.UTC needs 3.11)
     if args.snapshot is not None:  # spec 103: the gate's rows when nothing moved since it read them
         transport = precheck_module().gh_transport(str(repo_dir))
-        found = fresh_snapshot(args.snapshot.absolute(), state_flags(args), now, transport)
+        found = fresh_snapshot(args.snapshot.absolute(), args.repo, state_flags(args), now, transport)
         if isinstance(found, Snapshot):
             sys.stderr.write(f"{found.line()}\n")
             for line in found.printed(args.json):

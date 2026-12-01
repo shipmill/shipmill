@@ -148,6 +148,7 @@ def session(
     tmp_path: Path,
     answers: dict[str, dict[str, Any]],
     *args: str,
+    repo: str = "o/r",
 ) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
     """One watch_state.py run in a checkout with the fake gh, and every gh call it made"""
     work = checkout(tmp_path)
@@ -163,7 +164,7 @@ def session(
         "FAKE_LOG": str(log),
         "FAKE_FORGE": json.dumps(answers),
     }
-    cmd = [sys.executable, str(WATCH), "o/r", "--repo-dir", str(work), *args]
+    cmd = [sys.executable, str(WATCH), repo, "--repo-dir", str(work), *args]
     proc = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
     return proc, [json.loads(line) for line in log.read_text().splitlines()]
 
@@ -230,7 +231,7 @@ def test_s103_14_fresh_takes_the_injected_clock(ws: ModuleType, tmp_path: Path) 
         return 304, etag, ""
 
     path = written(tmp_path, snapshot(ws, [], NOW - dt.timedelta(minutes=14, seconds=59)))
-    found = ws.fresh_snapshot(path, FLAGS, NOW, transport)
+    found = ws.fresh_snapshot(path, "o/r", FLAGS, NOW, transport)
     assert isinstance(found, ws.Snapshot) and found.rows == ()
     assert calls == list(answers)
 
@@ -297,7 +298,7 @@ def test_s103_15_a_snapshot_not_fresh_says_why_with_the_injected_clock(
         answer = forge(ws)[path]
         return (304, etag, "") if etag == answer["etag"] else (200, answer["etag"], json.dumps(answer["body"]))
 
-    found = ws.fresh_snapshot(make(ws, tmp_path), FLAGS, NOW, transport)
+    found = ws.fresh_snapshot(make(ws, tmp_path), "o/r", FLAGS, NOW, transport)
     assert isinstance(found, str) and why in found
 
 
@@ -306,7 +307,7 @@ def test_s103_15_a_snapshot_refused_on_its_own_reads_nothing(ws: ModuleType, tmp
         raise AssertionError(f"read {path}")
 
     for make in (gone, garbled, old, other_flags):
-        assert isinstance(ws.fresh_snapshot(make(ws, tmp_path), FLAGS, NOW, transport), str)
+        assert isinstance(ws.fresh_snapshot(make(ws, tmp_path), "o/r", FLAGS, NOW, transport), str)
 
 
 @pytest.mark.parametrize("case", ["missing", "15 minutes old", "other flags", "a moved digest"])
@@ -323,6 +324,17 @@ def test_s103_15_a_session_with_a_stale_snapshot_reads_as_without_it(tmp_path: P
     # the same read as a run without --snapshot: its rows, its stderr, its exit, and its gh calls
     assert (used.stdout, rest, used.returncode) == (plain.stdout, plain.stderr, plain.returncode)
     assert plain_calls and [c for c in used_calls if c[:2] != ["api", "-i"]] == plain_calls
+
+
+def test_s103_15_another_repos_snapshot_is_not_used(tmp_path: Path, ws: ModuleType) -> None:
+    """D-16: rows are the repo's they were read of; a snapshot whose pre-check read another
+    repo shows nothing of this one unchanged, though its own reads answer 304"""
+    row = {"state": "BOT_FAILED", "subject": "release.yml", "detail": "failure", "agent": True, "fix": "gh run rerun 5"}
+    path = written(tmp_path, snapshot(ws, [row], now() - dt.timedelta(minutes=1), tiers=[2]))
+    proc, _ = session(tmp_path / "s", forge(ws), "--json", "--snapshot", str(path), *FLAGS, repo="x/y")
+    assert proc.stderr.startswith("snapshot not used: ")
+    assert "read another repo: repos/o/r/" in proc.stderr.splitlines()[0]
+    assert "BOT_FAILED" not in proc.stdout
 
 
 def test_s103_15_snapshot_goes_with_the_full_report_alone(tmp_path: Path) -> None:
