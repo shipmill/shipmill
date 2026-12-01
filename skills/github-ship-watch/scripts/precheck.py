@@ -40,6 +40,9 @@ OK = 200
 NOT_FOUND = 404
 LATEST = "releases/latest"
 NONE = "none"  # the digest of the latest release's 404, and of an empty issue list
+# a 200 answer of another shape; json.JSONDecodeError is a ValueError. A tuple, not
+# `except A, B:`, which Python 3.10 can't parse and ruff's formatter writes for 3.14
+UNREADABLE = (ValueError, KeyError, TypeError, IndexError)
 
 # (path, the ETag kept or None) -> (status, the answer's ETag or None, its body); status 0: no answer
 Transport = Callable[[str, str | None], tuple[int, str | None, str]]
@@ -120,7 +123,7 @@ def read_one(path: str, kept: Kept | None, transport: Transport) -> Read:
     if status == OK:
         try:
             found = digest(path, json.loads(body))
-        except ValueError, KeyError, TypeError, IndexError:  # json.JSONDecodeError is a ValueError
+        except UNREADABLE:
             return Read(before, True, False, True)
         return Read(Kept(path, etag, found), found != before.digest, False, False)
     return Read(before, True, False, True)  # a 304 with nothing kept is a failed read too

@@ -7,6 +7,7 @@ change check and every tier read, each a GraphQL request or a watch_state.py run
 import datetime as dt
 import hashlib
 import json
+import shutil
 import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -266,6 +267,16 @@ def test_s103_3_gh_api_i_output_reads_as_its_status_etag_and_body() -> None:
     assert script.parse_include(ok) == (200, 'W/"abc"', '{"tag_name": "v1"}')
     assert script.parse_include('HTTP/2.0 304 Not Modified\nETag: "x"\n\n') == (304, '"x"', "")
     assert script.parse_include("gh: not logged in")[0] == 0  # no answer: a failed read, so a move
+
+
+def test_precheck_py_runs_on_python_3_10() -> None:
+    """A skill script stays Python 3.10: watch_state.py imports precheck.py there too (spec 103)"""
+    uv = shutil.which("uv")
+    assert uv is not None, "uv runs the skill scripts"
+    script = str(precheck_script().__file__)
+    command = [uv, "run", "--no-project", "--python", "3.10", "python", script, "--help"]
+    ran = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert ran.returncode == 0, ran.stderr
 
 
 # -- when the change check runs
