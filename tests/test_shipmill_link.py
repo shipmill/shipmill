@@ -412,6 +412,29 @@ def test_s041_23_an_agents_hold_comment_with_no_link_reads_hold_unlinked(ts: Mod
     assert unlinked(ts, malformed, HOLDS)[0] == "MALFORMED_DEPENDS"
 
 
+ASKED = "<!-- shipmill:needs-decision -->\n@amy Decision needed: which flag?\n\n1. --x (recommended)\n2. --y"
+NOTED = (
+    "Decision by `@amy`, relayed by Claude Code\n\n1\n"
+    "Note: another repository's pull request carries one strict Depends on o/r#12 (open)."
+)
+
+
+def test_1976_a_relay_is_no_agents_hold_and_its_note_holds_nothing(ts: ModuleType) -> None:
+    # #1976: a relay is the maintainer's answer (D-93), not the agent's word: its Note naming an
+    # open item asks for no link, and the answer is taken up as before
+    relayed = issue(by_bot("Triage: **implement**", day(2)), by_bot(ASKED, day(3)), by_bot(NOTED, day(4)))
+    assert unlinked(ts, relayed, HOLDS) == ("DECIDED", "answered by @amy, relayed")
+
+    # the agent's own hold before the relay is still its newest word: it still asks for the link
+    held = issue(by_bot(HOLD, day(2)), by_bot(ASKED, day(3)), by_bot(NOTED, day(4)))
+    assert unlinked(ts, held, HOLDS)[0] == "HOLD_UNLINKED"
+
+    # a relayed answer that itself says the issue waits is the maintainer's hold, as a person's is
+    waits = "Decision by `@amy`, relayed by Claude Code\n\nown: on hold, waits on #12"
+    answer = issue(by_bot("Triage: **implement**", day(2)), by_bot(ASKED, day(3)), by_bot(waits, day(4)))
+    assert unlinked(ts, answer, HOLDS)[0] == "BLOCKED"
+
+
 STATES_GH = """#!{python}
 import json, os, sys
 query = next(a[len("query="):] for a in sys.argv[1:] if a.startswith("query="))
