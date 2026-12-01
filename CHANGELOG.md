@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.205.0] - 2026-12-01
+
+### Added
+
+- `shipmill gate` hands an idle subject that names nothing to wait on once more after `[agents] idle_days` (default 3, 0 never): its new hand records `"wake": "idle"` in `handed.json` and is never due again until the subject changes, and the session's prompt names it with `, idle <n> d` and a line asking it to act, post its hold with the waits-on marker, or ask one needs-decision question; the gate itself writes nothing on GitHub to wake it (spec 092) (#1657)
+
+### Changed
+
+- With `[agents] app_id`, the read commands you run yourself (`shipmill status` in every form, `shipmill queue` without `--fleet`, `shipmill goals report`, and `shipmill product plans`) read GitHub as the App with spec 093's read-only token, passed to their own reads alone and cached with the gate's in `app-token-tick.json`, and say so on stderr: `reads as app <app_id>`, or `reads as host: <why>` when the token can't be minted, with the same report on stdout (#1936)
+
 ## [0.204.0] - 2026-12-01
 
 ### Added
@@ -3522,7 +3532,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.204.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.205.0...HEAD
+[0.205.0]: https://github.com/shipmill/shipmill/compare/v0.204.0...v0.205.0
 [0.204.0]: https://github.com/shipmill/shipmill/compare/v0.203.0...v0.204.0
 [0.203.0]: https://github.com/shipmill/shipmill/compare/v0.202.0...v0.203.0
 [0.202.0]: https://github.com/shipmill/shipmill/compare/v0.201.0...v0.202.0
