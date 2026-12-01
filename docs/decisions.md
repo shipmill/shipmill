@@ -975,3 +975,11 @@ entry that supersedes it, never by editing an old one.
 - Why: Two project checks (#1796, #1797) were filed with a ## Check that starts with a write, which spec 042 says a check never does, and their sessions closed them at a decided comment instead of asking. Zone rule-departure, decided by `@romamo`'s answer on #1852 (option 1, relayed 2026-11-28)
 - Applies to: skills/product-intake/SKILL.md, skills/product-intake/references/plan.md, skills/github-issue-triage/references/triage-rubric.md, skills/github-issue-triage/references/needs-decision.md, docs/specs/042-parent-check.md, docs/specs/106-goal-plan-project-states.md
 - Enforced by: review, and tests/test_read_only_checks_docs.py for the instructions
+
+## D-117: idle_days and parked_days apply their defaults without the keys, an exception to D-63
+
+- Decided: 2026-12-01, in shipmill/shipmill#1663
+- Rule: As D-63, save for [agents] idle_days and parked_days (spec 092): their defaults, 3 and 7, apply to every config with an [agents] table, one that sets neither key included, so a repo's gate wakes idle subjects and returns parked issues to triage on the upgrade alone; 0 turns each off; every other new default still follows D-63. This refines D-63
+- Why: Spec 092's outcome is that parked work wakes in every connected repo, which the maintainer approved with the spec (D-111); an opt-in would leave it off everywhere until each repo sets a key, and the one-time burst of woken hands after the upgrade is accepted
+- Applies to: src/shipmill/agents.py, src/shipmill/walk.py, src/shipmill/gate.py, skills/github-issue-triage/scripts/triage_state.py, docs/specs/092-parked-work-wakes.md, [agents] idle_days, [agents] parked_days
+- Enforced by: tests/test_parked_wakes.py (S-092-1)
