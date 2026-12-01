@@ -12,10 +12,18 @@ Usage: retro.py gather <owner/repo> [--days 7] [--environment NAME ...]
        retro.py proposal <body-file> --repo <owner/repo> [--bot LOGIN ...] [--max-open 3]
        retro.py dedupe <owner/repo> --title TITLE [--title TITLE ...] [--json]
 
-gather   runs metrics.py over the --days to now and over the --days before that, and prints
-         each measure for both windows; then the pull requests of the window that were
-         refused (closed without a merge) or reworked (merged after a review requested
-         changes). Read-only
+gather   runs metrics.py (with --since and --until) over this week, from the UTC midnight
+         --days before today's to now, and over the --days before that, so every earlier
+         week starts and ends at a UTC midnight (spec 112), and prints each measure for both
+         windows; then the pull requests of the window that were refused (closed without a
+         merge) or reworked (merged after a review requested changes). Read-only on GitHub.
+         A closed week (ended at least an hour ago) is read once: its metrics.py JSON is
+         kept in <git rev-parse --git-common-dir of --checkout>/shipmill/metrics/<key>.json,
+         written by rename, and read there by the next gather; <key> is the SHA-256 of the
+         repo, the week's bounds, metrics.py's arguments but --json, --since, and --until,
+         and metrics.py's own SHA-256. A malformed file, or one whose key doesn't hash to
+         its name, exits 2 naming it; files of weeks that ended over 60 days ago are
+         deleted; with --checkout outside a git checkout nothing is kept
          --goals adds the report per goal of the direction (spec 027), read at origin/HEAD's
          commit of DIR, a checkout of the repo on any branch or HEAD (no origin/HEAD: exit 2;
          #1876), through `shipmill product show --json --local` (as `uvx shipmill==<version>`,
@@ -115,8 +123,10 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -206,6 +216,10 @@ def timestamp(text: str) -> dt.datetime:
     return dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
+def utc_now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)  # noqa: UP017 (runs under 3.10 too)
+
+
 # -- gather ---------------------------------------------------------------------------------
 
 
@@ -237,10 +251,51 @@ def classify(pulls: list[dict[str, Any]], start: dt.datetime, end: dt.datetime) 
     return refused, reworked
 
 
-def metrics(repo: str, days: int, until: str | None, extra: list[str]) -> dict[str, Any]:
-    cmd = [sys.executable, str(METRICS), repo, "--days", str(days), "--json", *extra]
-    if until is not None:
-        cmd += ["--until", until]
+@dataclass(frozen=True)
+class Sources:
+    """Everything gather reads from outside, injectable for tests: gh's JSON for a command,
+    metrics.py's JSON for a window, GitHub's GraphQL, a command run (git, shipmill), how
+    shipmill is run, and the time gather reads as now"""
+
+    gh: Callable[[list[str]], Any]
+    metrics: Callable[[Window], dict[str, Any]]
+    graphql: Runner = gh_graphql
+    command: Callable[[list[str]], subprocess.CompletedProcess[str]] = run_command
+    shipmill: tuple[str, ...] = field(default_factory=tuple)
+    now: Callable[[], dt.datetime] = utc_now
+
+
+def sources_for(args: argparse.Namespace) -> Sources:
+    extra = [f"--environment={e}" for e in args.environment] + [f"--bot={b}" for b in args.bot]
+    extra.append(f"--incident-label={args.incident_label}")
+    shipmill = pinned_shipmill() if args.goals else ()
+    now = utc_now()
+    reader = MetricsReader(args.repo, tuple(extra), cache_folder(args.checkout), now)
+    reader.prune()
+    return Sources(gh, reader, shipmill=shipmill, now=lambda: now)
+
+
+# -- the metrics windows and their cache (spec 112) --------------------------------------------
+
+CLOSED_AFTER = dt.timedelta(hours=1)  # a window this long past its end is closed: GitHub indexes late
+CACHE_KEEP = dt.timedelta(days=60)  # a cached window that ended longer ago is deleted
+CACHE_DIR = "metrics"  # in the checkout's state folder, beside the gate's sweep.json
+KEY_FIELDS = ("arguments", "end", "metrics", "repo", "start")
+REPORT_FIELDS = ("end", "measures", "start")
+
+
+def open_window(now: dt.datetime, days: int) -> Window:
+    """This week: from the UTC midnight days before today's to now"""
+    midnight = now.astimezone(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)  # noqa: UP017
+    return Window(midnight - dt.timedelta(days=days), now)
+
+
+def week_before(window: Window, days: int) -> Window:
+    """The days before the window's start, so it ends where the window starts"""
+    return Window(window.start - dt.timedelta(days=days), window.start)
+
+
+def run_metrics(cmd: list[str]) -> dict[str, Any]:
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         raise fail(f"metrics.py: {proc.stderr.strip()}")
@@ -248,24 +303,112 @@ def metrics(repo: str, days: int, until: str | None, extra: list[str]) -> dict[s
     return found
 
 
-@dataclass(frozen=True)
-class Sources:
-    """Everything gather reads from outside, injectable for tests: gh's JSON for a command,
-    metrics.py's JSON for the window ending at a time (None: now), GitHub's GraphQL, a
-    command run (git, shipmill), and how shipmill is run"""
+def cache_folder(checkout: Path) -> Path | None:
+    """<git rev-parse --git-common-dir of checkout>/shipmill/metrics, the gate's state folder's;
+    None for a missing folder or one outside git, where nothing is kept"""
+    if not checkout.is_dir():
+        return None
+    cmd = ["git", "-C", str(checkout), "rev-parse", "--path-format=absolute", "--git-common-dir"]
+    # LC_ALL=C: the "not a git repository" check reads git's message, which a localized git translates
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env={**os.environ, "LC_ALL": "C"})
+    if proc.returncode != 0 and "not a git repository" in proc.stderr:
+        return None
+    if proc.returncode != 0:
+        raise fail(f"git rev-parse in {checkout}: {proc.stderr.strip()}")
+    return Path(proc.stdout.strip()) / "shipmill" / CACHE_DIR
 
-    gh: Callable[[list[str]], Any]
-    metrics: Callable[[str | None], dict[str, Any]]
-    graphql: Runner = gh_graphql
-    command: Callable[[list[str]], subprocess.CompletedProcess[str]] = run_command
-    shipmill: tuple[str, ...] = field(default_factory=tuple)
+
+def key_name(key: dict[str, Any]) -> str:
+    """The SHA-256 of the key's canonical JSON: the cache file's name"""
+    canonical = json.dumps(key, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def sources_for(args: argparse.Namespace) -> Sources:
-    extra = [f"--environment={e}" for e in args.environment] + [f"--bot={b}" for b in args.bot]
-    extra.append(f"--incident-label={args.incident_label}")
-    shipmill = pinned_shipmill() if args.goals else ()
-    return Sources(gh, lambda until: metrics(args.repo, args.days, until, extra), shipmill=shipmill)
+def read_cached(path: Path) -> dict[str, Any]:
+    """A cache file as gather writes it, `{"key": {...}, "report": {...}}` whose key hashes to
+    its name; anything else exits 2 naming the file"""
+    fix = "; delete it and gather again"
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as broken:
+        raise fail(f"{path}: not a metrics cache file: {broken}{fix}") from None
+    shaped = isinstance(found, dict) and sorted(found) == ["key", "report"]
+    key = found.get("key") if shaped else None
+    report = found.get("report") if shaped else None
+    if not (
+        isinstance(key, dict)
+        and tuple(sorted(key)) == KEY_FIELDS
+        and all(isinstance(key[k], str) for k in ("end", "metrics", "repo", "start"))
+        and isinstance(key["arguments"], list)
+        and all(isinstance(a, str) for a in key["arguments"])
+        and isinstance(report, dict)
+        and all(k in report for k in REPORT_FIELDS)
+    ):
+        raise fail(f'{path}: not the metrics cache file gather writes, {{"key": {{...}}, "report": {{...}}}}{fix}')
+    try:
+        ended = timestamp(key["end"])
+    except ValueError:
+        ended = None
+    if ended is None or ended.tzinfo is None:
+        raise fail(f"{path}: its key's end is not a time with its offset: {key['end']!r}{fix}")
+    if key_name(key) != path.stem:
+        raise fail(f"{path}: its key doesn't hash to its name{fix}")
+    return found
+
+
+@dataclass
+class MetricsReader:
+    """metrics.py's JSON for a window, run with --since and --until; a closed window (ended at
+    least CLOSED_AFTER before now) is read from its cache file in folder, or run once and
+    written there by rename; the open window, or any with no folder, always runs"""
+
+    repo: str
+    extra: tuple[str, ...]  # metrics.py's arguments but the repo, --json, --since, and --until
+    folder: Path | None
+    now: dt.datetime
+    run: Callable[[list[str]], dict[str, Any]] = run_metrics
+    script: Path = METRICS
+    _digest: str = field(default="", init=False)
+
+    def __post_init__(self) -> None:
+        self._digest = hashlib.sha256(self.script.read_bytes()).hexdigest()
+
+    def key(self, window: Window) -> dict[str, Any]:
+        return {
+            "repo": self.repo.lower(),
+            "start": iso_z(window.start),
+            "end": iso_z(window.end),
+            "arguments": sorted(self.extra),
+            "metrics": self._digest,
+        }
+
+    def __call__(self, window: Window) -> dict[str, Any]:
+        since, until = iso_z(window.start), iso_z(window.end)
+        cmd = [sys.executable, str(self.script), self.repo, "--since", since, "--until", until, "--json", *self.extra]
+        if self.folder is None or window.end > self.now - CLOSED_AFTER:
+            return self.run(cmd)
+        key = self.key(window)
+        path = self.folder / f"{key_name(key)}.json"
+        if path.exists():
+            cached: dict[str, Any] = read_cached(path)["report"]
+            return cached
+        report = self.run(cmd)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=self.folder, prefix=f".{path.stem}.", suffix=".tmp", delete=False
+        ) as out:
+            json.dump({"key": key, "report": report}, out, indent=2, sort_keys=True)
+            written = Path(out.name)
+        os.replace(written, path)
+        return report
+
+    def prune(self) -> None:
+        """Delete the cache files of windows that ended more than CACHE_KEEP before now"""
+        if self.folder is None or not self.folder.is_dir():
+            return
+        for path in sorted(self.folder.glob("*.json")):
+            if timestamp(read_cached(path)["key"]["end"]) < self.now - CACHE_KEEP:
+                path.unlink()
 
 
 def pinned_shipmill(plugin: Path | None = None) -> tuple[str, ...]:
@@ -292,8 +435,9 @@ def gather_at(args: argparse.Namespace, sources: Sources, at: Snapshot | None) -
     maintainers = maintainer_logins(args.role) if args.decisions else frozenset()
     direction = read_direction(sources, at) if args.goals and at is not None else None
     levels = read_policy(at) if args.decisions and at is not None else None
-    current = sources.metrics(None)
-    previous = sources.metrics(current["start"])
+    this_week = open_window(sources.now(), args.days)
+    current = sources.metrics(this_week)
+    previous = sources.metrics(week_before(this_week, args.days))
     start, end = timestamp(current["start"]), timestamp(current["end"])
     fields = "number,title,url,mergedAt,closedAt,reviews"
     search = f"closed:>={start:%Y-%m-%d}"
@@ -865,14 +1009,16 @@ def goals_report(
     bots = frozenset(args.bot)
     goals: list[dict[str, Any]] = direction["goals"]
     end = timestamp(reports[0]["end"])
-    windows = weeks(end, args.days, max(2, args.stalled_weeks))
+    this_week = Window(timestamp(reports[0]["start"]), end)  # from a UTC midnight to now (spec 112)
+    windows = [this_week, *weeks(this_week.start, args.days, max(2, args.stalled_weeks) - 1)]
     issues = fetch_issues(sources, args.repo, windows[-1].start, bots)
     pulls = fetch_merged(sources, args.repo, windows[-1].start)
     work = served(issues, pulls, windows, spec_goals(at.folder, args.repo), bots)
 
     def report(k: int) -> dict[str, Any]:
         while len(reports) <= k:
-            reports.append(sources.metrics(reports[-1]["start"]))
+            later = Window(timestamp(reports[-1]["start"]), timestamp(reports[-1]["end"]))
+            reports.append(sources.metrics(week_before(later, args.days)))
         return reports[k]
 
     streaks = met_streaks(goals, report, max(2, args.met_weeks))
@@ -2423,7 +2569,8 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
         "--checkout",
         type=Path,
         default=Path("."),
-        help="with --goals or --decisions: the repo's checkout, read at its origin/HEAD, whatever its own HEAD",
+        help="with --goals or --decisions: the repo's checkout, read at its origin/HEAD, whatever its own HEAD; "
+        "its git common dir keeps the closed weeks' metrics (spec 112)",
     )
     g.add_argument("--stalled-weeks", type=int, default=3, help="with --goals: weeks unserved that make a goal stalled")
     g.add_argument("--met-weeks", type=int, default=4, help="with --goals: weeks met in a row the report counts up to")

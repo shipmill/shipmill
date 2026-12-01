@@ -303,6 +303,42 @@ def test_until_refuses_a_naive_malformed_or_future_time(
     assert error in capsys.readouterr().err
 
 
+def test_s112_2_since_and_until_measure_the_window_between_them(mx: ModuleType) -> None:
+    utc = dt.timezone.utc  # noqa: UP017
+    args = mx.parse(["o/r", "--since", "2026-09-20T00:00:00Z", "--until", "2026-09-27T12:00:00+00:00", "--json"])
+    window = mx.bounds(args, END)
+    assert (window.start, window.end) == (
+        dt.datetime(2026, 9, 20, tzinfo=utc),
+        dt.datetime(2026, 9, 27, 12, tzinfo=utc),
+    )
+    assert mx.window_days(window) == 7.5
+    window = mx.bounds(mx.parse(["o/r", "--since", "2026-09-24"]), END)  # --until defaults to now
+    assert (window.start, window.end, mx.window_days(window)) == (dt.datetime(2026, 9, 24, tzinfo=utc), END, 7)
+    window = mx.bounds(mx.parse(["o/r"]), END)  # neither: the 30 days before now, as before
+    assert (window.start, window.end) == (END - dt.timedelta(days=30), END)
+    window = mx.bounds(mx.parse(["o/r", "--days", "7", "--until", "2026-09-24"]), END)
+    assert (window.start, window.end) == (dt.datetime(2026, 9, 17, tzinfo=utc), dt.datetime(2026, 9, 24, tzinfo=utc))
+
+
+@pytest.mark.parametrize(
+    ("argv", "error"),
+    [
+        (["--since", "2026-09-20", "--days", "7"], "--since and --days"),
+        (["--since", "2026-09-27", "--until", "2026-09-27T00:00:00Z"], "--since must be before"),
+        (["--since", "2026-09-28", "--until", "2026-09-27"], "--since must be before"),
+        (["--since", "2026-10-01T00:00:00Z"], "--since must be before"),  # at now, the default end
+        (["--since", "2026-09-20T00:00:00"], "--since needs a time's offset"),
+    ],
+)
+def test_s112_2_since_with_days_or_not_before_the_end_exits_2(
+    mx: ModuleType, capsys: pytest.CaptureFixture[str], argv: list[str], error: str
+) -> None:
+    with pytest.raises(SystemExit) as refused:
+        mx.bounds(mx.parse(["o/r", *argv]), END)
+    assert refused.value.code == 2
+    assert error in capsys.readouterr().err
+
+
 def test_d69_issue_to_release_runs_from_the_issue_to_the_release_that_shipped_its_close(mx: ModuleType) -> None:
     # D-69 (#921): no notice is read; an issue's release is the first in-window stable release
     # that shipped a merged PR closing it
