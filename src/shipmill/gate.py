@@ -18,6 +18,8 @@ tick either (#886, D-66).
 
 import datetime as dt
 import enum
+import functools
+import importlib.util
 import json
 import os
 import re
@@ -30,6 +32,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Protocol
 
 from shipmill import history as journal
@@ -71,6 +74,7 @@ from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
 from shipmill.host_pause import HostSeams, host_paused, noted_host
 from shipmill.land_window import LandWindow
+from shipmill.launchd import EVERY_MAX, EVERY_MIN
 from shipmill.notify import Notifier, NotifyFailed
 from shipmill.permission_notice import Seams, SweptPermissions, sweep_permissions
 from shipmill.plugin import (
@@ -2366,14 +2370,19 @@ def sweep_upgrades(upgrader: Upgrader, identity: Identity | None, repo: str, dry
 @dataclass(frozen=True, slots=True)
 class WalkRun:
     """How far a tick's walk went (spec 046): whether the change check found a change, the
-    tiers it read, in order, and whether it swept"""
+    tiers it read, in order, and whether it swept; and what its pre-check did (spec 103), None
+    when it ran none, which `--json` prints only when it ran one"""
 
     change: bool
     tiers: tuple[int, ...]
     sweep: bool
+    precheck: PrecheckRun | None = None
 
     def record(self) -> dict[str, object]:
-        return {"change": self.change, "tiers": list(self.tiers), "sweep": self.sweep}
+        found: dict[str, object] = {"change": self.change, "tiers": list(self.tiers), "sweep": self.sweep}
+        if self.precheck is not None:
+            found["precheck"] = self.precheck.record()  # S-103-11
+        return found
 
 
 @dataclass(frozen=True, slots=True)
@@ -2683,6 +2692,7 @@ TICK_KEYS = {"at", "action", "reason", "fix", "failing", "running", "in_flight"}
 # reads as before in a shipmill that predates the key
 REFUSED = "refused"
 READS_AS = "reads_as"  # spec 093: a tick.json written before it lacks the key, read as null (S-093-12)
+PRECHECKED = "precheck"  # spec 103: written only by a tick that ran the pre-check (S-103-11)
 TICK_ACTIONS = frozenset({a.value for a in Action} | {ERROR})
 
 
@@ -2703,6 +2713,7 @@ class TickRecord:
     in_flight: InFlight | None = None
     refused: tuple[Refusal, ...] = ()
     reads_as: ReadsAs | None = None
+    precheck: PrecheckRun | None = None
 
     def __post_init__(self) -> None:
         if self.action not in TICK_ACTIONS:
@@ -2721,6 +2732,8 @@ class TickRecord:
         }
         if self.refused:
             found[REFUSED] = [r.record() for r in self.refused]
+        if self.precheck is not None:
+            found[PRECHECKED] = self.precheck.record()
         return found
 
 
@@ -2854,9 +2867,10 @@ def load_tick(path: Path) -> TickRecord | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or set(data) - {REFUSED, READS_AS} != TICK_KEYS:
+        if not isinstance(data, dict) or set(data) - {REFUSED, READS_AS, PRECHECKED} != TICK_KEYS:
             raise ValueError(
-                f"expected exactly {', '.join(sorted(TICK_KEYS))}, {READS_AS}, and {REFUSED} with a refusal"
+                f"expected exactly {', '.join(sorted(TICK_KEYS))}, {READS_AS}, {REFUSED} with a refusal,"
+                f" and {PRECHECKED} after a pre-check"
             )
         run = data["failing"]
         if run is not None and (not isinstance(run, dict) or set(run) != {"since", "count"}):
@@ -2873,6 +2887,7 @@ def load_tick(path: Path) -> TickRecord | None:
             _in_flight(data["in_flight"]),
             _refused(data.get(REFUSED, [])),
             ReadsAs.of(data.get(READS_AS)),  # S-093-12: absent in one written before spec 093
+            PrecheckRun.of(data.get(PRECHECKED)),  # spec 103: absent unless the tick ran the pre-check
         )
     except ValueError as exc:  # json.JSONDecodeError is one
         raise malformed(path, exc) from None
@@ -2898,16 +2913,18 @@ def record_tick(
     in_flight: InFlight | None = None,
     refused: tuple[Refusal, ...] = (),
     reads_as: ReadsAs | None = None,
+    precheck: PrecheckRun | None = None,
 ) -> TickRecord:
     """Spec 048: write this tick's tick.json after previous, the one load_tick read when the
     tick started. A failing tick after a failing one keeps its since and counts one more; one
     after any other tick starts a run at now; a tick that doesn't fail ends the run. A refusal
-    is recorded and never makes a tick fail (S-052-10)"""
+    is recorded and never makes a tick fail (S-052-10); precheck, what the tick's pre-check did
+    (S-103-11)"""
     run = None
     if fails:
         before = None if previous is None else previous.failing
         run = Failing(now, 1) if before is None else Failing(before.since, before.count + 1)
-    record = TickRecord(now, action, reason, fix, run, running, in_flight, refused, reads_as)
+    record = TickRecord(now, action, reason, fix, run, running, in_flight, refused, reads_as, precheck)
     save_tick(path, record)
     return record
 
@@ -3309,6 +3326,387 @@ def denied_step(
     return tuple(lines)
 
 
+# -- the pre-check (spec 103, Part 1) -----------------------------------------------------------
+
+PRECHECK = "precheck.json"  # the pre-check's reads, when the change check last ran, and what it kept
+PRECHECK_FLOOR = dt.timedelta(minutes=60)  # the change check runs at least this often, for what the pre-check can't see
+EVERY_RANGE = (EVERY_MIN, EVERY_MAX)  # `shipmill gate --every`'s, as `shipmill launchd --every`'s
+_PRECHECK_SCRIPT = ("github-ship-watch", "scripts", "precheck.py")
+_PRECHECK_NAME = "shipmill_precheck"
+PRECHECK_KEYS = {"reads", "checked", "tried", "pending", "hold", "flight", "default"}
+PRECHECK_RUN_KEYS = {"moved", "requests", "not_modified", "due"}
+
+# (path, the ETag kept or None) -> (HTTP status, 0 for no answer; the answer's ETag or None; its body)
+PrecheckTransport = Callable[[str, str | None], tuple[int, str | None, str]]
+
+
+@dataclass(frozen=True, slots=True)
+class Every:
+    """`shipmill gate --every`: the least minutes between two change checks (S-103-9)"""
+
+    minutes: int
+
+    def __post_init__(self) -> None:
+        low, high = EVERY_RANGE
+        if isinstance(self.minutes, bool) or not isinstance(self.minutes, int) or not low <= self.minutes <= high:
+            raise ValueError(f"--every must be {low}..{high} minutes, got {self.minutes!r}")
+
+    @property
+    def span(self) -> dt.timedelta:
+        return dt.timedelta(minutes=self.minutes)
+
+
+@functools.cache
+def precheck_script() -> ModuleType:
+    """The wheel's precheck.py, where the digest rules live once (spec 103), loaded once"""
+    script = skills_dir().joinpath(*_PRECHECK_SCRIPT)
+    found = importlib.util.spec_from_file_location(_PRECHECK_NAME, script)
+    if found is None or found.loader is None:
+        raise ReleaseError(f"can't load {script}")
+    module = importlib.util.module_from_spec(found)
+    sys.modules[_PRECHECK_NAME] = module  # its dataclasses look their module up by name
+    found.loader.exec_module(module)
+    return module
+
+
+def gh_precheck(workspace: Path, reads: TickReads) -> PrecheckTransport:
+    """precheck.py's `gh api -i` in the checkout, in the environment reads gives each read (S-093-1)"""
+
+    def transport(path: str, etag: str | None) -> tuple[int, str | None, str]:
+        env = reads.env()
+        read: PrecheckTransport = precheck_script().gh_transport(str(workspace), None if env is None else dict(env))
+        return read(path, etag)
+
+    return transport
+
+
+def never(now: dt.datetime) -> bool:
+    return False
+
+
+@dataclass(frozen=True, slots=True)
+class Prechecker:
+    """The tick's pre-check (spec 103): its reads' transport, --every, the watched workflows
+    (D-58), the default branch before the first change check read one (the checkout's
+    origin/HEAD), and whether a pull request is queued for an open land window (spec 056)"""
+
+    transport: PrecheckTransport
+    every: Every
+    workflows: Callable[[], tuple[str, ...]]
+    branch: Callable[[], str]
+    queued: Callable[[dt.datetime], bool] = never
+
+
+@dataclass(frozen=True, slots=True)
+class KeptRead:
+    """One pre-check read as precheck.json keeps it: its path, ETag, and digest"""
+
+    path: str
+    etag: str | None
+    digest: str | None
+
+    def record(self) -> dict[str, str | None]:
+        return {"path": self.path, "etag": self.etag, "digest": self.digest}
+
+
+@dataclass(frozen=True, slots=True)
+class Prechecks:
+    """precheck.json (spec 103): each read, when the change check last ran (checked), when a
+    tick last set out to run it with its hold read (tried: --every spaces the hold read too, so
+    a tick held, paused, or failed before the change check doesn't read the hold again on each
+    tick), when a move no change check read yet was first seen (pending), the hold the last
+    hold read found, what was in flight at the last change check, and the default branch it
+    read. A cache of the forge (N-2): without it every read is a move and the change check runs"""
+
+    reads: tuple[KeptRead, ...] = ()
+    checked: dt.datetime | None = None
+    tried: dt.datetime | None = None
+    pending: dt.datetime | None = None
+    hold: Hold = Hold()
+    flight: InFlight | None = None
+    default: str | None = None
+
+    @classmethod
+    def load(cls, path: Path) -> Prechecks:
+        if not path.is_file():
+            return cls()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or set(data) != PRECHECK_KEYS:
+                raise ValueError(f"expected exactly {', '.join(sorted(PRECHECK_KEYS))}")
+            reads = data["reads"]
+            if not isinstance(reads, list):
+                raise ValueError("reads must be a list")
+            kept = []
+            for entry in reads:
+                if not isinstance(entry, dict) or set(entry) != {"path", "etag", "digest"}:
+                    raise ValueError("each read needs exactly path, etag, and digest")
+                path_of = _text(entry["path"], "reads.path")
+                etag, digest = (None if entry[k] is None else _text(entry[k], f"reads.{k}") for k in ("etag", "digest"))
+                kept.append(KeptRead(path_of, etag, digest))
+            hold = data["hold"]
+            if not isinstance(hold, list):
+                raise ValueError("hold must be a list of issues")
+            default = data["default"]
+            checked, tried, pending = (
+                None if data[k] is None else _moment(data[k], k) for k in ("checked", "tried", "pending")
+            )
+            return cls(
+                tuple(kept),
+                checked,
+                tried,
+                pending,
+                Hold(tuple(_text(issue, "hold") for issue in hold)),
+                _in_flight(data["flight"]),
+                None if default is None else _text(default, "default"),
+            )
+        except ValueError as exc:  # json.JSONDecodeError is one
+            raise malformed(path, exc) from None
+
+    def save(self, path: Path) -> None:
+        write(
+            path,
+            {
+                "reads": [r.record() for r in self.reads],
+                "checked": None if self.checked is None else self.checked.isoformat(),
+                "tried": None if self.tried is None else self.tried.isoformat(),
+                "pending": None if self.pending is None else self.pending.isoformat(),
+                "hold": list(self.hold.issues),
+                "flight": None if self.flight is None else self.flight.record(),
+                "default": self.default,
+            },
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PrecheckRun:
+    """What a tick's pre-check did (S-103-11): the reads that moved, the reads made, how many
+    answered 304, and when a pending change check runs (None when none is pending)"""
+
+    moved: tuple[str, ...]
+    requests: int
+    not_modified: int
+    due: dt.datetime | None
+
+    def record(self) -> dict[str, object]:
+        return {
+            "moved": list(self.moved),
+            "requests": self.requests,
+            "not_modified": self.not_modified,
+            "due": None if self.due is None else self.due.isoformat(),
+        }
+
+    @classmethod
+    def of(cls, value: object) -> PrecheckRun | None:
+        """tick.json's precheck, as record writes it, or null"""
+        if value is None:
+            return None
+        if not isinstance(value, dict) or set(value) != PRECHECK_RUN_KEYS:
+            raise ValueError(f"precheck: expected exactly {', '.join(sorted(PRECHECK_RUN_KEYS))}, or null")
+        moved, requests, not_modified = value["moved"], value["requests"], value["not_modified"]
+        if not isinstance(moved, list):
+            raise ValueError("precheck.moved must be a list of reads")
+        counts = (requests, not_modified)
+        if any(isinstance(n, bool) or not isinstance(n, int) or n < 0 for n in counts):
+            raise ValueError("precheck.requests and precheck.not_modified must be counts")
+        due = None if value["due"] is None else _moment(value["due"], "precheck.due")
+        return cls(tuple(_text(m, "precheck.moved") for m in moved), requests, not_modified, due)
+
+
+def read_prechecks(
+    repo: str, default: str, prechecker: Prechecker, kept: Sequence[KeptRead]
+) -> tuple[tuple[KeptRead, ...], tuple[str, ...], int]:
+    """The pre-check's reads through precheck.py: what to keep, the paths that moved (a failed
+    read is one, S-103-3), and how many answered 304"""
+    script = precheck_script()
+    paths = script.paths(repo, default, prechecker.workflows())
+    found = script.precheck(paths, [script.Kept(k.path, k.etag, k.digest) for k in kept], prechecker.transport)
+    reads = tuple(KeptRead(r.kept.path, r.kept.etag, r.kept.digest) for r in found)
+    moved = tuple(str(r.kept.path) for r in found if r.moved)
+    return reads, moved, sum(1 for r in found if r.not_modified)
+
+
+@dataclass(frozen=True, slots=True)
+class Prechecked:
+    """A tick's pre-check and what it decided (spec 103): the precheck.json to keep, whether the
+    change check runs, whether one is wanted, the record, and the cursor a QUIET line names"""
+
+    kept: Prechecks
+    runs: bool
+    wanted: bool
+    run: PrecheckRun
+    every: Every
+    cursor: Cursor | None
+
+    def save(self, state: Path, dry_run: bool) -> None:
+        if not dry_run:  # S-103-8: a dry run writes no precheck.json
+            self.kept.save(state / PRECHECK)
+
+    def holding(self, hold: Hold, now: dt.datetime, state: Path, dry_run: bool) -> Prechecked:
+        """S-103-7: a tick that runs the change check reads the hold first and keeps it, and
+        when it set out to (tried)"""
+        found = replace(self, kept=replace(self.kept, hold=hold, tried=now))
+        found.save(state, dry_run)
+        return found
+
+    def checked(self, changes: Changes, now: dt.datetime, state: Path, dry_run: bool) -> None:
+        """S-103-8: the change check's reads went through: checked is the tick's start and
+        pending clears; what was in flight and the default branch it read are kept"""
+        default = changes.known.get("default_branch")
+        kept = replace(
+            self.kept,
+            checked=now,
+            pending=None,
+            flight=self.kept.flight if changes.flight is None else InFlight.of(changes.flight, None),
+            default=default if isinstance(default, str) else self.kept.default,
+        )
+        replace(self, kept=kept).save(state, dry_run)
+
+    def quiet(self, now: dt.datetime, result: LastResult | None) -> Decision:
+        """The QUIET of a tick that runs no change check (S-103-1, S-103-4)"""
+        walk = WalkRun(False, (), False, self.run)
+        if self.wanted:
+            seen, runs_at = self.kept.pending, self.run.due
+            if seen is None or runs_at is None:
+                raise ValueError("a change check wanted and not due has a pending move and a time it runs at")
+            line = (
+                f"change seen at {seen:%H:%M}; the change check runs at {runs_at:%H:%M} (--every {self.every.minutes})"
+            )
+            return Decision(Action.QUIET, line, (), walk=walk)
+        if self.cursor is None:
+            raise ValueError("a change check not wanted has a cursor")
+        since = self.cursor.at.isoformat(timespec="minutes")
+        reason = f"no change since {since}; pre-check unchanged"
+        flight = None if self.kept.flight is None else replace(self.kept.flight, result=result)
+        if flight is not None:
+            reason = f"{reason}; {flight.line(now)}"
+        return Decision(Action.QUIET, reason, (), walk=walk, in_flight=flight)
+
+
+def gate_side(
+    state: Path,
+    settings: Callable[[], AgentsConfig],
+    last: Launch | None,
+    sessions: Sequence[Session],
+    now: dt.datetime,
+    queued: Callable[[dt.datetime], bool],
+) -> bool:
+    """S-103-5: a change due on the gate's side, wanted without a pre-check move: no cursor.json,
+    a hand past retry_hours not yet idle, an idle hand due after idle_days (S-092-5; one whose
+    waits names an item waits on that item, whose close the pre-check sees, so none is read
+    here), a dead last session whose hand is still held, a sweep due, or a pull request queued
+    for an open land window (spec 056). The config is read only once cursor.json is found"""
+    cursor = Cursor.load(state / CURSOR)
+    if cursor is None:
+        return True
+    agents = settings()
+    handed = Handed.load(state / HANDED)
+    if handed.expired(now, dt.timedelta(hours=agents.retry_hours)) or handed.due(now, agents.idle_days, {}):
+        return True
+    dead = ended_dead(last, state) or listed_dead(last, sessions, now)
+    capped = dead is not None and dead.end not in CAUSED and dead.deaths.count >= DEAD_STREAK
+    if dead is not None and not capped and any(h.session == dead.session for h in handed.hands.values()):
+        return True
+    swept = Swept.load(state / SWEEP)
+    if swept is None or swept.due(now, agents.sweep_hours):
+        return True
+    return queued(now)
+
+
+def prechecked(
+    prechecker: Prechecker,
+    repo: str,
+    state: Path,
+    settings: Callable[[], AgentsConfig],
+    sessions: Sequence[Session],
+    started: StartTime,
+    now: dt.datetime,
+    forced: bool,
+) -> Prechecked:
+    """Spec 103: the pre-check, the tick's first GitHub read, and whether the change check
+    runs: when it is wanted (a move, a pending one, a change due on the gate's side, or the
+    floor, 60 minutes since checked) and checked is --every or more ago, or none; --walk and
+    --sweep force it (forced). A session still working or waiting runs none either, as busy and
+    still working would stop the tick before it, so the hold is read no more often than the
+    change check runs. pending keeps the first time a wanted change check didn't run"""
+    kept = Prechecks.load(state / PRECHECK)
+    default = kept.default if kept.default is not None else prechecker.branch()
+    reads, moved, not_modified = read_prechecks(repo, default, prechecker, kept.reads)
+    last = load_launch(state / RECORD)
+    checked = kept.checked
+    floor = checked is None or now - checked >= PRECHECK_FLOOR
+    wanted = (
+        bool(moved)
+        or kept.pending is not None
+        or floor
+        or gate_side(state, settings, last, sessions, now, prechecker.queued)
+    )
+    tries = [t for t in (checked, kept.tried) if t is not None]
+    last_try = max(tries) if tries else None
+    due = last_try is None or now - last_try >= prechecker.every.span
+    working = busy(sessions, last, now) is not None or still_working(last, state, started, now) is not None
+    runs = forced or (wanted and due and not working)
+    pending = (kept.pending or now) if wanted or runs else None
+    later = None if runs or pending is None or last_try is None else last_try + prechecker.every.span
+    run = PrecheckRun(moved, len(reads), not_modified, later)
+    found = replace(kept, reads=reads, pending=pending, default=default)
+    return Prechecked(found, runs, wanted, run, prechecker.every, Cursor.load(state / CURSOR))
+
+
+@dataclass(frozen=True, slots=True)
+class PrecheckStep:
+    """What decided needs for the pre-check: the prechecker, the config read without recording
+    its refusals (a tick that reads no config otherwise names none, S-052-10), and where the
+    tick's record of it goes"""
+
+    prechecker: Prechecker
+    settings: Callable[[], AgentsConfig]
+    ran: list[PrecheckRun]
+
+
+def known_queued(root: Path, state: Path) -> Callable[[dt.datetime], bool]:
+    """S-103-5: with [land.window] set, whether the pull requests the last change check read
+    (known.json) hold one queued for the window, and the window is open now. A queue that
+    changed since is a move the pre-check sees, since labelling moves updated_at"""
+
+    def queued_now(now: dt.datetime) -> bool:
+        if not config_path(root).is_file():
+            return False
+        window = land_window_of(root)
+        known = state / KNOWN
+        if window is None or not known.is_file():
+            return False
+        try:
+            data = json.loads(known.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise malformed(known, exc) from None
+        if not isinstance(data, dict):
+            raise malformed(known, ValueError("expected a JSON object"))
+        return queued(Changes("known", known=data), window.queued_label) and window.is_open(now)
+
+    return queued_now
+
+
+def origin_head(git: Git) -> str:
+    """The checkout's origin/HEAD, the branch the pre-check reads before the first change check;
+    origin's default branch as `git ls-remote` names it when the checkout set none"""
+    if git.ok("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"):
+        return git.run("symbolic-ref", "--short", "refs/remotes/origin/HEAD").strip().removeprefix("origin/")
+    return git.default_branch()
+
+
+def gate_precheck(git: Git, repo: str, state: Path, every: Every, reads: TickReads) -> Prechecker:
+    """The CLI's pre-check: `gh api -i` as the tick's reads go (spec 093), the checkout's watched
+    workflows, its origin/HEAD, and its land window's queue"""
+    return Prechecker(
+        gh_precheck(git.root, reads),
+        every,
+        lambda: watched(git.root),
+        lambda: origin_head(git),
+        known_queued(git.root, state),
+    )
+
+
 def gate(
     git: Git,
     repo: str,
@@ -3347,6 +3745,7 @@ def gate(
     host_seams: HostSeams | None = None,
     reads: TickReads | None = None,
     clock: Callable[[], dt.datetime] = utc_now,
+    precheck: Prechecker | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -3508,10 +3907,20 @@ def gate(
     reads is the tick's reads (spec 093, TickReads), settled at its first GitHub read by the
     findings and hold the CLI builds with it; the decision, tick.json, and an ERROR tick's
     tick.json record whose budget they drew on, None when nothing was read (S-093-12). None, as
-    in tests that don't exercise it, records none"""
+    in tests that don't exercise it, records none
+
+    precheck is the tick's pre-check (spec 103, Prechecker, prechecked); None, as in tests that
+    don't exercise it, runs none and every tick runs the change check as before. With it, the
+    pre-check is the tick's first GitHub read, after the session list and the waiting step;
+    a tick that runs no change check decides HELD from the hold precheck.json keeps, then busy
+    and still working, then QUIET, reading nothing else from GitHub: no refresh, no pause probe,
+    no App check, no hold read. A tick that runs it reads the hold first and keeps it, so a
+    LAUNCH only ever follows a hold read (D-15); tick.json and --json's walk record what
+    the pre-check did"""
     tick = state_dir(git) / TICK  # first: a folder with no git directory has nowhere to record an error
     previous = None if dry_run else load_tick(tick)
     read: list[tuple[Refusal, ...]] = []  # the refusals of the tick's last config read, if it read one
+    ran: list[PrecheckRun] = []  # what the tick's pre-check did, once it ran (spec 103)
 
     def reading() -> AgentsConfig:
         agents = config()
@@ -3552,6 +3961,7 @@ def gate(
             usage=usage,
             sandbox=sandbox,
             host_seams=host_seams,
+            precheck=None if precheck is None else PrecheckStep(precheck, config, ran),
         )
         decision = replace(
             decision,
@@ -3562,20 +3972,25 @@ def gate(
             found = read[0] if read else ()
             named = exc.fix or DRY_RUN_FIX
             reads_as = None if reads is None else reads.reads_as
-            failed = record_tick(tick, previous, now, ERROR, error_line(exc), named, True, None, None, found, reads_as)
+            pre = ran[0] if ran else None
+            failed = record_tick(
+                tick, previous, now, ERROR, error_line(exc), named, True, None, None, found, reads_as, pre
+            )
             history_step(state_dir(git), failed, clock(), None, None)  # S-113-1: an ERROR tick is journalled too
         raise
     found = read[0] if read else ()
     decision = replace(decision, refused=found, reads_as=None if reads is None else reads.reads_as)
+    if ran:  # S-103-11: --json's walk carries what the pre-check did
+        decision = replace(decision, walk=replace(decision.walk or WalkRun(False, (), False), precheck=ran[0]))
     if not dry_run:
         fix = decision_fix(decision)
         action = decision.action.value
         fails = failing(decision)
         flight = decision.in_flight
         reason, running = decision.reason, decision.running
-        recorded = record_tick(
-            tick, previous, now, action, reason, fix, fails, running, flight, found, decision.reads_as
-        )
+        pre = ran[0] if ran else None
+        reads_as = decision.reads_as
+        recorded = record_tick(tick, previous, now, action, reason, fix, fails, running, flight, found, reads_as, pre)
         decision = replace(decision, history_error=history_step(state_dir(git), recorded, clock(), decision, launched))
     hours = (lambda: 0) if prune_hours is None else prune_hours
     run, pruned = prune_step(state_dir(git) / PRUNE, hours, worktrees, now, dry_run)
@@ -3700,6 +4115,7 @@ def decided(
     usage: UsageProbe | None = None,
     sandbox: Sandboxer | None = None,
     host_seams: HostSeams | None = None,
+    precheck: PrecheckStep | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...]]:
     """gate's tick up to its decision, as gate describes it: the decision, the launched
     session's id, and what the waiting step did; gate records it and prunes after it"""
@@ -3722,7 +4138,17 @@ def decided(
     waiting = attend(state_dir(git) / WAITING, repo, sessions, config, notifier, now, dry_run, claude.stop)
     gone = {w.session for w in waiting if w.stopped}  # on a dry run, the ones a real tick would stop
     sessions = [s for s in sessions if s.id not in gone]
-    on_hold = hold()
+    pre = None  # spec 103: the pre-check, the tick's first GitHub read
+    if precheck is not None:
+        forced = walk_now or sweep_now
+        pre = prechecked(precheck.prechecker, repo, state, precheck.settings, sessions, started, now, forced)
+        precheck.ran[:] = [pre.run]
+    if pre is None or pre.runs:
+        on_hold = hold()
+        pre = None if pre is None else pre.holding(on_hold, now, state, dry_run)  # S-103-7: read, then kept
+    else:
+        on_hold = pre.kept.hold  # S-103-7: no hold read from GitHub
+        pre.save(state, dry_run)
     stopped = held(on_hold, sessions)
     if stopped is not None:
         return replace(stopped, credential=kind), None, waiting
@@ -3748,6 +4174,8 @@ def decided(
             result = ended
             if not dry_run:
                 write(state / LAST_RESULT, ended.record())
+    if pre is not None and not pre.runs:  # S-103-1, S-103-4: nothing else from GitHub
+        return replace(pre.quiet(now, result), credential=kind), None, waiting
     detached = refresh(git, detach=True, clock=lambda: now) if refresh_checkout and not dry_run else None
     agents = config()
     if app_key_named and agents.app_id is None:  # read after the refresh, so a stale checkout can't stall it
@@ -3827,6 +4255,8 @@ def decided(
         partial(hand_end, state, last) if headless else None,
         agents.idle_days,
     )
+    if pre is not None:  # S-103-8: the change check's reads went through
+        pre.checked(ticked.changes, now, state, dry_run)
     waits = waiting_rows(ticked, source, state / DECISIONS, repo) if headless else []
     if ticked.swept is not None and not dry_run:  # every read went through: the sweep stands, whatever the decision
         ticked.swept.save(state / SWEEP)

@@ -392,12 +392,14 @@ from shipmill.gate import (
     TICK,
     ClaudeCli,
     Decision,
+    Every,
     StateRead,
     StateRunner,
     Upgrader,
     check_checkout,
     failing,
     gate,
+    gate_precheck,
     head_config,
     host_login,
     land_window_of,
@@ -440,8 +442,11 @@ from shipmill.land import (
 from shipmill.landing import ENVIRONMENT as LAND_ENVIRONMENT
 from shipmill.landing import GhRules, RulesReader
 from shipmill.launchd import (
+    DEFAULT_CHECK_EVERY,
     DEFAULT_EVERY,
     DEFAULT_TOOL,
+    EVERY_MAX,
+    EVERY_MIN,
     build,
     gate_cli,
     gate_repos,
@@ -981,8 +986,25 @@ def _parser() -> argparse.ArgumentParser:
             " host's keys and from hosts [agents.sandbox] doesn't declare (spec 087)"
         ),
     )
-    p.add_argument("--walk", action="store_true", help="walk the work tiers whether or not anything changed (spec 046)")
-    p.add_argument("--sweep", action="store_true", help="read the timed sections whether or not a sweep is due")
+    p.add_argument(
+        "--walk",
+        action="store_true",
+        help="run the change check and walk the work tiers whether or not anything changed (specs 046, 103)",
+    )
+    p.add_argument(
+        "--sweep",
+        action="store_true",
+        help="run the change check and read the timed sections whether or not a sweep is due",
+    )
+    p.add_argument(
+        "--every",
+        type=_every,
+        default=str(DEFAULT_EVERY),  # argparse passes a string default through type
+        help=(
+            f"the least minutes between two change checks, {EVERY_MIN}..{EVERY_MAX} (default: {DEFAULT_EVERY});"
+            " every tick first runs a cheap pre-check (spec 103)"
+        ),
+    )
     p.add_argument(
         "--app-key",
         type=Path,
@@ -1466,7 +1488,21 @@ def _parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("launchd", help="run the gate for a dedicated checkout every few minutes (macOS)")
     p.add_argument("slug", metavar="owner/name", help="the GitHub repo; --repo is its gate checkout")
-    p.add_argument("--every", type=int, default=DEFAULT_EVERY, help="minutes between runs (default: 15)")
+    p.add_argument(
+        "--every",
+        type=int,
+        default=DEFAULT_EVERY,
+        help=(
+            f"the least minutes between two change checks, passed to the job's gate, {EVERY_MIN}..{EVERY_MAX}"
+            f" (default: {DEFAULT_EVERY})"
+        ),
+    )
+    p.add_argument(
+        "--check-every",
+        type=int,
+        default=DEFAULT_CHECK_EVERY,
+        help=f"minutes between runs, each a cheap pre-check, 1..--every (default: {DEFAULT_CHECK_EVERY})",
+    )
     p.add_argument("--tool", default=DEFAULT_TOOL, help=f"where uvx gets shipmill (default: {DEFAULT_TOOL})")
     p.add_argument("--claude-arg", action="append", default=[], help="extra flag for the session (repeatable)")
     p.add_argument(
@@ -2138,6 +2174,7 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
             rate_probe(os.environ, shutil.which("gh", path=os.environ.get("PATH", ""))),
         ),
         reads=reads,
+        precheck=gate_precheck(git, args.slug, state_dir(git), args.every, reads),  # spec 103
     )
     if args.json:
         refusals = refused.records(_refused_or_none(root))  # S-052-11
@@ -5526,6 +5563,16 @@ def _tolerance(text: str) -> Fraction:
     return Fraction(text)
 
 
+def _every(text: str) -> Every:
+    """S-103-9: `shipmill gate --every`, whole minutes within 5..1440"""
+    if not re.fullmatch(r"[0-9]+", text):
+        raise argparse.ArgumentTypeError(f"whole minutes, {EVERY_MIN}..{EVERY_MAX}; got {text!r}")
+    try:
+        return Every(int(text))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
 def _case_path(text: str) -> PurePosixPath:
     if not evals.case_path_ok(text):
         raise argparse.ArgumentTypeError(f"a case's path relative to evals/, such as <skill>/<case>; got {text!r}")
@@ -5752,6 +5799,7 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         app_key=key,
         claude_token=token,
         sandbox=args.sandbox,
+        check_minutes=args.check_every,
     )
     if args.print:
         sys.stdout.write(job.document.decode())
@@ -5765,7 +5813,10 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
     if token is not None:  # S-035-9: a token file the gate would refuse fails every tick
         read_token(TokenSource(token, named=True))
     install(job)
-    print(f"installed {job.plist}: every {args.every} min, log {job.log}")
+    print(
+        f"installed {job.plist}: a pre-check every {args.check_every} min, the change check at most every"
+        f" {args.every} min, log {job.log}"
+    )
     print(f"prompt: {agents.prompt}")
     return 0
 
