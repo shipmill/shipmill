@@ -57,8 +57,9 @@ A ref is the claim because it is the only fact on GitHub that is written without
 and without touching the issue: creating or moving a ref outside `refs/heads/` and `refs/tags/`
 notifies no watcher, shows in no issue timeline, starts no workflow (`on: push` filters on
 branches and tags), and leaves the issue's `updatedAt` where it was, so spec 061's idle reading
-is unchanged. The claim commit is written with `POST repos/<repo>/git/commits` on the empty
-tree; `claims.py` calls no issue, comment, label, or pull request endpoint. Only a writer with push access can write one, so a claim is a trusted author's by
+is unchanged. The claim commit is written with `POST repos/<repo>/git/commits` naming the empty
+tree, `4b825dc642cb6eb9a060e54bf8d69288fbee4904`, directly (`POST git/trees` refuses an empty
+tree); `claims.py` calls no issue, comment, label, or pull request endpoint. Only a writer with push access can write one, so a claim is a trusted author's by
 construction (D-16). A clone's default refspec fetches `refs/heads/*` alone, so the refs never
 reach a checkout.
 
@@ -69,25 +70,45 @@ reach a checkout.
   commit with no parent. GitHub refuses a ref that exists (422), so of two writers on the same
   tick exactly one takes it
 - **Renew, take over a lapsed claim, or release:** write a new claim commit whose parent is the
-  claim commit read, and move the ref to it without force (`PATCH repos/<repo>/git/refs/...`,
-  `force: false`). GitHub refuses a move that isn't a fast-forward (422), so a writer that read
-  a claim another writer has since replaced loses
+  claim commit read, and move the ref to it with GraphQL's `updateRefs` mutation, its
+  `beforeOid` the tip read and its `afterOid` the new commit. `updateRefs` takes the
+  repository's GraphQL node id, so the first move reads it with one GraphQL `repository { id }`
+  query, once per client. GitHub refuses a move whose `beforeOid` isn't the ref's tip, so a
+  writer that read a claim another writer has since replaced loses
 - A writer may renew or release only a claim whose holder is its own; it may take over only a
   lapsed one. A **release** writes `until` as the time of the write, so the claim lapses at once
   and no ref is deleted (a delete can't be made conditional)
-- A 422 on a create or a move reads as **taken**, never as an error. Any other failure fails the
-  command or the tick as a failed read does (S-008-11)
+- **Taken:** a 422 on the create reads as **taken**, never as an error. A refused `updateRefs`
+  carries no type GitHub documents (its error is an untyped "Something went wrong"), so a
+  failed move reads the ref back over REST (`GET repos/<repo>/git/ref/shipmill/claims/<N>`): a
+  tip that is neither the `beforeOid` nor the `afterOid` reads as **taken** and writes nothing
+  more; a tip that is the `afterOid` is the move landed despite the error, a success. Any other
+  failure (the tip still the `beforeOid`, the ref missing, the read-back failing, or a failed
+  commit or create write) fails the command or the tick as a failed read does (S-008-11),
+  naming the ref
 
-**The read** is one GraphQL query (`src/shipmill/github.py`): `refs(refPrefix:
-"refs/shipmill/claims/", first: 100)` with each target commit's `oid` and `message`, paged past
-100. A message that isn't the three lines above is no claim (it holds nothing) and is named in
-`shipmill claim --list`'s output as `unreadable`.
+**The read** (`src/shipmill/github.py`) lists the refs with REST `GET
+repos/<repo>/git/matching-refs/shipmill/claims/`, paged, which gives each ref's tip `sha`
+alone, then reads their messages with one GraphQL query per 100 claims, an aliased
+`object(oid:)` with `... on Commit { message }` for each. A message that isn't the three lines
+above is no claim (it holds nothing) and is named in `shipmill claim --list`'s output as
+`unreadable`.
 
-**Probed before the build.** That GitHub's REST API creates and fast-forwards a ref under
-`refs/shipmill/` as the App, refuses a non-fast-forward move with 422, and that GraphQL's
-`refs` lists that prefix, is read from GitHub's documentation, not yet seen on a repo. The first
-build issue runs these four calls on a scratch repo as the App and records the result on its
-pull request; a refusal stops the build and goes back to the spec as a decision.
+**Probed before the build.** Two probes as the App, decided on shipmill/shipmill#1701, settle
+the calls; the build may start. Both ran on shipmill/shipmill itself, the only repo the App is
+installed on, under throwaway refs `refs/shipmill/probe/...` deleted afterwards:
+
+- The first found that `PATCH repos/<repo>/git/refs/...` with `force: false` moved a ref under
+  `refs/shipmill/` to a sibling commit, not a fast-forward, with no 422; that GraphQL's
+  `refs(refPrefix: "refs/shipmill/")` and `ref(qualifiedName:)` return nothing for that prefix,
+  while REST `git/matching-refs/shipmill/...` lists the refs (their `sha` only); that
+  `POST git/trees` refuses an empty tree, so a claim commit names the empty tree directly; and
+  that a second `POST git/refs` of an existing ref gets 422 `Reference already exists`
+- The second found that `POST git/refs` creates a ref at a parentless commit A (201); that
+  `updateRefs` with `beforeOid` A moves it to B, a child of A, and REST reads tip B; that
+  `updateRefs` with a stale `beforeOid` A (tip B) to C, a sibling of B, is refused, twice, and
+  the tip stays B, its error untyped (no 422, no error `type`); and that one GraphQL query of
+  aliased `object(oid:)` fields reads the commits' messages
 
 ### The lease
 
@@ -145,8 +166,8 @@ A new command (`src/shipmill/cli.py`):
   unreadable one, oldest `until` first; `--json` prints them as a list of objects
 - `--repo owner/name` as the other commands take it; it writes as the App where `[agents]
   app_id` is set, else as `[agents] identity` says, as `shipmill gh` does (D-14, D-54), and
-  exits 2 on a malformed `N` or `--minutes`, a failed read, or a write refused with anything but
-  422
+  exits 2 on a malformed `N` or `--minutes`, a failed read, or a failed write that doesn't read
+  as taken
 
 ### The skills claim before they work
 
@@ -164,8 +185,8 @@ A new command (`src/shipmill/cli.py`):
 
 ## Acceptance criteria
 
-- S-102-1: `claims.py` takes a free number by creating `refs/shipmill/claims/<N>` at a parentless claim commit whose message is the three lines `shipmill claim #<N>`, `holder: <holder>`, `until: <YYYY-MM-DDTHH:MMZ>`, and renews, takes over, or releases by moving the ref without force to a claim commit whose parent is the one read
-- S-102-2: a 422 on the create or the move reads as taken and writes nothing more; any other failed write raises naming the ref
+- S-102-1: `claims.py` takes a free number by creating `refs/shipmill/claims/<N>` at a parentless claim commit whose message is the three lines `shipmill claim #<N>`, `holder: <holder>`, `until: <YYYY-MM-DDTHH:MMZ>`, and renews, takes over, or releases by moving the ref with GraphQL `updateRefs`, `beforeOid` the tip read, to a claim commit on the empty tree whose parent is the one read
+- S-102-2: a 422 on the create reads as taken and writes nothing more; a failed `updateRefs` reads the ref back over REST and reads as taken, writing nothing more, when its tip is neither the `beforeOid` nor the `afterOid`, and as a success when its tip is the `afterOid`; any other failed write (the tip still the `beforeOid`, the ref missing, the read-back failing, a failed commit or create) raises naming the ref
 - S-102-3: of two gates that walk the same tick with the same free issue `#N`, both reading no claim, exactly one starts a session: the second's create of `refs/shipmill/claims/<N>` gets 422, its item is cut to nothing, and it decides QUIET `#<N> claimed by another holder meanwhile; the next tick walks again` with no `cursor.json` or `handed.json` written
 - S-102-4: a walk that reads a live claim on `#N` held by a holder other than its running sessions treats `#N` as taken: the item is cut to its other subjects, an item with no other subject is no item, and with no other item the tick reads UNCHANGED `every item was taken; the first, <kind> #<N>, is claimed by <holder> until <time>`
 - S-102-5: a claim written by `shipmill claim <N>` (a hand-started session) keeps the gate from handing `#N` while it is live, as S-102-4 says
@@ -173,13 +194,13 @@ A new command (`src/shipmill/cli.py`):
 - S-102-7: `cursor.json` records `claims_until`, the earliest `until` of the claims a walk read as taken; a tick at or after it counts as a change and walks, and a tick before it with nothing else new stays QUIET
 - S-102-8: a LAUNCH claims each subject of its cut item with holder `gate <session id>` and `until` now plus `claim_minutes` before it starts the session, and the session's env carries `SHIPMILL_CLAIM_HOLDER` with that holder; a dry run writes no claim
 - S-102-9: a tick that finds its session still working renews each of its live claims less than half of `claim_minutes` from its `until`, and none further out; the tick that records the session's end releases its claims by a move whose `until` is the time of the write
-- S-102-10: a walk that meets no item with subjects runs no claims query, and the claims read is one GraphQL query per 100 claims
+- S-102-10: a walk that meets no item with subjects runs no claims query, and the claims read is REST `git/matching-refs/shipmill/claims/`, paged, plus one GraphQL `object(oid:)` query per 100 claims for their messages
 - S-102-11: `shipmill claim <N>` exits 0 and prints `claimed #<N> until <time> as <holder>` on a free or lapsed number; exits 1 printing `#<N> claimed by <holder> until <time>` with no write on another holder's live claim; and with `--holder` or `SHIPMILL_CLAIM_HOLDER` naming the live claim's own holder renews it, exit 0
 - S-102-12: `shipmill claim <N> --release --holder <id>` releases that holder's claim (exit 0), exits 1 on another holder's live claim, and exits 0 printing `#<N> not claimed` when there is none
 - S-102-13: `shipmill claim --list` prints the live claims as `#<N> <holder> until <time>`, oldest `until` first, leaves lapsed ones out, names a claim commit whose message isn't the three lines as `unreadable`, and `--json` prints the same as a list
 - S-102-14: `shipmill claim` exits 2 on a malformed number, a `--minutes` outside 15 to 1440, or `--release` without a holder, before any write
 - S-102-15: `[agents] claim_minutes` defaults to 60 and the config refuses a value that isn't an integer from 15 to 1440; `shipmill doctor` warns when it isn't more than the launchd job's interval
-- S-102-16: a claim's create, renewal, take-over, and release call only `git/commits` and `git/refs` endpoints and no issue, comment, label, or pull request endpoint, and a subject whose only writes since its hand are its claim's still reads idle under S-061-4
+- S-102-16: a claim's create, renewal, take-over, and release call only the `git/commits` and `git/refs` endpoints, GraphQL's `updateRefs` mutation, the one GraphQL `repository { id }` read per client that `updateRefs` needs, and the REST read-back of the ref after a failed `updateRefs`, and no issue, comment, label, or pull request endpoint, and a subject whose only writes since its hand are its claim's still reads idle under S-061-4
 - S-102-17: `skills/github-issue-resolve/SKILL.md`, `skills/github-issue-triage/SKILL.md`, `skills/github-issue-triage/references/implementer-brief.md`, `skills/shipmill-setup/SKILL.md`, and `docs/install.md` say what "The skills claim before they work" says
 
 ## Out of scope
