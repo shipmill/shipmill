@@ -182,6 +182,11 @@ direction, in its order, with kind "goal-report": goal, goal_kind (its kind, or 
 no measure), met_weeks, stalled, weeks_unserved, and ended (its state: met, dropped, or null).
 A report that can't be read exits 2 as above, never a line reading no data; the text output
 prints none of these lines.
+With --no-goal-triggers beside --plans (#1866), no goal's PLAN_DUE or PLAN_WAITS row is read,
+so spec 027's report never is, nor the room under --wip, and no goal-report line prints; each
+plan issue's row, the opportunity rows, and the project rows read as without it. With --goals
+too it prints the goal proposals' GOAL_PROPOSED rows alone, as a goal's own state reads its
+triggers; watch_state.py's --open-items and its --item read of a number pass it.
 A goal the direction records as met or dropped (its `state`, spec 106) reads no trigger, not
 even a request's. A goal whose `kind` is measure (spec 105, a standing measure) is planned only on request:
 it reads `requested in #N` alone, never a no-work or stalled PLAN_DUE or PLAN_WAITS. A goal
@@ -2356,6 +2361,7 @@ def fetch_plans(
     opportunities: dict[int, set[str]] | None = None,
     report: ReportReader | None = None,
     readings: list[tuple[Goal, GoalReport]] | None = None,
+    triggers: bool = True,
 ) -> list[PlanRow]:
     """The plan rows: two queries more than fetch, the open pull requests with the specs at the
     default branch's head, and the plan issues; then a plan's older comments when it has more
@@ -2363,7 +2369,9 @@ def fetch_plans(
     the tags once (spec 098); triage_state.py only when a goal waits on --wip, and spec 027's
     report only when a goal reaches the `stalled` and `no-work` triggers (#1764) or readings is
     given. Given readings (spec 110), it gains each goal of the direction, in its order, with
-    what that same report, read once, says of it"""
+    what that same report, read once, says of it. Without triggers (--no-goal-triggers,
+    #1866), no goal's row is read, so neither the report nor the room is, and every plan
+    issue's row is as with them"""
     owner, name = split_repo(repo)
     if holds is None:
         holds = gh_holds(repo, run, now or dt.datetime.now(UTC), stable)
@@ -2373,7 +2381,9 @@ def fetch_plans(
         return []
     if readings is not None and report is None:
         fail("the goal-report lines read spec 027's report, and none was given")
-    report = once(report) if report is not None else None
+    if readings is not None and not triggers:
+        fail("the goal-report lines read spec 027's report, which --no-goal-triggers never reads")
+    report = once(report) if report is not None and triggers else None
     pulls, first = paged(run, PULLS, base, "pullRequests")
     plan_issues, _ = paged(run, PLAN_ISSUES, {**base, "label": PLAN_LABEL}, "issues")
     for issue in plan_issues:
@@ -2391,21 +2401,25 @@ def fetch_plans(
         holds=holds,
         now=now,
     )
-    by_goal = plan_rows(
-        direction,
-        maintainers=maintainers,
-        open_issues=intake.open_issues,
-        opportunities=intake.opportunity_issues,
-        plan_issues=plan_issues,
-        pulls=pulls,
-        specs=spec_texts(first.get("specs")),
-        marker=marker,
-        bot_login=bot_login,
-        wip=wip,
-        room=room,
-        checked=checked,
-        into=into,
-        report=report,
+    by_goal = (
+        plan_rows(
+            direction,
+            maintainers=maintainers,
+            open_issues=intake.open_issues,
+            opportunities=intake.opportunity_issues,
+            plan_issues=plan_issues,
+            pulls=pulls,
+            specs=spec_texts(first.get("specs")),
+            marker=marker,
+            bot_login=bot_login,
+            wip=wip,
+            room=room,
+            checked=checked,
+            into=into,
+            report=report,
+        )
+        if triggers
+        else []
     )
     if readings is not None and report is not None:  # S-110-1: the report the triggers read
         reports = report()
@@ -3524,6 +3538,28 @@ def reviewed(repo: str, bot_login: str | None, run: Runner) -> set[tuple[str, st
     return found
 
 
+def goal_state_rows(
+    repo: str,
+    direction: list[Goal],
+    planned: list[PlanRow],
+    heads: list[ProjectRow],
+    open_issues: list[dict[str, Any]],
+    bot_login: str | None,
+    checked: set[str],
+    run: Runner,
+    triggers: bool = True,
+) -> list[GoalRow]:
+    """--goals' rows: goal_rows on the release tags and the goal reviews, read for them. A goal's
+    own state reads its triggers' rows, so without triggers (--no-goal-triggers, #1866) the
+    goal proposals' rows alone, with no read"""
+    if not triggers:
+        return goal_rows([], planned, heads, open_issues, bot_login, set(), set())
+    releases = sorted({g.by for g in direction if g.kind == "goal" and g.by is not None and g.past is None})
+    tagged = release_tagged(repo, releases, run)
+    reviews = reviewed(repo, bot_login, run)
+    return goal_rows(direction, planned, heads, open_issues, bot_login, tagged, reviews, frozenset(checked))
+
+
 def goal_rows(
     goals: list[Goal],
     plans: list[PlanRow],
@@ -3965,6 +4001,12 @@ def main() -> int:
         "--goals", action="store_true", help="also report each goal's state, and the goal proposals (spec 106)"
     )
     parser.add_argument(
+        "--no-goal-triggers",
+        action="store_true",
+        help="with --plans: no PLAN_DUE or PLAN_WAITS row per goal, so spec 027's report (retro.py gather --goals) "
+        "is never read; with --goals, the goal proposals' rows alone (#1866)",
+    )
+    parser.add_argument(
         "--bot-login", help="the login shipmill's sessions write as (<slug>[bot]); its triage comments count (D-16)"
     )
     parser.add_argument(
@@ -3987,6 +4029,8 @@ def main() -> int:
     args = parser.parse_args()
     if not args.plans and args.wip is not None:
         parser.error("--wip goes with --plans")
+    if not args.plans and args.no_goal_triggers:
+        parser.error("--no-goal-triggers goes with --plans")
     if not (args.plans or args.projects or args.goals) and args.role:
         parser.error("--role goes with --plans, --projects, or --goals")
     if args.wip is not None and args.wip < 1:
@@ -4024,6 +4068,7 @@ def main() -> int:
     checked: set[str] = set()  # spec 106: goals whose finished plan's check holds
     readings: list[tuple[Goal, GoalReport]] = []  # spec 110: each goal's reading in spec 027's report
     read_direction = uvx_direction(args.tool)  # read at most once a run, and only when asked for
+    triggers = not args.no_goal_triggers  # #1866: without them, spec 027's report is never read
     if args.plans or args.goals:  # the goals are read once; --goals reads the plans to place each goal
         direction = uvx_goals(args.tool, direction=read_direction)()
         # spec 106: an accepted opportunity names its goal, and its goal's plan takes it
@@ -4047,10 +4092,11 @@ def main() -> int:
             bot_login=args.bot_login,
             wip=args.wip,
             room=triage_room(args.repo, args.bot_login),
-            report=retro_report(args.repo, args.bot_login, Path.cwd().resolve()),
-            readings=readings if args.plans and args.goals else None,  # spec 110: the goal-report lines
+            report=retro_report(args.repo, args.bot_login, Path.cwd().resolve()) if triggers else None,
+            readings=readings if args.plans and args.goals and triggers else None,  # spec 110: the goal-report lines
             maintainers=maintainers,
             holds=gh_holds(args.repo, gh_graphql_unreadable, dt.datetime.now(UTC), stable),
+            triggers=triggers,
         )
     heads: list[ProjectRow] = []
     projects = None
@@ -4074,11 +4120,8 @@ def main() -> int:
         heads = start_due({args.repo: heads, **others}, args.repo, projects, product_plans)  # S-106-14
     goal_states: list[GoalRow] = []
     if args.goals:  # spec 106: a row per goal of kind goal, and per goal proposal
-        releases = sorted({g.by for g in direction if g.kind == "goal" and g.by is not None and g.past is None})
-        tagged = release_tagged(args.repo, releases, gh_graphql)
-        reviews = reviewed(args.repo, args.bot_login, gh_graphql)
-        goal_states = goal_rows(
-            direction, planned, heads, intake.open_issues, args.bot_login, tagged, reviews, frozenset(checked)
+        goal_states = goal_state_rows(
+            args.repo, direction, planned, heads, intake.open_issues, args.bot_login, checked, gh_graphql, triggers
         )
     if DIRECTION_FILE.is_file():  # spec 111: without the direction nothing more is read (S-111-11)
         found = direction_recheck(found, intake, DirectionIds(read_direction), args.bot_login)
