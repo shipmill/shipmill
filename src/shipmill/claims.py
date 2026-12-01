@@ -21,10 +21,10 @@ from shipmill.github import RefNotMoved, RefTip
 
 PREFIX = "refs/shipmill/claims/"
 _HOLDER = re.compile(r"^\S(?:[^\x00-\x1f\x7f]*\S)?$")  # one line, no edge whitespace
-_UNTIL = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$")
+_UNTIL = re.compile(r"\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z\Z", re.ASCII)  # ASCII digits only
 _UNTIL_FORMAT = "%Y-%m-%dT%H:%MZ"
 _SHA = re.compile(r"^[0-9a-f]{40}$")
-_MESSAGE = re.compile(r"\Ashipmill claim #([1-9]\d*)\nholder: (.+)\nuntil: (\S+)\n?\Z")
+_MESSAGE = re.compile(r"\Ashipmill claim #([1-9]\d*)\nholder: (.+)\nuntil: (\S+)\n?\Z", re.ASCII)
 
 
 @dataclass(frozen=True)

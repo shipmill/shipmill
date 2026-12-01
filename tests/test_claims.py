@@ -164,6 +164,8 @@ def test_the_read_names_each_claim_and_a_message_that_isnt_one_as_unreadable() -
         "shipmill claim #12\nholder:  gate 1\nuntil: 2026-12-01T10:00Z",
         "shipmill claim #12\nholder: gate 1\nuntil: 2026-12-01T10:00Z\nmore",
         "shipmill claim #12\nuntil: 2026-12-01T10:00Z\nholder: gate 1",
+        "shipmill claim #12\nholder: gate 1\nuntil: ٢026-12-01T10:00Z",  # an Arabic-Indic digit
+        "shipmill claim #1٢\nholder: gate 1\nuntil: 2026-12-01T10:00Z",
     ],
 )
 def test_a_message_that_isnt_the_three_lines_is_no_claim(message: str) -> None:
