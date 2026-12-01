@@ -6,8 +6,10 @@ The item picks the reader: an open needs-decision question (triage_state.py and 
 grammar, D-93), a plan (`goal-plan`, intake_state.py's plan answer, specs 096 and 098), a
 project head (`project`, its stop, spec 106), or an accepted opportunity (`opportunity` and
 `planned`, its goal, spec 106). The comment is always the relay header, a blank line, the bare
-answer line, and an optional `Note:` line: the one form every reader reads alike. Before any
-write, the comment is read back by the reader that will count it, so a drift fails here."""
+answer line, and an optional `Note:` line: the one form every reader reads alike. A question's
+answer may add the grammar's `Basis:` line between the answer and `Note:` (#1920), which only
+retro.py's `parse_relay` reads. Before any write, the comment is read back by the reader that
+will count it, so a drift fails here."""
 
 import datetime as dt
 import functools
@@ -44,6 +46,15 @@ class Kind(StrEnum):
     PLAN = "goal-plan"
     PROJECT = "project"
     OPPORTUNITY = "opportunity"
+
+
+class Basis(StrEnum):
+    """What the relay grammar's `Basis:` line records (D-93): the user answered this item, a
+    round of several, or by a standing approval"""
+
+    ITEM = "item"
+    ROUND = "round"
+    STANDING = "standing"
 
 
 # The labels an item of each kind carries
@@ -140,8 +151,13 @@ class Request:
     reason: str | None = None
     goal: str | None = None
     note: str | None = None
+    basis: Basis | None = None  # a question's answer only, independent of option or --own
     relayed_by: str = AGENT
     dry_run: bool = False
+
+    def __post_init__(self) -> None:
+        if self.basis is not None and not isinstance(self.basis, Basis):
+            raise ReleaseError(f"basis {self.basis!r} is not one of {', '.join(Basis)}")
 
     def flags(self) -> dict[str, str]:
         """The answer's flags that were given, by name"""
@@ -366,6 +382,9 @@ def compose(
             raise ReleaseError(f"`{verb}` doesn't answer a {kind}; its answers are {', '.join(VERBS[kind])}")
         if "own" in given:
             raise ReleaseError("--own answers a needs-decision question, with `decision answer`")
+        if request.basis is not None:
+            # intake_state.py's readers take the line after the header and read no `Basis:` line
+            raise ReleaseError("--basis answers a needs-decision question, with `decision answer`")
         _refuse_flags(kind, verb, given)
         if kind is Kind.PLAN:
             line = plan_line(item, verb, request)
@@ -374,6 +393,8 @@ def compose(
         else:
             line = opportunity_line(item, request, open_goals)
     body = f"Decision by `@{request.by}`, relayed by {_line('relayed-by', request.relayed_by)}\n\n{line}"
+    if request.basis is not None:
+        body += f"\n\nBasis: {request.basis.value}"  # the grammar's order: after the answer, before Note:
     if request.note is not None:
         body += f"\n\nNote: {_line('note', request.note)}"
     # the label comes off only after an open question, as shipmill gh's label rule allows (#1312)
@@ -397,6 +418,11 @@ def read_back(
         refused = ts.relay_refused_to(comments, asked, relay[0])
         if refused is not None:
             raise ReleaseError(f"the relay would read `relay not counted: {refused}` (D-93); nothing was written")
+        basis = ts.retro_module().parse_relay(posted.body).basis
+        if basis != (None if request.basis is None else request.basis.value):
+            raise ReleaseError(
+                f"#{item.number}'s relay reads `Basis: {basis}`, not the one composed (D-93); nothing was written"
+            )
     if composed.kind is Kind.QUESTION:
         return
     intake = _intake()
