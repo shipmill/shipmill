@@ -234,4 +234,11 @@ repo, a waiter the search finds being outside it. `queue` carries no `warnings` 
 
 ## Issues
 
+- shipmill/shipmill#1982: S-104-7, S-104-11
+- shipmill/shipmill#1983: S-104-8, S-104-9
+- shipmill/shipmill#1984: S-104-1, S-104-2
+- shipmill/shipmill#1985: S-104-3
+- shipmill/shipmill#1986: S-104-4, S-104-5, S-104-6
+- shipmill/shipmill#1987: S-104-10, S-104-12
+
 ## Verification

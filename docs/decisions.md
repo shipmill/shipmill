@@ -1026,3 +1026,11 @@ entry that supersedes it, never by editing an old one.
 - Why: Kept forever, the logs grew to about 1.4 GB on one Mac by 2026-12-01; what a person asks of an old session (when it ended, how, at what cost) is in the journal, and `claude --resume` reads Claude Code's own transcript, not this log. The maintainer accepted a retention limit for the logs on 2026-12-01
 - Applies to: src/shipmill/gate.py, src/shipmill/history.py, sessions/<uuid>.log, docs/specs/005-headless-mode.md
 - Enforced by: history.py's prune_logs, tests/test_history.py test_s113_5_*
+
+## D-123: A request handed to product intake is spared parked_days like an opportunity
+
+- Decided: 2026-12-01, in shipmill/shipmill#1970
+- Rule: Refines D-111, which stands otherwise: under [agents] parked_days, triage_state.py keeps reading TRIAGED, never PARKED_DUE, a user's request that triage handed to product intake, read as an issue whose newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the bot has the verdict opportunity, as it does a goal plan and an opportunity, whatever its age. It costs no extra GitHub read, and a triage comment by anyone else spares nothing (D-16)
+- Why: Such a request waits on the maintainer's accept or decline of the opportunity that groups it, as the opportunity itself does (S-092-12's reason); parked, the gate would start a session told to plan, postpone, or close work that waits on the maintainer, and queue and status --item would lose its link to the opportunity (S-094-6). Zone rule-departure, decided by `@romamo`'s answer on #1970 (option 1, Spare it, relayed 2026-12-01)
+- Applies to: skills/github-issue-triage/scripts/triage_state.py, skills/github-ship-watch/scripts/watch_state.py, docs/specs/092-parked-work-wakes.md, [agents] parked_days
+- Enforced by: review, until #1970's tests (tests/test_parked_due.py, test_s092_12_*)
