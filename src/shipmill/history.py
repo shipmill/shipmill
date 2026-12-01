@@ -22,20 +22,38 @@ RETENTION = dt.timedelta(days=30)  # how long the journals keep a record and a s
 TICK_REQUIRED = ("at", "ended", "action", "reason")
 SESSION_KEYS = ("session", "item", "launched", "ended", "seconds", "subtype", "cost_usd")
 NUMBER = re.compile(r"#([1-9]\d*)")
+ONLY_NUMBERS = re.compile(r"#[1-9]\d*(?: #[1-9]\d*)*")  # a detail that is only `#N` tokens, as PRS_OPEN's (#1972)
 SINCE_SPAN = re.compile(r"([1-9]\d*)([hd])")
 
 
 def noted(work: Iterable[Finding]) -> list[dict[str, object]]:
     """A tick's findings as the journal keeps them: each row's kind (its state, and for an
-    ISSUES row its triage state) and the numbers it names: its subject's, and an ISSUES row's
-    detail's, whose triage states list numbers (`NEW #12 #14`). Never the detail's text, which
-    anyone who edits an issue controls"""
+    ISSUES row its triage state) and the numbers it names: its subject's, an ISSUES row's
+    detail's, whose triage states list numbers (`NEW #12 #14`), and another row's detail's when
+    it is only `#N` tokens, as PRS_OPEN's is (#1972). Never the detail's text, which anyone who
+    edits an issue controls"""
     return [{"kind": f.kind, "numbers": numbers(f)} for f in work]
 
 
 def numbers(row: Finding) -> list[int]:
-    named = f"{row.subject} {row.detail}" if row.state == ISSUES else row.subject
+    listed = row.state == ISSUES or ONLY_NUMBERS.fullmatch(row.detail) is not None
+    named = f"{row.subject} {row.detail}" if listed else row.subject
     return [int(n) for n in NUMBER.findall(named)]
+
+
+def launched_numbers(record: Mapping[str, object]) -> list[int]:
+    """The numbers a tick's journalled findings name, each once in their order; none for a line
+    without findings. A findings field of another shape fails, so a line is never guessed"""
+    findings = record.get("findings", [])
+    if not isinstance(findings, list):
+        raise ValueError("findings must be a list")
+    found: list[int] = []
+    for f in findings:
+        listed = f.get("numbers") if isinstance(f, dict) else None
+        if not isinstance(listed, list) or not all(isinstance(n, int) and not isinstance(n, bool) for n in listed):
+            raise ValueError("each finding must hold a list of whole numbers")
+        found.extend(n for n in listed if n not in found)
+    return found
 
 
 def append(path: Path, record: Mapping[str, object]) -> None:
@@ -86,6 +104,7 @@ class TickLine:
     session: str | None
     item: str | None
     record: Mapping[str, object]
+    numbers: tuple[int, ...] = ()  # what its findings name, each once (#1972)
 
 
 def load_ticks(path: Path) -> list[TickLine]:
@@ -105,7 +124,14 @@ def load_ticks(path: Path) -> list[TickLine]:
             if not isinstance(action, str) or not isinstance(reason, str):
                 raise ValueError("action and reason must be strings")
             line = TickLine(
-                moment(data["at"], "at"), moment(data["ended"], "ended"), action, reason, session, item, data
+                moment(data["at"], "at"),
+                moment(data["ended"], "ended"),
+                action,
+                reason,
+                session,
+                item,
+                data,
+                tuple(launched_numbers(data)),
             )
         except ValueError as exc:
             raise _malformed(path, number, str(exc)) from None
@@ -314,11 +340,14 @@ class Entry:
         return dict(self.tick.record) | {"session_end": None if self.end is None else self.end.record()}
 
     def line(self) -> str:
-        """`09:15-09:16 QUIET no change since ...`; a LAUNCH names its item, its session, and its end"""
+        """`09:15-09:16 QUIET no change since ...`; a LAUNCH names its item and the numbers its
+        findings name (#1972), its session, and its end"""
         span = f"{local(self.tick.at)}-{local(self.tick.ended)}"
         if self.tick.session is None:
             return f"{span} {self.tick.action} {self.tick.reason}"
-        item = self.tick.item or "an item"
+        named = self.tick.item or "an item"
+        shown = {int(n) for n in NUMBER.findall(named)}  # a `#N` subject, as LAND_DUE's, is named once
+        item = " ".join([named, *(f"#{n}" for n in self.tick.numbers if n not in shown)])
         end = "still running or not read yet" if self.end is None else self.end.line()
         return f"{span} {self.tick.action} {item}: session {self.tick.session}, {end}"
 
