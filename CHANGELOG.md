@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.202.0] - 2026-12-01
+
+### Added
+
+- Decision D-117 records that `[agents] idle_days` and `parked_days` apply their defaults, 3 and 7, to a config that sets neither key, an exception to D-63 the maintainer chose on #1663, so parked work wakes in every connected repo on the upgrade alone (#1656)
+- Gate: an idle hand records the item its subject's newest waits-on marker by the bot names as `waits` in `handed.json`, and the change check reads those items (one GraphQL query per 100, none when no idle hand has `waits`), so an idle subject is handed again on the first tick after what it waits on changes, in any repo; `[agents]` reads `idle_days` (default 3) and `parked_days` (default 7), each 0 to 90, which later builds of spec 092 act on (#1656)
+
 ## [0.201.0] - 2026-12-01
 
 ### Fixed
@@ -3492,7 +3499,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.201.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.202.0...HEAD
+[0.202.0]: https://github.com/shipmill/shipmill/compare/v0.201.0...v0.202.0
 [0.201.0]: https://github.com/shipmill/shipmill/compare/v0.200.2...v0.201.0
 [0.200.2]: https://github.com/shipmill/shipmill/compare/v0.200.1...v0.200.2
 [0.200.1]: https://github.com/shipmill/shipmill/compare/v0.200.0...v0.200.1
