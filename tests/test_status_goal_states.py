@@ -17,6 +17,7 @@ from .test_status_item import NONE, Fake
 from .test_status_picture import REPO, VERSION_JSON, facts, host, repo_with_release
 from .test_status_plan_waits import BOT, INTAKE_STATE, intake_lines, load
 from .test_watch_goal_states import first, head, spec106_lines
+from .test_watch_goal_states import plan as planned
 from .test_watch_plans import WATCH_STATE
 
 
@@ -126,6 +127,28 @@ def test_s106_25_a_plan_names_its_answer_date_overdue_past_it(ws: ModuleType, is
     assert conditions(found, 62)[0][:2] == (
         "triaged as plan: replaced by #63, waits on product intake to close it",
         Who.AGENT,
+    )
+
+
+def test_1925_a_plan_sent_back_waits_on_product_intake_to_revise_it(ws: ModuleType, ist: ModuleType) -> None:
+    """#1925: a plan whose newest answer is an edit newer than its revision (intake reads it
+    PLAN_ANSWERED, noted edit) is product intake's to revise, not the maintainer's to answer"""
+    plan = [Issue(64, "TRIAGED", verdict="plan")]
+    sent_back = intake_lines(planned(ist, 64, "PLAN_ANSWERED", "edit"))
+    found = facts(*status_rows(ws, sent_back), issues=plan)
+    assert conditions(found, 64) == [
+        (
+            "triaged as plan and sent back with an edit: waits on product intake to revise it",
+            Who.AGENT,
+            "a product intake pass revises the plan, then the plan waits on your answer again",
+        )
+    ]
+    # once intake posts the revision, newer than the answer, the plan is open: the maintainer's again
+    revised = intake_lines(planned(ist, 64, "PLAN_OPEN", "waits on your answer; answer by 2026-12-08", "2026-12-08"))
+    found = facts(*status_rows(ws, revised), issues=plan)
+    assert conditions(found, 64)[0][:2] == (
+        "triaged as plan: waits on the maintainer's answer to the plan, answer by 2026-12-08",
+        Who.MAINTAINER,
     )
 
 
