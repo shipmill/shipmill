@@ -319,8 +319,8 @@ Intake (github-issue-triage's triage_state.py):
                   reads a held plan's condition from it. The full report lists no held
                   plan (spec 098's Out of scope), so this row is in no other read
   GOAL_STATE,     in an --item read only (S-106-25), from the same run: each goal's
-  PLAN_STATE,     state and holder (GOAL_STATE), each trusted open plan's answer date or the
-  PROJECT_STATE   plan replacing it (PLAN_STATE), and each project head's state, its check
+  PLAN_STATE,     state and holder (GOAL_STATE), each trusted open plan's answer date, the
+  PROJECT_STATE   plan replacing it, or its send-back (PLAN_STATE), and each project head's state, its check
                   issue, why a held one is held, the product's active count under [agents]
                   projects, and its overdue plans (PROJECT_STATE), as ids, numbers, states,
                   and dates; `shipmill status --item` reads them. --item takes a goal id
@@ -4596,8 +4596,9 @@ def item_states(text: str, repo: str, bot_login: str | None = None, trusted_only
       GOAL_STATE     `G-<n> <STATE> holder=<h>[ by=<horizon>][ on=#P]` per goal of kind goal, on
                      the plan or project its note names; `#N GOAL_PROPOSED holder=maintainer` per
                      goal proposal
-      PLAN_STATE     `#N PLAN_OPEN answer_by=<date>`, `#N PLAN_OVERDUE answer_by=<date>`, and
-                     `#N PLAN_REPLACED replaced_by=#M`, per plan trusted as PLAN_OPEN's
+      PLAN_STATE     `#N PLAN_OPEN answer_by=<date>`, `#N PLAN_OVERDUE answer_by=<date>`,
+                     `#N PLAN_REPLACED replaced_by=#M`, and `#N PLAN_ANSWERED answer=edit` (a plan
+                     sent back with an edit, #1925), per plan trusted as PLAN_OPEN's
       PROJECT_STATE  `#N <STATE> holder=<h>[ check=#C][ held=label|check][ checked]` per head
                      (` checked` marks a closing head whose check issue is closed), then
                      `active K of N` under [agents] projects and `overdue <owner/repo>#P` per
@@ -4646,6 +4647,8 @@ def item_states(text: str, repo: str, bot_login: str | None = None, trusted_only
             overdue += [f"{repo}#{row['number']}"] if row["state"] == PLAN_OVERDUE else []
         elif row["state"] == "PLAN_REPLACED":
             plans.append(f"#{row['number']} PLAN_REPLACED replaced_by=#{replaced_by(line, row)}")
+        elif row["state"] == "PLAN_ANSWERED" and note == "edit":  # #1925: sent back, intake's to revise
+            plans.append(f"#{row['number']} PLAN_ANSWERED answer=edit")
     first = intake_first(text) if text else {}
     projects = first.get("projects")
     if projects is not None:
