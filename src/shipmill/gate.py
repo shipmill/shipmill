@@ -3592,15 +3592,16 @@ def gate_side(
     queued: Callable[[dt.datetime], bool],
 ) -> bool:
     """S-103-5: a change due on the gate's side, wanted without a pre-check move: no cursor.json,
-    a hand past retry_hours not yet idle, a dead last session whose hand is still held, a sweep
-    due, or a pull request queued for an open land window (spec 056). The config is read only
-    once cursor.json is found"""
+    a hand past retry_hours not yet idle, an idle hand due after idle_days (S-092-5; one whose
+    waits names an item waits on that item, whose close the pre-check sees, so none is read
+    here), a dead last session whose hand is still held, a sweep due, or a pull request queued
+    for an open land window (spec 056). The config is read only once cursor.json is found"""
     cursor = Cursor.load(state / CURSOR)
     if cursor is None:
         return True
     agents = settings()
     handed = Handed.load(state / HANDED)
-    if handed.expired(now, dt.timedelta(hours=agents.retry_hours)):
+    if handed.expired(now, dt.timedelta(hours=agents.retry_hours)) or handed.due(now, agents.idle_days, {}):
         return True
     dead = ended_dead(last, state) or listed_dead(last, sessions, now)
     capped = dead is not None and dead.end not in CAUSED and dead.deaths.count >= DEAD_STREAK

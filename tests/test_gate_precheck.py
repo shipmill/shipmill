@@ -316,9 +316,16 @@ def sweep_due(git: Git) -> None:
     Swept(NOW - dt.timedelta(hours=7), (), None).save(state_dir(git) / SWEEP)
 
 
+def idle_hand_due(git: Git) -> None:
+    """Spec 092 (S-092-5): an idle hand naming nothing to wait on, idle_days old, is due"""
+    old = NOW - dt.timedelta(days=cfg().idle_days + 1)
+    Handed({"PRS_OPEN #5": Hand("s0", old, idle=True)}).save(state_dir(git) / HANDED)
+
+
 GATE_SIDE: dict[str, Callable[[Git], None]] = {
     "no cursor.json": lambda git: (state_dir(git) / CURSOR).unlink(),
     "a hand past retry_hours": hand_past_retry,
+    "an idle hand due after idle_days": idle_hand_due,
     "a dead last session": lambda git: dead_launch(git, INCIDENT, None),
     "a sweep due": sweep_due,
     "a pull request queued for the land window": lambda git: None,
