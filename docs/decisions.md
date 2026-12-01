@@ -537,7 +537,6 @@ entry that supersedes it, never by editing an old one.
 - Why: shipmill/shipmill#761 closed spec 040's window on schedule. Released, it would have made `[agents] prs` exit 2 on every gate tick in each connected repo that still set it, so the gate stopped before doing anything; and once `prs` was deleted, a repo whose prompt said "merge when green" would have stopped merging without an error, since an absent `land` takes `propose`. The `agent-autonomy` upgrade meant to migrate those repos first is opened by a repo's own release workflow, so it had reached two connected repos of eight, while one user-scope plugin reaches every gate on a host in the same release. Tools that run unattended retire config the same way: accept and warn, migrate in place, and remove only on evidence that nothing uses it
 - Applies to: src/shipmill/agents.py, src/shipmill/autonomy.py, src/shipmill/policy.py, src/shipmill/roadmap.py, src/shipmill/doctor.py, src/shipmill/upgrades.py, skills/github-ship-watch/scripts/watch_state.py, docs/release-lanes.md, docs/specs/040-agent-autonomy.md, [agents] prs, [agents] prompt, [roadmap], deprecated config keys
 - Enforced by: review, and `tests/test_autonomy_prompt.py` (`test_d63_a_config_from_before_spec_040_keeps_loading_and_landing`)
-- Superseded by: D-117
 
 ## D-64: A refused config key stops only the feature it configures, and is refused no sooner than 14 days after its deprecation
 
@@ -984,4 +983,3 @@ entry that supersedes it, never by editing an old one.
 - Why: Spec 092's outcome is that parked work wakes in every connected repo, which the maintainer approved with the spec (D-111); an opt-in would leave it off everywhere until each repo sets a key, and the one-time burst of woken hands after the upgrade is accepted
 - Applies to: src/shipmill/agents.py, src/shipmill/walk.py, src/shipmill/gate.py, skills/github-issue-triage/scripts/triage_state.py, docs/specs/092-parked-work-wakes.md, [agents] idle_days, [agents] parked_days
 - Enforced by: tests/test_parked_wakes.py (S-092-1)
-- Supersedes: D-63
