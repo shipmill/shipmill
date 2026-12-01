@@ -175,6 +175,15 @@ rerunning on <base>@<sha7>`, and a verdict that would otherwise read READY (or a
 READY gives way to: UNREVIEWED, QUEUED) reads PENDING; a first attempt still running keeps the
 verdict, as before, and a green rerun keeps it too.
 
+A head behind its base (#1944): a PR that would otherwise read READY, past its review record, reads
+BLOCKED, `  behind: the head lacks origin/<base> at <sha7>`, while its head lacks the base branch's
+current head, the commit whose checks the gate read above: the base the PR targets, so a stacked
+PR's is its dependency's branch. One read a PR and pass, `repos/<o>/<r>/compare/<tip>...<head>`
+(`--jq .behind_by`), the tip's commits the head lacks; an answer that isn't a count stops the gate,
+exit 2, so no head reads READY on it. Two PRs green on bases that lack each other turned main red
+together (#1596, #1593): a PR merely behind is rebased, its CI runs on the result, and it lands on
+the gate's next read.
+
 A revert (spec 079): a PR the --bot-login authored whose body has a `Reverts #N` line (retro.py's
 REVERTS) and a `Repairs:` line, both outside a fence, and that would otherwise read READY, reads
 BLOCKED, `  revert: [autonomy] revert is <level>; a person merges it`, unless the default
@@ -257,15 +266,16 @@ or gh failed; 3 a check is still pending, on the PR's head or a base check rerun
 (#1310) (or --wait timed out); 4 a PR is not open, conflicts, or holds an unhandled veto
 (#1309) or one a thread cut off at 100 comments can't place (#1330), or is the App's revert
 below [autonomy] revert = "act" (spec 079), or an open incident on the latest deploy holds it
-(#1481); 5 a PR needs the
+(#1481), or its head lacks its base's current head (#1944); 5 a PR needs the
 maintainer's decision; 6 an agent's PR is refused for its plan, a spec PR names no open feature
 issue, or a PR's closing keyword names a Part of issue, an open one with a ## Check (D-76), or an
 open pull request, or its title or a commit writes a Dependabot alert as #N (#1321); 7 a PR only
 the maintainer merges, by hand (a `never` zone); 8 a draft PR (D-67); 9 an agent's code PR no review record
 covers (spec 055); 10 a held PR waits for the land window or its spacing (spec 056); 2 bad
 arguments, a base branch the checkout lacks, a git failure, a REVIEW.md, docs/product.md, or
-config the gate can't read, or a `shipmill decide classify` or `shipmill window` that fails or
-prints what the gate can't read. With several PRs the exit code is
+config the gate can't read, a compare of the base's head with the PR's that isn't a count
+(#1944), or a `shipmill decide classify` or `shipmill window` that fails or prints what the gate
+can't read. With several PRs the exit code is
 the worst verdict's, ranked 0, 1, 3, 10, 9, 4, 8, 5, 7, 6.
 
 --wait polls while the worst verdict is PENDING, or is NEEDS_DECISION and a NEEDS_DECISION PR has
@@ -424,6 +434,7 @@ class Gate:
     incidents: tuple[str, ...] = ()  # the open incidents on the latest deploy that hold it (#1481)
     files: tuple[str, ...] = ()  # an agent's changed files its issues don't allow, or why that can't be read (spec 085)
     carried: str = ""  # the answer carried over a rebase that only brought main's changes (S-055-20, D-108)
+    behind: str = ""  # why an otherwise READY head lacks its base branch's current tip (#1944)
 
     @property
     def verdict(self) -> int:
@@ -450,7 +461,7 @@ class Gate:
             return PENDING
         if self.unreviewed:
             return UNREVIEWED
-        if self.revert or self.incidents:  # only an otherwise READY PR carries them (spec 079, #1481)
+        if self.behind or self.revert or self.incidents:  # only an otherwise READY PR carries them (#1944, spec 079)
             return BLOCKED
         if self.queued:  # QUEUED only takes READY's place (spec 056)
             return QUEUED
@@ -1580,6 +1591,17 @@ def base_head(branch: str, number: int, repo: str | None, config: str | None = N
 
     sha, entries = head_checks(branch, read)
     return sha, not_released(entries, config, read)
+
+
+def behind(branch: str, tip: str, head: str, number: int, repo: str | None) -> str:
+    """The `behind:` line when head lacks tip, the base branch's current head, else "" (#1944):
+    GitHub's compare of tip with head, whose behind_by counts the tip's commits the head lacks. A
+    compare that isn't a count stops the gate, so no head reads READY on it"""
+    cmd, env = api([f"repos/{{owner}}/{{repo}}/compare/{tip}...{head}", "--jq", ".behind_by"], repo)
+    out = gh(cmd, number, env).strip()
+    if not out.isascii() or not out.isdigit():
+        raise GateError(f"GitHub's compare of {branch}@{tip[:7]} with the head {head[:7]} is not a count: {out!r}")
+    return f"the head lacks origin/{branch} at {tip[:7]}" if int(out) else ""
 
 
 RELEASE_KEYS = ("dispatch", "after_publish")  # a lane's workflows shipmill dispatches for a tag
@@ -2957,6 +2979,7 @@ def render(gate: Gate) -> str:
     lines += [f"  notify: {reason}" for reason in gate.notices]
     lines += [f"  decided: {veto}" for veto in gate.vetoes]
     lines += [f"  unreviewed: {gate.unreviewed}"] if gate.verdict == UNREVIEWED else []
+    lines += [f"  behind: {gate.behind}"] if gate.behind else []
     lines += [f"  revert: {gate.revert}"] if gate.revert else []
     lines += [f"  incident: {line}" for line in gate.incidents]
     if gate.verdict == QUEUED:
@@ -3110,6 +3133,11 @@ def main() -> int:
                 if judged.verdict == READY and agent and not docs_only(data, number, args.repo):
                     why = unreviewed(data, number, args.repo, args.bot_login, bases.checkout, bases.inside)
                     judged = replace(judged, unreviewed=why)
+                # a head without its base branch's current tip is rebased first, so two PRs green on
+                # stale bases never land together (#1944); the tip is the one the base checks read
+                if judged.verdict == READY:
+                    branch = str(data["baseRefName"])
+                    judged = replace(judged, behind=behind(branch, heads[branch][0], judged.head, number, args.repo))
                 # the App's revert waits for a person below [autonomy] revert = "act" (spec 079)
                 if judged.verdict == READY and own and is_revert(str(data.get("body") or "")):
                     judged = replace(judged, revert=revert_hold(base.revert, number, args.repo))
