@@ -4353,6 +4353,14 @@ def intake_goals(item: int | str | None) -> str:
     return NO_GOALS if item is None else GOAL_PROPOSALS
 
 
+def intake_after_fetch(item: int | str | None) -> bool:
+    """#1975: whether an --item or --open-items (item None) read's intake read waits for the
+    landing branch's fetch. Only a goal id's does: its goals' report runs retro.py, which checks
+    the checkout against origin/HEAD; without the goal triggers (intake_goals) intake_state.py
+    reads nothing of git, so it starts beside the repo view and the fetch, not after them"""
+    return intake_goals(item) == ALL_GOALS
+
+
 def intake_run(
     repo: str,
     repo_dir: Path,
@@ -7928,17 +7936,18 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> lis
     out, as their agent's rows never name a #N: BOT_FAILED and OPERATE_FAILED (a run's URL),
     WORK_BRANCH_STALE and NOT_PUBLISHED (a branch or a tag), and the upstream reports
     (owner/repo#N). BOT_STALLED, whose
-    reason is the planner's, is read only with a release due. The triage read, the longest,
-    and an intake read of the heads alone start before the default branch's read and fetch,
-    which neither needs (#1831). With --open-items (#1855) the same sections are read for every
-    open item at once, as `shipmill status --summary` and `shipmill queue` explain each: the
-    intake reads the plans as the full report does, and none of the rows only an --item read
-    prints is added (the held plans, the goals', plans', and project heads' states), so every
-    row is the full report's, save the PLANS row's parts naming a goal id. Neither --open-items
-    nor an --item read of a number reads a goal's trigger or spec 027's report (#1866,
-    intake_goals): the PLANS row has no PLAN_DUE or GOAL_OVERDUE part naming a goal, and an
-    --item read of a number's GOAL_STATE row names the goal proposals alone; only an --item
-    read of a goal id reads the goals whole"""
+    reason is the planner's, is read only with a release due. The triage read and the intake
+    read start before the default branch's read and fetch, which neither needs (#1831), save a
+    goal id's intake read, whose goals' report reads origin/HEAD (#1975). With --open-items
+    (#1855) the same sections are read for every open item at once, as `shipmill status
+    --summary` and `shipmill queue` explain each: the intake reads the plans as the full
+    report does, and none of the rows only an --item read prints is added (the held plans,
+    the goals', plans', and project heads' states), so every row is the full report's, save
+    the PLANS row's parts naming a goal id. Neither --open-items nor an --item read of a
+    number reads a goal's trigger or spec 027's report (#1866, intake_goals): the PLANS row
+    has no PLAN_DUE or GOAL_OVERDUE part naming a goal, and an --item read of a number's
+    GOAL_STATE row names the goal proposals alone; only an --item read of a goal id reads
+    the goals whole"""
     policy = policy_file(repo_dir)
     text = None if policy is None else (repo_dir / policy).read_text(encoding="utf-8")
     read = None if policy is None or text is None else config(text, policy, args.incident_label)
@@ -7986,9 +7995,7 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> lis
         # #1831: with --trusted-only the plans' read is what keeps an outsider's plan in UNTRUSTED (D-16)
         every = args.item is None  # --open-items: every open item's rows, the full report's (#1866: no goal's)
         projects_only = planned and not args.trusted_only and not every and not item_plans(args.repo, args.item)
-        # the heads alone start now; the plans' read runs retro.py, which checks the checkout
-        # against origin/HEAD, so it starts after the fetch, as in the full report
-        early = pool.submit(intake_lines, True) if projects_only else None
+        early = None if intake_after_fetch(args.item) else pool.submit(intake_lines, projects_only)
         view = json.loads(run(["gh", "repo", "view", args.repo, "--json", "defaultBranchRef,deleteBranchOnMerge"]))
         default = view["defaultBranchRef"]["name"]
         branch = landing_branch(text, POLICY, default)
