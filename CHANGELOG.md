@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.205.2] - 2026-12-01
+
+### Fixed
+
+- `shipmill status --summary` and `shipmill queue` start the intake read of their open items beside the repo view and the landing branch's fetch instead of after them, about a second off each run; a goal id's `status --item` still waits for the fetch (#1975)
+- `triage_state.py` no longer reads a relayed decision as the agent's hold: a relay's `Basis:` and `Note:` name no hold, so a Note mentioning another item's `Depends on` line neither asks for a link (HOLD_UNLINKED) nor blocks the issue, while a relayed answer that says the issue waits still holds it (#1976)
+
 ## [0.205.1] - 2026-12-01
 
 ### Fixed
@@ -3538,7 +3545,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.205.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.205.2...HEAD
+[0.205.2]: https://github.com/shipmill/shipmill/compare/v0.205.1...v0.205.2
 [0.205.1]: https://github.com/shipmill/shipmill/compare/v0.205.0...v0.205.1
 [0.205.0]: https://github.com/shipmill/shipmill/compare/v0.204.0...v0.205.0
 [0.204.0]: https://github.com/shipmill/shipmill/compare/v0.203.0...v0.204.0
