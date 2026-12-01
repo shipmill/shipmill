@@ -86,6 +86,7 @@ with open(os.environ["FAKE_GH_CALLS"], "a") as calls:
     calls.write(json.dumps({{"args": args, "GH_REPO": os.environ.get("GH_REPO")}}) + "\\n")
 files = re.compile(r"repos/(.+)/pulls/([0-9]+)/files[?]per_page=100")
 reviews = re.compile(r"repos/[^/]+/[^/]+/pulls/([0-9]+)/reviews[?]per_page=100")
+compare = re.compile(r"repos/[^/]+/[^/]+/compare/([^/]+)")  # <base tip>...<head> (#1944)
 base = fake["base"]
 if args[:2] == ["pr", "view"]:
     print(json.dumps(fake[args[2]]))
@@ -110,6 +111,9 @@ elif args[:2] == ["issue", "list"]:  # the open incidents, by the label read fro
 elif args[0] == "api" and any(re.fullmatch(r"repos/.+/deployments", a) for a in args):  # newest first (#1481)
     environment = [a for a in args if a.startswith("environment=")][0].partition("=")[2]
     print(json.dumps(fake["deployments"].get(environment, [])[:1]))
+elif args[0] == "api" and any(compare.fullmatch(a) for a in args):  # the tip's commits the head lacks (#1944)
+    basehead = [compare.fullmatch(a) for a in args if compare.fullmatch(a)][0].group(1)
+    print(json.dumps(fake.get("behind", {{}}).get(basehead, 0)))  # as gh --jq .behind_by prints it
 elif args[:2] == ["pr", "diff"]:
     sys.exit("HTTP 406: Sorry, the diff exceeded the maximum number of files (300)")
 elif args[0] == "api" and any(reviews.fullmatch(a) for a in args):  # the review records (spec 055)
@@ -290,6 +294,7 @@ def run_gate(
     holds: tuple[int, ...] = (),
     deployments: dict[str, list[dict[str, Any]]] | None = None,
     incidents: dict[str, list[dict[str, Any]]] | None = None,
+    behind: dict[str, Any] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """The gate with --checkout work, or, for None, run in a folder outside any checkout; issues
     are what GitHub's GraphQL answers for the repo demo/app's numbers; base, the base branch head's
@@ -316,6 +321,9 @@ def run_gate(
         "holds": list(holds),
         "deployments": deployments or {},
         "incidents": incidents or {},
+        # GitHub's compare of the base's tip with a head, by `<tip>...<head>`: the tip's commits the
+        # head lacks (default 0: every head contains the tip, #1944)
+        "behind": behind or {},
     }
     data.write_text(json.dumps(fake), encoding="utf-8")
     env = {
@@ -1283,6 +1291,7 @@ BASE_READS = ["status", "check-runs"]  # the base head's checks, one read per en
 THREAD_READ = ["thread"]  # an open PR's thread and its issues', one read for the veto and the answer (#1309)
 CLOSERS_READ = ["graphql"]  # the issues PLAN's Fixes #7 names, read for a ## Check (D-76)
 REVIEWS_READ = ["reviews"]  # an agent's code PR's review records, read once it reads READY otherwise (spec 055)
+COMPARE_READ = ["compare"]  # an otherwise READY head against its base's tip, read last (#1944)
 
 
 def test_630_a_pr_of_more_than_300_files_is_read_through_the_files_api(tmp_path: Path, directed: Path) -> None:
@@ -1310,7 +1319,7 @@ def test_630_r_names_the_repo_the_files_api_reads(tmp_path: Path, directed: Path
 def test_630_a_pr_gh_pr_view_lists_whole_reads_no_more(tmp_path: Path, directed: Path) -> None:
     proc = run_gate(tmp_path, directed, {7: pr(files=tuple(f"src/m{i}.py" for i in range(100)))}, "--bot-login", BOT)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *REVIEWS_READ]
+    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *REVIEWS_READ, *COMPARE_READ]
 
 
 def test_630_a_list_short_of_changed_files_stops_the_gate(tmp_path: Path, directed: Path) -> None:
@@ -1389,6 +1398,9 @@ def calls_of(tmp_path: Path) -> list[str]:
     kinds = []
     for call in gh_calls(tmp_path):
         args = call["args"]
+        if any(a.startswith("repos/") and "/compare/" in a for a in args):  # the base's tip and the head (#1944)
+            kinds.append("compare")
+            continue
         if any(a.startswith("repos/") and a.endswith("/deployments") for a in args):
             kinds.append("deployments")
             continue
@@ -1505,6 +1517,7 @@ def test_s053_10_a_spec_pr_naming_an_open_issue_is_not_refused(tmp_path: Path, d
         "graphql",
         *THREAD_READ,
         *BASE_READS,
+        *COMPARE_READ,
     ]  # one read for every line's issue
 
 
@@ -1512,8 +1525,8 @@ def test_s053_10_r_names_the_repo_the_issues_are_read_from(tmp_path: Path, direc
     git(directed, "remote", "set-url", "origin", "git@github.com:demo/app.git")
     proc = run_gate(tmp_path, directed, {7: spec_pr()}, "--bot-login", BOT, "-R", "github.com/demo/app", issues=ISSUES)
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
-    [_, files, graphql, threads, status, runs] = gh_calls(tmp_path)
-    for call in (files, graphql, threads, status, runs):
+    [_, files, graphql, threads, status, runs, compared] = gh_calls(tmp_path)
+    for call in (files, graphql, threads, status, runs, compared):
         assert call["args"][:3] == ["api", "--hostname", "github.com"]
         assert call["GH_REPO"] == "github.com/demo/app"
     assert graphql["args"][3:8] == ["graphql", "-F", "owner={owner}", "-F", "repo={repo}"]
@@ -1529,14 +1542,15 @@ def test_s053_10_r_names_the_repo_the_issues_are_read_from(tmp_path: Path, direc
 def test_s053_10_a_pr_that_only_edits_a_spec_is_not_checked(tmp_path: Path, directed: Path, kw: Any) -> None:
     proc = run_gate(tmp_path, directed, {7: spec_pr(body=PLAN, **kw)}, "--bot-login", BOT, issues=ISSUES)
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
-    assert calls_of(tmp_path) == ["pr view", "files", *CLOSERS_READ, *THREAD_READ, *BASE_READS]  # no spec issue to read
+    # no spec issue to read
+    assert calls_of(tmp_path) == ["pr view", "files", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *COMPARE_READ]
 
 
 def test_s053_10_a_pr_adding_no_spec_path_reads_nothing_more(tmp_path: Path, directed: Path) -> None:
     files = ("docs/specs/TEMPLATE.md", "docs/specs/README.md", "docs/specs/54-short.md", "src/app.py")
     proc = run_gate(tmp_path, directed, {7: spec_pr(body=PLAN, files=files)}, "--bot-login", BOT, issues=ISSUES)
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
-    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *REVIEWS_READ]
+    assert calls_of(tmp_path) == ["pr view", *CLOSERS_READ, *THREAD_READ, *BASE_READS, *REVIEWS_READ, *COMPARE_READ]
 
 
 def test_s053_9_a_failing_issue_read_exits_1(tmp_path: Path, directed: Path) -> None:
@@ -1629,7 +1643,7 @@ def test_965_one_read_holds_every_issue_the_keywords_name(tmp_path: Path) -> Non
 def test_965_a_keyword_that_names_nothing_reads_nothing(tmp_path: Path, commits: tuple[str, ...], body: str) -> None:
     proc = run_gate(tmp_path, None, {7: part_of(commits, body=body)}, issues=CLOSING)
     assert (proc.returncode, proc.stdout, proc.stderr) == (0, MAIN_READY, "")
-    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *BASE_READS]
+    assert calls_of(tmp_path) == ["pr view", *THREAD_READ, *BASE_READS, *COMPARE_READ]
 
 
 def test_965_a_closed_issue_a_pull_request_or_no_issue_with_a_check_is_ready(tmp_path: Path) -> None:
@@ -3440,7 +3454,7 @@ def test_s055_15_a_renamed_files_old_path_is_a_file_it_touches(tmp_path: Path, o
     data = pr(files=("docs/guide.md",), renamed={"docs/guide.md": old})
     proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: []})
     assert proc.returncode == code, proc.stdout + proc.stderr
-    assert calls_of(tmp_path)[-2:] == (["files", "reviews"] if code else ["check-runs", "files"])
+    assert calls_of(tmp_path)[-2:] == (["files", "reviews"] if code else ["files", "compare"])
 
 
 @pytest.mark.parametrize(
@@ -4200,3 +4214,59 @@ def test_1309_a_vetoed_pr_reads_blocked_over_a_decision_or_red_ci(tmp_path: Path
     assert proc.returncode == gate.BLOCKED, proc.stdout + proc.stderr
     assert proc.stdout.splitlines()[0].startswith("#7 BLOCKED ")
     assert VETOED_LINE in proc.stdout.splitlines()
+
+
+# #1944: a head that lacks its base branch's current tip doesn't land: two PRs green on stale bases
+# merged minutes apart and turned main red together, so a PR merely behind is rebased first
+
+
+COMPARE = f"repos/{{owner}}/{{repo}}/compare/{BASE_SHA}...{HEAD_SHA}"
+BEHIND_LINE = f"  behind: the head lacks origin/main at {BASE_SHA[:7]}"
+
+
+def compares(tmp_path: Path) -> list[list[str]]:
+    return [c["args"] for c in gh_calls(tmp_path) if any("/compare/" in a for a in c["args"])]
+
+
+@pytest.mark.parametrize("inside", [False, True])
+def test_1944_a_head_lacking_the_bases_tip_reads_blocked(tmp_path: Path, inside: bool) -> None:
+    work = checkout(tmp_path, {}) if inside else None
+    data = pr(body="Fixes #7", login="amy")
+    proc = run_gate(tmp_path, work, {7: data}, behind={f"{BASE_SHA}...{HEAD_SHA}": 2})
+    assert (proc.returncode, proc.stdout) == (gate.BLOCKED, MAIN_BLOCKED + BEHIND_LINE + "\n"), proc.stderr
+
+
+def test_1944_a_head_containing_the_bases_tip_stays_ready(tmp_path: Path) -> None:
+    proc = run_gate(tmp_path, None, {7: pr(body="Fixes #7", login="amy")})
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+    assert compares(tmp_path) == [["api", COMPARE, "--jq", ".behind_by"]]
+
+
+def test_1944_a_stacked_pr_is_read_against_the_branch_it_targets(tmp_path: Path) -> None:
+    """a stacked PR's base is its dependency's branch: its tip, not main's, is the one the head must hold"""
+    tip = "fea7012345678"
+    data = {**pr(body="Fixes #7", login="amy"), "baseRefName": "feature"}
+    proc = run_gate(tmp_path, None, {7: data}, base={"sha": tip}, behind={f"{tip}...{HEAD_SHA}": 1})
+    assert proc.returncode == gate.BLOCKED, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[1:] == [f"  behind: the head lacks origin/feature at {tip[:7]}"]
+    assert compares(tmp_path) == [["api", f"repos/{{owner}}/{{repo}}/compare/{tip}...{HEAD_SHA}", "--jq", ".behind_by"]]
+
+
+@pytest.mark.parametrize("answer", ["null", "-1", '"2"'])
+def test_1944_an_unreadable_compare_stops_the_gate(tmp_path: Path, answer: str) -> None:
+    """never READY on a compare it can't read: the gate stops, exit 2"""
+    proc = run_gate(
+        tmp_path, None, {7: pr(body="Fixes #7", login="amy")}, behind={f"{BASE_SHA}...{HEAD_SHA}": json.loads(answer)}
+    )
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert proc.stdout == ""
+    assert proc.stderr.startswith("pr_gate: GitHub's compare of main@ba5e012 with the head"), proc.stderr
+
+
+def test_1944_a_pr_held_otherwise_keeps_its_verdict_and_reads_no_compare(tmp_path: Path) -> None:
+    """behind only takes READY's place: a red PR reads FAILED, as before"""
+    data = pr(body="Fixes #7", login="amy")
+    data["statusCheckRollup"] = [{"name": "test", "status": "COMPLETED", "conclusion": "FAILURE"}]
+    proc = run_gate(tmp_path, None, {7: data}, behind={f"{BASE_SHA}...{HEAD_SHA}": 2})
+    assert proc.returncode == gate.FAILED, proc.stdout + proc.stderr
+    assert "behind:" not in proc.stdout and compares(tmp_path) == []
