@@ -74,7 +74,8 @@ line starting with its repo, and `--json` prints `{"since": ..., "repos": [{"rep
 ### The text log
 
 `shipmill gate`'s text lines, which the launchd job's log holds, each start with the UTC time
-they were printed, `2026-12-01T09:15:02+00:00 QUIET: ...`. `--json` is unchanged but for the
+they were printed, `2026-12-01T09:15:02+00:00 QUIET: ...`. `shipmill status` and ship-watch's
+`watch_state.py`, which read the log's last decision line, read each line without its time. `--json` is unchanged but for the
 new `history_error` key.
 
 ## Acceptance criteria

@@ -2,9 +2,11 @@
 the session logs, `shipmill history`, and the time on each line of the gate's text log"""
 
 import datetime as dt
+import importlib.util
 import json
 import os
 import plistlib
+import sys
 from pathlib import Path
 
 import pytest
@@ -26,10 +28,13 @@ from shipmill.gate import (
     state_dir,
 )
 from shipmill.launchd import label
+from shipmill.status import parse_job
 from shipmill.walk import HANDED
 
 from .test_gate import ISSUES, FakeClaude
 from .test_gate_prune import GATE, REPO, repo, tick
+from .test_ship_watch import SCRIPT
+from .test_status_picture import FILES
 from .test_worktrees import Checkout
 
 __all__ = ["repo"]  # the fixture, imported for the tests below
@@ -318,3 +323,16 @@ def test_s113_7_each_text_line_starts_with_its_utc_time() -> None:
         "2026-12-01T09:15:00+00:00 QUIET: no change",
         "2026-12-01T09:15:00+00:00   pruned x",
     ]
+
+
+def test_s113_7_status_and_ship_watch_read_a_stamped_gate_log() -> None:
+    found = importlib.util.spec_from_file_location("watch_state", SCRIPT)
+    assert found is not None and found.loader is not None
+    ws = importlib.util.module_from_spec(found)
+    sys.modules[found.name] = ws  # dataclasses look their module up by name
+    found.loader.exec_module(ws)
+    dead = "SESSION_DEAD: session x ended dead; fix: claude auth login"
+    log = "QUIET: an older tick\n" + "\n".join(stamped([dead, "  pruned x"], NOW)) + "\n"
+    assert parse_job({}, None, log, None, FILES).last == dead
+    assert ws.dead_rows("l", log, None)[0].detail == dead.removeprefix("SESSION_DEAD: ")
+    assert ws.loop_row("l", {}, None, log, NOW).detail.endswith(f"last: {dead}")
