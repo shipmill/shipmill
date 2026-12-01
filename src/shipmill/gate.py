@@ -457,6 +457,7 @@ class Decision:
     walk: WalkRun | None = None  # how far the tick's walk went (spec 046); None: the tick read no state
     tier: int | None = None  # the tier of the item a LAUNCH hands (spec 046)
     subjects: tuple[int, ...] = ()  # the subjects of a LAUNCH's item cut to those not taken (spec 061); (): whole
+    idle: tuple[tuple[int, int], ...] = ()  # a LAUNCH's subjects whose idle hand was due, with its days (spec 092)
     running: Running | None = None  # the session a RUNNING or STALLED tick waits on (S-048-16); None otherwise
     in_flight: InFlight | None = None  # what a QUIET tick says is in flight (spec 048); None otherwise
     refused: tuple[Refusal, ...] = ()  # the catalogued keys the config sets, which the tick runs without (S-052-10)
@@ -550,7 +551,9 @@ def walked_decision(found: Walked, sessions: Sequence[Session], retry: dt.timede
         heaviest = found.item.first_by_impact  # spec 086: why it came first, from the digits parsed (D-16)
         by_impact = "" if heaviest is None else f", first by impact: #{heaviest[0]} holds {heaviest[1]} open issue(s)"
         reason = f"{found.item.brief()} needs an agent (tier {found.tier}){by_impact}; {read}"
-        return Decision(Action.LAUNCH, reason, (found.item,), finished, tier=found.tier, subjects=found.cut)
+        return Decision(
+            Action.LAUNCH, reason, (found.item,), finished, tier=found.tier, subjects=found.cut, idle=found.idle
+        )
     if found.taken is not None and found.hand is not None and found.subject is not None and found.hand.idle:
         reason = (
             f"every item was handed; the first, {found.subject}, went to session {found.hand.session},"
@@ -624,6 +627,7 @@ def prompt(
     roles: Sequence[ResolvedRole] = (),
     levels: Levels = DEFAULT_LEVELS,
     subjects: Sequence[int] = (),
+    idle: Sequence[tuple[int, int]] = (),
 ) -> str:
     """The session's prompt lists each finding by state and subject only, never its detail
     (#114), with its tier and its fix line, built from trusted values only (spec 046); bot,
@@ -631,12 +635,21 @@ def prompt(
     roles the state read passed (spec 036), add role_line; levels, the agent stages' levels
     (spec 040), add their Autonomy: line after it, in every prompt. subjects, a cut item's
     numbers (spec 061), digits the gate parsed, follow its brief, with CUT_LINE under the list;
-    a finding with impact (spec 086) adds impact_line under it"""
-    named = f": {' '.join(f'#{int(n)}' for n in subjects)}" if subjects else ""
+    a finding with impact (spec 086) adds impact_line under it. idle, the subjects handed because
+    their idle hand was due and its whole days (spec 092): the item names its subjects, a due one
+    followed by `, idle <n> d`, and each due one adds idle_line under the list"""
+    days = {int(n): int(d) for n, d in idle}
+
+    def named(f: Finding) -> str:
+        numbers = subjects or ((subjects_of(f) or ()) if days else ())
+        tokens = [f"#{int(n)}" + (f", idle {days[n]} d" if n in days else "") for n in numbers]
+        return f": {' '.join(tokens)}" if tokens else ""
+
     found = "\n".join(
-        f"- {f.brief()}{named} (tier {tier_of(f)})" + ("" if f.fix is None else f"\n  fix: {f.fix}") for f in work
+        f"- {f.brief()}{named(f)} (tier {tier_of(f)})" + ("" if f.fix is None else f"\n  fix: {f.fix}") for f in work
     )
     notes = [CUT_LINE] if subjects else []
+    notes += [idle_line(n, d) for n, d in days.items()]
     notes += [line for f in work if (line := impact_line(f)) is not None]
     cut_line = "".join(f"\n{line}" for line in notes)
     stamp = now.isoformat(timespec="minutes")
@@ -650,6 +663,16 @@ def prompt(
 
 
 CUT_LINE = "Work on the numbers named; the others were handed to an earlier session and nothing changed on them since."
+
+
+def idle_line(number: int, days: int) -> str:
+    """Spec 092 (S-092-9): the line a prompt gains for a subject handed because its idle hand
+    was due, from the digits the gate parsed and computed alone (D-16)"""
+    return (
+        f"#{int(number)} waited {int(days)} d with nothing changed since a session wrote nothing on it:"
+        " act on it if you can; else post its hold with the waits-on marker naming the open item it waits"
+        " on, or ask the maintainer one needs-decision question naming the one step that clears it."
+    )
 
 
 def impact_line(item: Finding) -> str | None:
@@ -683,9 +706,10 @@ def headless_prompt(
     roles: Sequence[ResolvedRole] = (),
     levels: Levels = DEFAULT_LEVELS,
     subjects: Sequence[int] = (),
+    idle: Sequence[tuple[int, int]] = (),
 ) -> str:
     """The mode 1 prompt with the headless paragraph at its end"""
-    return f"{prompt(template, repo, work, now, bot, roles, levels, subjects)}\n\n{headless_paragraph(login)}"
+    return f"{prompt(template, repo, work, now, bot, roles, levels, subjects, idle)}\n\n{headless_paragraph(login)}"
 
 
 def gate_paragraph(login: str) -> str:
@@ -710,9 +734,10 @@ def interactive_prompt(
     roles: Sequence[ResolvedRole] = (),
     levels: Levels = DEFAULT_LEVELS,
     subjects: Sequence[int] = (),
+    idle: Sequence[tuple[int, int]] = (),
 ) -> str:
     """The mode 1 prompt with the gate paragraph at its end"""
-    return f"{prompt(template, repo, work, now, bot, roles, levels, subjects)}\n\n{gate_paragraph(login)}"
+    return f"{prompt(template, repo, work, now, bot, roles, levels, subjects, idle)}\n\n{gate_paragraph(login)}"
 
 
 def refuse_headless_args(args: Sequence[str], sandboxed: bool = False) -> None:
@@ -2382,6 +2407,7 @@ def tick_walk(
     upgrades: Callable[[], SweptUpgrades] | None = None,
     permissions: Callable[[], SweptPermissions] | None = None,
     ends: Callable[[str], End | None] | None = None,
+    idle_days: int = 0,
 ) -> Ticked:
     """The change check, then the sweep when due, then the walk (spec 046). A headless gate's
     tick gets here only once no session of it runs, so each hand without an end first records
@@ -2406,7 +2432,9 @@ def tick_walk(
     the last session ended, its hand of a pull request now labelled needs-decision and updated
     since the hand comes off, so an answer that came in while it ran is handed on the next tick
     (#1447). An idle hand with waits whose item the change check reads updated after the hand
-    loses its idle mark and waits, a change, so the walk hands its subject again (spec 092)"""
+    loses its idle mark and waits, a change, so the walk hands its subject again (spec 092). An
+    idle hand due after idle_days ([agents] idle_days, 0 never) is a change on the gate's side,
+    once: the walk hands its subject, and the new hand records wake, never due (S-092-5, S-092-7)"""
     cursor = Cursor.load(state / CURSOR)
     recorded = (state / HANDED).is_file()
     handed = Handed.load(state / HANDED)
@@ -2444,7 +2472,8 @@ def tick_walk(
     # spec 092 (S-092-3, S-092-4): the items idle hands wait on, read only when one names one; an
     # idle hand whose item was updated since it loses its mark, so the walk reads its subject again
     named = handed.waiting()
-    stirred = handed.stirred(source.waited_items(named)) if named else []
+    waited = source.waited_items(named) if named else {}
+    stirred = handed.stirred(waited)
     handed = handed.unmarked(stirred)
     sweeping = sweep_now or known is None or known.due(now, sweep_hours)
     change = (
@@ -2459,6 +2488,7 @@ def tick_walk(
         or dropped  # #1447: an ended session's question on a pull request
         or ended  # spec 089: a hand dropped on its session's end, its item handed again
         or bool(stirred)  # spec 092: an item an idle subject waits on changed
+        or handed.due(now, idle_days, waited)  # S-092-5: an idle subject handed once after idle_days
     )
     if cursor is not None and not change and not sweeping:
         since = cursor.at.isoformat(timespec="minutes")
@@ -2471,7 +2501,16 @@ def tick_walk(
     held = None if noticed is None else noticed.stored
     swept = Swept(now, tuple(source.sweep(changes)), changes.tag, kept, held) if sweeping or known is None else known
     found: Walked = walk(
-        source, changes, swept, handed, now, retry, lands(land), None if dead is None else dead.session
+        source,
+        changes,
+        swept,
+        handed,
+        now,
+        retry,
+        lands(land),
+        None if dead is None else dead.session,
+        idle_days,
+        waited,
     )
     decision = replace(
         walked_decision(found, sessions, retry, land),
@@ -3786,6 +3825,7 @@ def decided(
         proposal,
         noticing,
         partial(hand_end, state, last) if headless else None,
+        agents.idle_days,
     )
     waits = waiting_rows(ticked, source, state / DECISIONS, repo) if headless else []
     if ticked.swept is not None and not dry_run:  # every read went through: the sweep stands, whatever the decision
@@ -3846,8 +3886,20 @@ def decided(
     name = f"{session_name(repo)} {now:%Y-%m-%d %H:%M}"
     (item,) = decision.work
     told = headless_prompt if headless else interactive_prompt  # built once the item is cut (spec 061)
-    text = told(agents.prompt, repo, decision.work, now, host, read.bot_login, read.roles, levels, decision.subjects)
+    text = told(
+        agents.prompt,
+        repo,
+        decision.work,
+        now,
+        host,
+        read.bot_login,
+        read.roles,
+        levels,
+        decision.subjects,
+        decision.idle,
+    )
     pulls = ticked.changes.pulls
+    woke = [n for n, _ in decision.idle]  # spec 092: their new hands record wake
     # the run of dead sessions is this item's: another item starts its own (S-046-15)
     deaths = None if dead is None or last is None or item_key(item) != last.fingerprint else dead.deaths
     if dead is not None and dead.end in CAUSED and deaths is not None:  # S-089-6, S-095-2: no attempt counted
@@ -3855,14 +3907,14 @@ def decided(
     if not headless:
         launched = claude.launch(git.root, name, text, env, token)
         save_launch(record, Launch(item_key(item), launched, now, None, deaths, item.brief(), credential=current))
-        settled(ticked.handed.handing(item, launched, now, pulls))
+        settled(ticked.handed.handing(item, launched, now, pulls, woke))
         return decision, launched, waiting
     session_id = new_session()
     log = session_log(state, str(session_id))
     pid = claude.start(git.root, name, text, session_id, log, env, token, maintainer=host, sandbox=confined)
     process = Process(pid, started(pid))
     save_launch(record, Launch(item_key(item), str(session_id), now, process, deaths, item.brief(), credential=current))
-    settled(ticked.handed.handing(item, str(session_id), now, pulls))
+    settled(ticked.handed.handing(item, str(session_id), now, pulls, woke))
     return replace(decision, follow=f"tail -f {log}"), str(session_id), waiting
 
 
@@ -3893,10 +3945,12 @@ def handed_off(decision: Decision, source: Source, changes: Changes) -> Decision
             asks_as=None,
             tier=None,
             subjects=(),
+            idle=(),
         )
     if len(still) == len(numbers):
         return decision
-    return replace(decision, work=(cut(item, still),), subjects=still)
+    idle = tuple((n, d) for n, d in decision.idle if n in still)
+    return replace(decision, work=(cut(item, still),), subjects=still, idle=idle)
 
 
 def tick_record(
