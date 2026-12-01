@@ -25,7 +25,7 @@ A change on GitHub reaches a gate session's first step late, twice over
   (#1515, "Updating the snapshot by changes only")
 
 The requests come from the maintainer's own fleet of 24 gates on one host. Success, from #1626:
-a gate notices a change within a minute or two at no more GraphQL points an hour than today; a
+a gate notices a change within minutes (the `--check-every` interval, 5 by default) at no more GraphQL points an hour than today; a
 session launched on a state nothing changed since reads no repo state before its first step and
 decides as a session that read it fresh would.
 
@@ -101,7 +101,9 @@ the first, the checkout's `origin/HEAD`.
 **The intervals.** `shipmill gate` gains `--every N` (minutes, 5 to 1440, default 15): the
 least time between two change checks. `shipmill launchd` keeps `--every N` (same range and
 default) and passes it to the gate in the job's arguments, and gains `--check-every M` (minutes,
-1 to N, default 2): the job's `StartInterval`, how often the pre-check runs. A job written
+1 to N, default 5): the job's `StartInterval`, how often the pre-check runs. The default is 5,
+not 2, on the maintainer's answer on the spec's pull request: each tick is a `uvx` start, and a
+2-minute default on a host's fleet of gates is about 720 starts a day per gate. A job written
 before this spec has no `--every` in the gate's arguments and its old `StartInterval`, so it
 runs the pre-check on its old interval and the change check at most every 15 minutes: never
 more points than before, and no faster until `shipmill launchd` writes it again.
@@ -207,10 +209,10 @@ Part 1, the pre-check:
 - S-103-3: a 200 answer whose digest equals the kept one is no move, and a failed pre-check read is a move
 - S-103-4: a move seen while `checked` is under `--every` minutes ago runs no change check, sets `pending`, and decides QUIET `change seen at <HH:MM>; the change check runs at <HH:MM> (--every <N>)`; the first tick at or after that time runs the change check though its own pre-check reads every answer 304
 - S-103-5: with no `cursor.json`, a hand past `retry_hours` not yet idle, a dead last session, a sweep due, or a pull request queued for the land window, the change check is wanted without a pre-check move; with nothing wanted for 60 minutes since `checked`, a tick runs it anyway
-- S-103-6: on a fake transport that counts GraphQL requests, 60 simulated minutes of ticks every 2 minutes with `--every 15` make no more GraphQL requests than the same 60 minutes of today's ticks every 15 minutes, under each of: nothing changes; one issue updated at minute 7; an issue updated every minute; and the change check runs at most once in any 15 minutes
+- S-103-6: on a fake transport that counts GraphQL requests, 60 simulated minutes of ticks every 5 minutes, and again every 1 minute, with `--every 15` make no more GraphQL requests than the same 60 minutes of today's ticks every 15 minutes, under each of: nothing changes; one issue updated at minute 7; an issue updated every minute; and the change check runs at most once in any 15 minutes
 - S-103-7: a tick that runs no change check reads no hold from GitHub and decides HELD from the hold `precheck.json` keeps when it names an open `shipmill-hold` issue; a tick that runs the change check reads the hold first and keeps it, and no LAUNCH follows a tick that read no hold
 - S-103-8: a change check whose reads went through sets `checked` to the tick's start and clears `pending`; a failed read changes neither; a dry run writes no `precheck.json`; a deleted `precheck.json` makes the next tick run the change check
-- S-103-9: `shipmill gate --every` and `shipmill launchd --every` refuse a value outside 5 to 1440; `shipmill launchd --check-every` refuses one outside 1 to `--every`; the job's `StartInterval` is `--check-every` times 60 and its gate arguments carry `--every <N>`; with neither flag the job runs every 2 minutes with `--every 15`
+- S-103-9: `shipmill gate --every` and `shipmill launchd --every` refuse a value outside 5 to 1440; `shipmill launchd --check-every` refuses one outside 1 to `--every`; the job's `StartInterval` is `--check-every` times 60 and its gate arguments carry `--every <N>`; with neither flag the job runs every 5 minutes with `--every 15`
 - S-103-10: `cli_fix` writes a job again with its `--every` and `--check-every`, and a job with no `--every` in its gate's arguments keeps its `StartInterval`
 - S-103-11: `tick.json` and `shipmill gate --json` record `precheck` with the reads that moved, the requests made, how many answered 304, and when a pending change check runs; `--walk` and `--sweep` run the change check whatever `checked` says; a tick that runs no change check runs no `/usage` probe (spec 089) and no host pause check (spec 095)
 
