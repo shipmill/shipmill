@@ -289,6 +289,20 @@ def test_s113_6_a_launch_line_names_the_numbers_of_its_findings(
     assert printed.endswith(f"LAUNCH PRS_OPEN {REPO} #8 #9: session s9, still running or not read yet")
 
 
+def test_s113_6_a_launch_on_a_numbered_subject_names_its_number_once(
+    repo: Checkout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#1972: LAND_DUE's subject is `#12`, which its item already names; the line says it once"""
+    state = gate_state(repo)
+    record = TickRecord(NOW, "LAUNCH", "work", None, None)
+    decision = Decision(Action.LAUNCH, "work", (Finding("LAND_DUE", "#12", "Fix it: due", True),))
+    save_launch(state / RECORD, Launch("fp", "s9", NOW, item="LAND_DUE #12"))
+    assert history_step(state, record, LATER, decision, "s9") is None
+    assert main(["--repo", str(repo.root / GATE), "history", "--since", NOW.isoformat()]) == 0
+    [printed] = capsys.readouterr().out.splitlines()
+    assert printed.endswith("LAUNCH LAND_DUE #12: session s9, still running or not read yet")
+
+
 def test_s113_6_a_journal_line_with_malformed_findings_fails_naming_it(tmp_path: Path) -> None:
     bad = launch_line("abc", NOW) | {"findings": [{"kind": "PRS_OPEN", "numbers": ["8"]}]}
     history.append(tmp_path / history.TICKS, bad)

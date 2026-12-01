@@ -345,7 +345,9 @@ class Entry:
         span = f"{local(self.tick.at)}-{local(self.tick.ended)}"
         if self.tick.session is None:
             return f"{span} {self.tick.action} {self.tick.reason}"
-        item = " ".join([self.tick.item or "an item", *(f"#{n}" for n in self.tick.numbers)])
+        named = self.tick.item or "an item"
+        shown = {int(n) for n in NUMBER.findall(named)}  # a `#N` subject, as LAND_DUE's, is named once
+        item = " ".join([named, *(f"#{n}" for n in self.tick.numbers if n not in shown)])
         end = "still running or not read yet" if self.end is None else self.end.line()
         return f"{span} {self.tick.action} {item}: session {self.tick.session}, {end}"
 
