@@ -358,3 +358,122 @@ def test_outgoing_reads_each_commit_by_itself(box: Box) -> None:
     assert (f"commit {second[:7]}'s path", "notes.md") in texts
     assert ("the destination ref", "main") in texts
     assert sent.lines[f"commit {first[:7]}, notes.md"] == (3,)
+
+
+# -- #1931: a push that names a URL --------------------------------------------------------------
+
+CREDENTIALS = "x-access-token:" + "${TOKEN}"  # a URL's userinfo, templated, put together at run time
+
+
+class Offline(Git):
+    """A Git whose `ls-remote` of a URL off this machine answers listing (None: it fails, as an
+    unreachable host does), so no test reaches the network; a local path's is git's own"""
+
+    def __init__(self, root: Path, listing: str | None = None) -> None:
+        super().__init__(root, "t", "t@example.com")
+        self.listing = listing
+        self.listed: list[str] = []
+
+    def run(self, *args: str, stdin: bytes | None = None) -> str:
+        if args[:1] == ("ls-remote",):
+            url = args[-1]
+            self.listed.append(url)
+            if not url.startswith(("/", "file://")):
+                if self.listing is None:
+                    raise ReleaseError(f"git {' '.join(args)} failed: fatal: unable to access '{url}': no network")
+                return self.listing
+        return super().run(*args, stdin=stdin)
+
+
+def commits_read(git: Git, push: Push) -> set[str]:
+    """The short SHAs of the commits outgoing reads for push"""
+    return {t.where.removeprefix("commit ")[:7] for t in outgoing(git, push).texts if t.where.startswith("commit ")}
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"https://github.com/{REPO}.git",
+        f"https://github.com/{REPO}",
+        f"https://github.com/{REPO}/",
+        f"https://github.com/{REPO}.git/",
+        f"http://GitHub.COM/{REPO}.git",
+        f"git@github.com:{REPO}.git",
+        f"git@GITHUB.com:{REPO}",
+        f"ssh://git@github.com/{REPO}.git",
+        f"https://{CREDENTIALS}@github.com/{REPO}.git",
+        f"https://x-access-token@github.com/{REPO}",
+    ],
+)
+def test_1931_a_url_push_to_a_configured_remotes_repo_reads_only_what_it_lacks(box: Box, url: str) -> None:
+    """The URL names origin's repo in another form: origin's tracking refs are what it has, so
+    its commits aren't read again, and the destination isn't asked"""
+    new = box.commit({"notes.md": "one\ntwo\nthree\n"})
+    git = Offline(box.root)
+    for refspec in (f"{new}:refs/heads/feat/x", "main", "HEAD:feat/x"):
+        assert commits_read(git, Push(url, (refspec,))) == {new[:7]}
+    assert git.listed == []
+
+
+def test_1931_a_url_push_to_a_remotes_push_url_reads_only_what_it_lacks(box: Box) -> None:
+    box.git.run("remote", "add", "fork", "https://git.example.com/acme/fetch-only.git")
+    box.git.run("remote", "set-url", "--push", "fork", "git@git.example.com:acme/fork.git")
+    box.commit({"notes.md": "one\n"}, "on the fork")
+    box.git.run("update-ref", "refs/remotes/fork/main", "HEAD")
+    new = box.commit({"notes.md": "one\ntwo\n"})
+    git = Offline(box.root)
+    assert commits_read(git, Push("https://git.example.com/acme/fork", ("main",))) == {new[:7]}
+    assert git.listed == []
+
+
+def test_1931_a_url_push_reads_every_new_commit_and_a_named_remote_is_unchanged(box: Box) -> None:
+    first = box.commit({"notes.md": "one\n"})
+    second = box.commit({"notes.md": "one\ntwo\n"})
+    git = Offline(box.root)
+    want = {first[:7], second[:7]}
+    assert commits_read(git, Push(f"https://github.com/{REPO}.git", (f"{second}:refs/heads/feat/x",))) == want
+    assert commits_read(git, Push("origin", ("main",))) == want
+    assert commits_read(git, Push(None, ())) == want
+    assert outgoing(git, Push(f"https://{CREDENTIALS}@github.com/{REPO}.git", ("main",))).repo == REPO
+    assert git.listed == []
+
+
+def test_1931_a_url_no_remote_names_is_read_against_the_destinations_refs(box: Box, tmp_path: Path) -> None:
+    """With no configured remote for the URL, the destination's ref tips that this checkout has
+    are what it has; a tip this checkout lacks is skipped"""
+    bare = tmp_path / "dest.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+    box.git.run("push", "-q", str(bare), "main")
+    other = tmp_path / "other"
+    subprocess.run(["git", "init", "-q", "-b", "main", str(other)], check=True)
+    Git(other, "t", "t@example.com").run("commit", "-q", "--allow-empty", "-m", "elsewhere")
+    Git(other).run("push", "-q", str(bare), "main:refs/heads/elsewhere")
+    pushed = box.git.sha()
+    new = box.commit({"notes.md": "one\ntwo\nthree\n"})
+    git = Offline(box.root)
+    for url in (str(bare), f"file://{bare}", f"{bare}/"):
+        assert commits_read(git, Push(url, ("main",))) == {new[:7]}
+    assert pushed[:7] not in commits_read(git, Push(str(bare), ("main",)))
+    assert len(git.listed) == 4
+
+
+def test_1931_a_url_whose_refs_cant_be_read_refuses_without_its_credentials(box: Box) -> None:
+    """A destination ls-remote can't read is a check that can't finish, never a finding, and the
+    refusal doesn't repeat the URL's userinfo"""
+    box.commit({"notes.md": "one\n"})
+    url = f"https://{CREDENTIALS}@git.example.com/acme/elsewhere.git"
+    with pytest.raises(ReleaseError) as caught:
+        outgoing(Offline(box.root), Push(url, ("main",)))
+    assert not isinstance(caught.value, LeakRefused)
+    said = str(caught.value)
+    assert "git.example.com/acme/elsewhere.git" in said
+    assert "${TOKEN}" not in said
+    assert "x-access-token" not in said
+
+
+def test_1931_a_url_of_another_repo_with_nothing_there_reads_every_commit(box: Box) -> None:
+    pushed = box.git.sha()
+    new = box.commit({"notes.md": "one\n"})
+    git = Offline(box.root, listing="")
+    assert commits_read(git, Push("https://github.com/acme/other.git", ("main",))) == {pushed[:7], new[:7]}
+    assert git.listed == ["https://github.com/acme/other.git"]
