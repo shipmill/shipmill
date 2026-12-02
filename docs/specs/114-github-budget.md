@@ -56,7 +56,8 @@ or the same function in process:
   `metrics.py` it runs, whose gh inherits it (spec 066 keeps `metrics.py` from reading its own
   environment); the variable lowers a call's priority to `report` and never raises one
 
-A sandboxed session (spec 087) may write the ledger's folder, which its gh helper writes:
+This also amends spec 087's write scope (S-087-5): a sandboxed session may write the ledger's
+folder, which its gh helper writes:
 `sandbox.filesystem.allowWrite` adds `host/github`, and nothing else of the host's state.
 
 A call through it sets `SHIPMILL_GH_BUDGET` to its bucket in gh's environment, and a call that
