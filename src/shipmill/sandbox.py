@@ -409,8 +409,9 @@ def _paths(value: list[object]) -> Paths:
 def _outside(home: Path) -> Callable[[list[object]], Paths]:
     """_paths for a grant: an entry that names, holds, or lies inside a credential store or
     ~/.config/gh/hosts.yml is malformed, since a key is full access, never a narrow grant. The
-    home is taken as given and resolved, and names compare case-folded, as macOS's file system
-    does, so another spelling of a store can't reach it"""
+    home is taken as given and resolved, the entry as written and resolved (a link's target, a
+    leading // as /, since the sandbox opens what a path resolves to), and names compare
+    case-folded, as macOS's file system does, so another spelling of a store can't reach it"""
     homes = dict.fromkeys((home, home.resolve()))
     stores = [(PurePosixPath(HOME) / name, [h / name for h in homes]) for name in CREDENTIALS]
 
@@ -424,8 +425,10 @@ def _outside(home: Path) -> Callable[[list[object]], Paths]:
     def parse(value: list[object]) -> Paths:
         paths = _paths(value)
         for path in paths:
+            spelled = [expand(path, h) for h in homes]
+            targets = [folded(t) for t in dict.fromkeys((*spelled, *(s.resolve() for s in spelled)))]
             for named, places in stores:
-                if any(reaches(folded(expand(path, h)), folded(p)) for h in homes for p in places):
+                if any(reaches(t, folded(p)) for t in targets for p in places):
                     raise ReleaseError(f"{str(path)!r} reaches {named}, a credential store a grant can't open")
         return paths
 

@@ -163,6 +163,27 @@ def test_s087_9_an_absolute_grant_path_into_the_homes_store_is_dropped_too(tmp_p
     assert [r.key for r in through] == ["read"]
 
 
+@pytest.mark.parametrize("key", ["read", "write"])
+def test_s087_9_a_grant_entry_spelled_with_a_leading_double_slash_is_dropped(tmp_path: Path, key: str) -> None:
+    """POSIX keeps a leading // as its own root, which the sandbox reads as /"""
+    home = tmp_path / "home"
+    _, refusals = sandbox(f'{GRANT_TABLE}\n{key} = ["/{home / ".ssh"}"]\n', home)
+    assert [r.key for r in refusals] == [key]
+
+
+@pytest.mark.parametrize("key", ["read", "write"])
+def test_s087_9_a_grant_entry_that_links_into_a_store_is_dropped(tmp_path: Path, key: str) -> None:
+    """The sandbox opens a path at its link's target, so a link into a store reaches it"""
+    home = tmp_path / "home"
+    (home / ".ssh").mkdir(parents=True)
+    (home / "keys").symlink_to(home / ".ssh")
+    (tmp_path / "elsewhere").symlink_to(home / ".aws")
+    _, refusals = sandbox(f'{GRANT_TABLE}\n{key} = ["~/keys"]\n', home)
+    assert [r.key for r in refusals] == [key]
+    _, absolute = sandbox(f'{GRANT_TABLE}\n{key} = ["{tmp_path / "elsewhere" / "credentials"}"]\n', home)
+    assert [r.key for r in absolute] == [key]
+
+
 def test_s087_9_a_grant_entry_beside_the_stores_stays(tmp_path: Path) -> None:
     text = f'{GRANT_TABLE}\nread = ["~/.config/some-tool", "~/.sshd-notes", "/opt/x"]\nwrite = ["~/data"]\n'
     found, refusals = sandbox(text, tmp_path)
