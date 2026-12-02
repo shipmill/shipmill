@@ -257,6 +257,13 @@ def test_s106_25_an_unreadable_state_row_is_refused(ws: ModuleType, ist: ModuleT
             conditions(bad, 1) if state != "GOAL_STATE" else explain_goal(bad, GoalRef("G-1", "G-1"))
 
 
+def test_2009_an_unreadable_opportunity_state_row_is_refused() -> None:
+    bad = facts(Row("OPPORTUNITY_STATE", REPO, "#1 ACCEPTED_INTO goal=SECRET", False, None))
+    triaged = Issue(1, "TRIAGED", verdict="opportunity", proposal=True)
+    with pytest.raises(ReleaseError, match="OPPORTUNITY_STATE row is unreadable"):
+        conditions(facts(*bad.rows, issues=[triaged]), 1)
+
+
 def test_s106_25_item_takes_a_goal_id() -> None:
     assert parse_item("G-3", REPO) == GoalRef("G-3", "G-3")
     assert parse_item("12", REPO) == Ref("12", 12, None)

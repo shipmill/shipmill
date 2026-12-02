@@ -176,6 +176,7 @@ PLACED = {
     "GOAL_STATE",
     "PLAN_STATE",
     "PROJECT_STATE",
+    "OPPORTUNITY_STATE",  # #2009
 }
 # #1824: watch_state.py's rows shown on the "other" line on purpose, in their own words with
 # their fix, since no other line of the summary says them; tests/test_status_placed.py fails

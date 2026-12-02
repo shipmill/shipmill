@@ -18,7 +18,8 @@ WATCH = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "
 # source, each with the states it can carry, as literals or the module constants holding them
 VARIABLE = {
     "item['state']": ("MILESTONE_STATES",),  # milestone_rows: `shipmill milestones --json`'s rows
-    "state": ("GOAL_STATE", "PLAN_STATE", "PROJECT_STATE"),  # item_states, an --item read's rows
+    # item_states, an --item read's rows
+    "state": ("GOAL_STATE", "PLAN_STATE", "PROJECT_STATE", "OPPORTUNITY_STATE"),
     "row.state": ("ISSUES",),  # asked_issues: an ISSUES row less the relayed numbers
 }
 
