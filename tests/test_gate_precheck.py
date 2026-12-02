@@ -577,7 +577,7 @@ def test_s103_11_a_tick_without_a_change_check_runs_no_usage_probe_and_no_host_c
         frees.append(folder)
         return 0
 
-    seams = HostSeams(host_folder, lambda: None, free)
+    seams = HostSeams(host_folder, lambda _: None, free)
     quiet = tick(checkout, source, forge, at(5), pauses=pauses, usage=probe, host_seams=seams)
     assert quiet.action is Action.QUIET and probe.tokens == [] and frees == []
     forge.head = "h2"

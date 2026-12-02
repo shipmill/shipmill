@@ -71,6 +71,7 @@ again.
   (which spends no request of the budget) and lifts the pause on the first tick both resources
   show some remaining. When the probe fails or its output can't be read, the pause lifts at
   `resets_at`, or one hour after the end without one, GitHub's window
+  - Amended by spec 114 (#2014): the pause is per bucket, `host/github_limit/<bucket>.json`, its probe read with the bucket's own token, and while it holds the tick makes no GitHub read either (S-114-8, S-114-9)
 - **`disk`:** each tick reads the free space of the file system holding the gate's checkout and
   lifts the pause on the first tick it is at least the floor, 2 GiB (`DISK_FLOOR`). PAUSED and
   the `gate` check of `shipmill factory` and `shipmill status` name the free space, the floor,

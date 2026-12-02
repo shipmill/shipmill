@@ -6003,7 +6003,7 @@ def paused_rows(pauses: Path, token: Path, retry: int, now: dt.datetime, named: 
 
 HOST_PAUSES = Path("shipmill") / "host"  # shipmill's host_pause.host_dir, under $XDG_STATE_HOME
 HOST_CAUSES = ("github_limit", "disk")  # shipmill's host_pause.CAUSES
-HOST_KEYS = frozenset({"cause", "session", "at", "resets_at", "lifted"})  # host_pause.KEYS
+HOST_KEYS = frozenset({"cause", "session", "at", "resets_at", "lifted", "bucket"})  # host_pause.KEYS
 GITHUB_WINDOW_HOURS = 1  # shipmill's host_pause.GITHUB_WINDOW
 DISK_FLOOR_GIB = 2  # shipmill's host_pause.DISK_FLOOR, in GiB
 
@@ -6021,7 +6021,11 @@ def host_record(path: Path, cause: str) -> dict[str, object] | None:
         raise Refused(f"error: {path}: expected cause, session, at, and resets_at and lifted or not")
     if data["cause"] != cause or not isinstance(data["session"], str):
         raise Refused(f"error: {path}: cause must be {cause}, and session a string")
-    found: dict[str, object] = {"cause": cause, "session": data["session"]}
+    bucket = path.stem if cause == "github_limit" else None  # spec 114: a github_limit pause is its bucket's
+    if data.get("bucket") != bucket:
+        wanted = f"bucket must be {bucket}" if bucket else f"a {cause} pause has no bucket"
+        raise Refused(f"error: {path}: {wanted}")
+    found: dict[str, object] = {"cause": cause, "session": data["session"], "bucket": bucket}
     for key in ("at", "resets_at", "lifted"):
         if key in data:
             when = moment_of(data[key])
@@ -6034,11 +6038,14 @@ def host_record(path: Path, cause: str) -> dict[str, object] | None:
 def host_paused_rows(folder: Path) -> list[Row]:
     """Spec 095 (S-095-8): GATE_PAUSED while the host's pause holds, its subject the cause:
     github_limit until gh api rate_limit shows room, or by the clock at its reset or GitHub's
-    hour after it began; disk until the gate's checkout has the floor free, its fix freeing
-    space. A lifted pause, no row. Reported, never an agent's"""
+    hour after it began, one row per bucket whose pause holds, naming it (spec 114, S-114-10);
+    disk until the gate's checkout has the floor free, its fix freeing space. A lifted pause, no
+    row. Reported, never an agent's"""
     rows = []
-    for cause in HOST_CAUSES:
-        found = host_record(folder / f"{cause}.json", cause)
+    limits = folder / "github_limit"
+    paths = [("github_limit", p) for p in sorted(limits.glob("*.json"))] if limits.is_dir() else []
+    for cause, path in [*paths, ("disk", folder / "disk.json")]:
+        found = host_record(path, cause)
         if found is None or "lifted" in found:
             continue
         session, at = found["session"], found["at"]
@@ -6049,7 +6056,7 @@ def host_paused_rows(folder: Path) -> list[Row]:
             lifts = resets if isinstance(resets, dt.datetime) else at + dt.timedelta(hours=GITHUB_WINDOW_HOURS)
             detail = (
                 f"until gh api rate_limit shows room, {lifts:%Y-%m-%d %H:%M} UTC by the clock: "
-                f"GitHub's rate limit stopped session {session}"
+                f"GitHub's rate limit stopped session {session} on {found['bucket']}"
             )
             rows.append(Row("GATE_PAUSED", cause, detail))
         else:

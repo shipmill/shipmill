@@ -119,6 +119,8 @@ denies each by its path, so an entry added later is denied on the next launch.
   after a sandboxed command Claude Code renames the links it finds in a `.git` folder
   (`.<name>.claude-sandbox-quarantine-<hex>`), and the probe's cache under the common dir lost
   26 entries that way (#1524)
+- the host's GitHub ledger, `$XDG_STATE_HOME/shipmill/host/github`, which the session's gh helper
+  reads and writes (amended by spec 114, #2014); nothing else of the host's state
 
 `denyWrite`, inside that scope:
 

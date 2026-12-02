@@ -149,9 +149,12 @@ def test_s038_4_the_gates_helpers_and_app_check_are_as_before(tmp_path: Path, co
         + ["--app-id", str(APP_ID), "--app-key", str(key.resolve())]
     )
     header = "#!/bin/sh\n# Written by shipmill gate (spec 004). It holds no token: each call mints or reuses one.\n"
-    real_gh = shlex.quote(str(fakes / "gh"))
+    budget = shlex.join(  # spec 114 (S-114-3): the real gh through the App's bucket on the repo's owner
+        [sys.executable, "-m", "shipmill.github_budget", "run", "--bucket", f"app-{APP_ID}-{REPO.split('/')[0]}"]
+        + ["--priority", "session", "--", str(fakes / "gh")]
+    )
     assert helpers.gh.read_text(encoding="utf-8") == (
-        f'{header}token=$({command}) || exit $?\nGH_TOKEN=$token\nexport GH_TOKEN\nunset token\nexec {real_gh} "$@"\n'
+        f'{header}token=$({command}) || exit $?\nGH_TOKEN=$token\nexport GH_TOKEN\nunset token\nexec {budget} "$@"\n'
     )
     assert helpers.git_credential.read_text(encoding="utf-8") == f'{header}exec {command} --git-credential "$1"\n'
     # run end to end through this shipmill, from a cached session token

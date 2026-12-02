@@ -195,8 +195,11 @@ def fail(message: str) -> SystemExit:
     return SystemExit(2)
 
 
+REPORT_PRIORITY = {"SHIPMILL_GH_PRIORITY": "report"}  # spec 114: a report's gh goes last on its bucket
+
+
 def run_command(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return subprocess.run(cmd, capture_output=True, text=True, check=False, env={**os.environ, **REPORT_PRIORITY})
 
 
 def gh_output(
@@ -402,7 +405,8 @@ def week_before(window: Window, days: int) -> Window:
 
 
 def run_metrics(cmd: list[str]) -> dict[str, Any]:
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    """metrics.py run with the report priority, which its gh inherits (spec 114)"""
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env={**os.environ, **REPORT_PRIORITY})
     if proc.returncode != 0:
         raise fail(f"metrics.py: {proc.stderr.strip()}")
     found: dict[str, Any] = json.loads(proc.stdout)

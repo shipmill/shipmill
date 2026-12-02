@@ -1,6 +1,6 @@
 # S-114: One budget per GitHub limit on a host
 
-status: approved
+status: built
 serves: G-1
 
 ## Problem
@@ -22,7 +22,7 @@ limit already exceeded for installation ID …`, while that installation's limit
 This amends spec 095's `github_limit` pause, in `src/shipmill/github_budget.py`,
 `src/shipmill/host_pause.py`, `src/shipmill/gate.py`, `src/shipmill/tick_read.py`,
 `src/shipmill/app.py`, `src/shipmill/cli.py`, `skills/github-ship-watch/scripts/watch_state.py`,
-`skills/github-ship-watch/scripts/metrics.py` and `skills/github-ship-watch/scripts/retro.py`.
+`src/shipmill/sandbox.py` and `skills/github-ship-watch/scripts/retro.py`.
 
 **A bucket per budget.** A bucket is whose budget a GitHub call spends: `app-<app id>-<owner>`
 for an App's installation on an owner (the owner in lower case), or `host` for the host's gh
@@ -46,12 +46,18 @@ or the same function in process:
 - the session's gh helper in `bin/` (spec 004) runs the real gh through it, on the App's bucket
   of the session's repo, `--priority session`
 - `shipmill gh` runs its gh through it, on the App's bucket of the repo it writes as the App, the
-  `host` bucket as the host's login, with the session priority for a read
+  `host` bucket as the host's login, with the session priority for a read; it admits by the
+  ledger as it stands, runs no probe, and takes no write turn of its own, since in a session its
+  gh is the gh helper, which does both, and the gates' ticks keep the ledger read
 - a tick's reads (spec 093) run with a `gh` shim first on `PATH`, written in the gate's state
   folder, that runs the real gh through it on the bucket the tick reads as, `--priority tick`;
   so do the state scripts the tick runs, whose `gh` the shim answers
-- `metrics.py` and `retro.py` set `SHIPMILL_GH_PRIORITY=report` in their gh's environment,
-  which lowers a call's priority to `report`; it never raises one
+- `retro.py` sets `SHIPMILL_GH_PRIORITY=report` in the environment of its gh and of the
+  `metrics.py` it runs, whose gh inherits it (spec 066 keeps `metrics.py` from reading its own
+  environment); the variable lowers a call's priority to `report` and never raises one
+
+A sandboxed session (spec 087) may write the ledger's folder, which its gh helper writes:
+`sandbox.filesystem.allowWrite` adds `host/github`, and nothing else of the host's state.
 
 A call through it sets `SHIPMILL_GH_BUDGET` to its bucket in gh's environment, and a call that
 finds it set runs gh as given, so `shipmill gh` inside a session's helper is admitted once and
@@ -136,4 +142,13 @@ Checked on the build's pull request beside the tests `specs.py coverage --spec 1
 `tests/test_github_budget.py`, with a fake gh that answers `api rate_limit` from a file and
 records each call.
 
-- S-114-1 to S-114-10: each criterion's test names its id
+- S-114-1: bucket names, a gate's bucket, and malformed names refused
+- S-114-2: a record read from `gh api rate_limit` and saved, read again when missing, stale, or after a failed call, and a malformed record refused
+- S-114-3: priorities by write and read and as `SHIPMILL_GH_PRIORITY` lowers them, a nested call run as given, the shim run end to end through `python -m shipmill.github_budget` with a fake gh, the tick's reads' `PATH`, and `shipmill gh`'s gh held at an empty bucket
+- S-114-4: each priority stopping at its reserve, a tick read refused and a write going through at the tick's reserve, and a passed reset holding nothing
+- S-114-5: a reset 4 minutes away waited out (a read later than a write), and one 6 minutes away exiting 75 with its line
+- S-114-6: a secondary-limit refusal run again after 60 and 120 seconds, and a primary one's reset recorded
+- S-114-7: two writes from two threads on one bucket running one after the other, a second apart, and reads taking no write turn
+- S-114-8: an installation's pause holding while the host login has room, lifting on its own probe, a bucket that can't be read lifting by the clock, and a record naming its bucket
+- S-114-9: a gate at the tick's reserve, and one with a holding pause, making no pre-check read, no hold read, and no walk
+- S-114-10: one watch row per bucket whose pause holds, naming it, and a record whose bucket isn't its file's refused

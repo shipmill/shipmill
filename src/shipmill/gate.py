@@ -71,9 +71,10 @@ from shipmill.findings import fingerprint as fingerprint
 from shipmill.findings import parse_findings as parse_findings
 from shipmill.github import UPGRADE_LABEL, GhCli, GitHub
 from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, GitHubPreflight
+from shipmill.github_budget import Bucket
 from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
-from shipmill.host_pause import HostSeams, host_paused, noted_host
+from shipmill.host_pause import HostSeams, bucket_held, host_paused, noted_host
 from shipmill.land_window import LandWindow
 from shipmill.launchd import EVERY_MAX, EVERY_MIN
 from shipmill.notify import Notifier, NotifyFailed
@@ -2340,18 +2341,23 @@ def trusted_sandbox(git: Git) -> SandboxConfig:
 
 
 def sandbox_for(
-    git: Git, repo: str, home: Path, declared: Callable[[Git], SandboxConfig] = trusted_sandbox
+    git: Git,
+    repo: str,
+    home: Path,
+    declared: Callable[[Git], SandboxConfig] = trusted_sandbox,
+    ledger: Path | None = None,
 ) -> Sandboxer:
     """Spec 087: the sandbox of a headless launch in git's checkout, built at the launch from
     the checkout, its git common dir as git names it (a linked worktree's differs from the
     checkout's .git), the main working tree, the state dir, the App key the session's env
-    names, and declared's [agents.sandbox]"""
+    names, and declared's [agents.sandbox]; ledger, the host's GitHub ledger, is writable
+    (S-114-3)"""
 
     def build(env: Mapping[str, str] | None) -> Sandbox:
         common = Path(git.run("rev-parse", "--path-format=absolute", "--git-common-dir").strip()).resolve()
         checkout = git.root.resolve()
         main = session_project(checkout, str(common))
-        where = Where(home, checkout, common, main, common / "shipmill", repo)
+        where = Where(home, checkout, common, main, common / "shipmill", repo, ledger)
         key = None if env is None or not env.get(APP_KEY) else Path(env[APP_KEY])
         return sandbox_launch(where, declared(git), key, STATE_FILES)
 
@@ -4198,6 +4204,12 @@ def decided(
     waiting = attend(state_dir(git) / WAITING, repo, sessions, config, notifier, now, dry_run, claude.stop)
     gone = {w.session for w in waiting if w.stopped}  # on a dry run, the ones a real tick would stop
     sessions = [s for s in sessions if s.id not in gone]
+    # spec 114 (S-114-9): the gate's bucket paused, or at the tick's reserve, reads nothing from GitHub
+    bucket = None if host_seams is None else Bucket.of_gate(config().app_id, repo)
+    if host_seams is not None and bucket is not None:
+        early = bucket_held(host_seams, bucket, now, dry_run)
+        if early is not None:
+            return Decision(Action.PAUSED, early.reason, (), credential=kind), None, waiting
     pre = None  # spec 103: the pre-check, the tick's first GitHub read
     if precheck is not None:
         forced = walk_now or sweep_now
@@ -4254,12 +4266,12 @@ def decided(
         if stopped_by is not None:
             return replace(stopped_by, mode=agents.mode, detached=detached, dead=dead, credential=kind), None, waiting
     # spec 095: a github_limit or disk end pauses the host, and a paused host starts nothing, as above
-    if host_seams is not None:
+    if host_seams is not None and bucket is not None:
         died = None if last is None or dead is None else log_written(session_log(state, last.session), last)
-        noted_by = noted_host(
-            host_seams, None if dead is None else dead.end, None if last is None else last.session, died or now, dry_run
-        )
-        held_by = host_paused(host_seams, noted_by, git.root, now, dry_run)
+        ended_by = None if dead is None else dead.end
+        last_session = None if last is None else last.session
+        noted_by = noted_host(host_seams, ended_by, last_session, died or now, dry_run, bucket)
+        held_by = host_paused(host_seams, noted_by, git.root, now, dry_run, bucket)
         if held_by is not None:
             pause = Decision(Action.PAUSED, held_by.reason, ())
             return replace(pause, mode=agents.mode, detached=detached, dead=dead, credential=kind), None, waiting
