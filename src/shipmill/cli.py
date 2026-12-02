@@ -1735,6 +1735,12 @@ def main(
     if args.command == "status":
         host = login or (lambda: host_login(root))
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
+
+        def merge_reads(top: Path) -> tuple[Pulls, area_record.Reads, RulesReader | None]:
+            # S-104-4: read as `decide classify --pr` reads them, for --item's merge: lines
+            found = rules_reader or (GhRules(top) if shutil.which("gh") is not None else None)
+            return pulls or GhCli(top), record_reads or GhCli(top), found
+
         return _status(
             root,
             args,
@@ -1745,6 +1751,7 @@ def main(
             home,
             gate_maintainer=maintainer,
             reads=person.state_runner,
+            classify=merge_reads,
         )
     if args.command == "history":
         return _history(
@@ -4621,6 +4628,7 @@ def _status(
     now: dt.datetime | None = None,
     gate_maintainer: str = "",
     reads: Callable[[Path, str], StateRunner] | None = None,
+    classify: _PullReads | None = None,
 ) -> int:
     """Specs 008 and 009: the factory's picture for the checkout's repo, or with --rows or
     --json github-ship-watch's report passed through; exit 1 when a row needs action, 2 when
@@ -4680,7 +4688,7 @@ def _status(
         )
     if ref is not None:  # spec 088: one item's explanation, from the readings it uses (#1469)
         return _status_item(
-            top, slug, ref, args.json, run, resolved, autonomy, environments, home, platform, when, bot_login
+            top, slug, ref, args.json, run, resolved, autonomy, environments, home, platform, when, bot_login, classify
         )
     # the picture reads as the gate's App, whose needs-decision questions are its own (spec 005)
     gate = status.read_gate(slug, top, home, platform, run, check, os.getuid()) if picture else None
@@ -4814,6 +4822,7 @@ def _status_item(
     platform: str,
     when: dt.datetime,
     bot_login: Callable[[int, Path], str | None],
+    classify: _PullReads | None = None,
 ) -> int:
     """Spec 088, #1469: one item's explanation, from the picture's readings it uses alone. The
     item's own state comes first, so a missing one exits 2 at once, with the bot's login (which
@@ -4896,7 +4905,8 @@ def _status_item(
         window = land_window_of(top) if (top / CONFIG_PATH).is_file() else None
         holds, chain_error = walked.result()
         reach = item_links.Reach(own.result(), holds, chain_error)
-        why = item_status.explain(facts, ref, read_detail, window, reach)
+        merge_read = None if classify is None else _merge_read(top, classify)
+        why = item_status.explain(facts, ref, read_detail, window, reach, merge_read)
         # S-094-8: the record the summary gives the item, built by the same code
         record = queue_mod.items(facts, read_detail, window, [ref.number])[ref.number] if as_json else None
     finally:
@@ -4906,6 +4916,18 @@ def _status_item(
     else:  # S-094-9: the schema first
         sys.stdout.write(json.dumps({"schema": queue_mod.SCHEMA, **why.record(), **record.placing()}) + "\n")
     return 0
+
+
+def _merge_read(top: Path, classify: _PullReads) -> item_status.MergeRead:
+    """S-104-4: `decide classify --pr P`'s read at origin/HEAD (D-48), its zones at their landing
+    levels (D-101); the readers are built at the read, so a host without gh reads unread"""
+
+    def read(number: int) -> item_status.MergeBase:
+        pulls, record, rules = classify(top)
+        base, _, _, landed = _classify_pull(top, DEFAULT_REF, number, pulls, record, rules)
+        return item_status.MergeBase(base.policy, landed.zones)
+
+    return read
 
 
 def _item_links(

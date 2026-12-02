@@ -9,18 +9,20 @@ import pytest
 
 from shipmill.agents import Login
 from shipmill.classify import DEFAULT_REF, Base, Detected, classify_change, policy_at
+from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.decide import Level, Zone
 from shipmill.errors import ReleaseError
-from shipmill.github import FileChange
+from shipmill.github import FileChange, PullChange
 from shipmill.gitrepo import Git
 from shipmill.item_links import ItemRead, ItemRef, Reach, parse_item_read
 from shipmill.item_status import MergeBase, MergeRead, Ref, Who, explain, who_merges
 from shipmill.status import Facts, Issue, Pull, Row
 from tests.conftest import POLICY
 from tests.test_decide_cli import BASE, HEAD, FakePulls, patch
-from tests.test_status_item import NONE, pull_ref
-from tests.test_status_picture import REPO, facts
+from tests.test_status_item import NONE, Fake, pull_ref
+from tests.test_status_item_pr import with_base
+from tests.test_status_picture import REPO, facts, host, repo_with_release
 
 CONFIG = CONFIG_PATH.as_posix()
 AGENTS = POLICY + '\n[agents]\nprompt = "/triage {repo}"\n'
@@ -245,3 +247,26 @@ def test_s104_6_a_pull_request_item_prints_its_own_merge_line_and_no_pr_line(tmp
     assert not any(line.startswith("  pr:") for line in lines)
     merge_at = lines.index("  merge:   a gate session, through shipmill gh pr merge (land is act)")
     assert all(not line.startswith("  why:") for line in lines[merge_at:])  # after its conditions
+
+
+class Refused(FakePulls):
+    def pull_change(self, number: int) -> PullChange:
+        raise ReleaseError(f"gh api repos/{REPO}/pulls/{number} failed: HTTP 502")
+
+
+def test_s104_6_status_item_prints_a_pull_requests_unread_merge_line_and_exits_0(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = repo_with_release(tmp_path / "repo")
+    with_base(root)
+    own = pull_ref(9, closes=((REPO, 4, "OPEN"),))
+    item = {
+        "__typename": "PullRequest",
+        "comments": {"nodes": []},
+        "closingIssuesReferences": own["closingIssuesReferences"],
+    }
+    code = main(["--repo", str(root), "status", "--item", "9"], state=Fake(item), login=host, pulls=Refused())
+    out = capsys.readouterr().out.splitlines()
+    assert code == 0
+    assert f"  merge:   unread: decide classify --pr 9 failed: gh api repos/{REPO}/pulls/9 failed: HTTP 502" in out
+    assert not any(line.startswith("  pr:") for line in out)

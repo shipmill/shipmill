@@ -2,13 +2,17 @@
 closes it, with its title, checks, and mergeability, from the item's one GraphQL read"""
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from shipmill.cli import main
+from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.item_links import ITEM_QUERY, ItemRead, ItemRef, parse_item_read
+from tests.conftest import POLICY
+from tests.test_decide_cli import FakePulls
 from tests.test_status_item import Fake, handoff, pull_ref
 from tests.test_status_picture import REPO, host, repo_with_release
 
@@ -30,6 +34,20 @@ def read(*pulls: dict[str, object]) -> ItemRead:
 
 def lines(*pulls: dict[str, object]) -> list[str]:
     return [p.line(ITEM) for p in read(*pulls).pulls]
+
+
+def with_base(root: Path) -> None:
+    """The checkout's default branch with a config and no [agents], fetched with origin/HEAD set"""
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+    (root / CONFIG_PATH).parent.mkdir(parents=True, exist_ok=True)
+    (root / CONFIG_PATH).write_text(POLICY)
+    git("add", str(CONFIG_PATH))
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "config")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 
 
 def closing(number: int, merge: str = "CLEAN", contexts: tuple[dict[str, object], ...] = ()) -> dict[str, object]:
@@ -109,10 +127,13 @@ def test_s104_3_the_item_prints_pr_between_step_and_blocks_with_no_pr_view(
         {"ref": "acme/rest#2", "state": "BLOCKED", "holds": [f"{REPO}#4"]},
     ]
     fake = Fake(item, chain)
-    assert main(["--repo", str(root), "status", "--item", "4"], state=fake, login=host) == 0
-    assert capsys.readouterr().out.splitlines()[-4:] == [
+    with_base(root)
+    pulls = FakePulls()  # decide classify --pr's read (S-104-4), with no network
+    assert main(["--repo", str(root), "status", "--item", "4"], state=fake, login=host, pulls=pulls) == 0
+    assert capsys.readouterr().out.splitlines()[-5:] == [
         "  step:    Merge #97 (handoff, 2026-11-17)",
         '  pr:      #97 "Add the ledger migration": checks passing, mergeable',
+        f"           merge: the maintainer (@octocat) (no gate): gh pr merge 97 -R {REPO} --squash",
         "  blocks:  acme/rest#2 (parked: waits on this)",
         "  closes:  #4 (by #97)",
     ]

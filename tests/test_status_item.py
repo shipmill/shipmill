@@ -14,6 +14,7 @@ import pytest
 
 from shipmill.app import default_key
 from shipmill.autonomy import Autonomy, AutonomyPolicy
+from shipmill.classify import DEFAULT_REF
 from shipmill.cli import _parser, _status, main
 from shipmill.config import Table
 from shipmill.errors import ReleaseError
@@ -636,9 +637,13 @@ def test_s088_16_the_issues_check_prints_the_three_lines(tmp_path: Path, capsys:
     code = main(["--repo", str(root), "status", "--item", "4"], state=fake, login=host)
     out = capsys.readouterr().out
     assert code == 0
-    assert out.splitlines()[-4:] == [
+    unread = f"           merge: unread: {DEFAULT_REF} is not set in {root}"  # S-104-6: no origin/HEAD here
+    assert out.splitlines()[-5:-3] == [
         "  step:    Merge #97; Run its migration on production (handoff, 2026-11-17)",
         '  pr:      #5 "Pull request 5": checks none, mergeable',  # S-104-3
+    ]
+    assert out.splitlines()[-3].startswith(unread)
+    assert out.splitlines()[-2:] == [
         "  blocks:  acme/rest#262 (parked: waits on this) -> acme/rest#263 (parked: waits on #262)"
         " -> acme/os#399 (parked: waits on acme/rest#263)",
         "  closes:  #4, #71 (by #5)",
