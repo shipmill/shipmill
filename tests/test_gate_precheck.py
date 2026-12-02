@@ -37,7 +37,21 @@ from shipmill.gate import (
 )
 from shipmill.gitrepo import Git
 from shipmill.host_pause import HostPause, HostSeams, save_host_pause
-from shipmill.walk import CURSOR, CURSOR_OVERLAP, HANDED, SWEEP, Changes, End, Flight, Hand, Handed, Swept, item_key
+from shipmill.walk import (
+    CURSOR,
+    CURSOR_OVERLAP,
+    HANDED,
+    SWEEP,
+    SWEEP_FAILED,
+    Changes,
+    End,
+    Flight,
+    Hand,
+    Handed,
+    SweepFailed,
+    Swept,
+    item_key,
+)
 
 from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, checkout, host
 from .test_gate_probe import Probe
@@ -341,6 +355,20 @@ def test_s103_5_a_change_due_on_the_gates_side_is_wanted_without_a_move(checkout
     queued = (lambda now: True) if change.endswith("land window") else never
     tick(checkout, source, forge, at(30), agents=cfg(Mode.HEADLESS), queued=queued)
     assert "changes" in source.reads
+
+
+@pytest.mark.parametrize(("failed_at", "wanted"), [(-60, True), (20, False)])
+def test_s112_14_a_sweep_backing_off_is_wanted_only_once_the_back_off_passed(
+    checkout: Git, failed_at: int, wanted: bool
+) -> None:
+    """The pre-check reads a sweep due as the tick does: at the repo's phase point and past a
+    failed sweep's back-off, 30 minutes after a second failure in a row"""
+    source, forge = Source(), Forge()
+    first(checkout, source, forge)
+    sweep_due(checkout)
+    SweepFailed(at(failed_at), 2, "boom").save(state_dir(checkout) / SWEEP_FAILED)
+    tick(checkout, source, forge, at(30), agents=cfg(Mode.HEADLESS))
+    assert ("changes" in source.reads) is wanted
 
 
 def test_s103_5_with_nothing_wanted_for_60_minutes_the_change_check_runs_anyway(checkout: Git) -> None:

@@ -107,7 +107,9 @@ from shipmill.walk import (
     LANDED,
     LOGIN,
     SWEEP,
+    SWEEP_FAILED,
     WAITING_TIER,
+    Backoff,
     Changes,
     Cursor,
     End,
@@ -118,6 +120,7 @@ from shipmill.walk import (
     Marker,
     Rows,
     Source,
+    SweepFailed,
     Swept,
     Waited,
     WaitedItem,
@@ -130,6 +133,7 @@ from shipmill.walk import (
     item_key,
     malformed,
     queued,
+    sweep_due,
     tier_of,
     waited_items,
     waits,
@@ -2398,12 +2402,28 @@ class WalkRun:
     tiers: tuple[int, ...]
     sweep: bool
     precheck: PrecheckRun | None = None
+    backoff: Backoff | None = None  # S-112-16: a due sweep it skipped for the back-off
 
     def record(self) -> dict[str, object]:
-        found: dict[str, object] = {"change": self.change, "tiers": list(self.tiers), "sweep": self.sweep}
+        backoff = None if self.backoff is None else self.backoff.record()
+        found: dict[str, object] = {
+            "change": self.change,
+            "tiers": list(self.tiers),
+            "sweep": self.sweep,
+            "sweep_backoff": backoff,
+        }
         if self.precheck is not None:
             found["precheck"] = self.precheck.record()  # S-103-11
         return found
+
+
+class SweepError(ReleaseError):
+    """A sweep's failed read (S-112-13), failing the tick as any failed read does (S-046-11),
+    with the sweep-failed.json it leaves unless a dry run"""
+
+    def __init__(self, exc: ReleaseError, failed: SweepFailed) -> None:
+        super().__init__(str(exc), exc.fix)
+        self.failed = failed
 
 
 @dataclass(frozen=True, slots=True)
@@ -2440,8 +2460,12 @@ def tick_walk(
     permissions: Callable[[], SweptPermissions] | None = None,
     ends: Callable[[str], End | None] | None = None,
     idle_days: int = 0,
+    *,
+    repo: str,
 ) -> Ticked:
-    """The change check, then the sweep when due, then the walk (spec 046). A headless gate's
+    """The change check, then the sweep when due, at repo's phase points and past a failed
+    sweep's back-off (spec 112), then the walk (spec 046). A sweep whose read fails raises
+    SweepError with the next sweep-failed.json (S-112-13). A headless gate's
     tick gets here only once no session of it runs, so each hand without an end first records
     its session's, as ends reads it (S-089-2); None, an interactive gate's, records none. A
     hand whose session ended limit, auth, or error then drops, whichever session gate.json
@@ -2507,7 +2531,10 @@ def tick_walk(
     waited = source.waited_items(named) if named else {}
     stirred = handed.stirred(waited)
     handed = handed.unmarked(stirred)
-    sweeping = sweep_now or known is None or known.due(now, sweep_hours)
+    failed = SweepFailed.load(state / SWEEP_FAILED)
+    due, backoff = sweep_due(known, failed, now, sweep_hours, repo)
+    sweeping = sweep_now or due  # S-112-15: --sweep sweeps whatever sweep-failed.json says
+    backoff = None if sweeping else backoff
     change = (
         walk_now
         or changes.forced
@@ -2524,14 +2551,22 @@ def tick_walk(
     )
     if cursor is not None and not change and not sweeping:
         since = cursor.at.isoformat(timespec="minutes")
-        quiet = Decision(Action.QUIET, f"no change since {since}", (), walk=WalkRun(False, (), False))
+        quiet = Decision(Action.QUIET, f"no change since {since}", (), walk=WalkRun(False, (), False, backoff=backoff))
         return Ticked(quiet, changes, None, None, handed, (), None)
     proposal = upgrades() if sweeping and upgrades is not None else None  # before the sweep's read (S-047-1)
     kept = None if proposal is None else proposal.stored
     # spec 060: after the proposal, and only on a sweep (S-060-7)
     noticed = permissions() if sweeping and permissions is not None else None
     held = None if noticed is None else noticed.stored
-    swept = Swept(now, tuple(source.sweep(changes)), changes.tag, kept, held) if sweeping or known is None else known
+    if sweeping:
+        try:
+            rows = tuple(source.sweep(changes))
+        except ReleaseError as exc:  # S-112-13: sweep.json stays the last good sweep's
+            line = error_line(exc)
+            raise SweepError(exc, SweepFailed(now, 1, line) if failed is None else failed.after(now, line)) from exc
+        swept = Swept(now, rows, changes.tag, kept, held)
+    else:  # backing off before any good sweep: the walk has no swept rows, and none is stored
+        swept = known if known is not None else Swept(now, (), changes.tag)
     found: Walked = walk(
         source,
         changes,
@@ -2546,11 +2581,11 @@ def tick_walk(
     )
     decision = replace(
         walked_decision(found, sessions, retry, land),
-        walk=WalkRun(change, found.tiers, sweeping),
+        walk=WalkRun(change, found.tiers, sweeping, backoff=backoff),
         upgrades=None if proposal is None else proposal.line,
         permissions=None if noticed is None else noticed.line,
     )
-    stored = found.swept if sweeping or found.swept != known else None
+    stored = found.swept if sweeping or (known is not None and found.swept != known) else None
     after = Cursor(now - CURSOR_OVERLAP, changes.signature, base_reading(found.tiers, found.rows, cursor))
     # a walk that stopped at an item didn't read the tiers below it, so it keeps their hands,
     # a subject's past retry_hours too (spec 061); one that read every tier keeps the idle ones
@@ -3613,12 +3648,14 @@ def gate_side(
     sessions: Sequence[Session],
     now: dt.datetime,
     queued: Callable[[dt.datetime], bool],
+    repo: str,
 ) -> bool:
     """S-103-5: a change due on the gate's side, wanted without a pre-check move: no cursor.json,
     a hand past retry_hours not yet idle, an idle hand due after idle_days (S-092-5; one whose
     waits names an item waits on that item, whose close the pre-check sees, so none is read
-    here), a dead last session whose hand is still held, a sweep due, or a pull request queued
-    for an open land window (spec 056). The config is read only once cursor.json is found"""
+    here), a dead last session whose hand is still held, a sweep due (at repo's phase point and
+    past a failed sweep's back-off, spec 112), or a pull request queued for an open land window
+    (spec 056). The config is read only once cursor.json is found"""
     cursor = Cursor.load(state / CURSOR)
     if cursor is None:
         return True
@@ -3630,8 +3667,8 @@ def gate_side(
     capped = dead is not None and dead.end not in CAUSED and dead.deaths.count >= DEAD_STREAK
     if dead is not None and not capped and any(h.session == dead.session for h in handed.hands.values()):
         return True
-    swept = Swept.load(state / SWEEP)
-    if swept is None or swept.due(now, agents.sweep_hours):
+    due, _ = sweep_due(Swept.load(state / SWEEP), SweepFailed.load(state / SWEEP_FAILED), now, agents.sweep_hours, repo)
+    if due:
         return True
     return queued(now)
 
@@ -3662,7 +3699,7 @@ def prechecked(
         bool(moved)
         or kept.pending is not None
         or floor
-        or gate_side(state, settings, last, sessions, now, prechecker.queued)
+        or gate_side(state, settings, last, sessions, now, prechecker.queued, repo)
     )
     tries = [t for t in (checked, kept.tried) if t is not None]
     last_try = max(tries) if tries else None
@@ -4260,29 +4297,37 @@ def decided(
     noticing = (
         None if permissions is None else partial(sweep_permissions, permissions, identity, repo, maintainers, dry_run)
     )
-    ticked = tick_walk(
-        source,
-        state,
-        sessions,
-        last,
-        dead,
-        capped,
-        now,
-        retry,
-        agents.sweep_hours,
-        levels.land,
-        walk_now,
-        sweep_now,
-        proposal,
-        noticing,
-        partial(hand_end, state, last) if headless else None,
-        agents.idle_days,
-    )
+    try:
+        ticked = tick_walk(
+            source,
+            state,
+            sessions,
+            last,
+            dead,
+            capped,
+            now,
+            retry,
+            agents.sweep_hours,
+            levels.land,
+            walk_now,
+            sweep_now,
+            proposal,
+            noticing,
+            partial(hand_end, state, last) if headless else None,
+            agents.idle_days,
+            repo=repo,
+        )
+    except SweepError as exc:  # S-112-13, S-112-15: a dry run writes no sweep-failed.json
+        if not dry_run:
+            exc.failed.save(state / SWEEP_FAILED)
+        raise
     if pre is not None:  # S-103-8: the change check's reads went through
         pre.checked(ticked.changes, now, state, dry_run)
     waits = waiting_rows(ticked, source, state / DECISIONS, repo) if headless else []
     if ticked.swept is not None and not dry_run:  # every read went through: the sweep stands, whatever the decision
         ticked.swept.save(state / SWEEP)
+    if ticked.decision.walk is not None and ticked.decision.walk.sweep and not dry_run:
+        (state / SWEEP_FAILED).unlink(missing_ok=True)  # S-112-15: a sweep that succeeds ends the back-off
     asked = ask(state / DECISIONS, repo, waits, agents, notifier, now, dry_run) if headless else ()
     decision = replace(
         ticked.decision, mode=agents.mode, decisions=asked, detached=detached, dead=dead, credential=kind
@@ -4461,7 +4506,7 @@ def tick_lines(
     each refused key, S-052-10, then a swept tick's config-upgrade proposal, S-047-10, and its
     permission notice, S-060-8, then the
     check of [agents] verify a launch ran, S-064-6, then `; reads as host: <why>` when an App's
-    reads fell back to the host, S-093-9), the
+    reads fell back to the host, S-093-9, then a due sweep's back-off, S-112-16), the
     branch the refresh detached the checkout from, one line
     per blocked session, the work and the launch, then one per pruned worktree, or the prune's
     failure (spec 045), then the default branch's catch-up when it moved, would, or failed (#886)"""
@@ -4475,6 +4520,8 @@ def tick_lines(
     reads_as = decision.reads_as
     if reads_as is not None and reads_as.fell_back:  # S-093-9: an App's reads that went as the host, last
         tail += f"; reads as host: {reads_as.why}"
+    if decision.walk is not None and decision.walk.backoff is not None:  # S-112-16: the line's end
+        tail += f"; {decision.walk.backoff.line()}"
     lines = [f"{decision.action.value}: {decision.reason}{who}{refused_suffix(decision.refused)}{swept}{tail}"]
     if decision.auth_notice is not None:
         lines.append(f"  {decision.auth_notice}")

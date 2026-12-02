@@ -4,7 +4,8 @@ The change check asks GitHub, in one GraphQL query and one read of each watched 
 newest runs, whether anything changed since the cursor of the last walk (cursor.json in the gate's state
 directory). Only on a change does the tick read the state, and then tier by tier, in order,
 stopping at the first item no session was handed within retry_hours (handed.json); the timed
-sections it reads from the last sweep (sweep.json), which runs every [agents] sweep_hours.
+sections it reads from the last sweep (sweep.json), which runs once per [agents] sweep_hours,
+at the repo's phase points, and backs off after a failure (spec 112).
 """
 
 import datetime as dt
@@ -27,6 +28,7 @@ from shipmill.upgrades import Proposals
 
 CURSOR = "cursor.json"  # the last walk's cursor and the change check's signature
 SWEEP = "sweep.json"  # the last sweep's rows
+SWEEP_FAILED = "sweep-failed.json"  # spec 112: the failed sweeps in a row since the last good one
 HANDED = "handed.json"  # each handed item's fingerprint, its session, and when
 KNOWN = "known.json"  # what the change check read, for watch_state.py --known
 CURSOR_OVERLAP = dt.timedelta(minutes=5)  # an update GitHub indexed late is seen next tick
@@ -263,8 +265,92 @@ class Swept:
             data["permissions"] = self.permissions.record()
         write(path, data)
 
-    def due(self, now: dt.datetime, hours: int) -> bool:
-        return now - self.at >= dt.timedelta(hours=hours)
+    def due(self, now: dt.datetime, hours: int, repo: str) -> bool:
+        """S-112-12: the repo's latest phase point at or before now is later than this sweep"""
+        return phase_point(repo, now, hours) > self.at
+
+
+EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
+
+
+def phase_point(repo: str, now: dt.datetime, hours: int) -> dt.datetime:
+    """Spec 112 (S-112-12): the repo's latest phase point at or before now: the Unix epoch plus
+    the first 8 hex digits of the SHA-256 of owner/name, lowercased, modulo sweep_hours, plus a
+    multiple of sweep_hours, so gates on one host sweep at times their repos' names set"""
+    period = hours * 3600
+    offset = int(hashlib.sha256(repo.lower().encode("utf-8")).hexdigest()[:8], 16) % period
+    elapsed = (now - EPOCH) // dt.timedelta(seconds=1) - offset
+    return EPOCH + dt.timedelta(seconds=offset + elapsed // period * period)
+
+
+FIRST_WAIT = dt.timedelta(minutes=30)  # S-112-14: the wait after a second failed sweep in a row
+
+
+@dataclass(frozen=True, slots=True)
+class SweepFailed:
+    """sweep-failed.json (spec 112): when the last failed sweep started, how many sweeps failed
+    in a row, and its error's first line; sweep.json stays the last good sweep's"""
+
+    at: dt.datetime
+    count: int
+    error: str
+
+    @classmethod
+    def load(cls, path: Path) -> SweepFailed | None:
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or set(data) != {"at", "count", "error"}:
+                raise ValueError("expected exactly at, count, and error")
+            count = data["count"]
+            if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+                raise ValueError("count must be an integer of at least 1")
+            if not isinstance(data["error"], str):
+                raise ValueError("error must be a string")
+            return cls(moment(data["at"], "at"), count, data["error"])
+        except ValueError as exc:  # json.JSONDecodeError is one
+            raise malformed(path, exc) from None
+
+    def save(self, path: Path) -> None:
+        write(path, {"at": self.at.isoformat(), "count": self.count, "error": self.error})
+
+    def after(self, at: dt.datetime, error: str) -> SweepFailed:
+        """The next failure in a row"""
+        return SweepFailed(at, self.count + 1, error)
+
+    def until(self, hours: int) -> dt.datetime:
+        """S-112-14: at plus none after one failure, 30 minutes after two, then twice the last
+        wait, at most sweep_hours"""
+        wait = dt.timedelta(0) if self.count < 2 else FIRST_WAIT * 2 ** min(self.count - 2, 16)
+        return self.at + min(wait, dt.timedelta(hours=hours))
+
+
+@dataclass(frozen=True, slots=True)
+class Backoff:
+    """A due sweep a tick skipped for the back-off (S-112-16): until when, after how many failures"""
+
+    until: dt.datetime
+    count: int
+
+    def record(self) -> dict[str, object]:
+        return {"until": self.until.isoformat(), "count": self.count}
+
+    def line(self) -> str:
+        return f"sweep backs off until {self.until.astimezone(dt.UTC):%H:%M} UTC after {self.count} failures"
+
+
+def sweep_due(
+    known: Swept | None, failed: SweepFailed | None, now: dt.datetime, hours: int, repo: str
+) -> tuple[bool, Backoff | None]:
+    """Spec 112: whether a sweep is due by the phase rule (S-112-12) and the back-off of a failed
+    one (S-112-14), and the back-off when the rule holds but the wait hasn't passed"""
+    if known is not None and not known.due(now, hours, repo):
+        return False, None
+    if failed is None:
+        return True, None
+    until = failed.until(hours)
+    return (True, None) if now >= until else (False, Backoff(until, failed.count))
 
 
 def record_of(f: Finding) -> dict[str, object]:

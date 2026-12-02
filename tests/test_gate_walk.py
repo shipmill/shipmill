@@ -3,6 +3,7 @@ untaken item. A fake source logs every read the tick makes; the change check run
 fake GraphQL and REST reader"""
 
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -43,17 +44,21 @@ from shipmill.walk import (
     CURSOR_OVERLAP,
     HANDED,
     SWEEP,
+    SWEEP_FAILED,
     Changes,
     Cursor,
     Hand,
     Handed,
     Marker,
     Pull,
+    SweepFailed,
     Swept,
     Waited,
     WaitedItem,
     check,
     item_key,
+    phase_point,
+    sweep_due,
     window_change,
 )
 
@@ -671,7 +676,7 @@ def test_s046_17_a_walk_above_tier_4_reads_it_only_for_an_updated_needs_decision
 def test_s046_18_json_prints_walk_and_item_and_the_line_names_how_far(checkout: Git) -> None:
     decision = tick(checkout, Source({2: [BOT_FAILED]}))
     record = tick_record(decision, "s1", (), (), dry_run=False)
-    assert record["walk"] == {"change": True, "tiers": [1, 2], "sweep": True}
+    assert record["walk"] == {"change": True, "tiers": [1, 2], "sweep": True, "sweep_backoff": None}
     assert record["item"] == "BOT_FAILED release.yml"
     line = tick_lines(decision, "s1", (), (), dry_run=False)[0]
     assert line == "LAUNCH: BOT_FAILED release.yml needs an agent (tier 2); read tiers 1-2"
@@ -973,3 +978,135 @@ def test_s056_12_land_due_comes_before_prs_open_and_only_when_land_isnt_observe(
     handed_due = Handed().handing(LAND_DUE, "s1", NOW)
     found = walk(rows, rows.changes(None), swept, handed_due, NOW, dt.timedelta(hours=6), True)
     assert found.item == PRS  # the queue's head handed: the walk goes on to PRS_OPEN
+
+
+# -- spec 112: sweeps at the repo's phase points, and a failed sweep's back-off
+
+# romamo/demo's phase points with sweep_hours = 6: 03:42:12, 09:42:12, 15:42:12, 21:42:12 UTC
+PHASE = dt.datetime(2026, 10, 27, 15, 42, 12, tzinfo=dt.UTC)
+FAILURE = "watch_state.py --sweep failed (exit 2): API rate limit"
+
+
+@dataclass
+class FailingSweep(Source):
+    """A state read whose sweep fails as watch_state.py --sweep's does"""
+
+    def sweep(self, changes: Changes) -> list[Finding]:
+        self.reads.append("sweep")
+        raise ReleaseError(f"{FAILURE} already exceeded\nmore")
+
+
+def failed(git: Git) -> SweepFailed | None:
+    return SweepFailed.load(state_dir(git) / SWEEP_FAILED)
+
+
+def test_s112_12_a_sweep_is_due_at_the_repos_phase_points(checkout: Git) -> None:
+    offset = int(hashlib.sha256(b"romamo/demo").hexdigest()[:8], 16) % (6 * 3600)
+    assert int(PHASE.timestamp()) % (6 * 3600) == offset
+    last = PHASE + dt.timedelta(hours=6, seconds=-1)
+    assert phase_point("Romamo/Demo", PHASE, 6) == PHASE == phase_point(REPO, last, 6)
+    assert phase_point(REPO, PHASE - dt.timedelta(seconds=1), 6) == PHASE - dt.timedelta(hours=6)
+    assert phase_point("acme/app", PHASE, 6) != phase_point(REPO, PHASE, 6)  # another repo, another phase
+    assert sweep_due(None, None, NOW, 6, REPO) == (True, None)  # no sweep.json
+    # the last sweep at NOW (12:00): not due until the next phase point, 15:42:12, whatever the change
+    source = Source(signature="same")
+    first = tick(checkout, source, agents=cfg(sweep_hours=6))
+    assert first.walk is not None and first.walk.sweep
+    source.reads.clear()
+    before = tick(checkout, source, PHASE - dt.timedelta(seconds=1), agents=cfg(sweep_hours=6))
+    assert before.walk is not None and not before.walk.sweep and "sweep" not in source.reads
+    at = tick(checkout, source, PHASE, agents=cfg(sweep_hours=6))
+    assert at.walk is not None and at.walk.sweep and "sweep" in source.reads
+    stored = Swept.load(state_dir(checkout) / SWEEP)
+    assert stored is not None and stored.at == PHASE
+    assert not stored.due(PHASE + dt.timedelta(hours=6, seconds=-1), 6, REPO)
+    assert stored.due(PHASE + dt.timedelta(hours=6), 6, REPO)
+
+
+def test_s112_13_a_failed_sweep_writes_sweep_failed_json_and_keeps_sweep_json(checkout: Git) -> None:
+    good = Swept(NOW, (STALLED,), None)
+    good.save(state_dir(checkout) / SWEEP)
+    for count, at in ((1, PHASE), (2, PHASE + dt.timedelta(minutes=5))):
+        with pytest.raises(ReleaseError, match="--sweep failed"):
+            tick(checkout, FailingSweep(), at, agents=cfg(sweep_hours=6))
+        assert failed(checkout) == SweepFailed(at, count, f"{FAILURE} already exceeded")  # the first line
+        assert Swept.load(state_dir(checkout) / SWEEP) == good  # tiers 2, 5, and 7 keep its rows
+    assert json.loads((state_dir(checkout) / SWEEP_FAILED).read_text()).keys() == {"at", "count", "error"}
+
+
+def test_s112_14_a_failed_sweep_backs_off_and_only_on_the_phase_rule() -> None:
+    def waits(count: int, hours: int = 168) -> dt.timedelta:
+        return SweepFailed(NOW, count, "e").until(hours) - NOW
+
+    minutes = [waits(n) // dt.timedelta(minutes=1) for n in range(1, 7)]
+    assert minutes == [0, 30, 60, 120, 240, 480]
+    # at most sweep_hours
+    assert waits(5, hours=1) == dt.timedelta(hours=1) and waits(60, hours=6) == dt.timedelta(hours=6)
+    known = Swept(NOW, (), None)  # the last good sweep, at 12:00
+    second = SweepFailed(PHASE, 2, "e")  # due at PHASE, failed twice: 30 minutes on
+    assert sweep_due(known, second, PHASE + dt.timedelta(minutes=29), 6, REPO)[0] is False
+    assert sweep_due(known, second, PHASE + dt.timedelta(minutes=30), 6, REPO) == (True, None)
+    assert sweep_due(None, second, PHASE + dt.timedelta(minutes=29), 6, REPO)[0] is False  # no sweep.json yet
+    # the wait passed, but the phase rule doesn't hold: a sweep after the latest phase point
+    assert sweep_due(Swept(PHASE, (), None), SweepFailed(PHASE, 1, "e"), PHASE + dt.timedelta(hours=1), 6, REPO) == (
+        False,
+        None,
+    )
+
+
+def test_s112_14_a_malformed_sweep_failed_json_fails_the_tick(checkout: Git) -> None:
+    path = state_dir(checkout) / SWEEP_FAILED
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for bad in ("{", '{"at": "2026-10-27T12:00:00+00:00", "count": 0, "error": "e"}', '{"at": "x", "count": 1}'):
+        path.write_text(bad, encoding="utf-8")
+        with pytest.raises(ReleaseError, match="sweep-failed.json is malformed"):
+            tick(checkout, Source())
+
+
+def test_s112_15_success_deletes_it_a_dry_run_leaves_it_and_sweep_forces_it(checkout: Git) -> None:
+    Swept(NOW, (), None).save(state_dir(checkout) / SWEEP)
+    with pytest.raises(ReleaseError, match="--sweep failed"):
+        tick(checkout, FailingSweep(), PHASE, agents=cfg(sweep_hours=6), dry_run=True)
+    assert failed(checkout) is None  # a dry run writes none
+    with pytest.raises(ReleaseError, match="--sweep failed"):
+        tick(checkout, FailingSweep(), PHASE, agents=cfg(sweep_hours=6))
+    with pytest.raises(ReleaseError, match="--sweep failed"):
+        tick(checkout, FailingSweep(), PHASE, agents=cfg(sweep_hours=6))
+    twice = failed(checkout)
+    assert twice is not None and (twice.at, twice.count) == (PHASE, 2)  # 30 minutes on
+    source, minute, six = Source(), PHASE + dt.timedelta(minutes=1), cfg(sweep_hours=6)
+    backed = tick(checkout, source, minute, agents=six)
+    assert backed.walk is not None and not backed.walk.sweep and "sweep" not in source.reads
+    dry = tick(checkout, source, minute, agents=six, sweep_now=True, dry_run=True)
+    assert dry.walk is not None and dry.walk.sweep and failed(checkout) is not None  # a dry run deletes none
+    forced = tick(checkout, source, minute, agents=six, sweep_now=True)
+    assert forced.walk is not None and forced.walk.sweep and forced.walk.backoff is None
+    assert failed(checkout) is None  # the sweep succeeded: the back-off ends
+    stored = Swept.load(state_dir(checkout) / SWEEP)
+    assert stored is not None and stored.at == minute
+
+
+def backoff_of(decision: Decision) -> object:
+    """--json's walk.sweep_backoff, as the JSON prints it"""
+    walk = json.loads(json.dumps(tick_record(decision, None, (), (), dry_run=False)))["walk"]
+    assert isinstance(walk, dict)
+    return walk["sweep_backoff"]
+
+
+def test_s112_16_a_backed_off_tick_names_the_wait_in_its_line_and_json(checkout: Git) -> None:
+    source = Source(signature="same")
+    tick(checkout, source, agents=cfg(sweep_hours=6))  # the cursor and the last good sweep, at 12:00
+    quiet = tick(checkout, source, NOW + dt.timedelta(minutes=15), agents=cfg(sweep_hours=6))
+    assert backoff_of(quiet) is None  # null otherwise
+    SweepFailed(PHASE, 3, "e").save(state_dir(checkout) / SWEEP_FAILED)  # 60 minutes after 3 failures
+    source.reads.clear()
+    decision = tick(checkout, source, PHASE + dt.timedelta(minutes=10), agents=cfg(sweep_hours=6))
+    assert decision.action is Action.QUIET and "sweep" not in source.reads
+    line = tick_lines(decision, None, (), (), dry_run=False)[0]
+    assert line.endswith("; sweep backs off until 16:42 UTC after 3 failures")
+    assert backoff_of(decision) == {"until": (PHASE + dt.timedelta(hours=1)).isoformat(), "count": 3}
+    # a walk on a change names it too
+    source.signature = "moved"
+    walked_on = tick(checkout, source, PHASE + dt.timedelta(minutes=20), agents=cfg(sweep_hours=6))
+    assert walked_on.walk is not None and walked_on.walk.change and not walked_on.walk.sweep
+    assert tick_lines(walked_on, None, (), (), dry_run=False)[0].endswith("after 3 failures")
