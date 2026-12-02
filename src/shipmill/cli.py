@@ -510,6 +510,7 @@ from shipmill.product_home import HomeReach, inherited
 from shipmill.propose import close_released, propose, run_url
 from shipmill.roles import LoginReader
 from shipmill.ruleset import ruleset as branch_ruleset
+from shipmill.sandbox_grant import Deferred
 from shipmill.stamp import notes, sync
 from shipmill.tick_read import Reader as ReadIdentity
 from shipmill.tick_read import ReadsAs, TickReads, no_state, reads_line
@@ -2255,6 +2256,8 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         ),
         reads=reads,
         precheck=gate_precheck(git, args.slug, state_dir(git), args.every, reads),  # spec 103
+        # spec 087, Per item: a sandboxed launch's item's labels, read as the tick reads (spec 093)
+        grants=Deferred(lambda: GhCli(root, env=reads.env())) if args.sandbox else None,
     )
     if args.json:
         refusals = refused.records(_refused_or_none(root))  # S-052-11

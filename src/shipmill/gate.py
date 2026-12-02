@@ -29,7 +29,7 @@ import signal
 import subprocess
 import sys
 import uuid
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -94,6 +94,7 @@ from shipmill.plugin import (
 from shipmill.refused import CATALOGUE, Refusal
 from shipmill.roles import GATE_MAINTAINER, LoginReader, ResolvedRole, arguments
 from shipmill.sandbox import (
+    GrantKind,
     Sandbox,
     SandboxConfig,
     Unconfined,
@@ -105,6 +106,7 @@ from shipmill.sandbox import (
     widening,
 )
 from shipmill.sandbox import launch as sandbox_launch
+from shipmill.sandbox_grant import Grant, GrantReads, granted
 from shipmill.snapshot import SNAPSHOT, save_snapshot
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.upgrades import Proposals, offers, propose
@@ -503,6 +505,8 @@ class Decision:
     history_error: str | None = None  # the first line of the history step's failure (spec 113); None: it worked
     # what the sandbox refused in the last sandboxed session, on the first tick after it ended (S-087-14)
     sandbox_refused: SandboxRefused | None = None
+    # what the launch's item granted or was refused, each as its line part (S-087-22 to S-087-24); (): nothing
+    sandbox_grant: tuple[str, ...] = ()
 
 
 def refused_suffix(refusals: Iterable[Refusal]) -> str:
@@ -2477,7 +2481,15 @@ STATE_FILES = (
     HELPERS,
     BUDGET_SHIMS,
 )
-Sandboxer = Callable[[Mapping[str, str] | None], Sandbox]  # the session's env -> its sandbox, read at the launch
+# [agents.sandbox.grant] as the launch reads it (None without it) -> the kinds its item was granted
+Granting = Callable[[SandboxConfig | None], Collection[GrantKind]]
+
+
+class Sandboxer(Protocol):
+    """The session's env, and the grant of its item (spec 087, Per item; None: none) -> its
+    sandbox, read at the launch"""
+
+    def __call__(self, env: Mapping[str, str] | None, granting: Granting | None = None, /) -> Sandbox: ...
 
 
 def trusted_sandbox(git: Git, platform: str = sys.platform) -> SandboxConfig:
@@ -2534,16 +2546,37 @@ def sandbox_for(
     """Spec 087: the sandbox of a headless launch in git's checkout, built at the launch from
     sandbox_where's paths, the App key the session's env names, and declared's
     [agents.sandbox], once sandbox_preflight passes; ledger, the host's GitHub ledger, is
-    writable (S-114-3); confines asks whether the host can confine at all"""
+    writable (S-114-3); confines asks whether the host can confine at all. granting, given the
+    declared [agents.sandbox.grant], names the kinds a trusted person granted the launch's item
+    (S-087-22), read after the preflight, so a host that can't confine reads no label"""
 
-    def build(env: Mapping[str, str] | None) -> Sandbox:
+    def build(env: Mapping[str, str] | None, granting: Granting | None = None, /) -> Sandbox:
         where = sandbox_where(git, repo, home, ledger)
         found = declared(git)
         sandbox_preflight(where, found, confines)
         key = None if env is None or not env.get(APP_KEY) else Path(env[APP_KEY])
-        return sandbox_launch(where, found, key, STATE_FILES)
+        kinds = () if granting is None else granting(found.grant)
+        return sandbox_launch(where, found, key, STATE_FILES, kinds)
 
     return build
+
+
+def item_granting(
+    work: Sequence[Finding], reads: GrantReads, app_login: str | None, found: list[Grant]
+) -> Granting | None:
+    """Spec 087, Per item: the grant of a launch that hands one issue or pull request, read
+    when the sandbox is built, with what it read put in found; None for an item that names no
+    subject or several, which reads no label and opens nothing"""
+    numbers = subjects_of(work[0]) if len(work) == 1 else None
+    if numbers is None or len(numbers) != 1:
+        return None
+    (number,) = numbers
+
+    def granting(table: SandboxConfig | None) -> Collection[GrantKind]:
+        found[:] = [granted(number, table, reads, app_login)]
+        return found[0].kinds
+
+    return granting
 
 
 @dataclass(frozen=True, slots=True)
@@ -2941,6 +2974,8 @@ READS_AS = "reads_as"  # spec 093: a tick.json written before it lacks the key, 
 PRECHECKED = "precheck"  # spec 103: written only by a tick that ran the pre-check (S-103-11)
 # S-087-14: written only on the first tick after a sandboxed session the sandbox refused something in
 SANDBOX_REFUSALS = "sandbox_refused"
+# S-087-22 to S-087-24: written only by a launch whose item carries a sandbox:<kind> label
+SANDBOX_GRANT = "sandbox_grant"
 TICK_ACTIONS = frozenset({a.value for a in Action} | {ERROR})
 
 
@@ -2950,8 +2985,9 @@ class TickRecord:
     error's first line, the fix, the run of failing ticks it belongs to (None on a tick that
     doesn't fail), the session a RUNNING or STALLED tick waits on, what a QUIET tick says is
     in flight, the refused keys the tick ran without (S-052-10), whose budget its reads drew
-    on (spec 093, None when it read nothing), and what the sandbox refused in the session that
-    ended before it (S-087-14), as `shipmill gate --json` prints them"""
+    on (spec 093, None when it read nothing), what the sandbox refused in the session that
+    ended before it (S-087-14), as `shipmill gate --json` prints them, and what the launch's
+    item granted or was refused (S-087-22 to S-087-24), each as the tick's line names it"""
 
     at: dt.datetime
     action: str
@@ -2964,6 +3000,7 @@ class TickRecord:
     reads_as: ReadsAs | None = None
     precheck: PrecheckRun | None = None
     sandbox_refused: SandboxRefused | None = None
+    sandbox_grant: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.action not in TICK_ACTIONS:
@@ -2986,6 +3023,8 @@ class TickRecord:
             found[PRECHECKED] = self.precheck.record()
         if self.sandbox_refused is not None:
             found[SANDBOX_REFUSALS] = self.sandbox_refused.record()
+        if self.sandbox_grant:
+            found[SANDBOX_GRANT] = list(self.sandbox_grant)
         return found
 
 
@@ -3122,6 +3161,13 @@ def _sandbox_refused(value: object) -> SandboxRefused:
     return SandboxRefused(session, value["count"], command, target, fix)
 
 
+def _sandbox_grant(value: object) -> tuple[str, ...]:
+    """tick.json's sandbox_grant: a non-empty list of the tick's grant line parts (S-087-22)"""
+    if not isinstance(value, list) or not value or not all(isinstance(x, str) and x for x in value):
+        raise ValueError(f"{SANDBOX_GRANT} must be a non-empty list of non-empty strings")
+    return tuple(value)
+
+
 def load_tick(path: Path) -> TickRecord | None:
     """tick.json; None before a real tick wrote one. A malformed file fails, as the gate's other
     state files do, and stays for a person to read"""
@@ -3129,10 +3175,12 @@ def load_tick(path: Path) -> TickRecord | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or set(data) - {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS} != TICK_KEYS:
+        optional = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT}
+        if not isinstance(data, dict) or set(data) - optional != TICK_KEYS:
             raise ValueError(
                 f"expected exactly {', '.join(sorted(TICK_KEYS))}, {READS_AS}, {REFUSED} with a refusal,"
-                f" {PRECHECKED} after a pre-check, and {SANDBOX_REFUSALS} with a sandbox refusal"
+                f" {PRECHECKED} after a pre-check, {SANDBOX_REFUSALS} with a sandbox refusal,"
+                f" and {SANDBOX_GRANT} with a sandbox grant"
             )
         run = data["failing"]
         if run is not None and (not isinstance(run, dict) or set(run) != {"since", "count"}):
@@ -3151,6 +3199,7 @@ def load_tick(path: Path) -> TickRecord | None:
             ReadsAs.of(data.get(READS_AS)),  # S-093-12: absent in one written before spec 093
             PrecheckRun.of(data.get(PRECHECKED)),  # spec 103: absent unless the tick ran the pre-check
             _sandbox_refused(data[SANDBOX_REFUSALS]) if SANDBOX_REFUSALS in data else None,
+            _sandbox_grant(data[SANDBOX_GRANT]) if SANDBOX_GRANT in data else (),
         )
     except ValueError as exc:  # json.JSONDecodeError is one
         raise malformed(path, exc) from None
@@ -3178,17 +3227,20 @@ def record_tick(
     reads_as: ReadsAs | None = None,
     precheck: PrecheckRun | None = None,
     sandbox_refused: SandboxRefused | None = None,
+    sandbox_grant: tuple[str, ...] = (),
 ) -> TickRecord:
     """Spec 048: write this tick's tick.json after previous, the one load_tick read when the
     tick started. A failing tick after a failing one keeps its since and counts one more; one
     after any other tick starts a run at now; a tick that doesn't fail ends the run. A refusal
-    is recorded and never makes a tick fail (S-052-10), nor does a sandbox's (S-087-14);
-    precheck, what the tick's pre-check did (S-103-11)"""
+    is recorded and never makes a tick fail (S-052-10), nor does a sandbox's (S-087-14), nor a
+    refused grant (S-087-23); precheck, what the tick's pre-check did (S-103-11)"""
     run = None
     if fails:
         before = None if previous is None else previous.failing
         run = Failing(now, 1) if before is None else Failing(before.since, before.count + 1)
-    record = TickRecord(now, action, reason, fix, run, running, in_flight, refused, reads_as, precheck, sandbox_refused)
+    record = TickRecord(
+        now, action, reason, fix, run, running, in_flight, refused, reads_as, precheck, sandbox_refused, sandbox_grant
+    )
     save_tick(path, record)
     return record
 
@@ -4011,6 +4063,7 @@ def gate(
     reads: TickReads | None = None,
     clock: Callable[[], dt.datetime] = utc_now,
     precheck: Prechecker | None = None,
+    grants: GrantReads | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -4170,6 +4223,16 @@ def gate(
     decision itself unchanged, and a real tick records the session in sandbox-read.json so the
     next reads it no more
 
+    grants reads the `sandbox:<kind>` labels of a sandboxed launch's item and who added them
+    (spec 087, Per item, sandbox_grant.granted); None, as in tests that don't exercise it, reads
+    none and grants nothing. Read at the launch, as the sandbox is built, for an item that names
+    exactly one issue or pull request: each kind [agents.sandbox.grant] declares whose label's
+    newest `labeled` or `unlabeled` event added it and is by a user with write access or above,
+    never a bot, opens that
+    launch alone, and the decision line and tick.json gain `sandbox grant #<n>: <kinds> by
+    @<login>`, `sandbox grant refused: <label> by <actor>`, or `sandbox grant: <label> declares
+    nothing` for each label. Nothing of it is written to the state directory (S-087-25)
+
     host_seams, the host's pause (spec 095, HostSeams), is read after the credential's: a github_limit
     or disk end writes it, and while it holds the tick reads PAUSED; None, as in tests that don't
     exercise it, reads none. After the decision, the last session that ended with a result sends
@@ -4236,6 +4299,7 @@ def gate(
             sandbox=sandbox,
             host_seams=host_seams,
             precheck=None if precheck is None else PrecheckStep(precheck, config, ran),
+            grants=grants,
         )
         decision = replace(
             decision,
@@ -4267,7 +4331,20 @@ def gate(
         reason, running = decision.reason, decision.running
         pre = ran[0] if ran else None
         recorded = record_tick(
-            tick, previous, now, action, reason, fix, fails, running, flight, found, reads_as, pre, refusal
+            tick,
+            previous,
+            now,
+            action,
+            reason,
+            fix,
+            fails,
+            running,
+            flight,
+            found,
+            reads_as,
+            pre,
+            refusal,
+            decision.sandbox_grant,
         )
         decision = replace(decision, history_error=history_step(state_dir(git), recorded, clock(), decision, launched))
     hours = (lambda: 0) if prune_hours is None else prune_hours
@@ -4394,6 +4471,7 @@ def decided(
     sandbox: Sandboxer | None = None,
     host_seams: HostSeams | None = None,
     precheck: PrecheckStep | None = None,
+    grants: GrantReads | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...]]:
     """gate's tick up to its decision, as gate describes it: the decision, the launched
     session's id, and what the waiting step did; gate records it and prunes after it"""
@@ -4601,8 +4679,12 @@ def decided(
         return decision, None, waiting
     decision = verified(decision, verify, agents, state / VERIFY, notifier, repo, now, headless)
     decision = relaunching(decision)
-    # spec 087: read at this launch, before any session is stopped, so a failure stops none
-    confined = sandbox(env) if headless and sandbox is not None else None
+    # spec 087: read at this launch, before any session is stopped, so a failure stops none;
+    # the item's grant with it, from its labels as they stand, kept nowhere (S-087-25)
+    grant: list[Grant] = []
+    granting = None if grants is None else item_granting(decision.work, grants, read.bot_login, grant)
+    confined = sandbox(env, granting) if headless and sandbox is not None else None
+    decision = replace(decision, sandbox_grant=grant[0].lines if grant else ())
     # spec 103 (S-103-12): what the walk read, for the session's first read, before any session
     # is stopped or started; a dry run returned above and writes none
     snapshot = state.absolute() / SNAPSHOT
@@ -4730,8 +4812,8 @@ def tick_lines(
 ) -> list[str]:
     """`shipmill gate`'s text: the decision (` as <slug>[bot]` when it launches as an App, then
     each refused key, S-052-10, then what the sandbox refused in the session that ended before
-    the tick, S-087-14, then a swept tick's config-upgrade proposal, S-047-10, and its
-    permission notice, S-060-8, then the
+    the tick, S-087-14, and what the launch's item granted, S-087-22, then a swept tick's
+    config-upgrade proposal, S-047-10, and its permission notice, S-060-8, then the
     check of [agents] verify a launch ran, S-064-6, then `; reads as host: <why>` when an App's
     reads fell back to the host, S-093-9, then a due sweep's back-off, S-112-16), the
     branch the refresh detached the checkout from, one line
@@ -4750,6 +4832,7 @@ def tick_lines(
     if decision.walk is not None and decision.walk.backoff is not None:  # S-112-16: the line's end
         tail += f"; {decision.walk.backoff.line()}"
     boxed = "" if decision.sandbox_refused is None else f"; {decision.sandbox_refused.line()}"  # S-087-14
+    boxed += "".join(f"; {part}" for part in decision.sandbox_grant)  # S-087-22 to S-087-24
     lines = [f"{decision.action.value}: {decision.reason}{who}{refused_suffix(decision.refused)}{boxed}{swept}{tail}"]
     if decision.auth_notice is not None:
         lines.append(f"  {decision.auth_notice}")
