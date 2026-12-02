@@ -48,7 +48,9 @@
                   per item, --fleet for every gate job on this host, one repo at a time (spec 094)
   history         read-only: what the gate did, one line per tick from its journal, with the
                   end of each session it launched; --since today|<N>h|<N>d|DATE|TIME (default
-                  today), --json for one object, --fleet for every gate job on this host (spec 113)
+                  today), --json for one object, --fleet for every gate job on this host (spec 113);
+                  --chart FILE writes the same journals as an SVG of the gate's load: lanes up to
+                  2 days, a row per gate with --fleet, a heatmap beyond (spec 115)
   factory         read-only: this host's machinery for the repo, one line per check (gate,
                   sessions, github app, shipmill, checkout, worktrees), each run on its own;
                   --json for one JSON object (spec 044)
@@ -185,6 +187,7 @@ from shipmill import (
     evals,
     factory,
     fragments,
+    history_chart,
     item_links,
     item_status,
     land_window,
@@ -464,6 +467,7 @@ from shipmill.launchd import (
     gate_repos,
     install,
     job_arguments,
+    loaded,
     read_job,
     remove,
 )
@@ -863,6 +867,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--json", action="store_true", help="print one JSON object")
     p.add_argument("--fleet", action="store_true", help="read every gate job's journal on this host, by its checkout")
+    p.add_argument(
+        "--chart",
+        metavar="FILE",
+        type=Path,
+        help="write the load as an SVG: lanes up to 2 days, a row per gate with --fleet, a heatmap beyond (spec 115)",
+    )
 
     p = sub.add_parser("factory", help="print this host's machinery for the repo, one line per check (spec 044)")
     p.add_argument(
@@ -1576,6 +1586,7 @@ def main(
     chains: link.ChainsRunner | None = None,
     item_state: _ItemState | None = None,
     read_runner: _ReadRun | None = None,
+    job_loaded: Callable[[str], bool] | None = None,
 ) -> int:
     """github stands in for gh, http for the health checks, sessions for `claude agents`, api
     for GitHub's REST API, signer for openssl, stdin for git's credential request, state for
@@ -1716,7 +1727,13 @@ def main(
             reads=person.state_runner,
         )
     if args.command == "history":
-        return _history(root, args, home if home is not None else Path.home(), dt.datetime.now(dt.UTC))
+        return _history(
+            root,
+            args,
+            home if home is not None else Path.home(),
+            now or dt.datetime.now(dt.UTC),
+            job_loaded or loaded,
+        )
     if args.command == "queue":
         host = login or (lambda: host_login(root))
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
@@ -4995,15 +5012,26 @@ def _queue_command(
     return 0
 
 
-def _history(root: Path, args: argparse.Namespace, home: Path, now: dt.datetime) -> int:
+def _history(
+    root: Path, args: argparse.Namespace, home: Path, now: dt.datetime, job_loaded: Callable[[str], bool]
+) -> int:
     """Spec 113: the gate's journal since --since, read from the checkout's state folder; with
     --fleet, every gate job's on this host, in plist order, each from its job's WorkingDirectory.
-    It reads no GitHub and writes nothing"""
+    It reads no GitHub and writes nothing. Spec 115: --chart FILE writes the same journals as an
+    SVG instead, asking launchd with --fleet whether each job is loaded"""
     since = history_mod.since_of(args.since, now)
+    if args.chart is not None and args.json:
+        raise ReleaseError("--chart writes an SVG and --json prints JSON: pass one of them")
     if not args.fleet:
         git = Git(root)
         if not git.ok("rev-parse", "--show-toplevel"):
             raise ReleaseError(f"{root} is not a git checkout; run history in the gate's checkout, or pass --repo PATH")
+        if args.chart is not None:
+            state = state_dir(git)
+            ticks = history_mod.load_ticks(state / history_mod.TICKS)
+            ends = history_mod.load_sessions(state / history_mod.SESSIONS_JOURNAL)
+            gate = history_chart.Gate(git.root.name, ticks, ends)
+            return _chart(args.chart, [gate], since, now, fleet=False)
         entries = history_mod.read(state_dir(git), since)
         if args.json:
             print(json.dumps({"since": since.isoformat(), "ticks": [e.record() for e in entries]}))
@@ -5011,19 +5039,40 @@ def _history(root: Path, args: argparse.Namespace, home: Path, now: dt.datetime)
             sys.stdout.write(history_mod.text(entries))
         return 0
     repos: list[dict[str, object]] = []
+    gates: list[history_chart.Gate] = []
     out = []
     for repo in gate_repos(home):
         job = read_job(repo, home)
         checkout = None if job is None else job.get("WorkingDirectory")
         if not isinstance(checkout, str):
             raise ReleaseError(f"the launchd job for {repo} has no WorkingDirectory")
-        entries = history_mod.read(state_dir(Git(Path(checkout))), since)
+        state = state_dir(Git(Path(checkout)))
+        if args.chart is not None:
+            ticks = history_mod.load_ticks(state / history_mod.TICKS)
+            ends = history_mod.load_sessions(state / history_mod.SESSIONS_JOURNAL)
+            gates.append(history_chart.Gate(repo, ticks, ends, job_loaded(repo)))
+            continue
+        entries = history_mod.read(state, since)
         repos.append({"repo": repo, "ticks": [e.record() for e in entries]})
         out.append(history_mod.text(entries, repo))
+    if args.chart is not None:
+        if not gates:
+            raise ReleaseError("--fleet found no gate job on this host to chart")
+        return _chart(args.chart, gates, since, now, fleet=True)
     if args.json:
         print(json.dumps({"since": since.isoformat(), "repos": repos}))
     else:
         sys.stdout.write("".join(out))
+    return 0
+
+
+def _chart(path: Path, gates: list[history_chart.Gate], since: dt.datetime, now: dt.datetime, fleet: bool) -> int:
+    """S-115-1: the SVG of the gates over since to now, in the host's local zone, written to path"""
+    if since >= now:
+        raise ReleaseError(f"--since {since.isoformat()} is not before now; a chart needs a span")
+    window = history_chart.Window(since, now, now.astimezone().tzinfo or dt.UTC)
+    path.write_text(history_chart.svg(gates, window, fleet), encoding="utf-8")
+    print(f"wrote {path}")
     return 0
 
 

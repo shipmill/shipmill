@@ -1,0 +1,561 @@
+"""Spec 115: `shipmill history --chart FILE`, a gate's load as one SVG from the journals spec 113
+keeps. Every mark is coloured by its state (reading, session, error, paused), never by the item a
+session works on; the call picks the view: A, three lanes for one gate up to 2 days; B, one row
+per gate with --fleet; C, a heatmap of days by hours over 2 days. Times are in the zone the
+caller passes, the host's local one, named on the axis. No script, no external reference: a
+`<title>` on every mark is its tooltip, and CSS in the file sets the light and dark fills."""
+
+import dataclasses
+import datetime as dt
+import enum
+import math
+import re
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from xml.sax.saxutils import escape, quoteattr
+
+from shipmill.history import SessionEnd, TickLine
+
+CHART_SPAN = dt.timedelta(days=2)  # up to this, lanes (A) or rows (B); over it, the heatmap (C)
+ERRORS = ("ERROR", "SESSION_DEAD")  # a tick that reads error (S-115-4)
+RUNNING = "RUNNING"  # a tick that only found a session running: a thin mark (S-115-2)
+PAUSED = "PAUSED"
+HEAT_STEPS = 5  # the heatmap's fills, one hue light to dark (S-115-8)
+LEFT = 110  # the row labels' column at its narrowest; svg widens it to the longest gate's name
+RIGHT = 250  # view B's shares column
+PLOT = 640  # the time axis's width
+LANE = 22
+GAP = 6
+CELL = 18
+LABEL_MIN = 80  # a session bar this wide or wider carries its item as a label
+CHAR = 6.5  # the width of a label's character at 11px, to fit a label to its bar
+NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # no XML 1.0 character
+
+
+class State(enum.Enum):
+    """The five states of S-115-4, in the order the legend names them; precedence picks the one
+    an instant in two counts as (S-115-6)"""
+
+    READING = "reading"
+    SESSION = "session"
+    ERROR = "error"
+    PAUSED = "paused"
+    IDLE = "idle"
+
+
+PRECEDENCE = (State.ERROR, State.PAUSED, State.SESSION, State.READING)
+LEGEND = {
+    State.READING: "tick read",
+    State.SESSION: "session",
+    State.ERROR: "error",
+    State.PAUSED: "paused",
+    State.IDLE: "idle",
+}
+BUSY = (State.READING, State.SESSION, State.ERROR)  # what the heatmap's share counts (S-115-8)
+STOPPED = "stopped"  # view B's class for a gate whose job isn't loaded (S-115-7)
+
+
+class Lane(enum.Enum):
+    READ = "tick read"
+    SESSION = "session"
+    PAUSE = "pause"
+
+
+@dataclass(frozen=True, slots=True)
+class Mark:
+    """One bar: its lane, its span, its state, its tooltip, and its label when it carries one"""
+
+    lane: Lane
+    start: dt.datetime
+    end: dt.datetime
+    state: State
+    title: str
+    label: str | None = None
+    thin: bool = False  # a RUNNING tick's read, a third of the lane's height
+
+
+@dataclass(frozen=True, slots=True)
+class Gate:
+    """One gate's journals as the chart reads them: its name, its ticks and sessions' ends, and
+    whether its launchd job is loaded (False reads stopped from its last tick's end, S-115-7)"""
+
+    name: str
+    ticks: Sequence[TickLine]
+    ends: Mapping[str, SessionEnd]
+    loaded: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class Window:
+    """The chart's span, since to now, the zone its times are shown in, and where its plot starts"""
+
+    since: dt.datetime
+    now: dt.datetime
+    zone: dt.tzinfo
+    left: float = LEFT  # where the plot starts, right of the row labels
+
+    def __post_init__(self) -> None:
+        if self.since.tzinfo is None or self.now.tzinfo is None:
+            raise ValueError("a window's ends must carry their offset")
+        if self.since >= self.now:
+            raise ValueError("a window must start before it ends")
+
+    @property
+    def span(self) -> dt.timedelta:
+        return self.now - self.since
+
+    def local(self, when: dt.datetime, form: str = "%H:%M") -> str:
+        return when.astimezone(self.zone).strftime(form)
+
+    def range(self, start: dt.datetime, end: dt.datetime) -> str:
+        return f"{self.local(start, '%m-%d %H:%M')}-{self.local(end)}"
+
+    def zone_name(self) -> str:
+        """`times in CET, UTC+01:00` (S-115-5)"""
+        here = self.now.astimezone(self.zone)
+        offset = here.utcoffset() or dt.timedelta()
+        sign = "-" if offset < dt.timedelta() else "+"
+        minutes = abs(int(offset.total_seconds())) // 60
+        return f"times in {here.tzname()}, UTC{sign}{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+# -- the marks ---------------------------------------------------------------------------------
+
+
+def _session_title(window: Window, tick: TickLine, start: dt.datetime, end: dt.datetime, why: str) -> str:
+    named = tick.item or "an item"
+    numbers = " ".join(f"#{n}" for n in tick.numbers)
+    return f"{window.range(start, end)} session {tick.session} on {named}{f' {numbers}' if numbers else ''}: {why}"
+
+
+def _ended(end: SessionEnd) -> str:
+    parts = [end.subtype or "no result"]
+    if end.seconds is not None:
+        parts.append(f"{end.seconds // 60} min")
+    parts.append("cost unknown" if end.cost_usd is None else f"${end.cost_usd:.2f}")
+    return ", ".join(parts)
+
+
+def marks(gate: Gate, window: Window) -> list[Mark]:
+    """Every mark of a gate (S-115-2): each tick on the read lane from at to ended, a RUNNING one
+    thin, ERROR and SESSION_DEAD reading error; each session on its lane from its LAUNCH tick's end
+    (the launch, after the tick's read) to its own end, an
+    unended one to the newest tick's end, one that left no log a mark at its launch; each PAUSED
+    tick on the pause lane up to the next tick's start. Those outside the window are left out,
+    the rest clipped to it"""
+    ticks = sorted(gate.ticks, key=lambda t: t.at)
+    if not ticks:
+        return []
+    newest = max(t.ended for t in ticks)
+    found: list[Mark] = []
+    for i, tick in enumerate(ticks):
+        state = State.ERROR if tick.action in ERRORS else State.READING
+        tier = tick.record.get("tier")
+        said = f"{tick.action}{f' tier {tier}' if isinstance(tier, int) else ''}: {tick.reason}"
+        found.append(
+            Mark(
+                Lane.READ,
+                tick.at,
+                tick.ended,
+                state,
+                f"{window.range(tick.at, tick.ended)} {said}",
+                None,
+                tick.action == RUNNING,
+            )
+        )
+        if tick.action == PAUSED:
+            until = ticks[i + 1].at if i + 1 < len(ticks) else tick.ended
+            found.append(
+                Mark(Lane.PAUSE, tick.at, until, State.PAUSED, f"{window.range(tick.at, until)} paused: {tick.reason}")
+            )
+        if tick.session is None:
+            continue
+        start = tick.ended  # the session starts as its LAUNCH tick ends, after the tick's read
+        end = gate.ends.get(tick.session)
+        if end is None:
+            until, why = max(newest, start), "still running or its end not read yet"
+        elif end.ended is None:
+            until, why = start, "its end is unknown: it left no log"
+        else:
+            until, why = max(end.ended, start), _ended(end)
+        title = _session_title(window, tick, start, until, why)
+        found.append(Mark(Lane.SESSION, start, until, State.SESSION, title, tick.item))
+    return [_clip(m, window) for m in found if m.end >= window.since and m.start <= window.now]
+
+
+def _clip(mark: Mark, window: Window) -> Mark:
+    start, end = max(mark.start, window.since), min(mark.end, window.now)
+    return Mark(mark.lane, start, end, mark.state, mark.title, mark.label, mark.thin)
+
+
+def _stopped_from(gate: Gate, window: Window) -> dt.datetime | None:
+    """When a gate whose job isn't loaded stopped: its last tick's end, or the window's start
+    when it has none in it (S-115-7); None for a loaded gate"""
+    if gate.loaded:
+        return None
+    last = max((t.ended for t in gate.ticks), default=window.since)
+    return min(max(last, window.since), window.now)
+
+
+@dataclass(frozen=True, slots=True)
+class Segment:
+    """A stretch of time in one state, an instant in two counted once by PRECEDENCE"""
+
+    start: dt.datetime
+    end: dt.datetime
+    state: State | None  # None: stopped
+
+
+def segments(found: Sequence[Mark], window: Window, stopped: dt.datetime | None = None) -> list[Segment]:
+    """The window cut where any mark starts or ends, each piece in its highest state, adjacent
+    pieces of one state joined; from stopped on, an idle piece reads stopped"""
+    cuts = {window.since, window.now} | {m.start for m in found} | {m.end for m in found}
+    if stopped is not None:
+        cuts.add(stopped)
+    points = sorted(c for c in cuts if window.since <= c <= window.now)
+    changes: dict[dt.datetime, Counter[State]] = {}
+    for m in found:
+        if m.end > m.start:
+            changes.setdefault(m.start, Counter())[m.state] += 1
+            changes.setdefault(m.end, Counter())[m.state] -= 1
+    active: Counter[State] = Counter()
+    pieces: list[Segment] = []
+    for start, end in zip(points, points[1:], strict=False):
+        active.update(changes.get(start, Counter()))
+        state = next((s for s in PRECEDENCE if active[s] > 0), State.IDLE)
+        top: State | None = None if state is State.IDLE and stopped is not None and start >= stopped else state
+        if pieces and pieces[-1].state == top and pieces[-1].end == start:
+            pieces[-1] = Segment(pieces[-1].start, end, top)
+        else:
+            pieces.append(Segment(start, end, top))
+    return pieces
+
+
+# -- the totals --------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Totals:
+    """A gate's shares of the window, whole percents summing to 100 (S-115-6), its sessions in
+    the window and their known cost, and when it stopped, if it did"""
+
+    shares: Mapping[str, int]
+    sessions: int
+    cost_usd: float
+    stopped: dt.datetime | None
+
+    def line(self, name: str, window: Window) -> str:
+        names = {"reading": "reading", "session": "session", "paused": "paused", "error": "errors", "idle": "idle"}
+        parts = [f"{names[k]} {self.shares[k]}%" for k in names]
+        if self.stopped is not None:
+            parts.append(f"stopped {self.shares[STOPPED]}%")
+        text = f"{name}: {', '.join(parts)}; {self.sessions} session{'' if self.sessions == 1 else 's'}, "
+        text += f"${self.cost_usd:.2f}"
+        if self.stopped is not None:
+            text += f"; stopped since {window.local(self.stopped)}"
+        return text
+
+
+def percents(seconds: Mapping[str, float]) -> dict[str, int]:
+    """Whole percents summing to 100, by the largest remainder; all zero for an empty total"""
+    total = sum(seconds.values())
+    if total <= 0:
+        return dict.fromkeys(seconds, 0)
+    exact = {k: v * 100 / total for k, v in seconds.items()}
+    found = {k: math.floor(v) for k, v in exact.items()}
+    short = 100 - sum(found.values())
+    for k in sorted(exact, key=lambda k: exact[k] - found[k], reverse=True)[:short]:
+        found[k] += 1
+    return found
+
+
+def totals(gate: Gate, window: Window) -> Totals:
+    stopped = _stopped_from(gate, window)
+    keys = [s.value for s in State] + ([STOPPED] if stopped is not None else [])
+    seconds = dict.fromkeys(keys, 0.0)
+    for piece in segments(marks(gate, window), window, stopped):
+        key = STOPPED if piece.state is None else piece.state.value
+        seconds[key] += (piece.end - piece.start).total_seconds()
+    launched = {t.session for t in gate.ticks if t.session is not None and window.since <= t.at <= window.now}
+    cost = sum(e.cost_usd for s in launched if (e := gate.ends.get(s)) is not None and e.cost_usd is not None)
+    return Totals(percents(seconds), len(launched), cost, stopped)
+
+
+# -- the axis ----------------------------------------------------------------------------------
+
+
+def step(span: dt.timedelta) -> dt.timedelta:
+    """S-115-5: a label every hour up to 12 hours, every 3 up to a day, every 6 beyond"""
+    if span <= dt.timedelta(hours=12):
+        return dt.timedelta(hours=1)
+    if span <= dt.timedelta(days=1):
+        return dt.timedelta(hours=3)
+    return dt.timedelta(hours=6)
+
+
+def labels(window: Window) -> list[dt.datetime]:
+    """The local whole hours in the window that are a multiple of the step"""
+    hours = int(step(window.span).total_seconds() // 3600)
+    first = window.since.astimezone(window.zone).replace(minute=0, second=0, microsecond=0)
+    found = []
+    when = first
+    while when <= window.now:
+        if when >= window.since and when.hour % hours == 0:
+            found.append(when)
+        when = (when.astimezone(dt.UTC) + dt.timedelta(hours=1)).astimezone(window.zone)
+    return found
+
+
+# -- the SVG -----------------------------------------------------------------------------------
+
+
+STYLE = """
+.bg{fill:#ffffff}
+text{fill:#202124;font:12px system-ui,-apple-system,sans-serif}
+.small{font-size:11px}.dim{fill:#5f6368}
+.grid{stroke:#e0e0e0;stroke-width:1}
+.reading{fill:#9aa0a6}.session{fill:#12a594}.error{fill:#d93025}.paused{fill:#e8a317}
+.idle{fill:none;stroke:#bdc1c6;stroke-width:1}
+.stopped{fill:url(#stopped)}.hatch{stroke:#9aa0a6;stroke-width:2}
+.lane{fill:#f8f9fa}.label{fill:#ffffff;font-size:11px}
+.heat0{fill:#f1f3f4}.heat1{fill:#c7ece7}.heat2{fill:#8fd8cd}.heat3{fill:#4fbfb0}.heat4{fill:#1f9c8c}.heat5{fill:#0b6b60}
+.outside{fill:none;stroke:#e0e0e0;stroke-dasharray:2 2}
+.errored{fill:none;stroke:#d93025;stroke-width:2}
+@media (prefers-color-scheme: dark){
+.bg{fill:#202124}
+text{fill:#e8eaed}.dim{fill:#9aa0a6}
+.grid{stroke:#3c4043}
+.reading{fill:#80868b}.session{fill:#2ec4b0}.error{fill:#f28b82}.paused{fill:#fbbc04}
+.idle{stroke:#5f6368}.hatch{stroke:#80868b}
+.lane{fill:#292a2d}.label{fill:#202124}
+.heat0{fill:#2d2e31}.heat1{fill:#16443e}.heat2{fill:#1c6b61}.heat3{fill:#239485}.heat4{fill:#3fc1ae}.heat5{fill:#9ce8dc}
+.outside{stroke:#3c4043}
+.errored{stroke:#f28b82}
+}
+"""
+
+
+def _xml(words: str) -> str:
+    """A journal's text as XML character data: escaped, and a character XML 1.0 can't hold (a
+    terminal escape in a tick's reason) replaced, so the file still parses"""
+    return escape(NOT_XML.sub("\ufffd", words))
+
+
+def _text(x: float, y: float, words: str, cls: str = "", anchor: str = "start") -> str:
+    klass = f" class={quoteattr(cls)}" if cls else ""
+    return f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="{anchor}"{klass}>{_xml(words)}</text>'
+
+
+def _rect(x: float, y: float, w: float, h: float, cls: str, title: str | None = None) -> str:
+    tip = "" if title is None else f"<title>{_xml(title)}</title>"
+    return f'<rect x="{x:.1f}" y="{y:.1f}" width="{max(w, 1.0):.1f}" height="{h:.1f}" class="{cls}">{tip}</rect>'
+
+
+def _x(when: dt.datetime, window: Window) -> float:
+    return window.left + PLOT * (when - window.since) / window.span
+
+
+def _axis(window: Window, top: float, bottom: float) -> list[str]:
+    out = [_text(window.left, top - 8, window.zone_name(), "small dim")]
+    for when in labels(window):
+        x = _x(when, window)
+        form = "%a %d" if when.hour == 0 else "%H:%M"
+        out.append(f'<line x1="{x:.1f}" y1="{top:.1f}" x2="{x:.1f}" y2="{bottom:.1f}" class="grid"/>')
+        out.append(_text(x, bottom + 14, when.strftime(form), "small dim", "middle"))
+    return out
+
+
+def _legend(window: Window, y: float, heat: bool) -> tuple[list[str], float]:
+    """The five states' swatches on one line; under view C a second line for its fill steps and
+    its error outline. Returns the marks and the y below them"""
+    out = []
+    x = window.left
+    for state in State:
+        out.append(_rect(x, y - 10, 14, 12, state.value))
+        out.append(_text(x + 18, y, LEGEND[state], "small"))
+        x += 30 + CHAR * len(LEGEND[state])
+    if not heat:
+        return out, y + 12
+    y += 20
+    out.append(_text(window.left, y, "busy share of the hour", "small"))
+    x = window.left + 10 + CHAR * len("busy share of the hour")
+    for i in range(HEAT_STEPS + 1):
+        out.append(_rect(x + i * 14, y - 10, 14, 12, f"heat{i}"))
+    x += 14 * (HEAT_STEPS + 1) + 20
+    out.append(_rect(x, y - 10, 14, 12, "errored"))
+    out.append(_text(x + 18, y, "an hour with an error tick", "small"))
+    return out, y + 12
+
+
+def _bar(mark: Mark, window: Window, y: float) -> list[str]:
+    x0, x1 = _x(mark.start, window), _x(mark.end, window)
+    height = LANE / 3 if mark.thin else LANE
+    top = y + (LANE - height) if mark.thin else y
+    out = [_rect(x0, top, x1 - x0, height, mark.state.value, mark.title)]
+    if mark.label is not None and x1 - x0 >= LABEL_MIN:
+        room = int((x1 - x0 - 8) // CHAR)
+        words = mark.label if len(mark.label) <= room else mark.label[: max(room - 1, 1)] + "…"
+        out.append(_text(x0 + 4, y + LANE - 7, words, "label"))
+    return out
+
+
+def _view_a(gate: Gate, window: Window, top: float) -> tuple[list[str], float]:
+    found = marks(gate, window)
+    out: list[str] = []
+    for i, lane in enumerate(Lane):
+        y = top + i * (LANE + GAP)
+        out.append(_text(window.left - 8, y + LANE - 7, lane.value, "", "end"))
+        out.append(_rect(window.left, y, PLOT, LANE, "lane"))
+        for mark in found:
+            if mark.lane is lane:
+                out.extend(_bar(mark, window, y))
+    return out, top + len(Lane) * (LANE + GAP)
+
+
+def _state_title(piece: Segment, window: Window) -> str:
+    what = STOPPED if piece.state is None else LEGEND[piece.state]
+    return f"{window.range(piece.start, piece.end)} {what}"
+
+
+def _view_b(gates: Sequence[Gate], window: Window, top: float) -> tuple[list[str], float]:
+    out: list[str] = []
+    y = top
+    for gate in gates:
+        found = marks(gate, window)
+        stopped = _stopped_from(gate, window)
+        out.append(_text(window.left - 8, y + LANE - 7, gate.name, "", "end"))
+        out.append(_rect(window.left, y, PLOT, LANE, "lane"))
+        for piece in segments(found, window, stopped):
+            if piece.state is State.IDLE:
+                continue
+            cls = STOPPED if piece.state is None else piece.state.value
+            x0, x1 = _x(piece.start, window), _x(piece.end, window)
+            out.append(_rect(x0, y, x1 - x0, LANE, cls, _state_title(piece, window)))
+        # the thin RUNNING reads and the zero-width sessions keep their own tooltips on top
+        for mark in found:
+            if mark.start == mark.end:
+                out.extend(_bar(mark, window, y))
+        shares = totals(gate, window).shares
+        said = f"R {shares['reading']}% S {shares['session']}% P {shares['paused']}% E {shares['error']}%"
+        if stopped is not None:
+            said += " stopped"
+        out.append(_text(window.left + PLOT + 10, y + LANE - 7, said, "small"))
+        y += LANE + GAP
+    return out, y
+
+
+def _days(window: Window) -> list[dt.date]:
+    first = window.since.astimezone(window.zone).date()
+    last = window.now.astimezone(window.zone).date()
+    return [first + dt.timedelta(days=d) for d in range((last - first).days + 1)]
+
+
+def heat(busy: float) -> int:
+    """S-115-8: an hour's fill step, 0 for no busy time, else 1 to HEAT_STEPS by its share"""
+    if busy <= 0:
+        return 0
+    return min(HEAT_STEPS, max(1, math.ceil(busy * HEAT_STEPS)))
+
+
+@dataclass(frozen=True, slots=True)
+class Cell:
+    """One hour of view C: its start and end, the share of it busy, and whether an error tick
+    started in it; outside is True for an hour the window doesn't reach"""
+
+    start: dt.datetime
+    end: dt.datetime
+    busy: float
+    errors: int
+    outside: bool
+
+
+def cells(gate: Gate, window: Window) -> list[list[Cell]]:
+    """View C's rows, one per local day of the window, each 24 hours (fewer or more on a day the
+    clock moves); an hour's busy share is of its part inside the window"""
+    pieces = [p for p in segments(marks(gate, window), window) if p.state in BUSY]
+    zone = window.zone
+    rows = []
+    for day in _days(window):
+        row = []
+        start = dt.datetime.combine(day, dt.time(), tzinfo=zone).astimezone(dt.UTC)
+        stop = dt.datetime.combine(day + dt.timedelta(days=1), dt.time(), tzinfo=zone).astimezone(dt.UTC)
+        while start < stop:
+            end = start + dt.timedelta(hours=1)
+            lo, hi = max(start, window.since), min(end, window.now)
+            if lo >= hi:
+                row.append(Cell(start, end, 0.0, 0, True))
+            else:
+                busy = sum(max(0.0, (min(p.end, hi) - max(p.start, lo)).total_seconds()) for p in pieces)
+                errors = sum(1 for t in gate.ticks if t.action in ERRORS and lo <= t.at < hi)
+                row.append(Cell(start, end, busy / (hi - lo).total_seconds(), errors, False))
+            start = end
+        rows.append(row)
+    return rows
+
+
+def _view_c(gates: Sequence[Gate], window: Window, top: float) -> tuple[list[str], float]:
+    out: list[str] = [_text(window.left, top - 8, window.zone_name(), "small dim")]
+    y = top
+    for h in range(0, 24, 3):
+        out.append(_text(window.left + h * CELL + CELL / 2, y + 10, f"{h:02d}", "small dim", "middle"))
+    y += 16
+    for gate in gates:
+        out.append(_text(window.left - 8, y + 12, gate.name, "", "end"))
+        y += 18
+        for row in cells(gate, window):
+            day = row[0].start.astimezone(window.zone)
+            out.append(_text(window.left - 8, y + CELL - 5, day.strftime("%a %m-%d"), "small dim", "end"))
+            for i, cell in enumerate(row):
+                x = window.left + i * CELL
+                if cell.outside:
+                    out.append(_rect(x + 1, y + 1, CELL - 2, CELL - 2, "outside"))
+                    continue
+                errs = f", {cell.errors} error tick{'' if cell.errors == 1 else 's'}" if cell.errors else ""
+                tip = f"{window.range(cell.start, cell.end)} busy {round(cell.busy * 100)}%{errs}"
+                out.append(_rect(x + 1, y + 1, CELL - 2, CELL - 2, f"heat{heat(cell.busy)}", tip))
+                if cell.errors:
+                    out.append(_rect(x + 1, y + 1, CELL - 2, CELL - 2, "errored", tip))
+            y += CELL
+        y += GAP
+    return out, y
+
+
+def svg(gates: Sequence[Gate], window: Window, fleet: bool) -> str:
+    """The chart (S-115-1): view C over CHART_SPAN, else B with fleet, else A for the one gate,
+    then one totals line per gate and the legend"""
+    if not gates:
+        raise ValueError("a chart needs a gate")
+    if not fleet and len(gates) != 1:
+        raise ValueError("view A charts one gate")
+    longest = max(len(g.name) for g in gates)
+    window = dataclasses.replace(window, left=max(LEFT, 16 + CHAR * max(longest, len("Wed 12-02"))))
+    width = window.left + PLOT + RIGHT
+    heatmap = window.span > CHART_SPAN
+    body: list[str] = []
+    top = 40.0
+    if heatmap:
+        drawn, bottom = _view_c(gates, window, top)
+        body.extend(drawn)
+    else:
+        drawn, bottom = _view_b(gates, window, top) if fleet else _view_a(gates[0], window, top)
+        body.extend(_axis(window, top, bottom - GAP))
+        body.extend(drawn)
+        bottom += 16
+    y = bottom + 14
+    for gate in gates:
+        body.append(_text(window.left, y, totals(gate, window).line(gate.name, window)))
+        y += 18
+    legend, below = _legend(window, y + 8, heatmap)
+    body.extend(legend)
+    height = below + 12
+    title = f"shipmill history {window.range(window.since, window.now)}"
+    head = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:.0f}" height="{height:.0f}" '
+        f'viewBox="0 0 {width:.0f} {height:.0f}" role="img">'
+        f"<title>{_xml(title)}</title><style>{STYLE}</style>"
+        '<defs><pattern id="stopped" width="6" height="6" patternUnits="userSpaceOnUse" '
+        'patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" class="hatch"/></pattern></defs>'
+        f'<rect x="0" y="0" width="{width:.0f}" height="{height:.0f}" class="bg"/>'
+    )
+    return head + "".join(body) + "</svg>\n"

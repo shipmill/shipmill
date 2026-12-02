@@ -165,6 +165,13 @@ def install(job: Job) -> None:
     _launchctl("bootstrap", domain, str(job.plist))
 
 
+def loaded(repo: str) -> bool:
+    """Whether the repo's gate job is loaded in this user's launchd domain, as `launchctl print`
+    finds it; history --chart reads a gate whose job isn't as stopped (S-115-7)"""
+    _require_mac()
+    return _launchctl("print", f"gui/{os.getuid()}/{label(repo)}", check=False).returncode == 0
+
+
 def remove(repo: str, home: Path) -> Path | None:
     """Unload and delete the repo's job; the plist path, or None when there was none"""
     _require_mac()
