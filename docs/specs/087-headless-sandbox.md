@@ -291,7 +291,8 @@ session, at any tier.
   bare `Write` in `~/.claude/settings.json` merge in and the Write tool write a file in `~`
   (#1524). A `permissions.defaultMode` other than `default`, `plan`, or `dontAsk` would merge in
   a mode that grants the session more, such as `acceptEdits` or `bypassPermissions`, and counts
-  too, as does a value that isn't one of those three strings (#2028). For any of these the tick launches nothing and fails with
+  too, as does a value that isn't one of those three strings (#2028). For any of these the tick
+  launches nothing and fails with
   `<file> sets <key>, which would widen a headless session's sandbox`, its fix naming
   `[agents.sandbox]`. A person who sandboxes their own sessions moves those keys to a project's
   settings outside the gate's checkout, or to the gate's `[agents.sandbox]`
