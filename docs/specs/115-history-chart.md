@@ -1,6 +1,6 @@
 # S-115: shipmill history --chart: a gate's load as an SVG
 
-status: draft
+status: built
 serves: G-1
 
 ## Problem
@@ -30,7 +30,7 @@ Every mark is coloured by its state, never by the item a session works on. Five 
 | State | Fill | What |
 |---|---|---|
 | reading | gray | a tick from its `at` to its `ended` |
-| session | teal | a session from its launch to its end |
+| session | teal | a session from its LAUNCH tick's `ended`, when the gate starts it after the tick's read, to its end |
 | error | red | a tick whose action is `ERROR` or `SESSION_DEAD` |
 | paused | amber | a `PAUSED` tick, from its `at` to the next tick's `at` (to its own `ended` when it is the last) |
 | idle | none | none of the above |
@@ -68,13 +68,13 @@ days; view C labels its days and hours.
 Under each gate one line: its share of the window reading, in a session, paused, in errors, and
 idle, summing to 100%, where an instant in two states counts once, by the order error, paused,
 session, reading; then its number of sessions and their cost (`reading 18%, session 41%, paused
-3%, errors 2%, idle 36%; 9 sessions, $8.12`). A stopped gate adds `stopped since HH:MM`, and its
-stopped time is not idle.
+3%, errors 2%, idle 36%; 9 sessions, $8.12`). A stopped gate adds its stopped share and `stopped
+since HH:MM`: its stopped time is not idle.
 
 ## Acceptance criteria
 
 - S-115-1: `history --chart FILE` writes one SVG holding no `<script>` and no external reference, prints `wrote FILE`, and `--chart` with `--json` exits 2
-- S-115-2: view A draws each tick on the read lane from `at` to `ended`, a RUNNING tick as a thin mark, each session on the session lane from launch to end (an unended one to the newest tick's end), and each PAUSED tick on the pause lane up to the next tick's start
+- S-115-2: view A draws each tick on the read lane from `at` to `ended`, a RUNNING tick as a thin mark, each session on the session lane from its LAUNCH tick's end to its own (an unended one to the newest tick's end), and each PAUSED tick on the pause lane up to the next tick's start
 - S-115-3: every mark carries a `<title>` with its local start and end and its outcome; a tick's names its reason, a session's its item, numbers, outcome, and cost
 - S-115-4: a mark's fill is one of the five states' classes, never set by item kind; ERROR and SESSION_DEAD ticks read error; the SVG defines both a light and a `prefers-color-scheme: dark` palette and a legend naming the five states
 - S-115-5: the axis is in the local zone, names it, and labels every hour up to 12 hours, every 3 hours up to a day, and every 6 hours up to 2 days
@@ -99,4 +99,11 @@ stopped time is not idle.
 
 ## Verification
 
-Filled in when the spec reaches `built`.
+- S-115-1: `test_s115_1_*` (tests/test_history_chart.py) runs `history --chart` on a journal and parses the SVG, and refuses `--chart` with `--json`; on the maintainer's host the three views were drawn from shipmill/shipmill's journal and the fleet's, holds
+- S-115-2: `test_s115_2_*` reads the marks of a morning's ticks: a read before a launch, a thin RUNNING mark, a session from its launch tick's end, a pause to the next tick, holds
+- S-115-3: `test_s115_3_*` reads every mark's `<title>`, holds
+- S-115-4: `test_s115_4_*` charts a plan's and a pull request's sessions in one class, reads ERROR and SESSION_DEAD as error, and finds both palettes and the legend, holds
+- S-115-5: `test_s115_5_*` reads the zone's name and the labels for 6, 12, 13, 20, and 25 hours, holds
+- S-115-6: `test_s115_6_*` sums overlapping states once by precedence to 100%, holds
+- S-115-7: `test_s115_7_*` runs `history --fleet --chart` over two gate jobs, one not loaded, holds
+- S-115-8: `test_s115_8_*` reads a 3-day window's hour cells, their fill steps, and the error outline, holds
