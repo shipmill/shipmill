@@ -1050,3 +1050,11 @@ entry that supersedes it, never by editing an old one.
 - Why: Every tick that read tier 4 or 6 built the report only to learn which plan issues are untrusted: minutes per read (a tier 6 read took 207 s, the report 353 s of a 361 s intake run, on 2026-12-02), and one GitHub 502 inside it failed the whole tick (#2021). A report a few hours old serves tier 7's PLANS and DIRECTION_DUE as well as a fresh one, and the week it reads changes slowly. Zone rule-departure, accepted by `@romamo` in chat on 2026-12-02 (relayed by Claude Code)
 - Applies to: skills/github-ship-watch/scripts/watch_state.py, skills/product-intake/scripts/intake_state.py, src/shipmill/gate.py, docs/specs/028-plan-from-goals.md, docs/specs/110-watch-goal-status.md
 - Enforced by: tests/test_goal_report_sweep.py (#2021)
+
+## D-126: Setting [agents.sandbox] local_ports to false follows [decisions] security
+
+- Decided: 2026-12-02, in shipmill/shipmill#1664
+- Rule: Refines D-110, which stands otherwise: a pull request whose only change to [agents.sandbox] or [agents.sandbox.grant] removes entries or sets local_ports to false (from true or from unset) is a narrowing and follows [decisions] security, as S-087-11 says; D-110's raw comparison doesn't count local_ports = false as a value the merge base lacks. Setting local_ports to true, or adding a domain, path, tunnel, or grant entry, is still security at ask
+- Why: local_ports = false opens nothing, so asking for it costs the maintainer a question on a change that only narrows; S-087-11 (amended in #1616) and D-110 disagreed only on this value. Zone rule-departure, decided by `@romamo`'s answer on #1664 (option 1, Follow S-087-11, relayed 2026-12-02)
+- Applies to: src/shipmill/classify.py, docs/specs/087-headless-sandbox.md, [agents.sandbox] local_ports, [decisions] security
+- Enforced by: tests/test_classify_sandbox.py (test_s087_11_local_ports_false_or_a_removed_grant_entry_follows_decisions_security)
