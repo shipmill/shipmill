@@ -195,14 +195,17 @@ on ticks whose walk never reaches tier 6. It reads again, by number, only:
 and keeps every other issue's reading from `triage`; an issue that query returns as closed
 drops out. It reads every open issue, as today, when: `snapshot.json` has no `triage`, is
 unreadable, or was read with other flags; `inputs` changed; the query returns more than 100
-changes; or `reconciled` is 24 hours or more ago.
+changes; a pull request merged since `read` opened a veto window (spec 067's notify window over
+a spec's build issues), read as a merged pull request labelled `decided` that the query
+returns; or `reconciled` is 24 hours or more ago.
 
 **The reconciliation.** A full read with a `triage` to compare against compares each issue's
 patched reading with the full one. A difference is a bug in the patching: the tick records
 `"patch_drift": [<number>, ...]` in `tick.json` (spec 048) and prints `tier 6 patch drift:
 #<N> <patched state> != <read state>` to stderr, one line each; the full read replaces `triage`
 either way, and `reconciled` becomes the walk's start. The known gaps it covers: an event that
-moves no `updated_at` (a reaction) and a link to an item in another repo.
+moves no `updated_at` (a reaction), a link to an item in another repo, and a new cycle of three
+or more issues, which reads BLOCKED until then rather than CYCLE.
 
 Tiers other than 6 read as today: tiers 1 and 3 already cost no read beyond the change check
 (S-046-6), and tier 4 reads only the labelled items.
@@ -245,7 +248,7 @@ Part 3, the patched tier 6 read:
 - S-103-17: a walk after one issue was updated, with a `triage` read in full under 24 hours ago and unchanged `inputs`, makes `triage_state.py` read that issue and the issues whose `links` name it and no other, and the tier 6 rows it prints equal a full read's on the same fake forge
 - S-103-18: closing an issue that another names in a `Depends on` line turns the other's reading from BLOCKED to UNBLOCKED in the patched read
 - S-103-19: an issue whose `due` has passed is read again though nothing updated it, and a row that fell due by the clock alone reads the same patched as fresh
-- S-103-20: no `triage`, one read with other flags, changed `inputs`, or `reconciled` 24 hours or more ago makes tier 6 read every open issue
+- S-103-20: no `triage`, one read with other flags, changed `inputs`, a merged pull request labelled `decided` updated since `read`, or `reconciled` 24 hours or more ago makes tier 6 read every open issue
 - S-103-21: a full read whose reading of an issue differs from the patched one records `patch_drift` with that issue's number in `tick.json`, prints `tier 6 patch drift: #<N> <patched> != <read>` to stderr, and replaces `triage` with the full read
 - S-103-22: `skills/shipmill-setup/SKILL.md`, `docs/install.md`, `skills/github-ship-watch/SKILL.md`, `skills/github-issue-triage/SKILL.md`, `skills/github-pr-triage/SKILL.md`, and specs 046 and 061 say what the Behaviour's Docs list and The read say
 

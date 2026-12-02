@@ -484,14 +484,16 @@ changes it, or null, "updated": its updatedAt), with "inputs" (a digest of the n
 tag, the milestones, the roles, --home, the markers, and the newest direction commit),
 "reconciled" (the last read in full), and "read" (the last read at all). With a "triage" read
 with this run's flags (--role, --trusted-only, --bot-login), the same inputs, "reconciled"
-under 24 hours ago, and at most 100 issues and 100 pull requests updated since "read" (less 5
-minutes), only these open issues are read, by number: each updated since its reading (a new
-one too), each whose links name an issue or pull request updated since (a closed blocker reads
-its dependents again), and each whose due has passed, with the open issues their readings read
-whole beside them (the parent, sub-issues, a grandparent, an opportunity grouping it, a
-project's head), whose readings don't print; every other reading is kept, and an issue closed
-since drops out. Anything else reads every open issue. A full read with a "triage" of the same
-flags and inputs compares each reading the patched read would have kept with its own and prints
+under 24 hours ago, at most 100 issues and 100 pull requests updated since "read" (less 5
+minutes), and none of those pull requests merged and labelled decided (its veto window may
+hold build issues whose links don't name it, spec 067), only these open issues are read, by
+number: each updated since its reading (a new one too), each whose links name an issue or pull
+request updated since (a closed blocker reads its dependents again), and each whose due has
+passed, with the open issues their readings read whole beside them (the parent, sub-issues, a
+grandparent, an opportunity grouping it, a project's head), whose readings don't print; every
+other reading is kept, and an issue closed since drops out. Anything else reads every open
+issue. A full read with a "triage" of the same flags and inputs compares each reading the
+patched read would have kept with its own and prints
 `tier 6 patch drift: #<N> <patched state> != <read state>` to stderr for each that differs.
 Either way the lines printed are a full read's, and FILE keeps the readings, its other keys
 staying only when they were read with the same flags.
@@ -4491,7 +4493,7 @@ CHANGED_QUERY = (
     + f"\n    changed: issues(first: {CHANGED_FIRST}, filterBy: {{since: $since}},"
     " orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage } nodes { number state updatedAt } }"
     + f"\n    pulls: pullRequests(first: {CHANGED_FIRST}, orderBy: {{field: UPDATED_AT, direction: DESC}})"
-    " { pageInfo { hasNextPage } nodes { number updatedAt } }\n  }\n}\n"
+    " { pageInfo { hasNextPage } nodes { number updatedAt merged labels(first: 50) { nodes { name } } } }\n  }\n}\n"
 )  # fmt: skip
 
 
@@ -4588,13 +4590,16 @@ class Changed:
 
 def changed_of(data: dict[str, Any], since: dt.datetime) -> Changed | None:
     """CHANGED_QUERY's issues and pull requests; None when more changed than one query reads,
-    which reads every open issue instead"""
+    or a merged pull request labelled decided changed, which may open a veto window (spec 067)
+    over build issues whose links don't name it yet: either reads every open issue instead"""
     issues = data["changed"]
     if issues["pageInfo"]["hasNextPage"]:
         return None
     found = {int(n["number"]): (str(n["state"]), str(n["updatedAt"])) for n in issues["nodes"]}
     pulls = [n for n in data["pulls"]["nodes"] if timestamp(n["updatedAt"]) >= since]
     if data["pulls"]["pageInfo"]["hasNextPage"] and len(pulls) == len(data["pulls"]["nodes"]):
+        return None
+    if any(n["merged"] and DECIDED_LABEL in {x["name"] for x in n["labels"]["nodes"]} for n in pulls):
         return None
     return Changed(found, {int(n["number"]) for n in pulls})
 

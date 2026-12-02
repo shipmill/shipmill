@@ -62,12 +62,17 @@ if "changed: issues" in query:
     changed = [i for i in issues.values() if i["updatedAt"] >= since]
     changed.sort(key=lambda i: i["updatedAt"], reverse=True)
     listed = sorted(pulls.items(), key=lambda p: p[1], reverse=True)
+    decided = {p["number"] for p in forge["decided"]}  # merged and labelled decided
     log("changed")
     answer = {
         "tags": tags,
         "milestones": milestones,
         "changed": {**last, "nodes": [{k: i[k] for k in ("number", "state", "updatedAt")} for i in changed]},
-        "pulls": {**last, "nodes": [{"number": n, "updatedAt": at} for n, at in listed]},
+        "pulls": {**last, "nodes": [
+            {"number": n, "updatedAt": at, "merged": n in decided,
+             "labels": {"nodes": [{"name": "decided"}] if n in decided else []}}
+            for n, at in listed
+        ]},
     }
 elif "milestones(" in query:
     log("inputs")
@@ -315,6 +320,23 @@ def test_s103_19_an_issue_not_yet_due_keeps_its_reading(tmp_path: Path) -> None:
     forge.run()
     assert forge.read("numbered") == [[]]
     assert rows(forge.run())[14] == "BLOCKED"
+
+
+def test_s103_20_a_veto_window_opened_since_read_reads_in_full(tmp_path: Path) -> None:
+    data = backlog()
+    data["issues"]["14"] = issue(14, SPEC_BODY)  # a build issue filed before its spec's amendment
+    forge = Forge(tmp_path, data)
+    assert rows(forge.run())[14] == "NEW"
+    # the amendment, decided at notify, merges since the read: its window holds #14, whose
+    # links don't name it yet
+    merged = window_pr(now() + dt.timedelta(hours=2))
+    merged["updatedAt"] = stamp(now())
+    forge.data["decided"] = [merged]
+    forge.data["pulls"]["20"] = stamp(now())
+    patched = forge.run()
+    assert forge.read("full") == [[10, 11, 12, 13, 14]] and forge.read("numbered") == []
+    assert rows(patched)[14] == "BLOCKED"
+    same_as_full(forge, patched)
 
 
 def test_s103_20_no_triage_reads_every_open_issue(tmp_path: Path) -> None:
