@@ -1,6 +1,6 @@
 # S-112: A goal report reads each closed week once, one at a time per host, and a person's read commands read as the App
 
-status: approved
+status: built
 serves: G-1
 
 ## Problem
@@ -257,5 +257,32 @@ line, naming the criteria that issue delivers. Each criterion belongs to exactly
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+Checked on main at 67405b1a, once its last build issue (#1933, by #1956) closed. The tests
+naming each criterion pass there (`pytest -k s112`, 97 passed). Beyond the tests,
+`shipmill status shipmill/shipmill --summary` on this repo's checkout, whose config sets
+`[agents] app_id`, printed `reads as app 5209412` on stderr and its summary on stdout.
+
+- S-112-1: by #1932's build; `test_s112_1_*` in `tests/test_retro.py`, passing; holds
+- S-112-2: by #1932's build; `test_s112_2_*` in `tests/test_metrics.py`, passing; holds
+- S-112-3: by #1932's build; `test_s112_3_*` in `tests/test_retro.py`, passing; holds
+- S-112-4: by #1932's build; `test_s112_4_*` in `tests/test_retro.py`, passing; holds
+- S-112-5: by #1932's build; `test_s112_5_*` in `tests/test_retro.py`, passing; holds
+- S-112-6: by #1932's build; `test_s112_6_*` in `tests/test_retro.py`, passing; holds
+- S-112-7: by #1932's build; `test_s112_7_*` in `tests/test_retro.py`, passing; holds
+- S-112-8: by #1935's build; `test_s112_8_*` in `tests/test_retro.py`, passing; holds
+- S-112-9: by #1935's build; `test_s112_9_*` in `tests/test_retro.py`, passing; holds
+- S-112-10: by #1935's build; `test_s112_10_*` in `tests/test_retro.py` and `tests/test_metrics.py`, passing; holds
+- S-112-11: by #1935's build; `test_s112_11_*` in `tests/test_retro.py` and `tests/test_metrics.py`, passing; holds
+- S-112-12: by #1933's build; `test_s112_12_*` in `tests/test_gate_walk.py`, passing; holds
+- S-112-13: by #1933's build; `test_s112_13_*` in `tests/test_gate_walk.py`, passing; holds
+- S-112-14: by #1933's build; `test_s112_14_*` in `tests/test_gate_walk.py` and `tests/test_gate_precheck.py`, passing; holds
+- S-112-15: by #1933's build; `test_s112_15_*` in `tests/test_gate_walk.py`, passing; holds
+- S-112-16: by #1933's build; `test_s112_16_*` in `tests/test_gate_walk.py`, passing; holds
+- S-112-17: by #1936's build; `test_s112_17_*` in `tests/test_read_as_app.py`, passing, and the status run above read as the App; holds
+- S-112-18: by #1936's build; `test_s112_18_*` in `tests/test_read_as_app.py`, passing; holds
+- S-112-19: by #1936's build; `test_s112_19_*` in `tests/test_read_as_app.py`, passing; holds
+- S-112-20: by #1936's build; `test_s112_20_*` in `tests/test_read_as_app.py`, passing, and the status run above printed `reads as app` on stderr alone; holds
+- S-112-21: by #1936's build; `test_s112_21_*` in `tests/test_read_as_app.py`, passing; holds
+- S-112-22: by #1934's build; `test_s112_22_*` in `tests/test_goals_report.py`, passing; holds
+- S-112-23: by #1934's build; `test_s112_23_*` in `tests/test_goals_report.py`, passing; holds
+- S-112-24: by #1936's build; `docs/install.md`'s App section names the read commands, and product-intake's PROJECT_START_DUE step names `shipmill goals report` and `shipmill product plans`; `test_s112_24_*`, passing; holds
