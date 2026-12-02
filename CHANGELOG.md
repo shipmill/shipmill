@@ -7,6 +7,14 @@ bot.
 
 ## [Unreleased]
 
+## [0.210.0] - 2026-12-02
+
+### Changed
+
+- Specs: spec 112 (a goal report reads each closed week once, and a person's read commands read as the App) is built, each criterion verified on `main` (#1516)
+- A gate sweeps at its repo's phase points, once per `sweep_hours` at a time its repo's name sets, so the gates of one host no longer sweep together; a failed sweep keeps `sweep.json`, writes `sweep-failed.json`, and backs off (none after one failure, 30 minutes after two, doubling up to `sweep_hours`), and a tick that skips a due sweep for it says until when in its line and in `--json`'s `walk.sweep_backoff` (#1933)
+- Gate: GitHub's rate limits are kept per bucket on a host, an App's installation on an owner or the host's gh login, in a ledger under `$XDG_STATE_HOME/shipmill/host/github/` read with the free `gh api rate_limit`. Every gh call shipmill makes or hands out (the session's gh helper, `shipmill gh`, a tick's reads through a `gh` shim, the reports) goes through it: a call at its priority's reserve (writes 0, sessions 5%, ticks 10%, reports 20%) waits out a reset up to 5 minutes away or exits 75, writes run one at a time a second apart under a lock per bucket, and a read or a single-request `gh api` write that the secondary limit refused runs again after 60 and 120 seconds. The `github_limit` pause is per bucket (`host/github_limit/<bucket>.json`), lifts on that bucket's own probe, and while it holds, or the bucket is at the tick's reserve, a tick makes no GitHub read (spec 114) (#2014)
+
 ## [0.209.0] - 2026-12-02
 
 ### Changed
@@ -3579,7 +3587,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.209.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.210.0...HEAD
+[0.210.0]: https://github.com/shipmill/shipmill/compare/v0.209.0...v0.210.0
 [0.209.0]: https://github.com/shipmill/shipmill/compare/v0.208.0...v0.209.0
 [0.208.0]: https://github.com/shipmill/shipmill/compare/v0.207.0...v0.208.0
 [0.207.0]: https://github.com/shipmill/shipmill/compare/v0.206.0...v0.207.0
