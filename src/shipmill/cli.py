@@ -5084,10 +5084,11 @@ def _history(
 
 
 def _chart(path: Path, gates: list[history_chart.Gate], since: dt.datetime, now: dt.datetime, fleet: bool) -> int:
-    """S-115-1: the SVG of the gates over since to now, in the host's local zone, written to path"""
+    """S-115-1: the SVG of the gates over since to now, in the host's local zone at each instant,
+    so a window across a change of the clock keeps each time's own offset, written to path"""
     if since >= now:
         raise ReleaseError(f"--since {since.isoformat()} is not before now; a chart needs a span")
-    window = history_chart.Window(since, now, now.astimezone().tzinfo or dt.UTC)
+    window = history_chart.Window(since, now, None)
     path.write_text(history_chart.svg(gates, window, fleet), encoding="utf-8")
     print(f"wrote {path}")
     return 0

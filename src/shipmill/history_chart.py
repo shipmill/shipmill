@@ -2,7 +2,8 @@
 keeps. Every mark is coloured by its state (reading, session, error, paused), never by the item a
 session works on; the call picks the view: A, three lanes for one gate up to 2 days; B, one row
 per gate with --fleet; C, a heatmap of days by hours over 2 days. Times are in the zone the
-caller passes, the host's local one, named on the axis. No script, no external reference: a
+caller passes, or with None the host's local one at each instant, so a window across a change of
+the clock shows each time at its own offset; the axis names the zone. No script, no external reference: a
 `<title>` on every mark is its tooltip, and CSS in the file sets the light and dark fills."""
 
 import dataclasses
@@ -88,11 +89,13 @@ class Gate:
 
 @dataclass(frozen=True, slots=True)
 class Window:
-    """The chart's span, since to now, the zone its times are shown in, and where its plot starts"""
+    """The chart's span, since to now, the zone its times are shown in (None: the host's local
+    zone, read at each instant as `astimezone()` reads it, so daylight saving holds), and where
+    its plot starts"""
 
     since: dt.datetime
     now: dt.datetime
-    zone: dt.tzinfo
+    zone: dt.tzinfo | None
     left: float = LEFT  # where the plot starts, right of the row labels
 
     def __post_init__(self) -> None:
@@ -112,12 +115,21 @@ class Window:
         return f"{self.local(start, '%m-%d %H:%M')}-{self.local(end)}"
 
     def zone_name(self) -> str:
-        """`times in CET, UTC+01:00` (S-115-5)"""
-        here = self.now.astimezone(self.zone)
-        offset = here.utcoffset() or dt.timedelta()
-        sign = "-" if offset < dt.timedelta() else "+"
-        minutes = abs(int(offset.total_seconds())) // 60
-        return f"times in {here.tzname()}, UTC{sign}{minutes // 60:02d}:{minutes % 60:02d}"
+        """`times in CET, UTC+01:00` (S-115-5); a window the clock changes in names both, `times in
+        EEST, UTC+03:00, then EET, UTC+02:00`"""
+        names: list[str] = []
+        for when in (self.since, self.now):
+            named = _offset_name(when.astimezone(self.zone))
+            if named not in names:
+                names.append(named)
+        return f"times in {', then '.join(names)}"
+
+
+def _offset_name(here: dt.datetime) -> str:
+    offset = here.utcoffset() or dt.timedelta()
+    sign = "-" if offset < dt.timedelta() else "+"
+    minutes = abs(int(offset.total_seconds())) // 60
+    return f"{here.tzname()}, UTC{sign}{minutes // 60:02d}:{minutes % 60:02d}"
 
 
 # -- the marks ---------------------------------------------------------------------------------
@@ -451,6 +463,12 @@ def _days(window: Window) -> list[dt.date]:
     return [first + dt.timedelta(days=d) for d in range((last - first).days + 1)]
 
 
+def _midnight(day: dt.date, zone: dt.tzinfo | None) -> dt.datetime:
+    """A day's local midnight in UTC; with no zone, the host's, which `astimezone` reads off a
+    naive time"""
+    return dt.datetime.combine(day, dt.time(), tzinfo=zone).astimezone(dt.UTC)
+
+
 def heat(busy: float) -> int:
     """S-115-8: an hour's fill step, 0 for no busy time, else 1 to HEAT_STEPS by its share"""
     if busy <= 0:
@@ -474,12 +492,11 @@ def cells(gate: Gate, window: Window) -> list[list[Cell]]:
     """View C's rows, one per local day of the window, each 24 hours (fewer or more on a day the
     clock moves); an hour's busy share is of its part inside the window"""
     pieces = [p for p in segments(marks(gate, window), window) if p.state in BUSY]
-    zone = window.zone
     rows = []
     for day in _days(window):
         row = []
-        start = dt.datetime.combine(day, dt.time(), tzinfo=zone).astimezone(dt.UTC)
-        stop = dt.datetime.combine(day + dt.timedelta(days=1), dt.time(), tzinfo=zone).astimezone(dt.UTC)
+        start = _midnight(day, window.zone)
+        stop = _midnight(day + dt.timedelta(days=1), window.zone)
         while start < stop:
             end = start + dt.timedelta(hours=1)
             lo, hi = max(start, window.since), min(end, window.now)
