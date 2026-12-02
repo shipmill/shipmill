@@ -216,6 +216,27 @@ def test_1774_a_filed_plan_item_or_a_project_head_is_never_feedback(ist: ModuleT
     assert "project" in ist.SKIP_LABELS
 
 
+def test_2047_a_goal_proposal_is_never_feedback(ist: ModuleType) -> None:
+    """#2047 (spec 106): the App's proposed goal waits on the maintainer, never a request to group"""
+
+    def by(number: int, association: str, login: str, kind: str = "User", **kwargs: Any) -> dict[str, Any]:
+        found = issue(number, **kwargs)
+        found["author"] = {"__typename": kind, "login": login}
+        found["authorAssociation"] = association
+        return found
+
+    fake = Fake(
+        [
+            by(1, "NONE", "shipmill-o", "Bot", body="Goal: ship faster", labels=("goal-proposal",)),
+            by(2, "MEMBER", "maintainer", body="Goal: ship faster", labels=("goal-proposal",)),
+            by(3, "CONTRIBUTOR", "mallory", body="A request"),
+        ],
+        [],
+    )
+    found = states(ist, fake, bot_login="shipmill-o[bot]")
+    assert {n for n, (s, _) in found.items() if s == "NEW_FEEDBACK"} == {3}
+
+
 def test_s074_1_a_postponed_issue_is_feedback_again_only_after_a_newer_opportunity(ist: ModuleType) -> None:
     """proves: S-074-1"""
     postponed = triage_template("Postpone")

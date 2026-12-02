@@ -9,9 +9,9 @@ Usage: intake_state.py <owner/repo> [--config PATH] [--label opportunity]
                                 [--stable-tag-regex REGEX]]
 
 Feedback is an open issue, or an open discussion when the repo enables Discussions, that:
-  - carries none of SKIP_LABELS (bug, roadmap, and shipmill's own labels, goal-plan and
-    project among them, so a plan issue, a request for one, or a project head is never
-    feedback), no --skip-label (repeatable, added to SKIP_LABELS), and not --label
+  - carries none of SKIP_LABELS (bug, roadmap, and shipmill's own labels, goal-plan,
+    goal-proposal, and project among them, so a plan issue, a request for one, a proposed
+    goal, or a project head is never feedback), no --skip-label (repeatable, added to SKIP_LABELS), and not --label
   - is not a filed plan item: its body's first line the plan-item marker
     (<!-- shipmill:plan-item #P W-n -->) by an OWNER, MEMBER, or COLLABORATOR or the
     --bot-login (D-16; an outsider's copy of the marker changes nothing)
@@ -332,6 +332,7 @@ SKIP_LABELS = (
     "milestone-proposal",
     "goal-plan",  # a goal's plan, or the maintainer's request for one (spec 028): never a request for a feature
     "project",  # a project head or a filed plan item: the maintainer's accepted work (spec 106, #1774)
+    "goal-proposal",  # a proposed goal waits on the maintainer (spec 106, #2047): never a request
 )
 # Triage's own (#1628), as triage_state.py reads them: an issue labelled postponed (its
 # --postponed-label default) with a trusted triage comment reads POSTPONED (#1766), and one labelled human
