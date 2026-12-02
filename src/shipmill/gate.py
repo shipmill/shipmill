@@ -2513,8 +2513,8 @@ def sandbox_for(
     repo: str,
     home: Path,
     declared: Callable[[Git], SandboxConfig] = trusted_sandbox,
-    ledger: Path | None = None,
     confines: Callable[[], Unconfined | None] = confinement,
+    ledger: Path | None = None,
 ) -> Sandboxer:
     """Spec 087: the sandbox of a headless launch in git's checkout, built at the launch from
     sandbox_where's paths, the App key the session's env names, and declared's
