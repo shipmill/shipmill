@@ -7,16 +7,19 @@ that carries it, or that it closed without one (#2001). It only reads (S-088-12)
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from shipmill.agents import Login
 from shipmill.autonomy import HOLD_LABEL, Autonomy, Source, StageKind, StageLevel
+from shipmill.classify import DEFAULT_REF, Detected
 from shipmill.config import CONFIG_PATH
+from shipmill.decide import Level
 from shipmill.errors import ReleaseError
-from shipmill.gate import StateRunner
+from shipmill.gate import StateRunner, check_checkout
 from shipmill.gitrepo import Git
 from shipmill.item_links import (
     FAILED,
@@ -31,6 +34,7 @@ from shipmill.item_links import (
     waiters,
 )
 from shipmill.land_window import LandWindow
+from shipmill.policy import Policy
 from shipmill.status import (
     CLOSED_STATES,
     ISSUE_LINES,
@@ -220,6 +224,7 @@ class Explanation:
     bucket: str
     conditions: tuple[Condition, ...]
     links: Links | None = None  # #1473: step, blocks, and closes, when read
+    merge: Merger | None = None  # S-104-6: a pull request item's own merge: line, when read
 
     @property
     def url(self) -> str:
@@ -229,6 +234,8 @@ class Explanation:
         lines = [f"{self.repo}#{self.number} ({self.url}): {self.bucket}"]
         for c in self.conditions:
             lines += [f"  why:  {c.reason}", f"        clears: {c.who.text} ({c.clears})"]
+        if self.merge is not None:
+            lines.append(f"  merge:   {self.merge.reads}")
         if self.links is not None:
             lines += self.links.lines()
         return "\n".join(lines) + "\n"
@@ -1504,12 +1511,114 @@ def pull_conditions(facts: Facts, pull: Pull, detail: PullDetail, window: LandWi
     return found
 
 
+DECISION_LABEL = "needs-decision"  # github-issue-triage's needs-decision.md, as the merge hold reads it
+
+
+@dataclass(frozen=True, slots=True)
+class MergeBase:
+    """What `decide classify --pr P` reads of one pull request at origin/HEAD, never from the
+    pull request (D-48): the base's config, and the zones at their landing levels (D-101)"""
+
+    policy: Policy
+    zones: tuple[Detected, ...]
+
+
+# the classify read of a pull request by its number; a ReleaseError when it can't be read
+MergeRead = Callable[[int], MergeBase]
+
+
+@dataclass(frozen=True, slots=True)
+class Merger:
+    """S-104-4: who may merge a pull request, by the first row of spec 104's table that
+    applies, with the maintainer's own merge command where the row names one; who is None
+    when the line says why it is unread (S-104-6)"""
+
+    who: Who | None
+    reads: str
+    zones: tuple[str, ...] = ()
+    command: str | None = None
+
+
+def unread_merge(why: str) -> Merger:
+    return Merger(None, f"unread: {why}")
+
+
+def base_unread(facts: Facts, number: int) -> str | None:
+    """S-104-6: why the levels that decide who merges #number can't be read in the checkout,
+    each naming its fix as the merge's own hold does; None when they can"""
+    git = Git(facts.checkout)
+    try:
+        check_checkout(git, facts.repo)
+    except ReleaseError as exc:
+        return f"{exc}: run status from a checkout of {facts.repo}"
+    if not git.ok("rev-parse", "--verify", "--quiet", f"{DEFAULT_REF}^{{commit}}"):
+        return (
+            f"{DEFAULT_REF} is not set in {facts.checkout}, so the levels that decide who merges #{number} can't be"
+            f" read: run `git -C {facts.checkout} remote set-head origin --auto`"
+        )
+    if git.show(DEFAULT_REF, CONFIG_PATH.as_posix()) is None:
+        return (
+            f"{DEFAULT_REF} has no {CONFIG_PATH}, so the levels that decide who merges #{number} can't be read:"
+            f" land the config on the default branch, then run `git -C {facts.checkout} fetch origin`"
+        )
+    return None
+
+
+def _maintainer(facts: Facts) -> str:
+    """the maintainer, followed by the users spec 036's resolved maintainer role names"""
+    users = [f"@{f}" for f in facts.maintainer if isinstance(f, Login)]
+    return "the maintainer" + (f" ({', '.join(users)})" if users else "")
+
+
+def _zones(detected: Sequence[Detected]) -> tuple[str, ...]:
+    return tuple(f"{z.zone.value}: {z.reason}" for z in detected)
+
+
+def who_merges(facts: Facts, number: int, draft: bool, labels: Sequence[str], read: MergeRead) -> Merger:
+    """S-104-4: the first row of spec 104's table that applies, by the rules the merge itself is
+    held by (S-030-13, S-030-23, D-54): the zones read at origin/HEAD (S-104-5), and the land
+    level as `shipmill autonomy` reads it there, under the hold the rows show (D-51). A draft
+    needs no read; a checkout that can't read the levels, or a classify read that fails, says
+    why (S-104-6)"""
+    if draft:
+        return Merger(Who.PERSON, "its author, once they mark it ready (D-67)")
+    unread = base_unread(facts, number)
+    if unread is not None:
+        return unread_merge(unread)
+    try:
+        base = read(number)
+    except ReleaseError as exc:
+        first = (str(exc).strip().splitlines() or ["no reason given"])[0]
+        return unread_merge(f"decide classify --pr {number} failed: {first}")
+    agents = base.policy.agents
+    method = "squash" if agents is None else agents.merge_method.value
+    command = f"gh pr merge {number} -R {facts.repo} --{method}"
+    maintainer = _maintainer(facts)
+    if agents is None:
+        return Merger(Who.MAINTAINER, f"{maintainer} (no gate): {command}", command=command)
+    never = _zones([z for z in base.zones if z.level is Level.NEVER])
+    if never:
+        reads = f"{maintainer} only, by hand ({'; '.join(never)}): {command}"
+        return Merger(Who.MAINTAINER, reads, never, command)
+    asks = _zones([z for z in base.zones if z.level is Level.ASK])
+    if asks or DECISION_LABEL in (label.lower() for label in labels):
+        why = "; ".join(asks) if asks else f"labelled {DECISION_LABEL}"
+        return Merger(Who.MAINTAINER, f"a gate session, once you answer its question ({why})", asks)
+    levels = stage_levels(base.policy.autonomy, facts.environments, facts.rows)
+    land = next(level for level in levels if level.stage == StageKind.LAND)
+    if land.effective is not Autonomy.ACT or land.source is Source.HOLD:
+        reads = f"{maintainer} once it is labelled {READY_LABEL} (land is {land.effective}): {command}"
+        return Merger(Who.MAINTAINER, reads, command=command)
+    return Merger(Who.AGENT, "a gate session, through shipmill gh pr merge (land is act)")
+
+
 def explain(
     facts: Facts,
     ref: Ref,
     read_detail: Callable[[int], PullDetail],
     window: LandWindow | None,
     reach: Reach | None = None,
+    merge_read: MergeRead | None = None,
 ) -> Explanation:
     """S-088-1 to S-088-11: the item's bucket and conditions; every open item names one (S-088-4);
     with reach, S-088-13 to S-088-16: its step, what waits on it, and what its pull requests close"""
@@ -1526,18 +1635,22 @@ def explain(
     conditions = repo_conditions(facts, stage if shown in ("to triage", "to build", "to land") else None)
     if issue is not None:
         conditions += issue_conditions(facts, issue)
+    merge = None
     if pull is not None:
-        conditions += pull_conditions(facts, pull, read_detail(pull.number), window)
+        detail = read_detail(pull.number)
+        conditions += pull_conditions(facts, pull, detail, window)
+        if merge_read is not None:  # S-104-6: a pull request item's own merge: line
+            merge = who_merges(facts, pull.number, pull.draft, detail.labels, merge_read)
     conditions += gate_conditions(facts, ref.number, kind, stage)
     if not conditions:
         conditions.append(
             Condition("no reason read: the gate's next tick reads it again", Who.AGENT, "the next gate tick")
         )
-    links = None if reach is None else _links(facts, ItemRef(facts.repo, ref.number), reach)
-    return Explanation(facts.repo, ref.number, kind, shown, tuple(dict.fromkeys(conditions)), links)
+    links = None if reach is None else _links(facts, ItemRef(facts.repo, ref.number), reach, merge_read)
+    return Explanation(facts.repo, ref.number, kind, shown, tuple(dict.fromkeys(conditions)), links, merge)
 
 
-def _links(facts: Facts, item: ItemRef, reach: Reach) -> Links:
+def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | None = None) -> Links:
     """S-088-14: the walk's waiters and this repo's BLOCKED notes together, each of this repo
     with the picture's bucket"""
     opened = {i.number for i in facts.issues if i.state not in CLOSED_STATES and not i.closed}
@@ -1551,4 +1664,12 @@ def _links(facts: Facts, item: ItemRef, reach: Reach) -> Links:
         return bucket(facts, number, Kind.PULL) if (facts.repo.casefold(), number) in pulls else None
 
     blocks = () if reach.chain_error is not None else waiters(item, holds, local)
-    return Links(item, reach.read.step, blocks, reach.chain_error, reach.read.closes, reach.read.pulls)
+    merges: dict[tuple[str, int], str] = {}
+    if merge_read is not None:  # S-104-4: under each pr: line; a pull request of another repo has no levels here
+        merges = {
+            p.ref.key: who_merges(facts, p.ref.number, p.draft, p.labels, merge_read).reads
+            if p.ref.repo.casefold() == facts.repo.casefold()
+            else f"unread: {p.ref} is a pull request of {p.ref.repo}: run status from a checkout of {p.ref.repo}"
+            for p in reach.read.pulls
+        }
+    return Links(item, reach.read.step, blocks, reach.chain_error, reach.read.closes, reach.read.pulls, merges)
