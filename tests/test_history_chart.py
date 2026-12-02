@@ -1,8 +1,11 @@
 """Spec 115: `shipmill history --chart FILE`, a gate's load as one SVG from spec 113's journals"""
 
 import datetime as dt
+import os
 import plistlib
 import re
+import subprocess
+import sys
 import xml.etree.ElementTree as ET
 import zoneinfo
 from collections.abc import Mapping
@@ -351,23 +354,87 @@ def test_s115_5_a_window_across_a_change_of_the_clock_keeps_each_times_offset() 
     assert rows[1][0].start == dt.datetime(2026, 10, 24, 21, 0, tzinfo=dt.UTC)  # its local midnight
 
 
-def test_s115_5_the_cli_charts_in_the_hosts_zone_at_each_instant(
-    repo: Checkout, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s115_5_the_cli_charts_in_the_hosts_zone_at_each_instant(repo: Checkout, tmp_path: Path) -> None:
     """With no zone given, the window reads the host's zone at each instant, as `astimezone()`
-    does, not the offset in force now for the whole window: across the end of summer time in
-    Europe, a host there names both offsets, and a host in UTC names one"""
-    since = dt.datetime(2026, 10, 24, 12, 0, tzinfo=dt.UTC)
-    now = since + dt.timedelta(days=3)
-    w = chart.Window(since, now, None)
-    for when in (since, now):
-        assert w.local(when) == when.astimezone().strftime("%H:%M")
+    does, not the offset in force now for the whole window. The CLI runs with TZ set to Helsinki,
+    so the test proves it on a host in any zone: from a `--since` in the other season, the axis
+    names both offsets"""
+    helsinki = zoneinfo.ZoneInfo("Europe/Helsinki")
+    now = dt.datetime.now(dt.UTC)
+    since = next(
+        s
+        for k in range(1, 13)
+        if (s := now - dt.timedelta(days=30 * k)).astimezone(helsinki).tzname() != now.astimezone(helsinki).tzname()
+    )
     out = tmp_path / "load.svg"
-    args = ["--repo", str(repo.root / GATE), "history", "--chart", str(out), "--since", since.isoformat()]
-    assert main(args, now=now) == 0
-    capsys.readouterr()
-    [axis] = [
-        t.text for t in root(out.read_text(encoding="utf-8")).iter(f"{SVG}text") if t.text and "times in" in t.text
+    run = subprocess.run(
+        [sys.executable, "-m", "shipmill", "--repo", str(repo.root / GATE), "history", "--chart", str(out)]
+        + ["--since", since.isoformat()],
+        env=os.environ | {"TZ": "Europe/Helsinki"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run.returncode == 0, run.stderr
+    texts = [t.text for t in root(out.read_text(encoding="utf-8")).iter(f"{SVG}text")]
+    [axis] = [t for t in texts if t is not None and t.startswith("times in ")]
+    seasons = [when.astimezone(helsinki) for when in (since, now)]
+    named = [f"{x.tzname()}, UTC{x.strftime('%z')[:3]}:{x.strftime('%z')[3:]}" for x in seasons]
+    assert axis == f"times in {named[0]}, then {named[1]}"  # both seasons' offsets, in order
+
+
+def test_s115_5_an_hour_the_clock_repeats_is_labelled_once_and_one_it_skips_moves_on() -> None:
+    """Helsinki repeats 03:00 on 2026-10-25 and skips it on 2026-03-29; at a 3-hour step the
+    axis labels the repeated hour once and the hour after the skip in its place"""
+    helsinki = zoneinfo.ZoneInfo("Europe/Helsinki")
+    back = chart.Window(
+        dt.datetime(2026, 10, 24, 21, 0, tzinfo=dt.UTC), dt.datetime(2026, 10, 25, 21, 0, tzinfo=dt.UTC), helsinki
+    )
+    assert [x.strftime("%H:%M") for x in chart.labels(back)] == [
+        "00:00",
+        "03:00",
+        "06:00",
+        "09:00",
+        "12:00",
+        "15:00",
+        "18:00",
+        "21:00",
     ]
-    for when in (since, now):  # each instant's own zone, as the host reads it
-        assert f"{when.astimezone().tzname()}, UTC" in axis
+    forward = chart.Window(
+        dt.datetime(2026, 3, 28, 22, 0, tzinfo=dt.UTC), dt.datetime(2026, 3, 29, 22, 0, tzinfo=dt.UTC), helsinki
+    )
+    assert [x.strftime("%H:%M") for x in chart.labels(forward)] == [
+        "00:00",
+        "04:00",
+        "06:00",
+        "09:00",
+        "12:00",
+        "15:00",
+        "18:00",
+        "21:00",
+        "00:00",
+    ]
+
+
+def test_s115_5_after_a_half_hour_change_of_the_clock_the_labels_stay_on_whole_hours() -> None:
+    """Lord Howe Island moves its clock by 30 minutes; after the change the axis still labels
+    whole local hours, not the half hours an hour's step in UTC lands on"""
+    lord_howe = zoneinfo.ZoneInfo("Australia/Lord_Howe")
+    since = dt.datetime(2026, 10, 3, 10, 0, tzinfo=dt.UTC)  # 21:00 on 10-03, before 02:00 jumps to 02:30
+    w = chart.Window(since, since + dt.timedelta(hours=12), lord_howe)
+    assert [x.strftime("%H:%M") for x in chart.labels(w)] == [
+        "21:00",
+        "22:00",
+        "23:00",
+        "00:00",
+        "01:00",
+        "03:00",
+        "04:00",
+        "05:00",
+        "06:00",
+        "07:00",
+        "08:00",
+        "09:00",
+    ]
+    back = chart.Window(since.replace(month=4, day=4), since.replace(month=4, day=5, hour=22), lord_howe)
+    assert {x.minute for x in chart.labels(back)} == {0}  # 02:00 falls back to 01:30 on 04-05

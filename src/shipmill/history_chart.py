@@ -12,7 +12,7 @@ import enum
 import math
 import re
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from xml.sax.saxutils import escape, quoteattr
 
@@ -307,16 +307,32 @@ def step(span: dt.timedelta) -> dt.timedelta:
 
 
 def labels(window: Window) -> list[dt.datetime]:
-    """The local whole hours in the window that are a multiple of the step"""
+    """The local whole hours in the window that are a multiple of the step. Where the clock
+    changes, an hour it repeats is labelled once, and an hour it skips is labelled at the first
+    hour after the jump, so the axis has neither two labels at one place nor a gap of a step.
+    It steps by a quarter hour, so a clock moved by 30 or 45 minutes still lands on whole hours"""
     hours = int(step(window.span).total_seconds() // 3600)
     first = window.since.astimezone(window.zone).replace(minute=0, second=0, microsecond=0)
-    found = []
-    when = first
-    while when <= window.now:
-        if when >= window.since and when.hour % hours == 0:
+    found: list[dt.datetime] = []
+    previous: dt.datetime | None = None
+    for when in _quarters(first, window.now, window.zone):
+        if when.minute:
+            continue
+        gap = 1 if previous is None else (when.hour - previous.hour) % 24
+        jumped = previous is not None and any((previous.hour + k) % 24 % hours == 0 for k in range(1, gap))
+        repeated = bool(found) and (found[-1].date(), found[-1].hour) == (when.date(), when.hour)
+        if when >= window.since and (when.hour % hours == 0 or jumped) and not repeated:
             found.append(when)
-        when = (when.astimezone(dt.UTC) + dt.timedelta(hours=1)).astimezone(window.zone)
+        previous = when
     return found
+
+
+def _quarters(first: dt.datetime, last: dt.datetime, zone: dt.tzinfo | None) -> Iterator[dt.datetime]:
+    """Each quarter hour from first to last, as instants, in the zone's time at each"""
+    when = first.astimezone(dt.UTC)
+    while when <= last:
+        yield when.astimezone(zone)
+        when += dt.timedelta(minutes=15)
 
 
 # -- the SVG -----------------------------------------------------------------------------------
