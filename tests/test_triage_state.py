@@ -1558,6 +1558,14 @@ def test_2047_a_trusted_goal_proposal_reads_triaged_from_the_start(
     assert read_proposal(ts, item) == ("TRIAGED", "goal proposal: waits on the maintainer")
 
 
+def test_2047_a_goal_proposal_holding_its_opportunity_reads_triaged_not_blocked(ts: ModuleType) -> None:
+    # the App links the accepted opportunity as its sub-issue: the maintainer holds it, not the child
+    item = proposed_goal(BOT, "NONE")
+    child = {"number": 13, "state": "OPEN", "closedAt": None, "repository": {"nameWithOwner": "o/r"}}
+    item["subIssues"] = {"nodes": [child]}
+    assert read_proposal(ts, item) == ("TRIAGED", "goal proposal: waits on the maintainer")
+
+
 def test_2047_an_outsiders_goal_proposal_reads_new(ts: ModuleType) -> None:
     assert read_proposal(ts, proposed_goal("eve", "NONE")) == ("NEW", "")
 
