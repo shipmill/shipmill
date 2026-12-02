@@ -1,6 +1,9 @@
 """A sandboxed headless launch (spec 087, #1531): `shipmill gate --sandbox` passes one inline
 `--settings` JSON holding the session's env, its sandbox, and its permissions"""
 
+import ast
+import functools
+import importlib
 import json
 import plistlib
 import subprocess
@@ -9,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+import shipmill
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
 from shipmill.cli import _parser
@@ -36,6 +40,8 @@ from shipmill.launchd import build, cli_fix, read_job
 from shipmill.sandbox import (
     DEFAULT_DOMAINS,
     DENIED,
+    GH_CONFIG,
+    TOKEN_CACHES,
     Domain,
     SandboxConfig,
     SandboxPath,
@@ -57,6 +63,7 @@ from .test_gate_headless import (
     interactive,
     login,
     same,
+    snapshot,
 )
 from .test_launchd import nothing, tools
 
@@ -96,7 +103,8 @@ NONE_DECLARED = SandboxConfig()
 
 
 def sandboxer(git: Git, home: Path, config: SandboxConfig = NONE_DECLARED) -> Sandboxer:
-    return sandbox_for(git, REPO, home, declared(config))
+    """The host confines, whatever it is: no test runs the real Linux probe (S-087-17)"""
+    return sandbox_for(git, REPO, home, declared(config), lambda: None)
 
 
 def tick(
@@ -171,7 +179,9 @@ def test_s087_2_a_sandboxed_launch_passes_one_settings_json_with_the_env_and_the
     assert isinstance(env, dict)
     assert env[GATE_SESSION] == "1" and env[MAINTAINER] == LOGIN
     assert set(settings) == {"env", "sandbox", "permissions"}
-    assert cmd[-1] == prompt("/t", REPO, [ISSUES], NOW) + "\n\n" + headless_paragraph(LOGIN)
+    assert cmd[-1] == prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout)) + "\n\n" + headless_paragraph(
+        LOGIN
+    )
 
 
 def test_s087_2_with_an_app_the_env_is_the_sessions_and_holds_no_more_than_the_two_folders(
@@ -204,7 +214,7 @@ def test_s087_2_an_interactive_launch_is_unchanged_and_never_builds_a_sandbox(ch
         raise AssertionError("an interactive launch builds no sandbox")
 
     assert tick(checkout, interactive(), claude, unbuilt) == (Action.LAUNCH, "s9")  # type: ignore[arg-type]
-    text = prompt("/t", REPO, [ISSUES], NOW) + "\n\n" + gate_paragraph(LOGIN)
+    text = prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout)) + "\n\n" + gate_paragraph(LOGIN)
     assert spawned.run[1] == ["claude", "--bg", "-n", NAME, "--permission-mode=auto", text]
     assert spawned.commands == []
 
@@ -404,6 +414,95 @@ def test_s087_6_the_gate_denies_its_own_state_files_and_keeps_the_token_caches_w
         assert str(state / writable) not in deny
 
 
+PATH_METHODS = frozenset({"absolute", "resolve"})
+SRC = Path(shipmill.__file__).resolve().parent
+SKILLS = Path(__file__).resolve().parents[1] / "skills"
+
+
+def _is_state_dir(node: ast.expr) -> bool:
+    """Whether node names the gate's state dir as the code spells it: `state`, `x.state`,
+    `self._state`, `state_dir(git)` or watch_state.py's `gate_state(folder)`, with any
+    `.absolute()` or `.resolve()` after it"""
+    while isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in PATH_METHODS:
+        node = node.func.value
+    if isinstance(node, ast.Name):
+        return node.id == "state"
+    if isinstance(node, ast.Attribute):
+        return node.attr in {"state", "_state"}
+    return (
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in {"state_dir", "gate_state"}
+    )
+
+
+def _state_entries(path: Path, value: Callable[[ast.expr], object]) -> set[str]:
+    """The names path's code joins onto the state dir (`state / NAME`, a constant or a literal),
+    each read by value; a name built by a call, such as a token cache's, or held in a local
+    variable, such as denied_writes' loop over them, is left out"""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and _is_state_dir(node.left)):
+            continue
+        right = node.right
+        named = (
+            isinstance(right, ast.Name)
+            and right.id.isupper()
+            or isinstance(right, ast.Attribute)
+            and right.attr.isupper()
+        )
+        if isinstance(right, ast.Constant) or named:
+            name = value(node.right)
+            assert isinstance(name, str), f"{path.name}:{node.lineno}: {ast.unparse(node.right)} is not a name"
+            found.add(name)
+    return found
+
+
+def _literals(path: Path) -> dict[str, str]:
+    """A skill script's module-level `NAME = "text"` constants"""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return {
+        t.id: n.value.value
+        for n in tree.body
+        if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)
+        for t in n.targets
+        if isinstance(t, ast.Name)
+    }
+
+
+def _imported(module: object, node: ast.expr) -> object:
+    """node, a constant, a name, or a dotted name, as module's namespace has it"""
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.Name):
+        return getattr(module, node.id)
+    assert isinstance(node, ast.Attribute)
+    return getattr(_imported(module, node.value), node.attr)
+
+
+def _module_value(stem: str, node: ast.expr) -> object:
+    """node as shipmill.<stem> has it, the module imported only when a name is read"""
+    return _imported(importlib.import_module(f"shipmill.{stem}"), node)
+
+
+def _literal_value(literals: dict[str, str], node: ast.expr) -> object:
+    """node as a skill script's constants have it; None for a name that isn't one"""
+    return node.value if isinstance(node, ast.Constant) else literals.get(ast.unparse(node))
+
+
+def test_s087_6_state_files_names_every_entry_the_code_keeps_in_the_state_dir() -> None:
+    """Every name shipmill's modules and the skills' scripts join onto the state dir is in
+    STATE_FILES, so a session can't create one the gate reads back before the gate first
+    writes it; the token caches and gh-config stay the session's, as S-087-6 says"""
+    found: set[str] = set()
+    for path in sorted(SRC.glob("*.py")):
+        found |= _state_entries(path, functools.partial(_module_value, path.stem))
+    for path in sorted(SKILLS.glob("*/scripts/*.py")):
+        found |= _state_entries(path, functools.partial(_literal_value, _literals(path)))
+    sessions = {n for n in found if n == GH_CONFIG or n.startswith(TOKEN_CACHES)}
+    assert {"gate.json", "sweep-failed.json", "denied.json", "precheck.json"} <= found  # the scan reads the code
+    assert sorted(found - sessions - set(STATE_FILES)) == []
+
+
 def test_s087_6_a_linked_worktree_denies_the_main_trees_settings_files_too(home: Path, tmp_path: Path) -> None:
     where = Where(home, tmp_path / "gate", tmp_path / "main" / ".git", tmp_path / "main", tmp_path / "state", REPO)
     built = launch(where, SandboxConfig(), None, ())
@@ -489,6 +588,14 @@ def test_s087_8_a_malformed_key_at_origin_is_dropped(checkout: Git) -> None:
     assert trusted_sandbox(checkout) == SandboxConfig()
 
 
+def test_s087_26_origins_local_ports_and_tunnels_open_on_macos_and_drop_on_linux(checkout: Git) -> None:
+    tunnel = '\n[[agents.sandbox.grant.tunnels]]\nssh = "db.example.com"\nlocal = 15432\nremote = "db:5432"\n'
+    commit_config(checkout, TRUSTED + "local_ports = true\n\n[agents.sandbox.grant]\nlocal_ports = true\n" + tunnel)
+    on_mac, on_linux = trusted_sandbox(checkout, "darwin"), trusted_sandbox(checkout, "linux")
+    assert on_mac.local_ports and on_mac.grant is not None and on_mac.grant.local_ports and on_mac.grant.tunnels
+    assert on_linux == SandboxConfig(domains=(Domain("registry.npmjs.org"),), grant=SandboxConfig())
+
+
 # S-087-12
 
 
@@ -532,7 +639,7 @@ def test_s087_19_without_sandbox_a_headless_launch_is_the_one_before_this_spec(c
     claude = ClaudeCli(["--allowedTools", "Bash(npm *)"], run=spawned.runner, spawn=spawned)
     assert tick(checkout, headless(), claude, None) == (Action.LAUNCH, str(SESSION))
     [(cmd, _, _)] = spawned.commands
-    text = prompt("/t", REPO, [ISSUES], NOW) + "\n\n" + headless_paragraph(LOGIN)
+    text = prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout)) + "\n\n" + headless_paragraph(LOGIN)
     assert cmd == [
         "claude",
         "-p",
@@ -567,6 +674,17 @@ def test_s087_19_gate_sandbox_turns_the_sandbox_on(checkout: Git, home: Path) ->
     tick(checkout, headless(), claude, sandboxer(checkout, home))
     [sandbox] = claude.sandboxes
     assert sandbox is not None and sandbox.settings["sandbox"]["enabled"] is True  # type: ignore[index]
+
+
+def test_s087_14_a_sandboxed_launch_is_recorded_sandboxed(checkout: Git, home: Path) -> None:
+    # the first tick after it ended reads its log for the sandbox's refusals; an unsandboxed one's never
+    tick(checkout, headless(), FakeClaude(), sandboxer(checkout, home))
+    assert json.loads((state_dir(checkout) / RECORD).read_text(encoding="utf-8"))["sandboxed"] is True
+
+
+def test_s087_14_a_launch_without_the_sandbox_records_no_sandboxed(checkout: Git) -> None:
+    tick(checkout, headless(), FakeClaude(), None)
+    assert "sandboxed" not in json.loads((state_dir(checkout) / RECORD).read_text(encoding="utf-8"))
 
 
 def test_s087_19_launchd_sandbox_writes_the_flag_into_the_job(tmp_path: Path) -> None:

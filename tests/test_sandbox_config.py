@@ -51,8 +51,8 @@ TUNNEL = 'ssh = "readonly@db.example.com"\nlocal = 15432\nremote = "127.0.0.1:54
 BAD_DOMAIN = '[agents.sandbox]\ndomains = ["https://registry.npmjs.org"]\nwrite = ["~/.cache/pnpm"]\n'
 
 
-def parse(text: str) -> AgentsConfig:
-    return AgentsConfig.parse(Table(tomllib.loads(AGENTS + text), "shipmill.toml").table("agents"))
+def parse(text: str, platform: str = "darwin") -> AgentsConfig:
+    return AgentsConfig.parse(Table(tomllib.loads(AGENTS + text), "shipmill.toml").table("agents"), platform)
 
 
 def test_s087_9_parse_reads_each_key_as_declared() -> None:
@@ -213,7 +213,10 @@ def test_s087_9_a_tick_launches_without_the_key_and_names_it(tmp_path: Path) -> 
     with_key, launched_with = run(malformed, malformed_claude)
 
     assert with_key.action is Action.LAUNCH  # the session starts, without the key
-    assert launched_with == launched_without and malformed_claude.launched == plain_claude.launched
+    assert launched_with == launched_without
+    # spec 103: each prompt names its own checkout's snapshot.json, the rest is the same
+    named = [(n, t.replace(str(state_dir(malformed)), "STATE")) for n, t in malformed_claude.launched]
+    assert named == [(n, t.replace(str(state_dir(plain)), "STATE")) for n, t in plain_claude.launched]
     assert with_key.refused == (_refusal(),)
     first = tick_lines(with_key, launched_with, (), (), dry_run=False)[0]
     assert first.endswith("; refused: [agents.sandbox] domains (spec 087)")

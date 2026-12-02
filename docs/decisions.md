@@ -1026,3 +1026,35 @@ entry that supersedes it, never by editing an old one.
 - Why: Kept forever, the logs grew to about 1.4 GB on one Mac by 2026-12-01; what a person asks of an old session (when it ended, how, at what cost) is in the journal, and `claude --resume` reads Claude Code's own transcript, not this log. The maintainer accepted a retention limit for the logs on 2026-12-01
 - Applies to: src/shipmill/gate.py, src/shipmill/history.py, sessions/<uuid>.log, docs/specs/005-headless-mode.md
 - Enforced by: history.py's prune_logs, tests/test_history.py test_s113_5_*
+
+## D-123: A request handed to product intake is spared parked_days like an opportunity
+
+- Decided: 2026-12-01, in shipmill/shipmill#1970
+- Rule: Refines D-111, which stands otherwise: under [agents] parked_days, triage_state.py keeps reading TRIAGED, never PARKED_DUE, a user's request that triage handed to product intake, read as an issue whose newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the bot has the verdict opportunity, as it does a goal plan and an opportunity, whatever its age. It costs no extra GitHub read, and a triage comment by anyone else spares nothing (D-16)
+- Why: Such a request waits on the maintainer's accept or decline of the opportunity that groups it, as the opportunity itself does (S-092-12's reason); parked, the gate would start a session told to plan, postpone, or close work that waits on the maintainer, and queue and status --item would lose its link to the opportunity (S-094-6). Zone rule-departure, decided by `@romamo`'s answer on #1970 (option 1, Spare it, relayed 2026-12-01)
+- Applies to: skills/github-issue-triage/scripts/triage_state.py, skills/github-ship-watch/scripts/watch_state.py, docs/specs/092-parked-work-wakes.md, [agents] parked_days
+- Enforced by: review, until #1970's tests (tests/test_parked_due.py, test_s092_12_*)
+
+## D-124: GitHub's limits are kept per bucket on a host, and a paused bucket reads nothing
+
+- Decided: 2026-12-02, in shipmill/shipmill#2014
+- Rule: Refines D-112, which stands otherwise: a github_limit pause is per bucket, the App's installation on an owner (`app-<app id>-<owner>`) or the host's gh login (`host`), in $XDG_STATE_HOME/shipmill/host/github_limit/<bucket>.json, and lifts on gh api rate_limit read with that bucket's own token, else by the clock. Every gh call shipmill makes or hands out (the session's gh helper, shipmill gh, a tick's reads, the reports) goes through one entry point that keeps a ledger per bucket (host/github/<bucket>.json, read with the free gh api rate_limit), refuses a call at its priority's reserve (write 0, session 5%, tick 10%, report 20%), waits out a reset up to 5 minutes away, and runs writes one at a time under a flock per bucket, a second apart. While the gate's bucket is paused or at the tick reserve, a tick makes no GitHub read and launches nothing (spec 114)
+- Why: On 2026-12-02 the host's pause probed the host login's budget while the App installation's was the one spent, lifted after 4 minutes, and ticks kept reading during it (#2014). A host serves several installations and a login with separate budgets, so one record per host holds gates whose budget has room and misses the one that ran out. Zone rule-departure, accepted by `@romamo` in chat on 2026-12-02 (the whole proposal of #2014, relayed by Claude Code)
+- Applies to: src/shipmill/github_budget.py, src/shipmill/host_pause.py, src/shipmill/sandbox.py, docs/specs/087-headless-sandbox.md, src/shipmill/gate.py, src/shipmill/tick_read.py, src/shipmill/app.py, src/shipmill/cli.py, skills/github-ship-watch/scripts/watch_state.py, skills/github-ship-watch/scripts/retro.py, docs/specs/095-gate-outside-failure-ends.md, docs/specs/114-github-budget.md
+- Enforced by: tests of spec 114 (test_s114_*), with the implementing PR
+
+## D-125: The sweep alone builds the goal report, and a failed gather reads the last good one, stale
+
+- Decided: 2026-12-02, in shipmill/shipmill#2021
+- Rule: Refines S-028-19 and S-110-2 for the gate's sweep, which stand otherwise. The gate's tier 4 and tier 6 reads never build the goal report (spec 027's `retro.py gather --goals`): their trusted-only plan read runs `intake_state.py --plans --projects --no-goal-triggers`, and the report is the sweep's, read by tier 7 from `sweep.json` (D-58). The sweep runs intake with `--stale-report`: each report that reads well is kept in `<git-common-dir>/shipmill/goal-report.json` with its repo and time, and a gather that fails reads the kept report instead of exiting 2, printing one `goal report stale:` stderr line that names the failure and the kept report's time, which the gate passes on to its log. A kept report that is missing, another repo's, malformed, or older than 7 days still exits 2. Every other read of the report (`shipmill status`, `goals report`, an `--item` read of a goal) exits 2 on a failed gather as before
+- Why: Every tick that read tier 4 or 6 built the report only to learn which plan issues are untrusted: minutes per read (a tier 6 read took 207 s, the report 353 s of a 361 s intake run, on 2026-12-02), and one GitHub 502 inside it failed the whole tick (#2021). A report a few hours old serves tier 7's PLANS and DIRECTION_DUE as well as a fresh one, and the week it reads changes slowly. Zone rule-departure, accepted by `@romamo` in chat on 2026-12-02 (relayed by Claude Code)
+- Applies to: skills/github-ship-watch/scripts/watch_state.py, skills/product-intake/scripts/intake_state.py, src/shipmill/gate.py, docs/specs/028-plan-from-goals.md, docs/specs/110-watch-goal-status.md
+- Enforced by: tests/test_goal_report_sweep.py (#2021)
+
+## D-126: Setting [agents.sandbox] local_ports to false follows [decisions] security
+
+- Decided: 2026-12-02, in shipmill/shipmill#1664
+- Rule: Refines D-110, which stands otherwise: a pull request whose only change to [agents.sandbox] or [agents.sandbox.grant] removes entries or sets local_ports to false (from true or from unset) is a narrowing and follows [decisions] security, as S-087-11 says; D-110's raw comparison doesn't count local_ports = false as a value the merge base lacks. Setting local_ports to true, or adding a domain, path, tunnel, or grant entry, is still security at ask
+- Why: local_ports = false opens nothing, so asking for it costs the maintainer a question on a change that only narrows; S-087-11 (amended in #1616) and D-110 disagreed only on this value. Zone rule-departure, decided by `@romamo`'s answer on #1664 (option 1, Follow S-087-11, relayed 2026-12-02)
+- Applies to: src/shipmill/classify.py, docs/specs/087-headless-sandbox.md, [agents.sandbox] local_ports, [decisions] security
+- Enforced by: tests/test_classify_sandbox.py (test_s087_11_local_ports_false_or_a_removed_grant_entry_follows_decisions_security)

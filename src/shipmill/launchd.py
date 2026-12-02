@@ -30,7 +30,10 @@ DEFAULT_TOOL = "shipmill@latest"
 OLD_TOOL = "git+https://github.com/shipmill/shipmill@v0"
 FLOATING = (OLD_TOOL, "git+https://github.com/romamo/shipmill@v0")  # the @v0 sources, the pre-org URL too
 UPGRADE = "uv tool upgrade shipmill"  # the fix for a lagging `uv tool install shipmill`
-DEFAULT_EVERY = 15  # minutes between runs, `shipmill launchd --every`'s default
+DEFAULT_EVERY = 15  # least minutes between two change checks, `shipmill launchd --every`'s default (spec 103)
+DEFAULT_CHECK_EVERY = 5  # minutes between runs, the pre-check's, `shipmill launchd --check-every`'s default
+EVERY_MIN, EVERY_MAX = 5, 24 * 60  # --every's range, the gate's and the job's
+EVERY_FLAG = "--every"
 # #848: the first tick after a FileVault login runs before DNS is back; uv's default 3 HTTP
 # retries give up in about 7 s, 8 back off for about a minute
 UV_HTTP_RETRIES = "8"
@@ -78,10 +81,18 @@ def job_path(tools: Sequence[Path]) -> str:
     return os.pathsep.join(folders)
 
 
+def check_every(every: int, check: int) -> None:
+    """S-103-9: --every within 5..1440 minutes, and --check-every within 1..--every"""
+    if not EVERY_MIN <= every <= EVERY_MAX:
+        raise ReleaseError(f"--every must be {EVERY_MIN}..{EVERY_MAX} minutes, got {every}")
+    if not 1 <= check <= every:
+        raise ReleaseError(f"--check-every must be 1..{every} minutes (--every), got {check}")
+
+
 def build(
     repo: str,
     checkout: Path,
-    interval_minutes: int,
+    every_minutes: int,
     tool: str,
     claude_args: Sequence[str],
     home: Path,
@@ -90,13 +101,15 @@ def build(
     app_key: Path | None = None,
     claude_token: Path | None = None,
     sandbox: bool = False,
+    check_minutes: int = DEFAULT_CHECK_EVERY,
 ) -> Job:
     """The job's plist; app_key, the App's private key, and claude_token, the Claude token
     file's path (spec 035), go into the gate's arguments. Never the token itself: the gate
     reads the file on each tick, and the plist has no CLAUDE_CODE_OAUTH_TOKEN. sandbox puts
-    --sandbox after --refresh (spec 087); without it the arguments are as before"""
-    if not 5 <= interval_minutes <= 24 * 60:
-        raise ReleaseError(f"the interval must be 5..1440 minutes, got {interval_minutes}")
+    --sandbox after --refresh (spec 087); without it the arguments are as before. Spec 103:
+    the job runs every check_minutes, its StartInterval, the pre-check's interval, and passes
+    --every every_minutes to the gate, the least time between two change checks"""
+    check_every(every_minutes, check_minutes)
     found = [find_tool(t, path, skip) for t in TOOLS]
     name = label(repo)
     log = home / "Library" / "Logs" / "shipmill" / f"{name}.log"
@@ -104,6 +117,7 @@ def build(
     args += ["--refresh"]
     if sandbox:
         args += [SANDBOX_FLAG]
+    args += [EVERY_FLAG, str(every_minutes)]
     if app_key is not None:
         args += ["--app-key", str(app_key)]
     if claude_token is not None:
@@ -116,7 +130,7 @@ def build(
             "Label": name,
             "ProgramArguments": args,
             "WorkingDirectory": str(checkout),
-            "StartInterval": interval_minutes * 60,
+            "StartInterval": check_minutes * 60,
             "RunAtLoad": True,
             "AbandonProcessGroup": True,  # a headless session outlives the tick that started it (D-17)
             "EnvironmentVariables": {"PATH": job_path(found), "UV_HTTP_RETRIES": UV_HTTP_RETRIES},
@@ -149,6 +163,13 @@ def install(job: Job) -> None:
     job.log.parent.mkdir(parents=True, exist_ok=True)
     job.plist.write_bytes(job.document)
     _launchctl("bootstrap", domain, str(job.plist))
+
+
+def loaded(repo: str) -> bool:
+    """Whether the repo's gate job is loaded in this user's launchd domain, as `launchctl print`
+    finds it; history --chart reads a gate whose job isn't as stopped (S-115-7)"""
+    _require_mac()
+    return _launchctl("print", f"gui/{os.getuid()}/{label(repo)}", check=False).returncode == 0
 
 
 def remove(repo: str, home: Path) -> Path | None:
@@ -220,8 +241,10 @@ def cli_fix(job: dict[str, object] | None, repo: str) -> str:
     job the gate is a tool install, which uv upgrades. A job on shipmill@latest looks the
     release up on each run, so it is run again now. A job on any other source (the old
     floating tag, a pinned --tool) is written again by the latest shipmill, whose job runs
-    shipmill@latest, keeping its checkout, interval, App key, Claude token file, and Claude Code
-    flags (#570)"""
+    shipmill@latest, keeping its checkout, intervals, App key, Claude token file, and Claude Code
+    flags (#570). S-103-10: a job whose gate has --every keeps it and its StartInterval as
+    --check-every; a job written before spec 103, with no --every, keeps its StartInterval as both,
+    so its pre-check runs no more often than its gate ran"""
     if job is None:
         return UPGRADE
     args = job_arguments(job)
@@ -232,8 +255,17 @@ def cli_fix(job: dict[str, object] | None, repo: str) -> str:
         raise ReleaseError(f"the launchd job for {repo} has no WorkingDirectory")
     command = ["uvx", DEFAULT_TOOL, "--repo", checkout, "launchd", repo]
     interval = job.get("StartInterval")
-    if isinstance(interval, int) and interval // 60 != DEFAULT_EVERY:
-        command += ["--every", str(interval // 60)]
+    minutes = interval // 60 if isinstance(interval, int) and not isinstance(interval, bool) else None
+    if EVERY_FLAG in args[:-1]:
+        every = args[args.index(EVERY_FLAG) + 1]
+        if every != str(DEFAULT_EVERY):
+            command += [EVERY_FLAG, every]
+        if minutes is not None and minutes != DEFAULT_CHECK_EVERY:
+            command += ["--check-every", str(minutes)]
+    elif minutes is not None:
+        if minutes != DEFAULT_EVERY:
+            command += [EVERY_FLAG, str(minutes)]
+        command += ["--check-every", str(minutes)]
     if "--app-key" in args[:-1]:
         command += ["--app-key", args[args.index("--app-key") + 1]]
     if "--claude-token" in args[:-1]:

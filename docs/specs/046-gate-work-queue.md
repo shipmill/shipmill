@@ -206,6 +206,7 @@ without `--tier` or `--sweep`, every section, and is not changed by this spec.
   or without a change; tiers 2, 5, 7, and 8 read the sweep's stored rows between sweeps
   - Amended by spec 047: a sweep first proposes the config upgrades as the App, so its UPGRADE_PENDING rows see the issue it opened, and `sweep.json` keeps what the proposal did in `upgrades` (S-047-1, S-047-9)
   - Amended by D-69 (#921): there is no tier 8; tiers 2, 5, and 7 read the sweep's stored rows
+  - Amended by spec 112 (#1933): a sweep is due at the repo's phase points, once per `sweep_hours` at a time set by the repo's name, not `sweep_hours` after the last sweep, and a failed sweep writes `sweep-failed.json` and backs off (S-112-12, S-112-14)
 - S-046-9: dropped in #921, see D-69: a new release tag in the change check runs UNANNOUNCED for
   that tag alone and stores its row with the sweep's
 - S-046-10: `[agents] sweep_hours` defaults to 6 and the config refuses a value that is not an

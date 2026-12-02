@@ -2,13 +2,15 @@
 """Measure a repo's issue-to-release line over a window: the four DORA measures and the
 factory's own, from what GitHub already holds.
 
-Usage: metrics.py <owner/repo> [--days 30] [--until TIME] [--environment NAME ...]
+Usage: metrics.py <owner/repo> [--days 30 | --since TIME] [--until TIME] [--environment NAME ...]
                   [--incident-label incident] [--blocker-label release-blocker]
                   [--bot LOGIN ...] [--json | --markdown]
 
 Measures, each over the --days before --until (default now; a date is its 00:00 UTC, and a
 time needs its offset, such as the "start" a --json run prints, which gives the window
-before it):
+before it), or from --since to --until (read as --until reads a time; spec 112): --since
+with --days, or a --since not before the window's end, exits 2. --json's "days" is then the
+window's length in days:
   Deploy frequency   deployments that reached success, by environment (created in the
                      window); for a repo with no deployment by the window's end, stable GitHub releases
                      (not a draft or a pre-release) published in the window
@@ -92,7 +94,10 @@ creation (a rebase keeps author dates):
 A measure with nothing to measure (no releases, no merges, no deployments) reads "no data",
 never 0. Exit 0 on success, 2 on bad input or a gh failure. Every list is paged; a page GitHub
 rejects for its resource limits is asked again at half the size, down to 10 items; one
-rejected at 10 fails with one error line. Needs the gh CLI, authenticated. Python 3.10+,
+rejected at 10 fails with one error line. A read GitHub refuses with its secondary rate limit
+(gh's stderr says "secondary rate limit") waits 60, 120, then 240 seconds, one stderr line per
+wait, and a fourth refusal fails; one refused with the primary limit ("API rate limit
+exceeded") fails at once (spec 112). Needs the gh CLI, authenticated. Python 3.10+,
 standard library only.
 """
 
@@ -106,6 +111,7 @@ import re
 import statistics
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NoReturn
@@ -398,13 +404,50 @@ def resource_limited(response: dict[str, Any]) -> bool:
     return bool(errors) and all(isinstance(e, dict) and e.get("type") == RESOURCE_LIMITS for e in errors)
 
 
-def gh_graphql(query: str, variables: Variables) -> dict[str, Any]:
-    """The default runner: one ``gh api graphql`` call"""
+# GitHub's secondary (per-minute) limit is waited out; its primary (hourly) limit is not, since
+# its reset can be an hour away and a session it ends keeps the host's pause (D-112). They are
+# told apart by gh's wording alone: one token draws on two counters with their own resets
+SECONDARY_LIMIT = re.compile(r"secondary rate limit", re.IGNORECASE)
+PRIMARY_LIMIT = re.compile(r"API rate limit (?:already )?exceeded", re.IGNORECASE)
+SECONDARY_WAITS = (60, 120, 240)  # seconds before each try again; the fourth refusal fails
+
+
+def secondary_limited(stderr: str) -> bool:
+    """gh's stderr says GitHub refused the read for its secondary limit, not its primary one"""
+    return bool(SECONDARY_LIMIT.search(stderr)) and not PRIMARY_LIMIT.search(stderr)
+
+
+def patient(
+    call: Callable[[], subprocess.CompletedProcess[str]], sleep: Callable[[float], None] = time.sleep
+) -> subprocess.CompletedProcess[str]:
+    """A gh read, tried again after each wait of SECONDARY_WAITS while GitHub refuses it for its
+    secondary limit; the last refusal, or any other result, is handed back as it came"""
+    for tried, wait in enumerate(SECONDARY_WAITS, 1):
+        proc = call()
+        if proc.returncode == 0 or not secondary_limited(proc.stderr or ""):
+            return proc
+        sys.stderr.write(f"GitHub's secondary rate limit: waiting {wait} s ({tried} of {len(SECONDARY_WAITS)})\n")
+        sys.stderr.flush()
+        sleep(wait)
+    return call()
+
+
+def run_process(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+
+def gh_graphql(
+    query: str,
+    variables: Variables,
+    run: Callable[[list[str]], subprocess.CompletedProcess[str]] = run_process,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """The default runner: one ``gh api graphql`` call, waiting out GitHub's secondary limit"""
     cmd = ["gh", "api", "graphql", "-f", f"query={query}"]
     for key, value in variables.items():
         # -F sends an int as a number; -f keeps a string a string (a cursor, a numeric repo name)
         cmd += ["-F" if isinstance(value, int) else "-f", f"{key}={value}"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = patient(lambda: run(cmd), sleep)
     if proc.returncode != 0:
         # gh exits 1 on a resource limit, with the response on stdout: hand it back to be retried smaller
         try:
@@ -1614,7 +1657,7 @@ def measures(data: Data, window: Window) -> list[Measure]:
     ]
 
 
-def render(repo: str, days: int, window: Window, found: list[Measure], form: str) -> str:
+def render(repo: str, days: int | float, window: Window, found: list[Measure], form: str) -> str:
     if form == "json":
         return json.dumps(
             {
@@ -1641,25 +1684,55 @@ def render(repo: str, days: int, window: Window, found: list[Measure], form: str
     return "\n".join([head, *(f"{m.name:<{wide}} {m.text:<32} {m.detail}" for m in found)])
 
 
-def until(text: str, now: dt.datetime) -> dt.datetime:
-    """--until: a date (its 00:00 UTC) or a time with its offset, no later than now"""
+def moment_of(text: str, flag: str) -> dt.datetime:
+    """A flag's time: a date (its 00:00 UTC) or a time with its offset, in UTC"""
     try:
         moment = dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
-        fail(f"--until must be a date or a time with its offset, got {text!r}")
+        fail(f"{flag} must be a date or a time with its offset, got {text!r}")
     if len(text) == len("YYYY-MM-DD"):
         moment = moment.replace(tzinfo=dt.timezone.utc)  # noqa: UP017 (3.10 has no dt.UTC)
     if moment.tzinfo is None:
-        fail(f"--until needs a time's offset, such as Z or +00:00, got {text!r}")
-    if moment > now:
-        fail(f"--until is in the future: {text}")
+        fail(f"{flag} needs a time's offset, such as Z or +00:00, got {text!r}")
     return moment.astimezone(dt.timezone.utc)  # noqa: UP017
 
 
-def main() -> int:
+def until(text: str, now: dt.datetime) -> dt.datetime:
+    """--until: a date (its 00:00 UTC) or a time with its offset, no later than now"""
+    moment = moment_of(text, "--until")
+    if moment > now:
+        fail(f"--until is in the future: {text}")
+    return moment
+
+
+DEFAULT_DAYS = 30
+
+
+def bounds(args: argparse.Namespace, now: dt.datetime) -> Window:
+    """The window: the --days (30 by default) before --until (default now), or --since to
+    --until (spec 112); --since with --days, or a --since not before the end, exits 2"""
+    end = now if args.until is None else until(args.until, now)
+    if args.since is None:
+        return Window(end - dt.timedelta(days=DEFAULT_DAYS if args.days is None else args.days), end)
+    if args.days is not None:
+        fail("--since and --days both set the window's start; give one")
+    start = moment_of(args.since, "--since")
+    if start >= end:
+        fail(f"--since must be before the window's end, {end.isoformat()}; got {args.since}")
+    return Window(start, end)
+
+
+def window_days(window: Window) -> int | float:
+    """The window's length in days: whole days as an int, else rounded to 2 places"""
+    days = (window.end - window.start).total_seconds() / 86400
+    return int(days) if days == int(days) else round(days, 2)
+
+
+def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("repo", help="owner/name")
-    parser.add_argument("--days", type=int, default=30, help="the window, in days before --until")
+    parser.add_argument("--days", type=int, help="the window, in days before --until (default 30)")
+    parser.add_argument("--since", help="the window's start: a date or a time with its offset (spec 112)")
     parser.add_argument("--until", help="the window's end: a date or a time with its offset (default now)")
     parser.add_argument("--environment", action="append", default=[], help="count only these environments")
     parser.add_argument("--incident-label", default="incident", help="[operate] incident_label")
@@ -1668,17 +1741,21 @@ def main() -> int:
     form = parser.add_mutually_exclusive_group()
     form.add_argument("--json", action="store_true")
     form.add_argument("--markdown", action="store_true", help="a table to post on the tracking issue")
-    args = parser.parse_args()
-    if args.days < 1:
+    args = parser.parse_args(argv)
+    if args.days is not None and args.days < 1:
         parser.error("--days must be at least 1")
+    return args
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parse(argv)
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)  # noqa: UP017 (3.10 has no dt.UTC)
-    end = now if args.until is None else until(args.until, now)
-    window = Window(end - dt.timedelta(days=args.days), end)
+    window = bounds(args, now)
     bots = frozenset(args.bot)
     environments = frozenset(args.environment)
     data = fetch(args.repo, window, environments, args.incident_label, args.blocker_label, bots=bots, decided=True)
     form_name = "json" if args.json else "markdown" if args.markdown else "table"
-    print(render(args.repo, args.days, window, measures(data, window), form_name))
+    print(render(args.repo, window_days(window), window, measures(data, window), form_name))
     return 0
 
 

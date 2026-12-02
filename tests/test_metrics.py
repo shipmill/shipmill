@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import importlib.util
 import json
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -299,6 +300,42 @@ def test_until_refuses_a_naive_malformed_or_future_time(
 ) -> None:
     with pytest.raises(SystemExit) as refused:
         mx.until(text, END)
+    assert refused.value.code == 2
+    assert error in capsys.readouterr().err
+
+
+def test_s112_2_since_and_until_measure_the_window_between_them(mx: ModuleType) -> None:
+    utc = dt.timezone.utc  # noqa: UP017
+    args = mx.parse(["o/r", "--since", "2026-09-20T00:00:00Z", "--until", "2026-09-27T12:00:00+00:00", "--json"])
+    window = mx.bounds(args, END)
+    assert (window.start, window.end) == (
+        dt.datetime(2026, 9, 20, tzinfo=utc),
+        dt.datetime(2026, 9, 27, 12, tzinfo=utc),
+    )
+    assert mx.window_days(window) == 7.5
+    window = mx.bounds(mx.parse(["o/r", "--since", "2026-09-24"]), END)  # --until defaults to now
+    assert (window.start, window.end, mx.window_days(window)) == (dt.datetime(2026, 9, 24, tzinfo=utc), END, 7)
+    window = mx.bounds(mx.parse(["o/r"]), END)  # neither: the 30 days before now, as before
+    assert (window.start, window.end) == (END - dt.timedelta(days=30), END)
+    window = mx.bounds(mx.parse(["o/r", "--days", "7", "--until", "2026-09-24"]), END)
+    assert (window.start, window.end) == (dt.datetime(2026, 9, 17, tzinfo=utc), dt.datetime(2026, 9, 24, tzinfo=utc))
+
+
+@pytest.mark.parametrize(
+    ("argv", "error"),
+    [
+        (["--since", "2026-09-20", "--days", "7"], "--since and --days"),
+        (["--since", "2026-09-27", "--until", "2026-09-27T00:00:00Z"], "--since must be before"),
+        (["--since", "2026-09-28", "--until", "2026-09-27"], "--since must be before"),
+        (["--since", "2026-10-01T00:00:00Z"], "--since must be before"),  # at now, the default end
+        (["--since", "2026-09-20T00:00:00"], "--since needs a time's offset"),
+    ],
+)
+def test_s112_2_since_with_days_or_not_before_the_end_exits_2(
+    mx: ModuleType, capsys: pytest.CaptureFixture[str], argv: list[str], error: str
+) -> None:
+    with pytest.raises(SystemExit) as refused:
+        mx.bounds(mx.parse(["o/r", *argv]), END)
     assert refused.value.code == 2
     assert error in capsys.readouterr().err
 
@@ -1205,3 +1242,69 @@ def test_spec_109_reads_deciders_as_credit_and_triage_state_do(mx: ModuleType) -
     assert mx.NO_STATE == credit._NO_STATE
     assert mx.TRAILER_EMAIL.pattern == credit._TRAILER_EMAIL.pattern
     assert mx.AGENT_MARKER.pattern == agent_marker._LINE.pattern
+
+
+# -- GitHub's secondary limit is waited out, its primary limit is not (spec 112) --------------
+
+SECONDARY = "gh: You have exceeded a secondary rate limit. Please wait a few minutes (HTTP 403)\n"
+
+
+def refusals(stderrs: list[str], answer: str = '{"data": {}}') -> tuple[Callable[[list[str]], Any], list[list[str]]]:
+    """A fake gh run that fails once per stderr given, then answers; and the commands it ran"""
+    ran: list[list[str]] = []
+
+    def run(cmd: list[str]) -> Any:
+        ran.append(cmd)
+        if len(ran) <= len(stderrs):
+            return subprocess.CompletedProcess(cmd, 1, "", stderrs[len(ran) - 1])
+        return subprocess.CompletedProcess(cmd, 0, answer, "")
+
+    return run, ran
+
+
+def test_s112_10_a_secondary_limit_waits_60_120_240_then_the_read_runs(
+    mx: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run, ran = refusals([SECONDARY, SECONDARY.upper(), SECONDARY])
+    waits: list[float] = []
+    assert mx.gh_graphql("query { x }", {"n": 1}, run=run, sleep=waits.append) == {"data": {}}
+    assert waits == [60, 120, 240]
+    assert len(ran) == 4
+    assert capsys.readouterr().err.splitlines() == [
+        "GitHub's secondary rate limit: waiting 60 s (1 of 3)",
+        "GitHub's secondary rate limit: waiting 120 s (2 of 3)",
+        "GitHub's secondary rate limit: waiting 240 s (3 of 3)",
+    ]
+
+
+def test_s112_10_a_fourth_secondary_refusal_fails_as_a_failed_read(
+    mx: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run, ran = refusals([SECONDARY] * 4)
+    waits: list[float] = []
+    with pytest.raises(SystemExit) as raised:
+        mx.gh_graphql("query { x }", {}, run=run, sleep=waits.append)
+    assert raised.value.code == 2
+    assert waits == [60, 120, 240]
+    assert len(ran) == 4
+    assert capsys.readouterr().err.endswith(SECONDARY)
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "gh: API rate limit exceeded for installation ID 1. (HTTP 403)\n",
+        "gh: API rate limit already exceeded for user ID 2. (HTTP 403)\n",
+        "gh: API rate limit exceeded; not a secondary rate limit wait (HTTP 403)\n",
+        "gh: Could not resolve to a Repository (HTTP 404)\n",
+    ],
+)
+def test_s112_11_a_primary_limit_or_another_failure_is_not_retried(
+    mx: ModuleType, stderr: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run, ran = refusals([stderr])
+    waits: list[float] = []
+    with pytest.raises(SystemExit):
+        mx.gh_graphql("query { x }", {}, run=run, sleep=waits.append)
+    assert (len(ran), waits) == (1, [])
+    assert "secondary rate limit: waiting" not in capsys.readouterr().err

@@ -1354,9 +1354,24 @@ def resolve_gh(folder: Path, path: str) -> Path:
 def write_helpers(folder: Path, python: Path, checkout: Path, repo: str, app_id: int, key: Path, path: str) -> Helpers:
     """Spec 004, Tokens: write the session's gh and git credential helpers, mode 0700. Each
     runs `<python> -m shipmill app-token` with the App's id, key, repo, and checkout as
-    arguments; neither holds a token"""
+    arguments; neither holds a token. The gh helper runs the real gh through the host's GitHub
+    budget on the App's bucket of repo's owner (spec 114, S-114-3)"""
     repo_name(repo)
     real_gh = resolve_gh(folder, path)
+    budget = shlex.join(
+        [
+            str(python),
+            "-m",
+            "shipmill.github_budget",
+            "run",
+            "--bucket",
+            f"app-{app_id}-{repo.partition('/')[0].lower()}",
+            "--priority",
+            "session",
+            "--",
+            str(real_gh),
+        ]
+    )
     command = shlex.join(
         [
             str(python),
@@ -1377,7 +1392,7 @@ def write_helpers(folder: Path, python: Path, checkout: Path, repo: str, app_id:
         header
         + f"token=$({command}) || exit $?\n"
         + "GH_TOKEN=$token\nexport GH_TOKEN\nunset token\n"
-        + f'exec {shlex.quote(str(real_gh))} "$@"\n'
+        + f'exec {budget} "$@"\n'
     )
     credential_helper = header + f'exec {command} --git-credential "$1"\n'
     helpers = Helpers(folder, folder / GH_HELPER, folder / CREDENTIAL_HELPER, real_gh)

@@ -7,6 +7,97 @@ bot.
 
 ## [Unreleased]
 
+## [0.214.1] - 2026-12-02
+
+### Fixed
+
+- A proposed goal (an issue labelled `goal-proposal`, spec 106) is no longer read as feedback by product intake, and one opened by a trusted author or the App reads TRIAGED from the start instead of NEW, so the gate no longer hands it to triage and it never reads PARKED_DUE (#2047)
+
+## [0.214.0] - 2026-12-02
+
+### Added
+
+- `shipmill gate --sandbox` reads a headless launch's item's `sandbox:<kind>` labels at each launch and opens a kind `[agents.sandbox.grant]` declares for that launch alone, only when the label's newest `labeled` or `unlabeled` event added it and is by a user with write access or above, never a bot or the gate's App; the tick's line and `tick.json` name each label as `sandbox grant #<n>: <kinds> by @<login>`, `sandbox grant refused: <label> by <actor>` (`by unknown` for an unread event), or `sandbox grant: <label> declares nothing`, and nothing of the grant is kept in the state directory (#1650)
+
+### Fixed
+
+- `shipmill gate --sandbox`: a sandboxed session can't create the gate's state files that don't exist yet at its launch, such as `sweep-failed.json`, `denied.json`, `precheck.json`, `known.json`, `snapshot.json`, `goal-report.json`, the metrics cache, the history journals, and the tick's `budget-bin` gh shims, which the next tick would have read; a test now fails when the code joins a name onto the state dir that `STATE_FILES` leaves out (#2029)
+
+## [0.213.0] - 2026-12-02
+
+### Added
+
+- Claims: an issue or pull request is claimed by a ref, `refs/shipmill/claims/<N>`, pointing to a claim commit on the empty tree that names its holder and lease; a take creates the ref, and a renewal, take-over, or release moves it with GraphQL `updateRefs` from the tip read, so of two writers exactly one wins and the other reads it as taken, with no issue, comment, label, or pull request written (#1701)
+
+### Fixed
+
+- `shipmill history --chart`: where the clock changes, the time axis labels an hour the clock repeats once, not twice over each other, and labels the hour after a skipped one, instead of leaving a gap of two steps, and after a clock moves by half an hour, as on Lord Howe Island, still labels whole hours, not half hours (#2025)
+- `shipmill history --chart`: a window across a change of the clock shows each time at its own offset and names both on the axis, instead of using the offset in force now for the whole window (#2025)
+
+## [0.212.0] - 2026-12-02
+
+### Added
+
+- Before a sandboxed headless launch the gate fails the tick, and starts no session, when a `.claude/settings.json`, `.claude/settings.local.json` or `~/.claude/settings.json` would widen the session's sandbox or a Linux host can't confine (no `bwrap` user namespace, or no `socat`); `shipmill doctor` gains a `sandbox` row in headless mode listing what the sandbox opens and grants, and `doctor --sandbox` checks it for a gate that isn't a launchd job (#1534)
+- Gate sandbox: the first tick after a sandboxed session ended names what the sandbox refused in it, `sandbox refused <n>: <first words> (<host or path>)` with the `[agents.sandbox]` entry that allows it, in its line and `tick.json`; with `--sandbox` the `[agents] verify` check runs each command through `srt` with the session's rules and reads `refused by sandbox`, or `not checked` without `srt` on the gate's PATH; and the needs-decision protocol tells a sandbox refusal from a denial, a hook refusal, and a missing program (#1535)
+- `[agents.sandbox] local_ports = true` opens every local port to a sandboxed headless session on a macOS gate, and `[agents.sandbox.grant]` declares what a trusted person's `sandbox:<kind>` label may open for one launch; on Linux `local_ports` and tunnels are dropped and named until the Linux probe, a grant's `read` or `write` entry may not reach a credential store, no key opens a Unix socket, and `decide classify` asks for a pull request that adds a grant entry or sets `local_ports` to true (#1649)
+- An issue triaged with nothing pending on which nothing happened for `[agents] parked_days` (default 7, 0 never) goes back to triage: `triage_state.py --parked-days N` reads it as PARKED_DUE, `triaged <YYYY-MM-DD>, nothing since (<n> d): plan, postpone, or close`, save a goal plan, an opportunity, or a request handed to product intake (its newest trusted triage verdict **opportunity**), which wait on the maintainer, and the gate hands it in tier 6, since `watch_state.py` passes the key (spec 092) (#1658)
+- `shipmill history --chart FILE [--since WHEN] [--fleet]` writes a gate's load as an SVG from the journals spec 113 keeps: lanes for tick reads, sessions, and pauses up to 2 days, one row per gate with `--fleet`, a gate-by-hour heatmap over 2 days, coloured by state, with a totals line per gate, tooltips, and light and dark fills (spec 115) (#2025)
+
+## [0.211.0] - 2026-12-02
+
+### Changed
+
+- Gate: tier 4 and tier 6 reads no longer build the goal report (`retro.py gather --goals`), which they ran only to learn which plan issues are untrusted; the sweep alone builds it, and a sweep whose gather fails reads the last good report kept in the state folder, saying `goal report stale:` in the gate's log, instead of failing the tick (D-125, #2021)
+
+## [0.210.1] - 2026-12-02
+
+### Fixed
+
+- Gate: every tick mints its own read token at its first GitHub read instead of reusing a cached one with 10 minutes left, so a tick of 20 minutes or more no longer fails with `Bad credentials` when the token expires partway; a person's read command keeps the 10-minute reuse (S-093-6, #1980)
+
+## [0.210.0] - 2026-12-02
+
+### Changed
+
+- Specs: spec 112 (a goal report reads each closed week once, and a person's read commands read as the App) is built, each criterion verified on `main` (#1516)
+- A gate sweeps at its repo's phase points, once per `sweep_hours` at a time its repo's name sets, so the gates of one host no longer sweep together; a failed sweep keeps `sweep.json`, writes `sweep-failed.json`, and backs off (none after one failure, 30 minutes after two, doubling up to `sweep_hours`), and a tick that skips a due sweep for it says until when in its line and in `--json`'s `walk.sweep_backoff` (#1933)
+- Gate: GitHub's rate limits are kept per bucket on a host, an App's installation on an owner or the host's gh login, in a ledger under `$XDG_STATE_HOME/shipmill/host/github/` read with the free `gh api rate_limit`. Every gh call shipmill makes or hands out (the session's gh helper, `shipmill gh`, a tick's reads through a `gh` shim, the reports) goes through it: a call at its priority's reserve (writes 0, sessions 5%, ticks 10%, reports 20%) waits out a reset up to 5 minutes away or exits 75, writes run one at a time a second apart under a lock per bucket, and a read or a single-request `gh api` write that the secondary limit refused runs again after 60 and 120 seconds. The `github_limit` pause is per bucket (`host/github_limit/<bucket>.json`), lifts on that bucket's own probe, and while it holds, or the bucket is at the tick's reserve, a tick makes no GitHub read (spec 114) (#2014)
+
+## [0.209.0] - 2026-12-02
+
+### Changed
+
+- Retro: `retro.py gather` holds the host's report lock (`$XDG_CACHE_HOME/shipmill/locks/report.lock`, else `~/.cache`'s), so one goal report runs at a time on a host; a second waits for it and, after 10 minutes, exits 2 naming the holder's repo and pid. A `gh` read of `retro.py` or `metrics.py` that GitHub refuses with its secondary rate limit waits 60, 120, then 240 seconds before failing, while a primary-limit refusal still fails at once (spec 112) (#1935)
+
+### Fixed
+
+- `shipmill status --item` on an opportunity accepted into a goal (spec 106) reads the state its accept names: ACCEPTED_INTO `G-<n>` waits on the goal's next plan, GOAL_PROPOSAL_DUE on a session to open the goal proposal, GOAL_PROPOSED on your answer to the proposal, NEEDS_GOAL on a session's question, where it read as waiting on the maintainer to accept or decline it; so `opportunity accept`'s closing `state:` line names it too. The watch's `--item` read gives it as a new OPPORTUNITY_STATE row (#2009)
+
+## [0.208.0] - 2026-12-02
+
+### Changed
+
+- Retro: `retro.py gather`'s weeks start at a UTC midnight (this week runs from the midnight `--days` before today's to now), `metrics.py` gains `--since`, and a closed week's metrics are kept in the checkout's `<git-common-dir>/shipmill/metrics/` and read from there instead of from GitHub again, pruned after 60 days (spec 112) (#1932)
+
+## [0.207.0] - 2026-12-01
+
+### Changed
+
+- A gate session starts from the gate's read: a walk that launches a session first writes `snapshot.json` in the gate's state directory (the walk's start, the state read's flags, the pre-check's reads, the tiers it read, and the rows they and the sweep printed), and the prompt says `Run watch_state.py --snapshot <path> for the details` in place of "Rerun watch_state.py for the details". `watch_state.py --snapshot FILE` prints those rows, with `read from the gate's snapshot of <at> (tiers <span>)` on stderr, when the snapshot is under 15 minutes old, was read with the same `--role`, `--trusted-only`, and `--bot-login`, and the pre-check, read again, shows nothing moved; otherwise it reads the state as without it, after `snapshot not used: <why>`. No other state script takes `--snapshot`, so a read before a write stays fresh (spec 103) (#1950)
+- `shipmill status --summary` and `shipmill queue` read product intake faster: `intake_state.py --plans --projects` starts the reads that take no other read's result (the open issues, the opportunities, the direction, the accepted opportunities, the open pull requests, the plan issues, the heads, the open plans) at once, beside each other, and reads them in the order it did, so its rows, its exit code, and a failed read's message are unchanged (#1979)
+
+### Added
+
+- Status: `shipmill status --item` on an issue prints a `pr:` line for each open pull request that closes it, with its title, its checks (`passing`, `failing: <names>`, `pending: <names>`, or `none`), and its mergeability from `mergeStateStatus`, all from the item's one GraphQL read, with no `gh pr view` (#1985)
+
+## [0.206.0] - 2026-12-01
+
+### Changed
+
+- Spec 104 (`status --item` says why an item can't move) lists its build issues, #1982 to #1987 (#1627), and decision D-123 records that under `[agents] parked_days` a request triage handed to product intake keeps reading TRIAGED like a goal plan and an opportunity, as the maintainer chose on #1970 (#1658)
+- `shipmill gate` first runs a cheap pre-check, conditional REST reads (ETag or a kept digest) of the newest updated issue or pull request, the default head, the latest release, each watched workflow's newest 10 runs, and the repo's newest 10 Actions runs, kept in `precheck.json`, and runs the GraphQL change check only on a move or a change due on the gate's side, or 60 minutes after the last one, at most once every `--every` minutes (default 15); a tick that runs none decides from the hold it last read. `shipmill launchd` gains `--check-every` (default 5), the job's interval, and passes `--every` to the gate, so a job written again notices a change within minutes at no more GraphQL points; `tick.json` and `shipmill gate --json` record the pre-check (spec 103) (#1949)
+
 ## [0.205.2] - 2026-12-01
 
 ### Fixed
@@ -3545,7 +3636,18 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.205.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.214.1...HEAD
+[0.214.1]: https://github.com/shipmill/shipmill/compare/v0.214.0...v0.214.1
+[0.214.0]: https://github.com/shipmill/shipmill/compare/v0.213.0...v0.214.0
+[0.213.0]: https://github.com/shipmill/shipmill/compare/v0.212.0...v0.213.0
+[0.212.0]: https://github.com/shipmill/shipmill/compare/v0.211.0...v0.212.0
+[0.211.0]: https://github.com/shipmill/shipmill/compare/v0.210.1...v0.211.0
+[0.210.1]: https://github.com/shipmill/shipmill/compare/v0.210.0...v0.210.1
+[0.210.0]: https://github.com/shipmill/shipmill/compare/v0.209.0...v0.210.0
+[0.209.0]: https://github.com/shipmill/shipmill/compare/v0.208.0...v0.209.0
+[0.208.0]: https://github.com/shipmill/shipmill/compare/v0.207.0...v0.208.0
+[0.207.0]: https://github.com/shipmill/shipmill/compare/v0.206.0...v0.207.0
+[0.206.0]: https://github.com/shipmill/shipmill/compare/v0.205.2...v0.206.0
 [0.205.2]: https://github.com/shipmill/shipmill/compare/v0.205.1...v0.205.2
 [0.205.1]: https://github.com/shipmill/shipmill/compare/v0.205.0...v0.205.1
 [0.205.0]: https://github.com/shipmill/shipmill/compare/v0.204.0...v0.205.0

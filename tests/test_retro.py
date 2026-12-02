@@ -2,12 +2,16 @@
 per goal (spec 027), from fixtures"""
 
 import argparse
+import ast
 import datetime as dt
+import hashlib
 import importlib.util
 import json
 import os
+import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
@@ -325,10 +329,10 @@ def arguments(checkout: Path, **overrides: Any) -> argparse.Namespace:
 
 def sources(rt: ModuleType, run: Callable[[list[str]], Any], **kw: Any) -> Any:
     reports: list[dict[str, Any]] = kw.pop("reports", [report(END), report(START)])
-    asked: list[str | None] = kw.pop("asked", [])
+    asked: list[str] = kw.pop("asked", [])
 
-    def metrics(until: str | None) -> dict[str, Any]:
-        asked.append(until)
+    def metrics(window: Any) -> dict[str, Any]:
+        asked.append(iso(window.end))
         return reports.pop(0)
 
     return rt.Sources(lambda cmd: [], metrics, command=run, shipmill=("shipmill",), **kw)
@@ -585,7 +589,7 @@ def test_s027_9_no_measure_runs_no_extra_week_and_a_measure_does(rt: ModuleType,
 
     met = [report(END - dt.timedelta(days=7 * k), ratio_measure("Human touch", 0.1)) for k in range(4)]
     _, run = commands(entered=iso(END - dt.timedelta(days=100)))
-    asked: list[str | None] = []
+    asked: list[str] = []
     src = sources(rt, run, graphql=graphql(rt, [], []), reports=met[2:], asked=asked)
     rt.goals_report(arguments(tmp_path), at(rt, tmp_path), src, direction(None), met[:2])
     assert asked == []
@@ -2398,3 +2402,436 @@ def test_s075_8_reviews_needs_a_bot_login(rt: ModuleType) -> None:
     with pytest.raises(SystemExit) as stopped:
         rt.parse(["gather", "o/r", "--reviews"])
     assert stopped.value.code == 2
+
+
+# -- the retro's weeks on the UTC day, and the closed weeks' cache (spec 112) ------------------
+
+NOW = dt.datetime(2026, 10, 4, 15, 30, tzinfo=dt.timezone.utc)  # noqa: UP017
+MIDNIGHT = dt.datetime(2026, 10, 4, tzinfo=dt.timezone.utc)  # noqa: UP017
+
+
+class FakeMetrics:
+    """metrics.py as the reader runs it: its JSON for the --since and --until it is given, each
+    command recorded"""
+
+    def __init__(self) -> None:
+        self.ran: list[list[str]] = []
+
+    def __call__(self, cmd: list[str]) -> dict[str, Any]:
+        self.ran.append(cmd)
+        since, until = cmd[cmd.index("--since") + 1], cmd[cmd.index("--until") + 1]
+        assert "--days" not in cmd and "--json" in cmd
+        return {"start": since, "end": until, "measures": [ratio_measure("Human touch", 0.1)]}
+
+    def windows(self) -> list[tuple[str, str]]:
+        return [(c[c.index("--since") + 1], c[c.index("--until") + 1]) for c in self.ran]
+
+
+def reader(rt: ModuleType, folder: Path | None, run: FakeMetrics, **kw: Any) -> Any:
+    values: dict[str, Any] = {"repo": "o/r", "extra": ("--bot=b", "--incident-label=incident"), "now": NOW}
+    values.update(kw)
+    return rt.MetricsReader(values.pop("repo"), values.pop("extra"), folder, values.pop("now"), run=run, **values)
+
+
+def git_checkout(path: Path) -> Path:
+    path.mkdir()
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    return path
+
+
+def test_s112_1_this_week_runs_from_a_utc_midnight_and_each_earlier_week_ends_where_the_later_starts(
+    rt: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = FakeMetrics()
+    src = rt.Sources(lambda cmd: [], reader(rt, None, run), now=lambda: NOW)
+    assert rt.gather(arguments(tmp_path, goals=False), src) == 0
+    window = json.loads(capsys.readouterr().out)["window"]
+    assert run.windows() == [
+        ("2026-09-27T00:00:00Z", "2026-10-04T15:30:00Z"),  # 7 days and the hours since today's midnight
+        ("2026-09-20T00:00:00Z", "2026-09-27T00:00:00Z"),
+    ]
+    assert window == {
+        "start": "2026-09-27T00:00:00Z",
+        "end": "2026-10-04T15:30:00Z",
+        "previous_start": "2026-09-20T00:00:00Z",
+    }
+    # the met streak's earlier weeks, and the weeks the work is counted in, are aligned too
+    since: list[str] = []
+
+    def graphql(query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        if query == rt.ISSUES:
+            since.append(variables["since"])
+            return {"data": {"repository": {"issues": connection([])}}}
+        return {"data": {"repository": {"pullRequests": connection([])}}}
+
+    touch = measure("human_touch", "<=", 0.2, "ratio", "human_touch <= 20%")
+    direction = {"goals": [{"id": "G-1", "text": "a", "measure": touch}]}
+    _, commands_run = commands(entered=iso(END - dt.timedelta(days=100)))
+    src = rt.Sources(lambda cmd: [], reader(rt, None, run), graphql=graphql, command=commands_run, now=lambda: NOW)
+    open_week = rt.open_window(NOW, 7)
+    reports = [src.metrics(open_week), src.metrics(rt.week_before(open_week, 7))]
+    found = rt.goals_report(arguments(tmp_path, met_weeks=4), at(rt, tmp_path), src, direction, reports)
+    assert found["goals"][0]["met_weeks"] == 4
+    assert run.windows()[-2:] == [
+        ("2026-09-13T00:00:00Z", "2026-09-20T00:00:00Z"),
+        ("2026-09-06T00:00:00Z", "2026-09-13T00:00:00Z"),
+    ]
+    assert since == ["2026-09-13T00:00:00Z"]  # the third week back, --stalled-weeks 3, starts at a midnight
+
+
+def test_s112_3_a_closed_week_runs_metrics_once_and_the_next_gather_reads_its_file(
+    rt: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    checkout = git_checkout(tmp_path / "repo")
+    folder = rt.cache_folder(checkout)
+    assert folder == (checkout / ".git" / "shipmill" / "metrics").resolve()
+    run = FakeMetrics()
+    for _ in range(2):
+        src = rt.Sources(lambda cmd: [], reader(rt, folder, run), now=lambda: NOW)
+        assert rt.gather(arguments(checkout, goals=False), src) == 0
+    outputs = capsys.readouterr().out.split("\n}\n")
+    assert json.loads(outputs[0] + "}") == json.loads(outputs[1] + "}")
+    previous = ("2026-09-20T00:00:00Z", "2026-09-27T00:00:00Z")
+    assert run.windows().count(previous) == 1  # the second gather read the closed week from its file
+    files = sorted(folder.iterdir())
+    assert len(files) == 1 and files[0].suffix == ".json"
+    kept = json.loads(files[0].read_text(encoding="utf-8"))
+    assert kept["key"] == {
+        "repo": "o/r",
+        "start": previous[0],
+        "end": previous[1],
+        "arguments": ["--bot=b", "--incident-label=incident"],
+        "metrics": hashlib.sha256(rt.METRICS.read_bytes()).hexdigest(),
+    }
+    assert (
+        files[0].stem
+        == hashlib.sha256(json.dumps(kept["key"], sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    )
+    assert kept["report"]["start"] == previous[0]
+
+
+def test_s112_4_the_key_changes_with_the_repo_bounds_arguments_and_metrics_content(
+    rt: ModuleType, tmp_path: Path
+) -> None:
+    script = tmp_path / "metrics.py"
+    script.write_text("# one\n", encoding="utf-8")
+    folder = tmp_path / "cache"
+    week = rt.Window(MIDNIGHT - dt.timedelta(days=14), MIDNIGHT - dt.timedelta(days=7))
+    run = FakeMetrics()
+    reader(rt, folder, run, script=script)(week)
+    assert len(run.ran) == 1
+    reader(rt, folder, run, script=script)(week)
+    assert len(run.ran) == 1  # the same key: read from its file
+    changed: list[dict[str, Any]] = [
+        {"repo": "o/other"},
+        {"extra": ("--bot=b", "--incident-label=outage")},
+        {"extra": ("--bot=b", "--incident-label=incident", "--environment=prod")},
+    ]
+    for k, change in enumerate(changed, start=2):
+        reader(rt, folder, run, script=script, **change)(week)
+        assert len(run.ran) == k, change
+    reader(rt, folder, run, script=script)(rt.Window(week.start - dt.timedelta(days=1), week.end))
+    assert len(run.ran) == 5  # other bounds
+    reader(rt, folder, run, script=script, repo="O/R")(week)
+    assert len(run.ran) == 5  # the repo is lowercased
+    script.write_text("# two\n", encoding="utf-8")
+    reader(rt, folder, run, script=script)(week)
+    assert len(run.ran) == 6  # metrics.py changed
+    # --json, --since, and --until are not in the key: the window's bounds stand for the last two
+    names = [json.loads(p.read_text(encoding="utf-8"))["key"]["arguments"] for p in folder.glob("*.json")]
+    assert not any(a.startswith(("--json", "--since", "--until")) for arguments in names for a in arguments)
+
+
+def test_s112_5_the_open_week_and_one_ended_under_an_hour_ago_always_run_and_are_never_written(
+    rt: ModuleType, tmp_path: Path
+) -> None:
+    folder = tmp_path / "cache"
+    run = FakeMetrics()
+    recent = rt.Window(NOW - dt.timedelta(days=7, minutes=59), NOW - dt.timedelta(minutes=59))
+    closed = rt.Window(NOW - dt.timedelta(days=7, hours=1), NOW - dt.timedelta(hours=1))
+    for window in (rt.open_window(NOW, 7), recent):
+        reader(rt, folder, run)(window)
+        reader(rt, folder, run)(window)
+    assert len(run.ran) == 4
+    assert not folder.exists() or list(folder.iterdir()) == []
+    reader(rt, folder, run)(closed)  # ended exactly an hour ago: closed
+    reader(rt, folder, run)(closed)
+    assert len(run.ran) == 5 and len(list(folder.glob("*.json"))) == 1
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("not json", id="not JSON"),
+        pytest.param("[]", id="not an object"),
+        pytest.param('{"report": {}}', id="no key"),
+        pytest.param('{"key": {"repo": "o/r"}, "report": {"start": "", "end": "", "measures": []}}', id="a short key"),
+        pytest.param("hash", id="a key that doesn't hash to its name"),
+        pytest.param("bounds", id="a report whose bounds aren't times"),
+        pytest.param("other-week", id="a report of another week"),
+        pytest.param("measures", id="a report whose measures aren't a list"),
+    ],
+)
+def test_s112_6_a_malformed_cache_file_exits_2_naming_it(
+    rt: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str], content: str
+) -> None:
+    folder = tmp_path / "cache"
+    week = rt.Window(MIDNIGHT - dt.timedelta(days=14), MIDNIGHT - dt.timedelta(days=7))
+    run = FakeMetrics()
+    read = reader(rt, folder, run)
+    path = folder / f"{rt.key_name(read.key(week))}.json"
+    folder.mkdir()
+    if content == "hash":
+        other = {**read.key(week), "repo": "o/other"}
+        content = json.dumps({"key": other, "report": {"start": "", "end": "", "measures": []}})
+    # a key that hashes to its name, with a report gather never writes for it
+    since, until = rt.iso_z(week.start), rt.iso_z(week.end)
+    bad_reports: dict[str, dict[str, Any]] = {
+        "bounds": {"start": 5, "end": 6, "measures": []},
+        "other-week": {"start": rt.iso_z(week.start - dt.timedelta(days=7)), "end": since, "measures": []},
+        "measures": {"start": since, "end": until, "measures": "none"},
+    }
+    if content in bad_reports:
+        content = json.dumps({"key": read.key(week), "report": bad_reports[content]})
+    path.write_text(content, encoding="utf-8")
+    for step in (read, read.prune):
+        with pytest.raises(SystemExit) as stopped:
+            step(week) if step is read else step()
+        assert stopped.value.code == 2
+        assert str(path) in capsys.readouterr().err
+    assert run.ran == [] and path.read_text(encoding="utf-8") == content  # never silently read again
+
+
+def test_s112_7_a_gather_prunes_weeks_ended_over_60_days_ago_and_keeps_nothing_outside_git(
+    rt: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = tmp_path / "cache"
+    run = FakeMetrics()
+    old = rt.Window(NOW - dt.timedelta(days=68), NOW - dt.timedelta(days=61))
+    young = rt.Window(NOW - dt.timedelta(days=66), NOW - dt.timedelta(days=59))
+    for window in (old, young):
+        reader(rt, folder, run)(window)
+    assert len(list(folder.glob("*.json"))) == 2
+    reader(rt, folder, run).prune()
+    (kept,) = folder.glob("*.json")
+    assert json.loads(kept.read_text(encoding="utf-8"))["key"]["end"] == rt.iso_z(young.end)
+    # outside a git checkout: no cache folder, so every week runs metrics.py and nothing is written
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert rt.cache_folder(plain) is None
+    assert rt.cache_folder(tmp_path / "missing") is None
+    run = FakeMetrics()
+    for _ in range(2):
+        src = rt.Sources(lambda cmd: [], reader(rt, rt.cache_folder(plain), run), now=lambda: NOW)
+        assert rt.gather(arguments(plain, goals=False), src) == 0
+    assert len(run.ran) == 4
+    assert list(plain.iterdir()) == []
+    capsys.readouterr()
+
+
+# -- one report at a time on a host, and GitHub's secondary limit waited out (spec 112) --------
+
+# Holds the report lock as retro.py's gather does: writes "held" once it has it, keeps it until
+# the release file exists, then writes "done"
+HOLD_REPORT = (
+    "import pathlib, sys, time; sys.path.insert(0, sys.argv[1]); import retro\n"
+    "with retro.report_lock(sys.argv[2], pathlib.Path(sys.argv[3])):\n"
+    "    marker, release = pathlib.Path(sys.argv[4]), pathlib.Path(sys.argv[5])\n"
+    "    marker.write_text('held'); deadline = time.monotonic() + 60\n"
+    "    while not release.exists() and time.monotonic() < deadline: time.sleep(0.02)\n"
+    "    marker.write_text('done')\n"
+)
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals and flock")
+
+
+def wait_until(done: Callable[[], object], what: str) -> None:
+    deadline = time.monotonic() + 20
+    while not done():
+        assert time.monotonic() < deadline, what
+        time.sleep(0.02)
+
+
+def hold_report(lock: Path, repo: str, marker: Path, release: Path, **popen: Any) -> subprocess.Popen[str]:
+    holder = subprocess.Popen(
+        [sys.executable, "-c", HOLD_REPORT, str(SCRIPTS), repo, str(lock), str(marker), str(release)],
+        text=True,
+        **popen,
+    )
+    wait_until(lambda: marker.exists() and marker.read_text() == "held", "the holder never took the lock")
+    return holder
+
+
+def test_s112_8_a_second_gather_waits_for_the_host_lock_and_runs_once_the_first_exits(tmp_path: Path) -> None:
+    xdg = tmp_path / "xdg"
+    lock = xdg / "shipmill" / "locks" / "report.lock"
+    first_marker, second_marker, release, err = (tmp_path / n for n in ("first", "second", "release", "err"))
+    first = hold_report(lock, "o/first", first_marker, release)
+    try:
+        with err.open("w") as stderr:
+            # the default path under $XDG_CACHE_HOME, as retro.py gather takes it
+            env = {**os.environ, "XDG_CACHE_HOME": str(xdg)}
+            code = "import sys; sys.path.insert(0, sys.argv[1]); import retro; print(retro.report_lock_path())"
+            out = subprocess.run([sys.executable, "-c", code, str(SCRIPTS)], capture_output=True, text=True, env=env)
+            assert Path(out.stdout.strip()) == lock
+            second = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-c",
+                    HOLD_REPORT,
+                    str(SCRIPTS),
+                    "o/second",
+                    str(lock),
+                    str(second_marker),
+                    str(release),
+                ],
+                stderr=stderr,
+                text=True,
+            )
+        wait_until(lambda: "waiting for this host's report lock" in err.read_text(), "the second never waited")
+        assert "o/first (pid " in err.read_text()
+        assert not second_marker.exists(), "the second gather ran while the first held the lock"
+    finally:
+        release.touch()
+    assert first.wait(timeout=20) == 0
+    assert second.wait(timeout=20) == 0
+    assert (first_marker.read_text(), second_marker.read_text()) == ("done", "done")
+
+
+def test_s112_8_retro_gather_takes_the_host_lock_before_any_read(tmp_path: Path) -> None:
+    xdg = tmp_path / "xdg"
+    marker, release, err = tmp_path / "marker", tmp_path / "release", tmp_path / "err"
+    holder = hold_report(xdg / "shipmill" / "locks" / "report.lock", "o/holder", marker, release)
+    gather = None
+    try:
+        with err.open("w") as stderr:
+            env = {**os.environ, "XDG_CACHE_HOME": str(xdg), "PATH": ""}  # no gh: a read would fail at once
+            gather = subprocess.Popen(
+                [sys.executable, str(SCRIPT), "gather", "o/r", "--checkout", str(tmp_path)], stderr=stderr, env=env
+            )
+        wait_until(lambda: "waiting for this host's report lock" in err.read_text(), "gather never waited")
+        assert gather.poll() is None
+    finally:
+        release.touch()
+        if gather is not None:
+            gather.kill()
+            gather.wait()
+    assert holder.wait(timeout=20) == 0
+
+
+def test_s112_8_after_10_minutes_waiting_a_gather_exits_2_naming_the_holder(
+    rt: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lock, marker, release = tmp_path / "report.lock", tmp_path / "marker", tmp_path / "release"
+    holder = hold_report(lock, "o/holder", marker, release)
+    ticks = iter(range(0, 10_000, 100))  # each read of the clock is 100 s later
+    slept: list[float] = []
+    try:
+        assert rt.REPORT_WAIT == 600
+        with (
+            pytest.raises(SystemExit) as raised,
+            rt.report_lock("o/r", lock, clock=lambda: next(ticks), sleep=slept.append),
+        ):
+            pytest.fail("the lock was taken while another process held it")
+        assert raised.value.code == 2
+        err = capsys.readouterr().err
+        assert f"error: another report holds this host's lock: o/holder (pid {holder.pid}) for 0 min\n" in err
+        assert len(slept) == 5  # waited at 100 to 500 s, gave up at 600
+    finally:
+        release.touch()
+    assert holder.wait(timeout=20) == 0
+
+
+@posix_only
+def test_s112_9_a_killed_holder_frees_the_lock_at_once(rt: ModuleType, tmp_path: Path) -> None:
+    lock, marker, release = tmp_path / "report.lock", tmp_path / "marker", tmp_path / "release"
+    holder = hold_report(lock, "o/holder", marker, release)
+    holder.send_signal(signal.SIGKILL)
+    holder.wait()
+    slept: list[float] = []
+    with rt.report_lock("o/next", lock, wait=0, sleep=slept.append):
+        assert json.loads(lock.read_text())["repo"] == "o/next"
+    assert slept == []
+
+
+Read = Callable[[Callable[[list[str]], Any], Callable[[float], None]], Any]
+
+
+def retro_reads(rt: ModuleType) -> list[Read]:
+    """retro.py's two gh readers, each run with a fake gh and a fake sleep"""
+
+    def output(run: Callable[[list[str]], Any], sleep: Callable[[float], None]) -> Any:
+        return rt.gh_output(["api", "x"], run=run, sleep=sleep)
+
+    def graphql(run: Callable[[list[str]], Any], sleep: Callable[[float], None]) -> Any:
+        return rt.findings_graphql("query { x }", {}, run=run, sleep=sleep)
+
+    return [output, graphql]
+
+
+SECONDARY = "gh: You have exceeded a secondary rate limit. Please wait a few minutes (HTTP 403)\n"
+
+
+def refused(stderrs: list[str], answer: str) -> tuple[Callable[[list[str]], Any], list[list[str]]]:
+    ran: list[list[str]] = []
+
+    def run(cmd: list[str]) -> Any:
+        ran.append(cmd)
+        if len(ran) <= len(stderrs):
+            return subprocess.CompletedProcess(cmd, 1, "", stderrs[len(ran) - 1])
+        return subprocess.CompletedProcess(cmd, 0, answer, "")
+
+    return run, ran
+
+
+def test_s112_10_retro_reads_wait_out_the_secondary_limit(rt: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
+    run, ran = refused([SECONDARY, SECONDARY], "[1]")
+    waits: list[float] = []
+    assert rt.gh_output(["api", "x"], run=run, sleep=waits.append) == "[1]"
+    assert (waits, len(ran)) == ([60, 120], 3)
+    run, ran = refused([SECONDARY] * 3, '{"data": {}}')
+    assert rt.findings_graphql("query { x }", {}, run=run, sleep=waits.append) == {"data": {}}
+    assert waits == [60, 120, 60, 120, 240]
+    assert capsys.readouterr().err.count("GitHub's secondary rate limit: waiting") == 5
+
+
+def test_s112_10_a_fourth_secondary_refusal_of_a_retro_read_fails(
+    rt: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for read in retro_reads(rt):
+        run, ran = refused([SECONDARY] * 4, "[]")
+        waits: list[float] = []
+        with pytest.raises(SystemExit) as raised:
+            read(run, waits.append)
+        assert (raised.value.code, waits, len(ran)) == (2, [60, 120, 240], 4)
+    assert "secondary rate limit" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    ["gh: API rate limit exceeded for user ID 1. (HTTP 403)\n", "gh: API rate limit already exceeded for user ID 1.\n"],
+)
+def test_s112_11_a_retro_read_refused_by_the_primary_limit_is_not_retried(rt: ModuleType, stderr: str) -> None:
+    for read in retro_reads(rt):
+        run, ran = refused([stderr], "[]")
+        waits: list[float] = []
+        with pytest.raises(SystemExit):
+            read(run, waits.append)
+        assert (len(ran), waits) == (1, [])
+
+
+def test_retro_and_metrics_parse_as_python_3_10() -> None:
+    """The skill scripts run on Python 3.10 (CLAUDE.md), though the package and CI run 3.14"""
+    for script in (SCRIPT, SCRIPTS / "metrics.py"):
+        ast.parse(script.read_text(encoding="utf-8"), filename=str(script), feature_version=(3, 10))
+
+
+def test_s112_8_a_holder_that_hasnt_named_itself_is_said_so(rt: ModuleType, tmp_path: Path) -> None:
+    now = dt.datetime(2026, 12, 2, 12, 30, tzinfo=dt.timezone.utc)  # noqa: UP017 (runs under 3.10 too)
+    lock = tmp_path / "report.lock"
+    for text in ("", '{"repo": "o/r"', "[]", '{"repo": "o/r", "pid": 7}'):
+        lock.write_text(text)
+        with lock.open("a+") as handle:
+            assert rt.lock_holder(handle, now) == "a holder that hasn't named itself yet"
+    lock.write_text('{"repo": "o/r", "pid": 7, "since": "2026-12-02T12:00:00+00:00"}\n')
+    with lock.open("a+") as handle:
+        assert rt.lock_holder(handle, now) == "o/r (pid 7) for 30 min"

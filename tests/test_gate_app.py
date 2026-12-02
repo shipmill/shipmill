@@ -350,7 +350,8 @@ def test_s004_6_claude_gets_settings_after_the_name_and_no_token(checkout: Git, 
     [listing, started] = recorder.commands
     assert listing[:3] == ["claude", "agents", "--json"]
     settings = json.dumps({"env": expected_env(checkout, tmp_path)})
-    text = interactive_prompt("/t", REPO, [ISSUES], NOW, HOST, BOT)  # #329: the prompt names the bot
+    snapshot = state_dir(checkout) / "snapshot.json"  # spec 103
+    text = interactive_prompt("/t", REPO, [ISSUES], NOW, HOST, BOT, snapshot=snapshot)  # #329: names the bot
     assert started == ["claude", "--bg", "-n", NAME, "--settings", settings, "--permission-mode=auto", text]
     assert not (state_dir(checkout) / CACHE).exists()  # nothing was minted, so no token can be in it
     assert "GH_TOKEN" not in settings and "x-access-token" not in settings
@@ -414,7 +415,7 @@ def test_s004_7_with_app_id_unset_the_launch_is_todays(checkout: Git, tmp_path: 
         login=gh_login,
     )
     assert (decision.action, decision.identity, launched) == (Action.LAUNCH, None, "s9")
-    text = interactive_prompt("/t", REPO, [ISSUES], NOW, HOST)
+    text = interactive_prompt("/t", REPO, [ISSUES], NOW, HOST, snapshot=state_dir(checkout) / "snapshot.json")
     assert recorder.commands[1] == ["claude", "--bg", "-n", NAME, "--permission-mode=auto", text]
     assert not helpers_of(checkout).exists()
     assert not (state_dir(checkout) / CACHE).exists()
@@ -559,6 +560,8 @@ def test_s004_13_launchd_puts_app_key_in_the_gates_arguments(tmp_path: Path) -> 
         "gate",
         REPO,
         "--refresh",
+        "--every",  # spec 103
+        "15",
         "--app-key",
         str(key),
         "--claude-arg=--permission-mode=auto",

@@ -48,7 +48,9 @@
                   per item, --fleet for every gate job on this host, one repo at a time (spec 094)
   history         read-only: what the gate did, one line per tick from its journal, with the
                   end of each session it launched; --since today|<N>h|<N>d|DATE|TIME (default
-                  today), --json for one object, --fleet for every gate job on this host (spec 113)
+                  today), --json for one object, --fleet for every gate job on this host (spec 113);
+                  --chart FILE writes the same journals as an SVG of the gate's load: lanes up to
+                  2 days, a row per gate with --fleet, a heatmap beyond (spec 115)
   factory         read-only: this host's machinery for the repo, one line per check (gate,
                   sessions, github app, shipmill, checkout, worktrees), each run on its own;
                   --json for one JSON object (spec 044)
@@ -185,6 +187,7 @@ from shipmill import (
     evals,
     factory,
     fragments,
+    history_chart,
     item_links,
     item_status,
     land_window,
@@ -392,12 +395,15 @@ from shipmill.gate import (
     TICK,
     ClaudeCli,
     Decision,
+    Every,
+    Sandboxer,
     StateRead,
     StateRunner,
     Upgrader,
     check_checkout,
     failing,
     gate,
+    gate_precheck,
     head_config,
     host_login,
     land_window_of,
@@ -419,6 +425,18 @@ from shipmill.gate import (
 )
 from shipmill.github import UPGRADE_LABEL, GhCli, GitHub, PullChange, find_gh
 from shipmill.github_auth import github_auth
+from shipmill.github_budget import (
+    HOST,
+    Bucket,
+    Clock,
+    Ledger,
+    Priority,
+    admit,
+    ledger_dir,
+    priority_of,
+    write_shim,
+)
+from shipmill.github_budget import SHIMS as BUDGET_SHIMS
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.handoff_close import hold_close, issue_close
 from shipmill.hooks import HookTest, run_hook, self_test
@@ -440,13 +458,18 @@ from shipmill.land import (
 from shipmill.landing import ENVIRONMENT as LAND_ENVIRONMENT
 from shipmill.landing import GhRules, RulesReader
 from shipmill.launchd import (
+    DEFAULT_CHECK_EVERY,
     DEFAULT_EVERY,
     DEFAULT_TOOL,
+    EVERY_MAX,
+    EVERY_MIN,
+    SANDBOX_FLAG,
     build,
     gate_cli,
     gate_repos,
     install,
     job_arguments,
+    loaded,
     read_job,
     remove,
 )
@@ -487,9 +510,10 @@ from shipmill.product_home import HomeReach, inherited
 from shipmill.propose import close_released, propose, run_url
 from shipmill.roles import LoginReader
 from shipmill.ruleset import ruleset as branch_ruleset
+from shipmill.sandbox_grant import Deferred
 from shipmill.stamp import notes, sync
 from shipmill.tick_read import Reader as ReadIdentity
-from shipmill.tick_read import TickReads, no_state, reads_line
+from shipmill.tick_read import ReadsAs, TickReads, no_state, reads_line
 from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
@@ -652,6 +676,12 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         help="with [downstream]: the App's private key, to check its installation on each downstream"
         " (default: ~/.config/shipmill/app-<app_id>.pem when it exists)",
+    )
+    p.add_argument(
+        "--sandbox",
+        action="store_true",
+        help=f"check the sandbox as `{cli_command()} gate --sandbox` runs it, for a gate that isn't this host's"
+        " launchd job (a launchd job's --sandbox is read from the job; spec 087)",
     )
 
     p = sub.add_parser("decide", help="the decision policy's zones and levels, and the zones of a change (spec 030)")
@@ -846,6 +876,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--json", action="store_true", help="print one JSON object")
     p.add_argument("--fleet", action="store_true", help="read every gate job's journal on this host, by its checkout")
+    p.add_argument(
+        "--chart",
+        metavar="FILE",
+        type=Path,
+        help="write the load as an SVG: lanes up to 2 days, a row per gate with --fleet, a heatmap beyond (spec 115)",
+    )
 
     p = sub.add_parser("factory", help="print this host's machinery for the repo, one line per check (spec 044)")
     p.add_argument(
@@ -981,8 +1017,25 @@ def _parser() -> argparse.ArgumentParser:
             " host's keys and from hosts [agents.sandbox] doesn't declare (spec 087)"
         ),
     )
-    p.add_argument("--walk", action="store_true", help="walk the work tiers whether or not anything changed (spec 046)")
-    p.add_argument("--sweep", action="store_true", help="read the timed sections whether or not a sweep is due")
+    p.add_argument(
+        "--walk",
+        action="store_true",
+        help="run the change check and walk the work tiers whether or not anything changed (specs 046, 103)",
+    )
+    p.add_argument(
+        "--sweep",
+        action="store_true",
+        help="run the change check and read the timed sections whether or not a sweep is due",
+    )
+    p.add_argument(
+        "--every",
+        type=_every,
+        default=str(DEFAULT_EVERY),  # argparse passes a string default through type
+        help=(
+            f"the least minutes between two change checks, {EVERY_MIN}..{EVERY_MAX} (default: {DEFAULT_EVERY});"
+            " every tick first runs a cheap pre-check (spec 103)"
+        ),
+    )
     p.add_argument(
         "--app-key",
         type=Path,
@@ -1466,7 +1519,21 @@ def _parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("launchd", help="run the gate for a dedicated checkout every few minutes (macOS)")
     p.add_argument("slug", metavar="owner/name", help="the GitHub repo; --repo is its gate checkout")
-    p.add_argument("--every", type=int, default=DEFAULT_EVERY, help="minutes between runs (default: 15)")
+    p.add_argument(
+        "--every",
+        type=int,
+        default=DEFAULT_EVERY,
+        help=(
+            f"the least minutes between two change checks, passed to the job's gate, {EVERY_MIN}..{EVERY_MAX}"
+            f" (default: {DEFAULT_EVERY})"
+        ),
+    )
+    p.add_argument(
+        "--check-every",
+        type=int,
+        default=DEFAULT_CHECK_EVERY,
+        help=f"minutes between runs, each a cheap pre-check, 1..--every (default: {DEFAULT_CHECK_EVERY})",
+    )
     p.add_argument("--tool", default=DEFAULT_TOOL, help=f"where uvx gets shipmill (default: {DEFAULT_TOOL})")
     p.add_argument("--claude-arg", action="append", default=[], help="extra flag for the session (repeatable)")
     p.add_argument(
@@ -1528,6 +1595,7 @@ def main(
     chains: link.ChainsRunner | None = None,
     item_state: _ItemState | None = None,
     read_runner: _ReadRun | None = None,
+    job_loaded: Callable[[str], bool] | None = None,
 ) -> int:
     """github stands in for gh, http for the health checks, sessions for `claude agents`, api
     for GitHub's REST API, signer for openssl, stdin for git's credential request, state for
@@ -1668,7 +1736,13 @@ def main(
             reads=person.state_runner,
         )
     if args.command == "history":
-        return _history(root, args, home if home is not None else Path.home(), dt.datetime.now(dt.UTC))
+        return _history(
+            root,
+            args,
+            home if home is not None else Path.home(),
+            now or dt.datetime.now(dt.UTC),
+            job_loaded or loaded,
+        )
     if args.command == "queue":
         host = login or (lambda: host_login(root))
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
@@ -1825,6 +1899,7 @@ def main(
             rules=lambda: rules_reader or (GhRules(root) if has_gh else None),
             leaks=LeakProbe(private_home, gitleaks_version, lambda: repo_visibility(root, slug)),
             identity=identity_on_host(key, user_home, hub_signer, hub_api, lambda: dt.datetime.now(dt.UTC)),
+            sandboxed=args.sandbox or (job is not None and SANDBOX_FLAG in job_arguments(job)),  # spec 087
         )
         for check in checks:
             print(f"{check.status} {check.name}: {check.detail}")
@@ -2012,15 +2087,22 @@ def _hook_test(root: Path, environ: Mapping[str, str], home: Path) -> Callable[[
 
 
 def _verify(
-    root: Path, git: Git, claude_args: Sequence[str], environ: Mapping[str, str], home: Path
+    root: Path,
+    git: Git,
+    claude_args: Sequence[str],
+    environ: Mapping[str, str],
+    home: Path,
+    sandbox: Sandboxer | None = None,
 ) -> verifying.Planner:
     """Spec 064's check of [agents] verify as a headless session in root meets it: the gate's
-    --claude-arg flags and environment, origin's default branch, and the plugin a session loads"""
+    --claude-arg flags and environment, origin's default branch, and the plugin a session loads;
+    with sandbox (`--sandbox`, S-087-16), in the sandbox a session gets"""
     session = verifying.Headless.of(claude_args, environ, home)
     plugin = partial(verifying.plugin_root, root, run_command, home)
+    confine = None if sandbox is None else partial(sandbox, None)
 
     def planned(commands: tuple[str, ...]) -> verifying.Planned:
-        return verifying.plan(commands, root, session, git.default_branch, git.show, plugin, run_command)
+        return verifying.plan(commands, root, session, git.default_branch, git.show, plugin, run_command, confine)
 
     return planned
 
@@ -2070,6 +2152,25 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         return GhCli(root, env=as_app(os.environ, token))
 
     now = dt.datetime.now(dt.UTC)
+    # spec 114: the real gh, past any budget shim on PATH, so a shim never runs itself
+    real_gh = shutil.which(
+        "gh", path=os.pathsep.join(p for p in path.split(os.pathsep) if BUDGET_SHIMS not in Path(p).parts)
+    )
+
+    def tick_bucket(found: ReadsAs) -> Bucket:
+        """Spec 114: the App's bucket on the repo's owner when the tick reads as the App, else the host's"""
+        app_id = AgentsConfig.load(root, args.slug).app_id if found.identity is ReadIdentity.APP else None
+        return Bucket.of_gate(app_id, args.slug)
+
+    def tick_shim(found: ReadsAs) -> Path | None:
+        """Spec 114 (S-114-3): the tick's `gh` shim, in the checkout's state folder, its reads at
+        the tick's priority on their bucket; none without gh, or on a dry run, which writes nothing"""
+        if real_gh is None or args.dry_run:
+            return None
+        bucket = tick_bucket(found)
+        folder = state_dir(git) / BUDGET_SHIMS / bucket.name
+        return write_shim(folder, Path(sys.executable), Path(real_gh), bucket, Priority.TICK)
+
     # spec 093: the tick's own reads go as the App with a read-only token, settled at its first read
     reads = TickReads(
         tick_settle(
@@ -2082,8 +2183,24 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
             Openssl(),
             UrllibApi(),
             write=not args.dry_run,
-        )
+        ),
+        shim=tick_shim,
     )
+
+    def bucket_env(bucket: Bucket) -> Mapping[str, str] | None:
+        """Spec 114 (S-114-8): the environment that reads bucket with its own token: the host's
+        login as it is, an App's bucket with the tick's read token when the reads go as that App"""
+        if bucket == HOST:
+            return as_host(os.environ)
+        env = reads.env()
+        found = reads.reads_as
+        if env is None or found is None or found.identity is not ReadIdentity.APP or tick_bucket(found) != bucket:
+            return None
+        return env
+
+    # spec 087, with spec 114's ledger writable; the launch and the check of [agents] verify share it
+    ledger = ledger_dir(os.environ, Path.home())
+    confine = sandbox_for(git, args.slug, Path.home(), ledger=ledger) if args.sandbox else None
     decision, launched, waiting, pruned = gate(
         git,
         args.slug,
@@ -2126,18 +2243,21 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         stop=stop_group,
         catch_up=lambda: AgentsConfig.load(root, args.slug).catch_up,
         upgrades=Upgrader(lambda: head_config(git), upgrades_as_app, lambda: github),
-        verify=_verify(root, git, args.claude_arg, os.environ, Path.home()),
+        verify=_verify(root, git, args.claude_arg, os.environ, Path.home(), confine),
         # spec 060: the installation read with the notice's own token, written with the gate's
         permissions=Seams(api_reads(args.slug, Openssl(), UrllibApi()), upgrades_as_app),
         pauses=pauses_dir(os.environ, Path.home()),  # spec 089: shared by every gate on the host
         usage=usage_probe(os.environ, shutil.which("claude", path=os.environ.get("PATH", ""))),
-        sandbox=sandbox_for(git, args.slug, Path.home()) if args.sandbox else None,  # spec 087
+        sandbox=confine,
         # spec 095: a GitHub limit or a full disk pauses every gate on the host
         host_seams=HostSeams(
             host_dir(os.environ, Path.home()),
-            rate_probe(os.environ, shutil.which("gh", path=os.environ.get("PATH", ""))),
+            rate_probe(bucket_env, real_gh, None if args.dry_run else Ledger(ledger_dir(os.environ, Path.home()))),
         ),
         reads=reads,
+        precheck=gate_precheck(git, args.slug, state_dir(git), args.every, reads),  # spec 103
+        # spec 087, Per item: a sandboxed launch's item's labels, read as the tick reads (spec 093)
+        grants=Deferred(lambda: GhCli(root, env=reads.env())) if args.sandbox else None,
     )
     if args.json:
         refusals = refused.records(_refused_or_none(root))  # S-052-11
@@ -2595,7 +2715,8 @@ def _gh(
             hold_decided(deciding, _gh_default(environ, origin), binary, env, readers.current)
         sent = _Sent(gh_args, read, readers.stdin, top if readable else None, _gh_default(environ, origin))
         fed = _leak_check(sent, _Reach(binary, env, readers.current), readers.private_home)
-        return _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed)
+        budget = _gh_budget(environ, home, HOST)  # spec 114: the host login's bucket
+        return _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget)
     if not readable:
         raise ReleaseError(
             f"git can't read the checkout at {top}, which sets [agents] app_id, so the App's token can't be had; "
@@ -2694,7 +2815,10 @@ def _gh(
     sent = _Sent(gh_args, read, readers.stdin, top, _gh_default(environ, _known_origin(top)))
     fed = _leak_check(sent, _Reach(binary, as_app(environ, token), readers.current), readers.private_home)
     # S-051-12: every other command as the App
-    code = _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed)
+    # spec 114: the App's bucket on the repo's owner; a decider's own token spends none of shipmill's
+    as_the_app = env.get("GH_TOKEN") == token
+    budget = _gh_budget(environ, home, Bucket.app(app_id, repo.partition("/")[0]))
+    code = _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget if as_the_app else None)
     if held is not None and code == 0:  # S-056-8: as the App, whoever the merge went out as
         _unqueue(held, binary, as_app(environ, token), readers.current)
     return code
@@ -3129,7 +3253,8 @@ def _gh_product(
     if deciding is not None:  # S-030-25, D-104
         hold_decided(deciding, target, binary, env, current)
     fed = _leak_check(_Sent(gh_args, read, stdin, top, target), _Reach(binary, env, current), private_home)
-    return _run_checked(runner, feed, [str(binary), *gh_args], env, fed)
+    budget = _gh_budget(environ, home, Bucket.app(app_id, target.partition("/")[0]))  # spec 114
+    return _run_checked(runner, feed, [str(binary), *gh_args], env, fed, budget)
 
 
 def _component_checkout(root: Path) -> tuple[Path, str] | None:
@@ -3334,8 +3459,35 @@ def _feed_through(runner: GhRunner) -> GhFeed:
     return feed
 
 
-def _run_checked(runner: GhRunner, feed: GhFeed, argv: list[str], env: Mapping[str, str], stdin: bytes | None) -> int:
-    """gh run with argv as given: fed the stdin the leak check read, else on the terminal's"""
+@dataclass(frozen=True, slots=True)
+class _GhBudget:
+    """Spec 114: the host's ledger and the bucket a `shipmill gh` call spends"""
+
+    ledger: Ledger
+    bucket: Bucket
+
+
+def _gh_budget(environ: Mapping[str, str], home: Path, bucket: Bucket) -> _GhBudget:
+    return _GhBudget(Ledger(ledger_dir(environ, home)), bucket)
+
+
+def _run_checked(
+    runner: GhRunner,
+    feed: GhFeed,
+    argv: list[str],
+    env: Mapping[str, str],
+    stdin: bytes | None,
+    budget: _GhBudget | None = None,
+) -> int:
+    """gh run with argv as given: fed the stdin the leak check read, else on the terminal's;
+    admitted first on budget's bucket when given, a read at the session's priority (S-114-3).
+    It admits by the ledger as it stands, reads no rate, and takes no write turn: in a session
+    its gh is the session's gh helper, which does both, and the gates' ticks keep the ledger read"""
+    if budget is not None:
+        priority = priority_of(argv[1:], Priority.SESSION, env)
+        refused = admit(budget.ledger, budget.bucket, priority, argv[1:], lambda: None, Clock())
+        if refused is not None:
+            return refused
     return runner(argv, env) if stdin is None else feed(argv, env, stdin)
 
 
@@ -3798,7 +3950,9 @@ class _PersonReads:
             named = self.environ.get(APP_KEY, "")
             key = Path(named).expanduser() if named else None
             clock = partial(dt.datetime.now, dt.UTC)
-            settled = tick_settle(top, repo, state_dir(git), key, self.home, clock, self.signer, self.api, write=True)
+            settled = tick_settle(
+                top, repo, state_dir(git), key, self.home, clock, self.signer, self.api, write=True, reuse=True
+            )
         else:
             settled = no_state(top, f"{top} is not a git checkout, so it has no state folder for the read token")
         reads = TickReads(settled, self.environ)
@@ -4878,15 +5032,26 @@ def _queue_command(
     return 0
 
 
-def _history(root: Path, args: argparse.Namespace, home: Path, now: dt.datetime) -> int:
+def _history(
+    root: Path, args: argparse.Namespace, home: Path, now: dt.datetime, job_loaded: Callable[[str], bool]
+) -> int:
     """Spec 113: the gate's journal since --since, read from the checkout's state folder; with
     --fleet, every gate job's on this host, in plist order, each from its job's WorkingDirectory.
-    It reads no GitHub and writes nothing"""
+    It reads no GitHub and writes nothing. Spec 115: --chart FILE writes the same journals as an
+    SVG instead, asking launchd with --fleet whether each job is loaded"""
     since = history_mod.since_of(args.since, now)
+    if args.chart is not None and args.json:
+        raise ReleaseError("--chart writes an SVG and --json prints JSON: pass one of them")
     if not args.fleet:
         git = Git(root)
         if not git.ok("rev-parse", "--show-toplevel"):
             raise ReleaseError(f"{root} is not a git checkout; run history in the gate's checkout, or pass --repo PATH")
+        if args.chart is not None:
+            state = state_dir(git)
+            ticks = history_mod.load_ticks(state / history_mod.TICKS)
+            ends = history_mod.load_sessions(state / history_mod.SESSIONS_JOURNAL)
+            gate = history_chart.Gate(git.root.name, ticks, ends)
+            return _chart(args.chart, [gate], since, now, fleet=False)
         entries = history_mod.read(state_dir(git), since)
         if args.json:
             print(json.dumps({"since": since.isoformat(), "ticks": [e.record() for e in entries]}))
@@ -4894,19 +5059,41 @@ def _history(root: Path, args: argparse.Namespace, home: Path, now: dt.datetime)
             sys.stdout.write(history_mod.text(entries))
         return 0
     repos: list[dict[str, object]] = []
+    gates: list[history_chart.Gate] = []
     out = []
     for repo in gate_repos(home):
         job = read_job(repo, home)
         checkout = None if job is None else job.get("WorkingDirectory")
         if not isinstance(checkout, str):
             raise ReleaseError(f"the launchd job for {repo} has no WorkingDirectory")
-        entries = history_mod.read(state_dir(Git(Path(checkout))), since)
+        state = state_dir(Git(Path(checkout)))
+        if args.chart is not None:
+            ticks = history_mod.load_ticks(state / history_mod.TICKS)
+            ends = history_mod.load_sessions(state / history_mod.SESSIONS_JOURNAL)
+            gates.append(history_chart.Gate(repo, ticks, ends, job_loaded(repo)))
+            continue
+        entries = history_mod.read(state, since)
         repos.append({"repo": repo, "ticks": [e.record() for e in entries]})
         out.append(history_mod.text(entries, repo))
+    if args.chart is not None:
+        if not gates:
+            raise ReleaseError("--fleet found no gate job on this host to chart")
+        return _chart(args.chart, gates, since, now, fleet=True)
     if args.json:
         print(json.dumps({"since": since.isoformat(), "repos": repos}))
     else:
         sys.stdout.write("".join(out))
+    return 0
+
+
+def _chart(path: Path, gates: list[history_chart.Gate], since: dt.datetime, now: dt.datetime, fleet: bool) -> int:
+    """S-115-1: the SVG of the gates over since to now, in the host's local zone at each instant,
+    so a window across a change of the clock keeps each time's own offset, written to path"""
+    if since >= now:
+        raise ReleaseError(f"--since {since.isoformat()} is not before now; a chart needs a span")
+    window = history_chart.Window(since, now, None)
+    path.write_text(history_chart.svg(gates, window, fleet), encoding="utf-8")
+    print(f"wrote {path}")
     return 0
 
 
@@ -5526,6 +5713,16 @@ def _tolerance(text: str) -> Fraction:
     return Fraction(text)
 
 
+def _every(text: str) -> Every:
+    """S-103-9: `shipmill gate --every`, whole minutes within 5..1440"""
+    if not re.fullmatch(r"[0-9]+", text):
+        raise argparse.ArgumentTypeError(f"whole minutes, {EVERY_MIN}..{EVERY_MAX}; got {text!r}")
+    try:
+        return Every(int(text))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
 def _case_path(text: str) -> PurePosixPath:
     if not evals.case_path_ok(text):
         raise argparse.ArgumentTypeError(f"a case's path relative to evals/, such as <skill>/<case>; got {text!r}")
@@ -5752,6 +5949,7 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         app_key=key,
         claude_token=token,
         sandbox=args.sandbox,
+        check_minutes=args.check_every,
     )
     if args.print:
         sys.stdout.write(job.document.decode())
@@ -5765,7 +5963,10 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
     if token is not None:  # S-035-9: a token file the gate would refuse fails every tick
         read_token(TokenSource(token, named=True))
     install(job)
-    print(f"installed {job.plist}: every {args.every} min, log {job.log}")
+    print(
+        f"installed {job.plist}: a pre-check every {args.check_every} min, the change check at most every"
+        f" {args.every} min, log {job.log}"
+    )
     print(f"prompt: {agents.prompt}")
     return 0
 

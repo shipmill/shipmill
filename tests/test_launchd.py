@@ -74,9 +74,12 @@ def test_the_job_runs_the_gate_with_a_stable_path(tmp_path: Path) -> None:
         "gate",
         "romamo/treaty",
         "--refresh",
+        "--every",
+        "15",
         "--claude-arg=--permission-mode=auto",
     ]
-    assert data["StartInterval"] == 900 and data["WorkingDirectory"] == str(checkout)
+    # spec 103: the job runs the pre-check every 5 minutes, the change check at most every --every
+    assert data["StartInterval"] == 300 and data["WorkingDirectory"] == str(checkout)
     assert data["EnvironmentVariables"]["PATH"].split(os.pathsep) == [str(local), str(brew), *BASE_PATH]
     assert job.plist == tmp_path / "Library" / "LaunchAgents" / "dev.shipmill.gate.romamo.treaty.plist"
     assert data["StandardOutPath"] == data["StandardErrorPath"] == str(job.log)

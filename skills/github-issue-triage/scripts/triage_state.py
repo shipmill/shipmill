@@ -178,16 +178,31 @@ For each open issue:
                    product intake reports the outcome" (spec 097), never UNBLOCKED or
                    VERIFY_DUE: product intake closes it with its outcome, never triage
                    with the parent's close comment. While a hold is open it reads BLOCKED.
+                   A proposed goal (labelled goal-proposal, spec 106) opened by an OWNER,
+                   MEMBER, or COLLABORATOR or the --bot-login reads TRIAGED from the start,
+                   no triage comment needed, with the note "goal proposal: waits on the
+                   maintainer"; an outsider's issue with the label reads as any other.
                    With --json its line carries "verdict", the bold word of its newest
                    triage comment when it is one the skills write (opportunity, feature,
                    clarify, needs a decision, plan, postponed, won't fix, duplicate,
                    upstream; spec 088), and no "verdict" otherwise. An opportunity or a
                    plan that is itself one the maintainer accepts or declines (labelled
-                   opportunity or goal-plan) carries "proposal": true; any other
+                   opportunity, goal-plan, or goal-proposal) carries "proposal": true; any other
                    opportunity, a request handed to intake, carries "grouped", the
                    open opportunity issues (labelled opportunity) whose body's Evidence
                    section names it as #N, owner/name#N of the repo, or its URL,
                    ascending, once one does (#1643)
+  PARKED_DUE       with --parked-days N not 0 (the config's [agents] parked_days, spec
+                   092), an issue that would read TRIAGED whose updatedAt is N days or
+                   more ago: nothing happened on it since. Its note is "triaged
+                   <YYYY-MM-DD>, nothing since (<n> d): plan, postpone, or close", the
+                   date that of its newest triage comment. An action: a session decides
+                   it again by references/triage-rubric.md, and its triage comment moves
+                   updatedAt. A goal's plan, an opportunity, or a proposed goal (labelled
+                   goal-plan, opportunity, or goal-proposal), or a request handed to product intake (its newest
+                   trusted triage verdict opportunity), waits on the maintainer's answer
+                   and keeps reading TRIAGED. Without the flag, or with 0, every such
+                   issue reads TRIAGED
   NEEDS_DECISION   labelled needs-decision and its question has no reply: a headless
                    session asked the user and left it (references/needs-decision.md).
                    The question is the newest comment whose first line is the marker
@@ -554,7 +569,7 @@ def open_issue_fields(native: bool) -> str:
     return (
         """
       nodes {
-        number title body """
+        number title body updatedAt """
         + AUTHOR
         + """
         milestone { title }
@@ -936,6 +951,10 @@ PLAN_LABEL = "goal-plan"
 PLAN_VERDICT = "**plan**"
 # Spec 097: a plan whose holds have all closed reads TRIAGED with this note, never UNBLOCKED
 PLAN_WORK_CLOSED = "work closed; product intake reports the outcome"
+# Spec 106 (#2047): the App's proposed goal, product-intake's intake_state.py GOAL_PROPOSAL_LABEL;
+# one a trusted author opened waits on the maintainer, read TRIAGED from the start with this note
+GOAL_PROPOSAL_LABEL = "goal-proposal"
+GOAL_PROPOSAL_NOTE = "goal proposal: waits on the maintainer"
 # #1766: the note of a NEW issue labelled postponed that no trusted triage comment gave a reason
 POSTPONED_UNTRIAGED = "postponed label without a triage comment"
 # A person's item (spec 017): its assignees do it, a hand-off comment tells them it is
@@ -999,6 +1018,7 @@ ACTION = {
     "STALE_HANDOFF",  # #1313: a person's item whose sub-issue parent closed: close it or say why it waits
     "AGENT_DRAFT",  # D-67 (#914): the App's own draft, nothing open on it: a session resumes it
     "DECLINE_RECHECK",  # spec 111: a closed Won't fix whose non-goal the direction no longer lists
+    "PARKED_DUE",  # spec 092: TRIAGED with nothing new for --parked-days: plan, postpone, or close
 }
 # Spec 088: the bold words a triage comment the skills write starts with, past the marker
 # (references/comments.md), as a TRIAGED line's verdict; a word outside them names none, so no
@@ -3089,6 +3109,9 @@ def classify_open(
     if labelled:
         # #1766: nobody trusted said why it waits, so a session triages it
         return "NEW", f"{POSTPONED_UNTRIAGED} {note}" if note else POSTPONED_UNTRIAGED
+    if not triage and goal_proposal(issue, bot_login):
+        # Spec 106 (#2047): the maintainer accepts or declines it, triage has nothing to decide
+        return "TRIAGED", f"{GOAL_PROPOSAL_NOTE} {note}" if note else GOAL_PROPOSAL_NOTE
     if not triage:
         return "NEW", note
     if PLAN_LABEL in labels and triage[-1].lstrip()[len(marker) :].lstrip().lower().startswith(PLAN_VERDICT):
@@ -3259,6 +3282,15 @@ def goal_plan(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool
         if body.lstrip().startswith(marker) and trusted(author, association, bot_login)
     ]
     return bool(verdicts) and verdicts[-1][len(marker) :].lstrip().lower().startswith(PLAN_VERDICT)
+
+
+def goal_proposal(issue: dict[str, Any], bot_login: str | None) -> bool:
+    """Spec 106 (#2047): whether the issue is a proposed goal waiting on the maintainer:
+    labelled goal-proposal and opened by an OWNER, MEMBER, or COLLABORATOR or the --bot-login
+    (D-16). An outsider's issue with the label is any issue to triage"""
+    if GOAL_PROPOSAL_LABEL not in {n["name"] for n in issue["labels"]["nodes"]}:
+        return False
+    return trusted(login(issue.get("author")), str(issue.get("authorAssociation") or "NONE"), bot_login)
 
 
 def vetoes(comment: tuple[str, str, str], bot_login: str | None) -> bool:
@@ -3936,15 +3968,66 @@ FIXED_DATE_LABEL = "fixed-date"
 CLASS_LABELS = (EXPEDITE_LABEL, FIXED_DATE_LABEL)
 LABELED_EVENTS = 100  # an opportunity's newest label events read, for who added its class label
 CLASS_CHUNK = 50  # opportunities one label-event query reads
-# #1643: product intake's opportunity issue and a goal's plan issue, which the maintainer accepts or declines
-PROPOSAL_LABELS = frozenset({OPPORTUNITY_LABEL, PLAN_LABEL})
+# #1643: product intake's opportunity issue, a goal's plan issue, and a proposed goal (spec 106,
+# #2047), which the maintainer accepts or declines
+PROPOSAL_LABELS = frozenset({OPPORTUNITY_LABEL, PLAN_LABEL, GOAL_PROPOSAL_LABEL})
 MARKDOWN_HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*$")  # as intake_state.py's HEADING
 
 
 def proposal(issue: dict[str, Any]) -> bool:
     """#1643: whether the issue is itself one the maintainer accepts or declines: labelled
-    opportunity or goal-plan"""
+    opportunity, goal-plan, or goal-proposal"""
     return not PROPOSAL_LABELS.isdisjoint(n["name"] for n in issue["labels"]["nodes"])
+
+
+# Spec 092: a TRIAGED issue with nothing new on it for --parked-days goes back to triage
+PARKED_DUE = "PARKED_DUE"
+PARKED_FIX = "plan, postpone, or close"
+MAX_PARKED_DAYS = 90  # shipmill's [agents] parked_days ceiling
+
+
+def parked_days(text: str) -> int:
+    """--parked-days: a whole number of days from 0 to MAX_PARKED_DAYS, as the config's key"""
+    if not re.fullmatch(r"[0-9]+", text) or int(text) > MAX_PARKED_DAYS:
+        raise argparse.ArgumentTypeError(f"must be a whole number of days from 0 to {MAX_PARKED_DAYS}, got {text!r}")
+    return int(text)
+
+
+def handed_to_intake(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool:
+    """Spec 092 (S-092-12): whether the issue is a request triage handed to product intake: the
+    verdict of its newest triage comment by a trusted author (D-16), as verdict_word reads it,
+    is opportunity. An outsider's triage comment neither hands a request over nor takes it back"""
+    verdicts = [
+        body
+        for author, association, body in comment_tuples(issue)
+        if body.lstrip().startswith(marker) and trusted(author, association, bot_login)
+    ]
+    return bool(verdicts) and verdict_word(verdicts[-1], marker) == "opportunity"
+
+
+def parked_due(
+    issue: dict[str, Any],
+    found: tuple[str, str],
+    marker: str,
+    days: int,
+    now: dt.datetime,
+    bot_login: str | None = None,
+) -> tuple[str, str]:
+    """Spec 092 (S-092-11, S-092-12): the issue's state ``found`` as PARKED_DUE when it reads
+    TRIAGED, ``days`` is not 0, and its updatedAt is ``days`` days or more before ``now``, its
+    note naming the date of its newest triage comment and how long nothing happened on it;
+    any other reading as it is. A goal's plan, an opportunity, and a proposed goal (labelled
+    goal-plan, opportunity, or goal-proposal), and a request handed to product intake (its
+    newest trusted triage verdict opportunity), wait on the maintainer's answer and keep
+    reading TRIAGED"""
+    if found[0] != "TRIAGED" or days == 0 or proposal(issue) or handed_to_intake(issue, marker, bot_login):
+        return found
+    span = now - timestamp(issue["updatedAt"])
+    triaged = [c for c in issue["comments"]["nodes"] if c["body"].lstrip().startswith(marker)]
+    if span < dt.timedelta(days=days) or not triaged:
+        return found
+    on = timestamp(triaged[-1]["createdAt"]).astimezone(UTC).date().isoformat()
+    return PARKED_DUE, f"triaged {on}, nothing since ({span.days} d): {PARKED_FIX}"
 
 
 def evidence_lines(body: str) -> str:
@@ -4071,8 +4154,8 @@ def main() -> int:
         epilog=(
             "States: NEW NEEDS_PR IN_PROGRESS AGENT_DRAFT AGENT_DRAFT_HELD DONE_NOT_CLOSED BLOCKED UNFILLED "
             "MALFORMED_DEPENDS HOLD_UNLINKED CYCLE SPEC_REFUSED "
-            "UNBLOCKED POSTPONED REVISIT TRIAGED NEEDS_DECISION DECIDED RELAY_REFUSED VETOED UNTRUSTED UPSTREAM "
-            "UPSTREAM_UNOWNED OFF_MILESTONE; "
+            "UNBLOCKED POSTPONED REVISIT TRIAGED PARKED_DUE NEEDS_DECISION DECIDED RELAY_REFUSED VETOED UNTRUSTED "
+            "UPSTREAM UPSTREAM_UNOWNED OFF_MILESTONE; "
             "for an issue labelled human or role:<name> "
             "(a person's item) STALE_HANDOFF (its parent closed, or a linked PR merged after its hand-off) "
             "NO_ASSIGNEE ASSIGN_DUE HANDOFF_DUE WITH_PERSON VERIFY_DUE; "
@@ -4124,6 +4207,17 @@ def main() -> int:
         metavar="NAME=FILLER[,FILLER...]",
         help="a role's resolved fillers (logins or @org/team), one flag per role, maintainer included (spec 036)",
     )
+    parser.add_argument(
+        "--parked-days",
+        type=parked_days,
+        default=0,
+        metavar="N",
+        help=(
+            "read a TRIAGED issue whose updatedAt is N days or more ago as PARKED_DUE, save one labelled"
+            " goal-plan, goal-proposal, or opportunity or handed to product intake (its newest trusted triage verdict"
+            " opportunity): the config's [agents] parked_days (spec 092); 0, the default, never"
+        ),
+    )
     args = parser.parse_args()
     roles: Roles | None = None
     if args.role is not None:
@@ -4149,6 +4243,7 @@ def main() -> int:
     # #1469: the follow-up calls each answer makes start on threads as soon as it is in hand;
     # the run still reads every answer in its own order
     ahead = Ahead()
+    now = dt.datetime.now(UTC)  # what --parked-days is counted back from (spec 092)
     data = fetch(args.repo, max(args.closed, 1), stable_pattern, labels=args.label, run=ahead.graphql, ahead=ahead)
     owner, _, name = args.repo.partition("/")  # fetch checked it is owner/name
     # Spec 111: a checkout with the direction reads a postpone's direction paths by time, the
@@ -4228,7 +4323,8 @@ def main() -> int:
             project=held.get(issue["number"]),
             started=started.get(issue["number"]),
         )
-        return direction_revisit(issue, found, args.marker, args.bot_login, ids)
+        revisited = direction_revisit(issue, found, args.marker, args.bot_login, ids)
+        return parked_due(issue, revisited, args.marker, args.parked_days, now, args.bot_login)
 
     # An issue on a loop that waits on a question, or reads MALFORMED_DEPENDS (read before
     # CYCLE, so it reads so whatever its loop), breaks the loop: the others wait on it (spec 041)
@@ -4315,6 +4411,7 @@ def main() -> int:
         "CYCLE",
         "SPEC_REFUSED",
         "REVISIT",
+        PARKED_DUE,
         DECLINE_RECHECK,
         "NEW",
         "NEEDS_PR",

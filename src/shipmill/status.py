@@ -176,6 +176,7 @@ PLACED = {
     "GOAL_STATE",
     "PLAN_STATE",
     "PROJECT_STATE",
+    "OPPORTUNITY_STATE",  # #2009
 }
 # #1824: watch_state.py's rows shown on the "other" line on purpose, in their own words with
 # their fix, since no other line of the summary says them; tests/test_status_placed.py fails
@@ -232,6 +233,7 @@ ISSUE_LINES = (
             "NO_ASSIGNEE",
             "ASSIGN_DUE",  # spec 036: assign a person's item to its roles' users
             "OFF_MILESTONE",  # spec 022: a build issue outside its feature's milestone
+            "PARKED_DUE",  # spec 092: triaged with nothing new for [agents] parked_days, decided again
         ),
     ),
     ("to build", ("NEEDS_PR", "UNBLOCKED")),

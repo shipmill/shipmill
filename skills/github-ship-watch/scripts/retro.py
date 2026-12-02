@@ -12,10 +12,23 @@ Usage: retro.py gather <owner/repo> [--days 7] [--environment NAME ...]
        retro.py proposal <body-file> --repo <owner/repo> [--bot LOGIN ...] [--max-open 3]
        retro.py dedupe <owner/repo> --title TITLE [--title TITLE ...] [--json]
 
-gather   runs metrics.py over the --days to now and over the --days before that, and prints
-         each measure for both windows; then the pull requests of the window that were
-         refused (closed without a merge) or reworked (merged after a review requested
-         changes). Read-only
+gather   runs metrics.py (with --since and --until) over this week, from the UTC midnight
+         --days before today's to now, and over the --days before that, so every earlier
+         week starts and ends at a UTC midnight (spec 112), and prints each measure for both
+         windows; then the pull requests of the window that were refused (closed without a
+         merge) or reworked (merged after a review requested changes). Read-only on GitHub.
+         A closed week (ended at least an hour ago) is read once: its metrics.py JSON is
+         kept in <git rev-parse --git-common-dir of --checkout>/shipmill/metrics/<key>.json,
+         written by rename, and read there by the next gather; <key> is the SHA-256 of the
+         repo, the week's bounds, metrics.py's arguments but --json, --since, and --until,
+         and metrics.py's own SHA-256. A malformed file, or one whose key doesn't hash to
+         its name, exits 2 naming it; files of weeks that ended over 60 days ago are
+         deleted; with --checkout outside a git checkout nothing is kept.
+         One gather runs at a time on a host (spec 112): it holds an exclusive lock on
+         $XDG_CACHE_HOME/shipmill/locks/report.lock (else ~/.cache/...), which holds its
+         repo and pid and frees when its process exits, killed or not. A second gather waits
+         for it, saying so on stderr; after 10 minutes waiting it exits 2 with `another report
+         holds this host's lock: <repo> (pid <pid>) for <minutes> min`
          --goals adds the report per goal of the direction (spec 027), read at origin/HEAD's
          commit of DIR, a checkout of the repo on any branch or HEAD (no origin/HEAD: exit 2;
          #1876), through `shipmill product show --json --local` (as `uvx shipmill==<version>`,
@@ -107,21 +120,27 @@ dedupe   each proposed issue title against the repo's open issues: DUPLICATE wit
 Exit 0 on success (dedupe: every title is new), 1 when dedupe finds a duplicate or a declined
 title, or proposal
 refuses a well-formed body, 2 on bad
-input or a gh, git, shipmill, or metrics.py failure. Needs the gh CLI, authenticated, and for
---goals git and uvx. Python 3.10+, standard library only.
+input or a gh, git, shipmill, or metrics.py failure. A gh read GitHub refuses with its
+secondary rate limit waits 60, 120, then 240 seconds, one stderr line per wait, and fails on
+the fourth refusal; one refused with the primary limit fails at once (spec 112). Needs the
+gh CLI, authenticated, and for --goals git and uvx. Python 3.10+, standard library only.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Container, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -136,6 +155,7 @@ from metrics import (
     dig,
     gh_graphql,
     pages,
+    patient,
     pull_commits,
     resource_limited,
     sized,
@@ -175,12 +195,21 @@ def fail(message: str) -> SystemExit:
     return SystemExit(2)
 
 
+REPORT_PRIORITY = {"SHIPMILL_GH_PRIORITY": "report"}  # spec 114: a report's gh goes last on its bucket
+
+
 def run_command(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return subprocess.run(cmd, capture_output=True, text=True, check=False, env={**os.environ, **REPORT_PRIORITY})
 
 
-def gh_output(cmd: list[str], fix: str = "", run: Callable[[list[str]], Any] = run_command) -> str:
-    proc = run(["gh", *cmd])
+def gh_output(
+    cmd: list[str],
+    fix: str = "",
+    run: Callable[[list[str]], Any] = run_command,
+    sleep: Callable[[float], None] = time.sleep,
+) -> str:
+    """gh's stdout for a command, waiting out GitHub's secondary limit; any failure exits 2"""
+    proc = patient(lambda: run(["gh", *cmd]), sleep)
     if proc.returncode != 0:
         raise fail(f"gh {' '.join(cmd[:2])}: {proc.stderr.strip()}{fix}")
     return str(proc.stdout)
@@ -204,6 +233,100 @@ def gh_read(cmd: list[str], run: Callable[[list[str]], Any] = run_command) -> An
 
 def timestamp(text: str) -> dt.datetime:
     return dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def utc_now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)  # noqa: UP017 (runs under 3.10 too)
+
+
+# -- one report at a time on a host (spec 112) -------------------------------------------------
+
+REPORT_WAIT = 600.0  # seconds a gather waits for the host's report lock before it exits 2
+LOCK_POLL = 1.0
+
+if sys.platform == "win32":
+    import msvcrt
+
+    # msvcrt.locking locks one byte at the current position; every process locks byte 0
+    def try_lock(handle: Any) -> bool:
+        handle.seek(0)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return False
+        return True
+
+else:
+    import fcntl
+
+    def try_lock(handle: Any) -> bool:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        return True
+
+
+def report_lock_path() -> Path:
+    """$XDG_CACHE_HOME/shipmill/locks/report.lock, else ~/.cache's, beside suite_lock.py's"""
+    cache = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(cache) / "shipmill" / "locks" / "report.lock"
+
+
+def lock_holder(handle: Any, now: dt.datetime) -> str:
+    """`<repo> (pid <pid>) for <minutes> min` from the holder's line, or what the file lacks"""
+    handle.seek(0)
+    try:
+        text = handle.read().strip()
+    except PermissionError:  # on Windows the holder's lock on byte 0 denies other processes a read
+        text = ""
+    # Empty or cut short: the holder has the lock but hasn't written its line yet (or, on
+    # Windows, its lock keeps the line from being read)
+    unnamed = "a holder that hasn't named itself yet"
+    try:
+        held = json.loads(text)
+    except ValueError:
+        return unnamed
+    if not isinstance(held, dict) or not {"repo", "pid", "since"} <= held.keys():
+        return unnamed
+    minutes = int((now - timestamp(str(held["since"]))).total_seconds() // 60)
+    return f"{held['repo']} (pid {held['pid']}) for {minutes} min"
+
+
+@contextmanager
+def report_lock(
+    repo: str,
+    path: Path,
+    wait: float = REPORT_WAIT,
+    poll: float = LOCK_POLL,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Iterator[None]:
+    """Hold the host's report lock while a gather runs: wait for another holder up to `wait`
+    seconds, then exit 2 naming it. The lock is the open file's, so it frees when this process
+    exits, killed or not; the file's contents only name the holder"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(path, "a+")  # noqa: SIM115 - held until the gather ends
+    try:
+        deadline = clock() + wait
+        waiting = False
+        while not try_lock(handle):
+            if clock() >= deadline:
+                raise fail(f"another report holds this host's lock: {lock_holder(handle, utc_now())}")
+            if not waiting:
+                sys.stderr.write(
+                    f"waiting for this host's report lock ({path}), held by {lock_holder(handle, utc_now())}\n"
+                )
+                sys.stderr.flush()
+                waiting = True
+            sleep(poll)
+        handle.seek(0)
+        handle.truncate()
+        handle.write(json.dumps({"repo": repo, "pid": os.getpid(), "since": utc_now().isoformat()}) + "\n")
+        handle.flush()
+        yield
+    finally:
+        handle.close()  # never LOCK_UN before close: closing frees it, and only once the gather ends
 
 
 # -- gather ---------------------------------------------------------------------------------
@@ -237,35 +360,182 @@ def classify(pulls: list[dict[str, Any]], start: dt.datetime, end: dt.datetime) 
     return refused, reworked
 
 
-def metrics(repo: str, days: int, until: str | None, extra: list[str]) -> dict[str, Any]:
-    cmd = [sys.executable, str(METRICS), repo, "--days", str(days), "--json", *extra]
-    if until is not None:
-        cmd += ["--until", until]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        raise fail(f"metrics.py: {proc.stderr.strip()}")
-    found: dict[str, Any] = json.loads(proc.stdout)
-    return found
-
-
 @dataclass(frozen=True)
 class Sources:
     """Everything gather reads from outside, injectable for tests: gh's JSON for a command,
-    metrics.py's JSON for the window ending at a time (None: now), GitHub's GraphQL, a
-    command run (git, shipmill), and how shipmill is run"""
+    metrics.py's JSON for a window, GitHub's GraphQL, a command run (git, shipmill), how
+    shipmill is run, and the time gather reads as now"""
 
     gh: Callable[[list[str]], Any]
-    metrics: Callable[[str | None], dict[str, Any]]
+    metrics: Callable[[Window], dict[str, Any]]
     graphql: Runner = gh_graphql
     command: Callable[[list[str]], subprocess.CompletedProcess[str]] = run_command
     shipmill: tuple[str, ...] = field(default_factory=tuple)
+    now: Callable[[], dt.datetime] = utc_now
 
 
 def sources_for(args: argparse.Namespace) -> Sources:
     extra = [f"--environment={e}" for e in args.environment] + [f"--bot={b}" for b in args.bot]
     extra.append(f"--incident-label={args.incident_label}")
     shipmill = pinned_shipmill() if args.goals else ()
-    return Sources(gh, lambda until: metrics(args.repo, args.days, until, extra), shipmill=shipmill)
+    now = utc_now()
+    reader = MetricsReader(args.repo, tuple(extra), cache_folder(args.checkout), now)
+    reader.prune()
+    return Sources(gh, reader, shipmill=shipmill, now=lambda: now)
+
+
+# -- the metrics windows and their cache (spec 112) --------------------------------------------
+
+CLOSED_AFTER = dt.timedelta(hours=1)  # a window this long past its end is closed: GitHub indexes late
+CACHE_KEEP = dt.timedelta(days=60)  # a cached window that ended longer ago is deleted
+CACHE_DIR = "metrics"  # in the checkout's state folder, beside the gate's sweep.json
+KEY_FIELDS = ("arguments", "end", "metrics", "repo", "start")
+REPORT_FIELDS = ("end", "measures", "start")
+
+
+def open_window(now: dt.datetime, days: int) -> Window:
+    """This week: from the UTC midnight days before today's to now"""
+    midnight = now.astimezone(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)  # noqa: UP017
+    return Window(midnight - dt.timedelta(days=days), now)
+
+
+def week_before(window: Window, days: int) -> Window:
+    """The days before the window's start, so it ends where the window starts"""
+    return Window(window.start - dt.timedelta(days=days), window.start)
+
+
+def run_metrics(cmd: list[str]) -> dict[str, Any]:
+    """metrics.py run with the report priority, which its gh inherits (spec 114)"""
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env={**os.environ, **REPORT_PRIORITY})
+    if proc.returncode != 0:
+        raise fail(f"metrics.py: {proc.stderr.strip()}")
+    found: dict[str, Any] = json.loads(proc.stdout)
+    return found
+
+
+def cache_folder(checkout: Path) -> Path | None:
+    """<git rev-parse --git-common-dir of checkout>/shipmill/metrics, the gate's state folder's;
+    None for a missing folder or one outside git, where nothing is kept"""
+    if not checkout.is_dir():
+        return None
+    cmd = ["git", "-C", str(checkout), "rev-parse", "--path-format=absolute", "--git-common-dir"]
+    # LC_ALL=C: the "not a git repository" check reads git's message, which a localized git translates
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env={**os.environ, "LC_ALL": "C"})
+    if proc.returncode != 0 and "not a git repository" in proc.stderr:
+        return None
+    if proc.returncode != 0:
+        raise fail(f"git rev-parse in {checkout}: {proc.stderr.strip()}")
+    return Path(proc.stdout.strip()) / "shipmill" / CACHE_DIR
+
+
+def key_name(key: dict[str, Any]) -> str:
+    """The SHA-256 of the key's canonical JSON: the cache file's name"""
+    canonical = json.dumps(key, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def read_cached(path: Path) -> dict[str, Any]:
+    """A cache file as gather writes it, `{"key": {...}, "report": {...}}` whose key hashes to
+    its name; anything else exits 2 naming the file"""
+    fix = "; delete it and gather again"
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as broken:
+        raise fail(f"{path}: not a metrics cache file: {broken}{fix}") from None
+    shaped = isinstance(found, dict) and sorted(found) == ["key", "report"]
+    key = found.get("key") if shaped else None
+    report = found.get("report") if shaped else None
+    if not (
+        isinstance(key, dict)
+        and tuple(sorted(key)) == KEY_FIELDS
+        and all(isinstance(key[k], str) for k in ("end", "metrics", "repo", "start"))
+        and isinstance(key["arguments"], list)
+        and all(isinstance(a, str) for a in key["arguments"])
+        and isinstance(report, dict)
+        and all(k in report for k in REPORT_FIELDS)
+    ):
+        raise fail(f'{path}: not the metrics cache file gather writes, {{"key": {{...}}, "report": {{...}}}}{fix}')
+    try:
+        ended = timestamp(key["end"])
+    except ValueError:
+        ended = None
+    if ended is None or ended.tzinfo is None:
+        raise fail(f"{path}: its key's end is not a time with its offset: {key['end']!r}{fix}")
+    if key_name(key) != path.stem:
+        raise fail(f"{path}: its key doesn't hash to its name{fix}")
+    if not (
+        isinstance(report["start"], str)
+        and isinstance(report["end"], str)
+        and isinstance(report["measures"], list)
+        and same_moment(report["start"], key["start"])
+        and same_moment(report["end"], key["end"])
+    ):
+        raise fail(f"{path}: its report is not metrics.py's JSON for its key's window{fix}")
+    return found
+
+
+def same_moment(text: str, other: str) -> bool:
+    """Whether two times with their offsets name the same instant; a malformed one names none"""
+    try:
+        moment, then = timestamp(text), timestamp(other)
+    except ValueError:
+        return False
+    return moment.tzinfo is not None and then.tzinfo is not None and moment == then
+
+
+@dataclass
+class MetricsReader:
+    """metrics.py's JSON for a window, run with --since and --until; a closed window (ended at
+    least CLOSED_AFTER before now) is read from its cache file in folder, or run once and
+    written there by rename; the open window, or any with no folder, always runs"""
+
+    repo: str
+    extra: tuple[str, ...]  # metrics.py's arguments but the repo, --json, --since, and --until
+    folder: Path | None
+    now: dt.datetime
+    run: Callable[[list[str]], dict[str, Any]] = run_metrics
+    script: Path = METRICS
+    _digest: str = field(default="", init=False)
+
+    def __post_init__(self) -> None:
+        self._digest = hashlib.sha256(self.script.read_bytes()).hexdigest()
+
+    def key(self, window: Window) -> dict[str, Any]:
+        return {
+            "repo": self.repo.lower(),
+            "start": iso_z(window.start),
+            "end": iso_z(window.end),
+            "arguments": sorted(self.extra),
+            "metrics": self._digest,
+        }
+
+    def __call__(self, window: Window) -> dict[str, Any]:
+        since, until = iso_z(window.start), iso_z(window.end)
+        cmd = [sys.executable, str(self.script), self.repo, "--since", since, "--until", until, "--json", *self.extra]
+        if self.folder is None or window.end > self.now - CLOSED_AFTER:
+            return self.run(cmd)
+        key = self.key(window)
+        path = self.folder / f"{key_name(key)}.json"
+        if path.exists():
+            cached: dict[str, Any] = read_cached(path)["report"]
+            return cached
+        report = self.run(cmd)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=self.folder, prefix=f".{path.stem}.", suffix=".tmp", delete=False
+        ) as out:
+            json.dump({"key": key, "report": report}, out, indent=2, sort_keys=True)
+            written = Path(out.name)
+        os.replace(written, path)
+        return report
+
+    def prune(self) -> None:
+        """Delete the cache files of windows that ended more than CACHE_KEEP before now"""
+        if self.folder is None or not self.folder.is_dir():
+            return
+        for path in sorted(self.folder.glob("*.json")):
+            if timestamp(read_cached(path)["key"]["end"]) < self.now - CACHE_KEEP:
+                path.unlink()
 
 
 def pinned_shipmill(plugin: Path | None = None) -> tuple[str, ...]:
@@ -292,8 +562,9 @@ def gather_at(args: argparse.Namespace, sources: Sources, at: Snapshot | None) -
     maintainers = maintainer_logins(args.role) if args.decisions else frozenset()
     direction = read_direction(sources, at) if args.goals and at is not None else None
     levels = read_policy(at) if args.decisions and at is not None else None
-    current = sources.metrics(None)
-    previous = sources.metrics(current["start"])
+    this_week = open_window(sources.now(), args.days)
+    current = sources.metrics(this_week)
+    previous = sources.metrics(week_before(this_week, args.days))
     start, end = timestamp(current["start"]), timestamp(current["end"])
     fields = "number,title,url,mergedAt,closedAt,reviews"
     search = f"closed:>={start:%Y-%m-%d}"
@@ -865,14 +1136,16 @@ def goals_report(
     bots = frozenset(args.bot)
     goals: list[dict[str, Any]] = direction["goals"]
     end = timestamp(reports[0]["end"])
-    windows = weeks(end, args.days, max(2, args.stalled_weeks))
+    this_week = Window(timestamp(reports[0]["start"]), end)  # from a UTC midnight to now (spec 112)
+    windows = [this_week, *weeks(this_week.start, args.days, max(2, args.stalled_weeks) - 1)]
     issues = fetch_issues(sources, args.repo, windows[-1].start, bots)
     pulls = fetch_merged(sources, args.repo, windows[-1].start)
     work = served(issues, pulls, windows, spec_goals(at.folder, args.repo), bots)
 
     def report(k: int) -> dict[str, Any]:
         while len(reports) <= k:
-            reports.append(sources.metrics(reports[-1]["start"]))
+            later = Window(timestamp(reports[-1]["start"]), timestamp(reports[-1]["end"]))
+            reports.append(sources.metrics(week_before(later, args.days)))
         return reports[k]
 
     streaks = met_streaks(goals, report, max(2, args.met_weeks))
@@ -1878,14 +2151,20 @@ def api_list(repo: str, path: str, query: str = "") -> list[str]:
     return ["api", "--paginate", f"repos/{repo}/{path}?{query}per_page=100", "--jq", ".[]"]
 
 
-def findings_graphql(query: str, variables: Variables, run: Callable[[list[str]], Any] = run_command) -> dict[str, Any]:
-    """One `gh api graphql` call; a response GitHub rejected for its resource limits is handed
-    back for a smaller page, any other failure exits 2 naming the fix"""
+def findings_graphql(
+    query: str,
+    variables: Variables,
+    run: Callable[[list[str]], Any] = run_command,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """One `gh api graphql` call, waiting out GitHub's secondary limit; a response GitHub
+    rejected for its resource limits is handed back for a smaller page, any other failure exits
+    2 naming the fix"""
     cmd = ["gh", "api", "graphql", "-f", f"query={query}"]
     for key, value in variables.items():
         # -F sends an int as a number; -f keeps a string a string (a cursor, a numeric repo name)
         cmd += ["-F" if isinstance(value, int) else "-f", f"{key}={value}"]
-    proc = run(cmd)
+    proc = patient(lambda: run(cmd), sleep)
     if proc.returncode != 0:
         try:
             rejected = json.loads(proc.stdout)
@@ -2423,7 +2702,8 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
         "--checkout",
         type=Path,
         default=Path("."),
-        help="with --goals or --decisions: the repo's checkout, read at its origin/HEAD, whatever its own HEAD",
+        help="with --goals or --decisions: the repo's checkout, read at its origin/HEAD, whatever its own HEAD; "
+        "its git common dir keeps the closed weeks' metrics (spec 112)",
     )
     g.add_argument("--stalled-weeks", type=int, default=3, help="with --goals: weeks unserved that make a goal stalled")
     g.add_argument("--met-weeks", type=int, default=4, help="with --goals: weeks met in a row the report counts up to")
@@ -2512,7 +2792,8 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
 def main() -> int:
     args = parse()
     if args.command == "gather":
-        return gather(args, sources_for(args))
+        with report_lock(args.repo, report_lock_path()):
+            return gather(args, sources_for(args))
     if args.command == "findings":
         return findings(args, gh_read, dt.datetime.now(dt.timezone.utc))  # noqa: UP017 (runs under 3.10 too)
     if args.command == "proposal":

@@ -316,6 +316,9 @@ exit 7
 """
 
 FAKE_PYTHON = """#!/bin/sh
+if [ "$2" = "shipmill.github_budget" ]; then  # spec 114: the budget runs the gh after --
+  while [ "$1" != "--" ]; do shift; done; shift; exec "$@"
+fi
 printf '%s\\n' "$@" > "$RECORD/python-args"
 if [ -n "$FAIL" ]; then echo "shipmill: no App private key at /k.pem" >&2; exit 2; fi
 echo minted-secret
@@ -420,7 +423,7 @@ def test_s004_10_neither_helper_file_contains_a_token(host: Host, tmp_path: Path
 def test_s004_10_the_real_gh_is_resolved_past_the_helpers_folder(host: Host, tmp_path: Path) -> None:
     helpers_for(host, tmp_path)  # the helpers' folder, holding a gh, is first on PATH
     assert resolve_gh(host.folder, host.path) == host.fakes / "gh"
-    assert f'exec {shlex.quote(str(host.fakes / "gh"))} "$@"' in (host.folder / "gh").read_text()
+    assert f'-- {shlex.quote(str(host.fakes / "gh"))} "$@"' in (host.folder / "gh").read_text()
 
 
 def test_s004_10_the_real_gh_is_the_path_entry_not_its_symlink_target(tmp_path: Path) -> None:

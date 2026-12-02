@@ -208,6 +208,28 @@ def test_s106_26_an_opportunity_row_without_its_opener_is_refused(ws: ModuleType
         ws.plans_rows(intake_lines(line), REPO, BOT)
 
 
+def test_2009_the_item_read_gives_an_accepted_opportunity_its_goal_state(ws: ModuleType, ist: ModuleType) -> None:
+    """#2009: each accepted opportunity's state by the goal its accept names, ids and numbers
+    only, its opener trusted as the PLANS row trusts it; an --item read of #N keeps it for #N"""
+    text = intake_lines(
+        opportunity(ist, 40, "NEEDS_GOAL", "names no goal: answer `accept G-<n>` or `accept new goal`"),
+        opportunity(ist, 41, "GOAL_PROPOSAL_DUE", "open its goal proposal"),
+        opportunity(ist, 42, "ACCEPTED_INTO", "G-1"),
+        opportunity(ist, 43, "GOAL_PROPOSED", "goal proposal #60 waits on your answer", author="drive-by"),
+    )
+    (row,) = ws.item_states(text, REPO, BOT)
+    assert row.state == "OPPORTUNITY_STATE" and not row.action and not row.json()["agent"]
+    parts = ["#40 NEEDS_GOAL", "#41 GOAL_PROPOSAL_DUE", "#42 ACCEPTED_INTO goal=G-1", "#43 GOAL_PROPOSED proposal=#60"]
+    assert row.detail == "; ".join(parts)
+    (headless,) = ws.item_states(text, REPO, BOT, trusted_only=True)
+    assert "#43" not in headless.detail  # D-16: an outsider's opportunity
+    assert ws.item_row(row, 42) and not ws.item_row(row, 4) and not ws.item_row(row, "G-1")
+    assert "OPPORTUNITY_STATE" not in ws.SWEPT and all("OPPORTUNITY_STATE" not in t for t in ws.TIERS.values())
+    for state, note in (("ACCEPTED_INTO", "SECRET"), ("GOAL_PROPOSED", "waits on your answer")):
+        with pytest.raises(ws.Refused, match="malformed opportunity row"):
+            ws.item_states(intake_lines(opportunity(ist, 44, state, note)), REPO, BOT)
+
+
 def test_s106_25_the_products_overdue_plans_reach_the_heads(ws: ModuleType, ist: ModuleType) -> None:
     line = json.dumps(ist.first_line("propose", None, None, ("o/other#8",)))
     text = "\n".join([line, head(ist, 53, "PROJECT_HELD", "no check issue")]) + "\n"

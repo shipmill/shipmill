@@ -1,0 +1,367 @@
+"""Spec 103, Part 2, the session's side: `watch_state.py --snapshot FILE` prints the gate's rows
+when nothing moved since it read them, and otherwise reads the state as without it. The run is
+as a session makes it, with a fake gh on PATH that answers the pre-check's reads and the tier
+reads, and logs every call; the freshness rules are also checked with an injected clock"""
+
+import datetime as dt
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+from shipmill.findings import parse_findings
+from shipmill.snapshot import snapshot_rows
+
+from .test_watch_tiers import BOT, QUESTION, checkout, known, pr, tier
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "skills"
+WATCH = SCRIPTS / "github-ship-watch" / "scripts" / "watch_state.py"
+NOW = dt.datetime(2026, 10, 27, 12, 0, tzinfo=dt.timezone.utc)  # noqa: UP017 (the script runs under 3.10 too)
+FLAGS = ["--trusted-only", "--bot-login", BOT]
+WORKFLOW = "ops.yml"
+
+# answers the pre-check's `gh api -i` reads from FAKE_FORGE (path -> etag and body: a 304 when
+# If-None-Match names its etag), the batched GraphQL comment read, and gh pr list; logs each call
+FAKE_GH = """#!{python}
+import json, os, re, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_LOG"], "a") as log:
+    log.write(json.dumps(args) + "\\n")
+if args[:2] == ["api", "-i"]:
+    rest = args[2:]
+    etag = None
+    if rest[:1] == ["-H"]:
+        etag = rest[1].split(": ", 1)[1]
+        rest = rest[2:]
+    forge = json.loads(os.environ["FAKE_FORGE"])
+    answer = forge.get(rest[0])
+    if answer is None:
+        print("HTTP/2.0 404 Not Found\\r\\n\\r\\n" + json.dumps({"message": "Not Found"}))
+        sys.exit(1)
+    if etag == answer["etag"]:
+        print("HTTP/2.0 304 Not Modified\\r\\nEtag: " + answer["etag"] + "\\r\\n\\r\\n")
+        sys.exit(1)
+    print("HTTP/2.0 200 OK\\r\\nEtag: " + answer["etag"] + "\\r\\n\\r\\n" + json.dumps(answer["body"]))
+elif args[:2] == ["api", "graphql"]:
+    query = next(a for a in args if a.startswith("query="))
+    comments = json.loads(os.environ.get("FAKE_COMMENTS", "{}"))
+    repository = {}
+    for n in re.findall(r"n(\\d+): issueOrPullRequest", query):
+        nodes = [
+            {"author": {"__typename": "Bot" if who.endswith("[bot]") else "User", "login": who.replace("[bot]", "")},
+             "authorAssociation": association, "body": body}
+            for who, association, body in comments.get(n, [])
+        ]
+        repository["n" + n] = {"comments": {"pageInfo": {"hasPreviousPage": False}, "nodes": nodes}}
+    print(json.dumps({"data": {"repository": repository}}))
+else:
+    sys.stderr.write("unexpected gh call: " + " ".join(args) + "\\n")
+    sys.exit(1)
+"""
+
+
+@pytest.fixture(scope="module")
+def ws() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("watch_state_snapshot", WATCH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look their module up by name
+    spec.loader.exec_module(module)
+    return module
+
+
+def forge(ws: ModuleType, head: str = "h1") -> dict[str, dict[str, Any]]:
+    """Each pre-check read's etag and body, the default head's SHA given"""
+    runs = {"total_count": 1, "workflow_runs": [{"id": 7, "status": "completed", "conclusion": "success"}]}
+    bodies: dict[str, Any] = {}
+    for path in ws.precheck_module().paths("o/r", "main", (WORKFLOW,)):
+        if "/issues?" in path:
+            bodies[path] = [{"number": 12, "updated_at": "2026-10-27T11:00:00Z"}]
+        elif "/git/ref/heads/" in path:
+            bodies[path] = {"object": {"sha": head}}
+        elif path.endswith("releases/latest"):
+            bodies[path] = {"tag_name": "v1.0.0"}
+        else:
+            bodies[path] = runs
+    return {path: {"etag": f'W/"{head}-{n}"', "body": body} for n, (path, body) in enumerate(bodies.items())}
+
+
+def kept(ws: ModuleType, answers: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """The reads the gate keeps of a forge, as precheck.json holds them"""
+    script = ws.precheck_module()
+    return [{"path": p, "etag": a["etag"], "digest": script.digest(p, a["body"])} for p, a in answers.items()]
+
+
+def snapshot(
+    ws: ModuleType,
+    rows: list[dict[str, Any]],
+    at: dt.datetime,
+    flags: list[str] = FLAGS,
+    tiers: list[int] | None = None,
+) -> dict[str, Any]:
+    return {
+        "at": at.isoformat(),
+        "flags": flags,
+        "precheck": kept(ws, forge(ws)),
+        "tiers": tiers or [1, 2, 3],
+        "rows": rows,
+    }
+
+
+def tier_rows(tmp_path: Path) -> list[dict[str, Any]]:
+    """What `watch_state.py --json --tier N` prints on the fake forge for tiers 1 and 3, with
+    the session's flags: an incident, a failed operate run, open pull requests, and a question"""
+    incident = {
+        "number": 9,
+        "title": "staging is down",
+        "createdAt": "2026-10-27T10:00:00Z",
+        "author": "alice",
+        "labels": ["incident"],
+        "closing_prs": [],
+    }
+    failed = {
+        "workflow": WORKFLOW,
+        "status": "completed",
+        "conclusion": "failure",
+        "createdAt": "2026-10-27T11:50:00Z",
+        "url": "https://github.com/o/r/actions/runs/7",
+    }
+    prs = [pr(3), pr(5, "needs-decision")]
+    (tmp_path / "t1").mkdir()
+    (tmp_path / "t3").mkdir()
+    first, _ = tier(tmp_path / "t1", 1, known(incidents=[incident], runs=[failed], prs=prs), *FLAGS)
+    third, calls = tier(tmp_path / "t3", 3, known(prs=prs), *FLAGS, comments={"5": [[BOT, "NONE", QUESTION]]})
+    assert any(c[:2] == ["api", "graphql"] for c in calls)  # tier 3 read the question's comments
+    assert {r["state"] for r in first} == {"INCIDENT_OPEN", "OPERATE_FAILED"}
+    assert {r["state"] for r in third} == {"PRS_OPEN", "NEEDS_DECISION"}
+    return first + third
+
+
+def session(
+    tmp_path: Path,
+    answers: dict[str, dict[str, Any]],
+    *args: str,
+    repo: str = "o/r",
+) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
+    """One watch_state.py run in a checkout with the fake gh, and every gh call it made"""
+    work = checkout(tmp_path)
+    fakes = tmp_path / "fakes"
+    fakes.mkdir()
+    (fakes / "gh").write_text(FAKE_GH.replace("{python}", sys.executable), encoding="utf-8")
+    (fakes / "gh").chmod(0o700)
+    log = tmp_path / "gh.log"
+    log.touch()
+    env = {
+        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "HOME": str(tmp_path),
+        "FAKE_LOG": str(log),
+        "FAKE_FORGE": json.dumps(answers),
+    }
+    cmd = [sys.executable, str(WATCH), repo, "--repo-dir", str(work), *args]
+    proc = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+    return proc, [json.loads(line) for line in log.read_text().splitlines()]
+
+
+def written(tmp_path: Path, data: object) -> Path:
+    path = tmp_path / "snapshot.json"
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)  # noqa: UP017
+
+
+# -- a fresh snapshot
+
+
+def test_s103_14_a_fresh_snapshot_prints_the_tiers_rows_and_reads_nothing_but_the_pre_check(
+    tmp_path: Path, ws: ModuleType
+) -> None:
+    rows = tier_rows(tmp_path)
+    # the gate parses the rows and writes them back as watch_state.py printed them
+    stored = snapshot_rows(parse_findings("\n".join(json.dumps(r) for r in rows)), [])
+    assert stored == rows
+    taken = now() - dt.timedelta(minutes=1)
+    path = written(tmp_path, snapshot(ws, stored, taken, tiers=[1, 2, 3]))
+    proc, calls = session(tmp_path / "s", forge(ws), "--json", "--snapshot", str(path), *FLAGS)
+    printed = [json.loads(line) for line in proc.stdout.splitlines()]
+    # the rows a --tier read of each prints on the same fake forge, incidents first as the report puts them
+    assert sorted(map(json.dumps, printed)) == sorted(map(json.dumps, rows))
+    assert printed[0]["state"] == "INCIDENT_OPEN"
+    assert proc.stderr == f"read from the gate's snapshot of {taken.isoformat()} (tiers 1-3)\n"
+    assert proc.returncode == 1  # an incident is an action, as the report reads it
+    # no GraphQL request, and no REST request but the pre-check's, each answered 304
+    assert [c[-1] for c in calls] == list(forge(ws))
+    assert all(c[:4] == ["api", "-i", "-H", f"If-None-Match: {forge(ws)[c[-1]]['etag']}"] for c in calls)
+
+
+def test_s103_14_a_200_with_the_same_digest_is_no_move(tmp_path: Path, ws: ModuleType) -> None:
+    """The session's own token may get another ETag over the same content"""
+    rows = tier_rows(tmp_path)
+    path = written(tmp_path, snapshot(ws, rows, now() - dt.timedelta(minutes=2)))
+    answers = {p: {**a, "etag": f"{a['etag']}-session"} for p, a in forge(ws).items()}
+    proc, calls = session(tmp_path / "s", answers, "--json", "--snapshot", str(path), *FLAGS)
+    assert proc.stderr.startswith("read from the gate's snapshot of ")
+    assert len(proc.stdout.splitlines()) == len(rows) and len(calls) == len(answers)
+
+
+def test_s103_14_the_table_prints_each_row_as_the_report_does(tmp_path: Path, ws: ModuleType) -> None:
+    row = {"state": "BOT_FAILED", "subject": "release.yml", "detail": "failure", "agent": True, "fix": "gh run rerun 5"}
+    path = written(tmp_path, snapshot(ws, [row], now() - dt.timedelta(minutes=1), tiers=[2]))
+    proc, _ = session(tmp_path / "s", forge(ws), "--snapshot", str(path), *FLAGS)
+    assert proc.stdout == ws.Row("BOT_FAILED", "release.yml", "failure", "gh run rerun 5").text() + "\n"
+    assert proc.stdout == "BOT_FAILED     release.yml      failure\n               fix: gh run rerun 5\n"
+    assert proc.stderr.endswith("(tiers 2)\n") and proc.returncode == 1
+
+
+def test_s103_14_fresh_takes_the_injected_clock(ws: ModuleType, tmp_path: Path) -> None:
+    calls: list[str] = []
+    answers = forge(ws)
+
+    def transport(path: str, etag: str | None) -> tuple[int, str | None, str]:
+        calls.append(path)
+        return 304, etag, ""
+
+    path = written(tmp_path, snapshot(ws, [], NOW - dt.timedelta(minutes=14, seconds=59)))
+    found = ws.fresh_snapshot(path, "o/r", FLAGS, NOW, transport)
+    assert isinstance(found, ws.Snapshot) and found.rows == ()
+    assert calls == list(answers)
+
+
+# -- a snapshot not used
+
+
+def gone(ws: ModuleType, tmp_path: Path) -> Path:
+    return tmp_path / "nowhere.json"
+
+
+def garbled(ws: ModuleType, tmp_path: Path) -> Path:
+    path = tmp_path / "snapshot.json"
+    path.write_text("{not json", encoding="utf-8")
+    return path
+
+
+def other_shape(ws: ModuleType, tmp_path: Path) -> Path:
+    found = snapshot(ws, [], NOW)
+    del found["tiers"]
+    return written(tmp_path, found)
+
+
+def no_precheck(ws: ModuleType, tmp_path: Path) -> Path:
+    return written(tmp_path, {**snapshot(ws, [], NOW), "precheck": []})
+
+
+def bad_row(ws: ModuleType, tmp_path: Path) -> Path:
+    row = {"state": "BOT_FAILED", "subject": "release.yml", "detail": "failure", "agent": "yes", "fix": "x"}
+    return written(tmp_path, snapshot(ws, [row], NOW))
+
+
+def old(ws: ModuleType, tmp_path: Path) -> Path:
+    return written(tmp_path, snapshot(ws, [], NOW - dt.timedelta(minutes=15)))
+
+
+def other_flags(ws: ModuleType, tmp_path: Path) -> Path:
+    return written(tmp_path, snapshot(ws, [], NOW, flags=["--bot-login", BOT]))
+
+
+def moved(ws: ModuleType, tmp_path: Path) -> Path:
+    found = snapshot(ws, [], NOW)
+    found["precheck"] = kept(ws, forge(ws, head="h0"))  # the gate read another default head
+    return written(tmp_path, found)
+
+
+NOT_USED = {
+    "missing": (gone, "no file at "),
+    "not JSON": (garbled, "is not the snapshot the gate writes: "),
+    "another shape": (other_shape, "is not the snapshot the gate writes: expected exactly at, flags"),
+    "no pre-check read": (no_precheck, "is not the snapshot the gate writes: it holds no pre-check read"),
+    "a malformed row": (bad_row, "is not the snapshot the gate writes: a row needs string state"),
+    "15 minutes old": (old, "it was taken at "),
+    "other flags": (other_flags, "it was read with other flags: --bot-login "),
+    "a moved digest": (moved, "the forge moved since the gate read it: repos/o/r/git/ref/heads/main"),
+}
+
+
+@pytest.mark.parametrize("make, why", NOT_USED.values(), ids=NOT_USED.keys())
+def test_s103_15_a_snapshot_not_fresh_says_why_with_the_injected_clock(
+    ws: ModuleType, tmp_path: Path, make: Any, why: str
+) -> None:
+    def transport(path: str, etag: str | None) -> tuple[int, str | None, str]:
+        answer = forge(ws)[path]
+        return (304, etag, "") if etag == answer["etag"] else (200, answer["etag"], json.dumps(answer["body"]))
+
+    found = ws.fresh_snapshot(make(ws, tmp_path), "o/r", FLAGS, NOW, transport)
+    assert isinstance(found, str) and why in found
+
+
+def test_s103_15_a_snapshot_refused_on_its_own_reads_nothing(ws: ModuleType, tmp_path: Path) -> None:
+    def transport(path: str, etag: str | None) -> tuple[int, str | None, str]:
+        raise AssertionError(f"read {path}")
+
+    for make in (gone, garbled, old, other_flags):
+        assert isinstance(ws.fresh_snapshot(make(ws, tmp_path), "o/r", FLAGS, NOW, transport), str)
+
+
+@pytest.mark.parametrize("case", ["missing", "15 minutes old", "other flags", "a moved digest"])
+def test_s103_15_a_session_with_a_stale_snapshot_reads_as_without_it(tmp_path: Path, ws: ModuleType, case: str) -> None:
+    taken = now() - dt.timedelta(minutes=16 if case == "15 minutes old" else 1)
+    data = snapshot(ws, [], taken, flags=["--trusted-only"] if case == "other flags" else FLAGS)
+    if case == "a moved digest":
+        data["precheck"] = kept(ws, forge(ws, head="h0"))
+    path = tmp_path / "missing.json" if case == "missing" else written(tmp_path, data)
+    plain, plain_calls = session(tmp_path / "plain", forge(ws), "--json", *FLAGS)
+    used, used_calls = session(tmp_path / "used", forge(ws), "--json", "--snapshot", str(path), *FLAGS)
+    why, _, rest = used.stderr.partition("\n")
+    assert why.startswith("snapshot not used: ")
+    # the same read as a run without --snapshot: its rows, its stderr, its exit, and its gh calls
+    assert (used.stdout, rest, used.returncode) == (plain.stdout, plain.stderr, plain.returncode)
+    assert plain_calls and [c for c in used_calls if c[:2] != ["api", "-i"]] == plain_calls
+
+
+def test_s103_15_another_repos_snapshot_is_not_used(tmp_path: Path, ws: ModuleType) -> None:
+    """D-16: rows are the repo's they were read of; a snapshot whose pre-check read another
+    repo shows nothing of this one unchanged, though its own reads answer 304"""
+    row = {"state": "BOT_FAILED", "subject": "release.yml", "detail": "failure", "agent": True, "fix": "gh run rerun 5"}
+    path = written(tmp_path, snapshot(ws, [row], now() - dt.timedelta(minutes=1), tiers=[2]))
+    proc, _ = session(tmp_path / "s", forge(ws), "--json", "--snapshot", str(path), *FLAGS, repo="x/y")
+    assert proc.stderr.startswith("snapshot not used: ")
+    assert "read another repo: repos/o/r/" in proc.stderr.splitlines()[0]
+    assert "BOT_FAILED" not in proc.stdout
+
+
+def test_s103_15_snapshot_goes_with_the_full_report_alone(tmp_path: Path) -> None:
+    for flags in (["--tier", "1"], ["--sweep"], ["--host", "sessions"], ["--item", "3"], ["--open-items"]):
+        proc, _ = session(tmp_path / flags[0].strip("-"), {}, "--snapshot", "x.json", *flags)
+        assert proc.returncode == 2 and "--snapshot reads the gate's rows" in proc.stderr
+
+
+# -- every other state script reads fresh
+
+
+def test_s103_16_no_other_state_script_takes_snapshot() -> None:
+    scripts = sorted(SCRIPTS.glob("*/scripts/*.py"))
+    assert any(p.name == "pr_gate.py" for p in scripts) and any(p.name == "triage_state.py" for p in scripts)
+    taking = [p.name for p in scripts if "--snapshot" in p.read_text(encoding="utf-8")]
+    assert taking == ["watch_state.py"]
+
+
+@pytest.mark.parametrize(
+    "script, given",
+    [
+        (SCRIPTS / "github-pr-triage" / "scripts" / "pr_gate.py", ["-R", "o/r", "3"]),
+        (SCRIPTS / "github-issue-triage" / "scripts" / "triage_state.py", ["o/r"]),
+    ],
+    ids=["pr_gate.py", "triage_state.py"],
+)
+def test_s103_16_pr_gate_and_triage_state_refuse_snapshot(script: Path, given: list[str]) -> None:
+    cmd = [sys.executable, str(script), *given, "--snapshot", "x.json"]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    assert proc.returncode == 2 and "unrecognized arguments: --snapshot x.json" in proc.stderr
