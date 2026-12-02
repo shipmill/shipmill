@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.212.0] - 2026-12-02
+
+### Added
+
+- Before a sandboxed headless launch the gate fails the tick, and starts no session, when a `.claude/settings.json`, `.claude/settings.local.json` or `~/.claude/settings.json` would widen the session's sandbox or a Linux host can't confine (no `bwrap` user namespace, or no `socat`); `shipmill doctor` gains a `sandbox` row in headless mode listing what the sandbox opens and grants, and `doctor --sandbox` checks it for a gate that isn't a launchd job (#1534)
+- Gate sandbox: the first tick after a sandboxed session ended names what the sandbox refused in it, `sandbox refused <n>: <first words> (<host or path>)` with the `[agents.sandbox]` entry that allows it, in its line and `tick.json`; with `--sandbox` the `[agents] verify` check runs each command through `srt` with the session's rules and reads `refused by sandbox`, or `not checked` without `srt` on the gate's PATH; and the needs-decision protocol tells a sandbox refusal from a denial, a hook refusal, and a missing program (#1535)
+- `[agents.sandbox] local_ports = true` opens every local port to a sandboxed headless session on a macOS gate, and `[agents.sandbox.grant]` declares what a trusted person's `sandbox:<kind>` label may open for one launch; on Linux `local_ports` and tunnels are dropped and named until the Linux probe, a grant's `read` or `write` entry may not reach a credential store, no key opens a Unix socket, and `decide classify` asks for a pull request that adds a grant entry or sets `local_ports` to true (#1649)
+- An issue triaged with nothing pending on which nothing happened for `[agents] parked_days` (default 7, 0 never) goes back to triage: `triage_state.py --parked-days N` reads it as PARKED_DUE, `triaged <YYYY-MM-DD>, nothing since (<n> d): plan, postpone, or close`, save a goal plan, an opportunity, or a request handed to product intake (its newest trusted triage verdict **opportunity**), which wait on the maintainer, and the gate hands it in tier 6, since `watch_state.py` passes the key (spec 092) (#1658)
+- `shipmill history --chart FILE [--since WHEN] [--fleet]` writes a gate's load as an SVG from the journals spec 113 keeps: lanes for tick reads, sessions, and pauses up to 2 days, one row per gate with `--fleet`, a gate-by-hour heatmap over 2 days, coloured by state, with a totals line per gate, tooltips, and light and dark fills (spec 115) (#2025)
+
 ## [0.211.0] - 2026-12-02
 
 ### Changed
@@ -3599,7 +3609,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.211.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.212.0...HEAD
+[0.212.0]: https://github.com/shipmill/shipmill/compare/v0.211.0...v0.212.0
 [0.211.0]: https://github.com/shipmill/shipmill/compare/v0.210.1...v0.211.0
 [0.210.1]: https://github.com/shipmill/shipmill/compare/v0.210.0...v0.210.1
 [0.210.0]: https://github.com/shipmill/shipmill/compare/v0.209.0...v0.210.0
