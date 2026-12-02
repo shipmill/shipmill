@@ -424,6 +424,16 @@ def test_s114_7_two_writes_on_one_bucket_run_one_after_the_other(tmp_path: Path)
     assert last.tzinfo is not None
 
 
+def test_s114_7_a_last_write_recorded_ahead_holds_the_next_at_most_the_gap(tmp_path: Path) -> None:
+    # a clock set back, or a lock file a sandboxed session wrote, never holds the bucket's writes longer
+    found, fake = ledger(tmp_path), FakeClock()
+    found.folder.mkdir(parents=True)
+    found.lock_path(APP).write_text((NOW + dt.timedelta(days=365)).isoformat())
+    with found.write_turn(APP, fake.clock()):
+        pass
+    assert fake.slept == [WRITE_GAP.total_seconds()]
+
+
 def test_s114_7_reads_take_no_write_turn(tmp_path: Path) -> None:
     found = ledger(tmp_path)
     gh = FakeGh([rate_text(4000, 4000, NOW + dt.timedelta(hours=1))])

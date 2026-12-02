@@ -313,8 +313,8 @@ class Ledger:
                     gap = (_moment(last, "the last write") + WRITE_GAP - clock.now()).total_seconds()
                 except ValueError as exc:
                     raise ReleaseError(f"{path} is malformed ({exc}); delete it to start over", f"rm {path}") from None
-                if gap > 0:
-                    clock.sleep(gap)
+                if gap > 0:  # at most WRITE_GAP: a last write recorded ahead of the clock holds no longer
+                    clock.sleep(min(gap, WRITE_GAP.total_seconds()))
             try:
                 yield
             finally:
