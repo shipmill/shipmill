@@ -679,8 +679,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--sandbox",
         action="store_true",
-        help="check the sandbox as `shipmill gate --sandbox` runs it, for a gate that isn't this host's launchd job"
-        " (a launchd job's --sandbox is read from the job; spec 087)",
+        help=f"check the sandbox as `{cli_command()} gate --sandbox` runs it, for a gate that isn't this host's"
+        " launchd job (a launchd job's --sandbox is read from the job; spec 087)",
     )
 
     p = sub.add_parser("decide", help="the decision policy's zones and levels, and the zones of a change (spec 030)")
