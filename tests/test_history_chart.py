@@ -124,6 +124,19 @@ def test_s115_1_history_chart_writes_one_svg_with_no_script_or_reference(
     assert re.findall(r"https?://[^\"]+", text) == ["http://www.w3.org/2000/svg"]  # the namespace, no fetch
 
 
+def test_s115_1_journal_text_is_escaped_and_a_control_character_kept_out_of_the_xml() -> None:
+    bad = '<script>alert(1)</script> & " ]]> \x1b[31m'
+    ticks = [tick(0, 5, "LAUNCH", bad, "s1", bad), tick(10, 11, "ERROR", bad)]
+    said = '<script>alert(1)</script> & " ]]> �[31m'
+    for minutes, fleet in ((120, False), (120, True), (3 * 24 * 60, True)):
+        text = chart.svg([chart.Gate(bad, ticks, {"s1": ended("s1", 5, 9)})], window(minutes), fleet=fleet)
+        names = [t.text for t in root(text).iter(f"{SVG}text")]  # parses: ESC is no XML 1.0 character
+        assert "<script" not in text and "\x1b" not in text
+        assert any(n is not None and n.startswith(said) for n in names)  # the gate's name, on its totals
+        if not fleet:
+            assert any(said in t for _, t in titled(text))
+
+
 def test_s115_1_chart_and_json_together_are_refused(repo: Checkout, tmp_path: Path) -> None:
     args = ["--repo", str(repo.root / GATE), "history", "--chart", str(tmp_path / "x.svg"), "--json"]
     with pytest.raises(ReleaseError, match="--chart writes an SVG and --json prints JSON"):

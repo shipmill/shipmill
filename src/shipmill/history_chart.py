@@ -9,6 +9,7 @@ import dataclasses
 import datetime as dt
 import enum
 import math
+import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -29,6 +30,7 @@ GAP = 6
 CELL = 18
 LABEL_MIN = 80  # a session bar this wide or wider carries its item as a label
 CHAR = 6.5  # the width of a label's character at 11px, to fit a label to its bar
+NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # no XML 1.0 character
 
 
 class State(enum.Enum):
@@ -334,13 +336,19 @@ text{fill:#e8eaed}.dim{fill:#9aa0a6}
 """
 
 
+def _xml(words: str) -> str:
+    """A journal's text as XML character data: escaped, and a character XML 1.0 can't hold (a
+    terminal escape in a tick's reason) replaced, so the file still parses"""
+    return escape(NOT_XML.sub("\ufffd", words))
+
+
 def _text(x: float, y: float, words: str, cls: str = "", anchor: str = "start") -> str:
     klass = f" class={quoteattr(cls)}" if cls else ""
-    return f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="{anchor}"{klass}>{escape(words)}</text>'
+    return f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="{anchor}"{klass}>{_xml(words)}</text>'
 
 
 def _rect(x: float, y: float, w: float, h: float, cls: str, title: str | None = None) -> str:
-    tip = "" if title is None else f"<title>{escape(title)}</title>"
+    tip = "" if title is None else f"<title>{_xml(title)}</title>"
     return f'<rect x="{x:.1f}" y="{y:.1f}" width="{max(w, 1.0):.1f}" height="{h:.1f}" class="{cls}">{tip}</rect>'
 
 
@@ -545,7 +553,7 @@ def svg(gates: Sequence[Gate], window: Window, fleet: bool) -> str:
     head = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:.0f}" height="{height:.0f}" '
         f'viewBox="0 0 {width:.0f} {height:.0f}" role="img">'
-        f"<title>{escape(title)}</title><style>{STYLE}</style>"
+        f"<title>{_xml(title)}</title><style>{STYLE}</style>"
         '<defs><pattern id="stopped" width="6" height="6" patternUnits="userSpaceOnUse" '
         'patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" class="hatch"/></pattern></defs>'
         f'<rect x="0" y="0" width="{width:.0f}" height="{height:.0f}" class="bg"/>'
