@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.208.0] - 2026-12-02
+
+### Changed
+
+- Retro: `retro.py gather`'s weeks start at a UTC midnight (this week runs from the midnight `--days` before today's to now), `metrics.py` gains `--since`, and a closed week's metrics are kept in the checkout's `<git-common-dir>/shipmill/metrics/` and read from there instead of from GitHub again, pruned after 60 days (spec 112) (#1932)
+
 ## [0.207.0] - 2026-12-01
 
 ### Changed
@@ -3563,7 +3569,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.207.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.208.0...HEAD
+[0.208.0]: https://github.com/shipmill/shipmill/compare/v0.207.0...v0.208.0
 [0.207.0]: https://github.com/shipmill/shipmill/compare/v0.206.0...v0.207.0
 [0.206.0]: https://github.com/shipmill/shipmill/compare/v0.205.2...v0.206.0
 [0.205.2]: https://github.com/shipmill/shipmill/compare/v0.205.1...v0.205.2
