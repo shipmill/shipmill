@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.214.1] - 2026-12-02
+
+### Fixed
+
+- A proposed goal (an issue labelled `goal-proposal`, spec 106) is no longer read as feedback by product intake, and one opened by a trusted author or the App reads TRIAGED from the start instead of NEW, so the gate no longer hands it to triage and it never reads PARKED_DUE (#2047)
+
 ## [0.214.0] - 2026-12-02
 
 ### Added
@@ -3630,7 +3636,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.214.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.214.1...HEAD
+[0.214.1]: https://github.com/shipmill/shipmill/compare/v0.214.0...v0.214.1
 [0.214.0]: https://github.com/shipmill/shipmill/compare/v0.213.0...v0.214.0
 [0.213.0]: https://github.com/shipmill/shipmill/compare/v0.212.0...v0.213.0
 [0.212.0]: https://github.com/shipmill/shipmill/compare/v0.211.0...v0.212.0
