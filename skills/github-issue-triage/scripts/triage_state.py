@@ -178,12 +178,16 @@ For each open issue:
                    product intake reports the outcome" (spec 097), never UNBLOCKED or
                    VERIFY_DUE: product intake closes it with its outcome, never triage
                    with the parent's close comment. While a hold is open it reads BLOCKED.
+                   A proposed goal (labelled goal-proposal, spec 106) opened by an OWNER,
+                   MEMBER, or COLLABORATOR or the --bot-login reads TRIAGED from the start,
+                   no triage comment needed, with the note "goal proposal: waits on the
+                   maintainer"; an outsider's issue with the label reads as any other.
                    With --json its line carries "verdict", the bold word of its newest
                    triage comment when it is one the skills write (opportunity, feature,
                    clarify, needs a decision, plan, postponed, won't fix, duplicate,
                    upstream; spec 088), and no "verdict" otherwise. An opportunity or a
                    plan that is itself one the maintainer accepts or declines (labelled
-                   opportunity or goal-plan) carries "proposal": true; any other
+                   opportunity, goal-plan, or goal-proposal) carries "proposal": true; any other
                    opportunity, a request handed to intake, carries "grouped", the
                    open opportunity issues (labelled opportunity) whose body's Evidence
                    section names it as #N, owner/name#N of the repo, or its URL,
@@ -194,8 +198,8 @@ For each open issue:
                    <YYYY-MM-DD>, nothing since (<n> d): plan, postpone, or close", the
                    date that of its newest triage comment. An action: a session decides
                    it again by references/triage-rubric.md, and its triage comment moves
-                   updatedAt. A goal's plan or an opportunity (labelled goal-plan or
-                   opportunity), or a request handed to product intake (its newest
+                   updatedAt. A goal's plan, an opportunity, or a proposed goal (labelled
+                   goal-plan, opportunity, or goal-proposal), or a request handed to product intake (its newest
                    trusted triage verdict opportunity), waits on the maintainer's answer
                    and keeps reading TRIAGED. Without the flag, or with 0, every such
                    issue reads TRIAGED
@@ -947,6 +951,10 @@ PLAN_LABEL = "goal-plan"
 PLAN_VERDICT = "**plan**"
 # Spec 097: a plan whose holds have all closed reads TRIAGED with this note, never UNBLOCKED
 PLAN_WORK_CLOSED = "work closed; product intake reports the outcome"
+# Spec 106 (#2047): the App's proposed goal, product-intake's intake_state.py GOAL_PROPOSAL_LABEL;
+# one a trusted author opened waits on the maintainer, read TRIAGED from the start with this note
+GOAL_PROPOSAL_LABEL = "goal-proposal"
+GOAL_PROPOSAL_NOTE = "goal proposal: waits on the maintainer"
 # #1766: the note of a NEW issue labelled postponed that no trusted triage comment gave a reason
 POSTPONED_UNTRIAGED = "postponed label without a triage comment"
 # A person's item (spec 017): its assignees do it, a hand-off comment tells them it is
@@ -3101,6 +3109,9 @@ def classify_open(
     if labelled:
         # #1766: nobody trusted said why it waits, so a session triages it
         return "NEW", f"{POSTPONED_UNTRIAGED} {note}" if note else POSTPONED_UNTRIAGED
+    if not triage and goal_proposal(issue, bot_login):
+        # Spec 106 (#2047): the maintainer accepts or declines it, triage has nothing to decide
+        return "TRIAGED", f"{GOAL_PROPOSAL_NOTE} {note}" if note else GOAL_PROPOSAL_NOTE
     if not triage:
         return "NEW", note
     if PLAN_LABEL in labels and triage[-1].lstrip()[len(marker) :].lstrip().lower().startswith(PLAN_VERDICT):
@@ -3271,6 +3282,15 @@ def goal_plan(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool
         if body.lstrip().startswith(marker) and trusted(author, association, bot_login)
     ]
     return bool(verdicts) and verdicts[-1][len(marker) :].lstrip().lower().startswith(PLAN_VERDICT)
+
+
+def goal_proposal(issue: dict[str, Any], bot_login: str | None) -> bool:
+    """Spec 106 (#2047): whether the issue is a proposed goal waiting on the maintainer:
+    labelled goal-proposal and opened by an OWNER, MEMBER, or COLLABORATOR or the --bot-login
+    (D-16). An outsider's issue with the label is any issue to triage"""
+    if GOAL_PROPOSAL_LABEL not in {n["name"] for n in issue["labels"]["nodes"]}:
+        return False
+    return trusted(login(issue.get("author")), str(issue.get("authorAssociation") or "NONE"), bot_login)
 
 
 def vetoes(comment: tuple[str, str, str], bot_login: str | None) -> bool:
@@ -3948,14 +3968,15 @@ FIXED_DATE_LABEL = "fixed-date"
 CLASS_LABELS = (EXPEDITE_LABEL, FIXED_DATE_LABEL)
 LABELED_EVENTS = 100  # an opportunity's newest label events read, for who added its class label
 CLASS_CHUNK = 50  # opportunities one label-event query reads
-# #1643: product intake's opportunity issue and a goal's plan issue, which the maintainer accepts or declines
-PROPOSAL_LABELS = frozenset({OPPORTUNITY_LABEL, PLAN_LABEL})
+# #1643: product intake's opportunity issue, a goal's plan issue, and a proposed goal (spec 106,
+# #2047), which the maintainer accepts or declines
+PROPOSAL_LABELS = frozenset({OPPORTUNITY_LABEL, PLAN_LABEL, GOAL_PROPOSAL_LABEL})
 MARKDOWN_HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*$")  # as intake_state.py's HEADING
 
 
 def proposal(issue: dict[str, Any]) -> bool:
     """#1643: whether the issue is itself one the maintainer accepts or declines: labelled
-    opportunity or goal-plan"""
+    opportunity, goal-plan, or goal-proposal"""
     return not PROPOSAL_LABELS.isdisjoint(n["name"] for n in issue["labels"]["nodes"])
 
 
@@ -3995,9 +4016,10 @@ def parked_due(
     """Spec 092 (S-092-11, S-092-12): the issue's state ``found`` as PARKED_DUE when it reads
     TRIAGED, ``days`` is not 0, and its updatedAt is ``days`` days or more before ``now``, its
     note naming the date of its newest triage comment and how long nothing happened on it;
-    any other reading as it is. A goal's plan and an opportunity (labelled goal-plan or
-    opportunity), and a request handed to product intake (its newest trusted triage verdict
-    opportunity), wait on the maintainer's answer and keep reading TRIAGED"""
+    any other reading as it is. A goal's plan, an opportunity, and a proposed goal (labelled
+    goal-plan, opportunity, or goal-proposal), and a request handed to product intake (its
+    newest trusted triage verdict opportunity), wait on the maintainer's answer and keep
+    reading TRIAGED"""
     if found[0] != "TRIAGED" or days == 0 or proposal(issue) or handed_to_intake(issue, marker, bot_login):
         return found
     span = now - timestamp(issue["updatedAt"])
@@ -4192,7 +4214,7 @@ def main() -> int:
         metavar="N",
         help=(
             "read a TRIAGED issue whose updatedAt is N days or more ago as PARKED_DUE, save one labelled"
-            " goal-plan or opportunity or handed to product intake (its newest trusted triage verdict"
+            " goal-plan, goal-proposal, or opportunity or handed to product intake (its newest trusted triage verdict"
             " opportunity): the config's [agents] parked_days (spec 092); 0, the default, never"
         ),
     )

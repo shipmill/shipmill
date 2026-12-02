@@ -1,5 +1,6 @@
 """The github-issue-triage skill's classification, without gh or the network"""
 
+import datetime as dt
 import importlib.util
 import json
 import os
@@ -1528,3 +1529,49 @@ def test_1871_the_json_line_carries_no_assignees_and_exits_1(tmp_path: Path) -> 
     rows = [json.loads(r) for r in proc.stdout.splitlines()]
     assert [(r["number"], r["state"], r["note"]) for r in rows] == [(47, *MERGED_AFTER)]
     assert "assignees" not in rows[0]
+
+
+# #2047 (spec 106): the App's goal-proposal issue waits on the maintainer, never on triage
+
+
+def proposed_goal(author: str, association: str, *labels: str) -> dict[str, Any]:
+    item = issue(labels=("goal-proposal", *labels))
+    item["author"] = {"__typename": "Bot" if author == BOT else "User", "login": author}
+    item["authorAssociation"] = association
+    item["updatedAt"] = "2026-09-01T10:00:00Z"
+    return item
+
+
+def read_proposal(ts: ModuleType, item: dict[str, Any]) -> tuple[str, str]:
+    found: tuple[str, str] | None = ts.gated(item, BOT, False)
+    if found is None:
+        found = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)
+    assert found is not None
+    return found
+
+
+@pytest.mark.parametrize(("author", "association"), [("ana", "MEMBER"), ("ola", "OWNER"), (BOT, "NONE")])
+def test_2047_a_trusted_goal_proposal_reads_triaged_from_the_start(
+    ts: ModuleType, author: str, association: str
+) -> None:
+    item = proposed_goal(author, association)
+    assert read_proposal(ts, item) == ("TRIAGED", "goal proposal: waits on the maintainer")
+
+
+def test_2047_an_outsiders_goal_proposal_reads_new(ts: ModuleType) -> None:
+    assert read_proposal(ts, proposed_goal("eve", "NONE")) == ("NEW", "")
+
+
+def test_2047_a_goal_proposal_labelled_needs_decision_still_waits_on_it(ts: ModuleType) -> None:
+    item = proposed_goal("ana", "MEMBER", "needs-decision")
+    assert read_proposal(ts, item)[0] == "NEEDS_DECISION"
+
+
+def test_2047_a_goal_proposal_never_reads_parked_due(ts: ModuleType) -> None:
+    # even once a triage comment on it is older than --parked-days
+    item = proposed_goal("ana", "MEMBER")
+    item["comments"]["nodes"].append({"createdAt": "2026-09-01T10:00:00Z", "body": "Triage: noted", **MAINTAINER})
+    now = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
+    found = read_proposal(ts, item)
+    assert found[0] == "TRIAGED"
+    assert ts.parked_due(item, found, "Triage:", 7, now, BOT) == found
