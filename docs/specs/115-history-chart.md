@@ -85,7 +85,7 @@ since HH:MM`: its stopped time is not idle.
 ## Out of scope
 
 - An HTML or PNG file: the SVG opens in any browser, and an HTML wrapper adds nothing it lacks
-- The host pause's own record (`host/github_limit.json`, spec 095) as the pause lane: it keeps only its latest pause, so the lane reads the journalled PAUSED ticks, which every pause leaves
+- The host pause's own records (`host/github_limit/<bucket>.json`, one per bucket since spec 114) as the pause lane: each keeps only its bucket's latest pause, so the lane reads the journalled PAUSED ticks, which every pause leaves
 - The tiers a tick read as a field: the journal keeps them only in the tick's reason (`read tiers 1-6`), which the tooltip shows
 - A live or refreshing chart: it is a file of the window it was asked for
 
