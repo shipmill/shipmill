@@ -16,7 +16,7 @@ from shipmill.status import Facts, Issue, Row
 from .test_status_item import NONE, Fake
 from .test_status_picture import REPO, VERSION_JSON, facts, host, repo_with_release
 from .test_status_plan_waits import BOT, INTAKE_STATE, intake_lines, load
-from .test_watch_goal_states import first, head, spec106_lines
+from .test_watch_goal_states import first, head, opportunity, spec106_lines
 from .test_watch_goal_states import plan as planned
 from .test_watch_plans import WATCH_STATE
 
@@ -205,11 +205,63 @@ def test_s106_25_a_head_whose_check_closed_waits_on_a_session(ws: ModuleType, is
     )
 
 
+def test_2009_an_accepted_opportunity_reads_the_goal_its_accept_names(ws: ModuleType, ist: ModuleType) -> None:
+    """#2009: right after `opportunity accept <n> new` (the relay `accept new goal`, then
+    `planned`), intake reads it GOAL_PROPOSAL_DUE and `accept G-<n>` ACCEPTED_INTO; `status
+    --item` says so, not that it waits on the maintainer to accept or decline it"""
+    lines = intake_lines(
+        opportunity(ist, 1882, "GOAL_PROPOSAL_DUE", "open its goal proposal"),
+        opportunity(ist, 42, "ACCEPTED_INTO", "G-1"),
+        opportunity(ist, 43, "GOAL_PROPOSED", "goal proposal #60 waits on your answer"),
+        opportunity(ist, 44, "NEEDS_GOAL", "names no goal: answer `accept G-<n>` or `accept new goal`"),
+    )
+    triaged = [Issue(n, "TRIAGED", verdict="opportunity", proposal=True) for n in (1882, 42, 43, 44, 45)]
+    found = facts(*status_rows(ws, lines), issues=triaged)
+    assert conditions(found, 1882) == [
+        (
+            "triaged as opportunity and accepted for a new goal: waits on a session to open its goal proposal",
+            Who.AGENT,
+            "a gate session opens a goal-proposal issue with it as its sub-issue",
+        )
+    ]
+    assert conditions(found, 42) == [
+        (
+            "triaged as opportunity and accepted into G-1: waits on G-1's next plan to take it",
+            Who.AGENT,
+            "a product intake pass proposes G-1's plan with it",
+        )
+    ]
+    assert conditions(found, 43) == [
+        (
+            "triaged as opportunity and accepted for a new goal: its goal proposal #60 waits on your answer",
+            Who.MAINTAINER,
+            "answer goal proposal #60; shipmill status --item 60 says what holds it",
+        )
+    ]
+    assert conditions(found, 44) == [
+        (
+            "triaged as opportunity and accepted into no open goal: waits on a session to ask which goal it serves",
+            Who.AGENT,
+            "a gate session asks you once; you answer `accept G-<n>` or `accept new goal`",
+        )
+    ]
+    unaccepted = ("triaged as opportunity: waits on the maintainer to accept or decline it", Who.MAINTAINER)
+    assert conditions(found, 45)[0][:2] == unaccepted  # not accepted: as before
+    assert explain(found, Ref("1882", 1882, None), lambda _: NONE, None).bucket == "parked"
+
+
 def test_s106_25_an_unreadable_state_row_is_refused(ws: ModuleType, ist: ModuleType) -> None:
     for state in ("GOAL_STATE", "PLAN_STATE", "PROJECT_STATE"):
         bad = facts(Row(state, REPO, "#1 SOMETHING", False, None), issues=[Issue(1, "TRIAGED", verdict="plan")])
         with pytest.raises(ReleaseError, match=f"{state} row is unreadable"):
             conditions(bad, 1) if state != "GOAL_STATE" else explain_goal(bad, GoalRef("G-1", "G-1"))
+
+
+def test_2009_an_unreadable_opportunity_state_row_is_refused() -> None:
+    bad = facts(Row("OPPORTUNITY_STATE", REPO, "#1 ACCEPTED_INTO goal=SECRET", False, None))
+    triaged = Issue(1, "TRIAGED", verdict="opportunity", proposal=True)
+    with pytest.raises(ReleaseError, match="OPPORTUNITY_STATE row is unreadable"):
+        conditions(facts(*bad.rows, issues=[triaged]), 1)
 
 
 def test_s106_25_item_takes_a_goal_id() -> None:

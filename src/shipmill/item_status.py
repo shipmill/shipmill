@@ -441,6 +441,12 @@ HEAD_PART = re.compile(
     r"#(?P<number>[1-9]\d*) (?P<state>PROJECT_[A-Z_]+) holder=(?P<holder>[a-z]+)"
     r"(?: check=#(?P<check>[1-9]\d*))?(?: held=(?P<held>label|check))?(?P<checked> checked)?"
 )
+# #2009: an accepted opportunity's state by the goal its accept names (watch_state.py's item_states)
+OPPORTUNITY_STATE = "OPPORTUNITY_STATE"
+OPPORTUNITY_PART = re.compile(
+    r"#(?P<number>[1-9]\d*) (?:ACCEPTED_INTO goal=(?P<goal>G-[1-9]\d*)"
+    r"|GOAL_PROPOSED proposal=#(?P<proposal>[1-9]\d*)|(?P<state>GOAL_PROPOSAL_DUE|NEEDS_GOAL))"
+)
 ACTIVE_PART = re.compile(r"active (?P<active>\d+) of (?P<limit>[1-9]\d*)")
 OVERDUE_PART = re.compile(r"overdue (?P<ref>[\w.-]+/[\w.-]+#[1-9]\d*)")
 
@@ -513,6 +519,48 @@ def plan_states(facts: Facts) -> dict[int, re.Match[str]]:
             raise unreadable(PLAN_STATE, part)
         found[int(plan["number"])] = plan
     return found
+
+
+def opportunity_states(facts: Facts) -> dict[int, re.Match[str]]:
+    """#2009: each accepted opportunity's state by the goal its accept names, from the watch's
+    OPPORTUNITY_STATE row; no read of its own"""
+    found: dict[int, re.Match[str]] = {}
+    for part in parts_of(facts, OPPORTUNITY_STATE):
+        state = OPPORTUNITY_PART.fullmatch(part)
+        if state is None:
+            raise unreadable(OPPORTUNITY_STATE, part)
+        found[int(state["number"])] = state
+    return found
+
+
+def opportunity_condition(facts: Facts, state: re.Match[str]) -> Condition:
+    """#2009: an accepted opportunity's goal state (spec 106), who holds it, and what moves it"""
+    accepted = "triaged as opportunity and accepted"
+    if state["goal"] is not None:
+        goal = state["goal"]
+        return Condition(
+            f"{accepted} into {goal}: waits on {goal}'s next plan to take it",
+            Who.AGENT,
+            f"a product intake pass proposes {goal}'s plan with it",
+        )
+    if state["proposal"] is not None:
+        proposal = state["proposal"]
+        return Condition(
+            f"{accepted} for a new goal: its goal proposal #{proposal} waits on your answer",
+            Who.MAINTAINER,
+            f"answer goal proposal #{proposal}; {facts.command} status --item {proposal} says what holds it",
+        )
+    if state["state"] == "GOAL_PROPOSAL_DUE":
+        return Condition(
+            f"{accepted} for a new goal: waits on a session to open its goal proposal",
+            Who.AGENT,
+            "a gate session opens a goal-proposal issue with it as its sub-issue",
+        )
+    return Condition(
+        f"{accepted} into no open goal: waits on a session to ask which goal it serves",
+        Who.AGENT,
+        "a gate session asks you once; you answer `accept G-<n>` or `accept new goal`",
+    )
 
 
 def projects(facts: Facts) -> Projects:
@@ -1085,6 +1133,9 @@ def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
             ]
         if issue.verdict == "opportunity" and issue.number in accepted(facts):
             return [ACCEPTED_WAITS]
+        goal_state = opportunity_states(facts).get(issue.number) if issue.verdict == "opportunity" else None
+        if goal_state is not None:  # #2009: accepted, by the goal its accept names
+            return [opportunity_condition(facts, goal_state)]
         if issue.verdict == "plan" and issue.number in plans_accepted(facts):
             return [PLAN_ACCEPTED_WAITS]
         if issue.verdict == "plan" and issue.number in plans_hold_met(facts):

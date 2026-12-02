@@ -329,6 +329,11 @@ Intake (github-issue-triage's triage_state.py):
                   --projects alone, so no plan, goal, or retro is read, unless the item is
                   labelled goal-plan, goal-proposal, or opportunity, or --trusted-only is
                   given (#1831)
+  OPPORTUNITY_STATE  in an --item read only (#2009), from the same run: each accepted
+                  opportunity's state by the goal its accept names (ACCEPTED_INTO with its
+                  goal id, GOAL_PROPOSED with its proposal's number, GOAL_PROPOSAL_DUE,
+                  NEEDS_GOAL), its opener trusted as the PLANS row trusts it (D-16); `shipmill
+                  status --item` reads an accepted opportunity's condition from it
   SPEC_DUE        from the same intake_state.py run (spec 074): `ACCEPTED #N ...`, every
                   opportunity the maintainer accepted that triage hasn't taken, oldest first;
                   the session runs github-issue-triage's spec gate on each. An agent's row at
@@ -805,6 +810,10 @@ HORIZON = re.compile(r"[\w.+-]+")
 GOAL_STATE = "GOAL_STATE"
 PLAN_STATE = "PLAN_STATE"
 PROJECT_STATE = "PROJECT_STATE"
+# #2009: an accepted opportunity's state by the goal its accept names (spec 106), in an --item
+# read only, so `shipmill status --item` reads ACCEPTED_INTO and GOAL_PROPOSED, no PLANS action
+OPPORTUNITY_STATE = "OPPORTUNITY_STATE"
+OPPORTUNITY_ITEM_STATES = ("ACCEPTED_INTO", "GOAL_PROPOSAL_DUE", "GOAL_PROPOSED", "NEEDS_GOAL")
 # Spec 110: intake_state.py's --plans --goals "goal-report" lines, one per goal of the direction
 # from spec 027's report, the full report's GOALS row (report-only) and the DIRECTION_DUE action
 GOALS = "GOALS"
@@ -4654,13 +4663,22 @@ def item_states(text: str, repo: str, bot_login: str | None = None, trusted_only
       PROJECT_STATE  `#N <STATE> holder=<h>[ check=#C][ held=label|check][ checked]` per head
                      (` checked` marks a closing head whose check issue is closed), then
                      `active K of N` under [agents] projects and `overdue <owner/repo>#P` per
-                     overdue plan of the product it read (its own, and those PLAN_WAITS names)"""
+                     overdue plan of the product it read (its own, and those PLAN_WAITS names)
+      OPPORTUNITY_STATE  `#N ACCEPTED_INTO goal=G-<n>`, `#N GOAL_PROPOSED proposal=#P`,
+                     `#N GOAL_PROPOSAL_DUE`, and `#N NEEDS_GOAL` per accepted opportunity, its
+                     opener trusted as the PLANS row trusts it (#2009)"""
     goals: list[str] = []
     plans: list[str] = []
     heads: list[str] = []
     overdue: list[str] = []
+    opportunities: list[str] = []
     for line in text.splitlines():
         found = goal_line(line)
+        if found is not None and found["kind"] == "opportunity":
+            trusted = not trusted_only or opener_trusted(found, bot_login)  # D-16, as plans_rows trusts it
+            if found["state"] in OPPORTUNITY_ITEM_STATES and trusted:
+                opportunities.append(opportunity_part(line, found))
+            continue
         if found is not None and found["kind"] == "goal-state":
             holder = found["holder"] or "none"
             if found["state"] == "GOAL_PROPOSED":
@@ -4710,8 +4728,25 @@ def item_states(text: str, repo: str, bot_login: str | None = None, trusted_only
     for ref in sorted(overdue):  # one plan once, whatever its case: the spelling read first
         once.setdefault(ref.lower(), ref)
     heads += [f"overdue {ref}" for ref in sorted(once.values(), key=str.lower)]
-    found_rows = [(GOAL_STATE, goals), (PLAN_STATE, plans), (PROJECT_STATE, heads)]
+    found_rows = [(GOAL_STATE, goals), (PLAN_STATE, plans), (PROJECT_STATE, heads), (OPPORTUNITY_STATE, opportunities)]
     return [Row(state, repo, "; ".join(parts)) for state, parts in found_rows if parts]
+
+
+def opportunity_part(line: str, row: dict[str, Any]) -> str:
+    """#2009: an accepted opportunity's OPPORTUNITY_STATE part, the goal id or the proposal's
+    number its note names, checked (D-16); a note that names neither is refused"""
+    part = f"#{row['number']} {row['state']}"
+    note = str(row.get("note") or "")
+    if row["state"] == "ACCEPTED_INTO":
+        if GOAL_ID.fullmatch(note) is None:
+            raise Refused(f"error: intake_state.py printed a malformed opportunity row: {line[:200]!r}")
+        return f"{part} goal={note}"
+    if row["state"] == "GOAL_PROPOSED":
+        proposal = NOTE_NUMBER.search(note)
+        if proposal is None:
+            raise Refused(f"error: intake_state.py printed a malformed opportunity row: {line[:200]!r}")
+        return f"{part} proposal=#{proposal.group(1)}"
+    return part
 
 
 # -- each goal's measure reading and the direction proposals (spec 110) ----------------------
@@ -8073,6 +8108,8 @@ def item_row(row: Row, number: int | str) -> bool:
         return any(part.startswith(f"#{number} ") for part in row.detail.split("; "))
     if row.state == PLAN_FILED:  # #1724: names an accepted plan, read for the items it waits on
         return any(part.startswith(f"#{number}(") for part in row.detail.split("; "))
+    if row.state == OPPORTUNITY_STATE:  # #2009: names an accepted opportunity, read for its goal
+        return any(part.startswith(f"#{number} ") for part in row.detail.split("; "))
     return names_item(row, number) and (row.state in GATE_WAITS or bool(row.json()["agent"]))
 
 
