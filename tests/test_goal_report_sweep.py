@@ -71,16 +71,18 @@ def test_2021_only_a_whole_goals_read_with_stale_passes_stale_report(ws: ModuleT
         ws.intake_run("o/r", Path("."), True, None, BOT, None, recorder(asked), **kwargs)
         return asked[0]
 
-    assert "--stale-report" in flags(stale=True)
+    kept = Path("/state/shipmill/goal-report.json")
+    swept = flags(stale=kept)
+    assert swept[swept.index("--stale-report") + 1] == str(kept)
     assert "--stale-report" not in flags()  # shipmill status's full report: a failed gather exits 2
-    assert "--stale-report" not in flags(stale=True, goals=ws.NO_GOALS)
-    assert "--stale-report" not in flags(stale=True, goals=ws.GOAL_PROPOSALS)
-    assert "--stale-report" not in flags(stale=True, projects_only=True)
+    assert "--stale-report" not in flags(stale=kept, goals=ws.NO_GOALS)
+    assert "--stale-report" not in flags(stale=kept, goals=ws.GOAL_PROPOSALS)
+    assert "--stale-report" not in flags(stale=kept, projects_only=True)
 
 
 def test_2021_the_sweep_passes_on_intakes_stale_line(ws: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
     asked: list[list[str]] = []
-    ws.intake_run("o/r", Path("."), True, None, BOT, None, recorder(asked, f"noise\n{STALE}\n"), stale=True)
+    ws.intake_run("o/r", Path("."), True, None, BOT, None, recorder(asked, f"noise\n{STALE}\n"), stale=Path("k"))
     assert capsys.readouterr().err == f"{STALE}\n"
 
 
@@ -89,7 +91,6 @@ def test_2021_the_sweep_passes_on_intakes_stale_line(ws: ModuleType, capsys: pyt
 
 @pytest.fixture
 def checkout(tmp_path: Path) -> Path:
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     return tmp_path
 
 
@@ -113,12 +114,12 @@ def test_2021_a_failed_gather_reads_the_kept_report_and_says_it_is_stale(
 ) -> None:
     scripts = tmp_path_factory.mktemp("scripts")
     good = stub(scripts / "good.py", gathered(goal_entry("G-1", "met"), goal_entry("G-2", stalled=True)))
-    found = ist.retro_report("o/r", BOT, checkout, good, stale=True)()
+    found = ist.retro_report("o/r", BOT, checkout, good, stale=store(checkout))()
     kept = json.loads(store(checkout).read_text(encoding="utf-8"))
     assert set(kept) == {"repo", "at", "report"} and kept["repo"] == "o/r"
 
     failed = stub(scripts / "failed.py", None)
-    assert ist.retro_report("o/r", BOT, checkout, failed, stale=True)() == found
+    assert ist.retro_report("o/r", BOT, checkout, failed, stale=store(checkout))() == found
     err = capsys.readouterr().err
     assert err.startswith(
         "goal report stale: retro.py gather --goals failed with exit 2 (error: metrics.py: gh: HTTP 502)"
@@ -132,7 +133,9 @@ def test_2021_without_stale_report_a_failed_gather_still_exits_2_and_keeps_nothi
     scripts = tmp_path_factory.mktemp("scripts")
     ist.retro_report("o/r", BOT, checkout, stub(scripts / "good.py", gathered(goal_entry("G-1"))))()
     assert not store(checkout).exists()
-    ist.retro_report("o/r", BOT, checkout, stub(scripts / "good.py", gathered(goal_entry("G-1"))), stale=True)()
+    ist.retro_report(
+        "o/r", BOT, checkout, stub(scripts / "good.py", gathered(goal_entry("G-1"))), stale=store(checkout)
+    )()
     with pytest.raises(SystemExit) as caught:  # S-028-19, S-110-2 hold outside the sweep
         ist.retro_report("o/r", BOT, checkout, stub(scripts / "failed.py", None))()
     assert caught.value.code == 2
@@ -157,13 +160,13 @@ def test_2021_a_kept_report_that_cant_serve_exits_2(
         store(checkout).write_text(json.dumps(record), encoding="utf-8")
     failed = stub(tmp_path_factory.mktemp("scripts") / "failed.py", None)
     with pytest.raises(SystemExit) as caught:
-        ist.retro_report("o/r", BOT, checkout, failed, stale=True)()
+        ist.retro_report("o/r", BOT, checkout, failed, stale=store(checkout))()
     assert caught.value.code == 2
 
 
 @pytest.mark.parametrize("extra", [["--projects"], ["--plans", "--no-goal-triggers"]])
 def test_2021_stale_report_goes_with_plans_and_the_goal_triggers(extra: list[str]) -> None:
-    cmd = [sys.executable, str(INTAKE_STATE), "o/r", *extra, "--stale-report"]
+    cmd = [sys.executable, str(INTAKE_STATE), "o/r", *extra, "--stale-report", "kept.json"]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     assert proc.returncode == 2 and "--stale-report goes with --plans" in proc.stderr
 

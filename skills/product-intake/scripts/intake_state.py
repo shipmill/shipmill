@@ -175,9 +175,10 @@ Spec 027's report is `retro.py gather <repo> --goals --checkout <the current dir
 reaches the stalled and no-work triggers; a gather that fails (a checkout without
 origin/HEAD among its causes), a report without the direction, a goal it leaves out, or one
 it lists malformed exits 2, never read as not stalled (#1764).
-With --stale-report (the gate's sweep, #2021, D-125), each report that reads well is kept in
-<git rev-parse --git-common-dir>/shipmill/goal-report.json, beside the gate's sweep.json, and a
-gather that fails reads the kept report instead, printing one stderr line `goal report stale:
+With --stale-report FILE (the gate's sweep, #2021, D-125, which passes
+<git rev-parse --git-common-dir>/shipmill/goal-report.json, beside its sweep.json), each report
+that reads well is kept in FILE, and a gather that fails reads the kept report instead,
+printing one stderr line `goal report stale:
 retro.py gather --goals failed with exit N (<its last line>); read the report kept at <time>`;
 a kept report that is missing, another repo's, malformed, or older than 7 days exits 2 as above.
 With --plans and --goals together (spec 110), that report is read on every run whose direction
@@ -294,7 +295,6 @@ import concurrent.futures
 import datetime as dt
 import importlib.util
 import json
-import os
 import re
 import subprocess
 import sys
@@ -1418,32 +1418,31 @@ def a_count(value: object) -> bool:
 
 
 def retro_report(
-    repo: str, bot_login: str | None, checkout: Path, script: Path = RETRO, stale: bool = False
+    repo: str, bot_login: str | None, checkout: Path, script: Path = RETRO, stale: Path | None = None
 ) -> ReportReader:
     """The default report reader: `retro.py gather <repo> --goals --checkout <checkout> --json`,
     spec 027's report, with the --bot-login as --bot so the App's verdicts count (D-29); a gather
     that fails (a checkout without origin/HEAD, a gh failure) exits 2 naming it. With stale
-    (--stale-report, the gate's sweep, #2021), a good report is kept in the checkout's state
-    folder and a failed gather reads the kept one, stale, naming its age on stderr; one that
-    is missing, another repo's, unreadable, or older than STALE_REPORT_MAX exits 2 as before"""
+    (--stale-report FILE, the gate's sweep, #2021), a good report is kept in that file and a
+    failed gather reads the kept one, stale, naming its time on stderr; one that is missing,
+    another repo's, unreadable, or older than STALE_REPORT_MAX exits 2 as before"""
 
     def read() -> dict[str, GoalReport]:
         cmd = [sys.executable, str(script), "gather", repo, "--goals", "--checkout", str(checkout), "--json"]
         cmd += ["--bot", bot_login] if bot_login else []
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        store = report_store(checkout) if stale else None
         if proc.returncode == 0:
             found = parse_goal_report(proc.stdout)
-            if store is not None:
-                keep_report(store, repo, dt.datetime.now(UTC), proc.stdout)
+            if stale is not None:
+                keep_report(stale, repo, dt.datetime.now(UTC), proc.stdout)
             return found
         error = f"retro.py gather --goals failed with exit {proc.returncode}: {proc.stderr.strip()}"
-        kept = None if store is None else kept_report(store, repo, dt.datetime.now(UTC))
+        kept = None if stale is None else kept_report(stale, repo, dt.datetime.now(UTC))
         if kept is None:
             fail(f"{error}; --plans reads spec 027's report from it")
         at, text = kept
-        first = (proc.stderr.strip().splitlines() or [""])[-1][:300]
-        sys.stderr.write(f"{STALE_PREFIX} retro.py gather --goals failed with exit {proc.returncode} ({first}); ")
+        last = (proc.stderr.strip().splitlines() or [""])[-1][:300]
+        sys.stderr.write(f"{STALE_PREFIX} retro.py gather --goals failed with exit {proc.returncode} ({last}); ")
         sys.stderr.write(f"read the report kept at {at.strftime('%Y-%m-%dT%H:%M:%SZ')}\n")
         return parse_goal_report(text)
 
@@ -1452,19 +1451,6 @@ def retro_report(
 
 STALE_PREFIX = "goal report stale:"  # #2021: the stderr line a sweep's stale report prints, the gate forwards it
 STALE_REPORT_MAX = dt.timedelta(days=7)  # a kept report older than the retro's week is never read
-REPORT_STORE = "goal-report.json"  # in <git-common-dir>/shipmill/, the gate's state folder
-
-
-def report_store(checkout: Path) -> Path | None:
-    """<git rev-parse --git-common-dir of checkout>/shipmill/goal-report.json, beside the gate's
-    sweep.json; None outside git, where nothing is kept"""
-    cmd = ["git", "-C", str(checkout), "rev-parse", "--path-format=absolute", "--git-common-dir"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env={**os.environ, "LC_ALL": "C"})
-    if proc.returncode != 0 and "not a git repository" in proc.stderr:
-        return None
-    if proc.returncode != 0:
-        fail(f"git rev-parse in {checkout}: {proc.stderr.strip()}")
-    return Path(proc.stdout.strip()) / "shipmill" / REPORT_STORE
 
 
 def keep_report(store: Path, repo: str, at: dt.datetime, text: str) -> None:
@@ -1484,12 +1470,15 @@ def kept_report(store: Path, repo: str, now: dt.datetime) -> tuple[dt.datetime, 
         return None
     try:
         data = json.loads(store.read_text(encoding="utf-8"))
-        at = dt.datetime.fromisoformat(data["at"]) if isinstance(data, dict) else None
-    except OSError, json.JSONDecodeError, KeyError, TypeError, ValueError:
+    except ValueError:  # not JSON
         return None
-    if at is None or at.tzinfo is None or data.get("repo") != repo.lower() or not isinstance(data.get("report"), dict):
+    if not isinstance(data, dict) or data.get("repo") != repo.lower() or not isinstance(data.get("report"), dict):
         return None
-    if now - at > STALE_REPORT_MAX:
+    try:
+        at = dt.datetime.fromisoformat(str(data.get("at")))
+    except ValueError:
+        return None
+    if at.tzinfo is None or now - at > STALE_REPORT_MAX:
         return None
     return at, json.dumps(data["report"])
 
@@ -4190,9 +4179,10 @@ def main() -> int:
     )
     parser.add_argument(
         "--stale-report",
-        action="store_true",
-        help="with --plans: keep each good goal report in the checkout's state folder and read the kept one, "
-        "stale, when a gather fails (the gate's sweep, #2021)",
+        type=Path,
+        metavar="FILE",
+        help="with --plans: keep each good goal report in FILE and read the kept one, stale, when a gather "
+        "fails (the gate's sweep passes <git-common-dir>/shipmill/goal-report.json, #2021)",
     )
     parser.add_argument(
         "--bot-login", help="the login shipmill's sessions write as (<slug>[bot]); its triage comments count (D-16)"
@@ -4219,7 +4209,7 @@ def main() -> int:
         parser.error("--wip goes with --plans")
     if not args.plans and args.no_goal_triggers:
         parser.error("--no-goal-triggers goes with --plans")
-    if args.stale_report and (not args.plans or args.no_goal_triggers):
+    if args.stale_report is not None and (not args.plans or args.no_goal_triggers):
         parser.error("--stale-report goes with --plans, without --no-goal-triggers")
     if not (args.plans or args.projects or args.goals) and args.role:
         parser.error("--role goes with --plans, --projects, or --goals")

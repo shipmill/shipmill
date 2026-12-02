@@ -4366,6 +4366,7 @@ def plan_wip(table: dict[str, str] | None, policy: Path) -> int | None:
     return int(value)
 
 
+GOAL_REPORT_KEPT = "goal-report.json"  # #2021: the sweep's last good goal report, beside sweep.json
 STALE_REPORT = "goal report stale:"  # #2021: intake_state.py's line for a sweep's kept report
 ALL_GOALS = "all"  # --plans --goals --projects: the goals whole, their triggers and report among them
 GOAL_PROPOSALS = "proposals"  # --no-goal-triggers too: the goal proposals' states alone (#1866)
@@ -4402,7 +4403,7 @@ def intake_run(
     roles: Sequence[str] = (),
     projects_only: bool = False,
     goals: str = ALL_GOALS,
-    stale: bool = False,
+    stale: Path | None = None,
 ) -> str:
     """intake_state.py --json's lines, run once per repo in the checkout, where it reads the
     config (spec 074). With plans (a checkout with docs/product.md, spec 028) it runs with
@@ -4413,8 +4414,8 @@ def intake_run(
     projects_only beside plans, --projects alone, still with --tool and the roles: an --item
     read of an item no plan or goal row can name (#1831). With goals GOAL_PROPOSALS, also
     --no-goal-triggers, and with NO_GOALS, --plans --projects --no-goal-triggers (intake_goals,
-    #1866). With stale beside ALL_GOALS (the sweep's read, #2021), also --stale-report: a
-    gather that fails reads the goal report the last good sweep kept, and intake_state.py's
+    #1866). With stale beside ALL_GOALS (the sweep's read, #2021), also --stale-report stale:
+    a gather that fails reads the goal report the last good sweep kept in that file, and intake_state.py's
     `goal report stale:` stderr line is passed on to this watch's stderr. A failure
     (exit 2) stops the watch, save the pinned shipmill's "no version" error, which it has
     retried already: that raises PypiWait (#597)"""
@@ -4426,7 +4427,8 @@ def intake_run(
         NO_GOALS: ["--plans", "--projects", "--no-goal-triggers"],
     }[goals]
     flags = (["--projects"] if projects_only else read) if plans else []
-    flags += ["--stale-report"] if plans and stale and not projects_only and goals == ALL_GOALS else []
+    kept = plans and stale is not None and not projects_only and goals == ALL_GOALS
+    flags += ["--stale-report", str(stale)] if kept else []
     cmd = [sys.executable, str(INTAKE_STATE), repo, *flags, "--json"]
     if plans:
         cmd += ["--tool", tool] if tool is not None else []
@@ -8031,7 +8033,8 @@ def report_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime, host
         wip = plan_wip(table, POLICY) if planned else None
         roles = args.role if planned else ()
         # #2021: the sweep reads the goal report the last good sweep kept when its gather fails
-        stale = bool(args.sweep)
+        state = gate_state(repo_dir) if args.sweep else None
+        stale = None if state is None else state / GOAL_REPORT_KEPT
         lines = intake_run(args.repo, repo_dir, planned, args.tool, args.bot_login, wip, roles=roles, stale=stale)
         plans = plans_rows(lines, args.repo, args.bot_login, args.trusted_only) if planned else plans
         waiting = plans_waiting(lines, args.repo, args.bot_login, args.trusted_only) if planned else []
