@@ -331,7 +331,8 @@ _TOOL = re.compile(r"[A-Za-z]\w*(?:\([^)]*\))?")  # one entry of an allowlist: a
 @dataclass(frozen=True, slots=True)
 class Where:
     """The host paths a sandboxed launch is built from, each absolute: the gate's checkout, its
-    git common dir as git names it, the main working tree, and the gate's state dir"""
+    git common dir as git names it, the main working tree, and the gate's state dir; and the
+    host's GitHub ledger the session's gh helper writes (spec 114), None to leave it out"""
 
     home: Path
     checkout: Path
@@ -339,10 +340,13 @@ class Where:
     main: Path
     state: Path
     repo: str
+    ledger: Path | None = None
 
     def __post_init__(self) -> None:
-        for name in ("home", "checkout", "common", "main", "state"):
+        for name in ("home", "checkout", "common", "main", "state", "ledger"):
             path = getattr(self, name)
+            if path is None:
+                continue
             if not path.is_absolute():
                 raise ReleaseError(f"the sandbox's {name} must be an absolute path, got {str(path)!r}")
         owner, slash, name = self.repo.partition("/")
@@ -396,9 +400,12 @@ def denied_reads(where: Where, declared: SandboxConfig, app_key: Path | None) ->
 
 def write_scope(where: Where, declared: SandboxConfig) -> tuple[Path, ...]:
     """S-087-5: the checkout, the main working tree's .claude/worktrees, the git common dir,
-    the session's uv cache, and each declared write entry"""
+    the session's uv cache, the host's GitHub ledger its gh helper writes (S-114-3), and each
+    declared write entry"""
     worktrees = where.main / ".claude" / "worktrees"
-    return (where.checkout, worktrees, where.common, where.uv_cache, *(expand(p, where.home) for p in declared.write))
+    ledger = () if where.ledger is None else (where.ledger,)
+    declared_write = (expand(p, where.home) for p in declared.write)
+    return (where.checkout, worktrees, where.common, where.uv_cache, *ledger, *declared_write)
 
 
 def denied_writes(where: Where, state_files: Sequence[str]) -> tuple[Path, ...]:
@@ -459,6 +466,8 @@ def launch(where: Where, declared: SandboxConfig, app_key: Path | None, state_fi
         shutil.rmtree(gh)
     gh.mkdir(parents=True)
     where.uv_cache.mkdir(parents=True, exist_ok=True)
+    if where.ledger is not None:
+        where.ledger.mkdir(parents=True, exist_ok=True)
     sandbox = {
         "enabled": True,
         "allowUnsandboxedCommands": False,

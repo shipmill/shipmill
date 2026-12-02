@@ -93,19 +93,23 @@ WITHOUT_APP = ReadsAs(Reader.HOST, NO_APP)
 
 
 Settle = Callable[[], tuple[ReadsAs, str | None]]  # whose the reads are, and the token as the App
+Shim = Callable[[ReadsAs], Path | None]  # spec 114: the folder of the `gh` shim for whose the reads are
 
 
 class TickReads:
     """One tick's reads (S-093-1 to S-093-3): settled at the first call of env, once a tick,
     and the environment each read command runs with: as the App, the gate's own environment
-    with GH_TOKEN the tick's read token; as the host, None, the gate's own as it is. The token
-    lives here alone: no repr, record, or message shows it, and os.environ is never changed"""
+    with GH_TOKEN the tick's read token; as the host, None, the gate's own as it is. With shim
+    given, its folder goes first on PATH, so every gh a read runs is spec 114's budget's
+    (S-114-3), as the host too. The token lives here alone: no repr, record, or message shows
+    it, and os.environ is never changed"""
 
-    __slots__ = ("_environ", "_reads_as", "_settle", "_token")
+    __slots__ = ("_environ", "_reads_as", "_settle", "_shim", "_token")
 
-    def __init__(self, settle: Settle, environ: Mapping[str, str] = os.environ) -> None:
+    def __init__(self, settle: Settle, environ: Mapping[str, str] = os.environ, shim: Shim | None = None) -> None:
         self._settle = settle
         self._environ = environ
+        self._shim = shim
         self._reads_as: ReadsAs | None = None
         self._token: str | None = None
 
@@ -120,9 +124,13 @@ class TickReads:
     def env(self) -> dict[str, str] | None:
         if self._reads_as is None:
             self._reads_as, self._token = self._settle()
-        if self._token is None:
+        folder = None if self._shim is None else self._shim(self._reads_as)
+        if self._token is None and folder is None:
             return None
-        return {**self._environ, "GH_TOKEN": self._token}
+        env = dict(self._environ) if self._token is None else {**self._environ, "GH_TOKEN": self._token}
+        if folder is not None:
+            env["PATH"] = os.pathsep.join(p for p in (str(folder), env.get("PATH", "")) if p)
+        return env
 
 
 def settle(

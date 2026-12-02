@@ -421,6 +421,18 @@ from shipmill.gate import (
 )
 from shipmill.github import UPGRADE_LABEL, GhCli, GitHub, PullChange, find_gh
 from shipmill.github_auth import github_auth
+from shipmill.github_budget import (
+    HOST,
+    Bucket,
+    Clock,
+    Ledger,
+    Priority,
+    admit,
+    ledger_dir,
+    priority_of,
+    write_shim,
+)
+from shipmill.github_budget import SHIMS as BUDGET_SHIMS
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.handoff_close import hold_close, issue_close
 from shipmill.hooks import HookTest, run_hook, self_test
@@ -494,7 +506,7 @@ from shipmill.roles import LoginReader
 from shipmill.ruleset import ruleset as branch_ruleset
 from shipmill.stamp import notes, sync
 from shipmill.tick_read import Reader as ReadIdentity
-from shipmill.tick_read import TickReads, no_state, reads_line
+from shipmill.tick_read import ReadsAs, TickReads, no_state, reads_line
 from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
@@ -2106,6 +2118,25 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         return GhCli(root, env=as_app(os.environ, token))
 
     now = dt.datetime.now(dt.UTC)
+    # spec 114: the real gh, past any budget shim on PATH, so a shim never runs itself
+    real_gh = shutil.which(
+        "gh", path=os.pathsep.join(p for p in path.split(os.pathsep) if BUDGET_SHIMS not in Path(p).parts)
+    )
+
+    def tick_bucket(found: ReadsAs) -> Bucket:
+        """Spec 114: the App's bucket on the repo's owner when the tick reads as the App, else the host's"""
+        app_id = AgentsConfig.load(root, args.slug).app_id if found.identity is ReadIdentity.APP else None
+        return Bucket.of_gate(app_id, args.slug)
+
+    def tick_shim(found: ReadsAs) -> Path | None:
+        """Spec 114 (S-114-3): the tick's `gh` shim, in the checkout's state folder, its reads at
+        the tick's priority on their bucket; none without gh, or on a dry run, which writes nothing"""
+        if real_gh is None or args.dry_run:
+            return None
+        bucket = tick_bucket(found)
+        folder = state_dir(git) / BUDGET_SHIMS / bucket.name
+        return write_shim(folder, Path(sys.executable), Path(real_gh), bucket, Priority.TICK)
+
     # spec 093: the tick's own reads go as the App with a read-only token, settled at its first read
     reads = TickReads(
         tick_settle(
@@ -2118,8 +2149,21 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
             Openssl(),
             UrllibApi(),
             write=not args.dry_run,
-        )
+        ),
+        shim=tick_shim,
     )
+
+    def bucket_env(bucket: Bucket) -> Mapping[str, str] | None:
+        """Spec 114 (S-114-8): the environment that reads bucket with its own token: the host's
+        login as it is, an App's bucket with the tick's read token when the reads go as that App"""
+        if bucket == HOST:
+            return as_host(os.environ)
+        env = reads.env()
+        found = reads.reads_as
+        if env is None or found is None or found.identity is not ReadIdentity.APP or tick_bucket(found) != bucket:
+            return None
+        return env
+
     decision, launched, waiting, pruned = gate(
         git,
         args.slug,
@@ -2167,11 +2211,13 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         permissions=Seams(api_reads(args.slug, Openssl(), UrllibApi()), upgrades_as_app),
         pauses=pauses_dir(os.environ, Path.home()),  # spec 089: shared by every gate on the host
         usage=usage_probe(os.environ, shutil.which("claude", path=os.environ.get("PATH", ""))),
-        sandbox=sandbox_for(git, args.slug, Path.home()) if args.sandbox else None,  # spec 087
+        sandbox=sandbox_for(git, args.slug, Path.home(), ledger=ledger_dir(os.environ, Path.home()))
+        if args.sandbox
+        else None,  # spec 087, with spec 114's ledger writable
         # spec 095: a GitHub limit or a full disk pauses every gate on the host
         host_seams=HostSeams(
             host_dir(os.environ, Path.home()),
-            rate_probe(os.environ, shutil.which("gh", path=os.environ.get("PATH", ""))),
+            rate_probe(bucket_env, real_gh, None if args.dry_run else Ledger(ledger_dir(os.environ, Path.home()))),
         ),
         reads=reads,
         precheck=gate_precheck(git, args.slug, state_dir(git), args.every, reads),  # spec 103
@@ -2632,7 +2678,8 @@ def _gh(
             hold_decided(deciding, _gh_default(environ, origin), binary, env, readers.current)
         sent = _Sent(gh_args, read, readers.stdin, top if readable else None, _gh_default(environ, origin))
         fed = _leak_check(sent, _Reach(binary, env, readers.current), readers.private_home)
-        return _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed)
+        budget = _gh_budget(environ, home, HOST)  # spec 114: the host login's bucket
+        return _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget)
     if not readable:
         raise ReleaseError(
             f"git can't read the checkout at {top}, which sets [agents] app_id, so the App's token can't be had; "
@@ -2731,7 +2778,10 @@ def _gh(
     sent = _Sent(gh_args, read, readers.stdin, top, _gh_default(environ, _known_origin(top)))
     fed = _leak_check(sent, _Reach(binary, as_app(environ, token), readers.current), readers.private_home)
     # S-051-12: every other command as the App
-    code = _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed)
+    # spec 114: the App's bucket on the repo's owner; a decider's own token spends none of shipmill's
+    as_the_app = env.get("GH_TOKEN") == token
+    budget = _gh_budget(environ, home, Bucket.app(app_id, repo.partition("/")[0]))
+    code = _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget if as_the_app else None)
     if held is not None and code == 0:  # S-056-8: as the App, whoever the merge went out as
         _unqueue(held, binary, as_app(environ, token), readers.current)
     return code
@@ -3166,7 +3216,8 @@ def _gh_product(
     if deciding is not None:  # S-030-25, D-104
         hold_decided(deciding, target, binary, env, current)
     fed = _leak_check(_Sent(gh_args, read, stdin, top, target), _Reach(binary, env, current), private_home)
-    return _run_checked(runner, feed, [str(binary), *gh_args], env, fed)
+    budget = _gh_budget(environ, home, Bucket.app(app_id, target.partition("/")[0]))  # spec 114
+    return _run_checked(runner, feed, [str(binary), *gh_args], env, fed, budget)
 
 
 def _component_checkout(root: Path) -> tuple[Path, str] | None:
@@ -3371,8 +3422,35 @@ def _feed_through(runner: GhRunner) -> GhFeed:
     return feed
 
 
-def _run_checked(runner: GhRunner, feed: GhFeed, argv: list[str], env: Mapping[str, str], stdin: bytes | None) -> int:
-    """gh run with argv as given: fed the stdin the leak check read, else on the terminal's"""
+@dataclass(frozen=True, slots=True)
+class _GhBudget:
+    """Spec 114: the host's ledger and the bucket a `shipmill gh` call spends"""
+
+    ledger: Ledger
+    bucket: Bucket
+
+
+def _gh_budget(environ: Mapping[str, str], home: Path, bucket: Bucket) -> _GhBudget:
+    return _GhBudget(Ledger(ledger_dir(environ, home)), bucket)
+
+
+def _run_checked(
+    runner: GhRunner,
+    feed: GhFeed,
+    argv: list[str],
+    env: Mapping[str, str],
+    stdin: bytes | None,
+    budget: _GhBudget | None = None,
+) -> int:
+    """gh run with argv as given: fed the stdin the leak check read, else on the terminal's;
+    admitted first on budget's bucket when given, a read at the session's priority (S-114-3).
+    It admits by the ledger as it stands, reads no rate, and takes no write turn: in a session
+    its gh is the session's gh helper, which does both, and the gates' ticks keep the ledger read"""
+    if budget is not None:
+        priority = priority_of(argv[1:], Priority.SESSION, env)
+        refused = admit(budget.ledger, budget.bucket, priority, argv[1:], lambda: None, Clock())
+        if refused is not None:
+            return refused
     return runner(argv, env) if stdin is None else feed(argv, env, stdin)
 
 

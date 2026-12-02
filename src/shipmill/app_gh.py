@@ -611,6 +611,13 @@ def is_read(args: Sequence[str]) -> bool:
     return subs is None or (len(head) > 1 and head[1] in subs)
 
 
+def api_endpoint(args: Sequence[str]) -> str:
+    """The endpoint `gh api`'s args (those after `api`) name, its host and slashes stripped and
+    in lower case, as `_api_read` reads it; empty when none is given"""
+    positional, _ = _scan(args, _API_LONG, _API_SHORT)
+    return _API_HOST.sub("", positional[0]).strip("/").lower() if positional else ""
+
+
 def _api_read(args: Sequence[str]) -> bool:
     """`gh api`: GET or HEAD, given with -X/--method or implied (no field and no --input, which
     make gh POST); graphql only with every query given inline and none holding a mutation, since

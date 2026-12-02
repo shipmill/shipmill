@@ -25,6 +25,7 @@ from shipmill.gate import (
     session_end,
     state_dir,
 )
+from shipmill.github_budget import HOST, Bucket
 from shipmill.gitrepo import Git
 from shipmill.host_pause import (
     DISK_FLOOR,
@@ -189,7 +190,8 @@ class HostGate:
         self.free = DISK_FLOOR * 10
         self.probed = 0
 
-    def probe(self) -> Rate | None:
+    def probe(self, bucket: Bucket) -> Rate | None:
+        assert bucket == HOST  # a gate with no App spends the host login's budget (S-114-1)
         self.probed += 1
         return self.rate
 
@@ -237,13 +239,14 @@ def test_s095_3_a_github_limit_end_writes_the_hosts_pause_with_the_spent_resets_
     gate.tick(NOW)
     gate.ended(INIT, GH_LIMIT, OK)
     gate.tick(NOW + dt.timedelta(minutes=10))
-    data = json.loads((folder / "github_limit.json").read_text())
+    data = json.loads((folder / "github_limit" / "host.json").read_text())
     resets = dt.datetime.fromtimestamp(RESET, tz=dt.UTC)
     assert data == {
         "cause": "github_limit",
         "session": LAUNCHED,
         "at": (NOW + dt.timedelta(minutes=1)).isoformat(),
         "resets_at": resets.isoformat(),
+        "bucket": "host",
     }
 
 
@@ -286,14 +289,15 @@ def test_s095_3_a_host_pause_file_shipmill_doesnt_write_is_refused(folder: Path)
 def test_s095_4_while_the_hosts_pause_holds_any_gate_starts_nothing_and_reads_paused(
     checkout: Git, folder: Path
 ) -> None:
-    save_host_pause(folder, HostPause(End.GITHUB_LIMIT, "another-gates-session", NOW, NOW + dt.timedelta(hours=1)))
+    pause = HostPause(End.GITHUB_LIMIT, "another-gates-session", NOW, NOW + dt.timedelta(hours=1), bucket=HOST)
+    save_host_pause(folder, pause)
     gate = HostGate(checkout, folder)  # a gate that never launched: no dead session of its own
     for minutes in (0, 10, 20):
         decision = gate.tick(NOW + dt.timedelta(minutes=minutes))
         assert decision.action is Action.PAUSED and not gate.claude.started
         assert decision.reason == (
-            "github_limit: GitHub's rate limit stopped session another-gates-session; "
-            "no session starts until gh api rate_limit shows room"
+            "github_limit: GitHub's rate limit stopped session another-gates-session on host; "
+            "no session starts and no GitHub read is made until gh api rate_limit shows room"
         )
 
 
@@ -303,7 +307,7 @@ def test_s095_4_a_host_pause_counts_no_attempt_against_the_item_that_hit_it(chec
     for round in range(DEAD_STREAK + 1):
         gate.ended(INIT, GH_LIMIT, OK)
         at = NOW + dt.timedelta(days=round + 1)
-        save_host_pause(folder, HostPause(End.GITHUB_LIMIT, LAUNCHED, at, None, at))  # as a lift leaves it
+        save_host_pause(folder, HostPause(End.GITHUB_LIMIT, LAUNCHED, at, None, at, bucket=HOST))  # as a lift leaves it
         decision = gate.tick(at)
         assert decision.action is Action.SESSION_DEAD and decision.work == (INCIDENT,)
         found = load_launch(state_dir(checkout) / RECORD)
@@ -321,7 +325,7 @@ def test_s095_5_the_first_tick_whose_probe_shows_room_lifts_it(checkout: Git, fo
     assert gate.tick(NOW + dt.timedelta(minutes=20)).action is Action.PAUSED  # past no clock: the probe reads none
     gate.rate = Rate(True, None)
     assert gate.tick(NOW + dt.timedelta(minutes=30)).action is not Action.PAUSED
-    found = load_host_pause(folder, End.GITHUB_LIMIT)
+    found = load_host_pause(folder, End.GITHUB_LIMIT, HOST)
     assert found is not None and found.lifted == NOW + dt.timedelta(minutes=30)
 
 
@@ -331,7 +335,7 @@ def test_s095_5_an_unread_probe_lifts_it_at_its_reset_or_an_hour_after_the_end(
 ) -> None:
     at = NOW + dt.timedelta(minutes=5)
     lifts = at + dt.timedelta(minutes=30) if resets else at + GITHUB_WINDOW
-    save_host_pause(folder, HostPause(End.GITHUB_LIMIT, "s0", at, lifts if resets else None))
+    save_host_pause(folder, HostPause(End.GITHUB_LIMIT, "s0", at, lifts if resets else None, bucket=HOST))
     gate = HostGate(checkout, folder)
     gate.rate = None
     before = gate.tick(lifts - dt.timedelta(minutes=1))
@@ -476,13 +480,13 @@ def test_s095_7_a_failed_send_is_tried_again_next_tick_and_notify_off_sends_none
 
 def test_s095_8_the_watch_prints_gate_paused_for_a_host_pause(ws: ModuleType, folder: Path) -> None:
     resets = NOW + dt.timedelta(minutes=40)
-    save_host_pause(folder, HostPause(End.GITHUB_LIMIT, "s1", NOW, resets))
+    save_host_pause(folder, HostPause(End.GITHUB_LIMIT, "s1", NOW, resets, bucket=HOST))
     save_host_pause(folder, HostPause(End.DISK, "s2", NOW))
     rows = ws.host_paused_rows(folder)
     assert [(r.state, r.subject) for r in rows] == [("GATE_PAUSED", "github_limit"), ("GATE_PAUSED", "disk")]
     assert rows[0].detail == (
         f"until gh api rate_limit shows room, {resets:%Y-%m-%d %H:%M} UTC by the clock: "
-        "GitHub's rate limit stopped session s1"
+        "GitHub's rate limit stopped session s1 on host"
     )
     assert rows[1].detail == "until 2.0 GiB free: no space left on device stopped session s2" and rows[1].fix
     save_host_pause(folder, HostPause(End.DISK, "s2", NOW, None, NOW))  # lifted: no row
