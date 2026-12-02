@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.211.0] - 2026-12-02
+
+### Changed
+
+- Gate: tier 4 and tier 6 reads no longer build the goal report (`retro.py gather --goals`), which they ran only to learn which plan issues are untrusted; the sweep alone builds it, and a sweep whose gather fails reads the last good report kept in the state folder, saying `goal report stale:` in the gate's log, instead of failing the tick (D-125, #2021)
+
 ## [0.210.1] - 2026-12-02
 
 ### Fixed
@@ -3593,7 +3599,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.210.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.211.0...HEAD
+[0.211.0]: https://github.com/shipmill/shipmill/compare/v0.210.1...v0.211.0
 [0.210.1]: https://github.com/shipmill/shipmill/compare/v0.210.0...v0.210.1
 [0.210.0]: https://github.com/shipmill/shipmill/compare/v0.209.0...v0.210.0
 [0.209.0]: https://github.com/shipmill/shipmill/compare/v0.208.0...v0.209.0
