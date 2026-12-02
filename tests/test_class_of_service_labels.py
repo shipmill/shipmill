@@ -84,12 +84,10 @@ def test_s070_15_the_opportunity_comment_names_the_classes_beside_planned() -> N
     blocks = re.findall(r"```markdown\n(.*?)```", section, re.S)
     assert len(blocks) == 2
     for block in blocks:  # the accept question, with and without a goal served
-        accept = block.index("`planned`")
+        accept = block.index("`shipmill opportunity accept")
         assert all(block.index(f"`{label}`") > accept for label in CLASSES), block
     served = flat(blocks[0])
-    assert "accept with `planned` and add `expedite`, or `fixed-date` with a due date on the milestone it is in" in (
-        served
-    )
+    assert "accept it, then add `expedite`, or `fixed-date` with a due date on the milestone it is in" in served
     prose = flat(section)
     assert "only a label a person adds counts, so never add `expedite` or `fixed-date` yourself" in prose
     assert "never copy one onto a build issue" in prose

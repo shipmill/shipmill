@@ -293,6 +293,28 @@ def test_s024_18_no_goal_is_never_proposed_for_acceptance_on_demand_alone() -> N
     assert "never accept on its demand alone" in report
 
 
+def test_the_accept_question_gives_the_opportunity_commands() -> None:
+    """#2008: the verdict names only an open goal of kind goal, and its accept is spec 108's
+    `shipmill opportunity accept`, never the `planned` label alone, which reads NEEDS_GOAL"""
+    lines = section(read(INTAKE / "references" / "opportunity.md"), "## Intake's triage line on the opportunity")
+    served, unserved = (flat(block) for block in fenced(lines)[:2])
+    assert "accept it with `shipmill opportunity accept {n} G-n --by <login>`" in served
+    assert "accept it for a new goal" in unserved and "`shipmill opportunity accept {n} new --by <login>`" in unserved
+    for block in (served, unserved):
+        assert '`shipmill opportunity decline {n} --by <login> --reason "<why>"`' in block, block
+        assert "with the `planned` label" not in block and "closing it as not planned" not in block, block
+    prose = flat(lines)
+    assert "`G-n` names only an open goal of kind goal" in prose
+    write = flat(read(INTAKE / "SKILL.md")).split("### 3. Write", 1)[1].split("### 4.", 1)[0]
+    assert "names only an open goal of kind goal" in write
+    call = flat(read(INTAKE / "SKILL.md")).split("### 4. The maintainer's call", 1)[1].split("### 5.", 1)[0]
+    assert "Accepting is the `planned` label" not in call
+    assert "`shipmill opportunity accept <n> G-<n>|new --by <login>`" in call
+    assert '`shipmill opportunity decline <n> --by <login> --reason "<why>"`' in call
+    handover = flat(section(read(TRIAGE / "references" / "comments.md"), "## Opportunity"))
+    assert "names only an open goal of kind goal" in handover
+
+
 def test_s024_18_intake_comments_keep_triage_state_reading_them_right() -> None:
     """triage_state.py reads "implement" as NEEDS_PR and a hold phrase before #N as BLOCKED"""
     lines = section(read(INTAKE / "references" / "opportunity.md"), "## Intake's triage line on the opportunity")
