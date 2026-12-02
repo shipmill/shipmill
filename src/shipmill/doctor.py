@@ -80,6 +80,7 @@ from shipmill.hooks import HookTest
 from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
 from shipmill.landing import ROW as LANDING
 from shipmill.landing import Branch, Landing, RulesReader, land_environment, landing_checks, opts_in_to_bot_land
+from shipmill.launchd import EVERY_FLAG
 from shipmill.leaks import PRIVATE_FILE, Private, Visibility, checkout_dotenvs, secrets
 from shipmill.plugin import PLUGIN, USER_UPDATE, Fetch, GateCli, PyPI, publish_fix
 from shipmill.plugin import pypi as ask_pypi
@@ -277,6 +278,7 @@ def doctor(
     sandboxed: bool = False,
     platform: str = sys.platform,
     confines: Callable[[], Unconfined | None] | None = None,
+    launchd_every: int | None = None,
 ) -> list[Check]:
     """github reads the open hold and the shipmill-upgrade issues; None (no gh) reports that
     it can't. plugins reads the shipmill plugin's installs on this host; None checks none.
@@ -310,7 +312,9 @@ def doctor(
     token row reads, never writes (#1725); None takes $XDG_STATE_HOME's, as the gate does.
     sandboxed says the gate runs with --sandbox (spec 087), for the sandbox row headless mode
     gets; platform is the host's, as the gate reads the config on it, and confines asks whether
-    it can confine (S-087-17), None asking it of this host"""
+    it can confine (S-087-17), None asking it of this host. launchd_every is the minutes the
+    repo's launchd job passes the gate as --every (None: no job), which a claim's lease must
+    outlast (S-102-15)"""
     checks: list[Check] = []
 
     def add(ok: bool, name: str, detail: str, warn: bool = False) -> None:
@@ -346,6 +350,8 @@ def doctor(
         checks.extend(deprecation_checks(policy, "credit") or [credit_check(policy.agents)])
         checks.append(author_check(policy.agents, Path.home() if home is None else home))
         checks.append(identity_check(policy.agents, repo, identity))
+        if launchd_every is not None and (lease := claim_check(policy.agents, launchd_every)) is not None:
+            checks.append(lease)
         if session_app is not None and policy.agents.app_id is not None and repo is not None:
             checks.extend(optional_permission_checks(session_app, policy.agents.app_id, repo))
         uses = None if credential is None else for_mode(credential(), policy.agents.mode)  # S-100-18
@@ -1262,6 +1268,39 @@ def deprecation_checks(policy: Policy, row: str) -> list[Check]:
     """S-047-11: a WARN for each entry of the deprecations catalogue the config relies on whose
     row is row, with the catalogue's text; never a FAIL, as the config still loads (D-63)"""
     return [Check("WARN", row, detail) for detail in deprecations.warnings(policy, row)]
+
+
+CLAIMS = "claims"
+
+
+def claim_check(agents: AgentsConfig, every: int) -> Check | None:
+    """S-102-15: a WARN when [agents] claim_minutes isn't more than the launchd job's --every,
+    since the gate renews its claims on its ticks and a lease no longer than their spacing can
+    lapse while the session still works; None (no row) when it is more (D-9)"""
+    if agents.claim_minutes > every:
+        return None
+    return Check(
+        "WARN",
+        CLAIMS,
+        f"[agents] claim_minutes = {agents.claim_minutes} isn't more than the launchd job's --every {every}, so a"
+        f" gate's claim can lapse between two ticks and another session take its issue; set claim_minutes in"
+        f" {CONFIG_FILE} above {every}",
+    )
+
+
+def job_every(job: Mapping[str, object]) -> int | None:
+    """The minutes a launchd job's gate runs its change check at most every: its --every, else
+    (a job written before spec 103) its StartInterval; None when it names neither"""
+    args = job.get("ProgramArguments")
+    if isinstance(args, list) and EVERY_FLAG in args[:-1]:
+        value = args[args.index(EVERY_FLAG) + 1]
+        if isinstance(value, str) and value.isascii() and value.isdecimal():
+            return int(value)
+        raise ReleaseError(f"the launchd job {job.get('Label')!r} passes {EVERY_FLAG} {value!r}, not whole minutes")
+    interval = job.get("StartInterval")
+    if isinstance(interval, int) and not isinstance(interval, bool):
+        return interval // 60
+    return None
 
 
 def credit_check(agents: AgentsConfig) -> Check:

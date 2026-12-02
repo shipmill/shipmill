@@ -102,6 +102,11 @@
                   in a component, with a read-only token over its product's other repos (D-84).
                   `issue|pr comment <n> --status` writes the item's one status comment, creating
                   it once and editing it after (spec 090)
+  claim           claim an issue or pull request for a session, as a ref on GitHub whose lease lapses by
+                  itself (spec 102): `claim <N>` takes, takes over, or renews it for [agents] claim_minutes
+                  (or --minutes) as --holder, else $SHIPMILL_CLAIM_HOLDER, else a new id, and exits 1
+                  naming the holder of another live claim; --release ends the holder's claim; --list
+                  prints the live and unreadable claims (--json for a list); writes as gh does
   app-create      create the gate's GitHub App in one click: owner and visibility planned from the
                   repos holding .github/shipmill.toml, the key saved with mode 0600
   app-install     guide installing the App on more repos: the App's Install App page and what to pick
@@ -168,6 +173,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -210,6 +216,7 @@ from shipmill import (
     status,
     status_summary,
 )
+from shipmill import claims as claims_mod
 from shipmill import history as history_mod
 from shipmill import queue as queue_mod
 from shipmill import verify as verifying
@@ -338,6 +345,17 @@ from shipmill.app_install import check as app_install_check
 from shipmill.app_login import AsApp, UrllibWeb, UserLogin, Web, Writer, decider_token, remove_login, store_login
 from shipmill.autonomy import Autonomy, AutonomyPolicy, EnvironmentName, Hold, Stage, StageKind
 from shipmill.bundle import skills_dir
+from shipmill.claims import (
+    CLAIM_MINUTES,
+    HOLDER_ENV,
+    MINUTES_MAX,
+    MINUTES_MIN,
+    Claim,
+    ClaimNumber,
+    ClaimsHub,
+    Holder,
+    Until,
+)
 from shipmill.classify import (
     DEFAULT_REF,
     Base,
@@ -388,6 +406,7 @@ from shipmill.doctor import (
     doctor,
     gitleaks_version,
     identity_on_host,
+    job_every,
     product_on_host,
     read_plugin_rows,
     repo_visibility,
@@ -1164,6 +1183,28 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     p = sub.add_parser(
+        "claim",
+        help=(
+            "claim an issue or pull request for a session, as a ref on GitHub that lapses by itself (spec 102); "
+            "exit 1 naming the holder when another holder's claim is live"
+        ),
+    )
+    p.add_argument("number", nargs="?", type=_claim_number, help="the issue or pull request number")
+    p.add_argument(
+        "--holder",
+        help=f"who claims: renews this holder's live claim (default: ${HOLDER_ENV}, else a new id, printed)",
+    )
+    p.add_argument(
+        "--minutes",
+        type=_claim_minutes,
+        help=f"the lease, {MINUTES_MIN}..{MINUTES_MAX} minutes (default: [agents] claim_minutes, {CLAIM_MINUTES})",
+    )
+    p.add_argument("--release", action="store_true", help="release the holder's claim; needs a holder")
+    p.add_argument("--list", action="store_true", help="print the live claims, oldest until first, and unreadable ones")
+    p.add_argument("--json", action="store_true", help="with --list, print them as a JSON list")
+    p.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
+
+    p = sub.add_parser(
         "plugin-clean",
         help=(
             "list the project- and local-scope installs of shipmill@shipmill that shadow the user install;"
@@ -1632,6 +1673,7 @@ def main(
     item_state: _ItemState | None = None,
     read_runner: _ReadRun | None = None,
     job_loaded: Callable[[str], bool] | None = None,
+    claims: _ClaimsOf | None = None,
 ) -> int:
     """github stands in for gh, http for the health checks, sessions for `claude agents`, api
     for GitHub's REST API, signer for openssl, stdin for git's credential request, state for
@@ -1655,7 +1697,8 @@ def main(
     `decide classify` when the base's levels ask for the production record (spec 083),
     and chains for the chains.py `link` and `unlink` run (spec 041), and read_runner for each
     gh read and script of the read commands spec 112 runs as the App, with its environment,
-    as tests pass fakes; stdin is also a `shipmill gh` merge's --body-file -, and
+    and claims for the claim refs `claim` reads and writes, given the checkout, its repo, and
+    whether the call writes (spec 102), as tests pass fakes; stdin is also a `shipmill gh` merge's --body-file -, and
     gh_capture also the gh whose output `spec open` reads"""
     refused.begin()  # each refused key is said once per command, however often it loads the config
     head, passed = _split_gh(argv)
@@ -1739,6 +1782,10 @@ def main(
             getattr(args, "no_text", False),
         )
         return link.run_link(request, root, chains or link.run_chains)
+    if args.command == "claim":  # spec 102: as `shipmill gh` would write, the App where app_id is set
+        reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
+        hub_of = claims or functools.partial(_claims_gh, environ=env, home=user_home, hub=reach)
+        return _claim(root, args, env, now or dt.datetime.now(dt.UTC), hub_of)
     # spec 112: a person's read commands read as the App, with the read token in their reads alone
     person = _person_reads(state, read_runner, env, user_home, api or UrllibApi(), signer or Openssl())
     if args.command == "goals" or (args.command == "product" and args.product == "plans"):
@@ -1936,6 +1983,7 @@ def main(
             auth=_claude_auth(env),
             credential=lambda: inspect(source),
             launchd_job=job is not None,
+            launchd_every=None if job is None else job_every(job),  # S-102-15
             downstream=downstream_reader or (GhReader(root) if has_gh else None),
             app=app_on_host(key, user_home, hub_signer, hub_api, lambda: dt.datetime.now(dt.UTC)),
             gate_cli=None if slug is None else (lambda: _gate_cli(root, slug, user_home)),
@@ -4496,6 +4544,95 @@ def _through_gh(top: Path, path: _GhPath, gh_args: list[str], *, composed_relay:
     return code, "".join(said)
 
 
+# What `claim` reads and writes the claim refs through, given the checkout, its repo, and whether
+# the call writes (spec 102)
+type _ClaimsOf = Callable[[Path, str, bool], ClaimsHub]
+
+
+def _claim(
+    root: Path, args: argparse.Namespace, environ: Mapping[str, str], now: dt.datetime, hub_of: _ClaimsOf
+) -> int:
+    """Spec 102: `claim <N>` takes, takes over, or renews #N's claim, `--release` releases it,
+    and `--list` prints the live and unreadable claims; exit 1 when another holder's live claim
+    stops it. Every flag, the number, and the holder are checked before any read or write
+    (S-102-14)"""
+    number: ClaimNumber | None = args.number
+    if args.list:
+        given = [
+            flag
+            for flag, set_ in (
+                ("a number", number is not None),
+                ("--holder", args.holder is not None),
+                ("--minutes", args.minutes is not None),
+                ("--release", args.release),
+            )
+            if set_
+        ]
+        if given:
+            raise ReleaseError(f"claim --list takes no {', '.join(given)}: it lists every claim and writes none")
+    elif number is None:
+        raise ReleaseError("claim needs the issue or pull request number, or --list")
+    elif args.json:
+        raise ReleaseError("claim takes --json with --list alone")
+    elif args.release and args.minutes is not None:
+        raise ReleaseError("claim --release takes no --minutes: a release ends the claim now")
+    named: str | None = args.holder if args.holder is not None else environ.get(HOLDER_ENV)
+    if args.release and named is None:
+        raise ReleaseError(
+            f"claim --release needs the holder whose claim it releases: --holder <id>, or {HOLDER_ENV} in the "
+            "environment; nothing was written"
+        )
+    holder = None if args.list else Holder(named if named is not None else str(uuid.uuid4()))
+    top, repo = _claim_checkout(root)
+    minutes: int = args.minutes if args.minutes is not None else gh_identity_of(top).claim_minutes
+    hub = hub_of(top, repo, not args.list)
+    if number is None or holder is None:  # --list
+        found = claims_mod.listed(claims_mod.read_claims(hub), now)
+        if args.json:
+            print(json.dumps([claims_mod.list_record(r) for r in found], indent=2))
+        else:
+            for read in found:
+                print(claims_mod.list_line(read))
+        return 0
+    if args.release:
+        answer = claims_mod.release_claim(hub, number, holder, now)
+    else:
+        until = Until.at(now + dt.timedelta(minutes=minutes))
+        answer = claims_mod.claim(hub, Claim(number, holder, until), now)
+    print(answer.line())
+    return answer.code
+
+
+def _claim_checkout(root: Path) -> tuple[Path, str]:
+    """The checkout `claim` runs in and its origin's owner/name, whose claim refs it reads"""
+    if not root.is_dir():
+        raise ReleaseError(f"--repo {root} is not a folder")
+    git = Git(root)
+    if not git.ok("rev-parse", "--show-toplevel"):
+        raise ReleaseError(f"claim runs in the repo's checkout, and git can't read {root}: `git -C {root} status`")
+    top = Path(git.run("rev-parse", "--show-toplevel").strip())
+    repo = _origin_repo(top)
+    if repo is None:
+        raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so claim has no repo to read the claims of")
+    return top, repo
+
+
+def _claims_gh(top: Path, repo: str, writes: bool, *, environ: Mapping[str, str], home: Path, hub: _GhHub) -> GhCli:
+    """D-14, D-54: gh on repo as `shipmill gh` writes: as the App where [agents] app_id is set,
+    its key missing or its token not had exiting 2 before any call; without app_id a write only
+    where [agents] identity = "host", as the host's login, and a read as the host's login"""
+    identity = gh_identity_of(top)
+    if identity.app_id is None:
+        if writes and identity.identity is WriteAs.NONE:
+            raise _owners_choice(repo)
+        if writes and identity.identity is not WriteAs.HOST:
+            raise _host_write_refused(top, top, repo, identity.config, None)
+        return GhCli(top, env={**as_host(environ), "GH_REPO": repo})
+    key = require_key(session_key(identity.app_id, environ, home))
+    token = _gh_token(state_dir(Git(top)) / CACHE, repo, identity.app_id, key, hub)
+    return GhCli(top, env={**as_app(environ, token), "GH_REPO": repo})
+
+
 # What `decide classify --pr` reads in a checkout: the pull request, the production record, and
 # the branch rules (spec 083); review record builds them only once its own checks pass
 type _PullReads = Callable[[Path], tuple[Pulls, area_record.Reads, RulesReader | None]]
@@ -5857,6 +5994,20 @@ def _every(text: str) -> Every:
         return Every(int(text))
     except ValueError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from None
+
+
+def _claim_number(text: str) -> ClaimNumber:
+    """S-102-14: `shipmill claim`'s number, a positive whole number"""
+    if not re.fullmatch(r"[1-9][0-9]*", text, re.ASCII):
+        raise argparse.ArgumentTypeError(f"an issue or pull request number, such as 12; got {text!r}")
+    return ClaimNumber(int(text))
+
+
+def _claim_minutes(text: str) -> int:
+    """S-102-14: `shipmill claim --minutes`, whole minutes within 15..1440"""
+    if not re.fullmatch(r"[0-9]+", text, re.ASCII) or not MINUTES_MIN <= int(text) <= MINUTES_MAX:
+        raise argparse.ArgumentTypeError(f"whole minutes, {MINUTES_MIN}..{MINUTES_MAX}; got {text!r}")
+    return int(text)
 
 
 def _case_path(text: str) -> PurePosixPath:
