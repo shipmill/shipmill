@@ -3913,7 +3913,9 @@ class _PersonReads:
             named = self.environ.get(APP_KEY, "")
             key = Path(named).expanduser() if named else None
             clock = partial(dt.datetime.now, dt.UTC)
-            settled = tick_settle(top, repo, state_dir(git), key, self.home, clock, self.signer, self.api, write=True)
+            settled = tick_settle(
+                top, repo, state_dir(git), key, self.home, clock, self.signer, self.api, write=True, reuse=True
+            )
         else:
             settled = no_state(top, f"{top} is not a git checkout, so it has no state folder for the read token")
         reads = TickReads(settled, self.environ)
