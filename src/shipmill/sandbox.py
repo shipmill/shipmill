@@ -687,8 +687,8 @@ def launch(
     srt_network = {**network, "deniedDomains": []}  # the session's network rules, as srt reads them
     projects = where.home / PROJECTS
     steady = [str(p) for p in deny if p.parent != projects]
-    # the state dir's entries the gate names, without those it lists now, such as a
-    # sweep-failed.json that comes and goes
+    # the state dir's entries the gate names, without those it lists now, such as an
+    # atomic write's .<name>.tmp that comes and goes
     named = [str(p) for p in writes if p.parent != where.state or p.name in state_files]
     return Sandbox(
         env={UV_CACHE_DIR: str(where.uv_cache), GH_CONFIG_DIR: str(where.gh_config)},
