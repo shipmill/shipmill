@@ -414,3 +414,27 @@ def test_s115_5_an_hour_the_clock_repeats_is_labelled_once_and_one_it_skips_move
         "21:00",
         "00:00",
     ]
+
+
+def test_s115_5_after_a_half_hour_change_of_the_clock_the_labels_stay_on_whole_hours() -> None:
+    """Lord Howe Island moves its clock by 30 minutes; after the change the axis still labels
+    whole local hours, not the half hours an hour's step in UTC lands on"""
+    lord_howe = zoneinfo.ZoneInfo("Australia/Lord_Howe")
+    since = dt.datetime(2026, 10, 3, 10, 0, tzinfo=dt.UTC)  # 21:00 on 10-03, before 02:00 jumps to 02:30
+    w = chart.Window(since, since + dt.timedelta(hours=12), lord_howe)
+    assert [x.strftime("%H:%M") for x in chart.labels(w)] == [
+        "21:00",
+        "22:00",
+        "23:00",
+        "00:00",
+        "01:00",
+        "03:00",
+        "04:00",
+        "05:00",
+        "06:00",
+        "07:00",
+        "08:00",
+        "09:00",
+    ]
+    back = chart.Window(since.replace(month=4, day=4), since.replace(month=4, day=5, hour=22), lord_howe)
+    assert {x.minute for x in chart.labels(back)} == {0}  # 02:00 falls back to 01:30 on 04-05
