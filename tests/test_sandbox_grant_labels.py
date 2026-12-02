@@ -5,6 +5,7 @@ unread event's label opens nothing (S-087-23), nor does an undeclared kind's (S-
 grant is read anew at each launch and kept nowhere (S-087-25)"""
 
 import json
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,7 +30,7 @@ from shipmill.gate import (
     tick_lines,
 )
 from shipmill.gitrepo import Git
-from shipmill.sandbox import Domain, GrantKind, SandboxConfig, SandboxPath
+from shipmill.sandbox import MACOS, Domain, GrantKind, SandboxConfig, SandboxPath
 from shipmill.sandbox_grant import Deferred, Grant, LabelEvent, granted
 
 from .test_app import REPO
@@ -172,7 +173,8 @@ def test_s087_22_each_granted_kind_opens_and_one_line_names_them_by_their_labele
     )
     decision, settings = launch_tick(checkout, home, reads)
     assert str(home / "data") in settings["sandbox"]["filesystem"]["allowWrite"]
-    assert settings["sandbox"]["network"]["allowLocalBinding"] is True
+    # S-087-26: a granted local-ports opens only on a macOS gate; the launch reads the host's platform
+    assert settings["sandbox"]["network"].get("allowLocalBinding") is (True if sys.platform == MACOS else None)
     assert GRANTED_DOMAIN in settings["sandbox"]["network"]["allowedDomains"]
     assert decision.sandbox_grant == (
         "sandbox grant #7: write, local-ports by @amy",
