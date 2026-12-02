@@ -1192,6 +1192,29 @@ class GhCli:
             if e["event"] == "labeled" and str(e["label"]["name"]).lower() == label.lower()
         ]
 
+    def item_labels(self, number: int) -> tuple[str, ...]:
+        """The names of the labels issue or pull request number carries now (spec 087, Per item)"""
+        labels = self._api(f"repos/{{owner}}/{{repo}}/issues/{number}").get("labels")
+        named = isinstance(labels, list) and all(isinstance(x, dict) and isinstance(x.get("name"), str) for x in labels)
+        if not named:
+            raise ReleaseError(f"gh api of #{number} gave no list of named labels: {labels!r}")
+        return tuple(str(x["name"]) for x in labels)
+
+    def labeled_events(self, number: int) -> tuple[tuple[str, Person | None], ...]:
+        """Every `labeled` event of issue or pull request number, oldest first as GitHub lists
+        them: the label's name and its actor, None when GitHub names none (spec 087, Per item)"""
+        found = []
+        for e in self._pages(f"repos/{{owner}}/{{repo}}/issues/{number}/events?per_page=100"):
+            if not isinstance(e, dict) or e.get("event") != "labeled":
+                continue
+            label, actor = e.get("label"), e.get("actor")
+            if not isinstance(label, dict) or not isinstance(label.get("name"), str):
+                raise ReleaseError(f"a labeled event of #{number} names no label: {label!r}")
+            if actor is not None and not (isinstance(actor, dict) and isinstance(actor.get("login"), str)):
+                raise ReleaseError(f"a labeled event of #{number} names no actor's login: {actor!r}")
+            found.append((str(label["name"]), None if actor is None else Person.parse(actor)))
+        return tuple(found)
+
     def credit_permission(self, login: str) -> str:
         return str(self._api(f"repos/{{owner}}/{{repo}}/collaborators/{quote(login)}/permission")["permission"])
 
