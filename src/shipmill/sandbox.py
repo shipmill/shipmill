@@ -604,8 +604,8 @@ class Sandbox:
     settings' sandbox and permissions, and the folders its Edit and Write tools may reach.
     rules is its filesystem and network rules as the sandbox runtime (`srt --settings`) reads
     them, for the check of [agents] verify (S-087-16); pinned, the same rules without the
-    folders of ~/.claude/projects, which every new worktree adds to, for that check's
-    fingerprint"""
+    folders of ~/.claude/projects, which every new worktree adds to, and without the state
+    dir's entries the gate doesn't name, for that check's fingerprint"""
 
     env: Mapping[str, str]
     settings: Mapping[str, object]
@@ -659,10 +659,11 @@ def launch(
     network: dict[str, object] = {"allowedDomains": [*DEFAULT_DOMAINS, *(str(d) for d in declared.domains)]}
     if declared.local_ports and platform == MACOS:
         network["allowLocalBinding"] = True
+    writes = denied_writes(where, state_files)
     filesystem = {
         "denyRead": [str(p) for p in deny],
         "allowWrite": [str(p) for p in scope],
-        "denyWrite": [str(p) for p in denied_writes(where, state_files)],
+        "denyWrite": [str(p) for p in writes],
     }
     sandbox = {
         "enabled": True,
@@ -676,12 +677,15 @@ def launch(
     srt_network = {**network, "deniedDomains": []}  # the session's network rules, as srt reads them
     projects = where.home / PROJECTS
     steady = [str(p) for p in deny if p.parent != projects]
+    # the state dir's entries the gate names, without those it lists now, such as a
+    # sweep-failed.json that comes and goes
+    named = [str(p) for p in writes if p.parent != where.state or p.name in state_files]
     return Sandbox(
         env={UV_CACHE_DIR: str(where.uv_cache), GH_CONFIG_DIR: str(where.gh_config)},
         settings={"sandbox": sandbox, "permissions": {"deny": rules}},
         editable=(*scope, *memory),
         rules={"filesystem": filesystem, "network": srt_network},
-        pinned={"filesystem": filesystem | {"denyRead": steady}, "network": srt_network},
+        pinned={"filesystem": filesystem | {"denyRead": steady, "denyWrite": named}, "network": srt_network},
     )
 
 

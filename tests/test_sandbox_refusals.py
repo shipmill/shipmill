@@ -380,6 +380,21 @@ def test_s087_16_the_rules_are_part_of_the_fingerprint_and_an_unsandboxed_one_is
     assert fingerprint(commands, session, texts, "1.0", Confined("/opt/bin/srt", grown)) == boxed
 
 
+def test_s087_16_a_state_file_that_comes_and_goes_leaves_the_fingerprint_as_it_was(tmp_path: Path) -> None:
+    session = headless_session(tmp_path)
+    commands, texts = ("uv run pytest",), (None, None, None)
+    home, common = tmp_path / "home", tmp_path / "demo" / ".git"
+    where = Where(home, tmp_path / "demo", common, tmp_path / "demo", common / "shipmill", "o/r")
+    before = launch(where, NONE_DECLARED, None, STATE_FILES)
+    boxed = fingerprint(commands, session, texts, "1.0", Confined("/opt/bin/srt", before))
+    where.state.mkdir(parents=True, exist_ok=True)
+    (where.state / "sweep-failed.json").write_text("{}\n", encoding="utf-8")  # a failed sweep's back-off
+    during = launch(where, NONE_DECLARED, None, STATE_FILES)
+    denied = during.rules["filesystem"]["denyWrite"]  # type: ignore[index]
+    assert str(where.state / "sweep-failed.json") in denied  # the session still can't write it
+    assert fingerprint(commands, session, texts, "1.0", Confined("/opt/bin/srt", during)) == boxed
+
+
 def test_s087_16_plan_checks_in_the_sandbox_with_the_gate_sandbox_flag(tmp_path: Path) -> None:
     session = headless_session(tmp_path)
     sandbox = a_sandbox(tmp_path)
