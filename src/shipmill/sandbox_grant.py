@@ -1,12 +1,14 @@
 """Spec 087, Per item (S-087-22 to S-087-25): which kinds of [agents.sandbox.grant] a trusted
 person granted one launch's item, read at that launch from the item's `sandbox:<kind>` labels as
-they stand and the newest `labeled` event of each.
+they stand and the newest `labeled` or `unlabeled` event of each.
 
 A label grants its kind only when [agents.sandbox.grant] declares that kind and its newest
-`labeled` event's actor is a user, not a bot (the gate's App included), with write access or above
-to the repo. A label whose event can't be read, or whose actor's access can't be read, grants
-nothing: the read fails closed. Nothing here is written anywhere: the next launch reads the labels
-again, so a removed label, or a launch handed another item, opens nothing (S-087-25).
+`labeled` or `unlabeled` event is a `labeled` one whose actor is a user, not a bot (the gate's App
+included), with write access or above to the repo. A label whose newest event is a removal (a label
+renamed onto the item after a trusted person took it off), whose event can't be read, or whose
+actor's access can't be read, grants nothing: the read fails closed. Nothing here is written
+anywhere: the next launch reads the labels again, so a removed label, or a launch handed another
+item, opens nothing (S-087-25).
 
 The reads are what one launch needs: the item's labels, then only when one of them is a declared
 `sandbox:<kind>`, one read of the item's events, and one access read per distinct user actor"""
@@ -26,9 +28,9 @@ WRITE_OR_ABOVE = frozenset({"admin", "maintain", "write"})  # GitHub's permissio
 UNKNOWN = "unknown"  # the actor of an event the gate couldn't read
 
 
-# One `labeled` event of an item: the label's name and its actor, None when GitHub names no
-# actor (a deleted account)
-type Labeled = tuple[str, Person | None]
+# One `labeled` or `unlabeled` event of an item: the label's name, its actor (None when GitHub
+# names no actor, a deleted account), and whether it added the label (True) or removed it (False)
+type LabelEvent = tuple[str, Person | None, bool]
 
 
 class GrantReads(Protocol):
@@ -38,8 +40,9 @@ class GrantReads(Protocol):
         """The names of the labels the issue or pull request carries now"""
         ...
 
-    def labeled_events(self, number: int) -> tuple[Labeled, ...]:
-        """Every `labeled` event of the issue or pull request, oldest first, as GitHub lists them"""
+    def label_events(self, number: int) -> tuple[LabelEvent, ...]:
+        """Every `labeled` and `unlabeled` event of the issue or pull request, oldest first, as
+        GitHub lists them"""
         ...
 
     def credit_permission(self, login: str) -> str:
@@ -64,8 +67,8 @@ class Deferred:
     def item_labels(self, number: int) -> tuple[str, ...]:
         return self._reads().item_labels(number)
 
-    def labeled_events(self, number: int) -> tuple[Labeled, ...]:
-        return self._reads().labeled_events(number)
+    def label_events(self, number: int) -> tuple[LabelEvent, ...]:
+        return self._reads().label_events(number)
 
     def credit_permission(self, login: str) -> str:
         return self._reads().credit_permission(login)
@@ -111,18 +114,23 @@ def declares(table: SandboxConfig | None, kind: GrantKind) -> bool:
             return table.local_ports
 
 
-def labeler(events: Sequence[Labeled], label: str) -> Person | None:
-    """The actor of the newest `labeled` event adding label (GitHub's label names ignore case),
-    None without one or when it names no actor"""
-    found = [actor for name, actor in events if name.lower() == label.lower()]
-    return found[-1] if found else None
+def labeler(events: Sequence[LabelEvent], label: str) -> Person | None:
+    """The actor of label's newest `labeled` or `unlabeled` event (GitHub's label names ignore
+    case) when that event added it; None without one, when it removed the label, or when it
+    names no actor"""
+    found = [(actor, added) for name, actor, added in events if name.lower() == label.lower()]
+    if not found:
+        return None
+    actor, added = found[-1]
+    return actor if added else None
 
 
 def granted(number: int, table: SandboxConfig | None, reads: GrantReads, app_login: str | None = None) -> Grant:
     """The grant of item number's labels as they stand now, against table, [agents.sandbox.grant]
     as origin's default branch declares it (None without it). A label of a kind table doesn't
     declare reads no event; the item's events are read once, only when a declared one is there.
-    An events read that fails refuses every declared label `by unknown`; an actor whose access
+    An events read that fails, or a label whose newest event removed it, refuses that label
+    `by unknown`; an actor whose access
     can't be read is refused. app_login, the gate's App bot, is refused as any bot is. The labels
     read itself fails the tick (ReleaseError): which labels the item carries is not known"""
     labels = [label for label in reads.item_labels(number) if is_grant_label(label)]
@@ -137,7 +145,7 @@ def granted(number: int, table: SandboxConfig | None, reads: GrantReads, app_log
     if not asked:
         return Grant(number, (), tuple(lines))
     try:
-        events: tuple[Labeled, ...] | None = reads.labeled_events(number)
+        events: tuple[LabelEvent, ...] | None = reads.label_events(number)
     except ReleaseError:
         events = None
     access: dict[str, bool] = {}

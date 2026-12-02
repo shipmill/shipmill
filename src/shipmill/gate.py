@@ -4227,7 +4227,8 @@ def gate(
     (spec 087, Per item, sandbox_grant.granted); None, as in tests that don't exercise it, reads
     none and grants nothing. Read at the launch, as the sandbox is built, for an item that names
     exactly one issue or pull request: each kind [agents.sandbox.grant] declares whose label's
-    newest `labeled` event is by a user with write access or above, never a bot, opens that
+    newest `labeled` or `unlabeled` event added it and is by a user with write access or above,
+    never a bot, opens that
     launch alone, and the decision line and tick.json gain `sandbox grant #<n>: <kinds> by
     @<login>`, `sandbox grant refused: <label> by <actor>`, or `sandbox grant: <label> declares
     nothing` for each label. Nothing of it is written to the state directory (S-087-25)

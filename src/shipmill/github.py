@@ -1200,19 +1200,21 @@ class GhCli:
             raise ReleaseError(f"gh api of #{number} gave no list of named labels: {labels!r}")
         return tuple(str(x["name"]) for x in labels)
 
-    def labeled_events(self, number: int) -> tuple[tuple[str, Person | None], ...]:
-        """Every `labeled` event of issue or pull request number, oldest first as GitHub lists
-        them: the label's name and its actor, None when GitHub names none (spec 087, Per item)"""
+    def label_events(self, number: int) -> tuple[tuple[str, Person | None, bool], ...]:
+        """Every `labeled` and `unlabeled` event of issue or pull request number, oldest first as
+        GitHub lists them: the label's name, its actor (None when GitHub names none), and whether
+        it added the label (spec 087, Per item)"""
         found = []
         for e in self._pages(f"repos/{{owner}}/{{repo}}/issues/{number}/events?per_page=100"):
-            if not isinstance(e, dict) or e.get("event") != "labeled":
+            if not isinstance(e, dict) or e.get("event") not in ("labeled", "unlabeled"):
                 continue
             label, actor = e.get("label"), e.get("actor")
             if not isinstance(label, dict) or not isinstance(label.get("name"), str):
-                raise ReleaseError(f"a labeled event of #{number} names no label: {label!r}")
+                raise ReleaseError(f"a {e['event']} event of #{number} names no label: {label!r}")
             if actor is not None and not (isinstance(actor, dict) and isinstance(actor.get("login"), str)):
-                raise ReleaseError(f"a labeled event of #{number} names no actor's login: {actor!r}")
-            found.append((str(label["name"]), None if actor is None else Person.parse(actor)))
+                raise ReleaseError(f"a {e['event']} event of #{number} names no actor's login: {actor!r}")
+            person = None if actor is None else Person.parse(actor)
+            found.append((str(label["name"]), person, e["event"] == "labeled"))
         return tuple(found)
 
     def credit_permission(self, login: str) -> str:
