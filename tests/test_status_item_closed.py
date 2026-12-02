@@ -94,7 +94,7 @@ HEAD = f"{REPO}#7 (https://github.com/{REPO}/issues/7): closed\n"
         ("none", "fixed by #12; no release carries it yet"),
     ],
 )
-def test_a_closed_issue_names_the_first_release_carrying_its_fix(
+def test_s088_2_a_closed_issue_names_the_first_release_carrying_its_fix(
     shas: tuple[Path, dict[str, str]], capsys: pytest.CaptureFixture[str], which: str, said: str
 ) -> None:
     root, sha = shas
@@ -105,7 +105,7 @@ def test_a_closed_issue_names_the_first_release_carrying_its_fix(
     assert fake.seen[1][:3] == ["gh", "api", "graphql"] and fake.seen[1][-2:] == ["-F", "number=7"]
 
 
-def test_a_pre_release_alone_says_no_stable_release_carries_it(
+def test_s088_2_a_pre_release_alone_says_no_stable_release_carries_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = repo_with_release(tmp_path / "repo")
@@ -114,12 +114,12 @@ def test_a_pre_release_alone_says_no_stable_release_carries_it(
     assert item(root, capsys, Closed(by_pull(12, sha))) == (0, f"{HEAD}  {said}\n")
 
 
-def test_a_fix_no_fetched_tag_holds_is_in_no_release(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s088_2_a_fix_no_fetched_tag_holds_is_in_no_release(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root = repo_with_release(tmp_path / "repo")
     assert item(root, capsys, Closed(by_pull(12, GONE))) == (0, f"{HEAD}  fixed by #12; no release carries it yet\n")
 
 
-def test_a_closing_commit_counts_through_its_merged_pull_request(
+def test_s088_2_a_closing_commit_counts_through_its_merged_pull_request(
     shas: tuple[Path, dict[str, str]], capsys: pytest.CaptureFixture[str]
 ) -> None:
     root, sha = shas
@@ -145,7 +145,7 @@ def test_a_closing_commit_counts_through_its_merged_pull_request(
         (issue({"__typename": "ProjectV2"}), "closed without a merged fix"),
     ],
 )
-def test_a_close_without_a_merged_fix_says_so_and_reads_no_tag(
+def test_s088_2_a_close_without_a_merged_fix_says_so_and_reads_no_tag(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], closed: dict[str, object], said: str
 ) -> None:
     root = repo_with_release(tmp_path / "repo")
@@ -154,7 +154,7 @@ def test_a_close_without_a_merged_fix_says_so_and_reads_no_tag(
     assert len(fake.seen) == 2 and not any(c[0] == "git" for c in fake.seen)
 
 
-def test_a_closed_pull_request_names_its_merges_release(
+def test_s088_2_a_closed_pull_request_names_its_merges_release(
     shas: tuple[Path, dict[str, str]], capsys: pytest.CaptureFixture[str]
 ) -> None:
     root, sha = shas
@@ -165,7 +165,9 @@ def test_a_closed_pull_request_names_its_merges_release(
     assert item(root, capsys, Closed(unmerged)) == (0, f"{head}  closed without merging\n")
 
 
-def test_json_is_one_well_formed_record(shas: tuple[Path, dict[str, str]], capsys: pytest.CaptureFixture[str]) -> None:
+def test_s088_2_json_is_one_well_formed_record(
+    shas: tuple[Path, dict[str, str]], capsys: pytest.CaptureFixture[str]
+) -> None:
     root, sha = shas
     code, out = item(root, capsys, Closed(by_pull(12, sha["rc"])), "7", "--json")
     assert code == 0 and out.count("\n") == 1
@@ -190,7 +192,9 @@ def test_json_is_one_well_formed_record(shas: tuple[Path, dict[str, str]], capsy
     assert found["state_reason"] == "NOT_PLANNED" and found["said"] == "closed as not planned, without a merged fix"
 
 
-def test_a_closed_item_writes_nothing(shas: tuple[Path, dict[str, str]], capsys: pytest.CaptureFixture[str]) -> None:
+def test_s088_2_a_closed_item_writes_nothing(
+    shas: tuple[Path, dict[str, str]], capsys: pytest.CaptureFixture[str]
+) -> None:
     root, sha = shas
     fake = Closed(by_pull(12, sha["rc"]))
     item(root, capsys, fake)
@@ -198,7 +202,7 @@ def test_a_closed_item_writes_nothing(shas: tuple[Path, dict[str, str]], capsys:
     assert not any(c[0] == "git" and c[3] != "fetch" for c in fake.seen)
 
 
-def test_a_url_of_the_other_kind_is_refused(
+def test_s088_2_a_url_of_the_other_kind_is_refused(
     shas: tuple[Path, dict[str, str]], capsys: pytest.CaptureFixture[str]
 ) -> None:
     root, sha = shas
@@ -225,7 +229,7 @@ def test_a_url_of_the_other_kind_is_refused(
         {"__typename": "Discussion"},
     ],
 )
-def test_a_malformed_answer_is_refused(
+def test_s088_2_a_malformed_answer_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], closed: dict[str, object]
 ) -> None:
     root = repo_with_release(tmp_path / "repo")
