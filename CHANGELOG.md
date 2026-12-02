@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.214.0] - 2026-12-02
+
+### Added
+
+- `shipmill gate --sandbox` reads a headless launch's item's `sandbox:<kind>` labels at each launch and opens a kind `[agents.sandbox.grant]` declares for that launch alone, only when the label's newest `labeled` or `unlabeled` event added it and is by a user with write access or above, never a bot or the gate's App; the tick's line and `tick.json` name each label as `sandbox grant #<n>: <kinds> by @<login>`, `sandbox grant refused: <label> by <actor>` (`by unknown` for an unread event), or `sandbox grant: <label> declares nothing`, and nothing of the grant is kept in the state directory (#1650)
+
+### Fixed
+
+- `shipmill gate --sandbox`: a sandboxed session can't create the gate's state files that don't exist yet at its launch, such as `sweep-failed.json`, `denied.json`, `precheck.json`, `known.json`, `snapshot.json`, `goal-report.json`, the metrics cache, the history journals, and the tick's `budget-bin` gh shims, which the next tick would have read; a test now fails when the code joins a name onto the state dir that `STATE_FILES` leaves out (#2029)
+
 ## [0.213.0] - 2026-12-02
 
 ### Added
@@ -3620,7 +3630,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.213.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.214.0...HEAD
+[0.214.0]: https://github.com/shipmill/shipmill/compare/v0.213.0...v0.214.0
 [0.213.0]: https://github.com/shipmill/shipmill/compare/v0.212.0...v0.213.0
 [0.212.0]: https://github.com/shipmill/shipmill/compare/v0.211.0...v0.212.0
 [0.211.0]: https://github.com/shipmill/shipmill/compare/v0.210.1...v0.211.0
