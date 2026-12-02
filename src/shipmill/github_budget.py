@@ -168,7 +168,9 @@ class Record:
             raise ValueError(f"a ledger record holds {' and '.join(RESOURCES)}")
 
     def stale(self, now: dt.datetime) -> bool:
-        return any(now - b.read_at > STALE for b in self.budgets.values())
+        """Read longer than STALE ago, or read at a time still ahead (a clock set back, or a
+        record shipmill didn't write), which no probe would otherwise correct"""
+        return any(now - b.read_at > STALE or b.read_at > now for b in self.budgets.values())
 
     def room(self) -> bool:
         """Every resource has some remaining"""

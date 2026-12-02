@@ -174,6 +174,16 @@ def test_s114_2_a_missing_or_stale_record_is_read_before_a_call_and_a_fresh_one_
     assert through(found, gh, READ, fake) == 1 and gh.probes == 3  # read again after a failed call
 
 
+def test_s114_2_a_record_read_at_a_time_ahead_is_read_again(tmp_path: Path) -> None:
+    # a clock set back, or a forged record, never wedges a bucket at its reserve: the probe corrects it
+    found, fake = ledger(tmp_path), FakeClock()
+    far = NOW + dt.timedelta(days=365)
+    record = found.refresh(APP, lambda: rate_text(0, 0, far), far)
+    assert record is not None and not record.stale(far) and record.stale(NOW)
+    gh = FakeGh([rate_text(4000, 4000, NOW + dt.timedelta(minutes=30))])
+    assert through(found, gh, READ, fake) == 0 and gh.probes == 1 and gh.calls == [READ]
+
+
 def test_s114_2_a_record_shipmill_doesnt_write_is_refused(tmp_path: Path) -> None:
     found = ledger(tmp_path)
     found.folder.mkdir(parents=True)
