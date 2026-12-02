@@ -68,17 +68,17 @@ def item(root: Path, home: Path, number: int, run: Fake, login: Login) -> int:
     return _status_item(root, REPO, ref, False, run, (), AutonomyPolicy(), (), home, "linux", NOW, login)
 
 
-def test_a_closed_items_exit_waits_on_no_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_missing_items_exit_waits_on_no_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root, home = checkout(tmp_path)
     login = Login(held=True)
     run = Beside(login)
     try:
-        with pytest.raises(ReleaseError, match=re.escape(f"#7 is no open issue or pull request of {REPO}")):
-            item(root, home, 7, run, login)
+        with pytest.raises(ReleaseError, match=re.escape(f"#5 is no open issue or pull request of {REPO}")):
+            item(root, home, 5, run, login)
         assert not login.finished.is_set()  # still held: the exit didn't wait on it
     finally:
         login.release.set()
-    assert run.seen == [["gh", "api", f"repos/{REPO}/issues/7", "--jq", ".state"]]
+    assert run.seen == [["gh", "api", f"repos/{REPO}/issues/5", "--jq", ".state"]]
     assert capsys.readouterr() == ("", "")
 
 

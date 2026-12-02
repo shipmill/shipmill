@@ -4816,9 +4816,10 @@ def _status_item(
     bot_login: Callable[[int, Path], str | None],
 ) -> int:
     """Spec 088, #1469: one item's explanation, from the picture's readings it uses alone. The
-    item's own state comes first, so a closed or missing one exits 2 at once, with the bot's
-    login (which the picture's App check also gives, and which reads GitHub through the App,
-    not through run) read beside it and left behind on that exit. Then [agents], and at once
+    item's own state comes first, so a missing one exits 2 at once, with the bot's login (which
+    the picture's App check also gives, and which reads GitHub through the App, not through
+    run) read beside it and left behind on that exit; a closed one reads its closer and the
+    release tags that carry its fix instead, and nothing else (#2001). Then [agents], and at once
     beside each other: watch_state.py --item's rows (the full report's rows the explanation
     reads, from the sections one of them can come from), triage_state.py's states, the open
     pull requests and, when the item is one of them, its checks and review, the upgrades, and
@@ -4829,8 +4830,14 @@ def _status_item(
     pool = ThreadPoolExecutor(max_workers=8)
     try:  # a closed item's exit waits on no read: what hasn't started is cancelled
         login = pool.submit(status.read_login, slug, top, home, platform, bot_login)
-        if not item_status.is_open(slug, ref.number, run):
+        state = item_status.item_state(slug, ref.number, run)
+        if state is None:
             raise item_status.not_open(ref, slug)
+        if state == "closed":  # #2001: its merged fix and the first release that carries it
+            closed = item_status.explain_closed(top, slug, ref, run)
+            said = json.dumps({"schema": queue_mod.SCHEMA, **closed.record()}) + "\n" if as_json else closed.text()
+            sys.stdout.write(said)
+            return 0
         gate = status.agents_gate(top, platform)
         pulls = pool.submit(status.read_pulls, slug, run)
         upgrades = pool.submit(status.read_upgrades, slug, top, run)

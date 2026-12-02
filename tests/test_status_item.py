@@ -510,11 +510,12 @@ def test_s088_10_the_apps_own_draft_is_a_gate_sessions_to_mark_ready() -> None:
     assert ("a draft: it belongs to its author (D-67)", Who.PERSON) not in whos(found, 9)
 
 
-@pytest.mark.parametrize(("given", "number"), [("7", 7), ("5", 5), (f"https://github.com/{REPO}/pull/7", 7)])
-def test_s088_2_a_closed_or_missing_item_exits_2_before_the_pipeline_is_read(
+@pytest.mark.parametrize(("given", "number"), [("5", 5), (f"https://github.com/{REPO}/pull/5", 5)])
+def test_s088_2_a_missing_item_exits_2_before_the_pipeline_is_read(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], given: str, number: int
 ) -> None:
-    """#1469: a closed or missing number is answered from its own state alone, at once"""
+    """#1469: a missing number is answered from its own state alone, at once; a closed one
+    names its fix's release (#2001, tests/test_status_item_closed.py)"""
     root = repo_with_release(tmp_path / "repo")
     fake = Fake()
     said = f"--item {given!r}: #{number} is no open issue or pull request of {REPO}"
