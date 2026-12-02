@@ -23,7 +23,12 @@ gather   runs metrics.py (with --since and --until) over this week, from the UTC
          repo, the week's bounds, metrics.py's arguments but --json, --since, and --until,
          and metrics.py's own SHA-256. A malformed file, or one whose key doesn't hash to
          its name, exits 2 naming it; files of weeks that ended over 60 days ago are
-         deleted; with --checkout outside a git checkout nothing is kept
+         deleted; with --checkout outside a git checkout nothing is kept.
+         One gather runs at a time on a host (spec 112): it holds an exclusive lock on
+         $XDG_CACHE_HOME/shipmill/locks/report.lock (else ~/.cache/...), which holds its
+         repo and pid and frees when its process exits, killed or not. A second gather waits
+         for it, saying so on stderr; after 10 minutes waiting it exits 2 with `another report
+         holds this host's lock: <repo> (pid <pid>) for <minutes> min`
          --goals adds the report per goal of the direction (spec 027), read at origin/HEAD's
          commit of DIR, a checkout of the repo on any branch or HEAD (no origin/HEAD: exit 2;
          #1876), through `shipmill product show --json --local` (as `uvx shipmill==<version>`,
@@ -115,8 +120,10 @@ dedupe   each proposed issue title against the repo's open issues: DUPLICATE wit
 Exit 0 on success (dedupe: every title is new), 1 when dedupe finds a duplicate or a declined
 title, or proposal
 refuses a well-formed body, 2 on bad
-input or a gh, git, shipmill, or metrics.py failure. Needs the gh CLI, authenticated, and for
---goals git and uvx. Python 3.10+, standard library only.
+input or a gh, git, shipmill, or metrics.py failure. A gh read GitHub refuses with its
+secondary rate limit waits 60, 120, then 240 seconds, one stderr line per wait, and fails on
+the fourth refusal; one refused with the primary limit fails at once (spec 112). Needs the
+gh CLI, authenticated, and for --goals git and uvx. Python 3.10+, standard library only.
 """
 
 from __future__ import annotations
@@ -131,7 +138,9 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Container, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -146,6 +155,7 @@ from metrics import (
     dig,
     gh_graphql,
     pages,
+    patient,
     pull_commits,
     resource_limited,
     sized,
@@ -189,8 +199,14 @@ def run_command(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, capture_output=True, text=True, check=False)
 
 
-def gh_output(cmd: list[str], fix: str = "", run: Callable[[list[str]], Any] = run_command) -> str:
-    proc = run(["gh", *cmd])
+def gh_output(
+    cmd: list[str],
+    fix: str = "",
+    run: Callable[[list[str]], Any] = run_command,
+    sleep: Callable[[float], None] = time.sleep,
+) -> str:
+    """gh's stdout for a command, waiting out GitHub's secondary limit; any failure exits 2"""
+    proc = patient(lambda: run(["gh", *cmd]), sleep)
     if proc.returncode != 0:
         raise fail(f"gh {' '.join(cmd[:2])}: {proc.stderr.strip()}{fix}")
     return str(proc.stdout)
@@ -218,6 +234,96 @@ def timestamp(text: str) -> dt.datetime:
 
 def utc_now() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)  # noqa: UP017 (runs under 3.10 too)
+
+
+# -- one report at a time on a host (spec 112) -------------------------------------------------
+
+REPORT_WAIT = 600.0  # seconds a gather waits for the host's report lock before it exits 2
+LOCK_POLL = 1.0
+
+if sys.platform == "win32":
+    import msvcrt
+
+    # msvcrt.locking locks one byte at the current position; every process locks byte 0
+    def try_lock(handle: Any) -> bool:
+        handle.seek(0)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return False
+        return True
+
+else:
+    import fcntl
+
+    def try_lock(handle: Any) -> bool:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        return True
+
+
+def report_lock_path() -> Path:
+    """$XDG_CACHE_HOME/shipmill/locks/report.lock, else ~/.cache's, beside suite_lock.py's"""
+    cache = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(cache) / "shipmill" / "locks" / "report.lock"
+
+
+def lock_holder(handle: Any, now: dt.datetime) -> str:
+    """`<repo> (pid <pid>) for <minutes> min` from the holder's line, or what the file lacks"""
+    handle.seek(0)
+    try:
+        text = handle.read().strip()
+    except PermissionError:  # on Windows the holder's lock on byte 0 denies other processes a read
+        text = ""
+    # Empty or cut short: the holder has the lock but hasn't written its line yet (or, on
+    # Windows, its lock keeps the line from being read)
+    unnamed = "a holder that hasn't named itself yet"
+    try:
+        held = json.loads(text)
+    except ValueError:
+        return unnamed
+    if not isinstance(held, dict) or not {"repo", "pid", "since"} <= held.keys():
+        return unnamed
+    minutes = int((now - timestamp(str(held["since"]))).total_seconds() // 60)
+    return f"{held['repo']} (pid {held['pid']}) for {minutes} min"
+
+
+@contextmanager
+def report_lock(
+    repo: str,
+    path: Path,
+    wait: float = REPORT_WAIT,
+    poll: float = LOCK_POLL,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Iterator[None]:
+    """Hold the host's report lock while a gather runs: wait for another holder up to `wait`
+    seconds, then exit 2 naming it. The lock is the open file's, so it frees when this process
+    exits, killed or not; the file's contents only name the holder"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(path, "a+")  # noqa: SIM115 - held until the gather ends
+    try:
+        deadline = clock() + wait
+        waiting = False
+        while not try_lock(handle):
+            if clock() >= deadline:
+                raise fail(f"another report holds this host's lock: {lock_holder(handle, utc_now())}")
+            if not waiting:
+                sys.stderr.write(
+                    f"waiting for this host's report lock ({path}), held by {lock_holder(handle, utc_now())}\n"
+                )
+                sys.stderr.flush()
+                waiting = True
+            sleep(poll)
+        handle.seek(0)
+        handle.truncate()
+        handle.write(json.dumps({"repo": repo, "pid": os.getpid(), "since": utc_now().isoformat()}) + "\n")
+        handle.flush()
+        yield
+    finally:
+        handle.close()  # never LOCK_UN before close: closing frees it, and only once the gather ends
 
 
 # -- gather ---------------------------------------------------------------------------------
@@ -2041,14 +2147,20 @@ def api_list(repo: str, path: str, query: str = "") -> list[str]:
     return ["api", "--paginate", f"repos/{repo}/{path}?{query}per_page=100", "--jq", ".[]"]
 
 
-def findings_graphql(query: str, variables: Variables, run: Callable[[list[str]], Any] = run_command) -> dict[str, Any]:
-    """One `gh api graphql` call; a response GitHub rejected for its resource limits is handed
-    back for a smaller page, any other failure exits 2 naming the fix"""
+def findings_graphql(
+    query: str,
+    variables: Variables,
+    run: Callable[[list[str]], Any] = run_command,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """One `gh api graphql` call, waiting out GitHub's secondary limit; a response GitHub
+    rejected for its resource limits is handed back for a smaller page, any other failure exits
+    2 naming the fix"""
     cmd = ["gh", "api", "graphql", "-f", f"query={query}"]
     for key, value in variables.items():
         # -F sends an int as a number; -f keeps a string a string (a cursor, a numeric repo name)
         cmd += ["-F" if isinstance(value, int) else "-f", f"{key}={value}"]
-    proc = run(cmd)
+    proc = patient(lambda: run(cmd), sleep)
     if proc.returncode != 0:
         try:
             rejected = json.loads(proc.stdout)
@@ -2676,7 +2788,8 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
 def main() -> int:
     args = parse()
     if args.command == "gather":
-        return gather(args, sources_for(args))
+        with report_lock(args.repo, report_lock_path()):
+            return gather(args, sources_for(args))
     if args.command == "findings":
         return findings(args, gh_read, dt.datetime.now(dt.timezone.utc))  # noqa: UP017 (runs under 3.10 too)
     if args.command == "proposal":
