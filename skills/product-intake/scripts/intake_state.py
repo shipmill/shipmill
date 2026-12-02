@@ -295,6 +295,7 @@ import concurrent.futures
 import datetime as dt
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -1456,11 +1457,14 @@ STALE_REPORT_MAX = dt.timedelta(days=7)  # a kept report older than the retro's 
 def keep_report(store: Path, repo: str, at: dt.datetime, text: str) -> None:
     """Write the gather's JSON as `{"repo", "at", "report"}`, through a temporary file so a
     reader never sees half of it"""
-    store.parent.mkdir(parents=True, exist_ok=True)
     data = {"repo": repo.lower(), "at": at.astimezone(UTC).isoformat(), "report": json.loads(text)}
-    partial = store.with_name(store.name + ".tmp")
-    partial.write_text(json.dumps(data, sort_keys=True) + "\n", encoding="utf-8")
-    partial.replace(store)
+    partial = store.with_name(f"{store.name}.{os.getpid()}.tmp")  # one per writer
+    try:
+        store.parent.mkdir(parents=True, exist_ok=True)
+        partial.write_text(json.dumps(data, sort_keys=True) + "\n", encoding="utf-8")
+        partial.replace(store)
+    except OSError as exc:  # exit 2, never the traceback's exit 1, which reads as "needs action"
+        fail(f"can't keep the goal report in {store}: {exc}")
 
 
 def kept_report(store: Path, repo: str, now: dt.datetime) -> tuple[dt.datetime, str] | None:
@@ -1478,7 +1482,7 @@ def kept_report(store: Path, repo: str, now: dt.datetime) -> tuple[dt.datetime, 
         at = dt.datetime.fromisoformat(str(data.get("at")))
     except ValueError:
         return None
-    if at.tzinfo is None or now - at > STALE_REPORT_MAX:
+    if at.tzinfo is None or at > now or now - at > STALE_REPORT_MAX:  # a time ahead of now is no report
         return None
     return at, json.dumps(data["report"])
 

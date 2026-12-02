@@ -147,6 +147,7 @@ def test_2021_without_stale_report_a_failed_gather_still_exits_2_and_keeps_nothi
         (None, None),  # nothing kept yet
         ("o/other", dt.timedelta(hours=1)),  # another repo's
         ("o/r", dt.timedelta(days=8)),  # older than a week
+        ("o/r", -dt.timedelta(hours=2)),  # ahead of now
         ("o/r", None),  # a time that isn't one
     ],
 )
@@ -184,3 +185,14 @@ def test_2021_the_gate_logs_a_sweeps_stale_line(tmp_path: Path, capsys: pytest.C
     source = WatchState("o/r", tmp_path, StateRead(), tmp_path / "state", now, run=run)
     assert source.sweep(None) == []  # type: ignore[arg-type]  # the sweep reads no change
     assert capsys.readouterr().err == f"{STALE}\n"
+
+
+def test_2021_a_report_that_cant_be_kept_exits_2(
+    ist: ModuleType, tmp_path: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """Never a traceback's exit 1, which watch_state.py reads as "needs action" with no rows"""
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    good = stub(tmp_path_factory.mktemp("scripts") / "good.py", gathered(goal_entry("G-1")))
+    with pytest.raises(SystemExit) as caught:
+        ist.retro_report("o/r", BOT, tmp_path, good, stale=tmp_path / "file" / "goal-report.json")()
+    assert caught.value.code == 2
