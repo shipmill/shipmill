@@ -155,8 +155,9 @@ def test_s092_7_a_hand_with_wake_that_turns_idle_is_never_due_again(checkout: Gi
     assert tick(checkout, state, after, cfg(sweep_hours=48)).action is Action.UNCHANGED
     assert handed(checkout)["ISSUES NEW #5"] == {"session": "s1", "at": NOW.isoformat(), "idle": True, "wake": "idle"}
     state.reads.clear()
+    # spec 112: REPO's phase points every 90 days fall outside (after, NOW + 30 days], so no sweep is due
     for later in (after + dt.timedelta(minutes=15), NOW + 30 * DAY):
-        assert tick(checkout, state, later, cfg(sweep_hours=48 * 30)).action is Action.QUIET
+        assert tick(checkout, state, later, cfg(sweep_hours=24 * 90)).action is Action.QUIET
     assert state.reads == ["changes", "changes"]
     assert not Hand("s1", NOW - 30 * DAY, idle=True, wake=True).due(NOW, 3, {})
 
