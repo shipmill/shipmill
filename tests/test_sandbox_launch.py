@@ -1,6 +1,9 @@
 """A sandboxed headless launch (spec 087, #1531): `shipmill gate --sandbox` passes one inline
 `--settings` JSON holding the session's env, its sandbox, and its permissions"""
 
+import ast
+import functools
+import importlib
 import json
 import plistlib
 import subprocess
@@ -9,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+import shipmill
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
 from shipmill.cli import _parser
@@ -36,6 +40,8 @@ from shipmill.launchd import build, cli_fix, read_job
 from shipmill.sandbox import (
     DEFAULT_DOMAINS,
     DENIED,
+    GH_CONFIG,
+    TOKEN_CACHES,
     Domain,
     SandboxConfig,
     SandboxPath,
@@ -406,6 +412,95 @@ def test_s087_6_the_gate_denies_its_own_state_files_and_keeps_the_token_caches_w
     assert {"gate.json", "tick.json", "handed.json", "cursor.json", "bin", "sessions"} <= set(STATE_FILES)
     for writable in ("app-token.json", "app-token-product-romamo.json", "gh-config"):
         assert str(state / writable) not in deny
+
+
+PATH_METHODS = frozenset({"absolute", "resolve"})
+SRC = Path(shipmill.__file__).resolve().parent
+SKILLS = Path(__file__).resolve().parents[1] / "skills"
+
+
+def _is_state_dir(node: ast.expr) -> bool:
+    """Whether node names the gate's state dir as the code spells it: `state`, `x.state`,
+    `self._state`, `state_dir(git)` or watch_state.py's `gate_state(folder)`, with any
+    `.absolute()` or `.resolve()` after it"""
+    while isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in PATH_METHODS:
+        node = node.func.value
+    if isinstance(node, ast.Name):
+        return node.id == "state"
+    if isinstance(node, ast.Attribute):
+        return node.attr in {"state", "_state"}
+    return (
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in {"state_dir", "gate_state"}
+    )
+
+
+def _state_entries(path: Path, value: Callable[[ast.expr], object]) -> set[str]:
+    """The names path's code joins onto the state dir (`state / NAME`, a constant or a literal),
+    each read by value; a name built by a call, such as a token cache's, or held in a local
+    variable, such as denied_writes' loop over them, is left out"""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and _is_state_dir(node.left)):
+            continue
+        right = node.right
+        named = (
+            isinstance(right, ast.Name)
+            and right.id.isupper()
+            or isinstance(right, ast.Attribute)
+            and right.attr.isupper()
+        )
+        if isinstance(right, ast.Constant) or named:
+            name = value(node.right)
+            assert isinstance(name, str), f"{path.name}:{node.lineno}: {ast.unparse(node.right)} is not a name"
+            found.add(name)
+    return found
+
+
+def _literals(path: Path) -> dict[str, str]:
+    """A skill script's module-level `NAME = "text"` constants"""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return {
+        t.id: n.value.value
+        for n in tree.body
+        if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)
+        for t in n.targets
+        if isinstance(t, ast.Name)
+    }
+
+
+def _imported(module: object, node: ast.expr) -> object:
+    """node, a constant, a name, or a dotted name, as module's namespace has it"""
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.Name):
+        return getattr(module, node.id)
+    assert isinstance(node, ast.Attribute)
+    return getattr(_imported(module, node.value), node.attr)
+
+
+def _module_value(stem: str, node: ast.expr) -> object:
+    """node as shipmill.<stem> has it, the module imported only when a name is read"""
+    return _imported(importlib.import_module(f"shipmill.{stem}"), node)
+
+
+def _literal_value(literals: dict[str, str], node: ast.expr) -> object:
+    """node as a skill script's constants have it; None for a name that isn't one"""
+    return node.value if isinstance(node, ast.Constant) else literals.get(ast.unparse(node))
+
+
+def test_s087_6_state_files_names_every_entry_the_code_keeps_in_the_state_dir() -> None:
+    """Every name shipmill's modules and the skills' scripts join onto the state dir is in
+    STATE_FILES, so a session can't create one the gate reads back before the gate first
+    writes it; the token caches and gh-config stay the session's, as S-087-6 says"""
+    found: set[str] = set()
+    for path in sorted(SRC.glob("*.py")):
+        found |= _state_entries(path, functools.partial(_module_value, path.stem))
+    for path in sorted(SKILLS.glob("*/scripts/*.py")):
+        found |= _state_entries(path, functools.partial(_literal_value, _literals(path)))
+    sessions = {n for n in found if n == GH_CONFIG or n.startswith(TOKEN_CACHES)}
+    assert {"gate.json", "sweep-failed.json", "denied.json", "precheck.json"} <= found  # the scan reads the code
+    assert sorted(found - sessions - set(STATE_FILES)) == []
 
 
 def test_s087_6_a_linked_worktree_denies_the_main_trees_settings_files_too(home: Path, tmp_path: Path) -> None:

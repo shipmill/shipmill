@@ -395,10 +395,10 @@ def test_s087_16_a_state_file_that_comes_and_goes_leaves_the_fingerprint_as_it_w
     before = launch(where, NONE_DECLARED, None, STATE_FILES)
     boxed = fingerprint(commands, session, texts, "1.0", Confined("/opt/bin/srt", before))
     where.state.mkdir(parents=True, exist_ok=True)
-    (where.state / "sweep-failed.json").write_text("{}\n", encoding="utf-8")  # a failed sweep's back-off
+    (where.state / "extra.json").write_text("{}\n", encoding="utf-8")  # an entry STATE_FILES doesn't name
     during = launch(where, NONE_DECLARED, None, STATE_FILES)
     denied = during.rules["filesystem"]["denyWrite"]  # type: ignore[index]
-    assert str(where.state / "sweep-failed.json") in denied  # the session still can't write it
+    assert str(where.state / "extra.json") in denied  # the session still can't write it
     assert fingerprint(commands, session, texts, "1.0", Confined("/opt/bin/srt", during)) == boxed
 
 
