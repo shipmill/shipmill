@@ -329,6 +329,11 @@ Intake (github-issue-triage's triage_state.py):
                   --projects alone, so no plan, goal, or retro is read, unless the item is
                   labelled goal-plan, goal-proposal, or opportunity, or --trusted-only is
                   given (#1831)
+  OPPORTUNITY_STATE  in an --item read only (#2009), from the same run: each accepted
+                  opportunity's state by the goal its accept names (ACCEPTED_INTO with its
+                  goal id, GOAL_PROPOSED with its proposal's number, GOAL_PROPOSAL_DUE,
+                  NEEDS_GOAL), its opener trusted as the PLANS row trusts it (D-16); `shipmill
+                  status --item` reads an accepted opportunity's condition from it
   SPEC_DUE        from the same intake_state.py run (spec 074): `ACCEPTED #N ...`, every
                   opportunity the maintainer accepted that triage hasn't taken, oldest first;
                   the session runs github-issue-triage's spec gate on each. An agent's row at
