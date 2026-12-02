@@ -2,6 +2,7 @@
 per goal (spec 027), from fixtures"""
 
 import argparse
+import ast
 import datetime as dt
 import hashlib
 import importlib.util
@@ -2816,3 +2817,21 @@ def test_s112_11_a_retro_read_refused_by_the_primary_limit_is_not_retried(rt: Mo
         with pytest.raises(SystemExit):
             read(run, waits.append)
         assert (len(ran), waits) == (1, [])
+
+
+def test_retro_and_metrics_parse_as_python_3_10() -> None:
+    """The skill scripts run on Python 3.10 (CLAUDE.md), though the package and CI run 3.14"""
+    for script in (SCRIPT, SCRIPTS / "metrics.py"):
+        ast.parse(script.read_text(encoding="utf-8"), filename=str(script), feature_version=(3, 10))
+
+
+def test_s112_8_a_holder_that_hasnt_named_itself_is_said_so(rt: ModuleType, tmp_path: Path) -> None:
+    now = dt.datetime(2026, 12, 2, 12, 30, tzinfo=dt.timezone.utc)  # noqa: UP017 (runs under 3.10 too)
+    lock = tmp_path / "report.lock"
+    for text in ("", '{"repo": "o/r"', "[]", '{"repo": "o/r", "pid": 7}'):
+        lock.write_text(text)
+        with lock.open("a+") as handle:
+            assert rt.lock_holder(handle, now) == "a holder that hasn't named itself yet"
+    lock.write_text('{"repo": "o/r", "pid": 7, "since": "2026-12-02T12:00:00+00:00"}\n')
+    with lock.open("a+") as handle:
+        assert rt.lock_holder(handle, now) == "o/r (pid 7) for 30 min"

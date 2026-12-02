@@ -277,12 +277,17 @@ def lock_holder(handle: Any, now: dt.datetime) -> str:
         text = handle.read().strip()
     except PermissionError:  # on Windows the holder's lock on byte 0 denies other processes a read
         text = ""
+    # Empty or cut short: the holder has the lock but hasn't written its line yet (or, on
+    # Windows, its lock keeps the line from being read)
+    unnamed = "a holder that hasn't named itself yet"
     try:
         held = json.loads(text)
-        since = timestamp(held["since"])
-        return f"{held['repo']} (pid {held['pid']}) for {int((now - since).total_seconds() // 60)} min"
-    except ValueError, KeyError, TypeError:
-        return "a holder that hasn't named itself yet"
+    except ValueError:
+        return unnamed
+    if not isinstance(held, dict) or not {"repo", "pid", "since"} <= held.keys():
+        return unnamed
+    minutes = int((now - timestamp(str(held["since"]))).total_seconds() // 60)
+    return f"{held['repo']} (pid {held['pid']}) for {minutes} min"
 
 
 @contextmanager
