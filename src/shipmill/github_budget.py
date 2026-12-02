@@ -464,13 +464,26 @@ def _attempts(
             ran = run(argv, env)
         if ran.code == 0 or wait is None or ran.stderr is None or not SECONDARY.search(ran.stderr):
             return ran
-        if reads_stdin(argv[1:]):  # its stdin went to the first attempt: a second would send nothing
+        if not retryable(argv[1:], priority):
             return ran
         print(
             f"shipmill: GitHub's secondary limit refused gh on {bucket}; running it again in {wait} s", file=sys.stderr
         )
         clock.sleep(wait)
     raise AssertionError("unreachable: the last attempt returns")
+
+
+def retryable(args: Sequence[str], priority: Priority) -> bool:
+    """S-114-6: whether gh's args may run again after GitHub's secondary limit refused them: a
+    read, or a write of one request (`gh api` without --paginate), and neither when gh read its
+    stdin, which went to the first attempt. Another write may be several requests (`issue close
+    --comment`, `pr merge --delete-branch`), and running it again would repeat the ones that went
+    through"""
+    if reads_stdin(args):
+        return False
+    if priority is not Priority.WRITE:
+        return True
+    return bool(args) and args[0] == "api" and "--paginate" not in args
 
 
 def reads_stdin(args: Sequence[str]) -> bool:

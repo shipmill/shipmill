@@ -379,7 +379,8 @@ def test_s114_5_a_session_whose_gh_the_budget_refused_ends_github_limit(
 def test_s114_6_a_secondary_limits_refusal_runs_again_after_60_and_120_seconds(tmp_path: Path) -> None:
     fake, refused = FakeClock(), Ran(1, "gh: You have exceeded a secondary rate limit.")
     gh = FakeGh([rate_text(4000, 4000, NOW + dt.timedelta(hours=1))], [refused, refused, Ran(0, "")])
-    assert through(ledger(tmp_path), gh, WRITE, fake) == 0 and len(gh.calls) == 3
+    post = ["gh", "api", "-X", "POST", "repos/o/r/issues/7/comments", "-f", "body=done"]  # one request
+    assert through(ledger(tmp_path), gh, post, fake) == 0 and len(gh.calls) == 3
     assert fake.slept == [60, 120]
     gh = FakeGh([rate_text(4000, 4000, NOW + dt.timedelta(hours=1))], [refused])
     assert through(ledger(tmp_path / "x"), gh, READ, FakeClock()) == 1 and len(gh.calls) == 3  # the third is gh's
@@ -599,3 +600,20 @@ def test_s114_8_a_dry_runs_probe_saves_no_record(tmp_path: Path) -> None:
     saved = rate_probe(lambda bucket: {"PATH": "/usr/bin:/bin"}, str(fake), ledger(tmp_path))
     assert saved(HOST) is not None and ledger(tmp_path).load(HOST) is not None
     assert not (tmp_path / "none").exists()
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["gh", "issue", "close", "5", "--comment", "done"],
+        ["gh", "pr", "merge", "5", "--squash", "--delete-branch"],
+        ["gh", "api", "--paginate", "-X", "POST", "repos/o/r/x"],
+    ],
+)
+def test_s114_6_a_write_of_several_requests_runs_once_after_the_secondary_limit(
+    tmp_path: Path, argv: list[str]
+) -> None:
+    refused = Ran(1, "HTTP 403: You have exceeded a secondary rate limit")
+    gh = FakeGh([rate_text(4000, 4000, NOW + dt.timedelta(hours=1))], [refused, Ran(0, "")])
+    fake = FakeClock()
+    assert through(ledger(tmp_path), gh, argv, fake) == 1 and gh.calls == [argv] and fake.slept == []

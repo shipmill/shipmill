@@ -85,9 +85,11 @@ for it inside the call, then reads the bucket again and goes on; a write wakes 0
 after the reset and a read 5 to 15 seconds after it, at random, so the host's gates don't wake
 at once and writes waiting go first. A refused call whose reset is further away doesn't run gh:
 it exits 75, its stderr line `shipmill: GitHub's <resource> budget of <bucket> is at its
-<priority> reserve until <reset>`; the ledger already holds that reset. A call whose gh fails on
-GitHub's secondary limit (`secondary rate limit` on its stderr) waits 60 seconds, then 120, and
-runs again; the third refusal is gh's exit. A call that failed on GitHub's primary limit reads
+<priority> reserve until <reset>`; the ledger already holds that reset. A read, or a write of one request (`gh api` without
+`--paginate`), whose gh fails on GitHub's secondary limit (`secondary rate limit` on its stderr)
+waits 60 seconds, then 120, and runs again; the third refusal is gh's exit. Any other write runs
+once: gh may have made several requests (`issue close --comment`, `pr merge --delete-branch`),
+and running it again would repeat those that went through. A call that failed on GitHub's primary limit reads
 the bucket again, so the ledger records its reset.
 
 **Writes one at a time.** A write holds an exclusive `flock` on its bucket's
@@ -120,7 +122,7 @@ counts no attempt, as S-095-4 says. A `disk` pause keeps spec 095's place in the
 - S-114-3: The session's gh helper, `shipmill gh`, and a tick's reads (through a `gh` shim first on the reads' `PATH`) run gh through the budget on their bucket, with priorities `session`, `session`, and `tick` for a read and `write` for a write; `SHIPMILL_GH_PRIORITY=report` lowers a read to `report` and never raises one, and a call that finds `SHIPMILL_GH_BUDGET` set runs gh as given
 - S-114-4: A call is refused while a resource it spends is at or below its priority's reserve (`write` 0, `session` 5%, `tick` 10%, `report` 20% of its limit) with its reset ahead: with the reserve reached, a tick read is refused and a write still goes through
 - S-114-5: A refused call whose reset is at most 5 minutes away waits until after it (a write 0 to 5 seconds, a read 5 to 15 seconds), reads the bucket again, and runs; one whose reset is further away exits 75 without running gh, naming the resource, bucket, priority, and reset
-- S-114-6: A call whose gh fails on GitHub's secondary limit runs again after 60 and then 120 seconds; one that fails on the primary limit records the bucket's reset in the ledger
+- S-114-6: A read, or a write of one request (`gh api` without `--paginate`), whose gh fails on GitHub's secondary limit runs again after 60 and then 120 seconds, and any other write runs once, since running it again would repeat its requests that went through; one that fails on the primary limit records the bucket's reset in the ledger
 - S-114-7: A write holds an exclusive flock on its bucket's lock file while gh runs and starts at least one second after the bucket's last write: two writes on one bucket at once run one after the other
 - S-114-8: A `github_limit` end writes `host/github_limit/<bucket>.json` for the gate's bucket with `resets_at` read with that bucket's own token; the pause lifts when that bucket's probe shows room, else by the clock, and holds no gate of another bucket: a session that ends on an installation's limit while the host login has room keeps that installation's gates paused until the installation's reset
 - S-114-9: While the gate's bucket has a holding `github_limit` pause or its ledger shows a resource at or below the `tick` reserve with its reset ahead, a tick makes no GitHub read, reads `PAUSED` naming the bucket, and starts no session
