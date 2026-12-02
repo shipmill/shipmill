@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.209.0] - 2026-12-02
+
+### Changed
+
+- Retro: `retro.py gather` holds the host's report lock (`$XDG_CACHE_HOME/shipmill/locks/report.lock`, else `~/.cache`'s), so one goal report runs at a time on a host; a second waits for it and, after 10 minutes, exits 2 naming the holder's repo and pid. A `gh` read of `retro.py` or `metrics.py` that GitHub refuses with its secondary rate limit waits 60, 120, then 240 seconds before failing, while a primary-limit refusal still fails at once (spec 112) (#1935)
+
+### Fixed
+
+- `shipmill status --item` on an opportunity accepted into a goal (spec 106) reads the state its accept names: ACCEPTED_INTO `G-<n>` waits on the goal's next plan, GOAL_PROPOSAL_DUE on a session to open the goal proposal, GOAL_PROPOSED on your answer to the proposal, NEEDS_GOAL on a session's question, where it read as waiting on the maintainer to accept or decline it; so `opportunity accept`'s closing `state:` line names it too. The watch's `--item` read gives it as a new OPPORTUNITY_STATE row (#2009)
+
 ## [0.208.0] - 2026-12-02
 
 ### Changed
@@ -3569,7 +3579,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.208.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.209.0...HEAD
+[0.209.0]: https://github.com/shipmill/shipmill/compare/v0.208.0...v0.209.0
 [0.208.0]: https://github.com/shipmill/shipmill/compare/v0.207.0...v0.208.0
 [0.207.0]: https://github.com/shipmill/shipmill/compare/v0.206.0...v0.207.0
 [0.206.0]: https://github.com/shipmill/shipmill/compare/v0.205.2...v0.206.0
