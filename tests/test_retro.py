@@ -7,8 +7,10 @@ import hashlib
 import importlib.util
 import json
 import os
+import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
@@ -2624,3 +2626,193 @@ def test_s112_7_a_gather_prunes_weeks_ended_over_60_days_ago_and_keeps_nothing_o
     assert len(run.ran) == 4
     assert list(plain.iterdir()) == []
     capsys.readouterr()
+
+
+# -- one report at a time on a host, and GitHub's secondary limit waited out (spec 112) --------
+
+# Holds the report lock as retro.py's gather does: writes "held" once it has it, keeps it until
+# the release file exists, then writes "done"
+HOLD_REPORT = (
+    "import pathlib, sys, time; sys.path.insert(0, sys.argv[1]); import retro\n"
+    "with retro.report_lock(sys.argv[2], pathlib.Path(sys.argv[3])):\n"
+    "    marker, release = pathlib.Path(sys.argv[4]), pathlib.Path(sys.argv[5])\n"
+    "    marker.write_text('held'); deadline = time.monotonic() + 60\n"
+    "    while not release.exists() and time.monotonic() < deadline: time.sleep(0.02)\n"
+    "    marker.write_text('done')\n"
+)
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals and flock")
+
+
+def wait_until(done: Callable[[], object], what: str) -> None:
+    deadline = time.monotonic() + 20
+    while not done():
+        assert time.monotonic() < deadline, what
+        time.sleep(0.02)
+
+
+def hold_report(lock: Path, repo: str, marker: Path, release: Path, **popen: Any) -> subprocess.Popen[str]:
+    holder = subprocess.Popen(
+        [sys.executable, "-c", HOLD_REPORT, str(SCRIPTS), repo, str(lock), str(marker), str(release)],
+        text=True,
+        **popen,
+    )
+    wait_until(lambda: marker.exists() and marker.read_text() == "held", "the holder never took the lock")
+    return holder
+
+
+def test_s112_8_a_second_gather_waits_for_the_host_lock_and_runs_once_the_first_exits(tmp_path: Path) -> None:
+    xdg = tmp_path / "xdg"
+    lock = xdg / "shipmill" / "locks" / "report.lock"
+    first_marker, second_marker, release, err = (tmp_path / n for n in ("first", "second", "release", "err"))
+    first = hold_report(lock, "o/first", first_marker, release)
+    try:
+        with err.open("w") as stderr:
+            # the default path under $XDG_CACHE_HOME, as retro.py gather takes it
+            env = {**os.environ, "XDG_CACHE_HOME": str(xdg)}
+            code = "import sys; sys.path.insert(0, sys.argv[1]); import retro; print(retro.report_lock_path())"
+            out = subprocess.run([sys.executable, "-c", code, str(SCRIPTS)], capture_output=True, text=True, env=env)
+            assert Path(out.stdout.strip()) == lock
+            second = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-c",
+                    HOLD_REPORT,
+                    str(SCRIPTS),
+                    "o/second",
+                    str(lock),
+                    str(second_marker),
+                    str(release),
+                ],
+                stderr=stderr,
+                text=True,
+            )
+        wait_until(lambda: "waiting for this host's report lock" in err.read_text(), "the second never waited")
+        assert "o/first (pid " in err.read_text()
+        assert not second_marker.exists(), "the second gather ran while the first held the lock"
+    finally:
+        release.touch()
+    assert first.wait(timeout=20) == 0
+    assert second.wait(timeout=20) == 0
+    assert (first_marker.read_text(), second_marker.read_text()) == ("done", "done")
+
+
+def test_s112_8_retro_gather_takes_the_host_lock_before_any_read(tmp_path: Path) -> None:
+    xdg = tmp_path / "xdg"
+    marker, release, err = tmp_path / "marker", tmp_path / "release", tmp_path / "err"
+    holder = hold_report(xdg / "shipmill" / "locks" / "report.lock", "o/holder", marker, release)
+    gather = None
+    try:
+        with err.open("w") as stderr:
+            env = {**os.environ, "XDG_CACHE_HOME": str(xdg), "PATH": ""}  # no gh: a read would fail at once
+            gather = subprocess.Popen(
+                [sys.executable, str(SCRIPT), "gather", "o/r", "--checkout", str(tmp_path)], stderr=stderr, env=env
+            )
+        wait_until(lambda: "waiting for this host's report lock" in err.read_text(), "gather never waited")
+        assert gather.poll() is None
+    finally:
+        release.touch()
+        if gather is not None:
+            gather.kill()
+            gather.wait()
+    assert holder.wait(timeout=20) == 0
+
+
+def test_s112_8_after_10_minutes_waiting_a_gather_exits_2_naming_the_holder(
+    rt: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lock, marker, release = tmp_path / "report.lock", tmp_path / "marker", tmp_path / "release"
+    holder = hold_report(lock, "o/holder", marker, release)
+    ticks = iter(range(0, 10_000, 100))  # each read of the clock is 100 s later
+    slept: list[float] = []
+    try:
+        assert rt.REPORT_WAIT == 600
+        with (
+            pytest.raises(SystemExit) as raised,
+            rt.report_lock("o/r", lock, clock=lambda: next(ticks), sleep=slept.append),
+        ):
+            pytest.fail("the lock was taken while another process held it")
+        assert raised.value.code == 2
+        err = capsys.readouterr().err
+        assert f"error: another report holds this host's lock: o/holder (pid {holder.pid}) for 0 min\n" in err
+        assert len(slept) == 5  # waited at 100 to 500 s, gave up at 600
+    finally:
+        release.touch()
+    assert holder.wait(timeout=20) == 0
+
+
+@posix_only
+def test_s112_9_a_killed_holder_frees_the_lock_at_once(rt: ModuleType, tmp_path: Path) -> None:
+    lock, marker, release = tmp_path / "report.lock", tmp_path / "marker", tmp_path / "release"
+    holder = hold_report(lock, "o/holder", marker, release)
+    holder.send_signal(signal.SIGKILL)
+    holder.wait()
+    slept: list[float] = []
+    with rt.report_lock("o/next", lock, wait=0, sleep=slept.append):
+        assert json.loads(lock.read_text())["repo"] == "o/next"
+    assert slept == []
+
+
+Read = Callable[[Callable[[list[str]], Any], Callable[[float], None]], Any]
+
+
+def retro_reads(rt: ModuleType) -> list[Read]:
+    """retro.py's two gh readers, each run with a fake gh and a fake sleep"""
+
+    def output(run: Callable[[list[str]], Any], sleep: Callable[[float], None]) -> Any:
+        return rt.gh_output(["api", "x"], run=run, sleep=sleep)
+
+    def graphql(run: Callable[[list[str]], Any], sleep: Callable[[float], None]) -> Any:
+        return rt.findings_graphql("query { x }", {}, run=run, sleep=sleep)
+
+    return [output, graphql]
+
+
+SECONDARY = "gh: You have exceeded a secondary rate limit. Please wait a few minutes (HTTP 403)\n"
+
+
+def refused(stderrs: list[str], answer: str) -> tuple[Callable[[list[str]], Any], list[list[str]]]:
+    ran: list[list[str]] = []
+
+    def run(cmd: list[str]) -> Any:
+        ran.append(cmd)
+        if len(ran) <= len(stderrs):
+            return subprocess.CompletedProcess(cmd, 1, "", stderrs[len(ran) - 1])
+        return subprocess.CompletedProcess(cmd, 0, answer, "")
+
+    return run, ran
+
+
+def test_s112_10_retro_reads_wait_out_the_secondary_limit(rt: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
+    run, ran = refused([SECONDARY, SECONDARY], "[1]")
+    waits: list[float] = []
+    assert rt.gh_output(["api", "x"], run=run, sleep=waits.append) == "[1]"
+    assert (waits, len(ran)) == ([60, 120], 3)
+    run, ran = refused([SECONDARY] * 3, '{"data": {}}')
+    assert rt.findings_graphql("query { x }", {}, run=run, sleep=waits.append) == {"data": {}}
+    assert waits == [60, 120, 60, 120, 240]
+    assert capsys.readouterr().err.count("GitHub's secondary rate limit: waiting") == 5
+
+
+def test_s112_10_a_fourth_secondary_refusal_of_a_retro_read_fails(
+    rt: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for read in retro_reads(rt):
+        run, ran = refused([SECONDARY] * 4, "[]")
+        waits: list[float] = []
+        with pytest.raises(SystemExit) as raised:
+            read(run, waits.append)
+        assert (raised.value.code, waits, len(ran)) == (2, [60, 120, 240], 4)
+    assert "secondary rate limit" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    ["gh: API rate limit exceeded for user ID 1. (HTTP 403)\n", "gh: API rate limit already exceeded for user ID 1.\n"],
+)
+def test_s112_11_a_retro_read_refused_by_the_primary_limit_is_not_retried(rt: ModuleType, stderr: str) -> None:
+    for read in retro_reads(rt):
+        run, ran = refused([stderr], "[]")
+        waits: list[float] = []
+        with pytest.raises(SystemExit):
+            read(run, waits.append)
+        assert (len(ran), waits) == (1, [])
