@@ -117,6 +117,14 @@ def test_s087_13_a_settings_file_that_isnt_json_fails(tmp_path: Path) -> None:
         widening(root, tmp_path / "home", scope_of(root))
 
 
+def test_s087_13_a_settings_file_that_isnt_utf8_fails_as_unreadable(tmp_path: Path) -> None:
+    root = tmp_path / "demo"
+    (root / ".claude").mkdir(parents=True)
+    (root / ".claude" / "settings.json").write_bytes(b'{"sandbox": "\xff"}')
+    with pytest.raises(ReleaseError, match="can't be read"):
+        widening(root, tmp_path / "home", scope_of(root))
+
+
 def test_s087_13_a_widening_settings_file_fails_the_tick_and_starts_no_session(checkout: Git, home: Path) -> None:
     path = settings(home / ".claude" / "settings.json", {"permissions": {"allow": ["Write"]}})
     claude = FakeClaude([bg("old", "idle", "done")])

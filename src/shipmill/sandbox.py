@@ -838,7 +838,15 @@ def widening(checkout: Path, home: Path, scope: Sequence[Path]) -> Widening | No
         if not path.is_file():
             continue
         try:
-            found = json.loads(path.read_text(encoding="utf-8"))
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ReleaseError(
+                f"{path} can't be read ({exc}), so the gate can't tell whether it would widen a headless session's"
+                " sandbox",
+                "fix the file, or move it out of the way",
+            ) from None
+        try:
+            found = json.loads(text)
         except json.JSONDecodeError as exc:
             raise ReleaseError(
                 f"{path} doesn't parse as JSON ({exc}), so the gate can't tell whether it would widen a headless"
