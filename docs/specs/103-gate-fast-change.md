@@ -177,21 +177,25 @@ depends on (its `Depends on` lines, its parent and sub-issues, the members of a 
 it, the pull requests that name it); and `due`, the earliest time its reading changes by the
 clock alone (a hand-off, an assignment, or a check falling due, a postpone's window), or null.
 With them it keeps `inputs`, a digest of the repo-wide inputs tier 6 reads (the newest stable
-tag, the milestones, the trusted roles), and `reconciled`, when tier 6 was last read in full.
+tag, the milestones, the trusted roles), `reconciled`, when tier 6 was last read in full, and
+`read`, when tier 6 was last read, patched or in full.
 
 A walk that reads tier 6 runs `watch_state.py --tier 6 --known <known.json> --patch
-<snapshot.json>`, and `triage_state.py` reads again, by number, only:
+<snapshot.json>`, and `triage_state.py` asks GitHub, in one query of its own, for the issues
+and pull requests updated since `read` less 5 minutes. It doesn't take them from the change
+check: that reads only open issues, so a closed blocker never shows there, and its cursor moves
+on ticks whose walk never reaches tier 6. It reads again, by number, only:
 
-- the issues and pull requests the change check read as updated since the cursor
+- the issues and pull requests that query returns
 - every issue whose `links` name one of those (the reverse index, built from `links`), so
   closing a blocker reads its dependents again and turns them from BLOCKED to UNBLOCKED
 - every issue whose `due` has passed
 - issues not in `triage`: a new one, or one the last read didn't reach
 
-and keeps every other issue's reading from `triage`; an issue the change check read as closed
+and keeps every other issue's reading from `triage`; an issue that query returns as closed
 drops out. It reads every open issue, as today, when: `snapshot.json` has no `triage`, is
-unreadable, or was read with other flags; `inputs` changed; or `reconciled` is 24 hours or more
-ago.
+unreadable, or was read with other flags; `inputs` changed; the query returns more than 100
+changes; or `reconciled` is 24 hours or more ago.
 
 **The reconciliation.** A full read with a `triage` to compare against compares each issue's
 patched reading with the full one. A difference is a bug in the patching: the tick records
