@@ -44,7 +44,8 @@ one command or subprocess, never in the gate's own process environment:
 - Each tier and the sweep (`watch_state.py --tier N` and `--sweep`), with every script those
   run in turn (`triage_state.py` and the rest), which inherit the subprocess's environment
 
-The token is minted, or read from its cache, at the tick's first GitHub read, from
+The token is minted for each tick at the tick's first GitHub read, never read from its cache
+(#1980), from
 `[agents] app_id` and the key `shipmill gate` already uses (`--app-key`, else
 `~/.config/shipmill/app-<app_id>.pem`).
 
@@ -75,11 +76,14 @@ refuses the token.
 
 It is cached in the gate's state directory as `app-token-tick.json` (mode `0600`), apart from
 the session's `app-token.json`, the coordinator's, the component's read token, and every
-narrowed token's file, and reused while the same App minted it, it covers the same repos, and
-it has at least 10 minutes left (spec 004's rule). It is never written to the session's
+narrowed token's file. A tick never reuses it: each tick mints its own, valid an hour, since a
+tick can run 20 minutes or more and a cached token reused with 10 minutes left expired under
+it, failing the tick with `Bad credentials` (#1980). The cache is for a person's read command
+(spec 112), which reuses it while the same App minted it, it covers the same repos, and it has
+at least 10 minutes left (spec 004's rule). It is never written to the session's
 helpers, a session's environment or `--settings`, a git credential, a process's arguments,
-stdout, a log, or `tick.json`. A dry run mints the token when no cached one is reusable and
-writes no cache file, as a dry run writes no bot ids (#1034).
+stdout, a log, or `tick.json`. A dry run mints the token as a tick does and writes no cache
+file, as a dry run writes no bot ids (#1034).
 
 ### Falling back
 
@@ -125,8 +129,8 @@ identity": the tests of S-004-12 change to this spec's.
 - S-093-3: in every case `gh api user` (`host_login`) runs without the tick's read token in its environment, and after a tick the gate process's own `os.environ` holds no `GH_TOKEN` it didn't hold before
 - S-093-4: the tick's read token is asked with exactly `TICK_READ_PERMISSIONS` at `read`, plus `deployments: read` only when the installation grants it; a GitHub answer that grants a permission beyond them, write or admin access, or a repo not asked refuses the token, which is never returned or cached
 - S-093-5: in a repo without `[product]`, the token is asked for the gate's repo alone; in a component it is asked for the gate's repo, its `[product] home`, and the home's `[product] repos` of the same owner; in a home repo for the gate's repo and its `[product] repos`; a product listing a repo of another owner mints no token and the tick reads as the host with `why` naming that repo
-- S-093-6: the token is cached in the state directory's `app-token-tick.json` with mode `0600` and reused while the same App minted it, it covers the same repos, and it has at least 10 minutes left, else minted again; it never appears in `app-token.json`, the session's helpers, a session's environment or `--settings`, a process's arguments, stdout, or `tick.json`
-- S-093-7: a dry run with no reusable cached token mints one and writes no `app-token-tick.json`
+- S-093-6: each tick mints its own token at its first GitHub read and never reuses a cached one, however long it has left; the token is cached in the state directory's `app-token-tick.json` with mode `0600`, where a person's read command (spec 112) reuses it while the same App minted it, it covers the same repos, and it has at least 10 minutes left, else mints again; it never appears in `app-token.json`, the session's helpers, a session's environment or `--settings`, a process's arguments, stdout, or `tick.json`
+- S-093-7: a dry run mints a token, as a tick does, and writes no `app-token-tick.json`
 - S-093-8: with `[agents] app_id` unset, the tick's reads run in the gate's environment with no `GH_TOKEN` added, and `tick.json`'s `reads_as` is `{"identity": "host", "why": "no [agents] app_id"}`
 - S-093-9: with `[agents] app_id` set and the mint failing with a shipmill error, the tick reads as the host, its decision and exit code are those of the same tick reading as the host, `tick.json`'s `reads_as` is `{"identity": "host", "why": <the error's first line>}`, and its text line ends `; reads as host: <the error's first line>`
 - S-093-10: with the token minted, `tick.json` and `shipmill gate --json` record `reads_as` as `{"identity": "app", "why": null}` and the text line carries no `reads as` part
@@ -178,7 +182,9 @@ folder held no `app-token-tick.json` after it.
 - S-093-4: by #1653's build (`mint_tick`), `test_s093_4_*`, passing; holds
 - S-093-5: by #1653's build (`tick_repos`); the other owner's `why` reaching `reads_as` by `test_s093_9_a_product_of_another_owner_reads_as_the_host_naming_it`, passing; holds
 - S-093-6: by #1653's build; the token kept out of `tick.json` and `repr` by `test_s093_10_*`, passing; holds
+  - Amended by #1980: a tick mints its own token (`tick_token` without `reuse`), and only a person's read command reuses the cache; `test_s093_6_a_ticks_reads_run_with_a_fresh_token_though_the_cached_one_has_20_minutes_left` and `test_s093_6_a_tick_mints_a_fresh_token_though_the_cached_one_has_20_minutes_left`, passing
 - S-093-7: by #1653's build, and the dry run above wrote no cache; holds
+  - Amended by #1980: `test_s093_7_a_dry_run_tick_mints_and_leaves_the_cached_token_as_it_is`, passing
 - S-093-8: `settle` in `src/shipmill/tick_read.py` returns no token without `app_id`, so each read's env is the gate's own; `test_s093_8_*`, passing; holds
 - S-093-9: a shipmill error reading the config or minting in `settle` reads as the host with its first line (a malformed `app-token-tick.json` is no failed mint: it ends the tick `ERROR`, exit 2, Q-1), and `tick_lines` appends `; reads as host: <why>` only when an App's reads fell back; `test_s093_9_*`, passing; holds
 - S-093-10: `tick_record` and `TickRecord.record` write `reads_as`; the dry run above printed it as the App; `test_s093_10_*`, passing; holds
