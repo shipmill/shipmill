@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.213.0] - 2026-12-02
+
+### Added
+
+- Claims: an issue or pull request is claimed by a ref, `refs/shipmill/claims/<N>`, pointing to a claim commit on the empty tree that names its holder and lease; a take creates the ref, and a renewal, take-over, or release moves it with GraphQL `updateRefs` from the tip read, so of two writers exactly one wins and the other reads it as taken, with no issue, comment, label, or pull request written (#1701)
+
+### Fixed
+
+- `shipmill history --chart`: where the clock changes, the time axis labels an hour the clock repeats once, not twice over each other, and labels the hour after a skipped one, instead of leaving a gap of two steps, and after a clock moves by half an hour, as on Lord Howe Island, still labels whole hours, not half hours (#2025)
+- `shipmill history --chart`: a window across a change of the clock shows each time at its own offset and names both on the axis, instead of using the offset in force now for the whole window (#2025)
+
 ## [0.212.0] - 2026-12-02
 
 ### Added
@@ -3609,7 +3620,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.212.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.213.0...HEAD
+[0.213.0]: https://github.com/shipmill/shipmill/compare/v0.212.0...v0.213.0
 [0.212.0]: https://github.com/shipmill/shipmill/compare/v0.211.0...v0.212.0
 [0.211.0]: https://github.com/shipmill/shipmill/compare/v0.210.1...v0.211.0
 [0.210.1]: https://github.com/shipmill/shipmill/compare/v0.210.0...v0.210.1
