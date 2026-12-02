@@ -1072,6 +1072,15 @@ def watch_command(
     ]
 
 
+STALE_REPORT = "goal report stale:"  # #2021: intake_state.py's line, passed on by watch_state.py --sweep
+
+
+def stale_lines(stderr: str) -> list[str]:
+    """The `goal report stale:` lines of a state read's stderr: a sweep whose goal report
+    gather failed read the one the last good sweep kept (#2021, D-125)"""
+    return [line for line in stderr.splitlines() if line.startswith(STALE_REPORT)]
+
+
 def state_failed(proc: subprocess.CompletedProcess[str]) -> bool:
     """watch_state.py prints its rows only once all are read, so exit 1 with none is an
     uncaught exception, not a report (S-008-11); 0 and 1 with rows are its answers"""
@@ -1160,6 +1169,8 @@ class WatchState:
         proc = self._run(cmd)
         if state_failed(proc):
             raise ReleaseError(f"watch_state.py {what} failed (exit {proc.returncode}): {proc.stderr.strip()[-500:]}")
+        for line in stale_lines(proc.stderr):  # #2021: the sweep read a kept goal report, said in the gate's log
+            print(line, file=sys.stderr)
         return parse_findings(proc.stdout)
 
     def tier(self, number: int, changes: Changes) -> list[Finding]:

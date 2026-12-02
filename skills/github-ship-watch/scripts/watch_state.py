@@ -682,7 +682,11 @@ triage_state.py --label needs-decision --label decided, less a DECIDED read from
 tier 6 runs triage_state.py on every open issue, and gives its DECIDED read from a relay with
 the label off, then fetches the landing branch and gives SPEC_UNSPLIT (spec 053), read on
 every tier 6 read, not on a sweep: a spec merging or an issue changing is a change the gate's
-check sees; tiers 5 and 7 run their sections whole. --sweep prints the timed sections' rows, read whole: BOT_STALLED,
+check sees; tiers 5 and 7 run their sections whole. With --trusted-only, tiers 4 and 6 read
+the plan issues with intake_state.py --no-goal-triggers, never the goal report, which the
+sweep alone builds, with --stale-report: a failed gather reads the report the last good sweep
+kept and passes on its `goal report stale:` line (#2021, D-125). --sweep prints the timed
+sections' rows, read whole: BOT_STALLED,
 UPGRADE_PENDING, UPSTREAM_DUE, DIRECTION_PENDING, PLANS, DIRECTION_DUE, SPEC_DUE, and
 FEEDBACK_DUE (FEEDBACK_DUE only under intake = "propose"). --known FILE (with --tier)
 holds what the gate's change check read already: GitHub's default branch, whether a hold is
@@ -4362,6 +4366,8 @@ def plan_wip(table: dict[str, str] | None, policy: Path) -> int | None:
     return int(value)
 
 
+GOAL_REPORT_KEPT = "goal-report.json"  # #2021: the sweep's last good goal report, beside sweep.json
+STALE_REPORT = "goal report stale:"  # #2021: intake_state.py's line for a sweep's kept report
 ALL_GOALS = "all"  # --plans --goals --projects: the goals whole, their triggers and report among them
 GOAL_PROPOSALS = "proposals"  # --no-goal-triggers too: the goal proposals' states alone (#1866)
 NO_GOALS = "none"  # --plans --projects --no-goal-triggers: no goal's row (#1866)
@@ -4397,6 +4403,7 @@ def intake_run(
     roles: Sequence[str] = (),
     projects_only: bool = False,
     goals: str = ALL_GOALS,
+    stale: Path | None = None,
 ) -> str:
     """intake_state.py --json's lines, run once per repo in the checkout, where it reads the
     config (spec 074). With plans (a checkout with docs/product.md, spec 028) it runs with
@@ -4407,7 +4414,9 @@ def intake_run(
     projects_only beside plans, --projects alone, still with --tool and the roles: an --item
     read of an item no plan or goal row can name (#1831). With goals GOAL_PROPOSALS, also
     --no-goal-triggers, and with NO_GOALS, --plans --projects --no-goal-triggers (intake_goals,
-    #1866). A failure
+    #1866). With stale beside ALL_GOALS (the sweep's read, #2021), also --stale-report stale:
+    a gather that fails reads the goal report the last good sweep kept in that file, and intake_state.py's
+    `goal report stale:` stderr line is passed on to this watch's stderr. A failure
     (exit 2) stops the watch, save the pinned shipmill's "no version" error, which it has
     retried already: that raises PypiWait (#597)"""
     if goals not in (ALL_GOALS, GOAL_PROPOSALS, NO_GOALS):
@@ -4418,6 +4427,8 @@ def intake_run(
         NO_GOALS: ["--plans", "--projects", "--no-goal-triggers"],
     }[goals]
     flags = (["--projects"] if projects_only else read) if plans else []
+    kept = plans and stale is not None and not projects_only and goals == ALL_GOALS
+    flags += ["--stale-report", str(stale)] if kept else []
     cmd = [sys.executable, str(INTAKE_STATE), repo, *flags, "--json"]
     if plans:
         cmd += ["--tool", tool] if tool is not None else []
@@ -4430,6 +4441,9 @@ def intake_run(
     if proc.returncode not in (0, 1):  # 1 is "something needs action", not a failure
         ran = "intake_state.py --plans" if plans else "intake_state.py"
         raise Refused(f"error: {ran} failed with exit {proc.returncode}: {proc.stderr.strip()}")
+    for line in proc.stderr.splitlines():  # #2021: a stale goal report is said, never silent
+        if line.startswith(STALE_REPORT):
+            sys.stderr.write(line + "\n")
     return proc.stdout
 
 
@@ -7185,15 +7199,21 @@ def fetched_tags(repo: str, repo_dir: Path, text: str | None, known: Known | Non
     return version_tags(repo_dir)
 
 
-def plan_trust(args: argparse.Namespace, repo_dir: Path, table: dict[str, str] | None) -> frozenset[int] | None:
+def plan_trust(
+    args: argparse.Namespace, repo_dir: Path, table: dict[str, str] | None, execute: Spawn = spawn
+) -> frozenset[int] | None:
     """With --trusted-only, the open plan issues the --bot-login didn't open (spec 028), which
     no issue row holds; None while PyPI doesn't serve the plans' pinned shipmill, when no issue
-    may be read at all (D-16), as the full report reads none then"""
+    may be read at all (D-16), as the full report reads none then. It reads the plan rows
+    alone, without the goal triggers (NO_GOALS), so tiers 4 and 6 never build the goal
+    report: the sweep does, for tier 7 (#2021)"""
     if not args.trusted_only or not (repo_dir / DIRECTION).is_file():
         return frozenset()
     try:
         wip = plan_wip(table, POLICY)
-        lines = intake_run(args.repo, repo_dir, True, args.tool, args.bot_login, wip, roles=args.role)
+        lines = intake_run(
+            args.repo, repo_dir, True, args.tool, args.bot_login, wip, roles=args.role, goals=NO_GOALS, execute=execute
+        )
     except PypiWait:
         return None
     return plans_rows(lines, args.repo, args.bot_login, True).untrusted
@@ -8012,7 +8032,10 @@ def report_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime, host
     try:  # one intake_state.py run per repo, its plans only with goals (spec 074)
         wip = plan_wip(table, POLICY) if planned else None
         roles = args.role if planned else ()
-        lines = intake_run(args.repo, repo_dir, planned, args.tool, args.bot_login, wip, roles=roles)
+        # #2021: the sweep reads the goal report the last good sweep kept when its gather fails
+        state = gate_state(repo_dir) if args.sweep else None
+        stale = None if state is None else state / GOAL_REPORT_KEPT
+        lines = intake_run(args.repo, repo_dir, planned, args.tool, args.bot_login, wip, roles=roles, stale=stale)
         plans = plans_rows(lines, args.repo, args.bot_login, args.trusted_only) if planned else plans
         waiting = plans_waiting(lines, args.repo, args.bot_login, args.trusted_only) if planned else []
         waiting += plans_filed(lines, args.repo, args.bot_login, args.trusted_only) if planned else []  # #1724
