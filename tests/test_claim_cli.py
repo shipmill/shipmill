@@ -136,6 +136,19 @@ def test_s102_11_a_take_another_writer_beat_exits_1_naming_its_claim(
     assert capsys.readouterr().out == "#12 claimed by gate 5f1c0d2e until 2026-12-01T11:30Z\n"
 
 
+def test_s102_11_a_renewal_the_same_holder_beat_reads_as_its_own_claim(
+    checkout: Repo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The gate's tick renews `gate <id>`'s claim while its session, whose env names the same
+    holder (S-102-8), renews it too: the claim the move lost to is the holder's own, exit 0"""
+    hubs = Hubs()
+    hold(hubs, GATE, 10)
+    renewed = Claim(ClaimNumber(12), GATE, Until.parse("2026-12-01T11:40Z"))
+    hubs.hub.race = hubs.hub.create_commit(renewed.message, [hubs.hub.refs["refs/shipmill/claims/12"]])
+    assert run(checkout, hubs, "12", env={"SHIPMILL_CLAIM_HOLDER": str(GATE)}) == 0
+    assert capsys.readouterr().out == "claimed #12 until 2026-12-01T11:40Z as gate 5f1c0d2e\n"
+
+
 def test_s102_12_release_ends_the_holders_claim_now(checkout: Repo, capsys: pytest.CaptureFixture[str]) -> None:
     hubs = Hubs()
     hold(hubs, MINE, 30)

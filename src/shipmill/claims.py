@@ -303,7 +303,10 @@ def claim(hub: ClaimsHub, wanted: Claim, now: dt.datetime) -> Answer:
         written = take_over(hub, read, wanted, now)
     if written is Written.WRITTEN:
         return Answer(Outcome.CLAIMED, wanted.number, wanted)
-    return _taken(hub, wanted.number, now)
+    beaten = _taken(hub, wanted.number, now)
+    if beaten.claim is not None and beaten.claim.holder == wanted.holder:  # the holder's own renewal won
+        return Answer(Outcome.CLAIMED, wanted.number, beaten.claim)
+    return beaten
 
 
 def release_claim(hub: ClaimsHub, number: ClaimNumber, holder: Holder, now: dt.datetime) -> Answer:
