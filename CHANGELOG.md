@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.210.1] - 2026-12-02
+
+### Fixed
+
+- Gate: every tick mints its own read token at its first GitHub read instead of reusing a cached one with 10 minutes left, so a tick of 20 minutes or more no longer fails with `Bad credentials` when the token expires partway; a person's read command keeps the 10-minute reuse (S-093-6, #1980)
+
 ## [0.210.0] - 2026-12-02
 
 ### Changed
@@ -3587,7 +3593,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.210.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.210.1...HEAD
+[0.210.1]: https://github.com/shipmill/shipmill/compare/v0.210.0...v0.210.1
 [0.210.0]: https://github.com/shipmill/shipmill/compare/v0.209.0...v0.210.0
 [0.209.0]: https://github.com/shipmill/shipmill/compare/v0.208.0...v0.209.0
 [0.208.0]: https://github.com/shipmill/shipmill/compare/v0.207.0...v0.208.0
