@@ -92,9 +92,16 @@ class TickApi:
 
 
 def token(
-    tmp_path: Path, api: TickApi, product: ProductConfig | None = None, write: bool = True, now: dt.datetime = NOW
+    tmp_path: Path,
+    api: TickApi,
+    product: ProductConfig | None = None,
+    write: bool = True,
+    now: dt.datetime = NOW,
+    reuse: bool = True,
 ) -> ProductToken:
-    return tick_token(tmp_path / "state", REPO, product, APP_ID, key_file(tmp_path), now, FakeSigner(), api, write)
+    """The read token as a person's read command takes it (reuse), or as a gate's tick (#1980)"""
+    state = tmp_path / "state"
+    return tick_token(state, REPO, product, APP_ID, key_file(tmp_path), now, FakeSigner(), api, write, reuse=reuse)
 
 
 def cache_of(tmp_path: Path) -> Path:
@@ -268,6 +275,26 @@ def test_s093_6_the_token_never_shows_in_its_repr() -> None:
     assert "secret" not in repr(ProductToken("secret", NOW + HOUR, (REPO,), APP_ID))
 
 
+def test_s093_6_a_tick_mints_a_fresh_token_though_the_cached_one_has_20_minutes_left(tmp_path: Path) -> None:
+    """#1980: a tick runs up to 25 minutes, so it never starts on a cached token that expires under it"""
+    token(tmp_path, TickApi())
+    later = NOW + dt.timedelta(minutes=40)  # the cached token-1 has 20 minutes left
+    again = TickApi(now=later)
+    assert token(tmp_path, again, now=later, reuse=False).expires == later + HOUR
+    assert again.minted() == [["demo"]]
+    cached = load_product_token(cache_of(tmp_path))
+    assert cached is not None and cached.expires == later + HOUR  # cached for a person's read command
+
+
+def test_s093_6_a_components_tick_reads_the_homes_list_with_a_fresh_token(tmp_path: Path) -> None:
+    token(tmp_path, TickApi(), COMPONENT)
+    again = TickApi()
+    found = token(tmp_path, again, COMPONENT, reuse=False)
+    assert again.minted() == [["demo", "product"], ["demo", "product", "web"]]
+    assert [c for c in again.calls if c[0] == CONTENTS] == [(CONTENTS, "token-1")]  # the fresh probe, never cached
+    assert (found.value, found.expires) == ("token-2", NOW + HOUR)
+
+
 def test_s093_6_reused_while_the_same_app_minted_it_for_the_same_repos_with_10_minutes_left(tmp_path: Path) -> None:
     token(tmp_path, TickApi())
     again = TickApi()
@@ -323,6 +350,15 @@ def test_s093_7_a_dry_run_mints_and_writes_no_cache(tmp_path: Path) -> None:
     assert token(tmp_path, api, COMPONENT, write=False).value == "token-2"
     assert len(api.posts) == 2
     assert no_token_files(tmp_path)
+
+
+def test_s093_7_a_dry_run_tick_mints_and_leaves_the_cached_token_as_it_is(tmp_path: Path) -> None:
+    token(tmp_path, TickApi())
+    before = cache_of(tmp_path).read_bytes()
+    api = TickApi()
+    assert token(tmp_path, api, write=False, reuse=False).value == "token-1"
+    assert len(api.posts) == 1
+    assert cache_of(tmp_path).read_bytes() == before
 
 
 def test_s093_7_a_dry_run_reuses_a_cached_token(tmp_path: Path) -> None:
