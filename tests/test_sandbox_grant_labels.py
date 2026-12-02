@@ -235,6 +235,24 @@ def test_s087_23_the_gates_own_app_is_refused_even_typed_as_a_user() -> None:
     assert found == Grant(7, (), ("sandbox grant refused: sandbox:domains by @shipmill-demo[bot]",))
 
 
+def test_s087_23_a_label_renamed_onto_the_item_after_a_trusted_removal_grants_nothing() -> None:
+    """A trusted person added the label and took it off; a bot later renamed another label on the
+    item to its name. The newest event of the name is the removal, so nothing opens"""
+    reads = FakeGrantReads(
+        labels={7: ("sandbox:domains",)},
+        events={
+            7: (
+                ("sandbox:domains", AMY, True),
+                ("sandbox:domains", AMY, False),
+                ("bug", APP_BOT, True),
+            )
+        },
+        permissions={"amy": "write"},
+    )
+    found = granted(7, DECLARED.grant, reads)
+    assert found == Grant(7, (), ("sandbox grant refused: sandbox:domains by unknown",))
+
+
 def test_s087_23_a_refused_label_beside_a_granted_one_takes_nothing_from_it(checkout: Git, home: Path) -> None:
     reads = labelled(("sandbox:domains", AMY), ("sandbox:write", DEPENDABOT), amy="write")
     decision, settings = launch_tick(checkout, home, reads)
