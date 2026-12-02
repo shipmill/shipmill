@@ -5,6 +5,7 @@ unread event's label opens nothing (S-087-23), nor does an undeclared kind's (S-
 grant is read anew at each launch and kept nowhere (S-087-25)"""
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -127,12 +128,14 @@ def plain(git: Git, home: Path) -> dict[str, Any]:
     return boxed(sandboxer(git, home, DECLARED)(None).settings)
 
 
-def boxed(settings: dict[str, Any]) -> dict[str, Any]:
+def boxed(settings: Mapping[str, object]) -> dict[str, Any]:
     """The settings' sandbox and permissions, less denyWrite, which lists the state dir's
     entries as they stand, and the tick adds its own records there"""
-    sandbox = json.loads(json.dumps(settings["sandbox"]))
-    del sandbox["filesystem"]["denyWrite"]
-    return {"sandbox": sandbox, "permissions": settings["permissions"]}
+    found: dict[str, Any] = json.loads(
+        json.dumps({"sandbox": settings["sandbox"], "permissions": settings["permissions"]})
+    )
+    del found["sandbox"]["filesystem"]["denyWrite"]
+    return found
 
 
 def first_line(decision: Decision) -> str:
@@ -226,7 +229,8 @@ def test_s087_23_an_untrusted_or_unread_label_opens_nothing_and_the_session_star
 
 
 def test_s087_23_the_gates_own_app_is_refused_even_typed_as_a_user() -> None:
-    reads = labelled(("sandbox:domains", Person("shipmill-demo[bot]", False)), **{"shipmill-demo[bot]": "write"})
+    reads = labelled(("sandbox:domains", Person("shipmill-demo[bot]", False)))
+    reads.permissions["shipmill-demo[bot]"] = "write"
     found = granted(7, DECLARED.grant, reads, app_login="shipmill-demo[bot]")
     assert found == Grant(7, (), ("sandbox grant refused: sandbox:domains by @shipmill-demo[bot]",))
 
@@ -278,7 +282,7 @@ def test_s087_25_a_grant_is_read_at_each_launch_and_kept_nowhere(checkout: Git, 
     def next_launch(item: Finding) -> tuple[Grant | None, list[str]]:
         found: list[Grant] = []
         built = sandbox(None, item_granting([item], reads, None, found))
-        return (found[0] if found else None), built.settings["sandbox"]["network"]["allowedDomains"]
+        return (found[0] if found else None), boxed(built.settings)["sandbox"]["network"]["allowedDomains"]
 
     reads.labels[7] = ()  # the label was removed
     grant, domains = next_launch(ITEM)
