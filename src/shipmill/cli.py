@@ -5159,7 +5159,8 @@ def _status_item(
         # S-117-14: --json names the item's state labels, so it reads the item's own labels too
         labelled = pool.submit(_item_labels, slug, ref.number, run) if as_json else None
         bot = login.result()
-        issues = pool.submit(status.read_issues, slug, run, bot, resolved)
+        parked = 0 if gate.agents is None else gate.agents.parked_days  # S-092-15: as the watch reads them
+        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked)
         # #1473: the item's hand-off and closing pull requests, and the walk of what waits on
         # it, beside the reads above, so they add no step to --item's wait (#1469)
         item = item_links.ItemRef(slug, ref.number)
@@ -5332,7 +5333,8 @@ def _read_open(
         upgrades = pool.submit(status.read_upgrades, slug, top, run)
         branch = pool.submit(status.landing_branch, slug, top, run)
         bot = login.result()
-        issues = pool.submit(status.read_issues, slug, run, bot, resolved)
+        parked = 0 if gate.agents is None else gate.agents.parked_days  # S-092-15: as --item reads them
+        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked)
         read = StateRead(bot_login=bot, roles=resolved)
         proc = run(watch_command(slug, top, read, json=True, host=False, open_items=open_items))
         sys.stderr.write(proc.stderr)  # S-008-10, as the picture writes it
