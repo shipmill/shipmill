@@ -1,5 +1,5 @@
 """Spec 088: why one open issue or pull request is not closed. `shipmill status --item REF`
-reads the item's own state first (is_open), then the picture's readings an explanation uses
+reads the item's own state first (item_state), then the picture's readings an explanation uses
 (status.Facts, without the host's checks, #1469), plus one `gh pr view` for a pull request and
 the land window at now, and names the item's bucket and every condition that keeps it open,
 each with who clears it and how. A closed item names its merged fix and the first release
@@ -937,7 +937,10 @@ def _closer_fix(closer: object, repo: str) -> Fix | None:
 
 def parse_closure(text: str, repo: str) -> Closure | None:
     """The closed item's Closure from CLOSED_QUERY's answer; None when no item has the number"""
-    out = json.loads(text)
+    try:
+        out = json.loads(text)
+    except json.JSONDecodeError:
+        raise _malformed("answer", text) from None
     data = out.get("data") if isinstance(out, dict) else None
     repository = data.get("repository") if isinstance(data, dict) else None
     if not isinstance(repository, dict) or "issueOrPullRequest" not in repository:

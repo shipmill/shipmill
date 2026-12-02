@@ -12,6 +12,7 @@ import pytest
 
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
+from shipmill.item_status import parse_closure
 from tests.test_status_item import WRITES, Fake
 from tests.test_status_picture import REPO, host, repo_with_release
 
@@ -235,3 +236,8 @@ def test_s088_2_a_malformed_answer_is_refused(
     root = repo_with_release(tmp_path / "repo")
     with pytest.raises(ReleaseError, match="malformed"):
         item(root, capsys, Closed(closed))
+
+
+def test_s088_2_an_answer_that_is_no_json_is_refused() -> None:
+    with pytest.raises(ReleaseError, match="malformed answer: 'not json'"):
+        parse_closure("not json", REPO)
