@@ -27,6 +27,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import TextIO
 
 from shipmill.claude_pause import pauses_dir
 from shipmill.errors import ReleaseError
@@ -38,6 +39,8 @@ WRITE_GAP = dt.timedelta(seconds=1)  # a write starts at least this long after t
 SECONDARY_WAITS = (60, 120)  # seconds a call waits before running again after the secondary limit
 WRITE_SPREAD = (0.0, 5.0)  # seconds after a reset a waiting write wakes, at random
 READ_SPREAD = (5.0, 15.0)  # a waiting read's, so writes waiting go first
+TURN_WAIT = dt.timedelta(minutes=5)  # a write waits this long for the bucket's turn, then runs without it
+TURN_POLL = 0.25  # seconds between tries for the turn
 REFUSED_EXIT = 75  # EX_TEMPFAIL: the bucket is at the call's reserve beyond WAIT_MAX
 SHIMS = "budget-bin"  # in a gate's state folder: the tick's gh shim, one folder per bucket
 BUDGET_ENV = "SHIPMILL_GH_BUDGET"  # set in gh's environment: a nested call runs gh as given
@@ -45,7 +48,7 @@ PRIORITY_ENV = "SHIPMILL_GH_PRIORITY"  # lowers a read's priority, never raises 
 RATE_LIMIT = ("api", "rate_limit")
 PRIMARY = re.compile(r"API rate limit (?:already )?exceeded", re.IGNORECASE)
 SECONDARY = re.compile(r"secondary rate limit", re.IGNORECASE)
-_BUCKET = re.compile(r"host|app-[1-9][0-9]*-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")
+_BUCKET = re.compile(r"host|app-[1-9][0-9]*-[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?")  # EMU owners carry `_`
 _BUDGET_KEYS = frozenset({"remaining", "limit", "reset", "read_at"})
 
 
@@ -249,6 +252,9 @@ class Ledger:
             text = path.read_text(encoding="utf-8")
         except FileNotFoundError:
             return None
+        except OSError as exc:  # an unreadable ledger holds no call back
+            _unusable(path, exc)
+            return None
         try:
             data = json.loads(text)
             if not isinstance(data, dict) or set(data) != {"bucket", *RESOURCES}:
@@ -263,10 +269,13 @@ class Ledger:
         """Written to a temporary file of this process's and moved into place, so concurrent
         writers never leave half a file"""
         path = self.path(record.bucket)
-        path.parent.mkdir(parents=True, exist_ok=True)
         temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        temp.write_text(json.dumps(record.record(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(temp, path)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp.write_text(json.dumps(record.record(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            os.replace(temp, path)
+        except OSError as exc:  # a full disk or an unwritable folder must not stop gh, a write least of all
+            _unusable(path, exc)
 
     def refresh(self, bucket: Bucket, probe: Probe, now: dt.datetime) -> Record | None:
         """S-114-2: the bucket read with probe and saved; None, and nothing saved, when the probe
@@ -283,9 +292,18 @@ class Ledger:
         at least WRITE_GAP after the last write it records; the lock is the open file's, so a
         killed holder frees it at once"""
         path = self.lock_path(bucket)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a+", encoding="utf-8") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            opened = path.open("a+", encoding="utf-8")
+        except OSError as exc:  # the write runs without its turn rather than not at all
+            _unusable(path, exc)
+            yield
+            return
+        with opened as handle:
+            if not _take_turn(handle, clock):  # a hung holder stalls no write on the host past TURN_WAIT
+                print(f"shipmill: {path} was held past {TURN_WAIT}; this write runs without its turn", file=sys.stderr)
+                yield
+                return
             handle.seek(0)
             last = handle.read().strip()
             if last:
@@ -298,10 +316,34 @@ class Ledger:
             try:
                 yield
             finally:
-                handle.seek(0)
-                handle.truncate()
-                handle.write(clock.now().isoformat())
-                handle.flush()
+                try:
+                    handle.seek(0)
+                    handle.truncate()
+                    handle.write(clock.now().isoformat())
+                    handle.flush()
+                except OSError as exc:  # the write already ran; only its time goes unrecorded
+                    _unusable(path, exc)
+
+
+def _unusable(path: Path, exc: OSError) -> None:
+    """One stderr line for a ledger file that can't be read or written; gh runs anyway"""
+    print(
+        f"shipmill: the GitHub ledger's {path} can't be used ({exc.strerror or exc}); gh runs without it",
+        file=sys.stderr,
+    )
+
+
+def _take_turn(handle: TextIO, clock: Clock) -> bool:
+    """The exclusive flock on handle, tried until TURN_WAIT passes; whether it was taken"""
+    deadline = clock.now() + TURN_WAIT
+    while True:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            if clock.now() >= deadline:
+                return False
+            clock.sleep(TURN_POLL)
 
 
 Probe = Callable[[], str | None]  # `gh api rate_limit`'s stdout with the call's environment, None when it failed
@@ -420,11 +462,19 @@ def _attempts(
             ran = run(argv, env)
         if ran.code == 0 or wait is None or ran.stderr is None or not SECONDARY.search(ran.stderr):
             return ran
+        if reads_stdin(argv[1:]):  # its stdin went to the first attempt: a second would send nothing
+            return ran
         print(
             f"shipmill: GitHub's secondary limit refused gh on {bucket}; running it again in {wait} s", file=sys.stderr
         )
         clock.sleep(wait)
     raise AssertionError("unreachable: the last attempt returns")
+
+
+def reads_stdin(args: Sequence[str]) -> bool:
+    """Whether gh's args read its stdin: a `-` value (`--body-file -`, `--input -`, `-F -`) or a
+    field's `@-`"""
+    return any(arg == "-" or arg.endswith("@-") or arg.endswith("=-") for arg in args)
 
 
 def run_relayed(argv: Sequence[str], env: Mapping[str, str]) -> Ran:

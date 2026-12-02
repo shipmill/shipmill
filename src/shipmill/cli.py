@@ -2118,7 +2118,10 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         return GhCli(root, env=as_app(os.environ, token))
 
     now = dt.datetime.now(dt.UTC)
-    real_gh = shutil.which("gh", path=path)
+    # spec 114: the real gh, past any budget shim on PATH, so a shim never runs itself
+    real_gh = shutil.which(
+        "gh", path=os.pathsep.join(p for p in path.split(os.pathsep) if BUDGET_SHIMS not in Path(p).parts)
+    )
 
     def tick_bucket(found: ReadsAs) -> Bucket:
         """Spec 114: the App's bucket on the repo's owner when the tick reads as the App, else the host's"""
@@ -2214,7 +2217,7 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         # spec 095: a GitHub limit or a full disk pauses every gate on the host
         host_seams=HostSeams(
             host_dir(os.environ, Path.home()),
-            rate_probe(bucket_env, real_gh, Ledger(ledger_dir(os.environ, Path.home()))),
+            rate_probe(bucket_env, real_gh, None if args.dry_run else Ledger(ledger_dir(os.environ, Path.home()))),
         ),
         reads=reads,
         precheck=gate_precheck(git, args.slug, state_dir(git), args.every, reads),  # spec 103

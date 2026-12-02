@@ -61,8 +61,16 @@ folder, which its gh helper writes:
 `sandbox.filesystem.allowWrite` adds `host/github`, and nothing else of the host's state.
 
 A call through it sets `SHIPMILL_GH_BUDGET` to its bucket in gh's environment, and a call that
-finds it set runs gh as given, so `shipmill gh` inside a session's helper is admitted once and
-never waits on its own lock.
+finds it set runs gh as given, so a nested call never waits on its own lock. `shipmill gh` in a
+session is admitted twice, by itself and by the helper its gh is, and holds no lock while the
+helper takes the write turn.
+
+A ledger file that can't be read or written (a full disk, an unwritable folder) costs one stderr
+line and holds no call back: gh still runs, a write without its turn. A write waits at most 5
+minutes for its bucket's turn (`TURN_WAIT`) and then runs without it, saying so, so a hung write
+stalls no other. A call whose gh reads its stdin (`-`, `@-`) isn't run again after the
+secondary limit, since its input went to the first attempt. A dry run of the gate writes no
+ledger record.
 
 **Priorities with a reserve.** A call that writes (by `shipmill gh`'s read list, spec 037) has
 priority `write`; a read has the priority it was given. Before a call, the bucket's record for

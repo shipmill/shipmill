@@ -3,6 +3,7 @@ test's numbers and records every other call; the clock is a fake whose sleeps mo
 
 import dataclasses
 import datetime as dt
+import fcntl
 import json
 import os
 import subprocess
@@ -24,6 +25,7 @@ from shipmill.github_budget import (
     PRIORITY_ENV,
     REFUSED_EXIT,
     STALE,
+    TURN_WAIT,
     WRITE_GAP,
     Bucket,
     Clock,
@@ -48,6 +50,7 @@ from shipmill.host_pause import (
     load_host_pause,
     noted_host,
     rate_of,
+    rate_probe,
     save_host_pause,
 )
 from shipmill.sandbox import SandboxConfig, Where, write_scope
@@ -515,3 +518,50 @@ def test_s114_3_a_sandboxed_session_may_write_the_ledger_and_no_other_host_state
     scope = write_scope(where, SandboxConfig())
     assert ledger_folder in scope and ledger_folder.parent not in scope
     assert ledger_folder not in write_scope(dataclasses.replace(where, ledger=None), SandboxConfig())
+
+
+def test_s114_1_an_owner_with_an_underscore_is_a_bucket() -> None:
+    assert Bucket.app(1, "Acme_short").name == "app-1-acme_short"
+
+
+def test_s114_2_a_ledger_that_cant_be_written_holds_no_call_back(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    blocked = tmp_path / "host"
+    blocked.write_text("a file where the folder would be")
+    found = Ledger(blocked / "github")
+    gh = FakeGh([rate_text(4000, 4000, NOW + dt.timedelta(hours=1))])
+    assert through(found, gh, WRITE, FakeClock()) == 0 and gh.calls == [WRITE]  # a write without its turn
+    assert "gh runs without it" in capsys.readouterr().err
+
+
+def test_s114_6_a_call_whose_gh_read_its_stdin_is_not_run_again(tmp_path: Path) -> None:
+    refused = Ran(1, "secondary rate limit")
+    gh = FakeGh([rate_text(4000, 4000, NOW + dt.timedelta(hours=1))], [refused, Ran(0, "")])
+    piped = ["gh", "issue", "comment", "7", "--body-file", "-"]
+    assert through(ledger(tmp_path), gh, piped, FakeClock()) == 1 and gh.calls == [piped]
+
+
+def test_s114_7_a_write_waits_for_a_held_turn_at_most_turn_wait_then_runs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    found = ledger(tmp_path)
+    found.folder.mkdir(parents=True)
+    with found.lock_path(APP).open("a+") as holder:
+        fcntl.flock(holder, fcntl.LOCK_EX)  # a hung write elsewhere on the host
+        fake = FakeClock()
+        gh = FakeGh([rate_text(4000, 4000, NOW + dt.timedelta(hours=1))])
+        assert through(found, gh, WRITE, fake) == 0 and gh.calls == [WRITE]
+    assert sum(fake.slept) >= TURN_WAIT.total_seconds()
+    assert "runs without its turn" in capsys.readouterr().err
+
+
+def test_s114_8_a_dry_runs_probe_saves_no_record(tmp_path: Path) -> None:
+    fake = tmp_path / "gh"
+    fake.write_text(f"#!/bin/sh\necho '{rate_text(1, 1, NOW)}'\n")
+    fake.chmod(0o700)
+    probe = rate_probe(lambda bucket: {"PATH": "/usr/bin:/bin"}, str(fake), None)
+    assert probe(HOST) == Rate(True, None)
+    saved = rate_probe(lambda bucket: {"PATH": "/usr/bin:/bin"}, str(fake), ledger(tmp_path))
+    assert saved(HOST) is not None and ledger(tmp_path).load(HOST) is not None
+    assert not (tmp_path / "none").exists()
