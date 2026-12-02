@@ -34,7 +34,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from shipmill import gh_call, land_window
 from shipmill import history as journal
@@ -1121,11 +1121,13 @@ def watch_command(
     known: Path | None = None,
     item: int | str | None = None,
     open_items: bool = False,
+    patch: Path | None = None,
 ) -> list[str]:
     """The gate reads JSON lines; `shipmill status` prints the table unless asked (S-008-7).
     Without host the host's sessions and shipmill rows are left out, for status's picture to
     read each on its own (#745). The gate's walk reads one tier, given what its change check
-    read as known, or the sweep (spec 046); status passes neither and reads every section,
+    read as known, or the sweep (spec 046), and tier 6 patched by snapshot.json (patch, spec
+    103); status passes neither and reads every section,
     and `status --item` its item, the rows it can be named in alone (#1469): a number, or a
     goal id (S-106-25); `status --summary` the sections every open item's rows come from,
     open_items (#1855)"""
@@ -1140,6 +1142,7 @@ def watch_command(
         *([] if host or tier is not None or sweep else ["--no-host"]),
         *([] if tier is None else ["--tier", str(tier)]),
         *(["--known", str(known)] if known is not None else []),
+        *(["--patch", str(patch)] if patch is not None else []),
         *(["--sweep"] if sweep else []),
         *([] if item is None else ["--item", str(item)]),
         *(["--open-items"] if open_items else []),
@@ -1199,10 +1202,25 @@ class Repository:
         return self.ask(query)
 
 
+PATCHED_TIER = 6  # spec 103, Part 3: the tier a walk reads patched by snapshot.json
+PATCH_DRIFT = re.compile(r"^tier 6 patch drift: #(\d+) ")  # triage_state.py's line, through watch_state.py
+
+
+@runtime_checkable
+class Drifting(Protocol):
+    """A state read whose tier 6 read keeps the issues its reconciliation found patched wrong
+    (spec 103, S-103-21), as WatchState does"""
+
+    drift: list[int]
+
+
 class WatchState:
     """The gate's state read (spec 046): the change check through gh, and each tier and the
     sweep through watch_state.py, a tier given what the change check read (known.json in the
-    state directory) so it reads none of it again"""
+    state directory) so it reads none of it again. The tick's first tier 6 read, the walk's,
+    is patched by snapshot.json in the state directory (spec 103, Part 3), and drift holds the
+    issues its reconciliation found patched wrong (S-103-21); a later one, as spec 061's read
+    before a hand-off, reads every open issue"""
 
     def __init__(
         self,
@@ -1216,6 +1234,8 @@ class WatchState:
     ) -> None:
         self._repo, self._workspace, self._read, self._state, self._now = repo, workspace, read, state, now
         self._gh, self._run = gh, run
+        self._patched = False
+        self.drift: list[int] = []
 
     def _graphql(self, query: str, variables: Mapping[str, str]) -> dict[str, object]:
         fields = [arg for key, value in variables.items() for arg in ("-f", f"{key}={value}")]
@@ -1241,19 +1261,29 @@ class WatchState:
         return replace(found, window=window_change(window, held, since + CURSOR_OVERLAP, self._now, last))
 
     def _rows(self, cmd: list[str], what: str) -> list[Finding]:
+        return parse_findings(self._ran(cmd, what).stdout)
+
+    def _ran(self, cmd: list[str], what: str) -> subprocess.CompletedProcess[str]:
         proc = self._run(cmd)
         if state_failed(proc):
             raise ReleaseError(f"watch_state.py {what} failed (exit {proc.returncode}): {proc.stderr.strip()[-500:]}")
         for line in stale_lines(proc.stderr):  # #2021: the sweep read a kept goal report, said in the gate's log
             print(line, file=sys.stderr)
-        return parse_findings(proc.stdout)
+        return proc
 
     def tier(self, number: int, changes: Changes) -> list[Finding]:
         known = self._state / KNOWN
         known.parent.mkdir(parents=True, exist_ok=True)
         known.write_text(json.dumps(changes.known, indent=2) + "\n", encoding="utf-8")
-        cmd = watch_command(self._repo, self._workspace, self._read, tier=number, known=known)
-        return self._rows(cmd, f"--tier {number}")
+        patch = None
+        if number == PATCHED_TIER and not self._patched:
+            self._patched = True
+            patch = self._state.absolute() / SNAPSHOT
+        cmd = watch_command(self._repo, self._workspace, self._read, tier=number, known=known, patch=patch)
+        proc = self._ran(cmd, f"--tier {number}")
+        if patch is not None:
+            self.drift += drifted(proc.stderr)
+        return parse_findings(proc.stdout)
 
     def sweep(self, changes: Changes) -> list[Finding]:
         return self._rows(watch_command(self._repo, self._workspace, self._read, sweep=True), "--sweep")
@@ -1273,6 +1303,19 @@ class WatchState:
         """Spec 092 (S-092-4): the updatedAt and closed of the items idle hands wait on, one
         GraphQL query per 100 of them by URL"""
         return waited_items(items, self._graphql)
+
+
+def drifted(stderr: str) -> list[int]:
+    """S-103-21: the issues a tier 6 read's reconciliation found patched wrong, from its
+    `tier 6 patch drift: #<N> <patched> != <read>` lines, each printed again on the tick's
+    own stderr"""
+    found = []
+    for line in stderr.splitlines():
+        matched = PATCH_DRIFT.match(line)
+        if matched is not None:
+            sys.stderr.write(f"{line}\n")
+            found.append(int(matched.group(1)))
+    return found
 
 
 def tick_state(
@@ -3034,6 +3077,7 @@ PRECHECKED = "precheck"  # spec 103: written only by a tick that ran the pre-che
 SANDBOX_REFUSALS = "sandbox_refused"
 # S-087-22 to S-087-24: written only by a launch whose item carries a sandbox:<kind> label
 SANDBOX_GRANT = "sandbox_grant"
+PATCH_DRIFTED = "patch_drift"  # spec 103: written only by a tick whose tier 6 reconciliation found one (S-103-21)
 TICK_ACTIONS = frozenset({a.value for a in Action} | {ERROR})
 
 
@@ -3045,7 +3089,8 @@ class TickRecord:
     in flight, the refused keys the tick ran without (S-052-10), whose budget its reads drew
     on (spec 093, None when it read nothing), what the sandbox refused in the session that
     ended before it (S-087-14), as `shipmill gate --json` prints them, and what the launch's
-    item granted or was refused (S-087-22 to S-087-24), each as the tick's line names it"""
+    item granted or was refused (S-087-22 to S-087-24), each as the tick's line names it;
+    and the issues its tier 6 reconciliation found patched wrong (spec 103, S-103-21)"""
 
     at: dt.datetime
     action: str
@@ -3059,6 +3104,7 @@ class TickRecord:
     precheck: PrecheckRun | None = None
     sandbox_refused: SandboxRefused | None = None
     sandbox_grant: tuple[str, ...] = ()
+    patch_drift: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         if self.action not in TICK_ACTIONS:
@@ -3083,6 +3129,8 @@ class TickRecord:
             found[SANDBOX_REFUSALS] = self.sandbox_refused.record()
         if self.sandbox_grant:
             found[SANDBOX_GRANT] = list(self.sandbox_grant)
+        if self.patch_drift:
+            found[PATCH_DRIFTED] = list(self.patch_drift)
         return found
 
 
@@ -3239,13 +3287,18 @@ def load_tick(path: Path) -> TickRecord | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        optional = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT}
+        optional = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT, PATCH_DRIFTED}
         if not isinstance(data, dict) or set(data) - optional != TICK_KEYS:
             raise ValueError(
                 f"expected exactly {', '.join(sorted(TICK_KEYS))}, {READS_AS}, {REFUSED} with a refusal,"
                 f" {PRECHECKED} after a pre-check, {SANDBOX_REFUSALS} with a sandbox refusal,"
-                f" and {SANDBOX_GRANT} with a sandbox grant"
+                f" {SANDBOX_GRANT} with a sandbox grant, and {PATCH_DRIFTED} after a patch drift"
             )
+        drift = data.get(PATCH_DRIFTED, [])
+        if not isinstance(drift, list) or (not drift and PATCH_DRIFTED in data):
+            raise ValueError(f"{PATCH_DRIFTED} must be a list of issue numbers, written only with one")
+        if not all(isinstance(n, int) and not isinstance(n, bool) and n > 0 for n in drift):
+            raise ValueError(f"{PATCH_DRIFTED} must be a list of issue numbers")
         run = data["failing"]
         if run is not None and (not isinstance(run, dict) or set(run) != {"since", "count"}):
             raise ValueError("failing: expected exactly since and count, or null")
@@ -3264,6 +3317,7 @@ def load_tick(path: Path) -> TickRecord | None:
             PrecheckRun.of(data.get(PRECHECKED)),  # spec 103: absent unless the tick ran the pre-check
             _sandbox_refused(data[SANDBOX_REFUSALS]) if SANDBOX_REFUSALS in data else None,
             _sandbox_grant(data[SANDBOX_GRANT]) if SANDBOX_GRANT in data else (),
+            tuple(drift),  # spec 103: absent unless the tick's tier 6 read found a patch drift
         )
     except ValueError as exc:  # json.JSONDecodeError is one
         raise malformed(path, exc) from None
@@ -3292,18 +3346,32 @@ def record_tick(
     precheck: PrecheckRun | None = None,
     sandbox_refused: SandboxRefused | None = None,
     sandbox_grant: tuple[str, ...] = (),
+    patch_drift: tuple[int, ...] = (),
 ) -> TickRecord:
     """Spec 048: write this tick's tick.json after previous, the one load_tick read when the
     tick started. A failing tick after a failing one keeps its since and counts one more; one
     after any other tick starts a run at now; a tick that doesn't fail ends the run. A refusal
     is recorded and never makes a tick fail (S-052-10), nor does a sandbox's (S-087-14), nor a
-    refused grant (S-087-23); precheck, what the tick's pre-check did (S-103-11)"""
+    refused grant (S-087-23); precheck, what the tick's pre-check did (S-103-11); patch_drift,
+    the issues its tier 6 reconciliation found patched wrong (S-103-21)"""
     run = None
     if fails:
         before = None if previous is None else previous.failing
         run = Failing(now, 1) if before is None else Failing(before.since, before.count + 1)
     record = TickRecord(
-        now, action, reason, fix, run, running, in_flight, refused, reads_as, precheck, sandbox_refused, sandbox_grant
+        now,
+        action,
+        reason,
+        fix,
+        run,
+        running,
+        in_flight,
+        refused,
+        reads_as,
+        precheck,
+        sandbox_refused,
+        sandbox_grant,
+        patch_drift,
     )
     save_tick(path, record)
     return record
@@ -4340,16 +4408,23 @@ def gate(
     and still working, then QUIET, reading nothing else from GitHub: no refresh, no pause probe,
     no App check, no hold read. A tick that runs it reads the hold first and keeps it, so a
     LAUNCH only ever follows a hold read (D-15); tick.json and --json's walk record what
-    the pre-check did"""
+    the pre-check did. A walk's tier 6 read is patched by snapshot.json (spec 103, Part 3),
+    and tick.json records the issues its daily full read found patched wrong (S-103-21)"""
     tick = state_dir(git) / TICK  # first: a folder with no git directory has nowhere to record an error
     previous = None if dry_run else load_tick(tick)
     read: list[tuple[Refusal, ...]] = []  # the refusals of the tick's last config read, if it read one
     ran: list[PrecheckRun] = []  # what the tick's pre-check did, once it ran (spec 103)
+    sources: list[Source] = []  # the tick's state reads, whose tier 6 read may find a patch drift (spec 103)
 
     def reading() -> AgentsConfig:
         agents = config()
         read[:] = [agents.refused]
         return agents
+
+    def sourcing(how: StateRead) -> Source:
+        found = as_source(findings(how))
+        sources.append(found)
+        return found
 
     try:
         # S-087-14: read before the tick acts, beside its decision, never in it
@@ -4360,7 +4435,7 @@ def gate(
             repo,
             reading,
             claude,
-            findings,
+            sourcing,
             now,
             hold,
             notifier,
@@ -4420,6 +4495,7 @@ def gate(
         flight = decision.in_flight
         reason, running = decision.reason, decision.running
         pre = ran[0] if ran else None
+        drift = tuple(n for s in sources if isinstance(s, Drifting) for n in s.drift)  # S-103-21
         recorded = record_tick(
             tick,
             previous,
@@ -4435,6 +4511,7 @@ def gate(
             pre,
             refusal,
             decision.sandbox_grant,
+            drift,
         )
         decision = replace(decision, history_error=history_step(state_dir(git), recorded, clock(), decision, launched))
     hours = (lambda: 0) if prune_hours is None else prune_hours
