@@ -19,6 +19,7 @@ import pytest
 
 from shipmill.cli import _GhBudget, _run_checked
 from shipmill.errors import ReleaseError
+from shipmill.gate import session_end
 from shipmill.github_budget import (
     BUDGET_ENV,
     HOST,
@@ -58,6 +59,8 @@ from shipmill.tick_read import AS_APP, WITHOUT_APP, TickReads
 from shipmill.walk import End
 
 from .test_gate import checkout
+from .test_gate_ends import INIT, OK, SESSION, launch, logged
+from .test_gate_outside_ends import failed
 from .test_gate_precheck import Forge, Holds, at, first, tick
 from .test_gate_walk import Source
 from .test_watch_gate_idle import ws
@@ -357,6 +360,17 @@ def test_s114_5_a_far_reset_ends_the_call_with_it_and_gh_never_runs(
         "shipmill: GitHub's graphql budget of app-5209412-shipmill is at its session reserve "
         f"until {reset.isoformat(timespec='seconds')}\n"
     )
+
+
+def test_s114_5_a_session_whose_gh_the_budget_refused_ends_github_limit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # the refusal is GitHub's limit to the session's end (spec 095), so its item isn't left idle
+    reset = NOW + dt.timedelta(minutes=30)
+    gh = FakeGh([rate_text(0, 0, reset)])
+    assert through(ledger(tmp_path), gh, WRITE, FakeClock()) == REFUSED_EXIT and gh.calls == []
+    logged(tmp_path, INIT, failed(capsys.readouterr().err), OK)
+    assert session_end(tmp_path, launch(), SESSION) is End.GITHUB_LIMIT
 
 
 # -- S-114-6: GitHub's secondary and primary limits

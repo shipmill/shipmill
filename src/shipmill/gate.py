@@ -1621,7 +1621,11 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
 
 
 # Spec 095 (S-095-1): what a failed tool result reads when an outside cause stopped the session
-GITHUB_LIMITED = re.compile(r"API rate limit (?:already )?exceeded|secondary rate limit", re.IGNORECASE)
+GITHUB_LIMITED = re.compile(
+    # spec 114 (S-114-5): the budget's refusal, github_budget.Refusal.line, is GitHub's limit too
+    r"API rate limit (?:already )?exceeded|secondary rate limit|budget of \S+ is at its \w+ reserve",
+    re.IGNORECASE,
+)
 DISK_FULL = re.compile(r"No space left on device")
 DENIED = re.compile(r"Permission for this tool use was denied|Permission to use \S+ has been denied")
 NETWORK = re.compile(
