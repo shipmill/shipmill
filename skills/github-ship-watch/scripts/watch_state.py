@@ -6,7 +6,7 @@ Usage: watch_state.py <owner/repo> [--repo-dir PATH] [--releases N] [--grace MIN
                       [--tool SPEC] [--incident-label LABEL] [--json]
                       [--bot-login LOGIN] [--trusted-only]
                       [--role NAME=FILLER[,FILLER...] ...] [--no-host] [--no-trends]
-                      [--item N | --open-items | --snapshot FILE]
+                      [--item N | --open-items | --snapshot FILE] [--now TIME]
        watch_state.py <owner/repo> --host {sessions,shipmill} [--host-wide] [--repo-dir PATH] [--json]
        watch_state.py <owner/repo> (--tier N [--known FILE] [--patch FILE] | --sweep) [--repo-dir PATH] [--json] ...
 
@@ -8020,6 +8020,14 @@ def arguments() -> argparse.ArgumentParser:
         help="with --tier 6: the gate's snapshot.json, whose tier 6 readings triage_state.py --patch reads"
         " again only for the issues that changed, and keeps (spec 103)",
     )
+    parser.add_argument(
+        "--now",
+        type=now_arg,
+        metavar="TIME",
+        help="the time every row's age and every check reads, an ISO-8601 time in UTC such as"
+        " 2026-12-02T08:59:59Z, in place of the clock (default: now); this script's only, not the"
+        " scripts it runs (#2023)",
+    )
     return parser
 
 
@@ -8222,6 +8230,18 @@ def item_arg(text: str) -> int | str:
     raise argparse.ArgumentTypeError(
         f"{text!r} is neither an issue or pull request number, 1 or more, nor a goal id, G-3"
     )
+
+
+def now_arg(text: str) -> dt.datetime:
+    """--now's value: an ISO-8601 time in UTC, 2026-12-02T08:59:59Z or +00:00 (#2023); Python
+    3.10's fromisoformat reads no trailing Z, so it is read as +00:00"""
+    try:
+        moment = dt.datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not an ISO-8601 time, 2026-12-02T08:59:59Z") from None
+    if moment.utcoffset() != dt.timedelta(0):  # None for a naive time
+        raise argparse.ArgumentTypeError(f"{text!r} is not in UTC: end it with Z or +00:00")
+    return moment.astimezone(dt.timezone.utc)  # noqa: UP017 (dt.UTC needs 3.11)
 
 
 def item_row(row: Row, number: int | str, grouped: frozenset[int] = frozenset()) -> bool:
@@ -8505,15 +8525,15 @@ def main() -> int:
     if not 1 <= args.releases <= 20:
         parser.error("--releases must be 1..20")
     repo_dir = Path(args.repo_dir).resolve()
+    # #2023: the one time every mode reads, --now's when given
+    now = dt.datetime.now(dt.timezone.utc) if args.now is None else args.now  # noqa: UP017 (dt.UTC needs 3.11)
     if args.host is not None:
-        now = dt.datetime.now(dt.timezone.utc)  # noqa: UP017
         found = host_rows(args.host, args.repo, repo_dir, now, host_wide=args.host_wide)
         for row in found:
             print(json.dumps(row.json(), sort_keys=True) if args.json else row.text())
         return 1 if any(r.action for r in found) else 0
     if policy_file(repo_dir) is not None:  # first, as shipmill checks it before the config's other keys
         check_requires((repo_dir / POLICY).read_text(encoding="utf-8"), POLICY)
-    now = dt.datetime.now(dt.timezone.utc)  # noqa: UP017 (dt.UTC needs 3.11)
     if args.snapshot is not None:  # spec 103: the gate's rows when nothing moved since it read them
         transport = precheck_module().gh_transport(str(repo_dir))
         found = fresh_snapshot(args.snapshot.absolute(), args.repo, state_flags(args), now, transport)
