@@ -78,8 +78,8 @@ def bash(call: str, command: str) -> dict[str, object]:
     return {"type": "assistant", "message": {"content": [block]}}
 
 
-def result(call: str, text: object) -> dict[str, object]:
-    block = {"type": "tool_result", "tool_use_id": call, "content": text, "is_error": True}
+def result(call: str, text: object, is_error: bool = True) -> dict[str, object]:
+    block = {"type": "tool_result", "tool_use_id": call, "content": text, "is_error": is_error}
     return {"type": "user", "message": {"role": "user", "content": [block]}}
 
 
@@ -213,6 +213,13 @@ def test_s087_14_only_a_bash_calls_result_with_the_refusal_text_counts(
     log = session_log(tmp_path, SESSION)
     log.parent.mkdir(parents=True)
     log.write_text("".join((e if isinstance(e, str) else json.dumps(e)) + "\n" for e in events), encoding="utf-8")
+    assert sandbox_refused(log, SESSION) is None
+
+
+def test_s087_14_a_bash_result_that_succeeded_reads_no_refusal(tmp_path: Path) -> None:
+    # a `cat` of a file that holds a violation block exits 0: the sandbox refused nothing
+    printed = result("t1", f"# notes\n```\n{REFUSAL_TEXT}\n```\n", is_error=False)
+    log = logged(tmp_path, bash("t1", "cat notes.md"), printed)
     assert sandbox_refused(log, SESSION) is None
 
 

@@ -1892,8 +1892,9 @@ def first_words(command: str) -> str:
 
 def sandbox_refused(log: Path, session: str) -> SandboxRefused | None:
     """S-087-14: a sandboxed session's refusals, read from its own stream-json log, the whole
-    of it: each result of a Bash call (the only tool the sandbox confines) whose text holds the
-    refusal text the probe recorded, a <sandbox_violations> block (sandbox.violations). None
+    of it: each failed result (is_error) of a Bash call (the only tool the sandbox confines)
+    whose text holds the refusal text the probe recorded, a <sandbox_violations> block
+    (sandbox.violations); a command that succeeded only printed the text. None
     when it holds none, when the log is gone, and for a line that isn't an event, which never
     fails the tick: a refusal changes no decision"""
     if not log.is_file():
@@ -1913,6 +1914,8 @@ def sandbox_refused(log: Path, session: str) -> SandboxRefused | None:
                     continue
                 answered = block.get("tool_use_id")
                 if kind != "user" or block.get("type") != "tool_result" or not isinstance(answered, str):
+                    continue
+                if block.get("is_error") is not True:  # a refused command exits nonzero; a `cat` of the text doesn't
                     continue
                 found = violations(result_text(block)) if answered in commands else ()
                 if found:
