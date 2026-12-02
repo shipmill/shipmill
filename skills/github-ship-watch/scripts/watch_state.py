@@ -194,7 +194,11 @@ Intake (github-issue-triage's triage_state.py):
                   STALE_HANDOFF issues, a person's item whose sub-issue parent closed (#1313),
                   are an ISSUES row of their own, `STALE_HANDOFF #N ...`, its fix "close it or
                   say why it still waits on the maintainer: /shipmill:github-issue-triage
-                  <repo>"; an agent's row
+                  <repo>"; an agent's row. With [agents], triage_state.py runs with
+                  --parked-days, the config's [agents] parked_days (default 7, 0 never; a
+                  value not an integer from 0 to 90 exits 2 naming the key), so an issue
+                  triaged with nothing pending on which nothing happened that long is in
+                  ISSUES as PARKED_DUE #N, which tier 6 hands (spec 092)
   ISSUES_OPEN     the other open issues, by state: in progress, blocked, triaged, or
                   postponed, less the ones NEEDS_DECISION and UNTRUSTED list (reported,
                   never an action by itself). A person's item waiting on its assignees
@@ -876,6 +880,7 @@ TRIAGE_ACTION = {
     STALE_HANDOFF,  # #1313: a person's item whose parent closed, an ISSUES row of its own with its fix
     "AGENT_DRAFT",  # D-67 (#914): this script's AGENT_DRAFT row hands the draft itself, so it is in ISSUES_OPEN
     "DECLINE_RECHECK",  # spec 111: a closed Won't fix whose non-goal is gone, an issue triage owes (tier 6)
+    "PARKED_DUE",  # spec 092: TRIAGED with nothing new for [agents] parked_days, back to triage (tier 6)
 }
 VETOED = "VETOED"  # triage_state.py's state and this script's row for an unanswered veto (spec 030)
 BASE_RED = "BASE_RED"  # spec 079: the default branch read anything but GREEN by base_red.py
@@ -4080,17 +4085,20 @@ def triage_command(
     home: str | None = None,
     roles: Sequence[str] = (),
     labels: Sequence[str] = (),
+    parked: int = 0,
 ) -> list[str]:
     """triage_state.py's command line: with the config's [product] home as --home (spec 038),
     each of roles, a --role flag's NAME=FILLER[,FILLER...] value, as its own --role (spec
-    036), and each of labels as a --label, which reads only the open issues carrying one
-    (spec 046)"""
+    036), each of labels as a --label, which reads only the open issues carrying one
+    (spec 046), and parked, the config's [agents] parked_days, as --parked-days when not 0
+    (spec 092)"""
     cmd = [sys.executable, str(TRIAGE_STATE), repo, "--json"]
     cmd += ["--bot-login", bot_login] if bot_login is not None else []
     cmd += ["--trusted-only"] if trusted_only else []
     cmd += ["--home", home] if home is not None else []
     cmd += [item for value in roles for item in ("--role", value)]
     cmd += [item for label in labels for item in ("--label", label)]
+    cmd += ["--parked-days", str(parked)] if parked else []
     return cmd
 
 
@@ -4101,9 +4109,10 @@ def triage_run(
     home: str | None = None,
     roles: Sequence[str] = (),
     labels: Sequence[str] = (),
+    parked: int = 0,
 ) -> tuple[int, str]:
     """triage_state.py's exit code (0 or 1) and its --json lines"""
-    cmd = triage_command(repo, bot_login, trusted_only, home, roles, labels)
+    cmd = triage_command(repo, bot_login, trusted_only, home, roles, labels, parked)
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode not in (0, 1):
         sys.stderr.write(f"error: triage_state.py: {proc.stderr.strip()}\n")
@@ -5985,6 +5994,26 @@ def retry_hours(repo_dir: Path) -> int:
     return int(value)
 
 
+PARKED_DAYS = 7  # shipmill's [agents] parked_days default (spec 092, D-117)
+MAX_PARKED_DAYS = 90  # and its ceiling
+
+
+def parked_days(table: dict[str, str] | None) -> int:
+    """The config's [agents] parked_days, as shipmill reads it (spec 092): its default with an
+    [agents] table without the key (D-117), 0 without the table, which runs no gate; a value
+    not a whole number from 0 to 90 is refused naming the key"""
+    if table is None:
+        return 0
+    value = table.get("parked_days")
+    if value is None:
+        return PARKED_DAYS
+    if not re.fullmatch(r"[0-9]+", value) or int(value) > MAX_PARKED_DAYS:
+        raise Refused(
+            f"error: {POLICY}: [agents] parked_days must be an integer from 0 to {MAX_PARKED_DAYS}, got {value}"
+        )
+    return int(value)
+
+
 def paused_rows(pauses: Path, token: Path, retry: int, now: dt.datetime, named: bool = False) -> list[Row]:
     """Spec 089 (S-089-13): GATE_PAUSED while a pause holds for the credential the gate's
     sessions use, its subject the cause and its detail `until <when>`: a limit's resetsAt, or
@@ -7402,7 +7431,9 @@ def issue_rows(args: argparse.Namespace, repo_dir: Path, text: str | None, known
     if untrusted is None:
         return []
     home = None if text is None else triage_home(text, POLICY, args.repo)
-    code, triage = triage_run(args.repo, args.bot_login, args.trusted_only, home, args.role)
+    # spec 092: a TRIAGED issue with nothing new for [agents] parked_days reads PARKED_DUE
+    parked = parked_days(table)
+    code, triage = triage_run(args.repo, args.bot_login, args.trusted_only, home, args.role, parked=parked)
     owned = Upgrades([], [], frozenset(i.number for i in upgrade_issues(args.repo, text)))
     directions = triage_directions(triage) if table is not None else frozenset()
 
@@ -8054,7 +8085,8 @@ def report_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime, host
         rows.append(pypi_wait_row(unplanned.version, "plans, feedback, issues, and pull requests"))
     else:
         rows += [] if unplanned is None else [pypi_wait_row(unplanned.version, "plans and feedback")]
-        code, triage = triage_run(args.repo, args.bot_login, args.trusted_only, home, args.role)
+        parked = parked_days(table)  # spec 092: as tier 6 reads them, so the report shows what the gate hands
+        code, triage = triage_run(args.repo, args.bot_login, args.trusted_only, home, args.role, parked=parked)
         # the open direction issues, from triage_state.py's lines: no gh call of their own (spec 034)
         directions = triage_directions(triage) if table is not None else frozenset()
         default = view["defaultBranchRef"]["name"]
@@ -8225,7 +8257,7 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> lis
 
     def triage() -> tuple[int, str]:
         home = None if policy is None or text is None else triage_home(text, policy, args.repo)
-        return triage_run(args.repo, args.bot_login, args.trusted_only, home, args.role)
+        return triage_run(args.repo, args.bot_login, args.trusted_only, home, args.role, parked=parked_days(table))
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         # with --trusted-only, PyPI's wait for the plans' shipmill leaves the issues and the pull

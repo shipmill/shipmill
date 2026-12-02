@@ -112,8 +112,10 @@ that clears it.
 `triage_state.py` takes `--parked-days N` (default 0, none) and reads a TRIAGED issue as
 **PARKED_DUE** when N is not 0 and the issue's `updatedAt` is N days or more ago, its note
 `triaged <YYYY-MM-DD>, nothing since (<age>): plan, postpone, or close`, the date that of its
-newest triage comment. A goal plan (labelled `goal-plan`) and an opportunity (labelled
-`opportunity`) wait on the maintainer's answer and keep reading TRIAGED. PARKED_DUE is an action
+newest triage comment. A goal plan (labelled `goal-plan`), an opportunity (labelled
+`opportunity`), and a user's request triage handed to product intake (its newest trusted triage
+comment's verdict `opportunity`) wait on the maintainer's answer and keep reading TRIAGED; the
+request waits on the accept or decline of the opportunity intake groups it into. PARKED_DUE is an action
 state of tier 6 (`agent: true`), handed by its subjects as any tier 6 state is; `watch_state.py`
 passes `[agents] parked_days` from the config it reads.
 
@@ -159,7 +161,7 @@ comment moves `updatedAt`, so the issue waits another `parked_days` at most befo
 - S-092-9: The prompt of a launch for a due subject names it with `, idle <n> d` and carries the line `#<N> waited <n> d with nothing changed since a session wrote nothing on it: ...` naming only digits the gate parsed
 - S-092-10: The gate makes no write to GitHub to wake a subject or to return a TRIAGED issue: a tick that hands a due subject or a PARKED_DUE issue writes only through the session it starts
 - S-092-11: `triage_state.py --parked-days 7` reads a TRIAGED issue whose `updatedAt` is 7 days or more ago as PARKED_DUE with the note `triaged <YYYY-MM-DD>, nothing since (<age>): plan, postpone, or close`, and one updated 6 days ago as TRIAGED; without the flag, or with 0, every such issue reads TRIAGED as before
-- S-092-12: Under `--parked-days 7`, an issue labelled `goal-plan` or `opportunity` that reads TRIAGED keeps reading TRIAGED whatever its age
+- S-092-12: Under `--parked-days 7`, an issue labelled `goal-plan` or `opportunity`, or a request handed to product intake (its newest trusted triage comment's verdict `opportunity`), that reads TRIAGED keeps reading TRIAGED whatever its age
 - S-092-13: PARKED_DUE is a tier 6 row with `agent` true, and `watch_state.py --json --tier 6` passes `[agents] parked_days` to the triage read
 - S-092-14: `watch_state.py`'s GATE_IDLE row ends `waits on <owner/repo>#<N>` for a hand with `waits`, `waits for a change, or is handed again <YYYY-MM-DD HH:MM> UTC to name what it waits on` for a hand that will be due, and `session <id>, handed it after <n> d idle, wrote nothing on it; waits for a change` for a hand with `wake`; with `idle_days = 0` and no `waits` it reads exactly as S-061-20 says
 - S-092-15: `shipmill status --item N` names the item an idle subject waits on, or when the gate hands it again, and for a TRIAGED issue under a non-zero `parked_days` the date it goes back to triage
