@@ -407,6 +407,18 @@ def test_s103_17_a_number_github_cant_resolve_drops_out(ts: ModuleType) -> None:
     assert data == {"i9": None}
 
 
+def test_s103_patch_an_unwritable_snapshot_exits_2_naming_it(tmp_path: Path) -> None:
+    """A snapshot.json it can't write back stops the read with exit 2, never exit 1 with no rows,
+    which watch_state.py would read as a tier 6 with nothing in it (Q-1)"""
+    forge = Forge(tmp_path, backlog())
+    forge.snapshot.mkdir()  # a folder where the file goes: read as missing, unwritable
+    (forge.root / "forge.json").write_text(json.dumps(forge.data), encoding="utf-8")
+    cmd = [sys.executable, str(SCRIPT), "o/r", "--json", "--patch", str(forge.snapshot)]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=forge.env, cwd=forge.root)
+    assert proc.returncode == 2 and proc.stdout == ""
+    assert proc.stderr.startswith(f"error: --patch can't write {forge.snapshot}")
+
+
 def test_s103_patch_goes_with_json_alone(tmp_path: Path) -> None:
     for flags in (
         ["--patch", "x"],

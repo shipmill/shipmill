@@ -4808,8 +4808,11 @@ class Patch:
         data[RECONCILED_KEY] = reconciled.isoformat()
         data[READ_KEY] = self.now.isoformat()
         temp = self.path.with_name(f".{self.path.name}.patch.tmp")
-        temp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        os.replace(temp, self.path)
+        try:
+            temp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            os.replace(temp, self.path)
+        except OSError as exc:  # exit 2: an uncaught one exits 1, which reads as a tier 6 with no rows
+            fail(f"--patch can't write {self.path}: {exc.strerror or exc}; make it a writable file or remove it")
 
 
 def begin_patch(
