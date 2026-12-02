@@ -292,8 +292,10 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextvars
 import datetime as dt
 import importlib.util
+import io
 import json
 import os
 import re
@@ -626,8 +628,19 @@ query($owner: String!, $name: String!, $cursor: String) {
 )
 
 
+# #1995: where a read's error is written: stderr, or the buffer of an accepted plan's filing read
+# made ahead (filings_ahead), written to stderr only when the serial pass takes that read
+ERRORS: contextvars.ContextVar[io.StringIO | None] = contextvars.ContextVar("intake_errors", default=None)
+
+
+def errors() -> Any:
+    """The stream a failed read writes to: stderr, save in a filing read made ahead"""
+    held = ERRORS.get()
+    return sys.stderr if held is None else held
+
+
 def fail(message: str) -> NoReturn:
-    sys.stderr.write(f"error: {message}\n")
+    errors().write(f"error: {message}\n")
     raise SystemExit(2)
 
 
@@ -685,7 +698,7 @@ def run_gh(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 def graphql_answer(proc: subprocess.CompletedProcess[str]) -> dict[str, Any]:
     """A ``gh api graphql`` run's answer; a failed run writes gh's stderr and exits 2"""
     if proc.returncode != 0:
-        sys.stderr.write(proc.stderr)
+        errors().write(proc.stderr)
         raise SystemExit(2)
     response: dict[str, Any] = json.loads(proc.stdout)
     return response
@@ -702,7 +715,8 @@ class Ahead:
     for the same read, in the order the serial reads ask, takes its result and reads it as
     gh_graphql does, in the main thread, so a failed read stops the run where and as it did: its
     stderr written then, exit 2, and an exception the run raised raised there unchanged. Any
-    other read runs then, as gh_graphql runs it. Only the main thread starts or takes a read"""
+    other read runs then, as gh_graphql runs it. Only the main thread starts or takes a read; an
+    accepted plan's filing read, never started ahead here, may run from filings_ahead's worker"""
 
     def __init__(self, pool: concurrent.futures.ThreadPoolExecutor) -> None:
         self.pool = pool
@@ -733,7 +747,7 @@ def gh_graphql_unreadable(query: str, variables: Variables) -> dict[str, Any]:
         errors = answer.get("errors") if isinstance(answer, dict) else None
         if isinstance(answer, dict) and isinstance(errors, list) and errors and unreadable(errors):
             return answer
-        sys.stderr.write(proc.stderr)
+        errors().write(proc.stderr)
         raise SystemExit(2)
     response: dict[str, Any] = json.loads(proc.stdout)
     return response
@@ -2291,10 +2305,152 @@ def plan_issue_rows(
     maintainers: frozenset[str] = frozenset(),
     holds: HoldReader | None = None,
     now: dt.datetime | None = None,
+    plan_reads: int = 1,
+) -> list[PlanRow]:
+    """Each plan issue's row, in plan_issues' order. With plan_reads above 1 (#1995), the
+    accepted plans' filing reads start at once, up to plan_reads beside each other, and the
+    rows are still built one after another, each taking its plan's read (filings_ahead)"""
+    newest = {issue["number"] for issue in newest_plans(plan_issues).values()}
+    ahead = (
+        filings_ahead(plan_issues, newest, goals=goals, marker=marker, bot_login=bot_login, maintainers=maintainers)
+        if plan_reads > 1
+        else []
+    )
+
+    def rows_read(reader: FilingReader) -> list[PlanRow]:
+        return plan_rows_read(
+            plan_issues,
+            newest,
+            goals=goals,
+            marker=marker,
+            bot_login=bot_login,
+            filing=reader,
+            maintainers=maintainers,
+            holds=holds,
+            now=now,
+        )
+
+    if len(ahead) < 2:
+        return rows_read(filing)
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(plan_reads, len(ahead)))
+    try:
+        return rows_read(Prefiled(filing, ahead, pool))
+    finally:  # a failed run's reads still running finish unseen; those not started never start
+        pool.shutdown(wait=True, cancel_futures=True)
+
+
+# #1995: the most accepted plans whose filing is read at once: a handful, as each makes up to
+# three reads one after another, and GitHub's secondary rate limit counts concurrent requests
+PLAN_READS = 4
+
+
+class _AtFiling(Exception):
+    """filings_ahead's stop at a plan's filing read, with the arguments plan_state reads it with"""
+
+    def __init__(self, issue: dict[str, Any], plan: Any) -> None:
+        super().__init__(issue["number"])
+        self.issue = issue
+        self.plan = plan
+
+
+class _AtHold(Exception):
+    """filings_ahead's stop at a held plan: its hold is read in the serial pass alone"""
+
+
+def filings_ahead(
+    plan_issues: list[dict[str, Any]],
+    newest: set[Any],
+    *,
+    goals: frozenset[str],
+    marker: str,
+    bot_login: str | None,
+    maintainers: frozenset[str],
+) -> list[tuple[dict[str, Any], Any]]:
+    """#1995: the accepted plans whose filing plan_state reads, each with its arguments, in the
+    order plan_state reads them. plan_state reads nothing but the filing and the hold, so it is
+    run up to the filing, a hold stopping it unread. A plan plan_state fails on ends the list,
+    its error unwritten: the serial pass fails there with it, and reads no plan after it"""
+    found: list[tuple[dict[str, Any], Any]] = []
+
+    def at_filing(issue: dict[str, Any], plan: Any) -> tuple[str, str]:
+        raise _AtFiling(issue, plan)
+
+    def at_hold(hold: Any) -> Any:
+        raise _AtHold()
+
+    def state(issue: dict[str, Any]) -> None:
+        ERRORS.set(io.StringIO())  # this context's alone: the serial pass writes the error
+        plan_state(
+            issue,
+            goals=goals,
+            marker=marker,
+            bot_login=bot_login,
+            filing=at_filing,
+            maintainers=maintainers,
+            newest=issue["number"] in newest,
+            holds=at_hold,
+        )
+
+    for issue in plan_issues:
+        if not is_plan(issue, bot_login):
+            continue
+        try:
+            contextvars.Context().run(state, issue)
+        except _AtFiling as stop:
+            found.append((stop.issue, stop.plan))
+        except _AtHold:
+            continue
+        except SystemExit:
+            break
+    return found
+
+
+class Prefiled:
+    """A filing reader whose reads filings_ahead found start at once on pool (#1995), each in a
+    worker that runs the filing reader with its errors written to its own buffer. The serial
+    pass's call for a plan takes its read: it writes the buffer to stderr, then returns the
+    answer or raises what the read raised, as the read would have in the serial run, so the
+    first failure in the plans' order stops the run with its own message and no other's. A call
+    whose plan wasn't read ahead reads it then"""
+
+    def __init__(
+        self, filing: FilingReader, ahead: list[tuple[dict[str, Any], Any]], pool: concurrent.futures.Executor
+    ) -> None:
+        self.filing = filing
+        self.started: dict[Any, tuple[Any, io.StringIO, concurrent.futures.Future[tuple[str, str]]]] = {}
+        for issue, plan in ahead:
+            said = io.StringIO()
+            read = pool.submit(contextvars.Context().run, self.read, said, issue, plan)
+            self.started[issue["number"]] = (plan, said, read)
+
+    def read(self, said: io.StringIO, issue: dict[str, Any], plan: Any) -> tuple[str, str]:
+        ERRORS.set(said)
+        return self.filing(issue, plan)
+
+    def __call__(self, issue: dict[str, Any], plan: Any) -> tuple[str, str]:
+        found = self.started.pop(issue["number"], None)
+        if found is None or found[0] != plan:
+            return self.filing(issue, plan)
+        _, said, read = found
+        concurrent.futures.wait([read])
+        errors().write(said.getvalue())
+        return read.result()
+
+
+def plan_rows_read(
+    plan_issues: list[dict[str, Any]],
+    newest: set[Any],
+    *,
+    goals: frozenset[str],
+    marker: str,
+    bot_login: str | None,
+    filing: FilingReader,
+    maintainers: frozenset[str],
+    holds: HoldReader | None,
+    now: dt.datetime | None,
 ) -> list[PlanRow]:
     found: list[PlanRow] = []
     now = now or dt.datetime.now(UTC)
-    newest = {issue["number"] for issue in newest_plans(plan_issues).values()}
     # S-106-10: of a goal's open plans, all but the newest read PLAN_REPLACED by it
     open_of: dict[str, list[dict[str, Any]]] = {}
     for issue in plan_issues:
@@ -2506,6 +2662,7 @@ def fetch_plans(
     report: ReportReader | None = None,
     readings: list[tuple[Goal, GoalReport]] | None = None,
     triggers: bool = True,
+    plan_reads: int = 1,
 ) -> list[PlanRow]:
     """The plan rows: two queries more than fetch, the open pull requests with the specs at the
     default branch's head, and the plan issues; then a plan's older comments when it has more
@@ -2515,7 +2672,8 @@ def fetch_plans(
     given. Given readings (spec 110), it gains each goal of the direction, in its order, with
     what that same report, read once, says of it. Without triggers (--no-goal-triggers,
     #1866), no goal's row is read, so neither the report nor the room is, and every plan
-    issue's row is as with them"""
+    issue's row is as with them. plan_reads: how many accepted plans' filing reads run at once
+    (plan_issue_rows, #1995)"""
     owner, name = split_repo(repo)
     if holds is None:
         holds = gh_holds(repo, run, now or dt.datetime.now(UTC), stable)
@@ -2544,6 +2702,7 @@ def fetch_plans(
         maintainers=maintainers,
         holds=holds,
         now=now,
+        plan_reads=plan_reads,
     )
     by_goal = (
         plan_rows(
@@ -4319,6 +4478,7 @@ def main() -> int:
             holds=gh_holds(args.repo, gh_graphql_unreadable, dt.datetime.now(UTC), stable),
             triggers=triggers,
             run=reads,
+            plan_reads=PLAN_READS,  # #1995: the accepted plans' filing reads, beside each other
         )
     heads: list[ProjectRow] = []
     projects = None
