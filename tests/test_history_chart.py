@@ -4,6 +4,7 @@ import datetime as dt
 import plistlib
 import re
 import xml.etree.ElementTree as ET
+import zoneinfo
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -302,6 +303,13 @@ def test_s115_7_fleet_draws_a_row_per_gate_and_a_stopped_one_reads_stopped(
     ]
     stopped = [t for c, t in titled(text) if c == "stopped"]
     assert len(stopped) == 1 and stopped[0].endswith(" stopped")
+    local = chart.Window(at(0), at(60), None)
+    read = f"{local.range(at(0), at(10))} tick read"
+    assert [c for c, t in titled(text) if t == read] == ["reading", "reading"]  # each row's merged read
+    shares = [n for n in names if n is not None and n.startswith("R ")]
+    assert shares == [
+        "R 17% S 0% P 0% E 0%" + (" stopped" if name == other else "") for name in gate_repos(home)
+    ]  # each row's shares at its end
 
 
 def test_s115_7_a_loaded_gate_has_no_stopped_time() -> None:
@@ -328,3 +336,38 @@ def test_s115_8_over_two_days_a_cell_per_hour_filled_by_its_busy_share() -> None
     errored = [t for c, t in titled(svg) if c == "errored"]
     assert errored == ["12-02 04:00-05:00 busy 2%, 1 error tick"]
     assert all(c.startswith("heat") or c == "errored" for c, _ in titled(svg))  # no lanes in view C
+
+
+def test_s115_5_a_window_across_a_change_of_the_clock_keeps_each_times_offset() -> None:
+    """Helsinki leaves summer time at 04:00 EEST on 2026-10-25, 01:00 UTC"""
+    helsinki = zoneinfo.ZoneInfo("Europe/Helsinki")
+    since = dt.datetime(2026, 10, 24, 12, 0, tzinfo=dt.UTC)
+    w = chart.Window(since, since + dt.timedelta(hours=60), helsinki)
+    assert w.zone_name() == "times in EEST, UTC+03:00, then EET, UTC+02:00"
+    assert w.local(dt.datetime(2026, 10, 24, 22, 0, tzinfo=dt.UTC)) == "01:00"  # still summer time
+    assert w.local(dt.datetime(2026, 10, 25, 22, 0, tzinfo=dt.UTC)) == "00:00"  # winter time
+    rows = chart.cells(gate([tick(0, 1)]), w)
+    assert [len(r) for r in rows] == [24, 25, 24, 24]  # the 25th falls back an hour
+    assert rows[1][0].start == dt.datetime(2026, 10, 24, 21, 0, tzinfo=dt.UTC)  # its local midnight
+
+
+def test_s115_5_the_cli_charts_in_the_hosts_zone_at_each_instant(
+    repo: Checkout, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With no zone given, the window reads the host's zone at each instant, as `astimezone()`
+    does, not the offset in force now for the whole window: across the end of summer time in
+    Europe, a host there names both offsets, and a host in UTC names one"""
+    since = dt.datetime(2026, 10, 24, 12, 0, tzinfo=dt.UTC)
+    now = since + dt.timedelta(days=3)
+    w = chart.Window(since, now, None)
+    for when in (since, now):
+        assert w.local(when) == when.astimezone().strftime("%H:%M")
+    out = tmp_path / "load.svg"
+    args = ["--repo", str(repo.root / GATE), "history", "--chart", str(out), "--since", since.isoformat()]
+    assert main(args, now=now) == 0
+    capsys.readouterr()
+    [axis] = [
+        t.text for t in root(out.read_text(encoding="utf-8")).iter(f"{SVG}text") if t.text and "times in" in t.text
+    ]
+    for when in (since, now):  # each instant's own zone, as the host reads it
+        assert f"{when.astimezone().tzname()}, UTC" in axis
