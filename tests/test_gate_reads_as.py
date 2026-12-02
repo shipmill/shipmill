@@ -17,6 +17,7 @@ import pytest
 
 from shipmill import cli
 from shipmill.agents import AgentsConfig, Mode
+from shipmill.app import TICK_CACHE, ProductToken, save_product_token
 from shipmill.autonomy import Hold
 from shipmill.claude_token import Credential
 from shipmill.cli import _gate_exit
@@ -45,7 +46,7 @@ from shipmill.gate import (
 from shipmill.gitrepo import Git
 from shipmill.tick_read import AS_APP, NO_APP, WITHOUT_APP, Reader, ReadsAs, TickReads, settle
 
-from .test_app import FakeSigner, key_file
+from .test_app import APP_ID, FakeSigner, key_file
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, cfg, checkout, host
 from .test_gate_walk import graphql_answer
 from .test_tick_read import WITH_APP, TickApi
@@ -399,6 +400,24 @@ def test_s093_10_a_minted_token_records_reads_as_app_and_no_reads_as_on_the_line
     assert tick_record(decision, "s1", (), (), dry_run=False)["reads_as"] == {"identity": "app", "why": None}
     assert "reads as" not in tick_lines(decision, "s1", (), (), dry_run=False)[0]
     assert "token-1" not in json.dumps(written(git)) and "token-1" not in repr(reads)
+
+
+def test_s093_6_a_ticks_reads_run_with_a_fresh_token_though_the_cached_one_has_20_minutes_left(
+    tmp_path: Path,
+) -> None:
+    """#1980: the tick mints its own read token, valid an hour, rather than reuse a cached one
+    that expires partway through a 20-minute tick"""
+    git = app_checkout(tmp_path / "demo")
+    cache = state_dir(git) / TICK_CACHE
+    save_product_token(cache, ProductToken("cached", NOW + dt.timedelta(minutes=20), (REPO,), APP_ID))
+    api = TickApi(now=NOW)
+    key = key_file(tmp_path)
+    reads = TickReads(settle(git.root, REPO, state_dir(git), key, tmp_path, lambda: NOW, FakeSigner(), api, True))
+    gh, run = all_reads(reads, watched(tmp_path / "watched"), state_dir(git))
+    assert api.minted() == [["demo"]]
+    assert [env["GH_TOKEN"] for _, env in gh.seen + run.seen if env is not None] == ["token-1"] * 6
+    assert all(env is not None for _, env in gh.seen + run.seen)
+    assert reads.reads_as == AS_APP
 
 
 # -- S-093-11 --------------------------------------------------------------------------------
