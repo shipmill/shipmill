@@ -3,6 +3,7 @@ per goal (spec 027), from fixtures"""
 
 import argparse
 import datetime as dt
+import hashlib
 import importlib.util
 import json
 import os
@@ -325,10 +326,10 @@ def arguments(checkout: Path, **overrides: Any) -> argparse.Namespace:
 
 def sources(rt: ModuleType, run: Callable[[list[str]], Any], **kw: Any) -> Any:
     reports: list[dict[str, Any]] = kw.pop("reports", [report(END), report(START)])
-    asked: list[str | None] = kw.pop("asked", [])
+    asked: list[str] = kw.pop("asked", [])
 
-    def metrics(until: str | None) -> dict[str, Any]:
-        asked.append(until)
+    def metrics(window: Any) -> dict[str, Any]:
+        asked.append(iso(window.end))
         return reports.pop(0)
 
     return rt.Sources(lambda cmd: [], metrics, command=run, shipmill=("shipmill",), **kw)
@@ -585,7 +586,7 @@ def test_s027_9_no_measure_runs_no_extra_week_and_a_measure_does(rt: ModuleType,
 
     met = [report(END - dt.timedelta(days=7 * k), ratio_measure("Human touch", 0.1)) for k in range(4)]
     _, run = commands(entered=iso(END - dt.timedelta(days=100)))
-    asked: list[str | None] = []
+    asked: list[str] = []
     src = sources(rt, run, graphql=graphql(rt, [], []), reports=met[2:], asked=asked)
     rt.goals_report(arguments(tmp_path), at(rt, tmp_path), src, direction(None), met[:2])
     assert asked == []
@@ -2398,3 +2399,228 @@ def test_s075_8_reviews_needs_a_bot_login(rt: ModuleType) -> None:
     with pytest.raises(SystemExit) as stopped:
         rt.parse(["gather", "o/r", "--reviews"])
     assert stopped.value.code == 2
+
+
+# -- the retro's weeks on the UTC day, and the closed weeks' cache (spec 112) ------------------
+
+NOW = dt.datetime(2026, 10, 4, 15, 30, tzinfo=dt.timezone.utc)  # noqa: UP017
+MIDNIGHT = dt.datetime(2026, 10, 4, tzinfo=dt.timezone.utc)  # noqa: UP017
+
+
+class FakeMetrics:
+    """metrics.py as the reader runs it: its JSON for the --since and --until it is given, each
+    command recorded"""
+
+    def __init__(self) -> None:
+        self.ran: list[list[str]] = []
+
+    def __call__(self, cmd: list[str]) -> dict[str, Any]:
+        self.ran.append(cmd)
+        since, until = cmd[cmd.index("--since") + 1], cmd[cmd.index("--until") + 1]
+        assert "--days" not in cmd and "--json" in cmd
+        return {"start": since, "end": until, "measures": [ratio_measure("Human touch", 0.1)]}
+
+    def windows(self) -> list[tuple[str, str]]:
+        return [(c[c.index("--since") + 1], c[c.index("--until") + 1]) for c in self.ran]
+
+
+def reader(rt: ModuleType, folder: Path | None, run: FakeMetrics, **kw: Any) -> Any:
+    values: dict[str, Any] = {"repo": "o/r", "extra": ("--bot=b", "--incident-label=incident"), "now": NOW}
+    values.update(kw)
+    return rt.MetricsReader(values.pop("repo"), values.pop("extra"), folder, values.pop("now"), run=run, **values)
+
+
+def git_checkout(path: Path) -> Path:
+    path.mkdir()
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    return path
+
+
+def test_s112_1_this_week_runs_from_a_utc_midnight_and_each_earlier_week_ends_where_the_later_starts(
+    rt: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = FakeMetrics()
+    src = rt.Sources(lambda cmd: [], reader(rt, None, run), now=lambda: NOW)
+    assert rt.gather(arguments(tmp_path, goals=False), src) == 0
+    window = json.loads(capsys.readouterr().out)["window"]
+    assert run.windows() == [
+        ("2026-09-27T00:00:00Z", "2026-10-04T15:30:00Z"),  # 7 days and the hours since today's midnight
+        ("2026-09-20T00:00:00Z", "2026-09-27T00:00:00Z"),
+    ]
+    assert window == {
+        "start": "2026-09-27T00:00:00Z",
+        "end": "2026-10-04T15:30:00Z",
+        "previous_start": "2026-09-20T00:00:00Z",
+    }
+    # the met streak's earlier weeks, and the weeks the work is counted in, are aligned too
+    since: list[str] = []
+
+    def graphql(query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        if query == rt.ISSUES:
+            since.append(variables["since"])
+            return {"data": {"repository": {"issues": connection([])}}}
+        return {"data": {"repository": {"pullRequests": connection([])}}}
+
+    touch = measure("human_touch", "<=", 0.2, "ratio", "human_touch <= 20%")
+    direction = {"goals": [{"id": "G-1", "text": "a", "measure": touch}]}
+    _, commands_run = commands(entered=iso(END - dt.timedelta(days=100)))
+    src = rt.Sources(lambda cmd: [], reader(rt, None, run), graphql=graphql, command=commands_run, now=lambda: NOW)
+    open_week = rt.open_window(NOW, 7)
+    reports = [src.metrics(open_week), src.metrics(rt.week_before(open_week, 7))]
+    found = rt.goals_report(arguments(tmp_path, met_weeks=4), at(rt, tmp_path), src, direction, reports)
+    assert found["goals"][0]["met_weeks"] == 4
+    assert run.windows()[-2:] == [
+        ("2026-09-13T00:00:00Z", "2026-09-20T00:00:00Z"),
+        ("2026-09-06T00:00:00Z", "2026-09-13T00:00:00Z"),
+    ]
+    assert since == ["2026-09-13T00:00:00Z"]  # the third week back, --stalled-weeks 3, starts at a midnight
+
+
+def test_s112_3_a_closed_week_runs_metrics_once_and_the_next_gather_reads_its_file(
+    rt: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    checkout = git_checkout(tmp_path / "repo")
+    folder = rt.cache_folder(checkout)
+    assert folder == (checkout / ".git" / "shipmill" / "metrics").resolve()
+    run = FakeMetrics()
+    for _ in range(2):
+        src = rt.Sources(lambda cmd: [], reader(rt, folder, run), now=lambda: NOW)
+        assert rt.gather(arguments(checkout, goals=False), src) == 0
+    outputs = capsys.readouterr().out.split("\n}\n")
+    assert json.loads(outputs[0] + "}") == json.loads(outputs[1] + "}")
+    previous = ("2026-09-20T00:00:00Z", "2026-09-27T00:00:00Z")
+    assert run.windows().count(previous) == 1  # the second gather read the closed week from its file
+    files = sorted(folder.iterdir())
+    assert len(files) == 1 and files[0].suffix == ".json"
+    kept = json.loads(files[0].read_text(encoding="utf-8"))
+    assert kept["key"] == {
+        "repo": "o/r",
+        "start": previous[0],
+        "end": previous[1],
+        "arguments": ["--bot=b", "--incident-label=incident"],
+        "metrics": hashlib.sha256(rt.METRICS.read_bytes()).hexdigest(),
+    }
+    assert (
+        files[0].stem
+        == hashlib.sha256(json.dumps(kept["key"], sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    )
+    assert kept["report"]["start"] == previous[0]
+
+
+def test_s112_4_the_key_changes_with_the_repo_bounds_arguments_and_metrics_content(
+    rt: ModuleType, tmp_path: Path
+) -> None:
+    script = tmp_path / "metrics.py"
+    script.write_text("# one\n", encoding="utf-8")
+    folder = tmp_path / "cache"
+    week = rt.Window(MIDNIGHT - dt.timedelta(days=14), MIDNIGHT - dt.timedelta(days=7))
+    run = FakeMetrics()
+    reader(rt, folder, run, script=script)(week)
+    assert len(run.ran) == 1
+    reader(rt, folder, run, script=script)(week)
+    assert len(run.ran) == 1  # the same key: read from its file
+    changed: list[dict[str, Any]] = [
+        {"repo": "o/other"},
+        {"extra": ("--bot=b", "--incident-label=outage")},
+        {"extra": ("--bot=b", "--incident-label=incident", "--environment=prod")},
+    ]
+    for k, change in enumerate(changed, start=2):
+        reader(rt, folder, run, script=script, **change)(week)
+        assert len(run.ran) == k, change
+    reader(rt, folder, run, script=script)(rt.Window(week.start - dt.timedelta(days=1), week.end))
+    assert len(run.ran) == 5  # other bounds
+    reader(rt, folder, run, script=script, repo="O/R")(week)
+    assert len(run.ran) == 5  # the repo is lowercased
+    script.write_text("# two\n", encoding="utf-8")
+    reader(rt, folder, run, script=script)(week)
+    assert len(run.ran) == 6  # metrics.py changed
+    # --json, --since, and --until are not in the key: the window's bounds stand for the last two
+    names = [json.loads(p.read_text(encoding="utf-8"))["key"]["arguments"] for p in folder.glob("*.json")]
+    assert not any(a.startswith(("--json", "--since", "--until")) for arguments in names for a in arguments)
+
+
+def test_s112_5_the_open_week_and_one_ended_under_an_hour_ago_always_run_and_are_never_written(
+    rt: ModuleType, tmp_path: Path
+) -> None:
+    folder = tmp_path / "cache"
+    run = FakeMetrics()
+    recent = rt.Window(NOW - dt.timedelta(days=7, minutes=59), NOW - dt.timedelta(minutes=59))
+    closed = rt.Window(NOW - dt.timedelta(days=7, hours=1), NOW - dt.timedelta(hours=1))
+    for window in (rt.open_window(NOW, 7), recent):
+        reader(rt, folder, run)(window)
+        reader(rt, folder, run)(window)
+    assert len(run.ran) == 4
+    assert not folder.exists() or list(folder.iterdir()) == []
+    reader(rt, folder, run)(closed)  # ended exactly an hour ago: closed
+    reader(rt, folder, run)(closed)
+    assert len(run.ran) == 5 and len(list(folder.glob("*.json"))) == 1
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("not json", id="not JSON"),
+        pytest.param("[]", id="not an object"),
+        pytest.param('{"report": {}}', id="no key"),
+        pytest.param('{"key": {"repo": "o/r"}, "report": {"start": "", "end": "", "measures": []}}', id="a short key"),
+        pytest.param("hash", id="a key that doesn't hash to its name"),
+        pytest.param("bounds", id="a report whose bounds aren't times"),
+        pytest.param("other-week", id="a report of another week"),
+        pytest.param("measures", id="a report whose measures aren't a list"),
+    ],
+)
+def test_s112_6_a_malformed_cache_file_exits_2_naming_it(
+    rt: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str], content: str
+) -> None:
+    folder = tmp_path / "cache"
+    week = rt.Window(MIDNIGHT - dt.timedelta(days=14), MIDNIGHT - dt.timedelta(days=7))
+    run = FakeMetrics()
+    read = reader(rt, folder, run)
+    path = folder / f"{rt.key_name(read.key(week))}.json"
+    folder.mkdir()
+    if content == "hash":
+        other = {**read.key(week), "repo": "o/other"}
+        content = json.dumps({"key": other, "report": {"start": "", "end": "", "measures": []}})
+    # a key that hashes to its name, with a report gather never writes for it
+    since, until = rt.iso_z(week.start), rt.iso_z(week.end)
+    bad_reports: dict[str, dict[str, Any]] = {
+        "bounds": {"start": 5, "end": 6, "measures": []},
+        "other-week": {"start": rt.iso_z(week.start - dt.timedelta(days=7)), "end": since, "measures": []},
+        "measures": {"start": since, "end": until, "measures": "none"},
+    }
+    if content in bad_reports:
+        content = json.dumps({"key": read.key(week), "report": bad_reports[content]})
+    path.write_text(content, encoding="utf-8")
+    for step in (read, read.prune):
+        with pytest.raises(SystemExit) as stopped:
+            step(week) if step is read else step()
+        assert stopped.value.code == 2
+        assert str(path) in capsys.readouterr().err
+    assert run.ran == [] and path.read_text(encoding="utf-8") == content  # never silently read again
+
+
+def test_s112_7_a_gather_prunes_weeks_ended_over_60_days_ago_and_keeps_nothing_outside_git(
+    rt: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = tmp_path / "cache"
+    run = FakeMetrics()
+    old = rt.Window(NOW - dt.timedelta(days=68), NOW - dt.timedelta(days=61))
+    young = rt.Window(NOW - dt.timedelta(days=66), NOW - dt.timedelta(days=59))
+    for window in (old, young):
+        reader(rt, folder, run)(window)
+    assert len(list(folder.glob("*.json"))) == 2
+    reader(rt, folder, run).prune()
+    (kept,) = folder.glob("*.json")
+    assert json.loads(kept.read_text(encoding="utf-8"))["key"]["end"] == rt.iso_z(young.end)
+    # outside a git checkout: no cache folder, so every week runs metrics.py and nothing is written
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert rt.cache_folder(plain) is None
+    assert rt.cache_folder(tmp_path / "missing") is None
+    run = FakeMetrics()
+    for _ in range(2):
+        src = rt.Sources(lambda cmd: [], reader(rt, rt.cache_folder(plain), run), now=lambda: NOW)
+        assert rt.gather(arguments(plain, goals=False), src) == 0
+    assert len(run.ran) == 4
+    assert list(plain.iterdir()) == []
+    capsys.readouterr()
