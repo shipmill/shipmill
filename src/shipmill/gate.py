@@ -71,6 +71,7 @@ from shipmill.findings import fingerprint as fingerprint
 from shipmill.findings import parse_findings as parse_findings
 from shipmill.github import UPGRADE_LABEL, GhCli, GitHub
 from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, GitHubPreflight
+from shipmill.github_budget import SHIMS as BUDGET_SHIMS
 from shipmill.github_budget import Bucket
 from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
@@ -168,6 +169,9 @@ TICK = "tick.json"  # the last real tick's decision or error, its fix, and its r
 LAST_RESULT = "last-result.json"  # the last session that ended with a result: its id, item, and end (spec 048)
 VERIFY = "verify.json"  # the last check of [agents] verify: its fingerprint, time, and entries (spec 064)
 SANDBOX_READ = "sandbox-read.json"  # the last sandboxed session whose log a tick read for refusals (S-087-14)
+PRECHECK = "precheck.json"  # the pre-check's reads, when the change check last ran, and what it kept (spec 103)
+GOAL_REPORT = "goal-report.json"  # the sweep's last good goal report, watch_state.py's GOAL_REPORT_KEPT (D-125)
+METRICS = "metrics"  # the metrics windows the sweep's goal report caches, retro.py's CACHE_DIR (spec 112)
 ERROR = "ERROR"  # tick.json's action for a tick a ReleaseError ended (S-048-9)
 DRY_RUN_FIX = "shipmill gate --dry-run"  # an error's fix when it names none: the same tick, printing it again
 # an interactive session `claude agents` lists done this soon after its launch ran no work
@@ -2443,7 +2447,8 @@ def head_config(git: Git) -> Mapping[str, Any]:
 
 
 # The entries the gate writes in its state dir, which a sandboxed session may not write whether
-# or not they exist yet (S-087-6): the gate reads them unsandboxed
+# or not they exist yet (S-087-6): the gate reads them unsandboxed. Every name the code joins
+# onto the state dir is here, save the session's token caches and gh-config (#2029)
 STATE_FILES = (
     RECORD,
     WAITING,
@@ -2455,12 +2460,22 @@ STATE_FILES = (
     LAST_RESULT,
     VERIFY,
     SANDBOX_READ,
+    DENIED_RECORD,
+    PRECHECK,
+    SNAPSHOT,
     CURSOR,
     HANDED,
+    KNOWN,
     SWEEP,
+    SWEEP_FAILED,
+    GOAL_REPORT,
+    METRICS,
+    journal.TICKS,
+    journal.SESSIONS_JOURNAL,
     CLI_RECORD,
     BOT_IDS,
     HELPERS,
+    BUDGET_SHIMS,
 )
 Sandboxer = Callable[[Mapping[str, str] | None], Sandbox]  # the session's env -> its sandbox, read at the launch
 
@@ -3577,7 +3592,6 @@ def denied_step(
 
 # -- the pre-check (spec 103, Part 1) -----------------------------------------------------------
 
-PRECHECK = "precheck.json"  # the pre-check's reads, when the change check last ran, and what it kept
 PRECHECK_FLOOR = dt.timedelta(minutes=60)  # the change check runs at least this often, for what the pre-check can't see
 EVERY_RANGE = (EVERY_MIN, EVERY_MAX)  # `shipmill gate --every`'s, as `shipmill launchd --every`'s
 _PRECHECK_SCRIPT = ("github-ship-watch", "scripts", "precheck.py")
