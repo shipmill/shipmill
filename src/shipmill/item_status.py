@@ -346,6 +346,7 @@ def grouped_waits(facts: Facts, issue: Issue) -> list[Condition]:
 
 
 OPPORTUNITY_PREFIX = "triaged as opportunity and "
+BUILDING = ("IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD")  # triage's states of an issue its pull request builds
 
 
 def grouped_state(facts: Facts, number: int) -> tuple[str, str]:
@@ -367,7 +368,9 @@ def grouped_state(facts: Facts, number: int) -> tuple[str, str]:
         return "waits on the maintainer's answer", "accepted or declined"
     if own.state == "TRIAGED" and own.verdict == "won't fix":
         return "was declined and waits to be closed", "closed"
-    return "moves on as its own item", "moving on"  # past its answer: triage reads it as any issue
+    if own.state in ("TRIAGED", *BUILDING):  # past its answer: triage reads it as any issue
+        return "moves on as its own item", "moving on"
+    return f"triage reads {own.state}", "moving on"  # a question waiting, or not yet triaged
 
 
 def accepted(facts: Facts) -> frozenset[int]:
@@ -432,7 +435,8 @@ def plans_answered(facts: Facts) -> frozenset[int]:
 def answered_waits(facts: Facts) -> Condition:
     """#2101: an answered plan is product intake's to take up, on the gate's next PLANS hand,
     whose time a GATE_RETRY row of that hand gives when its backoff holds it"""
-    retry = next((r for r in facts.rows if r.state == GATE_RETRY and r.subject.split(" ")[0] == PLANS), None)
+    hand = f"{PLANS} {facts.repo}".casefold()  # the hand's subject: its kind and this repo (Finding.brief)
+    retry = next((r for r in facts.rows if r.state == GATE_RETRY and r.subject.casefold() == hand), None)
     when = "" if retry is None else f", on the gate's next PLANS hand {retry.detail.partition(': ')[0]}"
     return Condition(
         "triaged as plan and answered: waits on product intake to take up the answer",
