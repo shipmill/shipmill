@@ -1,0 +1,3 @@
+### Changed
+
+- github-pr-triage rebases only the next pull request in its merge order when it is behind its base, instead of every pull request behind each time the base moves, since only one lands before the base moves again; the others wait their turn unrebased and are reported as waiting, not as refused or blocked, one still waiting when a pass ends gets a waits-on marker naming the pull request ahead of it so the gate hands it again once that one changes, a pull request held for another reason too is worked on as before, and the oldest answered decision lands first when nothing else orders them (#2087)
