@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.219.0] - 2026-12-03
+
+### Added
+
+- `shipmill spec open` runs `specs.py contradictions` on the spec against origin's default branch before its first write: a finding exits 2, prints each finding, and pushes, opens, and comments nothing. `specs.py split` gains `--base REF` (default `origin/main`) and runs the same check before it prints any build issue, since the code may have moved since the spec merged: a finding prints each on stderr, no build issue, and exits 1, and a REF git can't read exits 2 (spec 099, #1699)
+
 ## [0.218.0] - 2026-12-03
 
 ### Fixed
@@ -3701,7 +3707,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.218.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.219.0...HEAD
+[0.219.0]: https://github.com/shipmill/shipmill/compare/v0.218.0...v0.219.0
 [0.218.0]: https://github.com/shipmill/shipmill/compare/v0.217.0...v0.218.0
 [0.217.0]: https://github.com/shipmill/shipmill/compare/v0.216.0...v0.217.0
 [0.216.0]: https://github.com/shipmill/shipmill/compare/v0.215.0...v0.216.0
