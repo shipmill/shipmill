@@ -1,20 +1,23 @@
 """Spec 088: why one open issue or pull request is not closed. `shipmill status --item REF`
-reads the item's own state first (is_open), then the picture's readings an explanation uses
+reads the item's own state first (item_state), then the picture's readings an explanation uses
 (status.Facts, without the host's checks, #1469), plus one `gh pr view` for a pull request and
 the land window at now, and names the item's bucket and every condition that keeps it open,
-each with who clears it and how. It only reads (S-088-12)."""
+each with who clears it and how. A closed item names its merged fix and the first release
+that carries it, or that it closed without one (#2001). It only reads (S-088-12)."""
 
 import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
 from shipmill.autonomy import HOLD_LABEL, Autonomy, Source, StageKind, StageLevel
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner
+from shipmill.gitrepo import Git
 from shipmill.item_links import (
     FAILED,
     PENDING,
@@ -44,6 +47,7 @@ from shipmill.status import (
     to_merge,
     waiting,
 )
+from shipmill.version import PATTERN, TAG_PREFIX, Version
 
 NUMBER = re.compile(r"[1-9]\d*")
 URL = re.compile(
@@ -844,18 +848,227 @@ def not_open(ref: Ref, repo: str) -> ReleaseError:
 GONE = re.compile(r"\(HTTP 404\)|\(HTTP 410\)")  # gh api's error for a number with no item, or a deleted one
 
 
-def is_open(repo: str, number: int, run: StateRunner) -> bool:
-    """#1469: whether GitHub has an open issue or pull request numbered number, from its own
-    state (the issues endpoint answers for both), read before anything else so a closed or
-    missing item is answered at once; False for closed or none, refused for any other answer"""
+def item_state(repo: str, number: int, run: StateRunner) -> str | None:
+    """#1469: the state of GitHub's issue or pull request numbered number, "open" or "closed",
+    from its own state (the issues endpoint answers for both), read before anything else so a
+    closed or missing item is answered at once; None for none, refused for any other answer"""
     cmd = ["gh", "api", f"repos/{repo}/issues/{number}", "--jq", ".state"]
     first = run(cmd)
     if first.returncode != 0 and GONE.search(first.stderr):
-        return False
+        return None
     state = (first.stdout if first.returncode == 0 else gh_read(cmd, run, f"gh api {cmd[2]}")).strip()
     if state not in ("open", "closed"):
         raise ReleaseError(f"gh api {cmd[2]} printed the state {state!r}, neither open nor closed")
-    return state == "open"
+    return state
+
+
+# #2001: a closed item's closer, in one read: an issue's close reason and the closer of its
+# last close (a pull request, or a commit with the pull requests it belongs to), or a pull
+# request's own merge
+_PULL_FIELDS = "number merged mergeCommit { oid } repository { nameWithOwner }"
+CLOSED_QUERY = (
+    "query($owner: String!, $name: String!, $number: Int!) {"
+    " repository(owner: $owner, name: $name) { issueOrPullRequest(number: $number) { __typename"
+    " ... on Issue { stateReason timelineItems(itemTypes: [CLOSED_EVENT], last: 1) { nodes {"
+    " ... on ClosedEvent { closer { __typename"
+    f" ... on PullRequest {{ {_PULL_FIELDS} }}"
+    f" ... on Commit {{ associatedPullRequests(first: 5) {{ nodes {{ {_PULL_FIELDS} }} }} }}"
+    " } } } } }"
+    f" ... on PullRequest {{ {_PULL_FIELDS} }}"
+    " } } }"
+)
+SHA = re.compile(r"[0-9a-f]{40}")
+NO_FIX_REASONS = {"NOT_PLANNED": "closed as not planned", "DUPLICATE": "closed as a duplicate"}
+
+
+@dataclass(frozen=True, slots=True)
+class Fix:
+    """The merged pull request that closed an item, and its merge commit"""
+
+    pull: int
+    commit: str
+
+
+@dataclass(frozen=True, slots=True)
+class Closure:
+    """How a closed item closed: GitHub's close reason for an issue, and its merged fix"""
+
+    kind: Kind
+    reason: str | None  # an issue's stateReason, such as COMPLETED or NOT_PLANNED; None for a pull request
+    fix: Fix | None
+
+
+def _malformed(what: str, raw: object) -> ReleaseError:
+    return ReleaseError(f"gh api graphql (closed item) answered a malformed {what}: {raw!r}")
+
+
+def _fix_of(raw: object, repo: str) -> Fix | None:
+    """A pull request node's merge, when it merged in repo; None for any other"""
+    if not isinstance(raw, dict):
+        raise _malformed("pull request", raw)
+    number, merged, commit, where = raw.get("number"), raw.get("merged"), raw.get("mergeCommit"), raw.get("repository")
+    if not isinstance(number, int) or not isinstance(merged, bool) or not isinstance(where, dict):
+        raise _malformed("pull request", raw)
+    if not merged or str(where.get("nameWithOwner", "")).casefold() != repo.casefold():
+        return None
+    oid = commit.get("oid") if isinstance(commit, dict) else None
+    if not isinstance(oid, str) or SHA.fullmatch(oid) is None:
+        raise _malformed("merge commit", commit)
+    return Fix(number, oid)
+
+
+def _closer_fix(closer: object, repo: str) -> Fix | None:
+    """The merged pull request of repo a ClosedEvent's closer names: the pull request itself,
+    or the first merged one a closing commit belongs to; None for no closer or another kind"""
+    if closer is None:
+        return None
+    if not isinstance(closer, dict):
+        raise _malformed("closer", closer)
+    if closer.get("__typename") == "PullRequest":
+        return _fix_of(closer, repo)
+    if closer.get("__typename") == "Commit":
+        pulls = closer.get("associatedPullRequests")
+        nodes = pulls.get("nodes") if isinstance(pulls, dict) else None
+        if not isinstance(nodes, list):
+            raise _malformed("closing commit", closer)
+        return next((f for f in (_fix_of(n, repo) for n in nodes) if f is not None), None)
+    return None  # a project or another closer is no merged fix
+
+
+def parse_closure(text: str, repo: str) -> Closure | None:
+    """The closed item's Closure from CLOSED_QUERY's answer; None when no item has the number"""
+    try:
+        out = json.loads(text)
+    except json.JSONDecodeError:
+        raise _malformed("answer", text) from None
+    data = out.get("data") if isinstance(out, dict) else None
+    repository = data.get("repository") if isinstance(data, dict) else None
+    if not isinstance(repository, dict) or "issueOrPullRequest" not in repository:
+        raise _malformed("answer", out)
+    item = repository["issueOrPullRequest"]
+    if item is None:
+        return None
+    if not isinstance(item, dict):
+        raise _malformed("item", item)
+    if item.get("__typename") == "PullRequest":
+        return Closure(Kind.PULL, None, _fix_of(item, repo))
+    if item.get("__typename") != "Issue":
+        raise _malformed("item", item)
+    reason, events = item.get("stateReason"), item.get("timelineItems")
+    nodes = events.get("nodes") if isinstance(events, dict) else None
+    if (reason is not None and not isinstance(reason, str)) or not isinstance(nodes, list):
+        raise _malformed("issue", item)
+    if reason in NO_FIX_REASONS or not nodes:
+        return Closure(Kind.ISSUE, reason, None)
+    last = nodes[-1]
+    if not isinstance(last, dict):
+        raise _malformed("closed event", last)
+    return Closure(Kind.ISSUE, reason, _closer_fix(last.get("closer"), repo))
+
+
+def read_closure(repo: str, number: int, run: StateRunner) -> Closure | None:
+    owner, _, name = repo.partition("/")
+    cmd = ["gh", "api", "graphql", "-f", f"query={CLOSED_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}"]
+    cmd += ["-F", f"number={number}"]
+    return parse_closure(gh_read(cmd, run, f"gh api graphql (closed #{number})"), repo)
+
+
+@dataclass(frozen=True, slots=True)
+class Released:
+    """The first release tag that carries a commit, and the first stable one"""
+
+    first: Version | None
+    stable: Version | None
+
+
+def fetch_tags(top: Path, run: StateRunner) -> None:
+    """origin's tags, forced as shipped.py fetches them, since a bot moves major tags such as v0"""
+    cmd = ["git", "-C", str(top), "fetch", "-q", "--force", "--tags", "origin"]
+    proc = run(cmd)
+    if proc.returncode != 0:
+        raise ReleaseError(f"git fetch --tags origin failed (exit {proc.returncode}): {proc.stderr.strip()}")
+
+
+def released(git: Git, commit: str) -> Released:
+    """#2001: the release tags (v + a version, as shipped.py and the release read them) that
+    contain commit, the lowest by version first, and the lowest stable one; after fetch_tags,
+    a commit the checkout lacks is in no tag"""
+    if SHA.fullmatch(commit) is None:
+        raise ReleaseError(f"{commit!r} is no commit id")
+    if not git.ok("cat-file", "-e", f"{commit}^{{commit}}"):
+        return Released(None, None)
+    names = git.run("tag", "--list", f"{TAG_PREFIX}*", "--contains", commit).split()
+    tags = sorted(Version.of_tag(n) for n in names if PATTERN.fullmatch(n.removeprefix(TAG_PREFIX)))
+    return Released(tags[0] if tags else None, next((v for v in tags if v.is_stable), None))
+
+
+@dataclass(frozen=True, slots=True)
+class ClosedExplanation:
+    """#2001: a closed item's merged fix and the first release that carries it, or that it
+    closed without one; read only, nothing is posted (D-69)"""
+
+    repo: str
+    number: int
+    closure: Closure
+    release: Released | None  # None without a fix
+
+    @property
+    def url(self) -> str:
+        return f"{github(self.repo)}/{'pull' if self.closure.kind is Kind.PULL else 'issues'}/{self.number}"
+
+    def said(self) -> str:
+        fix, release = self.closure.fix, self.release
+        if fix is None or release is None:
+            if self.closure.kind is Kind.PULL:
+                return "closed without merging"
+            how = NO_FIX_REASONS.get(self.closure.reason or "")
+            return "closed without a merged fix" if how is None else f"{how}, without a merged fix"
+        done = "merged" if self.closure.kind is Kind.PULL else f"fixed by #{fix.pull}"
+        if release.first is None:
+            return f"{done}; no release carries it yet"
+        if release.first.is_stable:
+            return f"{done}; first released in {release.first.tag}"
+        stable = "no stable release carries it yet" if release.stable is None else f"first stable {release.stable.tag}"
+        return f"{done}; first released in {release.first.tag} (pre-release), {stable}"
+
+    def text(self) -> str:
+        return f"{self.repo}#{self.number} ({self.url}): closed\n  {self.said()}\n"
+
+    def record(self) -> dict[str, object]:
+        fix, release = self.closure.fix, self.release
+        first = None if release is None else release.first
+        stable = None if release is None else release.stable
+        return {
+            "repo": self.repo,
+            "number": self.number,
+            "kind": self.closure.kind.value,
+            "url": self.url,
+            "bucket": "closed",
+            "state_reason": self.closure.reason,
+            "fixed_by": None if fix is None else fix.pull,
+            "merge_commit": None if fix is None else fix.commit,
+            "release": None if first is None else first.tag,
+            "release_stage": None if first is None else "stable" if first.is_stable else "pre-release",
+            "stable_release": None if stable is None else stable.tag,
+            "said": self.said(),
+        }
+
+
+def explain_closed(top: Path, repo: str, ref: Ref, run: StateRunner) -> ClosedExplanation:
+    """#2001: the closed item's closer, in one GitHub read, and with a merged fix the release
+    tags that carry its merge commit, after one fetch of origin's tags; a URL of the other kind
+    is refused as an open item's is"""
+    closure = read_closure(repo, ref.number, run)
+    if closure is None:
+        raise not_open(ref, repo)
+    if ref.kind is not None and ref.kind is not closure.kind:
+        raise ReleaseError(
+            f"--item {ref.given!r}: #{ref.number} of {repo} is {SAID[closure.kind]} that closed, not {SAID[ref.kind]}"
+        )
+    if closure.fix is None:
+        return ClosedExplanation(repo, ref.number, closure, None)
+    fetch_tags(top, run)
+    return ClosedExplanation(repo, ref.number, closure, released(Git(top), closure.fix.commit))
 
 
 def _find(facts: Facts, ref: Ref) -> tuple[Kind, Issue | None, Pull | None]:
