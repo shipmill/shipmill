@@ -16,6 +16,7 @@ the local default branch where that can't lose work, and a failed catch-up never
 tick either (#886, D-66).
 """
 
+import ast
 import datetime as dt
 import enum
 import functools
@@ -1818,6 +1819,10 @@ OUTSIDE_WHY = {
     End.GITHUB_LIMIT: ", its tool calls hit GitHub's rate limit",
     End.DISK: ", its tool calls found no space left on device",
 }
+AUTH_WHY = ", its log shows an authentication failure"
+LAST_LINE_SAID = "its log's last line: "
+# #1672: the last line Dead.summary writes with !r, ended by the reason's next part or its end
+SAID_LINE = re.compile("; " + re.escape(LAST_LINE_SAID) + r"""('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")(?:; |$)""")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1854,9 +1859,9 @@ class Dead:
         if self.state is not None:
             within = "" if self.seconds is None else f", within {self.seconds} s of its launch"
             return f"session {self.session} ended {self.state} in claude agents{within}{streak}"
-        why = ", its log shows an authentication failure" if self.auth else ""
+        why = AUTH_WHY if self.auth else ""
         why = OUTSIDE_WHY.get(self.end, why) if self.end is not None else why
-        said = f"its log's last line: {self.last_line!r}" if self.last_line else "its log is empty"
+        said = f"{LAST_LINE_SAID}{self.last_line!r}" if self.last_line else "its log is empty"
         lead = f"session {self.session} ended {self.seconds} s after its launch{why}"
         return f"{lead}{streak}; {said}"
 
@@ -1874,6 +1879,24 @@ class Dead:
             "since": self.deaths.since.isoformat(),
             "state": self.state,
         }
+
+
+def dead_cause(reason: str) -> str | None:
+    """#1672: why the session a SESSION_DEAD reason names died, read back from what
+    Dead.summary wrote: the outside cause its log shows (a usage limit, an authentication
+    failure, GitHub's rate limit, a full disk), else its log's last line; None when it
+    recorded neither (an empty log, or an interactive session, which leaves none)"""
+    lead = reason.partition("; ")[0]  # the session, its end, and its run: no log text
+    for why in (AUTH_WHY, *OUTSIDE_WHY.values()):
+        if why in lead:
+            return why.removeprefix(", ")
+    found = SAID_LINE.search(reason)
+    if found is None:
+        return None
+    said = ast.literal_eval(found.group(1))
+    if not isinstance(said, str):  # a quoted literal is always a str: a check for mypy
+        raise ValueError(f"a SESSION_DEAD reason's last line must be text, got {said!r}")
+    return said or None
 
 
 def log_tail(log: Path) -> str:
