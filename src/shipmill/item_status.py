@@ -463,10 +463,8 @@ OPPORTUNITY_PART = re.compile(
     r"|GOAL_PROPOSED proposal=#(?P<proposal>[1-9]\d*)|(?P<state>GOAL_PROPOSAL_DUE|NEEDS_GOAL))"
 )
 # #2068: the PLANS row's parts naming an accepted opportunity (watch_state.py's OPPORTUNITY_ACTION
-# that OPPORTUNITY_PART reads), and triage_state.py's note on an open goal proposal the App
-# opened (spec 106, #2073: APP_GOAL_PROPOSAL_NOTE, a person's proposal noted without its tail)
+# that OPPORTUNITY_PART reads)
 OPPORTUNITY_ACTIONS = ("GOAL_PROPOSAL_DUE", "NEEDS_GOAL")
-APP_GOAL_PROPOSAL_NOTE = "goal proposal: waits on the maintainer; opened by the App"
 ACTIVE_PART = re.compile(r"active (?P<active>\d+) of (?P<limit>[1-9]\d*)")
 OVERDUE_PART = re.compile(r"overdue (?P<ref>[\w.-]+/[\w.-]+#[1-9]\d*)")
 
@@ -541,43 +539,25 @@ def plan_states(facts: Facts) -> dict[int, re.Match[str]]:
     return found
 
 
-def goal_proposals(facts: Facts) -> frozenset[int]:
-    """#2068, #2073: the open goal proposals of the repo the App opened, as triage_state.py
-    notes them (the --bot-login their author, intake_state.py's rule, S-106-24), from the
-    facts every read holds; not the watch's GOAL_STATE row, which lists a person's proposal
-    too and only in an --item read, so `queue` and `status --item` read alike (S-094-8)"""
-    return frozenset(
-        i.number for i in facts.issues if i.state == "TRIAGED" and i.note.startswith(APP_GOAL_PROPOSAL_NOTE)
-    )
-
-
 def held_opportunities(facts: Facts) -> list[str]:
-    """#2068: the OPPORTUNITY_STATE parts an --open-items read (`queue`, `status --summary`)
-    holds without that row: the PLANS row's GOAL_PROPOSAL_DUE and NEEDS_GOAL parts, and
-    GOAL_PROPOSED for an opportunity issue whose parent is an open goal proposal the App
-    opened, as intake_state.py reads it (#2073: one under a person's proposal keeps its own
-    reading); no read of its own"""
-    found = [
+    """#2068: the OPPORTUNITY_STATE parts a read holds without that row: the PLANS row's
+    GOAL_PROPOSAL_DUE and NEEDS_GOAL parts. GOAL_PROPOSED comes from the row alone, which the
+    --open-items read carries too (#2098): intake_state.py reads it only for an opportunity
+    accepted with `accept new goal` whose parent is the App's open goal proposal (S-106-24),
+    so `queue` and `status --item` read it alike (S-094-8); no read of its own"""
+    return [
         f"#{n} {state}"
         for part in parts_of(facts, PLANS)
         for state in OPPORTUNITY_ACTIONS
         if part.startswith(f"{state} ")
         for n in OWN_NUMBER.findall(part)
     ]
-    proposals = goal_proposals(facts)
-    for issue in facts.issues:
-        if issue.verdict != "opportunity" or not issue.proposal or issue.parent is None:
-            continue
-        own, _, number = issue.parent.rpartition("#")
-        if own.casefold() == facts.repo.casefold() and int(number) in proposals:
-            found.append(f"#{issue.number} GOAL_PROPOSED proposal=#{number}")
-    return found
 
 
 def opportunity_states(facts: Facts) -> dict[int, re.Match[str]]:
     """#2009: each accepted opportunity's state by the goal its accept names, from the watch's
-    OPPORTUNITY_STATE row, or, for one that row doesn't name, from the facts any read holds
-    (#2068, held_opportunities); no read of its own"""
+    OPPORTUNITY_STATE row (an --item or --open-items read's, #2098), or, for one that row
+    doesn't name, from the PLANS row (#2068, held_opportunities); no read of its own"""
     found: dict[int, re.Match[str]] = {}
     for part in [*held_opportunities(facts), *parts_of(facts, OPPORTUNITY_STATE)]:  # the row's last: it wins
         state = OPPORTUNITY_PART.fullmatch(part)

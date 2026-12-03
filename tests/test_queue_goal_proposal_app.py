@@ -1,7 +1,9 @@
 """#2073: an opportunity issue under an open goal proposal reads "accepted for a new goal"
 (GOAL_PROPOSED) only when the App (the --bot-login) opened that proposal, as intake_state.py
 reads it (S-106-24); under any other proposal it keeps its own reading, and `queue` and
-`status --item` agree on it (S-094-8)"""
+`status --item` agree on it (S-094-8). #2098: and only when intake_state.py reads the
+opportunity itself accepted with `accept new goal` (its GOAL_PROPOSED), which the --open-items
+read carries on its OPPORTUNITY_STATE row"""
 
 import json
 from types import ModuleType
@@ -26,6 +28,7 @@ PROPOSAL = 2043
 UNACCEPTED = "triaged as opportunity: waits on the maintainer to accept or decline it"
 DUE = "triaged as opportunity and accepted for a new goal: waits on a session to open its goal proposal"
 PROPOSED = f"triaged as opportunity and accepted for a new goal: its goal proposal #{PROPOSAL} waits on your answer"
+INTO = "triaged as opportunity and accepted into G-1: waits on G-1's next plan to take it"
 
 
 @pytest.fixture(scope="module")
@@ -51,9 +54,9 @@ def proposal_line(ist: ModuleType) -> str:
 
 
 def both_reads(ws: ModuleType, ts: ModuleType, opener: str, association: str, *lines: str) -> tuple[Facts, Facts]:
-    """The facts of `queue`'s --open-items read (the PLANS row alone) and of `status --item`'s
-    read (its --item rows too), with the triage lines of the opportunity, under the proposal,
-    and of the proposal as triage_state.py reads one opener's"""
+    """The facts of `queue`'s --open-items read (the PLANS row and, #2098, the OPPORTUNITY_STATE
+    row) and of `status --item`'s read (its --item rows too), with the triage lines of the
+    opportunity, under the proposal, and of the proposal as triage_state.py reads one opener's"""
     _, note = read_proposal(ts, proposed_goal(opener, association))
     issues = [
         Issue(OPPORTUNITY, "TRIAGED", verdict="opportunity", proposal=True, parent=f"{REPO}#{PROPOSAL}"),
@@ -64,7 +67,7 @@ def both_reads(ws: ModuleType, ts: ModuleType, opener: str, association: str, *l
     def rows(found: list[Any]) -> list[Row]:
         return [Row(r.state, r.subject, r.detail, bool(r.json()["agent"]), r.fix) for r in found]
 
-    open_items = rows(ws.plans_rows(text, REPO, BOT).rows)
+    open_items = rows([*ws.plans_rows(text, REPO, BOT).rows, *ws.open_item_states(text, REPO, BOT)])
     item = rows([*ws.plans_rows(text, REPO, BOT).rows, *ws.item_states(text, REPO, BOT)])
     return facts(*open_items, issues=issues), facts(*item, issues=issues)
 
@@ -103,20 +106,53 @@ def test_s106_24_an_opportunity_under_the_apps_proposal_reads_accepted_for_a_new
     assert (got["accept"], got["holder"], got["why"]) == (None, Holder.MAINTAINER.value, PROPOSED)
 
 
+def test_s106_24_an_unaccepted_opportunity_under_the_apps_proposal_keeps_its_reading(
+    ws: ModuleType, ist: ModuleType, ts: ModuleType
+) -> None:
+    """#2098: linked by hand under the App's proposal, never answered `accept new goal`: intake
+    reads no GOAL_PROPOSED for it, so neither does `queue`"""
+    queued, item = both_reads(ws, ts, BOT, "NONE", proposal_line(ist))
+    got = record(queued)
+    assert (got["accept"], got["holder"], got["why"]) == ("opportunity", Holder.MAINTAINER.value, UNACCEPTED)
+    assert record(item) == got  # proves: S-094-8
+
+
+def test_s106_24_an_opportunity_accepted_into_a_goal_under_the_apps_proposal_reads_its_goal(
+    ws: ModuleType, ist: ModuleType, ts: ModuleType
+) -> None:
+    """#2098: answered `accept G-1`, then linked under the App's proposal: intake reads
+    ACCEPTED_INTO G-1, and `queue` reads it so too, not accepted for a new goal"""
+    queued, item = both_reads(
+        ws, ts, BOT, "NONE", proposal_line(ist), opportunity(ist, OPPORTUNITY, "ACCEPTED_INTO", "G-1")
+    )
+    got = record(queued)
+    assert (got["accept"], got["holder"], got["why"]) == (None, Holder.AGENT.value, INTO)
+    assert record(item) == got  # proves: S-094-8
+
+
 @pytest.mark.parametrize(
-    ("opener", "association", "state", "why"),
+    ("opener", "association", "state", "note", "why"),
     [
-        ("ana", "MEMBER", None, UNACCEPTED),
-        ("ana", "MEMBER", "GOAL_PROPOSAL_DUE", DUE),
-        (BOT, "NONE", "GOAL_PROPOSED", PROPOSED),
+        ("ana", "MEMBER", None, "", UNACCEPTED),
+        ("ana", "MEMBER", "GOAL_PROPOSAL_DUE", "open its goal proposal", DUE),
+        (BOT, "NONE", "GOAL_PROPOSED", f"goal proposal #{PROPOSAL} waits on your answer", PROPOSED),
+        (BOT, "NONE", None, "", UNACCEPTED),  # #2098: never answered `accept new goal`
+        (BOT, "NONE", "ACCEPTED_INTO", "G-1", INTO),  # #2098: answered `accept G-1`
     ],
 )
 def test_s094_8_queue_and_status_item_agree_on_an_opportunity_under_a_goal_proposal(
-    ws: ModuleType, ist: ModuleType, ts: ModuleType, opener: str, association: str, state: str | None, why: str
+    ws: ModuleType,
+    ist: ModuleType,
+    ts: ModuleType,
+    opener: str,
+    association: str,
+    state: str | None,
+    note: str,
+    why: str,
 ) -> None:
     lines = [proposal_line(ist)]
     if state is not None:
-        lines.append(opportunity(ist, OPPORTUNITY, state, f"goal proposal #{PROPOSAL} waits on your answer"))
+        lines.append(opportunity(ist, OPPORTUNITY, state, note))
     queued, item = both_reads(ws, ts, opener, association, *lines)
     assert record(queued)["why"] == why
     assert record(item) == record(queued)

@@ -333,11 +333,12 @@ Intake (github-issue-triage's triage_state.py):
                   --projects alone, so no plan, goal, or retro is read, unless the item is
                   labelled goal-plan, goal-proposal, or opportunity, or --trusted-only is
                   given (#1831)
-  OPPORTUNITY_STATE  in an --item read only (#2009), from the same run: each accepted
-                  opportunity's state by the goal its accept names (ACCEPTED_INTO with its
-                  goal id, GOAL_PROPOSED with its proposal's number, GOAL_PROPOSAL_DUE,
-                  NEEDS_GOAL), its opener trusted as the PLANS row trusts it (D-16); `shipmill
-                  status --item` reads an accepted opportunity's condition from it
+  OPPORTUNITY_STATE  in an --item or --open-items read only (#2009, #2098), from the same
+                  run: each accepted opportunity's state by the goal its accept names
+                  (ACCEPTED_INTO with its goal id, GOAL_PROPOSED with its proposal's number,
+                  GOAL_PROPOSAL_DUE, NEEDS_GOAL), its opener trusted as the PLANS row trusts
+                  it (D-16); `shipmill status --item`, `status --summary`, and `queue` read an
+                  accepted opportunity's condition from it
   SPEC_DUE        from the same intake_state.py run (spec 074): `ACCEPTED #N ...`, every
                   opportunity the maintainer accepted that triage hasn't taken, oldest first;
                   the session runs github-issue-triage's spec gate on each. An agent's row at
@@ -819,7 +820,8 @@ GOAL_STATE = "GOAL_STATE"
 PLAN_STATE = "PLAN_STATE"
 PROJECT_STATE = "PROJECT_STATE"
 # #2009: an accepted opportunity's state by the goal its accept names (spec 106), in an --item
-# read only, so `shipmill status --item` reads ACCEPTED_INTO and GOAL_PROPOSED, no PLANS action
+# or (#2098) --open-items read only, so `shipmill status --item` and `queue` read ACCEPTED_INTO
+# and GOAL_PROPOSED alike, no PLANS action
 OPPORTUNITY_STATE = "OPPORTUNITY_STATE"
 OPPORTUNITY_ITEM_STATES = ("ACCEPTED_INTO", "GOAL_PROPOSAL_DUE", "GOAL_PROPOSED", "NEEDS_GOAL")
 # Spec 110: intake_state.py's --plans --goals "goal-report" lines, one per goal of the direction
@@ -4720,9 +4722,7 @@ def item_states(text: str, repo: str, bot_login: str | None = None, trusted_only
     for line in text.splitlines():
         found = goal_line(line)
         if found is not None and found["kind"] == "opportunity":
-            trusted = not trusted_only or opener_trusted(found, bot_login)  # D-16, as plans_rows trusts it
-            if found["state"] in OPPORTUNITY_ITEM_STATES and trusted:
-                opportunities.append(opportunity_part(line, found))
+            opportunities += opportunity_parts(line, found, bot_login, trusted_only)
             continue
         if found is not None and found["kind"] == "goal-state":
             holder = found["holder"] or "none"
@@ -4775,6 +4775,27 @@ def item_states(text: str, repo: str, bot_login: str | None = None, trusted_only
     heads += [f"overdue {ref}" for ref in sorted(once.values(), key=str.lower)]
     found_rows = [(GOAL_STATE, goals), (PLAN_STATE, plans), (PROJECT_STATE, heads), (OPPORTUNITY_STATE, opportunities)]
     return [Row(state, repo, "; ".join(parts)) for state, parts in found_rows if parts]
+
+
+def open_item_states(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[Row]:
+    """#2098: in an --open-items read, of item_states' rows the OPPORTUNITY_STATE row alone, from
+    the same intake_state.py --plans run, so `shipmill queue` reads an accepted opportunity's goal
+    state as `shipmill status --item` does (S-094-8), GOAL_PROPOSED only where intake_state.py
+    reads it (S-106-24); no read of its own. It parses the opportunity rows alone, so a plan's,
+    a goal's, or a head's row it never prints can't stop the read"""
+    parts: list[str] = []
+    for line in text.splitlines():
+        found = goal_line(line)
+        if found is not None and found["kind"] == "opportunity":
+            parts += opportunity_parts(line, found, bot_login, trusted_only)
+    return [Row(OPPORTUNITY_STATE, repo, "; ".join(parts))] if parts else []
+
+
+def opportunity_parts(line: str, row: dict[str, Any], bot_login: str | None, trusted_only: bool) -> list[str]:
+    """#2009: an opportunity row's OPPORTUNITY_STATE part, none for a state that names no goal or,
+    with trusted_only, for an outsider's opportunity (D-16, as plans_rows trusts it)"""
+    trusted = not trusted_only or opener_trusted(row, bot_login)
+    return [opportunity_part(line, row)] if row["state"] in OPPORTUNITY_ITEM_STATES and trusted else []
 
 
 def opportunity_part(line: str, row: dict[str, Any]) -> str:
@@ -7962,8 +7983,8 @@ def arguments() -> argparse.ArgumentParser:
         "--open-items",
         action="store_true",
         help="print only the full report's rows `shipmill status --summary` and `shipmill queue` read: --item's"
-        " sections, for every open item at once, without the rows only an --item read prints (#1855), and"
-        " without the PLANS row's goal parts, as no goal's trigger is read (#1866)",
+        " sections, for every open item at once, without the rows only an --item read prints (#1855) save"
+        " OPPORTUNITY_STATE (#2098), and without the PLANS row's goal parts, as no goal's trigger is read (#1866)",
     )
     parser.add_argument(
         "--snapshot",
@@ -8234,8 +8255,9 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> lis
     goal id's intake read, whose goals' report reads origin/HEAD (#1975). With --open-items
     (#1855) the same sections are read for every open item at once, as `shipmill status
     --summary` and `shipmill queue` explain each: the intake reads the plans as the full
-    report does, and none of the rows only an --item read prints is added (the held plans,
-    the goals', plans', and project heads' states), so every row is the full report's, save
+    report does, and of the rows only an --item read prints (the held plans, the goals',
+    plans', project heads', and accepted opportunities' states) only OPPORTUNITY_STATE is
+    added (#2098, from the same intake read), so every other row is the full report's, save
     the PLANS row's parts naming a goal id. Neither --open-items nor an --item read of a
     number reads a goal's trigger or spec 027's report (#1866, intake_goals): the PLANS row
     has no PLAN_DUE or GOAL_OVERDUE part naming a goal, and an --item read of a number's
@@ -8286,7 +8308,8 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> lis
         # requests unread (D-16), so neither starts before the intake's lines say it's read
         triage_read = None if args.trusted_only else pool.submit(triage)
         # #1831: with --trusted-only the plans' read is what keeps an outsider's plan in UNTRUSTED (D-16)
-        every = args.item is None  # --open-items: every open item's rows, the full report's (#1866: no goal's)
+        # --open-items: every open item's rows, the full report's (#1866: no goal's) and OPPORTUNITY_STATE (#2098)
+        every = args.item is None
         projects_only = planned and not args.trusted_only and not every and not item_plans(args.repo, args.item)
         early = None if intake_after_fetch(args.item) else pool.submit(intake_lines, projects_only)
         view = json.loads(run(["gh", "repo", "view", args.repo, "--json", "defaultBranchRef,deleteBranchOnMerge"]))
@@ -8344,7 +8367,8 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> lis
         if planned and not isinstance(lines, PypiWait):  # S-098-13: a held plan's condition, in an --item read only
             rows += [] if every else plans_held(lines, args.repo, args.bot_login, args.trusted_only)
             rows += plans_filed(lines, args.repo, args.bot_login, args.trusted_only)  # #1724
-            rows += [] if every else item_states(lines, args.repo, args.bot_login, args.trusted_only)  # S-106-25
+            states = open_item_states if every else item_states  # S-106-25; #2098: --open-items' opportunities
+            rows += states(lines, args.repo, args.bot_login, args.trusted_only)
         if not (isinstance(lines, PypiWait) and args.trusted_only):
             code, triaged = triage_read.result() if triage_read is not None else triage()
             directions = triage_directions(triaged) if table is not None else frozenset()
@@ -8430,7 +8454,7 @@ def main() -> int:
         rows = tier_rows(args.tier, args, repo_dir, known, now)
     elif args.item is not None:
         rows = [r for r in item_rows(args, repo_dir, now) if item_row(r, args.item)]
-    elif args.open_items:  # #1855: every row item_rows reads is the full report's, but no goal's part (#1866)
+    elif args.open_items:  # #1855: the full report's rows, but no goal's part (#1866), and OPPORTUNITY_STATE (#2098)
         rows = item_rows(args, repo_dir, now)
     else:
         rows = report_rows(args, repo_dir, now)
