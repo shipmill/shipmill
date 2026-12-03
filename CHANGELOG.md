@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.218.0] - 2026-12-03
+
+### Fixed
+
+- A gate tick whose change check finds nothing changed now saves the end it records on each hand of a session that is gone, so the hands of a session that ended having written nothing carry `ended` in `handed.json` at once, not only after `retry_hours` forced a walk (#2085)
+
+### Changed
+
+- github-pr-triage rebases only the next pull request in its merge order when it is behind its base, instead of every pull request behind each time the base moves, since only one lands before the base moves again; the others wait their turn unrebased and are reported as waiting, not as refused or blocked, one still waiting when a pass ends gets a waits-on marker naming the pull request ahead of it so the gate hands it again once that one changes, a pull request held for another reason too is worked on as before, and the oldest answered decision lands first when nothing else orders them (#2087)
+
 ## [0.217.0] - 2026-12-03
 
 ### Added
@@ -3691,7 +3701,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.217.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.218.0...HEAD
+[0.218.0]: https://github.com/shipmill/shipmill/compare/v0.217.0...v0.218.0
 [0.217.0]: https://github.com/shipmill/shipmill/compare/v0.216.0...v0.217.0
 [0.216.0]: https://github.com/shipmill/shipmill/compare/v0.215.0...v0.216.0
 [0.215.0]: https://github.com/shipmill/shipmill/compare/v0.214.1...v0.215.0
