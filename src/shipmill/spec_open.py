@@ -362,8 +362,9 @@ class GitCheckout:
         )
         if done.returncode == 0:
             return ()
-        if done.returncode == 1:
-            return tuple(line for line in done.stdout.splitlines() if line.strip())
+        findings = tuple(line for line in done.stdout.splitlines() if line.strip())
+        if done.returncode == 1 and findings:  # a crash exits 1 too, with no finding printed
+            return findings
         said = "\n".join(part.strip() for part in (done.stdout, done.stderr) if part.strip())
         raise ReleaseError(f"specs.py contradictions can't read {spec}, so nothing was written:\n{said}")
 

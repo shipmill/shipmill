@@ -76,6 +76,15 @@ def test_contradictions_that_cant_run_raise_rather_than_read_as_none(clone: Path
     assert GitCheckout(clone).contradictions("main", PurePosixPath(SPEC)) == ()
 
 
+def test_contradictions_that_crash_with_exit_1_raise_rather_than_read_as_none(clone: Path) -> None:
+    (clone / "pyproject.toml").write_bytes(b"# caf\xe9\n[project]\nname = 'tool'\n")  # not UTF-8: specs.py crashes
+    git(clone, "add", "pyproject.toml")
+    git(clone, "commit", "-q", "-m", "Latin-1")
+    git(clone, "push", "-q", "origin", "main")
+    with pytest.raises(ReleaseError, match="UnicodeDecodeError"):
+        GitCheckout(clone).contradictions("main", PurePosixPath(SPEC))
+
+
 def test_s099_9_through_the_cli_a_finding_exits_2_printing_each_and_writes_nothing(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, WITH_APP)
     repo_files(root, spec_text())
