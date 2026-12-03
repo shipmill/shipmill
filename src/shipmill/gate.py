@@ -58,7 +58,7 @@ from shipmill.claude_pause import (
 )
 from shipmill.claude_pause import LOGIN as LOGIN_CREDENTIAL
 from shipmill.claude_pause import NAMED as CREDENTIAL_NAMED
-from shipmill.claude_token import Credential, Kind, Token, rejected_fix, session_env
+from shipmill.claude_token import KEY_FLAG, ApiKey, Credential, Kind, Token, rejected_fix, session_env
 from shipmill.config import CONFIG_PATH, Table, config_path, loads, read
 from shipmill.environments import OperateConfig
 from shipmill.errors import ReleaseError
@@ -1004,7 +1004,9 @@ class ClaudeCli:
     ) -> str:
         """`claude --bg`; with env, `--settings` follows the name. The settings JSON is a
         process argument `ps` shows, so env never holds a token (spec 004); a token goes into
-        the process env of this one command (spec 035)"""
+        the process env of this one command (spec 035); a key file never does (S-100-8)"""
+        if isinstance(token, ApiKey):
+            raise ReleaseError(f"{HEADLESS_ONLY}; no session starts", HEADLESS_ONLY_FIX)
         settings = [] if env is None else ["--settings", json.dumps({"env": dict(env)})]
         cmd = ["claude", "--bg", "-n", name, *settings, *self.args, text]
         if token is None:
@@ -1031,7 +1033,8 @@ class ClaudeCli:
         receives, not only at its end. With sandbox (spec 087), the same one `--settings` JSON
         carries its sandbox and permissions and its env gains the uv cache and gh config
         folders, and the allowlist's Edit and Write are narrowed to the write scope; nothing is
-        written to a settings file"""
+        written to a settings file. A token or a key file (specs 035, 100) goes into the
+        process env alone, never an argument"""
         # every headless session's hooks read it as a gate session: its uv run starts only
         # Python and the project's tools (D-82), and its Stop hook reads whom its final message
         # may not ask without a request on GitHub (spec 062)
@@ -3320,6 +3323,17 @@ def self_tested(decision: Decision, hooks: Callable[[], HookTest] | None, headle
     )
 
 
+HEADLESS_ONLY = "an API key file bills headless sessions only"
+HEADLESS_ONLY_FIX = f'set [agents] mode = "headless", or drop {KEY_FLAG}'
+
+
+def headless_only(key: ApiKey) -> Decision:
+    """Spec 100 (S-100-8): an interactive gate given a key file starts no session: the credit
+    covers `claude -p` only, and `claude --bg` stops to ask whether to use the key"""
+    found = ClaudeAuth(HEADLESS_ONLY, token=key.path, remedy=HEADLESS_ONLY_FIX)
+    return Decision(Action.CLAUDE_AUTH, found.reason(), (), mode=Mode.INTERACTIVE, auth=found, credential=Kind.API_KEY)
+
+
 def preflight(
     decision: Decision,
     auth: Callable[[Token | None], ClaudeAuth] | None,
@@ -4491,6 +4505,8 @@ def decided(
     token = None if found is None else found.token
     kind = Kind.LOGIN if found is None else found.kind
     config = checked(config, claude.args, sandbox is not None)
+    if isinstance(token, ApiKey) and config().mode is Mode.INTERACTIVE:  # S-100-8, before any session is read
+        return headless_only(token), None, ()
     state = state_dir(git)
     record = state / RECORD
     result = load_last_result(state / LAST_RESULT)  # before the tick acts: a malformed one stops nothing
@@ -4552,6 +4568,8 @@ def decided(
             f"set [agents] app_id in {CONFIG_PATH}, or drop --app-key",
         )
     headless = agents.mode is Mode.HEADLESS
+    if isinstance(token, ApiKey) and not headless:  # S-100-8: the refreshed config turned interactive
+        return replace(headless_only(token), detached=detached, dead=dead), None, waiting
     # spec 089: a limit or auth end pauses its credential, and a paused credential starts nothing,
     # in either mode, before the App's check or any state read: it counts no attempt
     current = None if pauses is None else credential_id(token)
@@ -4808,7 +4826,7 @@ def tick_record(
         "plugin_notice": decision.plugin_notice,
         "detached": None if decision.detached is None else decision.detached.record(),
         "hooks": None if decision.hooks is None else decision.hooks.record(),
-        "auth": decision.credential.value,  # token-file or login (spec 035)
+        "auth": decision.credential.value,  # token-file or login (spec 035), api-key (spec 100)
         "preflight": None if decision.auth is None else decision.auth.record(),
         "dead": None if decision.dead is None else decision.dead.record(),
         "walk": None if decision.walk is None else decision.walk.record(),  # spec 046: how far the walk went

@@ -350,7 +350,8 @@ from shipmill.classify import (
 from shipmill.claude_auth import ClaudeAuth, preflight_auth
 from shipmill.claude_pause import pauses_dir, usage_probe
 from shipmill.claude_token import FLAG as TOKEN_FLAG
-from shipmill.claude_token import Credential, Token, TokenSource, inspect, read_token
+from shipmill.claude_token import HOST as TOKEN_FS
+from shipmill.claude_token import KEY_FLAG, Credential, KeySource, Token, TokenFs, TokenSource, inspect, read_token
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
 from shipmill.credit import (
@@ -1046,12 +1047,21 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         help="the private key of the App in [agents] app_id (default: ~/.config/shipmill/app-<app_id>.pem)",
     )
-    p.add_argument(
+    credentials = p.add_mutually_exclusive_group()  # S-100-7: one credential per gate
+    credentials.add_argument(
         TOKEN_FLAG,
         type=Path,
         help=(
             "the file holding the long-lived token `claude setup-token` printed, mode 600, for the sessions"
             " (default: ~/.config/shipmill/claude-token; without it, the interactive login)"
+        ),
+    )
+    credentials.add_argument(
+        KEY_FLAG,
+        type=Path,
+        help=(
+            "the file holding a Console API key, mode 600, that headless sessions bill to (no default;"
+            " with it, the token file and the login are never used)"
         ),
     )
 
@@ -1554,10 +1564,16 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         help="pass the private key of the App in [agents] app_id to the job's gate (made absolute)",
     )
-    p.add_argument(
+    credentials = p.add_mutually_exclusive_group()  # S-100-7: one credential per gate
+    credentials.add_argument(
         TOKEN_FLAG,
         type=Path,
         help="pass the Claude token file's path (never the token) to the job's gate (made absolute)",
+    )
+    credentials.add_argument(
+        KEY_FLAG,
+        type=Path,
+        help="a Console API key file for the job's gate; not written into a job yet, so refused alone",
     )
     p.add_argument("--print", action="store_true", help="print the job's plist; install nothing")
     p.add_argument("--remove", action="store_true", help="unload and delete the repo's job")
@@ -2262,7 +2278,7 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         hooks=_hook_test(root, os.environ, Path.home()),
         auth=_claude_auth(os.environ),
         roles=roles.resolve,
-        credential=lambda: _credential(args.claude_token, Path.home()),
+        credential=lambda: _credential(args.claude_token, Path.home(), args.anthropic_api_key),
         prune_hours=lambda: AgentsConfig.load(root, args.slug).prune_hours,
         walk_now=args.walk,
         sweep_now=args.sweep,
@@ -2304,9 +2320,13 @@ def stamped(lines: Sequence[str], when: dt.datetime) -> list[str]:
     return [f"{stamp} {line}" for line in lines]
 
 
-def _credential(given: Path | None, home: Path) -> Credential:
-    """Spec 035: the token file --claude-token names, else the default one"""
-    return inspect(TokenSource.of(given, home))
+def _credential(given: Path | None, home: Path, key: Path | None = None, fs: TokenFs = TOKEN_FS) -> Credential:
+    """Spec 100: the key file --anthropic-api-key names, the token file then never opened;
+    else spec 035's: the token file --claude-token names, else the default one. The parser
+    refuses both flags together (S-100-7)"""
+    if key is not None:
+        return inspect(KeySource.of(key), fs)
+    return inspect(TokenSource.of(given, home), fs)
 
 
 def _gate_exit(decision: Decision) -> int:
@@ -6039,6 +6059,11 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         removed = remove(args.slug, home)
         print(f"removed {removed}" if removed else f"no launchd job for {args.slug}")
         return 0
+    if args.anthropic_api_key is not None:  # the parser refused it with --claude-token (S-100-7)
+        raise ReleaseError(
+            f"shipmill launchd doesn't write {KEY_FLAG} into a job yet; nothing was written",
+            f"drop {KEY_FLAG}, or run shipmill gate {KEY_FLAG} <path> from your own scheduler",
+        )
     git = Git(root)
     check_checkout(git, args.slug)
     key: Path | None = None if args.app_key is None else args.app_key.expanduser().resolve()
