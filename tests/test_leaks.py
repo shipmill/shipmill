@@ -1325,6 +1325,71 @@ def test_s081_18_a_write_to_a_private_repo_reads_no_reference(tmp_path: Path, ho
     assert capture.reads == [REPO]
 
 
+# -- #2067: a reference's 404 is an expected answer, kept off stderr ------------------------------
+
+NOT_FOUND = "gh: Not Found (HTTP 404)"
+SERVER_ERROR = "gh: Server Error (HTTP 502)"
+
+
+def answering_gh(host: Host, destination: str) -> None:
+    """The gh on host's PATH, as gh prints its errors to stderr: the checkout's repo's visibility
+    read answers destination (an error line when it starts `gh:`), acme/flaky's a 502, and any
+    other repo's a 404, as GitHub answers a path such as tests/test_leaks.py read as a repo"""
+    answer = f'echo "{destination}" >&2; exit 1' if destination.startswith("gh:") else f'echo "{destination}"'
+    executable(
+        host.fakes / "gh",
+        "#!/bin/sh\n"
+        'case "$2" in\n'
+        f"  repos/{REPO}) {answer} ;;\n"
+        f'  repos/acme/flaky) echo "{SERVER_ERROR}" >&2; exit 1 ;;\n'
+        f'  *) echo "{NOT_FOUND}" >&2; exit 1 ;;\n'
+        "esac\n",
+    )
+
+
+def through_gh(root: Path, args: list[str], host: Host) -> Runner:
+    """`shipmill gh args` with its reads run by the gh on host's PATH, its write by a Runner"""
+    runner = Runner()
+    main(
+        ["--repo", str(root), "gh", *args],
+        api=MintApi(),
+        signer=FakeSigner(),
+        environ=host.env(),
+        home=host.home,
+        gh_runner=runner,
+        stdin=io.StringIO(""),
+    )
+    return runner
+
+
+def test_2067_a_write_naming_paths_prints_no_not_found_line(
+    tmp_path: Path, host: Host, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A pull request's comment naming paths the leak check reads as owner/name references:
+    each answers 404, an expected answer, so no `Not Found` line reaches stderr"""
+    root = checkout(tmp_path, HOST_IDENTITY)
+    answering_gh(host, "public")
+    text = "Files: tests/test_leaks.py, docs/decisions.md, and changelog.d/2067-quiet.md"
+    runner = through_gh(root, ["pr", "comment", "7", "--body", text], host)
+    assert len(runner.calls) == 1
+    assert "Not Found" not in capfd.readouterr().err
+
+
+def test_2067_an_unexpected_failure_still_prints_and_fails_closed(
+    tmp_path: Path, host: Host, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """The write's own repo answering 404 is no expected answer: its line stays, and the repo is
+    checked as public, so a private term is still refused; a reference's 502 line stays too"""
+    root = checkout(tmp_path, HOST_IDENTITY)
+    with_term(host)
+    answering_gh(host, NOT_FOUND)
+    with pytest.raises(LeakRefused, match="the private term"):
+        through_gh(root, ["pr", "comment", "7", "--body", f"{LEAKED}, see acme/flaky"], host)
+    err = capfd.readouterr().err
+    assert err.count(NOT_FOUND) == 1
+    assert SERVER_ERROR in err
+
+
 # -- S-081-19: an [agents] checkout without the private file (D-102) ------------------------------
 
 
