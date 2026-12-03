@@ -1,0 +1,3 @@
+### Fixed
+
+- A review record and the maintainer's answer on a `files:` hold keep covering an agent's pull request after a rebase or a merge of the base that git did on its own across a main that changed one of its files. `pr_gate.py` compared each file's patch byte for byte, with its `index` line, its hunk positions, and three lines of context, so the gate read UNREVIEWED and asked the same `files:` question again after every landing that touched a shared file. It now compares the lines a patch removes and adds with the one line of context either side of each hunk; a conflict resolved beside the pull request's own lines still needs a new review and keeps the `files:` line, as S-055-20 says (#2074)
