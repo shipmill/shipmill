@@ -280,6 +280,7 @@ from shipmill.app_gh import (
     BodyRead,
     GhCapture,
     GhFeed,
+    GhProbe,
     GhRunner,
     Merge,
     MergeReader,
@@ -310,6 +311,8 @@ from shipmill.app_gh import (
     named_method,
     named_repo,
     person_args,
+    probe_gh,
+    probe_through,
     product_refusal,
     pull_url,
     read_refusal,
@@ -1636,6 +1639,8 @@ def main(
     # spec 081: gh fed the stdin the leak check read; a runner given without a feed runs it, as it
     # runs every other gh (its stand-in reads no stdin)
     feed = gh_feed or (feed_gh if gh_runner is None else _feed_through(gh_runner))
+    # #2067: a read whose 404 is an expected answer, by the gh a capture given alone stands in for
+    probe = probe_gh if gh_capture is None else probe_through(gh_capture)
     if args.command == "gh":
         if passed is None:  # such as `shipmill -- gh ...`
             raise ReleaseError("only --repo PATH may come before gh, as in `shipmill --repo PATH gh pr list`")
@@ -1647,6 +1652,7 @@ def main(
             merge_gate or run_gate,
             private_home,
             feed,
+            probe,
         )
         reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         return _gh(root, passed, reach, env, user_home, gh_runner or run_gh, readers)
@@ -1659,6 +1665,7 @@ def main(
             merge_gate or run_gate,
             private_home,
             feed,
+            probe,
         )
         reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         through = _GhPath(reach, env, user_home, readers)
@@ -2658,6 +2665,7 @@ def _gh(
             readers.private_home,
             readers.feed,
             readers.stdin,
+            readers.probe,
         )
     hold_short_head(gh_args)  # S-030-24: before any token, App or not; --product refuses a merge whole
     if not root.is_dir():  # a mistyped --repo must not read as a repo with no App
@@ -2721,7 +2729,7 @@ def _gh(
         if deciding is not None:  # S-030-25, D-104: a decision on a known vulnerability is asked
             hold_decided(deciding, _gh_default(environ, origin), binary, env, readers.current)
         sent = _Sent(gh_args, read, readers.stdin, top if readable else None, _gh_default(environ, origin))
-        fed = _leak_check(sent, _Reach(binary, env, readers.current), readers.private_home)
+        fed = _leak_check(sent, _Reach(binary, env, readers.current, readers.probe), readers.private_home)
         budget = _gh_budget(environ, home, HOST)  # spec 114: the host login's bucket
         return _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget)
     if not readable:
@@ -2821,7 +2829,9 @@ def _gh(
         env = author.env
     # spec 081: the text as gh would send it, the repo's visibility read as the App
     sent = _Sent(gh_args, read, readers.stdin, top, _gh_default(environ, _known_origin(top)))
-    fed = _leak_check(sent, _Reach(binary, as_app(environ, token), readers.current), readers.private_home)
+    fed = _leak_check(
+        sent, _Reach(binary, as_app(environ, token), readers.current, readers.probe), readers.private_home
+    )
     # S-051-12: every other command as the App
     # spec 114: the App's bucket on the repo's owner; a decider's own token spends none of shipmill's
     as_the_app = env.get("GH_TOKEN") == token
@@ -2989,7 +2999,8 @@ class _GhReaders:
     030), its deciders (spec 049), stdin, for a `--body-file -`, and an edit's current body
     through gh (spec 050), the pr_gate.py a merge as the App runs (spec 055), and the home whose
     ~/.config/shipmill/private.toml the leak check reads, and the runner that feeds gh the stdin
-    it read (spec 081)"""
+    it read (spec 081), and the gh whose stderr a read keeps when its 404 is an expected answer
+    (#2067)"""
 
     merge: MergeReader
     credit: CreditReader
@@ -2998,6 +3009,7 @@ class _GhReaders:
     gate: GateRun
     private_home: Path
     feed: GhFeed
+    probe: GhProbe
 
 
 def _credit_reader(top: Path, binary: Path, env: Mapping[str, str]) -> CreditReads:
@@ -3203,6 +3215,7 @@ def _gh_product(
     private_home: Path,
     feed: GhFeed,
     stdin: TextIO,
+    probe: GhProbe,
 ) -> int:
     """S-038-9: gh with the coordinator's token over the listed repos of coordinated's owner,
     and the home repo when it has that owner (S-038-8, #1032), so a write that names both a
@@ -3261,7 +3274,7 @@ def _gh_product(
     deciding = decided_comment(gh_args, edit)
     if deciding is not None:  # S-030-25, D-104
         hold_decided(deciding, target, binary, env, current)
-    fed = _leak_check(_Sent(gh_args, read, stdin, top, target), _Reach(binary, env, current), private_home)
+    fed = _leak_check(_Sent(gh_args, read, stdin, top, target), _Reach(binary, env, current, probe), private_home)
     budget = _gh_budget(environ, home, Bucket.app(app_id, target.partition("/")[0]))  # spec 114
     return _run_checked(runner, feed, [str(binary), *gh_args], env, fed, budget)
 
@@ -3419,11 +3432,13 @@ class _Sent:
 
 @dataclass(frozen=True, slots=True)
 class _Reach:
-    """The gh, its env, and the capture the leak check reads a repo's visibility with"""
+    """The gh, its env, and the capture the leak check reads a repo's visibility with, and the
+    probe it reads a referenced repo's with, whose 404 is an expected answer (#2067)"""
 
     binary: Path
     env: Mapping[str, str]
     capture: GhCapture
+    probe: GhProbe
 
 
 def _leak_check(sent: _Sent, reach: _Reach, private_home: Path) -> bytes | None:
@@ -3454,7 +3469,8 @@ def _leak_check(sent: _Sent, reach: _Reach, private_home: Path) -> bytes | None:
 
     texts = sent_texts(sent.gh_args, read)
     visibility = functools.cache(functools.partial(_visibility, reach=reach))  # each repo read once
-    vet = _Vet(private, sent.top, visibility, reach.env, references=True, agents=has_agents(sent.top))
+    referenced = functools.cache(functools.partial(_referenced_visibility, reach=reach))
+    vet = _Vet(private, sent.top, visibility, reach.env, referenced=referenced, agents=has_agents(sent.top))
     vet.check("shipmill gh", texts, write_repo(sent.gh_args, sent.default))
     return taken[0] if taken else None
 
@@ -3577,14 +3593,15 @@ def _leaks_check(
 class _Vet:
     """What the leak check reads besides the texts (spec 081): the private file as loaded, the
     checkout whose untracked .env files hold secrets (None outside one), the reader of a repo's
-    visibility, and the env gitleaks is looked up in; for `shipmill gh` (D-102), whether owner/name
-    references are read (S-081-18) and whether the checkout has [agents] (S-081-19)"""
+    visibility, and the env gitleaks is looked up in; for `shipmill gh` (D-102), the reader of a
+    referenced owner/name's visibility (S-081-18; None: no reference is read) and whether the
+    checkout has [agents] (S-081-19)"""
 
     private: Private
     top: Path | None
     visibility: Callable[[str], Visibility | None]
     environ: Mapping[str, str]
-    references: bool = False
+    referenced: Callable[[str], Visibility | None] | None = None
     agents: bool = False
 
     def check(
@@ -3603,7 +3620,8 @@ class _Vet:
         refused (S-081-19) and each repo named is read once (S-081-18). placed puts each
         finding where its text came from"""
         known = secrets(self.top, _tracked_dotenvs(self.top), self.private)
-        named = references(texts, repo) if self.references else []
+        referenced = self.referenced
+        named = [] if referenced is None else references(texts, repo)
         unguarded = self.agents and not self.private.present
         read = bool(self.private.terms or named or unguarded) and repo is not None
         destination = Destination(repo, self.visibility(repo) if read and repo is not None else None)
@@ -3611,8 +3629,8 @@ class _Vet:
             raise missing_private(command, destination, self.private.path)
         terms = self.private.terms if destination.public else ()
         findings = placed(scan(texts, terms, known, Gitleaks.find(self.environ)))
-        if named and destination.public:
-            findings.extend(private_repos(texts, named, self.visibility, self.private.repos))
+        if referenced is not None and named and destination.public:
+            findings.extend(private_repos(texts, named, referenced, self.private.repos))
         if findings:
             raise refusal(command, destination, findings, fix)
         for line in warning_lines(placed(high_entropy(texts))):
@@ -3624,7 +3642,11 @@ def _host_visibility(environ: Mapping[str, str], capture: GhCapture) -> Callable
 
     def read(repo: str) -> Visibility | None:
         binary = shutil.which("gh", path=environ.get("PATH", ""))
-        return _visibility(repo, _Reach(Path(binary), as_host(environ), capture)) if binary else None
+        return (
+            _visibility(repo, _Reach(Path(binary), as_host(environ), capture, probe_through(capture)))
+            if binary
+            else None
+        )
 
     return read
 
@@ -3633,6 +3655,23 @@ def _visibility(repo: str, reach: _Reach) -> Visibility | None:
     """S-081-3: the repo's visibility as `gh api repos/<repo>` reads it; None when the read
     fails or says something else, which the check reads as public"""
     return _visibility_of(*reach.capture([str(reach.binary), "api", f"repos/{repo}", "--jq", ".visibility"], reach.env))
+
+
+_NOT_FOUND = re.compile(r"\(HTTP 404\)")  # gh api's error for a repo that doesn't exist or the token can't see
+
+
+def _referenced_visibility(repo: str, reach: _Reach) -> Visibility | None:
+    """S-081-18: the visibility of a repo a write's text names, as `_visibility` reads it; None
+    when the read fails. A 404 is an expected answer, since a path such as tests/test_x.py reads
+    as owner/name, so its stderr is kept out of the output (#2067); any other failure's stderr is
+    printed as gh prints it: to file descriptor 2, which gh's own stderr is, after what shipmill
+    printed before it"""
+    code, out, err = reach.probe([str(reach.binary), "api", f"repos/{repo}", "--jq", ".visibility"], reach.env)
+    if err and not (code != 0 and _NOT_FOUND.search(err)):
+        sys.stderr.flush()
+        with open(2, "w", encoding="utf-8", closefd=False) as terminal:
+            terminal.write(err)
+    return _visibility_of(code, out)
 
 
 def _visibility_of(code: int, out: str) -> Visibility | None:
