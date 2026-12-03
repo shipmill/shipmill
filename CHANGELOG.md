@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.219.3] - 2026-12-03
+
+### Fixed
+
+- `shipmill queue` and `status --summary` read an opportunity under the App's goal proposal as accepted for a new goal only when product intake reads it answered `accept new goal`, as `status --item` does: the watch's `--open-items` read now carries the accepted opportunities' `OPPORTUNITY_STATE` row from the intake read it already makes, so an unaccepted opportunity, or one accepted into a goal, linked under the proposal keeps its own reading (#2098)
+
 ## [0.219.2] - 2026-12-03
 
 ### Fixed
@@ -3719,7 +3725,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.219.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.219.3...HEAD
+[0.219.3]: https://github.com/shipmill/shipmill/compare/v0.219.2...v0.219.3
 [0.219.2]: https://github.com/shipmill/shipmill/compare/v0.219.1...v0.219.2
 [0.219.1]: https://github.com/shipmill/shipmill/compare/v0.219.0...v0.219.1
 [0.219.0]: https://github.com/shipmill/shipmill/compare/v0.218.0...v0.219.0
