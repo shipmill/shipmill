@@ -34,16 +34,15 @@ def ts() -> ModuleType:
 
 
 def open_items(ws: ModuleType, ist: ModuleType, ts: ModuleType) -> Facts:
-    """The facts of an --open-items read, as `queue` reads them: the PLANS row, and no row only
-    an --item read prints (no OPPORTUNITY_STATE, no GOAL_STATE)"""
+    """The facts of an --open-items read, as `queue` reads them: the PLANS row and the
+    OPPORTUNITY_STATE row (#2098), and no other row only an --item read prints (no GOAL_STATE)"""
     lines = intake_lines(
         opportunity(ist, 1445, "GOAL_PROPOSED", "goal proposal #2043 waits on your answer"),
         opportunity(ist, 1882, "GOAL_PROPOSAL_DUE", "open its goal proposal"),
     )
-    rows = [
-        Row(r.state, r.subject, r.detail, bool(r.json()["agent"]), r.fix) for r in ws.plans_rows(lines, REPO, BOT).rows
-    ]
-    assert {r.state for r in rows} == {"PLANS"}
+    read = [*ws.plans_rows(lines, REPO, BOT).rows, *ws.open_item_states(lines, REPO, BOT)]
+    rows = [Row(r.state, r.subject, r.detail, bool(r.json()["agent"]), r.fix) for r in read]
+    assert {r.state for r in rows} == {"PLANS", "OPPORTUNITY_STATE"}
     issues = [
         Issue(1445, "TRIAGED", verdict="opportunity", proposal=True, parent=f"{REPO}#2043"),
         Issue(1882, "TRIAGED", verdict="opportunity", proposal=True),
