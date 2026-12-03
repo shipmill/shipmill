@@ -58,9 +58,12 @@ the repo, a label and a value, in this order:
 - **shipmill**: the `shipmill` line spec 009 defines, with the `SHIPMILL_OUTDATED` and
   `SKILL_SHADOWED` fixes after it
 - **checkout**: the local default branch against GitHub's, as the repo line reads it
-- **worktrees**: `N removable, M kept` from `shipmill worktrees`'s judging, then one line
-  per kept shipmill worktree created over 7 days ago, its path, its reason, and the fix
-  `stale_fix` gives today (`WORKTREE_STALE`'s content, moved)
+- **worktrees**: `N removable, M kept` from `shipmill worktrees`'s judging, then, when it
+  keeps a shipmill worktree, how many of the kept shipmill ones have commits not landed,
+  have uncommitted changes, and were created over 7 days ago, all on the one line; while one
+  is over 7 days old, a single fix points at `shipmill worktrees`, which lists each with its
+  reason (#1674 replaced a line and a fix per stale worktree, 140 of which buried the other
+  checks)
 
 Each check runs on its own. A check that fails to run (a `gh`, `git`, `launchctl`, or
 `claude` failure, a malformed answer) prints its line as `ERROR: <the error's first line>`,
@@ -94,8 +97,8 @@ check here: no launchd`, which is no problem.
   `WORKTREE_STALE` row is printed
 - S-044-6: `shipmill factory` prints the gate, sessions, github app, shipmill, checkout, and
   worktrees lines in that order, each with spec 009's values where spec 009 defines them
-- S-044-7: the worktrees line counts removable and kept worktrees, and one line follows per
-  kept shipmill worktree created over 7 days ago, with its reason and fix
+- S-044-7: dropped in #1674, see S-044-12: it keeps the counts and the problem, and
+  replaces the line and fix per stale worktree with counts and one fix
 - S-044-8: a factory check that fails to run prints `ERROR: <first line>` and the checks
   after it still run
 - S-044-9: `shipmill factory` exits 0 when every check passes and 1 when one finds a problem
@@ -104,6 +107,11 @@ check here: no launchd`, which is no problem.
   fixes per check, in the printed order
 - S-044-11: off a Mac, the launchd checks read `can't check here: no launchd` and are no
   problem, in both commands
+- S-044-12: the worktrees check prints one line counting removable and kept worktrees and,
+  of the kept shipmill ones, those with commits not landed, with uncommitted changes, and
+  created over 7 days ago; while one is over 7 days old it is a problem and a single fix
+  points at `shipmill worktrees`, and with none it passes with no fix; `--json` carries the
+  counts in its value and the one fix in its fixes
 
 ## Out of scope
 
@@ -121,6 +129,7 @@ check here: no launchd`, which is no problem.
 ## Issues
 
 - shipmill/shipmill#731: S-044-1, S-044-2, S-044-3, S-044-4, S-044-5, S-044-6, S-044-7, S-044-8, S-044-9, S-044-10, S-044-11
+- shipmill/shipmill#1674: S-044-12
 
 ## Verification
 
@@ -133,8 +142,9 @@ shipmill/shipmill, beyond the tests named.
 - S-044-4: `test_s044_4_a_check_that_fails_to_run_is_stuck_and_the_report_goes_on` (a launchd plist that isn't one) and `test_s044_4_a_failed_gate_cli_read_is_the_shipmill_checks_error`, passing; #745: `test_s044_4_a_failed_host_section_read_is_its_checks_error_and_the_report_goes_on` (a failing `watch_state.py --host sessions` or `--host shipmill` read, as `claude agents --json` or `claude plugin list` failing), `test_s044_4_the_host_sections_rows_and_exit_code_join_the_pictures`, and `test_s044_4_no_host_leaves_the_host_sections_to_status_and_goes_without_host`, passing
 - S-044-5: `test_s044_5_the_watch_never_runs_shipmill_worktrees_nor_prints_worktree_stale`, `test_s044_5_status_reads_no_worktree_row`, and the command list in `test_s044_4_a_check_that_fails_to_run_is_stuck_and_the_report_goes_on`, passing
 - S-044-6: `test_s044_6_factory_prints_its_checks_in_order_with_spec_009s_values`, passing; `shipmill factory` on shipmill/shipmill printed gate, claude auth, sessions, github app, shipmill, checkout, and worktrees in that order
-- S-044-7: `test_s044_7_the_worktrees_line_counts_and_lists_kept_shipmill_ones_over_seven_days` and `test_s044_7_the_factory_lists_kept_shipmill_worktrees_over_seven_days` (real worktrees), passing; on the gate's host it read `0 removable, 139 kept` with 40 stale lines, each with its fix
+- S-044-7: dropped in #1674; its tests follow S-044-12
 - S-044-8: `test_s044_8_a_check_that_fails_to_run_prints_its_error_and_the_rest_still_run` and `test_s044_8_watch_states_host_rows_that_fail_are_the_checks_error`, passing
 - S-044-9: `test_s044_9_factory_exits_1_on_a_problem_or_a_failed_check`, passing; the run above exited 1 on the stale worktrees
 - S-044-10: `test_s044_10_json_prints_each_check_with_ok_value_and_fixes_in_order`, passing
 - S-044-11: `test_s044_11_off_a_mac_the_launchd_checks_cant_check_here_and_are_no_problem`, passing
+- S-044-12: `test_s044_12_the_worktrees_line_counts_kept_shipmill_ones_with_one_fix` (113 kept shipmill worktrees, 111 over 7 days old: one line and one fix; none over 7 days old: passes), `test_s044_12_the_factory_counts_kept_shipmill_worktrees_over_seven_days` (real worktrees), and the worktrees record in `test_s044_10_json_prints_each_check_with_ok_value_and_fixes_in_order`, passing

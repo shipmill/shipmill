@@ -7,7 +7,6 @@ run (D-55). Read-only"""
 import dataclasses
 import datetime as dt
 import json
-import shlex
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -38,15 +37,17 @@ from shipmill.status import (
 )
 from shipmill.worktrees import Judged, Verdict
 
-STALE = dt.timedelta(days=7)  # a kept shipmill worktree older than this gets its own line
+STALE = dt.timedelta(days=7)  # a kept shipmill worktree older than this is a problem
 # the reasons `shipmill worktrees` keeps a worktree that isn't a shipmill worktree at all
 NOT_SHIPMILL = frozenset({"main checkout", "current checkout", "not a shipmill worktree"})
+UNLANDED = "commit(s) not landed"  # the end of its reason for commits not landed, after their count
+UNCOMMITTED = "uncommitted changes"
 
 
 @dataclass(frozen=True, slots=True)
 class Worktrees:
     """`shipmill worktrees`'s judging, the main checkout its paths are relative to, and the
-    branch releases land on, which the stale ones' fix compares with"""
+    branch releases land on"""
 
     judged: Sequence[Judged]
     main: Path
@@ -98,37 +99,28 @@ def read_rows(repo: str, workspace: Path, section: str, run: StateRunner, *, wid
     return read_section(repo, workspace, section, run, wide=wide).rows
 
 
-def stale_fix(main: Path, path: str, branch: str) -> str:
-    """D-24: a person finishes or removes kept work; WORKTREE_STALE's fix, moved here"""
-    where = shlex.quote(str(main / path))
-    see = f"git -C {where} log origin/{branch}..HEAD"
-    remove = f"git -C {shlex.quote(str(main))} worktree remove {where}"
-    return f"see the work not landed: {see}; then push it and open a pull request, or remove it: {remove}"
-
-
-def worktrees_check(found: Worktrees) -> Check:
-    """S-044-7: the removable and kept worktrees counted, then a line per kept shipmill
-    worktree created over 7 days ago, with why it is kept and its fix; those are the problem"""
+def worktrees_check(found: Worktrees, command: str) -> Check:
+    """S-044-12: one line counting the removable and kept worktrees and, of the kept shipmill
+    ones, those with commits not landed, with uncommitted changes, and created over 7 days
+    ago, which are the problem; one fix points at `shipmill worktrees`, which lists each
+    (#1674: a line and a fix per stale worktree buried the other checks)"""
     judged = found.judged
     removable = sum(1 for j in judged if j.verdict is Verdict.REMOVABLE)
     kept = sum(1 for j in judged if j.verdict is Verdict.KEPT)
-    stale = [
-        j
-        for j in judged
-        if j.verdict is Verdict.KEPT
-        and j.reason not in NOT_SHIPMILL
-        and j.age_hours is not None
-        and dt.timedelta(hours=j.age_hours) > STALE
-    ]
-    details = tuple(
-        Detail(
-            "",
-            f"{j.path}: {j.reason}; created {(j.age_hours or 0) // 24}d ago",
-            stale_fix(found.main, j.path, found.branch),
-        )
-        for j in stale
+    value = f"{removable} removable, {kept} kept"
+    ours = [j for j in judged if j.verdict is Verdict.KEPT and j.reason not in NOT_SHIPMILL]
+    if not ours:
+        return Check("worktrees", True, value)
+    # the reasons `shipmill worktrees` gives, by their text
+    unlanded = sum(1 for j in ours if j.reason is not None and j.reason.endswith(UNLANDED))
+    dirty = sum(1 for j in ours if j.reason == UNCOMMITTED)
+    stale = sum(1 for j in ours if j.age_hours is not None and dt.timedelta(hours=j.age_hours) > STALE)
+    value += (
+        f"; {len(ours)} kept shipmill: {unlanded} with commits not landed,"
+        f" {dirty} with uncommitted changes, {stale} over 7 days old"
     )
-    return Check("worktrees", not stale, f"{removable} removable, {kept} kept", details=details)
+    fixes = (f"see each kept worktree and why it is kept: {command} worktrees",) if stale else ()
+    return Check("worktrees", not stale, value, fixes=fixes)
 
 
 def checks(repo: str, host: Host, cli: str, checkout: Path, now: dt.datetime, command: str) -> list[Check]:
@@ -171,7 +163,7 @@ def checks(repo: str, host: Host, cli: str, checkout: Path, now: dt.datetime, co
         with_gate("github app", lambda g: github_app_check(g, repo, command)),
         guarded("shipmill", command, shipmill),
         guarded("checkout", command, lambda: checkout_check(host.main(), checkout)),
-        guarded("worktrees", command, lambda: worktrees_check(host.worktrees())),
+        guarded("worktrees", command, lambda: worktrees_check(host.worktrees(), command)),
         guarded("prune", command, lambda: prune_check(host.prune(), command)),
     ]
 
