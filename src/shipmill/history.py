@@ -15,9 +15,15 @@ from pathlib import Path
 
 from shipmill.errors import ReleaseError
 from shipmill.findings import ISSUES, Finding
+from shipmill.github_budget import HOST, Bucket
 
 TICKS = "ticks.jsonl"  # one line per real tick (S-113-1)
 SESSIONS_JOURNAL = "sessions.jsonl"  # one line per ended session (S-113-3)
+PAUSES = "pauses.jsonl"  # the host's pauses, a start and a lift line each, in the host folder (S-115-9)
+PAUSE_KEYS = ("at", "event", "cause", "bucket", "reason")
+PAUSE_EVENTS = ("start", "lift")
+PAUSE_CAUSES = ("github_limit", "disk")
+APP_BUCKET = re.compile(r"app-[1-9]\d*-(.+)")  # an App bucket's owner (S-114-1)
 RETENTION = dt.timedelta(days=30)  # how long the journals keep a record and a session log stays (S-113-5)
 TICK_REQUIRED = ("at", "ended", "action", "reason")
 SESSION_KEYS = ("session", "item", "launched", "ended", "seconds", "subtype", "cost_usd")
@@ -257,6 +263,111 @@ def result_end(
     return SessionEnd(session, item, launched, ended, seconds, subtype, None if cost is None else float(cost))
 
 
+# -- the host's pauses (spec 115) ----------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class PauseLine:
+    """One line of the host's pauses.jsonl (S-115-9): when, whether the pause started or lifted,
+    its cause, a github_limit pause's bucket (a disk pause's None), and why"""
+
+    at: dt.datetime
+    event: str
+    cause: str
+    bucket: Bucket | None
+    reason: str
+
+    def __post_init__(self) -> None:
+        if self.at.tzinfo is None:
+            raise ValueError("at must carry its offset")
+        if self.event not in PAUSE_EVENTS:
+            raise ValueError(f"event must be start or lift, got {self.event!r}")
+        if self.cause not in PAUSE_CAUSES:
+            raise ValueError(f"cause must be github_limit or disk, got {self.cause!r}")
+        if (self.bucket is None) is (self.cause == "github_limit"):
+            raise ValueError("a github_limit pause names its bucket, and a disk pause none")
+        if not self.reason:
+            raise ValueError("reason must be a non-empty string")
+
+    def record(self) -> dict[str, object]:
+        return {
+            "at": self.at.isoformat(),
+            "event": self.event,
+            "cause": self.cause,
+            "bucket": None if self.bucket is None else self.bucket.name,
+            "reason": self.reason,
+        }
+
+    def holds(self, owner: str | None) -> bool:
+        """S-115-10: whether the pause holds a gate whose repo's owner is owner: a disk pause, or
+        a github_limit pause of the host bucket or of an App bucket on that owner"""
+        if self.bucket is None or self.bucket == HOST:
+            return True
+        app = APP_BUCKET.fullmatch(self.bucket.name)
+        return app is not None and owner is not None and app.group(1) == owner.lower()
+
+    def what(self) -> str:
+        """`github_limit on host`, `disk`"""
+        return self.cause if self.bucket is None else f"{self.cause} on {self.bucket}"
+
+    def line(self) -> str:
+        """`03:25 PAUSE start github_limit on host: ...`, in the reader's local time (S-115-11)"""
+        return f"{local(self.at)} PAUSE {self.event} {self.what()}: {self.reason}"
+
+
+def load_pauses(path: Path) -> list[PauseLine]:
+    """pauses.jsonl, in the order it was written; a line of another shape fails, naming it"""
+    found = []
+    for number, data in _lines(path):
+        try:
+            if set(data) != set(PAUSE_KEYS):
+                raise ValueError(f"expected exactly {', '.join(PAUSE_KEYS)}")
+            event, cause, bucket, reason = data["event"], data["cause"], data["bucket"], data["reason"]
+            if not isinstance(event, str) or not isinstance(cause, str) or not isinstance(reason, str):
+                raise ValueError("event, cause, and reason must be strings")
+            if bucket is not None and not isinstance(bucket, str):
+                raise ValueError("bucket must be a string or null")
+            try:
+                named = None if bucket is None else Bucket(bucket)
+            except ReleaseError as exc:
+                raise ValueError(str(exc)) from None
+            line = PauseLine(moment(data["at"], "at"), event, cause, named, reason)
+        except ValueError as exc:
+            raise _malformed(path, number, str(exc)) from None
+        found.append(line)
+    return found
+
+
+@dataclass(frozen=True, slots=True)
+class PauseSpan:
+    """A journalled pause from its start to its lift, None while it holds"""
+
+    start: PauseLine
+    lift: PauseLine | None
+
+    @property
+    def end(self) -> dt.datetime | None:
+        return None if self.lift is None else self.lift.at
+
+
+def pause_spans(lines: Sequence[PauseLine]) -> list[PauseSpan]:
+    """Each start paired with the next lift of its cause and bucket. A second start of one still
+    held is the same pause; a lift with no start in the journal ends a pause that started before
+    the journal, which spec 115 leaves out (Out of scope)"""
+    open_: dict[tuple[str, Bucket | None], PauseLine] = {}
+    found: list[PauseSpan] = []
+    for line in sorted(lines, key=lambda p: p.at):
+        key = (line.cause, line.bucket)
+        if line.event == "start":
+            open_.setdefault(key, line)
+            continue
+        start = open_.pop(key, None)
+        if start is not None:
+            found.append(PauseSpan(start, line))
+    found.extend(PauseSpan(start, None) for start in open_.values())
+    return sorted(found, key=lambda s: s.start.at)
+
+
 # -- retention ---------------------------------------------------------------------------------
 
 
@@ -364,9 +475,18 @@ def read(state: Path, since: dt.datetime) -> list[Entry]:
     return history(load_ticks(state / TICKS), load_sessions(state / SESSIONS_JOURNAL), since)
 
 
-def text(entries: Sequence[Entry], repo: str | None = None) -> str:
-    """One line per tick; with repo, each line starts with it, as a fleet's do"""
-    if not entries:
+def held_pauses(lines: Sequence[PauseLine], owner: str | None, since: dt.datetime) -> list[PauseLine]:
+    """The journalled pause lines from since on that hold a gate whose repo's owner is owner
+    (S-115-10, S-115-11), in time order"""
+    return sorted((p for p in lines if p.at >= since and p.holds(owner)), key=lambda p: p.at)
+
+
+def text(entries: Sequence[Entry], repo: str | None = None, pauses: Sequence[PauseLine] = ()) -> str:
+    """One line per tick, and one per pause line, in time order (S-115-11); with repo, each line
+    starts with it, as a fleet's do"""
+    if not entries and not pauses:
         return ("" if repo is None else f"{repo}: ") + "no tick recorded in that time\n"
     lead = "" if repo is None else f"{repo} "
-    return "".join(f"{lead}{e.line()}\n" for e in entries)
+    timed = [(e.tick.at, e.line()) for e in entries] + [(p.at, p.line()) for p in pauses]
+    timed.sort(key=lambda t: t[0])
+    return "".join(f"{lead}{line}\n" for _, line in timed)

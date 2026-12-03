@@ -47,8 +47,9 @@
                   it, from one read of the repo's facts; --json for one object with a record
                   per item, --fleet for every gate job on this host, one repo at a time (spec 094)
   history         read-only: what the gate did, one line per tick from its journal, with the
-                  end of each session it launched; --since today|<N>h|<N>d|DATE|TIME (default
-                  today), --json for one object, --fleet for every gate job on this host (spec 113);
+                  end of each session it launched, and each host pause that holds it, from the
+                  host's pause journal; --since today|<N>h|<N>d|DATE|TIME (default today), --json
+                  for one object, --fleet for every gate job on this host (spec 113);
                   --chart FILE writes the same journals as an SVG of the gate's load: lanes up to
                   2 days, a row per gate with --fleet, a heatmap beyond (spec 115)
   factory         read-only: this host's machinery for the repo, one line per check (gate,
@@ -1760,6 +1761,7 @@ def main(
             home if home is not None else Path.home(),
             now or dt.datetime.now(dt.UTC),
             job_loaded or loaded,
+            env,
         )
     if args.command == "queue":
         host = login or (lambda: host_login(root))
@@ -5117,30 +5119,42 @@ def _queue_command(
 
 
 def _history(
-    root: Path, args: argparse.Namespace, home: Path, now: dt.datetime, job_loaded: Callable[[str], bool]
+    root: Path,
+    args: argparse.Namespace,
+    home: Path,
+    now: dt.datetime,
+    job_loaded: Callable[[str], bool],
+    environ: Mapping[str, str],
 ) -> int:
     """Spec 113: the gate's journal since --since, read from the checkout's state folder; with
     --fleet, every gate job's on this host, in plist order, each from its job's WorkingDirectory.
     It reads no GitHub and writes nothing. Spec 115: --chart FILE writes the same journals as an
-    SVG instead, asking launchd with --fleet whether each job is loaded"""
+    SVG instead, asking launchd with --fleet whether each job is loaded; every form reads the
+    host's pause journal beside them, the pauses that hold the gate (S-115-10, S-115-11)"""
     since = history_mod.since_of(args.since, now)
     if args.chart is not None and args.json:
         raise ReleaseError("--chart writes an SVG and --json prints JSON: pass one of them")
+    paused = history_mod.load_pauses(host_dir(environ, home) / history_mod.PAUSES)
     if not args.fleet:
         git = Git(root)
         if not git.ok("rev-parse", "--show-toplevel"):
             raise ReleaseError(f"{root} is not a git checkout; run history in the gate's checkout, or pass --repo PATH")
+        origin = _origin_repo(git.root) if git.ok("remote", "get-url", "origin") else None
+        owner = None if origin is None else origin.partition("/")[0]  # None: only disk and host pauses hold it
         if args.chart is not None:
             state = state_dir(git)
             ticks = history_mod.load_ticks(state / history_mod.TICKS)
             ends = history_mod.load_sessions(state / history_mod.SESSIONS_JOURNAL)
-            gate = history_chart.Gate(git.root.name, ticks, ends)
+            spans = _held_spans(paused, owner)
+            gate = history_chart.Gate(git.root.name, ticks, ends, pauses=spans)
             return _chart(args.chart, [gate], since, now, fleet=False)
         entries = history_mod.read(state_dir(git), since)
+        held = history_mod.held_pauses(paused, owner, since)
         if args.json:
-            print(json.dumps({"since": since.isoformat(), "ticks": [e.record() for e in entries]}))
+            record = {"since": since.isoformat(), "ticks": [e.record() for e in entries]}
+            print(json.dumps(record | {"pauses": [p.record() for p in held]}))
         else:
-            sys.stdout.write(history_mod.text(entries))
+            sys.stdout.write(history_mod.text(entries, pauses=held))
         return 0
     repos: list[dict[str, object]] = []
     gates: list[history_chart.Gate] = []
@@ -5151,14 +5165,17 @@ def _history(
         if not isinstance(checkout, str):
             raise ReleaseError(f"the launchd job for {repo} has no WorkingDirectory")
         state = state_dir(Git(Path(checkout)))
+        owner = repo.partition("/")[0]
         if args.chart is not None:
             ticks = history_mod.load_ticks(state / history_mod.TICKS)
             ends = history_mod.load_sessions(state / history_mod.SESSIONS_JOURNAL)
-            gates.append(history_chart.Gate(repo, ticks, ends, job_loaded(repo)))
+            spans = _held_spans(paused, owner)
+            gates.append(history_chart.Gate(repo, ticks, ends, job_loaded(repo), spans))
             continue
         entries = history_mod.read(state, since)
-        repos.append({"repo": repo, "ticks": [e.record() for e in entries]})
-        out.append(history_mod.text(entries, repo))
+        held = history_mod.held_pauses(paused, owner, since)
+        repos.append({"repo": repo, "ticks": [e.record() for e in entries], "pauses": [p.record() for p in held]})
+        out.append(history_mod.text(entries, repo, held))
     if args.chart is not None:
         if not gates:
             raise ReleaseError("--fleet found no gate job on this host to chart")
@@ -5168,6 +5185,11 @@ def _history(
     else:
         sys.stdout.write("".join(out))
     return 0
+
+
+def _held_spans(lines: Sequence[history_mod.PauseLine], owner: str | None) -> list[history_mod.PauseSpan]:
+    """The journalled pauses that hold a gate whose repo's owner is owner (S-115-10)"""
+    return history_mod.pause_spans([p for p in lines if p.holds(owner)])
 
 
 def _chart(path: Path, gates: list[history_chart.Gate], since: dt.datetime, now: dt.datetime, fleet: bool) -> int:
