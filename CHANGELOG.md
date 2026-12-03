@@ -7,6 +7,26 @@ bot.
 
 ## [Unreleased]
 
+## [0.216.0] - 2026-12-03
+
+### Changed
+
+- Spec 087's S-087-14 and S-087-16 name the host a sandbox refused, and a path only where the sandbox's own refusal text marks it, as the tick and the verify check do since #1665
+- Spec 103 (a gate session starts from the gate's read) has the prompt's `watch_state.py --snapshot` line carry the flags the snapshot was read with, each shell-quoted, so a headless gate's session reads from the snapshot instead of always falling back; S-103-13 is amended and S-103-23 added, both on #1994 (#1994)
+
+### Fixed
+
+- `shipmill status --summary` no longer pairs a `SESSION_DEAD` verdict with the session the gate started after it: the gate line names the dead session by its own id, then the one started since, and `--json` carries the dead one as `dead` (#1668)
+- `shipmill leaks push` reads only what a push that names a URL sends: the commits the destination already has, by a configured remote with that URL or by the destination's own refs, are no longer read again, so an old finding on the default branch no longer blocks every later push by URL (#1931)
+- Landing as the App from a repository whose owner isn't `shipmill` is caught at setup instead of at release: `shipmill doctor`'s `landing` row fails when the release workflow sets `land-environment` on a job calling `shipmill/shipmill`'s `land.yml` from another owner, since GitHub passes `secrets: inherit` only within the caller's own organization or enterprise; `shipmill init --land-as-app` exits 2 for such a repository and writes nothing; and `land.yml`'s empty-key error names that owner rule as a likely cause (#1967)
+
+### Added
+
+- `specs.py contradictions [--base REF] [--decisions F] [--json] SPEC` reports what a spec's Behaviour and Acceptance criteria name in code spans that the code at REF (default `origin/main`, read through git only) or the decisions log lacks: a missing path, command, flag, or decision, a superseded decision, and, while the spec is not on REF, a name its `Adds:` line declares that REF already has; one `<spec>:<line>: <kind>: <name>: <other side>` line each, exit 1 with findings, 0 with none, 2 on bad input. `specs.py check` and CI don't run it (spec 099, #1698)
+- `metrics.py --json` lists the merges behind Decided work credited and Decided work written as the decider: each measure carries `pulls`, one entry per decided pull request merged in the window, sorted by number, with its merge commit's sha and whether it was credited and written as the decider, so a checker can compare the counts with GitHub merge by merge; the table and markdown output are unchanged (#1875)
+- `shipmill status --item` prints a `merge:` line under each `pr:` line, and a pull request item its own, saying who may merge it: its author for a draft, the maintainer with their own `gh pr merge` command where no gate runs, a zone is at `never`, or land waits on `shipmill-ready`, a gate session once its question is answered, or a gate session when land is `act`; the zones are `decide classify --pr`'s at `origin/HEAD`, never the pull request's (D-48), and a checkout that can't read them prints `merge: unread: <why>` with the fix (#1986)
+- Status: `shipmill status --item N` on a closed issue names the merged pull request that closed it and the first release whose tag carries its merge commit (with the first stable one when that release is a pre-release), or says no release carries it yet, or that the issue closed without a merged fix (not planned, a duplicate, or no merged pull request); a closed pull request names its own merge's release, or that it closed without merging. `--json` gives the same as one record with `bucket: "closed"`. It reads the closer once and fetches origin's tags, and posts nothing (D-69). A number with no issue or pull request still exits 2 (#2001)
+
 ## [0.215.0] - 2026-12-03
 
 ### Changed
@@ -3655,7 +3675,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.215.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.216.0...HEAD
+[0.216.0]: https://github.com/shipmill/shipmill/compare/v0.215.0...v0.216.0
 [0.215.0]: https://github.com/shipmill/shipmill/compare/v0.214.1...v0.215.0
 [0.214.1]: https://github.com/shipmill/shipmill/compare/v0.214.0...v0.214.1
 [0.214.0]: https://github.com/shipmill/shipmill/compare/v0.213.0...v0.214.0

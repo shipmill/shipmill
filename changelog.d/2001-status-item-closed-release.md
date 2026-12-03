@@ -1,3 +1,0 @@
-### Added
-
-- Status: `shipmill status --item N` on a closed issue names the merged pull request that closed it and the first release whose tag carries its merge commit (with the first stable one when that release is a pre-release), or says no release carries it yet, or that the issue closed without a merged fix (not planned, a duplicate, or no merged pull request); a closed pull request names its own merge's release, or that it closed without merging. `--json` gives the same as one record with `bucket: "closed"`. It reads the closer once and fetches origin's tags, and posts nothing (D-69). A number with no issue or pull request still exits 2 (#2001)
