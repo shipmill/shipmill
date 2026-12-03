@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from shipmill import gh_call
 from shipmill.app import (
     OPTIONAL_PERMISSIONS,
     PERMISSIONS,
@@ -128,7 +129,7 @@ def app_reach(identity: Identity, repo: str, signer: Signer, api: Api, clock: Cl
 
 
 def run_host(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False, timeout=TIMEOUT)
+    return gh_call.run(cmd, cwd, timeout=TIMEOUT)
 
 
 def host_reach(repo: str, cwd: Path, run: HostRunner = run_host) -> GitHubAuth:

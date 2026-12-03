@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import importlib.util
 import json
 import math
 import re
@@ -57,6 +58,7 @@ import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 from metrics import (
@@ -107,8 +109,30 @@ query($owner: String!, $name: String!) {
 Command = Callable[[list[str]], "subprocess.CompletedProcess[str]"]
 
 
+# github-ship-watch's gh_call.py: the one way shipmill's scripts run gh, a read that failed on
+# a transient error run once more (S-011-11, #2117)
+GH_CALL = Path(__file__).resolve().parent / "gh_call.py"
+
+
+def gh_call_module() -> ModuleType:
+    """gh_call.py, loaded once"""
+    loaded = sys.modules.get("shipmill_gh_call")
+    if loaded is not None:
+        return loaded
+    spec = importlib.util.spec_from_file_location("shipmill_gh_call", GH_CALL)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"error: can't load {GH_CALL}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+gh_call = gh_call_module()
+
+
 def run_command(args: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
+    return gh_call.run(["gh", *args])
 
 
 # -- the config --------------------------------------------------------------------------------

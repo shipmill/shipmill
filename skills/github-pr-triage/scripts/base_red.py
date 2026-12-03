@@ -60,7 +60,6 @@ import binascii
 import importlib.util
 import json
 import re
-import subprocess
 import sys
 import urllib.parse
 from dataclasses import dataclass, field
@@ -124,7 +123,7 @@ class GitHub:
 
     def text(self, args: list[str]) -> str:
         cmd, env = gate.api(args, self.repo)
-        proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
+        proc = gate.gh_call.run(cmd, env=env)  # pr_gate's gh_call (#2117)
         if proc.returncode != 0:
             raise BaseRedError(f"gh api {' '.join(args)} failed: {proc.stderr.strip()}")
         return proc.stdout

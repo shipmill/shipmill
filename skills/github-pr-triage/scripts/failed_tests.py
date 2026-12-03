@@ -9,10 +9,12 @@ progress (its logs appear only once it completes); 2 bad arguments or a gh failu
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import re
-import subprocess
 import sys
 from collections import OrderedDict
+from pathlib import Path
+from types import ModuleType
 
 HEADER = re.compile(r"^_+ (test\S*) _+$")  # pytest pads a long name with a single "_"
 FAILED_LINE = re.compile(r"^FAILED (\S+)")
@@ -23,11 +25,33 @@ TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ?")
 MAX_E_LINES = 4
 
 
+# github-ship-watch's gh_call.py: the one way shipmill's scripts run gh, a read that failed on
+# a transient error run once more (S-011-11, #2117)
+GH_CALL = Path(__file__).resolve().parents[2] / "github-ship-watch" / "scripts" / "gh_call.py"
+
+
+def gh_call_module() -> ModuleType:
+    """gh_call.py, loaded once"""
+    loaded = sys.modules.get("shipmill_gh_call")
+    if loaded is not None:
+        return loaded
+    spec = importlib.util.spec_from_file_location("shipmill_gh_call", GH_CALL)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"error: can't load {GH_CALL}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+gh_call = gh_call_module()
+
+
 def log_lines(run_id: str, repo: str | None) -> list[tuple[str, str]]:
     cmd = ["gh", "run", "view", run_id, "--log-failed"]
     if repo:
         cmd += ["-R", repo]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = gh_call.run(cmd)
     if proc.returncode != 0:
         message = proc.stderr.strip() or proc.stdout.strip()
         if "still in progress" in message:

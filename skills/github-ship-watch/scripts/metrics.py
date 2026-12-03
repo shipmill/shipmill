@@ -105,8 +105,10 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import importlib.util
 import json
 import math
+import os
 import re
 import statistics
 import subprocess
@@ -114,6 +116,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from types import ModuleType
 from typing import Any, NoReturn
 
 STABLE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
@@ -432,8 +435,31 @@ def patient(
     return call()
 
 
+# github-ship-watch's gh_call.py: the one way shipmill's scripts run gh, a read that failed on
+# a transient error run once more (S-011-11, #2117)
+# os.path: metrics reads no file of its own, only GitHub through gh (S-066-6)
+GH_CALL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gh_call.py")
+
+
+def gh_call_module() -> ModuleType:
+    """gh_call.py, loaded once"""
+    loaded = sys.modules.get("shipmill_gh_call")
+    if loaded is not None:
+        return loaded
+    spec = importlib.util.spec_from_file_location("shipmill_gh_call", GH_CALL)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"error: can't load {GH_CALL}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+gh_call = gh_call_module()
+
+
 def run_process(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return gh_call.run(cmd)
 
 
 def gh_graphql(

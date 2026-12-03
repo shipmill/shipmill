@@ -12,11 +12,11 @@ import pytest
 
 from shipmill import UVX, status
 from shipmill.errors import ReleaseError
+from shipmill.gh_call import pause_seconds
 from shipmill.gitrepo import Git
 from shipmill.launchd import label
 from shipmill.plugin import GateCli
 from shipmill.status import (
-    GH_PAUSE,
     STUCK_ROWS,
     YOURS_ROWS,
     Facts,
@@ -432,7 +432,7 @@ def test_s011_11_status_reruns_a_transient_gh_read_once(read: str) -> None:
     got = read_pulls(REPO, answers, answers.pause) if read == "pulls" else read_branch(REPO, answers, answers.pause)
     assert got == ([] if read == "pulls" else "main")
     assert len(answers.ran) == 2 and answers.ran[0] == answers.ran[1]
-    assert answers.paused == [GH_PAUSE]
+    assert answers.paused == [pause_seconds()]
 
 
 @pytest.mark.parametrize("read", ["pulls", "branch"])

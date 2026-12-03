@@ -1567,7 +1567,12 @@ def test_s053_9_a_failing_issue_read_exits_1(tmp_path: Path, directed: Path) -> 
     env = {**os.environ, "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"])}
     cmd = [sys.executable, str(SCRIPT), "7", "--checkout", str(directed)]
     failed = subprocess.run(cmd, capture_output=True, text=True, env=env)
-    assert (failed.returncode, failed.stdout, failed.stderr) == (1, "", "pr_gate: gh failed for #7: gh: HTTP 502\n")
+    rerun = "; transient GitHub API error: rerun"  # the 502 read was run once more (#2117)
+    assert (failed.returncode, failed.stdout, failed.stderr) == (
+        1,
+        "",
+        f"pr_gate: gh failed for #7: gh: HTTP 502{rerun}\n",
+    )
 
 
 # D-76 (#965): a merge never closes an issue its PR is only part of, or one whose check has not run

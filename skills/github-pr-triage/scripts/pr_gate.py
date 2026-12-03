@@ -801,8 +801,30 @@ def spec_refs(body: str) -> list[tuple[str | None, int]]:
     return found
 
 
+# github-ship-watch's gh_call.py: the one way shipmill's scripts run gh, a read that failed on
+# a transient error run once more (S-011-11, #2117)
+GH_CALL = Path(__file__).resolve().parents[2] / "github-ship-watch" / "scripts" / "gh_call.py"
+
+
+def gh_call_module() -> ModuleType:
+    """gh_call.py, loaded once"""
+    loaded = sys.modules.get("shipmill_gh_call")
+    if loaded is not None:
+        return loaded
+    spec = importlib.util.spec_from_file_location("shipmill_gh_call", GH_CALL)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"error: can't load {GH_CALL}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+gh_call = gh_call_module()
+
+
 def run(cmd: list[str], what: str) -> str:
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = gh_call.run(cmd)
     if proc.returncode != 0:
         raise GateError(f"{what} failed: {proc.stderr.strip()}")
     return proc.stdout
@@ -1175,7 +1197,7 @@ class Maintainers:
         """Whether login's permission on the repo is admin; False on a 404, GitHub's answer that it
         is no collaborator; None when the read fails otherwise or its answer isn't one"""
         cmd, env = api([f"repos/{{owner}}/{{repo}}/collaborators/{login}/permission"], self.repo)
-        proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
+        proc = gh_call.run(cmd, env=env)
         if proc.returncode != 0:
             return False if "(HTTP 404)" in proc.stderr else None
         try:
@@ -1462,7 +1484,7 @@ def fetch(number: int, repo: str | None) -> dict:
 
 def gh(cmd: list[str], number: int, env: dict[str, str] | None = None) -> str:
     """gh's output; a failure exits 1 with the message, as the gate always has"""
-    proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    proc = gh_call.run(cmd, env=env)
     if proc.returncode != 0:
         sys.exit(f"pr_gate: gh failed for #{number}: {proc.stderr.strip()}")
     return proc.stdout
@@ -1561,7 +1583,7 @@ def repository_of(
     numbers' nodes"""
     aliases = {f"i{n}": n for n in numbers}
     cmd, env = api(issues_read(numbers, wanted, pull, on_pull), repo)
-    proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    proc = gh_call.run(cmd, env=env)
     try:
         answer = json.loads(proc.stdout) if proc.stdout.strip() else None
     except json.JSONDecodeError:

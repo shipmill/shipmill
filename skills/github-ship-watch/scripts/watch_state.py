@@ -590,11 +590,12 @@ shipmill on this host (from `claude plugin list --json` and `claude plugin marke
                   /shipmill:<name>, is a person's in their home folder: an action, never an
                   agent's
 
-A gh read (the watch never writes GitHub) that fails on a server or network error (HTTP 5xx,
-a timeout, a reset or refused connection, an unexpected EOF) is run once more after 5
-seconds; when that fails too, the watch exits 2 with an error line ending "transient GitHub
-API error: rerun". An auth, not-found, or any other failure stops it at once, save a
-deployments read GitHub refuses the App, the DEPLOYMENTS_FORBIDDEN row (#973).
+Every gh call goes through gh_call.py, beside this script: a gh read (the watch never writes
+GitHub) that fails on a server or network error (HTTP 5xx, a timeout, a reset or refused
+connection, an unexpected EOF) is run once more after 5 seconds; when that fails too, the
+watch exits 2 with an error line ending "transient GitHub API error: rerun". An auth,
+not-found, rate-limit, or any other failure stops it at once, save a deployments read GitHub
+refuses the App, the DEPLOYMENTS_FORBIDDEN row (#973).
 
 --incident-label names the label the repo's incidents carry, in place of the config's
 [operate] incident_label (fleet.py passes a fleet file's incident_label this way).
@@ -731,7 +732,6 @@ import shutil
 import stat
 import subprocess
 import sys
-import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
@@ -1059,17 +1059,6 @@ AVAILABLE = re.compile(r"^<!-- shipmill:available: (\S+) (\S+) -->\s*$")
 COMMENT_ID = re.compile(r"#issuecomment-(\d+)$")  # an issue comment's URL names its id
 GHOST = "ghost"  # the login GitHub shows for every deleted account
 ENV_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # shipmill's environments._NAME
-# a gh read that fails on one of these on its stderr is run once more (S-011-11): a server
-# error, a timeout, a reset or refused connection, or a cut-off response. shipmill's
-# status.GH_TRANSIENT is the same pattern (tests/test_ship_watch.py keeps the two equal)
-GH_TRANSIENT = re.compile(
-    r"\bHTTP 5\d\d\b|\btime(?:d )?out\b|deadline exceeded|connection (?:reset|refused)|unexpected EOF",
-    re.IGNORECASE,
-)
-GH_CLIENT_ERROR = re.compile(r"\bHTTP 4\d\d\b")  # auth, not found, a bad query: never retried
-GH_FIELDS = ("-f", "-F", "--field", "--raw-field", "--input")  # make gh api POST unless -X says otherwise
-GH_PAUSE = 5.0  # seconds before the one rerun
-GH_RERUN = "transient GitHub API error: rerun"  # ends the error line when the rerun failed too
 # uv's resolution error for a pinned shipmill its index doesn't list: PyPI doesn't serve the
 # release yet, or uv's cached index (kept up to 10 minutes) predates the upload (#597). Read
 # with the stderr's whitespace collapsed, since uv wraps it; any other failure never matches
@@ -1280,80 +1269,47 @@ class Tag:
     created: dt.datetime
 
 
+GH_CALL = Path(__file__).resolve().parent / "gh_call.py"  # the one way every script runs gh (#2117)
+
+
+def gh_call_module() -> ModuleType:
+    """gh_call.py, loaded once: S-011-11's rerun of a transient gh read, for every script"""
+    loaded = sys.modules.get("shipmill_gh_call")
+    if loaded is not None:
+        return loaded
+    spec = importlib.util.spec_from_file_location("shipmill_gh_call", GH_CALL)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"error: can't load {GH_CALL}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+gh_call = gh_call_module()
+gh_read = gh_call.gh_read
+GH_FIELDS = gh_call.GH_FIELDS
+
+
 def spawn(
     cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
+    """A child script run once; the script runs its own gh calls through gh_call"""
     return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, check=False)
 
 
 def run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
-    return checked(cmd, retried(cmd, lambda c: spawn(c, cwd, env)))
+    return checked(cmd, gh_call.run(cmd, cwd, env))
 
 
 def capture(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    return retried(cmd, spawn)
-
-
-def gh_read(cmd: Sequence[str]) -> bool:
-    """A gh command that only reads GitHub: a list or view, a GET through gh api (its
-    default unless a field is passed), or a GraphQL query, never a mutation (spec 046). Only a
-    read is ever run twice"""
-    if len(cmd) < 3 or cmd[0] != "gh":
-        return False
-    if list(cmd[1:3]) == ["api", "graphql"]:
-        queries = [word.partition("=")[2] for word in cmd if word.startswith("query=")]
-        return bool(queries) and not any(q.lstrip().startswith("mutation") for q in queries)
-    if cmd[1] != "api":
-        return cmd[2] in {"list", "view"}
-    words = list(cmd)
-    method = None  # the last -X wins, as gh reads it: "-X POST", "-XPOST", "--method=POST"
-    fields = False  # "-f x", "-fx", "--field=x", "--input=x"
-    for at, word in enumerate(words):
-        if word in ("-X", "--method"):
-            method = words[at + 1] if at + 1 < len(words) else ""
-        elif word.startswith("--method="):
-            method = word.partition("=")[2]
-        elif word.startswith("-X"):
-            method = word[2:]
-        elif word.split("=")[0] in GH_FIELDS or word[:2] in ("-f", "-F"):
-            fields = True
-    return method.upper() == "GET" if method is not None else not fields
-
-
-def transient(cmd: Sequence[str], proc: subprocess.CompletedProcess[str]) -> bool:
-    """A gh read that failed on a server or network error, never on auth, a missing
-    resource, or a bad query (S-011-11)"""
-    if proc.returncode == 0 or not gh_read(cmd) or GH_CLIENT_ERROR.search(proc.stderr):
-        return False
-    return GH_TRANSIENT.search(proc.stderr) is not None
-
-
-def retried(
-    cmd: list[str],
-    execute: Callable[[list[str]], subprocess.CompletedProcess[str]],
-    pause: Callable[[float], None] = time.sleep,
-) -> subprocess.CompletedProcess[str]:
-    """The command's result, a gh read that failed on a transient error run once more after
-    GH_PAUSE seconds (S-011-11)"""
-    proc = execute(cmd)
-    if transient(cmd, proc):
-        pause(GH_PAUSE)
-        proc = execute(cmd)
-    return proc
-
-
-def failure(cmd: Sequence[str], proc: subprocess.CompletedProcess[str]) -> str:
-    """A failed command's error for the watch's error line; a transient one, already rerun,
-    on one line that ends GH_RERUN"""
-    if transient(cmd, proc):
-        return f"{' '.join(proc.stderr.split())}; {GH_RERUN}"
-    return proc.stderr.strip()
+    return gh_call.run(cmd)
 
 
 def checked(cmd: list[str], proc: subprocess.CompletedProcess[str]) -> str:
     """The command's output; a failed command stops the watch (exit 2)"""
     if proc.returncode != 0:
-        sys.stderr.write(f"error: {shown_command(cmd)}: {failure(cmd, proc)}\n")
+        sys.stderr.write(f"error: {shown_command(cmd)}: {proc.stderr.strip()}\n")
         raise SystemExit(2)
     return proc.stdout
 

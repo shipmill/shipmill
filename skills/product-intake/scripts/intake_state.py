@@ -655,9 +655,31 @@ def graphql_command(query: str, variables: Variables) -> list[str]:
     return cmd
 
 
+# github-ship-watch's gh_call.py: the one way shipmill's scripts run gh, a read that failed on
+# a transient error run once more (S-011-11, #2117)
+GH_CALL = Path(__file__).resolve().parents[2] / "github-ship-watch" / "scripts" / "gh_call.py"
+
+
+def gh_call_module() -> ModuleType:
+    """gh_call.py, loaded once"""
+    loaded = sys.modules.get("shipmill_gh_call")
+    if loaded is not None:
+        return loaded
+    spec = importlib.util.spec_from_file_location("shipmill_gh_call", GH_CALL)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"error: can't load {GH_CALL}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+gh_call = gh_call_module()
+
+
 def run_gh(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     """gh's run, its output captured; what it says is read by graphql_answer, in the main thread"""
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return gh_call.run(cmd)
 
 
 def graphql_answer(proc: subprocess.CompletedProcess[str]) -> dict[str, Any]:

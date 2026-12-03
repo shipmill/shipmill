@@ -268,7 +268,7 @@ test for every criterion.
 - S-011-8: `test_s011_8_every_fix_names_its_target_and_quotes_no_title` and `test_s011_8_a_proposals_fix_never_copies_a_shell_word_from_its_body`, passing
 - S-011-9: `test_s011_9_the_table_prints_a_fix_line_unless_the_detail_ends_with_it`, passing; `Row.text()` skips the line when the detail ends with the fix
 - S-011-10: `test_s011_10_fleet_reads_the_lines_watch_state_prints_with_their_fix` and `test_s011_10_a_fix_changes_neither_the_fingerprint_nor_the_prompt`, passing; `gate.fingerprint` hashes state, subject, and detail only
-- S-011-11: the seven `test_s011_11_*` tests in `tests/test_ship_watch.py` and the three in `tests/test_status_fix.py`, passing
+- S-011-11: the `test_s011_11_*` tests in `tests/test_gh_call.py` (moved there from `tests/test_ship_watch.py` by #2117, which runs every script's gh through `gh_call.py`) and `tests/test_ship_watch.py`, and the three in `tests/test_status_fix.py`, passing
 - S-011-12: the six `test_s011_12_*` tests in `tests/test_status_fix.py`, passing; `status.Reason` requires a non-empty `fix`
 - S-011-13: `test_s011_13_the_landing_line_carries_the_fix_only_when_no_gate_lands`, passing
 - S-011-14: `test_s011_14_each_gate_problem_has_its_fix` and `test_s011_14_a_job_without_a_log_points_at_launchd`, passing

@@ -694,7 +694,7 @@ def test_s066_6_comments_are_paged_only_until_the_first_agent_comment(mx: Module
 
 def test_s066_6_metrics_reads_nothing_but_github_through_gh(mx: ModuleType) -> None:
     source = SCRIPT.read_text()
-    assert source.count("subprocess.run(") == 1
+    assert source.count("subprocess.run(") == 0 and source.count("gh_call.run(") == 1  # gh_call.py runs it (#2117)
     assert 'cmd = ["gh", "api", "graphql"' in source
     for other in ("open(", "os.environ", "getenv", "urllib", "http.client", "socket", "pathlib", "read_text"):
         assert other not in source, other
@@ -1253,7 +1253,7 @@ def test_s109_7_the_records_are_read_only_for_prs_merged_in_the_window(mx: Modul
 # proves: S-109-7
 def test_metrics_reads_github_only_through_gh_and_its_run_reads_the_deciders(mx: ModuleType) -> None:
     source = SCRIPT.read_text()
-    assert source.count("subprocess.run(") == 1
+    assert source.count("subprocess.run(") == 0 and source.count("gh_call.run(") == 1  # gh_call.py runs it (#2117)
     assert 'cmd = ["gh", "api", "graphql"' in source
     assert source.count("decided=True)") == 1  # main's fetch
 

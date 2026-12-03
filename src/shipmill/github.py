@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import quote
 
+from shipmill import gh_call
 from shipmill.agent_marker import BODY_LIMIT as AGENT_BODY_LIMIT
 from shipmill.agent_marker import ROOM as MARKER_ROOM
 from shipmill.agent_marker import marked
@@ -847,9 +848,7 @@ class GhCli:
 
     def _run(self, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
         # gh reads and writes UTF-8, whatever the locale says
-        return subprocess.run(
-            [self.gh, *args], capture_output=True, text=True, encoding="utf-8", cwd=self.root, input=stdin, env=self.env
-        )
+        return gh_call.run([self.gh, *args], self.root, self.env, stdin)  # a transient read run once more (#2117)
 
     def _changelog_at(self, ref: str) -> str:
         """The changelog's URL at the ref; the repository's URL is asked of gh once"""
