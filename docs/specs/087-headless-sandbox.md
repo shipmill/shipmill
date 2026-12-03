@@ -371,7 +371,11 @@ where it can't start, with the same text and fix as the tick. No row without hea
 1. **One gate first.** `shipmill gate --sandbox` turns the sandbox on for that gate's headless
    sessions, and `shipmill launchd --sandbox` writes the flag into the job. Without it a headless
    launch is today's, and doctor WARNs. Opting in is a host step, so no pull request can turn the
-   sandbox off, and the maintainer chooses the first gate
+   sandbox off, and the maintainer chooses the first gate. Until #2079 and #2080 close, the flag
+   is experimental, since a session under it can't reach GitHub: the help of both `--sandbox`
+   flags, one stderr line from each command when the flag is passed, and doctor's PASS `sandbox`
+   row say `--sandbox is experimental: a session under it can't reach GitHub yet (#2079, #2080)`
+   (#2082), and the words come off with the pull request that closes the last of the two
 2. **Every gate.** A later release, once the first gate has run sandboxed for a week with each
    refusal the tick named either declared or fixed, makes the sandbox the default for every
    headless gate. `--sandbox` is then accepted and ignored with one line saying it is the default,
