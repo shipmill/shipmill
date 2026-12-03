@@ -1,6 +1,6 @@
 # S-099: Find a spec's contradictions before it is approved
 
-status: approved
+status: built
 serves: G-1, G-2
 
 ## Problem
@@ -161,5 +161,16 @@ contradiction left unsaid.
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+- S-099-1: ran `specs.py contradictions` on this spec (`no contradictions found`, exit 0), on a probe spec naming missing names (one `<spec>:<line>: <kind>: <name>: <other>` line each, exit 1), on a missing file (`no spec file`, exit 2) and with `--base origin/no-such-ref` (`unknown commit`, exit 2), holds
+- S-099-2: the probe's `src/shipmill/nope.py` read `missing path: ... not in origin/main` at its line, while its bare `cli.py`, `docs/<slug>.md`, `src/*.py`, `a#b.md`, and an `https://` span gave none, holds
+- S-099-3: the probe's `shipmill frobnicate` and `uvx shipmill==0.219.4 frobnicate` each read `missing command: shipmill frobnicate: no "frobnicate" in src/shipmill/ at origin/main`, and its `gh pr list` gave none, holds
+- S-099-4: the probe's `uv run --no-project python skills/github-issue-triage/scripts/specs.py check --nope` read `missing flag: --nope` naming specs.py, and `shipmill status --zzz` in a criterion read `missing flag: --zzz`, holds
+- S-099-5: the probe's `D-9999` read `missing decision: D-9999: not in docs/decisions.md`, `D-12` read `superseded decision: D-12: docs/decisions.md:103: Superseded by: D-24`, and a line also saying "supersedes D-12" gave none, holds
+- S-099-6: the probe's `Adds:` line gave no missing finding for `docs/new-thing.md`, and read `already exists` for `src/shipmill/cli.py` and `shipmill release` while the probe was not on origin/main; this spec, on origin/main, gives none for its own `Adds:` line, holds
+- S-099-7: `specs.py contradictions --json` on the probe printed one object with `spec`, `base`, and `findings`, each with `line`, `kind`, `name`, and `other`, and exited 1 as the text did, holds
+- S-099-8: the probe's own path, present in the working tree, read `missing path: ... not in origin/main`; the log is read from `--decisions` or the working tree (`decision_log`), as `test_specs_contradictions.py` proves for a `D-n` added there only, holds
+- S-099-9: read `src/shipmill/spec_open.py`: the contradictions check runs after the other checks and raises before `publish`, `open_pull`, and the verdict comment, as `test_spec_open_contradictions.py` proves with no push, PR, or comment recorded, holds
+- S-099-10: `specs.py split 900 --dir tmp/probe` on an approved probe with findings exited 1, printed each finding and no build issue; a clean approved probe split into one build issue as before, holds
+- S-099-11: `specs.py check` passes on main while `specs.py contradictions docs/specs/005-headless-mode.md` reports findings, and `ci.yml` runs only `check` and `coverage`, holds
+- S-099-12: read `skills/github-issue-triage/references/spec-reader-brief.md`: a fresh agent never the writer, the reads `specs.py contradictions`, `decisions.py find`, `specs.py find`, the four kinds, and the `C-n` line with both sides' `path:line` quoted, or `none`, holds
+- S-099-13: read `skills/github-issue-triage/references/spec-gate.md`: under step 3, before step 4, "Read it for contradictions" runs `specs.py contradictions` and the reader brief, and puts a contradiction only the maintainer can settle under "Decisions for you" with both lines quoted, holds
