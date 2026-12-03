@@ -104,8 +104,11 @@ For each open issue:
                    no native relation records (spec 041, #1645): it still
                    holds on it, and its note is "unlinked <owner/repo#M>" for each, then
                    the holds. Read right after MALFORMED_DEPENDS, before CYCLE: run
-                   `shipmill link #N --blocked-by <owner/repo#M>`
-  CYCLE            once triaged (or a person's item), it is on a cycle of the repo's open
+                   `shipmill link #N --blocked-by <owner/repo#M>`. Never on a goal's plan
+                   (labelled goal-plan, its newest trusted triage verdict **plan**, #2100):
+                   its holds are its items, already its sub-issues, and a sentence of its
+                   comments about one of them is that item's hold
+  CYCLE           once triaged (or a person's item), it is on a cycle of the repo's open
                    issues (spec 041): each holds the next through its Depends on lines (a
                    malformed one's included), blockedBy, or sub-issues, as read here, so
                    none can start. Only issues whose holds are read count, and with
@@ -3053,7 +3056,10 @@ def classify_open(
         # Which of its references are holds is unclear, so nothing starts on it: a session
         # rewrites the line (spec 041). CYCLE is read right after this, before SPEC_REFUSED
         return "MALFORMED_DEPENDS", " | ".join([*malformed, shown] if shown else malformed)
-    unlinked = unlinked_holds(issue, repo, bot_login, body, native, states, issues, home) if held else []
+    # #2100: a goal plan's holds are its items, its sub-issues already: a sentence about an item
+    # asks for no link, which would edit the plan's accepted body (spec 028)
+    linkable = held and not goal_plan(issue, marker, bot_login)
+    unlinked = unlinked_holds(issue, repo, bot_login, body, native, states, issues, home) if linkable else []
     if unlinked:
         # A hold is recorded only as a link (#1645): an agent wrote one as prose, so a session
         # runs `shipmill link` for it. It still holds meanwhile, so nothing starts early

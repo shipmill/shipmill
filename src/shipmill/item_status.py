@@ -450,6 +450,7 @@ GOAL_PART = re.compile(
 PROPOSAL_PART = re.compile(r"#(?P<number>[1-9]\d*) GOAL_PROPOSED holder=(?P<holder>[a-z]+)")
 PLAN_PART = re.compile(
     r"#(?P<number>[1-9]\d*) (?:(?P<state>PLAN_OPEN|PLAN_OVERDUE) answer_by=(?P<date>\d{4}-\d{2}-\d{2})"
+    r"(?P<edited> edited)?"  # #2100: its body edited after its accept, which reads unread
     r"|PLAN_REPLACED replaced_by=#(?P<by>[1-9]\d*)|PLAN_ANSWERED answer=(?P<answer>edit))"
 )
 HEAD_PART = re.compile(
@@ -677,7 +678,8 @@ def goal_condition(facts: Facts, goal: GoalState) -> Condition:
 
 def plan_condition(plan: re.Match[str]) -> Condition:
     """S-106-25: an open plan's answer date, overdue past it, the plan that replaced it, or its
-    send-back (#1925): an edit newer than its revision, product intake's to revise"""
+    send-back (#1925): an edit newer than its revision, product intake's to revise; a plan whose
+    body was edited after its accept says so (#2100)"""
     if plan["answer"] is not None:
         return Condition(
             "triaged as plan and sent back with an edit: waits on product intake to revise it",
@@ -690,11 +692,25 @@ def plan_condition(plan: re.Match[str]) -> Condition:
             Who.AGENT,
             f"a product intake pass closes it as not planned for #{plan['by']}",
         )
+    overdue = "while it is overdue no held project of the product starts"
+    if plan["edited"] is not None:  # #2100: an edit after the accept made the accept unread
+        if plan["state"] == "PLAN_OVERDUE":
+            return Condition(
+                f"triaged as plan, edited after accept: answer due {plan['date']}, overdue",
+                Who.MAINTAINER,
+                f"accept the plan again, or change, decline, or hold it; {overdue}",
+            )
+        return Condition(
+            "triaged as plan, edited after accept: waits on the maintainer's answer to the plan again,"
+            f" answer by {plan['date']}",
+            Who.MAINTAINER,
+            "accept the plan again, or change it",
+        )
     if plan["state"] == "PLAN_OVERDUE":
         return Condition(
             f"triaged as plan: answer due {plan['date']}, overdue",
             Who.MAINTAINER,
-            "accept, change, decline, or hold the plan; while it is overdue no held project of the product starts",
+            f"accept, change, decline, or hold the plan; {overdue}",
         )
     return Condition(
         f"triaged as plan: waits on the maintainer's answer to the plan, answer by {plan['date']}",
@@ -1215,7 +1231,7 @@ CHECK_DUE = re.compile(r"project #(?P<head>[1-9]\d*): check #(?P<check>[1-9]\d*)
 
 def issue_conditions(facts: Facts, issue: Issue) -> list[Condition]:
     """S-088-6, S-088-8: the issue's triage_state.py state and its note; S-106-25: a project
-    head's state first, and a goal proposal's"""
+    head's state first, a goal proposal's, and an open plan's answer date (#2100)"""
     product = projects(facts)
     head = product.heads.get(issue.number)
     found = None if head is None else head_condition(facts, head, product)
@@ -1226,6 +1242,12 @@ def issue_conditions(facts: Facts, issue: Issue) -> list[Condition]:
     proposal = goal_states(facts)[1].get(issue.number)
     if proposal is not None:
         return [goal_condition(facts, proposal)]
+    dated = plan_states(facts).get(issue.number) if issue.state not in ("TRIAGED", "NEEDS_DECISION") else None
+    if dated is not None and dated["state"] is not None:
+        # #2100: a plan open for an answer that triage reads otherwise (BLOCKED on its children,
+        # say) names its own intake state first, beside triage's; TRIAGED reads it as its verdict,
+        # and NEEDS_DECISION's question is the answer it waits on
+        return [plan_condition(dated), *state_conditions(facts, issue)]
     return state_conditions(facts, issue)
 
 

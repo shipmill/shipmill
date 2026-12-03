@@ -787,6 +787,9 @@ HELD_UNTIL = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}|release|(?:[\w.-]+/[\w.-]+)
 # Spec 096: intake_state.py's PLAN_OPEN note once the session asked about an unclear accept; the
 # plan's question is NEEDS_DECISION's then, never the PLAN_OPEN row's
 UNCLEAR_ACCEPT_ASKED = "unclear accept asked"
+# #2100: intake_state.py's PLAN_OPEN or PLAN_OVERDUE note of an accepted plan whose body was edited
+# after the accept, its answer date after it; the PLAN_STATE part marks it ` edited`
+EDITED_AFTER_ACCEPT = "edited after accept"
 GOAL_ID = re.compile(r"G-[1-9]\d*")
 # Spec 106: intake_state.py's --goals rows ("goal-state"), its --projects rows ("project"), and
 # its opportunity states that name a goal; each that starts a session is a PLANS action
@@ -4704,9 +4707,11 @@ def item_states(text: str, repo: str, bot_login: str | None = None, trusted_only
       GOAL_STATE     `G-<n> <STATE> holder=<h>[ by=<horizon>][ on=#P]` per goal of kind goal, on
                      the plan or project its note names; `#N GOAL_PROPOSED holder=maintainer` per
                      goal proposal
-      PLAN_STATE     `#N PLAN_OPEN answer_by=<date>`, `#N PLAN_OVERDUE answer_by=<date>`,
-                     `#N PLAN_REPLACED replaced_by=#M`, and `#N PLAN_ANSWERED answer=edit` (a plan
-                     sent back with an edit, #1925), per plan trusted as PLAN_OPEN's
+      PLAN_STATE     `#N PLAN_OPEN answer_by=<date>`, `#N PLAN_OVERDUE answer_by=<date>`, each
+                     ending ` edited` for a plan whose body was edited after its accept (intake's
+                     note "edited after accept", #2100), `#N PLAN_REPLACED replaced_by=#M`, and
+                     `#N PLAN_ANSWERED answer=edit` (a plan sent back with an edit, #1925), per
+                     plan trusted as PLAN_OPEN's
       PROJECT_STATE  `#N <STATE> holder=<h>[ check=#C][ held=label|check][ checked]` per head
                      (` checked` marks a closing head whose check issue is closed), then
                      `active K of N` under [agents] projects and `overdue <owner/repo>#P` per
@@ -4758,7 +4763,8 @@ def item_states(text: str, repo: str, bot_login: str | None = None, trusted_only
         if dated:  # an overdue plan always carries its date (S-106-8)
             if not isinstance(answer_by, str) or re.fullmatch(r"\d{4}-\d{2}-\d{2}", answer_by) is None:
                 raise Refused(f"error: intake_state.py printed a malformed plan row: {line[:200]!r}")
-            plans.append(f"#{row['number']} {row['state']} answer_by={answer_by}")
+            edited = " edited" if note.startswith(EDITED_AFTER_ACCEPT) else ""  # #2100: its accept unread
+            plans.append(f"#{row['number']} {row['state']} answer_by={answer_by}{edited}")
             overdue += [f"{repo}#{row['number']}"] if row["state"] == PLAN_OVERDUE else []
         elif row["state"] == "PLAN_REPLACED":
             plans.append(f"#{row['number']} PLAN_REPLACED replaced_by=#{replaced_by(line, row)}")
