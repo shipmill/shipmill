@@ -511,7 +511,7 @@ SHIPMILL_MARKER = "<!-- shipmill:"  # a session's own marked comment, never an a
 REVISED = re.compile(r"^<!-- shipmill:plan-revised rev=([1-9][0-9]*) -->$")
 # spec 106: a trusted reply whose first line sets the plan's answer date; it answers nothing
 ANSWER_BY = re.compile(r"^answer by ([0-9]{4}-[0-9]{2}-[0-9]{2})\.?$", re.IGNORECASE)
-ANSWER_DAYS = 7  # a plan's answer is due this many days after its newest revision (or re-check)
+ANSWER_DAYS = 7  # a plan's answer is due this many days after its newest revision (re-check, or edit after accept)
 # spec 096: a first line starting with the word `accept` (not `accepted` or `acceptable`) is
 # an accept, `accept`, `accept W-1, W-3`, or `accept except W-2`, or an unclear one
 ACCEPT_WORD = re.compile(r"^accept(?!\w)", re.IGNORECASE)
@@ -2080,12 +2080,16 @@ def dated(
 ) -> PlanRow:
     """S-106-7, S-106-8: a PLAN_OPEN row with its answer date, its note ending `answer by
     <date>`, and PLAN_OVERDUE in its place once that date has ended in UTC. A re-checked plan's
-    seven days count from its re-check; a held plan (PLAN_HELD, PLAN_HOLD_MET) has none"""
+    seven days count from its re-check, and one edited after its accept from that edit when it
+    is newer than its revision (#2100), so a plan is never overdue the moment it re-opens; a
+    held plan (PLAN_HELD, PLAN_HOLD_MET) has none"""
     if row.state != "PLAN_OPEN":
         return row
     since = revision_at(issue, bot_login)
     if row.hold is not None and row.hold[1] is not None:  # spec 098: re-checked after its hold was met
         since = recheck_at(issue, bot_login, timestamp(row.hold[1])) or since
+    if row.note == EDITED_AFTER_ACCEPT:
+        since = max(since, timestamp(issue["lastEditedAt"]))
     day = answer_date(issue, since, bot_login, marker, maintainers)
     note = "; ".join(part for part in (row.note, f"answer by {day.isoformat()}") if part)
     state = "PLAN_OVERDUE" if now.astimezone(UTC).date() > day else "PLAN_OPEN"
@@ -2153,6 +2157,9 @@ def read_accept(first: str, ids: tuple[str, ...]) -> Accept | str:
     if not kept:
         return "drops every item"
     return Accept(kept, tuple(i for i in ids if i not in kept))
+
+
+EDITED_AFTER_ACCEPT = "edited after accept"  # an accepted plan's note once its body was edited after
 
 
 def edited_after(issue: dict[str, Any], answer: Answer) -> bool:
@@ -2237,7 +2244,7 @@ def plan_state(
     if answer.kind != "accept":
         return PlanRow(goal, "PLAN_ANSWERED", title, answer.kind, number, "plan")
     if edited_after(issue, answer):
-        return PlanRow(goal, "PLAN_OPEN", title, "edited after accept", number, "plan")
+        return PlanRow(goal, "PLAN_OPEN", title, EDITED_AFTER_ACCEPT, number, "plan")
     reading = read_accept(PLANS.first_line(answer.body), tuple(i.id for i in plan.items))
     if isinstance(reading, str):
         if unclear_asked(issue, bot_login, answer):
