@@ -771,7 +771,6 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/worktrees.py, src/shipmill/gate.py, skills/*/SKILL.md, skills/github-pr-triage/references/reviewer-brief.md, skills/github-issue-triage/references/implementer-brief.md, worktrees, docs/specs/002-*
 - Enforced by: the worktrees tests (with the implementing PR)
 - Supersedes: D-24
-- Superseded by: D-127
 
 ## D-92: The worktree prune matches patch ids with whitespace kept, and on a Git without that matches none
 
@@ -1063,11 +1062,10 @@ entry that supersedes it, never by editing an old one.
 ## D-127: The prune removes a finished pull request's worktree directory and keeps its branch when its commits can't be matched
 
 - Decided: 2026-12-03, in shipmill/shipmill#1926
-- Rule: worktrees --prune removes the directory of a worktree whose pull request (found as D-91 finds it) merged or closed unmerged, when it has no uncommitted or untracked changes and no live session, even when its commits aren't proven landed, and keeps its local branch, naming the commits not proven landed; a worktree with uncommitted changes, an open pull request, or a live session stays kept, and one whose commits are all proven landed goes with its branch as D-91 says
+- Rule: worktrees --prune removes the directory of a worktree whose pull request (found as D-91 finds it) merged or closed unmerged, when it has no uncommitted or untracked changes and no live session, even when its commits aren't proven landed, and keeps its local branch, naming the commits not proven landed; a worktree with uncommitted changes, an open pull request, or a live session stays kept, and one whose commits are all proven landed goes with its branch as D-91 says. This refines D-91: what it proves landed is unchanged, and its keep rule now keeps the branch, not the directory, of a clean worktree whose pull request is finished
 - Why: A branch rewritten after a subagent committed (a rebase with a resolved conflict, a squash in another worktree) never matches the merged pull request by SHA or patch id, so D-91 kept its worktree for good: 13 such worktrees, about 8 GB, in one gated repo. The disk is the checkout, not the commits: the kept branch loses nothing committed, and git worktree add brings it back
 - Applies to: src/shipmill/worktrees.py, src/shipmill/gate.py, worktrees, docs/specs/002-*
 - Enforced by: the worktrees tests (with the implementing PR)
-- Supersedes: D-91
 
 ## D-128: The leak check lets a URL password that is a well-known placeholder word pass
 
