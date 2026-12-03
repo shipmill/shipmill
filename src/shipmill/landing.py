@@ -3,13 +3,12 @@ release/<series> with a hotfix lane, refuse the pushes land makes, read with the
 
 import json
 import re
-import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import cli_command
+from shipmill import cli_command, gh_call
 from shipmill.errors import ReleaseError
 
 ROW = "landing"
@@ -75,9 +74,7 @@ class GhRules:
         self.gh = gh
 
     def _api(self, path: str) -> Any:
-        proc = subprocess.run(
-            [self.gh, "api", path], capture_output=True, text=True, encoding="utf-8", cwd=self.root, check=False
-        )
+        proc = gh_call.run([self.gh, "api", path], self.root)
         if proc.returncode != 0:
             message = proc.stderr.strip()[:300]
             status = _HTTP.search(proc.stderr)

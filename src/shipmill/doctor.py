@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import cli_command, deploy_runner, deprecations, fragments, ticks
+from shipmill import cli_command, deploy_runner, deprecations, fragments, gh_call, ticks
 from shipmill import merge_checks as gating
 from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.agent_as_person import Flagged
@@ -1546,15 +1546,7 @@ def repo_visibility(root: Path, repo: str | None) -> Visibility | None:
     if repo is None or shutil.which("gh") is None:
         return None
     try:
-        done = subprocess.run(
-            ["gh", "api", f"repos/{repo}", "--jq", ".visibility"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=30,
-            check=False,
-        )
+        done = gh_call.run(["gh", "api", f"repos/{repo}", "--jq", ".visibility"], root, timeout=30)
     except subprocess.TimeoutExpired:
         return None
     if done.returncode != 0:

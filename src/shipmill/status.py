@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from shipmill import gh_call
 from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.agent_as_person import Flagged
 from shipmill.agents import MAINTAINER, AgentsConfig, Filler, Mode, app_id_of
@@ -74,15 +75,6 @@ UV_CAUSE = re.compile(r"^\s+Caused by: (.*)$")  # the chain uv prints under its 
 UV_OFFLINE = re.compile(r"^(?:dns error\b|client error \(Connect\)$)")
 PYPI_WAIT = re.compile(r"^PYPI_WAIT: plugin (\d+\.\d+\.\d+\S*) waits for PyPI\b")  # gate.Action.PYPI_WAIT's line
 NEVER_EXITED = "(never exited)"  # launchctl's last exit code before a job's first run
-# a gh read failing on one of these is run once more (S-011-11): watch_state.py's
-# GH_TRANSIENT and GH_CLIENT_ERROR (tests/test_ship_watch.py keeps them equal)
-GH_TRANSIENT = re.compile(
-    r"\bHTTP 5\d\d\b|\btime(?:d )?out\b|deadline exceeded|connection (?:reset|refused)|unexpected EOF",
-    re.IGNORECASE,
-)
-GH_CLIENT_ERROR = re.compile(r"\bHTTP 4\d\d\b")  # auth, not found, a bad query: never retried
-GH_PAUSE = 5.0  # seconds before the one rerun
-GH_RERUN = "transient GitHub API error: rerun"
 
 # watch_state.py's rows by the verdict they bring (S-009-2, S-009-5)
 STUCK_ROWS = (
@@ -603,23 +595,10 @@ def read_issues(repo: str, run: StateRunner, bot_login: str | None, roles: Seque
     return parse_issues(proc.stdout)
 
 
-def _transient(proc: subprocess.CompletedProcess[str]) -> bool:
-    """A failed gh read's server or network error, never auth, not found, or a bad query"""
-    failed = proc.returncode != 0 and not GH_CLIENT_ERROR.search(proc.stderr)
-    return failed and GH_TRANSIENT.search(proc.stderr) is not None
-
-
 def gh_read(cmd: list[str], run: StateRunner, what: str, pause: Callable[[float], None] = time.sleep) -> str:
-    """A gh read's output, run once more after GH_PAUSE seconds when it fails on a transient
-    error; a second failure names it (S-011-11)"""
-    proc = run(cmd)
-    if _transient(proc):
-        pause(GH_PAUSE)
-        proc = run(cmd)
-        if _transient(proc):
-            error = " ".join(proc.stderr.split())[-500:]
-            raise ReleaseError(f"{what} failed (exit {proc.returncode}): {error}; {GH_RERUN}")
-    return _checked(proc, what)
+    """A gh read's output through gh_call: run once more after a pause when it fails on a
+    transient error, a second failure named with the rerun (S-011-11)"""
+    return _checked(gh_call.run(cmd, execute=run, pause=pause), what)
 
 
 def read_pulls(repo: str, run: StateRunner, pause: Callable[[float], None] = time.sleep) -> list[Pull]:

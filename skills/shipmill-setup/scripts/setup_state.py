@@ -219,7 +219,6 @@ import importlib.util
 import json
 import re
 import shutil
-import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -351,8 +350,30 @@ class Row:
         return f"{self.state:<17} {self.detail}"
 
 
+# github-ship-watch's gh_call.py: the one way shipmill's scripts run gh, a read that failed on
+# a transient error run once more (S-011-11, S-011-21, #2117)
+GH_CALL = Path(__file__).resolve().parents[2] / "github-ship-watch" / "scripts" / "gh_call.py"
+
+
+def gh_call_module() -> ModuleType:
+    """gh_call.py, loaded once"""
+    loaded = sys.modules.get("shipmill_gh_call")
+    if loaded is not None:
+        return loaded
+    spec = importlib.util.spec_from_file_location("shipmill_gh_call", GH_CALL)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"error: can't load {GH_CALL}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+gh_call = gh_call_module()
+
+
 def run(cmd: list[str], cwd: Path | None = None) -> str:
-    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
+    proc = gh_call.run(cmd, cwd)
     if proc.returncode != 0:
         sys.stderr.write(f"error: {' '.join(cmd[:3])}...: {proc.stderr.strip()}\n")
         raise SystemExit(2)
@@ -561,7 +582,7 @@ class GhFailed(Exception):
 
 def gh_try(cmd: list[str]) -> str | None:
     """A gh read: its output, or None when GitHub answers 404; any other failure raises GhFailed"""
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = gh_call.run(cmd)
     if proc.returncode == 0:
         return proc.stdout
     if NOT_FOUND.search(proc.stderr):

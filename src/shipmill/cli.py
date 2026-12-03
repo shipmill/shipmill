@@ -189,6 +189,7 @@ from shipmill import (
     evals,
     factory,
     fragments,
+    gh_call,
     history_chart,
     item_links,
     item_status,
@@ -4001,9 +4002,7 @@ type _CwdRunner = Callable[[list[str], Path | None], subprocess.CompletedProcess
 
 
 def _run_read(cmd: list[str], cwd: Path | None, env: Mapping[str, str] | None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        cmd, capture_output=True, text=True, check=False, cwd=cwd, env=None if env is None else dict(env)
-    )
+    return gh_call.run(cmd, cwd, env)
 
 
 def _reads_github(cmd: Sequence[str]) -> bool:

@@ -1885,9 +1885,7 @@ def upstream_reads(refs: set[Ref]) -> tuple[dict[Ref, str], dict[Ref, str], froz
     if not refs:
         return {}, {}, frozenset()
     ordered = sorted(refs)
-    proc = subprocess.run(
-        ["gh", "api", "graphql", "-f", f"query={states_query(ordered)}"], capture_output=True, text=True, check=False
-    )
+    proc = gh_call.run(["gh", "api", "graphql", "-f", f"query={states_query(ordered)}"])
     data = json.loads(proc.stdout or "{}").get("data") or {}
     states, closes = read_states(data, ordered)
     return states, closes, issue_refs(data, ordered)
@@ -2005,8 +2003,30 @@ def retro_module() -> ModuleType:
     return rt
 
 
+# github-ship-watch's gh_call.py: the one way shipmill's scripts run gh, a read that failed on
+# a transient error run once more (S-011-11, S-011-21, #2117)
+GH_CALL = Path(__file__).resolve().parents[2] / "github-ship-watch" / "scripts" / "gh_call.py"
+
+
+def gh_call_module() -> ModuleType:
+    """gh_call.py, loaded once"""
+    loaded = sys.modules.get("shipmill_gh_call")
+    if loaded is not None:
+        return loaded
+    spec = importlib.util.spec_from_file_location("shipmill_gh_call", GH_CALL)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"error: can't load {GH_CALL}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+gh_call = gh_call_module()
+
+
 def capture(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return gh_call.run(cmd)
 
 
 AHEAD_WORKERS = 8  # gh calls in flight at once: well under GitHub's limit on concurrent requests

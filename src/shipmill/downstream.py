@@ -12,7 +12,6 @@ starts the run (D-16, D-37)."""
 import datetime as dt
 import json
 import re
-import subprocess
 import urllib.parse
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -20,6 +19,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
+from shipmill import gh_call
 from shipmill.app import (
     Access,
     Answer,
@@ -383,7 +383,7 @@ _HTTP = re.compile(r"\bHTTP (\d{3})\b")  # gh api says "(HTTP 404)", gh secret l
 def _run_gh(gh: str, root: Path, args: tuple[str, ...], stdin: str | None) -> str:
     """gh's stdout; a failure is a GhFailed quoting its first arguments and stderr, which is
     only ever gh's or GitHub's message"""
-    proc = subprocess.run([gh, *args], capture_output=True, text=True, encoding="utf-8", cwd=root, input=stdin)
+    proc = gh_call.run([gh, *args], root, stdin=stdin)
     if proc.returncode != 0:
         status = _HTTP.search(proc.stderr)
         raise GhFailed(

@@ -334,7 +334,7 @@ def test_s082_7_a_sibling_read_failing_other_than_404_is_named_unread_and_setup_
     found = states(done)
     assert list(found)[-1] == "BRANCH_DELETE_ON"  # the run went on past the Identity row
     detail = found["IDENTITY_UNCHOSEN"]
-    assert f"romamo/api (unread: {BAD_GATEWAY})" in detail
+    assert f"romamo/api (unread: {BAD_GATEWAY}; transient GitHub API error: rerun)" in detail  # run twice (#2117)
     assert done.stderr == ""
 
 

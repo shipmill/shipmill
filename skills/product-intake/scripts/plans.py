@@ -55,14 +55,15 @@ issue, or a gh failure. Needs the gh CLI, authenticated. Python 3.10+, standard 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
-import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from types import ModuleType
 from typing import Any, NoReturn
 
 HEADINGS = ("Goal", "Work", "Order", "Milestone", "Notes")
@@ -538,12 +539,34 @@ query($owner: String!, $name: String!, $number: Int!, $search: String!) {
 )
 
 
+# github-ship-watch's gh_call.py: the one way shipmill's scripts run gh, a read that failed on
+# a transient error run once more (S-011-11, S-011-21, #2117)
+GH_CALL = Path(__file__).resolve().parents[2] / "github-ship-watch" / "scripts" / "gh_call.py"
+
+
+def gh_call_module() -> ModuleType:
+    """gh_call.py, loaded once"""
+    loaded = sys.modules.get("shipmill_gh_call")
+    if loaded is not None:
+        return loaded
+    spec = importlib.util.spec_from_file_location("shipmill_gh_call", GH_CALL)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"error: can't load {GH_CALL}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+gh_call = gh_call_module()
+
+
 def gh_graphql(query: str, variables: Variables) -> dict[str, Any]:
     """The default runner: one ``gh api graphql`` call"""
     cmd = ["gh", "api", "graphql", "-f", f"query={query}"]
     for key, value in variables.items():
         cmd += ["-F" if isinstance(value, int) else "-f", f"{key}={value}"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = gh_call.run(cmd)
     if proc.returncode != 0:
         raise PlanError(f"gh api graphql failed: {proc.stderr.strip()}")
     response: dict[str, Any] = json.loads(proc.stdout)

@@ -180,6 +180,7 @@ waiting it is unchanged.
   connection error on stderr is run once more; a second failure exits 2 with an error line
   ending `transient GitHub API error: rerun`; an auth or not-found failure is not retried.
   `status.py`'s `gh pr list` and `gh repo view` reads do the same
+  - Amended by #2117: the rerun lives in `gh_call.py`, which every script runs gh through (S-011-21)
 - S-011-12: every STUCK and WAITS ON YOU reason `status.py` gives has a non-empty fix, a
   test that builds each kind of reason fails when one has none, and the summary shows each
   fix on an indented `fix:` line after the line it clears, once per group sharing it
@@ -209,8 +210,20 @@ waiting it is unchanged.
   before
   - Amended by spec 046 (D-57): the line ends with how far the walk went, `; read tiers 1-8` (S-046-18)
   - Amended by D-69 (#921): no tier 8, so a walk that read every tier ends `; read tiers 1-7`
+- S-011-21: every `gh` call a shipmill skill script or the package runs goes through one
+  module, `skills/github-ship-watch/scripts/gh_call.py`, which the scripts load by path and
+  the package from its bundled skills, so a read in any script, a child script such as
+  `intake_state.py --plans` included, is run once more as S-011-11 says; `watch_state.py`
+  and `status.py` keep no retry of their own. `precheck.py`'s change check reads through its
+  own `gh api -i`, since a failed read there already counts as a change
+- S-011-22: a test per script family (github-ship-watch, github-issue-triage,
+  github-pr-triage, product-intake, shipmill-setup, and the package) runs it against a `gh`
+  that fails each read with a 502 the first time and shows every read it made run twice
 
 ## Out of scope
+
+- Waiting out a rate limit as GitHub's `Retry-After` or `X-RateLimit-Reset` says, and
+  reading a read's status and headers from `gh api --include`: shipmill/shipmill#2119
 
 - A stable lane with `milestone = true` and no milestone for its next version: a new
   finding, not a fix for a row that exists. Telling it needs the version the planner would
@@ -249,6 +262,7 @@ waiting it is unchanged.
 - shipmill/shipmill#259: S-011-12, S-011-13, S-011-14, S-011-15, S-011-16, S-011-17, S-011-18, S-011-19
 - shipmill/shipmill#260: S-011-10, S-011-20
 - shipmill/shipmill#261: S-011-11
+- shipmill/shipmill#2117: S-011-21, S-011-22
 
 ## Verification
 
@@ -268,7 +282,7 @@ test for every criterion.
 - S-011-8: `test_s011_8_every_fix_names_its_target_and_quotes_no_title` and `test_s011_8_a_proposals_fix_never_copies_a_shell_word_from_its_body`, passing
 - S-011-9: `test_s011_9_the_table_prints_a_fix_line_unless_the_detail_ends_with_it`, passing; `Row.text()` skips the line when the detail ends with the fix
 - S-011-10: `test_s011_10_fleet_reads_the_lines_watch_state_prints_with_their_fix` and `test_s011_10_a_fix_changes_neither_the_fingerprint_nor_the_prompt`, passing; `gate.fingerprint` hashes state, subject, and detail only
-- S-011-11: the seven `test_s011_11_*` tests in `tests/test_ship_watch.py` and the three in `tests/test_status_fix.py`, passing
+- S-011-11: the `test_s011_11_*` tests in `tests/test_gh_call.py` (moved there from `tests/test_ship_watch.py` by #2117) and `tests/test_ship_watch.py`, and the three in `tests/test_status_fix.py`, passing
 - S-011-12: the six `test_s011_12_*` tests in `tests/test_status_fix.py`, passing; `status.Reason` requires a non-empty `fix`
 - S-011-13: `test_s011_13_the_landing_line_carries_the_fix_only_when_no_gate_lands`, passing
 - S-011-14: `test_s011_14_each_gate_problem_has_its_fix` and `test_s011_14_a_job_without_a_log_points_at_launchd`, passing
@@ -278,3 +292,5 @@ test for every criterion.
 - S-011-18: `test_s011_18_in_progress_names_its_pull_requests_and_parked_says_why` and `test_s011_18_no_title_reaches_the_summary`, passing
 - S-011-19: `test_s011_19_each_draft_names_the_command_that_readies_it`, passing
 - S-011-20: `test_s011_20_quiet_names_the_pull_requests_no_gate_lands` and `test_s011_20_quiet_with_no_pull_request_waiting_reads_as_before`, passing
+- S-011-21: `test_s011_21_no_skill_script_runs_gh_but_through_gh_call` and `test_s011_21_watch_status_and_every_script_share_one_module` in `tests/test_gh_call.py`, passing; S-011-11's own tests moved there and run against `gh_call.py` (#2117)
+- S-011-22: `test_s011_22_each_script_family_runs_a_502_read_once_more` (five skill families) and `test_s011_22_the_package_runs_a_502_read_once_more`, passing (#2117)

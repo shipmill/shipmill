@@ -489,24 +489,6 @@ def test_842_the_postmortems_are_one_query_and_only_a_partial_blob_is_read_again
     assert "folder=main:docs/postmortems" in ran[0] and ran[1][-2:] == ["-f", "ref=main"]
 
 
-TRANSIENT_ERRORS = [
-    "gh: Server Error (HTTP 502)",
-    "HTTP 503: Service Unavailable (https://api.github.com/graphql)",
-    'Post "https://api.github.com/graphql": net/http: TLS handshake timeout',
-    "read tcp 10.0.0.2:51234->140.82.112.6:443: read: connection reset by peer",
-    'Get "https://api.github.com/repos/o/r": dial tcp: connect: connection refused',
-    'Get "https://api.github.com/repos/o/r": context deadline exceeded',
-    "error: unexpected EOF",
-]
-STEADY_ERRORS = [
-    "HTTP 401: Bad credentials (https://api.github.com/graphql)\nTry authenticating with:  gh auth login",
-    "gh: Not Found (HTTP 404)",
-    "GraphQL: Could not resolve to a Repository with the name 'o/r'. (repository)",
-    "To get started with GitHub CLI, please run:  gh auth login",
-]
-READ = ["gh", "run", "list", "-R", "o/r", "--json", "url"]
-
-
 class Answers:
     """Each call's (exit, stderr), in order, as an injected runner; what it ran and paused"""
 
@@ -524,71 +506,7 @@ class Answers:
         self.paused.append(seconds)
 
 
-@pytest.mark.parametrize("error", TRANSIENT_ERRORS)
-def test_s011_11_a_transient_gh_read_failure_is_run_once_more(ws: ModuleType, error: str) -> None:
-    answers = Answers((1, error), (0, ""))
-    assert ws.checked(READ, ws.retried(READ, answers, answers.pause)) == "[]"
-    assert answers.ran == [READ, READ]
-    assert answers.paused == [ws.GH_PAUSE]  # one short pause, injected: no real sleep
-
-
-@pytest.mark.parametrize("error", TRANSIENT_ERRORS)
-def test_s011_11_a_second_transient_failure_exits_2_and_says_rerun(
-    ws: ModuleType, capsys: pytest.CaptureFixture[str], error: str
-) -> None:
-    answers = Answers((1, error), (1, error))
-    with pytest.raises(SystemExit) as stopped:
-        ws.checked(READ, ws.retried(READ, answers, answers.pause))
-    assert stopped.value.code == 2
-    assert len(answers.ran) == 2
-    line = capsys.readouterr().err
-    assert line.count("\n") == 1 and line.endswith("transient GitHub API error: rerun\n")
-
-
-@pytest.mark.parametrize("error", STEADY_ERRORS)
-def test_s011_11_an_auth_or_not_found_failure_is_not_retried(
-    ws: ModuleType, capsys: pytest.CaptureFixture[str], error: str
-) -> None:
-    answers = Answers((1, error))
-    with pytest.raises(SystemExit):
-        ws.checked(READ, ws.retried(READ, answers, answers.pause))
-    assert (len(answers.ran), answers.paused) == (1, [])
-    assert "transient" not in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
-    "cmd",
-    [
-        ["gh", "issue", "comment", "4", "-R", "o/r", "--body", "x"],
-        ["gh", "api", "repos/o/r/issues/4/comments", "-f", "body=x"],
-        ["gh", "api", "-X", "POST", "repos/o/r/issues/4/labels"],
-        ["gh", "api", "-XPOST", "repos/o/r/issues/4/labels"],
-        ["gh", "api", "--method=PATCH", "repos/o/r/issues/4"],
-        ["gh", "api", "-X", "GET", "-X", "POST", "repos/o/r/issues/4/labels"],
-        ["gh", "api", "repos/o/r/issues/4/comments", "--field=body=x"],
-        ["gh", "api", "repos/o/r/issues/4/comments", "--raw-field=body=x"],
-        ["gh", "api", "repos/o/r/issues/4/comments", "-fbody=x"],
-        ["gh", "api", "repos/o/r/issues/4/comments", "--input=body.json"],
-        ["git", "fetch", "origin"],
-    ],
-    ids=[
-        "comment",
-        "api field",
-        "api POST",
-        "api -XPOST",
-        "api --method=",
-        "api last -X",
-        "api --field=",
-        "api --raw-field=",
-        "api -fx",
-        "api --input=",
-        "git",
-    ],
-)
-def test_s011_11_only_a_gh_read_is_ever_run_twice(ws: ModuleType, cmd: list[str]) -> None:
-    answers = Answers((1, "gh: Server Error (HTTP 502)"))
-    assert ws.retried(cmd, answers, answers.pause).returncode == 1
-    assert len(answers.ran) == 1
+# S-011-11's rule itself lives in gh_call.py, tested in tests/test_gh_call.py (#2117)
 
 
 def test_s011_11_every_gh_call_the_watch_makes_is_a_read(ws: ModuleType) -> None:
@@ -602,16 +520,11 @@ def test_s011_11_every_gh_call_the_watch_makes_is_a_read(ws: ModuleType) -> None
 def test_s011_11_a_transient_postmortem_listing_says_rerun(ws: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
     answers = Answers((1, "gh: Server Error (HTTP 502)"), (1, "gh: Server Error (HTTP 502)"))
     with pytest.raises(SystemExit):
-        ws.postmortem_texts("o/r", "main", lambda cmd: ws.checked(cmd, ws.retried(cmd, answers, answers.pause)))
+        ws.postmortem_texts(
+            "o/r", "main", lambda cmd: ws.checked(cmd, ws.gh_call.run(cmd, execute=answers, pause=answers.pause))
+        )
     assert len(answers.ran) == 2 and answers.ran[0][1:3] == ["api", "graphql"]
     assert capsys.readouterr().err.endswith("transient GitHub API error: rerun\n")
-
-
-def test_s011_11_status_reads_the_same_transient_errors(ws: ModuleType) -> None:
-    found = shipmill_status
-    assert (found.GH_TRANSIENT.pattern, found.GH_TRANSIENT.flags) == (ws.GH_TRANSIENT.pattern, ws.GH_TRANSIENT.flags)
-    assert found.GH_CLIENT_ERROR.pattern == ws.GH_CLIENT_ERROR.pattern
-    assert (found.GH_PAUSE, found.GH_RERUN) == (ws.GH_PAUSE, ws.GH_RERUN)
 
 
 def test_status_reads_a_person_items_logins_as_the_watch_does(ws: ModuleType) -> None:

@@ -36,8 +36,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol
 
+from shipmill import gh_call, land_window
 from shipmill import history as journal
-from shipmill import land_window
 from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
 from shipmill.agents import AgentsConfig, Mode, RolesConfig
 from shipmill.app import APP_KEY, BOT_IDS, HELPERS, AppCheck, Identity
@@ -1127,7 +1127,7 @@ def state_failed(proc: subprocess.CompletedProcess[str]) -> bool:
 def run_state(cmd: list[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """watch_state.py in the gate's own environment, or in env when given (the tick's read
     token, S-093-2), which every script it runs in turn inherits"""
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=None if env is None else dict(env))
+    return gh_call.run(cmd, env=env)  # its own gh reads, too, run once more on a transient error (#2117)
 
 
 StateRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]
