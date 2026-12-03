@@ -191,6 +191,7 @@ A shipmill release can bring a feature that needs an opt-in in `.github/shipmill
 
    ```markdown
    <!-- shipmill:needs-decision -->
+   <!-- shipmill:zone upgrade -->
    @<login> Decision needed: turn on <id> (<one line on what it changes>)?
 
    1. Turn it on (recommended): <what users get>
