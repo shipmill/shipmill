@@ -238,6 +238,7 @@ ISSUE_LINES = (
             "ASSIGN_DUE",  # spec 036: assign a person's item to its roles' users
             "OFF_MILESTONE",  # spec 022: a build issue outside its feature's milestone
             "PARKED_DUE",  # spec 092: triaged with nothing new for [agents] parked_days, decided again
+            "OPPORTUNITY_CLOSED",  # #2054: a request grouped into an opportunity that closed, to close
         ),
     ),
     ("to build", ("NEEDS_PR", "UNBLOCKED")),

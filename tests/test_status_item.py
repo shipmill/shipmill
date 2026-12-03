@@ -204,7 +204,14 @@ EVERY_STATE = sorted({s for _, states in ISSUE_LINES for s in states} | {"NEEDS_
 @pytest.mark.parametrize("configured", [True, False])
 def test_s088_4_every_open_item_names_a_condition_with_who_clears_it(state: str, configured: bool) -> None:
     found = facts(
-        issues=[Issue(4, state, assignees=("amy",) if state == "WITH_PERSON" else ())],
+        issues=[
+            Issue(
+                4,
+                state,
+                "opportunity #8 closed planned" if state == "OPPORTUNITY_CLOSED" else "",  # #2054: its note names it
+                assignees=("amy",) if state == "WITH_PERSON" else (),
+            )
+        ],
         pulls=[Pull(9, False, "CLEAN", "main")],
         gate=gate() if configured else gate(agents=None),
     )
