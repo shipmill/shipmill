@@ -13,6 +13,7 @@ from .test_status_item import NONE
 from .test_status_picture import REPO, facts
 from .test_status_plan_waits import BOT, INTAKE_STATE, intake_lines, load
 from .test_triage_off_milestone import SCRIPT as TRIAGE_STATE
+from .test_triage_state import proposed_goal, read_proposal
 from .test_watch_goal_states import opportunity
 from .test_watch_plans import WATCH_STATE
 
@@ -46,7 +47,7 @@ def open_items(ws: ModuleType, ist: ModuleType, ts: ModuleType) -> Facts:
     issues = [
         Issue(1445, "TRIAGED", verdict="opportunity", proposal=True, parent=f"{REPO}#2043"),
         Issue(1882, "TRIAGED", verdict="opportunity", proposal=True),
-        Issue(2043, "TRIAGED", note=ts.GOAL_PROPOSAL_NOTE),
+        Issue(2043, "TRIAGED", note=read_proposal(ts, proposed_goal(BOT, "NONE"))[1]),  # the App's (#2073)
         Issue(45, "TRIAGED", verdict="opportunity", proposal=True),
     ]
     return facts(*rows, issues=issues)
