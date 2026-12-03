@@ -195,14 +195,11 @@ MARKER_LINE = re.compile(r"<!-- shipmill[:-].*-->")
 ZONE_LINE = re.compile(r"<!-- shipmill:zone (\S+)(?: .*)? -->")
 PLACEHOLDER = re.compile(r"<[a-z-]+>|\{[a-z-]+\}")  # such as <id> or {zone}
 KNOWN = {zone.value for zone in Zone} | {zone.value for zone in ReleaseZone}
-# Templates outside #1922's files that still lack a zone line, each a decision for the maintainer;
-# an entry is removed once its template gets the line (the test below fails while one is stale)
-PENDING = {("github-ship-watch/SKILL.md", "@<login> Decision needed: turn on <id>")}
 
 
-def _templates() -> list[tuple[str, int, list[str], str]]:
+def _templates() -> list[tuple[str, int, list[str]]]:
     """Each template block in the skills whose first line is the needs-decision marker: its file
-    under skills/, its line, its marker lines at the top, and the line under them"""
+    under skills/, its line, and its marker lines at the top"""
     found = []
     for path in sorted(SKILLS.rglob("*.md")):
         lines = path.read_text(encoding="utf-8").split("\n")
@@ -213,7 +210,7 @@ def _templates() -> list[tuple[str, int, list[str], str]]:
             rest = [part.strip() for part in lines[at + 1 :]]
             while rest and MARKER_LINE.fullmatch(rest[0]) is not None:
                 top.append(rest.pop(0))
-            found.append((path.relative_to(SKILLS).as_posix(), at + 1, top, rest[0] if rest else ""))
+            found.append((path.relative_to(SKILLS).as_posix(), at + 1, top))
     return found
 
 
@@ -223,20 +220,8 @@ def test_1922_the_skills_hold_needs_decision_templates() -> None:
 
 def test_1922_every_needs_decision_template_in_the_skills_carries_its_zone_line() -> None:
     missing = []
-    for name, line, top, under in _templates():
+    for name, line, top in _templates():
         zones = [found.group(1) for found in map(ZONE_LINE.fullmatch, top[1:]) if found is not None]
-        named = [zone for zone in zones if zone in KNOWN or PLACEHOLDER.fullmatch(zone) is not None]
-        if named or any(name == file and under.startswith(start) for file, start in PENDING):
-            continue
-        missing.append(f"{name}:{line}: {top}")
+        if not any(zone in KNOWN or PLACEHOLDER.fullmatch(zone) is not None for zone in zones):
+            missing.append(f"{name}:{line}: {top}")
     assert missing == []
-
-
-def test_1922_each_pending_template_still_lacks_its_zone_line() -> None:
-    lacking = {
-        (name, start)
-        for name, _, top, under in _templates()
-        for file, start in PENDING
-        if name == file and under.startswith(start) and not any(ZONE_LINE.fullmatch(t) for t in top[1:])
-    }
-    assert lacking == PENDING
