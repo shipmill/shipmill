@@ -68,3 +68,27 @@ def test_the_design_doc_records_the_local_port_probe() -> None:
         "**Refusal text for a closed local port.**",
     ):
         assert observed in section, observed
+
+
+def test_s087_29_the_design_doc_records_ssh_docker_and_the_linux_local_port() -> None:
+    # proves: S-087-29 (#1652)
+    section = provides()
+    probe = section.split("(S-087-29, #1652)", 1)[1]
+    assert "Claude Code 2.1.330" in probe and "Claude Code 2.1.335" in probe
+    for name in ("prompt-ssh.md", "prompt-docker.md", "ssh-proxy.py"):
+        assert ROOT.joinpath("docs", "design", "probe-087", name).is_file(), name
+    for observed in (
+        "**ssh with a key the session may read.**",
+        "`git@github.com: Permission denied (publickey).`",
+        "`deny network-outbound gitlab.com:22 (user denied)`",
+        "**Docker's socket.**",
+        "`allowAllUnixSockets: true`",
+        "opened the whole Docker API",
+        "**Refusal text for a closed unix socket**",
+        "`permission denied while trying to connect to the docker API at unix://<socket>`",
+        "**A Linux gate's local port.**",
+        "`[Errno 111] Connection refused`",
+        "**`sandbox.network.allowLocalBinding: true` opens no local port on Linux.**",
+        "canary count after every run was 0",
+    ):
+        assert observed in probe, observed

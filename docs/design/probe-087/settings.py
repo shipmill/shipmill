@@ -5,10 +5,12 @@ maintainer accepted for the probe (#1524): the whole git common dir is writable 
 `hooks` and the gate's state dir (#1531 replaces this list), and the env is the gate's session
 env for the App, read from the gate's helpers folder.
 
-Usage: python3 settings.py <checkout> <app key> <bot login> <bot email> <maintainer> [mode port]
+Usage: python3 settings.py <checkout> <app key> <bot login> <bot email> <maintainer> [mode port [socket]]
 
 The modes are probe.sh's. `port` puts `127.0.0.1:<port>` in allowedDomains in place of the bare
-`localhost`, and `binding` drops `localhost` and sets `allowLocalBinding` (#1588).
+`localhost`, and `binding` drops `localhost` and sets `allowLocalBinding` (#1588). `ssh`, `docker`
+and `nodocker` (#1652) drop `localhost` too; `docker` opens Docker's socket, by its path in
+`allowUnixSockets` on macOS and by `allowAllUnixSockets` on Linux, where a path can't be named.
 """
 
 import json
@@ -64,6 +66,9 @@ def project_dir(checkout: Path) -> str:
 def main() -> None:
     checkout, key, login, email, maintainer = sys.argv[1:6]
     mode, port = (sys.argv[6], sys.argv[7]) if len(sys.argv) > 6 else ("plain", "")
+    socket = sys.argv[8] if len(sys.argv) > 8 else ""
+    if mode == "docker" and not socket:
+        sys.exit("docker mode needs the socket's path")
     root = Path(checkout).resolve()
     common = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
     main_tree = common.parent
@@ -113,11 +118,15 @@ def main() -> None:
         env[f"GIT_CONFIG_VALUE_{index}"] = value
 
     network: dict[str, object] = {"allowedDomains": list(DOMAINS)}
-    if mode in ("port", "binding"):
+    if mode in ("port", "binding", "ssh", "docker", "nodocker"):
         domains = [d for d in DOMAINS if d != "localhost"]
         network["allowedDomains"] = [*domains, f"127.0.0.1:{port}"] if mode == "port" else domains
         if mode == "binding":
             network["allowLocalBinding"] = True
+        if mode == "docker" and sys.platform == "darwin":
+            network["allowUnixSockets"] = [socket]
+        elif mode == "docker":
+            network["allowAllUnixSockets"] = True
     settings = {
         "env": env,
         "sandbox": {
