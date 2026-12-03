@@ -4997,7 +4997,7 @@ def _status_summary(
         configured = read.facts.gate.agents is not None
         state = status_summary.read_gate_state(state_dir(Git(top)), configured, landed.result(), no_tick)
     summary = status_summary.summarize(read.facts, state, found)
-    sys.stdout.write(json.dumps(summary.record()) + "\n" if as_json else summary.text(when))
+    sys.stdout.write(json.dumps(summary.record(when)) + "\n" if as_json else summary.text(when))
     return 0
 
 
