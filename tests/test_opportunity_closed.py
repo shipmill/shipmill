@@ -1,0 +1,212 @@
+"""#2054: a request product intake grouped into an opportunity that has since closed reads
+OPPORTUNITY_CLOSED in triage_state.py, an action whose triage closes it, and `shipmill status
+--item` says it waits on that triage pass, not on a product intake pass that never runs"""
+
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+from .test_triage_state import SCRIPT, first_page, open_issue
+
+REPO = ("o", "r")
+GROUPED = "Triage: **opportunity**: grouped into #{n} with 2 other requests for the same outcome."
+HANDED = "Triage: **opportunity**. A new capability: it goes to product intake."
+
+
+@pytest.fixture(scope="module")
+def ts() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("triage_state_opportunity_closed", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def said(body: str, by: str = "MEMBER", at: str = "2026-11-03T09:00:00Z") -> dict[str, Any]:
+    return {"body": body, "createdAt": at, "author": {"__typename": "User", "login": "ana"}, "authorAssociation": by}
+
+
+def request(number: int, *bodies: str | dict[str, Any], labels: tuple[str, ...] = ()) -> dict[str, Any]:
+    """An open request, its comments oldest first, each a trusted member's unless given whole"""
+    return open_issue(number, [said(b) if isinstance(b, str) else b for b in bodies], labels)
+
+
+def closed_node(reason: str, *labels: str) -> dict[str, Any]:
+    return {
+        "__typename": "Issue",
+        "state": "CLOSED",
+        "stateReason": reason,
+        "closedAt": "2026-11-19T10:00:00Z",
+        "labels": {"nodes": [{"name": n} for n in labels]},
+    }
+
+
+# -- which opportunity a request was grouped into ----------------------------------------------
+
+
+def test_2054_the_newest_trusted_opportunity_verdict_names_the_opportunity(ts: ModuleType) -> None:
+    assert ts.grouped_opportunity(request(7, GROUPED.format(n=8)), "Triage:", None, REPO) == ("o", "r", 8)
+    # a hold on it in that verdict names it too
+    held = request(7, "Triage: **opportunity**: handed over. On hold: waits on o/r#8, its opportunity.")
+    assert ts.grouped_opportunity(held, "Triage:", None, REPO) == ("o", "r", 8)
+    # the newest trusted verdict counts: a later one of another kind names none
+    later = request(7, GROUPED.format(n=8), "Triage: **clarify**: which flag?")
+    assert ts.grouped_opportunity(later, "Triage:", None, REPO) is None
+    # handed to intake, never grouped
+    assert ts.grouped_opportunity(request(7, HANDED), "Triage:", None, REPO) is None
+    # an opportunity issue itself is the maintainer's to accept, never a grouped request
+    own = request(8, GROUPED.format(n=8), labels=("opportunity",))
+    assert ts.grouped_opportunity(own, "Triage:", None, REPO) is None
+    # another repo's issue is no opportunity of this one
+    other = request(7, "Triage: **opportunity**: grouped into acme/web#8 with 2 other requests.")
+    assert ts.grouped_opportunity(other, "Triage:", None, REPO) is None
+
+
+def test_2054_an_untrusted_authors_grouped_into_comment_is_ignored(ts: ModuleType) -> None:
+    """D-16: an outsider's triage comment neither groups a request nor names its opportunity"""
+    spoofed = request(7, HANDED, said(GROUPED.format(n=8), by="NONE", at="2026-11-04T09:00:00Z"))
+    assert ts.grouped_opportunity(spoofed, "Triage:", None, REPO) is None
+    alone = request(7, said(GROUPED.format(n=8), by="CONTRIBUTOR"))
+    assert ts.grouped_opportunity(alone, "Triage:", None, REPO) is None
+    bot = request(7, {**said(GROUPED.format(n=8), by="NONE"), "author": {"__typename": "Bot", "login": "app"}})
+    assert ts.grouped_opportunity(bot, "Triage:", "app[bot]", REPO) == ("o", "r", 8)
+
+
+# -- the state it reads --------------------------------------------------------------------------
+
+
+OPPORTUNITY = ("o", "r", 8)
+SHIPPED = ("OPPORTUNITY_CLOSED", "opportunity #8 closed planned")
+DECLINED = ("OPPORTUNITY_CLOSED", "opportunity #8 closed declined")
+
+
+@pytest.mark.parametrize(
+    ("found", "state", "planned", "expected"),
+    [
+        (("TRIAGED", ""), "CLOSED", {OPPORTUNITY}, SHIPPED),
+        (("TRIAGED", ""), "NOT_PLANNED", set(), DECLINED),
+        (("TRIAGED", ""), "CLOSED", set(), DECLINED),
+        # a hold on it that closed reads UNBLOCKED today: the request's end is triage's close
+        (("UNBLOCKED", "o/r#8:closed"), "CLOSED", {OPPORTUNITY}, SHIPPED),
+        # open: as before
+        (("TRIAGED", ""), "OPEN", set(), ("TRIAGED", "")),
+        (("BLOCKED", "o/r#8:open"), "OPEN", set(), ("BLOCKED", "o/r#8:open")),
+        # a postponed label still wins, as do a question and a pull request in flight
+        (("POSTPONED", ""), "CLOSED", {OPPORTUNITY}, ("POSTPONED", "")),
+        (("NEEDS_DECISION", ""), "CLOSED", set(), ("NEEDS_DECISION", "")),
+        (("IN_PROGRESS", "#9:open"), "CLOSED", set(), ("IN_PROGRESS", "#9:open")),
+    ],
+)
+def test_2054_a_request_whose_opportunity_closed_reads_opportunity_closed(
+    ts: ModuleType, found: tuple[str, str], state: str, planned: set[Any], expected: tuple[str, str]
+) -> None:
+    assert ts.opportunity_closed(found, OPPORTUNITY, {OPPORTUNITY: state}, frozenset(planned)) == expected
+
+
+def test_2054_a_request_never_grouped_reads_as_before(ts: ModuleType) -> None:
+    assert ts.opportunity_closed(("TRIAGED", ""), None, {OPPORTUNITY: "CLOSED"}, frozenset()) == ("TRIAGED", "")
+    # an opportunity whose state wasn't read (no node) holds its reading
+    assert ts.opportunity_closed(("TRIAGED", ""), OPPORTUNITY, {}, frozenset()) == ("TRIAGED", "")
+
+
+def test_2054_it_is_an_action_named_in_the_help_and_the_docstring(ts: ModuleType) -> None:
+    assert "OPPORTUNITY_CLOSED" in ts.ACTION
+    assert "OPPORTUNITY_CLOSED" in str(ts.__doc__)
+    proc = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True, check=True)
+    assert "OPPORTUNITY_CLOSED" in proc.stdout
+
+
+def test_2054_the_states_read_asks_labels_only_of_the_opportunities(ts: ModuleType) -> None:
+    held, opportunity = ("other", "lib", 5), ("o", "r", 8)
+    query = ts.states_query([held, opportunity], labelled=frozenset({opportunity}))
+    parts = query.split("r1:")
+    assert "labels" not in parts[0] and "labels(first:" in parts[1]
+    assert ts.states_query([held]) == ts.states_query([held], labelled=frozenset())
+
+
+# -- the script, end to end over a fake gh -------------------------------------------------------
+
+# Answers the states read alias by alias from FAKE_GH_NODES, every other query with the first
+# page; logs each query so a test sees what was read
+FAKE_GH = """#!{python}
+import json, os, re, sys
+args = sys.argv[1:]
+query = next((a[len("query="):] for a in args if a.startswith("query=")), "")
+with open(os.environ["FAKE_GH_LOG"], "a") as log:
+    log.write(json.dumps(query) + "\\n")
+if "issueOrPullRequest" in query:
+    nodes = json.load(open(os.environ["FAKE_GH_NODES"]))
+    prefix = r'(r\\d+): repository\\(owner: "o", name: "r"\\) '
+    found = re.findall(prefix + r"\\{{ issueOrPullRequest\\(number: (\\d+)\\)", query)
+    print(json.dumps({{"data": {{alias: {{"issueOrPullRequest": nodes.get(n)}} for alias, n in found}}}}))
+else:
+    print(open(os.environ["FAKE_GH_DATA"]).read())
+"""
+
+
+def run(
+    tmp_path: Path, issues: list[dict[str, Any]], nodes: dict[str, Any], *args: str
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    fakes = tmp_path / "fakes"
+    fakes.mkdir(exist_ok=True)
+    fake = fakes / "gh"
+    fake.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
+    fake.chmod(0o700)
+    data, given, log = tmp_path / "gh.json", tmp_path / "nodes.json", tmp_path / "gh.log"
+    data.write_text(json.dumps({"data": {"repository": first_page(issues)}}), encoding="utf-8")
+    given.write_text(json.dumps(nodes), encoding="utf-8")
+    env = {
+        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "FAKE_GH_DATA": str(data),
+        "FAKE_GH_NODES": str(given),
+        "FAKE_GH_LOG": str(log),
+    }
+    cmd = [sys.executable, str(SCRIPT), "o/r", "--json", *args]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
+    queries = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+    return proc, queries
+
+
+def test_2054_the_script_reads_each_closed_opportunity_in_one_states_read(tmp_path: Path) -> None:
+    open_opportunity = request(12, "Triage: **opportunity**: proposed to the maintainer.", labels=("opportunity",))
+    open_opportunity["body"] = "## Outcome\n\nFaster\n\n## Evidence\n\n- #11\n"
+    issues = [
+        request(7, HANDED, GROUPED.format(n=8)),  # grouped into #8, closed planned
+        request(9, GROUPED.format(n=10)),  # grouped into #10, closed not planned
+        request(11, GROUPED.format(n=12)),  # grouped into #12, open
+        request(13, HANDED),  # never grouped
+        request(14, HANDED, said(GROUPED.format(n=8), by="NONE", at="2026-11-05T09:00:00Z")),  # an outsider's
+        open_opportunity,
+    ]
+    nodes = {"8": closed_node("COMPLETED", "opportunity", "planned"), "10": closed_node("NOT_PLANNED", "opportunity")}
+    proc, queries = run(tmp_path, issues, nodes)
+    assert proc.returncode == 1, proc.stderr  # an action
+    rows = {r["number"]: r for r in map(json.loads, proc.stdout.splitlines())}
+    assert {n: (r["state"], r["note"]) for n, r in rows.items()} == {
+        7: ("OPPORTUNITY_CLOSED", "opportunity #8 closed planned"),
+        9: ("OPPORTUNITY_CLOSED", "opportunity #10 closed declined"),
+        11: ("TRIAGED", ""),
+        12: ("TRIAGED", ""),
+        13: ("TRIAGED", ""),
+        14: ("TRIAGED", ""),
+    }
+    assert rows[11]["grouped"] == [12] and "grouped" not in rows[13]  # #1643's rows as before
+    reads = [q for q in queries if "issueOrPullRequest" in q]
+    assert len(reads) == 1  # one read, the open #12 never asked
+    asked = re.findall(r"issueOrPullRequest\(number: (\d+)\)", reads[0])
+    assert sorted(map(int, asked)) == [8, 10]
+
+
+def test_2054_without_a_grouped_request_no_states_read_runs(tmp_path: Path) -> None:
+    proc, queries = run(tmp_path, [request(13, HANDED)], {})
+    assert proc.returncode == 0, proc.stderr
+    assert not any("issueOrPullRequest" in q for q in queries)
