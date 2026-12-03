@@ -7972,8 +7972,8 @@ def arguments() -> argparse.ArgumentParser:
         "--open-items",
         action="store_true",
         help="print only the full report's rows `shipmill status --summary` and `shipmill queue` read: --item's"
-        " sections, for every open item at once, without the rows only an --item read prints (#1855), and"
-        " without the PLANS row's goal parts, as no goal's trigger is read (#1866)",
+        " sections, for every open item at once, without the rows only an --item read prints (#1855) save"
+        " OPPORTUNITY_STATE (#2098), and without the PLANS row's goal parts, as no goal's trigger is read (#1866)",
     )
     parser.add_argument(
         "--snapshot",
