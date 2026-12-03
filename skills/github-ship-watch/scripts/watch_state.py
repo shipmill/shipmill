@@ -4722,9 +4722,7 @@ def item_states(text: str, repo: str, bot_login: str | None = None, trusted_only
     for line in text.splitlines():
         found = goal_line(line)
         if found is not None and found["kind"] == "opportunity":
-            trusted = not trusted_only or opener_trusted(found, bot_login)  # D-16, as plans_rows trusts it
-            if found["state"] in OPPORTUNITY_ITEM_STATES and trusted:
-                opportunities.append(opportunity_part(line, found))
+            opportunities += opportunity_parts(line, found, bot_login, trusted_only)
             continue
         if found is not None and found["kind"] == "goal-state":
             holder = found["holder"] or "none"
@@ -4783,8 +4781,21 @@ def open_item_states(text: str, repo: str, bot_login: str | None = None, trusted
     """#2098: in an --open-items read, of item_states' rows the OPPORTUNITY_STATE row alone, from
     the same intake_state.py --plans run, so `shipmill queue` reads an accepted opportunity's goal
     state as `shipmill status --item` does (S-094-8), GOAL_PROPOSED only where intake_state.py
-    reads it (S-106-24); no read of its own"""
-    return [r for r in item_states(text, repo, bot_login, trusted_only) if r.state == OPPORTUNITY_STATE]
+    reads it (S-106-24); no read of its own. It parses the opportunity rows alone, so a plan's,
+    a goal's, or a head's row it never prints can't stop the read"""
+    parts: list[str] = []
+    for line in text.splitlines():
+        found = goal_line(line)
+        if found is not None and found["kind"] == "opportunity":
+            parts += opportunity_parts(line, found, bot_login, trusted_only)
+    return [Row(OPPORTUNITY_STATE, repo, "; ".join(parts))] if parts else []
+
+
+def opportunity_parts(line: str, row: dict[str, Any], bot_login: str | None, trusted_only: bool) -> list[str]:
+    """#2009: an opportunity row's OPPORTUNITY_STATE part, none for a state that names no goal or,
+    with trusted_only, for an outsider's opportunity (D-16, as plans_rows trusts it)"""
+    trusted = not trusted_only or opener_trusted(row, bot_login)
+    return [opportunity_part(line, row)] if row["state"] in OPPORTUNITY_ITEM_STATES and trusted else []
 
 
 def opportunity_part(line: str, row: dict[str, Any]) -> str:
@@ -8297,7 +8308,8 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> lis
         # requests unread (D-16), so neither starts before the intake's lines say it's read
         triage_read = None if args.trusted_only else pool.submit(triage)
         # #1831: with --trusted-only the plans' read is what keeps an outsider's plan in UNTRUSTED (D-16)
-        every = args.item is None  # --open-items: every open item's rows, the full report's (#1866: no goal's)
+        # --open-items: every open item's rows, the full report's (#1866: no goal's) and OPPORTUNITY_STATE (#2098)
+        every = args.item is None
         projects_only = planned and not args.trusted_only and not every and not item_plans(args.repo, args.item)
         early = None if intake_after_fetch(args.item) else pool.submit(intake_lines, projects_only)
         view = json.loads(run(["gh", "repo", "view", args.repo, "--json", "defaultBranchRef,deleteBranchOnMerge"]))
@@ -8442,7 +8454,7 @@ def main() -> int:
         rows = tier_rows(args.tier, args, repo_dir, known, now)
     elif args.item is not None:
         rows = [r for r in item_rows(args, repo_dir, now) if item_row(r, args.item)]
-    elif args.open_items:  # #1855: every row item_rows reads is the full report's, but no goal's part (#1866)
+    elif args.open_items:  # #1855: the full report's rows, but no goal's part (#1866), and OPPORTUNITY_STATE (#2098)
         rows = item_rows(args, repo_dir, now)
     else:
         rows = report_rows(args, repo_dir, now)
