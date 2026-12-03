@@ -74,6 +74,17 @@ UV_CAUSE = re.compile(r"^\s+Caused by: (.*)$")  # the chain uv prints under its 
 # #848: uv couldn't reach the index: its fetch failed on DNS or on the connection itself
 UV_OFFLINE = re.compile(r"^(?:dns error\b|client error \(Connect\)$)")
 PYPI_WAIT = re.compile(r"^PYPI_WAIT: plugin (\d+\.\d+\.\d+\S*) waits for PyPI\b")  # gate.Action.PYPI_WAIT's line
+# spec 100: the fixes the gate writes after "; fix: " for an API key file, as claude_token
+# writes them: KEY_REJECTED a key's authentication failure (key_rejected_fix: the preflight's,
+# a dead session's, an auth pause's), and KEY_FIX every CLAUDE_AUTH fix a key file brings
+KEY_REJECTED_SHAPE = r"the key in (?P<path>.+) was not accepted; create a Console API key and save it to (?P=path)"
+KEY_REJECTED = re.compile(KEY_REJECTED_SHAPE)
+KEY_FIX = re.compile(
+    rf"(?:{KEY_REJECTED_SHAPE}|create a Console API key and save it to .+"
+    r"|chown \d+ .+, or save a new Console API key there|create .+, or drop --anthropic-api-key"
+    r"|pass that file with --claude-token instead, or create a Console API key and save it to .+"
+    r'|set \[agents\] mode = "headless", or drop --anthropic-api-key)'
+)
 NEVER_EXITED = "(never exited)"  # launchctl's last exit code before a job's first run
 
 # watch_state.py's rows by the verdict they bring (S-009-2, S-009-5)
@@ -1291,12 +1302,14 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
         found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, publish_fix(Version.parse(version))))
     elif last.startswith("CLAUDE_AUTH"):  # #500: no session starts until Claude Code can authenticate
         shown = "paused: Claude Code can't authenticate"
-        named = last.rpartition("; fix: ")[2]  # spec 035: a token file's fix names the file
-        fix = MISSING_FIX if named == MISSING_FIX else named if TOKEN_FIX.fullmatch(named) else AUTH_FIX
+        named = last.rpartition("; fix: ")[2]  # spec 035, spec 100: a token or key file's fix names the file
+        passed = named == MISSING_FIX or TOKEN_FIX.fullmatch(named) or KEY_FIX.fullmatch(named)
+        fix = named if passed else AUTH_FIX
         found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, fix))
     elif last.startswith("PAUSED: auth"):  # spec 089: a refused credential starts no session until a person acts
         named = last.rpartition("; fix: ")[2]  # the gate writes its fix last
-        fix = named if named == AUTH_FIX or TOKEN_REJECTED.fullmatch(named) else AUTH_FIX
+        passed = named == AUTH_FIX or TOKEN_REJECTED.fullmatch(named) or KEY_REJECTED.fullmatch(named)
+        fix = named if passed else AUTH_FIX
         found.append(
             JobProblem(Verdict.WAITS, f"the gate: {last}", "paused: Claude Code's credential was refused", fix)
         )
@@ -1310,6 +1323,7 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
         gates = (
             named == AUTH_FIX
             or TOKEN_REJECTED.fullmatch(named)  # spec 035: a token's authentication failure
+            or KEY_REJECTED.fullmatch(named)  # S-100-12: a key's
             or re.fullmatch(r"tail -n 20 \S+\.log|claude logs [\w-]+", named)
         )
         fix = named if gates else _log_fix(job, repo)  # claude logs: an interactive session leaves no log

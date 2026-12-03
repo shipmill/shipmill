@@ -3,7 +3,8 @@ ended on a usage limit (`limit`) or a refused credential (`auth`) writes a recor
 credential it ran with, `$XDG_STATE_HOME/shipmill/claude/<credential>.json`; every gate reads
 the record for its own credential before it launches and, while it holds, starts no session.
 `<credential>` names the credential without holding it: the first 16 hex digits of the SHA-256
-of the token file's content (spec 035), or `login` for a gate with no token file (D-100)"""
+of the token file's content (spec 035), or of the API key file's (spec 100, S-100-14), or
+`login` for a gate with neither (D-100)"""
 
 import datetime as dt
 import hashlib
@@ -15,7 +16,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from shipmill.claude_auth import EnvAuthRunner, run_auth_in
-from shipmill.claude_token import Token, session_env
+from shipmill.claude_token import Kind, Token, session_env
 from shipmill.errors import ReleaseError
 from shipmill.walk import End, malformed, moment, write
 
@@ -90,12 +91,15 @@ class Pause:
             return None
         return self.resets_at if self.resets_at is not None else self.at + retry
 
-    def until(self, credential: str, retry: dt.timedelta) -> str:
-        """When it ends, as PAUSED and the watch name it"""
+    def until(self, credential: str, retry: dt.timedelta, kind: Kind = Kind.TOKEN_FILE) -> str:
+        """When it ends, as PAUSED and the watch name it; kind tells a token file's credential
+        from an API key file's (spec 100), the login's being its name"""
         lifts = self.lifts_at(retry)
         if lifts is not None:
             return lifts.isoformat(timespec="minutes")
-        return "claude auth status reports a login" if credential == LOGIN else "the token changes"
+        if credential == LOGIN:
+            return "claude auth status reports a login"
+        return "the key changes" if kind is Kind.API_KEY else "the token changes"
 
     def noticed(self, at: dt.datetime) -> Pause:
         return replace(self, notified=at)
