@@ -79,7 +79,7 @@ from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest
 from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
 from shipmill.landing import ROW as LANDING
-from shipmill.landing import Branch, Landing, RulesReader, land_environment, landing_checks
+from shipmill.landing import Branch, Landing, RulesReader, land_environment, landing_checks, opts_in_to_bot_land
 from shipmill.leaks import PRIVATE_FILE, Private, Visibility, checkout_dotenvs, secrets
 from shipmill.plugin import PLUGIN, USER_UPDATE, Fetch, GateCli, PyPI, publish_fix
 from shipmill.plugin import pypi as ask_pypi
@@ -1927,7 +1927,10 @@ def _landing(
         branches.append(Branch(f"release/{max(stable).series}", release=True))
     next_tag = max(stable).bump(Part.PATCH).tag if stable else Version(0, 1, 0).tag
     app_id = None if policy.agents is None else policy.agents.app_id
-    found = Landing(repo, policy.branch, tuple(branches), next_tag, land_environment(_uncommented(caller)), app_id)
+    text = _uncommented(caller)
+    found = Landing(
+        repo, policy.branch, tuple(branches), next_tag, land_environment(text), app_id, opts_in_to_bot_land(text)
+    )
     return [Check(status, LANDING, detail) for status, detail in landing_checks(found, reader)]
 
 

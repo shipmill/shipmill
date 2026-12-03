@@ -16,7 +16,7 @@ from shipmill.config import CONFIG_PATH, config_path, loads
 from shipmill.doctor import CALLER, DOWNSTREAM_CALLER, OPERATE_CALLER
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
-from shipmill.landing import ENVIRONMENT
+from shipmill.landing import BOT_LAND, ENVIRONMENT, across_owners, other_owner
 from shipmill.policy import Policy, Style, VersionFiles
 from shipmill.requires import Requires
 from shipmill.ticks import HOURLY_TICKS, Ticks, needed
@@ -421,17 +421,19 @@ def init(
     runs_on: RunsOn | None = None,
     today: dt.date | None = None,
     land_as_app: bool = False,
+    repo: str | None = None,
 ) -> Initialized:
     """Write .github/shipmill.toml and the caller workflow, and with fragments the fragments
     folder's README.md (spec 013); runs_on: the caller passes it as the release workflows'
     runner, and its schedule is the one the written policy needs from today, by default the
     UTC date (spec 015). The policy or the caller already there refuses without force; with
     force, they are overwritten. A README.md already in the folder is kept. land_as_app
-    refuses before any write: the policy init writes sets no [agents] app_id (spec 054)"""
+    refuses before any write: the policy init writes sets no [agents] app_id (spec 054);
+    repo: origin's owner/name, which land_as_app checks (#1967)"""
     d = detect(root)
     policy = policy_text(d, fragments)
     parsed = Policy.parse(loads(policy, str(CONFIG_PATH)), CONFIG_PATH.name)
-    environment = land_as(parsed, land_as_app, "the policy init writes")
+    environment = land_as(parsed, land_as_app, "the policy init writes", repo)
     ticks = needed(parsed, today or _today())
     files = [(root / CONFIG_PATH, policy), (root / CALLER, caller_text(d, ci, runs_on, ticks, environment))]
     present = [path for path, _ in files if path.exists()]
@@ -447,9 +449,10 @@ def init(
     return Initialized(tuple(path for path, _ in files))
 
 
-def land_as(policy: Policy, land_as_app: bool, which: str) -> str | None:
+def land_as(policy: Policy, land_as_app: bool, which: str, repo: str | None = None) -> str | None:
     """The environment the caller's land job names under `--land-as-app`, None without it;
-    the opt-in needs the App in [agents] app_id, which `which` policy must set (spec 054)"""
+    the opt-in needs the App in [agents] app_id, which `which` policy must set (spec 054), and
+    a repository, origin's owner/name, under shipmill's owner (#1967); None: origin unknown"""
     if not land_as_app:
         return None
     if policy.agents is None or policy.agents.app_id is None:
@@ -457,6 +460,12 @@ def land_as(policy: Policy, land_as_app: bool, which: str) -> str | None:
             f"--land-as-app lands as the App in [agents] app_id, but {which} sets no [agents] app_id;"
             f" set it in {CONFIG_PATH}, then run `{cli_command()} init --caller --land-as-app --force`."
             " Nothing was written"
+        )
+    owner = other_owner(repo)
+    if owner is not None:
+        raise ReleaseError(
+            f"--land-as-app sets land-environment on a job calling {BOT_LAND}, but {across_owners(owner)};"
+            " drop --land-as-app. Nothing was written"
         )
     return ENVIRONMENT
 
@@ -468,13 +477,14 @@ def init_caller(
     runs_on: RunsOn | None = None,
     today: dt.date | None = None,
     land_as_app: bool = False,
+    repo: str | None = None,
 ) -> Path:
     """Write only the caller workflow, from the policy already in .github/shipmill.toml, so
     its schedule follows an edited policy (spec 015); a policy that isn't there or doesn't
     load refuses, and so does a caller already there without force, or land_as_app with a
-    policy that sets no [agents] app_id (spec 054)"""
+    policy that sets no [agents] app_id (spec 054) or a repo of another owner (#1967)"""
     policy = Policy.load(config_path(root))
-    environment = land_as(policy, land_as_app, str(CONFIG_PATH))
+    environment = land_as(policy, land_as_app, str(CONFIG_PATH), repo)
     path = root / CALLER
     if path.exists() and not force:
         raise ReleaseError(f"{CALLER} exists; pass --force to overwrite")

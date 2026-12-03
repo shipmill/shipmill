@@ -785,7 +785,11 @@ organization repository can't let past a rule requiring a pull request or a stat
 pushes as its App instead, which a ruleset accepts as a bypass actor (spec 054). The rule
 then reads "pull request and `checks` required; bypass: the App", and the App is the one
 identity that writes the default branch without a pull request. A repository that doesn't
-opt in lands exactly as before.
+opt in lands exactly as before. The opt-in works today only for repositories under the
+`shipmill` owner: GitHub passes `secrets: inherit` only to a reusable workflow in the caller's
+own organization or enterprise, so another owner's release workflow can't hand
+`SHIPMILL_LAND_KEY` to `shipmill/shipmill`'s `land.yml` (see [Limits of the
+opt-in](#limits-of-the-opt-in)).
 
 | Push | Without the opt-in | With it |
 |---|---|---|
@@ -809,7 +813,8 @@ opt in lands exactly as before.
    `.github/workflows/release.yml`, and `secrets: inherit` to that job: a called workflow
    reads no secret, its environment's included, unless the caller passes it.
    `shipmill init --caller --land-as-app --force` rewrites the calling workflow with both,
-   and exits 2 naming `[agents] app_id` when the config sets none
+   and exits 2 naming `[agents] app_id` when the config sets none, or naming the owner rule
+   when origin's owner isn't `shipmill`; either way it writes nothing
 4. Create the ruleset: `uvx shipmill ruleset | gh api -X POST repos/<owner>/<repo>/rulesets
    --input -`, with a login that has admin rights on the repository
 5. Run `shipmill doctor`: its `landing` row passes once every rule that refuses land's push
@@ -880,6 +885,11 @@ identity, the App under the opt-in and `github-actions[bot]` without it, and:
   classic protection with the ruleset `shipmill ruleset` prints
 - FAIL when the release workflow sets `land-environment` and the config sets no
   `[agents] app_id`
+- FAIL when the release workflow sets `land-environment` on a job calling
+  `shipmill/shipmill/.github/workflows/land.yml` and the repository's owner isn't
+  `shipmill` (compared without case): the key can't reach the called workflow across owners,
+  and land pushes with the workflow token once `land-environment` is dropped. A land job
+  calling a local `./.github/workflows/land.yml` isn't affected
 - WARN when it can't read the rules or a bypass list (no `gh`, or a 403 or 404 for a login
   without admin rights), and for an active tag ruleset that matches the next release tag and
   doesn't let the GitHub Actions integration (15368) bypass it: the tag is pushed as
@@ -896,6 +906,11 @@ branch is cleaned up as on any failed landing, so the next run plans the release
   ruleset must let the GitHub Actions integration bypass it; shipmill doesn't create one
 - The opt-in needs `[agents]`: a repository where shipmill only cuts releases has no App id
   to land as
+- The opt-in works only for repositories under the `shipmill` owner today: GitHub passes
+  `secrets: inherit` only to a reusable workflow in the caller's own organization or
+  enterprise, so for another owner `SHIPMILL_LAND_KEY` reaches `land.yml` empty and land
+  pushes nothing. `shipmill doctor` fails such a setup and `shipmill init --land-as-app`
+  refuses it
 - `shipmill sync`, a person's recovery of a failed sync, only edits their checkout: on a
   protected branch they land its commit through a pull request, as any other change
 - Signed release commits are not made; the App's bypass covers a `required_signatures` rule
