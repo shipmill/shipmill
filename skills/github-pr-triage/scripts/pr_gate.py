@@ -2682,12 +2682,16 @@ def own_merge(checkout: str, head_base: str, answered: str, head: str, leaving: 
     rebase or a merge of the base that git did on its own keeps the same own change, whatever
     main changed in the pull request's files since, and a line, a file, or a place in a file that
     differs from git's merge doesn't. A conflict, which someone resolved (S-055-20's case), a git
-    that can't write the tree (before 2.38), or any other failure reads as a difference"""
+    that can't write the tree (before 2.38), or any other failure reads as a difference. The
+    names that differ are read as bytes, as git wrote them: quiet() strips white space, and a file
+    named as one of the files named after a space would pass for it"""
     merged = quiet(checkout, "merge-tree", "--write-tree", "--no-messages", head_base, answered)
     if not merged:
         return False
-    differing = quiet(checkout, "diff", "--no-renames", "--name-only", "-z", merged.split("\n")[0], head)
-    return differing is not None and all(path in leaving for path in differing.split("\0") if path)
+    cmd = ["git", "-C", checkout, "diff", "--no-renames", "--name-only", "-z", merged.split("\n")[0], head]
+    differing = subprocess.run(cmd, capture_output=True)
+    aside = {path.encode() for path in leaving}
+    return differing.returncode == 0 and all(path in aside for path in differing.stdout.split(b"\0") if path)
 
 
 CARRIED = "answer carried over from {sha7}: only main's changes since"  # S-055-20, D-108

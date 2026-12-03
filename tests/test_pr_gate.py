@@ -3522,6 +3522,23 @@ def test_s055_14_a_record_covers_no_head_whose_own_line_moved_to_a_place_that_lo
     assert (proc.returncode, proc.stdout) == (0, ready_line(rebased)), proc.stdout + proc.stderr
 
 
+@pytest.mark.parametrize("name", [" docs/decisions.md", "\tdocs/decisions.md"])
+def test_s055_14_a_record_covers_no_head_with_one_more_file_named_as_the_log_after_a_space(
+    tmp_path: Path, name: str
+) -> None:
+    """the judged head is git's own rebase of the reviewed head and one more file, whose name is
+    the decisions log's after white space: it sorts first among the files that differ
+    from git's merge, and read with that white space stripped it passed for the log, which
+    same_change reads its own way, so the record covered a file nobody reviewed"""
+    work = shared(tmp_path)
+    reviewed = branched(tmp_path, work, {"src/app.py": OWN_LINE}, {"src/app.py": MAIN_APART})
+    head = again(work, {"src/app.py": MOVED, name: "more = 1\n"})
+    data = headed(head, ((head, at(13)),))
+    proc = run_gate(tmp_path, work, {7: data}, "--bot-login", BOT, reviews={7: [recorded("merge", reviewed)]})
+    assert proc.returncode == 9, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[-1] == NO_RECORD.replace(HEAD_SHA[:7], head[:7])
+
+
 @pytest.mark.parametrize(
     "files",
     [
