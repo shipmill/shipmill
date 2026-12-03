@@ -176,4 +176,10 @@ chat.
 
 ## Issues
 
+- shipmill/shipmill#2104: S-100-1, S-100-2, S-100-3, S-100-4, S-100-5, S-100-6, S-100-7, S-100-8, S-100-10, S-100-11
+- shipmill/shipmill#2105: S-100-9
+- shipmill/shipmill#2106: S-100-12, S-100-13, S-100-14, S-100-15, S-100-16
+- shipmill/shipmill#2107: S-100-17, S-100-18, S-100-19
+- shipmill/shipmill#2108: S-100-20
+
 ## Verification
