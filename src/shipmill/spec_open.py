@@ -2,7 +2,8 @@
 
 Every check runs before the first write: the path, `specs.py check`, the spec's status, the
 App, the leak check of --body-file (spec 081), the feature issue, the branch on origin, and that
-no file it commits changed on the default branch since the working tree's base (#1623).
+no file it commits changed on the default branch since the working tree's base (#1623), and
+`specs.py contradictions` on the spec against origin's default branch (spec 099).
 Then one commit, checked for leaks before it is pushed, on `spec/NNN-<slug>` from
 origin's default branch and its push, the pull request whose body starts `Spec for #N`, and the
 feature verdict on #N in comments.md's Feature template, whose hold line holds the issue on the
@@ -100,6 +101,11 @@ class Checkout(Protocol):
         which publishing the tree's copy would undo (#1623). A path absent at both reads the same"""
         ...
 
+    def contradictions(self, base: str, spec: PurePosixPath) -> tuple[str, ...]:
+        """`specs.py contradictions` on the working tree's spec against origin's base (spec 099):
+        one line per finding, none when it finds nothing; raises when it can't run"""
+        ...
+
     def publish(
         self, branch: str, base: str, paths: Sequence[PurePosixPath], message: str, vet: Callable[[str], None]
     ) -> None:
@@ -192,6 +198,13 @@ def open_spec(
         raise ReleaseError(
             f"{listed} changed on {base} since the working tree's base, and the spec pull request would commit the "
             f"working tree's copy over that change: rebase onto {base} first; nothing was written"
+        )
+    findings = checkout.contradictions(base, spec_path.path)
+    if findings:  # S-099-9
+        listed = "\n".join(findings)
+        raise ReleaseError(
+            f"{spec_path.path} names what {REMOTE}/{base} or the decisions log lacks, so nothing was written; fix "
+            f"each in the spec, or name what it adds on an `Adds:` line of its Behaviour:\n{listed}"
         )
     checkout.publish(branch, base, paths, f"Spec {spec_path.number}: {lowered(spec.title)}", leaks.push)
     body = f"Spec for #{issue}\n\n{text}" if text else f"Spec for #{issue}"
@@ -336,6 +349,24 @@ class GitCheckout:
         tracking = self._fetch(base)
         since = self._git.run("merge-base", "HEAD", tracking).strip()
         return tuple(path for path in paths if self._git.differs(since, tracking, path.as_posix()))
+
+    def contradictions(self, base: str, spec: PurePosixPath) -> tuple[str, ...]:
+        self._fetch(base)
+        done = subprocess.run(
+            [sys.executable, str(_script("specs.py")), "contradictions", "--base", f"{REMOTE}/{base}", spec.as_posix()],
+            cwd=self._top,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        if done.returncode == 0:
+            return ()
+        findings = tuple(line for line in done.stdout.splitlines() if line.strip())
+        if done.returncode == 1 and findings:  # a crash exits 1 too, with no finding printed
+            return findings
+        said = "\n".join(part.strip() for part in (done.stdout, done.stderr) if part.strip())
+        raise ReleaseError(f"specs.py contradictions can't read {spec}, so nothing was written:\n{said}")
 
     def _fetch(self, base: str) -> str:
         """Fetch origin's base into its tracking ref; the ref"""

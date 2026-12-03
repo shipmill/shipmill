@@ -333,6 +333,16 @@ def test_the_repo_built_specs_are_covered() -> None:
 FOUR = ("1: a", "2: b", "3: c", "4: d")
 
 
+def on_main(root: Path) -> Path:
+    """The repo as a git repo whose origin/main holds the code the spec names, so split's
+    contradictions check (spec 099) finds nothing there"""
+    git(root, "init", "-q", "-b", "main")
+    write(root, "src/tool/run.py", "RUN = 'run'")
+    commit(root)
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return root
+
+
 def test_check_assigns_each_criterion_to_exactly_one_build_issue(tmp_path: Path) -> None:
     lines = "\n".join(
         (
@@ -364,7 +374,7 @@ def test_check_waits_for_the_split_and_ignores_drafts(tmp_path: Path) -> None:
 
 
 def test_split_puts_every_criterion_in_one_issue_by_default(tmp_path: Path) -> None:
-    root = repo(tmp_path, **{"007-dry-run.md": spec("007", issues="")})
+    root = on_main(repo(tmp_path, **{"007-dry-run.md": spec("007", issues="")}))
     out = specs(root, "split", "7")
     assert out.returncode == 0, out.stderr
     assert "=== B1 (depends on nothing)\ntitle: Dry run (S-007-1, S-007-2)\n" in out.stdout
@@ -374,7 +384,7 @@ def test_split_puts_every_criterion_in_one_issue_by_default(tmp_path: Path) -> N
 
 
 def test_split_groups_criteria_into_a_graph_that_passes_check(tmp_path: Path) -> None:
-    root = repo(tmp_path, **{"007-dry-run.md": spec("007", criteria=FOUR, issues="")})
+    root = on_main(repo(tmp_path, **{"007-dry-run.md": spec("007", criteria=FOUR, issues="")}))
     groups = ("--group", "1,S-007-2", "--group", "3", "--group", "4")
     after = ("--after", "2:1", "--after", "3:1", "--after", "3:2")
     out = specs(root, "split", "--json", "--repo", "o/r", *groups, *after, "007")
@@ -393,7 +403,9 @@ def test_split_groups_criteria_into_a_graph_that_passes_check(tmp_path: Path) ->
 
 
 def test_split_proposes_only_the_criteria_no_issue_has(tmp_path: Path) -> None:
-    root = repo(tmp_path, **{"007-dry-run.md": spec("007", criteria=FOUR, issues="- o/r#21: S-007-1, S-007-2")})
+    root = on_main(
+        repo(tmp_path, **{"007-dry-run.md": spec("007", criteria=FOUR, issues="- o/r#21: S-007-1, S-007-2")})
+    )
     assert specs(root, "check").returncode == 1  # until the rest is filed
     out = specs(root, "split", "7")
     assert out.returncode == 0, out.stderr
@@ -402,7 +414,7 @@ def test_split_proposes_only_the_criteria_no_issue_has(tmp_path: Path) -> None:
 
 
 def test_s022_11_split_puts_every_build_issue_in_the_milestone_given(tmp_path: Path) -> None:
-    root = repo(tmp_path, **{"007-dry-run.md": spec("007", criteria=FOUR, issues="")})
+    root = on_main(repo(tmp_path, **{"007-dry-run.md": spec("007", criteria=FOUR, issues="")}))
     groups = ("--group", "1,2", "--group", "3,4", "--after", "2:1")
     out = specs(root, "split", "--json", "--milestone", "1.5.0", *groups, "7")
     assert out.returncode == 0, out.stderr
@@ -464,7 +476,7 @@ def test_a_dropped_criterion_needs_no_test_but_a_mention_of_dropped_does(tmp_pat
 
 
 def test_split_leaves_out_a_dropped_criterion(tmp_path: Path) -> None:
-    root = repo(tmp_path, **{"007-dry-run.md": spec("007", criteria=DROPPED, issues="")})
+    root = on_main(repo(tmp_path, **{"007-dry-run.md": spec("007", criteria=DROPPED, issues="")}))
     out = specs(root, "split", "--json", "7")
     assert out.returncode == 0, out.stderr
     assert [i["criteria"] for i in json.loads(out.stdout)["issues"]] == [["S-007-2", "S-007-3", "S-007-4"]]
