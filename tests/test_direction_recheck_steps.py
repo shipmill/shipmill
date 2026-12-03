@@ -188,10 +188,14 @@ def test_s111_14_both_skills_give_the_same_two_questions() -> None:
 @pytest.mark.parametrize(("index", "ident"), [(0, "{G-n}"), (1, "{N-n}")])
 def test_s111_14_each_question_has_its_shape_and_marker_line(index: int, ident: str) -> None:
     lines = questions(COMMENTS)[index].splitlines()
-    # the needs-decision shape: the marker, the recheck line, then the one mention (D-61), options
-    # with one recommended; the zone line's format stays needs-decision.md's alone (S-030-21)
-    assert lines[:2] == ["<!-- shipmill:needs-decision -->", f"<!-- shipmill:direction-recheck {ident} -->"]
-    assert lines[2].startswith("@{login} Decision needed: ") and ident in lines[2] and "since {sha7}" in lines[2]
+    # the needs-decision shape: the marker, the zone line (#1922, D-130), the recheck line, then the
+    # one mention (D-61), options with one recommended
+    assert lines[:3] == [
+        "<!-- shipmill:needs-decision -->",
+        "<!-- shipmill:zone scope -->",
+        f"<!-- shipmill:direction-recheck {ident} -->",
+    ]
+    assert lines[3].startswith("@{login} Decision needed: ") and ident in lines[3] and "since {sha7}" in lines[3]
     options = [line for line in lines if re.match(r"[0-9]\. ", line)]
     assert len(options) == 2 and sum("(recommended)" in o for o in options) == 1
     assert lines[-1].startswith("Reply here with a number or your own answer;")

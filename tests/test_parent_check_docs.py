@@ -85,7 +85,8 @@ def test_s042_9_comments_has_a_parent_s_check_templates() -> None:
     assert "## Check of #{parent} fails in production" in blocks[2]
     assert first_lines[3] == "<!-- shipmill:needs-decision -->"
     question = blocks[3].splitlines()
-    assert question[1].startswith("@{maintainer} Decision needed:")
+    assert question[1] == "<!-- shipmill:zone triage-verdict -->"  # #1922: the zone of closing an issue as done
+    assert question[2].startswith("@{maintainer} Decision needed:")
     numbered = [line for line in question if re.match(r"\d\. ", line)]
     assert numbered[0].startswith("1. Leave it open: I check it and close it by hand (recommended):")
     assert numbered[1].startswith("2. Close it unchecked:")

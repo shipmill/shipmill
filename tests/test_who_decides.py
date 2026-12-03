@@ -180,6 +180,7 @@ def test_s030_21_the_veto_take_up_steps() -> None:
     assert "removes the `decided` label" in veto
 
 
+TEMPLATE_ZONE = re.compile(r"<!-- shipmill:zone \S+ -->")  # a template's zone line, as `{zone}` or `scope`
 POINTERS = {
     "github-issue-triage/references/design-gate.md": f"]({LINK})",
     "github-issue-triage/references/spec-gate.md": f"]({LINK})",
@@ -195,7 +196,9 @@ def test_s030_21_each_skill_points_to_who_decides_without_a_copy(path: str, link
     text = (SKILLS / path).read_text(encoding="utf-8")
     lines = [line for line in text.splitlines() if link in line]
     assert len(lines) == 1, (path, lines)  # one pointer
-    # a pointer, not a second copy of the formats
+    # a pointer, not a second copy of the formats; a question template's own zone line is no copy
+    # of the format, and every needs-decision template carries one (#1922, D-130)
+    text = "\n".join(line for line in text.splitlines() if TEMPLATE_ZONE.fullmatch(line.strip()) is None)
     assert "shipmill:decided" not in text and "shipmill:zone" not in text and "veto-handled" not in text
 
 
