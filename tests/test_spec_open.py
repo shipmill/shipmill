@@ -128,6 +128,7 @@ class FakeCheckout:
     branches: dict[str, str] = field(default_factory=dict)
     changed: tuple[str, ...] = ()
     published: list[tuple[str, str, tuple[PurePosixPath, ...], str]] = field(default_factory=list)
+    findings: tuple[str, ...] = ()
 
     def default_branch(self) -> str:
         return "trunk"
@@ -137,6 +138,9 @@ class FakeCheckout:
 
     def stale(self, base: str, paths: Sequence[PurePosixPath]) -> tuple[PurePosixPath, ...]:
         return tuple(path for path in paths if path.as_posix() in self.changed)
+
+    def contradictions(self, base: str, spec: PurePosixPath) -> tuple[str, ...]:
+        return self.findings
 
     def publish(
         self, branch: str, base: str, paths: Sequence[PurePosixPath], message: str, vet: Callable[[str], None]

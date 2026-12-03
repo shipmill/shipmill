@@ -8,7 +8,8 @@ Usage:
   specs.py find [--dir D] TERM...
   specs.py criteria [--dir D] NNN
   specs.py coverage [--dir D] [--root R] [--spec NNN]...
-  specs.py split [--dir D] [--repo OWNER/REPO] [--group K,K...]... [--after B:A]... [--milestone T] [--json] NNN
+  specs.py split [--dir D] [--repo OWNER/REPO] [--group K,K...]... [--after B:A]... [--milestone T]
+                 [--base REF] [--json] NNN
   specs.py same-approval [--base REF] SPEC ANSWERED_HEAD HEAD
   specs.py contradictions [--base REF] [--decisions F] [--json] SPEC
 
@@ -67,7 +68,10 @@ split    propose the build issues of an approved spec, for the criteria its Issu
           "Depends on #{Bk}" lines and the Issues lines to add name the issues by key
           until they are filed: replace {Bk} with each issue's number as it is created.
           --milestone T puts each in milestone T (a "milestone:" line, and a "milestone"
-          key in --json); without it none has one. --json prints the same as one JSON object
+          key in --json); without it none has one. --json prints the same as one JSON object.
+          Before it prints any, it runs contradictions on the spec at --base REF (default
+          origin/main), since the code may have moved since the spec merged: a finding
+          prints each on stderr, no build issue, and exits 1; a REF git can't read exits 2
 same-approval
           whether a trusted answer given at a spec pull request's ANSWERED_HEAD still
           covers its HEAD (D-81): compares the pull request's own change to SPEC at each
@@ -94,7 +98,8 @@ contradictions
           the spec is not on REF, an added path or flagless command REF already has is
           `already exists`. The code is read through git at REF only, never the working
           tree. One `<spec>:<line>: <kind>: <name>: <other side>` line each, or `no
-          contradictions found`; --json prints one object. check doesn't run it
+          contradictions found`; --json prints one object. check doesn't run it; split and
+          `shipmill spec open` do
 
 Exit 0 on success (find: at least one match; same-approval: only the format changed), 1
 when check (or criteria or split, for its spec) finds a problem, find matches nothing,
@@ -919,6 +924,7 @@ def split(
     repo: str | None,
     as_json: bool,
     milestone: str | None = None,
+    base: str = "origin/main",
 ) -> int:
     match = ID.match(wanted)
     if match is None:
@@ -943,6 +949,15 @@ def split(
         print(f"{spec.id}: every criterion is in a build issue already")
         return 0
     issues = task_graph(spec, groups, after, repo, milestone)
+    # S-099-10: the code may have moved since the spec merged, so contradictions runs again at base
+    findings = find_contradictions(spec.path, base, None)
+    if findings:
+        for finding in findings:
+            print(finding_line(spec.path.as_posix(), finding), file=sys.stderr)
+        print(
+            f"{spec.id} names what {base} or the decisions log lacks; settle each before it is split", file=sys.stderr
+        )
+        return 1
     if as_json:
         print(json.dumps({"spec": spec.id, "path": spec.path.as_posix(), "issues": issues}, indent=2))
         return 0
@@ -1433,22 +1448,33 @@ def repo_path(path: Path) -> str | None:
         return None
 
 
-def contradictions(given: str, base: str, decisions: str | None, as_json: bool) -> int:
-    path = Path(given)
+def find_contradictions(path: Path, base: str, decisions: str | None) -> list[Finding]:
+    """The spec's findings against the code at base and the decisions log, by line; a missing
+    spec file, a spec parse refuses, or a base git can't read raises"""
     if not path.is_file():
-        raise SpecError(f"no spec file {given}")
+        raise SpecError(f"no spec file {path.as_posix()}")
     spec, problems = parse(path)
     if spec is None:
         raise SpecError(problems[0])
     tree = Tree(commit_of(base), base)
     findings = decision_findings(spec, decision_log(decisions)) + name_findings(spec, repo_path(path), tree)
     findings.sort(key=lambda f: f.line)
+    return findings
+
+
+def finding_line(shown: str, finding: Finding) -> str:
+    return f"{shown}:{finding.line}: {finding.kind}: {finding.name}: {finding.other}"
+
+
+def contradictions(given: str, base: str, decisions: str | None, as_json: bool) -> int:
+    path = Path(given)
+    findings = find_contradictions(path, base, decisions)
     shown = path.as_posix()
     if as_json:
         print(json.dumps({"spec": shown, "base": base, "findings": [vars(f) for f in findings]}, indent=2))
     elif findings:
         for f in findings:
-            print(f"{shown}:{f.line}: {f.kind}: {f.name}: {f.other}")
+            print(finding_line(shown, f))
     else:
         print("no contradictions found")
     return 1 if findings else 0
@@ -1478,6 +1504,7 @@ def main() -> int:
             p.add_argument("--after", action="append", default=[], metavar="B:A", help="build issue B depends on A")
             p.add_argument("--json", action="store_true", help="print the task graph as one JSON object")
             p.add_argument("--milestone", metavar="TITLE", help="put every build issue in this milestone")
+            p.add_argument("--base", default="origin/main", help="the code contradictions reads (default: origin/main)")
             p.add_argument("spec", metavar="NNN")
     p = sub.add_parser("same-approval")
     p.add_argument("--base", default="origin/main", help="the default branch (default: origin/main)")
@@ -1502,7 +1529,7 @@ def main() -> int:
         if args.command == "coverage":
             return coverage(args.dir, args.root, args.spec)
         if args.command == "split":
-            return split(args.dir, args.spec, args.group, args.after, args.repo, args.json, args.milestone)
+            return split(args.dir, args.spec, args.group, args.after, args.repo, args.json, args.milestone, args.base)
         if args.command == "check" and not args.dir.is_dir():
             print("no specs")
             return 0
