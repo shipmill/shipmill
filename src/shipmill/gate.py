@@ -4644,11 +4644,16 @@ def decided(
 
     def settled(handed: Handed) -> None:
         """A tick that stands by its walk records it; one whose launch didn't start doesn't,
-        so the next tick walks again (S-046-11)"""
-        if dry_run or ticked.cursor is None:
+        so the next tick walks again (S-046-11). A QUIET tick has no cursor to record, but the
+        ends it recorded on the hands, and the backoff an error end starts, are saved (S-089-2,
+        #2085): a session that wrote nothing changes nothing on GitHub, so no walk follows it"""
+        if dry_run:
             return
-        ticked.cursor.save(state / CURSOR)
-        handed.save(state / HANDED)
+        if ticked.cursor is not None:
+            ticked.cursor.save(state / CURSOR)
+            handed.save(state / HANDED)
+        elif handed != Handed.load(state / HANDED):
+            handed.save(state / HANDED)
 
     decision = preflight(decision, auth, token, state / AUTH, repo, agents, notifier, now, dry_run)
     decision = reached(decision, github, identity)
