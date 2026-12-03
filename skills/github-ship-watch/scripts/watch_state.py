@@ -502,8 +502,11 @@ Agents (all reported, never an action by itself):
                   resetsAt, or retry_hours after it began), `until the token changes: ...` for
                   an auth pause on a token file, `until claude auth status reports a login:
                   ...` on the login. Fix: the token's (`claude setup-token`) or `claude auth
-                  login` for auth, none for a limit. A lifted pause, a limit past its time, or
-                  a token file the gate refuses (CLAUDE_AUTH), no row. Spec 095: the host's
+                  login` for auth, none for a limit. Spec 100: a job with --anthropic-api-key
+                  names its key file's credential the same way; detail `until <YYYY-MM-DD
+                  HH:MM> UTC: ...` for a limit, `until the key changes: ...` for auth, whose
+                  fix creates a Console API key. A lifted pause, a limit past its time, or
+                  a token or key file the gate refuses (CLAUDE_AUTH), no row. Spec 095: the host's
                   pause too, read from $XDG_STATE_HOME/shipmill/host/<cause>.json: subject
                   github_limit, detail `until gh api rate_limit shows room, <YYYY-MM-DD HH:MM>
                   UTC by the clock: ...`, no fix; subject disk, detail `until 2.0 GiB free:
@@ -946,6 +949,8 @@ SESSION_DEAD = "SESSION_DEAD: "  # the gate's last session ended dead and it sta
 AUTH_FIX = "claude auth login"  # shipmill's claude_auth.FIX
 # shipmill's claude_token.rejected_fix: a dead session's fix when the gate uses a token file (spec 035)
 TOKEN_FIX = re.compile(r"the token in (?P<path>.+) was not accepted; run claude setup-token and save it to (?P=path)")
+# shipmill's claude_token.key_rejected_fix: and when it uses an API key file (spec 100, S-100-12)
+KEY_FIX = re.compile(r"the key in (?P<path>.+) was not accepted; create a Console API key and save it to (?P=path)")
 VERSION_TAG = re.compile(r"^v\d+\.\d+")  # skips moving major tags such as v0
 ACTION = {
     "BOT_FAILED",
@@ -5766,7 +5771,7 @@ def dead_rows(label: str, log: str | None, log_path: str | None) -> list[Row]:
     """#500: GATE_SESSIONS_DEAD when the gate log's last decision is SESSION_DEAD, the gate's
     sessions ending right after they start (a run of them in a row when it says so). The fix is
     the one the gate wrote last on the line when it is `claude auth login`, a token file's
-    `claude setup-token` fix (spec 035), a `tail` of the
+    `claude setup-token` fix (spec 035), a key file's Console API key fix (spec 100), a `tail` of the
     session's log, or an interactive session's `claude logs <id>`, else a tail of the gate's
     own log"""
     decisions = gate_decisions(log or "")
@@ -5778,6 +5783,7 @@ def dead_rows(label: str, log: str | None, log_path: str | None) -> list[Row]:
     if (
         named == AUTH_FIX
         or TOKEN_FIX.fullmatch(named)
+        or KEY_FIX.fullmatch(named)
         or re.fullmatch(r"tail -n 20 \S+\.log|claude logs [\w-]+", named)
     ):
         fix = named
@@ -5919,6 +5925,16 @@ def pauses_folder(environ: dict[str, str], home: Path) -> Path:
 
 
 TOKEN_PREFIX = "sk-ant-oat"  # shipmill's claude_token.PREFIX
+KEY_PREFIX = "sk-ant-api"  # shipmill's claude_token.API_KEY (spec 100)
+KEY_FLAG = "--anthropic-api-key"  # shipmill's claude_token.KEY_FLAG
+
+
+def key_file(args: list[str]) -> Path | None:
+    """Spec 100: the API key file the gate's sessions use, its job's --anthropic-api-key; None
+    without the flag, as it has no default"""
+    if KEY_FLAG not in args[:-1]:
+        return None
+    return Path(args[args.index(KEY_FLAG) + 1]).expanduser()
 
 
 def token_file(args: list[str], home: Path) -> Path:
@@ -5933,26 +5949,28 @@ def token_named(args: list[str]) -> bool:
     return "--claude-token" in args[:-1]
 
 
-def token_refused(content: bytes) -> bool:
-    """Whether shipmill's claude_token.checked refuses the content; nothing of it is shown"""
+def token_refused(content: bytes, prefix: str = TOKEN_PREFIX) -> bool:
+    """Whether shipmill's claude_token.checked refuses the content, or with KEY_PREFIX its
+    read_key; nothing of it is shown"""
     if not content.strip() or any(b > 0x7E or (b < 0x20 and b not in b"\t\n\r") for b in content):
         return True
     text = content.decode("ascii")
     value = text[:-1] if text.endswith("\n") else text
     lines = [line for line in text.splitlines() if line.strip()]
-    return len(lines) > 1 or any(c.isspace() for c in value) or not value.startswith(TOKEN_PREFIX)
+    return len(lines) > 1 or any(c.isspace() for c in value) or not value.startswith(prefix)
 
 
-def credential_name(token: Path, named: bool = False) -> str | None:
+def credential_name(token: Path, named: bool = False, key: bool = False) -> str | None:
     """shipmill's claude_pause.credential_id: 16 hex digits of the SHA-256 of the token file's
-    content, or login without the default file; the token is read only to hash it, never shown.
-    None for a file the gate refuses as claude_token.read_token does (a named one missing, not
-    a regular file, another user's, group or others' to read, unreadable, or not a token): the
-    gate stops at CLAUDE_AUTH and reads no pause"""
+    content, or of the API key file's when key (spec 100, S-100-14), or login without the
+    default token file; the file is read only to hash it, never shown.
+    None for a file the gate refuses as claude_token.read_token or read_key does (a named one
+    missing, not a regular file, another user's, group or others' to read, unreadable, or not a
+    token or key): the gate stops at CLAUDE_AUTH and reads no pause"""
     try:
         found = token.stat()
     except FileNotFoundError:
-        return None if named else LOGIN_CREDENTIAL
+        return None if named or key else LOGIN_CREDENTIAL
     except OSError:
         return None
     if not stat.S_ISREG(found.st_mode) or found.st_uid != os.getuid() or found.st_mode & 0o077:
@@ -5961,7 +5979,8 @@ def credential_name(token: Path, named: bool = False) -> str | None:
         content = token.read_bytes()
     except OSError:
         return None
-    return None if token_refused(content) else hashlib.sha256(content).hexdigest()[:16]
+    refused = token_refused(content, KEY_PREFIX if key else TOKEN_PREFIX)
+    return None if refused else hashlib.sha256(content).hexdigest()[:16]
 
 
 def pause_record(path: Path) -> dict[str, object] | None:
@@ -6019,14 +6038,18 @@ def parked_days(table: dict[str, str] | None) -> int:
     return int(value)
 
 
-def paused_rows(pauses: Path, token: Path, retry: int, now: dt.datetime, named: bool = False) -> list[Row]:
+def paused_rows(
+    pauses: Path, token: Path, retry: int, now: dt.datetime, named: bool = False, key: bool = False
+) -> list[Row]:
     """Spec 089 (S-089-13): GATE_PAUSED while a pause holds for the credential the gate's
     sessions use, its subject the cause and its detail `until <when>`: a limit's resetsAt, or
     retry_hours after it began without one, or sooner once /usage shows room; an auth pause
     until the token changes, or for the login until claude auth status reports one. A limit
     whose time has passed lifts on the gate's next tick: no row. The fix is the token's for
-    auth, none for a limit. Reported, never an agent's"""
-    credential = credential_name(token, named)
+    auth, none for a limit. Spec 100: with key, token is the gate's API key file, whose limit
+    lifts by the clock alone (no /usage probe runs for a key) and whose auth pause holds until
+    the key changes, its fix the key's (S-100-12, S-100-14). Reported, never an agent's"""
+    credential = credential_name(token, named, key)
     if credential is None:
         return []
     found = pause_record(pauses / f"{credential}.json")
@@ -6040,8 +6063,14 @@ def paused_rows(pauses: Path, token: Path, retry: int, now: dt.datetime, named: 
         lifts = resets if isinstance(resets, dt.datetime) else at + dt.timedelta(hours=retry)
         if lifts <= now:
             return []
+        if key:
+            detail = f"until {lifts:%Y-%m-%d %H:%M} UTC: a usage limit or the API credit stopped session {session}"
+            return [Row("GATE_PAUSED", "limit", detail)]
         detail = f"until {lifts:%Y-%m-%d %H:%M} UTC, or once /usage shows room: a usage limit stopped session {session}"
         return [Row("GATE_PAUSED", "limit", detail)]
+    if key:
+        fix = f"the key in {token} was not accepted; create a Console API key and save it to {token}"
+        return [Row("GATE_PAUSED", "auth", f"until the key changes: its key was refused for session {session}", fix)]
     if credential == LOGIN_CREDENTIAL:
         detail = f"until claude auth status reports a login: Claude Code refused session {session}'s login"
         return [Row("GATE_PAUSED", "auth", detail, "claude auth login")]
@@ -6185,12 +6214,11 @@ def gate_wait_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
     args = plist.get("ProgramArguments") if plist else None
     job = [str(a) for a in args] if isinstance(args, list) else []
     pauses = pauses_folder(gate_environ(plist, os.environ), Path.home())
-    paused = paused_rows(
-        pauses,
-        token_file(job, Path.home()),
-        retry_hours(repo_dir),
-        now,
-        token_named(job),
+    key = key_file(job)  # spec 100: the job's key file, which the gate reads instead of any token
+    paused = (
+        paused_rows(pauses, token_file(job, Path.home()), retry_hours(repo_dir), now, token_named(job))
+        if key is None
+        else paused_rows(pauses, key, retry_hours(repo_dir), now, key=True)
     )
     hosted = host_paused_rows(pauses.parent.parent / HOST_PAUSES)  # spec 095: the host's, after the credential's
     return [*idle_rows(state / HANDED, now), *paused, *hosted, *retry_rows(state / HANDED, state / "gate.json", now)]

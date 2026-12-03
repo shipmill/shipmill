@@ -58,7 +58,16 @@ from shipmill.claude_pause import (
 )
 from shipmill.claude_pause import LOGIN as LOGIN_CREDENTIAL
 from shipmill.claude_pause import NAMED as CREDENTIAL_NAMED
-from shipmill.claude_token import KEY_FLAG, ApiKey, Credential, Kind, Token, rejected_fix, session_env
+from shipmill.claude_token import (
+    KEY_FLAG,
+    ApiKey,
+    Credential,
+    Kind,
+    Token,
+    key_rejected_fix,
+    rejected_fix,
+    session_env,
+)
 from shipmill.config import CONFIG_PATH, Table, config_path, loads, read
 from shipmill.environments import OperateConfig
 from shipmill.errors import ReleaseError
@@ -187,6 +196,9 @@ AUTH_FAILURE = re.compile(
     r"|Please run /login",
     re.IGNORECASE,
 )
+# spec 100 (S-100-13): what the API answers a Console API key whose credit ran out; a session
+# whose log holds it ended limit, as on a usage limit
+CREDIT_EXHAUSTED = re.compile(r"credit balance is too low", re.IGNORECASE)
 LOG_TAIL = 64 * 1024  # how much of a session's log the gate reads, from its end
 STREAM_HEAD = 256 * 1024  # how much of a session's log's start tells stream-json from text (S-048-17)
 
@@ -1440,13 +1452,16 @@ class Dead:
     last_line: str  # "" for an empty log
     deaths: Deaths  # this session and the dead ones right before it
     state: str | None = None  # an interactive session's state in `claude agents`: failed | done
-    token: Path | None = None  # the token file the gate's sessions use (spec 035); None: the login
+    token: Path | None = None  # the token or key file the gate's sessions use (spec 035, 100); None: the login
     end: End | None = None  # a headless session's end, as session_end reads it (spec 089); None: interactive
+    credential: Kind = Kind.TOKEN_FILE  # what token names: a token file, or an API key file (spec 100)
 
     @property
     def fix(self) -> str:
-        if self.auth:  # S-035-13: with a token, logging in can't help
-            return AUTH_FIX if self.token is None else rejected_fix(self.token)
+        if self.auth:  # S-035-13: with a token, logging in can't help; S-100-12: nor with a key
+            if self.token is None:
+                return AUTH_FIX
+            return key_rejected_fix(self.token) if self.credential is Kind.API_KEY else rejected_fix(self.token)
         return f"claude logs {self.session}" if self.log is None else f"tail -n 20 {self.log}"
 
     def summary(self) -> str:
@@ -1555,20 +1570,25 @@ def stream_last_line(lines: Sequence[str]) -> str:
     return ""
 
 
-def stream_auth_failed(lines: Sequence[str]) -> bool:
-    """#822: a stream-json log's tail holds an authentication failure on a line that isn't an
-    event, Claude Code's own stderr, or in a `result` event's text. A tool's result or an
-    assistant message that quotes one doesn't count, nor does a line that starts as JSON but
-    doesn't parse, an event cut off mid-write"""
+def stream_says(lines: Sequence[str], pattern: re.Pattern[str]) -> bool:
+    """A stream-json log's tail holds pattern on a line that isn't an event, Claude Code's own
+    stderr, or in a `result` event's text. A tool's result or an assistant message that quotes
+    it doesn't count, nor does a line that starts as JSON but doesn't parse, an event cut off
+    mid-write"""
     for line in lines:
         found = stream_event(line)
         if found is None and line.lstrip().startswith("{"):
             continue
         if found is not None and found["type"] != "result":
             continue
-        if AUTH_FAILURE.search(line if found is None else event_text(found)) is not None:
+        if pattern.search(line if found is None else event_text(found)) is not None:
             return True
     return False
+
+
+def stream_auth_failed(lines: Sequence[str]) -> bool:
+    """#822: a stream-json log's tail holds an authentication failure, as stream_says reads one"""
+    return stream_says(lines, AUTH_FAILURE)
 
 
 def ended_dead(last: Launch | None, state: Path) -> Dead | None:
@@ -1643,9 +1663,10 @@ def limited(event: Mapping[str, object]) -> bool:
 def session_end(state: Path, last: Launch | None, session: str) -> End:
     """Spec 089 (S-089-1, D-100): how a headless session ended, read from its log's tail once
     its process is gone, in this order: limit, when an event holds an api_error_status of 429
-    or a rate_limit_event's status is rejected, whatever its result says and however long it
-    ran; auth, an api_error_status of 401 or an authentication failure as stream_auth_failed
-    reads one (#822); ok, the last `result` event has is_error false and outside_end reads no
+    or a rate_limit_event's status is rejected, or the API's `credit balance is too low` shows
+    as stream_says reads it (S-100-13), whatever its result says and however long it ran;
+    auth, an api_error_status of 401 or an authentication failure as stream_auth_failed reads
+    one (#822); ok, the last `result` event has is_error false and outside_end reads no
     outside cause in its failed tool results, which otherwise names the end (spec 095); error,
     anything else: a
     result with is_error true, no result at all however long it ran (DEAD_WITHIN decides
@@ -1661,7 +1682,7 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
         return End.AUTH if AUTH_FAILURE.search(log_tail(log)) is not None else End.ERROR
     lines = tail_lines(log)
     events = log_events(log, session, lines)
-    if any(limited(e) for e in events):
+    if any(limited(e) for e in events) or stream_says(lines, CREDIT_EXHAUSTED):
         return End.LIMIT
     if any(e.get("api_error_status") == UNAUTHORIZED for e in events) or stream_auth_failed(lines):
         return End.AUTH
@@ -3440,16 +3461,21 @@ def paused(
     be read, or fails, lifts it at its resetsAt, or retry_hours after it began without one
     (S-089-8), as does every tick with no probe given (usage None); an auth pause on a token file holds until the
     file's content changes, which names another credential with no pause, and on the login
-    until `claude auth status` (auth) reports one. A lifted pause is kept, marked lifted. An
+    until `claude auth status` (auth) reports one. A key file's pause (spec 100) is a token
+    file's, save that /usage names no plan window for a key, so no probe runs and a limit pause
+    lifts by the clock alone, and its auth pause holds until the key changes (S-100-14). A
+    lifted pause is kept, marked lifted. An
     auth pause sends one notification, recorded on the pause, so no later tick of any gate
     sends another; a failed send is tried again next tick. noted is the pause this tick wrote
     for the credential, which a dry run didn't write. None when no pause holds"""
     found = noted if noted is not None else load_pause(folder, credential)
     if found is None or not found.holds:
         return None
+    keyed = isinstance(token, ApiKey)
+    probe = None if keyed else usage
     retry = dt.timedelta(hours=agents.retry_hours)
     lifts = found.lifts_at(retry)
-    room = None if found.cause is not End.LIMIT or usage is None else usage(token)
+    room = None if found.cause is not End.LIMIT or probe is None else probe(token)
     if (
         room is True
         or (room is None and lifts is not None and now >= lifts)
@@ -3460,12 +3486,14 @@ def paused(
         return None
     fix = None
     if found.cause is End.AUTH:
-        fix = AUTH_FIX if token is None else rejected_fix(token.path)
+        fix = AUTH_FIX if token is None else key_rejected_fix(token.path) if keyed else rejected_fix(token.path)
     # a full window holds whatever the clock says, so PAUSED names no time it lifts at (S-089-7)
-    until = "/usage shows room" if room is False else found.until(credential, retry)
-    cause = "a usage limit" if found.cause is End.LIMIT else "a refused credential"
+    kind = Kind.API_KEY if keyed else Kind.TOKEN_FILE
+    until = "/usage shows room" if room is False else found.until(credential, retry, kind)
+    limit = "a usage limit or the API credit" if keyed else "a usage limit"
+    cause = limit if found.cause is End.LIMIT else "a refused credential"
     reason = f"{found.cause.value}: {cause} stopped session {found.session}; no session starts until {until}"
-    if found.cause is End.LIMIT and usage is not None:
+    if found.cause is End.LIMIT and probe is not None:
         reason += "; /usage shows a window full" if room is False else "; /usage can't be read"
     notice = None
     if found.cause is End.AUTH and agents.notify and found.notified is None:
@@ -4550,7 +4578,7 @@ def decided(
     # a dead session was no attempt: its findings aren't handled (#500)
     dead = ended_dead(last, state) or listed_dead(last, sessions, now)
     if dead is not None and token is not None:
-        dead = replace(dead, token=token.path)
+        dead = replace(dead, token=token.path, credential=kind)
     # spec 048: the first tick that finds the last launch ended with a result records it
     if dead is None and last is not None and (result is None or result.session != last.session):
         ended = ended_with_result(last, state, sessions, now)
@@ -4854,6 +4882,8 @@ def tick_lines(
     # spec 035: the kind, never the token or its path; only on LAUNCH, as SESSION_DEAD ends with its fix
     if decision.credential is Kind.TOKEN_FILE and decision.action is Action.LAUNCH:
         who += " as token file"
+    elif decision.credential is Kind.API_KEY and decision.action is Action.LAUNCH:  # S-100-16: nor the key's
+        who += " as API key file"
     swept = "" if decision.upgrades is None else f"; {decision.upgrades}"  # S-047-10: a swept tick's proposal
     swept += "" if decision.permissions is None else f"; {decision.permissions}"  # S-060-8: then its notice
     tail = "" if decision.verify is None else f"; verify: {decision.verify}"  # S-064-6
