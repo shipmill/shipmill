@@ -744,7 +744,10 @@ token), and caches that token apart, in `app-token-<permissions>.json` beside
 flag goes with `--git-credential` but never `--check` or `--product` (D-90).
 `move-major-tag.yml` mints its marketplace push's token with `--permission contents=write`.
 `shipmill status` and `doctor` warn
-`AGENT_AS_PERSON` when agent text went out under a person's login in the last 7 days
+`AGENT_AS_PERSON` when agent text went out under a person's login in the last 7 days,
+naming each record's author (`<url> (by @login)`); a record whose only agent sign is the
+`Generated with [Claude Code]` line counts only when your own `gh` login wrote it, so a
+collaborator's own Claude Code pull request isn't flagged
 
 ### Run it headless
 

@@ -24,6 +24,10 @@ REFUSING = ("pull_request", "required_status_checks", "required_signatures", "re
 CREATION = "creation"
 _OPT_IN = re.compile(r"^[ \t]+land-environment:[ \t]*(?P<value>[^#\n]*?)[ \t]*(?:#.*)?$", re.MULTILINE)
 _HTTP = re.compile(r"\bHTTP (\d{3})\b")
+OWNER = "shipmill"  # the owner of shipmill's own repository, whose land.yml callers call
+BOT_LAND = f"{OWNER}/shipmill/.github/workflows/land.yml"
+_JOB = re.compile(r"^  [\w-]+:[ \t]*(?:#.*)?$", re.MULTILINE)
+_BOT_LAND_USES = re.compile(rf"^[ \t]+uses:[ \t]*['\"]?{re.escape(BOT_LAND)}@", re.MULTILINE | re.IGNORECASE)
 
 
 class Unreadable(ReleaseError):
@@ -137,6 +141,37 @@ def land_environment(caller: str) -> str | None:
     return None
 
 
+def opts_in_to_bot_land(caller: str) -> bool:
+    """Whether a job of the release workflow calls shipmill's own land.yml, not a local copy,
+    and sets `land-environment` (spec 054). A text check, not a YAML parse: a job runs to the
+    next two-space key"""
+    starts = [m.start() for m in _JOB.finditer(caller)] + [len(caller)]
+    for start, end in zip(starts, starts[1:], strict=False):
+        job = caller[start:end]
+        if _BOT_LAND_USES.search(job) and land_environment(job) is not None:
+            return True
+    return False
+
+
+def other_owner(repo: str | None) -> str | None:
+    """repo's owner when it isn't shipmill's, compared case-insensitively as GitHub does; None
+    for shipmill's owner or an unknown repo"""
+    if repo is None:
+        return None
+    owner = repo.split("/", 1)[0]
+    return None if owner.lower() == OWNER else owner
+
+
+def across_owners(owner: str) -> str:
+    """Why the App's key can't reach shipmill's land.yml from a repository of owner (#1967)"""
+    return (
+        f"this repository's owner {owner} isn't {OWNER}, and GitHub passes secrets: inherit only to a reusable"
+        f" workflow in the caller's own organization or enterprise, so {SECRET} can't reach {BOT_LAND} and land"
+        " would push nothing; landing as the App works only for repositories under the"
+        f" {OWNER} owner today"
+    )
+
+
 def ref_matches(pattern: str, ref: str) -> bool:
     """Whether a ruleset's ref_name pattern matches ref: ~ALL matches every ref, ** any path,
     * and ? one segment's characters, as GitHub's fnmatch does"""
@@ -201,6 +236,7 @@ class Landing:
     next_tag: str
     environment: str | None  # the release workflow's land-environment, the opt-in
     app_id: int | None
+    bot_land: bool  # the opt-in is on a job that calls shipmill's own land.yml, not a local copy
 
 
 def _fix(landing: Landing, who: Identity, ruleset: str | None) -> str:
@@ -228,12 +264,21 @@ def landing_checks(landing: Landing, reader: RulesReader | None) -> list[tuple[s
     land's push or the landing identity bypasses each, a FAIL per ruleset or classic
     protection that refuses it, a WARN per read that failed; a WARN for an active tag ruleset
     matching the next release tag that doesn't bypass github-actions[bot]. A FAIL alone when the
-    release workflow opts in and the config sets no [agents] app_id. reader None: no gh"""
+    release workflow opts in and the config sets no [agents] app_id, or when it opts in on a job
+    calling shipmill's land.yml from a repository of another owner (#1967). reader None: no gh"""
     if landing.environment is not None and landing.app_id is None:
         detail = (
             f"the land job in .github/workflows/release.yml sets land-environment: {landing.environment}, so land"
             " pushes as the App, but the config sets no [agents] app_id: set [agents] app_id in"
             " .github/shipmill.toml to the App's id, or drop land-environment"
+        )
+        return [("FAIL", detail)]
+    owner = other_owner(landing.repo)
+    if landing.environment is not None and landing.bot_land and owner is not None:
+        detail = (
+            f"the land job in .github/workflows/release.yml sets land-environment: {landing.environment} and calls"
+            f" {BOT_LAND}, but {across_owners(owner)}: drop land-environment and secrets: inherit from that job, so"
+            " land pushes with the workflow token"
         )
         return [("FAIL", detail)]
     unread = "landing may be refused"

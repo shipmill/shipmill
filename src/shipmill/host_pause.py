@@ -8,9 +8,14 @@ system holding the gate's checkout has DISK_FLOOR free (D-112).
 
 Spec 114 (D-124): a `github_limit` pause is per bucket, `host/github_limit/<bucket>.json`, its
 probe read with the bucket's own token, and a gate whose bucket is paused, or at the tick's
-reserve in the ledger, reads nothing from GitHub (`bucket_held`)"""
+reserve in the ledger, reads nothing from GitHub (`bucket_held`)
+
+Spec 115 (S-115-9): each pause written appends a `start` line, and each lift a `lift` line, to
+`host/pauses.jsonl`, which `shipmill history` reads, since the records keep only the latest
+pause of each cause and bucket"""
 
 import datetime as dt
+import fcntl
 import json
 import shutil
 import subprocess
@@ -20,9 +25,11 @@ from pathlib import Path
 
 from shipmill.claude_pause import pauses_dir
 from shipmill.github_budget import Bucket, Ledger, Priority, reading_of
+from shipmill.history import PAUSES, PauseLine, append, prune_journal
 from shipmill.walk import End, malformed, moment, write
 
 CAUSES = (End.GITHUB_LIMIT, End.DISK)
+PAUSES_LOCK = "pauses.lock"  # the flock every write of the pause journal takes (S-115-9)
 KEYS = frozenset({"cause", "session", "at", "resets_at", "lifted", "bucket"})
 DISK_FLOOR = 2 * 1024**3  # bytes free on the checkout's file system a disk pause lifts at (S-095-6)
 GITHUB_WINDOW = dt.timedelta(hours=1)  # GitHub's rate limit window: a limit with no reset read lifts after it
@@ -117,6 +124,26 @@ def load_host_pause(folder: Path, cause: End, bucket: Bucket | None = None) -> H
 
 def save_host_pause(folder: Path, pause: HostPause) -> None:
     write(pause_path(folder, pause.cause, pause.bucket), pause.record())
+
+
+def lift_host_pause(folder: Path, pause: HostPause, now: dt.datetime, why: str) -> None:
+    """The pause kept, marked lifted at now, and its lift journalled with why (S-115-9)"""
+    save_host_pause(folder, pause.lifting(now))
+    journal_pause(folder, pause, "lift", now, why)
+
+
+def journal_pause(folder: Path, pause: HostPause, event: str, at: dt.datetime, why: str) -> None:
+    """S-115-9: one line appended to `host/pauses.jsonl`, then the lines older than RETENTION
+    dropped, both under an exclusive flock on `host/pauses.lock`, so the gates of one host never
+    lose a line to another's prune. It keeps the cause, the bucket's name, and the reason, never a
+    token"""
+    line = PauseLine(at, event, pause.cause.value, pause.bucket, why)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / PAUSES
+    with (folder / PAUSES_LOCK).open("a", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        append(path, line.record())
+        prune_journal(path, "at", at)
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,6 +265,8 @@ def noted_host(
     pause = HostPause(cause, session, ended, resets, bucket=named)
     if not dry_run:
         save_host_pause(seams.folder, pause)
+        why = "GitHub's rate limit" if named is not None else "no space left on device"
+        journal_pause(seams.folder, pause, "start", ended, f"{why} stopped session {session}")
     return pause
 
 
@@ -265,19 +294,24 @@ def host_paused(
         if found is None or not found.holds:
             continue
         held = still_held(seams, found, checkout, now)
-        if held is None:
+        if isinstance(held, str):
             if not dry_run:
-                save_host_pause(seams.folder, found.lifting(now))
+                lift_host_pause(seams.folder, found, now, held)
             continue
         return held
     return None
 
 
-def still_held(seams: HostSeams, found: HostPause, checkout: Path, now: dt.datetime) -> HostHeld | None:
+def still_held(seams: HostSeams, found: HostPause, checkout: Path, now: dt.datetime) -> HostHeld | str:
+    """The pause's PAUSED while it holds, else why it lifts, the reason its journal's lift line
+    keeps (S-115-9)"""
     if found.bucket is not None:
         rate = seams.rate(found.bucket)
-        if (rate is not None and rate.room) or (rate is None and now >= found.lifts_at()):
-            return None
+        if rate is not None and rate.room:
+            return f"gh api rate_limit shows room on {found.bucket}"
+        if rate is None and now >= found.lifts_at():
+            when = found.lifts_at().isoformat(timespec="minutes")
+            return f"gh api rate_limit unread on {found.bucket}, and its lift time {when} passed"
         until = "gh api rate_limit shows room" if rate is not None else found.lifts_at().isoformat(timespec="minutes")
         return HostHeld(
             f"github_limit: GitHub's rate limit stopped session {found.session} on {found.bucket}; "
@@ -285,7 +319,7 @@ def still_held(seams: HostSeams, found: HostPause, checkout: Path, now: dt.datet
         )
     free = seams.free(checkout)
     if free >= DISK_FLOOR:
-        return None
+        return f"the checkout's file system has {gib(free)} free"
     fix = f"free space on the file system holding {checkout}: the gate launches again at {gib(DISK_FLOOR)} free"
     reason = (
         f"disk: no space left on device stopped session {found.session}; no session starts until {checkout} "
@@ -302,10 +336,10 @@ def bucket_held(seams: HostSeams, bucket: Bucket, now: dt.datetime, dry_run: boo
     found = load_host_pause(seams.folder, End.GITHUB_LIMIT, bucket)
     if found is not None and found.holds:
         held = still_held(seams, found, seams.folder, now)
-        if held is not None:
+        if not isinstance(held, str):
             return held
         if not dry_run:
-            save_host_pause(seams.folder, found.lifting(now))
+            lift_host_pause(seams.folder, found, now, held)
     record = seams.ledger.load(bucket)
     refused = None if record is None else record.refusal(RESOURCES, Priority.TICK, now)
     if refused is not None and record is not None and record.stale(now):  # read again, at no cost to it

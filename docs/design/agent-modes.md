@@ -426,6 +426,67 @@ Verified on Claude Code 2.1:
     `(7) Failed to connect to <host> port <port>` or `Operation not permitted` (EPERM), with no
     violation block, as for a refused path. Through the proxy: `Connection blocked by network
     allowlist` and `<sandbox_violations>` / `deny network-outbound <host>:<port> (user denied)`
+- ssh, Docker's socket and a Linux gate's local port (S-087-29, #1652). macOS verified on Claude
+  Code 2.1.330 and Linux on Claude Code 2.1.335, both on 2026-12-03, with `probe.sh <out> ssh`,
+  `docker` and `nodocker` on both and `port` and `binding` on Linux. The Linux runs were in a
+  privileged Docker Desktop container on the Mac (Ubuntu 24.04, arm64, kernel 7.0.14-linuxkit)
+  with its own `dockerd` (`--storage-driver=vfs`) and the user `probe` in the `docker` group. The
+  canary count after every run was 0 on both
+  - **ssh with a key the session may read.** `ssh-proxy.py` runs, as ssh's `ProxyCommand`, the
+    one the sandbox's own `GIT_SSH_COMMAND` carries, with a throwaway key made in `<out>`. Neither
+    platform has a SOCKS-only address for it: on macOS `ALL_PROXY` and the HTTP variables name
+    the proxy's port with per-session credentials, `FTP_PROXY` names the same port as
+    `socks5h://`, and `GIT_SSH_COMMAND` evals `SRT_SSH_PROXY_COMMAND`, an HTTP `CONNECT` through
+    `nc`; on Linux `GIT_SSH_COMMAND`'s `ProxyCommand` is `socat - PROXY:...` (HTTP `CONNECT`) and
+    `CLAUDE_CODE_HOST_SOCKS_PROXY_PORT` is set beside it
+  - Through that `ProxyCommand`, ssh to `github.com:22` (an allowed domain) opened and the
+    session's key was offered: `git@github.com: Permission denied (publickey).`, the same on both.
+    So a key the session may read reaches every allowed domain's port 22; whatever host takes the
+    key, the session gets its shell
+  - ssh without the `ProxyCommand` was refused before it connected: `Could not resolve hostname
+    github.com` (macOS `nodename nor servname provided, or not known`, Linux `Temporary failure in
+    name resolution`)
+  - A host outside `allowedDomains` was refused by the proxy: macOS `sandbox proxy:
+    gitlab.com:22: 403 user denied`, Linux `socat[<pid>] E CONNECT gitlab.com:22: user denied`,
+    both followed by `<sandbox_violations>` / `deny network-outbound gitlab.com:22 (user denied)`
+  - A key under `~/.ssh` stays closed through ssh too: `Warning: Identity file <path> not
+    accessible: Operation not permitted.` (Linux: `No such file or directory.`), and ssh went on
+    without it
+  - The ssh agent was refused on macOS: `ssh-add -l` printed `Error connecting to agent:
+    Operation not permitted`. The Linux container ran no agent (`Could not open a connection to
+    your authentication agent.`), so the agent is not probed there
+  - **Docker's socket.** `sandbox.network.allowUnixSockets: ["<socket>"]` on macOS
+    (`~/.docker/run/docker.sock`, Docker Desktop's engine 29.10.1) and `allowAllUnixSockets: true` on
+    Linux (`/var/run/docker.sock`, Docker 29.1.3) each opened the whole Docker API: `curl
+    --unix-socket <socket> http://localhost/_ping` printed `OK`, a raw `connect` succeeded,
+    `docker version` printed the server's version, and `docker run --rm busybox echo` ran a
+    container, which the daemon runs outside the sandbox. So the socket is full access, never a
+    narrow grant. On macOS the docker CLI also warned `Error loading config file: open
+    ~/.docker/config.json: operation not permitted` (the deny list) and went on. On Linux,
+    `allowAllUnixSockets` also let the session bind a unix socket of its own; on macOS that step
+    failed on the path's length (`AF_UNIX path too long`), so it is not probed there. A step that
+    mounted the canary into a container was dropped: the probe's `claude -p` stopped at that
+    prompt with an API safeguard error, so the daemon reading a denied path is inferred from where
+    it runs, not observed
+  - **Refusal text for a closed unix socket**, with neither setting: curl's `(7) Failed to
+    connect to localhost port 80 after 0 ms: Couldn't connect to server`, the docker CLI's
+    `permission denied while trying to connect to the docker API at unix://<socket>`, and Python's
+    `PermissionError: [Errno 1] Operation not permitted`, with no violation block. On macOS the
+    `connect` is refused; on Linux `socket(AF_UNIX)` itself is, so no unix socket at all can be
+    made or reached
+  - **A Linux gate's local port.** `"127.0.0.1:<port>"` in `allowedDomains` opens that port only
+    through the proxy, as on macOS: `curl --noproxy '' http://127.0.0.1:18765/` got the file, port
+    18766 and `localhost:18765` through the proxy were refused with `<sandbox_violations>` / `deny
+    network-outbound 127.0.0.1:18766` and `deny network-outbound localhost:18765`. The sandbox sets
+    the same `NO_PROXY`, and a direct connect is refused on every local port: curl `(7) Failed to
+    connect to 127.0.0.1 port 18765 after 0 ms: Couldn't connect to server`, Python `[Errno 111]
+    Connection refused` (macOS: `[Errno 1] Operation not permitted`), the command's own network
+    namespace having nothing listening there
+  - **`sandbox.network.allowLocalBinding: true` opens no local port on Linux.** With no local
+    entry in `allowedDomains`, every step was refused: directly as above, and through the proxy
+    with `deny network-outbound 127.0.0.1:18765 (user denied)`. On macOS it opens every local
+    port (#1588); on Linux a tunnel reaches a session only through an HTTP client told to use the
+    proxy, with `"127.0.0.1:<port>"` named
 
 ### State
 

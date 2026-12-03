@@ -10,7 +10,7 @@ Write each body to a file and post it with `gh issue comment <n> --body-file <fi
 
 ## Status comment
 
-Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill gh issue comment <n> --status --body-file <file>`, or `shipmill gh pr comment <n> --status --body-file <file>`, each run as `uvx shipmill==0.214.1 gh ...`, the release the plugin pins. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `--status` refuses a bare `@login`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
+Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill gh issue comment <n> --status --body-file <file>`, or `shipmill gh pr comment <n> --status --body-file <file>`, each run as `uvx shipmill==0.220.0 gh ...`, the release the plugin pins. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `--status` refuses a bare `@login`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
 
 These stay new comments, since they reach someone or a reader dates them by their place in the thread:
 
@@ -98,10 +98,11 @@ On hold: built under {owner/repo}#{opportunity}, the accepted opportunity.
 
 This hold sentence names the opportunity alone, the same way. Before posting it, hold the request on the opportunity with `chains.py link <owner/repo#request> --blocked-by <owner/repo#opportunity>` ([Chains](../SKILL.md#chains)): it writes the blocked-by relation and the body's `Depends on` line, so GitHub's dependency view and tools outside the gate see the hold too, and the sentence stays as its reason.
 
-In a gate session, the spec PR asks for its approval with the [needs-decision protocol](needs-decision.md), on the spec PR itself, with these options (D-49). Option 1 never asks the maintainer to merge by hand: a trusted answer taking it is the approval, and github-pr-triage lands the spec PR once it is green ([spec-gate.md](spec-gate.md), Approved by an answer). A spec PR that edits `docs/product.md` says instead that the maintainer merges it, since only they change the direction (D-34). The `CI on {sha7}` line shows the PR's head when asked, and the hidden `<!-- shipmill:head {sha} -->` line under it names that head's full SHA: the answer approves that exact head, and a question without the hidden line is asked again (S-055-5).
+In a gate session, the spec PR asks for its approval with the [needs-decision protocol](needs-decision.md), on the spec PR itself, with these options (D-49). Option 1 never asks the maintainer to merge by hand: a trusted answer taking it is the approval, and github-pr-triage lands the spec PR once it is green ([spec-gate.md](spec-gate.md), Approved by an answer). A spec PR that edits `docs/product.md` says instead that the maintainer merges it, since only they change the direction (D-34). The `CI on {sha7}` line shows the PR's head when asked, and the hidden `<!-- shipmill:head {sha} -->` line under it names that head's full SHA: the answer approves that exact head, and a question without the hidden line is asked again (S-055-5). Its zone line names the zone `decide classify` places the spec PR in, `accepted-spec` or `scope`.
 
 ```markdown
 <!-- shipmill:needs-decision -->
+<!-- shipmill:zone {zone} -->
 @{login} Decision needed: does spec {NNN}, {what it specifies} (#{feature issue}), set the behaviour the way you want, with the choices under "Decisions for you" in this PR's body?
 CI on {sha7}: {N checks green}
 <!-- shipmill:head {sha} -->
@@ -167,6 +168,7 @@ An id the direction no longer lists (spec 111). On an issue, triage decides agai
 
 ```markdown
 <!-- shipmill:needs-decision -->
+<!-- shipmill:zone scope -->
 <!-- shipmill:direction-recheck {G-n} -->
 @{login} Decision needed: you accepted this opportunity for {G-n}, which the direction {no longer lists | records as dropped} since {sha7}; does it stay, under a goal the direction lists?
 
@@ -180,6 +182,7 @@ When no listed goal fits, the option to decline it comes first with the `(recomm
 
 ```markdown
 <!-- shipmill:needs-decision -->
+<!-- shipmill:zone scope -->
 <!-- shipmill:direction-recheck {N-n} -->
 @{login} Decision needed: this opportunity was declined on {N-n}, "{the non-goal's words}", which the direction no longer lists since {sha7}; should it be proposed again?
 
@@ -291,6 +294,7 @@ An issue that reads CYCLE is on a loop of open issues each holding the next, so 
 
 ```markdown
 <!-- shipmill:needs-decision -->
+<!-- shipmill:zone implementation -->
 @{maintainer} Decision needed: these issues wait on each other, so none can start: {owner/repo#A} -> {owner/repo#B} -> {owner/repo#A}. Which link is wrong?
 
 1. {owner/repo#A} waits on {owner/repo#B} ({a Depends on line | a blocked-by relation | a sub-issue | a Depends on line and a blocked-by relation}) (recommended): {why this link is the wrong one, such as "#B only names #A for the decision recorded there"}
@@ -395,6 +399,7 @@ A check the session can't run: a question through the [needs-decision protocol](
 
 ```markdown
 <!-- shipmill:needs-decision -->
+<!-- shipmill:zone triage-verdict -->
 @{maintainer} Decision needed: `@{login}` reported this done, and I can't run its check here (`{the check}`: {why, such as "the host isn't reachable from this machine"}).
 
 1. Close it on the report (recommended): {the evidence beyond the report}; what waits on it starts now, unchecked
@@ -455,6 +460,7 @@ A check the session can't run (a production log, a dashboard, a host it can't re
 
 ```markdown
 <!-- shipmill:needs-decision -->
+<!-- shipmill:zone triage-verdict -->
 @{maintainer} Decision needed: every child of this issue closed, and I can't run its check here (`{the check}`: {why, such as "it reads a production log this session can't reach"}).
 
 1. Leave it open: I check it and close it by hand (recommended): nothing else shows the result in production; it stays open until you close it

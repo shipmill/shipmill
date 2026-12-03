@@ -46,6 +46,14 @@ link  writes a link in both forms triage_state.py reads:
       "already linked", and a refusal exits 2 with the error, there being no line to fall
       back on.
 
+      A goal's plan (spec 028) as N, or as P of --child (with --product too), is linked as
+      --no-text links, without the flag (#2100): an issue labelled goal-plan, or whose body's
+      first line opens the plan marker ("<!-- shipmill:plan "), read from the same query that
+      resolves it. Its body stays as accepted, since an edit after the accept reads the accept
+      as unread; it prints "<N> is a goal plan: its body kept as accepted (spec 028), no
+      Depends on line" after the relation's line, and a refusal exits 2 naming the plan. A
+      pull request as N is never a plan: its link stays its Depends on line.
+
       A link that would close a cycle is refused before any write (spec 041): link walks
       what the other issue waits on, its open holds recursively as show reads them (the
       fewest steps first), and when that reaches the issue it exits 2 with "error: linking
@@ -268,10 +276,17 @@ ORIGIN = re.compile(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$")  # an origin 
 RESOLVE = """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
-    issueOrPullRequest(number: $number) { __typename ... on Issue { id body } ... on PullRequest { id body } }
+    issueOrPullRequest(number: $number) {
+      __typename ... on Issue { id body labels(first: 100) { nodes { name } } } ... on PullRequest { id body }
+    }
   }
 }
 """
+# #2100: a goal's plan (spec 028), whose accepted body a link never edits: labelled goal-plan
+# (product-intake's intake_state.py PLAN_LABEL), or its body's first line opening the plan marker,
+# well-formed or not (intake_state.py's PLAN_OPENER, the opening of plans.py's MARKER)
+PLAN_LABEL = "goal-plan"
+PLAN_OPENER = "<!-- shipmill:plan "
 BLOCKED_BY = """
 query($id: ID!, $size: Int!, $cursor: String) {
   node(id: $id) {
@@ -401,6 +416,7 @@ class Issue:
     id: str
     body: str
     pull: bool = False
+    plan: bool = False  # a goal's plan (#2100): its body stays as accepted
 
 
 class Refused(Exception):
@@ -681,7 +697,15 @@ def resolve(run: Runner, ref: Ref, pull: bool = False) -> Issue:
     kind = node.get("__typename")
     if kind != "Issue" and not (pull and kind == "PullRequest"):
         fail(f"{ref} is a pull request, not an issue")
-    return Issue(ref, str(node["id"]), str(node["body"] or ""), kind == "PullRequest")
+    body = str(node["body"] or "")
+    return Issue(ref, str(node["id"]), body, kind == "PullRequest", kind == "Issue" and goal_plan(node, body))
+
+
+def goal_plan(node: dict[str, Any], body: str) -> bool:
+    """#2100: whether an issue is a goal's plan (spec 028): labelled goal-plan, or its body's
+    first line opens the plan marker. A node without its labels reads by its marker alone"""
+    labels = {str(n.get("name")) for n in ((node.get("labels") or {}).get("nodes") or [])}
+    return PLAN_LABEL in labels or body.split("\n", 1)[0].strip().startswith(PLAN_OPENER)
 
 
 def refusal(error: object) -> bool:
@@ -794,6 +818,10 @@ def link(
             edit(target, appended(issue.body, line))
             print(f"added to {target}: {line}")
         return 0
+    # #2100: a goal plan's body stays as accepted (spec 028): its link is the relation alone,
+    # as --no-text writes it, since an edit after the accept reads the accept as unread
+    kept = text and issue.plan
+    text = text and not issue.plan
     lines: list[str] = []
     refused: str | None = None
     try:
@@ -809,11 +837,18 @@ def link(
             native(write, mutation, dict(variables))
             lines.append(f"linked: {relation}")
     except Refused as exc:
+        if kept:
+            fail(
+                f"the forge refused the relation, and {target} is a goal plan whose body stays as accepted"
+                f" (spec 028), so no Depends on line is written: {exc}"
+            )
         if not text:
             fail(f"the forge refused the relation and --no-text writes no Depends on line: {exc}")
         have_native, refused = False, str(exc)
     if not text:
         print("\n".join(lines) if lines else "already linked")
+        if kept:
+            print(f"{target} is a goal plan: its body kept as accepted (spec 028), no Depends on line")
         return 0
     have_text = names(issue.body, target, other)
     if not have_text:

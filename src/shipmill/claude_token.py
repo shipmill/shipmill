@@ -9,6 +9,11 @@ login; a file that is there but wrong is refused (TokenRefused), never a fallbac
 The checks run in order, the file's mode before its bytes are read, so a file others can read
 is refused without its content ever entering the gate's memory. No message names a byte of
 the file: each names the path and the rule that failed.
+
+Spec 100 adds a third kind beside the token and the login: a Console API key in the file
+`--anthropic-api-key` names (no default), read by read_key with the same order and rules. It
+goes into a headless session's env as ANTHROPIC_API_KEY, with every subscription credential
+and every switch that outranks the key dropped, and a refused key never falls back (D-14).
 """
 
 import datetime as dt
@@ -16,7 +21,7 @@ import enum
 import os
 import re
 import stat
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -45,9 +50,23 @@ FIX_SHAPE = re.compile(
 )
 
 
+KEY_FLAG = "--anthropic-api-key"
+KEY_ENV = "ANTHROPIC_API_KEY"
+# spec 100: a session on the key keeps no subscription credential, and nothing Claude Code ranks
+# above ANTHROPIC_API_KEY: the auth token and the cloud-provider switches
+KEY_DROPPED = (
+    OAUTH,
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+)
+
+
 class Kind(enum.StrEnum):
     TOKEN_FILE = "token-file"
     LOGIN = "login"
+    API_KEY = "api-key"  # spec 100
 
 
 def setup_fix(path: Path) -> str:
@@ -58,6 +77,16 @@ def setup_fix(path: Path) -> str:
 def rejected_fix(path: Path) -> str:
     """The fix for a token Claude Code didn't accept: the preflight's and a dead session's"""
     return f"the token in {path} was not accepted; run claude setup-token and save it to {path}"
+
+
+def key_fix(path: Path) -> str:
+    """Spec 100: the fix for a key file that holds no usable key"""
+    return f"create a Console API key and save it to {path}"
+
+
+def key_rejected_fix(path: Path) -> str:
+    """Spec 100: the fix for a key Claude Code didn't accept"""
+    return f"the key in {path} was not accepted; {key_fix(path)}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +127,36 @@ class Token:
         return {**kept, OAUTH: self.value, SCRUB: "1"}
 
 
+@dataclass(frozen=True, slots=True)
+class KeySource:
+    """Spec 100: the key file --anthropic-api-key names, made absolute; it has no default, so a
+    gate has one only when the flag gave it"""
+
+    path: Path
+
+    @property
+    def named(self) -> bool:
+        return True  # only the flag names a key file
+
+    @classmethod
+    def of(cls, given: Path) -> KeySource:
+        return cls(given.expanduser().resolve())
+
+
+@dataclass(frozen=True, slots=True)
+class ApiKey(Token):
+    """Spec 100: a Console API key read from its file. A Token in every place one is carried
+    (the preflight, the pause's credential, a session start), with its own env; value never
+    shows in a repr, a message, or a record"""
+
+    def env(self, environ: Mapping[str, str]) -> dict[str, str]:
+        """A headless session's process env: the gate's own without any subscription credential
+        or anything that outranks the key, with the key and the scrub that keeps it from the
+        session's tools"""
+        kept = {k: v for k, v in environ.items() if k not in KEY_DROPPED}
+        return {**kept, KEY_ENV: self.value, SCRUB: "1"}
+
+
 def session_env(environ: Mapping[str, str], token: Token | None) -> dict[str, str]:
     """The env a session start, or the preflight, runs in: the gate's own, unchanged without a
     token (S-035-1)"""
@@ -130,27 +189,42 @@ class HostFs:
 HOST = HostFs()
 
 
-def read_token(source: TokenSource, fs: TokenFs = HOST, uid: int | None = None) -> Token | None:
-    """The token, None when the default file isn't there (the login), or TokenRefused. The
-    checks run in spec 035's order; the file is opened only once its kind, owner, and mode
-    passed. uid is the gate's user, os.getuid() when None"""
-    path = source.path
+@dataclass(frozen=True, slots=True)
+class Rules:
+    """What a refusal says for one kind of file: the flag that names it, what it holds, the fix
+    for a file without a usable one, and the fix for a file of another user"""
+
+    flag: str
+    holds: str
+    fix: Callable[[Path], str]
+    chown: str
+
+
+TOKEN_RULES = Rules(FLAG, "token", setup_fix, f"save a new token there with {SETUP}")
+KEY_RULES = Rules(KEY_FLAG, "key", key_fix, "save a new Console API key there")
+
+
+class Missing(TokenRefused):
+    """The file isn't there: a refusal when a flag named it, the login for the token's default"""
+
+
+def opened(path: Path, rules: Rules, fs: TokenFs, uid: int | None) -> tuple[bytes, dt.datetime]:
+    """The file's bytes and last write, or TokenRefused (Missing when it isn't there). Its kind,
+    owner, and mode are checked before it is opened (spec 035's order)"""
     try:
         found = fs.stat(path)
     except FileNotFoundError:
-        if source.named:
-            raise TokenRefused(
-                path, f"{path}, named by {FLAG}, doesn't exist", f"create {path}, or drop {FLAG}"
-            ) from None
-        return None
+        raise Missing(
+            path, f"{path}, named by {rules.flag}, doesn't exist", f"create {path}, or drop {rules.flag}"
+        ) from None
     except OSError as exc:
-        raise TokenRefused(path, f"{path} can't be read ({exc.strerror})", setup_fix(path)) from None
+        raise TokenRefused(path, f"{path} can't be read ({exc.strerror})", rules.fix(path)) from None
     if not stat.S_ISREG(found.st_mode):
-        raise TokenRefused(path, f"{path} is not a regular file", setup_fix(path))
+        raise TokenRefused(path, f"{path} is not a regular file", rules.fix(path))
     user = os.getuid() if uid is None else uid
     if found.st_uid != user:
         reason = f"{path} is owned by uid {found.st_uid}, not the gate's user (uid {user})"
-        raise TokenRefused(path, reason, f"chown {user} {path}, or save a new token there with {SETUP}")
+        raise TokenRefused(path, reason, f"chown {user} {path}, or {rules.chown}")
     if found.st_mode & 0o077:
         mode = stat.S_IMODE(found.st_mode)
         raise TokenRefused(path, f"{path} has mode {mode:03o}, which group or others can read", f"chmod 600 {path}")
@@ -159,21 +233,54 @@ def read_token(source: TokenSource, fs: TokenFs = HOST, uid: int | None = None) 
         data = fs.read(path)
     except OSError as exc:  # mode 200 or 000 passes the mode check, yet the gate's user can't read it
         raise TokenRefused(path, f"{path} can't be read ({exc.strerror})", f"chmod 600 {path}") from None
-    return Token(path, checked(path, data), written)
+    return data, written
+
+
+def read_token(source: TokenSource, fs: TokenFs = HOST, uid: int | None = None) -> Token | None:
+    """The token, None when the default file isn't there (the login), or TokenRefused. The
+    checks run in spec 035's order; the file is opened only once its kind, owner, and mode
+    passed. uid is the gate's user, os.getuid() when None"""
+    try:
+        data, written = opened(source.path, TOKEN_RULES, fs, uid)
+    except Missing:
+        if source.named:
+            raise
+        return None
+    return Token(source.path, checked(source.path, data), written)
+
+
+def read_key(source: KeySource, fs: TokenFs = HOST, uid: int | None = None) -> ApiKey:
+    """Spec 100: the Console API key in the file, or TokenRefused naming the path and the rule.
+    The same order and rules as read_token's; a missing file is refused, never the token file
+    or the login (D-14). uid is the gate's user, os.getuid() when None"""
+    data, written = opened(source.path, KEY_RULES, fs, uid)
+    value = line_of(source.path, data, KEY_RULES)
+    if value.startswith(PREFIX):
+        reason = f"{source.path} holds a subscription token ({PREFIX}), not a Console API key"
+        raise TokenRefused(source.path, reason, f"pass that file with {FLAG} instead, or {key_fix(source.path)}")
+    if not value.startswith(API_KEY):
+        raise TokenRefused(source.path, f"{source.path} doesn't start with {API_KEY}", key_fix(source.path))
+    return ApiKey(source.path, value, written)
+
+
+def line_of(path: Path, data: bytes, rules: Rules) -> str:
+    """The one line in data with one trailing newline stripped, or TokenRefused naming the rule"""
+    if not data.strip():
+        raise TokenRefused(path, f"{path} is empty", rules.fix(path))
+    if any(b > 0x7E or (b < 0x20 and b not in b"\t\n\r") for b in data):
+        raise TokenRefused(path, f"{path} holds a non-ASCII or control byte", rules.fix(path))
+    text = data.decode("ascii")
+    if len([line for line in text.splitlines() if line.strip()]) > 1:
+        raise TokenRefused(path, f"{path} holds more than one non-empty line", rules.fix(path))
+    value = text.removesuffix("\n")
+    if any(c.isspace() for c in value):
+        raise TokenRefused(path, f"{path} has whitespace in the {rules.holds}", rules.fix(path))
+    return value
 
 
 def checked(path: Path, data: bytes) -> str:
     """The token in data with one trailing newline stripped, or TokenRefused naming the rule"""
-    if not data.strip():
-        raise TokenRefused(path, f"{path} is empty", setup_fix(path))
-    if any(b > 0x7E or (b < 0x20 and b not in b"\t\n\r") for b in data):
-        raise TokenRefused(path, f"{path} holds a non-ASCII or control byte", setup_fix(path))
-    text = data.decode("ascii")
-    if len([line for line in text.splitlines() if line.strip()]) > 1:
-        raise TokenRefused(path, f"{path} holds more than one non-empty line", setup_fix(path))
-    value = text.removesuffix("\n")
-    if any(c.isspace() for c in value):
-        raise TokenRefused(path, f"{path} has whitespace in the token", setup_fix(path))
+    value = line_of(path, data, TOKEN_RULES)
     if not value.startswith(PREFIX):
         # never the key's own prefix: the message holds no 8 bytes of the file (S-035-7)
         api = "; it holds an API key, which goes nowhere here" if value.startswith(API_KEY) else ""
@@ -183,23 +290,28 @@ def checked(path: Path, data: bytes) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Credential:
-    """What the gate authenticates its sessions with: a token, the login, or a refused file"""
+    """What the gate authenticates its sessions with: a token, a Console API key (spec 100), the
+    login, or a refused file"""
 
-    source: TokenSource
+    source: TokenSource | KeySource
     token: Token | None
     refused: TokenRefused | None = None
 
     @property
     def kind(self) -> Kind:
+        if isinstance(self.source, KeySource):
+            return Kind.API_KEY
         return Kind.LOGIN if self.token is None and self.refused is None else Kind.TOKEN_FILE
 
 
-def inspect(source: TokenSource, fs: TokenFs = HOST, uid: int | None = None) -> Credential:
-    """read_token's answer, a refusal kept rather than raised, for the gate, status, and doctor"""
+def inspect(source: TokenSource | KeySource, fs: TokenFs = HOST, uid: int | None = None) -> Credential:
+    """read_token's or read_key's answer, a refusal kept rather than raised, for the gate,
+    status, and doctor"""
     try:
-        return Credential(source, read_token(source, fs, uid))
+        found = read_key(source, fs, uid) if isinstance(source, KeySource) else read_token(source, fs, uid)
     except TokenRefused as refused:
         return Credential(source, None, refused)
+    return Credential(source, found)
 
 
 def shown(path: Path, home: Path) -> str:

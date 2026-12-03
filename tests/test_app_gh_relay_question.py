@@ -24,7 +24,10 @@ __all__ = ["host"]  # the fixture, shared with test_app_gh
 HEADER = "Decision by `@romamo`, relayed by Claude Code"
 RELAY = f"{HEADER}\n\nAnswered in the session: 1"
 VETO_RELAY = f"{HEADER}\n\nown: veto keep the flag as it is"
-QUESTION = "<!-- shipmill:needs-decision -->\n@romamo Decision needed: rename the flag?\n\n1. Rename it\n2. Keep it"
+QUESTION = (  # #1922: with its zone line, as shipmill gh posts a question in a repo with [agents]
+    "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone contract-change -->\n"
+    "@romamo Decision needed: rename the flag?\n\n1. Rename it\n2. Keep it"
+)
 DECIDED = (
     "<!-- shipmill:decided zone=contract-change until=2026-12-02T14:00:00Z -->\n"
     "@romamo Decided without waiting: rename the flag"

@@ -7,10 +7,16 @@ Spec 051 (S-051-14): assisted mode writes as a person through the repo's App, an
 records that App in the record's `performed_via_github_app`. GraphQL's Issue, PullRequest,
 and IssueComment don't expose it, so each record the search would flag is read once more over
 REST, and one whose `performed_via_github_app.id` is the repo's `[agents] app_id` is skipped.
-A record that can't be read that way stays flagged, as does one another App or no App made"""
+A record that can't be read that way stays flagged, as does one another App or no App made.
+
+#1870 (D-129): the Claude Code line is every Claude Code user's default attribution, so a
+record whose only marker is that line counts only when its author is the host's own gh login,
+read once with `gh api user`; when that read fails every such record stays flagged (D-62). The
+stronger markers flag a record by any person, and the summary names each record's author"""
 
 import datetime as dt
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -25,8 +31,10 @@ ITEMS = 100  # issues and pull requests updated in the window, newest first
 COMMENTS = 100  # the newest comments on each
 GENERATED = "Generated with [Claude Code]"  # anywhere in the body
 FIRST_LINES = ("Triage:", "<!-- shipmill:needs-decision -->")  # the body's first line starts with one
+USER = ["gh", "api", "user", "--jq", ".login"]  # the host's own login, as the host's token reads it
+LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}")  # `_` for an Enterprise Managed User's login
 
-_FIELDS = "url createdAt body author { __typename }"
+_FIELDS = "url createdAt body author { __typename login }"
 QUERY = f"""query($q: String!) {{
   search(query: $q, type: ISSUE, first: {ITEMS}) {{
     nodes {{
@@ -38,16 +46,32 @@ QUERY = f"""query($q: String!) {{
 
 
 @dataclass(frozen=True, slots=True)
-class Flagged:
-    """The flagged items' URLs, newest first"""
+class Record:
+    """A flagged item: its URL and its author's login"""
 
-    urls: tuple[str, ...]
+    url: str
+    author: str
+
+    def shown(self) -> str:
+        """CLI output, never a GitHub comment, so the login's @ mentions no one (D-61)"""
+        return f"{self.url} (by @{self.author})"
+
+
+@dataclass(frozen=True, slots=True)
+class Flagged:
+    """The flagged items, newest first"""
+
+    records: tuple[Record, ...]
+
+    @property
+    def urls(self) -> tuple[str, ...]:
+        return tuple(r.url for r in self.records)
 
     def summary(self) -> str:
-        """The count and up to SHOWN URLs"""
-        shown = " ".join(self.urls[:SHOWN])
-        more = f" and {len(self.urls) - SHOWN} more" if len(self.urls) > SHOWN else ""
-        count = f"{len(self.urls)} item(s) of the last 7 days"
+        """The count and up to SHOWN URLs, each with its author (#1870)"""
+        shown = ", ".join(r.shown() for r in self.records[:SHOWN])
+        more = f" and {len(self.records) - SHOWN} more" if len(self.records) > SHOWN else ""
+        count = f"{len(self.records)} item(s) of the last 7 days"
         return f"{count} carry an agent's marker but a person wrote them: {shown}{more}"
 
     @staticmethod
@@ -66,13 +90,37 @@ class Candidate:
     when: dt.datetime
     url: str
     path: str  # the record's REST path, which carries performed_via_github_app
+    author: str  # the User's login
+    generic: bool  # its only marker is the Claude Code line: counted only on the host's own login
+
+
+def strong(body: str) -> bool:
+    """A marker that flags a record by any person: a Triage: or needs-decision first line, or
+    the agent marker on any line (spec 050)"""
+    first = body.lstrip().partition("\n")[0]
+    return first.startswith(FIRST_LINES) or agent_marker.carries(body)
 
 
 def marked(body: str) -> bool:
-    """An agent's marker: the Claude Code line anywhere, a Triage: or needs-decision first line,
-    or the agent marker on any line (spec 050)"""
-    first = body.lstrip().partition("\n")[0]
-    return GENERATED in body or first.startswith(FIRST_LINES) or agent_marker.carries(body)
+    """An agent's marker: a strong one, or the Claude Code line anywhere"""
+    return GENERATED in body or strong(body)
+
+
+def host_login(run: StateRunner) -> str | None:
+    """The host's own gh login, or None when gh can't read it (an App token's 403, a bad
+    answer): the caller then keeps every Claude Code record flagged (D-62)"""
+    try:
+        proc = run(USER)
+    except OSError as exc:  # gh missing
+        raise ReleaseError(f"can't run gh: {exc}") from None
+    login = proc.stdout.strip()
+    return login if proc.returncode == 0 and LOGIN.fullmatch(login) else None
+
+
+def counted(candidate: Candidate, host: str | None) -> bool:
+    """A strong marker counts on anyone; the Claude Code line alone only on the host's own
+    login, or on everyone's when that login couldn't be read"""
+    return not candidate.generic or host is None or candidate.author.casefold() == host.casefold()
 
 
 def search(repo: str, since: dt.datetime) -> str:
@@ -121,7 +169,12 @@ def _node(node: Any, since: dt.datetime, key: str, path: str) -> Candidate | Non
     if when.tzinfo is None:
         raise _refuse(node)
     person = author is not None and author["__typename"] == "User"  # a deleted account (None) is no one's
-    return Candidate(when, url, f"{path}/{ident}") if person and when >= since and marked(body) else None
+    if author is None or not person or when < since or not marked(body):
+        return None
+    login = author.get("login")
+    if not isinstance(login, str) or not LOGIN.fullmatch(login):
+        raise _refuse(node)
+    return Candidate(when, url, f"{path}/{ident}", login, not strong(body))
 
 
 def candidates(found: Any, since: dt.datetime, repo: str) -> tuple[Candidate, ...]:
@@ -166,8 +219,9 @@ def via_app(path: str, run: StateRunner, app_id: int) -> bool:
 
 
 def read(repo: str, run: StateRunner, now: dt.datetime, app_id: int) -> Flagged:
-    """One `gh api graphql` search for the repo's items updated in the last 7 days, then one
-    `gh api` read of each candidate's performed_via_github_app; the repo's App's are skipped"""
+    """One `gh api graphql` search for the repo's items updated in the last 7 days, the host's
+    login once when a candidate carries the Claude Code line alone (#1870), then one `gh api`
+    read of each counted candidate's performed_via_github_app; the repo's App's are skipped"""
     since = now - WINDOW
     try:
         proc = run(command(repo, since))
@@ -179,5 +233,8 @@ def read(repo: str, run: StateRunner, now: dt.datetime, app_id: int) -> Flagged:
         found = json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
         raise ReleaseError(f"gh api graphql printed no JSON for the {NAME} check: {exc}") from None
-    hits = [(c.when, c.url) for c in candidates(found, since, repo) if not via_app(c.path, run, app_id)]
-    return Flagged(tuple(url for _, url in sorted(hits, reverse=True)))
+    pool = candidates(found, since, repo)
+    host = host_login(run) if any(c.generic for c in pool) else None
+    hits = [c for c in pool if counted(c, host) and not via_app(c.path, run, app_id)]
+    ordered = sorted(hits, key=lambda c: (c.when, c.url), reverse=True)
+    return Flagged(tuple(Record(c.url, c.author) for c in ordered))

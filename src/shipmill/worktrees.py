@@ -2,11 +2,13 @@
 
 Each worktree gets one verdict, REMOVABLE or KEPT; a KEPT one carries the first check it
 failed, in the spec's order. Judging reads git, `claude agents --json`, one `gh pr list`, and
-one GraphQL read of the merged pull requests from the worktrees' branches and the numbers in
-their names, and changes nothing but the fetched `origin/<default>`, where default is the
-config's `branch`, else origin/HEAD (#694), and the objects of a merged pull request's
-`refs/pull/<N>/head`, fetched without a ref (#1207). Pruning removes the REMOVABLE ones
-of that same judgement, each with the local branch it held, and nothing else.
+one GraphQL read of the merged and closed unmerged pull requests from the worktrees' branches
+and the numbers in their names, and changes nothing but the fetched `origin/<default>`, where
+default is the config's `branch`, else origin/HEAD (#694), and the objects of a merged pull
+request's `refs/pull/<N>/head`, fetched without a ref (#1207). Pruning removes the REMOVABLE
+ones of that same judgement, each with the local branch it held, and nothing else; a
+REMOVABLE one whose pull request merged or closed unmerged though not every commit is proven
+landed loses its directory and keeps its branch (#1926, #2062, D-127).
 """
 
 import dataclasses
@@ -77,7 +79,9 @@ class LiveSession:
 
 @dataclass(frozen=True, slots=True)
 class Judged:
-    """A worktree and its verdict; reason is None for a REMOVABLE one"""
+    """A worktree and its verdict; reason is None for a REMOVABLE one, except one whose branch
+    the prune keeps (keeps_branch), whose reason names that branch and its commits not proven
+    landed"""
 
     worktree: Worktree
     path: str  # relative to the main checkout
@@ -85,6 +89,7 @@ class Judged:
     age_hours: int | None
     verdict: Verdict
     reason: str | None
+    keeps_branch: bool = False  # its pull request merged or closed, but not every commit is proven landed (#1926)
 
     @property
     def age(self) -> str:
@@ -282,8 +287,8 @@ class Landing:
         loose_id = self._one(loose_patch)
         return loose_id is not None and (loose_id in loose or loose_id in pulls[1])
 
-    def unlanded(self, branch: str, merged_heads: frozenset[str] = frozenset(), pulls: PatchIds = NO_IDS) -> int:
-        """How many of the branch's commits are not on onto; 0 when its whole diff landed as one
+    def unlanded(self, branch: str, merged_heads: frozenset[str] = frozenset(), pulls: PatchIds = NO_IDS) -> list[str]:
+        """The branch's commits not on onto, newest first; none when its whole diff landed as one
         commit. merged_heads are the commits that were, at some point, the head of a merged pull
         request from this branch: a commit of the branch that is one of them landed with it, and so
         did every commit before it, so only the commits after the newest such one can count. pulls
@@ -300,13 +305,13 @@ class Landing:
             )
         ]
         if not missing or self._squashed(tip):
-            return 0
+            return []
         if merged_heads:
             held = [c for c in self.git.run("rev-list", f"{self.onto}..{tip}").split() if c in merged_heads]
             if held:
                 after = set(self.git.run("rev-list", "--no-merges", tip, "--not", self.onto, *held).split())
                 missing = [c for c in missing if c in after]
-        return len(missing)
+        return missing
 
     def _squashed(self, tip: str) -> bool:
         if not self.git.ok("merge-base", self.onto, tip):
@@ -403,24 +408,42 @@ def _local_reason(ctx: _Context, tree: Worktree, path: Path, age: dt.timedelta |
     return None
 
 
-def _landed_reason(ctx: _Context, tree: Worktree, merged: Sequence[MergedPull]) -> str | None:
+@dataclass(frozen=True, slots=True)
+class _Landed:
+    """The spec's last checks' answer: KEPT with its reason, or REMOVABLE, with a note when
+    the prune keeps its branch"""
+
+    reason: str | None
+    removable: bool
+    keeps_branch: bool = False
+
+
+def _landed_reason(ctx: _Context, tree: Worktree, finished: Sequence[MergedPull]) -> _Landed:
     """The spec's last checks, for a worktree that passed the local ones: its commits landed,
-    by git or by a merged pull request, and no open pull request has its branch"""
+    by git or by a merged pull request, and no open pull request has its branch. A worktree
+    whose pull request merged or closed unmerged (found as D-91 finds it) is REMOVABLE even
+    when some commits aren't proven landed, its branch then kept and its note naming them
+    (#1926, #2062, D-127); a closed one proves no commit landed"""
     if tree.branch is None:
         raise ReleaseError(f"{tree.path} passed the local checks without a branch")
     names = {tree.branch, ctx.upstream.get(tree.branch, tree.branch)}
     number = pull_number(tree.branch)
-    landed = [pr for pr in merged if (pr.head in names or pr.number == number) and pr.base == ctx.default]
+    found = [pr for pr in finished if (pr.head in names or pr.number == number) and pr.base == ctx.default]
+    landed = [pr for pr in found if pr.merged]
     merged_heads = frozenset[str]().union(*(pr.heads for pr in landed))
     unlanded = ctx.landing.unlanded(tree.branch, merged_heads)
     if unlanded and landed:  # only then are the pull requests' commits fetched and compared
         unlanded = ctx.landing.unlanded(tree.branch, merged_heads, ctx.landing.pull_ids(landed))
-    if unlanded:
-        return f"{unlanded} commit(s) not landed"
+    if unlanded and not found:
+        return _Landed(f"{len(unlanded)} commit(s) not landed", removable=False)
     for pr in ctx.pulls:
         if pr.head in names:
-            return f"open PR #{pr.number}"
-    return None
+            return _Landed(f"open PR #{pr.number}", removable=False)
+    if unlanded:
+        named = ", ".join(c[:12] for c in unlanded)
+        note = f"branch {tree.branch} kept: {len(unlanded)} commit(s) not proven landed ({named})"
+        return _Landed(note, removable=True, keeps_branch=True)
+    return _Landed(None, removable=True)
 
 
 def _ahead(
@@ -483,18 +506,19 @@ def judge(
         age = None if when is None else now - when
         local.append((tree, path, when, age, _local_reason(ctx, tree, path, age)))
     undecided = [tree for tree, _, _, _, reason in local if reason is None]
-    merged = tuple(github.merged_pull_requests(*_ahead(git, undecided, default, onto, upstream)))
+    finished = tuple(github.merged_pull_requests(*_ahead(git, undecided, default, onto, upstream)))
     judged = []
     for tree, path, when, age, found in local:
-        reason = found if found is not None else _landed_reason(ctx, tree, merged)
+        last = _Landed(found, removable=False) if found is not None else _landed_reason(ctx, tree, finished)
         judged.append(
             Judged(
                 worktree=tree,
                 path=os.path.relpath(path, main),
                 created=when,
                 age_hours=None if age is None else _hours(age),
-                verdict=Verdict.KEPT if reason is not None else Verdict.REMOVABLE,
-                reason=reason,
+                verdict=Verdict.REMOVABLE if last.removable else Verdict.KEPT,
+                reason=last.reason,
+                keeps_branch=last.keeps_branch,
             )
         )
     return judged
@@ -517,7 +541,8 @@ def report(judged: Sequence[Judged]) -> dict[str, list[dict[str, object]]]:
 
 def prune(git: Git, judged: Sequence[Judged], dry_run: bool) -> list[Judged]:
     """Remove each REMOVABLE worktree of judged with `git worktree remove` (never --force, so
-    git refuses one that changed since it was judged), then delete the local branch it held;
+    git refuses one that changed since it was judged), then delete the local branch it held,
+    unless the row keeps its branch (#1926), whose branch is never deleted;
     those rows come back REMOVED, or WOULD_REMOVE under dry_run, which touches nothing. Every
     other row comes back unchanged. The first failure stops the prune: what it removed before
     stays removed, and no worktree after it is touched"""
@@ -532,7 +557,10 @@ def prune(git: Git, judged: Sequence[Judged], dry_run: bool) -> list[Judged]:
         if branch is None:
             raise ReleaseError(f"{j.path} was judged REMOVABLE without a branch")
         if not dry_run:
-            for step in (("worktree", "remove", str(j.worktree.path)), ("branch", "-D", branch)):
+            steps = [("worktree", "remove", str(j.worktree.path))]
+            if not j.keeps_branch:
+                steps.append(("branch", "-D", branch))
+            for step in steps:
                 try:
                     git.run(*step)
                 except ReleaseError as exc:

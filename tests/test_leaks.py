@@ -605,6 +605,28 @@ def test_s081_6_placeholders_and_mentions_pass(tmp_path: Path, host: Host, text:
     gh(root, ["issue", "comment", "250", "--body", text], host)
 
 
+def proxy_url(password: str) -> str:
+    """A documentation proxy URL with password in its userinfo, put together at run time, so no
+    file of the repo holds one whole"""
+    return "http://user:" + password + "@proxy.example.com:3128"
+
+
+@pytest.mark.parametrize(
+    "password",
+    ["password", "passwd", "changeme", "secret", "example", "PASSWORD", "ChangeMe", "xxxxxxxx", "XXXXXXXXXXXX"],
+)
+def test_s081_6_a_placeholder_url_password_passes(password: str) -> None:
+    """D-128: a password that is, ignoring case, exactly a listed placeholder word or only x
+    characters passes like the templated forms"""
+    assert scan([Text("the body", f"set the proxy to {proxy_url(password)}")], (), ()) == []
+
+
+@pytest.mark.parametrize("password", ["password123", "changeme2024", "Secret-Prod", "xxxxxxxx1", "Hunter2Acme9"])
+def test_s081_6_a_password_holding_a_placeholder_word_is_still_refused(password: str) -> None:
+    findings = scan([Text("the body", f"set the proxy to {proxy_url(password)}")], (), ())
+    assert [finding.said() for finding in findings] == ["secret-format: the body holds a URL with a password (http…)"]
+
+
 def test_s081_6_the_repos_own_text_holds_no_format() -> None:
     """The changelog, its fragments, and the specs are the text this repo's PRs quote"""
     paths = [ROOT / "CHANGELOG.md", *sorted((ROOT / "changelog.d").glob("*.md"))]
@@ -1301,6 +1323,71 @@ def test_s081_18_a_write_to_a_private_repo_reads_no_reference(tmp_path: Path, ho
     capture = Named(destination="private")
     gh(root, ["issue", "comment", "250", "--body", f"see {HIDDEN} and {PUBLIC}"], host, capture)
     assert capture.reads == [REPO]
+
+
+# -- #2067: a reference's 404 is an expected answer, kept off stderr ------------------------------
+
+NOT_FOUND = "gh: Not Found (HTTP 404)"
+SERVER_ERROR = "gh: Server Error (HTTP 502)"
+
+
+def answering_gh(host: Host, destination: str) -> None:
+    """The gh on host's PATH, as gh prints its errors to stderr: the checkout's repo's visibility
+    read answers destination (an error line when it starts `gh:`), acme/flaky's a 502, and any
+    other repo's a 404, as GitHub answers a path such as tests/test_leaks.py read as a repo"""
+    answer = f'echo "{destination}" >&2; exit 1' if destination.startswith("gh:") else f'echo "{destination}"'
+    executable(
+        host.fakes / "gh",
+        "#!/bin/sh\n"
+        'case "$2" in\n'
+        f"  repos/{REPO}) {answer} ;;\n"
+        f'  repos/acme/flaky) echo "{SERVER_ERROR}" >&2; exit 1 ;;\n'
+        f'  *) echo "{NOT_FOUND}" >&2; exit 1 ;;\n'
+        "esac\n",
+    )
+
+
+def through_gh(root: Path, args: list[str], host: Host) -> Runner:
+    """`shipmill gh args` with its reads run by the gh on host's PATH, its write by a Runner"""
+    runner = Runner()
+    main(
+        ["--repo", str(root), "gh", *args],
+        api=MintApi(),
+        signer=FakeSigner(),
+        environ=host.env(),
+        home=host.home,
+        gh_runner=runner,
+        stdin=io.StringIO(""),
+    )
+    return runner
+
+
+def test_2067_a_write_naming_paths_prints_no_not_found_line(
+    tmp_path: Path, host: Host, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A pull request's comment naming paths the leak check reads as owner/name references:
+    each answers 404, an expected answer, so no `Not Found` line reaches stderr"""
+    root = checkout(tmp_path, HOST_IDENTITY)
+    answering_gh(host, "public")
+    text = "Files: tests/test_leaks.py, docs/decisions.md, and changelog.d/2067-quiet.md"
+    runner = through_gh(root, ["pr", "comment", "7", "--body", text], host)
+    assert len(runner.calls) == 1
+    assert "Not Found" not in capfd.readouterr().err
+
+
+def test_2067_an_unexpected_failure_still_prints_and_fails_closed(
+    tmp_path: Path, host: Host, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """The write's own repo answering 404 is no expected answer: its line stays, and the repo is
+    checked as public, so a private term is still refused; a reference's 502 line stays too"""
+    root = checkout(tmp_path, HOST_IDENTITY)
+    with_term(host)
+    answering_gh(host, NOT_FOUND)
+    with pytest.raises(LeakRefused, match="the private term"):
+        through_gh(root, ["pr", "comment", "7", "--body", f"{LEAKED}, see acme/flaky"], host)
+    err = capfd.readouterr().err
+    assert err.count(NOT_FOUND) == 1
+    assert SERVER_ERROR in err
 
 
 # -- S-081-19: an [agents] checkout without the private file (D-102) ------------------------------

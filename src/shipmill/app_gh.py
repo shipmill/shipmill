@@ -1009,6 +1009,35 @@ def posted_comment(args: Sequence[str]) -> PostedComment | None:
     return PostedComment(what, bodies[-1]) if bodies else None
 
 
+def written_body(args: Sequence[str]) -> PostedComment | None:
+    """#1922: the body gh's args create once `marked_args` made them, as a comment, an issue, a
+    pull request, or a review: `posted_comment`'s comments, `issue|pr create`, `pr review`, and
+    `gh api`'s POST on a create endpoint `marked_args` marks (an issue, a pull request, a
+    comment, a review); None for every other call, an edit of an existing record included"""
+    comment = posted_comment(args)
+    if comment is not None or not args:
+        return comment
+    if args[0] == "api":
+        positional, flags = _scan(args[1:], _API_LONG, _API_SHORT)
+        if not positional or _api_method(flags) != "POST" or _API_CREATES.fullmatch(_endpoint(positional[0])) is None:
+            return None
+        bodies = [value.partition("=")[2] for name, value in flags if _field(name, value) == "body"]
+        return PostedComment(f"gh api {positional[0]}", bodies[-1]) if bodies else None
+    if args[0] not in _GROUP_FLAGS:
+        return None
+    positional, _ = _scan(args[1:], _GROUP_FLAGS[args[0]].long, _GROUP_FLAGS[args[0]].short)
+    if not positional:
+        return None
+    command = (args[0], positional[0])
+    review = command == ("pr", "review")
+    if not review and (command not in _CREATES or command[1] == "comment"):
+        return None
+    table = _REVIEW if review else _CREATES[command]
+    _, flags = _scan(args[1:], table.long, table.short)
+    bodies = [value for name, value in flags if name in ("--body", "-b")]
+    return None if _helped(flags) or not bodies else PostedComment(f"gh {' '.join(command)}", bodies[-1])
+
+
 def hold_relay_mention(args: Sequence[str]) -> None:
     """#1491: a comment gh's args post, once `marked_args` made them, whose first line, past any
     leading blank lines, is a relay header naming its person bare (`Decision by @<login>`) exits 2
@@ -1163,6 +1192,31 @@ def capture_gh(argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
     )
     code = done.returncode
     return (code if code >= 0 else 128 - code), done.stdout
+
+
+# argv and env in, exit code, stdout, and stderr out: a read whose error may be an expected answer (#2067)
+GhProbe = Callable[[Sequence[str], Mapping[str, str]], tuple[int, str, str]]
+
+
+def probe_gh(argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str, str]:
+    """Run gh as `capture_gh` does, its stderr captured too, for the caller to tell an expected
+    answer (#2067) from an error it passes on"""
+    done = subprocess.run(
+        list(argv), env=dict(env), stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", check=False
+    )
+    code = done.returncode
+    return (code if code >= 0 else 128 - code), done.stdout, done.stderr
+
+
+def probe_through(capture: GhCapture) -> GhProbe:
+    """A probe that reads with capture, whose stderr goes where capture's does: for a stand-in
+    capture given alone"""
+
+    def probe(argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str, str]:
+        code, out = capture(argv, env)
+        return code, out, ""
+
+    return probe
 
 
 _EDITS = {"issue": "issues", "pr": "pulls"}  # `gh <group> edit`, and the REST path of its record

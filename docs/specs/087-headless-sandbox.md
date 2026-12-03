@@ -289,7 +289,10 @@ session, at any tier.
   session's sandbox, and so would a `permissions.allow` entry for `Edit` or `Write` that reaches
   beyond the write scope (a bare `Edit` or `Write`, or a path rule outside it): the probe saw a
   bare `Write` in `~/.claude/settings.json` merge in and the Write tool write a file in `~`
-  (#1524). For any of these the tick launches nothing and fails with
+  (#1524). A `permissions.defaultMode` other than `default`, `plan`, or `dontAsk` would merge in
+  a mode that grants the session more, such as `acceptEdits` or `bypassPermissions`, and counts
+  too, as does a value that isn't one of those three strings (#2028). For any of these the tick
+  launches nothing and fails with
   `<file> sets <key>, which would widen a headless session's sandbox`, its fix naming
   `[agents.sandbox]`. A person who sandboxes their own sessions moves those keys to a project's
   settings outside the gate's checkout, or to the gate's `[agents.sandbox]`
@@ -300,10 +303,13 @@ A refused read, write or connection is an error the command sees, as any other. 
 what the sandbox refused:
 
 - **The tick.** On the first tick after a sandboxed session ends, the gate reads its stream-json
-  log (spec 048) for the tool results that carry the refusal text the probe recorded, and the
-  tick's line and `tick.json` gain `sandbox refused <n>: <first words of the command> (<path or
-  host>)`, naming the first, with the fix the `[agents.sandbox]` key that would allow it. It
-  changes no decision: the session ran
+  log (spec 048) for the failed tool results that carry the refusal text the probe recorded, and
+  the tick's line and `tick.json` gain `sandbox refused <n>: <first words of the command> (<host>)`,
+  naming the first, with the fix the `[agents.sandbox]` key that would allow it. The probe
+  recorded refusal text for hosts only: a refused path leaves only the program's own error
+  (such as "Operation not permitted"), so the tick names a path only where the sandbox's own
+  refusal text marks it (a `deny file-read*` or `deny file-write*` line). It changes no
+  decision: the session ran
 - **The session.** `skills/github-issue-triage/references/needs-decision.md`, A denied tool call
   is a decision, gains a fourth failure beside spec 064's three: **refused by the sandbox**. The
   question names the command and the path or host, and its option is the `[agents.sandbox]` entry
@@ -318,7 +324,8 @@ works for the gate's shell but not for a session reads as failing before a sessi
 (#967, #1054). It runs through Anthropic's sandbox runtime (`srt`), the library Claude Code's
 sandbox is built on, given the same filesystem and network rules as a settings file; the probe
 confirms both refuse the same paths and hosts. A command whose run the sandbox refused is a new
-result, `refused by sandbox`, naming the path or host; doctor's fix for it is the
+result, `refused by sandbox`, naming the host (a path only where the sandbox's own refusal text
+marks it, as on the tick); doctor's fix for it is the
 `[agents.sandbox]` entry, never an allowlist change. The check's fingerprint gains the sandbox's
 rules. When `srt` isn't on the gate's PATH, step 3 doesn't run and each command reads
 `not checked: srt is not on the gate's PATH`, with the install command as doctor's fix.
@@ -395,10 +402,10 @@ confined.
 - S-087-10: with a tunnel declared in `[agents.sandbox]`, or in `[agents.sandbox.grant]` on a launch whose item a trusted person granted `sandbox:tunnels`, the gate runs `ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -L 127.0.0.1:<local>:<remote> <ssh>` before it starts the session, records its pid and start time in `gate.json`, sets `sandbox.network.allowLocalBinding: true` and adds no `127.0.0.1:<local>` to `allowedDomains`, and stops it on the first tick that finds the session ended; a tunnel that fails within 30 seconds leaves the session starting without it and the tick's line naming the tunnel and ssh's last stderr line
 - S-087-11: `shipmill decide classify --pr N` reports `security` at `ask` for a pull request that adds a `domains`, `read`, `write` or `tunnels` entry, or sets `local_ports` to true, under `[agents.sandbox]` or `[agents.sandbox.grant]`, also when `[decisions] security = "notify"`, and follows `[decisions] security` for one that only removes entries or sets `local_ports` to false
 - S-087-12: with the sandbox on, a `--claude-arg` of `--settings` or `--add-dir`, alone or as `--flag=value`, exits 2 naming the flag and stops and starts no session; `--allowedTools` and `--disallowedTools` pass
-- S-087-13: before a sandboxed launch, a `sandbox` or `permissions.additionalDirectories` key, or a `permissions.allow` entry for `Edit` or `Write` that is bare or names a path outside the write scope, in the checkout's `.claude/settings.json` or `.claude/settings.local.json` or in `~/.claude/settings.json` fails the tick with `<file> sets <key>, which would widen a headless session's sandbox` and a fix naming `[agents.sandbox]`, and starts no session
-- S-087-14: on the first tick after a sandboxed session ended, a log holding a tool result with the recorded refusal text adds `sandbox refused <n>: <first words> (<path or host>)` and the `[agents.sandbox]` fix to the tick's line and `tick.json`, and changes no decision; a log with none adds nothing
+- S-087-13: before a sandboxed launch, a `sandbox` or `permissions.additionalDirectories` key, a `permissions.defaultMode` whose value is not exactly `default`, `plan`, or `dontAsk`, or a `permissions.allow` entry for `Edit` or `Write` that is bare or names a path outside the write scope, in the checkout's `.claude/settings.json` or `.claude/settings.local.json` or in `~/.claude/settings.json` fails the tick with `<file> sets <key>, which would widen a headless session's sandbox` and a fix naming `[agents.sandbox]`, and starts no session
+- S-087-14: on the first tick after a sandboxed session ended, a log holding a failed tool result with the recorded refusal text adds `sandbox refused <n>: <first words> (<host>)`, a path only where the sandbox's own refusal text marks it, and the `[agents.sandbox]` fix to the tick's line and `tick.json`, and changes no decision; a log with none adds nothing
 - S-087-15: `needs-decision.md`'s "A denied tool call is a decision" tells a sandbox refusal from a denial, a hook refusal and a not-found, and its option is an `[agents.sandbox]` entry, never `--claude-arg`
-- S-087-16: with the sandbox on, the `[agents] verify` check runs each command through `srt` with the session's filesystem and network rules; a command the sandbox refused reads `refused by sandbox` naming the path or host, with doctor's fix an `[agents.sandbox]` entry; the sandbox's rules are part of the check's fingerprint; without `srt` on the gate's PATH each command reads `not checked: srt is not on the gate's PATH`
+- S-087-16: with the sandbox on, the `[agents] verify` check runs each command through `srt` with the session's filesystem and network rules; a command the sandbox refused reads `refused by sandbox` naming the host, a path only where the sandbox's own refusal text marks it, with doctor's fix an `[agents.sandbox]` entry; the sandbox's rules are part of the check's fingerprint; without `srt` on the gate's PATH each command reads `not checked: srt is not on the gate's PATH`
 - S-087-17: on Linux, a sandboxed launch where `bwrap --ro-bind / / --unshare-user true` fails or `socat` isn't on PATH starts no session and fails the tick with `the sandbox can't start on this host: <what failed>` and its fix
 - S-087-18: with headless mode, `shipmill doctor` prints one `sandbox` row: PASS listing the domains, exceptions, tunnels and `local_ports` when on, with `grants:` naming each kind `[agents.sandbox.grant]` declares and its entries (`grants: none` without the table), WARN `off: headless sessions run unconfined; pass --sandbox` when off, FAIL with the tick's text for a widening settings file or a Linux host that can't confine; no row without headless mode
 - S-087-19: `shipmill gate --sandbox` turns the sandbox on for a headless launch and `shipmill launchd --sandbox` writes the flag into the job and its `--print`; without it a headless launch's command line is the one before this spec

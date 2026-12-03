@@ -7,6 +7,119 @@ bot.
 
 ## [Unreleased]
 
+## [0.220.0] - 2026-12-03
+
+### Changed
+
+- Spec 100 (a gate's headless sessions billed to a Console API key) records its build issues #2104 to #2108 (#1478)
+
+### Added
+
+- The spec gate reads a spec for contradictions before its spec PR opens: `specs.py contradictions` and a fresh reader on the new spec reader brief, which reports each criterion that disagrees with another criterion, a `D-n`, another spec, or the code as `C-n` with both lines quoted; each finding is fixed in the spec, and one only the maintainer can settle goes under the spec PR's "Decisions for you". Spec 099 is built (#1700)
+- The host journals each pause, a GitHub limit of a bucket or a full disk, to an append-only `$XDG_STATE_HOME/shipmill/host/pauses.jsonl`, a `start` line when it is written and a `lift` line when it lifts, each with its time, cause, bucket, and reason, kept 30 days; `shipmill history` reads it beside the gate's ticks, the pauses that hold that gate (every disk pause, and a GitHub limit of the `host` bucket or of an App bucket on the gate repo's owner): `--chart` draws them on the pause lane and counts them in the `paused` share, so a pause that starts and lifts between ticks shows, the text view prints each start and lift as a line of its own in time order, and `--json` carries them under `pauses` (#2050)
+- `shipmill gate --anthropic-api-key <path>` bills a gate's headless sessions to a Console API key read from a file of mode `600` or `400` (no default path; with it the token file and the login are never used, and a refused key never falls back to them): the key goes into the `claude -p` process's environment alone as `ANTHROPIC_API_KEY`, with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` and without `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_AUTH_TOKEN`, or the Bedrock, Vertex, and Foundry switches, and the preflight and the usage probe run in that environment; a file that is missing, a folder, another user's, readable by group or others, malformed, or holding a subscription token is refused as `CLAUDE_AUTH`, exit 2, naming the path and never the key; an interactive gate with the flag is refused the same, and `--anthropic-api-key` with `--claude-token` is a usage error for `shipmill gate` and `shipmill launchd` alike; the tick's `--json` names the credential `"auth": "api-key"` (#2104)
+
+### Fixed
+
+- Gate: a launched session's prompt names `watch_state.py --snapshot <path>` followed by the flags the gate's snapshot was read with (the role flags, `--trusted-only`, `--bot-login`), each shell-quoted, so a headless session's first read uses the snapshot instead of falling back with `snapshot not used: it was read with other flags` (#1994)
+- `shipmill history --chart` no longer counts hours with no journal as idle: a span before the gate's first tick, or a gap over 1 hour between one tick's end and the next one's start, is drawn as no data (a dashed outline whose tooltip says `no data`) in the lanes, the fleet rows, and the heatmap, named in the legend, and left out of every share, so the shares sum to 100% over the journalled span; the totals line ends `; shares over <start> to <end>` when that span is shorter than `--since`, and reads `<gate>: no journal in this window` when there is none. In the fleet rows a tick under 60 seconds that launched nothing and read no error is drawn at a third of the opacity (it still counts as reading), the row-end shares are named in words, and a mark that starts and ends in the same minute names one time in its tooltip (#2049)
+
+## [0.219.4] - 2026-12-03
+
+### Fixed
+
+- Goal plans: `shipmill link` (`chains.py link`) on a goal plan, labelled `goal-plan` or opening with the plan marker, writes the relation alone and keeps its accepted body, a refused relation exiting 2; triage reads no `HOLD_UNLINKED` on a plan; a plan edited after its accept counts its answer date from that edit, so it no longer reads overdue at once and stops the product's project starts; and `shipmill status --item` on a plan names `edited after accept` and its answer date beside triage's conditions (#2100)
+- `shipmill status --item` names who holds three items it read wrong: an active project with no part filed and no pull request linked (its check issue noted `no part filed, 0 PR merged`) reads `nothing is being built yet` and names triage's next step, not `its parts are being built`; a plan the watch's PLANS row lists under PLAN_ANSWERED (a decline or an unclear accept, a relayed answer among them) waits on product intake to take up the answer, an agent, with the time of the gate's next PLANS hand when a GATE_RETRY row gives it, not on the maintainer; and a request grouped into an opportunity reads that opportunity's own state (accepted, by the spec gate, its goal, or its project; declined; or still unanswered), still counted once through it; for it the watch's `--item` read keeps the SPEC_DUE row and OPPORTUNITY_STATE parts of the opportunities the request is grouped into, reading the plans when it read the project heads alone, and every `--item` read keeps the gate's PLANS hand in backoff (#2101)
+
+## [0.219.3] - 2026-12-03
+
+### Fixed
+
+- `shipmill queue` and `status --summary` read an opportunity under the App's goal proposal as accepted for a new goal only when product intake reads it answered `accept new goal`, as `status --item` does: the watch's `--open-items` read now carries the accepted opportunities' `OPPORTUNITY_STATE` row from the intake read it already makes, so an unaccepted opportunity, or one accepted into a goal, linked under the proposal keeps its own reading (#2098)
+
+## [0.219.2] - 2026-12-03
+
+### Fixed
+
+- `shipmill queue` and `status --item` read an opportunity under an open goal proposal as accepted for a new goal only when the App (`--bot-login`) opened that proposal, as product intake reads it: one a person filed under their own proposal keeps its own reading (waits on the maintainer to accept or decline it, or on a session to open its goal proposal once accepted with `accept new goal`), and both reads agree on it. `triage_state.py` notes the App's goal proposal as `goal proposal: waits on the maintainer; opened by the App` (#2073)
+
+## [0.219.1] - 2026-12-03
+
+### Fixed
+
+- With `[land.window]` open, the watch now reads the head of the land queue `LAND_DUE` when the spacing has passed, is 0, or has no held merge to count from: it judges `last_held_merge` plus `spacing_minutes` on its own clock instead of comparing its now with `next_merge`, which `shipmill window` stamps with its own later now in each of those cases, so the head no longer reads `LAND_QUEUED` forever. A `shipmill window --json` without `spacing_minutes` or `last_held_merge`, or with either malformed, stops the watch (#2089)
+
+## [0.219.0] - 2026-12-03
+
+### Added
+
+- `shipmill spec open` runs `specs.py contradictions` on the spec against origin's default branch before its first write: a finding exits 2, prints each finding, and pushes, opens, and comments nothing. `specs.py split` gains `--base REF` (default `origin/main`) and runs the same check before it prints any build issue, since the code may have moved since the spec merged: a finding prints each on stderr, no build issue, and exits 1, and a REF git can't read exits 2 (spec 099, #1699)
+
+## [0.218.0] - 2026-12-03
+
+### Fixed
+
+- A gate tick whose change check finds nothing changed now saves the end it records on each hand of a session that is gone, so the hands of a session that ended having written nothing carry `ended` in `handed.json` at once, not only after `retry_hours` forced a walk (#2085)
+
+### Changed
+
+- github-pr-triage rebases only the next pull request in its merge order when it is behind its base, instead of every pull request behind each time the base moves, since only one lands before the base moves again; the others wait their turn unrebased and are reported as waiting, not as refused or blocked, one still waiting when a pass ends gets a waits-on marker naming the pull request ahead of it so the gate hands it again once that one changes, a pull request held for another reason too is worked on as before, and the oldest answered decision lands first when nothing else orders them (#2087)
+
+## [0.217.0] - 2026-12-03
+
+### Added
+
+- Spec 116 sets how a gate runs more than one session at a time: `[agents] max_sessions` (default 1, nothing changes without it), `gate.json` listing every live launch, each classified on its own, a worktree per session, and the usage-limit and GitHub-budget pauses holding every live session (#1520)
+- Spec 087's sandbox probe records ssh, Docker's socket and a Linux gate's local port (S-087-29): ssh opens to an allowed domain's port 22 through the `ProxyCommand` the sandbox's `GIT_SSH_COMMAND` carries, with any key the session may read; `allowUnixSockets` (macOS) and `allowAllUnixSockets` (Linux) open the whole Docker API; on Linux `"127.0.0.1:<port>"` in `allowedDomains` opens that port only through the proxy, and `allowLocalBinding` opens none (Claude Code 2.1.330 on macOS, 2.1.335 on Linux) (#1652)
+
+### Fixed
+
+- `shipmill gate --sandbox` and doctor's sandbox row: a `permissions.defaultMode` other than `default`, `plan`, or `dontAsk` in the checkout's `.claude/settings.json` or `.claude/settings.local.json` or in `~/.claude/settings.json`, such as `bypassPermissions` or `acceptEdits`, now fails the tick as a widening settings key, where it passed before (#2028)
+- A review record and the maintainer's answer on a `files:` hold keep covering an agent's pull request after a rebase or a merge of the base that git did on its own across a main that changed one of its files. `pr_gate.py` compared each file's patch byte for byte, with its `index` line, its hunk positions, and its context lines, so the gate read UNREVIEWED and asked the same `files:` question again after every landing that touched a shared file. It now also covers a head that is what git itself makes of the reviewed or answered head on its new base: `git merge-tree --write-tree` (git 2.38 or newer) merges without a conflict and gives every file as the head has it. A conflict someone resolved still needs a new review and keeps the `files:` line, as S-055-20 says (#2074)
+
+### Changed
+
+- Spec 115 (`history --chart`) journals each host pause's start and lift in `host/pauses.jsonl` so the pause lane and the paused share show a pause no tick saw, and draws a span the gate's journal doesn't cover as no data, left out of the shares; S-115-9 to S-115-11 on #2050, S-115-12 to S-115-14 on #2049 (#2049, #2050)
+
+## [0.216.0] - 2026-12-03
+
+### Changed
+
+- Spec 087's S-087-14 and S-087-16 name the host a sandbox refused, and a path only where the sandbox's own refusal text marks it, as the tick and the verify check do since #1665
+- Spec 103 (a gate session starts from the gate's read) has the prompt's `watch_state.py --snapshot` line carry the flags the snapshot was read with, each shell-quoted, so a headless gate's session reads from the snapshot instead of always falling back; S-103-13 is amended and S-103-23 added, both on #1994 (#1994)
+
+### Fixed
+
+- `shipmill status --summary` no longer pairs a `SESSION_DEAD` verdict with the session the gate started after it: the gate line names the dead session by its own id, then the one started since, and `--json` carries the dead one as `dead` (#1668)
+- `shipmill leaks push` reads only what a push that names a URL sends: the commits the destination already has, by a configured remote with that URL or by the destination's own refs, are no longer read again, so an old finding on the default branch no longer blocks every later push by URL (#1931)
+- Landing as the App from a repository whose owner isn't `shipmill` is caught at setup instead of at release: `shipmill doctor`'s `landing` row fails when the release workflow sets `land-environment` on a job calling `shipmill/shipmill`'s `land.yml` from another owner, since GitHub passes `secrets: inherit` only within the caller's own organization or enterprise; `shipmill init --land-as-app` exits 2 for such a repository and writes nothing; and `land.yml`'s empty-key error names that owner rule as a likely cause (#1967)
+
+### Added
+
+- `specs.py contradictions [--base REF] [--decisions F] [--json] SPEC` reports what a spec's Behaviour and Acceptance criteria name in code spans that the code at REF (default `origin/main`, read through git only) or the decisions log lacks: a missing path, command, flag, or decision, a superseded decision, and, while the spec is not on REF, a name its `Adds:` line declares that REF already has; one `<spec>:<line>: <kind>: <name>: <other side>` line each, exit 1 with findings, 0 with none, 2 on bad input. `specs.py check` and CI don't run it (spec 099, #1698)
+- `metrics.py --json` lists the merges behind Decided work credited and Decided work written as the decider: each measure carries `pulls`, one entry per decided pull request merged in the window, sorted by number, with its merge commit's sha and whether it was credited and written as the decider, so a checker can compare the counts with GitHub merge by merge; the table and markdown output are unchanged (#1875)
+- `shipmill status --item` prints a `merge:` line under each `pr:` line, and a pull request item its own, saying who may merge it: its author for a draft, the maintainer with their own `gh pr merge` command where no gate runs, a zone is at `never`, or land waits on `shipmill-ready`, a gate session once its question is answered, or a gate session when land is `act`; the zones are `decide classify --pr`'s at `origin/HEAD`, never the pull request's (D-48), and a checkout that can't read them prints `merge: unread: <why>` with the fix (#1986)
+- Status: `shipmill status --item N` on a closed issue names the merged pull request that closed it and the first release whose tag carries its merge commit (with the first stable one when that release is a pre-release), or says no release carries it yet, or that the issue closed without a merged fix (not planned, a duplicate, or no merged pull request); a closed pull request names its own merge's release, or that it closed without merging. `--json` gives the same as one record with `bucket: "closed"`. It reads the closer once and fetches origin's tags, and posts nothing (D-69). A number with no issue or pull request still exits 2 (#2001)
+
+## [0.215.0] - 2026-12-03
+
+### Changed
+
+- `shipmill factory`'s worktrees row is one line of counts: removable, kept, and of the kept shipmill worktrees those with commits not landed, with uncommitted changes, and over 7 days old, with one fix pointing at `shipmill worktrees` instead of a line and a fix per stale worktree; `--json` carries the counts in the check's value and the one fix in its fixes (#1674)
+- In a repo whose `.github/shipmill.toml` has `[agents]`, `shipmill gh` refuses with exit 2, before gh runs, a comment, issue, pull request, or review body whose first line is the needs-decision marker and whose marker lines at the top carry no `<!-- shipmill:zone <id> -->` line naming a known zone id (`zone unknown` passes, D-130); every needs-decision template in the skills now carries its zone line (#1922)
+- Record D-127 to D-130, the maintainer's answers on #1926, #1940, #1870, and #1922: the worktree prune keeps a finished pull request's branch and removes its directory, placeholder URL passwords pass the leak check, the Claude Code line marks an agent's record only on the host's login, and `shipmill gh` refuses a needs-decision question with no zone line (#1926)
+- github-issue-triage takes up an answer that holds an item until the maintainer says so by filing a `role:maintainer` step whose `## Check` states the condition and linking the item `--blocked-by` it, never by building it (#2065)
+
+### Fixed
+
+- `shipmill status` and `doctor` no longer flag a collaborator's own Claude Code pull request or comment as `AGENT_AS_PERSON`: the `Generated with [Claude Code]` line alone counts only on the host's own `gh` login (every such record stays flagged when that login can't be read), the `Triage:`, needs-decision, and agent markers still flag any person, and the warning names each record's author as `<url> (by @login)` (#1870)
+- `shipmill worktrees --prune` no longer keeps for good a clean worktree whose branch was rewritten after it committed before its pull request merged: such a worktree loses its directory and keeps its local branch, its note naming the commits not proven landed; one with uncommitted changes, an open pull request, or a live session stays kept (#1926)
+- The leak check no longer refuses a documentation URL whose password is a placeholder: one that is, in any case, exactly `password`, `passwd`, `changeme`, `secret`, or `example`, or only `x` characters, passes like `${TOKEN}` and `<password>`; any other literal URL password of 8 characters or more is still refused (#1940)
+- `shipmill worktrees --prune` no longer keeps for good a clean worktree whose pull request closed unmerged: it loses its directory and keeps its local branch, the only copy of its commits, its note naming them; one with uncommitted changes, an open or reopened pull request, or a live session stays kept, and the closed pull requests come in the same GraphQL read as the merged ones (#2062)
+- github-ship-watch's config-upgrade question carries its `<!-- shipmill:zone upgrade -->` line, so `shipmill gh` no longer refuses it in a repo with `[agents]` (#2063)
+- `shipmill gh` writes no longer print a `gh: Not Found (HTTP 404)` line for each path in their text the leak check reads as an owner/name reference, such as `tests/test_x.py`: that read's 404 is an expected answer and stays off stderr, while any other failure of it, and a 404 on the write's own repo, still print as before (#2067)
+- `shipmill queue` and `status --summary` read an opportunity accepted for a new goal as `status --item` does: one whose goal proposal is open waits on your answer to that proposal, with `accept` unset, and one whose proposal is still to open, or that names no open goal, is a session's; an opportunity still waiting for its answer keeps `accept: opportunity`. They read it from the facts they already hold, its parent goal proposal and the PLANS row, with no read per item (#2068)
+
 ## [0.214.1] - 2026-12-02
 
 ### Fixed
@@ -3636,7 +3749,17 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.214.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.220.0...HEAD
+[0.220.0]: https://github.com/shipmill/shipmill/compare/v0.219.4...v0.220.0
+[0.219.4]: https://github.com/shipmill/shipmill/compare/v0.219.3...v0.219.4
+[0.219.3]: https://github.com/shipmill/shipmill/compare/v0.219.2...v0.219.3
+[0.219.2]: https://github.com/shipmill/shipmill/compare/v0.219.1...v0.219.2
+[0.219.1]: https://github.com/shipmill/shipmill/compare/v0.219.0...v0.219.1
+[0.219.0]: https://github.com/shipmill/shipmill/compare/v0.218.0...v0.219.0
+[0.218.0]: https://github.com/shipmill/shipmill/compare/v0.217.0...v0.218.0
+[0.217.0]: https://github.com/shipmill/shipmill/compare/v0.216.0...v0.217.0
+[0.216.0]: https://github.com/shipmill/shipmill/compare/v0.215.0...v0.216.0
+[0.215.0]: https://github.com/shipmill/shipmill/compare/v0.214.1...v0.215.0
 [0.214.1]: https://github.com/shipmill/shipmill/compare/v0.214.0...v0.214.1
 [0.214.0]: https://github.com/shipmill/shipmill/compare/v0.213.0...v0.214.0
 [0.213.0]: https://github.com/shipmill/shipmill/compare/v0.212.0...v0.213.0

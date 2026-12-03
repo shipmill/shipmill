@@ -38,8 +38,21 @@ REF is any of:
 
 A number and the URL naming the same item give the same output. A REF that is neither, a URL
 of another repo, a URL whose kind (`issues` or `pull`) is not the item's kind, or a number
-that is no open issue or pull request of the repo exits 2 with one `shipmill:` line naming
-the REF. `--item` can't be combined with `--rows`.
+that is no issue or pull request of the repo exits 2 with one `shipmill:` line naming the
+REF. `--item` can't be combined with `--rows`.
+
+A closed issue or pull request exits 0 and reports its fix instead (shipmill/shipmill#2001,
+from the accepted plan shipmill/shipmill#1887, G-3). One read gives an issue's close reason
+and the closer of its last close: a merged pull request of the repo, or the merged pull
+request of the repo a closing commit belongs to, is its fix, and after one fetch of origin's
+tags the lowest release tag (`v` and a version) that contains the fix's merge commit is named,
+with the first stable one when that is a pre-release, or that no release carries it yet. An
+issue closed as not planned or as a duplicate, or with no merged pull request of the repo,
+says it closed without a merged fix; a closed pull request names its own merge's release, or
+that it closed without merging. Its first line reads `closed` as the bucket, and `--json`
+prints one object with `repo`, `number`, `kind`, `url`, `bucket`, `state_reason`,
+`fixed_by`, `merge_commit`, `release`, `release_stage`, `stable_release`, and `said`. It
+posts nothing on the item (D-69).
 
 ### What it prints
 
@@ -161,13 +174,13 @@ taken from an item's title, body, or comments beyond what the state scripts alre
 
 ### Exit codes
 
-0 when the item was explained, 2 on a malformed REF, an item that is no open item of the
-repo, or a failed read, as `shipmill status` exits 2.
+0 when the item was explained, a closed one included (#2001), 2 on a malformed REF, a number
+that is no issue or pull request of the repo, or a failed read, as `shipmill status` exits 2.
 
 ## Acceptance criteria
 
 - S-088-1: `status --item N` and `status --item <the item's URL>` print the same output for the same open issue, and the same for an open pull request
-- S-088-2: a REF that is neither a number nor a GitHub issue or pull request URL, a URL of another repo, a URL whose kind differs from the item's, or a number that is no open item of the repo exits 2 naming the REF
+- S-088-2: a REF that is neither a number nor a GitHub issue or pull request URL, a URL of another repo, a URL whose kind differs from the item's, or a number that is no issue or pull request of the repo exits 2 naming the REF; a closed issue or pull request exits 0 naming the merged pull request that closed it and the first release whose tag carries its merge commit, or that no release carries it yet, or that it closed without a merged fix (amended for shipmill/shipmill#2001, plan shipmill/shipmill#1887)
 - S-088-3: the first line names the item, its link, and the bucket the picture lists it on, `open` when it is on no line
 - S-088-4: every open item gets at least one condition, each with who clears it (`maintainer`, `agent`, `person`, or `event`) and how
 - S-088-5: an open HOLD row, no `[agents]`, and the item's stage at `observe` or `propose` each add a condition the maintainer clears
@@ -186,7 +199,8 @@ repo, or a failed read, as `shipmill status` exits 2.
 ## Out of scope
 
 - Ranking stuck or blocked work by what it holds back: spec 086's
-- Why a closed item closed: `status` lists suspect and unverified closes already
+- Why a closed item closed, beyond its fix and the release that carries it (#2001): `status`
+  lists suspect and unverified closes already
 - Explaining an item of another repo: the command explains one item of the repo it reads;
   `blocks:` names other repos' items with their walk state alone, and `status --item` in that
   repo explains each
@@ -208,7 +222,7 @@ repo, or a failed read, as `shipmill status` exits 2.
 Checked on the build's pull request against this repo, by running `shipmill status --item` on live items besides the tests `specs.py coverage --spec 088` lists in `tests/test_status_item.py`: #1461 (BLOCKED on its spec PR) read `parked`, waiting on shipmill/shipmill#1464 (open); #1441 by its pull URL read `to land`, conflicting with main, and handed to a gate session that wrote nothing on it.
 
 - S-088-1: issue #4 and pull request #9 give the same output by number and by URL in `test_s088_1_*`
-- S-088-2: a malformed REF, another repo's URL, the wrong kind, and a number that is no open item each name the REF and exit 2 in `test_s088_2_*`
+- S-088-2: a malformed REF, another repo's URL, the wrong kind, and a number that is no item each name the REF and exit 2 in `test_s088_2_*`; a closed issue's first release, pre-release, and no release yet, a closing commit's pull request, each close without a merged fix, a closed pull request, its `--json`, and no write in `tests/test_status_item_closed.py`'s `test_s088_2_*` (#2001)
 - S-088-3: every state of each picture line reads that line's label, and a pull request's draft, to land, needs decision, and open buckets, in `test_s088_3_*`
 - S-088-4: every issue state, with and without a gate, and an open pull request each name a condition with who clears it in `test_s088_4_*`
 - S-088-5: a hold, no `[agents]`, and triage, fix, and land below act each add a maintainer's condition in `test_s088_5_*`

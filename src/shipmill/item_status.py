@@ -1,20 +1,26 @@
 """Spec 088: why one open issue or pull request is not closed. `shipmill status --item REF`
-reads the item's own state first (is_open), then the picture's readings an explanation uses
+reads the item's own state first (item_state), then the picture's readings an explanation uses
 (status.Facts, without the host's checks, #1469), plus one `gh pr view` for a pull request and
 the land window at now, and names the item's bucket and every condition that keeps it open,
-each with who clears it and how. It only reads (S-088-12)."""
+each with who clears it and how. A closed item names its merged fix and the first release
+that carries it, or that it closed without one (#2001). It only reads (S-088-12)."""
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
+from shipmill.agents import Login
 from shipmill.autonomy import HOLD_LABEL, Autonomy, Source, StageKind, StageLevel
+from shipmill.classify import DEFAULT_REF, Detected
 from shipmill.config import CONFIG_PATH
+from shipmill.decide import Level
 from shipmill.errors import ReleaseError
-from shipmill.gate import StateRunner
+from shipmill.gate import StateRunner, check_checkout
+from shipmill.gitrepo import Git
 from shipmill.item_links import (
     FAILED,
     PENDING,
@@ -28,6 +34,7 @@ from shipmill.item_links import (
     waiters,
 )
 from shipmill.land_window import LandWindow
+from shipmill.policy import Policy
 from shipmill.status import (
     CLOSED_STATES,
     ISSUE_LINES,
@@ -44,6 +51,7 @@ from shipmill.status import (
     to_merge,
     waiting,
 )
+from shipmill.version import PATTERN, TAG_PREFIX, Version
 
 NUMBER = re.compile(r"[1-9]\d*")
 URL = re.compile(
@@ -216,6 +224,7 @@ class Explanation:
     bucket: str
     conditions: tuple[Condition, ...]
     links: Links | None = None  # #1473: step, blocks, and closes, when read
+    merge: Merger | None = None  # S-104-6: a pull request item's own merge: line, when read
 
     @property
     def url(self) -> str:
@@ -225,6 +234,8 @@ class Explanation:
         lines = [f"{self.repo}#{self.number} ({self.url}): {self.bucket}"]
         for c in self.conditions:
             lines += [f"  why:  {c.reason}", f"        clears: {c.who.text} ({c.clears})"]
+        if self.merge is not None:
+            lines.append(f"  merge:   {self.merge.reads}")
         if self.links is not None:
             lines += self.links.lines()
         return "\n".join(lines) + "\n"
@@ -275,6 +286,7 @@ PLAN_ACCEPTED_WAITS = Condition(
 )
 PLANS = "PLANS"  # watch_state.py's row `PLAN_DUE G-1; PLAN_ACCEPTED #N ...`, from intake_state.py --plans
 PLAN_ACCEPTED = "PLAN_ACCEPTED "
+PLAN_ANSWERED = "PLAN_ANSWERED "  # #2101: its part naming the plans with an answer intake takes up
 # S-098-13: a held plan whose condition was met is product intake's to re-check, and the
 # watch's PLAN_HELD row, `#N until <condition>; ...`, names each plan still held
 PLAN_HOLD_MET = "PLAN_HOLD_MET "
@@ -304,25 +316,61 @@ INTAKE_WAITS = Condition(
 )
 
 
-def accepts(issue: Issue) -> str | None:
+def accepts(facts: Facts, issue: Issue) -> str | None:
     """S-094-6: the verdict the maintainer accepts or declines on the issue: a plan, or an
-    opportunity issue itself (labelled opportunity or goal-plan, #1643); None for any other"""
+    opportunity issue itself (labelled opportunity or goal-plan, #1643); None for any other,
+    and for an opportunity accepted by the goal its accept names (#2009, #2068): its goal, or
+    its goal proposal, holds it, as explain reads it"""
     if issue.state != "TRIAGED" or issue.verdict not in ("opportunity", "plan"):
+        return None
+    if issue.verdict == "opportunity" and issue.number in opportunity_states(facts):
         return None
     return issue.verdict if issue.verdict == "plan" or issue.proposal else None
 
 
 def grouped_waits(facts: Facts, issue: Issue) -> list[Condition]:
-    """#1643: a request an open opportunity issue names waits on that opportunity's answer, an
-    event, so it counts once, through the opportunity, and never as the maintainer's itself"""
-    return [
-        Condition(
-            f"triaged as opportunity: grouped into #{n}, which waits on the maintainer's answer",
-            Who.EVENT,
-            f"#{n} accepted or declined; {facts.command} status --item {n} says what holds it",
+    """#1643: a request an open opportunity issue names waits on that opportunity, an event, so
+    it counts once, through the opportunity, and never as the maintainer's itself; #2101: as
+    the opportunity's own state reads (grouped_state)"""
+    found = []
+    for n in issue.grouped:
+        which, moves = grouped_state(facts, n)
+        found.append(
+            Condition(
+                f"triaged as opportunity: grouped into #{n}, which {which}",
+                Who.EVENT,
+                f"#{n} {moves}; {facts.command} status --item {n} says what holds it",
+            )
         )
-        for n in issue.grouped
-    ]
+    return found
+
+
+OPPORTUNITY_PREFIX = "triaged as opportunity and "
+BUILDING = ("IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD")  # triage's states of an issue its pull request builds
+
+
+def grouped_state(facts: Facts, number: int) -> tuple[str, str]:
+    """#2101: an opportunity's state, as a request grouped into it reads it, and what moves it,
+    from the facts already read: a project head's state, accepted (the spec gate's, or its
+    goal's), declined, or the maintainer's answer still to come; no read of its own"""
+    product = projects(facts)
+    head = product.heads.get(number)
+    built = None if head is None else head_condition(facts, head, product)
+    if built is not None:
+        return f"is a project: {built.reason}", "moving on"
+    if number in accepted(facts):
+        return f"was {ACCEPTED_WAITS.reason.removeprefix(OPPORTUNITY_PREFIX)}", "moving on"
+    goal_state = opportunity_states(facts).get(number)
+    if goal_state is not None:
+        return f"was {opportunity_condition(facts, goal_state).reason.removeprefix(OPPORTUNITY_PREFIX)}", "moving on"
+    own = next((i for i in facts.issues if i.number == number), None)
+    if own is None or (own.state == "TRIAGED" and own.verdict == "opportunity"):
+        return "waits on the maintainer's answer", "accepted or declined"
+    if own.state == "TRIAGED" and own.verdict == "won't fix":
+        return "was declined and waits to be closed", "closed"
+    if own.state in ("TRIAGED", *BUILDING):  # past its answer: triage reads it as any issue
+        return "moves on as its own item", "moving on"
+    return f"triage reads {own.state}", "moving on"  # a question waiting, or not yet triaged
 
 
 def accepted(facts: Facts) -> frozenset[int]:
@@ -367,6 +415,33 @@ def plans_done(facts: Facts) -> frozenset[int]:
         for part in r.detail.split("; ")
         if part.startswith(PLAN_DONE)
         for n in OWN_NUMBER.findall(part)
+    )
+
+
+def plans_answered(facts: Facts) -> frozenset[int]:
+    """#2101: the plans intake_state.py reads PLAN_ANSWERED (an answer newer than the plan's
+    revision: a decline, an edit, or an unclear accept, D-68's relay among them), as the watch's
+    PLANS row names them in its PLAN_ANSWERED part"""
+    return frozenset(
+        int(n)
+        for r in facts.rows
+        if r.state == PLANS
+        for part in r.detail.split("; ")
+        if part.startswith(PLAN_ANSWERED)
+        for n in OWN_NUMBER.findall(part)
+    )
+
+
+def answered_waits(facts: Facts) -> Condition:
+    """#2101: an answered plan is product intake's to take up, on the gate's next PLANS hand,
+    whose time a GATE_RETRY row of that hand gives when its backoff holds it"""
+    hand = f"{PLANS} {facts.repo}".casefold()  # the hand's subject: its kind and this repo (Finding.brief)
+    retry = next((r for r in facts.rows if r.state == GATE_RETRY and r.subject.casefold() == hand), None)
+    when = "" if retry is None else f", on the gate's next PLANS hand {retry.detail.partition(': ')[0]}"
+    return Condition(
+        "triaged as plan and answered: waits on product intake to take up the answer",
+        Who.AGENT,
+        f"a product intake pass does what the answer says: closes, revises, or asks about the plan{when}",
     )
 
 
@@ -435,6 +510,7 @@ GOAL_PART = re.compile(
 PROPOSAL_PART = re.compile(r"#(?P<number>[1-9]\d*) GOAL_PROPOSED holder=(?P<holder>[a-z]+)")
 PLAN_PART = re.compile(
     r"#(?P<number>[1-9]\d*) (?:(?P<state>PLAN_OPEN|PLAN_OVERDUE) answer_by=(?P<date>\d{4}-\d{2}-\d{2})"
+    r"(?P<edited> edited)?"  # #2100: its body edited after its accept, which reads unread
     r"|PLAN_REPLACED replaced_by=#(?P<by>[1-9]\d*)|PLAN_ANSWERED answer=(?P<answer>edit))"
 )
 HEAD_PART = re.compile(
@@ -447,6 +523,9 @@ OPPORTUNITY_PART = re.compile(
     r"#(?P<number>[1-9]\d*) (?:ACCEPTED_INTO goal=(?P<goal>G-[1-9]\d*)"
     r"|GOAL_PROPOSED proposal=#(?P<proposal>[1-9]\d*)|(?P<state>GOAL_PROPOSAL_DUE|NEEDS_GOAL))"
 )
+# #2068: the PLANS row's parts naming an accepted opportunity (watch_state.py's OPPORTUNITY_ACTION
+# that OPPORTUNITY_PART reads)
+OPPORTUNITY_ACTIONS = ("GOAL_PROPOSAL_DUE", "NEEDS_GOAL")
 ACTIVE_PART = re.compile(r"active (?P<active>\d+) of (?P<limit>[1-9]\d*)")
 OVERDUE_PART = re.compile(r"overdue (?P<ref>[\w.-]+/[\w.-]+#[1-9]\d*)")
 
@@ -521,11 +600,27 @@ def plan_states(facts: Facts) -> dict[int, re.Match[str]]:
     return found
 
 
+def held_opportunities(facts: Facts) -> list[str]:
+    """#2068: the OPPORTUNITY_STATE parts a read holds without that row: the PLANS row's
+    GOAL_PROPOSAL_DUE and NEEDS_GOAL parts. GOAL_PROPOSED comes from the row alone, which the
+    --open-items read carries too (#2098): intake_state.py reads it only for an opportunity
+    accepted with `accept new goal` whose parent is the App's open goal proposal (S-106-24),
+    so `queue` and `status --item` read it alike (S-094-8); no read of its own"""
+    return [
+        f"#{n} {state}"
+        for part in parts_of(facts, PLANS)
+        for state in OPPORTUNITY_ACTIONS
+        if part.startswith(f"{state} ")
+        for n in OWN_NUMBER.findall(part)
+    ]
+
+
 def opportunity_states(facts: Facts) -> dict[int, re.Match[str]]:
     """#2009: each accepted opportunity's state by the goal its accept names, from the watch's
-    OPPORTUNITY_STATE row; no read of its own"""
+    OPPORTUNITY_STATE row (an --item or --open-items read's, #2098), or, for one that row
+    doesn't name, from the PLANS row (#2068, held_opportunities); no read of its own"""
     found: dict[int, re.Match[str]] = {}
-    for part in parts_of(facts, OPPORTUNITY_STATE):
+    for part in [*held_opportunities(facts), *parts_of(facts, OPPORTUNITY_STATE)]:  # the row's last: it wins
         state = OPPORTUNITY_PART.fullmatch(part)
         if state is None:
             raise unreadable(OPPORTUNITY_STATE, part)
@@ -643,7 +738,8 @@ def goal_condition(facts: Facts, goal: GoalState) -> Condition:
 
 def plan_condition(plan: re.Match[str]) -> Condition:
     """S-106-25: an open plan's answer date, overdue past it, the plan that replaced it, or its
-    send-back (#1925): an edit newer than its revision, product intake's to revise"""
+    send-back (#1925): an edit newer than its revision, product intake's to revise; a plan whose
+    body was edited after its accept says so (#2100)"""
     if plan["answer"] is not None:
         return Condition(
             "triaged as plan and sent back with an edit: waits on product intake to revise it",
@@ -656,11 +752,25 @@ def plan_condition(plan: re.Match[str]) -> Condition:
             Who.AGENT,
             f"a product intake pass closes it as not planned for #{plan['by']}",
         )
+    overdue = "while it is overdue no held project of the product starts"
+    if plan["edited"] is not None:  # #2100: an edit after the accept made the accept unread
+        if plan["state"] == "PLAN_OVERDUE":
+            return Condition(
+                f"triaged as plan, edited after accept: answer due {plan['date']}, overdue",
+                Who.MAINTAINER,
+                f"accept the plan again, or change, decline, or hold it; {overdue}",
+            )
+        return Condition(
+            "triaged as plan, edited after accept: waits on the maintainer's answer to the plan again,"
+            f" answer by {plan['date']}",
+            Who.MAINTAINER,
+            "accept the plan again, or change it",
+        )
     if plan["state"] == "PLAN_OVERDUE":
         return Condition(
             f"triaged as plan: answer due {plan['date']}, overdue",
             Who.MAINTAINER,
-            "accept, change, decline, or hold the plan; while it is overdue no held project of the product starts",
+            f"accept, change, decline, or hold the plan; {overdue}",
         )
     return Condition(
         f"triaged as plan: waits on the maintainer's answer to the plan, answer by {plan['date']}",
@@ -699,6 +809,18 @@ def held_for(facts: Facts, head: HeadState, product: Projects) -> Condition:
     )
 
 
+NO_WORK = "no part filed, 0 PR merged"  # triage_state.py's progress of a started project with no work
+
+
+def unbuilt(facts: Facts, head: HeadState) -> bool:
+    """#2101: a started head with no part filed and no pull request linked, as triage_state.py
+    notes its check issue (`project #<head>: check waits on its work (no part filed, 0 PR
+    merged)`); False when that note isn't read, as for a check issue of another repo"""
+    check = next((i for i in facts.issues if i.number == head.check), None)
+    work = None if check is None else CHECK_WAITS.fullmatch(check.note)
+    return work is not None and int(work["head"]) == head.number and work["progress"] == NO_WORK
+
+
 def head_condition(facts: Facts, head: HeadState, product: Projects) -> Condition | None:
     """S-106-25: an open project head's state, who holds it, and what moves it; None for a
     closed or stopped one"""
@@ -710,6 +832,13 @@ def head_condition(facts: Facts, head: HeadState, product: Projects) -> Conditio
             "held, and its turn to start: waits on a session to file its check issue",
             Who.AGENT,
             "a gate session files its `Check:` issue as its sub-issue, or removes the held label",
+        )
+    if head.state == "PROJECT_ACTIVE" and unbuilt(facts, head):
+        return Condition(
+            "an active project with no part filed and no pull request linked: nothing is being built yet",
+            Who.AGENT,
+            "triage takes it up as any issue (the spec gate first, for a feature), then its parts, or pull requests"
+            f" saying `Part of #{head.number}`, build it",
         )
     if head.state == "PROJECT_ACTIVE":
         return Condition(
@@ -806,18 +935,227 @@ def not_open(ref: Ref, repo: str) -> ReleaseError:
 GONE = re.compile(r"\(HTTP 404\)|\(HTTP 410\)")  # gh api's error for a number with no item, or a deleted one
 
 
-def is_open(repo: str, number: int, run: StateRunner) -> bool:
-    """#1469: whether GitHub has an open issue or pull request numbered number, from its own
-    state (the issues endpoint answers for both), read before anything else so a closed or
-    missing item is answered at once; False for closed or none, refused for any other answer"""
+def item_state(repo: str, number: int, run: StateRunner) -> str | None:
+    """#1469: the state of GitHub's issue or pull request numbered number, "open" or "closed",
+    from its own state (the issues endpoint answers for both), read before anything else so a
+    closed or missing item is answered at once; None for none, refused for any other answer"""
     cmd = ["gh", "api", f"repos/{repo}/issues/{number}", "--jq", ".state"]
     first = run(cmd)
     if first.returncode != 0 and GONE.search(first.stderr):
-        return False
+        return None
     state = (first.stdout if first.returncode == 0 else gh_read(cmd, run, f"gh api {cmd[2]}")).strip()
     if state not in ("open", "closed"):
         raise ReleaseError(f"gh api {cmd[2]} printed the state {state!r}, neither open nor closed")
-    return state == "open"
+    return state
+
+
+# #2001: a closed item's closer, in one read: an issue's close reason and the closer of its
+# last close (a pull request, or a commit with the pull requests it belongs to), or a pull
+# request's own merge
+_PULL_FIELDS = "number merged mergeCommit { oid } repository { nameWithOwner }"
+CLOSED_QUERY = (
+    "query($owner: String!, $name: String!, $number: Int!) {"
+    " repository(owner: $owner, name: $name) { issueOrPullRequest(number: $number) { __typename"
+    " ... on Issue { stateReason timelineItems(itemTypes: [CLOSED_EVENT], last: 1) { nodes {"
+    " ... on ClosedEvent { closer { __typename"
+    f" ... on PullRequest {{ {_PULL_FIELDS} }}"
+    f" ... on Commit {{ associatedPullRequests(first: 5) {{ nodes {{ {_PULL_FIELDS} }} }} }}"
+    " } } } } }"
+    f" ... on PullRequest {{ {_PULL_FIELDS} }}"
+    " } } }"
+)
+SHA = re.compile(r"[0-9a-f]{40}")
+NO_FIX_REASONS = {"NOT_PLANNED": "closed as not planned", "DUPLICATE": "closed as a duplicate"}
+
+
+@dataclass(frozen=True, slots=True)
+class Fix:
+    """The merged pull request that closed an item, and its merge commit"""
+
+    pull: int
+    commit: str
+
+
+@dataclass(frozen=True, slots=True)
+class Closure:
+    """How a closed item closed: GitHub's close reason for an issue, and its merged fix"""
+
+    kind: Kind
+    reason: str | None  # an issue's stateReason, such as COMPLETED or NOT_PLANNED; None for a pull request
+    fix: Fix | None
+
+
+def _malformed(what: str, raw: object) -> ReleaseError:
+    return ReleaseError(f"gh api graphql (closed item) answered a malformed {what}: {raw!r}")
+
+
+def _fix_of(raw: object, repo: str) -> Fix | None:
+    """A pull request node's merge, when it merged in repo; None for any other"""
+    if not isinstance(raw, dict):
+        raise _malformed("pull request", raw)
+    number, merged, commit, where = raw.get("number"), raw.get("merged"), raw.get("mergeCommit"), raw.get("repository")
+    if not isinstance(number, int) or not isinstance(merged, bool) or not isinstance(where, dict):
+        raise _malformed("pull request", raw)
+    if not merged or str(where.get("nameWithOwner", "")).casefold() != repo.casefold():
+        return None
+    oid = commit.get("oid") if isinstance(commit, dict) else None
+    if not isinstance(oid, str) or SHA.fullmatch(oid) is None:
+        raise _malformed("merge commit", commit)
+    return Fix(number, oid)
+
+
+def _closer_fix(closer: object, repo: str) -> Fix | None:
+    """The merged pull request of repo a ClosedEvent's closer names: the pull request itself,
+    or the first merged one a closing commit belongs to; None for no closer or another kind"""
+    if closer is None:
+        return None
+    if not isinstance(closer, dict):
+        raise _malformed("closer", closer)
+    if closer.get("__typename") == "PullRequest":
+        return _fix_of(closer, repo)
+    if closer.get("__typename") == "Commit":
+        pulls = closer.get("associatedPullRequests")
+        nodes = pulls.get("nodes") if isinstance(pulls, dict) else None
+        if not isinstance(nodes, list):
+            raise _malformed("closing commit", closer)
+        return next((f for f in (_fix_of(n, repo) for n in nodes) if f is not None), None)
+    return None  # a project or another closer is no merged fix
+
+
+def parse_closure(text: str, repo: str) -> Closure | None:
+    """The closed item's Closure from CLOSED_QUERY's answer; None when no item has the number"""
+    try:
+        out = json.loads(text)
+    except json.JSONDecodeError:
+        raise _malformed("answer", text) from None
+    data = out.get("data") if isinstance(out, dict) else None
+    repository = data.get("repository") if isinstance(data, dict) else None
+    if not isinstance(repository, dict) or "issueOrPullRequest" not in repository:
+        raise _malformed("answer", out)
+    item = repository["issueOrPullRequest"]
+    if item is None:
+        return None
+    if not isinstance(item, dict):
+        raise _malformed("item", item)
+    if item.get("__typename") == "PullRequest":
+        return Closure(Kind.PULL, None, _fix_of(item, repo))
+    if item.get("__typename") != "Issue":
+        raise _malformed("item", item)
+    reason, events = item.get("stateReason"), item.get("timelineItems")
+    nodes = events.get("nodes") if isinstance(events, dict) else None
+    if (reason is not None and not isinstance(reason, str)) or not isinstance(nodes, list):
+        raise _malformed("issue", item)
+    if reason in NO_FIX_REASONS or not nodes:
+        return Closure(Kind.ISSUE, reason, None)
+    last = nodes[-1]
+    if not isinstance(last, dict):
+        raise _malformed("closed event", last)
+    return Closure(Kind.ISSUE, reason, _closer_fix(last.get("closer"), repo))
+
+
+def read_closure(repo: str, number: int, run: StateRunner) -> Closure | None:
+    owner, _, name = repo.partition("/")
+    cmd = ["gh", "api", "graphql", "-f", f"query={CLOSED_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}"]
+    cmd += ["-F", f"number={number}"]
+    return parse_closure(gh_read(cmd, run, f"gh api graphql (closed #{number})"), repo)
+
+
+@dataclass(frozen=True, slots=True)
+class Released:
+    """The first release tag that carries a commit, and the first stable one"""
+
+    first: Version | None
+    stable: Version | None
+
+
+def fetch_tags(top: Path, run: StateRunner) -> None:
+    """origin's tags, forced as shipped.py fetches them, since a bot moves major tags such as v0"""
+    cmd = ["git", "-C", str(top), "fetch", "-q", "--force", "--tags", "origin"]
+    proc = run(cmd)
+    if proc.returncode != 0:
+        raise ReleaseError(f"git fetch --tags origin failed (exit {proc.returncode}): {proc.stderr.strip()}")
+
+
+def released(git: Git, commit: str) -> Released:
+    """#2001: the release tags (v + a version, as shipped.py and the release read them) that
+    contain commit, the lowest by version first, and the lowest stable one; after fetch_tags,
+    a commit the checkout lacks is in no tag"""
+    if SHA.fullmatch(commit) is None:
+        raise ReleaseError(f"{commit!r} is no commit id")
+    if not git.ok("cat-file", "-e", f"{commit}^{{commit}}"):
+        return Released(None, None)
+    names = git.run("tag", "--list", f"{TAG_PREFIX}*", "--contains", commit).split()
+    tags = sorted(Version.of_tag(n) for n in names if PATTERN.fullmatch(n.removeprefix(TAG_PREFIX)))
+    return Released(tags[0] if tags else None, next((v for v in tags if v.is_stable), None))
+
+
+@dataclass(frozen=True, slots=True)
+class ClosedExplanation:
+    """#2001: a closed item's merged fix and the first release that carries it, or that it
+    closed without one; read only, nothing is posted (D-69)"""
+
+    repo: str
+    number: int
+    closure: Closure
+    release: Released | None  # None without a fix
+
+    @property
+    def url(self) -> str:
+        return f"{github(self.repo)}/{'pull' if self.closure.kind is Kind.PULL else 'issues'}/{self.number}"
+
+    def said(self) -> str:
+        fix, release = self.closure.fix, self.release
+        if fix is None or release is None:
+            if self.closure.kind is Kind.PULL:
+                return "closed without merging"
+            how = NO_FIX_REASONS.get(self.closure.reason or "")
+            return "closed without a merged fix" if how is None else f"{how}, without a merged fix"
+        done = "merged" if self.closure.kind is Kind.PULL else f"fixed by #{fix.pull}"
+        if release.first is None:
+            return f"{done}; no release carries it yet"
+        if release.first.is_stable:
+            return f"{done}; first released in {release.first.tag}"
+        stable = "no stable release carries it yet" if release.stable is None else f"first stable {release.stable.tag}"
+        return f"{done}; first released in {release.first.tag} (pre-release), {stable}"
+
+    def text(self) -> str:
+        return f"{self.repo}#{self.number} ({self.url}): closed\n  {self.said()}\n"
+
+    def record(self) -> dict[str, object]:
+        fix, release = self.closure.fix, self.release
+        first = None if release is None else release.first
+        stable = None if release is None else release.stable
+        return {
+            "repo": self.repo,
+            "number": self.number,
+            "kind": self.closure.kind.value,
+            "url": self.url,
+            "bucket": "closed",
+            "state_reason": self.closure.reason,
+            "fixed_by": None if fix is None else fix.pull,
+            "merge_commit": None if fix is None else fix.commit,
+            "release": None if first is None else first.tag,
+            "release_stage": None if first is None else "stable" if first.is_stable else "pre-release",
+            "stable_release": None if stable is None else stable.tag,
+            "said": self.said(),
+        }
+
+
+def explain_closed(top: Path, repo: str, ref: Ref, run: StateRunner) -> ClosedExplanation:
+    """#2001: the closed item's closer, in one GitHub read, and with a merged fix the release
+    tags that carry its merge commit, after one fetch of origin's tags; a URL of the other kind
+    is refused as an open item's is"""
+    closure = read_closure(repo, ref.number, run)
+    if closure is None:
+        raise not_open(ref, repo)
+    if ref.kind is not None and ref.kind is not closure.kind:
+        raise ReleaseError(
+            f"--item {ref.given!r}: #{ref.number} of {repo} is {SAID[closure.kind]} that closed, not {SAID[ref.kind]}"
+        )
+    if closure.fix is None:
+        return ClosedExplanation(repo, ref.number, closure, None)
+    fetch_tags(top, run)
+    return ClosedExplanation(repo, ref.number, closure, released(Git(top), closure.fix.commit))
 
 
 def _find(facts: Facts, ref: Ref) -> tuple[Kind, Issue | None, Pull | None]:
@@ -972,7 +1310,7 @@ CHECK_DUE = re.compile(r"project #(?P<head>[1-9]\d*): check #(?P<check>[1-9]\d*)
 
 def issue_conditions(facts: Facts, issue: Issue) -> list[Condition]:
     """S-088-6, S-088-8: the issue's triage_state.py state and its note; S-106-25: a project
-    head's state first, and a goal proposal's"""
+    head's state first, a goal proposal's, and an open plan's answer date (#2100)"""
     product = projects(facts)
     head = product.heads.get(issue.number)
     found = None if head is None else head_condition(facts, head, product)
@@ -983,6 +1321,12 @@ def issue_conditions(facts: Facts, issue: Issue) -> list[Condition]:
     proposal = goal_states(facts)[1].get(issue.number)
     if proposal is not None:
         return [goal_condition(facts, proposal)]
+    dated = plan_states(facts).get(issue.number) if issue.state not in ("TRIAGED", "NEEDS_DECISION") else None
+    if dated is not None and dated["state"] is not None:
+        # #2100: a plan open for an answer that triage reads otherwise (BLOCKED on its children,
+        # say) names its own intake state first, beside triage's; TRIAGED reads it as its verdict,
+        # and NEEDS_DECISION's question is the answer it waits on
+        return [plan_condition(dated), *state_conditions(facts, issue)]
     return state_conditions(facts, issue)
 
 
@@ -1151,6 +1495,8 @@ def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
         dated = plan_states(facts).get(issue.number) if issue.verdict == "plan" else None
         if dated is not None:  # S-106-25: its answer date, overdue past it, or the plan replacing it
             return [plan_condition(dated)]
+        if issue.verdict == "plan" and issue.number in plans_answered(facts):  # #2101: a decline or an unclear accept
+            return [answered_waits(facts)]
         if issue.verdict == "opportunity" and not issue.proposal:  # #1643: a request handed to intake
             return grouped_waits(facts, issue) or [INTAKE_WAITS]
         reason, who, clears = VERDICT_WAITS[issue.verdict]
@@ -1253,12 +1599,114 @@ def pull_conditions(facts: Facts, pull: Pull, detail: PullDetail, window: LandWi
     return found
 
 
+DECISION_LABEL = "needs-decision"  # github-issue-triage's needs-decision.md, as the merge hold reads it
+
+
+@dataclass(frozen=True, slots=True)
+class MergeBase:
+    """What `decide classify --pr P` reads of one pull request at origin/HEAD, never from the
+    pull request (D-48): the base's config, and the zones at their landing levels (D-101)"""
+
+    policy: Policy
+    zones: tuple[Detected, ...]
+
+
+# the classify read of a pull request by its number; a ReleaseError when it can't be read
+MergeRead = Callable[[int], MergeBase]
+
+
+@dataclass(frozen=True, slots=True)
+class Merger:
+    """S-104-4: who may merge a pull request, by the first row of spec 104's table that
+    applies, with the maintainer's own merge command where the row names one; who is None
+    when the line says why it is unread (S-104-6)"""
+
+    who: Who | None
+    reads: str
+    zones: tuple[str, ...] = ()
+    command: str | None = None
+
+
+def unread_merge(why: str) -> Merger:
+    return Merger(None, f"unread: {why}")
+
+
+def base_unread(facts: Facts, number: int) -> str | None:
+    """S-104-6: why the levels that decide who merges #number can't be read in the checkout,
+    each naming its fix as the merge's own hold does; None when they can"""
+    git = Git(facts.checkout)
+    try:
+        check_checkout(git, facts.repo)
+    except ReleaseError as exc:
+        return f"{exc}: run status from a checkout of {facts.repo}"
+    if not git.ok("rev-parse", "--verify", "--quiet", f"{DEFAULT_REF}^{{commit}}"):
+        return (
+            f"{DEFAULT_REF} is not set in {facts.checkout}, so the levels that decide who merges #{number} can't be"
+            f" read: run `git -C {facts.checkout} remote set-head origin --auto`"
+        )
+    if git.show(DEFAULT_REF, CONFIG_PATH.as_posix()) is None:
+        return (
+            f"{DEFAULT_REF} has no {CONFIG_PATH}, so the levels that decide who merges #{number} can't be read:"
+            f" land the config on the default branch, then run `git -C {facts.checkout} fetch origin`"
+        )
+    return None
+
+
+def _maintainer(facts: Facts) -> str:
+    """the maintainer, followed by the users spec 036's resolved maintainer role names"""
+    users = [f"@{f}" for f in facts.maintainer if isinstance(f, Login)]
+    return "the maintainer" + (f" ({', '.join(users)})" if users else "")
+
+
+def _zones(detected: Sequence[Detected]) -> tuple[str, ...]:
+    return tuple(f"{z.zone.value}: {z.reason}" for z in detected)
+
+
+def who_merges(facts: Facts, number: int, draft: bool, labels: Sequence[str], read: MergeRead) -> Merger:
+    """S-104-4: the first row of spec 104's table that applies, by the rules the merge itself is
+    held by (S-030-13, S-030-23, D-54): the zones read at origin/HEAD (S-104-5), and the land
+    level as `shipmill autonomy` reads it there, under the hold the rows show (D-51). A draft
+    needs no read; a checkout that can't read the levels, or a classify read that fails, says
+    why (S-104-6)"""
+    if draft:
+        return Merger(Who.PERSON, "its author, once they mark it ready (D-67)")
+    unread = base_unread(facts, number)
+    if unread is not None:
+        return unread_merge(unread)
+    try:
+        base = read(number)
+    except ReleaseError as exc:
+        first = (str(exc).strip().splitlines() or ["no reason given"])[0]
+        return unread_merge(f"decide classify --pr {number} failed: {first}")
+    agents = base.policy.agents
+    method = "squash" if agents is None else agents.merge_method.value
+    command = f"gh pr merge {number} -R {facts.repo} --{method}"
+    maintainer = _maintainer(facts)
+    if agents is None:
+        return Merger(Who.MAINTAINER, f"{maintainer} (no gate): {command}", command=command)
+    never = _zones([z for z in base.zones if z.level is Level.NEVER])
+    if never:
+        reads = f"{maintainer} only, by hand ({'; '.join(never)}): {command}"
+        return Merger(Who.MAINTAINER, reads, never, command)
+    asks = _zones([z for z in base.zones if z.level is Level.ASK])
+    if asks or DECISION_LABEL in (label.lower() for label in labels):
+        why = "; ".join(asks) if asks else f"labelled {DECISION_LABEL}"
+        return Merger(Who.MAINTAINER, f"a gate session, once you answer its question ({why})", asks)
+    levels = stage_levels(base.policy.autonomy, facts.environments, facts.rows)
+    land = next(level for level in levels if level.stage == StageKind.LAND)
+    if land.effective is not Autonomy.ACT or land.source is Source.HOLD:
+        reads = f"{maintainer} once it is labelled {READY_LABEL} (land is {land.effective}): {command}"
+        return Merger(Who.MAINTAINER, reads, command=command)
+    return Merger(Who.AGENT, "a gate session, through shipmill gh pr merge (land is act)")
+
+
 def explain(
     facts: Facts,
     ref: Ref,
     read_detail: Callable[[int], PullDetail],
     window: LandWindow | None,
     reach: Reach | None = None,
+    merge_read: MergeRead | None = None,
 ) -> Explanation:
     """S-088-1 to S-088-11: the item's bucket and conditions; every open item names one (S-088-4);
     with reach, S-088-13 to S-088-16: its step, what waits on it, and what its pull requests close"""
@@ -1275,18 +1723,22 @@ def explain(
     conditions = repo_conditions(facts, stage if shown in ("to triage", "to build", "to land") else None)
     if issue is not None:
         conditions += issue_conditions(facts, issue)
+    merge = None
     if pull is not None:
-        conditions += pull_conditions(facts, pull, read_detail(pull.number), window)
+        detail = read_detail(pull.number)
+        conditions += pull_conditions(facts, pull, detail, window)
+        if merge_read is not None:  # S-104-6: a pull request item's own merge: line
+            merge = who_merges(facts, pull.number, pull.draft, detail.labels, merge_read)
     conditions += gate_conditions(facts, ref.number, kind, stage)
     if not conditions:
         conditions.append(
             Condition("no reason read: the gate's next tick reads it again", Who.AGENT, "the next gate tick")
         )
-    links = None if reach is None else _links(facts, ItemRef(facts.repo, ref.number), reach)
-    return Explanation(facts.repo, ref.number, kind, shown, tuple(dict.fromkeys(conditions)), links)
+    links = None if reach is None else _links(facts, ItemRef(facts.repo, ref.number), reach, merge_read)
+    return Explanation(facts.repo, ref.number, kind, shown, tuple(dict.fromkeys(conditions)), links, merge)
 
 
-def _links(facts: Facts, item: ItemRef, reach: Reach) -> Links:
+def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | None = None) -> Links:
     """S-088-14: the walk's waiters and this repo's BLOCKED notes together, each of this repo
     with the picture's bucket"""
     opened = {i.number for i in facts.issues if i.state not in CLOSED_STATES and not i.closed}
@@ -1300,4 +1752,12 @@ def _links(facts: Facts, item: ItemRef, reach: Reach) -> Links:
         return bucket(facts, number, Kind.PULL) if (facts.repo.casefold(), number) in pulls else None
 
     blocks = () if reach.chain_error is not None else waiters(item, holds, local)
-    return Links(item, reach.read.step, blocks, reach.chain_error, reach.read.closes, reach.read.pulls)
+    merges: dict[tuple[str, int], str] = {}
+    if merge_read is not None:  # S-104-4: under each pr: line; a pull request of another repo has no levels here
+        merges = {
+            p.ref.key: who_merges(facts, p.ref.number, p.draft, p.labels, merge_read).reads
+            if p.ref.repo.casefold() == facts.repo.casefold()
+            else f"unread: {p.ref} is a pull request of {p.ref.repo}: run status from a checkout of {p.ref.repo}"
+            for p in reach.read.pulls
+        }
+    return Links(item, reach.read.step, blocks, reach.chain_error, reach.read.closes, reach.read.pulls, merges)

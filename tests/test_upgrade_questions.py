@@ -41,7 +41,11 @@ UPGRADES = folded(section(WATCH, "## Config upgrades"))
 
 def test_s014_11_ship_watch_asks_the_specs_question_with_its_four_options_in_order() -> None:
     asked = question(section(WATCH, "## Config upgrades"))
-    assert asked == question(section(SPEC, "### The question"))  # word for word
+    # #2063, D-130: the skill's question carries its zone line under the marker; past that line it
+    # is the spec's question word for word
+    zone = "<!-- shipmill:zone upgrade -->"
+    assert asked.splitlines()[1] == zone
+    assert asked.replace(f"{zone}\n", "", 1) == question(section(SPEC, "### The question"))
     options = re.findall(r"^(\d)\. (.+?):", asked, re.MULTILINE)
     assert options == [
         ("1", "Turn it on (recommended)"),
@@ -49,7 +53,7 @@ def test_s014_11_ship_watch_asks_the_specs_question_with_its_four_options_in_ord
         ("3", "Not now"),
         ("4", "Never"),
     ]
-    assert asked.startswith("<!-- shipmill:needs-decision -->\n@<login> Decision needed: turn on <id>")
+    assert asked.startswith(f"<!-- shipmill:needs-decision -->\n{zone}\n@<login> Decision needed: turn on <id>")
 
 
 def test_s014_11_it_asks_under_propose_through_the_protocol_and_nothing_under_act() -> None:

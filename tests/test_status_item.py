@@ -14,6 +14,7 @@ import pytest
 
 from shipmill.app import default_key
 from shipmill.autonomy import Autonomy, AutonomyPolicy
+from shipmill.classify import DEFAULT_REF
 from shipmill.cli import _parser, _status, main
 from shipmill.config import Table
 from shipmill.errors import ReleaseError
@@ -335,10 +336,13 @@ def test_s088_8_an_accepted_plan_with_items_to_file_waits_on_the_agent() -> None
     found = facts(PLANS, issues=plans)
     assert whos(found, 8) == whos(found, 9) == [(PLAN_ACCEPTED, Who.AGENT)]
     assert whos(found, 10) == [(PLAN_UNACCEPTED, Who.MAINTAINER)]  # not accepted: as before
-    assert whos(found, 3) == [(PLAN_UNACCEPTED, Who.MAINTAINER)]  # answered, not accepted: as before
+    # #2101: answered, not accepted: product intake's to take up, not the maintainer's
+    assert whos(found, 3) == [
+        ("triaged as plan and answered: waits on product intake to take up the answer", Who.AGENT)
+    ]
     assert whos(facts(issues=plans), 8) == [(PLAN_UNACCEPTED, Who.MAINTAINER)]  # no PLANS row
     summary = split(found, lambda _: NONE, None)
-    assert summary.issues[Holder.AGENT] == (8, 9) and summary.issues[Holder.MAINTAINER] == (3, 10)
+    assert summary.issues[Holder.AGENT] == (3, 8, 9) and summary.issues[Holder.MAINTAINER] == (10,)
 
 
 def test_s088_8_a_request_handed_to_intake_waits_on_intake_or_on_its_opportunity() -> None:
@@ -510,11 +514,12 @@ def test_s088_10_the_apps_own_draft_is_a_gate_sessions_to_mark_ready() -> None:
     assert ("a draft: it belongs to its author (D-67)", Who.PERSON) not in whos(found, 9)
 
 
-@pytest.mark.parametrize(("given", "number"), [("7", 7), ("5", 5), (f"https://github.com/{REPO}/pull/7", 7)])
-def test_s088_2_a_closed_or_missing_item_exits_2_before_the_pipeline_is_read(
+@pytest.mark.parametrize(("given", "number"), [("5", 5), (f"https://github.com/{REPO}/pull/5", 5)])
+def test_s088_2_a_missing_item_exits_2_before_the_pipeline_is_read(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], given: str, number: int
 ) -> None:
-    """#1469: a closed or missing number is answered from its own state alone, at once"""
+    """#1469: a missing number is answered from its own state alone, at once; a closed one
+    names its fix's release (#2001, tests/test_status_item_closed.py)"""
     root = repo_with_release(tmp_path / "repo")
     fake = Fake()
     said = f"--item {given!r}: #{number} is no open issue or pull request of {REPO}"
@@ -635,9 +640,13 @@ def test_s088_16_the_issues_check_prints_the_three_lines(tmp_path: Path, capsys:
     code = main(["--repo", str(root), "status", "--item", "4"], state=fake, login=host)
     out = capsys.readouterr().out
     assert code == 0
-    assert out.splitlines()[-4:] == [
+    unread = f"           merge: unread: {DEFAULT_REF} is not set in {root}"  # S-104-6: no origin/HEAD here
+    assert out.splitlines()[-5:-3] == [
         "  step:    Merge #97; Run its migration on production (handoff, 2026-11-17)",
         '  pr:      #5 "Pull request 5": checks none, mergeable',  # S-104-3
+    ]
+    assert out.splitlines()[-3].startswith(unread)
+    assert out.splitlines()[-2:] == [
         "  blocks:  acme/rest#262 (parked: waits on this) -> acme/rest#263 (parked: waits on #262)"
         " -> acme/os#399 (parked: waits on acme/rest#263)",
         "  closes:  #4, #71 (by #5)",

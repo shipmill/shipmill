@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill.claude_token import Token, rejected_fix, session_env
+from shipmill.claude_token import ApiKey, Token, key_rejected_fix, rejected_fix, session_env
 
 COMMAND = ["claude", "auth", "status", "--json"]
 FIX = "claude auth login"
@@ -26,6 +26,7 @@ MISSING = "claude isn't on PATH"
 # with claude missing, logging in can't help: the gate's PATH needs it (launchd builds that PATH)
 MISSING_FIX = "install claude, then rerun shipmill launchd"
 TOKEN_METHOD = "oauth_token"  # the authMethod `claude auth status --json` names for CLAUDE_CODE_OAUTH_TOKEN
+KEY_METHOD = "api_key"  # the authMethod it names for ANTHROPIC_API_KEY (spec 100)
 
 AuthRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]  # the command -> its result
 EnvAuthRunner = Callable[[list[str], Mapping[str, str]], subprocess.CompletedProcess[str]]  # with its env
@@ -146,6 +147,39 @@ def token_auth(
     return parse_token_auth(proc, token.path)
 
 
+def parse_key_auth(proc: subprocess.CompletedProcess[str], key: Path) -> ClaudeAuth:
+    """Spec 100: parse_auth's verdict for a run with the key in its env: a pass must also name
+    the API key when its JSON names an auth method; every failure's fix names the key file"""
+    remedy = key_rejected_fix(key)
+    found = parse_auth(proc)
+    if not found.ok:
+        return ClaudeAuth(found.problem, token=key, remedy=remedy)
+    method = json.loads(proc.stdout).get("authMethod")
+    if method is not None and method != KEY_METHOD:
+        shown = method[:40] if isinstance(method, str) else type(method).__name__
+        return ClaudeAuth(f"claude auth status names auth method {shown!r}, not the API key", token=key, remedy=remedy)
+    return ClaudeAuth(None, token=key, remedy=remedy)
+
+
+def key_auth(
+    key: ApiKey,
+    run: EnvAuthRunner = run_auth_in,
+    program: str | None = "claude",
+    environ: Mapping[str, str] = os.environ,
+) -> ClaudeAuth:
+    """Spec 100's preflight with a key file: `claude auth status --json` in the env a headless
+    session gets (the key in, every subscription credential out), read by parse_key_auth"""
+    if program is None:
+        return ClaudeAuth(MISSING, missing=True, token=key.path)
+    try:
+        proc = run([program, *COMMAND[1:]], session_env(environ, key))
+    except FileNotFoundError:
+        return ClaudeAuth(MISSING, missing=True, token=key.path)
+    except subprocess.TimeoutExpired:
+        return ClaudeAuth("claude auth status didn't answer in 60 s", token=key.path, remedy=key_rejected_fix(key.path))
+    return parse_key_auth(proc, key.path)
+
+
 def preflight_auth(
     environ: Mapping[str, str],
     program: str | None,
@@ -153,9 +187,13 @@ def preflight_auth(
     run_in: EnvAuthRunner = run_auth_in,
 ) -> Callable[[Token | None], ClaudeAuth]:
     """The preflight the gate and doctor ask with the credential they read: #500's without a
-    token, spec 035's with one"""
+    token, spec 035's with one, spec 100's with a key"""
 
     def ask(token: Token | None) -> ClaudeAuth:
-        return claude_auth(run, program) if token is None else token_auth(token, run_in, program, environ)
+        if token is None:
+            return claude_auth(run, program)
+        if isinstance(token, ApiKey):
+            return key_auth(token, run_in, program, environ)
+        return token_auth(token, run_in, program, environ)
 
     return ask

@@ -1,6 +1,7 @@
 """`shipmill status --item` on a goal, a plan issue, and a project head: its state, who holds
 it, and what moves it, as one spec 094 condition (spec 106, S-106-25); without gh or the network"""
 
+import datetime as dt
 import json
 import subprocess
 from pathlib import Path
@@ -303,3 +304,168 @@ def test_s106_25_status_item_explains_a_goal(tmp_path: Path, capsys: pytest.Capt
     assert record["conditions"][0]["who"] == "agent"
     with pytest.raises(ReleaseError, match="G-7 is no goal of kind goal"):
         main(["--repo", str(root), "status", "--item", "G-7"], state=GoalFake(), login=host)
+
+
+# #2101: a started project's check issue notes the project's progress (triage_state.py's Started)
+UNBUILT = "project #646: check waits on its work (no part filed, 0 PR merged)"
+UNBUILT_WAITS = (
+    "an active project with no part filed and no pull request linked: nothing is being built yet",
+    Who.AGENT,
+    "triage takes it up as any issue (the spec gate first, for a feature), then its parts, or pull requests"
+    " saying `Part of #646`, build it",
+)
+
+
+def test_2101_an_active_project_with_no_part_or_pull_request_names_what_is_next(
+    ws: ModuleType, ist: ModuleType
+) -> None:
+    """#2101: an active head with no part filed and no pull request linked is not being built:
+    it names its next step, not "its parts are being built"; its own triage line follows"""
+    lines = intake_lines(head(ist, 646, "PROJECT_ACTIVE", "no part filed", check=656))
+    issues = [Issue(646, "TRIAGED", verdict="feature"), Issue(656, "BLOCKED", note=UNBUILT)]
+    found = facts(*status_rows(ws, lines), issues=issues)
+    assert conditions(found, 646) == [
+        UNBUILT_WAITS,
+        (
+            "triaged as feature: waits on its spec",
+            Who.AGENT,
+            "the spec gate opens its spec, which the maintainer approves",
+        ),
+    ]
+    building = "an active project: its parts are being built"
+    for progress in ("1 of 2 parts open", "no part filed, a PR open"):  # its work runs: as before
+        notes = [issues[0], Issue(656, "BLOCKED", note=f"project #646: check waits on its work ({progress})")]
+        assert conditions(facts(*status_rows(ws, lines), issues=notes), 646)[0][0] == building
+    assert conditions(facts(*status_rows(ws, lines), issues=issues[:1]), 646)[0][0] == building  # no check read
+
+
+def test_2101_an_answered_plan_waits_on_product_intake_not_on_the_maintainer(ws: ModuleType, ist: ModuleType) -> None:
+    """#2101: a plan holding a relayed decline (D-68) that intake hasn't taken up yet is listed
+    in the PLANS row's PLAN_ANSWERED part, and waits on a product intake pass, with the time of
+    the gate's next PLANS hand when its backoff names it"""
+    plan = [Issue(190, "TRIAGED", verdict="plan")]
+    declined = status_rows(ws, intake_lines(planned(ist, 190, "PLAN_ANSWERED", "decline")))
+    answered = "triaged as plan and answered: waits on product intake to take up the answer"
+    clears = "a product intake pass does what the answer says: closes, revises, or asks about the plan"
+    assert conditions(facts(*declined, issues=plan), 190) == [(answered, Who.AGENT, clears)]
+    retry = Row("GATE_RETRY", f"PLANS {REPO}", "after 2026-12-04 09:43 UTC: 2 error ends in a row", False)
+    assert conditions(facts(*declined, retry, issues=plan), 190) == [
+        (answered, Who.AGENT, f"{clears}, on the gate's next PLANS hand after 2026-12-04 09:43 UTC")
+    ]
+    held = explain(facts(*declined, issues=plan), Ref("190", 190, None), lambda _: NONE, None).conditions
+    assert [c.holder for c in held] == [Holder.AGENT]
+
+
+def test_2101_a_grouped_request_reads_its_opportunitys_real_state(ws: ModuleType, ist: ModuleType) -> None:
+    """#2101: a request grouped into an opportunity reads that opportunity's state from the
+    facts already read: accepted (the spec gate, its goal, or its project), declined, or still
+    unanswered; an event either way, so it counts once, through the opportunity (#1643)"""
+    request = Issue(636, "TRIAGED", verdict="opportunity", grouped=(646,))
+    status = "shipmill status --item 646 says what holds it"
+
+    def grouped(*rows: Row, opportunity: Issue) -> list[tuple[str, Who, str]]:
+        return conditions(facts(*rows, issues=[request, opportunity]), 636)
+
+    asked = Issue(646, "TRIAGED", verdict="opportunity", proposal=True)
+    assert grouped(opportunity=asked) == [
+        (
+            "triaged as opportunity: grouped into #646, which waits on the maintainer's answer",
+            Who.EVENT,
+            f"#646 accepted or declined; {status}",
+        )
+    ]
+    spec_due = Row("SPEC_DUE", REPO, "ACCEPTED #646", True)
+    assert grouped(spec_due, opportunity=asked) == [
+        (
+            "triaged as opportunity: grouped into #646, which was accepted: waits on triage's spec gate to give it a"
+            " feature verdict",
+            Who.EVENT,
+            f"#646 moving on; {status}",
+        )
+    ]
+    into = status_rows(ws, intake_lines(opportunity(ist, 646, "ACCEPTED_INTO", "G-1")))
+    assert grouped(*into, opportunity=asked)[0][0] == (
+        "triaged as opportunity: grouped into #646, which was accepted into G-1: waits on G-1's next plan to take it"
+    )
+    project = status_rows(ws, intake_lines(head(ist, 646, "PROJECT_ACTIVE", "no part filed", check=656)))
+    unbuilt = conditions(facts(*project, issues=[request, asked, Issue(656, "BLOCKED", note=UNBUILT)]), 636)
+    assert unbuilt == [
+        (
+            f"triaged as opportunity: grouped into #646, which is a project: {UNBUILT_WAITS[0]}",
+            Who.EVENT,
+            f"#646 moving on; {status}",
+        )
+    ]
+    declined = Issue(646, "TRIAGED", verdict="won't fix")
+    assert grouped(opportunity=declined) == [
+        (
+            "triaged as opportunity: grouped into #646, which was declined and waits to be closed",
+            Who.EVENT,
+            f"#646 closed; {status}",
+        )
+    ]
+    handed = Issue(646, "TRIAGED", verdict="feature")  # past its answer: triage reads it as any issue
+    assert (
+        grouped(opportunity=handed)[0][0] == "triaged as opportunity: grouped into #646, which moves on as its own item"
+    )
+    held = explain(facts(spec_due, issues=[request, asked]), Ref("636", 636, None), lambda _: NONE, None)
+    assert [c.holder for c in held.conditions] == [Holder.NOBODY]  # counted once, through #646
+
+
+def item_read(ws: ModuleType, lines: str, triage: str, number: int) -> list[Row]:
+    """The rows `watch_state.py --item <number>` prints of this intake read and triage line, as
+    its main keeps them (item_row, with the item's grouped opportunities), parsed as status does"""
+    now = dt.datetime(2026, 12, 3, 15, 30, tzinfo=dt.UTC)
+    report = [*ws.feedback_rows(lines, REPO, now, BOT).rows, *ws.plans_rows(lines, REPO, BOT).rows]
+    report += ws.item_states(lines, REPO, BOT)
+    report.append(ws.Row("GATE_RETRY", f"PLANS {REPO}", "after 2026-12-04 09:43 UTC: 2 error ends in a row"))
+    grouped = ws.item_grouped(triage, number)
+    kept = [r for r in report if ws.item_row(r, number, grouped)]
+    return [Row(r.state, r.subject, r.detail, bool(r.json()["agent"]), r.fix) for r in kept]
+
+
+def test_2101_an_item_read_of_a_grouped_request_keeps_its_opportunitys_rows(ws: ModuleType, ist: ModuleType) -> None:
+    """#2101: `status --item <request>` reads the watch's --item rows, which keep only the rows
+    naming the item; for a request grouped into opportunities they keep those opportunities'
+    SPEC_DUE row and OPPORTUNITY_STATE parts too, and its intake read reads the plans for them"""
+    lines = intake_lines(
+        opportunity(ist, 646, "ACCEPTED", "hand it to triage's spec gate"),
+        opportunity(ist, 647, "ACCEPTED_INTO", "G-1"),
+        opportunity(ist, 648, "ACCEPTED", "hand it to triage's spec gate"),
+    )
+    asked = [Issue(n, "TRIAGED", verdict="opportunity", proposal=True) for n in (646, 647, 648)]
+    accepted = "triaged as opportunity: grouped into #646, which was accepted: waits on triage's spec gate"
+    for number, into, reads in (
+        (636, 646, accepted),
+        (637, 647, "triaged as opportunity: grouped into #647, which was accepted into G-1"),
+    ):
+        triage = json.dumps({"number": number, "state": "TRIAGED", "verdict": "opportunity", "grouped": [into]})
+        rows = item_read(ws, lines, triage, number)
+        assert {r.state for r in rows} >= {"SPEC_DUE" if into == 646 else "OPPORTUNITY_STATE"}
+        request = Issue(number, "TRIAGED", verdict="opportunity", grouped=(into,))
+        assert conditions(facts(*rows, issues=[request, *asked]), number)[0][0].startswith(reads)
+    alone = json.dumps({"number": 636, "state": "TRIAGED", "verdict": "opportunity"})
+    assert ws.item_grouped(alone, 636) == frozenset() and ws.item_grouped(alone, 9) == frozenset()
+    assert not any(r.state in ("SPEC_DUE", "OPPORTUNITY_STATE") for r in item_read(ws, lines, alone, 636))
+    # the intake read of a request no plan row names reads the heads alone, and the plans once it is grouped
+    grouped = json.dumps({"number": 636, "state": "TRIAGED", "verdict": "opportunity", "grouped": [646]})
+    assert ws.intake_again(636, True, grouped) and not ws.intake_again(636, False, grouped)
+    assert not ws.intake_again(636, True, alone) and not ws.intake_again("G-1", True, grouped)
+    # the gate's PLANS hand in backoff survives an --item read, and names this repo's plans alone
+    plan = [Issue(190, "TRIAGED", verdict="plan")]
+    answered = intake_lines(planned(ist, 190, "PLAN_ANSWERED", "decline"))
+    rows = item_read(ws, answered, json.dumps({"number": 190, "state": "TRIAGED", "verdict": "plan"}), 190)
+    assert conditions(facts(*rows, issues=plan), 190)[0][2].endswith(
+        ", on the gate's next PLANS hand after 2026-12-04 09:43 UTC"
+    )
+    other = [Row("GATE_RETRY", "PLANS o/other", "after 2026-12-04 09:43 UTC: 2 error ends in a row", False), *rows[:-1]]
+    assert "on the gate's next PLANS hand" not in conditions(facts(*other, issues=plan), 190)[0][2]
+
+
+def test_2101_an_opportunity_triage_reads_otherwise_names_its_state() -> None:
+    """#2101: a grouped request whose opportunity triage reads in another state (a question
+    waiting, or not yet triaged) names that state, not that it moved on"""
+    request = Issue(636, "TRIAGED", verdict="opportunity", grouped=(646,))
+    for state in ("NEEDS_DECISION", "NEW"):
+        found = facts(issues=[request, Issue(646, state)])
+        assert conditions(found, 636)[0][0] == f"triaged as opportunity: grouped into #646, which triage reads {state}"

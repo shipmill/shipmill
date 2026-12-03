@@ -12,13 +12,14 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.errors import ReleaseError
+from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Launch, Process, save_launch, session_end, session_log, state_dir
 from shipmill.gitrepo import Git
 from shipmill.walk import HANDED, End, Hand, Handed, Head, item_key
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_headless import PID, STARTED
-from .test_gate_walk import BOT_FAILED, INCIDENT, LATER, NOW, Source, cfg, handed, tick
+from .test_gate_walk import BOT_FAILED, INCIDENT, LATER, NOW, ONE, REPO, Source, cfg, handed, tick
 from .test_watch_gate_idle import ws
 
 __all__ = ["checkout", "ws"]  # the fixtures, imported for the tests below
@@ -220,6 +221,21 @@ def test_s089_2_a_headless_tick_records_each_gone_sessions_end_on_its_hands(chec
     # handed it again, to a new session whose hand records no end while it runs
     assert decision.action is Action.LAUNCH and "BOT_FAILED" in decision.reason
     assert "ended" not in found[item_key(BOT_FAILED)] and found[item_key(BOT_FAILED)]["session"] != "s0"
+
+
+def test_s089_2_a_quiet_tick_records_the_end_on_every_hand_of_the_session(checkout: Git) -> None:
+    # #2085: a session handed two subjects ended ok having written nothing, so the next tick's
+    # change check found no change; that QUIET tick still records the end on both hands
+    decided = Finding("ISSUES", REPO, "DECIDED #35 #36", True, (), "triage")
+    source = Source({4: [decided]}, signature="same")
+    agents = cfg(Mode.HEADLESS)
+    assert tick(checkout, source, NOW, agents, FakeClaude()).action is Action.LAUNCH
+    session = str(ONE)
+    logged(state_dir(checkout), {**INIT, "session_id": session}, SAID, OK, session=session, seconds=600)
+    assert tick(checkout, source, LATER, agents, FakeClaude()).action is Action.QUIET
+    found = handed(checkout)
+    assert set(found) == {"ISSUES DECIDED #35", "ISSUES DECIDED #36"}
+    assert all(h["session"] == session and h["ended"] == "ok" for h in found.values())
 
 
 def test_s089_2_a_session_with_no_result_past_60_s_ends_error(checkout: Git) -> None:

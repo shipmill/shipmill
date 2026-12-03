@@ -104,8 +104,11 @@ For each open issue:
                    no native relation records (spec 041, #1645): it still
                    holds on it, and its note is "unlinked <owner/repo#M>" for each, then
                    the holds. Read right after MALFORMED_DEPENDS, before CYCLE: run
-                   `shipmill link #N --blocked-by <owner/repo#M>`
-  CYCLE            once triaged (or a person's item), it is on a cycle of the repo's open
+                   `shipmill link #N --blocked-by <owner/repo#M>`. Never on a goal's plan
+                   (labelled goal-plan, its newest trusted triage verdict **plan**, #2100):
+                   its holds are its items, already its sub-issues, and a sentence of its
+                   comments about one of them is that item's hold
+  CYCLE           once triaged (or a person's item), it is on a cycle of the repo's open
                    issues (spec 041): each holds the next through its Depends on lines (a
                    malformed one's included), blockedBy, or sub-issues, as read here, so
                    none can start. Only issues whose holds are read count, and with
@@ -181,7 +184,9 @@ For each open issue:
                    A proposed goal (labelled goal-proposal, spec 106) opened by an OWNER,
                    MEMBER, or COLLABORATOR or the --bot-login reads TRIAGED from the start,
                    no triage comment needed, with the note "goal proposal: waits on the
-                   maintainer"; an outsider's issue with the label reads as any other.
+                   maintainer", and "goal proposal: waits on the maintainer; opened by
+                   the App" for the --bot-login's own (#2073); an outsider's issue with
+                   the label reads as any other.
                    With --json its line carries "verdict", the bold word of its newest
                    triage comment when it is one the skills write (opportunity, feature,
                    clarify, needs a decision, plan, postponed, won't fix, duplicate,
@@ -955,6 +960,9 @@ PLAN_WORK_CLOSED = "work closed; product intake reports the outcome"
 # one a trusted author opened waits on the maintainer, read TRIAGED from the start with this note
 GOAL_PROPOSAL_LABEL = "goal-proposal"
 GOAL_PROPOSAL_NOTE = "goal proposal: waits on the maintainer"
+# #2073: the note of one the --bot-login opened, the App's (intake_state.py's rule: its author is
+# the --bot-login), whose sub-issue opportunity is accepted for a new goal; the note above its prefix
+APP_GOAL_PROPOSAL_NOTE = f"{GOAL_PROPOSAL_NOTE}; opened by the App"
 # #1766: the note of a NEW issue labelled postponed that no trusted triage comment gave a reason
 POSTPONED_UNTRIAGED = "postponed label without a triage comment"
 # A person's item (spec 017): its assignees do it, a hand-off comment tells them it is
@@ -3048,7 +3056,10 @@ def classify_open(
         # Which of its references are holds is unclear, so nothing starts on it: a session
         # rewrites the line (spec 041). CYCLE is read right after this, before SPEC_REFUSED
         return "MALFORMED_DEPENDS", " | ".join([*malformed, shown] if shown else malformed)
-    unlinked = unlinked_holds(issue, repo, bot_login, body, native, states, issues, home) if held else []
+    # #2100: a goal plan's holds are its items, its sub-issues already: a sentence about an item
+    # asks for no link, which would edit the plan's accepted body (spec 028)
+    linkable = held and not goal_plan(issue, marker, bot_login)
+    unlinked = unlinked_holds(issue, repo, bot_login, body, native, states, issues, home) if linkable else []
     if unlinked:
         # A hold is recorded only as a link (#1645): an agent wrote one as prose, so a session
         # runs `shipmill link` for it. It still holds meanwhile, so nothing starts early
@@ -3110,8 +3121,10 @@ def classify_open(
         # #1766: nobody trusted said why it waits, so a session triages it
         return "NEW", f"{POSTPONED_UNTRIAGED} {note}" if note else POSTPONED_UNTRIAGED
     if not triage and goal_proposal(issue, bot_login):
-        # Spec 106 (#2047): the maintainer accepts or declines it, triage has nothing to decide
-        return "TRIAGED", f"{GOAL_PROPOSAL_NOTE} {note}" if note else GOAL_PROPOSAL_NOTE
+        # Spec 106 (#2047): the maintainer accepts or declines it, triage has nothing to decide;
+        # the App's says so, for shipmill queue's read of its opportunity (#2073)
+        noted = APP_GOAL_PROPOSAL_NOTE if apps(issue, bot_login) else GOAL_PROPOSAL_NOTE
+        return "TRIAGED", f"{noted} {note}" if note else noted
     if not triage:
         return "NEW", note
     if PLAN_LABEL in labels and triage[-1].lstrip()[len(marker) :].lstrip().lower().startswith(PLAN_VERDICT):
@@ -3291,6 +3304,12 @@ def goal_proposal(issue: dict[str, Any], bot_login: str | None) -> bool:
     if GOAL_PROPOSAL_LABEL not in {n["name"] for n in issue["labels"]["nodes"]}:
         return False
     return trusted(login(issue.get("author")), str(issue.get("authorAssociation") or "NONE"), bot_login)
+
+
+def apps(issue: dict[str, Any], bot_login: str | None) -> bool:
+    """#2073: whether the --bot-login opened the issue, the App's, as intake_state.py reads its
+    goal proposal (S-106-24); without --bot-login no issue is"""
+    return bot_login is not None and same_login(login(issue.get("author")), bot_login)
 
 
 def vetoes(comment: tuple[str, str, str], bot_login: str | None) -> bool:

@@ -398,6 +398,49 @@ def test_s085_9_a_rebase_with_the_same_own_change_keeps_the_answer(tmp_path: Pat
     assert (proc.returncode, proc.stdout) == (0, ready_line(head)), proc.stdout + proc.stderr
 
 
+STEPS = "".join(f"# step {n}\n" for n in range(1, 10))  # the workflow on main: nine lines
+OWN_STEP = STEPS.replace("# step 5\n", "# step five\n")  # the pull request's own change to it
+# main's change to it since: a line on top, which moves every line below, and step 7, one unchanged line away
+MAIN_STEPS = "# step 0\n" + STEPS.replace("# step 7\n", "# step seven\n")
+
+
+@pytest.mark.parametrize("move", ["rebase", "merge"])
+def test_s085_9_a_clean_rebase_across_a_main_that_changed_the_same_file_keeps_the_answer(
+    tmp_path: Path, move: str
+) -> None:
+    """#2074: main changed the file the answer accepted, away from the pull request's own lines,
+    and git moved the pull request on its own; #1991 and #1992 were asked the same question again
+    after each such rebase"""
+    work = checkout(tmp_path, {CI: STEPS})
+    first = branched(tmp_path, work, {"src/a.py": "a = 1\n", CI: OWN_STEP}, {CI: MAIN_STEPS})
+    git(work, *(("rebase", "-q") if move == "rebase" else ("merge", "-q", "--no-edit")), "origin/main")
+    head = git(work, "rev-parse", "HEAD").strip()
+    assert git(work, "show", f"{head}:{CI}") == MAIN_STEPS.replace("# step 5\n", "# step five\n")
+    data = headed(head, ((head, at(13)),), body="Fixes #12", files=("src/a.py", CI))
+    moved = thread(asked(head=first), comment("1", at(12)), pushes=(push(at(13), first),))
+    proc = answered(tmp_path, data, moved, thread(verdict("src/a.py")), work)
+    assert (proc.returncode, proc.stdout) == (0, ready_line(head)), proc.stdout + proc.stderr
+
+
+def test_s085_9_a_resolved_conflict_beside_the_prs_own_lines_keeps_the_files_lines(tmp_path: Path) -> None:
+    """main changed the line right next to the pull request's, so the rebase stopped on a conflict
+    and someone resolved it: the answer carries over for the other asks (S-055-20) and lifts no
+    files: line, though the pull request's own lines are as they were"""
+    work = checkout(tmp_path, {CI: STEPS})
+    mains = STEPS.replace("# step 6\n", "# step six\n")
+    first = branched(tmp_path, work, {"src/a.py": "a = 1\n", CI: OWN_STEP}, {CI: mains})
+    git(work, "switch", "-q", "-c", "resolved", "origin/main")
+    head = committed(work, {"src/a.py": "a = 1\n", CI: mains.replace("# step 5\n", "# step five\n")}, "Change")
+    data = headed(head, ((head, at(13)),), body="Fixes #12", files=("src/a.py", CI))
+    moved = thread(asked(head=first), comment("1", at(12)), pushes=(push(at(13), first),))
+    proc = answered(tmp_path, data, moved, thread(verdict("src/a.py")), work)
+    assert proc.returncode == gate.NEEDS_DECISION, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[1:] == [
+        outside(CI),
+        f"  accepted: answer carried over from {first[:7]}: only main's changes since",
+    ]
+
+
 def test_s085_9_a_new_verdict_by_the_app_after_the_pr_opened_doesnt_lift_the_files_lines(tmp_path: Path) -> None:
     later = verdict("src/a.py", CI, when=at(11))
     proc = gated(tmp_path, ("src/a.py", CI), {12: thread(verdict("src/a.py"), later)})

@@ -79,6 +79,50 @@ def test_s087_13_a_checkout_settings_key_that_widens_is_named(
     assert str(error) == found.message and "[agents.sandbox]" in (error.fix or "") and error.fix == WIDENING_FIX
 
 
+DEFAULT_MODE = "permissions.defaultMode"
+
+
+@pytest.mark.parametrize("name", [".claude/settings.json", ".claude/settings.local.json"])
+@pytest.mark.parametrize(
+    "mode",
+    ["bypassPermissions", "acceptEdits", "auto", "Default", "plan ", "", None, 1, True, ["plan"], {"mode": "plan"}],
+)
+def test_s087_13_a_default_mode_but_default_plan_or_dont_ask_is_named(tmp_path: Path, name: str, mode: object) -> None:
+    root, home = tmp_path / "demo", tmp_path / "home"
+    path = settings(root / name, {"permissions": {"defaultMode": mode, "allow": ["Bash(ls *)"]}})
+    found = widening(root, home, scope_of(root))
+    assert found is not None and (found.file, found.key) == (path, DEFAULT_MODE)
+    assert found.message == f"{path} sets {DEFAULT_MODE}, {WIDENS}" and found.error().fix == WIDENING_FIX
+
+
+@pytest.mark.parametrize("mode", ["default", "plan", "dontAsk"])
+def test_s087_13_a_default_mode_of_default_plan_or_dont_ask_passes(tmp_path: Path, mode: str) -> None:
+    root, home = tmp_path / "demo", tmp_path / "home"
+    settings(root / ".claude" / "settings.json", {"permissions": {"defaultMode": mode}})
+    settings(home / ".claude" / "settings.json", {"permissions": {"defaultMode": mode}})
+    assert widening(root, home, scope_of(root)) is None
+
+
+def test_s087_13_the_users_default_mode_counts_and_an_earlier_key_is_named_first(tmp_path: Path) -> None:
+    root, home = tmp_path / "demo", tmp_path / "home"
+    path = settings(home / ".claude" / "settings.json", {"permissions": {"defaultMode": "bypassPermissions"}})
+    found = widening(root, home, scope_of(root))
+    assert found is not None and (found.file, found.key) == (path, DEFAULT_MODE)
+    both = {"permissions": {"defaultMode": "acceptEdits", "additionalDirectories": ["/"]}}
+    local = settings(root / ".claude" / "settings.local.json", both)
+    found = widening(root, home, scope_of(root))  # the checkout's file first, its earlier key first
+    assert found is not None and (found.file, found.key) == (local, "permissions.additionalDirectories")
+
+
+def test_s087_13_a_bypassing_default_mode_fails_the_tick_and_starts_no_session(checkout: Git, home: Path) -> None:
+    path = settings(checkout.root / ".claude" / "settings.json", {"permissions": {"defaultMode": "bypassPermissions"}})
+    claude = FakeClaude()
+    with pytest.raises(ReleaseError) as caught:
+        tick(checkout, headless(), claude, sandboxer(checkout, home))
+    assert str(caught.value) == f"{path} sets {DEFAULT_MODE}, {WIDENS}" and caught.value.fix == WIDENING_FIX
+    assert (claude.started, claude.launched) == ([], [])
+
+
 def test_s087_13_the_users_settings_count_too(tmp_path: Path) -> None:
     root, home = tmp_path / "demo", tmp_path / "home"
     path = settings(home / ".claude" / "settings.json", {"permissions": {"allow": ["Write"]}})
@@ -325,6 +369,12 @@ def test_s087_18_a_widening_settings_file_fails_with_the_ticks_text(repo: Repo, 
     assert check == Check(
         "FAIL", SANDBOX_ROW, f"{path} sets permissions.additionalDirectories, {WIDENS}; fix: {WIDENING_FIX}"
     )
+
+
+def test_s087_13_doctor_fails_a_bypassing_default_mode_with_the_ticks_text(repo: Repo, tmp_path: Path) -> None:
+    path = settings(tmp_path / "home" / ".claude" / "settings.json", {"permissions": {"defaultMode": "acceptEdits"}})
+    [check] = row(repo, tmp_path, HEADLESS)
+    assert check == Check("FAIL", SANDBOX_ROW, f"{path} sets {DEFAULT_MODE}, {WIDENS}; fix: {WIDENING_FIX}")
 
 
 def test_s087_18_off_never_reads_the_settings_or_probes(repo: Repo, tmp_path: Path) -> None:

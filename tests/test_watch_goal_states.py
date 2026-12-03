@@ -230,6 +230,37 @@ def test_2009_the_item_read_gives_an_accepted_opportunity_its_goal_state(ws: Mod
             ws.item_states(intake_lines(opportunity(ist, 44, state, note)), REPO, BOT)
 
 
+def test_s106_24_open_items_carries_each_accepted_opportunitys_state_alone(ws: ModuleType, ist: ModuleType) -> None:
+    """#2098: an --open-items read carries intake_state.py's OPPORTUNITY_STATE row, as an --item
+    read does, so `queue` reads GOAL_PROPOSED only where intake does (S-106-24, S-094-8); none
+    of the goals', plans', or project heads' states, and no read of its own"""
+    outsider = opportunity(ist, 43, "GOAL_PROPOSED", "goal proposal #60 waits on your answer", author="drive-by")
+    text = spec106_lines(ist) + outsider + "\n"
+    (row,) = ws.open_item_states(text, REPO, BOT)
+    assert row == next(r for r in ws.item_states(text, REPO, BOT) if r.state == "OPPORTUNITY_STATE")
+    assert (
+        row.detail
+        == "#40 NEEDS_GOAL; #41 GOAL_PROPOSAL_DUE; #42 ACCEPTED_INTO goal=G-1; #43 GOAL_PROPOSED proposal=#60"
+    )
+    (headless,) = ws.open_item_states(text, REPO, BOT, trusted_only=True)
+    assert "#43" not in headless.detail  # D-16: an outsider's opportunity
+    assert ws.open_item_states(intake_lines(head(ist, 53, "PROJECT_HELD", "no check issue")), REPO, BOT) == []
+    with pytest.raises(ws.Refused, match="malformed opportunity row"):
+        ws.open_item_states(intake_lines(opportunity(ist, 44, "ACCEPTED_INTO", "SECRET")), REPO, BOT)
+
+
+def test_2098_open_items_parses_the_opportunity_rows_alone(ws: ModuleType, ist: ModuleType) -> None:
+    """#2098: an --open-items read parses no plan, goal, or head row for its OPPORTUNITY_STATE,
+    so a malformed PLAN_STATE line it never prints can't stop it; an --item read still refuses it"""
+    late = '{"goal": "G-1", "kind": "plan", "number": 9, "state": "PLAN_OVERDUE", "title": "t", "note": "",'
+    late += ' "author": "shipmill-app[bot]", "association": "NONE"}'
+    text = intake_lines(late, opportunity(ist, 42, "ACCEPTED_INTO", "G-1"))
+    (row,) = ws.open_item_states(text, REPO, BOT)
+    assert (row.state, row.detail) == ("OPPORTUNITY_STATE", "#42 ACCEPTED_INTO goal=G-1")
+    with pytest.raises(ws.Refused, match="malformed plan row"):
+        ws.item_states(text, REPO, BOT)
+
+
 def test_s106_25_the_products_overdue_plans_reach_the_heads(ws: ModuleType, ist: ModuleType) -> None:
     line = json.dumps(ist.first_line("propose", None, None, ("o/other#8",)))
     text = "\n".join([line, head(ist, 53, "PROJECT_HELD", "no check issue")]) + "\n"

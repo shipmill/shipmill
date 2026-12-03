@@ -61,6 +61,8 @@ A needs-decision question carries its zone on its second line; the first line st
 
 The session that takes up the answer edits that line of the question to `<!-- shipmill:zone contract-change answer=recommended -->`, or `answer=other` when the reply picked another option or its own words.
 
+`shipmill gh` holds the rule (#1922, D-130): in a repo whose config has `[agents]`, a comment, issue, pull request, or review body whose first line is the marker is refused with exit 2, before gh runs, when none of the marker lines at the top (the `<!-- shipmill... -->` lines right under the marker) is a zone line naming a known zone id, one of the table's or the release side's. `zone unknown` is a zone and passes. Another marker, such as a `direction-recheck` line, may sit among them, under the zone line so the retro still reads the zone from the second line; an edit of a posted question, such as its `answer=` edit, reads nothing.
+
 ### A decided comment
 
 A `notify` decision is one comment on the item it belongs to, posted through `--body-file`, and the `decided` label on the item (create the label with `shipmill gh label create decided` when the repo lacks it):
@@ -118,6 +120,7 @@ Every place github-issue-triage, github-issue-resolve, and github-pr-triage woul
 
    ```markdown
    <!-- shipmill:needs-decision -->
+   <!-- shipmill:zone <id> -->
    @<login> Decision needed: <the question, one sentence>
    CI on <sha7>: <N checks green>
    <!-- shipmill:head <sha> -->
@@ -128,7 +131,7 @@ Every place github-issue-triage, github-issue-resolve, and github-pr-triage woul
    Reply here with a number or your own answer; shipmill takes this up on the tick after your reply.
    ```
 
-   The `CI on` and `shipmill:head` lines are a pull request's only; a question on an issue leaves both out. This mention stays bare: the question waits on that person, so GitHub's notification is how they hear of it. The marker is the comment's first line, with or without an App: it is how `triage_state.py` and `watch_state.py` tell the question from the reply when the session posts as the maintainer. `<login>` is the person the gate's prompt names (the host's `gh` login). Put the recommendation first, and say in each option what it means for users and what it costs, in words a user of the tool knows. Name `D-n` entries and `S-NNN-k` criteria when the question is a departure from one. With `[agents]` in the config, the question's zone goes on the second line, right under the marker ([The zone line](#the-zone-line))
+   The `CI on` and `shipmill:head` lines are a pull request's only; a question on an issue leaves both out. This mention stays bare: the question waits on that person, so GitHub's notification is how they hear of it. The marker is the comment's first line, with or without an App: it is how `triage_state.py` and `watch_state.py` tell the question from the reply when the session posts as the maintainer. `<login>` is the person the gate's prompt names (the host's `gh` login). Put the recommendation first, and say in each option what it means for users and what it costs, in words a user of the tool knows. Name `D-n` entries and `S-NNN-k` criteria when the question is a departure from one. With `[agents]` in the config, the question's zone goes on the second line, right under the marker ([The zone line](#the-zone-line)); without `[agents]` there are no zones, and the zone line is left out
 2. Add the `needs-decision` label to the item: `gh issue edit <n> --add-label needs-decision` (or `gh pr edit`). From now on the scripts read the item as waiting, not as work, so the gate doesn't start a session for it again
 3. **Interactive (`Gate session:`) only:** ask the same question, with the same options in the same order, with AskUserQuestion. An answer in the session: follow [Answered in the session](#answered-in-the-session). No answer: the item already waits on GitHub, and the gate's `max_wait_minutes` stops the waiting session (D-15); whoever answers on GitHub later is read as below
 4. **Headless:** Leave the item: don't build, push, merge, or comment on it further in this session. Go on with the other items, and report this one under the decisions you left
@@ -139,7 +142,7 @@ A triage verdict that waits on a decision says so in its first line ("Waits on y
 
 An interactive gate session that gets the answer through AskUserQuestion puts the record on GitHub before it acts, so the item doesn't wait on a question already answered and the thread shows who decided:
 
-1. Post the answer on the item as a comment without the needs-decision marker, through `--body-file`. `uvx shipmill==0.214.1 decision answer <n> <option> --by <login>` (or `--own "<words>"`, with an optional `--note`), the release this plugin pins, does this step and the next in one command (spec 107): it writes the relay below with the answer line right after the header, refuses an option the question doesn't list, and removes the label; prefer it to composing the comment by hand. Posted as the App (`shipmill gh` with `[agents] app_id` set) or as the host's login (`shipmill gh` with `[agents] identity = "host"`), its first line names who decided and who relayed it, so the thread tells a person's decision from agent text:
+1. Post the answer on the item as a comment without the needs-decision marker, through `--body-file`. `uvx shipmill==0.220.0 decision answer <n> <option> --by <login>` (or `--own "<words>"`, with an optional `--note`), the release this plugin pins, does this step and the next in one command (spec 107): it writes the relay below with the answer line right after the header, refuses an option the question doesn't list, and removes the label; prefer it to composing the comment by hand. Posted as the App (`shipmill gh` with `[agents] app_id` set) or as the host's login (`shipmill gh` with `[agents] identity = "host"`), its first line names who decided and who relayed it, so the thread tells a person's decision from agent text:
 
    ```markdown
    Decision by `@<login>`, relayed by <agent>
@@ -222,6 +225,7 @@ Once a trusted person replies, `triage_state.py` reads an issue as DECIDED, an a
 2. Removes the `needs-decision` label before it acts on the answer: `gh issue edit <n> --remove-label needs-decision` (or `gh pr edit`)
 3. Records the answer with `decisions.py add` when it sets a rule, as the [design gate](design-gate.md) says, and goes on
 4. When the reply says the item waits on an issue, links the two with `chains.py link <owner/repo#item> --blocked-by <owner/repo#M>` ([Chains](../SKILL.md#chains)) before it posts the hold sentence, so the relation and the body's `Depends on` line carry the hold and the sentence gives its reason ([comments.md](comments.md), Hold). A hold on a pull request stays the sentence alone, and in a component a wait on another repo's issue goes through a local stand-in, since `chains.py link` refuses another repo's item (S-038-11)
+5. When the answer holds the item until the maintainer says so (a wait on a condition only they can judge, such as "until I say the week has passed"), takes it up by filing a `role:maintainer` step assigned to the maintainer's users (as `shipmill roles` resolves the maintainer role), whose steps and `## Check` state the condition, and holds the item on it with `shipmill link <owner/repo#item> --blocked-by <owner/repo#step>` before it posts the hold sentence, so the item reads BLOCKED and the step's hand-off keeps it in front of the maintainer: never a build, and never a bare `postponed` label with nothing that wakes it (#2065). A "not now" or a "not yet" with no condition to wait for stays a postpone (below)
 
 On a pull request, an answer that keeps the merge for the maintainer ("hold it: I merge it by hand") is taken up as `never` is: besides removing `needs-decision`, the session labels it `role:maintainer` and assigns the maintainer, so `watch_state.py` lists it in PRS_PARKED as `WITH_PERSON #N (@login)`, not in PRS_OPEN, and it starts no session.
 
@@ -245,4 +249,4 @@ In every mode, App or host, a comment whose first line is a relay header (`Decis
 No longer needed: <why, naming the item or the decision that settled it>
 ```
 
-**"Not now" is a postpone, not a label.** A maintainer who answers that the item should wait, with no date and no item it waits on, decided a postpone: take the label off after the reply, label the issue `postponed`, and post a `Triage: **postponed**` comment ([triage-rubric.md](triage-rubric.md)). The gate never clears `postponed` by itself: the issue comes back only as REVISIT, after a stable release (spec 061), so there is no separate hold label to learn.
+**"Not now" is a postpone, not a label.** A maintainer who answers that the item should wait, with no date, no item it waits on, and no condition the maintainer calls (that one is a maintainer step, step 5 of [Taking up an answered item](#taking-up-an-answered-item)), decided a postpone: take the label off after the reply, label the issue `postponed`, and post a `Triage: **postponed**` comment ([triage-rubric.md](triage-rubric.md)). The gate never clears `postponed` by itself: the issue comes back only as REVISIT, after a stable release (spec 061), so there is no separate hold label to learn.

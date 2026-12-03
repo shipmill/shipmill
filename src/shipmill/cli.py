@@ -47,8 +47,9 @@
                   it, from one read of the repo's facts; --json for one object with a record
                   per item, --fleet for every gate job on this host, one repo at a time (spec 094)
   history         read-only: what the gate did, one line per tick from its journal, with the
-                  end of each session it launched; --since today|<N>h|<N>d|DATE|TIME (default
-                  today), --json for one object, --fleet for every gate job on this host (spec 113);
+                  end of each session it launched, and each host pause that holds it, from the
+                  host's pause journal; --since today|<N>h|<N>d|DATE|TIME (default today), --json
+                  for one object, --fleet for every gate job on this host (spec 113);
                   --chart FILE writes the same journals as an SVG of the gate's load: lanes up to
                   2 days, a row per gate with --fleet, a heatmap beyond (spec 115)
   factory         read-only: this host's machinery for the repo, one line per check (gate,
@@ -83,7 +84,8 @@
   gate            start a Claude Code session for the repo only when its state needs one; each tick,
                   held or not, prunes the worktrees that landed, as `worktrees --prune` does
   worktrees       list the repository's worktrees, each REMOVABLE once its work landed, or KEPT and why;
-                  --prune removes the REMOVABLE ones and their local branches
+                  --prune removes the REMOVABLE ones and their local branches, keeping a branch
+                  whose commits aren't proven landed
   app-token       print a GitHub App installation token limited to one repo, cached while it has
                   10 minutes left (in the checkout, else under $XDG_CACHE_HOME/shipmill);
                   --git-credential answers as git's credential helper; --permission NAME=ACCESS,
@@ -279,6 +281,7 @@ from shipmill.app_gh import (
     BodyRead,
     GhCapture,
     GhFeed,
+    GhProbe,
     GhRunner,
     Merge,
     MergeReader,
@@ -309,6 +312,8 @@ from shipmill.app_gh import (
     named_method,
     named_repo,
     person_args,
+    probe_gh,
+    probe_through,
     product_refusal,
     pull_url,
     read_refusal,
@@ -345,7 +350,8 @@ from shipmill.classify import (
 from shipmill.claude_auth import ClaudeAuth, preflight_auth
 from shipmill.claude_pause import pauses_dir, usage_probe
 from shipmill.claude_token import FLAG as TOKEN_FLAG
-from shipmill.claude_token import Credential, Token, TokenSource, inspect, read_token
+from shipmill.claude_token import HOST as TOKEN_FS
+from shipmill.claude_token import KEY_FLAG, Credential, KeySource, Token, TokenFs, TokenSource, inspect, read_token
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
 from shipmill.credit import (
@@ -361,7 +367,7 @@ from shipmill.credit import (
     issue_deciders,
     with_parents,
 )
-from shipmill.decision_label import hold_label, hold_question
+from shipmill.decision_label import hold_label, hold_question, hold_zone
 from shipmill.doctor import (
     CALLER,
     DOWNSTREAM_CALLER,
@@ -1041,12 +1047,21 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         help="the private key of the App in [agents] app_id (default: ~/.config/shipmill/app-<app_id>.pem)",
     )
-    p.add_argument(
+    credentials = p.add_mutually_exclusive_group()  # S-100-7: one credential per gate
+    credentials.add_argument(
         TOKEN_FLAG,
         type=Path,
         help=(
             "the file holding the long-lived token `claude setup-token` printed, mode 600, for the sessions"
             " (default: ~/.config/shipmill/claude-token; without it, the interactive login)"
+        ),
+    )
+    credentials.add_argument(
+        KEY_FLAG,
+        type=Path,
+        help=(
+            "the file holding a Console API key, mode 600, that headless sessions bill to (no default;"
+            " with it, the token file and the login are never used)"
         ),
     )
 
@@ -1056,7 +1071,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--prune",
         action="store_true",
-        help="remove each REMOVABLE worktree (never forced) and the local branch it held; print them REMOVED",
+        help=(
+            "remove each REMOVABLE worktree (never forced) and the local branch it held, keeping the branch "
+            "when its commits aren't proven landed (its note says so); print them REMOVED"
+        ),
     )
     p.add_argument(
         "--dry-run", action="store_true", help="with --prune: print the REMOVABLE ones as WOULD_REMOVE, remove nothing"
@@ -1546,10 +1564,16 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         help="pass the private key of the App in [agents] app_id to the job's gate (made absolute)",
     )
-    p.add_argument(
+    credentials = p.add_mutually_exclusive_group()  # S-100-7: one credential per gate
+    credentials.add_argument(
         TOKEN_FLAG,
         type=Path,
         help="pass the Claude token file's path (never the token) to the job's gate (made absolute)",
+    )
+    credentials.add_argument(
+        KEY_FLAG,
+        type=Path,
+        help="a Console API key file for the job's gate; not written into a job yet, so refused alone",
     )
     p.add_argument("--print", action="store_true", help="print the job's plist; install nothing")
     p.add_argument("--remove", action="store_true", help="unload and delete the repo's job")
@@ -1632,6 +1656,8 @@ def main(
     # spec 081: gh fed the stdin the leak check read; a runner given without a feed runs it, as it
     # runs every other gh (its stand-in reads no stdin)
     feed = gh_feed or (feed_gh if gh_runner is None else _feed_through(gh_runner))
+    # #2067: a read whose 404 is an expected answer, by the gh a capture given alone stands in for
+    probe = probe_gh if gh_capture is None else probe_through(gh_capture)
     if args.command == "gh":
         if passed is None:  # such as `shipmill -- gh ...`
             raise ReleaseError("only --repo PATH may come before gh, as in `shipmill --repo PATH gh pr list`")
@@ -1643,6 +1669,7 @@ def main(
             merge_gate or run_gate,
             private_home,
             feed,
+            probe,
         )
         reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         return _gh(root, passed, reach, env, user_home, gh_runner or run_gh, readers)
@@ -1655,6 +1682,7 @@ def main(
             merge_gate or run_gate,
             private_home,
             feed,
+            probe,
         )
         reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         through = _GhPath(reach, env, user_home, readers)
@@ -1724,6 +1752,12 @@ def main(
     if args.command == "status":
         host = login or (lambda: host_login(root))
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
+
+        def merge_reads(top: Path) -> tuple[Pulls, area_record.Reads, RulesReader | None]:
+            # S-104-4: read as `decide classify --pr` reads them, for --item's merge: lines
+            found = rules_reader or (GhRules(top) if shutil.which("gh") is not None else None)
+            return pulls or GhCli(top), record_reads or GhCli(top), found
+
         return _status(
             root,
             args,
@@ -1734,6 +1768,7 @@ def main(
             home,
             gate_maintainer=maintainer,
             reads=person.state_runner,
+            classify=merge_reads,
         )
     if args.command == "history":
         return _history(
@@ -1742,6 +1777,7 @@ def main(
             home if home is not None else Path.home(),
             now or dt.datetime.now(dt.UTC),
             job_loaded or loaded,
+            env,
         )
     if args.command == "queue":
         host = login or (lambda: host_login(root))
@@ -1826,7 +1862,8 @@ def main(
             for flag, given in (("--operate", args.operate), ("--no-fragments", args.no_fragments)):
                 if given:
                     raise ReleaseError(f"--caller writes only {CALLER}, from the existing policy; drop {flag}")
-            path = init_caller(root, args.ci, args.force, runs_on, land_as_app=args.land_as_app)
+            origin = _known_origin(root) if args.land_as_app else None  # the owner the opt-in needs (#1967)
+            path = init_caller(root, args.ci, args.force, runs_on, land_as_app=args.land_as_app, repo=origin)
             print(f"wrote {path.relative_to(root)}")
             if args.land_as_app:
                 print(
@@ -1851,7 +1888,13 @@ def main(
             print(f"next: run `{cli_command()} doctor`")
             return 0
         initialized = init(
-            root, args.ci, args.force, fragments=not args.no_fragments, runs_on=runs_on, land_as_app=args.land_as_app
+            root,
+            args.ci,
+            args.force,
+            fragments=not args.no_fragments,
+            runs_on=runs_on,
+            land_as_app=args.land_as_app,
+            repo=_known_origin(root) if args.land_as_app else None,
         )
         for path in initialized.written:
             print(f"wrote {path.relative_to(root)}")
@@ -2235,7 +2278,7 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         hooks=_hook_test(root, os.environ, Path.home()),
         auth=_claude_auth(os.environ),
         roles=roles.resolve,
-        credential=lambda: _credential(args.claude_token, Path.home()),
+        credential=lambda: _credential(args.claude_token, Path.home(), args.anthropic_api_key),
         prune_hours=lambda: AgentsConfig.load(root, args.slug).prune_hours,
         walk_now=args.walk,
         sweep_now=args.sweep,
@@ -2277,9 +2320,13 @@ def stamped(lines: Sequence[str], when: dt.datetime) -> list[str]:
     return [f"{stamp} {line}" for line in lines]
 
 
-def _credential(given: Path | None, home: Path) -> Credential:
-    """Spec 035: the token file --claude-token names, else the default one"""
-    return inspect(TokenSource.of(given, home))
+def _credential(given: Path | None, home: Path, key: Path | None = None, fs: TokenFs = TOKEN_FS) -> Credential:
+    """Spec 100: the key file --anthropic-api-key names, the token file then never opened;
+    else spec 035's: the token file --claude-token names, else the default one. The parser
+    refuses both flags together (S-100-7)"""
+    if key is not None:
+        return inspect(KeySource.of(key), fs)
+    return inspect(TokenSource.of(given, home), fs)
 
 
 def _gate_exit(decision: Decision) -> int:
@@ -2608,8 +2655,10 @@ def _gh(
     current head (#1484). In every mode a comment whose first line relays a decision naming its
     person bare exits 2 before any token or gh (#1491, D-61, `hold_relay_mention`), as do a
     needs-decision question on a pull request without its head line and a relay out of the relay
-    grammar (#1484, D-93, `hold_question`), and a write whose text holds a private term (to a
-    public repo), a secret's value, or a known token format exits 2 right before gh would run
+    grammar (#1484, D-93, `hold_question`), and, in a checkout with [agents], a needs-decision
+    question whose marker lines name no known zone (#1922, D-130, `hold_zone`); a write whose
+    text holds a private term (to a public repo), a secret's value, or a known token format
+    exits 2 right before gh would run
     (spec 081, `_leak_check`). In every mode a comment holding the decided marker exits 2 before
     gh runs when its item's body or comments name a CVE or GHSA id, or can't be read (S-030-25,
     D-104, `hold_decided`). shipmill's own `--status` of `issue|pr comment <n>` never reaches gh:
@@ -2652,6 +2701,7 @@ def _gh(
             readers.private_home,
             readers.feed,
             readers.stdin,
+            readers.probe,
         )
     hold_short_head(gh_args)  # S-030-24: before any token, App or not; --product refuses a merge whole
     if not root.is_dir():  # a mistyped --repo must not read as a repo with no App
@@ -2703,6 +2753,7 @@ def _gh(
         gh_args = marked_args(gh_args, read) if edit is None else gh_args
         hold_relay_mention(gh_args)  # #1491: once its body is read, before gh runs
         hold_question(gh_args)  # #1484: once its body is read, before gh runs
+        hold_zone(gh_args, has_agents(top))  # #1922, D-130: before gh runs
         binary, env = find_gh(environ), as_host(environ)
         origin = _known_origin(top) if top is not None and readable else None
         if edit is not None:
@@ -2714,7 +2765,7 @@ def _gh(
         if deciding is not None:  # S-030-25, D-104: a decision on a known vulnerability is asked
             hold_decided(deciding, _gh_default(environ, origin), binary, env, readers.current)
         sent = _Sent(gh_args, read, readers.stdin, top if readable else None, _gh_default(environ, origin))
-        fed = _leak_check(sent, _Reach(binary, env, readers.current), readers.private_home)
+        fed = _leak_check(sent, _Reach(binary, env, readers.current, readers.probe), readers.private_home)
         budget = _gh_budget(environ, home, HOST)  # spec 114: the host login's bucket
         return _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget)
     if not readable:
@@ -2752,6 +2803,7 @@ def _gh(
     gh_args = marked_args(gh_args, read) if edit is None else gh_args
     hold_relay_mention(gh_args)  # #1491: once its body is read, before any token
     hold_question(gh_args)  # #1484: once its body is read, before any token
+    hold_zone(gh_args, has_agents(top))  # #1922, D-130: before any token
     hold_plan(top, gh_args, repo)  # S-055-17: `pr create` and the api's create, before any token, so gh never runs
     labelled = label_edit(gh_args)  # #1312: read from the args before any token, checked once it is had
     if token is None:
@@ -2813,7 +2865,9 @@ def _gh(
         env = author.env
     # spec 081: the text as gh would send it, the repo's visibility read as the App
     sent = _Sent(gh_args, read, readers.stdin, top, _gh_default(environ, _known_origin(top)))
-    fed = _leak_check(sent, _Reach(binary, as_app(environ, token), readers.current), readers.private_home)
+    fed = _leak_check(
+        sent, _Reach(binary, as_app(environ, token), readers.current, readers.probe), readers.private_home
+    )
     # S-051-12: every other command as the App
     # spec 114: the App's bucket on the repo's owner; a decider's own token spends none of shipmill's
     as_the_app = env.get("GH_TOKEN") == token
@@ -2981,7 +3035,8 @@ class _GhReaders:
     030), its deciders (spec 049), stdin, for a `--body-file -`, and an edit's current body
     through gh (spec 050), the pr_gate.py a merge as the App runs (spec 055), and the home whose
     ~/.config/shipmill/private.toml the leak check reads, and the runner that feeds gh the stdin
-    it read (spec 081)"""
+    it read (spec 081), and the gh whose stderr a read keeps when its 404 is an expected answer
+    (#2067)"""
 
     merge: MergeReader
     credit: CreditReader
@@ -2990,6 +3045,7 @@ class _GhReaders:
     gate: GateRun
     private_home: Path
     feed: GhFeed
+    probe: GhProbe
 
 
 def _credit_reader(top: Path, binary: Path, env: Mapping[str, str]) -> CreditReads:
@@ -3195,6 +3251,7 @@ def _gh_product(
     private_home: Path,
     feed: GhFeed,
     stdin: TextIO,
+    probe: GhProbe,
 ) -> int:
     """S-038-9: gh with the coordinator's token over the listed repos of coordinated's owner,
     and the home repo when it has that owner (S-038-8, #1032), so a write that names both a
@@ -3232,6 +3289,7 @@ def _gh_product(
     gh_args = marked_args(gh_args, read) if edit is None else gh_args
     hold_relay_mention(gh_args)  # #1491: once its body is read, before any token
     hold_question(gh_args)  # #1484: once its body is read, before any token
+    hold_zone(gh_args, has_agents(top))  # #1922, D-130: the coordinator's checkout has [agents]
     # In the coordinator's session the session's gh helper comes first on PATH, and would put
     # the session's token over the product token: skip it, as the helper itself does
     binary = resolve_gh(state_dir(Git(top)) / HELPERS, environ.get("PATH", ""))
@@ -3252,7 +3310,7 @@ def _gh_product(
     deciding = decided_comment(gh_args, edit)
     if deciding is not None:  # S-030-25, D-104
         hold_decided(deciding, target, binary, env, current)
-    fed = _leak_check(_Sent(gh_args, read, stdin, top, target), _Reach(binary, env, current), private_home)
+    fed = _leak_check(_Sent(gh_args, read, stdin, top, target), _Reach(binary, env, current, probe), private_home)
     budget = _gh_budget(environ, home, Bucket.app(app_id, target.partition("/")[0]))  # spec 114
     return _run_checked(runner, feed, [str(binary), *gh_args], env, fed, budget)
 
@@ -3410,11 +3468,13 @@ class _Sent:
 
 @dataclass(frozen=True, slots=True)
 class _Reach:
-    """The gh, its env, and the capture the leak check reads a repo's visibility with"""
+    """The gh, its env, and the capture the leak check reads a repo's visibility with, and the
+    probe it reads a referenced repo's with, whose 404 is an expected answer (#2067)"""
 
     binary: Path
     env: Mapping[str, str]
     capture: GhCapture
+    probe: GhProbe
 
 
 def _leak_check(sent: _Sent, reach: _Reach, private_home: Path) -> bytes | None:
@@ -3445,7 +3505,8 @@ def _leak_check(sent: _Sent, reach: _Reach, private_home: Path) -> bytes | None:
 
     texts = sent_texts(sent.gh_args, read)
     visibility = functools.cache(functools.partial(_visibility, reach=reach))  # each repo read once
-    vet = _Vet(private, sent.top, visibility, reach.env, references=True, agents=has_agents(sent.top))
+    referenced = functools.cache(functools.partial(_referenced_visibility, reach=reach))
+    vet = _Vet(private, sent.top, visibility, reach.env, referenced=referenced, agents=has_agents(sent.top))
     vet.check("shipmill gh", texts, write_repo(sent.gh_args, sent.default))
     return taken[0] if taken else None
 
@@ -3568,14 +3629,15 @@ def _leaks_check(
 class _Vet:
     """What the leak check reads besides the texts (spec 081): the private file as loaded, the
     checkout whose untracked .env files hold secrets (None outside one), the reader of a repo's
-    visibility, and the env gitleaks is looked up in; for `shipmill gh` (D-102), whether owner/name
-    references are read (S-081-18) and whether the checkout has [agents] (S-081-19)"""
+    visibility, and the env gitleaks is looked up in; for `shipmill gh` (D-102), the reader of a
+    referenced owner/name's visibility (S-081-18; None: no reference is read) and whether the
+    checkout has [agents] (S-081-19)"""
 
     private: Private
     top: Path | None
     visibility: Callable[[str], Visibility | None]
     environ: Mapping[str, str]
-    references: bool = False
+    referenced: Callable[[str], Visibility | None] | None = None
     agents: bool = False
 
     def check(
@@ -3594,7 +3656,8 @@ class _Vet:
         refused (S-081-19) and each repo named is read once (S-081-18). placed puts each
         finding where its text came from"""
         known = secrets(self.top, _tracked_dotenvs(self.top), self.private)
-        named = references(texts, repo) if self.references else []
+        referenced = self.referenced
+        named = [] if referenced is None else references(texts, repo)
         unguarded = self.agents and not self.private.present
         read = bool(self.private.terms or named or unguarded) and repo is not None
         destination = Destination(repo, self.visibility(repo) if read and repo is not None else None)
@@ -3602,8 +3665,8 @@ class _Vet:
             raise missing_private(command, destination, self.private.path)
         terms = self.private.terms if destination.public else ()
         findings = placed(scan(texts, terms, known, Gitleaks.find(self.environ)))
-        if named and destination.public:
-            findings.extend(private_repos(texts, named, self.visibility, self.private.repos))
+        if referenced is not None and named and destination.public:
+            findings.extend(private_repos(texts, named, referenced, self.private.repos))
         if findings:
             raise refusal(command, destination, findings, fix)
         for line in warning_lines(placed(high_entropy(texts))):
@@ -3615,7 +3678,11 @@ def _host_visibility(environ: Mapping[str, str], capture: GhCapture) -> Callable
 
     def read(repo: str) -> Visibility | None:
         binary = shutil.which("gh", path=environ.get("PATH", ""))
-        return _visibility(repo, _Reach(Path(binary), as_host(environ), capture)) if binary else None
+        return (
+            _visibility(repo, _Reach(Path(binary), as_host(environ), capture, probe_through(capture)))
+            if binary
+            else None
+        )
 
     return read
 
@@ -3624,6 +3691,23 @@ def _visibility(repo: str, reach: _Reach) -> Visibility | None:
     """S-081-3: the repo's visibility as `gh api repos/<repo>` reads it; None when the read
     fails or says something else, which the check reads as public"""
     return _visibility_of(*reach.capture([str(reach.binary), "api", f"repos/{repo}", "--jq", ".visibility"], reach.env))
+
+
+_NOT_FOUND = re.compile(r"\(HTTP 404\)")  # gh api's error for a repo that doesn't exist or the token can't see
+
+
+def _referenced_visibility(repo: str, reach: _Reach) -> Visibility | None:
+    """S-081-18: the visibility of a repo a write's text names, as `_visibility` reads it; None
+    when the read fails. A 404 is an expected answer, since a path such as tests/test_x.py reads
+    as owner/name, so its stderr is kept out of the output (#2067); any other failure's stderr is
+    printed as gh prints it: to file descriptor 2, which gh's own stderr is, after what shipmill
+    printed before it"""
+    code, out, err = reach.probe([str(reach.binary), "api", f"repos/{repo}", "--jq", ".visibility"], reach.env)
+    if err and not (code != 0 and _NOT_FOUND.search(err)):
+        sys.stderr.flush()
+        with open(2, "w", encoding="utf-8", closefd=False) as terminal:
+            terminal.write(err)
+    return _visibility_of(code, out)
 
 
 def _visibility_of(code: int, out: str) -> Visibility | None:
@@ -4566,6 +4650,7 @@ def _status(
     now: dt.datetime | None = None,
     gate_maintainer: str = "",
     reads: Callable[[Path, str], StateRunner] | None = None,
+    classify: _PullReads | None = None,
 ) -> int:
     """Specs 008 and 009: the factory's picture for the checkout's repo, or with --rows or
     --json github-ship-watch's report passed through; exit 1 when a row needs action, 2 when
@@ -4625,7 +4710,7 @@ def _status(
         )
     if ref is not None:  # spec 088: one item's explanation, from the readings it uses (#1469)
         return _status_item(
-            top, slug, ref, args.json, run, resolved, autonomy, environments, home, platform, when, bot_login
+            top, slug, ref, args.json, run, resolved, autonomy, environments, home, platform, when, bot_login, classify
         )
     # the picture reads as the gate's App, whose needs-decision questions are its own (spec 005)
     gate = status.read_gate(slug, top, home, platform, run, check, os.getuid()) if picture else None
@@ -4759,11 +4844,13 @@ def _status_item(
     platform: str,
     when: dt.datetime,
     bot_login: Callable[[int, Path], str | None],
+    classify: _PullReads | None = None,
 ) -> int:
     """Spec 088, #1469: one item's explanation, from the picture's readings it uses alone. The
-    item's own state comes first, so a closed or missing one exits 2 at once, with the bot's
-    login (which the picture's App check also gives, and which reads GitHub through the App,
-    not through run) read beside it and left behind on that exit. Then [agents], and at once
+    item's own state comes first, so a missing one exits 2 at once, with the bot's login (which
+    the picture's App check also gives, and which reads GitHub through the App, not through
+    run) read beside it and left behind on that exit; a closed one reads its closer and the
+    release tags that carry its fix instead, and nothing else (#2001). Then [agents], and at once
     beside each other: watch_state.py --item's rows (the full report's rows the explanation
     reads, from the sections one of them can come from), triage_state.py's states, the open
     pull requests and, when the item is one of them, its checks and review, the upgrades, and
@@ -4774,8 +4861,14 @@ def _status_item(
     pool = ThreadPoolExecutor(max_workers=8)
     try:  # a closed item's exit waits on no read: what hasn't started is cancelled
         login = pool.submit(status.read_login, slug, top, home, platform, bot_login)
-        if not item_status.is_open(slug, ref.number, run):
+        state = item_status.item_state(slug, ref.number, run)
+        if state is None:
             raise item_status.not_open(ref, slug)
+        if state == "closed":  # #2001: its merged fix and the first release that carries it
+            closed = item_status.explain_closed(top, slug, ref, run)
+            said = json.dumps({"schema": queue_mod.SCHEMA, **closed.record()}) + "\n" if as_json else closed.text()
+            sys.stdout.write(said)
+            return 0
         gate = status.agents_gate(top, platform)
         pulls = pool.submit(status.read_pulls, slug, run)
         upgrades = pool.submit(status.read_upgrades, slug, top, run)
@@ -4834,7 +4927,8 @@ def _status_item(
         window = land_window_of(top) if (top / CONFIG_PATH).is_file() else None
         holds, chain_error = walked.result()
         reach = item_links.Reach(own.result(), holds, chain_error)
-        why = item_status.explain(facts, ref, read_detail, window, reach)
+        merge_read = None if classify is None else _merge_read(top, classify)
+        why = item_status.explain(facts, ref, read_detail, window, reach, merge_read)
         # S-094-8: the record the summary gives the item, built by the same code
         record = queue_mod.items(facts, read_detail, window, [ref.number])[ref.number] if as_json else None
     finally:
@@ -4844,6 +4938,18 @@ def _status_item(
     else:  # S-094-9: the schema first
         sys.stdout.write(json.dumps({"schema": queue_mod.SCHEMA, **why.record(), **record.placing()}) + "\n")
     return 0
+
+
+def _merge_read(top: Path, classify: _PullReads) -> item_status.MergeRead:
+    """S-104-4: `decide classify --pr P`'s read at origin/HEAD (D-48), its zones at their landing
+    levels (D-101); the readers are built at the read, so a host without gh reads unread"""
+
+    def read(number: int) -> item_status.MergeBase:
+        pulls, record, rules = classify(top)
+        base, _, _, landed = _classify_pull(top, DEFAULT_REF, number, pulls, record, rules)
+        return item_status.MergeBase(base.policy, landed.zones)
+
+    return read
 
 
 def _item_links(
@@ -5033,30 +5139,42 @@ def _queue_command(
 
 
 def _history(
-    root: Path, args: argparse.Namespace, home: Path, now: dt.datetime, job_loaded: Callable[[str], bool]
+    root: Path,
+    args: argparse.Namespace,
+    home: Path,
+    now: dt.datetime,
+    job_loaded: Callable[[str], bool],
+    environ: Mapping[str, str],
 ) -> int:
     """Spec 113: the gate's journal since --since, read from the checkout's state folder; with
     --fleet, every gate job's on this host, in plist order, each from its job's WorkingDirectory.
     It reads no GitHub and writes nothing. Spec 115: --chart FILE writes the same journals as an
-    SVG instead, asking launchd with --fleet whether each job is loaded"""
+    SVG instead, asking launchd with --fleet whether each job is loaded; every form reads the
+    host's pause journal beside them, the pauses that hold the gate (S-115-10, S-115-11)"""
     since = history_mod.since_of(args.since, now)
     if args.chart is not None and args.json:
         raise ReleaseError("--chart writes an SVG and --json prints JSON: pass one of them")
+    paused = history_mod.load_pauses(host_dir(environ, home) / history_mod.PAUSES)
     if not args.fleet:
         git = Git(root)
         if not git.ok("rev-parse", "--show-toplevel"):
             raise ReleaseError(f"{root} is not a git checkout; run history in the gate's checkout, or pass --repo PATH")
+        origin = _origin_repo(git.root) if git.ok("remote", "get-url", "origin") else None
+        owner = None if origin is None else origin.partition("/")[0]  # None: only disk and host pauses hold it
         if args.chart is not None:
             state = state_dir(git)
             ticks = history_mod.load_ticks(state / history_mod.TICKS)
             ends = history_mod.load_sessions(state / history_mod.SESSIONS_JOURNAL)
-            gate = history_chart.Gate(git.root.name, ticks, ends)
+            spans = _held_spans(paused, owner)
+            gate = history_chart.Gate(git.root.name, ticks, ends, pauses=spans)
             return _chart(args.chart, [gate], since, now, fleet=False)
         entries = history_mod.read(state_dir(git), since)
+        held = history_mod.held_pauses(paused, owner, since)
         if args.json:
-            print(json.dumps({"since": since.isoformat(), "ticks": [e.record() for e in entries]}))
+            record = {"since": since.isoformat(), "ticks": [e.record() for e in entries]}
+            print(json.dumps(record | {"pauses": [p.record() for p in held]}))
         else:
-            sys.stdout.write(history_mod.text(entries))
+            sys.stdout.write(history_mod.text(entries, pauses=held))
         return 0
     repos: list[dict[str, object]] = []
     gates: list[history_chart.Gate] = []
@@ -5067,14 +5185,17 @@ def _history(
         if not isinstance(checkout, str):
             raise ReleaseError(f"the launchd job for {repo} has no WorkingDirectory")
         state = state_dir(Git(Path(checkout)))
+        owner = repo.partition("/")[0]
         if args.chart is not None:
             ticks = history_mod.load_ticks(state / history_mod.TICKS)
             ends = history_mod.load_sessions(state / history_mod.SESSIONS_JOURNAL)
-            gates.append(history_chart.Gate(repo, ticks, ends, job_loaded(repo)))
+            spans = _held_spans(paused, owner)
+            gates.append(history_chart.Gate(repo, ticks, ends, job_loaded(repo), spans))
             continue
         entries = history_mod.read(state, since)
-        repos.append({"repo": repo, "ticks": [e.record() for e in entries]})
-        out.append(history_mod.text(entries, repo))
+        held = history_mod.held_pauses(paused, owner, since)
+        repos.append({"repo": repo, "ticks": [e.record() for e in entries], "pauses": [p.record() for p in held]})
+        out.append(history_mod.text(entries, repo, held))
     if args.chart is not None:
         if not gates:
             raise ReleaseError("--fleet found no gate job on this host to chart")
@@ -5084,6 +5205,11 @@ def _history(
     else:
         sys.stdout.write("".join(out))
     return 0
+
+
+def _held_spans(lines: Sequence[history_mod.PauseLine], owner: str | None) -> list[history_mod.PauseSpan]:
+    """The journalled pauses that hold a gate whose repo's owner is owner (S-115-10)"""
+    return history_mod.pause_spans([p for p in lines if p.holds(owner)])
 
 
 def _chart(path: Path, gates: list[history_chart.Gate], since: dt.datetime, now: dt.datetime, fleet: bool) -> int:
@@ -5933,6 +6059,11 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         removed = remove(args.slug, home)
         print(f"removed {removed}" if removed else f"no launchd job for {args.slug}")
         return 0
+    if args.anthropic_api_key is not None:  # the parser refused it with --claude-token (S-100-7)
+        raise ReleaseError(
+            f"shipmill launchd doesn't write {KEY_FLAG} into a job yet; nothing was written",
+            f"drop {KEY_FLAG}, or run shipmill gate {KEY_FLAG} <path> from your own scheduler",
+        )
     git = Git(root)
     check_checkout(git, args.slug)
     key: Path | None = None if args.app_key is None else args.app_key.expanduser().resolve()
