@@ -7,8 +7,8 @@ Every read here only reads (S-088-12)."""
 import json
 import re
 import sys
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 from shipmill.errors import ReleaseError
@@ -198,12 +198,17 @@ class Links:
     blocks_error: str | None
     closes: tuple[Closing, ...]
     pulls: tuple[OpenPull, ...] = ()
+    merges: Mapping[tuple[str, int], str] = field(default_factory=dict)  # S-104-4: each pull's merge: words
 
     def lines(self) -> list[str]:
         found = []
         if self.step is not None:
             found.append(f"  step:    {self.step.text} (handoff, {self.step.date})")
-        found += [p.line(self.item) for p in self.pulls]  # S-104-3
+        for p in self.pulls:  # S-104-3, and under each its merge: line when read (S-104-4)
+            found.append(p.line(self.item))
+            merge = self.merges.get(p.ref.key)
+            if merge is not None:
+                found.append(f"           merge: {merge}")
         if self.blocks_error is not None:
             found.append(f"  blocks:  unread: {self.blocks_error}")
         elif self.blocks:
