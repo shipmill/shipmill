@@ -1,6 +1,7 @@
 """Spec 012: AGENT_AS_PERSON in `status` and `doctor`: agent-marked items of the last 7 days
 that a person's login wrote, read with one GraphQL search through an injected gh runner, and
-spec 051: a candidate's REST record skips it when the repo's App made it"""
+spec 051: a candidate's REST record skips it when the repo's App made it. #1870 (D-129): the
+Claude Code line alone counts only on the host's own gh login"""
 
 import datetime as dt
 import json
@@ -10,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import agent_as_person, cli_command
-from shipmill.agent_as_person import Flagged, read
+from shipmill.agent_as_person import Flagged, Record, read
 from shipmill.agent_marker import MARKER
 from shipmill.app import default_key
 from shipmill.cli import _parser, _status
@@ -24,23 +25,29 @@ from tests.test_status_picture import NOW, Fake, repo_with_release
 URL = "https://github.com/acme/web"
 NEEDS_DECISION = "<!-- shipmill:needs-decision -->"
 CLAUDE = "Summary\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+HOST = "octocat"  # the host's gh login, as `gh api user` answers it, and every node's author by default
 
 
 def node(
-    url: str, days: float, author: str | None = "User", body: str = "Triage: implement", *comments: object
+    url: str,
+    days: float,
+    author: str | None = "User",
+    body: str = "Triage: implement",
+    *comments: object,
+    login: str = HOST,
 ) -> dict[str, object]:
     return {
         "url": url,
         "createdAt": (NOW - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "body": body,
-        "author": None if author is None else {"__typename": author},
+        "author": None if author is None else {"__typename": author, "login": login},
         "number": int(tail) if (tail := url.partition("#")[0].rpartition("/")[2]).isdigit() else 1,
         "comments": {"nodes": list(comments)},
     }
 
 
-def comment(url: str, days: float, author: str | None, body: str) -> dict[str, object]:
-    found = node(url, days, author, body)
+def comment(url: str, days: float, author: str | None, body: str, login: str = HOST) -> dict[str, object]:
+    found = node(url, days, author, body, login=login)
     del found["comments"], found["number"]
     return found | {"databaseId": int(url.rpartition("-")[2])}
 
@@ -85,6 +92,8 @@ FLAGGED = (
     f"{URL}/pull/2",
     f"{URL}/issues/4#issuecomment-41",
 )
+FLAGGED_BY = tuple(Record(url, HOST) for url in FLAGGED)
+USER = ["gh", "api", "user", "--jq", ".login"]
 
 
 APP_ID = 7
@@ -92,15 +101,26 @@ NO_APP = {"performed_via_github_app": None}  # a REST record a person's own toke
 
 
 class Gh:
-    """gh api graphql as the fake answers it, and each REST record by its path (NO_APP when not
-    named; a str is printed as is, None exits 1); seen holds each command"""
+    """gh api graphql as the fake answers it, `gh api user` as login (None exits 1), and each
+    REST record by its path (NO_APP when not named; a str is printed as is, None exits 1); seen
+    holds each command"""
 
-    def __init__(self, answer: object = ANSWER, code: int = 0, records: dict[str, object] | None = None) -> None:
-        self.answer, self.code, self.records = answer, code, records or {}
+    def __init__(
+        self,
+        answer: object = ANSWER,
+        code: int = 0,
+        records: dict[str, object] | None = None,
+        login: str | None = HOST,
+    ) -> None:
+        self.answer, self.code, self.records, self.login = answer, code, records or {}, login
         self.seen: list[list[str]] = []
 
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
         self.seen.append(cmd)
+        if cmd[2] == "user":
+            if self.login is None:
+                return subprocess.CompletedProcess(cmd, 1, "", "HTTP 403: Resource not accessible by integration")
+            return subprocess.CompletedProcess(cmd, 0, f"{self.login}\n", "")
         if cmd[2] != "graphql":
             record = self.records.get(cmd[2], NO_APP)
             if record is None:
@@ -120,7 +140,7 @@ class Picture(Fake):
         self.gh = gh
 
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        if cmd[:2] == ["gh", "api"] and (cmd[2] == "graphql" or cmd[2].startswith("repos/acme/web/issues/")):
+        if cmd[:2] == ["gh", "api"] and (cmd[2] in ("graphql", "user") or cmd[2].startswith("repos/acme/web/issues/")):
             self.seen.append(cmd)
             return self.gh(cmd)
         return super().__call__(cmd)
@@ -130,8 +150,10 @@ def test_s012_7_one_search_counts_marked_items_by_a_user_in_the_last_7_days() ->
     gh = Gh()
     found = read("acme/web", gh, NOW, APP_ID)
     assert found.urls == FLAGGED  # newest first; a Bot's, an older one's, and an unmarked one's left out
-    cmd, *lookups = gh.seen
+    assert found.records == FLAGGED_BY
+    cmd, user, *lookups = gh.seen
     assert cmd[:3] == ["gh", "api", "graphql"]
+    assert user == USER  # once, for the two records whose only marker is the Claude Code line
     # only the candidates are read over REST: a Bot's, an older, and an unmarked record never are
     assert [c[2] for c in lookups] == [
         "repos/acme/web/issues/1",
@@ -143,7 +165,7 @@ def test_s012_7_one_search_counts_marked_items_by_a_user_in_the_last_7_days() ->
     assert cmd[-1] == "q=repo:acme/web updated:>=2026-09-30T12:00:00Z sort:updated-desc"
     detail = found.detail()
     assert detail.startswith(f"4 item(s) of the last 7 days carry an agent's marker but a person wrote them: {URL}/")
-    assert " ".join(FLAGGED[:3]) + " and 1 more;" in detail
+    assert ", ".join(f"{url} (by @{HOST})" for url in FLAGGED[:3]) + " and 1 more;" in detail
     assert FLAGGED[3] not in detail
     assert detail.endswith(
         f"fix: post the agents' GitHub writes through `{cli_command()} gh ...` so they run as the App"
@@ -225,6 +247,77 @@ def test_s051_14_a_marked_record_made_through_the_repos_app_is_skipped_and_one_w
     assert read("acme/web", on_comments, NOW, APP_ID).urls == (f"{URL}/issues/40#issuecomment-402",)
 
 
+TEAM = {  # #1870: the host's and a collaborator's own Claude Code records, and the stronger markers
+    "data": {
+        "search": {
+            "nodes": [
+                node(
+                    f"{URL}/pull/50",
+                    1,
+                    "User",
+                    CLAUDE,  # a collaborator's own Claude Code pull request
+                    comment(f"{URL}/pull/50#issuecomment-501", 0.9, "User", CLAUDE, login="yossef"),
+                    comment(f"{URL}/pull/50#issuecomment-502", 0.8, "User", CLAUDE, login="OctoCat"),
+                    comment(f"{URL}/pull/50#issuecomment-503", 0.7, "User", f"Triage: implement\n\n{CLAUDE}", "yossef"),
+                    comment(f"{URL}/pull/50#issuecomment-504", 0.6, "User", f"{NEEDS_DECISION}\n@x which?", "yossef"),
+                    comment(f"{URL}/pull/50#issuecomment-505", 0.5, "User", f"text\n\n{MARKER}", "yossef"),
+                    login="yossef",
+                ),
+                node(f"{URL}/pull/51", 2, "User", CLAUDE),  # the host's own login
+            ]
+        }
+    }
+}
+
+
+def test_s012_7_another_persons_claude_code_record_isnt_flagged_and_the_hosts_own_is() -> None:
+    gh = Gh(TEAM)
+    found = read("acme/web", gh, NOW, APP_ID)
+    assert found.records == (
+        Record(f"{URL}/pull/50#issuecomment-505", "yossef"),  # the spec 050 marker: anyone's
+        Record(f"{URL}/pull/50#issuecomment-504", "yossef"),  # a needs-decision first line: anyone's
+        Record(f"{URL}/pull/50#issuecomment-503", "yossef"),  # a Triage: first line: anyone's
+        Record(f"{URL}/pull/50#issuecomment-502", "OctoCat"),  # the host's login, in another case
+        Record(f"{URL}/pull/51", HOST),
+    )
+    assert gh.seen.count(USER) == 1  # the login is read once for the whole check
+    # the collaborator's Claude Code records are dropped before any REST read
+    assert "repos/acme/web/issues/50" not in {c[2] for c in gh.seen}
+    assert "repos/acme/web/issues/comments/501" not in {c[2] for c in gh.seen}
+
+
+@pytest.mark.parametrize("login", [None, "not a login!", ""])
+def test_s012_7_a_failed_login_read_keeps_every_claude_code_record_flagged(login: str | None) -> None:
+    found = read("acme/web", Gh(TEAM, login=login), NOW, APP_ID)
+    assert set(found.urls) == {
+        f"{URL}/pull/50",
+        *(f"{URL}/pull/50#issuecomment-{n}" for n in range(501, 506)),
+        f"{URL}/pull/51",
+    }
+
+
+def test_s012_7_the_login_is_read_only_when_a_record_has_the_claude_code_line_alone() -> None:
+    strong = {"data": {"search": {"nodes": [node(f"{URL}/issues/52", 1, "User", f"Triage: x\n\n{CLAUDE}")]}}}
+    gh = Gh(strong)
+    assert read("acme/web", gh, NOW, APP_ID).urls == (f"{URL}/issues/52",)
+    assert USER not in gh.seen
+
+
+@pytest.mark.parametrize("author", [{"__typename": "User"}, {"__typename": "User", "login": 7}])
+def test_s012_7_a_user_author_without_a_login_fails_rather_than_counting_none(author: object) -> None:
+    bad = node(f"{URL}/issues/53", 1, "User", CLAUDE) | {"author": author}
+    with pytest.raises(ReleaseError, match="for the AGENT_AS_PERSON check"):
+        read("acme/web", Gh({"data": {"search": {"nodes": [bad]}}}), NOW, APP_ID)
+
+
+def test_s012_7_the_summary_names_each_shown_records_author() -> None:
+    found = Flagged((Record(f"{URL}/pull/1", "yossef"), Record(f"{URL}/pull/2", HOST)))
+    assert found.summary() == (
+        f"2 item(s) of the last 7 days carry an agent's marker but a person wrote them:"
+        f" {URL}/pull/1 (by @yossef), {URL}/pull/2 (by @{HOST})"
+    )
+
+
 @pytest.mark.parametrize(
     "answer",
     [
@@ -276,10 +369,11 @@ def test_s012_7_status_prints_a_warn_row_with_the_count_three_urls_and_the_fix(
     code, run = picture(tmp_path, test_app.APP_ID, Gh())
     assert code == 0  # a warning beside the verdict: spec 008's exit code stays the script's
     out = capsys.readouterr().out
-    found = Flagged(FLAGGED)
+    found = Flagged(FLAGGED_BY)
     fix = f"post the agents' GitHub writes through `{cli_command()} gh ...` so they run as the App"
     # the fix on its own indented line after the row, as every status fix is (S-011-12)
     assert f"\n  WARN           AGENT_AS_PERSON: {found.summary()}\n                 fix: {fix}\n" in out
+    assert f"{FLAGGED[0]} (by @{HOST})" in out  # #1870: the row names each record's author
     assert sum(1 for c in run.seen if c[:3] == ["gh", "api", "graphql"]) == 1
 
 
@@ -316,10 +410,18 @@ def test_s012_7_doctor_warns_with_the_count_three_urls_and_the_fix(repo: Repo) -
     gh = Gh()
     checks = doctor(repo.root, people=lambda app_id: read("acme/web", gh, NOW, app_id))
     (found,) = [c for c in checks if c.name == "AGENT_AS_PERSON"]
-    assert found == Check("WARN", "AGENT_AS_PERSON", Flagged(FLAGGED).detail())
+    assert found == Check("WARN", "AGENT_AS_PERSON", Flagged(FLAGGED_BY).detail())
     assert gh.graphql() == 1
     printed = f"{found.status} {found.name}: {found.detail}"  # as `shipmill doctor` prints it
     assert printed.startswith("WARN AGENT_AS_PERSON: 4 item(s)")
+    assert f"{FLAGGED[0]} (by @{HOST})" in printed  # #1870: the check names each record's author
+
+
+def test_s012_7_doctor_doesnt_warn_on_a_collaborators_own_claude_code_pull_request(repo: Repo) -> None:
+    add_agents(repo, 7)
+    theirs = {"data": {"search": {"nodes": [node(f"{URL}/pull/60", 1, "User", CLAUDE, login="yossef")]}}}
+    checks = doctor(repo.root, people=lambda app_id: read("acme/web", Gh(theirs), NOW, app_id))
+    assert [c.status for c in checks if c.name == "AGENT_AS_PERSON"] == ["PASS"]
 
 
 def test_s012_7_doctor_passes_when_nothing_is_flagged_and_warns_on_a_failed_read(repo: Repo) -> None:
