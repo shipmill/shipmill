@@ -360,6 +360,7 @@ from shipmill.claude_token import (
     TokenFs,
     TokenSource,
     inspect,
+    job_source,
     read_key,
     read_token,
 )
@@ -1924,7 +1925,7 @@ def main(
         key: Path | None = None if args.app_key is None else args.app_key.expanduser()
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
         job = None if slug is None or sys.platform != "darwin" else read_job(slug, user_home)
-        source = TokenSource.of_job(None if job is None else job_arguments(job), user_home)
+        source = job_source(None if job is None else job_arguments(job), user_home)  # S-100-18
         checks = doctor(
             root,
             github or (GhCli(root) if has_gh else None),

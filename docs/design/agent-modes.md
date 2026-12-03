@@ -257,6 +257,25 @@ with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, dropping `ANTHROPIC_API_KEY` and
 env. `--json` reports `"auth": "token-file"` or `"login"` (the preflight's verdict is under
 `preflight`), and a launch line ends ` as token file`.
 
+Spec 100 adds a third credential, for headless gates only: a Console API key, which the
+plan's monthly API credit covers for `claude -p` but not for interactive Claude Code. The
+person creates the key in the Claude Console and saves it with mode `600` to a path of their
+choosing, such as `~/.config/shipmill/anthropic-api-key`; `--anthropic-api-key <path>`, which
+has no default and can't go with `--claude-token`, picks it per gate, and `shipmill launchd
+--anthropic-api-key <path>` writes the flag and the resolved path, never the key, into the
+job's arguments. The key never goes in the plist or the repo. The file gets the token's
+checks in the same order and must start with `sk-ant-api`; with the flag the default token
+file is never opened, and a refused file, a rejected key, or an interactive gate (`[agents]
+mode = "interactive"`) is `CLAUDE_AUTH`, exit 2: the gate never falls back to the
+subscription. The key goes into the `claude -p` process env as `ANTHROPIC_API_KEY` with the
+scrub, dropping `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_AUTH_TOKEN`, and the cloud-provider
+switches. A session that hits `credit balance is too low` ends `limit` and pauses the key's
+credential; whether use past the month's credit is charged is the Console's billing settings'
+call. `--json` reports `"auth": "api-key"`, a launch line ends ` as API key file`, `shipmill
+factory` prints `claude auth` in its gate block as `API key file <path>`, or the refusal with
+its fix, and `shipmill status`'s one `factory` line counts a refused key as a problem (D-55).
+`shipmill doctor` passes it naming the file and `--anthropic-api-key`, with no age warning.
+
 `--dry-run` prints the decision and touches nothing: it sends no notification, stops no
 session, and writes no file, and says `would notify <id>` or `would stop <id>` instead.
 `--json` lists each blocked session under `waiting`. `--claude-arg` passes flags to the

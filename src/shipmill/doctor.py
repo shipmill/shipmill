@@ -56,7 +56,7 @@ from shipmill.claude_auth import ClaudeAuth
 from shipmill.claude_pause import LOGIN as LOGIN_CREDENTIAL
 from shipmill.claude_pause import NAMED, credential_id, load_pause, pauses_dir
 from shipmill.claude_token import FLAG as TOKEN_FLAG
-from shipmill.claude_token import LIFETIME, MAX_AGE, SETUP, Credential, Kind, Token
+from shipmill.claude_token import KEY_FLAG, LIFETIME, MAX_AGE, SETUP, Credential, KeySource, Kind, Token
 from shipmill.config import config_path, policy_branch
 from shipmill.config import read as read_config
 from shipmill.decide import PART_ZONES, VETO_HOURS_KEY, DecisionPolicy, Zone, zones
@@ -73,7 +73,7 @@ from shipmill.downstream import (
     not_installed,
 )
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, VERIFY, Launch, load_launch, sandbox_where, skills_dir, state_dir
+from shipmill.gate import RECORD, VERIFY, Launch, for_mode, load_launch, sandbox_where, skills_dir, state_dir
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest
@@ -348,7 +348,7 @@ def doctor(
         checks.append(identity_check(policy.agents, repo, identity))
         if session_app is not None and policy.agents.app_id is not None and repo is not None:
             checks.extend(optional_permission_checks(session_app, policy.agents.app_id, repo))
-        uses = None if credential is None else credential()
+        uses = None if credential is None else for_mode(credential(), policy.agents.mode)  # S-100-18
         if uses is not None:
             folder, record = None, None
             try:
@@ -768,8 +768,15 @@ def token_check(
     file was written and its expiry; with pauses, the folder of the pause records, whether one
     holds for that fingerprint, and with record, the gate's gate.json, a record that still
     holds for the fingerprint its last launch ran with, which the file no longer holds, as
-    stale (#1725). It reads the records and writes none; one it can't read is a FAIL"""
+    stale (#1725). It reads the records and writes none; one it can't read is a FAIL.
+
+    S-100-18: a key file --anthropic-api-key names is a PASS naming it, its fingerprint, and
+    with pauses whether a pause record holds for it, or a FAIL with the refusal the gate gives
+    (an interactive gate's included, for_mode); never the login's or an age WARN, as a Console
+    API key has no setup-token lifetime"""
     path = found.source.path
+    if isinstance(found.source, KeySource):
+        return key_check(found, pauses, record)
     if found.refused is not None:
         return Check("FAIL", "claude auth", f"token file: {found.refused.reason}; fix: {found.refused.fix}")
     if found.token is None:
@@ -802,6 +809,22 @@ def token_check(
         )
         return Check("WARN", "claude auth", detail)
     return Check("PASS", "claude auth", f"token file {path}{named}: {facts}")
+
+
+def key_check(found: Credential, pauses: Path | None, record: Path | None) -> Check:
+    """S-100-18: token_check's row for a key file: the kind, the path, and the flag, never the key"""
+    shown = f"API key file {found.source.path} ({KEY_FLAG})"
+    if found.refused is not None:
+        return Check("FAIL", "claude auth", f"{shown}: {found.refused.reason}; fix: {found.refused.fix}")
+    if found.token is None:
+        raise ReleaseError(f"{shown}: read neither a key nor a refusal")
+    facts = f"sessions billed to the Console API; fingerprint {credential_id(found.token)}"
+    try:
+        if pauses is not None:
+            facts += pause_note(pauses, credential_id(found.token), None if record is None else load_launch(record))
+    except ReleaseError as exc:
+        return Check("FAIL", "claude auth", f"{shown}: {facts}; {exc}; fix: {exc.fix}")
+    return Check("PASS", "claude auth", f"{shown}: {facts}")
 
 
 def pause_note(folder: Path, current: str, last: Launch | None) -> str:

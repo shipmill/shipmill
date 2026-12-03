@@ -1151,7 +1151,19 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    and never ask for the token in the chat. A file elsewhere goes to `--claude-token
    <path>` on `launchd`, which writes the path, never the token, into the job: the token
    never goes in the plist or the repo. Then `$CR doctor`'s `claude auth` line should read
-   `token file`
+   `token file`.
+   For headless gates only, offer the Console API key instead (spec 100): the plan's monthly
+   API credit covers `claude -p` with a key, not interactive Claude Code, so a gate on it
+   leaves the subscription's weekly limit to the person. Tell the person to create the key
+   in the Claude Console themselves and save it with mode `600` to a path of their choosing,
+   suggesting `~/.config/shipmill/anthropic-api-key` (`install -m 600 /dev/null <path>`, then
+   paste it on one line). Never create the key, never read the file, and never ask for the
+   key in the chat. Then add `--anthropic-api-key <path>` to `launchd` for each gate that
+   should bill the credit (not with `--claude-token`); it writes the path, never the key, into
+   the job: the key never goes in the plist or the repo. Tell them the gate never falls back
+   to the subscription (a refused key or a used-up credit stops its sessions) and that the
+   Console's own billing settings decide whether use past the credit is charged. Then `$CR
+   doctor`'s `claude auth` line should read `API key file <path> (--anthropic-api-key)`
 8. **Hand over.** Tell the user how to see a session (`claude agents`, `claude attach
    <id>`), that a session waiting on a question holds the repo until they answer, that
    such a session sends a desktop notification at once and every `remind_hours` while it
@@ -1179,7 +1191,7 @@ AskUserQuestion, and run it only once the person agrees:
 2. **The job again.** Read the job's options from its plist, `plutil -p
    ~/Library/LaunchAgents/dev.shipmill.gate.<owner>.<repo>.plist`: `StartInterval` (seconds,
    so `--every` is it divided by 60), and in `ProgramArguments` any `--app-key <path>`,
-   `--claude-token <path>`, and each `--claude-arg=<flag>`. Then `$CR --repo
+   `--claude-token <path>` or `--anthropic-api-key <path>`, and each `--claude-arg=<flag>`. Then `$CR --repo
    ~/.local/share/shipmill/gates/<owner>/<repo> launchd <owner/repo> --every <minutes>`
    with each of those kept, which writes the job over the old one, loads it, and runs it
    once now

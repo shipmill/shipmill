@@ -64,6 +64,7 @@ from shipmill.claude_token import (
     Credential,
     Kind,
     Token,
+    TokenRefused,
     key_rejected_fix,
     rejected_fix,
     session_env,
@@ -3355,6 +3356,14 @@ def headless_only(key: ApiKey) -> Decision:
     covers `claude -p` only, and `claude --bg` stops to ask whether to use the key"""
     found = ClaudeAuth(HEADLESS_ONLY, token=key.path, remedy=HEADLESS_ONLY_FIX)
     return Decision(Action.CLAUDE_AUTH, found.reason(), (), mode=Mode.INTERACTIVE, auth=found, credential=Kind.API_KEY)
+
+
+def for_mode(found: Credential, mode: Mode) -> Credential:
+    """S-100-8 as status and doctor read it: a key file the gate reads, on a gate whose [agents]
+    mode is interactive, is refused with the reason and fix headless_only gives the tick"""
+    if isinstance(found.token, ApiKey) and mode is Mode.INTERACTIVE:
+        return Credential(found.source, None, TokenRefused(found.source.path, HEADLESS_ONLY, HEADLESS_ONLY_FIX))
+    return found
 
 
 def preflight(
