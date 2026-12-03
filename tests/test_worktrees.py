@@ -518,26 +518,36 @@ def test_s002_20_a_rebased_and_fixed_pr_squash_merged_is_removable(repo: Checkou
     assert repo.reasons()["tmp/wt-local"] is None
 
 
-def test_s002_20_a_commit_after_the_merged_head_keeps_the_worktree(repo: Checkout) -> None:
+def branch_kept(branch: str, *commits: str) -> str:
+    """The note of a worktree whose pull request merged though these commits aren't proven landed (#1926)"""
+    named = ", ".join(c[:12] for c in commits)
+    return f"branch {branch} kept: {len(commits)} commit(s) not proven landed ({named})"
+
+
+def test_s002_20_a_commit_after_the_merged_head_keeps_the_branch(repo: Checkout) -> None:
+    """Only the commit after the merged head counts; since #1926 the pull request merged, so
+    the worktree goes and its branch stays"""
     feat = repo.add("tmp/wt-more", "-b", "feat/more")
     head = repo.commit(feat, {"a.py": "A = 1\n"}, "One")
-    repo.commit(feat, {"c.py": "C = 1\n"}, "After the merge")
+    after = repo.commit(feat, {"c.py": "C = 1\n"}, "After the merge")
     repo.commit(repo.root, {"a.py": "A = 2\n"}, "One, fixed in review (#5)")
     repo.push_main()
     repo.github.merged = [MergedPull(5, "feat/more", frozenset({head, fake_sha(5)}), "main")]
-    assert repo.reasons()["tmp/wt-more"] == "1 commit(s) not landed"
+    judged = repo.judge()["tmp/wt-more"]
+    assert (judged.verdict, judged.reason) == (Verdict.REMOVABLE, branch_kept("feat/more", after))
 
 
 def test_s002_20_a_merged_pr_from_a_reused_branch_name_proves_nothing(repo: Checkout) -> None:
-    """Matched by the commits that were its head, never by the branch name alone"""
+    """Matched by the commits that were its head, never by the branch name alone: the commit
+    isn't proven landed, so its branch is kept (#1926)"""
     feat = repo.add("tmp/wt-reused", "-b", "feat/reused")
-    repo.commit(feat, {"r.py": "R = 1\n"}, "New work on an old name")
+    new = repo.commit(feat, {"r.py": "R = 1\n"}, "New work on an old name")
     repo.github.merged = [MergedPull(2, "feat/reused", frozenset({fake_sha(6), fake_sha(7)}), "main")]
     other = repo.add("tmp/wt-other", "-b", "feat/other")
     sha = repo.commit(other, {"o.py": "O = 1\n"}, "Other")
     repo.github.merged.append(MergedPull(3, "feat/unrelated", frozenset({sha}), "main"))  # another branch's PR
     reasons = repo.reasons()
-    assert reasons["tmp/wt-reused"] == "1 commit(s) not landed"
+    assert reasons["tmp/wt-reused"] == branch_kept("feat/reused", new)
     assert reasons["tmp/wt-other"] == "1 commit(s) not landed"
 
 
@@ -602,17 +612,18 @@ def test_s002_20_1207_a_locally_rebased_copy_of_the_merged_commits_is_removable(
     assert not repo.git().ok("rev-parse", "--verify", "-q", "refs/pull/7/head")  # objects only, no ref
 
 
-def test_s002_20_1207_a_rebased_copy_with_a_commit_of_its_own_is_kept(repo: Checkout) -> None:
-    """An unpushed review fix is a change #7 never had: it keeps the worktree, counted alone"""
+def test_s002_20_1207_a_rebased_copy_with_a_commit_of_its_own_keeps_its_branch(repo: Checkout) -> None:
+    """An unpushed review fix is a change #7 never had: it isn't proven landed, counted alone,
+    so the branch that holds it is kept (#1926)"""
     pr = pull_in_origin(repo, 7, [{"a.py": "A = 1\n"}])
     repo.commit(repo.root, {"other.py": "O = 1\n"}, "Other first")
     repo.push_main()
     review = repo.add(".claude/worktrees/r7", "-b", "review-7")
     repo.commit(review, {"a.py": "A = 1\n"}, "One, rebased")
-    repo.commit(review, {"fix.py": "F = 1\n"}, "Review fix, never pushed")
+    fix = repo.commit(review, {"fix.py": "F = 1\n"}, "Review fix, never pushed")
     squash_on_main(repo, {"a.py": "A = 1\n"}, "Feature (#7)")
     repo.github.merged = [MergedPull(7, "feat/7", frozenset(pr), "main", frozenset(pr))]
-    assert repo.reasons()[".claude/worktrees/r7"] == "1 commit(s) not landed"
+    assert repo.reasons()[".claude/worktrees/r7"] == branch_kept("review-7", fix)
 
 
 def test_s002_20_1207_a_changelog_only_difference_is_the_only_one_forgiven(repo: Checkout) -> None:
@@ -620,10 +631,10 @@ def test_s002_20_1207_a_changelog_only_difference_is_the_only_one_forgiven(repo:
     files differ from every commit of #7 has not landed"""
     pr = pull_in_origin(repo, 7, [{"a.py": "A = 1\n", "CHANGELOG.md": changelog("A (#7)")}])
     review = repo.add(".claude/worktrees/r7", "-b", "review-7")
-    repo.commit(review, {"a.py": "A = 2\n", "CHANGELOG.md": changelog("A (#7)")}, "One, changed")
+    changed = repo.commit(review, {"a.py": "A = 2\n", "CHANGELOG.md": changelog("A (#7)")}, "One, changed")
     squash_on_main(repo, {"a.py": "A = 1\n"}, "Feature (#7)")
     repo.github.merged = [MergedPull(7, "feat/7", frozenset(pr), "main", frozenset(pr))]
-    assert repo.reasons()[".claude/worktrees/r7"] == "1 commit(s) not landed"
+    assert repo.reasons()[".claude/worktrees/r7"] == branch_kept("review-7", changed)
 
 
 def test_s002_20_1207_an_open_or_elsewhere_merged_number_proves_nothing(repo: Checkout) -> None:
@@ -642,14 +653,14 @@ def test_s002_20_1207_an_open_or_elsewhere_merged_number_proves_nothing(repo: Ch
     assert reasons["tmp/wt-review-10"] == "1 commit(s) not landed"
 
 
-def test_s002_20_1207_a_pull_head_that_cannot_be_fetched_keeps_the_worktree(repo: Checkout) -> None:
+def test_s002_20_1207_a_pull_head_that_cannot_be_fetched_keeps_the_branch(repo: Checkout) -> None:
     """GitHub says #7 merged, but origin has no refs/pull/7/head: the commits can't be compared,
-    so they count as not landed"""
+    so they count as not proven landed and the branch is kept (#1926)"""
     review = repo.add(".claude/worktrees/r7", "-b", "review-7")
-    repo.commit(review, {"a.py": "A = 1\n"}, "One, rebased")
+    one = repo.commit(review, {"a.py": "A = 1\n"}, "One, rebased")
     squash_on_main(repo, {"a.py": "A = 1\n"}, "Feature (#7)")
     repo.github.merged = [MergedPull(7, "feat/7", frozenset({fake_sha(9)}), "main", frozenset({fake_sha(9)}))]
-    assert repo.reasons()[".claude/worktrees/r7"] == "1 commit(s) not landed"
+    assert repo.reasons()[".claude/worktrees/r7"] == branch_kept("review-7", one)
 
 
 INDENTED = "if READY:\n    A = 1\n    B = 2\n"
@@ -677,12 +688,12 @@ def test_s002_21_1213_a_whitespace_only_change_of_a_merged_prs_commit_is_kept(re
     same = repo.add(".claude/worktrees/r7", "-b", "review-7")
     repo.commit(same, {"w.py": INDENTED}, "One, rebased")
     moved = repo.add(".claude/worktrees/l7", "-b", "land-7")
-    repo.commit(moved, {"w.py": REINDENTED}, "One, re-indented")
+    indented = repo.commit(moved, {"w.py": REINDENTED}, "One, re-indented")
     squash_on_main(repo, {"w.py": INDENTED}, "Feature (#7)")
     repo.github.merged = [MergedPull(7, "feat/7", frozenset(pr), "main", frozenset(pr))]
     reasons = repo.reasons()
     assert reasons[".claude/worktrees/r7"] is None
-    assert reasons[".claude/worktrees/l7"] == "1 commit(s) not landed"
+    assert reasons[".claude/worktrees/l7"] == branch_kept("land-7", indented)  # #1926: #7 merged
 
 
 def test_s002_22_1213_a_git_without_verbatim_matches_no_commit_by_patch_id(repo: Checkout) -> None:
@@ -693,7 +704,7 @@ def test_s002_22_1213_a_git_without_verbatim_matches_no_commit_by_patch_id(repo:
     one = repo.commit(rebased, {"a.py": "A = 1\n"}, "One")
     pulled = repo.add(".claude/worktrees/r7", "-b", "review-7")
     pr = pull_in_origin(repo, 7, [{"p.py": "P = 1\n"}])
-    repo.commit(pulled, {"p.py": "P = 1\n"}, "Pull, rebased")
+    copy = repo.commit(pulled, {"p.py": "P = 1\n"}, "Pull, rebased")
     ancestor = repo.add("tmp/wt-ancestor", "-b", "ancestor")
     repo.commit(ancestor, {"m.py": "M = 1\n"}, "Merged")
     repo.commit(repo.root, {"other.py": "O = 1\n"}, "Someone else first")
@@ -709,7 +720,7 @@ def test_s002_22_1213_a_git_without_verbatim_matches_no_commit_by_patch_id(repo:
     now = dt.datetime.now(dt.UTC)
     reasons = {j.path: j.reason for j in judge(repo.git(), repo.github, repo.sessions, now, verbatim=False)}
     assert reasons["tmp/wt-rebased"] == "1 commit(s) not landed"
-    assert reasons[".claude/worktrees/r7"] == "1 commit(s) not landed"
+    assert reasons[".claude/worktrees/r7"] == branch_kept("review-7", copy)  # #1926: #7 merged
     assert reasons["tmp/wt-ancestor"] is None
     assert reasons["tmp/wt-headed"] is None
     assert not repo.git().ok("cat-file", "-e", f"{pr[0]}^{{commit}}")  # nothing fetched for a patch id
@@ -1215,6 +1226,68 @@ def test_s002_14_a_worktree_git_refuses_to_remove_stops_the_prune(repo: Checkout
     assert not first.exists()
     assert (second / "late.txt").is_file() and third.is_dir()
     assert branches(repo) == {"main", second.name.removeprefix("wt-"), third.name.removeprefix("wt-")}
+
+
+def rewritten(repo: Checkout, rel: str, branch: str, number: int) -> str:
+    """A worktree whose branch was rewritten on origin after it committed (a later push from
+    another worktree, a rebase with a resolved conflict) before pull request #number merged:
+    its commit, returned, is neither a head of the pull request nor a patch id of its commits"""
+    tree = repo.add(rel, "-b", branch)
+    name = f"{branch.replace('/', '-')}.py"
+    local = repo.commit(tree, {name: "X = 1\n"}, "Before the rewrite")
+    repo.git(tree).run("push", "-q", "-u", "origin", branch)
+    pr = pull_in_origin(repo, number, [{name: "X = 2\n"}])
+    repo.github.merged.append(MergedPull(number, branch, frozenset(pr), "main", frozenset(pr)))
+    squash_on_main(repo, {name: "X = 2\n"}, f"Feature (#{number})")
+    return local
+
+
+def test_s002_23_1926_a_rewritten_branch_whose_pr_merged_loses_its_worktree_and_keeps_its_branch(
+    repo: Checkout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#1926: the merged pull request finds it, but nothing proves its commit landed: the
+    listing shows it REMOVABLE with the note, the prune removes its directory only, and a
+    worktree whose commits all landed still goes with its branch (D-91)"""
+    local = rewritten(repo, ".claude/worktrees/rw", "feat/rw", 7)
+    landed = repo.add("tmp/wt-landed", "-b", "feat/landed")
+    note = branch_kept("feat/rw", local)
+    judged = repo.judge()[".claude/worktrees/rw"]
+    assert (judged.verdict, judged.reason) == (Verdict.REMOVABLE, note)
+    before = repo.state()
+    argv = ["--repo", str(repo.root), "worktrees", "--prune"]
+    assert main([*argv, "--dry-run"], repo.github, sessions=repo.sessions) == 0
+    assert rows_by_path(capsys.readouterr().out)[".claude/worktrees/rw"][0] == "WOULD_REMOVE"
+    assert repo.state() == before
+    assert main(argv, repo.github, sessions=repo.sessions) == 0
+    rows = rows_by_path(capsys.readouterr().out)
+    assert rows[".claude/worktrees/rw"] == ["REMOVED", ".claude/worktrees/rw", "feat/rw", "3d", note]
+    assert rows["tmp/wt-landed"] == ["REMOVED", "tmp/wt-landed", "feat/landed", "3d"]
+    assert not (repo.root / ".claude/worktrees/rw").exists() and not landed.exists()
+    assert branches(repo) == {"main", "feat/rw"}
+    assert repo.git().run("rev-parse", "refs/heads/feat/rw").strip() == local
+
+
+def test_s002_23_1926_a_rewritten_branch_with_an_uncommitted_change_is_kept(repo: Checkout) -> None:
+    """Never removed with a modified or untracked file, though its pull request merged"""
+    rewritten(repo, ".claude/worktrees/edited", "feat/edited", 7)
+    rewritten(repo, ".claude/worktrees/untracked", "feat/untracked", 8)
+    edited, untracked = repo.root / ".claude/worktrees/edited", repo.root / ".claude/worktrees/untracked"
+    (edited / "feat-edited.py").write_text("X = 3\n", encoding="utf-8")
+    (untracked / "notes.txt").write_text("unsaved\n", encoding="utf-8")
+    reasons = repo.reasons()
+    assert reasons[".claude/worktrees/edited"] == "uncommitted changes"
+    assert reasons[".claude/worktrees/untracked"] == "uncommitted changes"
+    before = repo.state()
+    assert main(["--repo", str(repo.root), "worktrees", "--prune"], repo.github, sessions=repo.sessions) == 0
+    assert repo.state() == before
+    assert (untracked / "notes.txt").is_file()
+
+
+def test_s002_23_1926_a_rewritten_branch_with_an_open_pr_is_kept(repo: Checkout) -> None:
+    """A merged pull request from the branch, then another one opened from it: still in use"""
+    rewritten(repo, ".claude/worktrees/again", "feat/again", 7)
+    repo.github.pulls = [PullRequest(9, "feat/again")]
+    assert repo.reasons()[".claude/worktrees/again"] == "open PR #9"
 
 
 @pytest.mark.parametrize("flags", [["--prune"], ["--prune", "--dry-run"]])

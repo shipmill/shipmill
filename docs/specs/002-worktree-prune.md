@@ -113,6 +113,17 @@ such pull request and only when the SHA rule leaves a commit unlanded; it writes
 a fetch that fails gives no patch id, so the commits stay unlanded. A commit with a change the
 pull request never had, such as an unpushed review fix, still counts as not landed.
 
+Since #1926 (D-127, superseding D-91 for this case), a worktree whose pull request merged
+into the default branch, found by name, upstream, or number as above, is REMOVABLE even when
+some of its commits aren't proven landed, as when its branch was rewritten on origin after it
+committed (a later push from another worktree, a rebase with a resolved conflict): it has
+already passed the local checks (no live session, no modified or untracked file), and no open
+pull request may have its branch. Its reason is the note `branch <name> kept: <N> commit(s)
+not proven landed (<sha>, ...)`, each commit by its first 12 hex digits, and the prune removes
+its directory only, never its branch. Without a merged pull request such a worktree stays KEPT
+as `<N> commit(s) not landed`, and one whose commits are all proven landed still goes with
+its branch.
+
 **Live sessions.** The command runs `claude agents --json` (no `--cwd`, which filters to
 background sessions only) and reads every row's `cwd`. On this machine it prints a JSON
 array of the active sessions, interactive and background, each with `pid`, `cwd`, `kind`,
@@ -137,7 +148,8 @@ with `created` in ISO 8601 with offset, `branch` and `reason` null when they don
 **Prune.** `--prune` removes each REMOVABLE worktree with `git worktree remove <path>`
 (never `--force`, so git refuses anything that changed since the check), then deletes the
 local branch it held with `git branch -D` (the landed check already proved its commits on
-the default branch; `-d` would refuse a squash-merged branch). Those rows print with the
+the default branch; `-d` would refuse a squash-merged branch), except a row whose note says
+its branch is kept (#1926), whose branch stays. Those rows print with the
 verdict REMOVED; KEPT rows print unchanged. No other branch is deleted. `--prune --dry-run`
 runs every check and prints the REMOVABLE rows as WOULD_REMOVE, removing and deleting
 nothing; `--dry-run` without `--prune` is refused with exit 2. If a removal or branch
@@ -200,6 +212,7 @@ a failing plan does.
 - S-002-10: a candidate worktree whose branch, or its upstream branch, is the head of an open pull request is KEPT as `open PR #<n>`
 - S-002-11: when `claude` is missing, `claude agents --json` exits non-zero, prints anything but a JSON array, or prints a row without a string `cwd`, `shipmill worktrees` (with or without `--prune`) exits 2 with a message naming the problem and removes no worktree and no branch; a failing `gh pr list` does the same
 - S-002-12: `shipmill worktrees --prune` removes every REMOVABLE worktree and the local branch it held, prints them as REMOVED, leaves every KEPT worktree, every other local branch (including landed branches no worktree holds), and every remote branch in place, and exits 0
+  - Amended by D-127 (#1926): a REMOVABLE worktree whose note says `branch <name> kept` loses its directory and keeps its local branch (S-002-23)
 - S-002-13: `shipmill worktrees --prune --dry-run` prints the REMOVABLE worktrees as WOULD_REMOVE and removes no worktree and no branch; `--dry-run` without `--prune` exits 2
 - S-002-14: when `git worktree remove` or the branch deletion fails for a worktree, `--prune` exits 2 naming that worktree and git's error, and removes no worktree after it
 - S-002-15: `shipmill gate` prunes on each tick, including a tick that reports HELD while a `shipmill-hold` issue is open, prints a `pruned <path> (<branch>)` line per removed worktree, and lists them under `pruned` in `--json`
@@ -210,8 +223,12 @@ a failing plan does.
 - S-002-19: a candidate worktree that holds another worktree of the repository inside it, even under an ignored path, is KEPT as `holds worktree <path>`, its path relative to the main checkout (added in #131)
 - S-002-20: a candidate worktree whose branch tip is, or was before a force-push, the head of a pull request merged into the default branch whose head branch is its branch or that branch's upstream, matched by commit SHA, and that passes every other check, is REMOVABLE; one with commits after such a head is KEPT as `<N> commit(s) not landed`, counting only those commits; the merged pull requests are read in one request before judging, and a failing read exits 2 and removes nothing (added in #244)
   - Amended by D-91 (#1207): a local branch named `review-<N>`, `review-<N>-<suffix>`, `push-<N>`, or `land-<N>` also finds pull request #N, read by number in the same request (a number with no pull request finds nothing); once a pull request merged into the default branch is found by name, upstream, or number, a commit whose patch id matches one of its commits (from `refs/pull/<N>/head`), exactly or without `CHANGELOG.md`, landed too, so a locally rebased copy is REMOVABLE and one with a commit of its own is KEPT as `1 commit(s) not landed`; a `refs/pull/<N>/head` that can't be fetched proves nothing
+  - Amended by D-127 (#1926): a worktree whose commits after a merged head, or of its own, aren't proven landed, while a pull request from it merged into the default branch, is REMOVABLE with its branch kept (S-002-23) instead of KEPT as `<N> commit(s) not landed`
 - S-002-21: a candidate worktree whose commit differs from a landed commit, on the default branch or among a merged pull request's commits, only in whitespace (such as a re-indented line) is KEPT as `1 commit(s) not landed`, while a copy identical byte for byte, whitespace included, is REMOVABLE (added in #1213)
+  - Amended by D-127 (#1926): against a merged pull request's commit, the whitespace-only copy is REMOVABLE with its branch kept (S-002-23), its commit named as not proven landed
 - S-002-22: on a git without `git patch-id --verbatim` (older than 2.40), no commit lands by patch id, so a rebased copy of a landed commit or of a merged pull request's commit is KEPT as `1 commit(s) not landed` and no `refs/pull/<N>/head` is fetched, while a branch whose commits are ancestors of `origin/<default>`, or whose tip was a merged pull request's head, is still REMOVABLE (added in #1213)
+  - Amended by D-127 (#1926): the rebased copy of a merged pull request's commit is REMOVABLE with its branch kept (S-002-23), its commit named as not proven landed
+- S-002-23: a candidate worktree with commits not proven landed, whose branch, upstream, or number finds a pull request merged into the default branch, and that passes every local check and has no open pull request, is REMOVABLE with the reason `branch <name> kept: <N> commit(s) not proven landed (<sha>, ...)`; `--prune` removes its directory and keeps its local branch at the same commit, while a worktree with a modified or untracked file stays KEPT as `uncommitted changes` and one whose branch is the head of an open pull request as `open PR #<n>` (added in #1926)
 
 ## Out of scope
 
@@ -236,6 +253,7 @@ a failing plan does.
 - shipmill/shipmill#125: S-002-17, S-002-18
 - shipmill/shipmill#244: S-002-20
 - shipmill/shipmill#1213: S-002-21, S-002-22
+- shipmill/shipmill#1926: S-002-23
 
 ## Verification
 
@@ -265,4 +283,5 @@ so `gh pr list` and `claude agents --json` ran for real) with one worktree per c
 - S-002-19: `tmp/wt-outer` holding the worktree `tmp/wt-outer/tmp/wt-inner` (under the ignored `tmp/`) read `holds worktree tmp/wt-outer/tmp/wt-inner`; holds
 - S-002-20: the GraphQL read against romamo/treaty for `feat/54-audit-false` returned #75 with heads `7a275f8` and the force-pushed-away `b2e3b25`, the worktree's only commit; the treaty case, a rebased and review-fixed squash merge through an upstream of another name, a commit after the merged head (`1 commit(s) not landed`), a reused branch name, and a failing read, by the tests; holds. Amended in #1207: the read against shipmill/shipmill for `review-1203` and the numbers 1203, 1207 (an issue), and 999999 returned #1203 alone, merged into `main` with its 2 commits, and `git fetch --no-write-fetch-head origin refs/pull/1203/head` succeeded; the numbered names, a `review-<N>` at #N's head, a locally rebased copy (one commit's `CHANGELOG.md` resolved against a newer main), a rebased copy with a commit of its own, an open #N, #N merged elsewhere, a missing #N, and a `refs/pull/<N>/head` that can't be fetched, by the tests; holds
 - S-002-21: by the tests only, on git 2.50.1: a commit that moves one Python line out of an `if` by its indentation alone read `1 commit(s) not landed` against both a default-branch commit and a merged pull request's commit, each of which read REMOVABLE with `--stable`, and the byte-identical copies read REMOVABLE; holds in the tests
+- S-002-23: by the tests only, in a scratch repository with origin beside it: a worktree pushed, then rewritten on origin as pull request #7 that squash-merged, read REMOVABLE with `branch feat/rw kept: 1 commit(s) not proven landed (<sha>)`, printed WOULD_REMOVE under `--prune --dry-run` with nothing touched, and under `--prune` lost its directory while `feat/rw` stayed at its commit and a landed worktree beside it went with its branch; the same with a modified file or an untracked one read `uncommitted changes` and `--prune` left both whole; one whose branch heads open #9 read `open PR #9`; holds in the tests
 - S-002-22: by the tests only, with the capability injected as missing (no git older than 2.40 on the host): a cherry-picked copy and a rebased copy of a merged pull request's commit read `1 commit(s) not landed` with no `refs/pull/<N>/head` fetched, while a branch merged with a merge commit and one whose tip was a merged head read REMOVABLE; the real `git patch-id --verbatim` probe returned true on git 2.50.1; holds in the tests
