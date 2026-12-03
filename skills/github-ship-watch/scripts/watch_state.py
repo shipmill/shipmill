@@ -3610,12 +3610,24 @@ def queued_label_310(text: str, policy: Path) -> str | None:
 @dataclass(frozen=True)
 class Window:
     """What the watch reads of `shipmill window --json`: open now, the next opening when closed,
-    and when the spacing allows the next held merge, each in the window's zone"""
+    when the spacing allows the next held merge, each in the window's zone, and the last held
+    merge and the spacing that time comes from"""
 
     timezone: str
     open: bool
     opens: dt.datetime | None
-    next_merge: dt.datetime
+    next_merge: dt.datetime  # shown only: past the spacing it is that run's own now (#2089)
+    last_held_merge: dt.datetime | None
+    spacing_minutes: int
+
+    def due(self, now: dt.datetime) -> bool:
+        """Open, and the spacing lets the next held merge through at now, on the caller's clock:
+        no held merge, no spacing, or the last held merge plus the spacing at now or earlier"""
+        if not self.open:
+            return False
+        if self.last_held_merge is None or self.spacing_minutes == 0:
+            return True
+        return self.last_held_merge + dt.timedelta(minutes=self.spacing_minutes) <= now
 
 
 def parse_window(text: str) -> Window | None:
@@ -3647,7 +3659,14 @@ def parse_window(text: str) -> Window | None:
 
     next_merge = moment("next_merge", False)
     assert next_merge is not None  # moment() refuses a missing one
-    return Window(data["timezone"], data["open"], moment("opens", True), next_merge)
+    for key in ("spacing_minutes", "last_held_merge"):
+        if key not in data:
+            raise Refused(f"error: {what} printed no {key}: {text[:200]!r}")
+    spacing = data["spacing_minutes"]
+    if not isinstance(spacing, int) or isinstance(spacing, bool) or spacing < 0:
+        raise Refused(f"error: {what} printed spacing_minutes {spacing!r}, not a whole number of minutes")
+    opens, last = moment("opens", True), moment("last_held_merge", True)
+    return Window(data["timezone"], data["open"], opens, next_merge, last, spacing)
 
 
 def window_run(
@@ -3755,10 +3774,13 @@ def utc_stamp(moment: dt.datetime) -> str:
 def land_rows(queue: Queue, numbers: Sequence[int], repo: str) -> list[Row]:
     """S-056-9, S-056-10: the queued pull requests, oldest first by when queued_label was last
     added; while the window is open and next_merge is now or earlier, the oldest is LAND_DUE (an
-    action, the landing session's), and each other one LAND_QUEUED, report only, with why it waits"""
+    action, the landing session's), and each other one LAND_QUEUED, report only, with why it waits.
+    Whether next_merge has come is judged by Window.due on the watch's clock, never by next_merge
+    itself: `shipmill window` runs after the watch took now and, past the spacing, prints its own
+    later now as next_merge, which stays for the spacing reason only (#2089)"""
     entries = sorted((queue.entries[n] for n in numbers), key=lambda e: (e.since, e.number))
     window = queue.window
-    due = window.open and window.next_merge <= queue.now
+    due = window.due(queue.now)
     rows = []
     for i, entry in enumerate(entries):
         since = f"queued since {utc_stamp(entry.since)}"
