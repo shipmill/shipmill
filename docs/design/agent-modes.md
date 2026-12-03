@@ -272,8 +272,9 @@ scrub, dropping `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_AUTH_TOKEN`, and the cloud
 switches. A session that hits `credit balance is too low` ends `limit` and pauses the key's
 credential; whether use past the month's credit is charged is the Console's billing settings'
 call. `--json` reports `"auth": "api-key"`, a launch line ends ` as API key file`, `shipmill
-status` prints `claude auth` as `API key file <path>`, and `shipmill doctor` passes it naming
-the file and `--anthropic-api-key`, with no age warning.
+factory` prints `claude auth` in its gate block as `API key file <path>`, or the refusal with
+its fix, and `shipmill status`'s one `factory` line counts a refused key as a problem (D-55).
+`shipmill doctor` passes it naming the file and `--anthropic-api-key`, with no age warning.
 
 `--dry-run` prints the decision and touches nothing: it sends no notification, stops no
 session, and writes no file, and says `would notify <id>` or `would stop <id>` instead.
