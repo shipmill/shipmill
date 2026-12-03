@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.223.0] - 2026-12-03
+
+### Added
+
+- `shipmill doctor` and `shipmill factory` name a gate's `--anthropic-api-key` file, read from its launchd job: doctor passes `claude auth` as `API key file <path> (--anthropic-api-key)` with its fingerprint and pause record, never the login's or the token's age warning, and fails with the gate's own refusal and fix for a file the gate would refuse, unopened when its mode is wrong, or for a key on an interactive gate; `docs/install.md`, `docs/design/agent-modes.md`, and the setup skill describe billing a headless gate to a Console API key (#2107)
+
 ## [0.222.0] - 2026-12-03
 
 ### Added
@@ -3766,7 +3772,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.222.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.223.0...HEAD
+[0.223.0]: https://github.com/shipmill/shipmill/compare/v0.222.0...v0.223.0
 [0.222.0]: https://github.com/shipmill/shipmill/compare/v0.221.0...v0.222.0
 [0.221.0]: https://github.com/shipmill/shipmill/compare/v0.220.0...v0.221.0
 [0.220.0]: https://github.com/shipmill/shipmill/compare/v0.219.4...v0.220.0
