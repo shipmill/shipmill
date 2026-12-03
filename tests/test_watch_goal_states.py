@@ -249,6 +249,18 @@ def test_s106_24_open_items_carries_each_accepted_opportunitys_state_alone(ws: M
         ws.open_item_states(intake_lines(opportunity(ist, 44, "ACCEPTED_INTO", "SECRET")), REPO, BOT)
 
 
+def test_2098_open_items_parses_the_opportunity_rows_alone(ws: ModuleType, ist: ModuleType) -> None:
+    """#2098: an --open-items read parses no plan, goal, or head row for its OPPORTUNITY_STATE,
+    so a malformed PLAN_STATE line it never prints can't stop it; an --item read still refuses it"""
+    late = '{"goal": "G-1", "kind": "plan", "number": 9, "state": "PLAN_OVERDUE", "title": "t", "note": "",'
+    late += ' "author": "shipmill-app[bot]", "association": "NONE"}'
+    text = intake_lines(late, opportunity(ist, 42, "ACCEPTED_INTO", "G-1"))
+    (row,) = ws.open_item_states(text, REPO, BOT)
+    assert (row.state, row.detail) == ("OPPORTUNITY_STATE", "#42 ACCEPTED_INTO goal=G-1")
+    with pytest.raises(ws.Refused, match="malformed plan row"):
+        ws.item_states(text, REPO, BOT)
+
+
 def test_s106_25_the_products_overdue_plans_reach_the_heads(ws: ModuleType, ist: ModuleType) -> None:
     line = json.dumps(ist.first_line("propose", None, None, ("o/other#8",)))
     text = "\n".join([line, head(ist, 53, "PROJECT_HELD", "no check issue")]) + "\n"
