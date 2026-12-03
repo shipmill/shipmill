@@ -259,8 +259,11 @@ def test_s044_6_factory_prints_its_checks_in_order_with_spec_009s_values() -> No
     assert factory.exit_code(found) == 0
 
 
-def test_s044_7_the_worktrees_line_counts_and_lists_kept_shipmill_ones_over_seven_days() -> None:
+def test_s044_12_the_worktrees_line_counts_kept_shipmill_ones_with_one_fix() -> None:
+    # #1674: 140 stale worktrees printed a line and a fix each, burying the other checks
     week = 7 * 24
+    unlanded = [tree(f"tmp/wt-{n}", Kept.KEPT, f"{n + 1} commit(s) not landed", week * 2) for n in range(60)]
+    dirty = [tree(f".claude/worktrees/d{n}", Kept.KEPT, "uncommitted changes", week + 1) for n in range(50)]
     found = Worktrees(
         [
             tree(".", Kept.KEPT, "main checkout", None),
@@ -268,24 +271,33 @@ def test_s044_7_the_worktrees_line_counts_and_lists_kept_shipmill_ones_over_seve
             tree("tmp/mine", Kept.KEPT, "not a shipmill worktree", week * 4),
             tree(".claude/worktrees/done", Kept.REMOVABLE, None, week * 4),
             tree(".claude/worktrees/week", Kept.KEPT, "detached HEAD", week),
-            tree("tmp/wt-old", Kept.KEPT, "2 commit(s) not landed", week + 1),
+            tree("tmp/wt-young", Kept.KEPT, "1 commit(s) not landed", 5),
             tree("tmp/wt a", Kept.KEPT, "open PR #7", week * 3),
+            *unlanded,
+            *dirty,
         ],
         Path("/work/r"),
         "trunk",
     )
-    check = worktrees_check(found)
-    assert (check.ok, check.value) == (False, "1 removable, 6 kept")
+    check = worktrees_check(found, "uvx shipmill==0.214.1")
+    counts = (
+        "1 removable, 116 kept; 113 kept shipmill: 61 with commits not landed, 50 with uncommitted changes,"
+        " 111 over 7 days old"
+    )
+    assert (check.ok, check.value) == (False, counts)
     assert check.lines() == [
-        "  worktrees      1 removable, 6 kept",
-        "                 tmp/wt-old: 2 commit(s) not landed; created 7d ago",
-        "                 fix: see the work not landed: git -C /work/r/tmp/wt-old log origin/trunk..HEAD; then push it"
-        " and open a pull request, or remove it: git -C /work/r worktree remove /work/r/tmp/wt-old",
-        "                 tmp/wt a: open PR #7; created 21d ago",
-        "                 fix: see the work not landed: git -C '/work/r/tmp/wt a' log origin/trunk..HEAD; then push it"
-        " and open a pull request, or remove it: git -C /work/r worktree remove '/work/r/tmp/wt a'",
+        f"  worktrees      {counts}",
+        "                 fix: see each kept worktree and why it is kept: uvx shipmill==0.214.1 worktrees",
     ]
-    assert worktrees_check(CLEAN).ok
+    # none over 7 days old passes, still counted, with no fix
+    young = Worktrees([*CLEAN.judged, tree("tmp/wt-young", Kept.KEPT, "uncommitted changes", 5)], CHECKOUT, "main")
+    passing = worktrees_check(young, "shipmill")
+    assert passing.ok
+    assert passing.lines() == [
+        "  worktrees      0 removable, 2 kept; 1 kept shipmill: 0 with commits not landed, 1 with uncommitted changes,"
+        " 0 over 7 days old"
+    ]
+    assert worktrees_check(CLEAN, "shipmill").lines() == ["  worktrees      0 removable, 1 kept"]
 
 
 def test_s044_8_a_check_that_fails_to_run_prints_its_error_and_the_rest_still_run() -> None:
@@ -401,7 +413,14 @@ def test_s044_10_json_prints_each_check_with_ok_value_and_fixes_in_order() -> No
     (record,) = [
         c for c in json.loads(factory.as_json(run_checks(fake_host(trees=stale)), ()))["checks"] if not c["ok"]
     ]
-    assert record["check"] == "worktrees" and record["fixes"][0].startswith("see the work not landed: git -C ")
+    # S-044-12: the counts in its value, the one fix in its fixes
+    assert record == {
+        "check": "worktrees",
+        "ok": False,
+        "value": "0 removable, 1 kept; 1 kept shipmill: 0 with commits not landed, 0 with uncommitted changes,"
+        " 1 over 7 days old",
+        "fixes": ["see each kept worktree and why it is kept: shipmill worktrees"],
+    }
     assert _parser().parse_args(["factory", "--json"]).json
 
 
