@@ -16,7 +16,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from xml.sax.saxutils import escape, quoteattr
 
-from shipmill.history import SessionEnd, TickLine
+from shipmill.history import PauseSpan, SessionEnd, TickLine
 
 CHART_SPAN = dt.timedelta(days=2)  # up to this, lanes (A) or rows (B); over it, the heatmap (C)
 ERRORS = ("ERROR", "SESSION_DEAD")  # a tick that reads error (S-115-4)
@@ -78,13 +78,15 @@ class Mark:
 
 @dataclass(frozen=True, slots=True)
 class Gate:
-    """One gate's journals as the chart reads them: its name, its ticks and sessions' ends, and
-    whether its launchd job is loaded (False reads stopped from its last tick's end, S-115-7)"""
+    """One gate's journals as the chart reads them: its name, its ticks and sessions' ends,
+    whether its launchd job is loaded (False reads stopped from its last tick's end, S-115-7), and
+    the journalled host pauses that hold it (S-115-10)"""
 
     name: str
     ticks: Sequence[TickLine]
     ends: Mapping[str, SessionEnd]
     loaded: bool = True
+    pauses: Sequence[PauseSpan] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,13 +156,13 @@ def marks(gate: Gate, window: Window) -> list[Mark]:
     thin, ERROR and SESSION_DEAD reading error; each session on its lane from its LAUNCH tick's end
     (the launch, after the tick's read) to its own end, an
     unended one to the newest tick's end, one that left no log a mark at its launch; each PAUSED
-    tick on the pause lane up to the next tick's start. Those outside the window are left out,
-    the rest clipped to it"""
+    tick on the pause lane up to the next tick's start, and each journalled pause that holds the
+    gate (S-115-10). Those outside the window are left out, the rest clipped to it"""
+    found = _pause_marks(gate, window)
     ticks = sorted(gate.ticks, key=lambda t: t.at)
     if not ticks:
-        return []
+        return [_clip(m, window) for m in found if m.end >= window.since and m.start <= window.now]
     newest = max(t.ended for t in ticks)
-    found: list[Mark] = []
     for i, tick in enumerate(ticks):
         state = State.ERROR if tick.action in ERRORS else State.READING
         tier = tick.record.get("tier")
@@ -194,6 +196,20 @@ def marks(gate: Gate, window: Window) -> list[Mark]:
         title = _session_title(window, tick, start, until, why)
         found.append(Mark(Lane.SESSION, start, until, State.SESSION, title, tick.item))
     return [_clip(m, window) for m in found if m.end >= window.since and m.start <= window.now]
+
+
+def _pause_marks(gate: Gate, window: Window) -> list[Mark]:
+    """S-115-10: each journalled host pause that holds the gate, on the pause lane from its start
+    to its lift, an unlifted one to now; where it overlaps a PAUSED tick, segments counts the
+    instant once"""
+    found = []
+    for span in gate.pauses:
+        end = window.now if span.end is None else span.end
+        said = span.start.reason if span.lift is None else f"{span.start.reason}; lifted: {span.lift.reason}"
+        held = "" if span.lift is not None else ", still holding"
+        title = f"{window.range(span.start.at, end)} paused: {span.start.what()}{held}: {said}"
+        found.append(Mark(Lane.PAUSE, span.start.at, max(end, span.start.at), State.PAUSED, title))
+    return found
 
 
 def _clip(mark: Mark, window: Window) -> Mark:
