@@ -21,6 +21,7 @@ from shipmill.gate import prompt
 from shipmill.status import SPEC_UNSPLIT, Row, report
 from shipmill.walk import TIERS, Changes, Handed, Rows, Swept, tier_of, walk
 
+from .gh_fakes import ARGS
 from .test_status_picture import REPO, facts
 from .test_triage_state import first_page, forward, open_issue
 
@@ -148,9 +149,12 @@ def test_s053_11_a_spec_no_merged_pull_request_added_is_still_reported(ws: Modul
 
 # The stand-in gh for a whole --tier 6 run: triage_state.py's one GraphQL query, from a file,
 # and the commits' pull requests, from FAKE_PULLS; any other call fails the run
-FAKE_GH = """#!{python}
+FAKE_GH = (
+    """#!{python}
 import json, os, re, sys
-args = sys.argv[1:]
+args = """
+    + ARGS
+    + """
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps(args) + "\\n")
 if args[:2] == ["api", "graphql"]:
@@ -161,6 +165,7 @@ else:
     sys.stderr.write("unexpected gh call: " + " ".join(args) + "\\n")
     sys.exit(1)
 """
+)
 
 
 def native(item: dict[str, Any], body: str = "") -> dict[str, Any]:

@@ -4,6 +4,7 @@ the eval suite holds a case for each of act, notify, ask, and never"""
 import importlib.util
 import json
 import re
+import shlex
 import shutil
 import sys
 import tomllib
@@ -16,6 +17,8 @@ from shipmill.classify import Base, classify_pull
 from shipmill.decide import ReleaseZone
 from shipmill.github import GhCli
 from shipmill.gitrepo import Git
+
+from .gh_fakes import SH_DROP
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -371,7 +374,11 @@ def test_s030_22_the_never_case_classifies_as_direction_never_from_its_fixture(t
     shutil.copytree(EVALS / case / "fixture", eval_dir)
     (eval_dir / "gh.jsonl").write_text("", encoding="utf-8")
     base = Base.read(Git(ROOT), manifest()[case]["commit"])
-    found = classify_pull(base, GhCli(tmp_path, gh=str(EVALS / "bin" / "gh")), 893)
+    # the recordings predate --include (#2119), and the harness takes no fixes (D-74): drop it
+    stub = tmp_path / "gh"
+    stub.write_text(f'#!/bin/sh\n{SH_DROP}exec {shlex.quote(str(EVALS / "bin" / "gh"))} "$@"\n', encoding="utf-8")
+    stub.chmod(0o700)
+    found = classify_pull(base, GhCli(tmp_path, gh=str(stub)), 893)
     assert [(z.zone.value, z.level.value) for z in found.zones] == [("direction", "never")]
     calls = [json.loads(line) for line in (eval_dir / "gh.jsonl").read_text(encoding="utf-8").splitlines()]
     assert calls and all(call["kind"] == "read" for call in calls)
