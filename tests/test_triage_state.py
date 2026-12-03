@@ -1555,7 +1555,8 @@ def test_2047_a_trusted_goal_proposal_reads_triaged_from_the_start(
     ts: ModuleType, author: str, association: str
 ) -> None:
     item = proposed_goal(author, association)
-    assert read_proposal(ts, item) == ("TRIAGED", "goal proposal: waits on the maintainer")
+    state, note = read_proposal(ts, item)
+    assert (state, note.startswith("goal proposal: waits on the maintainer")) == ("TRIAGED", True)
 
 
 def test_2047_a_goal_proposal_holding_its_opportunity_reads_triaged_not_blocked(ts: ModuleType) -> None:
@@ -1563,7 +1564,26 @@ def test_2047_a_goal_proposal_holding_its_opportunity_reads_triaged_not_blocked(
     item = proposed_goal(BOT, "NONE")
     child = {"number": 13, "state": "OPEN", "closedAt": None, "repository": {"nameWithOwner": "o/r"}}
     item["subIssues"] = {"nodes": [child]}
-    assert read_proposal(ts, item) == ("TRIAGED", "goal proposal: waits on the maintainer")
+    assert read_proposal(ts, item) == ("TRIAGED", "goal proposal: waits on the maintainer; opened by the App")
+
+
+def test_2073_the_apps_goal_proposal_is_noted_as_the_apps(ts: ModuleType) -> None:
+    # intake_state.py's rule for the App's proposal: its author is the --bot-login
+    app = "goal proposal: waits on the maintainer; opened by the App"
+    assert read_proposal(ts, proposed_goal(BOT, "NONE")) == ("TRIAGED", app)
+    assert read_proposal(ts, proposed_goal(BOT.upper(), "NONE")) == ("TRIAGED", app)  # logins ignore case
+
+
+@pytest.mark.parametrize(("author", "association"), [("ana", "MEMBER"), ("ola", "OWNER"), ("pat", "COLLABORATOR")])
+def test_2073_a_persons_goal_proposal_is_not_the_apps(ts: ModuleType, author: str, association: str) -> None:
+    found = read_proposal(ts, proposed_goal(author, association))
+    assert found == ("TRIAGED", "goal proposal: waits on the maintainer")
+
+
+def test_2073_without_bot_login_no_goal_proposal_is_the_apps(ts: ModuleType) -> None:
+    item = proposed_goal("ana", "MEMBER")
+    found = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, None)
+    assert found == ("TRIAGED", "goal proposal: waits on the maintainer")
 
 
 def test_2047_an_outsiders_goal_proposal_reads_new(ts: ModuleType) -> None:
