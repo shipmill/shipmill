@@ -16,19 +16,25 @@ one asked after the App, not after the one `relayed` would find (#1340).
 #1484: on a pull request the label goes on only under a question naming its current head, and
 `shipmill gh` posts no question on a pull request without its head line nor a relay out of the
 relay grammar (D-93), each read by pr_gate.py's and retro.py's own readers (`hold_question`).
+
+#1922, D-130: in a checkout whose config has [agents], `shipmill gh` posts no needs-decision
+question, as a comment, an issue, a pull request, or a review, without a zone line naming a known
+zone id among its marker lines at the top (`hold_zone`).
 """
 
 import functools
 import importlib.util
 import json
+import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 
 from shipmill import cli_command
-from shipmill.app_gh import DECISION_LABEL, GhCapture, LabelEdit, posted_comment
+from shipmill.app_gh import DECISION_LABEL, GhCapture, LabelEdit, posted_comment, written_body
 from shipmill.bundle import skills_dir
+from shipmill.decide import ReleaseZone, zones
 from shipmill.errors import ReleaseError
 from shipmill.pr_plan import _gate as _pr_gate
 
@@ -309,4 +315,67 @@ def hold_question(args: Sequence[str]) -> None:
         f"{ts.RELAY_NOT_COUNTED.format(reason=reason)} (D-93). Past the `Decision by` line write the answer line "
         "(an option as listed, or `own: <text>`), an optional `Basis: item|round|standing` line, then nothing or a "
         "line starting `Note:` (needs-decision.md, The relay grammar)"
+    )
+
+
+# -- #1922, D-130: a needs-decision question names its zone ----------------------------------------
+
+# a marker line, such as `<!-- shipmill:zone scope -->` or `<!-- shipmill-direction -->`
+_MARKER_LINE = re.compile(r"<!-- shipmill[:-].*-->")
+_ZONE_LINE = re.compile(r"<!-- shipmill:zone (\S+)(?: .*)? -->")
+ZONE_LINE = "<!-- shipmill:zone <id> -->"
+
+
+def known_zones() -> frozenset[str]:
+    """Every zone id a question may name: spec 030's zones, read from decisions.py's table,
+    and the release side's zones and agent stages (spec 040)"""
+    return frozenset(zone.value for zone in zones()) | frozenset(zone.value for zone in ReleaseZone)
+
+
+def marker_lines(body: str) -> list[str]:
+    """The marker lines at the top of body, past any leading blank lines: its first line and
+    each line right after it that is a `<!-- shipmill... -->` marker, stripped"""
+    lines = body.lstrip().split("\n")
+    top = [lines[0].strip()]
+    for line in lines[1:]:
+        if _MARKER_LINE.fullmatch(line.strip()) is None:
+            break
+        top.append(line.strip())
+    return top
+
+
+def zone_problem(body: str, known: frozenset[str]) -> str | None:
+    """#1922: why body, a needs-decision question, names no zone, or None when it isn't one or
+    one of its marker lines at the top is a zone line naming a known zone id"""
+    top = marker_lines(body)
+    if top[0] != QUESTION_MARKER:
+        return None
+    named = [found.group(1) for found in map(_ZONE_LINE.fullmatch, top[1:]) if found is not None]
+    if any(zone in known for zone in named):
+        return None
+    if not named:
+        return "carries no zone line among its marker lines at the top"
+    return f"names {', '.join(named)}, no zone id"
+
+
+def hold_zone(args: Sequence[str], agents: bool) -> None:
+    """#1922, D-130: exit 2, before any token or gh, for a comment, issue, pull request, or
+    review body gh's args create (once `marked_args` made them) whose first line is the
+    needs-decision marker and whose marker lines at the top carry no zone line naming a known
+    zone id, in a checkout whose config has [agents] (agents). Without [agents] there are no
+    zones, and every call passes; an edit of an existing record writes no new question"""
+    if not agents:
+        return
+    written = written_body(args)
+    if written is None:
+        return
+    known = known_zones()
+    problem = zone_problem(written.body, known)
+    if problem is None:
+        return
+    raise ReleaseError(
+        f"{written.what} is refused: its needs-decision question {problem}, so a reader can't tell whose decision "
+        f"it is (D-130). Put `{ZONE_LINE}` right under the `{QUESTION_MARKER}` line, naming the zone the decision "
+        "falls in, `unknown` when none fits (github-issue-triage's needs-decision.md, The zone line); zone ids: "
+        f"{', '.join(sorted(known))}"
     )
