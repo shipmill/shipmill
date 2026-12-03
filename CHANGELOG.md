@@ -7,6 +7,25 @@ bot.
 
 ## [Unreleased]
 
+## [0.215.0] - 2026-12-03
+
+### Changed
+
+- `shipmill factory`'s worktrees row is one line of counts: removable, kept, and of the kept shipmill worktrees those with commits not landed, with uncommitted changes, and over 7 days old, with one fix pointing at `shipmill worktrees` instead of a line and a fix per stale worktree; `--json` carries the counts in the check's value and the one fix in its fixes (#1674)
+- In a repo whose `.github/shipmill.toml` has `[agents]`, `shipmill gh` refuses with exit 2, before gh runs, a comment, issue, pull request, or review body whose first line is the needs-decision marker and whose marker lines at the top carry no `<!-- shipmill:zone <id> -->` line naming a known zone id (`zone unknown` passes, D-130); every needs-decision template in the skills now carries its zone line (#1922)
+- Record D-127 to D-130, the maintainer's answers on #1926, #1940, #1870, and #1922: the worktree prune keeps a finished pull request's branch and removes its directory, placeholder URL passwords pass the leak check, the Claude Code line marks an agent's record only on the host's login, and `shipmill gh` refuses a needs-decision question with no zone line (#1926)
+- github-issue-triage takes up an answer that holds an item until the maintainer says so by filing a `role:maintainer` step whose `## Check` states the condition and linking the item `--blocked-by` it, never by building it (#2065)
+
+### Fixed
+
+- `shipmill status` and `doctor` no longer flag a collaborator's own Claude Code pull request or comment as `AGENT_AS_PERSON`: the `Generated with [Claude Code]` line alone counts only on the host's own `gh` login (every such record stays flagged when that login can't be read), the `Triage:`, needs-decision, and agent markers still flag any person, and the warning names each record's author as `<url> (by @login)` (#1870)
+- `shipmill worktrees --prune` no longer keeps for good a clean worktree whose branch was rewritten after it committed before its pull request merged: such a worktree loses its directory and keeps its local branch, its note naming the commits not proven landed; one with uncommitted changes, an open pull request, or a live session stays kept (#1926)
+- The leak check no longer refuses a documentation URL whose password is a placeholder: one that is, in any case, exactly `password`, `passwd`, `changeme`, `secret`, or `example`, or only `x` characters, passes like `${TOKEN}` and `<password>`; any other literal URL password of 8 characters or more is still refused (#1940)
+- `shipmill worktrees --prune` no longer keeps for good a clean worktree whose pull request closed unmerged: it loses its directory and keeps its local branch, the only copy of its commits, its note naming them; one with uncommitted changes, an open or reopened pull request, or a live session stays kept, and the closed pull requests come in the same GraphQL read as the merged ones (#2062)
+- github-ship-watch's config-upgrade question carries its `<!-- shipmill:zone upgrade -->` line, so `shipmill gh` no longer refuses it in a repo with `[agents]` (#2063)
+- `shipmill gh` writes no longer print a `gh: Not Found (HTTP 404)` line for each path in their text the leak check reads as an owner/name reference, such as `tests/test_x.py`: that read's 404 is an expected answer and stays off stderr, while any other failure of it, and a 404 on the write's own repo, still print as before (#2067)
+- `shipmill queue` and `status --summary` read an opportunity accepted for a new goal as `status --item` does: one whose goal proposal is open waits on your answer to that proposal, with `accept` unset, and one whose proposal is still to open, or that names no open goal, is a session's; an opportunity still waiting for its answer keeps `accept: opportunity`. They read it from the facts they already hold, its parent goal proposal and the PLANS row, with no read per item (#2068)
+
 ## [0.214.1] - 2026-12-02
 
 ### Fixed
@@ -3636,7 +3655,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.214.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.215.0...HEAD
+[0.215.0]: https://github.com/shipmill/shipmill/compare/v0.214.1...v0.215.0
 [0.214.1]: https://github.com/shipmill/shipmill/compare/v0.214.0...v0.214.1
 [0.214.0]: https://github.com/shipmill/shipmill/compare/v0.213.0...v0.214.0
 [0.213.0]: https://github.com/shipmill/shipmill/compare/v0.212.0...v0.213.0
