@@ -129,6 +129,14 @@ def test_s100_13_a_credit_balance_too_low_ends_limit(tmp_path: Path) -> None:
     assert session_end(tmp_path, launch(), ENDS_SESSION) is End.OK  # a message that quotes it is no end
 
 
+def test_s100_13_a_finished_session_whose_summary_quotes_the_credit_error_ends_ok(tmp_path: Path) -> None:
+    """A session that finished (is_error false) and whose summary names the error, say one that
+    built this very reading, ran out of no credit: it ends ok, not limit"""
+    summary = "Read `credit balance is too low` as a limit end, as spec 100 asks"
+    logged(tmp_path, INIT, SAID, {"type": "result", "subtype": "success", "is_error": False, "result": summary})
+    assert session_end(tmp_path, launch(), ENDS_SESSION) is End.OK
+
+
 def test_s100_13_a_key_sessions_credit_end_pauses_the_key_and_counts_no_attempt(
     checkout: Git, folder: Path, tmp_path: Path
 ) -> None:

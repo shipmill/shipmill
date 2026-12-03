@@ -1570,16 +1570,17 @@ def stream_last_line(lines: Sequence[str]) -> str:
     return ""
 
 
-def stream_says(lines: Sequence[str], pattern: re.Pattern[str]) -> bool:
+def stream_says(lines: Sequence[str], pattern: re.Pattern[str], failed: bool = False) -> bool:
     """A stream-json log's tail holds pattern on a line that isn't an event, Claude Code's own
-    stderr, or in a `result` event's text. A tool's result or an assistant message that quotes
-    it doesn't count, nor does a line that starts as JSON but doesn't parse, an event cut off
-    mid-write"""
+    stderr, or in a `result` event's text; with failed, only a result whose is_error isn't
+    false, so a finished session's summary that names the error isn't it. A tool's result or
+    an assistant message that quotes it doesn't count, nor does a line that starts as JSON but
+    doesn't parse, an event cut off mid-write"""
     for line in lines:
         found = stream_event(line)
         if found is None and line.lstrip().startswith("{"):
             continue
-        if found is not None and found["type"] != "result":
+        if found is not None and (found["type"] != "result" or (failed and found.get("is_error") is False)):
             continue
         if pattern.search(line if found is None else event_text(found)) is not None:
             return True
@@ -1664,7 +1665,8 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
     """Spec 089 (S-089-1, D-100): how a headless session ended, read from its log's tail once
     its process is gone, in this order: limit, when an event holds an api_error_status of 429
     or a rate_limit_event's status is rejected, or the API's `credit balance is too low` shows
-    as stream_says reads it (S-100-13), whatever its result says and however long it ran;
+    as stream_says reads it on stderr or a failed result (S-100-13), whatever its result says
+    and however long it ran;
     auth, an api_error_status of 401 or an authentication failure as stream_auth_failed reads
     one (#822); ok, the last `result` event has is_error false and outside_end reads no
     outside cause in its failed tool results, which otherwise names the end (spec 095); error,
@@ -1682,7 +1684,7 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
         return End.AUTH if AUTH_FAILURE.search(log_tail(log)) is not None else End.ERROR
     lines = tail_lines(log)
     events = log_events(log, session, lines)
-    if any(limited(e) for e in events) or stream_says(lines, CREDIT_EXHAUSTED):
+    if any(limited(e) for e in events) or stream_says(lines, CREDIT_EXHAUSTED, failed=True):
         return End.LIMIT
     if any(e.get("api_error_status") == UNAUTHORIZED for e in events) or stream_auth_failed(lines):
         return End.AUTH
