@@ -1,6 +1,6 @@
 # S-115: shipmill history --chart: a gate's load as an SVG
 
-status: approved
+status: built
 serves: G-1
 
 ## Problem
@@ -156,3 +156,9 @@ event, time, cause, bucket, and reason.
 - S-115-6: `test_s115_6_*` sums overlapping states once by precedence to 100%, holds
 - S-115-7: `test_s115_7_*` runs `history --fleet --chart` over two gate jobs, one not loaded, holds
 - S-115-8: `test_s115_8_*` reads a 3-day window's hour cells, their fill steps, and the error outline, holds
+- S-115-9: `test_s115_9_*` (tests/test_history_pauses.py) runs gate ticks through a GitHub limit pause, one that starts and lifts between ticks, and a disk pause, and reads their start and lift lines; drops a line older than 30 days; has 8 threads write 200 lines at once with a prune between and finds every line; refuses malformed lines, holds
+- S-115-10: `test_s115_10_*` charts a lifted and an unlifted pause on the pause lane, counts one over a PAUSED tick once, finds it in the fleet and heatmap totals, and runs `history --chart` with pauses of the gate's owner's App bucket, another owner's, and the disk, drawing the two that hold it, holds
+- S-115-11: `test_s115_11_*` runs `history` and `history --json` over ticks and a pause, reading the pause's lines in time order and under `pauses`, and fails on a malformed journal, holds
+- S-115-12: `test_s115_12_*` (tests/test_history_no_data.py) finds the span before the first tick and a gap over an hour, keeps a session's span over a gap, and reads no data's dashed outline and tooltip in views A, B, and C and in the legend, with a stopped gate still hatched, holds
+- S-115-13: `test_s115_13_*` sums the shares over a journal that begins inside the window and one with a gap, reads `shares over ... to now`, and `no journal in this window`, holds
+- S-115-14: `test_s115_14_*` reads view B's faint class on a quick no-op tick only, its row-end shares in words, and one time in a one-minute mark's tooltip, holds

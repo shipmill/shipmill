@@ -309,10 +309,11 @@ def test_s115_7_fleet_draws_a_row_per_gate_and_a_stopped_one_reads_stopped(
     local = chart.Window(at(0), at(60), None)
     read = f"{local.range(at(0), at(10))} tick read"
     assert [c for c, t in titled(text) if t == read] == ["reading", "reading"]  # each row's merged read
-    shares = [n for n in names if n is not None and n.startswith("R ")]
+    shares = [n for n in names if n is not None and n.startswith("reading ")]
     assert shares == [
-        "R 17% S 0% P 0% E 0%" + (" stopped" if name == other else "") for name in gate_repos(home)
-    ]  # each row's shares at its end
+        "reading 17%, session 0%, paused 0%, errors 0%" + (", stopped 83%" if name == other else "")
+        for name in gate_repos(home)
+    ]  # each row's shares at its end, in words (S-115-14)
 
 
 def test_s115_7_a_loaded_gate_has_no_stopped_time() -> None:
@@ -324,8 +325,9 @@ def test_s115_7_a_loaded_gate_has_no_stopped_time() -> None:
 
 
 def test_s115_8_over_two_days_a_cell_per_hour_filled_by_its_busy_share() -> None:
-    # 02:00-02:30 EET busy half the hour; an error tick at 04:10 EET
-    ticks = [tick(0, 30), tick(130, 131, "ERROR", "boom")]
+    # 02:00-02:30 EET busy half the hour; an error tick at 04:10 EET; a quiet tick between, so
+    # no gap reads no data (S-115-12)
+    ticks = [tick(0, 30), tick(75, 75.5), tick(130, 131, "ERROR", "boom")]
     w = window(3 * 24 * 60)
     rows = chart.cells(gate(ticks), w)
     assert len(rows) == 4  # 12-02 to 12-05 in EET, the last partly
