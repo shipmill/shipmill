@@ -316,6 +316,25 @@ INTAKE_WAITS = Condition(
 )
 
 
+# #2054: triage_state.py's OPPORTUNITY_CLOSED, a request grouped into an opportunity that closed,
+# is triage's to close; its note names the opportunity and how it closed
+OPPORTUNITY_CLOSED = "OPPORTUNITY_CLOSED"
+OPPORTUNITY_CLOSED_NOTE = re.compile(r"opportunity #(?P<number>[1-9]\d*) closed (?:planned|declined)")
+
+
+def closed_opportunity_waits(note: str) -> Condition:
+    """#2054: a request whose opportunity closed waits on a triage pass to close it, an agent's
+    work the gate launches, never on product intake to group it"""
+    closed = OPPORTUNITY_CLOSED_NOTE.fullmatch(note)
+    if closed is None:
+        raise ReleaseError(f"triage_state.py's {OPPORTUNITY_CLOSED} note is unreadable: {note!r}")
+    return Condition(
+        f"triaged as opportunity: grouped into #{closed['number']}, which closed: waits on triage to close it",
+        Who.AGENT,
+        "a triage pass closes it",
+    )
+
+
 def accepts(facts: Facts, issue: Issue) -> str | None:
     """S-094-6: the verdict the maintainer accepts or declines on the issue: a plan, or an
     opportunity issue itself (labelled opportunity or goal-plan, #1643); None for any other,
@@ -1501,6 +1520,8 @@ def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
                 where=Holder.ELSEWHERE,
             )
         ]
+    if state == OPPORTUNITY_CLOSED:
+        return [closed_opportunity_waits(note)]
     if state == "UPSTREAM_UNOWNED":  # #1487: nobody linked it to an issue in another repo or took it
         return [
             Condition(
