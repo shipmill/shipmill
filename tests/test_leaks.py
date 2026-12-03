@@ -605,6 +605,28 @@ def test_s081_6_placeholders_and_mentions_pass(tmp_path: Path, host: Host, text:
     gh(root, ["issue", "comment", "250", "--body", text], host)
 
 
+def proxy_url(password: str) -> str:
+    """A documentation proxy URL with password in its userinfo, put together at run time, so no
+    file of the repo holds one whole"""
+    return "http://user:" + password + "@proxy.example.com:3128"
+
+
+@pytest.mark.parametrize(
+    "password",
+    ["password", "passwd", "changeme", "secret", "example", "PASSWORD", "ChangeMe", "xxxxxxxx", "XXXXXXXXXXXX"],
+)
+def test_s081_6_a_placeholder_url_password_passes(password: str) -> None:
+    """D-128: a password that is, ignoring case, exactly a listed placeholder word or only x
+    characters passes like the templated forms"""
+    assert scan([Text("the body", f"set the proxy to {proxy_url(password)}")], (), ()) == []
+
+
+@pytest.mark.parametrize("password", ["password123", "changeme2024", "Secret-Prod", "xxxxxxxx1", "Hunter2Acme9"])
+def test_s081_6_a_password_holding_a_placeholder_word_is_still_refused(password: str) -> None:
+    findings = scan([Text("the body", f"set the proxy to {proxy_url(password)}")], (), ())
+    assert [finding.said() for finding in findings] == ["secret-format: the body holds a URL with a password (http…)"]
+
+
 def test_s081_6_the_repos_own_text_holds_no_format() -> None:
     """The changelog, its fragments, and the specs are the text this repo's PRs quote"""
     paths = [ROOT / "CHANGELOG.md", *sorted((ROOT / "changelog.d").glob("*.md"))]
