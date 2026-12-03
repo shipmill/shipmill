@@ -744,8 +744,8 @@ def gh_graphql_unreadable(query: str, variables: Variables) -> dict[str, Any]:
             answer = json.loads(proc.stdout)
         except ValueError:
             answer = None
-        errors = answer.get("errors") if isinstance(answer, dict) else None
-        if isinstance(answer, dict) and isinstance(errors, list) and errors and unreadable(errors):
+        problems = answer.get("errors") if isinstance(answer, dict) else None
+        if isinstance(answer, dict) and isinstance(problems, list) and problems and unreadable(problems):
             return answer
         errors().write(proc.stderr)
         raise SystemExit(2)
