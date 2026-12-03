@@ -351,7 +351,8 @@ def test_s004_6_claude_gets_settings_after_the_name_and_no_token(checkout: Git, 
     assert listing[:3] == ["claude", "agents", "--json"]
     settings = json.dumps({"env": expected_env(checkout, tmp_path)})
     snapshot = state_dir(checkout) / "snapshot.json"  # spec 103
-    text = interactive_prompt("/t", REPO, [ISSUES], NOW, HOST, BOT, snapshot=snapshot)  # #329: names the bot
+    # #329: names the bot; S-103-13: the snapshot's flags follow its path
+    text = interactive_prompt("/t", REPO, [ISSUES], NOW, HOST, BOT, snapshot=snapshot, flags=["--bot-login", BOT])
     assert started == ["claude", "--bg", "-n", NAME, "--settings", settings, "--permission-mode=auto", text]
     assert not (state_dir(checkout) / CACHE).exists()  # nothing was minted, so no token can be in it
     assert "GH_TOKEN" not in settings and "x-access-token" not in settings
