@@ -1194,6 +1194,31 @@ def capture_gh(argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
     return (code if code >= 0 else 128 - code), done.stdout
 
 
+# argv and env in, exit code, stdout, and stderr out: a read whose error may be an expected answer (#2067)
+GhProbe = Callable[[Sequence[str], Mapping[str, str]], tuple[int, str, str]]
+
+
+def probe_gh(argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str, str]:
+    """Run gh as `capture_gh` does, its stderr captured too, for the caller to tell an expected
+    answer (#2067) from an error it passes on"""
+    done = subprocess.run(
+        list(argv), env=dict(env), stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", check=False
+    )
+    code = done.returncode
+    return (code if code >= 0 else 128 - code), done.stdout, done.stderr
+
+
+def probe_through(capture: GhCapture) -> GhProbe:
+    """A probe that reads with capture, whose stderr goes where capture's does: for a stand-in
+    capture given alone"""
+
+    def probe(argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str, str]:
+        code, out = capture(argv, env)
+        return code, out, ""
+
+    return probe
+
+
 _EDITS = {"issue": "issues", "pr": "pulls"}  # `gh <group> edit`, and the REST path of its record
 _ITEM_URL = re.compile(
     r"https?://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/(?:issues|pull)/([1-9][0-9]*)(?:[/?#].*)?"
