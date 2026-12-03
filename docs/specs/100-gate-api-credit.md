@@ -26,8 +26,9 @@ name, and that never falls back to the subscription (D-14).
 
 ## Behaviour
 
-This spec amends spec 035 (`docs/specs/035-gate-claude-token.md`) and spec 089
-(`docs/specs/089-gate-wait-by-cause.md`) for one new credential kind, an API key file. A gate
+This spec amends spec 035 (`docs/specs/035-gate-claude-token.md`), spec 087
+(`docs/specs/087-headless-sandbox.md`), and spec 089 (`docs/specs/089-gate-wait-by-cause.md`)
+for one new credential kind, an API key file. A gate
 without `--anthropic-api-key` behaves exactly as those specs say.
 
 ### Choosing the key, per gate
@@ -80,6 +81,12 @@ the token file or the login.
   --json` must report logged in and, when it names an auth method, the API key's; otherwise
   `CLAUDE_AUTH` with the fix "the key in `<path>` was not accepted; create a Console API key
   and save it to `<path>`"
+- **The key file is out of every session's reach.** The key file's path, wherever it lives,
+  joins the sandbox's `filesystem.denyRead` and `permissions.deny` as `Read(<path>)` and
+  `Edit(<path>)` for every session of that gate. Spec 087's deny list covers only
+  `~/.config/shipmill`, and this spec lets the path be anywhere. No `[agents.sandbox] read`
+  entry and no `[agents.sandbox.grant]` grant takes it out: this amends spec 087's rule that
+  each read entry is taken out of the list (S-087-3) for the key file's path
 - **The gate's other `claude` calls** (`claude agents`, `claude stop`, `claude plugin ...`,
   the hooks self-test) keep the gate's own environment and never get the key
 - **Never stored or printed.** The key never appears in the tick's text or `--json`, in
@@ -119,7 +126,7 @@ from its launchd job's arguments as spec 035 does:
 
 `docs/install.md`, `docs/design/agent-modes.md`, and `skills/shipmill-setup/SKILL.md`
 describe the choice: create a key in the Claude Console, save it with mode `600` to a path of
-the person's choosing, pass `--anthropic-api-key <path>` to `shipmill launchd install` for the
+the person's choosing, suggesting one under `~/.config/shipmill`, pass `--anthropic-api-key <path>` to `shipmill launchd install` for the
 gates that should bill the credit, headless gates only. They say the gate never falls back to
 the subscription and never shows the key, and that the Console's own billing settings decide
 whether use past the month's credit is charged. The setup skill tells the person to create
@@ -146,7 +153,8 @@ chat.
 - S-100-16: a `LAUNCH` tick with a key file says `as API key file` in its text
 - S-100-17: `shipmill status` prints `claude auth` as `API key file <path>` for a gate whose launchd job names `--anthropic-api-key`, or the refusal with its fix on the next line, and never the key
 - S-100-18: `shipmill doctor` with `[agents]` reports `claude auth` as PASS naming the key file and `--anthropic-api-key` for a valid key, FAIL with the refusal for a file the gate would refuse, FAIL when `[agents] mode` is `interactive`, and never the login's or the 330-day age WARN for a key
-- S-100-19: `docs/install.md`, `docs/design/agent-modes.md`, and `skills/shipmill-setup/SKILL.md` name `--anthropic-api-key`, mode `600`, headless gates only, no fallback to the subscription, that the key never goes in the plist or the repo, and that the Console's billing settings decide charges past the credit; the setup skill tells the person to create and save the key themselves
+- S-100-19: `docs/install.md`, `docs/design/agent-modes.md`, and `skills/shipmill-setup/SKILL.md` name `--anthropic-api-key`, mode `600`, a suggested path under `~/.config/shipmill`, headless gates only, no fallback to the subscription, that the key never goes in the plist or the repo, and that the Console's billing settings decide charges past the credit; the setup skill tells the person to create and save the key themselves
+- S-100-20: with `--anthropic-api-key <path>` and the key file outside `~/.config/shipmill`, every session of that gate has the path in its settings' `sandbox.filesystem.denyRead` and in `permissions.deny` as `Read(<path>)` and `Edit(<path>)`, also when `[agents.sandbox] read` names the path or a folder holding it and when the item carries a trusted `sandbox:read` grant for it, and a session's Read tool and Bash (`cat <path>`) cannot read the key file
 
 ## Out of scope
 
