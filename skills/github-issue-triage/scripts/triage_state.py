@@ -213,8 +213,8 @@ For each open issue:
                    opportunity and names the opportunity of this repo it was grouped into,
                    "grouped into #N" (product intake's comment) or a hold on #N, where it
                    would read TRIAGED or UNBLOCKED, once #N closed (#2054). Its note is
-                   "opportunity #N closed planned" when #N carries the planned label, else
-                   "opportunity #N closed declined". An action: triage closes the request,
+                   "opportunity #N closed planned" when #N closed as completed carrying the
+                   planned label, else "opportunity #N closed declined". An action: triage closes the request,
                    as completed citing what shipped or as not planned quoting the decline.
                    An opportunity read open here isn't read again; the others' states and
                    labels come in the holds' one query. A postponed label, a question, an
@@ -4176,12 +4176,14 @@ def opportunity_closed(
 ) -> tuple[str, str]:
     """#2054: the issue's state ``found`` as OPPORTUNITY_CLOSED when it reads TRIAGED or
     UNBLOCKED and the opportunity it was grouped into (grouped_opportunity) closed, its note
-    "opportunity #N closed planned" when the opportunity carries the planned label, "closed
-    declined" otherwise; any other reading (POSTPONED, a question, a pull request in flight, a
-    hold still open), an open opportunity, or one whose state wasn't read, as it is"""
-    if found[0] not in CLOSABLE or opportunity is None or states.get(opportunity) not in ("CLOSED", "NOT_PLANNED"):
+    "opportunity #N closed planned" when the opportunity closed as completed carrying the
+    planned label, "closed declined" otherwise (one closed as not planned shipped nothing, its
+    label left on or not); any other reading (POSTPONED, a question, a pull request in flight,
+    a hold still open), an open opportunity, or one whose state wasn't read, as it is"""
+    state = states.get(opportunity) if opportunity is not None else None
+    if found[0] not in CLOSABLE or opportunity is None or state not in ("CLOSED", "NOT_PLANNED"):
         return found
-    outcome = "planned" if opportunity in planned else "declined"
+    outcome = "planned" if state == "CLOSED" and opportunity in planned else "declined"
     return OPPORTUNITY_CLOSED, f"opportunity #{opportunity[2]} closed {outcome}"
 
 

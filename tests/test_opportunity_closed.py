@@ -95,6 +95,8 @@ DECLINED = ("OPPORTUNITY_CLOSED", "opportunity #8 closed declined")
         (("TRIAGED", ""), "CLOSED", {OPPORTUNITY}, SHIPPED),
         (("TRIAGED", ""), "NOT_PLANNED", set(), DECLINED),
         (("TRIAGED", ""), "CLOSED", set(), DECLINED),
+        # accepted, then closed as not planned with the label left on: nothing shipped
+        (("TRIAGED", ""), "NOT_PLANNED", {OPPORTUNITY}, DECLINED),
         # a hold on it that closed reads UNBLOCKED today: the request's end is triage's close
         (("UNBLOCKED", "o/r#8:closed"), "CLOSED", {OPPORTUNITY}, SHIPPED),
         # open: as before
