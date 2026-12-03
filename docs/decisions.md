@@ -1058,3 +1058,35 @@ entry that supersedes it, never by editing an old one.
 - Why: local_ports = false opens nothing, so asking for it costs the maintainer a question on a change that only narrows; S-087-11 (amended in #1616) and D-110 disagreed only on this value. Zone rule-departure, decided by `@romamo`'s answer on #1664 (option 1, Follow S-087-11, relayed 2026-12-02)
 - Applies to: src/shipmill/classify.py, docs/specs/087-headless-sandbox.md, [agents.sandbox] local_ports, [decisions] security
 - Enforced by: tests/test_classify_sandbox.py (test_s087_11_local_ports_false_or_a_removed_grant_entry_follows_decisions_security)
+
+## D-127: The prune removes a finished pull request's worktree directory and keeps its branch when its commits can't be matched
+
+- Decided: 2026-12-03, in shipmill/shipmill#1926
+- Rule: worktrees --prune removes the directory of a worktree whose pull request (found as D-91 finds it) merged or closed unmerged, when it has no uncommitted or untracked changes and no live session, even when its commits aren't proven landed, and keeps its local branch, naming the commits not proven landed; a worktree with uncommitted changes, an open pull request, or a live session stays kept, and one whose commits are all proven landed goes with its branch as D-91 says. This refines D-91: what it proves landed is unchanged, and its keep rule now keeps the branch, not the directory, of a clean worktree whose pull request is finished
+- Why: A branch rewritten after a subagent committed (a rebase with a resolved conflict, a squash in another worktree) never matches the merged pull request by SHA or patch id, so D-91 kept its worktree for good: 13 such worktrees, about 8 GB, in one gated repo. The disk is the checkout, not the commits: the kept branch loses nothing committed, and git worktree add brings it back
+- Applies to: src/shipmill/worktrees.py, src/shipmill/gate.py, worktrees, docs/specs/002-*
+- Enforced by: the worktrees tests (with the implementing PR)
+
+## D-128: The leak check lets a URL password that is a well-known placeholder word pass
+
+- Decided: 2026-12-03, in shipmill/shipmill#1940
+- Rule: A URL password that is, ignoring case, exactly password, passwd, changeme, secret, example, or only x characters passes the leak check like the templated forms; any other literal URL password of 8 characters or more is still refused (S-081-6)
+- Why: A documentation example with a placeholder password blocked shipmill gh writes and pushes twice in one day (#1931), and the check has no switch (D-94), so each false positive costs a person's push; a real password equal to one of those words is not a secret worth guarding
+- Applies to: src/shipmill/leaks.py, docs/specs/081-*, docs/leaks.md, secrets
+- Enforced by: tests/test_leaks.py (S-081-6, with the implementing PR)
+
+## D-129: The Claude Code attribution line marks an agent's record only on the host's own login
+
+- Decided: 2026-12-03, in shipmill/shipmill#1870
+- Rule: The agent-as-person check counts the generic Generated with [Claude Code] line as an agent's marker only on a record whose author is the host's own gh login, and keeps every such record flagged when that login can't be read; the stronger markers (a Triage: or needs-decision first line, the spec 050 agent marker) flag a record by any person, and the warning names each flagged record's author
+- Why: Every Claude Code pull request carries that line, so a collaborator working with Claude Code from their own account tripped the warning on a team repo (#1870); a shipmill session that skipped shipmill gh would post as the host's login, which is the case spec 012 exists for
+- Applies to: src/shipmill/agent_as_person.py, src/shipmill/doctor.py, src/shipmill/status.py, docs/specs/012-*
+- Enforced by: tests/test_agent_as_person.py (S-012-7, with the implementing PR)
+
+## D-130: shipmill gh refuses a needs-decision question without a known zone line
+
+- Decided: 2026-12-03, in shipmill/shipmill#1922
+- Rule: In a repo whose .github/shipmill.toml has [agents], shipmill gh refuses with exit 2, before any write, a comment, issue, pull request, or review body whose first line is the needs-decision marker and whose marker lines at the top carry no shipmill:zone line naming a known zone id; zone unknown is a known zone and passes, and every needs-decision template in the skills carries its zone line
+- Why: Questions with no zone line can't be told apart as the maintainer's by policy or an agent's to take without reading the whole thread (#1922); a rule in prose alone was left out in eight questions across five repos
+- Applies to: src/shipmill/decision_label.py, src/shipmill/app_gh.py, src/shipmill/cli.py, skills/*/references/*.md, needs-decision
+- Enforced by: the decision_label tests (with the implementing PR)
