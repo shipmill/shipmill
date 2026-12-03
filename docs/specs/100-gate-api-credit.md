@@ -31,6 +31,8 @@ This spec amends spec 035 (`docs/specs/035-gate-claude-token.md`), spec 087
 for one new credential kind, an API key file. A gate
 without `--anthropic-api-key` behaves exactly as those specs say.
 
+Adds: `shipmill gate --anthropic-api-key`, `shipmill launchd install --anthropic-api-key`
+
 ### Choosing the key, per gate
 
 - **A flag, no default.** `shipmill gate --anthropic-api-key <path>` makes that gate's
@@ -90,7 +92,7 @@ the token file or the login.
 - **The gate's other `claude` calls** (`claude agents`, `claude stop`, `claude plugin ...`,
   the hooks self-test) keep the gate's own environment and never get the key
 - **Never stored or printed.** The key never appears in the tick's text or `--json`, in
-  `gate.json`, `handed.json`, a pause file, or any other file under the state directory, in a
+  the state directory's gate.json or handed.json, a pause file, or any other file under the state directory, in a
   notification, or in an error message; errors name the path
 
 ### When the key fails or the credit runs out
@@ -149,7 +151,7 @@ chat.
 - S-100-12: with `--anthropic-api-key`, a headless session whose log holds an authentication failure ends `auth`, and its fix in the tick, `shipmill status`, and `watch_state.py` names the key file and creating a Console API key, not `claude setup-token` or `claude auth login`
 - S-100-13: with `--anthropic-api-key`, a headless session whose log holds the API's `credit balance is too low` error ends `limit`, writes a pause for the key's credential, and counts no attempt against its item
 - S-100-14: a key gate's pause file is named by the first 16 hex digits of the SHA-256 of the key file's content; a pause on `login` or on a token's credential doesn't hold it, its pause doesn't hold a token gate, an `auth` pause on it lifts once the key file's content changes, and `GATE_PAUSED` for it reads `until the key changes`
-- S-100-15: on a tick that uses a sentinel key, the tick's text, its `--json`, every file the tick writes under the state directory (`gate.json`, `handed.json`, and the pause file among them), and every notification text hold no 8-character substring of the key outside its first 13 characters
+- S-100-15: on a tick that uses a sentinel key, the tick's text, its `--json`, every file the tick writes under the state directory (gate.json, handed.json, and the pause file among them), and every notification text hold no 8-character substring of the key outside its first 13 characters
 - S-100-16: a `LAUNCH` tick with a key file says `as API key file` in its text
 - S-100-17: `shipmill status` prints `claude auth` as `API key file <path>` for a gate whose launchd job names `--anthropic-api-key`, or the refusal with its fix on the next line, and never the key
 - S-100-18: `shipmill doctor` with `[agents]` reports `claude auth` as PASS naming the key file and `--anthropic-api-key` for a valid key, FAIL with the refusal for a file the gate would refuse, FAIL when `[agents] mode` is `interactive`, and never the login's or the 330-day age WARN for a key
@@ -175,5 +177,11 @@ chat.
 - D-100: a limit or auth end pauses the session's credential on the whole host, keyed by a hash of the credential file's content and never holding the secret
 
 ## Issues
+
+- shipmill/shipmill#2104: S-100-1, S-100-2, S-100-3, S-100-4, S-100-5, S-100-6, S-100-7, S-100-8, S-100-10, S-100-11
+- shipmill/shipmill#2105: S-100-9
+- shipmill/shipmill#2106: S-100-12, S-100-13, S-100-14, S-100-15, S-100-16
+- shipmill/shipmill#2107: S-100-17, S-100-18, S-100-19
+- shipmill/shipmill#2108: S-100-20
 
 ## Verification
