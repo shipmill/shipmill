@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.221.0] - 2026-12-03
+
+### Added
+
+- `shipmill status --summary --json` carries `text`, the exact output `status --summary` prints for the same read at the same time (its trailing newline included), so a tool that shows the summary and acts on its state runs the command once; every other key keeps its shape (S-091-13) (#1885)
+
+### Fixed
+
+- A transient GitHub error (a 5xx, a timeout, a cut connection) on a `gh` read in any of shipmill's scripts, child scripts such as `intake_state.py --plans` included, is run once more after 5 seconds instead of ending the gate's tick with ERROR: every skill script and the package now run `gh` through one module, `skills/github-ship-watch/scripts/gh_call.py`, which holds the rerun `watch_state.py` and `status.py` kept to themselves; a mutation is still never run twice (#2117)
+
 ## [0.220.0] - 2026-12-03
 
 ### Changed
@@ -3749,7 +3759,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.220.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.221.0...HEAD
+[0.221.0]: https://github.com/shipmill/shipmill/compare/v0.220.0...v0.221.0
 [0.220.0]: https://github.com/shipmill/shipmill/compare/v0.219.4...v0.220.0
 [0.219.4]: https://github.com/shipmill/shipmill/compare/v0.219.3...v0.219.4
 [0.219.3]: https://github.com/shipmill/shipmill/compare/v0.219.2...v0.219.3
