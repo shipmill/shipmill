@@ -2,13 +2,13 @@
 
 Each worktree gets one verdict, REMOVABLE or KEPT; a KEPT one carries the first check it
 failed, in the spec's order. Judging reads git, `claude agents --json`, one `gh pr list`, and
-one GraphQL read of the merged pull requests from the worktrees' branches and the numbers in
-their names, and changes nothing but the fetched `origin/<default>`, where default is the
-config's `branch`, else origin/HEAD (#694), and the objects of a merged pull request's
-`refs/pull/<N>/head`, fetched without a ref (#1207). Pruning removes the REMOVABLE ones
-of that same judgement, each with the local branch it held, and nothing else; a REMOVABLE
-one whose pull request merged though not every commit is proven landed loses its directory
-and keeps its branch (#1926, D-127).
+one GraphQL read of the merged and closed unmerged pull requests from the worktrees' branches
+and the numbers in their names, and changes nothing but the fetched `origin/<default>`, where
+default is the config's `branch`, else origin/HEAD (#694), and the objects of a merged pull
+request's `refs/pull/<N>/head`, fetched without a ref (#1207). Pruning removes the REMOVABLE
+ones of that same judgement, each with the local branch it held, and nothing else; a
+REMOVABLE one whose pull request merged or closed unmerged though not every commit is proven
+landed loses its directory and keeps its branch (#1926, #2062, D-127).
 """
 
 import dataclasses
@@ -89,7 +89,7 @@ class Judged:
     age_hours: int | None
     verdict: Verdict
     reason: str | None
-    keeps_branch: bool = False  # its pull request merged, but not every commit is proven landed (#1926)
+    keeps_branch: bool = False  # its pull request merged or closed, but not every commit is proven landed (#1926)
 
     @property
     def age(self) -> str:
@@ -418,21 +418,23 @@ class _Landed:
     keeps_branch: bool = False
 
 
-def _landed_reason(ctx: _Context, tree: Worktree, merged: Sequence[MergedPull]) -> _Landed:
+def _landed_reason(ctx: _Context, tree: Worktree, finished: Sequence[MergedPull]) -> _Landed:
     """The spec's last checks, for a worktree that passed the local ones: its commits landed,
     by git or by a merged pull request, and no open pull request has its branch. A worktree
-    whose pull request merged (found as D-91 finds it) is REMOVABLE even when some commits
-    aren't proven landed, its branch then kept and its note naming them (#1926, D-127)"""
+    whose pull request merged or closed unmerged (found as D-91 finds it) is REMOVABLE even
+    when some commits aren't proven landed, its branch then kept and its note naming them
+    (#1926, #2062, D-127); a closed one proves no commit landed"""
     if tree.branch is None:
         raise ReleaseError(f"{tree.path} passed the local checks without a branch")
     names = {tree.branch, ctx.upstream.get(tree.branch, tree.branch)}
     number = pull_number(tree.branch)
-    landed = [pr for pr in merged if (pr.head in names or pr.number == number) and pr.base == ctx.default]
+    found = [pr for pr in finished if (pr.head in names or pr.number == number) and pr.base == ctx.default]
+    landed = [pr for pr in found if pr.merged]
     merged_heads = frozenset[str]().union(*(pr.heads for pr in landed))
     unlanded = ctx.landing.unlanded(tree.branch, merged_heads)
     if unlanded and landed:  # only then are the pull requests' commits fetched and compared
         unlanded = ctx.landing.unlanded(tree.branch, merged_heads, ctx.landing.pull_ids(landed))
-    if unlanded and not landed:
+    if unlanded and not found:
         return _Landed(f"{len(unlanded)} commit(s) not landed", removable=False)
     for pr in ctx.pulls:
         if pr.head in names:
@@ -504,10 +506,10 @@ def judge(
         age = None if when is None else now - when
         local.append((tree, path, when, age, _local_reason(ctx, tree, path, age)))
     undecided = [tree for tree, _, _, _, reason in local if reason is None]
-    merged = tuple(github.merged_pull_requests(*_ahead(git, undecided, default, onto, upstream)))
+    finished = tuple(github.merged_pull_requests(*_ahead(git, undecided, default, onto, upstream)))
     judged = []
     for tree, path, when, age, found in local:
-        last = _Landed(found, removable=False) if found is not None else _landed_reason(ctx, tree, merged)
+        last = _Landed(found, removable=False) if found is not None else _landed_reason(ctx, tree, finished)
         judged.append(
             Judged(
                 worktree=tree,

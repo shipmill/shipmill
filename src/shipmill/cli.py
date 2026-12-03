@@ -83,7 +83,8 @@
   gate            start a Claude Code session for the repo only when its state needs one; each tick,
                   held or not, prunes the worktrees that landed, as `worktrees --prune` does
   worktrees       list the repository's worktrees, each REMOVABLE once its work landed, or KEPT and why;
-                  --prune removes the REMOVABLE ones and their local branches
+                  --prune removes the REMOVABLE ones and their local branches, keeping a branch
+                  whose commits aren't proven landed
   app-token       print a GitHub App installation token limited to one repo, cached while it has
                   10 minutes left (in the checkout, else under $XDG_CACHE_HOME/shipmill);
                   --git-credential answers as git's credential helper; --permission NAME=ACCESS,
@@ -1056,7 +1057,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--prune",
         action="store_true",
-        help="remove each REMOVABLE worktree (never forced) and the local branch it held; print them REMOVED",
+        help=(
+            "remove each REMOVABLE worktree (never forced) and the local branch it held, keeping the branch "
+            "when its commits aren't proven landed (its note says so); print them REMOVED"
+        ),
     )
     p.add_argument(
         "--dry-run", action="store_true", help="with --prune: print the REMOVABLE ones as WOULD_REMOVE, remove nothing"

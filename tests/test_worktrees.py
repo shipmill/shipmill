@@ -814,6 +814,8 @@ GRAPHQL = {
                 ]
             },
             "b1": {"nodes": []},
+            "c0": {"nodes": []},
+            "c1": {"nodes": []},
         }
     }
 }
@@ -846,7 +848,7 @@ def test_s002_20_gh_reads_many_branches_in_queries_github_accepts(tmp_path: Path
         '"headRefOid":"cccccccccccccccccccccccccccccccccccccccc",'
         '"commits":{"nodes":[{"commit":{"oid":"cccccccccccccccccccccccccccccccccccccccc"}}]},'
         '"timelineItems":{"nodes":[]}}\'; fi\n'
-        '  printf \'"b%s":{"nodes":[%s]}\' "$i" "$nodes"; i=$((i+1)); done\n'
+        '  printf \'"b%s":{"nodes":[%s]},"c%s":{"nodes":[]}\' "$i" "$nodes" "$i"; i=$((i+1)); done\n'
         "printf '}}}'\n"
     )
     bin_dir = fake_tool(tmp_path, "gh", script)
@@ -854,7 +856,7 @@ def test_s002_20_gh_reads_many_branches_in_queries_github_accepts(tmp_path: Path
     assert [p.number for p in pulls] == [9]
     sizes = [int(line) for line in calls.read_text(encoding="utf-8").split()]
     assert sizes == [BRANCHES_PER_QUERY, BRANCHES_PER_QUERY, 26]
-    assert (20 + 20 * 2 * 100) * BRANCHES_PER_QUERY <= 500_000
+    assert (20 + 20 * 2 * 100 + 20) * BRANCHES_PER_QUERY <= 500_000  # #2062: and the closed ones
 
 
 @pytest.mark.parametrize(
@@ -864,6 +866,19 @@ def test_s002_20_gh_reads_many_branches_in_queries_github_accepts(tmp_path: Path
         ({"data": {"repository": None}}, "no repository"),
         ({"data": {"repository": {"b0": {"nodes": []}}}}, "no b1 connection"),
         ({"data": {"repository": {"b0": {"nodes": [{"number": 1}]}, "b1": {"nodes": []}}}}, "without a number"),
+        ({"data": {"repository": {"b0": {"nodes": []}, "b1": {"nodes": []}}}}, "no c0 connection"),
+        (
+            {
+                "data": {
+                    "repository": {
+                        **{f"b{i}": {"nodes": []} for i in range(2)},
+                        "c0": {"nodes": [{"number": 1, "headRefName": "a"}]},
+                        "c1": {"nodes": []},
+                    }
+                }
+            },
+            "a closed pull request without",
+        ),
     ],
 )
 def test_s002_11_a_merged_pr_answer_shipmill_cannot_read_is_refused(
@@ -879,10 +894,11 @@ def test_s002_11_a_merged_pr_answer_shipmill_cannot_read_is_refused(
         GhCli(tmp_path, str(bin_dir / "gh")).merged_pull_requests(["a"])
 
 
-def numbered_node(number: int, merged: bool) -> dict[str, object]:
+def numbered_node(number: int, merged: bool, state: str = "") -> dict[str, object]:
     return {
         "number": number,
         "merged": merged,
+        "state": state or ("MERGED" if merged else "OPEN"),
         "headRefName": f"feat/{number}",
         "baseRefName": "main",
         "headRefOid": "d" * 40,
@@ -898,6 +914,7 @@ def test_s002_20_1207_gh_reads_pull_requests_by_number_in_the_same_request(tmp_p
         "data": {
             "repository": {
                 "b0": {"nodes": []},
+                "c0": {"nodes": []},
                 "n0": numbered_node(5, merged=True),
                 "n1": numbered_node(6, merged=False),
                 "n2": None,
@@ -943,6 +960,8 @@ def test_s002_20_a_query_of_numbers_alone_defines_no_unused_fragment(tmp_path: P
         {"data": {"repository": {"n0": None}}, "errors": [{"type": "NOT_FOUND", "path": ["repository", "b0"]}]},
         {"data": {"repository": {"n0": None}}},
         {"data": {"repository": {"n0": {**numbered_node(5, merged=True), "merged": None}}}},
+        {"data": {"repository": {"n0": {**numbered_node(5, merged=False), "state": None}}}},
+        {"data": {"repository": {"n0": numbered_node(5, merged=False, state="DRAFT")}}},
         {"data": None, "errors": [{"type": "NOT_FOUND", "path": ["repository"]}]},
     ],
 )
@@ -1288,6 +1307,193 @@ def test_s002_23_1926_a_rewritten_branch_with_an_open_pr_is_kept(repo: Checkout)
     rewritten(repo, ".claude/worktrees/again", "feat/again", 7)
     repo.github.pulls = [PullRequest(9, "feat/again")]
     assert repo.reasons()[".claude/worktrees/again"] == "open PR #9"
+
+
+# a fake gh answering `gh pr list` and the pull request read of GhCli.merged_pull_requests
+# from a JSON file of pull requests, as GitHub would: a `b<i>` connection holds the merged
+# ones with that head, a `c<i>` the closed unmerged ones, and an `n<i>` pull request #N in
+# any state; each call's arguments go to a log, one JSON line each
+FAKE_GH = """
+import json, re, sys
+state = json.loads(open(sys.argv[1], encoding="utf-8").read())
+args = sys.argv[2:]
+with open(state["log"], "a", encoding="utf-8") as log:
+    log.write(json.dumps(args) + "\\n")
+pulls = state["pulls"]
+if args[:2] == ["pr", "list"]:
+    rows = [{"number": p["number"], "headRefName": p["head"]} for p in pulls if p["state"] == "OPEN"]
+    print(json.dumps(rows))
+    sys.exit(0)
+assert args[:2] == ["api", "graphql"], args
+
+def node(p):
+    oid = p["oid"]
+    return {
+        "number": p["number"], "merged": p["state"] == "MERGED", "state": p["state"],
+        "headRefName": p["head"], "baseRefName": p["base"], "headRefOid": oid,
+        "commits": {"nodes": [{"commit": {"oid": oid}}]}, "timelineItems": {"nodes": []},
+    }
+
+repository, errors = {}, []
+for arg in args:
+    found = re.fullmatch(r"([bn])([0-9]+)=(.+)", arg)
+    if found is None:
+        continue
+    kind, i, value = found.groups()
+    if kind == "b":
+        repository["b" + i] = {"nodes": [node(p) for p in pulls if p["head"] == value and p["state"] == "MERGED"]}
+        repository["c" + i] = {"nodes": [node(p) for p in pulls if p["head"] == value and p["state"] == "CLOSED"]}
+    else:
+        match = [node(p) for p in pulls if p["number"] == int(value)]
+        repository["n" + i] = match[0] if match else None
+        if not match:
+            errors.append({"type": "NOT_FOUND", "path": ["repository", "n" + i]})
+answer = {"data": {"repository": repository}}
+if errors:
+    answer["errors"] = errors
+print(json.dumps(answer))
+sys.exit(1 if errors else 0)
+"""
+
+
+def pull(number: int, head: str, state: str, oid: str = "", base: str = "main") -> dict[str, object]:
+    return {"number": number, "head": head, "state": state, "oid": oid or fake_sha(number), "base": base}
+
+
+def gh_answering(tmp_path: Path, root: Path, pulls: list[dict[str, object]]) -> tuple[GhCli, Path]:
+    """A GhCli whose gh is FAKE_GH answering from pulls, and the log of its calls"""
+    where = tmp_path / "fake-gh"
+    where.mkdir()
+    log = where / "calls.jsonl"
+    data = where / "pulls.json"
+    data.write_text(json.dumps({"log": str(log), "pulls": pulls}), encoding="utf-8")
+    (where / "gh.py").write_text(FAKE_GH, encoding="utf-8")
+    tool = where / "gh"
+    tool.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I "{where / "gh.py"}" "{data}" "$@"\n', encoding="utf-8")
+    tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
+    return GhCli(root, str(tool)), log
+
+
+def graphql_calls(log: Path) -> int:
+    calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    return sum(1 for c in calls if c[:2] == ["api", "graphql"])
+
+
+def test_s002_24_2062_a_worktree_whose_pr_closed_unmerged_loses_its_directory_and_keeps_its_branch(
+    repo: Checkout, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#2062 (D-127): a clean worktree whose pull request closed unmerged, found by its head
+    branch or by the number in a `review-<N>` name, is REMOVABLE with its branch kept, as the
+    branch holds the only copy of its commits; the prune removes its directory only"""
+    gone = repo.add(".claude/worktrees/gone", "-b", "feat/gone")
+    abandoned = repo.commit(gone, {"gone.py": "G = 1\n"}, "Abandoned")
+    review = repo.add(".claude/worktrees/r7", "-b", "review-7")
+    reviewed = repo.commit(review, {"r7.py": "R = 1\n"}, "Review of #7")
+    gh, log = gh_answering(tmp_path, repo.root, [pull(6, "feat/gone", "CLOSED"), pull(7, "feat/7", "CLOSED")])
+    judged = {j.path: j for j in judge(repo.git(), gh, repo.sessions, dt.datetime.now(dt.UTC))}
+    notes = {
+        ".claude/worktrees/gone": branch_kept("feat/gone", abandoned),
+        ".claude/worktrees/r7": branch_kept("review-7", reviewed),
+    }
+    for path, note in notes.items():
+        assert (judged[path].verdict, judged[path].reason) == (Verdict.REMOVABLE, note)
+    assert graphql_calls(log) == 1  # the closed pull requests come in the same read
+    assert main(["--repo", str(repo.root), "worktrees", "--prune"], gh, sessions=repo.sessions) == 0
+    rows = rows_by_path(capsys.readouterr().out)
+    for path, note in notes.items():
+        assert rows[path][0] == "REMOVED" and rows[path][-1] == note
+        assert not (repo.root / path).exists()
+    assert branches(repo) == {"main", "feat/gone", "review-7"}
+    assert repo.git().run("rev-parse", "refs/heads/feat/gone").strip() == abandoned
+    assert repo.git().run("rev-parse", "refs/heads/review-7").strip() == reviewed
+
+
+def test_s002_24_2062_a_closed_unmerged_pr_with_an_uncommitted_change_is_kept(repo: Checkout, tmp_path: Path) -> None:
+    """Never removed with a modified or untracked file, though its pull request closed"""
+    edited = repo.add(".claude/worktrees/edited", "-b", "feat/edited")
+    repo.commit(edited, {"e.py": "E = 1\n"}, "Edited")
+    (edited / "e.py").write_text("E = 2\n", encoding="utf-8")
+    untracked = repo.add(".claude/worktrees/untracked", "-b", "feat/untracked")
+    repo.commit(untracked, {"u.py": "U = 1\n"}, "Untracked")
+    (untracked / "notes.txt").write_text("unsaved\n", encoding="utf-8")
+    gh, _ = gh_answering(tmp_path, repo.root, [pull(6, "feat/edited", "CLOSED"), pull(7, "feat/untracked", "CLOSED")])
+    reasons = {j.path: j.reason for j in judge(repo.git(), gh, repo.sessions, dt.datetime.now(dt.UTC))}
+    assert reasons[".claude/worktrees/edited"] == "uncommitted changes"
+    assert reasons[".claude/worktrees/untracked"] == "uncommitted changes"
+    before = repo.state()
+    assert main(["--repo", str(repo.root), "worktrees", "--prune"], gh, sessions=repo.sessions) == 0
+    assert repo.state() == before
+    assert (untracked / "notes.txt").is_file()
+
+
+def test_s002_24_2062_a_reopened_or_newer_open_pr_or_another_base_keeps_the_worktree(
+    repo: Checkout, tmp_path: Path
+) -> None:
+    """A reopened #N (open again) finds nothing; a closed pull request beside a newer open one
+    from the same branch is still in use; one closed into another branch is not found"""
+    for rel, branch in [
+        (".claude/worktrees/r8", "review-8"),
+        (".claude/worktrees/again", "feat/again"),
+        (".claude/worktrees/child", "feat/child"),
+    ]:
+        tree = repo.add(rel, "-b", branch)
+        repo.commit(tree, {f"{tree.name}.py": "X = 1\n"}, branch)
+    gh, _ = gh_answering(
+        tmp_path,
+        repo.root,
+        [
+            pull(8, "feat/8", "OPEN"),
+            pull(9, "feat/again", "CLOSED"),
+            pull(10, "feat/again", "OPEN"),
+            pull(11, "feat/child", "CLOSED", base="feat/parent"),
+        ],
+    )
+    judged = {j.path: j for j in judge(repo.git(), gh, repo.sessions, dt.datetime.now(dt.UTC))}
+    assert {p: (judged[p].verdict, judged[p].reason) for p in judged if p != "."} == {
+        ".claude/worktrees/r8": (Verdict.KEPT, "1 commit(s) not landed"),
+        ".claude/worktrees/again": (Verdict.KEPT, "open PR #10"),
+        ".claude/worktrees/child": (Verdict.KEPT, "1 commit(s) not landed"),
+    }
+
+
+def test_s002_24_2062_a_merged_pr_by_the_same_name_takes_precedence(repo: Checkout, tmp_path: Path) -> None:
+    """A branch whose tip was a merged pull request's head landed, though an earlier pull
+    request from the same name closed unmerged: it goes with its branch, as before"""
+    tree = repo.add(".claude/worktrees/both", "-b", "feat/both")
+    tip = repo.commit(tree, {"both.py": "B = 1\n"}, "Both")
+    gh, _ = gh_answering(
+        tmp_path, repo.root, [pull(12, "feat/both", "CLOSED"), pull(13, "feat/both", "MERGED", oid=tip)]
+    )
+    judged = {j.path: j for j in judge(repo.git(), gh, repo.sessions, dt.datetime.now(dt.UTC))}
+    both = judged[".claude/worktrees/both"]
+    assert (both.verdict, both.reason, both.keeps_branch) == (Verdict.REMOVABLE, None, False)
+
+
+def test_s002_24_2062_gh_reads_closed_unmerged_prs_in_the_same_request(tmp_path: Path) -> None:
+    """The closed pull requests by head come from a `c<i>` alias on the same name variable,
+    and #N by number from its state; an open #N finds nothing"""
+    answer = {
+        "data": {
+            "repository": {
+                "b0": {"nodes": []},
+                "c0": {"nodes": [{"number": 7, "headRefName": "feat/x", "baseRefName": "main"}]},
+                "n0": numbered_node(6, merged=False, state="CLOSED"),
+                "n1": numbered_node(8, merged=False, state="OPEN"),
+            }
+        }
+    }
+    out = tmp_path / "out.json"
+    out.write_text(json.dumps(answer), encoding="utf-8")
+    args = tmp_path / "args.txt"
+    bin_dir = fake_tool(tmp_path, "gh", f'printf "%s\\n" "$@" > "{args}"\ncat "{out}"\n')
+    pulls = GhCli(tmp_path, str(bin_dir / "gh")).merged_pull_requests(["feat/x"], [6, 8])
+    assert [p.number for p in pulls] == [6, 7]
+    assert [(p.number, p.head, p.base, p.heads, p.merged) for p in pulls] == [
+        (6, "feat/6", "main", frozenset(), False),
+        (7, "feat/x", "main", frozenset(), False),
+    ]
+    query = next(a for a in args.read_text(encoding="utf-8").splitlines() if a.startswith("query="))
+    assert "c0: pullRequests(headRefName: $b0, states: CLOSED, last: 20)" in query
 
 
 @pytest.mark.parametrize("flags", [["--prune"], ["--prune", "--dry-run"]])
