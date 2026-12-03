@@ -4,7 +4,9 @@ session works on; the call picks the view: A, three lanes for one gate up to 2 d
 per gate with --fleet; C, a heatmap of days by hours over 2 days. Times are in the zone the
 caller passes, or with None the host's local one at each instant, so a window across a change of
 the clock shows each time at its own offset; the axis names the zone. No script, no external reference: a
-`<title>` on every mark is its tooltip, and CSS in the file sets the light and dark fills."""
+`<title>` on every mark is its tooltip, and CSS in the file sets the light and dark fills. A span
+no journal covers, before the first tick or in a gap over an hour between ticks, reads no data,
+never idle, and counts in no share (S-115-12, S-115-13)."""
 
 import dataclasses
 import datetime as dt
@@ -24,7 +26,7 @@ RUNNING = "RUNNING"  # a tick that only found a session running: a thin mark (S-
 PAUSED = "PAUSED"
 HEAT_STEPS = 5  # the heatmap's fills, one hue light to dark (S-115-8)
 LEFT = 110  # the row labels' column at its narrowest; svg widens it to the longest gate's name
-RIGHT = 250  # view B's shares column
+RIGHT = 390  # view B's shares column, its shares in words (S-115-14)
 PLOT = 640  # the time axis's width
 LANE = 22
 GAP = 6
@@ -55,6 +57,21 @@ LEGEND = {
 }
 BUSY = (State.READING, State.SESSION, State.ERROR)  # what the heatmap's share counts (S-115-8)
 STOPPED = "stopped"  # view B's class for a gate whose job isn't loaded (S-115-7)
+NO_DATA = "nodata"  # the class of a span no journal covers (S-115-12)
+NO_DATA_GAP = dt.timedelta(hours=1)  # a gap between ticks over this reads no data (S-115-12)
+QUICK = dt.timedelta(seconds=60)  # a no-op tick shorter than this is drawn faint in view B (S-115-14)
+FAINT = "faint"
+
+
+class Uncovered(enum.Enum):
+    """A stretch no state covers that isn't idle: the gate stopped (S-115-7), or no journal
+    covers it (S-115-12); neither counts in a share but stopped's own"""
+
+    STOPPED = STOPPED
+    NO_DATA = NO_DATA
+
+
+UNCOVERED_NAMES = {Uncovered.STOPPED: "stopped", Uncovered.NO_DATA: "no data"}
 
 
 class Lane(enum.Enum):
@@ -74,6 +91,7 @@ class Mark:
     title: str
     label: str | None = None
     thin: bool = False  # a RUNNING tick's read, a third of the lane's height
+    quick: bool = False  # a tick under QUICK that launched nothing and read no error (S-115-14)
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,7 +132,13 @@ class Window:
         return when.astimezone(self.zone).strftime(form)
 
     def range(self, start: dt.datetime, end: dt.datetime) -> str:
-        return f"{self.local(start, '%m-%d %H:%M')}-{self.local(end)}"
+        """`12-02 02:15-02:35`; one time when both fall in the same minute (S-115-14)"""
+        first = self.local(start, "%m-%d %H:%M")
+        return first if self.local(end, "%m-%d %H:%M") == first else f"{first}-{self.local(end)}"
+
+    def moment(self, when: dt.datetime) -> str:
+        """`2026-12-01 18:39`, or `now` at the window's end (S-115-13)"""
+        return "now" if when == self.now else self.local(when, "%Y-%m-%d %H:%M")
 
     def zone_name(self) -> str:
         """`times in CET, UTC+01:00` (S-115-5); a window the clock changes in names both, `times in
@@ -167,6 +191,7 @@ def marks(gate: Gate, window: Window) -> list[Mark]:
         state = State.ERROR if tick.action in ERRORS else State.READING
         tier = tick.record.get("tier")
         said = f"{tick.action}{f' tier {tier}' if isinstance(tier, int) else ''}: {tick.reason}"
+        quick = state is State.READING and tick.session is None and tick.ended - tick.at < QUICK
         found.append(
             Mark(
                 Lane.READ,
@@ -176,6 +201,7 @@ def marks(gate: Gate, window: Window) -> list[Mark]:
                 f"{window.range(tick.at, tick.ended)} {said}",
                 None,
                 tick.action == RUNNING,
+                quick,
             )
         )
         if tick.action == PAUSED:
@@ -214,16 +240,36 @@ def _pause_marks(gate: Gate, window: Window) -> list[Mark]:
 
 def _clip(mark: Mark, window: Window) -> Mark:
     start, end = max(mark.start, window.since), min(mark.end, window.now)
-    return Mark(mark.lane, start, end, mark.state, mark.title, mark.label, mark.thin)
+    return dataclasses.replace(mark, start=start, end=end)
 
 
 def _stopped_from(gate: Gate, window: Window) -> dt.datetime | None:
     """When a gate whose job isn't loaded stopped: its last tick's end, or the window's start
     when it has none in it (S-115-7); None for a loaded gate"""
-    if gate.loaded:
+    if gate.loaded or not gate.ticks:  # with no tick, no journal: no data, not stopped (S-115-12)
         return None
-    last = max((t.ended for t in gate.ticks), default=window.since)
+    last = max(t.ended for t in gate.ticks)
     return min(max(last, window.since), window.now)
+
+
+Span = tuple[dt.datetime, dt.datetime]
+
+
+def missing(gate: Gate, window: Window) -> list[Span]:
+    """S-115-12: the spans of the window no journal covers: before the gate's first journalled
+    tick (the whole window without one), and each gap over NO_DATA_GAP between one tick's end
+    and the next tick's start; clipped to the window"""
+    ticks = sorted(gate.ticks, key=lambda t: t.at)
+    if not ticks:
+        return [(window.since, window.now)]
+    found: list[Span] = [(window.since, ticks[0].at)]
+    reached = ticks[0].ended
+    for tick in ticks[1:]:
+        if tick.at - reached > NO_DATA_GAP:
+            found.append((reached, tick.at))
+        reached = max(reached, tick.ended)
+    clipped = [(max(s, window.since), min(e, window.now)) for s, e in found]
+    return [(s, e) for s, e in clipped if s < e]
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,15 +278,19 @@ class Segment:
 
     start: dt.datetime
     end: dt.datetime
-    state: State | None  # None: stopped
+    state: State | Uncovered
 
 
-def segments(found: Sequence[Mark], window: Window, stopped: dt.datetime | None = None) -> list[Segment]:
+def segments(
+    found: Sequence[Mark], window: Window, stopped: dt.datetime | None = None, absent: Sequence[Span] = ()
+) -> list[Segment]:
     """The window cut where any mark starts or ends, each piece in its highest state, adjacent
-    pieces of one state joined; from stopped on, an idle piece reads stopped"""
+    pieces of one state joined; from stopped on, an idle piece reads stopped, and within a span
+    of absent, no data (S-115-12)"""
     cuts = {window.since, window.now} | {m.start for m in found} | {m.end for m in found}
     if stopped is not None:
         cuts.add(stopped)
+    cuts |= {s for s, _ in absent} | {e for _, e in absent}
     points = sorted(c for c in cuts if window.since <= c <= window.now)
     changes: dict[dt.datetime, Counter[State]] = {}
     for m in found:
@@ -252,7 +302,11 @@ def segments(found: Sequence[Mark], window: Window, stopped: dt.datetime | None 
     for start, end in zip(points, points[1:], strict=False):
         active.update(changes.get(start, Counter()))
         state = next((s for s in PRECEDENCE if active[s] > 0), State.IDLE)
-        top: State | None = None if state is State.IDLE and stopped is not None and start >= stopped else state
+        top: State | Uncovered = state
+        if state is State.IDLE and stopped is not None and start >= stopped:
+            top = Uncovered.STOPPED
+        elif state is State.IDLE and any(s <= start and end <= e for s, e in absent):
+            top = Uncovered.NO_DATA
         if pieces and pieces[-1].state == top and pieces[-1].end == start:
             pieces[-1] = Segment(pieces[-1].start, end, top)
         else:
@@ -265,24 +319,41 @@ def segments(found: Sequence[Mark], window: Window, stopped: dt.datetime | None 
 
 @dataclass(frozen=True, slots=True)
 class Totals:
-    """A gate's shares of the window, whole percents summing to 100 (S-115-6), its sessions in
-    the window and their known cost, and when it stopped, if it did"""
+    """A gate's shares of the journalled part of the window, whole percents summing to 100
+    (S-115-6, S-115-13), its sessions in the window and their known cost, when it stopped, if it
+    did, and the journalled span, from its first covered instant to its last (a gap inside it
+    counts in no share but doesn't shorten it), None when no journal covers any of the window;
+    partial when that span is shorter than the window"""
 
     shares: Mapping[str, int]
     sessions: int
     cost_usd: float
     stopped: dt.datetime | None
+    covered: Span | None = None
+    partial: bool = False
+
+    def shares_said(self) -> str:
+        """`reading 3%, session 25%, paused 0%, errors 0%`, view B's row end (S-115-14), with a
+        stopped gate's stopped share"""
+        said = ", ".join(f"{SHARE_NAMES[k]} {self.shares[k]}%" for k in ("reading", "session", "paused", "error"))
+        return said + (f", stopped {self.shares[STOPPED]}%" if self.stopped is not None else "")
 
     def line(self, name: str, window: Window) -> str:
-        names = {"reading": "reading", "session": "session", "paused": "paused", "error": "errors", "idle": "idle"}
-        parts = [f"{names[k]} {self.shares[k]}%" for k in names]
+        if self.covered is None:
+            return f"{name}: no journal in this window"
+        parts = [f"{SHARE_NAMES[k]} {self.shares[k]}%" for k in SHARE_NAMES]
         if self.stopped is not None:
             parts.append(f"stopped {self.shares[STOPPED]}%")
         text = f"{name}: {', '.join(parts)}; {self.sessions} session{'' if self.sessions == 1 else 's'}, "
         text += f"${self.cost_usd:.2f}"
         if self.stopped is not None:
             text += f"; stopped since {window.local(self.stopped)}"
+        if self.partial:
+            text += f"; shares over {window.moment(self.covered[0])} to {window.moment(self.covered[1])}"
         return text
+
+
+SHARE_NAMES = {"reading": "reading", "session": "session", "paused": "paused", "error": "errors", "idle": "idle"}
 
 
 def percents(seconds: Mapping[str, float]) -> dict[str, int]:
@@ -298,16 +369,25 @@ def percents(seconds: Mapping[str, float]) -> dict[str, int]:
     return found
 
 
+def pieces_of(gate: Gate, window: Window) -> list[Segment]:
+    """The gate's segments with its stopped time and its spans of no data"""
+    return segments(marks(gate, window), window, _stopped_from(gate, window), missing(gate, window))
+
+
 def totals(gate: Gate, window: Window) -> Totals:
+    """S-115-6, S-115-13: the shares of the window's journalled part, no data in none of them"""
     stopped = _stopped_from(gate, window)
     keys = [s.value for s in State] + ([STOPPED] if stopped is not None else [])
     seconds = dict.fromkeys(keys, 0.0)
-    for piece in segments(marks(gate, window), window, stopped):
-        key = STOPPED if piece.state is None else piece.state.value
-        seconds[key] += (piece.end - piece.start).total_seconds()
+    pieces = pieces_of(gate, window)
+    covered = [p for p in pieces if p.state is not Uncovered.NO_DATA]
+    for piece in covered:
+        seconds[piece.state.value] += (piece.end - piece.start).total_seconds()
     launched = {t.session for t in gate.ticks if t.session is not None and window.since <= t.at <= window.now}
     cost = sum(e.cost_usd for s in launched if (e := gate.ends.get(s)) is not None and e.cost_usd is not None)
-    return Totals(percents(seconds), len(launched), cost, stopped)
+    span = (covered[0].start, covered[-1].end) if covered else None
+    partial = span is not None and span != (window.since, window.now)
+    return Totals(percents(seconds), len(launched), cost, stopped, span, partial)
 
 
 # -- the axis ----------------------------------------------------------------------------------
@@ -366,6 +446,8 @@ text{fill:#202124;font:12px system-ui,-apple-system,sans-serif}
 .heat0{fill:#f1f3f4}.heat1{fill:#c7ece7}.heat2{fill:#8fd8cd}.heat3{fill:#4fbfb0}.heat4{fill:#1f9c8c}.heat5{fill:#0b6b60}
 .outside{fill:none;stroke:#e0e0e0;stroke-dasharray:2 2}
 .errored{fill:none;stroke:#d93025;stroke-width:2}
+.nodata{fill:none;stroke:#9aa0a6;stroke-width:1;stroke-dasharray:4 3}
+.faint{opacity:0.333}
 @media (prefers-color-scheme: dark){
 .bg{fill:#202124}
 text{fill:#e8eaed}.dim{fill:#9aa0a6}
@@ -376,6 +458,7 @@ text{fill:#e8eaed}.dim{fill:#9aa0a6}
 .heat0{fill:#2d2e31}.heat1{fill:#16443e}.heat2{fill:#1c6b61}.heat3{fill:#239485}.heat4{fill:#3fc1ae}.heat5{fill:#9ce8dc}
 .outside{stroke:#3c4043}
 .errored{stroke:#f28b82}
+.nodata{stroke:#80868b}
 }
 """
 
@@ -411,14 +494,14 @@ def _axis(window: Window, top: float, bottom: float) -> list[str]:
 
 
 def _legend(window: Window, y: float, heat: bool) -> tuple[list[str], float]:
-    """The five states' swatches on one line; under view C a second line for its fill steps and
-    its error outline. Returns the marks and the y below them"""
+    """The five states' swatches and no data's on one line (S-115-12); under view C a second line
+    for its fill steps and its error outline. Returns the marks and the y below them"""
     out = []
     x = window.left
-    for state in State:
-        out.append(_rect(x, y - 10, 14, 12, state.value))
-        out.append(_text(x + 18, y, LEGEND[state], "small"))
-        x += 30 + CHAR * len(LEGEND[state])
+    for cls, name in [*((s.value, LEGEND[s]) for s in State), (NO_DATA, UNCOVERED_NAMES[Uncovered.NO_DATA])]:
+        out.append(_rect(x, y - 10, 14, 12, cls))
+        out.append(_text(x + 18, y, name, "small"))
+        x += 30 + CHAR * len(name)
     if not heat:
         return out, y + 12
     y += 20
@@ -432,11 +515,14 @@ def _legend(window: Window, y: float, heat: bool) -> tuple[list[str], float]:
     return out, y + 12
 
 
-def _bar(mark: Mark, window: Window, y: float) -> list[str]:
+def _bar(mark: Mark, window: Window, y: float, faint: bool = False) -> list[str]:
+    """A mark on its lane; with faint, view B's, a quick no-op tick at a third of the opacity
+    (S-115-14)"""
     x0, x1 = _x(mark.start, window), _x(mark.end, window)
     height = LANE / 3 if mark.thin else LANE
     top = y + (LANE - height) if mark.thin else y
-    out = [_rect(x0, top, x1 - x0, height, mark.state.value, mark.title)]
+    cls = f"{mark.state.value} {FAINT}" if faint and mark.quick else mark.state.value
+    out = [_rect(x0, top, x1 - x0, height, cls, mark.title)]
     if mark.label is not None and x1 - x0 >= LABEL_MIN:
         room = int((x1 - x0 - 8) // CHAR)
         words = mark.label if len(mark.label) <= room else mark.label[: max(room - 1, 1)] + "…"
@@ -445,12 +531,17 @@ def _bar(mark: Mark, window: Window, y: float) -> list[str]:
 
 
 def _view_a(gate: Gate, window: Window, top: float) -> tuple[list[str], float]:
+    """The three lanes; a span of no data is a dashed outline over each lane (S-115-12)"""
     found = marks(gate, window)
+    absent = [p for p in pieces_of(gate, window) if p.state is Uncovered.NO_DATA]
     out: list[str] = []
     for i, lane in enumerate(Lane):
         y = top + i * (LANE + GAP)
         out.append(_text(window.left - 8, y + LANE - 7, lane.value, "", "end"))
         out.append(_rect(window.left, y, PLOT, LANE, "lane"))
+        for piece in absent:
+            x0, x1 = _x(piece.start, window), _x(piece.end, window)
+            out.append(_rect(x0, y, x1 - x0, LANE, NO_DATA, _state_title(piece, window)))
         for mark in found:
             if mark.lane is lane:
                 out.extend(_bar(mark, window, y))
@@ -458,8 +549,16 @@ def _view_a(gate: Gate, window: Window, top: float) -> tuple[list[str], float]:
 
 
 def _state_title(piece: Segment, window: Window) -> str:
-    what = STOPPED if piece.state is None else LEGEND[piece.state]
+    what = UNCOVERED_NAMES[piece.state] if isinstance(piece.state, Uncovered) else LEGEND[piece.state]
     return f"{window.range(piece.start, piece.end)} {what}"
+
+
+def _faint(piece: Segment, found: Sequence[Mark]) -> bool:
+    """Whether a reading piece of view B holds only quick no-op ticks' reads (S-115-14)"""
+    if piece.state is not State.READING:
+        return False
+    reads = [m for m in found if m.lane is Lane.READ and m.start < piece.end and m.end > piece.start]
+    return bool(reads) and all(m.quick for m in reads)
 
 
 def _view_b(gates: Sequence[Gate], window: Window, top: float) -> tuple[list[str], float]:
@@ -467,23 +566,20 @@ def _view_b(gates: Sequence[Gate], window: Window, top: float) -> tuple[list[str
     y = top
     for gate in gates:
         found = marks(gate, window)
-        stopped = _stopped_from(gate, window)
         out.append(_text(window.left - 8, y + LANE - 7, gate.name, "", "end"))
         out.append(_rect(window.left, y, PLOT, LANE, "lane"))
-        for piece in segments(found, window, stopped):
+        for piece in pieces_of(gate, window):
             if piece.state is State.IDLE:
                 continue
-            cls = STOPPED if piece.state is None else piece.state.value
+            cls = piece.state.value + (f" {FAINT}" if _faint(piece, found) else "")
             x0, x1 = _x(piece.start, window), _x(piece.end, window)
             out.append(_rect(x0, y, x1 - x0, LANE, cls, _state_title(piece, window)))
         # the thin RUNNING reads and the zero-width sessions keep their own tooltips on top
         for mark in found:
             if mark.start == mark.end:
-                out.extend(_bar(mark, window, y))
-        shares = totals(gate, window).shares
-        said = f"R {shares['reading']}% S {shares['session']}% P {shares['paused']}% E {shares['error']}%"
-        if stopped is not None:
-            said += " stopped"
+                out.extend(_bar(mark, window, y, faint=True))
+        found_totals = totals(gate, window)
+        said = "no journal" if found_totals.covered is None else found_totals.shares_said()
         out.append(_text(window.left + PLOT + 10, y + LANE - 7, said, "small"))
         y += LANE + GAP
     return out, y
@@ -511,19 +607,28 @@ def heat(busy: float) -> int:
 @dataclass(frozen=True, slots=True)
 class Cell:
     """One hour of view C: its start and end, the share of it busy, and whether an error tick
-    started in it; outside is True for an hour the window doesn't reach"""
+    started in it; outside is True for an hour the window doesn't reach, no_data for an hour no
+    journal covers (S-115-12)"""
 
     start: dt.datetime
     end: dt.datetime
     busy: float
     errors: int
     outside: bool
+    no_data: bool = False
+
+
+def _overlap(pieces: Sequence[Segment], lo: dt.datetime, hi: dt.datetime) -> float:
+    return sum(max(0.0, (min(p.end, hi) - max(p.start, lo)).total_seconds()) for p in pieces)
 
 
 def cells(gate: Gate, window: Window) -> list[list[Cell]]:
     """View C's rows, one per local day of the window, each 24 hours (fewer or more on a day the
-    clock moves); an hour's busy share is of its part inside the window"""
-    pieces = [p for p in segments(marks(gate, window), window) if p.state in BUSY]
+    clock moves); an hour's busy share is of its part inside the window that a journal covers,
+    and an hour no journal covers reads no data (S-115-12, S-115-13)"""
+    every = segments(marks(gate, window), window, None, missing(gate, window))
+    pieces = [p for p in every if p.state in BUSY]
+    absent = [p for p in every if p.state is Uncovered.NO_DATA]
     rows = []
     for day in _days(window):
         row = []
@@ -535,9 +640,12 @@ def cells(gate: Gate, window: Window) -> list[list[Cell]]:
             if lo >= hi:
                 row.append(Cell(start, end, 0.0, 0, True))
             else:
-                busy = sum(max(0.0, (min(p.end, hi) - max(p.start, lo)).total_seconds()) for p in pieces)
+                covered = (hi - lo).total_seconds() - _overlap(absent, lo, hi)
                 errors = sum(1 for t in gate.ticks if t.action in ERRORS and lo <= t.at < hi)
-                row.append(Cell(start, end, busy / (hi - lo).total_seconds(), errors, False))
+                if covered <= 0:
+                    row.append(Cell(start, end, 0.0, errors, False, True))
+                else:
+                    row.append(Cell(start, end, _overlap(pieces, lo, hi) / covered, errors, False))
             start = end
         rows.append(row)
     return rows
@@ -559,6 +667,10 @@ def _view_c(gates: Sequence[Gate], window: Window, top: float) -> tuple[list[str
                 x = window.left + i * CELL
                 if cell.outside:
                     out.append(_rect(x + 1, y + 1, CELL - 2, CELL - 2, "outside"))
+                    continue
+                if cell.no_data:
+                    tip = f"{window.range(cell.start, cell.end)} no data"
+                    out.append(_rect(x + 1, y + 1, CELL - 2, CELL - 2, NO_DATA, tip))
                     continue
                 errs = f", {cell.errors} error tick{'' if cell.errors == 1 else 's'}" if cell.errors else ""
                 tip = f"{window.range(cell.start, cell.end)} busy {round(cell.busy * 100)}%{errs}"
