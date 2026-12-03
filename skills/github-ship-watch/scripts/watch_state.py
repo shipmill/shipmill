@@ -3775,8 +3775,9 @@ def land_rows(queue: Queue, numbers: Sequence[int], repo: str) -> list[Row]:
     """S-056-9, S-056-10: the queued pull requests, oldest first by when queued_label was last
     added; while the window is open and next_merge is now or earlier, the oldest is LAND_DUE (an
     action, the landing session's), and each other one LAND_QUEUED, report only, with why it waits.
-    next_merge is judged on the watch's clock: `shipmill window` runs after it took now and, past
-    the spacing, prints its own later now (#2089)"""
+    Whether next_merge has come is judged by Window.due on the watch's clock, never by next_merge
+    itself: `shipmill window` runs after the watch took now and, past the spacing, prints its own
+    later now as next_merge, which stays for the spacing reason only (#2089)"""
     entries = sorted((queue.entries[n] for n in numbers), key=lambda e: (e.since, e.number))
     window = queue.window
     due = window.due(queue.now)
