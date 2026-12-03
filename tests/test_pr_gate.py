@@ -3496,6 +3496,32 @@ def test_s055_14_a_record_covers_no_head_whose_own_change_differs_after_main_cha
     assert proc.stdout.splitlines()[-1] == NO_RECORD.replace(HEAD_SHA[:7], head[:7])
 
 
+def test_s055_14_a_record_covers_no_head_whose_own_line_moved_to_a_place_that_looks_the_same(tmp_path: Path) -> None:
+    """the pull request's line sat in job one, and the judged head has it in job two, between the
+    same neighbouring lines, on a main that changed the file since: its lines removed and added
+    are the same and the lines around them too, and only where they fall tells, which git's own
+    merge of the reviewed head shows"""
+    jobs = "one:\n  steps:\n    - run: a\n    - run: b\ntwo:\n  steps:\n    - run: a\n    - run: b\nend: 1\n"
+    work = checkout(tmp_path, {"docs/product.md": DIRECTION, "REVIEW.md": REVIEW, "src/jobs.yml": jobs})
+    own = jobs.replace("    - run: a\n", "    - run: a\n    - run: own\n", 1)
+    mains = jobs.replace("end: 1\n", "end: 2\n")
+    reviewed = branched(tmp_path, work, {"src/jobs.yml": own}, {"src/jobs.yml": mains})
+    two = mains.index("two:")
+    moved = mains[:two] + mains[two:].replace("    - run: a\n", "    - run: a\n    - run: own\n")
+    head = again(work, {"src/jobs.yml": moved})
+    data = headed(head, ((head, at(13)),), files=("src/jobs.yml",))
+    proc = run_gate(tmp_path, work, {7: data}, "--bot-login", BOT, reviews={7: [recorded("merge", reviewed)]})
+    assert proc.returncode == 9, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[-1] == NO_RECORD.replace(HEAD_SHA[:7], head[:7])
+    # git's own rebase of the reviewed head, the line still in job one, is covered
+    git(work, "switch", "-q", "feat")
+    git(work, "rebase", "-q", "origin/main")
+    rebased = git(work, "rev-parse", "HEAD").strip()
+    data = headed(rebased, ((rebased, at(13)),), files=("src/jobs.yml",))
+    proc = run_gate(tmp_path, work, {7: data}, "--bot-login", BOT, reviews={7: [recorded("merge", reviewed)]})
+    assert (proc.returncode, proc.stdout) == (0, ready_line(rebased)), proc.stdout + proc.stderr
+
+
 @pytest.mark.parametrize(
     "files",
     [
