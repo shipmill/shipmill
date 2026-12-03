@@ -2057,7 +2057,9 @@ def fixed_rows(ws: ModuleType, home: Path) -> dict[str, list[Any]]:
         ws.pypi_wait_row("0.66.0", "the release plan"),
         ws.deployments_forbidden_row(REPO, ["staging", "production"]),  # #973
         # spec 056: the land window's queue head, its title MARKER's
-        *ws.land_rows(ws.Queue(ws.Window("UTC", True, None, NOW), NOW, {3: ws.Queued(3, TITLE, NOW)}), [3], REPO),
+        *ws.land_rows(
+            ws.Queue(ws.Window("UTC", True, None, NOW, None, 0), NOW, {3: ws.Queued(3, TITLE, NOW)}), [3], REPO
+        ),
         *ws.direction_rows(REPO, "main", False, list, lambda: [], list, lambda n: [], None, lambda n: None).rows,
         # spec 070: an opportunity labelled both classes, one due today with work open, one in no milestone
         *ws.class_rows(

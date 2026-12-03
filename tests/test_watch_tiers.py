@@ -604,6 +604,8 @@ OPENED = {
     "timezone": "Asia/Nicosia",
     "open": True,
     "opens": None,
+    "spacing_minutes": 0,
+    "last_held_merge": None,
     "next_merge": "2026-10-27T14:00:00+02:00",
 }
 
@@ -619,7 +621,7 @@ def rows_of(found: list[Any]) -> list[tuple[str, str, str]]:
 
 
 def test_s056_9_the_oldest_queued_pull_request_is_land_due_and_the_rest_wait_behind_it(ws: ModuleType) -> None:
-    window = ws.Window("Asia/Nicosia", True, None, NOW)  # open, next_merge now
+    window = ws.Window("Asia/Nicosia", True, None, NOW, None, 0)  # open, next_merge now
     due = queue(ws, window, (7, "Seven", 30), (5, "Five", 90), (6, "Six", 60))
     prs = [pr(3), pr(5, QUEUED_LABEL), pr(6, QUEUED_LABEL), pr(7, QUEUED_LABEL)]
     found = ws.intake("o/r", 0, "", prs, lambda n: [], queue=due)
@@ -632,7 +634,7 @@ def test_s056_9_the_oldest_queued_pull_request_is_land_due_and_the_rest_wait_beh
     assert found[0].fix == "/shipmill:github-pr-triage o/r" and found[1].fix is None
     # LAND_DUE is an action, so the watch exits 1 on it; the walk hands it as a land-stage item
     assert "LAND_DUE" in ws.ACTION - ws.AGENT and "LAND_QUEUED" not in ws.ACTION | ws.AGENT | ws.FIXED
-    earlier = queue(ws, ws.Window("UTC", True, None, NOW - dt.timedelta(hours=1)), (5, "Five", 90))
+    earlier = queue(ws, ws.Window("UTC", True, None, NOW - dt.timedelta(hours=1), None, 0), (5, "Five", 90))
     assert rows_of(ws.intake("o/r", 0, "", [pr(5, QUEUED_LABEL)], lambda n: [], queue=earlier))[0][0] == "LAND_DUE"
 
 
@@ -668,7 +670,12 @@ def test_s056_9_tier_3_reads_land_due_from_the_window_and_the_label_events(tmp_p
         ),
         ({**OPENED, "open": False, "opens": None}, "the land window is closed and doesn't open within a week"),
         (
-            {**OPENED, "next_merge": "2026-10-27T14:30:00+02:00"},
+            {
+                **OPENED,
+                "spacing_minutes": 30,
+                "last_held_merge": "2026-10-27T14:00:00+02:00",
+                "next_merge": "2026-10-27T14:30:00+02:00",
+            },
             "spacing: the next held merge after 14:30 Asia/Nicosia",
         ),
     ],
@@ -685,10 +692,72 @@ def test_s056_10_a_closed_window_or_its_spacing_queues_each_and_hands_none(
     ]
 
 
+LATE_NOW = NOW.replace(microsecond=250000)  # the watch's clock, taken before `shipmill window` runs
+LATE_STAMP = "2026-10-27T14:00:01+02:00"  # that run's own now, a second later, to whole seconds
+
+
+@pytest.mark.parametrize(
+    ("spacing", "last"),
+    [
+        (30, "2026-10-27T09:00:00+02:00"),  # the spacing passed long ago
+        (30, "2026-10-27T13:30:00+02:00"),  # it passes exactly at the watch's now
+        (30, None),  # no held merge
+        (0, "2026-10-27T13:59:00+02:00"),  # no spacing
+    ],
+)
+def test_s056_9_the_head_is_land_due_on_the_watchs_clock_not_the_windows(
+    ws: ModuleType, spacing: int, last: str | None
+) -> None:
+    """#2089: once the spacing passed, `shipmill window` prints its own now as next_merge, taken
+    after the watch's and so a second later; the head is still LAND_DUE"""
+    late = {**OPENED, "spacing_minutes": spacing, "last_held_merge": last, "next_merge": LATE_STAMP}
+    entries = {5: ws.Queued(5, "Five", NOW - dt.timedelta(minutes=90))}
+    found = ws.land_rows(ws.Queue(ws.parse_window(json.dumps(late)), LATE_NOW, entries), [5], "o/r")
+    assert rows_of(found) == [("LAND_DUE", "#5", "Five: the land window is open; queued since 2026-10-27 10:30 UTC")]
+
+
+def test_s056_10_a_spacing_still_running_on_the_watchs_clock_queues_the_head(ws: ModuleType) -> None:
+    running = {
+        **OPENED,
+        "spacing_minutes": 30,
+        "last_held_merge": "2026-10-27T13:30:01+02:00",  # passes a second after the watch's now
+        "next_merge": "2026-10-27T14:00:01+02:00",
+    }
+    entries = {5: ws.Queued(5, "Five", NOW - dt.timedelta(minutes=90))}
+    found = ws.land_rows(ws.Queue(ws.parse_window(json.dumps(running)), NOW, entries), [5], "o/r")
+    why = "spacing: the next held merge after 14:00 Asia/Nicosia"
+    assert rows_of(found) == [("LAND_QUEUED", "#5", f"Five: {why}; queued since 2026-10-27 10:30 UTC")]
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"spacing_minutes": None}, "spacing_minutes None, not a whole number of minutes"),
+        ({"spacing_minutes": -1}, "spacing_minutes -1, not a whole number of minutes"),
+        ({"spacing_minutes": True}, "spacing_minutes True, not a whole number of minutes"),
+        ({"spacing_minutes": "30"}, "spacing_minutes '30', not a whole number of minutes"),
+        ({"last_held_merge": "soon"}, "last_held_merge 'soon', not a time with a zone"),
+        ({"last_held_merge": "2026-10-27T09:00:00"}, "last_held_merge '2026-10-27T09:00:00', not a time with a zone"),
+    ],
+)
+def test_s056_9_a_window_with_a_malformed_spacing_stops_the_watch(
+    ws: ModuleType, change: dict[str, object], message: str
+) -> None:
+    with pytest.raises(ws.Refused, match=re.escape(f"shipmill window --json printed {message}")):
+        ws.parse_window(json.dumps({**OPENED, **change}))
+
+
+@pytest.mark.parametrize("key", ["spacing_minutes", "last_held_merge"])
+def test_s056_9_a_window_without_its_spacing_stops_the_watch(ws: ModuleType, key: str) -> None:
+    shown = {k: v for k, v in OPENED.items() if k != key}
+    with pytest.raises(ws.Refused, match=f"shipmill window --json printed no {key}"):
+        ws.parse_window(json.dumps(shown))
+
+
 def test_s056_10_a_queued_pull_request_another_row_holds_stays_there(ws: ModuleType) -> None:
     """the queue takes only what PRS_OPEN would list: a fork's with --trusted-only, a person's
     assigned one, and a draft keep their rows"""
-    held = queue(ws, ws.Window("UTC", True, None, NOW), (5, "Five", 90), (6, "Six", 60), (7, "Seven", 30))
+    held = queue(ws, ws.Window("UTC", True, None, NOW, None, 0), (5, "Five", 90), (6, "Six", 60), (7, "Seven", 30))
     prs = [
         pr(5, QUEUED_LABEL, fork=True),
         pr(6, QUEUED_LABEL, "human", assignees=("amy",)),
