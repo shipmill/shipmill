@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.219.4] - 2026-12-03
+
+### Fixed
+
+- Goal plans: `shipmill link` (`chains.py link`) on a goal plan, labelled `goal-plan` or opening with the plan marker, writes the relation alone and keeps its accepted body, a refused relation exiting 2; triage reads no `HOLD_UNLINKED` on a plan; a plan edited after its accept counts its answer date from that edit, so it no longer reads overdue at once and stops the product's project starts; and `shipmill status --item` on a plan names `edited after accept` and its answer date beside triage's conditions (#2100)
+- `shipmill status --item` names who holds three items it read wrong: an active project with no part filed and no pull request linked (its check issue noted `no part filed, 0 PR merged`) reads `nothing is being built yet` and names triage's next step, not `its parts are being built`; a plan the watch's PLANS row lists under PLAN_ANSWERED (a decline or an unclear accept, a relayed answer among them) waits on product intake to take up the answer, an agent, with the time of the gate's next PLANS hand when a GATE_RETRY row gives it, not on the maintainer; and a request grouped into an opportunity reads that opportunity's own state (accepted, by the spec gate, its goal, or its project; declined; or still unanswered), still counted once through it; for it the watch's `--item` read keeps the SPEC_DUE row and OPPORTUNITY_STATE parts of the opportunities the request is grouped into, reading the plans when it read the project heads alone, and every `--item` read keeps the gate's PLANS hand in backoff (#2101)
+
 ## [0.219.3] - 2026-12-03
 
 ### Fixed
@@ -3725,7 +3732,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.219.3...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.219.4...HEAD
+[0.219.4]: https://github.com/shipmill/shipmill/compare/v0.219.3...v0.219.4
 [0.219.3]: https://github.com/shipmill/shipmill/compare/v0.219.2...v0.219.3
 [0.219.2]: https://github.com/shipmill/shipmill/compare/v0.219.1...v0.219.2
 [0.219.1]: https://github.com/shipmill/shipmill/compare/v0.219.0...v0.219.1
