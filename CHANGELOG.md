@@ -7,6 +7,23 @@ bot.
 
 ## [Unreleased]
 
+## [0.220.0] - 2026-12-03
+
+### Changed
+
+- Spec 100 (a gate's headless sessions billed to a Console API key) records its build issues #2104 to #2108 (#1478)
+
+### Added
+
+- The spec gate reads a spec for contradictions before its spec PR opens: `specs.py contradictions` and a fresh reader on the new spec reader brief, which reports each criterion that disagrees with another criterion, a `D-n`, another spec, or the code as `C-n` with both lines quoted; each finding is fixed in the spec, and one only the maintainer can settle goes under the spec PR's "Decisions for you". Spec 099 is built (#1700)
+- The host journals each pause, a GitHub limit of a bucket or a full disk, to an append-only `$XDG_STATE_HOME/shipmill/host/pauses.jsonl`, a `start` line when it is written and a `lift` line when it lifts, each with its time, cause, bucket, and reason, kept 30 days; `shipmill history` reads it beside the gate's ticks, the pauses that hold that gate (every disk pause, and a GitHub limit of the `host` bucket or of an App bucket on the gate repo's owner): `--chart` draws them on the pause lane and counts them in the `paused` share, so a pause that starts and lifts between ticks shows, the text view prints each start and lift as a line of its own in time order, and `--json` carries them under `pauses` (#2050)
+- `shipmill gate --anthropic-api-key <path>` bills a gate's headless sessions to a Console API key read from a file of mode `600` or `400` (no default path; with it the token file and the login are never used, and a refused key never falls back to them): the key goes into the `claude -p` process's environment alone as `ANTHROPIC_API_KEY`, with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` and without `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_AUTH_TOKEN`, or the Bedrock, Vertex, and Foundry switches, and the preflight and the usage probe run in that environment; a file that is missing, a folder, another user's, readable by group or others, malformed, or holding a subscription token is refused as `CLAUDE_AUTH`, exit 2, naming the path and never the key; an interactive gate with the flag is refused the same, and `--anthropic-api-key` with `--claude-token` is a usage error for `shipmill gate` and `shipmill launchd` alike; the tick's `--json` names the credential `"auth": "api-key"` (#2104)
+
+### Fixed
+
+- Gate: a launched session's prompt names `watch_state.py --snapshot <path>` followed by the flags the gate's snapshot was read with (the role flags, `--trusted-only`, `--bot-login`), each shell-quoted, so a headless session's first read uses the snapshot instead of falling back with `snapshot not used: it was read with other flags` (#1994)
+- `shipmill history --chart` no longer counts hours with no journal as idle: a span before the gate's first tick, or a gap over 1 hour between one tick's end and the next one's start, is drawn as no data (a dashed outline whose tooltip says `no data`) in the lanes, the fleet rows, and the heatmap, named in the legend, and left out of every share, so the shares sum to 100% over the journalled span; the totals line ends `; shares over <start> to <end>` when that span is shorter than `--since`, and reads `<gate>: no journal in this window` when there is none. In the fleet rows a tick under 60 seconds that launched nothing and read no error is drawn at a third of the opacity (it still counts as reading), the row-end shares are named in words, and a mark that starts and ends in the same minute names one time in its tooltip (#2049)
+
 ## [0.219.4] - 2026-12-03
 
 ### Fixed
@@ -3732,7 +3749,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.219.4...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.220.0...HEAD
+[0.220.0]: https://github.com/shipmill/shipmill/compare/v0.219.4...v0.220.0
 [0.219.4]: https://github.com/shipmill/shipmill/compare/v0.219.3...v0.219.4
 [0.219.3]: https://github.com/shipmill/shipmill/compare/v0.219.2...v0.219.3
 [0.219.2]: https://github.com/shipmill/shipmill/compare/v0.219.1...v0.219.2

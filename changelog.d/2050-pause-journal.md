@@ -1,3 +1,0 @@
-### Added
-
-- The host journals each pause, a GitHub limit of a bucket or a full disk, to an append-only `$XDG_STATE_HOME/shipmill/host/pauses.jsonl`, a `start` line when it is written and a `lift` line when it lifts, each with its time, cause, bucket, and reason, kept 30 days; `shipmill history` reads it beside the gate's ticks, the pauses that hold that gate (every disk pause, and a GitHub limit of the `host` bucket or of an App bucket on the gate repo's owner): `--chart` draws them on the pause lane and counts them in the `paused` share, so a pause that starts and lifts between ticks shows, the text view prints each start and lift as a line of its own in time order, and `--json` carries them under `pauses` (#2050)
