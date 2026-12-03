@@ -2004,7 +2004,7 @@ def retro_module() -> ModuleType:
 
 
 # github-ship-watch's gh_call.py: the one way shipmill's scripts run gh, a read that failed on
-# a transient error run once more (S-011-11, S-011-21, #2117)
+# a transient error run once more (S-011-11, #2117)
 GH_CALL = Path(__file__).resolve().parents[2] / "github-ship-watch" / "scripts" / "gh_call.py"
 
 

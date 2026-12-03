@@ -1,5 +1,5 @@
-"""Spec 011, S-011-11, S-011-21 and S-011-22 (#2117): every shipmill script runs gh through one
-module, gh_call.py, which runs a read that failed on a transient error once more"""
+"""#2117: every shipmill script runs gh through one module, gh_call.py, which runs a read that
+failed on a transient error once more (spec 011, S-011-11)"""
 
 import importlib.util
 import json
@@ -164,7 +164,7 @@ def logged(log: Path) -> list[list[str]]:
     return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
 
 
-# S-011-22: every script family, through the shared module
+# every script family, through the shared module (#2117)
 
 
 def origin_repo(folder: Path) -> Path:
@@ -185,7 +185,7 @@ FAMILIES = {
 
 
 @pytest.mark.parametrize("family", sorted(FAMILIES))
-def test_s011_22_each_script_family_runs_a_502_read_once_more(tmp_path: Path, family: str) -> None:
+def test_2117_each_script_family_runs_a_502_read_once_more(tmp_path: Path, family: str) -> None:
     gh = fake_gh(tmp_path / "bin")
     log = tmp_path / "log"
     checkout = origin_repo(tmp_path / "checkout")
@@ -200,7 +200,7 @@ def test_s011_22_each_script_family_runs_a_502_read_once_more(tmp_path: Path, fa
     assert "gh: Not Found (HTTP 404)" in proc.stderr
 
 
-def test_s011_22_the_package_runs_a_502_read_once_more(tmp_path: Path) -> None:
+def test_2117_the_package_runs_a_502_read_once_more(tmp_path: Path) -> None:
     gh = fake_gh(tmp_path / "bin")
     log = tmp_path / "log"
     cli = GhCli(tmp_path, gh=str(gh), env={**os.environ, "FAKE_GH_LOG": str(log)})
@@ -214,7 +214,7 @@ SHARED = re.compile(r"\bgh_call\.run\(")
 OWN_GH = re.compile(r'subprocess\.(?:run|Popen|check_output)\(\s*\[\s*"gh"')
 
 
-def test_s011_21_no_skill_script_runs_gh_but_through_gh_call() -> None:
+def test_2117_no_skill_script_runs_gh_but_through_gh_call() -> None:
     """precheck.py's change check reads with its own -i and counts a failed read as a change"""
     scripts = sorted(p for p in SKILLS.glob("*/scripts/*.py") if p.name not in ("gh_call.py", "precheck.py"))
     for script in scripts:
@@ -224,8 +224,8 @@ def test_s011_21_no_skill_script_runs_gh_but_through_gh_call() -> None:
             assert SHARED.search(text), f"{script} runs gh without gh_call"
 
 
-def test_s011_21_watch_status_and_every_script_share_one_module(gc: ModuleType) -> None:
-    spec = importlib.util.spec_from_file_location("s011_21_watch", SKILLS / "github-ship-watch/scripts/watch_state.py")
+def test_2117_watch_status_and_every_script_share_one_module(gc: ModuleType) -> None:
+    spec = importlib.util.spec_from_file_location("gh_call_watch", SKILLS / "github-ship-watch/scripts/watch_state.py")
     assert spec is not None and spec.loader is not None
     watch = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = watch

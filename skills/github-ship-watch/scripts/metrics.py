@@ -436,7 +436,7 @@ def patient(
 
 
 # github-ship-watch's gh_call.py: the one way shipmill's scripts run gh, a read that failed on
-# a transient error run once more (S-011-11, S-011-21, #2117)
+# a transient error run once more (S-011-11, #2117)
 # os.path: metrics reads no file of its own, only GitHub through gh (S-066-6)
 GH_CALL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gh_call.py")
 

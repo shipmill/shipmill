@@ -1,4 +1,4 @@
-"""One way every shipmill script runs gh (S-011-11, S-011-21, #2117).
+"""One way every shipmill script runs gh (S-011-11, #2117).
 
 A gh read that fails on a transient GitHub error (a 5xx, a timeout, a cut connection) is run
 once more after GH_PAUSE seconds, and a second failure ends its stderr with GH_RERUN; an

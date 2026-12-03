@@ -1,4 +1,4 @@
-"""The package's way to run gh: the skills' gh_call.py (S-011-11, S-011-21, #2117), loaded
+"""The package's way to run gh: the skills' gh_call.py (S-011-11, #2117), loaded
 from the bundled skills so the package and every skill script share one rule for a transient
 error. This module only types it"""
 
