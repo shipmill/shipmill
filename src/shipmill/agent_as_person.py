@@ -32,7 +32,7 @@ COMMENTS = 100  # the newest comments on each
 GENERATED = "Generated with [Claude Code]"  # anywhere in the body
 FIRST_LINES = ("Triage:", "<!-- shipmill:needs-decision -->")  # the body's first line starts with one
 USER = ["gh", "api", "user", "--jq", ".login"]  # the host's own login, as the host's token reads it
-LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
+LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}")  # `_` for an Enterprise Managed User's login
 
 _FIELDS = "url createdAt body author { __typename login }"
 QUERY = f"""query($q: String!) {{

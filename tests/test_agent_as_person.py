@@ -310,6 +310,21 @@ def test_s012_7_a_user_author_without_a_login_fails_rather_than_counting_none(au
         read("acme/web", Gh({"data": {"search": {"nodes": [bad]}}}), NOW, APP_ID)
 
 
+def test_s012_7_an_enterprise_managed_users_underscore_login_is_read_and_compared() -> None:
+    # an Enterprise Managed User's login is `<handle>_<shortcode>`: theirs isn't flagged, the host's is
+    emu = {
+        "data": {
+            "search": {
+                "nodes": [
+                    node(f"{URL}/pull/54", 1, "User", CLAUDE, login="yossef_acme"),
+                    node(f"{URL}/pull/55", 2, "User", CLAUDE, login="octo_acme"),
+                ]
+            }
+        }
+    }
+    assert read("acme/web", Gh(emu, login="octo_acme"), NOW, APP_ID).records == (Record(f"{URL}/pull/55", "octo_acme"),)
+
+
 def test_s012_7_the_summary_names_each_shown_records_author() -> None:
     found = Flagged((Record(f"{URL}/pull/1", "yossef"), Record(f"{URL}/pull/2", HOST)))
     assert found.summary() == (
