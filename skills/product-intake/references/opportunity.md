@@ -94,6 +94,7 @@ The direction no longer lists an id an opportunity was accepted or declined on (
 
 ```markdown
 <!-- shipmill:needs-decision -->
+<!-- shipmill:zone scope -->
 <!-- shipmill:direction-recheck {G-n} -->
 @{login} Decision needed: you accepted this opportunity for {G-n}, which the direction {no longer lists | records as dropped} since {sha7}; does it stay, under a goal the direction lists?
 
@@ -107,6 +108,7 @@ When no listed goal fits, the option to decline it comes first with the `(recomm
 
 ```markdown
 <!-- shipmill:needs-decision -->
+<!-- shipmill:zone scope -->
 <!-- shipmill:direction-recheck {N-n} -->
 @{login} Decision needed: this opportunity was declined on {N-n}, "{the non-goal's words}", which the direction no longer lists since {sha7}; should it be proposed again?
 

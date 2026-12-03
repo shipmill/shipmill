@@ -61,6 +61,8 @@ A needs-decision question carries its zone on its second line; the first line st
 
 The session that takes up the answer edits that line of the question to `<!-- shipmill:zone contract-change answer=recommended -->`, or `answer=other` when the reply picked another option or its own words.
 
+`shipmill gh` holds the rule (#1922, D-130): in a repo whose config has `[agents]`, a comment, issue, pull request, or review body whose first line is the marker is refused with exit 2, before gh runs, when none of the marker lines at the top (the `<!-- shipmill... -->` lines right under the marker) is a zone line naming a known zone id, one of the table's or the release side's. `zone unknown` is a zone and passes. Another marker, such as a `direction-recheck` line, may sit among them, under the zone line so the retro still reads the zone from the second line; an edit of a posted question, such as its `answer=` edit, reads nothing.
+
 ### A decided comment
 
 A `notify` decision is one comment on the item it belongs to, posted through `--body-file`, and the `decided` label on the item (create the label with `shipmill gh label create decided` when the repo lacks it):
@@ -118,6 +120,7 @@ Every place github-issue-triage, github-issue-resolve, and github-pr-triage woul
 
    ```markdown
    <!-- shipmill:needs-decision -->
+   <!-- shipmill:zone <id> -->
    @<login> Decision needed: <the question, one sentence>
    CI on <sha7>: <N checks green>
    <!-- shipmill:head <sha> -->
@@ -128,7 +131,7 @@ Every place github-issue-triage, github-issue-resolve, and github-pr-triage woul
    Reply here with a number or your own answer; shipmill takes this up on the tick after your reply.
    ```
 
-   The `CI on` and `shipmill:head` lines are a pull request's only; a question on an issue leaves both out. This mention stays bare: the question waits on that person, so GitHub's notification is how they hear of it. The marker is the comment's first line, with or without an App: it is how `triage_state.py` and `watch_state.py` tell the question from the reply when the session posts as the maintainer. `<login>` is the person the gate's prompt names (the host's `gh` login). Put the recommendation first, and say in each option what it means for users and what it costs, in words a user of the tool knows. Name `D-n` entries and `S-NNN-k` criteria when the question is a departure from one. With `[agents]` in the config, the question's zone goes on the second line, right under the marker ([The zone line](#the-zone-line))
+   The `CI on` and `shipmill:head` lines are a pull request's only; a question on an issue leaves both out. This mention stays bare: the question waits on that person, so GitHub's notification is how they hear of it. The marker is the comment's first line, with or without an App: it is how `triage_state.py` and `watch_state.py` tell the question from the reply when the session posts as the maintainer. `<login>` is the person the gate's prompt names (the host's `gh` login). Put the recommendation first, and say in each option what it means for users and what it costs, in words a user of the tool knows. Name `D-n` entries and `S-NNN-k` criteria when the question is a departure from one. With `[agents]` in the config, the question's zone goes on the second line, right under the marker ([The zone line](#the-zone-line)); without `[agents]` there are no zones, and the zone line is left out
 2. Add the `needs-decision` label to the item: `gh issue edit <n> --add-label needs-decision` (or `gh pr edit`). From now on the scripts read the item as waiting, not as work, so the gate doesn't start a session for it again
 3. **Interactive (`Gate session:`) only:** ask the same question, with the same options in the same order, with AskUserQuestion. An answer in the session: follow [Answered in the session](#answered-in-the-session). No answer: the item already waits on GitHub, and the gate's `max_wait_minutes` stops the waiting session (D-15); whoever answers on GitHub later is read as below
 4. **Headless:** Leave the item: don't build, push, merge, or comment on it further in this session. Go on with the other items, and report this one under the decisions you left
