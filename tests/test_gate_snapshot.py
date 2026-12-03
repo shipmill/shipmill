@@ -1,25 +1,32 @@
 """Spec 103, Part 2, the gate's side: a walk that launches a session writes snapshot.json, what
 it read, before the session starts, and the session's prompt names it for its first read"""
 
+import datetime as dt
 import json
+import shlex
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from shipmill.agents import Mode
+from shipmill.agents import Mode, RolesConfig
 from shipmill.autonomy import Autonomy
 from shipmill.claude_token import Token
 from shipmill.findings import Finding
 from shipmill.gate import Action, details_line, state_dir
 from shipmill.gitrepo import Git
+from shipmill.roles import resolve
 from shipmill.sandbox import Sandbox
 from shipmill.snapshot import SNAPSHOT, printed, snapshot_rows
 
-from .test_gate import FakeClaude, checkout
+from .test_app import APP_ID, BOT
+from .test_gate import HOST, FakeClaude, checkout
+from .test_gate_app import Prepared, gh_path
+from .test_gate_headless import app_check_for
 from .test_gate_precheck import Forge, at, kept, tick
 from .test_gate_walk import NOW, PRS, REPO, Source, cfg
+from .test_watch_snapshot import session
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -165,3 +172,59 @@ def test_s103_13_a_path_a_shell_would_split_is_quoted() -> None:
     line = details_line(Path("/Users/a b/demo/.git/shipmill/snapshot.json"))
     assert line.startswith("Run watch_state.py --snapshot '/Users/a b/demo/.git/shipmill/snapshot.json' for the")
     assert OLD_HEADER not in details_line(None)
+
+
+def command(text: str) -> str:
+    """The prompt's --snapshot command, from watch_state.py to the last argument before "for the details" """
+    (line,) = [line for line in text.splitlines() if line.startswith("Run watch_state.py --snapshot ")]
+    found, sep, _ = line.removeprefix("Run ").partition(" for the details")
+    assert sep, line
+    return found
+
+
+def test_s103_13_the_line_names_the_snapshots_flags_each_quoted() -> None:
+    flags = ["--role", "maintainer=amy", "--trusted-only", "--bot-login", "shipmill-romamo[bot]"]
+    line = details_line(Path("/w/demo/.git/shipmill/snapshot.json"), flags)
+    assert line.startswith(
+        "Run watch_state.py --snapshot /w/demo/.git/shipmill/snapshot.json --role maintainer=amy --trusted-only"
+        " --bot-login 'shipmill-romamo[bot]' for the details: "
+    )
+    argv = shlex.split(command(line))
+    assert argv == ["watch_state.py", "--snapshot", "/w/demo/.git/shipmill/snapshot.json", *flags]
+    # none when the read carries none
+    assert command(details_line(Path("/w/snapshot.json"), [])) == "watch_state.py --snapshot /w/snapshot.json"
+
+
+def answers(forge: Forge, reads: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The fake gh's answers (test_watch_snapshot's FAKE_FORGE) for the reads the gate kept, from
+    the same forge the gate's pre-check read: each path's ETag and body"""
+    found: dict[str, dict[str, Any]] = {}
+    for read in reads:
+        status, etag, text = forge(read["path"], None)
+        assert status == 200
+        found[read["path"]] = {"etag": etag, "body": json.loads(text)}
+    return found
+
+
+def test_s103_23_a_headless_app_gates_prompt_line_reads_its_snapshot(checkout: Git, tmp_path: Path) -> None:
+    claude = Watching(state=state_dir(checkout))
+    forge = Forge()
+    taken = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=1)
+    roles = RolesConfig.parse({"infra": ["ann", "bo"], "legal": ["@acme/legal"]})
+    agents = cfg(Mode.HEADLESS, Autonomy.OBSERVE, app_id=APP_ID, roles=roles)
+    app, app_env = app_check_for(tmp_path), Prepared(checkout, gh_path(tmp_path))
+    decision = tick(
+        checkout, source(), forge, taken, agents=agents, claude=claude, app=app, app_env=app_env, roles=resolve
+    )
+    assert decision.action is Action.LAUNCH
+    ((_, text, _, _),) = claude.started
+    (seen,) = claude.seen
+    assert seen is not None
+    read = ["--role", f"maintainer={HOST}", "--role", "infra=ann,bo", "--role", "legal=@acme/legal"]
+    assert seen["flags"] == [*read, "--trusted-only", "--bot-login", BOT]
+    argv = shlex.split(command(text))
+    assert argv[:3] == ["watch_state.py", "--snapshot", str(state_dir(checkout).absolute() / SNAPSHOT)]
+    proc, _ = session(tmp_path / "session", answers(forge, seen["precheck"]), *argv[1:], repo=REPO)
+    assert "snapshot not used: " not in proc.stderr
+    assert proc.stderr.startswith(f"read from the gate's snapshot of {taken.isoformat()} (tiers 1-6)\n")
+    assert argv[3:] == seen["flags"]
