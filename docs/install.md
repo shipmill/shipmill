@@ -390,6 +390,12 @@ modes](design/agent-modes.md) has the details.
    there fails the load. A pull request that adds an entry under it asks the maintainer,
    whatever `[decisions] security` sets (D-110).
 
+   `--sandbox is experimental: a session under it can't reach GitHub yet (#2079, #2080)`:
+   `gh` is refused its login and `uvx shipmill gh` uv's tool dir, so a gate started with
+   `shipmill gate --sandbox` or `shipmill launchd --sandbox` runs sessions that write nothing.
+   Its help, a stderr line when the flag is passed, and doctor's `sandbox` row say so; these
+   words come off with the pull request that closes the last of the two.
+
    `shipmill roles` prints each role resolved (`--json`, or `--flags` for triage_state.py's
    `--role` arguments); a malformed `[agents.roles]` exits 2 from every command that reads
    the config, `doctor` included.

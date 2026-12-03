@@ -514,6 +514,7 @@ from shipmill.product_home import HomeReach, inherited
 from shipmill.propose import close_released, propose, run_url
 from shipmill.roles import LoginReader
 from shipmill.ruleset import ruleset as branch_ruleset
+from shipmill.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
 from shipmill.sandbox_grant import Deferred
 from shipmill.stamp import notes, sync
 from shipmill.tick_read import Reader as ReadIdentity
@@ -1018,7 +1019,7 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             '[agents] mode = "headless": run each session in Claude Code\'s sandbox, which keeps it from the'
-            " host's keys and from hosts [agents.sandbox] doesn't declare (spec 087)"
+            f" host's keys and from hosts [agents.sandbox] doesn't declare (spec 087); {SANDBOX_EXPERIMENTAL}"
         ),
     )
     p.add_argument(
@@ -1546,7 +1547,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--sandbox",
         action="store_true",
-        help="pass --sandbox to the job's gate: its headless sessions run in Claude Code's sandbox (spec 087)",
+        help=(
+            "pass --sandbox to the job's gate: its headless sessions run in Claude Code's sandbox (spec 087);"
+            f" {SANDBOX_EXPERIMENTAL}"
+        ),
     )
     p.add_argument(
         "--app-key",
@@ -2160,6 +2164,8 @@ def _gate_cli(root: Path, repo: str, home: Path) -> GateCli | None:
 
 
 def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessions) -> int:
+    if args.sandbox:  # #2082: once per invocation, which is one tick
+        print(SANDBOX_EXPERIMENTAL, file=sys.stderr)
     git = Git(root)
     path = os.environ.get("PATH", "")
 
@@ -6017,6 +6023,8 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         removed = remove(args.slug, home)
         print(f"removed {removed}" if removed else f"no launchd job for {args.slug}")
         return 0
+    if args.sandbox:  # #2082: stderr only, never written into the job or --print's plist
+        print(SANDBOX_EXPERIMENTAL, file=sys.stderr)
     git = Git(root)
     check_checkout(git, args.slug)
     key: Path | None = None if args.app_key is None else args.app_key.expanduser().resolve()

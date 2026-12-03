@@ -3,12 +3,13 @@ sandbox (S-087-13) or a Linux host that can't confine (S-087-17) fails the tick 
 session, and doctor's sandbox row says so, or what the sandbox opens (S-087-18)"""
 
 import json
+import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
-from shipmill.cli import _parser
+from shipmill.cli import _parser, main
 from shipmill.doctor import REFUSED, SANDBOX_OFF, SANDBOX_ROW, Check, doctor
 from shipmill.errors import ReleaseError
 from shipmill.gate import RECORD, TICK, sandbox_for, state_dir
@@ -27,13 +28,14 @@ from shipmill.sandbox import (
 
 from .conftest import POLICY, Repo
 from .test_app import REPO
-from .test_gate import FakeClaude, bg
+from .test_gate import FakeClaude, bg, write_config
 from .test_gate_headless import headless
 from .test_sandbox_launch import checkout, home, sandboxer, tick
 
 __all__ = ["checkout", "home"]  # the fixtures, shared with test_sandbox_launch
 
 WIDENS = "which would widen a headless session's sandbox"
+EXPERIMENTAL = "--sandbox is experimental: a session under it can't reach GitHub yet (#2079, #2080)"
 
 
 def settings(path: Path, value: object) -> Path:
@@ -332,14 +334,15 @@ def test_s087_18_on_passes_listing_what_it_opens_and_grants_none_without_the_tab
             "PASS",
             SANDBOX_ROW,
             "on: 7 default domains, registry.npmjs.org, *.example.com, 1 read and 2 write exceptions, 1 tunnels,"
-            " local ports on; grants: none",
+            f" local ports on; grants: none; {EXPERIMENTAL}",
         )
     ]
     assert row(repo, tmp_path, HEADLESS) == [
         Check(
             "PASS",
             SANDBOX_ROW,
-            "on: 7 default domains, 0 read and 0 write exceptions, 0 tunnels, local ports off; grants: none",
+            "on: 7 default domains, 0 read and 0 write exceptions, 0 tunnels, local ports off; grants: none;"
+            f" {EXPERIMENTAL}",
         )
     ]
 
@@ -349,10 +352,34 @@ def test_s087_18_grants_name_each_kind_the_table_declares_with_its_entries(repo:
     assert check.status == "PASS"
     assert check.detail.endswith(
         "; grants: domains (api.staging.example.com), write (~/data/fixtures), local-ports,"
-        " tunnels (db.example.com 15433:localhost:5432)"
+        f" tunnels (db.example.com 15433:localhost:5432); {EXPERIMENTAL}"
     )
     [empty] = row(repo, tmp_path, HEADLESS + "\n[agents.sandbox.grant]\n")
-    assert empty.detail.endswith("; grants: none")
+    assert empty.detail.endswith(f"; grants: none; {EXPERIMENTAL}")
+
+
+# #2082: until #2079 and #2080 close, every place that offers --sandbox says it is experimental
+
+
+@pytest.mark.parametrize("command", ["gate", "launchd"])
+def test_2082_the_sandbox_help_says_it_is_experimental(command: str, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        _parser().parse_args([command, "--help"])
+    assert EXPERIMENTAL in " ".join(capsys.readouterr().out.split())
+
+
+@pytest.mark.parametrize("command", ["gate", "launchd"])
+@pytest.mark.parametrize("sandbox", [True, False])
+def test_2082_the_sandbox_flag_says_it_is_experimental_once_on_stderr(
+    command: str, sandbox: bool, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A checkout of another repo: both commands stop at their own checks, after the line"""
+    write_config(tmp_path, '[agents]\nprompt = "/t"\n')
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/x/y.git"], check=True)
+    with pytest.raises(ReleaseError, match="x/y"):
+        main(["--repo", str(tmp_path), command, REPO, *(["--sandbox"] if sandbox else [])])
+    assert capsys.readouterr().err == (f"{EXPERIMENTAL}\n" if sandbox else "")
 
 
 def test_s087_18_a_linux_host_that_cant_confine_fails_with_the_ticks_text(repo: Repo, tmp_path: Path) -> None:

@@ -44,6 +44,10 @@ from shipmill.refused import Refusal
 TABLE = "[agents.sandbox]"
 GRANT_TABLE = "[agents.sandbox.grant]"
 SPEC = "087"
+# #2082: the help of gate's and launchd's --sandbox, their stderr line, and doctor's sandbox row say
+# this; it comes off with the pull request that closes the last of #2079 and #2080. It starts with
+# neither `shipmill: ` nor a decision word, so status never reads it as a job's last line
+EXPERIMENTAL = "--sandbox is experimental: a session under it can't reach GitHub yet (#2079, #2080)"
 DOMAINS = "domains"
 READ = "read"
 WRITE = "write"
