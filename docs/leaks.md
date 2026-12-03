@@ -83,7 +83,9 @@ can't switch the check off for itself.
 - **`secret-format`.** GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`,
   `github_pat_`), Anthropic keys (`sk-ant-`), AWS access key ids (`AKIA`, `ASIA`), Slack
   tokens (`xox?-`), a PEM private key block, and a URL with a literal password of at least 8
-  characters (`https://x-access-token:${TOKEN}@github.com` passes). With `gitleaks` 8.19 or
+  characters (`https://x-access-token:${TOKEN}@github.com` passes, and so does a password
+  that is, in any case, exactly `password`, `passwd`, `changeme`, `secret`, or `example`, or
+  only `x` characters, but not one that merely contains such a word). With `gitleaks` 8.19 or
   newer on your PATH, the text also goes through its default rules, and a `gitleaks:allow`
   comment or a repo's `.gitleaks.toml` lets nothing through
 - **`private-repo`.** Each `owner/name` reference in the text, a `github.com/<owner>/<name>`

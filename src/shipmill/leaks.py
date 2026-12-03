@@ -67,6 +67,9 @@ _SECRET_WORDS = (
 _DOTENV_LINE = re.compile(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)")
 _URL_PASSWORD = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]*:([^\s/@]+)@")
 _TEMPLATED = frozenset("${<*")  # a password holding one is a placeholder, such as ${TOKEN}
+# a password that is, ignoring case, exactly one of these, or only x characters, is a placeholder
+# too (D-128); one that only contains one, such as password1, is not
+_PLACEHOLDERS = frozenset({"password", "passwd", "changeme", "secret", "example"})
 _EDGE = r"[^\W_]"  # a letter or a digit, in any script
 # a TOML key's first part: basic-quoted, literal-quoted, or bare
 _KEY_PART = re.compile(r"""[ \t]*(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|[A-Za-z0-9_-]+)""")
@@ -397,6 +400,13 @@ def _line(text: str, at: int) -> int | None:
     return text.count("\n", 0, at) + 1 if "\n" in text.rstrip("\n") else None
 
 
+def _placeholder(password: str) -> bool:
+    """S-081-6: a URL password that stands for one: templated (`${TOKEN}`, `<password>`), or,
+    ignoring case, exactly a listed placeholder word or only x characters (D-128)"""
+    lowered = password.lower()
+    return bool(_TEMPLATED & set(password)) or lowered in _PLACEHOLDERS or set(lowered) == {"x"}
+
+
 def _formats(text: str) -> list[tuple[int, str]]:
     """The known formats in text: where each starts, and how a finding names it, with at most
     its first 4 characters"""
@@ -405,7 +415,7 @@ def _formats(text: str) -> list[tuple[int, str]]:
     ]
     for m in _URL_PASSWORD.finditer(text):
         password = m.group(1)
-        if len(password) >= SECRET_MIN and not _TEMPLATED & set(password):
+        if len(password) >= SECRET_MIN and not _placeholder(password):
             found.append((m.start(), f"{URL_PASSWORD} ({m.group(0)[:SHOWN_PREFIX]}…)"))
     return sorted(found)
 
