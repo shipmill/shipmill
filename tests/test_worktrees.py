@@ -1307,8 +1307,9 @@ def test_s002_11_prune_removes_nothing_when_claude_or_gh_fails(repo: Checkout, f
 WEEK = 7 * 24
 
 
-def test_s044_7_the_factory_lists_kept_shipmill_worktrees_over_seven_days(repo: Checkout) -> None:
-    """The worktrees check reads `shipmill worktrees`' judging of the checkout it runs in"""
+def test_s044_12_the_factory_counts_kept_shipmill_worktrees_over_seven_days(repo: Checkout) -> None:
+    """The worktrees check reads `shipmill worktrees`' judging of the checkout it runs in, and
+    counts what it keeps, with one fix pointing at it (#1674)"""
     current = repo.add(".claude/worktrees/me", "-b", "me", hours=WEEK + 30)
     repo.add("tmp/shipmill-gate", "--detach", hours=WEEK + 30)
     repo.add("tmp/wt-detached", "--detach", hours=WEEK + 30)
@@ -1317,10 +1318,9 @@ def test_s044_7_the_factory_lists_kept_shipmill_worktrees_over_seven_days(repo: 
     repo.add(".claude/worktrees/young", "--detach", hours=WEEK)
     repo.add(".claude/worktrees/done", "-b", "done", hours=WEEK + 30)
     judged = list(repo.judge(current).values())
-    found = worktrees_check(Worktrees(judged, repo.root.resolve(), "main"))
-    assert found.value == "1 removable, 6 kept"
+    found = worktrees_check(Worktrees(judged, repo.root.resolve(), "main"), "shipmill")
+    assert found.value == (
+        "1 removable, 6 kept; 3 kept shipmill: 0 with commits not landed, 1 with uncommitted changes, 2 over 7 days old"
+    )
     assert not found.ok
-    assert sorted(d.value for d in found.details) == [
-        ".claude/worktrees/dirty: uncommitted changes; created 7d ago",
-        "tmp/wt-detached: detached HEAD; created 8d ago",
-    ]
+    assert (found.fixes, found.details) == (("see each kept worktree and why it is kept: shipmill worktrees",), ())
