@@ -7,6 +7,22 @@ bot.
 
 ## [Unreleased]
 
+## [0.217.0] - 2026-12-03
+
+### Added
+
+- Spec 116 sets how a gate runs more than one session at a time: `[agents] max_sessions` (default 1, nothing changes without it), `gate.json` listing every live launch, each classified on its own, a worktree per session, and the usage-limit and GitHub-budget pauses holding every live session (#1520)
+- Spec 087's sandbox probe records ssh, Docker's socket and a Linux gate's local port (S-087-29): ssh opens to an allowed domain's port 22 through the `ProxyCommand` the sandbox's `GIT_SSH_COMMAND` carries, with any key the session may read; `allowUnixSockets` (macOS) and `allowAllUnixSockets` (Linux) open the whole Docker API; on Linux `"127.0.0.1:<port>"` in `allowedDomains` opens that port only through the proxy, and `allowLocalBinding` opens none (Claude Code 2.1.330 on macOS, 2.1.335 on Linux) (#1652)
+
+### Fixed
+
+- `shipmill gate --sandbox` and doctor's sandbox row: a `permissions.defaultMode` other than `default`, `plan`, or `dontAsk` in the checkout's `.claude/settings.json` or `.claude/settings.local.json` or in `~/.claude/settings.json`, such as `bypassPermissions` or `acceptEdits`, now fails the tick as a widening settings key, where it passed before (#2028)
+- A review record and the maintainer's answer on a `files:` hold keep covering an agent's pull request after a rebase or a merge of the base that git did on its own across a main that changed one of its files. `pr_gate.py` compared each file's patch byte for byte, with its `index` line, its hunk positions, and its context lines, so the gate read UNREVIEWED and asked the same `files:` question again after every landing that touched a shared file. It now also covers a head that is what git itself makes of the reviewed or answered head on its new base: `git merge-tree --write-tree` (git 2.38 or newer) merges without a conflict and gives every file as the head has it. A conflict someone resolved still needs a new review and keeps the `files:` line, as S-055-20 says (#2074)
+
+### Changed
+
+- Spec 115 (`history --chart`) journals each host pause's start and lift in `host/pauses.jsonl` so the pause lane and the paused share show a pause no tick saw, and draws a span the gate's journal doesn't cover as no data, left out of the shares; S-115-9 to S-115-11 on #2050, S-115-12 to S-115-14 on #2049 (#2049, #2050)
+
 ## [0.216.0] - 2026-12-03
 
 ### Changed
@@ -3675,7 +3691,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.216.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.217.0...HEAD
+[0.217.0]: https://github.com/shipmill/shipmill/compare/v0.216.0...v0.217.0
 [0.216.0]: https://github.com/shipmill/shipmill/compare/v0.215.0...v0.216.0
 [0.215.0]: https://github.com/shipmill/shipmill/compare/v0.214.1...v0.215.0
 [0.214.1]: https://github.com/shipmill/shipmill/compare/v0.214.0...v0.214.1
