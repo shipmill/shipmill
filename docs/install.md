@@ -394,6 +394,12 @@ modes](design/agent-modes.md) has the details.
    there fails the load. A pull request that adds an entry under it asks the maintainer,
    whatever `[decisions] security` sets (D-110).
 
+   `--sandbox is experimental: a session under it can't reach GitHub yet (#2079, #2080)`:
+   `gh` is refused its login and `uvx shipmill gh` uv's tool dir, so a gate started with
+   `shipmill gate --sandbox` or `shipmill launchd --sandbox` runs sessions that write nothing.
+   Its help, a stderr line when the flag is passed, and doctor's `sandbox` row say so; these
+   words come off with the pull request that closes the last of the two.
+
    A session claims an issue or pull request before it works on it (spec 102): a ref on
    GitHub, `refs/shipmill/claims/<N>`, naming its holder, with a lease of `claim_minutes`
    that lapses by itself. The gate claims each subject before it launches and renews the
