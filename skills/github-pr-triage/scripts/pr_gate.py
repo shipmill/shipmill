@@ -43,7 +43,12 @@ before the PR opened covers every head; any other covers the head its question n
 on its line `<!-- shipmill:head <sha> -->` (under its visible `CI on <sha7>` line), that exact
 commit, and every head whose own change, `git diff $(git merge-base origin/<base> <head>)
 <head>`, is the same as that commit's, or, for a PR adding a spec, whose spec files `specs.py
-same-approval` reads the same (exit 0) and whose other files' patch is the same. It also covers a
+same-approval` reads the same (exit 0) and whose other files' patch is the same. The patch is the
+same byte for byte, or, when main changed one of the PR's files since, the head is what git itself
+makes of the answered commit on its new base: `git merge-tree --write-tree` merges that commit into
+the head's merge-base without a conflict, and every file comes out as the head has it. So a rebase
+or a merge of the base that git did on its own keeps the answer, and a conflict someone resolved,
+or a line of the PR's own moved or changed, doesn't (#2074). It also covers a
 head the PR was rebased to when every approved or built spec it edits passes `specs.py
 same-approval` between the two heads and the change between them is exactly main's change between
 their merge-bases, file by file on the lines git diff removes and adds; then `  accepted: answer
@@ -87,8 +92,9 @@ that branch, never the PR, lifts no ask on its own. The --bot-login's newest dec
 PR (its first line `<!-- shipmill:decided zone=<id> until=<time> -->`, read from the PR's thread as
 the answer is) must name the zone accepted-spec and, on its line `<!-- shipmill:head <sha> -->`, the
 judged head, or a head whose own change is the judged head's as the answer's is (the spec files by
-`specs.py same-approval`, the decisions log by entry, every other file byte for byte; a D-n the PR
-claims renumbered by a rebase, and the lines citing it, read the same, #1265). Otherwise the PR reads NEEDS_DECISION,
+`specs.py same-approval`, the decisions log by entry, every other file byte for byte or by git's own
+merge, as above; a D-n the PR claims renumbered by a rebase, and the lines citing it, read the same,
+#1265). Otherwise the PR reads NEEDS_DECISION,
 `  needs-decision: accepted-spec: <why>`, which a new decided comment or the maintainer's answer
 lifts; a decided comment by anyone else, the maintainer too, never counts.
 
@@ -2641,7 +2647,9 @@ def same_patches(answered: str, head: str, moved: dict[int, int]) -> bool:
 def same_change(checkout: str, base_ref: str, answered: str, head: str, specs: tuple[str, ...]) -> bool:
     """Whether the answered head's own change is the judged head's, each against its own merge-base:
     a spec PR's spec files by same-approval (D-81), the decisions log by entry, every other file's
-    patch byte for byte. A D-n the PR claims (a heading its change to the log adds) renumbered by a
+    patch byte for byte, or, when main changed one of those files since, the judged head being what
+    git itself makes of the answered head on its new base (own_merge, #2074). A D-n the PR claims
+    (a heading its change to the log adds) renumbered by a
     rebase (D-49) is format, matched by its title as same-approval matches it: the one id mapping
     old to new is applied to the answered side's log and other files, so an entry that differs
     only in its id, and the lines citing it, read the same, while a changed entry, a second new
@@ -2659,9 +2667,31 @@ def same_change(checkout: str, base_ref: str, answered: str, head: str, specs: t
         if log_change(read, answered_base, answered, log, moved) != log_change(read, head_base, head, log, {}):
             return False
     leaving = (*specs, *logs)
-    return same_patches(
+    if same_patches(
         own_change(checkout, base_ref, answered, leaving), own_change(checkout, base_ref, head, leaving), moved
-    )
+    ):
+        return True
+    return own_merge(checkout, head_base, answered, head, leaving)
+
+
+def own_merge(checkout: str, head_base: str, answered: str, head: str, leaving: tuple[str, ...]) -> bool:
+    """Whether the judged head is what git itself makes of the answered head on the judged head's
+    base (#2074): `git merge-tree --write-tree` merges the answered head into head_base, the judged
+    head's merge-base with the base, without a conflict, and the tree it writes has every file as
+    the judged head has it, the files named aside, which same_change reads its own way. So a
+    rebase or a merge of the base that git did on its own keeps the same own change, whatever
+    main changed in the pull request's files since, and a line, a file, or a place in a file that
+    differs from git's merge doesn't. A conflict, which someone resolved (S-055-20's case), a git
+    that can't write the tree (before 2.38), or any other failure reads as a difference. The
+    names that differ are read as bytes, as git wrote them: quiet() strips white space, and a file
+    named as one of the files named after a space would pass for it"""
+    merged = quiet(checkout, "merge-tree", "--write-tree", "--no-messages", head_base, answered)
+    if not merged:
+        return False
+    cmd = ["git", "-C", checkout, "diff", "--no-renames", "--name-only", "-z", merged.split("\n")[0], head]
+    differing = subprocess.run(cmd, capture_output=True)
+    aside = {path.encode() for path in leaving}
+    return differing.returncode == 0 and all(path in aside for path in differing.stdout.split(b"\0") if path)
 
 
 CARRIED = "answer carried over from {sha7}: only main's changes since"  # S-055-20, D-108
@@ -2835,7 +2865,7 @@ def decided(
     naming in full on its `<!-- shipmill:head <sha> -->` line the judged head or a head whose own
     change is the judged head's (same_change: the spec files by specs.py same-approval, D-81, the
     decisions log by entry, a claimed D-n renumbered read the same, every other file byte for
-    byte). A decided comment by anyone else never counts, the maintainer's too:
+    byte or by git's own merge). A decided comment by anyone else never counts, the maintainer's too:
     the maintainer approves by an answer (D-49)"""
     if not bot_login:
         return NO_BOT

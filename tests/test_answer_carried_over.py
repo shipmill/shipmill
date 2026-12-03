@@ -34,6 +34,8 @@ MAINS = BASE + "w = 4\n"  # main's change since, in conflict with it
 RESOLVED = BASE + "w = 4\nz = 3\n"  # the conflict resolved with main's line and the pull request's alone
 CRITERION = "- S-054-2: the digest names each pull request\n"
 OUR_SPEC = APPROVED_SPEC.replace("each release.\n", "each release, archived repos aside.\n")
+# the same words in its criterion, the line main's CRITERION goes under: a conflict
+OUR_CRITERION = APPROVED_SPEC.replace("each release\n", "each release, archived repos aside\n")
 MAIN_SPEC = APPROVED_SPEC.replace("each release\n", "each release\n" + CRITERION)
 
 
@@ -104,15 +106,30 @@ def test_s055_20_a_rebase_whose_change_is_more_than_mains_asks_again(tmp_path: P
 
 
 def test_s055_20_an_approved_spec_the_pr_edits_carries_over_when_same_approval_passes(tmp_path: Path) -> None:
-    """the pull request edits the approved spec's Behaviour, main adds a criterion to it since,
-    and the rebase keeps both where they were"""
+    """the pull request edits a criterion of the approved spec, main adds one right under it
+    since, and the conflict is resolved with both where they were"""
+    work, answered, head = rebased(
+        tmp_path,
+        {SPEC: OUR_CRITERION},
+        {SPEC: MAIN_SPEC},
+        {SPEC: OUR_CRITERION.replace("repos aside\n", "repos aside\n" + CRITERION)},
+    )
+    assert judged(tmp_path, work, answered, head, (SPEC,)) == (0, [carried(answered)])
+
+
+def test_s055_6_an_approved_spec_the_pr_edits_is_the_same_change_when_main_changed_it_elsewhere(
+    tmp_path: Path,
+) -> None:
+    """#2074: the pull request edits the approved spec's Behaviour and main adds a criterion to
+    it since, four lines below, so git rebases it on its own: the own change is the same, and the
+    answer covers the head with nothing carried over"""
     work, answered, head = rebased(
         tmp_path,
         {SPEC: OUR_SPEC},
         {SPEC: MAIN_SPEC},
         {SPEC: OUR_SPEC.replace("each release\n", "each release\n" + CRITERION)},
     )
-    assert judged(tmp_path, work, answered, head, (SPEC,)) == (0, [carried(answered)])
+    assert judged(tmp_path, work, answered, head, (SPEC,)) == (0, [])
 
 
 def test_s055_20_an_approved_spec_that_fails_same_approval_asks_again(tmp_path: Path) -> None:

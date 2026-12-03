@@ -2915,15 +2915,15 @@ def committed(work: Path, files: dict[str, str], message: str) -> str:
     return git(work, "rev-parse", "HEAD").strip()
 
 
-def branched(tmp_path: Path, work: Path, files: dict[str, str]) -> str:
+def branched(tmp_path: Path, work: Path, files: dict[str, str], mains: dict[str, str] | None = None) -> str:
     """A branch off origin/main in work with one commit of files, and a commit on origin's main
-    after it, fetched: the answered head, and a base that moved since"""
+    after it, of a note and mains, fetched: the answered head, and a base that moved since"""
     for where in (work, tmp_path / "origin"):
         git(where, "config", "user.email", "t@example.com")
         git(where, "config", "user.name", "t")
     git(work, "switch", "-q", "-c", "feat", "origin/main")
     answered = committed(work, files, "Change")
-    committed(tmp_path / "origin", {"NOTES.txt": "moved on\n"}, "Base moves")
+    committed(tmp_path / "origin", {"NOTES.txt": "moved on\n", **(mains or {})}, "Base moves")
     git(work, "fetch", "-q", "origin")
     return answered
 
@@ -3430,6 +3430,113 @@ def test_s055_14_a_record_of_a_head_whose_own_change_differs_covers_nothing(tmp_
     records = [recorded("refuse", reviewed), recorded("merge", head)]
     landed = run_gate(tmp_path, directed, {7: data}, "--bot-login", BOT, reviews={7: records})
     assert (landed.returncode, landed.stdout) == (0, ready_line(head)), landed.stdout + landed.stderr
+
+
+# #2074: main changed one of the pull request's files since the review, away from its own lines
+APP_LINES = "".join(f"v{n} = {n}\n" for n in range(1, 10))  # src/app.py on main: v1 = 1 to v9 = 9
+OWN_LINE = APP_LINES.replace("v5 = 5\n", "v5 = 50\n")  # the pull request's own change
+# main's change since: a line on top, which moves every line below, and v7, one unchanged line from v5
+MAIN_APART = "v0 = 0\n" + APP_LINES.replace("v7 = 7\n", "v7 = 70\n")
+MAIN_NEXT = APP_LINES.replace("v6 = 6\n", "v6 = 60\n")  # main's change right next to v5: a conflict
+
+
+def shared(tmp_path: Path) -> Path:
+    return checkout(tmp_path, {"docs/product.md": DIRECTION, "REVIEW.md": REVIEW, "src/app.py": APP_LINES})
+
+
+def again(work: Path, files: dict[str, str]) -> str:
+    """The pull request made again on origin/main by hand, one commit of files: its judged head"""
+    git(work, "switch", "-q", "-c", "again", "origin/main")
+    return committed(work, files, "Change")
+
+
+@pytest.mark.parametrize("move", ["rebase", "merge"])
+def test_s055_14_a_record_covers_a_clean_rebase_across_a_main_that_changed_the_same_file(
+    tmp_path: Path, move: str
+) -> None:
+    """#2074: git moved the pull request's own change on its own, the file's blobs, the hunk's
+    position, and the line two below it changed with main, and the record still covers it"""
+    work = shared(tmp_path)
+    reviewed = branched(tmp_path, work, {"src/app.py": OWN_LINE}, {"src/app.py": MAIN_APART})
+    git(work, *(("rebase", "-q") if move == "rebase" else ("merge", "-q", "--no-edit")), "origin/main")
+    head = git(work, "rev-parse", "HEAD").strip()
+    assert git(work, "show", f"{head}:src/app.py") == MAIN_APART.replace("v5 = 5\n", "v5 = 50\n")
+    for records in ([recorded("merge", reviewed)], [review(commit=reviewed)]):
+        data = headed(head, ((head, at(13)),))
+        proc = run_gate(tmp_path, work, {7: data}, "--bot-login", BOT, reviews={7: records})
+        assert (proc.returncode, proc.stdout) == (0, ready_line(head)), proc.stdout + proc.stderr
+
+
+OTHER = {"src/other.py": "other = 1\n"}  # a second file of the pull request's
+MOVED = MAIN_APART.replace("v5 = 5\n", "v5 = 50\n")  # src/app.py as a clean rebase leaves it
+
+
+@pytest.mark.parametrize(
+    ("mains", "files"),
+    [
+        pytest.param(MAIN_APART, {"src/app.py": MOVED.replace("v5 = 50\n", "v5 = 51\n"), **OTHER}, id="a changed line"),
+        pytest.param(MAIN_APART, {"src/app.py": MOVED.replace("v2 = 2\n", "v2 = 20\n"), **OTHER}, id="a second line"),
+        pytest.param(MAIN_APART, {"src/app.py": MOVED, **OTHER, "src/more.py": "more = 1\n"}, id="an added file"),
+        pytest.param(MAIN_APART, {"src/app.py": MOVED}, id="a dropped file"),
+        pytest.param(MAIN_NEXT, {"src/app.py": MAIN_NEXT.replace("v5 = 5\n", "v5 = 50\n"), **OTHER}, id="a conflict"),
+    ],
+)
+def test_s055_14_a_record_covers_no_head_whose_own_change_differs_after_main_changed_the_file(
+    tmp_path: Path, mains: str, files: dict[str, str]
+) -> None:
+    """the judged head is the pull request made again on the moved main with another own change,
+    or with its own lines as they were right beside a line main changed: a conflict someone
+    resolved, which nobody reviewed"""
+    work = shared(tmp_path)
+    reviewed = branched(tmp_path, work, {"src/app.py": OWN_LINE, **OTHER}, {"src/app.py": mains})
+    head = again(work, files)
+    data = headed(head, ((head, at(13)),))
+    proc = run_gate(tmp_path, work, {7: data}, "--bot-login", BOT, reviews={7: [recorded("merge", reviewed)]})
+    assert proc.returncode == 9, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[-1] == NO_RECORD.replace(HEAD_SHA[:7], head[:7])
+
+
+def test_s055_14_a_record_covers_no_head_whose_own_line_moved_to_a_place_that_looks_the_same(tmp_path: Path) -> None:
+    """the pull request's line sat in job one, and the judged head has it in job two, between the
+    same neighbouring lines, on a main that changed the file since: its lines removed and added
+    are the same and the lines around them too, and only where they fall tells, which git's own
+    merge of the reviewed head shows"""
+    jobs = "one:\n  steps:\n    - run: a\n    - run: b\ntwo:\n  steps:\n    - run: a\n    - run: b\nend: 1\n"
+    work = checkout(tmp_path, {"docs/product.md": DIRECTION, "REVIEW.md": REVIEW, "src/jobs.yml": jobs})
+    own = jobs.replace("    - run: a\n", "    - run: a\n    - run: own\n", 1)
+    mains = jobs.replace("end: 1\n", "end: 2\n")
+    reviewed = branched(tmp_path, work, {"src/jobs.yml": own}, {"src/jobs.yml": mains})
+    two = mains.index("two:")
+    moved = mains[:two] + mains[two:].replace("    - run: a\n", "    - run: a\n    - run: own\n")
+    head = again(work, {"src/jobs.yml": moved})
+    data = headed(head, ((head, at(13)),), files=("src/jobs.yml",))
+    proc = run_gate(tmp_path, work, {7: data}, "--bot-login", BOT, reviews={7: [recorded("merge", reviewed)]})
+    assert proc.returncode == 9, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[-1] == NO_RECORD.replace(HEAD_SHA[:7], head[:7])
+    # git's own rebase of the reviewed head, the line still in job one, is covered
+    git(work, "switch", "-q", "feat")
+    git(work, "rebase", "-q", "origin/main")
+    rebased = git(work, "rev-parse", "HEAD").strip()
+    data = headed(rebased, ((rebased, at(13)),), files=("src/jobs.yml",))
+    proc = run_gate(tmp_path, work, {7: data}, "--bot-login", BOT, reviews={7: [recorded("merge", reviewed)]})
+    assert (proc.returncode, proc.stdout) == (0, ready_line(rebased)), proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize("name", [" docs/decisions.md", "\tdocs/decisions.md"])
+def test_s055_14_a_record_covers_no_head_with_one_more_file_named_as_the_log_after_a_space(
+    tmp_path: Path, name: str
+) -> None:
+    """the judged head is git's own rebase of the reviewed head and one more file, whose name is
+    the decisions log's after white space: it sorts first among the files that differ
+    from git's merge, and read with that white space stripped it passed for the log, which
+    same_change reads its own way, so the record covered a file nobody reviewed"""
+    work = shared(tmp_path)
+    reviewed = branched(tmp_path, work, {"src/app.py": OWN_LINE}, {"src/app.py": MAIN_APART})
+    head = again(work, {"src/app.py": MOVED, name: "more = 1\n"})
+    data = headed(head, ((head, at(13)),))
+    proc = run_gate(tmp_path, work, {7: data}, "--bot-login", BOT, reviews={7: [recorded("merge", reviewed)]})
+    assert proc.returncode == 9, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[-1] == NO_RECORD.replace(HEAD_SHA[:7], head[:7])
 
 
 @pytest.mark.parametrize(
