@@ -798,6 +798,8 @@ WIDENING_FIX = (
     "[agents.sandbox] of .github/shipmill.toml"
 )
 ADDITIONAL_DIRECTORIES = "additionalDirectories"
+DEFAULT_MODE = "defaultMode"
+NARROW_MODES = ("default", "plan", "dontAsk")  # the permission modes that grant a session nothing more (#2028)
 _GLOB = re.compile(r"[*?\[{]")
 _FILE_RULE = re.compile(r"(Edit|Write)\((.*)\)", re.DOTALL)
 
@@ -830,7 +832,8 @@ def settings_files(checkout: Path, home: Path) -> tuple[Path, ...]:
 
 def widening(checkout: Path, home: Path, scope: Sequence[Path]) -> Widening | None:
     """S-087-13: the first key of settings_files that would widen a session whose Edit and
-    Write tools may reach scope: a `sandbox` key, `permissions.additionalDirectories`, or a
+    Write tools may reach scope: a `sandbox` key, `permissions.additionalDirectories`, a
+    `permissions.defaultMode` other than `default`, `plan`, or `dontAsk`, or a
     `permissions.allow` entry for Edit or Write that is bare or reaches beyond scope. None
     when no file holds one; a file that doesn't parse as a JSON object fails, as the gate
     can't tell what it would merge"""
@@ -875,6 +878,10 @@ def _widening_key(
         return "permissions"  # Claude Code's reading of it can't be told, so it counts
     if ADDITIONAL_DIRECTORIES in permissions:
         return f"permissions.{ADDITIONAL_DIRECTORIES}"
+    if DEFAULT_MODE in permissions:
+        mode = permissions[DEFAULT_MODE]
+        if not (isinstance(mode, str) and mode in NARROW_MODES):
+            return f"permissions.{DEFAULT_MODE}"
     allowed = permissions.get("allow", [])
     if not isinstance(allowed, list):
         return "permissions.allow"
