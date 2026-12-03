@@ -304,10 +304,14 @@ INTAKE_WAITS = Condition(
 )
 
 
-def accepts(issue: Issue) -> str | None:
+def accepts(facts: Facts, issue: Issue) -> str | None:
     """S-094-6: the verdict the maintainer accepts or declines on the issue: a plan, or an
-    opportunity issue itself (labelled opportunity or goal-plan, #1643); None for any other"""
+    opportunity issue itself (labelled opportunity or goal-plan, #1643); None for any other,
+    and for an opportunity accepted by the goal its accept names (#2009, #2068): its goal, or
+    its goal proposal, holds it, as explain reads it"""
     if issue.state != "TRIAGED" or issue.verdict not in ("opportunity", "plan"):
+        return None
+    if issue.verdict == "opportunity" and issue.number in opportunity_states(facts):
         return None
     return issue.verdict if issue.verdict == "plan" or issue.proposal else None
 
@@ -447,6 +451,10 @@ OPPORTUNITY_PART = re.compile(
     r"#(?P<number>[1-9]\d*) (?:ACCEPTED_INTO goal=(?P<goal>G-[1-9]\d*)"
     r"|GOAL_PROPOSED proposal=#(?P<proposal>[1-9]\d*)|(?P<state>GOAL_PROPOSAL_DUE|NEEDS_GOAL))"
 )
+# #2068: the PLANS row's parts naming an accepted opportunity (watch_state.py's OPPORTUNITY_ACTION
+# that OPPORTUNITY_PART reads), and triage_state.py's note on an open goal proposal (spec 106)
+OPPORTUNITY_ACTIONS = ("GOAL_PROPOSAL_DUE", "NEEDS_GOAL")
+GOAL_PROPOSAL_NOTE = "goal proposal: waits on the maintainer"
 ACTIVE_PART = re.compile(r"active (?P<active>\d+) of (?P<limit>[1-9]\d*)")
 OVERDUE_PART = re.compile(r"overdue (?P<ref>[\w.-]+/[\w.-]+#[1-9]\d*)")
 
@@ -521,11 +529,41 @@ def plan_states(facts: Facts) -> dict[int, re.Match[str]]:
     return found
 
 
+def goal_proposals(facts: Facts) -> frozenset[int]:
+    """#2068: the open goal proposals of the repo: those the watch's GOAL_STATE row names (an
+    --item read), and those triage_state.py notes as one (any read)"""
+    noted = (i.number for i in facts.issues if i.state == "TRIAGED" and i.note.startswith(GOAL_PROPOSAL_NOTE))
+    return frozenset(goal_states(facts)[1]) | frozenset(noted)
+
+
+def held_opportunities(facts: Facts) -> list[str]:
+    """#2068: the OPPORTUNITY_STATE parts an --open-items read (`queue`, `status --summary`)
+    holds without that row: the PLANS row's GOAL_PROPOSAL_DUE and NEEDS_GOAL parts, and
+    GOAL_PROPOSED for an opportunity issue whose parent is an open goal proposal of the repo,
+    as intake_state.py reads it; no read of its own"""
+    found = [
+        f"#{n} {state}"
+        for part in parts_of(facts, PLANS)
+        for state in OPPORTUNITY_ACTIONS
+        if part.startswith(f"{state} ")
+        for n in OWN_NUMBER.findall(part)
+    ]
+    proposals = goal_proposals(facts)
+    for issue in facts.issues:
+        if issue.verdict != "opportunity" or not issue.proposal or issue.parent is None:
+            continue
+        own, _, number = issue.parent.rpartition("#")
+        if own.casefold() == facts.repo.casefold() and int(number) in proposals:
+            found.append(f"#{issue.number} GOAL_PROPOSED proposal=#{number}")
+    return found
+
+
 def opportunity_states(facts: Facts) -> dict[int, re.Match[str]]:
     """#2009: each accepted opportunity's state by the goal its accept names, from the watch's
-    OPPORTUNITY_STATE row; no read of its own"""
+    OPPORTUNITY_STATE row, or, for one that row doesn't name, from the facts any read holds
+    (#2068, held_opportunities); no read of its own"""
     found: dict[int, re.Match[str]] = {}
-    for part in parts_of(facts, OPPORTUNITY_STATE):
+    for part in [*held_opportunities(facts), *parts_of(facts, OPPORTUNITY_STATE)]:  # the row's last: it wins
         state = OPPORTUNITY_PART.fullmatch(part)
         if state is None:
             raise unreadable(OPPORTUNITY_STATE, part)
