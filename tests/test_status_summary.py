@@ -568,6 +568,23 @@ def test_s091_13_a_long_or_secret_cause_is_cut_and_redacted(tmp_path: Path) -> N
     assert secret.record()["cause"] == "auth failed with token=[redacted]"
 
 
+def test_s091_13_a_cause_that_does_not_print_or_is_damaged(tmp_path: Path) -> None:
+    """#1672: a C1 control or a bidi override the gate's last line keeps, escaped in its
+    reason, reads as a space, never as itself; a quoted line that isn't a string literal is
+    tick.json's error, not a traceback"""
+    state = tmp_path / "state"
+    shown = last_line("boom \x9b31m \u202eevil")
+    found = dead_gate(state, died(shown))
+    assert found.text(NOW).endswith("; cause: boom 31m evil")
+    assert found.record()["cause"] == "boom 31m evil"
+    reason = f"session {DEAD} ended 9 s after its launch; its log's last line: '\\x'; fix: x"
+    record = TickRecord(NOW - dt.timedelta(minutes=5), "SESSION_DEAD", reason, None, None)
+    (state / TICK).write_text(json.dumps(record.record()), encoding="utf-8")
+    damaged = read_gate_state(state, True, None)
+    assert damaged.tick is None and damaged.cause is None and damaged.dead is None
+    assert damaged.tick_error is not None and "no quoted text" in damaged.tick_error
+
+
 PAUSED_AT = NOW - dt.timedelta(minutes=12)
 
 

@@ -336,8 +336,12 @@ def read_gate_state(
             tick_error = f"{Action.SESSION_DEAD.value} names no dead session in its reason: {tick.reason[:100]!r}"
             tick = None
         else:
-            recorded = dead_cause(tick.reason)
-            cause = None if recorded is None else excerpt(recorded)
+            try:
+                recorded = dead_cause(tick.reason)
+            except CHECK_FAILURES as exc:  # a reason the gate didn't write: tick.json's error (D-55)
+                tick_error, tick, named = first_line(exc), None, None
+            else:
+                cause = None if recorded is None else excerpt(recorded)
     if tick is not None and tick.action in RUNS and tick.running is not None:
         running = Session(tick.running.session, tick.running.item)
     elif tick is not None and tick.action in LAUNCHES:
