@@ -226,7 +226,7 @@ def items(
             kinds[n],
             holder,
             via,
-            None if issue is None else item_status.accepts(issue),
+            None if issue is None else item_status.accepts(facts, issue),
             decided.reason,
             decided.clears,
             pull_waits.get(n, ()) if issue is None else waits_on(facts.repo, issue),
