@@ -678,6 +678,35 @@ name the token. `shipmill factory` prints a `claude auth` line under the gate's,
 when the gate leans on the login, and when the token file is older than 330 days: the token
 lasts a year, so run `claude setup-token` again and save it over the old one
 
+### Or bill a headless gate to a Console API key
+
+Max and Ultra plans include a monthly API credit on the Claude Console, which covers
+`claude -p` run with a Console API key but not interactive Claude Code (spec 100). A gate in
+headless mode can bill its sessions to that credit instead of the subscription's weekly
+limit, one gate at a time. Create a key in the Claude Console, then save it with mode `600`
+to a path of your choosing; `~/.config/shipmill/anthropic-api-key` is a good one:
+
+```bash
+mkdir -p ~/.config/shipmill
+install -m 600 /dev/null ~/.config/shipmill/anthropic-api-key
+$EDITOR ~/.config/shipmill/anthropic-api-key # paste the key on one line
+shipmill launchd <owner/repo> --every 15 --anthropic-api-key ~/.config/shipmill/anthropic-api-key
+```
+
+`--anthropic-api-key <path>` has no default, so only the gates you pass it to bill the
+credit; it can't go with `--claude-token`. It is for headless gates only: a gate whose
+`[agents] mode` is `interactive` refuses it with `CLAUDE_AUTH`. `launchd` checks the file as
+the gate would and writes the flag and the resolved path into the job's arguments: the key
+never goes in the plist or the repo, and no message, log, or state file shows it. The file
+gets the token file's checks (yours, mode `600` or `400`, one line, no whitespace) and must
+start with `sk-ant-api`.
+
+The gate never falls back to the subscription: a refused or rejected key starts no session,
+and a key whose credit ran out pauses the gate, which tries again later. Whether use past
+the month's credit is charged is up to the Console's own billing settings, not shipmill.
+`shipmill status` prints `claude auth` as `API key file <path>`, and `shipmill doctor` passes
+it as `API key file <path> (--anthropic-api-key)`, or fails with the refusal and its fix.
+
 The App's identity covers the sessions you start yourself too, not only the gate's. The
 shipmill skills run every `gh` call that writes (an issue, a comment, a label, a pull
 request, a review, a merge, a release) as `shipmill gh` in every repo, whatever the config

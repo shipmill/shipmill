@@ -31,7 +31,7 @@ from shipmill.catch_up import read_main as read_main
 from shipmill.claude_auth import FIX as AUTH_FIX
 from shipmill.claude_auth import MISSING_FIX
 from shipmill.claude_token import FIX_SHAPE as TOKEN_FIX
-from shipmill.claude_token import HOST, Credential, TokenFs, TokenSource, inspect, shown
+from shipmill.claude_token import HOST, Credential, KeySource, TokenFs, inspect, job_source, shown
 from shipmill.claude_token import REJECTED as TOKEN_REJECTED
 from shipmill.config import CONFIG_PATH, Table, config_path, policy_branch, read
 from shipmill.errors import ReleaseError
@@ -41,6 +41,7 @@ from shipmill.gate import (
     PruneRecord,
     StateRunner,
     TickRecord,
+    for_mode,
     minutes_between,
     refused_suffix,
     skills_dir,
@@ -910,8 +911,9 @@ def read_gate(
     """[agents] from the checkout's config; on a Mac, the gate's launchd job, its log, and the
     last wake; with an app_id, the App check, with the key the job passes the gate
     (`--app-key`), else the App's default key, unless that key isn't on this host. With
-    [agents], the Claude token file the gate would read (spec 035): the job's --claude-token,
-    else the default one, read with fs as the gate's user, uid"""
+    [agents], the credential file the gate would read: the job's --anthropic-api-key (spec
+    100), refused as the tick refuses it on an interactive gate, else its --claude-token, else
+    the default token file (spec 035), read with fs as the gate's user, uid"""
     raw = _raw(root)
     agents = AgentsConfig.load(root) if "agents" in raw else None
     table = raw.get("agents")
@@ -949,7 +951,7 @@ def read_gate(
                 identity = app(agents.app_id, path)
             except ReleaseError as exc:  # the check's failure is the report's finding (S-009-4)
                 error = str(exc)
-    credential = None if agents is None else inspect(TokenSource.of_job(job_args, home), fs, uid)
+    credential = None if agents is None else for_mode(inspect(job_source(job_args, home), fs, uid), agents.mode)
     return Gate(
         agents,
         mode_set,
@@ -1982,14 +1984,16 @@ def factory_lines(facts: Facts) -> list[str]:
 
 def auth_detail(gate: Gate) -> Detail | None:
     """S-035-15: what the gate's sessions authenticate with, `token file <path>`, `login`, or
-    the refused file with its fix; never the token"""
+    the refused file with its fix; S-100-17: `API key file <path>` for a key file its launchd
+    job names, or its refusal with its fix; never the token or the key"""
     found = gate.credential
     if found is None:
         return None
     path = found.source.path if gate.home is None else shown(found.source.path, gate.home)
+    kind = "API key file" if isinstance(found.source, KeySource) else "token file"
     if found.refused is not None:
-        return Detail("claude auth", f"token file {path}: {found.refused.reason}", found.refused.fix)
-    return Detail("claude auth", "login" if found.token is None else f"token file {path}")
+        return Detail("claude auth", f"{kind} {path}: {found.refused.reason}", found.refused.fix)
+    return Detail("claude auth", "login" if found.token is None else f"{kind} {path}")
 
 
 def agent_as_person_lines(facts: Facts) -> list[str]:

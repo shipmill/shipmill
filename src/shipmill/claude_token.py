@@ -143,6 +143,15 @@ class KeySource:
         return cls(given.expanduser().resolve())
 
 
+def job_source(args: Sequence[str] | None, home: Path) -> TokenSource | KeySource:
+    """The source the gate's launchd job names, as status and doctor read it: its
+    --anthropic-api-key, a path launchd install already made absolute (S-100-9), else spec
+    035's token source"""
+    if args is not None and KEY_FLAG in args[:-1]:
+        return KeySource(Path(args[args.index(KEY_FLAG) + 1]))
+    return TokenSource.of_job(args, home)
+
+
 @dataclass(frozen=True, slots=True)
 class ApiKey(Token):
     """Spec 100: a Console API key read from its file. A Token in every place one is carried
