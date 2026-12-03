@@ -463,9 +463,10 @@ OPPORTUNITY_PART = re.compile(
     r"|GOAL_PROPOSED proposal=#(?P<proposal>[1-9]\d*)|(?P<state>GOAL_PROPOSAL_DUE|NEEDS_GOAL))"
 )
 # #2068: the PLANS row's parts naming an accepted opportunity (watch_state.py's OPPORTUNITY_ACTION
-# that OPPORTUNITY_PART reads), and triage_state.py's note on an open goal proposal (spec 106)
+# that OPPORTUNITY_PART reads), and triage_state.py's note on an open goal proposal the App
+# opened (spec 106, #2073: APP_GOAL_PROPOSAL_NOTE, a person's proposal noted without its tail)
 OPPORTUNITY_ACTIONS = ("GOAL_PROPOSAL_DUE", "NEEDS_GOAL")
-GOAL_PROPOSAL_NOTE = "goal proposal: waits on the maintainer"
+APP_GOAL_PROPOSAL_NOTE = "goal proposal: waits on the maintainer; opened by the App"
 ACTIVE_PART = re.compile(r"active (?P<active>\d+) of (?P<limit>[1-9]\d*)")
 OVERDUE_PART = re.compile(r"overdue (?P<ref>[\w.-]+/[\w.-]+#[1-9]\d*)")
 
@@ -541,17 +542,21 @@ def plan_states(facts: Facts) -> dict[int, re.Match[str]]:
 
 
 def goal_proposals(facts: Facts) -> frozenset[int]:
-    """#2068: the open goal proposals of the repo: those the watch's GOAL_STATE row names (an
-    --item read), and those triage_state.py notes as one (any read)"""
-    noted = (i.number for i in facts.issues if i.state == "TRIAGED" and i.note.startswith(GOAL_PROPOSAL_NOTE))
-    return frozenset(goal_states(facts)[1]) | frozenset(noted)
+    """#2068, #2073: the open goal proposals of the repo the App opened, as triage_state.py
+    notes them (the --bot-login their author, intake_state.py's rule, S-106-24), from the
+    facts every read holds; not the watch's GOAL_STATE row, which lists a person's proposal
+    too and only in an --item read, so `queue` and `status --item` read alike (S-094-8)"""
+    return frozenset(
+        i.number for i in facts.issues if i.state == "TRIAGED" and i.note.startswith(APP_GOAL_PROPOSAL_NOTE)
+    )
 
 
 def held_opportunities(facts: Facts) -> list[str]:
     """#2068: the OPPORTUNITY_STATE parts an --open-items read (`queue`, `status --summary`)
     holds without that row: the PLANS row's GOAL_PROPOSAL_DUE and NEEDS_GOAL parts, and
-    GOAL_PROPOSED for an opportunity issue whose parent is an open goal proposal of the repo,
-    as intake_state.py reads it; no read of its own"""
+    GOAL_PROPOSED for an opportunity issue whose parent is an open goal proposal the App
+    opened, as intake_state.py reads it (#2073: one under a person's proposal keeps its own
+    reading); no read of its own"""
     found = [
         f"#{n} {state}"
         for part in parts_of(facts, PLANS)
