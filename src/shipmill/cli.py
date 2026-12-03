@@ -3664,10 +3664,13 @@ def _referenced_visibility(repo: str, reach: _Reach) -> Visibility | None:
     """S-081-18: the visibility of a repo a write's text names, as `_visibility` reads it; None
     when the read fails. A 404 is an expected answer, since a path such as tests/test_x.py reads
     as owner/name, so its stderr is kept out of the output (#2067); any other failure's stderr is
-    printed as gh prints it"""
+    printed as gh prints it: to file descriptor 2, which gh's own stderr is, after what shipmill
+    printed before it"""
     code, out, err = reach.probe([str(reach.binary), "api", f"repos/{repo}", "--jq", ".visibility"], reach.env)
-    if not (code != 0 and _NOT_FOUND.search(err)):
-        sys.stderr.write(err)
+    if err and not (code != 0 and _NOT_FOUND.search(err)):
+        sys.stderr.flush()
+        with open(2, "w", encoding="utf-8", closefd=False) as terminal:
+            terminal.write(err)
     return _visibility_of(code, out)
 
 
