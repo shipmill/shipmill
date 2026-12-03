@@ -303,3 +303,109 @@ def test_s106_25_status_item_explains_a_goal(tmp_path: Path, capsys: pytest.Capt
     assert record["conditions"][0]["who"] == "agent"
     with pytest.raises(ReleaseError, match="G-7 is no goal of kind goal"):
         main(["--repo", str(root), "status", "--item", "G-7"], state=GoalFake(), login=host)
+
+
+# #2101: a started project's check issue notes the project's progress (triage_state.py's Started)
+UNBUILT = "project #646: check waits on its work (no part filed, 0 PR merged)"
+UNBUILT_WAITS = (
+    "an active project with no part filed and no pull request linked: nothing is being built yet",
+    Who.AGENT,
+    "triage takes it up as any issue (the spec gate first, for a feature), then its parts, or pull requests"
+    " saying `Part of #646`, build it",
+)
+
+
+def test_2101_an_active_project_with_no_part_or_pull_request_names_what_is_next(
+    ws: ModuleType, ist: ModuleType
+) -> None:
+    """#2101: an active head with no part filed and no pull request linked is not being built:
+    it names its next step, not "its parts are being built"; its own triage line follows"""
+    lines = intake_lines(head(ist, 646, "PROJECT_ACTIVE", "no part filed", check=656))
+    issues = [Issue(646, "TRIAGED", verdict="feature"), Issue(656, "BLOCKED", note=UNBUILT)]
+    found = facts(*status_rows(ws, lines), issues=issues)
+    assert conditions(found, 646) == [
+        UNBUILT_WAITS,
+        (
+            "triaged as feature: waits on its spec",
+            Who.AGENT,
+            "the spec gate opens its spec, which the maintainer approves",
+        ),
+    ]
+    building = "an active project: its parts are being built"
+    for progress in ("1 of 2 parts open", "no part filed, a PR open"):  # its work runs: as before
+        notes = [issues[0], Issue(656, "BLOCKED", note=f"project #646: check waits on its work ({progress})")]
+        assert conditions(facts(*status_rows(ws, lines), issues=notes), 646)[0][0] == building
+    assert conditions(facts(*status_rows(ws, lines), issues=issues[:1]), 646)[0][0] == building  # no check read
+
+
+def test_2101_an_answered_plan_waits_on_product_intake_not_on_the_maintainer(ws: ModuleType, ist: ModuleType) -> None:
+    """#2101: a plan holding a relayed decline (D-68) that intake hasn't taken up yet is listed
+    in the PLANS row's PLAN_ANSWERED part, and waits on a product intake pass, with the time of
+    the gate's next PLANS hand when its backoff names it"""
+    plan = [Issue(190, "TRIAGED", verdict="plan")]
+    declined = status_rows(ws, intake_lines(planned(ist, 190, "PLAN_ANSWERED", "decline")))
+    answered = "triaged as plan and answered: waits on product intake to take up the answer"
+    clears = "a product intake pass does what the answer says: closes, revises, or asks about the plan"
+    assert conditions(facts(*declined, issues=plan), 190) == [(answered, Who.AGENT, clears)]
+    retry = Row("GATE_RETRY", f"PLANS {REPO}", "after 2026-12-04 09:43 UTC: 2 error ends in a row", False)
+    assert conditions(facts(*declined, retry, issues=plan), 190) == [
+        (answered, Who.AGENT, f"{clears}, on the gate's next PLANS hand after 2026-12-04 09:43 UTC")
+    ]
+    held = explain(facts(*declined, issues=plan), Ref("190", 190, None), lambda _: NONE, None).conditions
+    assert [c.holder for c in held] == [Holder.AGENT]
+
+
+def test_2101_a_grouped_request_reads_its_opportunitys_real_state(ws: ModuleType, ist: ModuleType) -> None:
+    """#2101: a request grouped into an opportunity reads that opportunity's state from the
+    facts already read: accepted (the spec gate, its goal, or its project), declined, or still
+    unanswered; an event either way, so it counts once, through the opportunity (#1643)"""
+    request = Issue(636, "TRIAGED", verdict="opportunity", grouped=(646,))
+    status = "shipmill status --item 646 says what holds it"
+
+    def grouped(*rows: Row, opportunity: Issue) -> list[tuple[str, Who, str]]:
+        return conditions(facts(*rows, issues=[request, opportunity]), 636)
+
+    asked = Issue(646, "TRIAGED", verdict="opportunity", proposal=True)
+    assert grouped(opportunity=asked) == [
+        (
+            "triaged as opportunity: grouped into #646, which waits on the maintainer's answer",
+            Who.EVENT,
+            f"#646 accepted or declined; {status}",
+        )
+    ]
+    spec_due = Row("SPEC_DUE", REPO, "ACCEPTED #646", True)
+    assert grouped(spec_due, opportunity=asked) == [
+        (
+            "triaged as opportunity: grouped into #646, which was accepted: waits on triage's spec gate to give it a"
+            " feature verdict",
+            Who.EVENT,
+            f"#646 moving on; {status}",
+        )
+    ]
+    into = status_rows(ws, intake_lines(opportunity(ist, 646, "ACCEPTED_INTO", "G-1")))
+    assert grouped(*into, opportunity=asked)[0][0] == (
+        "triaged as opportunity: grouped into #646, which was accepted into G-1: waits on G-1's next plan to take it"
+    )
+    project = status_rows(ws, intake_lines(head(ist, 646, "PROJECT_ACTIVE", "no part filed", check=656)))
+    unbuilt = conditions(facts(*project, issues=[request, asked, Issue(656, "BLOCKED", note=UNBUILT)]), 636)
+    assert unbuilt == [
+        (
+            f"triaged as opportunity: grouped into #646, which is a project: {UNBUILT_WAITS[0]}",
+            Who.EVENT,
+            f"#646 moving on; {status}",
+        )
+    ]
+    declined = Issue(646, "TRIAGED", verdict="won't fix")
+    assert grouped(opportunity=declined) == [
+        (
+            "triaged as opportunity: grouped into #646, which was declined and waits to be closed",
+            Who.EVENT,
+            f"#646 closed; {status}",
+        )
+    ]
+    handed = Issue(646, "TRIAGED", verdict="feature")  # past its answer: triage reads it as any issue
+    assert (
+        grouped(opportunity=handed)[0][0] == "triaged as opportunity: grouped into #646, which moves on as its own item"
+    )
+    held = explain(facts(spec_due, issues=[request, asked]), Ref("636", 636, None), lambda _: NONE, None)
+    assert [c.holder for c in held.conditions] == [Holder.NOBODY]  # counted once, through #646
