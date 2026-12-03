@@ -286,6 +286,7 @@ PLAN_ACCEPTED_WAITS = Condition(
 )
 PLANS = "PLANS"  # watch_state.py's row `PLAN_DUE G-1; PLAN_ACCEPTED #N ...`, from intake_state.py --plans
 PLAN_ACCEPTED = "PLAN_ACCEPTED "
+PLAN_ANSWERED = "PLAN_ANSWERED "  # #2101: its part naming the plans with an answer intake takes up
 # S-098-13: a held plan whose condition was met is product intake's to re-check, and the
 # watch's PLAN_HELD row, `#N until <condition>; ...`, names each plan still held
 PLAN_HOLD_MET = "PLAN_HOLD_MET "
@@ -328,16 +329,48 @@ def accepts(facts: Facts, issue: Issue) -> str | None:
 
 
 def grouped_waits(facts: Facts, issue: Issue) -> list[Condition]:
-    """#1643: a request an open opportunity issue names waits on that opportunity's answer, an
-    event, so it counts once, through the opportunity, and never as the maintainer's itself"""
-    return [
-        Condition(
-            f"triaged as opportunity: grouped into #{n}, which waits on the maintainer's answer",
-            Who.EVENT,
-            f"#{n} accepted or declined; {facts.command} status --item {n} says what holds it",
+    """#1643: a request an open opportunity issue names waits on that opportunity, an event, so
+    it counts once, through the opportunity, and never as the maintainer's itself; #2101: as
+    the opportunity's own state reads (grouped_state)"""
+    found = []
+    for n in issue.grouped:
+        which, moves = grouped_state(facts, n)
+        found.append(
+            Condition(
+                f"triaged as opportunity: grouped into #{n}, which {which}",
+                Who.EVENT,
+                f"#{n} {moves}; {facts.command} status --item {n} says what holds it",
+            )
         )
-        for n in issue.grouped
-    ]
+    return found
+
+
+OPPORTUNITY_PREFIX = "triaged as opportunity and "
+BUILDING = ("IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD")  # triage's states of an issue its pull request builds
+
+
+def grouped_state(facts: Facts, number: int) -> tuple[str, str]:
+    """#2101: an opportunity's state, as a request grouped into it reads it, and what moves it,
+    from the facts already read: a project head's state, accepted (the spec gate's, or its
+    goal's), declined, or the maintainer's answer still to come; no read of its own"""
+    product = projects(facts)
+    head = product.heads.get(number)
+    built = None if head is None else head_condition(facts, head, product)
+    if built is not None:
+        return f"is a project: {built.reason}", "moving on"
+    if number in accepted(facts):
+        return f"was {ACCEPTED_WAITS.reason.removeprefix(OPPORTUNITY_PREFIX)}", "moving on"
+    goal_state = opportunity_states(facts).get(number)
+    if goal_state is not None:
+        return f"was {opportunity_condition(facts, goal_state).reason.removeprefix(OPPORTUNITY_PREFIX)}", "moving on"
+    own = next((i for i in facts.issues if i.number == number), None)
+    if own is None or (own.state == "TRIAGED" and own.verdict == "opportunity"):
+        return "waits on the maintainer's answer", "accepted or declined"
+    if own.state == "TRIAGED" and own.verdict == "won't fix":
+        return "was declined and waits to be closed", "closed"
+    if own.state in ("TRIAGED", *BUILDING):  # past its answer: triage reads it as any issue
+        return "moves on as its own item", "moving on"
+    return f"triage reads {own.state}", "moving on"  # a question waiting, or not yet triaged
 
 
 def accepted(facts: Facts) -> frozenset[int]:
@@ -382,6 +415,33 @@ def plans_done(facts: Facts) -> frozenset[int]:
         for part in r.detail.split("; ")
         if part.startswith(PLAN_DONE)
         for n in OWN_NUMBER.findall(part)
+    )
+
+
+def plans_answered(facts: Facts) -> frozenset[int]:
+    """#2101: the plans intake_state.py reads PLAN_ANSWERED (an answer newer than the plan's
+    revision: a decline, an edit, or an unclear accept, D-68's relay among them), as the watch's
+    PLANS row names them in its PLAN_ANSWERED part"""
+    return frozenset(
+        int(n)
+        for r in facts.rows
+        if r.state == PLANS
+        for part in r.detail.split("; ")
+        if part.startswith(PLAN_ANSWERED)
+        for n in OWN_NUMBER.findall(part)
+    )
+
+
+def answered_waits(facts: Facts) -> Condition:
+    """#2101: an answered plan is product intake's to take up, on the gate's next PLANS hand,
+    whose time a GATE_RETRY row of that hand gives when its backoff holds it"""
+    hand = f"{PLANS} {facts.repo}".casefold()  # the hand's subject: its kind and this repo (Finding.brief)
+    retry = next((r for r in facts.rows if r.state == GATE_RETRY and r.subject.casefold() == hand), None)
+    when = "" if retry is None else f", on the gate's next PLANS hand {retry.detail.partition(': ')[0]}"
+    return Condition(
+        "triaged as plan and answered: waits on product intake to take up the answer",
+        Who.AGENT,
+        f"a product intake pass does what the answer says: closes, revises, or asks about the plan{when}",
     )
 
 
@@ -749,6 +809,18 @@ def held_for(facts: Facts, head: HeadState, product: Projects) -> Condition:
     )
 
 
+NO_WORK = "no part filed, 0 PR merged"  # triage_state.py's progress of a started project with no work
+
+
+def unbuilt(facts: Facts, head: HeadState) -> bool:
+    """#2101: a started head with no part filed and no pull request linked, as triage_state.py
+    notes its check issue (`project #<head>: check waits on its work (no part filed, 0 PR
+    merged)`); False when that note isn't read, as for a check issue of another repo"""
+    check = next((i for i in facts.issues if i.number == head.check), None)
+    work = None if check is None else CHECK_WAITS.fullmatch(check.note)
+    return work is not None and int(work["head"]) == head.number and work["progress"] == NO_WORK
+
+
 def head_condition(facts: Facts, head: HeadState, product: Projects) -> Condition | None:
     """S-106-25: an open project head's state, who holds it, and what moves it; None for a
     closed or stopped one"""
@@ -760,6 +832,13 @@ def head_condition(facts: Facts, head: HeadState, product: Projects) -> Conditio
             "held, and its turn to start: waits on a session to file its check issue",
             Who.AGENT,
             "a gate session files its `Check:` issue as its sub-issue, or removes the held label",
+        )
+    if head.state == "PROJECT_ACTIVE" and unbuilt(facts, head):
+        return Condition(
+            "an active project with no part filed and no pull request linked: nothing is being built yet",
+            Who.AGENT,
+            "triage takes it up as any issue (the spec gate first, for a feature), then its parts, or pull requests"
+            f" saying `Part of #{head.number}`, build it",
         )
     if head.state == "PROJECT_ACTIVE":
         return Condition(
@@ -1416,6 +1495,8 @@ def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
         dated = plan_states(facts).get(issue.number) if issue.verdict == "plan" else None
         if dated is not None:  # S-106-25: its answer date, overdue past it, or the plan replacing it
             return [plan_condition(dated)]
+        if issue.verdict == "plan" and issue.number in plans_answered(facts):  # #2101: a decline or an unclear accept
+            return [answered_waits(facts)]
         if issue.verdict == "opportunity" and not issue.proposal:  # #1643: a request handed to intake
             return grouped_waits(facts, issue) or [INTAKE_WAITS]
         reason, who, clears = VERDICT_WAITS[issue.verdict]

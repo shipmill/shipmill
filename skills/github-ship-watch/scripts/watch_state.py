@@ -8202,12 +8202,24 @@ def item_arg(text: str) -> int | str:
     )
 
 
-def item_row(row: Row, number: int | str) -> bool:
+def item_row(row: Row, number: int | str, grouped: frozenset[int] = frozenset()) -> bool:
     """Whether `shipmill status --item <number>` reads the row: one of ITEM_WHOLE, or a row
     naming #number that is an agent's (its --json `agent`) or GATE_IDLE. For a goal id, the
-    hold, the gate's pause, the goals' states, and the PLANS row naming the goal (S-106-25)"""
+    hold, the gate's pause, the goals' states, and the PLANS row naming the goal (S-106-25).
+    #2101: for a request grouped into opportunities (item_grouped), the SPEC_DUE row and the
+    OPPORTUNITY_STATE parts naming one of them, and the gate's PLANS hand in backoff, whose
+    time an answered plan waits on"""
     if row.state == "GATE_PAUSED":  # spec 089: the whole gate waits, this item too
         return True
+    if row.state == "GATE_RETRY" and row.subject.split(" ")[0] == "PLANS":
+        return True
+    if isinstance(number, int) and grouped:
+        if row.state == "SPEC_DUE" and any(int(n) in grouped for n in OWN_NUMBER.findall(row.detail)):
+            return True
+        if row.state == OPPORTUNITY_STATE and any(
+            part.startswith(f"#{n} ") for part in row.detail.split("; ") for n in grouped
+        ):
+            return True
     if row.state in (GOAL_STATE, PLAN_STATE, PROJECT_STATE):  # S-106-25: read whole, in an --item read only
         return True
     if isinstance(number, str):
@@ -8246,7 +8258,37 @@ def item_plans(repo: str, item: int | str, read: Callable[[list[str]], str] = ru
     return isinstance(item, str) or bool(item_labels(repo, item, read) & PLAN_ROW_LABELS)
 
 
-def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> list[Row]:
+def item_grouped(triage: str, number: int | str) -> frozenset[int]:
+    """#2101: the opportunities triage_state.py's --json line of the item names it grouped into
+    ("grouped", #1643), from the one triage run; none for a goal id or an item not grouped"""
+    if not isinstance(number, int):
+        return frozenset()
+    for line in triage.splitlines():
+        row = json.loads(line)
+        if isinstance(row, dict) and row.get("number") == number:
+            grouped = row.get("grouped") or []
+            if not isinstance(grouped, list) or not all(type(n) is int and n > 0 for n in grouped):
+                raise Refused(f"error: triage_state.py printed a malformed grouped: {line[:200]!r}")
+            return frozenset(grouped)
+    return frozenset()
+
+
+def intake_again(item: int | str, projects_only: bool, triage: str) -> bool:
+    """#2101: whether an --item read whose intake read the heads alone (item_plans) reads the
+    plans after all: for a request grouped into opportunities, whose SPEC_DUE row and
+    OPPORTUNITY_STATE parts `shipmill status --item` reads its opportunities' states from"""
+    return projects_only and bool(item_grouped(triage, item))
+
+
+@dataclass(frozen=True)
+class ItemRows:
+    """--item's and --open-items' rows, and the opportunities the item is grouped into (#2101)"""
+
+    rows: list[Row]
+    grouped: frozenset[int] = frozenset()
+
+
+def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> ItemRows:
     """--item's rows (#1469): the full report's rows less the sections no row item_row keeps
     can come from, each kept one read as report_rows reads it, the independent ones at once,
     and listed in report_rows' order; main keeps the rows item_row reads. Left out, as no row
@@ -8364,6 +8406,8 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> lis
         else:
             rows += [*bot_read.result(), *base_read.result()]
         lines = intake_read.result()
+        if triage_read is not None and intake_again(args.item, projects_only, triage_read.result()[1]):
+            lines = intake_lines(False)  # #2101: a grouped request reads its opportunities' states
         plans = Plans([], frozenset())
         feedback = Feedback([], frozenset())
         if not isinstance(lines, PypiWait):
@@ -8375,8 +8419,10 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> lis
             rows += plans_filed(lines, args.repo, args.bot_login, args.trusted_only)  # #1724
             states = open_item_states if every else item_states  # S-106-25; #2098: --open-items' opportunities
             rows += states(lines, args.repo, args.bot_login, args.trusted_only)
+        grouped: frozenset[int] = frozenset()
         if not (isinstance(lines, PypiWait) and args.trusted_only):
             code, triaged = triage_read.result() if triage_read is not None else triage()
+            grouped = frozenset() if every else item_grouped(triaged, args.item)
             directions = triage_directions(triaged) if table is not None else frozenset()
             rows += intake_rows(
                 args.repo,
@@ -8393,7 +8439,7 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> lis
             )
             rows += spec_rows(args.repo, repo_dir, branch, triaged)
         rows += idle_read.result()
-    return merged_waits(rows)
+    return ItemRows(merged_waits(rows), grouped)
 
 
 def main() -> int:
@@ -8459,9 +8505,10 @@ def main() -> int:
         known = None if args.known is None else read_known(args.known)
         rows = tier_rows(args.tier, args, repo_dir, known, now)
     elif args.item is not None:
-        rows = [r for r in item_rows(args, repo_dir, now) if item_row(r, args.item)]
+        read = item_rows(args, repo_dir, now)
+        rows = [r for r in read.rows if item_row(r, args.item, read.grouped)]
     elif args.open_items:  # #1855: the full report's rows, but no goal's part (#1866), and OPPORTUNITY_STATE (#2098)
-        rows = item_rows(args, repo_dir, now)
+        rows = item_rows(args, repo_dir, now).rows
     else:
         rows = report_rows(args, repo_dir, now)
     for row in ordered(rows):

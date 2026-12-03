@@ -336,10 +336,13 @@ def test_s088_8_an_accepted_plan_with_items_to_file_waits_on_the_agent() -> None
     found = facts(PLANS, issues=plans)
     assert whos(found, 8) == whos(found, 9) == [(PLAN_ACCEPTED, Who.AGENT)]
     assert whos(found, 10) == [(PLAN_UNACCEPTED, Who.MAINTAINER)]  # not accepted: as before
-    assert whos(found, 3) == [(PLAN_UNACCEPTED, Who.MAINTAINER)]  # answered, not accepted: as before
+    # #2101: answered, not accepted: product intake's to take up, not the maintainer's
+    assert whos(found, 3) == [
+        ("triaged as plan and answered: waits on product intake to take up the answer", Who.AGENT)
+    ]
     assert whos(facts(issues=plans), 8) == [(PLAN_UNACCEPTED, Who.MAINTAINER)]  # no PLANS row
     summary = split(found, lambda _: NONE, None)
-    assert summary.issues[Holder.AGENT] == (8, 9) and summary.issues[Holder.MAINTAINER] == (3, 10)
+    assert summary.issues[Holder.AGENT] == (3, 8, 9) and summary.issues[Holder.MAINTAINER] == (10,)
 
 
 def test_s088_8_a_request_handed_to_intake_waits_on_intake_or_on_its_opportunity() -> None:
