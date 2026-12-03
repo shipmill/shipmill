@@ -4,9 +4,10 @@ every output is scanned for any 8 characters of the key past its first 13"""
 
 import json
 import os
+import plistlib
 import subprocess
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from shipmill.claude_token import (
     Credential,
     KeySource,
     Kind,
+    TokenRefused,
     inspect,
     key_rejected_fix,
     read_key,
@@ -37,6 +39,7 @@ from shipmill.errors import ReleaseError
 from shipmill.gate import BG_WAIT_CEILING, HEADLESS_ONLY, RECORD, Action, ClaudeCli, gate, state_dir, tick_lines
 from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
+from shipmill.launchd import build, cli_fix
 from shipmill.walk import HANDED
 
 from .test_app import REPO
@@ -289,11 +292,66 @@ def test_s100_7_the_key_and_the_token_flag_together_exit_2_writing_nothing(
     assert sorted(tmp_path.rglob("*")) == before
 
 
-def test_s100_7_launchd_refuses_the_key_flag_alone_until_it_writes_it_into_a_job(tmp_path: Path) -> None:
-    args = cli._parser().parse_args(["--repo", str(tmp_path), "launchd", REPO, KEY_FLAG, str(key_file(tmp_path))])
+def tools(folder: Path) -> str:
+    """A PATH folder holding the tools a launchd job looks up"""
+    folder.mkdir()
+    for name in ("claude", "gh", "git", "uvx"):
+        (folder / name).write_text("#!/bin/sh\n", encoding="utf-8")
+        (folder / name).chmod(0o755)
+    return str(folder)
+
+
+# S-100-9
+
+
+def test_s100_9_launchd_writes_the_flag_and_the_resolved_path_never_the_key(tmp_path: Path) -> None:
+    path = key_file(tmp_path)
+    given = path.parent / ".." / path.parent.name / path.name
+    args = cli._parser().parse_args(["launchd", REPO, KEY_FLAG, str(given)])
+    resolved = cli._job_key(args.anthropic_api_key)  # checked as the gate reads it, then made absolute
+    assert resolved == path.resolve() and resolved.is_absolute() and ".." not in resolved.parts
+    assert KeySource.of(Path("~") / "key").path == Path.home().resolve() / "key"
+    folder = tools(tmp_path / "bin")
+    plain = build(REPO, tmp_path / "gate", 15, "x", ["--model=x"], tmp_path, folder, lambda _: False)
+    made = build(
+        REPO, tmp_path / "gate", 15, "x", ["--model=x"], tmp_path, folder, lambda _: False, anthropic_api_key=resolved
+    )
+    plist = plistlib.loads(made.document)
+    program = plist["ProgramArguments"]
+    at = program.index(KEY_FLAG)
+    assert program[at + 1] == str(resolved)
+    # every other argument and key as the job without the flag writes it
+    assert program[:at] + program[at + 2 :] == plistlib.loads(plain.document)["ProgramArguments"]
+    assert {k: v for k, v in plist.items() if k != "ProgramArguments"} == {
+        k: v for k, v in plistlib.loads(plain.document).items() if k != "ProgramArguments"
+    }
+    document = made.document.decode()
+    assert KEY_ENV not in document and KEY not in document and leaks(document) == set()
+    # a job rewritten by the latest shipmill keeps its key file's path (cli_fix)
+    assert f"{KEY_FLAG} {resolved}" in cli_fix(plist, REPO)
+    assert KEY_FLAG not in cli_fix(plistlib.loads(plain.document), REPO)
+
+
+@pytest.mark.parametrize(
+    ("make", "said"),
+    [
+        (lambda folder: folder / "nowhere" / "key", "doesn't exist"),
+        (lambda folder: key_file(folder).parent, "is not a regular file"),
+        (lambda folder: key_file(folder, mode=0o644), "has mode 644"),
+        (lambda folder: key_file(folder, TOKEN + "\n"), "holds a subscription token"),
+        (lambda folder: key_file(folder, "not-a-key\n"), f"doesn't start with {API_KEY}"),
+    ],
+)
+def test_s100_9_launchd_exits_2_before_the_plist_is_written_for_a_file_the_gate_refuses(
+    tmp_path: Path, make: Callable[[Path], Path], said: str
+) -> None:
+    path = make(tmp_path / "files")
+    args = cli._parser().parse_args(["--repo", str(tmp_path), "launchd", REPO, KEY_FLAG, str(path)])
     before = sorted(tmp_path.rglob("*"))
-    with pytest.raises(ReleaseError, match=f"doesn't write {KEY_FLAG} into a job yet"):
+    with pytest.raises(TokenRefused) as refused:  # a ReleaseError, exit 2; before the checkout is looked at
         cli._launchd(tmp_path, args)
+    assert said in refused.value.reason and str(path.resolve()) in refused.value.reason
+    assert leaks(str(refused.value)) == set() and leaks(str(refused.value), TOKEN) == set()
     assert sorted(tmp_path.rglob("*")) == before
 
 

@@ -18,6 +18,7 @@ from pathlib import Path
 from xml.parsers.expat import ExpatError
 
 from shipmill import cli_command
+from shipmill.claude_token import KEY_FLAG
 from shipmill.errors import ReleaseError
 from shipmill.plugin import GateCli
 from shipmill.version import Version
@@ -102,10 +103,12 @@ def build(
     claude_token: Path | None = None,
     sandbox: bool = False,
     check_minutes: int = DEFAULT_CHECK_EVERY,
+    anthropic_api_key: Path | None = None,
 ) -> Job:
     """The job's plist; app_key, the App's private key, and claude_token, the Claude token
-    file's path (spec 035), go into the gate's arguments. Never the token itself: the gate
-    reads the file on each tick, and the plist has no CLAUDE_CODE_OAUTH_TOKEN. sandbox puts
+    file's path (spec 035), or anthropic_api_key, the Console API key file's path (S-100-9), go
+    into the gate's arguments. Never the token or the key itself: the gate reads the file on
+    each tick, and the plist has no CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. sandbox puts
     --sandbox after --refresh (spec 087); without it the arguments are as before. Spec 103:
     the job runs every check_minutes, its StartInterval, the pre-check's interval, and passes
     --every every_minutes to the gate, the least time between two change checks"""
@@ -122,6 +125,8 @@ def build(
         args += ["--app-key", str(app_key)]
     if claude_token is not None:
         args += ["--claude-token", str(claude_token)]
+    if anthropic_api_key is not None:
+        args += [KEY_FLAG, str(anthropic_api_key)]
     # --claude-arg=<flag>: argparse reads a separate value that starts with a dash as an option
     # and refuses it, so `--claude-arg --allowedTools` would fail every tick
     args += [f"--claude-arg={extra}" for extra in claude_args]
@@ -241,10 +246,11 @@ def cli_fix(job: dict[str, object] | None, repo: str) -> str:
     job the gate is a tool install, which uv upgrades. A job on shipmill@latest looks the
     release up on each run, so it is run again now. A job on any other source (the old
     floating tag, a pinned --tool) is written again by the latest shipmill, whose job runs
-    shipmill@latest, keeping its checkout, intervals, App key, Claude token file, and Claude Code
-    flags (#570). S-103-10: a job whose gate has --every keeps it and its StartInterval as
-    --check-every; a job written before spec 103, with no --every, keeps its StartInterval as both,
-    so its pre-check runs no more often than its gate ran"""
+    shipmill@latest, keeping its checkout, intervals, App key, Claude token file or Console API
+    key file (S-100-9), and Claude Code flags (#570). S-103-10: a job whose gate has --every
+    keeps it and its StartInterval as --check-every; a job written before spec 103, with no
+    --every, keeps its StartInterval as both, so its pre-check runs no more often than its gate
+    ran"""
     if job is None:
         return UPGRADE
     args = job_arguments(job)
@@ -270,6 +276,8 @@ def cli_fix(job: dict[str, object] | None, repo: str) -> str:
         command += ["--app-key", args[args.index("--app-key") + 1]]
     if "--claude-token" in args[:-1]:
         command += ["--claude-token", args[args.index("--claude-token") + 1]]
+    if KEY_FLAG in args[:-1]:  # the job keeps its key file's path (S-100-9)
+        command += [KEY_FLAG, args[args.index(KEY_FLAG) + 1]]
     if SANDBOX_FLAG in args:  # the job keeps its sandbox (spec 087)
         command += [SANDBOX_FLAG]
     command += [a for a in args if a.startswith("--claude-arg=")]

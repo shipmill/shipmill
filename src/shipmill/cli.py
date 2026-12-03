@@ -352,7 +352,17 @@ from shipmill.claude_auth import ClaudeAuth, preflight_auth
 from shipmill.claude_pause import pauses_dir, usage_probe
 from shipmill.claude_token import FLAG as TOKEN_FLAG
 from shipmill.claude_token import HOST as TOKEN_FS
-from shipmill.claude_token import KEY_FLAG, Credential, KeySource, Token, TokenFs, TokenSource, inspect, read_token
+from shipmill.claude_token import (
+    KEY_FLAG,
+    Credential,
+    KeySource,
+    Token,
+    TokenFs,
+    TokenSource,
+    inspect,
+    read_key,
+    read_token,
+)
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
 from shipmill.credit import (
@@ -1574,7 +1584,7 @@ def _parser() -> argparse.ArgumentParser:
     credentials.add_argument(
         KEY_FLAG,
         type=Path,
-        help="a Console API key file for the job's gate; not written into a job yet, so refused alone",
+        help="pass the Console API key file's path (never the key) to the job's gate (made absolute)",
     )
     p.add_argument("--print", action="store_true", help="print the job's plist; install nothing")
     p.add_argument("--remove", action="store_true", help="unload and delete the repo's job")
@@ -6052,17 +6062,24 @@ def _product(root: Path, args: argparse.Namespace, reach: HomeReach) -> int:
     return 0
 
 
+def _job_key(given: Path | None) -> Path | None:
+    """S-100-9: the key file --anthropic-api-key names, made absolute, for the job's arguments,
+    once the gate's own read_key passes it: a file the gate would refuse is TokenRefused, exit 2,
+    before anything is written. The key read stays here; only the path goes into the job"""
+    if given is None:
+        return None
+    source = KeySource.of(given)
+    read_key(source)
+    return source.path
+
+
 def _launchd(root: Path, args: argparse.Namespace) -> int:
     home = Path.home()
     if args.remove:
         removed = remove(args.slug, home)
         print(f"removed {removed}" if removed else f"no launchd job for {args.slug}")
         return 0
-    if args.anthropic_api_key is not None:  # the parser refused it with --claude-token (S-100-7)
-        raise ReleaseError(
-            f"shipmill launchd doesn't write {KEY_FLAG} into a job yet; nothing was written",
-            f"drop {KEY_FLAG}, or run shipmill gate {KEY_FLAG} <path> from your own scheduler",
-        )
+    api_key = _job_key(args.anthropic_api_key)  # the parser refused it with --claude-token (S-100-7)
     git = Git(root)
     check_checkout(git, args.slug)
     key: Path | None = None if args.app_key is None else args.app_key.expanduser().resolve()
@@ -6080,6 +6097,7 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         claude_token=token,
         sandbox=args.sandbox,
         check_minutes=args.check_every,
+        anthropic_api_key=api_key,
     )
     if args.print:
         sys.stdout.write(job.document.decode())
