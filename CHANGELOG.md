@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.222.0] - 2026-12-03
+
+### Added
+
+- `shipmill launchd install --anthropic-api-key <path>` writes the flag and the key file's absolute path (never the key) into the gate's launchd job, checks the file as the gate reads it and exits 2 before writing the plist when the gate would refuse it, and the job's rewrite fix keeps the flag (#2105)
+- A gate on `--anthropic-api-key` pauses its key when a session's key is refused or the API's credit runs out (`credit balance is too low` now ends `limit`, counting no attempt): the pause is named by the key file's hash, an `auth` pause lifts once the key file changes and reads `until the key changes`, and the tick, `shipmill status`, and the watch give the key's fix (create a Console API key) instead of the token's; a `LAUNCH` line on a key says `as API key file` (#2106)
+
 ## [0.221.0] - 2026-12-03
 
 ### Added
@@ -3759,7 +3766,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.221.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.222.0...HEAD
+[0.222.0]: https://github.com/shipmill/shipmill/compare/v0.221.0...v0.222.0
 [0.221.0]: https://github.com/shipmill/shipmill/compare/v0.220.0...v0.221.0
 [0.220.0]: https://github.com/shipmill/shipmill/compare/v0.219.4...v0.220.0
 [0.219.4]: https://github.com/shipmill/shipmill/compare/v0.219.3...v0.219.4
