@@ -65,8 +65,11 @@ def gh_read(cmd: Sequence[str]) -> bool:
 
 def transient(cmd: Sequence[str], proc: subprocess.CompletedProcess[str]) -> bool:
     """A gh read that failed on a server or network error, never on auth, a missing
-    resource, a rate limit, or a bad query (S-011-11)"""
+    resource, a rate limit, or a bad query (S-011-11), and never one already run once more:
+    status.py's read wraps the gate's runner, which runs through here too"""
     if proc.returncode == 0 or not gh_read(cmd) or GH_CLIENT_ERROR.search(proc.stderr):
+        return False
+    if proc.stderr.endswith(GH_RERUN):  # already run once more, by a runner this one wraps
         return False
     return GH_TRANSIENT.search(proc.stderr) is not None
 

@@ -593,10 +593,9 @@ shipmill on this host (from `claude plugin list --json` and `claude plugin marke
 Every gh call goes through gh_call.py, beside this script: a gh read (the watch never writes
 GitHub) that fails on a server or network error (HTTP 5xx, a timeout, a reset or refused
 connection, an unexpected EOF) is run once more after 5 seconds; when that fails too, the
-watch exits 2 with an error line ending "transient GitHub API error: rerun". A read held by
-a rate limit waits as GitHub asks, up to a minute, and a longer wait stops it naming the
-wait. An auth, not-found, or any other failure stops it at once, save a deployments read
-GitHub refuses the App, the DEPLOYMENTS_FORBIDDEN row (#973).
+watch exits 2 with an error line ending "transient GitHub API error: rerun". An auth,
+not-found, rate-limit, or any other failure stops it at once, save a deployments read GitHub
+refuses the App, the DEPLOYMENTS_FORBIDDEN row (#973).
 
 --incident-label names the label the repo's incidents carry, in place of the config's
 [operate] incident_label (fleet.py passes a fleet file's incident_label this way).

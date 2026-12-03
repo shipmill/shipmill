@@ -133,6 +133,20 @@ def test_s011_11_only_a_gh_read_is_ever_run_twice(gc: ModuleType, cmd: list[str]
     assert len(answers.ran) == 1 and answers.paused == []
 
 
+def test_s011_11_a_runner_that_already_reran_is_not_run_again(gc: ModuleType) -> None:
+    """status.py's read wraps the gate's run_state, which runs through gh_call too: one rerun in
+    all, never four calls"""
+    answers = Answers((1, "gh: Server Error (HTTP 502)"), (1, "gh: Server Error (HTTP 502)"))
+
+    def inner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        found: subprocess.CompletedProcess[str] = gc.run(cmd, execute=answers, pause=answers.pause)
+        return found
+
+    proc = gc.run(READ, execute=inner, pause=answers.pause)
+    assert (len(answers.ran), answers.paused) == (2, [gc.GH_PAUSE])
+    assert proc.stderr.count("transient GitHub API error: rerun") == 1
+
+
 def test_s011_11_gh_found_by_its_path_is_still_gh(gc: ModuleType) -> None:
     assert gc.gh_read(["/opt/homebrew/bin/gh", "pr", "view", "4"])
     assert not gc.gh_read(["/usr/bin/ghx", "pr", "view", "4"])
