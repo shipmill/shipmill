@@ -623,6 +623,42 @@ def test_s088_12_item_reads_only_what_its_explanation_uses(tmp_path: Path, capsy
     assert "--item" in watch[0] and watch[0][watch[0].index("--item") + 1] == "4"
 
 
+class LinkingFake(Fake):
+    """Fake's picture with #4 IN_PROGRESS on its open pull request #9, so its record counts with #9"""
+
+    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        if cmd[1].endswith("triage_state.py"):
+            self.seen.append(cmd)
+            line = {"number": 4, "state": "IN_PROGRESS", "title": "t", "note": "#9:open", "verdict": None}
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(line) + "\n", "")
+        return super().__call__(cmd)
+
+
+# proves: S-094-8
+def test_2156_json_of_an_item_that_links_reads_the_open_items_rows_as_queue_does(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#2156: an item that counts with other open items reads watch_state.py --open-items, the
+    rows queue reads, not the full report, and its record equals queue --json's"""
+    root = repo_with_release(tmp_path / "repo")
+    assert main(["--repo", str(root), "queue", "--json"], state=LinkingFake(), login=host) == 0
+    queued = {i["number"]: i for i in json.loads(capsys.readouterr().out)["items"]}
+    assert queued[4]["via"] == 9  # it links
+    fake = LinkingFake()
+    assert main(["--repo", str(root), "status", "--item", "4", "--json"], state=fake, login=host) == 0
+    item = json.loads(capsys.readouterr().out)
+    assert {k: item[k] for k in queued[4] if k != "number"} == {k: v for k, v in queued[4].items() if k != "number"}
+    watch = [c for c in fake.seen if c[1].endswith("watch_state.py")]
+    assert len(watch) == 1 and "--open-items" in watch[0] and "--item" not in watch[0]
+    # the text form and an item with no links keep --item N
+    for args, linking in ((["4"], LinkingFake()), (["4", "--json"], Fake()), (["9", "--json"], LinkingFake())):
+        assert main(["--repo", str(root), "status", "--item", *args], state=linking, login=host) == 0
+        capsys.readouterr()
+        watch = [c for c in linking.seen if c[1].endswith("watch_state.py")]
+        assert len(watch) == 1 and "--open-items" not in watch[0]
+        assert watch[0][watch[0].index("--item") + 1] == args[0]
+
+
 # #1473: the holder's step, what waits on the item, and what its pull requests close
 
 
