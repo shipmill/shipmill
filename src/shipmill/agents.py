@@ -15,6 +15,7 @@ from shipmill import cli_command
 from shipmill import refused as catalogue
 from shipmill.app import is_plain_repo
 from shipmill.autonomy import AutonomyPolicy
+from shipmill.claims import CLAIM_MINUTES, MINUTES_MAX, MINUTES_MIN
 from shipmill.config import CONFIG_PATH, Table, config_path, loads_unchecked, read, read_unchecked
 from shipmill.errors import ReleaseError
 from shipmill.sandbox import SandboxConfig
@@ -358,6 +359,7 @@ class AgentsConfig:
     author: Author | None = None  # [agents] author: whose account an agent writes as (spec 051)
     verify: tuple[str, ...] = ()  # [agents] verify: the commands a headless session must be able to run (spec 064)
     merge: MergeMethod | None = None  # [agents] merge: the landing method (spec 072); None: the default, squash
+    claim_minutes: int = CLAIM_MINUTES  # [agents] claim_minutes: a claim's lease, 15 to 1440 (S-102-15)
     # [autonomy] with spec 040's legacy reading of the prompt, as `shipmill autonomy` reads it;
     # load and Policy.parse set it, parse alone can't, as it sees [agents] only
     autonomy: AutonomyPolicy = AutonomyPolicy()
@@ -398,6 +400,7 @@ class AgentsConfig:
             "author",
             "verify",
             "merge",
+            "claim_minutes",
             "sandbox",
         )
         sandbox, malformed = (
@@ -428,9 +431,10 @@ class AgentsConfig:
         stall = table.integer("stall_minutes", default=_STALL_MINUTES, low=0, high=_MAX_STALL_MINUTES)
         idle_days = table.integer("idle_days", default=_IDLE_DAYS, low=0, high=_MAX_DAYS)
         parked_days = table.integer("parked_days", default=_PARKED_DAYS, low=0, high=_MAX_DAYS)
+        claim_minutes = table.integer("claim_minutes", default=CLAIM_MINUTES, low=MINUTES_MIN, high=MINUTES_MAX)
         assert retry is not None and prune_hours is not None and sweep_hours is not None  # defaults were given
         assert remind is not None and max_wait is not None and stall is not None
-        assert idle_days is not None and parked_days is not None
+        assert idle_days is not None and parked_days is not None and claim_minutes is not None
         return cls(
             prompt=prompt,
             prs=table.boolean("prs", default=False) if "prs" in table.raw else None,
@@ -456,6 +460,7 @@ class AgentsConfig:
             author=author_of(table, app_id),
             verify=verify_of(table),
             merge=merge_method_of(table),
+            claim_minutes=claim_minutes,
             sandbox=sandbox,
             refused=(*refusals, *malformed, *off_host),
         )
@@ -515,6 +520,7 @@ class GhIdentity:
     credit: Credit | None = None
     author: Author | None = None
     merge: MergeMethod | None = None  # None: no key, which reads as squash
+    claim_minutes: int = CLAIM_MINUTES  # [agents] claim_minutes, `shipmill claim`'s lease (S-102-15)
 
     @property
     def trailer(self) -> str | None:
@@ -538,7 +544,9 @@ def gh_identity_of(root: Path) -> GhIdentity:
         return GhIdentity(config=True)
     agents = AgentsConfig.parse(Table(raw, path.name).table("agents"))
     catalogue.report(agents.refused)
-    return GhIdentity(True, agents.app_id, agents.identity, agents.credit, agents.author, agents.merge)
+    return GhIdentity(
+        True, agents.app_id, agents.identity, agents.credit, agents.author, agents.merge, agents.claim_minutes
+    )
 
 
 @dataclass(frozen=True, slots=True)

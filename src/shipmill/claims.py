@@ -25,6 +25,9 @@ _UNTIL = re.compile(r"\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z\Z", re.ASCII)  # ASCII di
 _UNTIL_FORMAT = "%Y-%m-%dT%H:%MZ"
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _MESSAGE = re.compile(r"\Ashipmill claim #([1-9]\d*)\nholder: (.+)\nuntil: (\S+)\n?\Z", re.ASCII)
+CLAIM_MINUTES = 60  # [agents] claim_minutes' default: a lease's length (S-102-15)
+MINUTES_MIN, MINUTES_MAX = 15, 24 * 60  # claim_minutes' and `shipmill claim --minutes`' range
+HOLDER_ENV = "SHIPMILL_CLAIM_HOLDER"  # the holder `shipmill claim` writes as, when no --holder names one
 
 
 @dataclass(frozen=True)
@@ -240,6 +243,121 @@ def _move(hub: ClaimsHub, read: ClaimRead, claim: Claim) -> Written:
                 raise ReleaseError(f"{ref} is still at {read.tip}: {refused}") from refused
             return Written.TAKEN
         return Written.WRITTEN
+
+
+class Outcome(StrEnum):
+    """How `shipmill claim` ended (S-102-11, S-102-12)"""
+
+    CLAIMED = "claimed"  # taken, taken over, or renewed
+    RELEASED = "released"
+    NOT_CLAIMED = "not claimed"  # a release with no live claim to release
+    HELD = "held"  # another holder's live claim, so nothing more was written
+
+
+@dataclass(frozen=True)
+class Answer:
+    """What `shipmill claim` says: its outcome on the number, and the claim it names: the one
+    written, or, held, another holder's live claim (None when the writer that took the number
+    meanwhile left a claim that can't be read)"""
+
+    outcome: Outcome
+    number: ClaimNumber
+    claim: Claim | None = None
+
+    @property
+    def code(self) -> int:
+        """Exit 1 when another holder holds the number, else 0"""
+        return 1 if self.outcome is Outcome.HELD else 0
+
+    def line(self) -> str:
+        found = self.claim
+        if self.outcome is Outcome.NOT_CLAIMED:
+            return f"{self.number} not claimed"
+        if found is None:
+            if self.outcome is not Outcome.HELD:
+                raise ReleaseError(f"{self.number}: a claim {self.outcome} names its claim")
+            return f"{self.number} claimed by another holder meanwhile"
+        if self.outcome is Outcome.HELD:
+            return f"{self.number} claimed by {found.holder} until {found.until}"
+        if self.outcome is Outcome.RELEASED:
+            return f"released {self.number} as {found.holder}"
+        return f"claimed {self.number} until {found.until} as {found.holder}"
+
+
+def read_claim(hub: ClaimsHub, number: ClaimNumber) -> ClaimRead | None:
+    """The number's claim ref as read, None when it has none"""
+    return next((read for read in read_claims(hub) if read.number == number), None)
+
+
+def claim(hub: ClaimsHub, wanted: Claim, now: dt.datetime) -> Answer:
+    """`shipmill claim <N>` (S-102-11): take a free number, take over a lapsed or unreadable
+    claim, renew the holder's own live claim; another holder's live claim writes nothing"""
+    read = read_claim(hub, wanted.number)
+    if read is None:
+        written = take(hub, wanted)
+    elif read.claim is not None and read.claim.live(now):
+        if read.claim.holder != wanted.holder:
+            return Answer(Outcome.HELD, wanted.number, read.claim)
+        written = renew(hub, read, wanted, now)
+    else:
+        written = take_over(hub, read, wanted, now)
+    if written is Written.WRITTEN:
+        return Answer(Outcome.CLAIMED, wanted.number, wanted)
+    beaten = _taken(hub, wanted.number, now)
+    if beaten.claim is not None and beaten.claim.holder == wanted.holder:  # the holder's own renewal won
+        return Answer(Outcome.CLAIMED, wanted.number, beaten.claim)
+    return beaten
+
+
+def release_claim(hub: ClaimsHub, number: ClaimNumber, holder: Holder, now: dt.datetime) -> Answer:
+    """`shipmill claim <N> --release` (S-102-12): release the holder's own live claim; another
+    holder's live claim writes nothing, and with no live claim there is nothing to release"""
+    read = read_claim(hub, number)
+    if read is None or read.claim is None or not read.claim.live(now):
+        return Answer(Outcome.NOT_CLAIMED, number)
+    if read.claim.holder != holder:
+        return Answer(Outcome.HELD, number, read.claim)
+    if release(hub, read, holder, now) is Written.WRITTEN:
+        return Answer(Outcome.RELEASED, number, Claim(number, holder, Until.at(now)))
+    return _taken(hub, number, now)
+
+
+def _taken(hub: ClaimsHub, number: ClaimNumber, now: dt.datetime) -> Answer:
+    """A write another writer beat: the claim it left, read back"""
+    read = read_claim(hub, number)
+    held = None if read is None or read.claim is None or not read.claim.live(now) else read.claim
+    return Answer(Outcome.HELD, number, held)
+
+
+def listed(reads: Sequence[ClaimRead], now: dt.datetime) -> list[ClaimRead]:
+    """`shipmill claim --list` (S-102-13): the live claims, oldest until first, then the
+    unreadable ones by number; a lapsed claim holds nothing and is left out"""
+    live = [r for r in reads if r.claim is not None and r.claim.live(now)]
+    unreadable = sorted((r for r in reads if r.claim is None), key=lambda r: r.number.value)
+    return [*sorted(live, key=_until_of), *unreadable]
+
+
+def _until_of(read: ClaimRead) -> tuple[dt.datetime, int]:
+    if read.claim is None:
+        raise ReleaseError(f"{read.number.ref} is unreadable and has no until")
+    return read.claim.until.value, read.number.value
+
+
+def list_line(read: ClaimRead) -> str:
+    """`#<N> <holder> until <time>`, or `#<N> unreadable`"""
+    found = read.claim
+    return f"{read.number} unreadable" if found is None else f"{read.number} {found.holder} until {found.until}"
+
+
+def list_record(read: ClaimRead) -> dict[str, object]:
+    """One claim of `shipmill claim --list --json`"""
+    found = read.claim
+    return {
+        "number": read.number.value,
+        "holder": None if found is None else str(found.holder),
+        "until": None if found is None else str(found.until),
+        "unreadable": found is None,
+    }
 
 
 @contextmanager
