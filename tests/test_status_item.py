@@ -41,6 +41,8 @@ NONE = PullDetail((), "", ())
 ITEM = re.compile(r"repos/[^/]+/[^/]+/issues/(\d+)")  # #1469: the item's own state, read first
 OPEN, CLOSED = {4, 9}, {7}  # the Fake's open issue and pull request, and a closed issue
 NO_PULLS: dict[str, object] = {"closedByPullRequestsReferences": {"nodes": []}}
+# S-104-2: the item's own body and its author, which its read gives beside its comments
+AUTHORED: dict[str, object] = {"body": "", "authorAssociation": "OWNER", "author": {"__typename": "User", "login": "o"}}
 
 
 def why(found: Facts, number: int, detail: PullDetail = NONE, window: LandWindow | None = None) -> list[str]:
@@ -68,7 +70,8 @@ class Fake:
 
     def __init__(self, item: dict[str, object] | None = None, chain: list[dict[str, object]] | None = None) -> None:
         self.seen: list[list[str]] = []
-        self.item = item if item is not None else {"__typename": "Issue", "comments": {"nodes": []}, **NO_PULLS}
+        given = item if item is not None else {"__typename": "Issue", "comments": {"nodes": []}, **NO_PULLS}
+        self.item = AUTHORED | given
         self.chain = chain if chain is not None else []
 
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -743,7 +746,7 @@ def test_s088_16_the_items_read_sends_its_repo_as_strings() -> None:
 
     def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         seen.append(cmd)
-        node = {"__typename": "Issue", "comments": {"nodes": []}, **NO_PULLS}
+        node = {"__typename": "Issue", "comments": {"nodes": []}, **NO_PULLS, **AUTHORED}
         return subprocess.CompletedProcess(
             cmd, 0, json.dumps({"data": {"repository": {"issueOrPullRequest": node}}}), ""
         )
@@ -855,7 +858,12 @@ def test_s088_15_closes_names_each_open_pull_request_and_its_open_issues() -> No
         pull_ref(11, closes=((REPO, 4, "OPEN"), ("acme/rest", 2, "OPEN"))),
         pull_ref(10, state="MERGED", closes=((REPO, 4, "OPEN"),)),
     ]
-    node = {"__typename": "Issue", "comments": {"nodes": []}, "closedByPullRequestsReferences": {"nodes": pulls}}
+    node = {
+        "__typename": "Issue",
+        "comments": {"nodes": []},
+        "closedByPullRequestsReferences": {"nodes": pulls},
+        **AUTHORED,
+    }
     read = parse_item_read(json.dumps({"data": {"repository": {"issueOrPullRequest": node}}}), ItemRef(REPO, 4), None)
     assert [c.record() for c in read.closes] == [
         {"pull": f"{REPO}#11", "issues": ["acme/rest#2", f"{REPO}#4"]},

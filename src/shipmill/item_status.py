@@ -30,6 +30,7 @@ from shipmill.item_links import (
     Reach,
     check_of,
     local_holds,
+    loops,
     merged,
     waiters,
 )
@@ -1802,7 +1803,8 @@ def explain(
 
 def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | None = None) -> Links:
     """S-088-14: the walk's waiters and this repo's BLOCKED notes together, each of this repo
-    with the picture's bucket"""
+    with the picture's bucket; S-104-1, S-104-2: each of them the item's step, trusted body, or
+    own hold names, a loop"""
     opened = {i.number for i in facts.issues if i.state not in CLOSED_STATES and not i.closed}
     notes = [(i.number, i.state, i.note, i.title) for i in facts.issues if i.number in opened]
     pulls = pull_holds(facts)
@@ -1814,6 +1816,8 @@ def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | No
         return bucket(facts, number, Kind.PULL) if (facts.repo.casefold(), number) in pulls else None
 
     blocks = () if reach.chain_error is not None else waiters(item, holds, local)
+    own = holds[item.key][2] if item.key in holds else ()  # the item's own open holds (S-104-2)
+    found = loops(item, blocks, reach.read.step, reach.read.body, own)
     merges: dict[tuple[str, int], str] = {}
     if merge_read is not None:  # S-104-4: under each pr: line; a pull request of another repo has no levels here
         merges = {
@@ -1822,4 +1826,5 @@ def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | No
             else f"unread: {p.ref} is a pull request of {p.ref.repo}: run status from a checkout of {p.ref.repo}"
             for p in reach.read.pulls
         }
-    return Links(item, reach.read.step, blocks, reach.chain_error, reach.read.closes, reach.read.pulls, merges)
+    read = reach.read
+    return Links(item, read.step, blocks, reach.chain_error, read.closes, read.pulls, merges, found)

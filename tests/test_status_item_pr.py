@@ -13,7 +13,7 @@ from shipmill.errors import ReleaseError
 from shipmill.item_links import ITEM_QUERY, ItemRead, ItemRef, parse_item_read
 from tests.conftest import POLICY
 from tests.test_decide_cli import FakePulls
-from tests.test_status_item import Fake, handoff, pull_ref
+from tests.test_status_item import AUTHORED, Fake, handoff, pull_ref
 from tests.test_status_picture import REPO, host, repo_with_release
 
 ITEM = ItemRef(REPO, 4)
@@ -28,7 +28,12 @@ def status(context: str, state: str) -> dict[str, object]:
 
 
 def read(*pulls: dict[str, object]) -> ItemRead:
-    node = {"__typename": "Issue", "comments": {"nodes": []}, "closedByPullRequestsReferences": {"nodes": list(pulls)}}
+    node = {
+        "__typename": "Issue",
+        "comments": {"nodes": []},
+        "closedByPullRequestsReferences": {"nodes": list(pulls)},
+        **AUTHORED,
+    }
     return parse_item_read(json.dumps({"data": {"repository": {"issueOrPullRequest": node}}}), ITEM, None)
 
 
