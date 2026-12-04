@@ -106,6 +106,8 @@ class Fake:
             rollup = [{"__typename": "CheckRun", "name": "check", "status": "COMPLETED", "conclusion": "FAILURE"}]
             out = {"statusCheckRollup": rollup, "reviewDecision": "", "labels": []}
             return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
+        if cmd[:3] == ["gh", "api", "--paginate"] and cmd[3].endswith("/labels"):  # S-117-14: the item's labels
+            return subprocess.CompletedProcess(cmd, 0, "", "")
         if cmd[:2] == ["gh", "api"] and (found := ITEM.fullmatch(cmd[2])) is not None:
             number = int(found[1])
             if number in OPEN | CLOSED:
@@ -516,6 +518,7 @@ def test_s088_11_json_is_one_object(tmp_path: Path, capsys: pytest.CaptureFixtur
         "step_kind": "accept",  # S-117-3
         "waits_on": [],
         "parent": None,  # S-094-16
+        "labels": ["holder:maintainer", "step:accept"],  # S-117-14
     }
 
 
