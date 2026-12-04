@@ -389,7 +389,8 @@ class InFlight:
     directory alone: the open pull requests waiting on CI, waiting to land, and failing CI, the
     last landed pull request, and the last session that ended with a result. with_person: a
     person's pull requests, each with the logins it waits on (#853). drafts: the open drafts
-    (#914)"""
+    (#914). decision: those labelled needs-decision, conflicting: those that conflict with
+    default_branch, the default branch's name, which a tick.json written before #2131 lacks"""
 
     ci: tuple[int, ...]
     landing: tuple[int, ...]
@@ -398,18 +399,37 @@ class InFlight:
     result: LastResult | None
     with_person: tuple[tuple[int, tuple[str, ...]], ...] = ()
     drafts: tuple[int, ...] = ()
+    decision: tuple[int, ...] = ()
+    conflicting: tuple[int, ...] = ()
+    default_branch: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.conflicting and self.default_branch is None:
+            raise ValueError("in_flight.conflicting needs default_branch, the branch they conflict with")
 
     @classmethod
     def of(cls, flight: Flight, result: LastResult | None) -> InFlight:
-        return cls(flight.ci, flight.landing, flight.failing, flight.landed, result, flight.with_person, flight.drafts)
+        return cls(
+            flight.ci,
+            flight.landing,
+            flight.failing,
+            flight.landed,
+            result,
+            flight.with_person,
+            flight.drafts,
+            flight.decision,
+            flight.conflicting,
+            flight.default_branch,
+        )
 
     def line(self, now: dt.datetime) -> str:
         """`in flight: 2 wait on CI (#771, #773), 1 waits to land (#772), 1 waits on @amy
-        (#775); last landed #770 3 h ago; last result: ...`, each part with its own wording when
-        there is none (S-048-22)"""
+        (#775), 1 waits on a decision (#776), 1 conflicts with main (#777); last landed #770 3 h
+        ago; last result: ...`, each part with its own wording when there is none (S-048-22)"""
         people: dict[str, list[int]] = {}
         for number, logins in self.with_person:
             people.setdefault(" ".join(f"@{login}" for login in logins), []).append(number)
+        base = self.default_branch
         groups = [
             counted_pulls(numbers, one, many)
             for numbers, one, many in (
@@ -417,6 +437,8 @@ class InFlight:
                 (self.landing, "waits to land", "wait to land"),
                 (self.failing, "fails CI", "fail CI"),
                 *((tuple(n), f"waits on {who}", f"wait on {who}") for who, n in people.items()),
+                (self.decision, "waits on a decision", "wait on a decision"),  # #2131
+                (self.conflicting, f"conflicts with {base}", f"conflict with {base}"),  # #2131
                 (self.drafts, "is a draft", "are drafts"),  # #914: a draft is open too
             )
             if numbers
@@ -445,6 +467,9 @@ class InFlight:
             "result": None if self.result is None else self.result.record(),
             "with_person": [{"number": n, "assignees": list(logins)} for n, logins in self.with_person],
             "drafts": list(self.drafts),
+            "decision": list(self.decision),
+            "conflicting": list(self.conflicting),
+            "default_branch": self.default_branch,
         }
 
 
@@ -3122,6 +3147,8 @@ def _running(value: object) -> Running | None:
 IN_FLIGHT_KEYS = {"ci", "landing", "failing", "landed", "result"}
 WITH_PERSON = "with_person"  # #853: in_flight's key a tick.json written before it lacks
 DRAFTS = "drafts"  # #914: another such key
+DECISION_KEY, CONFLICTING_KEY, DEFAULT_BRANCH = "decision", "conflicting", "default_branch"  # #2131: three more
+IN_FLIGHT_LATER = {WITH_PERSON, DRAFTS, DECISION_KEY, CONFLICTING_KEY, DEFAULT_BRANCH}
 
 
 def _number(value: object, what: str) -> int:
@@ -3148,11 +3175,12 @@ def _in_flight(value: object) -> InFlight | None:
     """tick.json's in_flight: --json's own (S-048-25), or null"""
     if value is None:
         return None
-    if not isinstance(value, dict) or set(value) - {WITH_PERSON, DRAFTS} != IN_FLIGHT_KEYS:
+    if not isinstance(value, dict) or set(value) - IN_FLIGHT_LATER != IN_FLIGHT_KEYS:
         raise ValueError(f"in_flight: expected exactly {', '.join(sorted(IN_FLIGHT_KEYS))}, or null")
     result = value["result"]
     if result is not None and (not isinstance(result, dict) or set(result) != LAST_RESULT_KEYS):
         raise ValueError("in_flight.result: expected exactly session, item, and at, or null")
+    base = value.get(DEFAULT_BRANCH)
     return InFlight(
         _numbers(value["ci"], "in_flight.ci"),
         _numbers(value["landing"], "in_flight.landing"),
@@ -3161,6 +3189,9 @@ def _in_flight(value: object) -> InFlight | None:
         None if result is None else _last_result(result),
         _with_person(value.get(WITH_PERSON, [])),
         _numbers(value.get(DRAFTS, []), "in_flight.drafts"),
+        _numbers(value.get(DECISION_KEY, []), "in_flight.decision"),
+        _numbers(value.get(CONFLICTING_KEY, []), "in_flight.conflicting"),
+        None if base is None else _text(base, "in_flight.default_branch"),
     )
 
 

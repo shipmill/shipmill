@@ -814,7 +814,9 @@ class Flight:
     with_person: the ones that are a person's item with an assignee, each with its assignees'
     logins (#853): they wait on that person, not on CI or a session. drafts: the open drafts
     whose head is in the repo, whoever opened them (#914), so a tick never reads "no open pull
-    request" while one is open"""
+    request" while one is open. decision: the ones labelled needs-decision, and conflicting: the
+    ones that conflict with default_branch, the default branch's name (#2131): they wait on an
+    answer or a rebase, whatever their rollup says"""
 
     ci: tuple[int, ...] = ()
     landing: tuple[int, ...] = ()
@@ -822,6 +824,9 @@ class Flight:
     landed: Landed | None = None
     with_person: tuple[tuple[int, tuple[str, ...]], ...] = ()
     drafts: tuple[int, ...] = ()
+    decision: tuple[int, ...] = ()
+    conflicting: tuple[int, ...] = ()
+    default_branch: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -877,7 +882,8 @@ CONNECTIONS = {
     ),
     "pulls": (
         "pullRequests(states: OPEN, first: {page}{after}, orderBy: {{field: CREATED_AT, direction: DESC}})",
-        f"number updatedAt isDraft isCrossRepository headRefOid body {LABELS} {ASSIGNEES} author {{ __typename login }}"
+        f"number updatedAt isDraft isCrossRepository mergeable headRefOid body {LABELS} {ASSIGNEES}"
+        " author { __typename login }"
         " commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }",
     ),
     "incidents": (
@@ -1347,26 +1353,48 @@ def window_change(
 WAITS_ON_CI = frozenset({None, "PENDING", "EXPECTED"})  # a head with no checks yet waits on them too
 LANDS = frozenset({"SUCCESS"})
 FAILS_CI = frozenset({"FAILURE", "ERROR"})
+CONFLICTING = "CONFLICTING"  # GitHub's MergeableState for a head that conflicts with its base (#2131)
+MERGEABLE_STATES = frozenset({"MERGEABLE", CONFLICTING, "UNKNOWN"})  # UNKNOWN: not computed yet, no conflict
+
+
+def conflicts(node: Mapping[str, Any]) -> bool:
+    """#2131: whether a pull request conflicts with its base, by its mergeable state; one the
+    gate can't read fails the check, as an unknown rollup does"""
+    state = node.get("mergeable")
+    if state not in MERGEABLE_STATES:
+        raise ReleaseError(f"gh api graphql printed mergeable state {state!r} for #{node['number']}")
+    return bool(state == CONFLICTING)
 
 
 def flight_of(pulls: Sequence[Mapping[str, Any]], default: Mapping[str, Any]) -> Flight:
     """The work in flight, from what the change check read and nothing more (S-048-22, D-58):
     the open pull requests a session can land, by their head's rollup, a person's with whom it
-    waits on (#853), the drafts (#914), and the last landed one.
-    It is kept out of the signature: the commits move only with the default head, already in it"""
+    waits on (#853), the drafts (#914), those labelled needs-decision, then those that conflict
+    with the default branch (#2131), and the last landed one. A pull request goes in the first
+    group that applies. It is kept out of the signature: the commits move only with the default
+    head, already in it, and a conflict moves with a head or the default head"""
     ci: list[int] = []
     landing: list[int] = []
     failing: list[int] = []
     people: list[tuple[int, tuple[str, ...]]] = []
     drafts: list[int] = []
+    decision: list[int] = []
+    conflicting: list[int] = []
     for p in pulls:
         if p["isCrossRepository"]:
             continue
+        conflict = conflicts(p)
         if p["isDraft"]:
             drafts.append(int(p["number"]))
             continue
         if person_item(p) and (logins := assignee_logins(p)):
             people.append((int(p["number"]), tuple(logins)))  # #853: it waits on them, as watch_state.py reads it
+            continue
+        if DECISION_LABEL in label_names(p):
+            decision.append(int(p["number"]))  # #2131: it waits on an answer, not to land
+            continue
+        if conflict:
+            conflicting.append(int(p["number"]))  # #2131: GitHub runs no checks on its head until it is rebased
             continue
         state = rollup(p)
         if state in WAITS_ON_CI:
@@ -1377,7 +1405,17 @@ def flight_of(pulls: Sequence[Mapping[str, Any]], default: Mapping[str, Any]) ->
             failing.append(int(p["number"]))
         else:
             raise ReleaseError(f"gh api graphql printed check rollup {state!r} for #{p['number']}")
-    return Flight(tuple(ci), tuple(landing), tuple(failing), last_landed(default), tuple(people), tuple(drafts))
+    return Flight(
+        tuple(ci),
+        tuple(landing),
+        tuple(failing),
+        last_landed(default),
+        tuple(people),
+        tuple(drafts),
+        tuple(decision),
+        tuple(conflicting),
+        str(default["name"]),
+    )
 
 
 def last_landed(default: Mapping[str, Any]) -> Landed | None:
