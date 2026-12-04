@@ -171,6 +171,10 @@ runs a refused `git commit` without the trailer.
 The build issues, filled in once they are filed: one `- owner/repo#N: S-118-1, S-118-2` per
 line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
 
+- shipmill/shipmill#2191: S-118-6, S-118-7, S-118-8
+- shipmill/shipmill#2192: S-118-1, S-118-2, S-118-3, S-118-4, S-118-5, S-118-16
+- shipmill/shipmill#2193: S-118-9, S-118-10, S-118-11, S-118-12, S-118-13, S-118-14, S-118-15, S-118-17
+
 ## Verification
 
 Filled in when the spec reaches `built`: one line per criterion id, saying how it was
