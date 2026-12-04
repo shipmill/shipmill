@@ -419,6 +419,16 @@ modes](design/agent-modes.md) has the details.
    price of switching the labels on or taking them down in one run. Without the key
    `$CR labels` exits 2 and writes nothing; `--dry-run` and `--clear` run either way.
 
+   With the key on, the labels keep themselves. A gate tick sets them, after its decision,
+   on the open items somebody changed since its last walk, never on an item nobody wrote
+   on, since its own label would read as a change; it leaves out the subjects it just
+   handed to a session, and the state directory's `labels.json` holds its last run. A
+   reconcile that fails prints one line on stderr and fails no tick. `$CR decision
+   answer`, `$CR goal-plan answer`, `$CR project` and `$CR opportunity` set their item's
+   labels with the state line they print. A state that changes with no write on the item
+   (a check that turned green, a veto window that ran out) shows with the item's next
+   change, or when `$CR labels` is run.
+
    `shipmill roles` prints each role resolved (`--json`, or `--flags` for triage_state.py's
    `--role` arguments); a malformed `[agents.roles]` exits 2 from every command that reads
    the config, `doctor` included.

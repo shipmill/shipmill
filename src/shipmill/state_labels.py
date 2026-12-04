@@ -16,10 +16,13 @@ from typing import Protocol
 from shipmill.app_gh import DECISION_LABEL
 from shipmill.errors import ReleaseError
 from shipmill.item_status import Holder, Kind, Step
+from shipmill.label_reconcile import HOLDER as HOLDER  # the names, where the walk reads them too
+from shipmill.label_reconcile import PREFIXES as PREFIXES
+from shipmill.label_reconcile import STEP as STEP
+from shipmill.label_reconcile import ZONE as ZONE
+from shipmill.label_reconcile import is_state as is_state
 from shipmill.queue import Item
 
-HOLDER, STEP, ZONE = "holder:", "step:", "zone:"
-PREFIXES = (HOLDER, STEP, ZONE)  # S-117-7: a label whose name starts with one is a state label
 KEY = "state_labels"  # the [agents] key that switches the writes on (S-117-10)
 SCHEMA = 1
 # every page of the open issues and pull requests, one JSON line each: number, whether it is a
@@ -46,11 +49,6 @@ STEP_SAYS = {
     Step.TRIAGE: "Next step: a triage pass",
     Step.PERSON: "Next step: a person's step",
 }
-
-
-def is_state(name: str) -> bool:
-    """S-117-7: a label of the three groups, the only ones this module adds or removes"""
-    return name.startswith(PREFIXES)
 
 
 def labels(item: Item, zone: str | None) -> tuple[str, ...]:
@@ -250,9 +248,25 @@ def plan(
             wanted[n] = labels(item, zone(n) if opened[n].asked else None)
     changes = tuple(change(opened[n], wanted[n]) for n in sorted(wanted))
     carried = frozenset(name for item in opened.values() for name in item.labels)
+    return Plan(repo, changes, lacking(changes, carried, hub))
+
+
+def lacking(changes: Sequence[Change], carried: frozenset[str], hub: Hub) -> tuple[str, ...]:
+    """S-117-9: the labels the changes add that the repo lacks, its labels read only when one
+    of them is on no item read (carried)"""
     unseen = sorted({name for c in changes for name in c.add if name not in carried})
     known = hub.repo_labels() if unseen else frozenset()
-    return Plan(repo, changes, tuple(name for name in unseen if name not in known))
+    return tuple(name for name in unseen if name not in known)
+
+
+def item_plan(repo: str, item: Open, wanted: Sequence[str], hub: Hub) -> Plan:
+    """S-117-19: one item set to the labels its `status --item --json` record names, with no
+    read of the repo's facts; a name outside the three groups is refused before any write"""
+    strange = [name for name in wanted if not is_state(name)]
+    if strange:
+        raise ReleaseError(f"{strange[0]!r} is no state label, so #{item.number}'s labels stay as they are")
+    found = change(item, tuple(wanted))
+    return Plan(repo, (found,), lacking((found,), item.labels, hub))
 
 
 def apply(found: Plan, hub: Hub) -> None:
@@ -265,6 +279,29 @@ def apply(found: Plan, hub: Hub) -> None:
             hub.add(c.number, c.add)
         for name in c.remove:
             hub.remove(c.number, name)
+
+
+def reconcile(
+    numbers: Sequence[int],
+    repo: str,
+    records: Callable[[], Mapping[int, Item]],
+    zone: Callable[[int], str | None],
+    hub: Hub,
+) -> tuple[int, ...]:
+    """S-117-16: a gate tick's set of these items, as `labels --item` sets them, and the items
+    it wrote on. An item no longer open is left out, and with none left the repo's facts aren't
+    read; one opened while they were read is left to the tick that lists it next"""
+    opened = hub.open_items()
+    still = tuple(n for n in numbers if n in opened)
+    if not still:
+        return ()
+    found = records()
+    still = tuple(n for n in still if n in found)
+    if not still:
+        return ()
+    planned = plan(Request(still), repo, opened, lambda: found, zone, hub)
+    apply(planned, hub)
+    return tuple(c.number for c in planned.changes if c.changed)
 
 
 def run(

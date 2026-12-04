@@ -22,6 +22,7 @@ from typing import Any, Protocol
 
 from shipmill.errors import ReleaseError
 from shipmill.findings import ISSUES, PRS_OPEN, Finding, fingerprint
+from shipmill.label_reconcile import is_state
 from shipmill.land_window import LandWindow
 from shipmill.permission_notice import Notice
 from shipmill.upgrades import Proposals
@@ -838,7 +839,9 @@ class Changes:
     same query (spec 048); None from a source that reads no pull requests, as rows a test hands.
     window: with a pull request queued for the land window, the window opened or its spacing
     let the next held merge through since the cursor (spec 056, window_change). pulls: every
-    open pull request the query read, by number, with its head and updatedAt (spec 061)"""
+    open pull request the query read, by number, with its head and updatedAt (spec 061). stamps:
+    each updated item's updatedAt as the query read it, by number (spec 117); empty from a
+    source that reads none, as rows a test hands"""
 
     signature: str
     updated: tuple[int, ...] = ()
@@ -849,6 +852,7 @@ class Changes:
     flight: Flight | None = None
     window: bool = False
     pulls: Mapping[int, Pull] = field(default_factory=dict)
+    stamps: Mapping[int, dt.datetime] = field(default_factory=dict)
 
 
 GraphQL = Callable[[str, Mapping[str, str]], dict[str, Any]]  # (query, variables) -> its data
@@ -878,7 +882,7 @@ ASSIGNEES = "assignees(first: 10) { nodes { login } }"  # GitHub allows 10 per i
 CONNECTIONS = {
     "updated": (
         "issues(states: OPEN, first: {page}{after}, filterBy: {{since: $since}})",
-        f"number {LABELS}",
+        f"number updatedAt {LABELS}",
     ),
     "pulls": (
         "pullRequests(states: OPEN, first: {page}{after}, orderBy: {{field: CREATED_AT, direction: DESC}})",
@@ -992,6 +996,12 @@ def nodes_of(data: Mapping[str, Any], name: str) -> list[dict[str, Any]]:
 
 def label_names(node: Mapping[str, Any]) -> list[str]:
     return sorted(str(label["name"]) for label in node["labels"]["nodes"])
+
+
+def signed_labels(node: Mapping[str, Any]) -> list[str]:
+    """S-117-22: a pull request's labels as the signature reads them, the state labels left
+    out: shipmill writes those from the state the walk decides on, so one is no change of it"""
+    return [name for name in label_names(node) if not is_state(name)]
 
 
 def assignee_logins(node: Mapping[str, Any]) -> list[str]:
@@ -1115,7 +1125,7 @@ def changes_of(
         "head": default["target"]["oid"],
         "tag": tag,
         "pulls": [
-            [p["number"], p["headRefOid"], p["isDraft"], rollup(p), label_names(p), p["isCrossRepository"]]
+            [p["number"], p["headRefOid"], p["isDraft"], rollup(p), signed_labels(p), p["isCrossRepository"]]
             for p in pulls
         ],
         "incidents": [i["number"] for i in incidents],
@@ -1164,6 +1174,8 @@ def changes_of(
         BASE_READ: base in FAILS_CI,
     }
     numbers = tuple(sorted({int(n["number"]) for n in updated}))
+    # S-117-16: each updated item's updatedAt, an issue's read beside its number and labels
+    stamps = {int(n["number"]): moment(n.get("updatedAt"), f"#{n['number']}'s updatedAt") for n in updated}
     opened = {
         int(p["number"]): Pull(
             Head(str(p["headRefOid"]), rollup(p)),
@@ -1172,7 +1184,8 @@ def changes_of(
         )
         for p in pulls
     }
-    return Changes(signature, numbers, asked, tag, known, flight=flight_of(pulls, default), pulls=opened)
+    flight = flight_of(pulls, default)
+    return Changes(signature, numbers, asked, tag, known, flight=flight, pulls=opened, stamps=stamps)
 
 
 def issue_query(numbers: Sequence[int]) -> str:

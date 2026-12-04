@@ -79,6 +79,7 @@ NEEDS_PR = Finding("ISSUES", REPO, "NEEDS_PR #7", True, (), "triage")
 STALLED = Finding("BOT_STALLED", "release.yml", "due and not running", True, (), "gh workflow run")
 PLANS = Finding("PLANS", REPO, "PLAN_DUE G-1", True, (), "intake")
 WAITING = Finding("NEEDS_DECISION", REPO, "#8", False, (), "answer")
+UPDATED = "2026-10-27T12:10:00Z"  # an updated issue's updatedAt, as the change check reads it (S-117-16)
 ONE = uuid.UUID("11111111-1111-4111-8111-111111111111")
 
 
@@ -249,7 +250,7 @@ def graphql_answer(
             "repository": {
                 "defaultBranchRef": {"name": "main", "target": target},
                 "latestRelease": None if tag is None else {"tagName": tag},
-                "updated": page([{"number": n, "labels": {"nodes": []}} for n in updated]),
+                "updated": page([{"number": n, "updatedAt": UPDATED, "labels": {"nodes": []}} for n in updated]),
                 "pulls": page(list(pulls), more),
                 "incidents": page([{"number": n, **issue} for n in incidents]),
             }

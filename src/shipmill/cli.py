@@ -187,7 +187,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from functools import partial
 from pathlib import Path, PurePosixPath
-from typing import TextIO
+from typing import Any, TextIO
 
 from shipmill import (
     agent_as_person,
@@ -440,6 +440,7 @@ from shipmill.gate import (
     TICK,
     ClaudeCli,
     Decision,
+    EnvStateRunner,
     Every,
     Sandboxer,
     StateRead,
@@ -472,6 +473,7 @@ from shipmill.github import UPGRADE_LABEL, GhCli, GitHub, PullChange, find_gh
 from shipmill.github_auth import github_auth
 from shipmill.github_budget import (
     HOST,
+    PRIORITY_ENV,
     Bucket,
     Clock,
     Ledger,
@@ -487,6 +489,8 @@ from shipmill.handoff_close import hold_close, issue_close
 from shipmill.hooks import HookTest, run_hook, self_test
 from shipmill.host_pause import HostSeams, host_dir, rate_probe
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
+from shipmill.label_reconcile import Labeller
+from shipmill.label_reconcile import error_line as labels_error
 from shipmill.land import (
     ActionsRun,
     AppPush,
@@ -563,7 +567,7 @@ from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
 from shipmill.version import Version
-from shipmill.walk import DECISION_LABEL, SWEEP, Swept
+from shipmill.walk import DECISION_LABEL, SWEEP, Swept, issue_updates
 from shipmill.worktrees import ClaudeSessions, Sessions, judge, prune, table
 from shipmill.worktrees import report as worktrees_report
 
@@ -1788,7 +1792,7 @@ def main(
             if code != 0 or args.dry_run:
                 return code
             closed = args.command == "opportunity" and args.move == "decline"
-            return _say_state(root, args.number, closed, item_state or _status_item_text)
+            return _say_state(root, args.number, closed, item_state or _status_item_read, through)
         return _spec_open(root, args, through, spec_checkout)
     if args.command == "leaks":  # reads no config: the private file and what is checked alone (spec 081)
         if args.leaks == "check":
@@ -2056,7 +2060,19 @@ def main(
             print(f"{check.status} {check.name}: {check.detail}")
         return 1 if any(c.status == "FAIL" for c in checks) else 0
     if args.command == "gate":
-        return _gate(root, args, github or GhCli(root), sessions or ClaudeSessions(root))
+        readers = _GhReaders(
+            merge_reader or _gh_reader,
+            credit_reader or _credit_reader,
+            stdin or sys.stdin,
+            gh_capture or capture_gh,
+            merge_gate or run_gate,
+            private_home,
+            feed,
+            probe,
+        )
+        # spec 117: the tick's state labels are written as `shipmill gh` writes
+        through = _GhPath(_GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb()), env, user_home, readers)
+        return _gate(root, args, github or GhCli(root), sessions or ClaudeSessions(root), through)
     if args.command == "launchd":
         return _launchd(root, args)
     if args.command == "worktrees":
@@ -2285,7 +2301,7 @@ def _gate_cli(root: Path, repo: str, home: Path) -> GateCli | None:
     return None if version is None else gate_cli(version, read_job(repo, home), repo)
 
 
-def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessions) -> int:
+def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessions, through: _GhPath) -> int:
     git = Git(root)
     path = os.environ.get("PATH", "")
 
@@ -2409,6 +2425,8 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         precheck=gate_precheck(git, args.slug, state_dir(git), args.every, reads),  # spec 103
         # spec 087, Per item: a sandboxed launch's item's labels, read as the tick reads (spec 093)
         grants=Deferred(lambda: GhCli(root, env=reads.env())) if args.sandbox else None,
+        # spec 117: the state labels of the items somebody changed, read as the tick reads
+        labels=_tick_labels(root, args.slug, _gate_writes(through, args.app_key), reads.env, now),
     )
     if args.json:
         refusals = refused.records(_refused_or_none(root))  # S-052-11
@@ -4392,27 +4410,36 @@ class _CheckHub(_MoveHub):
             )
 
 
-# S-108-13: `status --item <n>` run for the item a move wrote on, in its checkout
-type _ItemState = Callable[[Path, int], subprocess.CompletedProcess[str]]
+# S-108-13: `status --item <n>` run for the item a move wrote on, in its checkout; the last
+# argument asks for its --json form (S-117-19)
+type _ItemState = Callable[[Path, int, bool], subprocess.CompletedProcess[str]]
 STATE_TIMEOUT = 180  # seconds a move waits for status --item, its writes already done
 
 
-def _status_item_text(root: Path, number: int) -> subprocess.CompletedProcess[str]:
-    cmd = [sys.executable, "-m", "shipmill", "--repo", str(root), "status", "--item", str(number)]
+def _status_item_read(root: Path, number: int, as_json: bool) -> subprocess.CompletedProcess[str]:
+    form = ["--json"] if as_json else []
+    cmd = [sys.executable, "-m", "shipmill", "--repo", str(root), "status", "--item", str(number), *form]
     try:
         return subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=root, timeout=STATE_TIMEOUT)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(cmd, 1, "", f"no answer in {STATE_TIMEOUT} seconds\n")
 
 
-def _say_state(root: Path, number: int, closed: bool, item_state: _ItemState) -> int:
+def _say_state(root: Path, number: int, closed: bool, item_state: _ItemState, path: _GhPath) -> int:
     """S-108-13: after a move's URL, the item's state line as `status --item` reads it; a closed
     item (a decline) is no item `status --item` explains, so its line says it closed. A read that
-    fails exits with its code: the move is written, its URL printed above"""
+    fails exits with its code: the move is written, its URL printed above.
+
+    Spec 117 (S-117-19): with [agents] state_labels = true the read is `status --item N --json`,
+    once: the same line from that record, and the item's state labels set to its `labels` with
+    no second read of the repo's facts. A closed item gets none, and a label write that fails is
+    one line on stderr and leaves the exit code as it was (S-117-20)"""
     if closed:
         print("state: closed as not planned")
         return 0
-    proc = item_state(root, number)
+    top = Path(Git(root).run("rev-parse", "--show-toplevel").strip())
+    labelled = gh_identity_of(top).state_labels
+    proc = item_state(root, number, labelled)
     if proc.returncode != 0:
         said = proc.stderr.strip().splitlines()
         reason = said[-1] if said else "no message"
@@ -4422,12 +4449,33 @@ def _say_state(root: Path, number: int, closed: bool, item_state: _ItemState) ->
         )
         return proc.returncode
     try:
-        line = moves.state_line(proc.stdout)
+        found = moves.placed(proc.stdout) if labelled else None
+        line = moves.state_line(proc.stdout) if found is None else found.line
     except ReleaseError as exc:
         print(f"shipmill: the move is written, but status --item {number} printed no state: {exc}", file=sys.stderr)
         return 2
     print(line)
+    if found is not None:
+        try:
+            _label_item(top, number, found, path)
+        except ReleaseError as exc:
+            print(
+                f"shipmill: the move is written, but #{number}'s state labels aren't: {labels_error(exc)}",
+                file=sys.stderr,
+            )
     return 0
+
+
+def _label_item(top: Path, number: int, found: moves.Placed, path: _GhPath) -> None:
+    """S-117-19: the item's state labels set to the ones its record names, from its own labels
+    read and nothing else of the repo, through `shipmill gh`'s path"""
+    repo = _origin_repo(top)
+    if repo is None:
+        raise ReleaseError(f"{top}'s origin isn't a GitHub repo")
+    hub = _LabelsHub(top, repo, path, None)
+    kind = item_status.Kind.PULL if found.pull else item_status.Kind.ISSUE
+    item = state_labels.Open(number, kind, hub.item_labels(number))
+    state_labels.apply(state_labels.item_plan(repo, item, found.labels, hub), hub)
 
 
 def _read_text(flag: str, path: Path) -> str:
@@ -5365,24 +5413,38 @@ class _LabelsHub:
     """Spec 117: `shipmill labels`' GitHub calls: its reads through the reading commands' runner,
     its writes through `shipmill gh`'s path (S-117-12)"""
 
-    def __init__(self, top: Path, repo: str, path: _GhPath, reads: StateRunner) -> None:
+    def __init__(self, top: Path, repo: str, path: _GhPath, reads: StateRunner | None) -> None:
         self._top = top
         self._repo = repo
         self._path = path
         self._reads = reads
 
+    def _read(self, gh_args: list[str], what: str) -> str:
+        """A gh read through the runner; with none, a move's, through `shipmill gh`'s path"""
+        if self._reads is not None:
+            return status.gh_read(["gh", *gh_args], self._reads, what)
+        code, out = _through_gh(self._top, self._path, gh_args)
+        if code != 0:
+            raise ReleaseError(f"{what} failed (gh exited {code})")
+        return out
+
     def open_items(self) -> dict[int, state_labels.Open]:
         route = f"repos/{self._repo}/issues?state=open&per_page=100"
-        cmd = ["gh", "api", "--paginate", route, "--jq", state_labels.OPEN_JQ]
-        return state_labels.parse_open(status.gh_read(cmd, self._reads, "gh api for the open items' labels"))
+        out = self._read(
+            ["api", "--paginate", route, "--jq", state_labels.OPEN_JQ], "gh api for the open items' labels"
+        )
+        return state_labels.parse_open(out)
 
     def repo_labels(self) -> frozenset[str]:
-        cmd = ["gh", "api", "--paginate", f"repos/{self._repo}/labels?per_page=100", "--jq", state_labels.LABELS_JQ]
-        out = status.gh_read(cmd, self._reads, "gh api for the repo's labels")
+        route = f"repos/{self._repo}/labels?per_page=100"
+        out = self._read(["api", "--paginate", route, "--jq", state_labels.LABELS_JQ], "gh api for the repo's labels")
         return frozenset(line for line in out.splitlines() if line)
 
-    def zone(self, number: int, bot: str | None) -> str | None:
-        return _question_zone(self._repo, number, bot, self._reads)
+    def item_labels(self, number: int) -> frozenset[str]:
+        """S-117-19: one item's label names, from its own labels read"""
+        route = f"repos/{self._repo}/issues/{number}/labels?per_page=100"
+        out = self._read(["api", "--paginate", route, "--jq", state_labels.LABELS_JQ], f"gh api for #{number}'s labels")
+        return frozenset(line for line in out.splitlines() if line)
 
     def _write(self, gh_args: list[str], what: str) -> None:
         code, out = _through_gh(self._top, self._path, gh_args)
@@ -5438,6 +5500,25 @@ def _labels_command(
     state_labels.refuse_off(request, gh_identity_of(top).state_labels, str(CONFIG_PATH))
     through = reads(top, slug) if reads is not None else run  # S-112-17, as queue reads
     hub = _LabelsHub(top, slug, path, through)
+    records, zone = _label_reads(top, slug, through, api, signer, login, gate_maintainer, home, platform, when)
+    return state_labels.run(request, slug, records, zone, hub, sys.stdout.write)
+
+
+def _label_reads(
+    top: Path,
+    slug: str,
+    through: StateRunner,
+    api: Api,
+    signer: Signer,
+    login: LoginReader,
+    gate_maintainer: str,
+    home: Path,
+    platform: str,
+    when: dt.datetime,
+) -> tuple[Callable[[], Mapping[int, queue_mod.Item]], Callable[[int], str | None]]:
+    """Spec 117: the two reads the labels function is fed from, each through the runner: the
+    repo's facts as queue reads them, once, for each open item's record, and the zone of one
+    item's open question, asked only for an item labelled needs-decision (S-117-5)"""
     read: list[_Open] = []
 
     def bot_login(app_id: int, key: Path) -> str | None:
@@ -5454,13 +5535,85 @@ def _labels_command(
         found = _read_open(
             top, slug, through, resolved, autonomy, environments, home, platform, when, bot_login, open_items=True
         )
-        read.append(found)
+        read[:] = [found]
         return queue_mod.items(found.facts, found.detail, found.window)
 
-    def zone(number: int) -> str | None:  # S-117-5: asked only for an item labelled needs-decision
-        return hub.zone(number, read[0].bot)
+    def zone(number: int) -> str | None:
+        return _question_zone(slug, number, read[0].bot, through)
 
-    return state_labels.run(request, slug, records, zone, hub, sys.stdout.write)
+    return records, zone
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _TickLabels:
+    """Spec 117: a gate tick's reconcile (label_reconcile.Labeller): `shipmill labels --item`'s
+    reads through run, the tick's own environment at the budget's report priority, and its
+    writes through `shipmill gh`'s path"""
+
+    repo: str
+    hub: _LabelsHub
+    run: StateRunner
+    records: Callable[[], Mapping[int, queue_mod.Item]]
+    zone: Callable[[int], str | None]
+
+    def set(self, numbers: Sequence[int]) -> tuple[int, ...]:
+        return state_labels.reconcile(numbers, self.repo, self.records, self.zone, self.hub)
+
+    def updated(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]:
+        """S-117-18: the written items' updatedAt, in one query"""
+
+        def graphql(query: str, variables: Mapping[str, str]) -> dict[str, Any]:
+            fields = [arg for key, value in variables.items() for arg in ("-f", f"{key}={value}")]
+            cmd = ["gh", "api", "graphql", "-f", f"query={query}", *fields]
+            out = status.gh_read(cmd, self.run, "gh api graphql for the written items' updatedAt")
+            try:
+                found = json.loads(out)
+            except json.JSONDecodeError:
+                raise ReleaseError(f"gh api graphql printed {out[:200]!r}, not JSON") from None
+            if not isinstance(found, dict):
+                raise ReleaseError(f"gh api graphql printed {out[:200]!r}, not an object")
+            return found
+
+        try:
+            return issue_updates(self.repo, numbers, graphql)
+        except ValueError as exc:  # an updatedAt that is no timestamp
+            raise ReleaseError(f"the written items' updatedAt can't be read: {exc}") from None
+
+
+def _gate_writes(path: _GhPath, app_key: Path | None) -> _GhPath:
+    """`shipmill gh`'s path for a gate's own writes: the key `--app-key` names is the one it
+    writes with, as a session of that gate does"""
+    if app_key is None:
+        return path
+    return dataclasses.replace(path, environ={**path.environ, APP_KEY: str(app_key.expanduser())})
+
+
+def _tick_labels(
+    top: Path,
+    slug: str,
+    path: _GhPath,
+    reads_env: Callable[[], Mapping[str, str] | None],
+    now: dt.datetime,
+    run: EnvStateRunner = run_state,
+    login: LoginReader | None = None,
+    platform: str = sys.platform,
+) -> Labeller:
+    """Spec 117: what a gate tick sets state labels with. Every read, gh's and each script's,
+    runs in the environment the tick's reads run in (reads_env, None the gate's own) with
+    PRIORITY_ENV lowering it to the budget's report priority, the lowest, so the reconcile is
+    refused before a tick's own reads are (S-117-17)"""
+
+    def through(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        env = reads_env()
+        return run(cmd, {**(path.environ if env is None else env), PRIORITY_ENV: Priority.REPORT.value})
+
+    reach = path.reach
+    host = login or (lambda: host_login(top))
+    maintainer = path.environ.get(roles.GATE_MAINTAINER, "")
+    records, zone = _label_reads(
+        top, slug, through, reach.api, reach.signer, host, maintainer, path.home, platform, now
+    )
+    return _TickLabels(slug, _LabelsHub(top, slug, path, through), through, records, zone)
 
 
 def _history(

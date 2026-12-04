@@ -1,6 +1,6 @@
 # S-117: Each open item carries its state as labels: who holds it, the kind of its next step, the zone of its question
 
-status: approved
+status: built
 serves: G-4
 
 ## Problem
@@ -305,5 +305,25 @@ line, naming the criteria that issue delivers. Each criterion belongs to exactly
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+- S-117-1: `test_s117_1_*` (tests/test_step_kinds.py) builds every condition of the open-item explanations and refuses one somebody clears without a kind and an event's or the gate's record's with one, holds
+- S-117-2: `test_s117_2_*` (tests/test_step_kinds.py) reads the kind of each issue verdict in the table, of a pull request's conditions, and of the stage the gate takes an issue up at, holds
+- S-117-3: `test_s117_3_*` (tests/test_step_kinds.py) reads `step_kind` in `queue --json` and `status --item --json` beside the unchanged `step`, schema, and text, holds
+- S-117-4: `test_s117_4_*` (tests/test_state_labels.py) gives the labels of every holder with and without a kind and a zone, and a description for each, holds
+- S-117-5: `test_s117_5_*` (tests/test_state_labels.py) reads the zone from the newest trusted question's zone line, none without one or with an unknown id, and comments only of an item labelled `needs-decision`, holds
+- S-117-6: `test_s117_6_*` (tests/test_state_labels.py) runs `labels --dry-run` in text and JSON, with `--item`, and with an `--item` that is no open item; on shipmill/shipmill on 2026-12-04 `shipmill labels --dry-run` printed a line for each of the 145 open items and `145 changed, 0 unchanged`, exit 0, and wrote nothing, holds
+- S-117-7: `test_s117_7_*` (tests/test_state_labels.py) adds in one call, removes one by one, leaves every other label, and stops at a failed write keeping what is written, holds
+- S-117-8: `test_s117_8_*` (tests/test_state_labels.py) runs over a repo whose labels match and counts no write, holds
+- S-117-9: `test_s117_9_*` (tests/test_state_labels.py) creates a label the repo lacks, with its description and colour, before its first use, holds
+- S-117-10: `test_s117_10_*` (tests/test_state_labels.py) loads the key's default and a non-boolean, and runs the command without it, with `--dry-run`, and with `--clear`, holds
+- S-117-11: `test_s117_11_*` (tests/test_state_labels.py) clears every state label of every open item and adds none, holds
+- S-117-12: `test_s117_12_*` (tests/test_state_labels.py) reads the environment each write runs with, and the exit 2 with no write where `shipmill gh` refuses one; no label was written to GitHub by hand: the first real writes come with the pull request that sets the key in this repository, holds
+- S-117-13: `test_s117_13_*` (tests/test_state_labels.py) counts one read of the facts, one of the open items' labels, and comments only under a question, and a failed read's exit 2 with no write, holds
+- S-117-14: `test_s117_14_*` (tests/test_state_labels.py) reads `labels` in `status --item N --json` and compares it with the function's; on shipmill/shipmill on 2026-12-04 `status --item 2151 --json` carried `"step_kind": "land"` and `"labels": ["holder:agent", "step:land"]`, holds
+- S-117-15: `test_s117_15_*` (tests/test_state_labels.py) reads `docs/install.md` for the key, the three groups, and whose the labels are, holds
+- S-117-16: `test_s117_16_*` (tests/test_state_labels_gate.py) reads each updated item's `updatedAt` from the change check's one query, runs a tick through `gate()` that sets the listed items and no other, and ticks that list none, run dry, or have no key and make none of the reconcile's reads, holds
+- S-117-17: `test_s117_17_*` (tests/test_state_labels_gate.py) fails the reconcile and compares the decision with a tick without it, reads the one stderr line and `labels.json`'s error, and reads `SHIPMILL_GH_PRIORITY=report` in the environment of every read; a gate runs it only from the release that carries it, so no tick ran it against GitHub yet, holds
+- S-117-18: `test_s117_18_*` (tests/test_state_labels_gate.py) records the written items' `updatedAt` from one query, leaves out an item listed with that `updatedAt` on the next tick, sets one listed with a newer one, and drops the entries of the items no longer listed, holds
+- S-117-19: `test_s117_19_*` (tests/test_state_labels_gate.py) runs `project focus` and `opportunity accept` with the key and reads the one `--json` read, the state line, and the label calls, runs a move without the key and a decline, and reads the JSON record strictly; the move's reader gave `state: parked; waits on shipmill/shipmill#2150 (open)` and those two labels from that real record, the line the text form gives; that `--json` read took 4 min 58 s there against the text form's 20 s, since `status --item --json` reads the full report's rows for an item that links, which is past the 180 s a move waits, so on a repo that size a move on such an item prints its failed-read line and sets no label until that read is made cheaper (a follow-up, to settle before the key is set there), holds
+- S-117-20: `test_s117_20_*` (tests/test_state_labels_gate.py) fails the label write after a move and reads exit 0, the state line, and the one stderr line, holds
+- S-117-21: `test_s117_21_*` (tests/test_state_labels_gate.py) runs a tick that hands PRS_OPEN #3 and sets only the other listed item, and a later tick that hands nothing and sets #3, holds
+- S-117-22: `test_s117_22_*` (tests/test_state_labels_gate.py) signs a pull request with and without a `holder:`, `step:`, or `zone:` label and with another label added, holds
