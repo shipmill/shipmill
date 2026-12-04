@@ -71,6 +71,7 @@ def test_s094_1_every_open_item_has_one_record_on_its_split_line(
     assert list(found["split"]) == ["maintainer", "agent", "attention", "people", "elsewhere", "postponed", "nobody"]
     assert [i["number"] for i in found["items"]] == sorted(OPEN)
     keys = {"number", "kind", "holder", "via", "accept", "why", "clears", "waits_on", "parent", "blocks", "conditions"}
+    keys |= {"step_kind"}  # S-117-3
     assert all(set(i) == keys for i in found["items"])
     for record in found["items"]:
         line = found["split"][record["holder"]]

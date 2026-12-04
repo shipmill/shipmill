@@ -500,6 +500,7 @@ def test_s088_11_json_is_one_object(tmp_path: Path, capsys: pytest.CaptureFixtur
                 "who": "maintainer",
                 "clears": "accept or decline the opportunity",
                 "holder": "maintainer",
+                "step_kind": "accept",  # S-117-3
             }
         ],
         "step": None,
@@ -512,6 +513,7 @@ def test_s088_11_json_is_one_object(tmp_path: Path, capsys: pytest.CaptureFixtur
         "accept": "opportunity",
         "why": reason,
         "clears": "accept or decline the opportunity",
+        "step_kind": "accept",  # S-117-3
         "waits_on": [],
         "parent": None,  # S-094-16
     }

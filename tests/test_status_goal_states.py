@@ -97,6 +97,7 @@ def test_s106_25_a_goal_names_its_state_holder_and_what_moves_it(ws: ModuleType,
             "who": "maintainer",
             "clears": "answer plan #60; shipmill status --item 60 says what holds it",
             "holder": "maintainer",
+            "step_kind": "accept",  # S-117-3
         }
     ]
     with pytest.raises(ReleaseError, match="G-9 is no goal of kind goal"):

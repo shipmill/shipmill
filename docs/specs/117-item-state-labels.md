@@ -299,6 +299,10 @@ decides on, so the walk a gate's own write starts can be dropped in one place
 The build issues, filled in once they are filed: one `- owner/repo#N: S-NNN-1, S-NNN-2` per
 line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
 
+- shipmill/shipmill#2149: S-117-1, S-117-2, S-117-3
+- shipmill/shipmill#2150: S-117-4, S-117-5, S-117-6, S-117-7, S-117-8, S-117-9, S-117-10, S-117-11, S-117-12, S-117-13, S-117-14, S-117-15
+- shipmill/shipmill#2151: S-117-16, S-117-17, S-117-18, S-117-19, S-117-20, S-117-21, S-117-22
+
 ## Verification
 
 Filled in when the spec reaches `built`: one line per criterion id, saying how it was
