@@ -960,6 +960,16 @@ def head_condition(facts: Facts, head: HeadState, product: Projects) -> Conditio
             f" children, {check} among them, or you close it",
             step=Step.TRIAGE,
         )
+    holds = check_holds(facts, head) if head.state == "PROJECT_CLOSING" else []
+    if holds:  # #2188: the check can't be run while an item it waits on is open
+        return Condition(
+            f"closing: its work is done, and {check} {holds[0].reason}"
+            + "".join(f", {c.reason.removeprefix('waits on ')}" for c in holds[1:]),
+            Who.EVENT,
+            f"{' and '.join(c.clears for c in holds)}, then someone other than the builder runs {check} and closes it",
+            # held as the check is by these holds: elsewhere before postponed before nobody, as queue places them
+            where=min((c.holder for c in holds), key=(Holder.ELSEWHERE, Holder.POSTPONED, Holder.NOBODY).index),
+        )
     if head.state == "PROJECT_CLOSING":
         return Condition(
             f"closing: its work is done, and {check} waits to be run",
@@ -1518,6 +1528,31 @@ def postponed_until(facts: Facts, paths: str | None) -> str:
     return f"{moved}, or {tagged}{', '.join(others)}" if others else moved
 
 
+def hold_conditions(facts: Facts, note: str, own: Holder | None = None) -> list[Condition]:
+    """A BLOCKED note's items not closed or merged, each an event's to clear, held where own
+    says, else elsewhere for another repo's item"""
+    return [
+        Condition(
+            f"waits on {w['ref']} ({w['state'].lower()})",
+            Who.EVENT,
+            f"{w['ref']} closing or merging",
+            where=own
+            or (None if w["ref"].rpartition("#")[0].casefold() == facts.repo.casefold() else Holder.ELSEWHERE),
+        )
+        for w in WAIT.finditer(note)
+        if w["state"].lower() not in ("closed", "merged", "not_planned")
+    ]
+
+
+def check_holds(facts: Facts, head: HeadState) -> list[Condition]:
+    """#2188: the open items a head's check issue waits on, as the check's own BLOCKED note
+    reads them; none for a check the facts don't hold, as one of another repo"""
+    check = next((i for i in facts.issues if i.number == head.check), None)
+    if check is None or check.state != "BLOCKED":
+        return []
+    return hold_conditions(facts, check.note, Holder.POSTPONED if check.note.startswith(CHILDREN) else None)
+
+
 def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
     """S-088-6, S-088-8: the issue's triage_state.py state and its note"""
     state, note = issue.state, issue.note
@@ -1532,17 +1567,7 @@ def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
         ]
     if state == "BLOCKED":
         own = Holder.POSTPONED if note.startswith(CHILDREN) else None  # S-094-4: a plan moving through its children
-        found = [
-            Condition(
-                f"waits on {w['ref']} ({w['state'].lower()})",
-                Who.EVENT,
-                f"{w['ref']} closing or merging",
-                where=own
-                or (None if w["ref"].rpartition("#")[0].casefold() == facts.repo.casefold() else Holder.ELSEWHERE),
-            )
-            for w in WAIT.finditer(note)
-            if w["state"].lower() not in ("closed", "merged", "not_planned")
-        ]
+        found = hold_conditions(facts, note, own)
         window = WINDOW.search(note)
         if window is not None:
             found.append(
