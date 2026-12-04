@@ -50,6 +50,27 @@ def test_s102_17_triage_dispatches_only_what_its_claim_took() -> None:
     assert "all pass `--holder {holder}`" in brief
 
 
+IDENTITY_REFUSAL = (
+    "An exit 2 that is the identity refusal, its message naming the missing `[agents] app_id`, "
+    'the identity choice, or `identity = "none"`, means claims can\'t be written here'
+)
+
+
+def test_s102_17_an_identity_refusal_goes_on_without_a_claim_and_another_exit_2_stops() -> None:
+    """Without the App, `shipmill claim` exits 2 as `shipmill gh` would: resolve still does the
+    local work it hands over (D-54), and triage still dispatches, without the Claim line"""
+    resolve = section(folded(RESOLVE), "**Claim the issue before any code", "```")
+    assert IDENTITY_REFUSAL in resolve
+    assert "go on without a claim (no renewal, no release), do the local work, and stop at the first write" in resolve
+    triage = section(folded(TRIAGE), "### 4. Dispatch implementers", "### 5.")
+    assert IDENTITY_REFUSAL in triage
+    assert "dispatch without a claim, leaving the brief's Claim line out" in triage
+    assert "claims can't be written here: brief the agent without the Claim line" in folded(BRIEF)
+    for text in (resolve, triage):
+        assert "Any other exit 2 is a stop like `shipmill gh`'s" in text
+        assert "claimed by another holder meanwhile`" in text
+
+
 def test_s102_17_setup_and_install_document_claim_minutes_and_shared_claims() -> None:
     gate = section(folded(SETUP), "## The gate", "1. **Autonomy.**")
     install = folded(INSTALL)
