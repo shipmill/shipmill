@@ -480,8 +480,9 @@ uvx, or a broken plugin.json, when a read is due exits 2.
 --patch FILE (spec 103, Part 3; with --json, never with --label or --wip) is the gate's tier 6
 read: FILE is its snapshot.json, whose "triage" keeps each open issue's reading by number (its
 --json row, "links": the repo's numbers the reading depends on, "due": when the clock alone
-changes it, or null, "updated": its updatedAt), with "inputs" (a digest of the newest stable
-tag, the milestones, the roles, --home, the markers, and the newest direction commit),
+changes it (a veto window's end, or a TRIAGED issue's --parked-days), or null, "updated": its
+updatedAt), with "inputs" (a digest of the newest stable tag, the milestones, the roles,
+--home, the markers, --parked-days, and the newest direction commit),
 "reconciled" (the last read in full), and "read" (the last read at all). With a "triage" read
 with this run's flags (--role, --trusted-only, --bot-login), the same inputs, "reconciled"
 under 24 hours ago, at most 100 issues and 100 pull requests updated since "read" (less 5
@@ -4608,8 +4609,8 @@ def inputs_of(
     data: dict[str, Any], stable_pattern: re.Pattern[str], args: argparse.Namespace, direction: str | None
 ) -> str:
     """The digest of the repo-wide inputs tier 6 reads (spec 103): the newest stable tag, the
-    milestones, the roles, the --home and the markers and labels the readings name, and the
-    newest direction commit of a checkout with the direction"""
+    milestones, the roles, the --home and the markers and labels the readings name,
+    --parked-days, and the newest direction commit of a checkout with the direction"""
     stable = latest_stable(data["tags"]["nodes"], stable_pattern)
     milestones = data["milestones"]
     read = {
@@ -4621,6 +4622,7 @@ def inputs_of(
         "marker": args.marker,
         "postponed": args.postponed_label,
         "stable_tags": args.stable_tag_regex,
+        "parked_days": args.parked_days,  # spec 092: when a TRIAGED reading turns PARKED_DUE
         "direction": direction,
     }
     return hashlib.sha256(json.dumps(read, sort_keys=True).encode()).hexdigest()[:16]
@@ -4742,6 +4744,15 @@ def window_due(window: str | None) -> str | None:
     the earliest of several"""
     ends = sorted(WINDOW_UNTIL.findall(window or ""))
     return ends[0] if ends else None
+
+
+def parked_at(issue: dict[str, Any], state: str, marker: str, days: int, bot_login: str | None) -> str | None:
+    """Spec 092: when a TRIAGED reading turns PARKED_DUE by the clock alone (parked_due), its
+    updatedAt plus --parked-days; None for any reading that never does"""
+    if state != "TRIAGED" or days == 0 or proposal(issue) or handed_to_intake(issue, marker, bot_login):
+        return None
+    moment = timestamp(issue["updatedAt"]) + dt.timedelta(days=days)
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def printed_row(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -5137,18 +5148,22 @@ def main() -> int:
         if patch is not None:  # spec 103: what its reading depends on, and when the clock alone changes it
             number = int(issue["number"])
             window = windows.get(number)
+            # #2054: the opportunity its triage verdict says it was grouped into, Evidence or not
+            into = opportunities[number]
             links = issue_links(
                 issue,
                 (owner, name),
                 args.bot_login,
                 by_number,
                 loop or [],
-                grouped.get(number, []),
+                [*grouped.get(number, []), *([] if into is None else [into[2]])],
                 window,
                 started.get(number),
                 held.get(number),
             )
-            kept[number] = {**row, "links": links, "due": window_due(window), "updated": issue.get("updatedAt")}
+            dues = [window_due(window), parked_at(issue, state, args.marker, args.parked_days, args.bot_login)]
+            due = min((d for d in dues if d is not None), default=None)
+            kept[number] = {**row, "links": links, "due": due, "updated": issue.get("updatedAt")}
     if patch is not None:  # every open issue's reading, the kept ones' beside those read now
         rows = patch.rows(kept, sys.stderr.write)
     rows += closed_rows(data, args.closed, args.hold_label, args.incident_label, args.bot_login, maintainers)

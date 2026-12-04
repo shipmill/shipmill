@@ -314,6 +314,56 @@ def test_s103_19_an_issue_past_its_due_is_read_again_though_nothing_updated_it(t
     same_as_full(forge, patched)
 
 
+def test_s103_19_a_triaged_issue_falls_parked_due_by_the_clock_alone(tmp_path: Path) -> None:
+    """Spec 092's PARKED_DUE is a reading the clock alone changes: its due is updatedAt plus
+    --parked-days, so the patched read reads it again once that passes"""
+    data = backlog()
+    data["issues"]["13"]["comments"] = {"nodes": [comment("Triage: won't fix, by design.")]}
+    forge = Forge(tmp_path, data)
+    assert rows(forge.run("--parked-days", "4"))[13] == "TRIAGED"  # updated 3 days ago
+    kept = forge.stored()
+    assert kept["triage"]["13"]["due"] == stamp(dt.datetime.fromisoformat(LONG_AGO) + dt.timedelta(days=4))
+    # two days pass: the forge's updatedAt and the kept reading's due and updated move back two days
+    back = dt.timedelta(days=2)
+    earlier = stamp(dt.datetime.fromisoformat(LONG_AGO) - back)
+    forge.update(13, updatedAt=earlier)
+    kept["triage"]["13"]["updated"] = earlier
+    kept["triage"]["13"]["due"] = stamp(dt.datetime.fromisoformat(kept["triage"]["13"]["due"]) - back)
+    forge.store(kept)
+    patched = forge.run("--parked-days", "4")
+    assert forge.read("numbered") == [[13]] and forge.read("full") == []
+    assert rows(patched)[13] == "PARKED_DUE"
+    same_as_full(forge, patched, "--parked-days", "4")
+
+
+def test_s103_20_a_changed_parked_days_reads_every_open_issue(tmp_path: Path) -> None:
+    data = backlog()
+    data["issues"]["13"]["comments"] = {"nodes": [comment("Triage: won't fix, by design.")]}
+    forge = Forge(tmp_path, data)
+    assert rows(forge.run())[13] == "TRIAGED"
+    patched = forge.run("--parked-days", "2")
+    assert forge.read("full") == [[10, 11, 12, 13]] and forge.read("numbered") == []
+    assert rows(patched)[13] == "PARKED_DUE"
+    same_as_full(forge, patched, "--parked-days", "2")
+
+
+def test_s103_18_closing_the_opportunity_a_request_was_grouped_into_reads_it_again(tmp_path: Path) -> None:
+    """#2054: a request whose newest triage verdict names "grouped into #16" reads
+    OPPORTUNITY_CLOSED once #16 closes, though #16's Evidence never named it"""
+    data = backlog()
+    data["issues"]["12"]["comments"] = {"nodes": [comment("Triage: **opportunity**: grouped into #16.")]}
+    data["issues"]["16"] = issue(16, "## Evidence\n\n- none yet\n")
+    data["issues"]["16"]["labels"] = {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": "opportunity"}]}
+    forge = Forge(tmp_path, data)
+    assert rows(forge.run())[12] == "TRIAGED"
+    closed = stamp(now())
+    forge.update(16, state="CLOSED", closedAt=closed, updatedAt=closed)
+    patched = forge.run()
+    assert 12 in forge.read("numbered")[0]
+    assert rows(patched)[12] == "OPPORTUNITY_CLOSED"
+    same_as_full(forge, patched)
+
+
 def test_s103_19_an_issue_not_yet_due_keeps_its_reading(tmp_path: Path) -> None:
     forge = Forge(tmp_path, backlog(window=now() + dt.timedelta(hours=2)))
     forge.run()
