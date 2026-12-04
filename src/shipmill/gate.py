@@ -2586,6 +2586,7 @@ STATE_FILES = (
     BOT_IDS,
     HELPERS,
     BUDGET_SHIMS,
+    STATE_LABELS,
 )
 # [agents.sandbox.grant] as the launch reads it (None without it) -> the kinds its item was granted
 Granting = Callable[[SandboxConfig | None], Collection[GrantKind]]
