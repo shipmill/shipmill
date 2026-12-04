@@ -1,0 +1,3 @@
+### Added
+
+- The reports say how parked work wakes (spec 092): github-ship-watch's GATE_IDLE row ends `waits on <owner/repo>#<N>` for a subject that waits on another item, `waits for a change, or is handed again <YYYY-MM-DD HH:MM> UTC to name what it waits on` for one the gate hands once more after `[agents] idle_days`, and `session <id>, handed it after <n> d idle, wrote nothing on it; waits for a change` once it was; `shipmill status --item` says when the gate hands an idle item again, and for an issue triaged with nothing pending the day it goes back to triage under `[agents] parked_days`; the setup, watch, triage, and pr-triage docs describe both keys (#1659)

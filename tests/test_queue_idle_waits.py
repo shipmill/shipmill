@@ -89,6 +89,21 @@ def test_a_marker_naming_another_repos_item_waits_elsewhere() -> None:
     assert got.holder is Holder.ELSEWHERE and got.waits_on == ("other/lib#2",)
 
 
+def test_a_hand_handed_again_after_idle_days_still_waits_on_its_item() -> None:
+    # S-092-14: a hand with wake reads `session <id>, handed it after <n> d idle, wrote nothing
+    # on it; waits on <owner/repo>#<N>`, which still names the item it waits on
+    woken = Row(
+        "GATE_IDLE",
+        "PRS_OPEN #1902",
+        "idle since 2026-11-26 10:00 UTC (5 d ago): session s1, handed it after 3 d idle, wrote nothing on it;"
+        " waits on other/lib#2",
+        False,
+    )
+    rows = [r for r in ROWS if r.subject != "PRS_OPEN #1902"]
+    got = records(facts(*rows, woken, issues=ISSUES, pulls=PULLS, autonomy=ACT))[1902]
+    assert got.holder is Holder.ELSEWHERE and got.waits_on == ("other/lib#2",)
+
+
 def row_json(r: Row) -> dict[str, object]:
     return {"state": r.state, "subject": r.subject, "detail": r.detail, "agent": r.agent}
 

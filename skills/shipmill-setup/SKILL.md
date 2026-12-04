@@ -529,6 +529,16 @@ The claims are the repo's, not a gate's: two gates on one repo, or a gate and a 
 started by hand, share them, and a subject another holder claims is taken until its claim is
 released or lapses. `$CR claim --list` prints the live claims with their holders.
 
+Parked work wakes by itself (spec 092, D-111), by two `[agents]` keys, each an integer from
+0 to 90, one value per repo. `idle_days` (default 3, 0 never): an idle subject whose newest
+waits-on marker by the bot names an item wakes when that item changes, read in the change
+check; one that names nothing is handed once more after `idle_days`, to act, post its hold
+with the marker, or ask one needs-decision question, and is never handed on time again
+until it changes. `parked_days` (default 7, 0 never): an issue triaged with nothing pending
+and nothing new on it for that long reads PARKED_DUE and goes back to triage, save a goal
+plan, an opportunity, and a request handed to product intake. A config without the keys
+loads with the defaults; the gate writes nothing on GitHub to wake anything.
+
 The sweep also proposes config upgrades, as the App (spec 047): before its read it runs
 `shipmill upgrade --propose` for the config at the default branch's head, at `[autonomy]
 upgrade`, so a repo that releases rarely still hears of one; the release workflow's
@@ -636,6 +646,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    [agents]
    prompt = "/shipmill:github-issue-triage {repo} triage the new issues"
    retry_hours = 24   # unchanged findings start a new session after this
+   idle_days = 3      # an idle subject naming nothing to wait on is handed once more after this; 0..90, 0: never
+   parked_days = 7    # an issue triaged with nothing new goes back to triage after this; 0..90, 0: never
    notify = true      # a desktop notification when a session waits on you
    remind_hours = 4   # repeat it while the session still waits
    max_wait_minutes = 15 # stop a session that waited this long; 0: never

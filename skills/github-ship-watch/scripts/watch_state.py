@@ -488,10 +488,17 @@ Agents (all reported, never an action by itself):
                   the main checkout, else the checkout), <git rev-parse --git-common-dir>/
                   shipmill; oldest first. Subject the hand's `<kind> #<N>`; detail `idle since
                   <YYYY-MM-DD HH:MM> UTC (<age> ago): session <id> wrote nothing on it; waits
-                  for a change`, or, for a hand whose waits names the item its subject's newest
-                  waits-on marker by the bot named (D-111, S-092-14), `... session <id> wrote
-                  nothing on it; waits on <owner/repo>#<N>`, which shipmill queue and status
-                  --item read as a wait on that item. No file, or no idle hand, no row; a handed.json that isn't the
+                  for a change`, its end by spec 092 (S-092-14) under the config's [agents]
+                  idle_days (default 3 with an [agents] table, 0 never): `waits on
+                  <owner/repo>#<N>` in place of `waits for a change` for a hand whose waits
+                  names the item its subject's newest waits-on marker by the bot named (D-111),
+                  which shipmill queue and status --item read as a wait on that item; for a
+                  hand that will be due (no waits, no wake, idle_days not 0) `waits for a
+                  change, or is handed again <YYYY-MM-DD HH:MM> UTC to name what it waits on`,
+                  idle_days after the hand; for a hand with wake, handed once on time, `session
+                  <id>, handed it after <n> d idle, wrote nothing on it; waits for a change`.
+                  With idle_days = 0 and no waits it reads as spec 061 words it. No file, or
+                  no idle hand, no row; a handed.json that isn't the
                   JSON object of hands the gate writes exits 2. In the full report and
                   --no-host, never --tier, --sweep, or --host. Reported, never an action
   GATE_PAUSED     spec 089: the credential the gate's sessions use (its job's --claude-token
@@ -5856,10 +5863,34 @@ def moment_of(value: object) -> dt.datetime | None:
     return when if when is not None and when.tzinfo is not None else None
 
 
-def idle_hand(path: Path, key: object, entry: object) -> tuple[str, dt.datetime, str | None] | None:
-    """A hand of handed.json, checked as shipmill's walk.hand_of reads it: its session, at, and
-    the item its waits names (None without one, #1981) when it is marked idle, None when it
-    isn't; anything else the gate never writes is refused"""
+@dataclass(frozen=True)
+class IdleHand:
+    """An idle hand of handed.json as GATE_IDLE reads it: its session, its at in UTC, the item
+    its waits names (`<owner/repo>#<N>`, None without), and whether it carries wake (spec 092)"""
+
+    session: str
+    at: dt.datetime
+    waits: str | None
+    wake: bool
+
+    def ending(self, idle_days: int) -> str:
+        """Spec 092 (S-092-14): what the row says after its `<age> ago): `. A hand with waits
+        waits on that item; one with wake was handed after idle_days and wrote nothing; one
+        that will be due is handed again idle_days after its at. With idle_days 0 and no waits,
+        spec 061's words (S-061-20)"""
+        waits = "waits for a change" if self.waits is None else f"waits on {self.waits}"
+        if idle_days and self.wake:
+            return f"session {self.session}, handed it after {idle_days} d idle, wrote nothing on it; {waits}"
+        if idle_days and self.waits is None:
+            again = self.at + dt.timedelta(days=idle_days)
+            waits += f", or is handed again {again:%Y-%m-%d %H:%M} UTC to name what it waits on"
+        return f"session {self.session} wrote nothing on it; {waits}"
+
+
+def idle_hand(path: Path, key: object, entry: object) -> IdleHand | None:
+    """A hand of handed.json, checked as shipmill's walk.hand_of reads it: its session, at,
+    waits, and wake when it is marked idle, None when it isn't; anything else the gate never
+    writes is refused"""
     where = f"error: {path}: {key}"
     if not isinstance(entry, dict) or not HAND_KEYS <= set(entry) <= HAND_KEYS | PULL_KEYS | HAND_EXTRA:
         raise Refused(
@@ -5899,14 +5930,16 @@ def idle_hand(path: Path, key: object, entry: object) -> tuple[str, dt.datetime,
         return None
     if not isinstance(key, str) or SUBJECT_KEY.fullmatch(key) is None:
         raise Refused(f"{where}: only a subject's hand, `<kind> #<N>`, is idle")
-    return session, when.astimezone(dt.timezone.utc), entry.get("waits")  # noqa: UP017 (dt.UTC needs 3.11)
+    at_utc = when.astimezone(dt.timezone.utc)  # noqa: UP017 (dt.UTC needs 3.11)
+    return IdleHand(session, at_utc, entry.get("waits"), "wake" in entry)
 
 
-def idle_rows(path: Path, now: dt.datetime) -> list[Row]:
+def idle_rows(path: Path, now: dt.datetime, idle_days: int = 0) -> list[Row]:
     """Spec 061: one GATE_IDLE row per hand in the gate's handed.json marked idle, oldest first;
     none without the file. Reported, never an action: the subject waits on someone or
-    something outside the gate. A file that isn't the JSON object of hands the gate writes is
-    refused, naming its path"""
+    something outside the gate. Its end is spec 092's for the config's [agents] idle_days
+    (IdleHand.ending). A file that isn't the JSON object of hands the gate writes is refused,
+    naming its path"""
     if not path.is_file():
         return []
     try:
@@ -5919,15 +5952,14 @@ def idle_rows(path: Path, now: dt.datetime) -> list[Row]:
     for key, entry in data.items():
         hand = idle_hand(path, key, entry)
         if hand is not None:
-            idle.append((hand[1], key, hand[0], hand[2]))
+            idle.append((hand.at, key, hand))
     return [
         Row(
             "GATE_IDLE",
             key,
-            f"idle since {at:%Y-%m-%d %H:%M} UTC ({ago(now - at)} ago): session {session} wrote nothing on it;"
-            + (" waits for a change" if waits is None else f" waits on {waits}"),  # S-092-14
+            f"idle since {at:%Y-%m-%d %H:%M} UTC ({ago(now - at)} ago): {hand.ending(idle_days)}",
         )
-        for at, key, session, waits in sorted(idle, key=lambda h: (h[0], h[1]))
+        for at, key, hand in sorted(idle, key=lambda found: (found[0], found[1]))
     ]
 
 
@@ -6044,23 +6076,34 @@ def retry_hours(repo_dir: Path) -> int:
 
 
 PARKED_DAYS = 7  # shipmill's [agents] parked_days default (spec 092, D-117)
-MAX_PARKED_DAYS = 90  # and its ceiling
+IDLE_DAYS = 3  # shipmill's [agents] idle_days default (spec 092)
+MAX_PARKED_DAYS = 90  # the ceiling of both
+
+
+def agents_days(table: dict[str, str] | None, key: str, default: int) -> int:
+    """The config's [agents] idle_days or parked_days, as shipmill reads it (spec 092): its
+    default with an [agents] table without the key (D-117), 0 without the table, which runs no
+    gate; a value not a whole number from 0 to 90 is refused naming the key"""
+    if table is None:
+        return 0
+    value = table.get(key)
+    if value is None:
+        return default
+    if not re.fullmatch(r"[0-9]+", value) or int(value) > MAX_PARKED_DAYS:
+        raise Refused(f"error: {POLICY}: [agents] {key} must be an integer from 0 to {MAX_PARKED_DAYS}, got {value}")
+    return int(value)
 
 
 def parked_days(table: dict[str, str] | None) -> int:
-    """The config's [agents] parked_days, as shipmill reads it (spec 092): its default with an
-    [agents] table without the key (D-117), 0 without the table, which runs no gate; a value
-    not a whole number from 0 to 90 is refused naming the key"""
-    if table is None:
-        return 0
-    value = table.get("parked_days")
-    if value is None:
-        return PARKED_DAYS
-    if not re.fullmatch(r"[0-9]+", value) or int(value) > MAX_PARKED_DAYS:
-        raise Refused(
-            f"error: {POLICY}: [agents] parked_days must be an integer from 0 to {MAX_PARKED_DAYS}, got {value}"
-        )
-    return int(value)
+    """The config's [agents] parked_days (agents_days)"""
+    return agents_days(table, "parked_days", PARKED_DAYS)
+
+
+def idle_days(repo_dir: Path) -> int:
+    """The config's [agents] idle_days in the checkout (agents_days): GATE_IDLE's end (S-092-14)"""
+    policy = policy_file(repo_dir)
+    table = None if policy is None else agents_table((repo_dir / policy).read_text(encoding="utf-8"), policy)
+    return agents_days(table, "idle_days", IDLE_DAYS)
 
 
 def paused_rows(
@@ -6212,7 +6255,7 @@ def gate_idle_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
     workdir = plist.get("WorkingDirectory") if plist else None
     folder = gate_folder(repo_dir, workdir if isinstance(workdir, str) else None, gate_home(repo, Path.home()))
     state = gate_state(folder)
-    return [] if state is None else idle_rows(state / HANDED, now)
+    return [] if state is None else idle_rows(state / HANDED, now, idle_days(repo_dir))
 
 
 def gate_environ(plist: dict[str, object] | None, environ: Mapping[str, str]) -> dict[str, str]:
@@ -6246,7 +6289,8 @@ def gate_wait_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
         else paused_rows(pauses, key, retry_hours(repo_dir), now, key=True)
     )
     hosted = host_paused_rows(pauses.parent.parent / HOST_PAUSES)  # spec 095: the host's, after the credential's
-    return [*idle_rows(state / HANDED, now), *paused, *hosted, *retry_rows(state / HANDED, state / "gate.json", now)]
+    idle = idle_rows(state / HANDED, now, idle_days(repo_dir))
+    return [*idle, *paused, *hosted, *retry_rows(state / HANDED, state / "gate.json", now)]
 
 
 GATE_PREFIX = "dev.shipmill.gate."  # shipmill's launchd.LABEL_PREFIX: each gate job's label and plist name
