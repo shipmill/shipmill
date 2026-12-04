@@ -919,6 +919,7 @@ entry that supersedes it, never by editing an old one.
 - Why: An answer to a design question on the issue judged the plan before any work existed; letting it widen what the build may touch would make the files check bite only on issues the maintainer never answered, against spec 085's rule that nothing but the maintainer's answer on the pull request widens its allowance
 - Applies to: skills/github-pr-triage/scripts/pr_gate.py, docs/specs/085-allowed-files.md
 - Enforced by: review, until #1604's tests
+- Superseded by: D-131
 
 ## D-110: A pull request that widens [agents.sandbox] is security at ask, whatever [decisions] sets
 
@@ -1090,3 +1091,12 @@ entry that supersedes it, never by editing an old one.
 - Why: Questions with no zone line can't be told apart as the maintainer's by policy or an agent's to take without reading the whole thread (#1922); a rule in prose alone was left out in eight questions across five repos
 - Applies to: src/shipmill/decision_label.py, src/shipmill/app_gh.py, src/shipmill/cli.py, skills/*/references/*.md, needs-decision
 - Enforced by: the decision_label tests (with the implementing PR)
+
+## D-131: An accepting answer keeps lifting a files: line at a new head while its file's own change is the same
+
+- Decided: 2026-12-04, in shipmill/shipmill#2134
+- Rule: pr_gate.py lifts a files: line of spec 085 at the judged head when an accepting answer, read by spec 055's rules, answers a question whose <!-- shipmill:head <sha> --> line names that head, a head with S-055-5's same change, or any other head at which that file's own change is the same as at the judged head: the lines git diff adds and removes from each head's merge-base, compared as D-108 compares them; a file new or changed since keeps its line, a binary file or a failed git read lifts nothing, and a question naming no head lifts no files: line, so an issue answer given before the pull request opened still widens nothing on its own. Security and protected-path asks are not files: lines and still ask at every head the answer doesn't cover
+- Why: An answer covers the change it was asked about, not the commit around it; on 2026-12-04, 7 of 14 pull requests waiting on the maintainer carried a files: question already answered, asked again after a rebase or a commit elsewhere, each costing another wait of about 15 h at the median. The per-file comparison is the one D-108 already trusts for a rebase, and keeping security and protected paths per head leaves the risky asks as they were. Decided by `@romamo` on #2134 (option 1, relayed 2026-12-04)
+- Applies to: skills/github-pr-triage/scripts/pr_gate.py, docs/specs/085-allowed-files.md, docs/specs/055-landing-rules-in-code.md
+- Enforced by: tests/test_allowed_files.py's S-085-14 tests and tests/test_answer_carried_over.py
+- Supersedes: D-109

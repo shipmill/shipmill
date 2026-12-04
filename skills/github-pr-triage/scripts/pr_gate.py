@@ -160,9 +160,13 @@ can't be read: <why>` for a counting `Files:` line naming no backticked path or 
 so a person looks` when #N's newest 100 comments hold no counting one and older ones went unread. A
 counting comment edited after the PR opened (its lastEditedAt) holds it, NEEDS_DECISION, with `  files:
 the allowance on #N changed after this pull request opened` (S-085-13, D-106). The maintainer's
-answer above lifts the `files:` lines with the other asks, for the heads it covers; an answer on an
-issue given before the PR opened lifts them only at the head its question names, or one whose own
-change is the same (S-085-14, D-109), and so does an answer carried over a rebase (S-055-20); a
+answer above lifts the `files:` lines with the other asks, for the heads it covers; at any other
+head, an answer to a question naming a head lifts each `files:` line whose file's own change (the
+lines `git diff` adds and removes from each head's merge-base, as D-108 compares them) is the same
+at both heads, keeps a file new or changed since with `, and changed since the answer at <sha7>`
+after its line, and adds no `answered at <sha7>, and the change differs since` line when nothing is
+left to ask (S-085-14, D-131); an answer on an issue given before the PR opened, or carried over a
+rebase (S-055-20), lifts a `files:` line only so, and one to a question naming no head none; a
 verdict written after the PR opened widens nothing. A
 person's PR, and an agent's whose issues declare none or that names no issue, is judged as before.
 
