@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.223.1] - 2026-12-04
+
+### Fixed
+
+- `shipmill queue` and `status --item` read an item the gate marked idle whose hand waits on another open item (its newest waits-on marker by the bot, D-111) as waiting on that item, and through it on whoever holds it, instead of "a session that wrote nothing on it"; only an idle hand with no such item still reads so, and a pull request the landing path holds for an answer on another item carries the waits-on marker (#1981)
+- A command's first gh read no longer fails with `module 'shipmill_gh_call' has no attribute 'run'` when two threads load shipmill's gh runner at once: the loader runs one load at a time and registers the module only once it ran to the end (#2129)
+
 ## [0.223.0] - 2026-12-03
 
 ### Added
@@ -3772,7 +3779,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.223.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.223.1...HEAD
+[0.223.1]: https://github.com/shipmill/shipmill/compare/v0.223.0...v0.223.1
 [0.223.0]: https://github.com/shipmill/shipmill/compare/v0.222.0...v0.223.0
 [0.222.0]: https://github.com/shipmill/shipmill/compare/v0.221.0...v0.222.0
 [0.221.0]: https://github.com/shipmill/shipmill/compare/v0.220.0...v0.221.0
