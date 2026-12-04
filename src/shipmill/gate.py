@@ -45,6 +45,19 @@ from shipmill.autonomy import AGENT_STAGES, Autonomy, AutonomyPolicy, Hold, Stag
 from shipmill.bundle import skills_dir as skills_dir
 from shipmill.catch_up import CatchUp
 from shipmill.catch_up import catch_up as fast_forward  # gate's own catch_up names the [agents] key's reader
+from shipmill.claims import (
+    HOLDER_ENV,
+    Claim,
+    ClaimRead,
+    ClaimsHub,
+    Holder,
+    Until,
+    claim_each,
+    others,
+    read_claims,
+    release_each,
+    renew_each,
+)
 from shipmill.claude_auth import FIX as AUTH_FIX
 from shipmill.claude_auth import ClaudeAuth
 from shipmill.claude_pause import (
@@ -290,6 +303,124 @@ class Deaths:
 
 
 @dataclass(frozen=True, slots=True)
+class Claimed:
+    """Spec 102: the claims a launch wrote, gate.json's claims: their holder, `gate <session
+    id>`, the numbers, and the until they were last written with, which tells a still-working
+    tick when a renewal is due without reading GitHub"""
+
+    holder: Holder
+    numbers: tuple[int, ...]
+    until: dt.datetime
+
+    def __post_init__(self) -> None:
+        if not self.numbers or any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in self.numbers):
+            raise ValueError(f"claims.numbers must be issue or pull request numbers, got {self.numbers!r}")
+        moment = self.until
+        if moment.utcoffset() != dt.timedelta(0) or moment.second or moment.microsecond:
+            raise ValueError(f"claims.until must be a UTC time to the minute, got {moment.isoformat()}")
+
+    def record(self) -> dict[str, object]:
+        return {"holder": str(self.holder), "numbers": list(self.numbers), "until": self.until.isoformat()}
+
+    @classmethod
+    def of(cls, data: object) -> Claimed:
+        if not isinstance(data, dict) or set(data) != {"holder", "numbers", "until"}:
+            raise ValueError("claims: expected exactly holder, numbers, and until")
+        if not isinstance(data["holder"], str) or not isinstance(data["numbers"], list):
+            raise ValueError("claims: holder must be a string and numbers a list")
+        try:
+            holder = Holder(data["holder"])
+        except ReleaseError as exc:
+            raise ValueError(f"claims: {exc}") from None
+        return cls(holder, tuple(data["numbers"]), _moment(data["until"], "claims.until"))
+
+    def due(self, now: dt.datetime, minutes: int) -> bool:
+        """S-102-9: the claims are less than half of claim_minutes from their until"""
+        return self.until - now < dt.timedelta(minutes=minutes) / 2
+
+
+def gate_holder(session: str) -> Holder:
+    """A gate session's claims' holder (spec 102)"""
+    return Holder(f"gate {session}")
+
+
+class ClaimsOnce:
+    """A tick's claims (spec 102): GitHub's claim refs made at their first use, and the claims
+    read at most once, by the walk, which the launch's writes start from (S-102-3)"""
+
+    __slots__ = ("_hub", "_make", "_reads")
+
+    def __init__(self, make: Callable[[], ClaimsHub]) -> None:
+        self._make = make
+        self._hub: ClaimsHub | None = None
+        self._reads: list[ClaimRead] | None = None
+
+    def hub(self) -> ClaimsHub:
+        if self._hub is None:
+            self._hub = self._make()
+        return self._hub
+
+    def reads(self) -> list[ClaimRead]:
+        if self._reads is None:
+            self._reads = read_claims(self.hub())
+        return self._reads
+
+
+def renewing(
+    claims: ClaimsOnce | None,
+    last: Launch | None,
+    record: Path,
+    minutes: Callable[[], int],
+    now: dt.datetime,
+    dry_run: bool,
+) -> None:
+    """S-102-9: a tick that finds the gate's last session still working renews its claims once
+    gate.json's until is less than half of claim_minutes away, each live one of them as near its
+    until, to now plus claim_minutes, and records the new until; claim_minutes is read only for
+    a launch with claims, and GitHub only when a renewal is due. A dry run writes nothing"""
+    if claims is None or last is None or last.claims is None or dry_run:
+        return
+    lease = minutes()
+    if not last.claims.due(now, lease):
+        return
+    span = dt.timedelta(minutes=lease)
+    until = Until.at(now + span)
+    renew_each(claims.hub(), last.claims.numbers, last.claims.holder, until, now, span / 2)
+    save_launch(record, replace(last, claims=replace(last.claims, until=until.value)))
+
+
+def claims_of(claims: ClaimsOnce, own: Sequence[Holder], now: dt.datetime) -> Mapping[int, Claim]:
+    """S-102-4: the live claims of holders other than the gate's own session, as the walk reads
+    them, once a tick"""
+    return others(claims.reads(), own, now)
+
+
+def claim_cut(decision: Decision, numbers: Sequence[int], won: Sequence[int]) -> Decision:
+    """S-102-3: a LAUNCH cut to the subjects it claimed; with none, QUIET, starting nothing, and
+    the caller writes no cursor.json or handed.json, so the next tick walks again"""
+    if len(won) == len(numbers):
+        return decision
+    if not won:
+        named = " ".join(f"#{n}" for n in numbers)
+        return replace(
+            decision,
+            action=Action.QUIET,
+            reason=f"{named} claimed by another holder meanwhile; the next tick walks again",
+            work=(),
+            stop=(),
+            identity=None,
+            asks_as=None,
+            tier=None,
+            subjects=(),
+            idle=(),
+            sandbox_grant=(),
+        )
+    (item,) = decision.work
+    idle = tuple((n, d) for n, d in decision.idle if n in won)
+    return replace(decision, work=(cut(item, won),), subjects=tuple(won), idle=idle)
+
+
+@dataclass(frozen=True, slots=True)
 class Launch:
     """The last session the gate started, and the findings it started it for; process is set
     for a headless launch (D-17) and None for an interactive one; deaths, the dead sessions in
@@ -298,7 +429,9 @@ class Launch:
     STALLED tick first sent its process group SIGTERM (spec 048), None while the gate never did;
     credential, the credential it ran with as its pause names it (spec 089), never the token;
     sandboxed, a headless launch that ran in spec 087's sandbox, whose log the first tick after
-    its end reads for the sandbox's refusals (S-087-14)"""
+    its end reads for the sandbox's refusals (S-087-14); claims, the claims it wrote before it
+    started the session (spec 102), None when it wrote none or once the tick after its end
+    released them"""
 
     fingerprint: str
     session: str
@@ -309,6 +442,7 @@ class Launch:
     stopped: dt.datetime | None = None
     credential: str | None = None  # spec 089: credential_id of what it ran with; None before spec 089
     sandboxed: bool = False  # spec 087: absent, false, in one written before it or launched without --sandbox
+    claims: Claimed | None = None  # spec 102: absent in one written before it, or with no claim left
 
     def __post_init__(self) -> None:
         if not isinstance(self.sandboxed, bool):
@@ -636,6 +770,10 @@ def walked_decision(found: Walked, sessions: Sequence[Session], retry: dt.timede
         return Decision(
             Action.LAUNCH, reason, (found.item,), finished, tier=found.tier, subjects=found.cut, idle=found.idle
         )
+    if found.taken is not None and found.claim is not None and found.subject is not None:  # S-102-4
+        held = found.claim
+        reason = f"every item was taken; the first, {found.subject}, is claimed by {held.holder} until {held.until}"
+        return Decision(Action.UNCHANGED, f"{reason}; {read}", (found.taken,))
     if found.taken is not None and found.hand is not None and found.subject is not None and found.hand.idle:
         reason = (
             f"every item was handed; the first, {found.subject}, went to session {found.hand.session},"
@@ -1408,8 +1546,18 @@ def load_launch(path: Path) -> Launch | None:
         stopped = _moment(data["stopped"], "stopped") if "stopped" in data else None
         credential = data.get("credential")  # spec 089: absent in one written before it
         sandboxed = data.get("sandboxed", False)  # spec 087: absent in one written before it, or unsandboxed
+        claims = Claimed.of(data["claims"]) if "claims" in data else None  # spec 102
         return Launch(
-            str(data["fingerprint"]), str(data["session"]), at, process, deaths, item, stopped, credential, sandboxed
+            str(data["fingerprint"]),
+            str(data["session"]),
+            at,
+            process,
+            deaths,
+            item,
+            stopped,
+            credential,
+            sandboxed,
+            claims,
         )
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         raise malformed(path, exc) from None
@@ -1433,6 +1581,8 @@ def save_launch(path: Path, launch: Launch) -> None:
         record["credential"] = launch.credential
     if launch.sandboxed:  # spec 087: an unsandboxed launch's record is the one before it
         record["sandboxed"] = True
+    if launch.claims is not None:  # spec 102: a launch that claimed nothing has the record before it
+        record["claims"] = launch.claims.record()
     path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 
 
@@ -2790,6 +2940,7 @@ def tick_walk(
     idle_days: int = 0,
     *,
     repo: str,
+    claimed: Callable[[], Mapping[int, Claim]] | None = None,
 ) -> Ticked:
     """The change check, then the sweep when due, at repo's phase points and past a failed
     sweep's back-off (spec 112), then the walk (spec 046). A sweep whose read fails raises
@@ -2818,7 +2969,10 @@ def tick_walk(
     (#1447). An idle hand with waits whose item the change check reads updated after the hand
     loses its idle mark and waits, a change, so the walk hands its subject again (spec 092). An
     idle hand due after idle_days ([agents] idle_days, 0 never) is a change on the gate's side,
-    once: the walk hands its subject, and the new hand records wake, never due (S-092-5, S-092-7)"""
+    once: the walk hands its subject, and the new hand records wake, never due (S-092-5, S-092-7).
+    Spec 102: the walk takes a subject another holder's live claim holds, as claimed reads them
+    (None: no claims), and the cursor records the earliest until of those claims, claims_until;
+    a tick at or after it is a change (S-102-7)"""
     cursor = Cursor.load(state / CURSOR)
     recorded = (state / HANDED).is_file()
     handed = Handed.load(state / HANDED)
@@ -2876,6 +3030,7 @@ def tick_walk(
         or ended  # spec 089: a hand dropped on its session's end, its item handed again
         or bool(stirred)  # spec 092: an item an idle subject waits on changed
         or handed.due(now, idle_days, waited)  # S-092-5: an idle subject handed once after idle_days
+        or (cursor is not None and cursor.lapsed(now))  # S-102-7: a claim the last walk honoured lapsed
     )
     if cursor is not None and not change and not sweeping:
         since = cursor.at.isoformat(timespec="minutes")
@@ -2906,6 +3061,7 @@ def tick_walk(
         None if dead is None else dead.session,
         idle_days,
         waited,
+        claimed,
     )
     decision = replace(
         walked_decision(found, sessions, retry, land),
@@ -2914,7 +3070,9 @@ def tick_walk(
         permissions=None if noticed is None else noticed.line,
     )
     stored = found.swept if sweeping or (known is not None and found.swept != known) else None
-    after = Cursor(now - CURSOR_OVERLAP, changes.signature, base_reading(found.tiers, found.rows, cursor))
+    after = Cursor(
+        now - CURSOR_OVERLAP, changes.signature, base_reading(found.tiers, found.rows, cursor), found.claims_until
+    )
     # a walk that stopped at an item didn't read the tiers below it, so it keeps their hands,
     # a subject's past retry_hours too (spec 061); one that read every tier keeps the idle ones
     hands = found.handed.stopped(now, retry) if found.item is not None else found.handed.kept(now, retry)
@@ -4078,7 +4236,7 @@ def gate_side(
     past a failed sweep's back-off, spec 112), or a pull request queued for an open land window
     (spec 056). The config is read only once cursor.json is found"""
     cursor = Cursor.load(state / CURSOR)
-    if cursor is None:
+    if cursor is None or cursor.lapsed(now):  # S-102-7: a claim the last walk honoured lapsed
         return True
     agents = settings()
     handed = Handed.load(state / HANDED)
@@ -4229,6 +4387,7 @@ def gate(
     precheck: Prechecker | None = None,
     grants: GrantReads | None = None,
     labels: Labeller | None = None,
+    claims: Callable[[], ClaimsHub] | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -4424,7 +4583,19 @@ def gate(
     the subjects of the item this tick handed to a session and the items whose updatedAt its own
     last write left (label_reconcile.step), and records the run in labels.json. Its failure is
     one line on stderr, after tick.json is written, so the decision, launch, record, and exit
-    code stay as they would be without it (D-56)"""
+    code stay as they would be without it (D-56)
+
+    claims gives GitHub's claim refs (spec 102, ClaimsHub), made at its first use, writing as
+    the App where app_id is set, else as [agents] identity says; None, as in tests that don't
+    exercise it, reads and writes no claim. With it, a walk that would hand a subject reads the
+    claims once and takes a subject another holder's live claim holds (S-102-4); a real LAUNCH
+    claims each subject of its item as `gate <session id>` once its sandbox is built, before any
+    session is stopped, cutting a subject whose claim reads taken, and with none left decides
+    QUIET, writing no cursor.json or handed.json (S-102-3); its session's env carries
+    SHIPMILL_CLAIM_HOLDER and gate.json the claims (S-102-8). A real tick that finds the
+    session still working renews the claims less than half of claim_minutes from their until,
+    and the first real tick that walks after its end releases them (S-102-9). A dry run reads
+    the claims and writes none"""
     tick = state_dir(git) / TICK  # first: a folder with no git directory has nowhere to record an error
     previous = None if dry_run else load_tick(tick)
     read: list[tuple[Refusal, ...]] = []  # the refusals of the tick's last config read, if it read one
@@ -4482,6 +4653,7 @@ def gate(
             precheck=None if precheck is None else PrecheckStep(precheck, config, ran),
             grants=grants,
             seen=seen,
+            claims=claims,
         )
         decision = replace(
             decision,
@@ -4665,10 +4837,12 @@ def decided(
     precheck: PrecheckStep | None = None,
     grants: GrantReads | None = None,
     seen: list[Changes] | None = None,
+    claims: Callable[[], ClaimsHub] | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...]]:
     """gate's tick up to its decision, as gate describes it: the decision, the launched
     session's id, and what the waiting step did; gate records it and prunes after it. seen
     is given what the change check read, once it ran (spec 117)"""
+    hub = None if claims is None else ClaimsOnce(claims)
     check_checkout(git, repo)
     found = None if credential is None else credential()
     if found is not None and found.refused is not None:
@@ -4711,8 +4885,16 @@ def decided(
     if stopped is not None:
         return replace(stopped, credential=kind), None, waiting
     last = load_launch(record)  # before busy: its RUNNING line names the last launch's item (S-048-15)
+
+    def lease() -> int:
+        """[agents] claim_minutes, read only when the last launch holds claims (spec 102)"""
+        return config().claim_minutes
+
     pending = busy(sessions, last, now)
     if pending is not None:
+        launched_it = pending.running is not None and last is not None and pending.running.session == last.session
+        if pending.action is Action.RUNNING and launched_it:  # S-102-9: the gate's own session still works
+            renewing(hub, last, record, lease, now, dry_run)
         return replace(pending, credential=kind), None, waiting
     working = still_working(last, state, started, now, lambda: config().stall_minutes)
     if working is not None and working.action is Action.STALLED and last is not None:
@@ -4720,6 +4902,8 @@ def decided(
         if first_stop is not None:
             save_launch(record, first_stop)
     if working is not None:
+        if working.action is Action.RUNNING:  # S-102-9
+            renewing(hub, last, record, lease, now, dry_run)
         return replace(working, credential=kind), None, waiting
     # a dead session was no attempt: its findings aren't handled (#500)
     dead = ended_dead(last, state) or listed_dead(last, sessions, now)
@@ -4797,6 +4981,15 @@ def decided(
     noticing = (
         None if permissions is None else partial(sweep_permissions, permissions, identity, repo, maintainers, dry_run)
     )
+    # spec 102: the gate's last session no longer runs, so this tick, which records its end,
+    # releases its claims first (S-102-9); a dry run releases none, and its walk reads them as
+    # the gate's own, never as another holder's
+    own = () if last is None or last.claims is None else (last.claims.holder,)
+    if hub is not None and last is not None and last.claims is not None and not dry_run:
+        release_each(hub.hub(), last.claims.numbers, last.claims.holder, now)
+        last = replace(last, claims=None)
+        save_launch(record, last)
+    claimed = None if hub is None else partial(claims_of, hub, own, now)
     try:
         ticked = tick_walk(
             source,
@@ -4816,6 +5009,7 @@ def decided(
             partial(hand_end, state, last) if headless else None,
             agents.idle_days,
             repo=repo,
+            claimed=claimed,
         )
     except SweepError as exc:  # S-112-13, S-112-15: a dry run writes no sweep-failed.json
         if not dry_run:
@@ -4890,6 +5084,21 @@ def decided(
     granting = None if grants is None else item_granting(decision.work, grants, read.bot_login, grant)
     confined = sandbox(env, granting) if headless and sandbox is not None else None
     decision = replace(decision, sandbox_grant=grant[0].lines if grant else ())
+    # spec 102 (S-102-3, S-102-8): each subject claimed as the session it starts, before any
+    # session is stopped or started; an interactive session's id is claude's, so its claims'
+    # holder is an id of the gate's own, which gate.json keeps
+    session_id = new_session() if headless else None
+    claimed_now: Claimed | None = None
+    numbers = subjects_of(decision.work[0]) if hub is not None and len(decision.work) == 1 else None
+    if hub is not None and numbers:
+        holder = gate_holder(str(session_id if session_id is not None else new_session()))
+        until = Until.at(now + dt.timedelta(minutes=agents.claim_minutes))
+        won = claim_each(hub.hub(), hub.reads(), numbers, holder, until, now)
+        decision = claim_cut(decision, numbers, won)
+        if not won:  # QUIET, no cursor.json or handed.json: the next tick walks again
+            return decision, None, waiting
+        claimed_now = Claimed(holder, won, until.value)
+        env = {**(env or {}), HOLDER_ENV: str(holder)}
     # spec 103 (S-103-12): what the walk read, for the session's first read, before any session
     # is stopped or started; a dry run returned above and writes none
     snapshot = state.absolute() / SNAPSHOT
@@ -4922,17 +5131,19 @@ def decided(
     deaths = None if dead is None or last is None or item_key(item) != last.fingerprint else dead.deaths
     if dead is not None and dead.end in CAUSED and deaths is not None:  # S-089-6, S-095-2: no attempt counted
         deaths = None if last is None else last.deaths
-    if not headless:
+    if session_id is None:
         launched = claude.launch(git.root, name, text, env, token)
-        save_launch(record, Launch(item_key(item), launched, now, None, deaths, item.brief(), credential=current))
+        one = Launch(item_key(item), launched, now, None, deaths, item.brief(), credential=current, claims=claimed_now)
+        save_launch(record, one)
         settled(ticked.handed.handing(item, launched, now, pulls, woke))
         return decision, launched, waiting
-    session_id = new_session()
     log = session_log(state, str(session_id))
     pid = claude.start(git.root, name, text, session_id, log, env, token, maintainer=host, sandbox=confined)
     process = Process(pid, started(pid))
     sandboxed = confined is not None
-    started_one = Launch(item_key(item), str(session_id), now, process, deaths, item.brief(), None, current, sandboxed)
+    started_one = Launch(
+        item_key(item), str(session_id), now, process, deaths, item.brief(), None, current, sandboxed, claimed_now
+    )
     save_launch(record, started_one)
     settled(ticked.handed.handing(item, str(session_id), now, pulls, woke))
     return replace(decision, follow=f"tail -f {log}"), str(session_id), waiting

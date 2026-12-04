@@ -20,6 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
+from shipmill.claims import Claim
 from shipmill.errors import ReleaseError
 from shipmill.findings import ISSUES, PRS_OPEN, Finding, fingerprint
 from shipmill.label_reconcile import is_state
@@ -193,11 +194,14 @@ class Cursor:
     """cursor.json: the last walk's start less CURSOR_OVERLAP, the change check's signature, and
     whether the last tier 2 read printed a BASE_RED row, so the default branch's last reading
     wasn't GREEN (spec 079); None when unknown, as in a file written before it, which a tick
-    reads as not GREEN: one base_red.py read more, never one missed"""
+    reads as not GREEN: one base_red.py read more, never one missed. claims_until, the earliest
+    until among the claims the walk read as taken by another holder (S-102-7), None when it read
+    none: a tick at or after it is a change, so a lapsed claim's subject is handed then"""
 
     at: dt.datetime
     signature: str
     base_red: bool | None = None
+    claims_until: dt.datetime | None = None
 
     @classmethod
     def load(cls, path: Path) -> Cursor | None:
@@ -205,20 +209,26 @@ class Cursor:
             return None
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or set(data) - {"base_red"} != {"at", "signature"}:
-                raise ValueError("expected exactly at and signature, and base_red or not")
+            if not isinstance(data, dict) or set(data) - {"base_red", "claims_until"} != {"at", "signature"}:
+                raise ValueError("expected exactly at and signature, and base_red and claims_until or not")
             if not isinstance(data["signature"], str) or not data["signature"]:
                 raise ValueError("signature must be a non-empty string")
             base_red = data.get("base_red")
             if base_red is not None and not isinstance(base_red, bool):
                 raise ValueError("base_red must be true, false, or null")
-            return cls(moment(data["at"], "at"), data["signature"], base_red)
+            until = moment(data["claims_until"], "claims_until") if "claims_until" in data else None
+            return cls(moment(data["at"], "at"), data["signature"], base_red, until)
         except ValueError as exc:  # json.JSONDecodeError is one
             raise malformed(path, exc) from None
 
     def save(self, path: Path) -> None:
         found: dict[str, object] = {"at": self.at.isoformat(), "signature": self.signature}
-        write(path, found | ({} if self.base_red is None else {"base_red": self.base_red}))
+        found |= {} if self.base_red is None else {"base_red": self.base_red}
+        write(path, found | ({} if self.claims_until is None else {"claims_until": self.claims_until.isoformat()}))
+
+    def lapsed(self, now: dt.datetime) -> bool:
+        """S-102-7: a claim the last walk read as taken has lapsed by now, a change"""
+        return self.claims_until is not None and now >= self.claims_until
 
 
 @dataclass(frozen=True, slots=True)
@@ -1504,7 +1514,10 @@ class Walked:
     subjects (spec 061), hand being that subject's hand. cut: the subjects of an item cut to
     those not taken, () for an item handed whole. handed: handed.json with the hands this walk
     found idle marked so. idle: the item's subjects handed because their idle hand was due
-    (spec 092), each with the whole days since that hand, digits the gate computed (D-16)"""
+    (spec 092), each with the whole days since that hand, digits the gate computed (D-16).
+    claim: the claim that took the first taken item's first subject, when a claim took it (spec
+    102), hand then None. claims_until: the earliest until of the claims that took a subject
+    this walk met (S-102-7), None when none did"""
 
     item: Finding | None
     tier: int | None
@@ -1517,6 +1530,8 @@ class Walked:
     cut: tuple[int, ...] = ()
     handed: Handed = Handed()
     idle: tuple[tuple[int, int], ...] = ()
+    claim: Claim | None = None
+    claims_until: dt.datetime | None = None
 
 
 def idle(hand: Hand, number: int, pulls: Mapping[int, Pull], issues: Mapping[int, dt.datetime]) -> bool:
@@ -1554,6 +1569,7 @@ def walk(
     dead: str | None = None,
     idle_days: int = 0,
     waited_read: Mapping[Waited, WaitedItem] | None = None,
+    claimed: Callable[[], Mapping[int, Claim]] | None = None,
 ) -> Walked:
     """Read the tiers in order and stop at the first item not handed within retry: tiers 1, 3,
     4, and 6 from their own read, tier 2 from its read and the sweep's BOT_STALLED, 5 and 7
@@ -1573,13 +1589,34 @@ def walk(
     hand marked idle records the item its subject's marker names, if any, as waits (S-092-2).
     A subject whose hand reads idle and is due after idle_days (Hand.due, 0 never) is not taken:
     it is handed again as a changed one is, and named in Walked.idle (S-092-5); whether its
-    waits names a closed item is read from waited_read, the change check's read, and the markers'"""
+    waits names a closed item is read from waited_read, the change check's read, and the markers'.
+    Spec 102: claimed gives the live claims of holders other than the gate's own sessions, by
+    number, read once, when a subject would be handed and not before (S-102-10); a subject with
+    one is taken as a handed subject is (S-102-4), its hand past retry dropped, since another
+    holder works it now and only its claim's lapse, cursor.json's claims_until, is a change"""
     read: list[int] = []
     waited = dict(waited_read or {})
     rows: list[Finding] = []
-    taken: tuple[Finding, Hand, str | None] | None = None
+    taken: tuple[Finding, Hand | None, str | None, Claim | None] | None = None
     marked: dict[str, Waited | None] = {}
     met: set[str] = set()  # the subjects this walk met
+    found_claims: list[Mapping[int, Claim]] = []  # spec 102: the claims, once read
+    holding: dict[str, Claim] = {}  # spec 102: the subjects a claim took, by key
+
+    def claim_on(number: int) -> Claim | None:
+        if claimed is None:
+            return None
+        if not found_claims:
+            found_claims.append(claimed())
+        return found_claims[0].get(number)
+
+    def ending(handed_now: Handed) -> Handed:
+        """The walk's hands less those of the subjects a claim took (spec 102)"""
+        return Handed({k: h for k, h in handed_now.hands.items() if k not in holding})
+
+    def lapse() -> dt.datetime | None:
+        return min((c.until.value for c in holding.values()), default=None)
+
     for number in TIERS:
         found: list[Finding] = []
         own: list[Finding] = []  # this tier's own read, which may hold an earlier tier's kind
@@ -1600,22 +1637,26 @@ def walk(
             hand = handed.taken(item, now, retry)
             numbers = subjects(item)
             if hand is not None:
-                taken = taken or (item, hand, None)
+                taken = taken or (item, hand, None, None)
                 continue
             if numbers is None:
                 kept = handed.marked(marked).unmarked(unmet(handed, met, changes))
-                return Walked(item, number, None, None, tuple(read), tuple(rows), swept, handed=kept)
+                return Walked(
+                    item, number, None, None, tuple(read), tuple(rows), swept, handed=ending(kept), claims_until=lapse()
+                )
             left: list[int] = []
             due: list[tuple[int, int]] = []
-            first: tuple[str, Hand] | None = None
+            first: tuple[str, Hand | None, Claim | None] | None = None
             for n in numbers:
                 key = subject_key(item, n)
                 met.add(key)
                 given = handed.hands.get(key)
+                days: int | None = None  # spec 092: a due idle hand's whole days
                 if given is None:
-                    left.append(n)
+                    pass
                 elif given.within(now, retry):
-                    first = first or (key, given)
+                    first = first or (key, given, None)
+                    continue
                 elif (
                     given.ended in (None, End.OK)
                     and given.session != dead
@@ -1624,14 +1665,20 @@ def walk(
                 ):
                     waits = None if (marker := woke.get(n)) is None else marker.item
                     parked = replace(given, idle=True, waits=waits)
-                    if parked.due(now, idle_days, waited):  # spec 092: handed once more, on time
-                        left.append(n)
-                        due.append((n, (now - given.at).days))
+                    if not parked.due(now, idle_days, waited):
+                        marked[key] = waits
+                        first = first or (key, parked, None)
                         continue
-                    marked[key] = waits
-                    first = first or (key, parked)
-                else:
-                    left.append(n)  # changed since its hand: handed again, its hand replaced
+                    days = (now - given.at).days  # spec 092: handed once more, on time
+                # else changed since its hand: handed again, its hand replaced
+                held = claim_on(n)
+                if held is not None:  # S-102-4: another holder works it
+                    holding[key] = held
+                    first = first or (key, None, held)
+                    continue
+                left.append(n)
+                if days is not None:
+                    due.append((n, days))
             if left:
                 whole = len(left) == len(numbers)
                 return Walked(
@@ -1643,16 +1690,19 @@ def walk(
                     tuple(rows),
                     swept,
                     cut=() if whole else tuple(left),
-                    handed=handed.marked(marked).unmarked(unmet(handed, met, changes)),
+                    handed=ending(handed.marked(marked).unmarked(unmet(handed, met, changes))),
                     idle=tuple(due),
+                    claims_until=lapse(),
                 )
             if first is not None:
-                taken = taken or (item, first[1], first[0])
-    first_item, hand, taken_key = (None, None, None) if taken is None else taken
+                taken = taken or (item, first[1], first[0], first[2])
+    first_item, hand, taken_key, claim = (None, None, None, None) if taken is None else taken
     # a walk that read every tier met every item: an idle hand it didn't meet is no item's now
     marks = handed.marked(marked)
-    kept = Handed({k: h for k, h in marks.hands.items() if not h.idle or k in met})
-    return Walked(None, None, first_item, hand, tuple(read), tuple(rows), swept, taken_key, (), kept)
+    kept = ending(Handed({k: h for k, h in marks.hands.items() if not h.idle or k in met}))
+    return Walked(
+        None, None, first_item, hand, tuple(read), tuple(rows), swept, taken_key, (), kept, (), claim, lapse()
+    )
 
 
 def unmet(handed: Handed, met: set[str], changes: Changes) -> list[str]:

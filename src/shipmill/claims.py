@@ -10,7 +10,7 @@ request endpoint, so a claim notifies nobody and leaves the issue's `updatedAt` 
 
 import datetime as dt
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -327,6 +327,70 @@ def _taken(hub: ClaimsHub, number: ClaimNumber, now: dt.datetime) -> Answer:
     read = read_claim(hub, number)
     held = None if read is None or read.claim is None or not read.claim.live(now) else read.claim
     return Answer(Outcome.HELD, number, held)
+
+
+def others(reads: Sequence[ClaimRead], own: Collection[Holder], now: dt.datetime) -> dict[int, Claim]:
+    """The gate's walk (S-102-4): each live claim whose holder isn't one of own, by number; a
+    lapsed or unreadable claim holds nothing (spec 102)"""
+    return {
+        r.number.value: r.claim
+        for r in reads
+        if r.claim is not None and r.claim.live(now) and r.claim.holder not in own
+    }
+
+
+def claim_each(
+    hub: ClaimsHub, reads: Sequence[ClaimRead], numbers: Sequence[int], holder: Holder, until: Until, now: dt.datetime
+) -> tuple[int, ...]:
+    """The gate's launch (S-102-3, S-102-6, S-102-8): claim each number for holder until until,
+    from the claims the walk read: take a number with no ref, take over a lapsed or unreadable
+    claim with a commit parented on it; a live claim, or a write another writer beat, is no
+    number of the launch's. The numbers claimed, in order"""
+    found = {r.number.value: r for r in reads}
+    won = []
+    for n in numbers:
+        wanted = Claim(ClaimNumber(n), holder, until)
+        read = found.get(n)
+        if read is None:
+            written = take(hub, wanted)
+        elif read.live(now):
+            continue  # claimed since the walk read it as free, or the walk's own read is older
+        else:
+            written = take_over(hub, read, wanted, now)
+        if written is Written.WRITTEN:
+            won.append(n)
+    return tuple(won)
+
+
+def renew_each(
+    hub: ClaimsHub, numbers: Collection[int], holder: Holder, until: Until, now: dt.datetime, within: dt.timedelta
+) -> int:
+    """S-102-9: renew each of holder's live claims on numbers whose until is less than within
+    away, to until; one further out, lapsed, or another holder's is left. How many it renewed"""
+    renewed = 0
+    for read in read_claims(hub):
+        found = read.claim
+        if read.number.value not in numbers or found is None or found.holder != holder or not found.live(now):
+            continue
+        if found.until.value - now >= within:
+            continue
+        if renew(hub, read, Claim(read.number, holder, until), now) is Written.WRITTEN:
+            renewed += 1
+    return renewed
+
+
+def release_each(hub: ClaimsHub, numbers: Collection[int], holder: Holder, now: dt.datetime) -> int:
+    """S-102-9: release each of holder's live claims on numbers, its until the time of the
+    write; another holder's, a lapsed one, or one another writer moved meanwhile is left. How
+    many it released"""
+    released = 0
+    for read in read_claims(hub):
+        found = read.claim
+        if read.number.value not in numbers or found is None or found.holder != holder or not found.live(now):
+            continue
+        if release(hub, read, holder, now) is Written.WRITTEN:
+            released += 1
+    return released
 
 
 def listed(reads: Sequence[ClaimRead], now: dt.datetime) -> list[ClaimRead]:
