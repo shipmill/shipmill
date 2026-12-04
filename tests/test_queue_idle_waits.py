@@ -95,7 +95,7 @@ def test_a_hand_handed_again_after_idle_days_still_waits_on_its_item() -> None:
     woken = Row(
         "GATE_IDLE",
         "PRS_OPEN #1902",
-        f"idle since 2026-11-26 10:00 UTC (5 d ago): session s1, handed it after 3 d idle, wrote nothing on it;"
+        "idle since 2026-11-26 10:00 UTC (5 d ago): session s1, handed it after 3 d idle, wrote nothing on it;"
         " waits on other/lib#2",
         False,
     )
