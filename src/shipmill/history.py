@@ -242,24 +242,19 @@ def result_end(
     ended: dt.datetime | None,
     events: Sequence[Mapping[str, object]],
 ) -> SessionEnd:
-    """A session's end from its log's events: the last `result` event's subtype, total_cost_usd,
-    and duration_ms (its seconds; without one, from its launch to its log's last write). A
-    field of another type than Claude Code writes fails, so an end is never guessed"""
+    """A session's end from its log's events: the last `result` event's subtype and
+    total_cost_usd, and its seconds the wall-clock span from its launch to its log's last write
+    (ended). A result's duration_ms is not read: a multi-turn session writes one result per
+    turn, and the last counts its own turn alone (#2116). A field of another type than Claude
+    Code writes fails, so an end is never guessed"""
     results = [e for e in events if e.get("type") == "result"]
     result = results[-1] if results else {}
-    subtype, cost, millis = result.get("subtype"), result.get("total_cost_usd"), result.get("duration_ms")
+    subtype, cost = result.get("subtype"), result.get("total_cost_usd")
     if subtype is not None and not isinstance(subtype, str):
         raise ValueError(f"a result's subtype must be a string, got {subtype!r}")
     if cost is not None and (isinstance(cost, bool) or not isinstance(cost, int | float) or cost < 0):
         raise ValueError(f"a result's total_cost_usd must be a number, got {cost!r}")
-    if millis is not None and (isinstance(millis, bool) or not isinstance(millis, int) or millis < 0):
-        raise ValueError(f"a result's duration_ms must be a whole number, got {millis!r}")
-    if millis is not None:
-        seconds: int | None = millis // 1000
-    elif ended is not None:
-        seconds = max(0, int((ended - launched).total_seconds()))
-    else:
-        seconds = None
+    seconds = None if ended is None else max(0, int((ended - launched).total_seconds()))
     return SessionEnd(session, item, launched, ended, seconds, subtype, None if cost is None else float(cost))
 
 

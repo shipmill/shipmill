@@ -41,10 +41,11 @@ launched, after the tick's own line goes in `ticks.jsonl`:
 {"session": "<uuid>", "item": "ISSUES NEW #12", "launched": "<ISO>", "ended": "<ISO>", "seconds": 1680, "subtype": "success", "cost_usd": 1.23}
 ```
 
-`ended` is the session log's last write; `subtype`, `cost_usd`, and `seconds` come from the
-log's last `result` event (`subtype`, `total_cost_usd`, `duration_ms`), `seconds` falling back
-to the span from launch to the log's last write, and `subtype` and `cost_usd` null when no
-result says. A session with no log, an interactive one's, has `ended`, `seconds`, `subtype`,
+`ended` is the session log's last write, and `seconds` the wall-clock span from the session's
+launch to that write. `subtype` and `cost_usd` come from the log's last `result` event
+(`subtype`, `total_cost_usd`), null when no result says. A result's `duration_ms` is not read:
+a multi-turn session writes one `result` per turn, and the last counts its own turn alone
+(#2116). Lines already in `sessions.jsonl` keep the `seconds` they were written with. A session with no log, an interactive one's, has `ended`, `seconds`, `subtype`,
 and `cost_usd` null. A result field of another type than Claude Code writes fails the step.
 
 ### Retention
@@ -82,7 +83,7 @@ new `history_error` key.
 
 - S-113-1: a real tick appends tick.json's record to `ticks.jsonl` with its `ended`, `session`, `item`, `tier`, and `findings` (kind and numbers, no detail); an ERROR tick appends too, and a dry run appends nothing
 - S-113-2: a LAUNCH tick's line names the session it started and the item gate.json records for it
-- S-113-3: on a settled tick, each journalled session without an end gets one line in `sessions.jsonl`, from its log's last `result` event (subtype, total_cost_usd, duration_ms) and the log's last write, exactly once; a RUNNING tick records none
+- S-113-3: on a settled tick, each journalled session without an end gets one line in `sessions.jsonl`, from its log's last `result` event (subtype, total_cost_usd) and the log's last write, its seconds the wall-clock span from launch to that write, never a result's duration_ms, exactly once; a RUNNING tick records none
 - S-113-4: a session with no log records a null end, and a result field of the wrong type is the tick's `history failed:` line, changing nothing else
 - S-113-5: the journals drop records older than 30 days, and a session log not written for 30 days is deleted unless gate.json or handed.json names its session
 - S-113-6: `shipmill history` prints one line per tick since `--since`, a LAUNCH with its session's end, `--json` one object, `--fleet` every gate job's journal, and an unknown `--since` exits 2
