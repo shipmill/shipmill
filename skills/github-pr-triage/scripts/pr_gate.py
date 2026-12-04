@@ -2157,6 +2157,7 @@ ALLOWING = ("Triage: **implement**", "Proposed plan:")
 FILES_SHOWN = 20  # the outside paths printed one a line; the rest are counted
 OUTSIDE = "{path} is outside what {issues} {verb}"
 OUTSIDE_MORE = "and {more} more outside the allowed files"
+CHANGED_SINCE = ", and changed since the answer at {sha7}"  # S-085-14, D-131: why it asks again
 FILES_UNREAD = "#{issue}'s allowed files can't be read: {why}"
 FILES_CUT_OFF = "the thread of #{issue} is cut off at 100 comments: its allowed files can't be read, so a person looks"
 FILES_EDITED = "the allowance on #{issue} changed after this pull request opened"  # S-085-13, D-106
@@ -2290,30 +2291,53 @@ def with_branch_issue(data: dict, number: int, repo: str | None, thread: dict, i
     return {**issues, **issues_of([extra], number, repo, THREAD)[1]}
 
 
+@dataclass(frozen=True)
+class Outside:
+    """The changed paths no declared allowance covers (spec 085), and the issues declaring one"""
+
+    paths: tuple[str, ...]
+    issues: tuple[int, ...]
+
+    def lines(self, lifted: Container[str] = (), answered: str | None = None) -> tuple[str, ...]:
+        """A files: line for each path not lifted, naming every issue that declares an allowance,
+        and, past an answer at the head answered, that the path changed since (S-085-14, D-131),
+        FILES_SHOWN of them, then how many more"""
+        kept = [path for path in self.paths if path not in lifted]
+        names = ", ".join(f"#{issue}" for issue in self.issues)
+        verb = "allows" if len(self.issues) == 1 else "allow"
+        tail = CHANGED_SINCE.format(sha7=answered[:7]) if answered else ""
+        lines = [OUTSIDE.format(path=path, issues=names, verb=verb) + tail for path in kept[:FILES_SHOWN]]
+        if len(kept) > FILES_SHOWN:
+            lines.append(OUTSIDE_MORE.format(more=len(kept) - FILES_SHOWN))
+        return tuple(lines)
+
+
 def files_hold(
     data: dict, number: int, repo: str | None, thread: dict, issues: Issues, bot_login: str | None, base: Base
-) -> tuple[str, ...]:
+) -> tuple[tuple[str, ...], Outside | None]:
     """The files: lines of an agent's open pull request (spec 085), from the threads threads_of read
     and with_branch_issue's: each scoped issue's (scoped_issues: named, or its branch's) allowance
-    that can't be read, else the changed paths outside the declared allowances (files_outside); none
-    when no scoped issue declares one, and then the files aren't read"""
+    that can't be read, else the changed paths outside the declared allowances (outside_of), with
+    those paths, which an answer may lift one by one (S-085-14, D-131); none when no scoped issue
+    declares one, and then the files aren't read"""
     opened = moment(thread.get("createdAt"), f"#{number}'s createdAt")
     found = [allowance(issues.get(n), n, opened, bot_login) for n in scoped_issues(data, number, thread)]
     unread = tuple(a.unread for a in found if a.unread)
     if unread:
-        return unread
+        return unread, None
     if all(a.paths is None for a in found):
-        return ()
-    return files_outside(found, changed_paths(data, number, repo), base.fragments)
+        return (), None
+    outside = outside_of(found, changed_paths(data, number, repo), base.fragments)
+    return (outside.lines() if outside else ()), outside
 
 
-def files_outside(allowances: Iterable[Allowance], changed: Iterable[str], fragments: str | None) -> tuple[str, ...]:
+def outside_of(allowances: Iterable[Allowance], changed: Iterable[str], fragments: str | None) -> Outside | None:
     """Each changed path no declared allowance covers (metrics.py's covered: equal, under a path
-    ending in `/`, or a match by spec 061's grammar), naming every issue that declares one, a file
-    directly inside the fragments folder always covered; FILES_SHOWN of them, then how many more"""
+    ending in `/`, or a match by spec 061's grammar), a file directly inside the fragments folder
+    always covered, with every issue that declares one; None when none declares one"""
     declared = [a for a in allowances if a.paths is not None]
     if not declared:
-        return ()
+        return None
     union = [p for a in declared for p in a.paths or ()]
     covered = metrics().covered
 
@@ -2321,12 +2345,13 @@ def files_outside(allowances: Iterable[Allowance], changed: Iterable[str], fragm
         return fragments is not None and PurePosixPath(path).parent.as_posix() == fragments
 
     outside = [path for path in dict.fromkeys(changed) if not covered(path, union) and not fragment(path)]
-    names = ", ".join(f"#{a.issue}" for a in sorted(declared, key=lambda a: a.issue))
-    verb = "allows" if len(declared) == 1 else "allow"
-    lines = [OUTSIDE.format(path=path, issues=names, verb=verb) for path in outside[:FILES_SHOWN]]
-    if len(outside) > FILES_SHOWN:
-        lines.append(OUTSIDE_MORE.format(more=len(outside) - FILES_SHOWN))
-    return tuple(lines)
+    return Outside(tuple(outside), tuple(sorted(a.issue for a in declared)))
+
+
+def files_outside(allowances: Iterable[Allowance], changed: Iterable[str], fragments: str | None) -> tuple[str, ...]:
+    """outside_of's files: lines, FILES_SHOWN of them, then how many more"""
+    outside = outside_of(allowances, changed, fragments)
+    return outside.lines() if outside else ()
 
 
 def changed_paths(data: dict, number: int, repo: str | None) -> tuple[str, ...]:
@@ -2778,6 +2803,40 @@ def main_change_only(checkout: str, base_ref: str, answered: str, head: str, spe
     return ours is not None and ours == line_changes(checkout, answered_base, head_base)
 
 
+def own_lines(checkout: str, base_ref: str, sha: str) -> dict[bytes, LineChange] | None:
+    """A head's own change as line_changes reads it, from its merge-base with the base; None when
+    git can't read it or a file is binary (fail closed)"""
+    if not has_commit(checkout, sha):
+        return None
+    merge_base = quiet(checkout, "merge-base", base_ref, sha)
+    return line_changes(checkout, merge_base, sha) if merge_base else None
+
+
+def diff_key(path: str) -> bytes:
+    """The `diff --git` line line_changes keys a file by, for a path git writes unquoted"""
+    return f"diff --git a/{path} b/{path}".encode()
+
+
+@dataclass(frozen=True)
+class Since:
+    """What changed from the answered head's own change to the judged head's, file by file on the
+    lines git diff removes and adds (line_changes), each against its own merge-base (S-085-14, D-131)"""
+
+    then: dict[bytes, LineChange]
+    now: dict[bytes, LineChange]
+
+    def same(self, path: str) -> bool:
+        """Whether both heads change path, and its own change is the same at both"""
+        key = diff_key(path)
+        return key in self.then and key in self.now and self.then[key] == self.now[key]
+
+
+def since(checkout: str, base_ref: str, answered: str, head: str) -> Since | None:
+    """Since between two heads, None when either can't be read"""
+    then, now = own_lines(checkout, base_ref, answered), own_lines(checkout, base_ref, head)
+    return None if then is None or now is None else Since(then, now)
+
+
 def acceptance(
     data: dict,
     number: int,
@@ -2787,12 +2846,14 @@ def acceptance(
     maintainers: Maintainers,
     thread: dict | None = None,
     issues: Issues | None = None,
-) -> tuple[bool, str | None, bool]:
+) -> Answer:
     """Whether the maintainer's answer covers the judged head (spec 055), and, when it doesn't,
     the needs-decision line that says why (None for no line), and whether it covers the head by
-    the head its question names or by its same change, which alone lifts a files: line of spec
-    085 (S-085-14, D-109): an answer on an issue before the pull request opened covers every head
-    for the other asks, and no files: line, nor does one carried over a rebase (S-055-20, D-108).
+    the head its question names or by its same change, which lifts every files: line of spec 085;
+    and the head the question of an answer that counts names, at which each files: line whose
+    file's own change is the same lifts (S-085-14, D-131): an answer on an issue before the pull
+    request opened covers every head for the other asks, as does one carried over a rebase
+    (S-055-20, D-108), and those lift a files: line only that way.
     The newest question on the pull
     request, else, for a pull request the --bot-login or an OWNER, MEMBER, or COLLABORATOR
     opened, on an issue it closes or names as Part of #N; its newest trusted answer, by
@@ -2814,25 +2875,25 @@ def acceptance(
     on_issue = False
     if asked is None:
         if not whole:
-            return False, None, False  # its own question may be older than the comments read
+            return Answer(False)  # its own question may be older than the comments read
         if not rt.trusted(thread, bots):
-            return False, None, False  # anyone may write `Fixes #N` in a body: an outsider's PR asks its own
+            return Answer(False)  # anyone may write `Fixes #N` in a body: an outsider's PR asks its own
         found = issue_question(data, number, repo, bots, issues)
         if found is None:
-            return False, None, False
+            return Answer(False)
         (comments, asked), on_issue = found, True
     later = comments[asked + 1 :]
     answer = rt.newest_answer_at(later, bots, maintainers)
     if answer is None:
-        return False, None, False
+        return Answer(False)
     index = answer[0]
     if by_bots(later[index], bots):
         refused = rt.relay_refusal(comments[asked]["body"], rt.parse_relay(str(later[index]["body"])))
         if refused is not None:
-            return False, RELAY_NOT_COUNTED.format(reason=refused), False
+            return Answer(False, RELAY_NOT_COUNTED.format(reason=refused))
     said = whole_reply(later[index], bots)
     if said is None or not rt.takes_recommended(comments[asked]["body"], said):
-        return False, NOT_RECOMMENDED, False
+        return Answer(False, NOT_RECOMMENDED)
     head = str(data["headRefOid"])
     answered = asked_at(comments[asked]["body"])
 
@@ -2846,19 +2907,29 @@ def acceptance(
     at = moment(later[index]["createdAt"], f"the answer on #{number}'s createdAt")
     if on_issue and at < moment(thread.get("createdAt"), f"#{number}'s createdAt"):
         # given before the pull request opened: it covers every head for the other asks, and a
-        # files: line only at the head its question names (S-085-14, D-109)
-        return True, None, covers_head()
+        # files: line by the head its question names (S-085-14, D-131)
+        return Answer(True, None, covers_head(), answered)
     if answered is None:
-        return False, NO_HEAD, False
+        return Answer(False, NO_HEAD)
     if covers_head():
-        return True, None, True
+        return Answer(True, None, True, answered)
     specs = added_specs(data, number, repo)
     base_ref = base_of(data, checkout)
     edited, moved = approved_on_base(data, number, repo, checkout)
     if not moved and main_change_only(checkout, base_ref, answered, head, (*specs, *edited)):
-        # S-055-20, D-108: it lifts the other asks, and no files: line (S-085-14, D-109)
-        return True, CARRIED.format(sha7=answered[:7]), False
-    return False, DIFFERS.format(sha7=answered[:7]), False
+        # S-055-20, D-108: it lifts the other asks, and a files: line by its file (S-085-14, D-131)
+        return Answer(True, CARRIED.format(sha7=answered[:7]), False, answered)
+    return Answer(False, DIFFERS.format(sha7=answered[:7]), False, answered)
+
+
+@dataclass(frozen=True)
+class Answer:
+    """acceptance's reading of the maintainer's answer (spec 055)"""
+
+    covered: bool  # it covers the judged head: the asks lift
+    why: str | None = None  # the line saying why it doesn't, or that it was carried over (S-055-20)
+    at_head: bool = False  # it covers the head by the head its question names or its same change
+    named: str | None = None  # the head the question of an answer that counts names (S-085-14, D-131)
 
 
 # The spec of accepted work at notify (spec 067): the --bot-login's decided comment covers its head
@@ -3254,6 +3325,7 @@ def main() -> int:
                 # the PR's thread and its issues', read once a pass for the checks below
                 thread: dict | None = None
                 issues: Issues | None = None
+                outside: Outside | None = None  # the files its issues don't allow, by path (spec 085)
                 if base.maintainers not in maintainers:  # one per base read: its permission reads too
                     maintainers[base.maintainers] = Maintainers(base.maintainers, args.repo)
                 who = maintainers[base.maintainers]
@@ -3268,7 +3340,7 @@ def main() -> int:
                 if thread is not None and issues is not None and agent:  # the files its issues allow (spec 085)
                     # the issue its branch names holds it too, whatever its body links (#1943)
                     scoped = with_branch_issue(data, number, args.repo, thread, issues)
-                    files = files_hold(data, number, args.repo, thread, scoped, args.bot_login, base)
+                    files, outside = files_hold(data, number, args.repo, thread, scoped, args.bot_login, base)
                     judged = replace(judged, files=files)
                     if base.ids is not None:  # the plan serves a goal its issues' verdicts name (#1767)
                         missed = serves_missed(data, number, thread, issues, args.bot_login, base.ids)
@@ -3278,16 +3350,22 @@ def main() -> int:
                     if why is not None:
                         judged = replace(judged, asks=(*judged.asks, f"{ACCEPTED_SPEC}: {why}"))
                 if judged.verdict == NEEDS_DECISION:  # the answer on GitHub lifts the asks (spec 055)
-                    covered, why, at_head = acceptance(
-                        data, number, args.repo, args.bot_login, bases.checkout, who, thread, issues
-                    )
-                    # an issue answer older than the PR, or one carried over a rebase, lifts no files:
-                    # line (S-085-14, D-109); why, on a covered answer, says it was carried (S-055-20)
-                    if covered:
-                        files = () if at_head else judged.files
-                        judged = replace(judged, asks=(), spec_asks=(), files=files, carried=why or "")
+                    answer = acceptance(data, number, args.repo, args.bot_login, bases.checkout, who, thread, issues)
+                    files = () if answer.at_head else judged.files
+                    if not answer.at_head and answer.named is not None and outside is not None:
+                        # S-085-14, D-131: a file whose own change is the same as at the head the
+                        # answered question names lifts its files: line; security and protected
+                        # paths are asks, which only a covering answer lifts
+                        read = since(bases.checkout, base_of(data, bases.checkout), answer.named, judged.head)
+                        if read is not None:
+                            same = {p for p in outside.paths if read.same(p)}
+                            files = outside.lines(lifted=same, answered=answer.named)
+                    if answer.covered:  # why, on a covered answer, says it was carried (S-055-20)
+                        judged = replace(judged, asks=(), spec_asks=(), files=files, carried=answer.why or "")
                     else:
-                        judged = replace(judged, asks=(*judged.asks, *([why] if why else [])))
+                        judged = replace(judged, files=files)
+                        if answer.why and (judged.asks or judged.spec_asks or judged.files or judged.questions):
+                            judged = replace(judged, asks=(*judged.asks, answer.why))  # nothing left, no line
                 if data["state"] == "OPEN":
                     branch = str(data["baseRefName"])
                     if branch not in heads:
