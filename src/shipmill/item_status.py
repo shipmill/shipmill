@@ -1562,7 +1562,7 @@ def pull_holds(facts: Facts) -> Holds:
         on = pull_waits(facts, p.number)
         if on:
             ref = ItemRef(facts.repo, p.number)
-            found[ref.key] = (ref, "BLOCKED", tuple(ItemRef.parse(r) for r in on))
+            found[ref.key] = (ref, "BLOCKED", tuple(ItemRef.parse(r) for r in on), None)  # no title read
     return found
 
 
@@ -1783,7 +1783,7 @@ def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | No
     """S-088-14: the walk's waiters and this repo's BLOCKED notes together, each of this repo
     with the picture's bucket"""
     opened = {i.number for i in facts.issues if i.state not in CLOSED_STATES and not i.closed}
-    notes = [(i.number, i.state, i.note) for i in facts.issues if i.number in opened]
+    notes = [(i.number, i.state, i.note, i.title) for i in facts.issues if i.number in opened]
     pulls = pull_holds(facts)
     holds = merged(reach.chain or {}, local_holds(facts.repo, notes), pulls)
 
