@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.226.0] - 2026-12-04
+
+### Changed
+
+- Landing: an answered `files:` question of spec 085 is no longer asked again when a pull request's head moves and the file's own change is unchanged; `pr_gate.py` lifts each `files:` line whose file's lines added and removed match the answered head's, keeps a file new or changed since with `, and changed since the answer at <sha7>`, and still asks about security and protected paths at every new head (D-131, supersedes D-109) (#2134)
+
 ## [0.225.0] - 2026-12-04
 
 ### Changed
@@ -3810,7 +3816,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.225.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.226.0...HEAD
+[0.226.0]: https://github.com/shipmill/shipmill/compare/v0.225.0...v0.226.0
 [0.225.0]: https://github.com/shipmill/shipmill/compare/v0.224.0...v0.225.0
 [0.224.0]: https://github.com/shipmill/shipmill/compare/v0.223.2...v0.224.0
 [0.223.2]: https://github.com/shipmill/shipmill/compare/v0.223.1...v0.223.2
