@@ -1246,14 +1246,23 @@ def _uncommented(text: str) -> str:
     return "\n".join(re.sub(r"(?:^|\s)#.*$", "", line) for line in text.splitlines())
 
 
-def app_writes(app_id: int | None, home: Path) -> str:
-    """S-033-12: which case the host is in for the app-writes rule: on where the App's key is at
-    its default path, on in gate sessions only (which carry SHIPMILL_APP_KEY) where it isn't,
-    and off without app_id. The key is only looked for, never read"""
+def app_key_case(app_id: int | None, home: Path) -> tuple[bool | None, Path | None]:
+    """S-033-12's reading, which app-writes and spec 118's two rules share: (None, None) off
+    without app_id; (True, key) on where the App's key is at its default path; (False, key) on
+    in gate sessions only (which carry SHIPMILL_APP_KEY) where it isn't. The key is only looked
+    for, never read"""
     if app_id is None:
-        return "app-writes: off (no [agents] app_id), so gh writes go as your own login"
+        return None, None
     path = default_key(app_id, home)
-    if path.is_file():
+    return path.is_file(), path
+
+
+def app_writes(app_id: int | None, home: Path) -> str:
+    """S-033-12: which case the host is in for the app-writes rule (app_key_case)"""
+    on, path = app_key_case(app_id, home)
+    if on is None:
+        return "app-writes: off (no [agents] app_id), so gh writes go as your own login"
+    if on:
         return (
             f"app-writes: on (the App's key is at {path}), so a gh write must go as the App through shipmill gh"
             " (D-14, D-54)"
@@ -1262,6 +1271,25 @@ def app_writes(app_id: int | None, home: Path) -> str:
         f"app-writes: on in gate sessions only (no key at {path} on this host; in your own sessions shipmill's"
         " skills draft and you post, or set SHIPMILL_APP_KEY)"
     )
+
+
+def session_rules(app_id: int | None, home: Path) -> list[str]:
+    """S-118-16: the session-trailer and review-writer lines, on or off by app_writes's reading
+    (app_key_case), since the hook holds them exactly where it holds app-writes (D-132)"""
+    rules = (
+        ("session-trailer", 'a git commit needs --trailer "Shipmill-Session: <session id>"'),
+        ("review-writer", "shipmill review record needs --writer <session id>"),
+    )
+    on, path = app_key_case(app_id, home)
+    if on is None:
+        return [f"{name} off: no [agents] app_id, as app-writes" for name, _ in rules]
+    if on:
+        return [f"{name} on: the App's key is at {path}, so {needs} (D-132)" for name, needs in rules]
+    return [
+        f"{name} on in gate sessions only: no key at {path} on this host, so in a session with SHIPMILL_APP_KEY"
+        f" {needs} (D-132)"
+        for name, needs in rules
+    ]
 
 
 def deprecation_checks(policy: Policy, row: str) -> list[Check]:
@@ -1663,6 +1691,7 @@ def hooks_checks(policy: Policy, git: Git, test: HookTester | None, home: Path) 
         Check("PASS", "hooks", "force-push on: always, a force push needs a lease pinned to a commit"),
         Check("PASS", "hooks", f"private-paths {private}"),
         Check("PASS", "hooks", f"uv-run {uv_run}"),
+        *(Check("PASS", "hooks", line) for line in session_rules(agents.app_id, home)),
     ]
     if test is not None:
         found = test()

@@ -33,6 +33,10 @@ The app-writes rule applies only where the App is available to the session (spec
 a non-empty SHIPMILL_APP_KEY in the hook's own environment, which shipmill gate sets on every
 session it starts, or the App's key file at $HOME/.config/shipmill/app-<app_id>.pem, checked
 with one stat and never read. A command's own NAME=value assignments are never read for it.
+session-trailer and review-writer (spec 118, D-132) are on exactly where app-writes is, by the
+same reading: a git commit needs --trailer "Shipmill-Session: <id>", and shipmill review record
+--writer <id>, the id the hook input's session_id gives; an input with no session id refuses
+both. A rebase, cherry-pick, revert, or merge isn't git commit and is never refused by them.
 
 The uv-run rule (D-82) applies only in a session shipmill gate started headless, whose
 --settings env sets SHIPMILL_GATE=1, read from the hook's own environment alone: there `uv run`
@@ -128,6 +132,7 @@ class HookInput:
     tool: str
     tool_input: Mapping[str, object]
     cwd: Path
+    session_id: object = None  # as the input gives it, any type; spec 118's rules read it
 
     def text(self, key: str) -> str:
         value = self.tool_input.get(key)
@@ -157,7 +162,8 @@ def parse_input(text: str) -> HookInput:
     cwd = data.get("cwd")
     if cwd is not None and (not isinstance(cwd, str) or not os.path.isabs(cwd)):
         raise BadInput("the input's cwd is not an absolute path")
-    return HookInput(data["hook_event_name"], data["tool_name"], tool_input, Path(cwd) if cwd else Path.cwd())
+    where = Path(cwd) if cwd else Path.cwd()
+    return HookInput(data["hook_event_name"], data["tool_name"], tool_input, where, data.get("session_id"))
 
 
 # --- The config ------------------------------------------------------------------------------
@@ -574,12 +580,28 @@ class GhCall:
         return cmd.words[self.start :]
 
 
-def _shipmill_gh(words: Sequence[str], at: int) -> int | None:
-    """The index after `gh` when words[at] is shipmill and its subcommand is gh"""
+def _shipmill_sub(words: Sequence[str], at: int, sub: Sequence[str] = ("gh",)) -> int | None:
+    """The index after sub when words[at] is shipmill and its subcommand is sub, such as gh, or
+    review record"""
     i = at + 1
     while i < len(words) and words[i].startswith("-"):
         i += 2 if words[i] == "--repo" else 1
-    return i + 1 if i < len(words) and words[i] == "gh" else None
+    return i + len(sub) if tuple(words[i : i + len(sub)]) == tuple(sub) else None
+
+
+def shipmill_call(cmd: Simple, sub: Sequence[str]) -> int | None:
+    """The index after sub when cmd runs shipmill's sub: shipmill itself, `uvx
+    shipmill==<version>`, or `uvx --from <spec> shipmill`; None for any other command"""
+    if cmd.program == "shipmill":
+        return _shipmill_sub(cmd.words, 0, sub)
+    if cmd.program in ("uvx", "uv"):
+        for at in range(1, len(cmd.words)):
+            word = cmd.words[at]
+            pinned = SHIPMILL_SPEC.match(word) is not None or os.path.basename(word) == "shipmill"
+            start = _shipmill_sub(cmd.words, at, sub) if pinned else None
+            if start is not None:
+                return start
+    return None
 
 
 # The shipmill package as uvx runs it: bare, with extras, or with any version specifier, such as
@@ -589,20 +611,10 @@ SHIPMILL_SPEC = re.compile(r"^shipmill(?:\[[^\]]*\])?(?:\s*[=<>!~@].*)?$")
 
 
 def gh_call(cmd: Simple) -> GhCall | None:
-    program = cmd.program
-    if program == "gh":
+    if cmd.program == "gh":
         return GhCall(False, 1)
-    if program == "shipmill":
-        start = _shipmill_gh(cmd.words, 0)
-        return None if start is None else GhCall(True, start)
-    if program in ("uvx", "uv"):  # uvx shipmill==<version> gh ..., uvx --from <spec> shipmill gh ...
-        for at in range(1, len(cmd.words)):
-            word = cmd.words[at]
-            pinned = SHIPMILL_SPEC.match(word) is not None or os.path.basename(word) == "shipmill"
-            start = _shipmill_gh(cmd.words, at) if pinned else None
-            if start is not None:
-                return GhCall(True, start)
-    return None
+    start = shipmill_call(cmd, ("gh",))  # uvx shipmill==<version> gh ..., uvx --from <spec> shipmill gh ...
+    return None if start is None else GhCall(True, start)
 
 
 GH_VALUE_OPTIONS = frozenset({"-R", "--repo"})
@@ -746,6 +758,7 @@ class Context:
     plugin: Path = PLUGIN_JSON  # the plugin.json whose version the CLI runs at (spec 031)
     env: Mapping[str, str] = field(default_factory=lambda: os.environ)  # the hook's own environment (spec 033)
     timed: TimedRunner | None = None  # for the leak check, which has a timeout (spec 081); None: runner's
+    session: object = None  # the hook input's session_id as given, read by session_id() (spec 118)
 
 
 APP_KEY = "SHIPMILL_APP_KEY"  # the gate sets it on every session it starts (spec 033)
@@ -1431,15 +1444,170 @@ def _app_guards(cmd: Simple) -> bool:
     return call is not None and not call.shipmill and is_gh_write(call.args(cmd))
 
 
+def app_writes_on(config: Config, ctx: Context) -> bool:
+    """The app-writes rule's reading (spec 033, D-54): app_id set and the App available to the
+    session, from the hook's own environment alone. session-trailer and review-writer are on
+    exactly where it is (spec 118), so the three never disagree"""
+    return config.app_id is not None and app_available(config.app_id, ctx.env)
+
+
 def _app_check(cmd: Simple, config: Config, ctx: Context) -> Simple | None:
     """A gh write while app_id is set and the App is available to the session (spec 033);
     where it isn't, the person's own writes are theirs, and nothing is refused"""
-    if config.app_id is None or not _app_guards(cmd) or not app_available(config.app_id, ctx.env):
+    if not _app_guards(cmd) or not app_writes_on(config, ctx):
         return None
     call = gh_call(cmd)
     assert call is not None
     kept = tuple(a for a in cmd.assignments if a.partition("=")[0] not in TOKEN_VARIABLES)
     return Simple(kept, (*shipmill(ctx.plugin), "gh", *call.args(cmd)), cmd.cwd)
+
+
+# --- Spec 118: each commit and each review record names its session (D-132) ------------------
+
+SESSION_ID_MAX = 64  # a session id is letters, digits, and dashes, 1 to 64 characters
+TRAILER_KEY = "Shipmill-Session"
+# A --trailer value naming a session: git reads the token in any case, and : or = after it
+SESSION_TRAILER = re.compile(rf"\s*{TRAILER_KEY}\s*[:=]\s*(\S*)\s*", re.IGNORECASE)
+NO_SESSION = (
+    "the hook input names no session (its session_id is missing, or not letters, digits, and dashes of 1 to"
+    f" {SESSION_ID_MAX} characters), so nothing it writes can name its session"
+)
+NO_SESSION_INSTEAD = (
+    "run it from a Claude Code session, whose hook input carries its session_id; otherwise stop, as for any"
+    " denied tool call"
+)
+# git commit's options that take a value, the next word or after =; a short one also the rest of its word
+COMMIT_VALUE_OPTIONS = frozenset(
+    {"-m", "--message", "-F", "--file", "-C", "--reuse-message", "-c", "--reedit-message", "--author", "--date"}
+    | {"--fixup", "--squash", "--cleanup", "-t", "--template", "--pathspec-from-file", "--trailer"}
+)
+COMMIT_VALUE_SHORTS = "mFCct"
+COMMIT_OPTIONAL_SHORTS = "Su"  # -S<keyid>, -u<mode>: a value only in the same word
+REVIEW_RECORD = ("review", "record")
+REVIEW_VALUE_OPTIONS = frozenset({"--repo", "--head", "--verdict", "--findings", "--body-file", "--writer"})
+
+
+def session_id(value: object) -> str | None:
+    """The hook input's session_id when it is a session id (spec 118), else None"""
+    if not isinstance(value, str) or not 1 <= len(value) <= SESSION_ID_MAX or not SESSION_ID.fullmatch(value):
+        return None
+    return value
+
+
+def is_commit(cmd: Simple) -> bool:
+    call = git_call(cmd)
+    return call is not None and cmd.words[call.sub] == "commit"
+
+
+def is_review_record(cmd: Simple) -> bool:
+    return shipmill_call(cmd, REVIEW_RECORD) is not None
+
+
+@dataclass(frozen=True)
+class Named:
+    """An option naming a value in a command's words: the words it spans, [start, end), and its value"""
+
+    start: int
+    end: int
+    value: str
+
+
+def _commit_trailers(words: Sequence[str], start: int) -> tuple[list[Named], int | None]:
+    """A git commit's --trailer options from words[start], and the index of its `--`, if any"""
+    found: list[Named] = []
+    i = start
+    while i < len(words):
+        word = words[i]
+        name, eq, attached = word.partition("=")
+        if word == "--":
+            return found, i
+        if word == "--trailer":
+            found.append(Named(i, i + 2, words[i + 1] if i + 1 < len(words) else ""))
+            i += 1
+        elif eq and name == "--trailer":
+            found.append(Named(i, i + 1, attached))
+        elif word in COMMIT_VALUE_OPTIONS:
+            i += 1
+        elif re.fullmatch(r"-[A-Za-z]+", word):
+            letters = word[1:]
+            for k, ch in enumerate(letters):
+                if ch in COMMIT_OPTIONAL_SHORTS:
+                    break
+                if ch in COMMIT_VALUE_SHORTS:
+                    i += 0 if letters[k + 1 :] else 1
+                    break
+        i += 1
+    return found, None
+
+
+def _no_session(guards: Callable[[Simple], bool]) -> Callable[[Simple, Config, Context], str | None]:
+    """S-118-3: where app-writes is on, a guarded command of a hook input with no session id is
+    refused, whatever it names, since the hook can't tell its session"""
+
+    def check(cmd: Simple, config: Config, ctx: Context) -> str | None:
+        if not guards(cmd) or not app_writes_on(config, ctx) or session_id(ctx.session) is not None:
+            return None
+        return NO_SESSION_INSTEAD
+
+    return check
+
+
+def _session_check(cmd: Simple, config: Config, ctx: Context) -> str | None:
+    """S-118-1: a git commit whose --trailer options name no Shipmill-Session, or one naming
+    another id than the hook input's session_id; instead, the same commit with
+    --trailer "Shipmill-Session: <id>" in place of each Shipmill-Session trailer"""
+    call = git_call(cmd)
+    session = session_id(ctx.session)
+    if call is None or cmd.words[call.sub] != "commit" or session is None or not app_writes_on(config, ctx):
+        return None
+    trailers, dashes = _commit_trailers(cmd.words, call.sub + 1)
+    matched = [(t, m) for t in trailers if (m := SESSION_TRAILER.fullmatch(t.value)) is not None]
+    named = [t for t, _ in matched]
+    if {m.group(1).lower() for _, m in matched} == {session.lower()}:
+        return None
+    dropped = {k for t in named for k in range(t.start, t.end)}
+    at = named[0].start if named else len(cmd.words) if dashes is None else dashes
+    trailer = f'--trailer "{TRAILER_KEY}: {session}"'  # an id needs no quoting inside double quotes
+    head = [shlex.quote(w) for k, w in enumerate(cmd.words[:at]) if k not in dropped]
+    tail = [shlex.quote(w) for k, w in enumerate(cmd.words) if k >= at and k not in dropped]
+    return " ".join([*map(shlex.quote, cmd.assignments), *head, trailer, *tail])
+
+
+def _review_writers(words: Sequence[str], start: int) -> tuple[list[Named], int | None]:
+    """shipmill review record's --writer options from words[start], and the index of its `--`"""
+    found: list[Named] = []
+    i = start
+    while i < len(words):
+        word = words[i]
+        name, eq, attached = word.partition("=")
+        if word == "--":
+            return found, i
+        if word == "--writer":
+            found.append(Named(i, i + 2, words[i + 1] if i + 1 < len(words) else ""))
+            i += 1
+        elif eq and name == "--writer":
+            found.append(Named(i, i + 1, attached))
+        elif word in REVIEW_VALUE_OPTIONS:
+            i += 1
+        i += 1
+    return found, None
+
+
+def _writer_check(cmd: Simple, config: Config, ctx: Context) -> Simple | None:
+    """S-118-5: shipmill review record whose --writer is missing or names another id than the
+    hook input's session_id; instead, the same command with --writer <id> in place of each"""
+    start = shipmill_call(cmd, REVIEW_RECORD)
+    session = session_id(ctx.session)
+    if start is None or session is None or not app_writes_on(config, ctx):
+        return None
+    writers, dashes = _review_writers(cmd.words, start)
+    if writers and {w.value.lower() for w in writers} == {session.lower()}:
+        return None
+    dropped = {k for w in writers for k in range(w.start, w.end)}
+    at = writers[0].start if writers else len(cmd.words) if dashes is None else dashes
+    words = [w for k, w in enumerate(cmd.words[:at]) if k not in dropped]
+    words += ["--writer", session, *(w for k, w in enumerate(cmd.words) if k >= at and k not in dropped)]
+    return replace(cmd, words=tuple(words))
 
 
 # A session shipmill gate starts headless carries this in its --settings env (D-82); read from
@@ -1701,6 +1869,26 @@ RULES = (
         "D-14",
         _app_guards,
         _app_check,
+    ),
+    # spec 118, on exactly where app-writes is: an input with no session id first, whose Rule
+    # line says so (S-118-3); then the session's own id, which the Instead line names
+    Rule("session-trailer", NO_SESSION, "D-132", is_commit, _no_session(is_commit)),
+    Rule(
+        "session-trailer",
+        f'with app-writes on, each git commit names its session: --trailer "{TRAILER_KEY}: <id>", the id the'
+        " hook input's session_id gives",
+        "D-132",
+        is_commit,
+        _session_check,
+    ),
+    Rule("review-writer", NO_SESSION, "D-132", is_review_record, _no_session(is_review_record)),
+    Rule(
+        "review-writer",
+        "with app-writes on, shipmill review record names its writer: --writer <id>, the id the hook input's"
+        " session_id gives, so pr_gate.py can tell the review from the commits' sessions",
+        "D-132",
+        is_review_record,
+        _writer_check,
     ),
     Rule(
         "private-paths",
@@ -2218,7 +2406,7 @@ def main(
         hook = parse_input(stdin.read())
         if hook.event != EVENTS[argv[0]]:
             raise BadInput(f"`{argv[0]}` reads a {EVENTS[argv[0]]} input, got {hook.event}")
-        ctx = Context(runner, Configs(read_config), plugin, os.environ if env is None else env, timed)
+        ctx = Context(runner, Configs(read_config), plugin, os.environ if env is None else env, timed, hook.session_id)
         if argv[0] == "post":
             return post(hook, stderr, ctx)
         return pre(hook, stderr, ctx)
