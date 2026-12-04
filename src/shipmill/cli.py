@@ -850,6 +850,13 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument(
         "--body-file", required=True, type=Path, help="the reviewer's report, written after the verdict's marker line"
     )
+    q.add_argument(
+        "--writer",
+        required=True,
+        type=_session_id,
+        metavar="SESSION",
+        help="the recording session's id; a session that pushed a commit to the pull request can't record (spec 118)",
+    )
     q = reviews.add_parser(
         "history",
         help="print the history of the files a pull request touches: reverts and open pull requests (spec 073)",
@@ -4751,7 +4758,7 @@ def _review_record(root: Path, args: argparse.Namespace, path: _GhPath, classify
     if repo is None:
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so review record has no pull request to review")
     request = review_record.Request(
-        args.number, args.head, review_record.Verdict(args.verdict), args.body_file, args.findings
+        args.number, args.head, review_record.Verdict(args.verdict), args.body_file, args.writer, args.findings
     )
     vet = _through_vet(top, path)
 
@@ -4807,6 +4814,31 @@ class _ReviewHub:
         if not isinstance(sha, str):
             raise ReleaseError(f"gh api {route} answered no pull request's head: {out.strip()[:200]!r}")
         return sha
+
+    def commits(self, number: int) -> list[review_record.Commit]:
+        """S-118-7: every page of the pull request's commits, each its SHA and message"""
+        route = f"repos/{self._repo}/pulls/{number}/commits?per_page=100"
+        jq = ".[] | {sha: .sha, message: .commit.message}"
+        code, out = _through_gh(self._top, self._path, ["api", "--paginate", route, "--jq", jq])
+        if code != 0:
+            raise ReleaseError(
+                f"gh api {route} exited {code}, so #{number}'s commits can't be read to show the writer pushed none "
+                "of them; nothing was written"
+            )
+        found = []
+        for line in out.splitlines():
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                item = None
+            sha = item.get("sha") if isinstance(item, dict) else None
+            message = item.get("message") if isinstance(item, dict) else None
+            if not isinstance(sha, str) or not isinstance(message, str):
+                raise ReleaseError(f"gh api {route} answered no commit: {line.strip()[:200]!r}; nothing was written")
+            found.append(review_record.Commit(sha, message))
+        return found
 
     def post(self, number: int, head: review_record.Head, body: str) -> None:
         route = f"repos/{self._repo}/pulls/{number}/reviews"
@@ -6334,6 +6366,14 @@ def _claim_number(text: str) -> ClaimNumber:
     if not re.fullmatch(r"[1-9][0-9]*", text, re.ASCII):
         raise argparse.ArgumentTypeError(f"an issue or pull request number, such as 12; got {text!r}")
     return ClaimNumber(int(text))
+
+
+def _session_id(text: str) -> review_record.SessionId:
+    """S-118-6: `review record --writer`, a session id, checked with the other arguments"""
+    try:
+        return review_record.SessionId.parse(text)
+    except ReleaseError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
 
 
 def _item_number(text: str) -> int:

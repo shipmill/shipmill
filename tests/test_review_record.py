@@ -17,7 +17,7 @@ from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.github import PullChange
 from shipmill.gitrepo import Git
-from shipmill.review_record import Findings, Head, Request, Verdict, landing_section, record
+from shipmill.review_record import Commit, Findings, Head, Request, Verdict, landing_section, record
 
 from .conftest import POLICY, guarded_home
 from .test_app import REPO, FakeSigner, key_file
@@ -33,19 +33,31 @@ SKILLS = ROOT / "skills"
 HEAD = "abcdef0123456789abcdef0123456789abcdef01"
 OTHER = "0123456789abcdef0123456789abcdef01234567"
 PULL = 41
+WRITER = "reviewer-2"  # the recording session, which pushed no commit to the pull request
+PUSHER = "implementer-1"  # the session whose trailer the pull request's commit carries
+WRITER_LINE = f"<!-- shipmill:writer {WRITER} -->"
+PUSHED = (Commit(OTHER, f"Fix the thing\n\nFixes #7\n\nShipmill-Session: {PUSHER}\n"),)
 
 
 @dataclass
 class FakeHub:
-    """A pull request whose head is current; every read and write recorded"""
+    """A pull request whose head is current and whose one commit another session pushed; every
+    read and write recorded, the commits read as `commits`"""
 
     current: str = HEAD
-    reads: list[int] = field(default_factory=list)
+    pushed: Sequence[Commit] | ReleaseError = PUSHED
+    reads: list[int | str] = field(default_factory=list)
     posts: list[tuple[int, str, str]] = field(default_factory=list)
 
     def head(self, number: int) -> str:
         self.reads.append(number)
         return self.current
+
+    def commits(self, number: int) -> Sequence[Commit]:
+        self.reads.append("commits")
+        if isinstance(self.pushed, ReleaseError):
+            raise self.pushed
+        return self.pushed
 
     def post(self, number: int, head: Head, body: str) -> None:
         self.posts.append((number, str(head), body))
@@ -77,8 +89,9 @@ def test_s055_16_the_record_is_the_verdicts_marker_then_the_report_at_the_head(
     tmp_path: Path, verdict: Verdict
 ) -> None:
     hub = FakeHub()
-    said = record(Request(PULL, HEAD.upper(), verdict, report(tmp_path)), hub, available, clean)
-    assert hub.posts == [(PULL, HEAD, f"<!-- shipmill:review {verdict} -->\n\nVerdict: MERGE\n\nNo findings.")]
+    said = record(Request(PULL, HEAD.upper(), verdict, report(tmp_path), WRITER), hub, available, clean)
+    body = f"<!-- shipmill:review {verdict} -->\n{WRITER_LINE}\n\nVerdict: MERGE\n\nNo findings."
+    assert hub.posts == [(PULL, HEAD, body)]
     assert said == f"recorded {verdict} for #{PULL} at {HEAD}"
 
 
@@ -86,28 +99,28 @@ def test_s055_16_the_record_is_the_verdicts_marker_then_the_report_at_the_head(
 def test_s055_16_a_head_that_isnt_40_hex_characters_exits_2_before_any_read(tmp_path: Path, head: str) -> None:
     hub = FakeHub()
     with pytest.raises(ReleaseError, match="40 hex characters"):
-        record(Request(PULL, head, Verdict.MERGE, report(tmp_path)), hub, available, clean)
+        record(Request(PULL, head, Verdict.MERGE, report(tmp_path), WRITER), hub, available, clean)
     assert (hub.reads, hub.posts) == ([], [])
 
 
 def test_s055_16_a_head_that_isnt_the_prs_current_one_writes_nothing(tmp_path: Path) -> None:
     hub = FakeHub(current=OTHER)
     with pytest.raises(ReleaseError, match=f"--head {HEAD} is not #{PULL}'s current head, {OTHER}"):
-        record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path)), hub, available, clean)
+        record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), WRITER), hub, available, clean)
     assert (hub.reads, hub.posts) == ([PULL], [])
 
 
 def test_s055_16_without_the_app_nothing_is_read_or_written(tmp_path: Path) -> None:
     hub = FakeHub()
     with pytest.raises(ReleaseError, match="no App private key"):
-        record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path)), hub, missing, clean)
+        record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), WRITER), hub, missing, clean)
     assert (hub.reads, hub.posts) == ([], [])
 
 
 def test_s055_16_a_report_that_cant_be_read_writes_nothing(tmp_path: Path) -> None:
     hub = FakeHub()
     with pytest.raises(ReleaseError, match="--body-file .* can't be read"):
-        record(Request(PULL, HEAD, Verdict.MERGE, tmp_path / "none.md"), hub, available, clean)
+        record(Request(PULL, HEAD, Verdict.MERGE, tmp_path / "none.md", WRITER), hub, available, clean)
     assert (hub.reads, hub.posts) == ([], [])
 
 
@@ -116,10 +129,13 @@ def test_s055_16_a_report_that_cant_be_read_writes_nothing(tmp_path: Path) -> No
 
 @dataclass
 class FakeGh:
-    """gh as `shipmill gh` runs it, its output captured: pull request #41 at head; every argv
-    and env recorded"""
+    """gh as `shipmill gh` runs it, its output captured: pull request #41 at head, its commits
+    pushed as `--paginate --jq` prints them, one object a line, or the commits read exiting
+    commits_code; every argv and env recorded"""
 
     head: str = HEAD
+    pushed: Sequence[Commit] = PUSHED
+    commits_code: int = 0
     calls: list[tuple[list[str], dict[str, str]]] = field(default_factory=list)
 
     def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
@@ -127,7 +143,19 @@ class FakeGh:
         self.calls.append((args, dict(env)))
         if "POST" in args:
             return 0, '{"id": 1, "state": "COMMENTED"}'
+        if "--paginate" in args:
+            lines = (json.dumps({"sha": c.sha, "message": c.message}) for c in self.pushed)
+            return self.commits_code, "".join(f"{line}\n" for line in lines) if self.commits_code == 0 else ""
         return 0, json.dumps({"number": PULL, "head": {"sha": self.head}})
+
+
+COMMITS_READ = [
+    "api",
+    "--paginate",
+    f"repos/{REPO}/pulls/{PULL}/commits?per_page=100",
+    "--jq",
+    ".[] | {sha: .sha, message: .commit.message}",
+]
 
 
 @dataclass
@@ -171,7 +199,7 @@ def host(tmp_path: Path) -> Host:
 def cli(root: Path, host: Host, gh: FakeGh, api: MintApi, *extra: str, pulls: Pulls | None = None, **env: str) -> int:
     args = ["--repo", str(root), "review", "record", str(PULL), "--head", HEAD, "--verdict", "merge"]
     return main(
-        [*args, "--body-file", str(report(root)), *extra],
+        [*args, "--body-file", str(report(root)), "--writer", WRITER, *extra],
         api=api,
         signer=FakeSigner(),
         environ=host.env(**env),
@@ -196,12 +224,13 @@ def test_s055_16_the_cli_posts_a_comment_review_at_the_head_as_the_app(
     gh, api = FakeGh(), MintApi(expires_from=dt.datetime.now(dt.UTC))
     assert cli(root, host, gh, api, SHIPMILL_APP_KEY=str(key_file(tmp_path))) == 0
     assert capsys.readouterr().out == f"recorded merge for #{PULL} at {HEAD}\n"
-    (read, _), (post, _) = gh.calls
+    (read, _), (commits, _), (post, _) = gh.calls
     assert read == ["api", f"repos/{REPO}/pulls/{PULL}"]
+    assert commits == COMMITS_READ
     assert post[:4] == ["api", "-X", "POST", f"repos/{REPO}/pulls/{PULL}/reviews"]
     assert (field_of(post, "event"), field_of(post, "commit_id")) == ("COMMENT", HEAD)
     body = field_of(post, "body")
-    assert body.splitlines()[0] == "<!-- shipmill:review merge -->"
+    assert body.splitlines()[:2] == ["<!-- shipmill:review merge -->", WRITER_LINE]
     assert body.endswith(f"\n\n{MARKER}")  # D-62: shipmill gh marks the body it writes
     assert all(env["GH_TOKEN"].startswith("token-") for _, env in gh.calls)  # the App's, never the host's
 
@@ -238,7 +267,10 @@ def test_s055_16_a_verdict_other_than_merge_or_refuse_is_refused_by_the_parser(t
     gh = FakeGh()
     with pytest.raises(SystemExit) as raised:
         main(
-            ["--repo", str(root), "review", "record", "41", "--head", HEAD, "--verdict", "approve", "--body-file", "x"],
+            [
+                *["--repo", str(root), "review", "record", "41", "--head", HEAD, "--verdict", "approve"],
+                *["--body-file", "x", "--writer", WRITER],
+            ],
             environ=host.env(),
             home=host.home,
             gh_capture=gh,
@@ -258,28 +290,28 @@ def test_s075_4_a_refusal_carries_the_findings_line_after_its_marker_keys_in_one
     tmp_path: Path, findings: str
 ) -> None:
     hub = FakeHub()
-    record(Request(PULL, HEAD, Verdict.REFUSE, report(tmp_path), findings), hub, available, clean)
+    record(Request(PULL, HEAD, Verdict.REFUSE, report(tmp_path), WRITER, findings), hub, available, clean)
     (_, _, body), *rest = hub.posts
     assert rest == []
-    assert body == f"<!-- shipmill:review refuse -->\n{REFUSE_LINE}\n\nVerdict: MERGE\n\nNo findings."
+    assert body == f"<!-- shipmill:review refuse -->\n{REFUSE_LINE}\n{WRITER_LINE}\n\nVerdict: MERGE\n\nNo findings."
 
 
 def test_s075_4_without_a_report_the_body_ends_at_the_findings_line(tmp_path: Path) -> None:
     hub = FakeHub()
     record(
-        Request(PULL, HEAD, Verdict.REFUSE, report(tmp_path, "\n"), "confirmed=2,rejected=1,minor=0"),
+        Request(PULL, HEAD, Verdict.REFUSE, report(tmp_path, "\n"), WRITER, "confirmed=2,rejected=1,minor=0"),
         hub,
         available,
         clean,
     )
-    assert hub.posts == [(PULL, HEAD, f"<!-- shipmill:review refuse -->\n{REFUSE_LINE}")]
+    assert hub.posts == [(PULL, HEAD, f"<!-- shipmill:review refuse -->\n{REFUSE_LINE}\n{WRITER_LINE}")]
 
 
 def test_s075_4_the_cli_posts_the_findings_line_after_the_refuse_marker(tmp_path: Path, host: Host) -> None:
     root = based(checkout(tmp_path, WITH_APP))
     gh, api = FakeGh(), MintApi(expires_from=dt.datetime.now(dt.UTC))
     args = ["--repo", str(root), "review", "record", str(PULL), "--head", HEAD, "--verdict", "refuse"]
-    findings = ["--findings", "rejected=1,confirmed=2,minor=0", "--body-file", str(report(root))]
+    findings = ["--findings", "rejected=1,confirmed=2,minor=0", "--body-file", str(report(root)), "--writer", WRITER]
     code = main(
         [*args, *findings],
         api=api,
@@ -292,10 +324,11 @@ def test_s075_4_the_cli_posts_the_findings_line_after_the_refuse_marker(tmp_path
         rules_reader=Rules(),
     )
     assert code == 0
-    (_, _), (post, _) = gh.calls
-    assert field_of(post, "body").splitlines()[:4] == [
+    (_, _), (_, _), (post, _) = gh.calls
+    assert field_of(post, "body").splitlines()[:5] == [
         "<!-- shipmill:review refuse -->",
         REFUSE_LINE,
+        WRITER_LINE,
         "",
         "Verdict: MERGE",
     ]
@@ -325,7 +358,7 @@ def test_s075_5_a_malformed_findings_value_exits_2_naming_the_form_before_any_re
 ) -> None:
     hub = FakeHub()
     with pytest.raises(ReleaseError, match="--findings is confirmed=N,rejected=N,minor=N, each key once") as raised:
-        record(Request(PULL, HEAD, Verdict.REFUSE, report(tmp_path), findings), hub, available, clean)
+        record(Request(PULL, HEAD, Verdict.REFUSE, report(tmp_path), WRITER, findings), hub, available, clean)
     assert re.search(says, str(raised.value)), str(raised.value)
     assert (hub.reads, hub.posts) == ([], [])
 
@@ -347,7 +380,7 @@ def test_s075_5_a_verdict_the_counts_contradict_exits_2_before_any_read(
 ) -> None:
     hub = FakeHub()
     with pytest.raises(ReleaseError, match=says):
-        record(Request(PULL, HEAD, verdict, report(tmp_path), findings), hub, available, clean)
+        record(Request(PULL, HEAD, verdict, report(tmp_path), WRITER, findings), hub, available, clean)
     assert (hub.reads, hub.posts) == ([], [])
 
 
@@ -370,31 +403,35 @@ def test_s075_5_the_cli_exits_2_on_bad_findings_before_any_gh_call(tmp_path: Pat
 @pytest.mark.parametrize("verdict", list(Verdict))
 def test_s075_6_without_findings_the_body_is_as_before(tmp_path: Path, verdict: Verdict) -> None:
     hub = FakeHub()
-    record(Request(PULL, HEAD, verdict, report(tmp_path)), hub, available, clean)
-    assert hub.posts == [(PULL, HEAD, f"<!-- shipmill:review {verdict} -->\n\nVerdict: MERGE\n\nNo findings.")]
+    record(Request(PULL, HEAD, verdict, report(tmp_path), WRITER), hub, available, clean)
+    body = f"<!-- shipmill:review {verdict} -->\n{WRITER_LINE}\n\nVerdict: MERGE\n\nNo findings."
+    assert hub.posts == [(PULL, HEAD, body)]
     empty = FakeHub()
-    record(Request(PULL, HEAD, verdict, report(tmp_path, "")), empty, available, clean)
-    assert empty.posts == [(PULL, HEAD, f"<!-- shipmill:review {verdict} -->")]
+    record(Request(PULL, HEAD, verdict, report(tmp_path, ""), WRITER), empty, available, clean)
+    assert empty.posts == [(PULL, HEAD, f"<!-- shipmill:review {verdict} -->\n{WRITER_LINE}")]
 
 
 def test_s075_6_an_overturned_refusal_records_merge_with_its_findings_line(tmp_path: Path) -> None:
     hub = FakeHub()
     record(
-        Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), "confirmed=0,rejected=2,minor=1"), hub, available, clean
+        Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), WRITER, "confirmed=0,rejected=2,minor=1"),
+        hub,
+        available,
+        clean,
     )
     assert hub.posts == [
         (
             PULL,
             HEAD,
             "<!-- shipmill:review merge -->\n<!-- shipmill:findings confirmed=0 rejected=2 minor=1 -->"
-            "\n\nVerdict: MERGE\n\nNo findings.",
+            f"\n{WRITER_LINE}\n\nVerdict: MERGE\n\nNo findings.",
         )
     ]
 
 
 def test_s075_6_a_parsed_findings_value_is_taken_as_it_is(tmp_path: Path) -> None:
     hub = FakeHub()
-    record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), Findings(0, 2, 1)), hub, available, clean)
+    record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), WRITER, Findings(0, 2, 1)), hub, available, clean)
     assert hub.posts[0][2].splitlines()[1] == "<!-- shipmill:findings confirmed=0 rejected=2 minor=1 -->"
 
 
@@ -418,18 +455,20 @@ def test_s083_11_the_landing_section_ends_the_body_and_the_marker_stays_first(tm
         asked.append(str(head))
         return LANDING
 
-    request = Request(PULL, HEAD, Verdict.REFUSE, report(tmp_path), "confirmed=2,rejected=1,minor=0")
+    request = Request(PULL, HEAD, Verdict.REFUSE, report(tmp_path), WRITER, "confirmed=2,rejected=1,minor=0")
     record(request, hub, available, clean, landing)
     (_, _, body), *rest = hub.posts
     assert rest == [] and asked == [HEAD]
-    assert body == f"<!-- shipmill:review refuse -->\n{REFUSE_LINE}\n\nVerdict: MERGE\n\nNo findings.\n\n{SECTION}"
+    assert body == (
+        f"<!-- shipmill:review refuse -->\n{REFUSE_LINE}\n{WRITER_LINE}\n\nVerdict: MERGE\n\nNo findings.\n\n{SECTION}"
+    )
     # pr_gate.py reads the verdict off the first line and the counts off the second, as before
     review = {"state": "COMMENTED", "body": body, "user": {"login": "shipmill[bot]"}}
     assert gate.record_of(review, "shipmill[bot]", gate) == "refuse"
     assert gate.confirmed_of(review) == 2
     empty = FakeHub()
-    record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path, "")), empty, available, clean, landing)
-    assert empty.posts == [(PULL, HEAD, f"<!-- shipmill:review merge -->\n\n{SECTION}")]
+    record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path, ""), WRITER), empty, available, clean, landing)
+    assert empty.posts == [(PULL, HEAD, f"<!-- shipmill:review merge -->\n{WRITER_LINE}\n\n{SECTION}")]
 
 
 def test_s083_11_a_classify_that_fails_writes_nothing_and_runs_after_the_head_check(tmp_path: Path) -> None:
@@ -438,11 +477,11 @@ def test_s083_11_a_classify_that_fails_writes_nothing_and_runs_after_the_head_ch
 
     hub = FakeHub()
     with pytest.raises(ReleaseError, match="HTTP 502"):
-        record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path)), hub, available, clean, failing)
-    assert (hub.reads, hub.posts) == ([PULL], [])
+        record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), WRITER), hub, available, clean, failing)
+    assert (hub.reads, hub.posts) == ([PULL, "commits"], [])
     moved = FakeHub(current=OTHER)
     with pytest.raises(ReleaseError, match="is not #41's current head"):
-        record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path)), moved, available, clean, failing)
+        record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), WRITER), moved, available, clean, failing)
     with pytest.raises(ReleaseError, match="gave no landing level"):
         landing_section([])
 
@@ -457,7 +496,7 @@ def test_s083_11_the_cli_posts_the_landing_of_decide_classify_at_the_recorded_he
     gh, api = FakeGh(), MintApi(expires_from=dt.datetime.now(dt.UTC))
     assert cli(root, host, gh, api, pulls=AtHead((one(),)), SHIPMILL_APP_KEY=str(key_file(tmp_path))) == 0
     assert capsys.readouterr().out == f"recorded merge for #{PULL} at {HEAD}\n"
-    (_, _), (post, _) = gh.calls
+    (_, _), (_, _), (post, _) = gh.calls
     body = field_of(post, "body")
     assert body.splitlines()[0] == "<!-- shipmill:review merge -->"
     assert body.endswith(f"\n\n{SECTION}\n\n{MARKER}")
@@ -482,7 +521,7 @@ def test_s083_11_when_classify_exits_2_review_record_exits_2_and_posts_nothing(
     gh, api = FakeGh(), MintApi(expires_from=dt.datetime.now(dt.UTC))
     with pytest.raises(ReleaseError, match=says):
         cli(root, host, gh, api, pulls=pulls, SHIPMILL_APP_KEY=str(key_file(tmp_path)))
-    assert [args[:2] for args, _ in gh.calls] == [["api", f"repos/{REPO}/pulls/{PULL}"]]  # the head read, no POST
+    assert [args for args, _ in gh.calls] == [["api", f"repos/{REPO}/pulls/{PULL}"], COMMITS_READ]  # no POST
 
 
 def test_s083_11_a_base_classify_cant_read_exits_2_and_posts_nothing(tmp_path: Path, host: Host) -> None:
@@ -490,7 +529,175 @@ def test_s083_11_a_base_classify_cant_read_exits_2_and_posts_nothing(tmp_path: P
     gh, api = FakeGh(), MintApi(expires_from=dt.datetime.now(dt.UTC))
     with pytest.raises(ReleaseError, match="origin/HEAD is not in"):
         cli(root, host, gh, api, SHIPMILL_APP_KEY=str(key_file(tmp_path)))
-    assert [args[:2] for args, _ in gh.calls] == [["api", f"repos/{REPO}/pulls/{PULL}"]]
+    assert [args for args, _ in gh.calls] == [["api", f"repos/{REPO}/pulls/{PULL}"], COMMITS_READ]
+
+
+# --- S-118-6, S-118-7, S-118-8: the record names its writer, which pushed no commit ----------------
+
+
+def test_s118_6_without_writer_the_parser_exits_2_before_any_gh_call(tmp_path: Path, host: Host) -> None:
+    root = checkout(tmp_path, WITH_APP)
+    gh, api = FakeGh(), MintApi(expires_from=dt.datetime.now(dt.UTC))
+    argv = ["--repo", str(root), "review", "record", str(PULL), "--head", HEAD, "--verdict", "merge"]
+    with pytest.raises(SystemExit) as raised:
+        main(
+            [*argv, "--body-file", str(report(root))],
+            api=api,
+            signer=FakeSigner(),
+            environ=host.env(SHIPMILL_APP_KEY=str(key_file(tmp_path))),
+            home=host.home,
+            gh_capture=gh,
+            pulls=AtHead(),
+            record_reads=FakeReads(),
+            rules_reader=Rules(),
+        )
+    assert raised.value.code == 2
+    assert (gh.calls, api.posts) == ([], [])
+
+
+MALFORMED = ["", "a" * 65, "has space", "under_score", "dot.ted", "ümlaut", " reviewer-2", "reviewer-2\n"]
+
+
+@pytest.mark.parametrize("writer", MALFORMED)
+def test_s118_6_a_writer_that_isnt_a_session_id_exits_2_before_any_gh_call(
+    tmp_path: Path, host: Host, writer: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = checkout(tmp_path, WITH_APP)
+    gh, api = FakeGh(), MintApi(expires_from=dt.datetime.now(dt.UTC))
+    argv = ["--repo", str(root), "review", "record", str(PULL), "--head", HEAD, "--verdict", "merge"]
+    with pytest.raises(SystemExit) as raised:
+        main(
+            [*argv, "--body-file", str(report(root)), f"--writer={writer}"],
+            api=api,
+            signer=FakeSigner(),
+            environ=host.env(SHIPMILL_APP_KEY=str(key_file(tmp_path))),
+            home=host.home,
+            gh_capture=gh,
+            pulls=AtHead(),
+            record_reads=FakeReads(),
+            rules_reader=Rules(),
+        )
+    assert raised.value.code == 2
+    assert "--writer is the recording session's id, letters, digits, and dashes of 1 to 64" in capsys.readouterr().err
+    assert (gh.calls, api.posts) == ([], [])
+
+
+@pytest.mark.parametrize("writer", MALFORMED)
+def test_s118_6_record_refuses_a_malformed_writer_before_any_read(tmp_path: Path, writer: str) -> None:
+    hub = FakeHub()
+    with pytest.raises(ReleaseError, match="--writer is the recording session's id"):
+        record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), writer), hub, available, clean)
+    assert (hub.reads, hub.posts) == ([], [])
+
+
+def test_s118_6_a_session_id_of_64_characters_in_any_case_is_kept_in_lowercase(tmp_path: Path) -> None:
+    hub = FakeHub()
+    writer = "AB-" + "c" * 61
+    record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), writer), hub, available, clean)
+    assert hub.posts[0][2].splitlines()[1] == f"<!-- shipmill:writer {writer.lower()} -->"
+
+
+@pytest.mark.parametrize("verdict", list(Verdict))
+@pytest.mark.parametrize(
+    ("writer", "trailer"),
+    [
+        (WRITER, f"Shipmill-Session: {WRITER}"),
+        (WRITER.upper(), f"Shipmill-Session: {WRITER}"),
+        (WRITER, f"shipmill-session: {WRITER.upper()}"),
+        (WRITER, f"  Shipmill-Session:{WRITER}  "),
+    ],
+)
+def test_s118_7_a_writer_a_commit_names_exits_2_and_writes_nothing(
+    tmp_path: Path, verdict: Verdict, writer: str, trailer: str
+) -> None:
+    own = Commit(HEAD, f"Fix the review\n\nShipmill-Session: {PUSHER}\n{trailer}\n")
+    hub = FakeHub(pushed=(*PUSHED, own))
+    findings = "confirmed=1,rejected=0,minor=0" if verdict is Verdict.REFUSE else None
+    with pytest.raises(ReleaseError) as raised:
+        record(Request(PULL, HEAD, verdict, report(tmp_path), writer, findings), hub, available, clean)
+    assert str(raised.value) == (
+        f"session {WRITER} pushed commit {HEAD[:7]} to #{PULL}, so its review is another session's; nothing was written"
+    )
+    assert (hub.reads, hub.posts) == ([PULL, "commits"], [])
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        f"Mention Shipmill-Session: {WRITER} inside a line",
+        f"Shipmill-Session: {WRITER}2",
+        f"Shipmill-Session: x{WRITER}",
+        f"Shipmill-Session-Old: {WRITER}",
+        f"Reviewed-by: {WRITER}",
+    ],
+)
+def test_s118_7_only_a_whole_trailer_line_naming_the_writer_refuses(tmp_path: Path, message: str) -> None:
+    hub = FakeHub(pushed=(*PUSHED, Commit(HEAD, f"Subject\n\n{message}\n")))
+    record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), WRITER), hub, available, clean)
+    assert len(hub.posts) == 1
+
+
+def test_s118_7_a_commits_read_that_fails_writes_nothing(tmp_path: Path) -> None:
+    hub = FakeHub(pushed=ReleaseError("gh api repos/o/demo/pulls/41/commits exited 1"))
+    with pytest.raises(ReleaseError, match="commits exited 1"):
+        record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), WRITER), hub, available, clean)
+    assert (hub.reads, hub.posts) == ([PULL, "commits"], [])
+
+
+def test_s118_7_a_list_of_250_commits_may_be_cut_so_nothing_is_written(tmp_path: Path) -> None:
+    many = tuple(Commit(f"{n:040x}", f"Step {n}\n\nShipmill-Session: {PUSHER}") for n in range(250))
+    hub = FakeHub(pushed=many)
+    with pytest.raises(ReleaseError, match=f"#{PULL} lists 250 commits, GitHub's cap, so the list may be cut"):
+        record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), WRITER), hub, available, clean)
+    assert hub.posts == []
+    fewer = FakeHub(pushed=many[:249])
+    record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), WRITER), fewer, available, clean)
+    assert len(fewer.posts) == 1
+
+
+def test_s118_7_the_cli_refuses_a_writer_that_pushed_and_posts_nothing(tmp_path: Path, host: Host) -> None:
+    root = based(checkout(tmp_path, WITH_APP))
+    gh = FakeGh(pushed=(*PUSHED, Commit(HEAD, f"Fix it\n\nShipmill-Session: {WRITER}\n")))
+    api = MintApi(expires_from=dt.datetime.now(dt.UTC))
+    with pytest.raises(ReleaseError, match=f"session {WRITER} pushed commit {HEAD[:7]} to #{PULL}"):
+        cli(root, host, gh, api, SHIPMILL_APP_KEY=str(key_file(tmp_path)))
+    assert [args for args, _ in gh.calls] == [["api", f"repos/{REPO}/pulls/{PULL}"], COMMITS_READ]
+
+
+def test_s118_7_the_cli_posts_nothing_when_the_commits_read_fails(tmp_path: Path, host: Host) -> None:
+    root = based(checkout(tmp_path, WITH_APP))
+    gh, api = FakeGh(commits_code=1), MintApi(expires_from=dt.datetime.now(dt.UTC))
+    with pytest.raises(ReleaseError, match=f"#{PULL}'s commits can't be read"):
+        cli(root, host, gh, api, SHIPMILL_APP_KEY=str(key_file(tmp_path)))
+    assert [args for args, _ in gh.calls] == [["api", f"repos/{REPO}/pulls/{PULL}"], COMMITS_READ]
+
+
+@pytest.mark.parametrize(
+    ("verdict", "findings"),
+    [(Verdict.REFUSE, "confirmed=2,rejected=1,minor=0"), (Verdict.MERGE, "confirmed=0,rejected=2,minor=1")],
+)
+def test_s118_8_the_writer_line_follows_the_findings_line_and_pr_gate_still_reads_the_counts(
+    tmp_path: Path, verdict: Verdict, findings: str
+) -> None:
+    hub = FakeHub()
+    record(Request(PULL, HEAD, verdict, report(tmp_path), WRITER, findings), hub, available, clean)
+    (_, _, body), *_ = hub.posts
+    parsed = Findings.parse(findings)
+    assert body.splitlines()[:5] == [verdict.marker, parsed.line, WRITER_LINE, "", "Verdict: MERGE"]
+    review = {"state": "COMMENTED", "body": body, "user": {"login": "shipmill[bot]"}}
+    assert gate.record_of(review, "shipmill[bot]", gate) == verdict.value
+    assert gate.confirmed_of(review) == parsed.confirmed
+
+
+@pytest.mark.parametrize("verdict", list(Verdict))
+def test_s118_8_without_findings_the_writer_line_follows_the_marker(tmp_path: Path, verdict: Verdict) -> None:
+    hub = FakeHub()
+    record(Request(PULL, HEAD, verdict, report(tmp_path), WRITER), hub, available, clean)
+    (_, _, body), *_ = hub.posts
+    assert body.splitlines()[:3] == [verdict.marker, WRITER_LINE, ""]
+    review = {"state": "COMMENTED", "body": body, "user": {"login": "shipmill[bot]"}}
+    assert gate.record_of(review, "shipmill[bot]", gate) == verdict.value
+    assert gate.confirmed_of(review) is None
 
 
 # --- S-055-18: the skills read the answer and record the reviewed head ------------------------------
