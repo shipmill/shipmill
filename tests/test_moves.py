@@ -310,14 +310,17 @@ STATUS = "o/r#7 (https://github.com/o/r/issues/7): active\n  why:  2 of 3 parts 
 
 @dataclass
 class ItemState:
-    """`status --item` as the CLI runs it after a move: the items it was asked about"""
+    """`status --item` as the CLI runs it after a move: the items it was asked about, and
+    for each whether its --json form was asked (S-117-19)"""
 
     out: str = STATUS
     code: int = 0
     asked: list[int] = field(default_factory=list)
+    forms: list[bool] = field(default_factory=list)
 
-    def __call__(self, root: Path, number: int) -> subprocess.CompletedProcess[str]:
+    def __call__(self, root: Path, number: int, as_json: bool = False) -> subprocess.CompletedProcess[str]:
         self.asked.append(number)
+        self.forms.append(as_json)
         return subprocess.CompletedProcess([], self.code, self.out, "gh: HTTP 502\n" if self.code else "")
 
 
