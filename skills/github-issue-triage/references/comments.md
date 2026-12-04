@@ -245,7 +245,7 @@ A fault traced to a module another repo owns is reported in this repo, never in 
 {Optional, for a fault that shows in production: a command or a URL, and what it must return once the fix is in, such as the Reproduce above no longer reproducing in production}
 ```
 
-The `## Check` section is optional: add it when the fault shows in production, and leave it out otherwise (spec 042). With it, the coordinator closes the report only once the check holds there (SKILL.md, Reports from other repos); a check only reads, never writes to production.
+The `## Check` section is optional: add it when the fault shows in production, and leave it out otherwise (spec 042). With it, the coordinator closes the report only once the check holds there (SKILL.md, Reports from other repos); a check only reads, never writes to production. A check that runs `triage_state.py`, `intake_state.py`, `watch_state.py` or `upstream_state.py` writes `--bot-login '<slug>[bot]'` in its command when the repo sets `[agents] app_id`, the login the session's prompt names or `shipmill gate --dry-run` prints (`would launch as <slug>[bot]`), quoted since zsh globs the brackets.
 
 A stand-in for a dependency on another repo's work has the same label: an issue in the waiting repo saying what work it needs, with a `Stands in for owner/repo#N` line when the other repo's issue already exists ([triage-rubric.md](triage-rubric.md), Links between issues).
 
@@ -439,7 +439,7 @@ A goal plan (labelled `goal-plan`, its newest trusted triage comment product int
 
 ## A parent's check
 
-A parent with a `## Check` section reads VERIFY_DUE once its holds all close (an issue with one and no sub-issue, once its own pull request merged, #1671), CHECK_FAILED after a check-failed comment, and VERIFY_CLOSED when it closed before its check ran ([triage-rubric.md](triage-rubric.md), A parent's check). Each comment below starts with its marker as the first line, posted through `--body-file`, since `triage_state.py` reads the marker only there and only from the `--bot-login` or a trusted author. A check only reads: it runs a command or opens a URL and compares what comes back, and never writes to production.
+A parent with a `## Check` section reads VERIFY_DUE once its holds all close (an issue with one and no sub-issue, once its own pull request merged, #1671), CHECK_FAILED after a check-failed comment, and VERIFY_CLOSED when it closed before its check ran ([triage-rubric.md](triage-rubric.md), A parent's check). Each comment below starts with its marker as the first line, posted through `--body-file`, since `triage_state.py` reads the marker only there and only from the `--bot-login` or a trusted author. A check only reads: it runs a command or opens a URL and compares what comes back, and never writes to production. A check that runs `triage_state.py`, `intake_state.py`, `watch_state.py` or `upstream_state.py` writes `--bot-login '<slug>[bot]'` in its command when the repo sets `[agents] app_id`, the login the session's prompt names or `shipmill gate --dry-run` prints (`would launch as <slug>[bot]`), quoted since zsh globs the brackets.
 
 **VERIFY_DUE**, the check holds: close the parent as completed (`gh issue close <n> --reason completed`), then post the verified comment, after the close so `triage_state.py` dates it there. Never post it with `gh issue close --comment`, which posts the comment before the close. On VERIFY_CLOSED the parent is closed already: the comment alone.
 
