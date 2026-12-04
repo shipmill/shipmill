@@ -20,7 +20,7 @@ from shipmill.item_status import MergeBase, MergeRead, Ref, Who, explain, who_me
 from shipmill.status import Facts, Issue, Pull, Row
 from tests.conftest import POLICY
 from tests.test_decide_cli import BASE, HEAD, FakePulls, patch
-from tests.test_status_item import NONE, Fake, pull_ref
+from tests.test_status_item import AUTHORED, NONE, Fake, pull_ref
 from tests.test_status_item_pr import with_base
 from tests.test_status_picture import REPO, facts, host, repo_with_release
 
@@ -163,7 +163,12 @@ def test_s104_5_a_protected_area_at_never_reads_at_origin_head_even_where_the_pu
 
 
 def issue_read(*pulls: dict[str, object]) -> ItemRead:
-    node = {"__typename": "Issue", "comments": {"nodes": []}, "closedByPullRequestsReferences": {"nodes": list(pulls)}}
+    node = {
+        "__typename": "Issue",
+        "comments": {"nodes": []},
+        "closedByPullRequestsReferences": {"nodes": list(pulls)},
+        **AUTHORED,
+    }
     return parse_item_read(json.dumps({"data": {"repository": {"issueOrPullRequest": node}}}), ItemRef(REPO, 4), None)
 
 

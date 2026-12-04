@@ -9,6 +9,7 @@ import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any
 
 from shipmill.errors import ReleaseError
@@ -21,6 +22,11 @@ STEP_LIMIT = 200  # a step longer than this is cut, with an ellipsis
 TITLE_LIMIT = 80  # S-104-7: a waiter's title longer than this is cut, with an ellipsis
 CLOSING_LIMIT = 50  # the closing references read per pull request
 REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
+# S-104-1: a reference a text names, triage_state.py's DEPENDENCY: owner/name#N, an issue or
+# pull request URL (its https://github.com/ optional), or a #N of the text's own repo
+REFERENCE = re.compile(
+    r"(?:(?:https://github\.com/)?(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)(?:#|/issues/|/pull/)|(?<![\w/])#)(?P<num>\d+)\b"
+)
 WAIT = re.compile(r"(?P<ref>[\w.-]+/[\w.-]+#\d+):(?P<state>\w+)")  # item_status.py's WAIT
 MENTIONS = re.compile(r"^(?:@[\w.-]+(?:/[\w.-]+)?[\s,]*)+")
 LIST_MARK = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
@@ -63,12 +69,14 @@ query($owner: String!, $name: String!, $number: Int!) {
     issueOrPullRequest(number: $number) {
       __typename
       ... on Issue {
+        body authorAssociation author { __typename login }
         comments(last: 100) { nodes { body createdAt authorAssociation author { __typename login } } }
         closedByPullRequestsReferences(first: 20, includeClosedPrs: false) {
           nodes { number state repository { nameWithOwner } CLOSING_FIELDS PULL_FIELDS }
         }
       }
       ... on PullRequest {
+        body authorAssociation author { __typename login }
         comments(last: 100) { nodes { body createdAt authorAssociation author { __typename login } } }
         CLOSING_FIELDS
       }
@@ -111,10 +119,12 @@ Holds = dict[tuple[str, int], tuple[ItemRef, str, tuple[ItemRef, ...], str | Non
 
 @dataclass(frozen=True, slots=True)
 class Step:
-    """S-088-13: the step a trusted hand-off quotes, and the day it was posted"""
+    """S-088-13: the step a trusted hand-off quotes, and the day it was posted; S-104-1: the
+    hand-off whole, uncut, whose references warning: reads"""
 
     text: str
     date: str  # YYYY-MM-DD
+    source: str = ""
 
     def record(self) -> dict[str, str]:
         return {"text": self.text, "date": self.date}
@@ -189,17 +199,47 @@ class OpenPull:
 @dataclass(frozen=True, slots=True)
 class ItemRead:
     """The item's own GraphQL read: its newest trusted hand-off's step, its closing pull
-    requests, and the state of each open one that closes it (S-104-3, none for a pull request)"""
+    requests, and the state of each open one that closes it (S-104-3, none for a pull request);
+    S-104-2: the item's body when a trusted author wrote it (D-16), else None"""
 
     step: Step | None
     closes: tuple[Closing, ...]
     pulls: tuple[OpenPull, ...] = ()
+    body: str | None = None
+
+
+class Source(StrEnum):
+    """S-104-1, S-104-2: where a loop's reference was read"""
+
+    STEP = "step"
+    BODY = "body"
+    HOLD = "hold"
+
+
+@dataclass(frozen=True, slots=True)
+class Loop:
+    """S-104-1, S-104-2: a waiter of blocks: that the item's step, body, or own hold names, and
+    the path of holds from it to the item, the waiter first and the item last"""
+
+    source: Source
+    ref: ItemRef
+    path: tuple[ItemRef, ...]
+
+    def line(self, item: ItemRef) -> str:
+        shown = self.ref.shown(item)
+        path = " -> ".join("this" if r.key == item.key else r.shown(item) for r in self.path)
+        if self.source is Source.HOLD:
+            return f"  warning: this item waits on {shown}, which waits on it ({path}): neither can move"
+        return (
+            f"  warning: the {self.source} names {shown}, which waits on this item ({path}):"
+            " if the step needs it first, neither can move"
+        )
 
 
 @dataclass(frozen=True, slots=True)
 class Links:
-    """What --item prints after the conditions: step, each open closing pull request's pr:,
-    blocks (or why it can't be read), closes"""
+    """What --item prints after the conditions: step, each loop it names (S-104-1), each open
+    closing pull request's pr:, blocks (or why it can't be read), closes"""
 
     item: ItemRef
     step: Step | None
@@ -208,11 +248,13 @@ class Links:
     closes: tuple[Closing, ...]
     pulls: tuple[OpenPull, ...] = ()
     merges: Mapping[tuple[str, int], str] = field(default_factory=dict)  # S-104-4: each pull's merge: words
+    loops: tuple[Loop, ...] = ()
 
     def lines(self) -> list[str]:
         found = []
         if self.step is not None:
             found.append(f"  step:    {self.step.text} (handoff, {self.step.date})")
+        found += [loop.line(self.item) for loop in self.loops]  # S-104-1: between step: and blocks:
         for p in self.pulls:  # S-104-3, and under each its merge: line when read (S-104-4)
             found.append(p.line(self.item))
             merge = self.merges.get(p.ref.key)
@@ -318,7 +360,7 @@ def newest_step(comments: Sequence[dict[str, object]], bot_login: str | None) ->
             continue
         text = step_of(body)
         if text is not None:
-            return Step(text, str(c["createdAt"])[:10])
+            return Step(text, str(c["createdAt"])[:10], body)
     return None
 
 
@@ -376,12 +418,80 @@ def parse_item_read(text: str, item: ItemRef, bot_login: str | None) -> ItemRead
     if node is None:
         raise ReleaseError(f"gh api graphql gave no item {item}")
     step = newest_step(node["comments"]["nodes"], bot_login)
+    body = trusted_body(node, item, bot_login)
     if node["__typename"] == "PullRequest":
         own = _open_closing(node)
-        return ItemRead(step, (Closing(item, own),) if own else ())
+        return ItemRead(step, (Closing(item, own),) if own else (), body=body)
     pulls = sorted((p for p in node["closedByPullRequestsReferences"]["nodes"] if p["state"] == "OPEN"), key=_ref)
     closes = tuple(Closing(_ref(p), _open_closing(p)) for p in pulls)
-    return ItemRead(step, tuple(c for c in closes if c.issues), tuple(_open_pull(p) for p in pulls))
+    return ItemRead(step, tuple(c for c in closes if c.issues), tuple(_open_pull(p) for p in pulls), body)
+
+
+def trusted_body(node: dict[str, Any], item: ItemRef, bot_login: str | None) -> str | None:
+    """S-104-2: the item's body when an OWNER, MEMBER, or COLLABORATOR or the bot wrote it
+    (D-16), else None; a body or association of another type fails the read"""
+    body, association = node["body"], node["authorAssociation"]
+    if not isinstance(body, str) or not isinstance(association, str):
+        raise ReleaseError(f"gh api graphql gave a malformed body or author of {item}")
+    return body if _trusted({"authorAssociation": association, "author": node["author"]}, bot_login) else None
+
+
+def references(text: str, home: ItemRef) -> tuple[ItemRef, ...]:
+    """S-104-1: the items a text names, in REFERENCE's shapes, a #N of home's repo, each once in
+    the order named; home itself never"""
+    found: dict[tuple[str, int], ItemRef] = {}
+    for m in REFERENCE.finditer(text):
+        repo = home.repo if m["owner"] is None else f"{m['owner']}/{m['name']}"
+        ref = ItemRef(repo, int(m["num"]))
+        if ref.key != home.key:
+            found.setdefault(ref.key, ref)
+    return tuple(found.values())
+
+
+def path_to(start: ItemRef, item: ItemRef, blocks: Sequence[Waiter]) -> tuple[ItemRef, ...] | None:
+    """S-104-1: the shortest chain of blocks:'s holds from start to item, start first and item
+    last; among the shortest, the first by reference at each step. None when none leads there"""
+    held = {w.ref.key: w.waits_on for w in blocks}
+    before: dict[tuple[str, int], ItemRef | None] = {start.key: None}
+    level = [start]
+    while level and item.key not in before:
+        later: list[ItemRef] = []
+        for ref in level:
+            for on in sorted(held.get(ref.key, ()), key=lambda r: r.key):
+                if on.key not in before and (on.key == item.key or on.key in held):
+                    before[on.key] = ref
+                    later.append(on)
+        level = later
+    if item.key not in before:
+        return None
+    path = [item]
+    while (back := before[path[-1].key]) is not None:
+        path.append(back)
+    return tuple(reversed(path))
+
+
+def loops(
+    item: ItemRef, blocks: Sequence[Waiter], step: Step | None, body: str | None, holds: Sequence[ItemRef]
+) -> tuple[Loop, ...]:
+    """S-104-1, S-104-2: each waiter of blocks: that the item's own holds, its step's hand-off,
+    or its trusted body names, once, by the first of those that names it, nearest waiter first
+    (blocks:'s order); the item itself never"""
+    named: dict[tuple[str, int], Source] = {}
+    for source, refs in (
+        (Source.HOLD, tuple(holds)),
+        (Source.STEP, () if step is None else references(step.source, item)),
+        (Source.BODY, () if body is None else references(body, item)),
+    ):
+        for ref in refs:
+            if ref.key != item.key:
+                named.setdefault(ref.key, source)
+    found = []
+    for w in blocks:
+        by = named.get(w.ref.key)
+        path = None if by is None else path_to(w.ref, item, blocks)
+        if by is not None and path is not None:
+            found.append(Loop(by, w.ref, path))
+    return tuple(found)
 
 
 def read_item(item: ItemRef, bot_login: str | None, run: StateRunner) -> ItemRead:

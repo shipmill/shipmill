@@ -88,11 +88,17 @@ one line per such path:
 After 20 such lines, one more says `  files: and <k> more outside the allowed files`. The
 lines join the gate's other asks: the maintainer's answer that lifts the `ask` zones and the
 Protected areas asks (spec 055, D-89, D-93) lifts them too, under the same rules for the
-head it covers. An answer on a named issue given before the pull request opened, which
-spec 055 reads as covering every head for the other asks, lifts a `files:` line only when
-its question's `<!-- shipmill:head <sha> -->` line names the judged head or one whose own
-change is the same (D-109, #1604): it was given before anyone saw the files. No other
-record widens a pull request's allowance once it is open.
+head it covers. An accepting answer to a question whose `<!-- shipmill:head <sha> -->` line
+names a head also lifts, at a later head it doesn't cover, each `files:` line whose file's
+own change is the same at both heads: the lines `git diff` adds and removes from each head's
+merge-base, the comparison D-108 trusts (D-131, #2134). A file new or changed since keeps its
+line, which then ends `, and changed since the answer at <sha7>`; a binary file or a git read
+that fails lifts nothing. An answer on a named issue given before the pull request opened,
+which spec 055 reads as covering every head for the other asks, lifts a `files:` line only
+that way, by the head its question names: a question naming no head lifts none, since it
+was answered before anyone saw the files (#1604). Security and Protected areas asks are not
+`files:` lines and ask again at every head the answer doesn't cover. No other record widens
+a pull request's allowance once it is open.
 
 The gate also reads NEEDS_DECISION, fail closed, when:
 
@@ -143,7 +149,7 @@ gate's NEEDS_DECISION line and its `files:` lines. No flag of `shipmill gh` or o
 - S-085-11: `comments.md`'s Implement template has a `- Files:` line with paths in backticks and says a spec's build issue lists its spec file; `autonomy.md`'s `Proposed plan:` writes its `Files:` paths in backticks
 - S-085-12: `implementer-brief.md` passes the issue's allowed files and calls a file outside them a decision for you; `github-issue-resolve`'s Phase 4 keeps the plan's `Files:` line within them; `landing.md` asks a `files:` hold with the needs-decision question naming each file outside; `pr_gate.py`'s docstring names the `files:` lines and their exit code 5
 - S-085-13: A counting comment whose `lastEditedAt` is at or after the pull request's `createdAt` holds an agent's pull request, NEEDS_DECISION, with `  files: the allowance on #<n> changed after this pull request opened`, whatever the edit says, and the maintainer's answer lifts it as S-085-9 lifts any `files:` line; a counting comment edited before the pull request opened, or never edited (`lastEditedAt` null), counts as S-085-1 says, and an edited comment that doesn't count (S-085-2) holds nothing (D-106, #1570)
-- S-085-14: The maintainer's accepting answer on a named issue, given before the pull request opened, to a question naming no head (or a head whose own change differs from the judged head's) keeps the `files:` lines: an agent's pull request whose issue allows `src/a.py` and that changes `src/b.py` reads NEEDS_DECISION with `  files: src/b.py is outside what #<n> allows`, while that answer still lifts the pull request's other asks as spec 055 says; an accepting answer to a question naming the judged head lifts the `files:` lines (D-109, #1604)
+- S-085-14: The maintainer's accepting answer on a named issue, given before the pull request opened, to a question naming no head keeps the `files:` lines: an agent's pull request whose issue allows `src/a.py` and that changes `src/b.py` reads NEEDS_DECISION with `  files: src/b.py is outside what #<n> allows`, while that answer still lifts the pull request's other asks as spec 055 says; an accepting answer to a question naming the judged head lifts the `files:` lines (#1604); and an accepting answer to a question naming another head, on the pull request or the issue, carried over a rebase or not, lifts each `files:` line whose file's own change, on the lines `git diff` adds and removes from each head's merge-base, is the same at both heads, keeps a file new or changed since with `  files: <path> is outside what #<n> allows, and changed since the answer at <sha7>`, and lifts no security or Protected areas ask; when nothing is left to ask, no `answered at <sha7>, and the change differs since` line is added (D-131, #2134)
 
 ## Out of scope
 
@@ -165,7 +171,7 @@ gate's NEEDS_DECISION line and its `files:` lines. No flag of `shipmill gh` or o
 - D-89: the newest trusted answer is the one read
 - D-93: a relayed answer is read by the relay grammar
 - D-106: a counting comment edited after the pull request opened holds it
-- D-109: an answer given before an agent's pull request opened never widens its files
+- D-131: an accepting answer keeps lifting a `files:` line at a new head while its file's own change is the same (supersedes D-109)
 
 ## Issues
 
@@ -192,4 +198,4 @@ Checked against main plus #1600 (which reads a `Proposed plan:` under its `<!-- 
 - S-085-11: `comments.md`'s Implement template has `- Files:` with backticked paths and names a build issue's spec file, and `autonomy.md`'s `Proposed plan:` writes backticked paths, read and in `tests/test_allowed_files_skills.py`; holds
 - S-085-12: `implementer-brief.md`, `github-issue-resolve`'s Phase 4, `landing.md`, and `pr_gate.py`'s docstring (the `files:` lines and exit 5) read and in `tests/test_allowed_files_skills.py`; holds
 - S-085-13: a counting comment edited at or after the PR opened holds it with `  files: the allowance on #<n> changed after this pull request opened`, a `Proposed plan:` under its markers included, the answer lifts it, one edited before or never counts, an edited comment that doesn't count holds nothing, and a malformed `lastEditedAt` stops the gate, in `tests/test_allowed_files_edited.py` and `tests/test_allowed_files.py`; holds
-- S-085-14: `acceptance` and its caller in `pr_gate.py` read; #1604's repro (an issue answer before the PR opened to a question naming no head, the PR changing `src/b.py`) holds with its `files:` line, the same answer still lifts a protected area's ask, and an issue answer to a question naming the judged head lifts the `files:` line, in `tests/test_allowed_files.py`; holds
+- S-085-14: `acceptance` and its caller in `pr_gate.py` read; #1604's repro (an issue answer before the PR opened to a question naming no head, the PR changing `src/b.py`) holds with its `files:` line, the same answer still lifts a protected area's ask, and an issue answer to a question naming the judged head lifts the `files:` line, in `tests/test_allowed_files.py`; holds. Amended for #2134 (D-131): an answer at another head lifts the `files:` line of each file whose own change is the same, after a commit added to an allowed file, a rebase and an added test commit, a conflict resolved beside the file or in another file, and keeps a file new or changed since with its `changed since the answer` line while a protected area still asks, in `tests/test_allowed_files.py` and `tests/test_answer_carried_over.py`; holds

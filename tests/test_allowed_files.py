@@ -14,6 +14,7 @@ from .test_pr_gate import (
     DIRECTION,
     ISSUE_BODIES,
     MAIN_READY,
+    PROTECTED_ASK,
     REVIEW,
     asked,
     at,
@@ -66,6 +67,11 @@ def gated(
 
 def outside(path: str, issues: str = "#12", verb: str = "allows") -> str:
     return f"  files: {path} is outside what {issues} {verb}"
+
+
+def changed(line: str, answered: str) -> str:
+    """A files: line asked again past an answer at answered (S-085-14, D-131)"""
+    return f"{line}, and changed since the answer at {answered[:7]}"
 
 
 def held(proc: Any) -> list[str]:
@@ -382,7 +388,7 @@ def test_s085_9_a_head_whose_own_change_differs_keeps_the_files_lines(tmp_path: 
     assert proc.returncode == gate.NEEDS_DECISION, proc.stdout + proc.stderr
     assert proc.stdout.splitlines()[1:] == [
         f"  needs-decision: answered at {first[:7]}, and the change differs since",
-        outside(CI),
+        changed(outside(CI), first),
     ]
 
 
@@ -422,10 +428,10 @@ def test_s085_9_a_clean_rebase_across_a_main_that_changed_the_same_file_keeps_th
     assert (proc.returncode, proc.stdout) == (0, ready_line(head)), proc.stdout + proc.stderr
 
 
-def test_s085_9_a_resolved_conflict_beside_the_prs_own_lines_keeps_the_files_lines(tmp_path: Path) -> None:
-    """main changed the line right next to the pull request's, so the rebase stopped on a conflict
-    and someone resolved it: the answer carries over for the other asks (S-055-20) and lifts no
-    files: line, though the pull request's own lines are as they were"""
+def test_s085_14_a_resolved_conflict_beside_the_prs_own_lines_lifts_the_files_lines_too(tmp_path: Path) -> None:
+    """#1997: main changed the line right next to the pull request's, so the rebase stopped on a
+    conflict and someone resolved it: the answer carries over (S-055-20), and the file's own
+    lines are as they were, so its files: line lifts too (D-131)"""
     work = checkout(tmp_path, {CI: STEPS})
     mains = STEPS.replace("# step 6\n", "# step six\n")
     first = branched(tmp_path, work, {"src/a.py": "a = 1\n", CI: OWN_STEP}, {CI: mains})
@@ -434,11 +440,10 @@ def test_s085_9_a_resolved_conflict_beside_the_prs_own_lines_keeps_the_files_lin
     data = headed(head, ((head, at(13)),), body="Fixes #12", files=("src/a.py", CI))
     moved = thread(asked(head=first), comment("1", at(12)), pushes=(push(at(13), first),))
     proc = answered(tmp_path, data, moved, thread(verdict("src/a.py")), work)
-    assert proc.returncode == gate.NEEDS_DECISION, proc.stdout + proc.stderr
-    assert proc.stdout.splitlines()[1:] == [
-        outside(CI),
-        f"  accepted: answer carried over from {first[:7]}: only main's changes since",
-    ]
+    assert (proc.returncode, proc.stdout.splitlines()) == (
+        0,
+        [ready_line(head).rstrip("\n"), f"  accepted: answer carried over from {first[:7]}: only main's changes since"],
+    ), proc.stdout + proc.stderr
 
 
 def test_s085_9_a_new_verdict_by_the_app_after_the_pr_opened_doesnt_lift_the_files_lines(tmp_path: Path) -> None:
@@ -508,6 +513,77 @@ def test_s085_14_an_issue_answer_after_the_pr_opened_to_a_question_naming_no_hea
     issue = thread(verdict("src/a.py", when=at(8)), asked(at(11), head=None), comment("1", at(12)))
     data = headed(body="Fixes #12", files=("src/b.py",))
     assert held(answered(tmp_path, data, thread(), issue)) == [f"  needs-decision: {gate.NO_HEAD}", outside("src/b.py")]
+
+
+# S-085-14 (D-131, #2134): an answer at a head lifts each files: line whose file's own change is the same
+
+
+def moved_on(tmp_path: Path, work: Path, first: str, head: str, issue: dict[str, Any], body: str = "Fixes #12") -> Any:
+    """The gate on #7 at head, its question asked at first and answered 1, its files read at head"""
+    files = tuple(git(work, "diff", "--name-only", "origin/main...HEAD").split())
+    data = headed(head, ((head, at(13)),), body=body, files=files)
+    pr_thread = thread(asked(head=first), comment("1", at(12)), pushes=(push(at(13), first),))
+    return answered(tmp_path, data, pr_thread, issue, work)
+
+
+def test_s085_14_a_commit_added_to_an_allowed_file_keeps_the_answer_on_the_unchanged_one(tmp_path: Path) -> None:
+    """#1991, #2024, #2037: asked again at a new head that only added a commit to an allowed file"""
+    work = checkout(tmp_path, {})
+    first = branched(tmp_path, work, {"src/a.py": "a = 1\n", CI: "on: push\n"})
+    head = committed(work, {"src/a.py": "a = 2\n"}, "Fix the review")
+    proc = moved_on(tmp_path, work, first, head, thread(verdict("src/a.py")))
+    assert (proc.returncode, proc.stdout) == (0, ready_line(head)), proc.stdout + proc.stderr
+
+
+def test_s085_14_a_rebase_and_an_added_test_commit_keep_the_answer(tmp_path: Path) -> None:
+    """#1999: rebased across a main that changed the file elsewhere, both commits unchanged, and a
+    test commit added; the file asked about is as it was accepted"""
+    work = checkout(tmp_path, {"src/intake.py": STEPS})
+    first = branched(tmp_path, work, {"src/a.py": "a = 1\n", "src/intake.py": OWN_STEP}, {"src/intake.py": MAIN_STEPS})
+    git(work, "rebase", "-q", "origin/main")
+    head = committed(work, {"tests/test_a.py": "def test_a():\n    pass\n"}, "Test it")
+    proc = moved_on(tmp_path, work, first, head, thread(verdict("src/a.py", "tests/test_a.py")))
+    assert (proc.returncode, proc.stdout) == (0, ready_line(head)), proc.stdout + proc.stderr
+
+
+def test_s085_14_a_conflict_resolved_in_another_file_keeps_the_answer(tmp_path: Path) -> None:
+    """#2060: a conflict in one line of an allowed file, resolved with a change of its own there;
+    the file asked about is the same one added line"""
+    work = checkout(tmp_path, {"src/a.py": "a = 0\n"})
+    first = branched(tmp_path, work, {"src/a.py": "a = 1\n", CI: "on: push\n"}, {"src/a.py": "a = 9\n"})
+    git(work, "switch", "-q", "-c", "resolved", "origin/main")
+    head = committed(work, {"src/a.py": "a = 10\n", CI: "on: push\n"}, "Change")
+    proc = moved_on(tmp_path, work, first, head, thread(verdict("src/a.py")))
+    assert (proc.returncode, proc.stdout) == (0, ready_line(head)), proc.stdout + proc.stderr
+
+
+def test_s085_14_a_protected_path_still_asks_at_a_new_head(tmp_path: Path) -> None:
+    """#2011: the security and protected paths are asks, which ask again at every head whose
+    change differs; only the files: line of the unchanged file lifts"""
+    work = checkout(tmp_path, {"docs/product.md": DIRECTION, "REVIEW.md": REVIEW})
+    first = branched(tmp_path, work, {"src/land.py": "tag = 1\n", "src/b.py": "b = 1\n"})
+    head = committed(work, {"src/land.py": "tag = 2\n"}, "Move the pin")
+    proc = moved_on(tmp_path, work, first, head, thread(verdict("src/land.py")), ISSUE_BODIES[1])
+    assert proc.returncode == gate.NEEDS_DECISION, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[1:] == [
+        PROTECTED_ASK,
+        f"  needs-decision: answered at {first[:7]}, and the change differs since",
+    ]
+
+
+def test_s085_14_a_file_outside_new_or_changed_since_the_answer_asks_again(tmp_path: Path) -> None:
+    """the answer covers the change it saw: a file outside added since, or one whose own lines
+    changed, asks again and says so, while the unchanged one stays lifted"""
+    work = checkout(tmp_path, {})
+    first = branched(tmp_path, work, {"src/a.py": "a = 1\n", "src/b.py": "b = 1\n", CI: "on: push\n"})
+    head = committed(work, {"src/c.py": "c = 1\n", CI: "on: pull_request\n"}, "More")
+    proc = moved_on(tmp_path, work, first, head, thread(verdict("src/a.py")))
+    assert proc.returncode == gate.NEEDS_DECISION, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[1:] == [
+        f"  needs-decision: answered at {first[:7]}, and the change differs since",
+        changed(outside(CI), first),
+        changed(outside("src/c.py"), first),
+    ]
 
 
 # S-085-10

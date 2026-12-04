@@ -359,6 +359,7 @@ modes](design/agent-modes.md) has the details.
    retry_hours = 24   # an item a session was handed goes to another after this
    prune_hours = 6    # prune the landed worktrees this often, after the tick's decision; 0: every tick
    sweep_hours = 6    # read the timed sections (stalled releases, upgrades, plans) this often; 1..168
+   claim_minutes = 60 # a session's claim on an issue or pull request lapses after this; 15..1440
    catch_up = true    # each tick fast-forwards your checkout's default branch when that can't lose work
    notify = true      # a desktop notification when a session waits on you
    remind_hours = 4   # repeat it while the session still waits
@@ -389,6 +390,16 @@ modes](design/agent-modes.md) has the details.
    `doctor`, the tick, and every command that loads the config; a key shipmill doesn't know
    there fails the load. A pull request that adds an entry under it asks the maintainer,
    whatever `[decisions] security` sets (D-110).
+
+   A session claims an issue or pull request before it works on it (spec 102): a ref on
+   GitHub, `refs/shipmill/claims/<N>`, naming its holder, with a lease of `claim_minutes`
+   that lapses by itself. The gate claims each subject before it launches and renews the
+   claim on its ticks, so `claim_minutes` must outlast the tick interval (`doctor` warns when
+   it isn't more than the launchd job's `--every`); github-issue-resolve and
+   github-issue-triage take theirs with `$CR claim <N>`. The claims are the repo's, so two
+   gates on one repo, or a gate and a session you start by hand, share them: an issue
+   another holder claims is left alone until its claim is released or lapses. `$CR claim
+   --list` prints the live claims with their holders.
 
    `shipmill roles` prints each role resolved (`--json`, or `--flags` for triage_state.py's
    `--role` arguments); a malformed `[agents.roles]` exits 2 from every command that reads
