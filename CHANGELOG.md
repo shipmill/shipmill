@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.225.0] - 2026-12-04
+
+### Changed
+
+- github-issue-resolve claims an issue with `shipmill claim` before any code, stops naming the holder when another holds it, renews before each push, and releases once the pull request is open; github-issue-triage dispatches an implementer only for an issue its claim took and lists the others as claimed; shipmill-setup and the install guide document `[agents] claim_minutes` and that gates and sessions started by hand share the claims (#1704)
+
+### Added
+
+- Status: `shipmill status --item` prints a `warning:` line between `step:` and `blocks:` for each waiter of its `blocks:` chain that the item's newest trusted hand-off, its body by an OWNER, MEMBER, COLLABORATOR, or the `--bot-login`, or its own open hold names, with the path of holds from that waiter to `this`, a loop where neither can move; the body comes from the item's one GraphQL read, and an unread `blocks:` or a reference to the item itself warns nothing (#1984)
+
 ## [0.224.0] - 2026-12-04
 
 ### Added
@@ -3800,7 +3810,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.224.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.225.0...HEAD
+[0.225.0]: https://github.com/shipmill/shipmill/compare/v0.224.0...v0.225.0
 [0.224.0]: https://github.com/shipmill/shipmill/compare/v0.223.2...v0.224.0
 [0.223.2]: https://github.com/shipmill/shipmill/compare/v0.223.1...v0.223.2
 [0.223.1]: https://github.com/shipmill/shipmill/compare/v0.223.0...v0.223.1
