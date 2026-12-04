@@ -184,6 +184,7 @@ without `--tier` or `--sweep`, every section, and is not changed by this spec.
 - S-046-1: a tick with a `cursor.json` whose signature matches, no issue or pull request
   updated since its cursor, no `handed.json` entry past `retry_hours`, no dead last session,
   and no sweep due runs no `watch_state.py` and reads QUIET `no change since <cursor>`
+  - Amended by spec 103 (#1952): a pre-check of conditional REST reads runs before the change check, which runs only when the pre-check moved, a move is pending, a gate-side change is due, or 60 minutes passed, and at most once in any `--every` minutes; a tick that runs no change check reuses the hold read the last one made and reads QUIET `no change since <cursor>; pre-check unchanged` (S-103-1, S-103-7)
 - S-046-2: each of an updated issue, a new pull request head, a changed check rollup, a moved
   default head, a new release tag, a new open incident, a finished release or operate run, a
   handed item past `retry_hours`, and a dead last session counts as a change and makes the
@@ -193,6 +194,7 @@ without `--tier` or `--sweep`, every section, and is not changed by this spec.
   requests, and one `gh api .../actions/workflows/<file>/runs` read per watched workflow,
   each with `per_page` of at most 10, and no repo-wide `actions/runs` read (revised in #762,
   D-58; page of 20 since #1458)
+  - Amended by spec 103 (#1952): the change check reads as before; a pre-check runs before it and the hold check, and its conditional reads, a repo-wide `actions/runs?per_page=10` among them, are outside the change check; the hold is read only on a tick that runs the change check and kept in `precheck.json` for the ticks between (S-103-2, S-103-7, D-118)
 - S-046-4: a walk reads the tiers in order and reads no tier below the one where it finds an
   item not handed within `retry_hours`
 - S-046-5: with an untaken item in tier 3, a tick reads no `triage_state.py` and runs no
