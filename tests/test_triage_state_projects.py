@@ -193,6 +193,28 @@ def test_s106_29_a_head_is_never_held_on_its_check_named_on_a_depends_on_line(ts
     assert done == ("BLOCKED", "project #7: check #50 due (no part filed, 1 PR merged)")
 
 
+def test_s106_29_an_agents_hold_sentence_on_the_heads_check_asks_for_no_link(ts: ModuleType) -> None:
+    """#2162: the check is the head's sub-issue already, so an agent's comment naming it as a hold
+    reads neither as a hold nor as HOLD_UNLINKED; another issue it names still asks for its link"""
+    states = {(*REPO, 50): "OPEN", (*REPO, 9): "OPEN"}
+    issues = frozenset({(*REPO, 50), (*REPO, 9)})
+
+    def head_reads(said: str, body: str = "Build it.") -> tuple[str, str]:
+        head, check = started_pair(comments=(IMPLEMENT, f"{said}\n<!-- shipmill:agent -->"))
+        head["body"] = body
+        started = ts.started_projects([head, check], REPO)
+        found: tuple[str, str] = ts.classify_open(
+            head, "Triage:", "postponed", states, None, REPO, issues=issues, started=started[7]
+        )
+        return found
+
+    assert head_reads("This waits on #50.") == ("NEEDS_PR", "")
+    assert head_reads("This waits on https://github.com/O/R/issues/50.") == ("NEEDS_PR", "")
+    assert head_reads("This waits on #9.") == ("HOLD_UNLINKED", "unlinked o/r#9 | o/r#9:open")
+    # a URL on the Depends on line is the check too
+    assert head_reads("Done.", "Depends on https://github.com/o/r/issues/50\n") == ("NEEDS_PR", "")
+
+
 def test_s106_29_the_run_reads_a_started_project(tmp_path: Path) -> None:
     run = run_script(tmp_path, started_pair())
     rows = {r["number"]: r for r in map(json.loads, run.stdout.splitlines()) if "number" in r}
