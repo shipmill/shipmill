@@ -6,9 +6,14 @@ flags (D-16: rows read with other flags are other rows), the pre-check's reads t
 (the snapshot's version of the forge), the tiers the walk read, and the rows they printed with
 the sweep's, as `watch_state.py --json` prints them. Like known.json it is a cache of the forge
 (N-2): watch_state.py uses it only when the pre-check, read again, shows nothing moved.
+
+Part 3: the same file keeps tier 6's readings, which a walk's `triage_state.py --patch` writes
+(triage, inputs, reconciled, read); writing the session's snapshot keeps them when they were
+read with the same flags (D-16).
 """
 
 import datetime as dt
+import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -16,6 +21,7 @@ from shipmill.findings import ISSUES, Finding
 from shipmill.walk import SWEPT, write
 
 SNAPSHOT = "snapshot.json"
+TIER_6_KEYS = ("triage", "inputs", "reconciled", "read")  # triage_state.py's PATCH_KEYS
 
 
 def printed(row: Finding) -> dict[str, object]:
@@ -58,7 +64,8 @@ def save_snapshot(
     swept: Sequence[Finding],
 ) -> None:
     """snapshot.json, written to a temporary file and moved into place, as the gate's other
-    state files are, so a session never reads half of one"""
+    state files are, so a session never reads half of one; tier 6's readings in it stay when
+    they were read with these flags (spec 103, Part 3)"""
     write(
         path,
         {
@@ -67,5 +74,18 @@ def save_snapshot(
             "precheck": [dict(read) for read in precheck],
             "tiers": list(tiers),
             "rows": snapshot_rows(walked, swept),
+            **tier_6_readings(path, flags),
         },
     )
+
+
+def tier_6_readings(path: Path, flags: Sequence[str]) -> dict[str, object]:
+    """What snapshot.json keeps of tier 6 when it was read with flags; none from a file that
+    is missing or isn't a JSON object, as a cache of the forge whose next read is in full (N-2)"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, UnicodeDecodeError, ValueError:  # a missing file too; json.JSONDecodeError is a ValueError
+        return {}
+    if not isinstance(data, dict) or data.get("flags") != list(flags):
+        return {}
+    return {key: data[key] for key in TIER_6_KEYS if key in data}
