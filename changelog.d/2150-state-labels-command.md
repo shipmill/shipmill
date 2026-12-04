@@ -1,0 +1,3 @@
+### Added
+
+- `shipmill labels` sets each open issue's and pull request's state labels from the record `queue` builds: `holder:<holder>`, `step:<kind>` for the kind of its next step, and `zone:<id>` for an open needs-decision question. It reads the repo once, writes only where an item's state labels differ, as `shipmill gh` writes, and creates a label the repo lacks; `--item N` sets the items named, `--dry-run` prints without writing, `--clear` takes the state labels down, and `--json` prints one object. It writes only with the new `[agents] state_labels = true` (default false: nothing changes without it), and `status --item --json` carries the item's `labels` (spec 117, #2150)
