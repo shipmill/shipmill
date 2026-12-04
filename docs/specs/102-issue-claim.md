@@ -91,8 +91,9 @@ reach a checkout.
 repos/<repo>/git/matching-refs/shipmill/claims/`, paged, which gives each ref's tip `sha`
 alone, then reads their messages with one GraphQL query per 100 claims, an aliased
 `object(oid:)` with `... on Commit { message }` for each. A message that isn't the three lines
-above is no claim (it holds nothing) and is named in `shipmill claim --list`'s output as
-`unreadable`.
+above is no claim (it holds nothing, and a gate's tick reads it so rather than failing) and is
+named in `shipmill claim --list`'s output as `unreadable`. A ref under the prefix that names no
+issue or pull request number fails the read.
 
 **Probed before the build.** Two probes as the App, decided on shipmill/shipmill#1701, settle
 the calls; the build may start. Both ran on shipmill/shipmill itself, the only repo the App is
@@ -125,28 +126,44 @@ renews on its ticks; `shipmill doctor` warns when it is not more than the launch
   subject is: the item is cut to its subjects not taken, and an item whose every subject is
   taken is no item. A walk that meets no item with subjects reads no claims. An UNCHANGED tick
   whose first taken item was taken by a claim reads `every item was taken; the first, <kind>
-  #<N>, is claimed by <holder> until <time>`
+  #<N>, is claimed by <holder> until <time>`. A subject a claim takes loses its hand in
+  `handed.json` once that hand is past `retry_hours`, its error back-off and idle state with
+  it: another holder works it now, and only its claim's lapse (`claims_until`) is a change, so
+  the old hand doesn't make every tick walk
 - **Before the launch:** after the preflights and the hand-off re-read (S-061-12), the gate
-  claims each subject of the cut item with the holder `gate <session id>` (the id it will start
-  the session with) and `until` now plus `claim_minutes`. A subject whose claim write reads
+  claims each subject of the cut item with the holder `gate <session id>` and `until` now plus
+  `claim_minutes`, from the claims its walk read: a create where there is no ref, a take-over
+  parented on a lapsed or unreadable claim. A headless launch's session id is the one it will
+  start the session with; an interactive launch's is a UUID the gate takes for it, since
+  `claude --bg` prints its own id only after the launch. A subject whose claim write reads
   taken is cut from the item; when none is left, the tick starts no session and writes no
   `cursor.json` or `handed.json`, and decides QUIET, `#<N> claimed by another holder meanwhile;
-  the next tick walks again`. A dry run reads the claims and writes none
+  the next tick walks again`. `gate.json` records the claims the launch wrote as an optional
+  `claims` record (`holder`, `numbers`, `until`), so a later tick knows their holder and when a
+  renewal is due without reading GitHub. Claims written before a launch that then fails to
+  start its session stay until they lapse after `claim_minutes`. A dry run reads the claims
+  and writes none
+- **Who writes them:** `shipmill gate` (`src/shipmill/cli.py`) writes the claims as `shipmill
+  claim` does, as the App where `[agents] app_id` is set (with `--app-key`'s key), else as the
+  host's login where `[agents] identity = "host"`. A repo with neither has no writer of claims,
+  and its gate reads and writes none, as before this spec
 - **The session's env** carries `SHIPMILL_CLAIM_HOLDER=gate <session id>`, so the session's own
   `shipmill claim` renews the gate's claim instead of reading it taken
-- **Renewal:** a tick that finds its session still working (spec 046's still-working check)
-  renews each of that session's live claims whose `until` is less than half of `claim_minutes`
-  away. A renewal is a ref move: no comment, no label, no notification
-- **Release:** the tick that records the session's end in `handed.json` (spec 089) releases
-  its claims. A gate whose host stops renews nothing, and its claims lapse within
-  `claim_minutes`
+- **Renewal:** a tick that finds its session still working (spec 046's still-working check, or
+  an interactive session `claude agents` lists as running) renews each of that session's live
+  claims whose `until` is less than half of `claim_minutes` away, once `gate.json`'s `until` is
+  that near; it reads GitHub only then. A renewal is a ref move: no comment, no label, no
+  notification
+- **Release:** the first tick that walks after the session's end releases its claims, before
+  its walk, in both modes, and `gate.json` drops its `claims`. A gate whose host stops renews
+  nothing, and its claims lapse within `claim_minutes`
 - **Lapse is a change:** `cursor.json` records `claims_until`, the earliest `until` among the
   claims the walk read as taken by another holder. A tick at or after it counts as a change
   (S-046-2) and walks, so a lapsed claim's subject is handed on the first tick after it lapses.
   Deleted, `cursor.json` is missing, which is a change already (N-2: it stays a cache)
 
-`handed.json` is unchanged: it records the gate's own hands, and a claim is never read from
-it.
+`handed.json` keeps its shape: it records the gate's own hands, and a claim is never read from
+it; the walk only drops the past-retry hand of a subject a claim takes, as above.
 
 ### `shipmill claim`, for a session started by hand
 
@@ -192,8 +209,8 @@ A new command (`src/shipmill/cli.py`):
 - S-102-5: a claim written by `shipmill claim <N>` (a hand-started session) keeps the gate from handing `#N` while it is live, as S-102-4 says
 - S-102-6: a claim whose `until` has passed holds nothing: the walk hands its subject, and the gate's create-or-move takes it over with a commit parented on the lapsed one
 - S-102-7: `cursor.json` records `claims_until`, the earliest `until` of the claims a walk read as taken; a tick at or after it counts as a change and walks, and a tick before it with nothing else new stays QUIET
-- S-102-8: a LAUNCH claims each subject of its cut item with holder `gate <session id>` and `until` now plus `claim_minutes` before it starts the session, and the session's env carries `SHIPMILL_CLAIM_HOLDER` with that holder; a dry run writes no claim
-- S-102-9: a tick that finds its session still working renews each of its live claims less than half of `claim_minutes` from its `until`, and none further out; the tick that records the session's end releases its claims by a move whose `until` is the time of the write
+- S-102-8: a LAUNCH claims each subject of its cut item with holder `gate <session id>` (an interactive launch: a UUID the gate takes, kept in `gate.json`'s `claims`) and `until` now plus `claim_minutes` before it starts the session, and the session's env carries `SHIPMILL_CLAIM_HOLDER` with that holder; `shipmill gate` writes them as `shipmill claim` does, and on a repo with no writer of claims reads and writes none; a dry run writes no claim
+- S-102-9: a tick that finds its session still working, headless or interactive, renews each of its live claims less than half of `claim_minutes` from its `until`, and none further out; the first tick that walks after the session's end releases its claims, before its walk, by a move whose `until` is the time of the write
 - S-102-10: a walk that meets no item with subjects runs no claims query, and the claims read is REST `git/matching-refs/shipmill/claims/`, paged, plus one GraphQL `object(oid:)` query per 100 claims for their messages
 - S-102-11: `shipmill claim <N>` exits 0 and prints `claimed #<N> until <time> as <holder>` on a free or lapsed number; exits 1 printing `#<N> claimed by <holder> until <time>` with no write on another holder's live claim; and with `--holder` or `SHIPMILL_CLAIM_HOLDER` naming the live claim's own holder renews it, exit 0
 - S-102-12: `shipmill claim <N> --release --holder <id>` releases that holder's claim (exit 0), exits 1 on another holder's live claim, and exits 0 printing `#<N> not claimed` when there is none
@@ -237,7 +254,8 @@ A new command (`src/shipmill/cli.py`):
 - D-67: no agent parks a pull request as a draft, which rules the early draft out as the claim
 - D-87: `handed.json` stays a cache of the gate's own launches, and the deciding fact, the
   claim, is read from GitHub
-- D-100: the gate records how a handed session ended, and that tick releases its claims
+- D-100: the gate records how a handed session ended, and the first tick that walks after
+  that end releases its claims
 - D-111: an idle subject waits until it changes; a claim write changes nothing an idle reading
   reads
 
