@@ -104,6 +104,8 @@ Use the templates in [references/comments.md](references/comments.md). Create th
 
 Fill in [references/implementer-brief.md](references/implementer-brief.md): one agent per group of issues that touch the same files, two issues per agent at most, each issue on its own branch and PR. Launch them all in one message (`isolation: "worktree"`, `subagent_type: general-purpose`). Name each issue's specific risks in the brief. A generic "fix it" gets a generic fix.
 
+**Claim before dispatching (spec 102).** Dispatch an implementer only for an issue its `shipmill claim` took: run `shipmill claim <N>` (the pinned CLI, as `shipmill gh` runs) for each issue first, and pass the holder it prints in the brief, so the implementer's github-issue-resolve renews and releases that claim instead of reading it taken (a gate session's `SHIPMILL_CLAIM_HOLDER` is that holder already). An issue whose claim exits 1, `#<N> claimed by <holder> until <time>`, is another holder's, a second gate's or a session started by hand: dispatch nothing for it, and list it as claimed, with its holder, in the pass's report. Exit 2 is a stop like `shipmill gh`'s.
+
 Headless (the prompt carries the `Headless:` paragraph, or AskUserQuestion is unavailable), launch the implementers with `run_in_background: false`, still all in one message so they run in parallel, or wait for every notification before ending the turn. Claude Code can stop a `claude -p` session's background agents once its turn ends: 1 of 11 PRs landed that way (#246).
 
 A spec's build issues go in dependency order (spec-gate.md, Dispatch the build): dispatch the ones whose dependencies are closed, and stack a dependent on its dependency's open PR when that saves a wait. When the config has `[agents] wip = N` (D-32), run `triage_state.py --wip N` and start no more than the room it reports; without that setting there is no limit.
@@ -198,7 +200,7 @@ The coordinator coordinates delivery only: it never plans the product, sets prio
 
 ## Report
 
-Lead with a table: issue, verdict, and PR or plan. List the requests handed to product intake together, so the next intake pass can be started from the report. Then list the decisions the user must make, each with a recommendation. Give each bug as its concrete failing input and what happened. Say what's unverified, for example a Windows-only fix tested only in CI. Mention newly filed issues you haven't triaged yet.
+Lead with a table: issue, verdict, and PR or plan. List the issues another holder claims as claimed, each with its holder and `until`, not dispatched. List the requests handed to product intake together, so the next intake pass can be started from the report. Then list the decisions the user must make, each with a recommendation. Give each bug as its concrete failing input and what happened. Say what's unverified, for example a Windows-only fix tested only in CI. Mention newly filed issues you haven't triaged yet.
 
 ## Improve the skill
 

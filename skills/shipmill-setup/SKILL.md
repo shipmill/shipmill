@@ -519,6 +519,16 @@ github-ship-watch lists each one as a GATE_IDLE row, so it never waits unseen. B
 starting a session for HANDOFF_DUE the gate reads tier 6 again and hands only the issues
 that still read so. Tiers 1, 2, 5, and 7 keep `retry_hours`.
 
+Before it works an issue or pull request, a session claims it (spec 102): a ref on GitHub,
+`refs/shipmill/claims/<N>`, holding its holder and a lease that lapses by itself after
+`[agents] claim_minutes` (default 60, 15 to 1440). The gate claims each subject before it
+launches and renews the claim on its ticks while the session works, so `claim_minutes` must
+outlast the tick interval (`shipmill doctor` warns when it isn't more than the launchd job's
+`--every`); github-issue-resolve and github-issue-triage take theirs with `$CR claim <N>`.
+The claims are the repo's, not a gate's: two gates on one repo, or a gate and a session
+started by hand, share them, and a subject another holder claims is taken until its claim is
+released or lapses. `$CR claim --list` prints the live claims with their holders.
+
 The sweep also proposes config upgrades, as the App (spec 047): before its read it runs
 `shipmill upgrade --propose` for the config at the default branch's head, at `[autonomy]
 upgrade`, so a repo that releases rarely still hears of one; the release workflow's
