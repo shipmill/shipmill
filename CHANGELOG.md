@@ -7,6 +7,14 @@ bot.
 
 ## [Unreleased]
 
+## [0.227.1] - 2026-12-04
+
+### Fixed
+
+- A check issue's `## Check` that runs `triage_state.py`, `intake_state.py`, `watch_state.py` or `upstream_state.py` now writes `--bot-login '<slug>[bot]'` in its command when the repo sets `[agents] app_id`, so the check shows the App's verdicts it describes (#2154)
+- `shipmill status --item N --json` for an item that counts with other open items reads the open items' rows, as `queue` does, in place of the full report, so it answers in seconds rather than minutes and within the 180 s a move under `[agents] state_labels` waits for it; its record still equals `queue --json`'s (#2156)
+- A started project's head no longer reads BLOCKED on its own check issue when `shipmill project check` or `chains.py link --child` also named the check on the head's `Depends on` line or a hold sentence named it: the head and its check stopped waiting on each other, and the head still waits on the check once its work is done (#2162)
+
 ## [0.227.0] - 2026-12-04
 
 ### Changed
@@ -3835,7 +3843,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.227.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.227.1...HEAD
+[0.227.1]: https://github.com/shipmill/shipmill/compare/v0.227.0...v0.227.1
 [0.227.0]: https://github.com/shipmill/shipmill/compare/v0.226.0...v0.227.0
 [0.226.0]: https://github.com/shipmill/shipmill/compare/v0.225.0...v0.226.0
 [0.225.0]: https://github.com/shipmill/shipmill/compare/v0.224.0...v0.225.0
