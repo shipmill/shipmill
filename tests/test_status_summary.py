@@ -15,7 +15,7 @@ from shipmill.cli import _parser, _status, main
 from shipmill.errors import ReleaseError
 from shipmill.gate import LAST_RESULT, RECORD, TICK, LastResult, Launch, Running, TickRecord, save_launch
 from shipmill.gitrepo import Git
-from shipmill.item_status import Condition, Who
+from shipmill.item_status import Condition, Step, Who
 from shipmill.launchd import label
 from shipmill.status import Facts, Issue, Pull, Row
 from shipmill.status_summary import (
@@ -248,7 +248,7 @@ def test_s091_5_a_gate_row_holding_it_counts_as_needs_attention_first(row: Row) 
 
 def test_s091_5_held_conditions_win_over_every_who() -> None:
     held = Condition("r", Who.AGENT, "c", held=True)
-    assert own_holder([Condition("m", Who.MAINTAINER, "c"), held]) is Holder.ATTENTION
+    assert own_holder([Condition("m", Who.MAINTAINER, "c", step=Step.DECIDE), held]) is Holder.ATTENTION
 
 
 @pytest.mark.parametrize(
@@ -261,7 +261,9 @@ def test_s091_5_held_conditions_win_over_every_who() -> None:
     ],
 )
 def test_s091_6_maintainer_then_agent_then_nobody(whos: tuple[Who, ...], holder: Holder) -> None:
-    assert own_holder([Condition(str(i), w, "c") for i, w in enumerate(whos)]) is holder
+    # S-117-1: a condition somebody clears names its step kind, an event's names none
+    made = [Condition(str(i), w, "c", step=None if w is Who.EVENT else Step.DECIDE) for i, w in enumerate(whos)]
+    assert own_holder(made) is holder
 
 
 def test_s091_7_an_issue_counts_where_its_pull_request_or_what_it_waits_on_sits() -> None:

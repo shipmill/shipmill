@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 
 from shipmill import item_status
 from shipmill.item_links import Holds, ItemRef, Waiter, local_holds, merged, waiters
-from shipmill.item_status import CHILDREN, WAIT, Condition, Holder, Kind, PullDetail, Ref, bucket, explain
+from shipmill.item_status import CHILDREN, WAIT, Condition, Holder, Kind, PullDetail, Ref, Step, bucket, explain
 from shipmill.land_window import LandWindow
 from shipmill.status import CLOSED_STATES, Facts, Issue
 
@@ -143,6 +143,7 @@ class Item:
     accept: str | None
     why: str
     clears: str
+    step: Step | None  # S-117-3: the step kind of the condition that places it
     waits_on: tuple[str, ...]
     conditions: tuple[Condition, ...]
     blocks: tuple[Waiter, ...] = ()
@@ -157,6 +158,7 @@ class Item:
             "accept": self.accept,
             "why": self.why,
             "clears": self.clears,
+            "step_kind": None if self.step is None else self.step.value,
             "waits_on": list(self.waits_on),
             "parent": self.parent,
         }
@@ -234,6 +236,7 @@ def items(
             None if issue is None else item_status.accepts(facts, issue),
             decided.reason,
             decided.clears,
+            decided.step,
             tuple(
                 dict.fromkeys(
                     (*(pull_waits.get(n, ()) if issue is None else waits_on(facts.repo, issue)), *idle.get(n, ()))
