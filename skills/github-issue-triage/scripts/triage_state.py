@@ -3179,13 +3179,17 @@ def classify_open(
     held = bool(triage) or human
     body = dependency_refs(issue, repo) if held else []
     named = {**dict.fromkeys(body, -1), **hold_refs(issue, repo)}
+    native = native_holds(issue) if held else {}
+    own_check = fold((*repo, started.check)) if started is not None else None
+    if own_check is not None:
+        # #1802, #2162: a head is never held on its own check issue, whether linked as a child,
+        # named on a Depends on line (`project check` writes both), or in a hold sentence
+        named = {r: i for r, i in named.items() if fold(r) != own_check}
+        native = {r: v for r, v in native.items() if fold(r) != own_check}
     # The forge's relations join the text holds as one set: an issue named both ways counts
     # once, under the text's spelling. The note marks one only the forge records (native)
     # and a sub-issue (child), and a parent's starts with how many of its children closed
     texts = {fold(r): r for r in named}
-    native = native_holds(issue) if held else {}
-    if started is not None:  # #1802: a head is never held on its own check issue as on a child
-        native = {r: v for r, v in native.items() if fold(r) != fold((*repo, started.check))}
     states = {**states}
     closes = {**(closes or {})}
     marks: dict[Ref, str] = {}
@@ -3261,6 +3265,7 @@ def classify_open(
     # asks for no link, which would edit the plan's accepted body (spec 028)
     linkable = held and not goal_plan(issue, marker, bot_login)
     unlinked = unlinked_holds(issue, repo, bot_login, body, native, states, issues, home) if linkable else []
+    unlinked = [r for r in unlinked if fold(r) != own_check]  # #2162: the check asks for no link
     if unlinked:
         # A hold is recorded only as a link (#1645): an agent wrote one as prose, so a session
         # runs `shipmill link` for it. It still holds meanwhile, so nothing starts early
