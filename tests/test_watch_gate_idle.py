@@ -15,7 +15,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.walk import HANDED, Hand, Handed, Head
+from shipmill.walk import HANDED, Hand, Handed, Head, Waited
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -284,3 +284,20 @@ def test_s061_22_the_watch_exits_2_on_a_malformed_handed_json(host: Host) -> Non
         proc = host.watch(*flags)
         assert proc.returncode == 2 and proc.stdout == ""
         assert proc.stderr.startswith(f"error: {path}: ")
+
+
+def test_1981_an_idle_hand_with_waits_names_the_item_it_waits_on(ws: ModuleType, tmp_path: Path) -> None:
+    # the gate's own writer: a hand whose subject's newest waits-on marker by the bot named an item (D-111)
+    at = dt.datetime(2026, 10, 20, 9, 0, tzinfo=UTC)
+    hands = {
+        "PRS_OPEN #1666": Hand("9d2f4c1a", at, Head("a" * 40, None), idle=True, waits=Waited("o/r", 1664)),
+        "PRS_OPEN #1902": Hand("5c1e9a7b", at, Head("b" * 40, None), idle=True),
+    }
+    Handed(hands).save(tmp_path / HANDED)
+    found = {r.subject: r.detail for r in ws.idle_rows(tmp_path / HANDED, NOW)}
+    # S-092-14: the row ends `waits on <owner/repo>#<N>`, which queue and status --item read
+    assert (
+        found["PRS_OPEN #1666"]
+        == "idle since 2026-10-20 09:00 UTC (24 d ago): session 9d2f4c1a wrote nothing on it; waits on o/r#1664"
+    )
+    assert DETAIL.fullmatch(found["PRS_OPEN #1902"]) is not None  # no waits: it waits for a change

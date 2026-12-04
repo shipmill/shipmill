@@ -1247,10 +1247,48 @@ def repo_conditions(facts: Facts, stage: str | None) -> list[Condition]:
     return found
 
 
+# #1981: a GATE_IDLE row's detail ends with the item its hand waits on (handed.json's waits,
+# D-111), `waits on <owner/repo>#<N>` (S-092-14)
+IDLE_WAITS = re.compile(r": session \S+ wrote nothing on it; waits on (?P<ref>[\w.-]+/[\w.-]+#[1-9]\d*)$")
+
+
+def idle_waits(facts: Facts, number: int) -> str | None:
+    """#1981: the item, owner/name#N, the gate's idle hand on the item waits on: the one its
+    subject's newest waits-on marker by the bot named when the gate marked it idle (D-111), as
+    its GATE_IDLE row names it; None without one, with no gate or under a hold (as
+    gate_conditions), or when it names an item of this repo no longer open, which holds nothing"""
+    if facts.gate.agents is None or any(r.state == "HOLD" for r in facts.rows):
+        return None
+    for r in facts.rows:
+        found = IDLE_WAITS.search(r.detail) if r.state == GATE_IDLE and names(r, number) else None
+        if found is not None:
+            own, _, n = found["ref"].rpartition("#")
+            mine = own.casefold() == facts.repo.casefold()
+            opened = {i.number for i in facts.issues if i.state not in CLOSED_STATES and not i.closed}
+            if not mine or (int(n) != number and int(n) in opened | {p.number for p in facts.pulls}):
+                return found["ref"]
+    return None
+
+
+def idle_wait(facts: Facts, on: str) -> Condition:
+    """#1981: what an idle item whose hand waits on another item says: it waits on that item,
+    held where that item is, and the gate hands it again once that item changes (D-111)"""
+    own, _, n = on.rpartition("#")
+    mine = own.casefold() == facts.repo.casefold()
+    clears = f"{on} changing, which hands it again"
+    return Condition(
+        f"waits on {on}, as the agent's hold on it says",
+        Who.EVENT,
+        f"{clears}; {facts.command} status --item {n} says what holds it" if mine else clears,
+        where=None if mine else Holder.ELSEWHERE,
+    )
+
+
 def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) -> list[Condition]:
     """S-088-9: the gate's work is the rows it starts a session on (their agent mark), and the
     open pull requests unless land is observe (gate.decide); an item it handed to a session that
-    wrote nothing on it waits for a change (GATE_IDLE); one whose session ended error waits for
+    wrote nothing on it waits for a change (GATE_IDLE), or on the open item its hand waits on
+    (#1981); one whose session ended error waits for
     its backoff (GATE_RETRY), and while the sessions' credential is paused the gate takes up
     nothing (GATE_PAUSED), each said instead of "the gate takes it up on a coming tick" (S-089-13)"""
     if facts.gate.agents is None or any(r.state == "HOLD" for r in facts.rows):
@@ -1259,6 +1297,9 @@ def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) ->
     if retry:
         return [Condition(f"the gate hands it again {retry[0].detail}", Who.AGENT, "the backoff's end", held=True)]
     idle = [r for r in facts.rows if r.state == GATE_IDLE and names(r, number)]
+    on = idle_waits(facts, number)
+    if on is not None:
+        return [idle_wait(facts, on)]
     if idle:
         return [
             Condition(
