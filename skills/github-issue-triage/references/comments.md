@@ -74,6 +74,18 @@ A request for a new capability that no accepted opportunity covers goes to produ
 Triage: **opportunity**.{ Serves: G-n.} {What the request asks for, in one sentence}: a new capability, not a bug fix or a contract tweak. It goes to product intake, which groups it with the requests for the same outcome into one opportunity issue{, likely #{open opportunity}}; the maintainer accepts or declines that opportunity, and an accepted one gets a spec before anything is built. Follow this issue for the link to the opportunity.
 ```
 
+### A grouped request's close
+
+`triage_state.py` reads OPPORTUNITY_CLOSED once the opportunity a request was grouped into closed (#2054). Post the comment, then close the request: as completed for `closed planned` (`gh issue close <n> --reason completed`), as not planned for `closed declined` (`gh issue close <n> --reason "not planned"`). The maintainer decided the opportunity (D-10); this comment only tells the filer. Name the opportunity, and no hold phrase.
+
+```markdown
+Closing: this request was grouped into #{opportunity}, which the maintainer accepted, and it shipped in {the spec, `docs/specs/{NNN}-{slug}.md`, and the pull requests that built it, #{PR}}{, released in {version}}. {What the request asked for, in one sentence, and how the shipped work covers it.}
+```
+
+```markdown
+Closing as not planned: this request was grouped into #{opportunity}, which the maintainer declined: "{the decline's reason, quoted from the opportunity}". {Anything the reason leaves open, such as what would bring it back.}
+```
+
 ## Feature
 
 A feature waits for its spec ([spec-gate.md](spec-gate.md)). Keep "On hold" and the spec PR's `owner/repo#N` in one sentence of one line, so `triage_state.py` reports BLOCKED until the spec merges and UNBLOCKED after. Don't use the word "implement" in this comment: the script reads the latest triage comment's verdict from it.

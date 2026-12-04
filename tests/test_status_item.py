@@ -204,7 +204,14 @@ EVERY_STATE = sorted({s for _, states in ISSUE_LINES for s in states} | {"NEEDS_
 @pytest.mark.parametrize("configured", [True, False])
 def test_s088_4_every_open_item_names_a_condition_with_who_clears_it(state: str, configured: bool) -> None:
     found = facts(
-        issues=[Issue(4, state, assignees=("amy",) if state == "WITH_PERSON" else ())],
+        issues=[
+            Issue(
+                4,
+                state,
+                "opportunity #8 closed planned" if state == "OPPORTUNITY_CLOSED" else "",  # #2054: its note names it
+                assignees=("amy",) if state == "WITH_PERSON" else (),
+            )
+        ],
         pulls=[Pull(9, False, "CLEAN", "main")],
         gate=gate() if configured else gate(agents=None),
     )
@@ -361,6 +368,38 @@ def test_s088_8_a_request_handed_to_intake_waits_on_intake_or_on_its_opportunity
     ]
     assert whos(found, 4) == [(UNACCEPTED, Who.MAINTAINER)]
     assert split(found, lambda _: NONE, None).issues[Holder.MAINTAINER] == (4,)
+
+
+CLOSED_WAITS = "triaged as opportunity: grouped into #{n}, which closed: waits on triage to close it"
+
+
+@pytest.mark.parametrize("outcome", ["planned", "declined"])
+def test_2054_a_request_whose_opportunity_closed_waits_on_triage_to_close_it(outcome: str) -> None:
+    """#2054: triage_state.py's OPPORTUNITY_CLOSED is triage's to close, never product intake's
+    to group; an open opportunity and a request never grouped read as before"""
+    found = facts(
+        issues=[
+            Issue(5, "OPPORTUNITY_CLOSED", f"opportunity #8 closed {outcome}"),
+            Issue(6, "TRIAGED", verdict="opportunity", grouped=(4,)),
+            Issue(7, "TRIAGED", verdict="opportunity"),
+            Issue(4, "TRIAGED", verdict="opportunity", proposal=True),
+        ]
+    )
+    explained = explain(found, Ref("5", 5, None), lambda _: NONE, None)
+    assert [(c.reason, c.who, c.clears) for c in explained.conditions] == [
+        (CLOSED_WAITS.format(n=8), Who.AGENT, "a triage pass closes it")
+    ]
+    assert whos(found, 6) == [
+        ("triaged as opportunity: grouped into #4, which waits on the maintainer's answer", Who.EVENT)
+    ]
+    assert whos(found, 7) == [("triaged as opportunity: waits for product intake to group it", Who.AGENT)]
+    assert split(found, lambda _: NONE, None).issues[Holder.AGENT] == (5, 7)
+
+
+def test_2054_an_opportunity_closed_note_it_cant_read_is_refused() -> None:
+    found = facts(issues=[Issue(5, "OPPORTUNITY_CLOSED", "opportunity closed")])
+    with pytest.raises(ReleaseError, match="OPPORTUNITY_CLOSED"):
+        explain(found, Ref("5", 5, None), lambda _: NONE, None)
 
 
 def test_s088_8_a_verdict_triage_state_doesnt_write_is_refused() -> None:

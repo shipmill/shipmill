@@ -208,7 +208,18 @@ For each open issue:
                    trusted triage verdict opportunity), waits on the maintainer's answer
                    and keeps reading TRIAGED. Without the flag, or with 0, every such
                    issue reads TRIAGED
-  NEEDS_DECISION   labelled needs-decision and its question has no reply: a headless
+  OPPORTUNITY_CLOSED a request handed to product intake whose newest triage comment by an
+                   OWNER, MEMBER, or COLLABORATOR or the --bot-login (D-16) has the verdict
+                   opportunity and names the opportunity of this repo it was grouped into,
+                   "grouped into #N" (product intake's comment) or a hold on #N, where it
+                   would read TRIAGED or UNBLOCKED, once #N closed (#2054). Its note is
+                   "opportunity #N closed planned" when #N closed as completed carrying the
+                   planned label, else "opportunity #N closed declined". An action: triage closes the request,
+                   as completed citing what shipped or as not planned quoting the decline.
+                   An opportunity read open here isn't read again; the others' states and
+                   labels come in the holds' one query. A postponed label, a question, an
+                   open pull request, or a hold still open reads as before
+  NEEDS_DECISION  labelled needs-decision and its question has no reply: a headless
                    session asked the user and left it (references/needs-decision.md).
                    The question is the newest comment whose first line is the marker
                    <!-- shipmill:needs-decision --> by an OWNER, MEMBER, or COLLABORATOR,
@@ -469,7 +480,8 @@ Exit 0 when nothing needs action, 1 when any issue is NEW, NEEDS_PR, UNBLOCKED, 
 MALFORMED_DEPENDS, HOLD_UNLINKED, CYCLE, SPEC_REFUSED, REVISIT, DONE_NOT_CLOSED, DECIDED, RELAY_REFUSED, VETOED,
 SUSPECT_CLOSE,
 HANDOFF_DUE, STALE_HANDOFF,
-VERIFY_DUE, NO_ASSIGNEE, ASSIGN_DUE, VERIFY_CLOSED, OFF_MILESTONE, AGENT_DRAFT, or DECLINE_RECHECK
+VERIFY_DUE, NO_ASSIGNEE, ASSIGN_DUE, VERIFY_CLOSED, OFF_MILESTONE, AGENT_DRAFT, DECLINE_RECHECK,
+PARKED_DUE, or OPPORTUNITY_CLOSED
 (never for NEEDS_DECISION, UNTRUSTED, UPSTREAM, UPSTREAM_UNOWNED, WITH_PERSON, or AGENT_DRAFT_HELD),
 1 too when any is CHECK_FAILED (spec 042), 2 on bad input (an issue with more than 100
 labels) or a gh failure. It pages past 20 open issues and an issue's 50 comments, 50
@@ -1027,6 +1039,7 @@ ACTION = {
     "AGENT_DRAFT",  # D-67 (#914): the App's own draft, nothing open on it: a session resumes it
     "DECLINE_RECHECK",  # spec 111: a closed Won't fix whose non-goal the direction no longer lists
     "PARKED_DUE",  # spec 092: TRIAGED with nothing new for --parked-days: plan, postpone, or close
+    "OPPORTUNITY_CLOSED",  # #2054: a request grouped into an opportunity that closed: close it
 }
 # Spec 088: the bold words a triage comment the skills write starts with, past the marker
 # (references/comments.md), as a TRIAGED line's verdict; a word outside them names none, so no
@@ -1876,19 +1889,35 @@ def upstream_states(
 ) -> tuple[dict[tuple[str, str, int], str], dict[tuple[str, str, int], str]]:
     """Each upstream issue's or pull request's state as ref_state reads it, and, for one
     that closed, when it closed: a person's hand-off counts only after its newest hold closed"""
-    states, closes, _ = upstream_reads(refs)
+    states, closes, _, _ = upstream_reads(refs)
     return states, closes
 
 
-def upstream_reads(refs: set[Ref]) -> tuple[dict[Ref, str], dict[Ref, str], frozenset[Ref]]:
-    """upstream_states' answer, and which of the refs GitHub gave as issues (issue_refs)"""
+def upstream_reads(
+    refs: set[Ref], labelled: frozenset[Ref] = frozenset()
+) -> tuple[dict[Ref, str], dict[Ref, str], frozenset[Ref], frozenset[Ref]]:
+    """upstream_states' answer, which of the refs GitHub gave as issues (issue_refs), and which
+    of the ``labelled`` ones, the opportunities grouped requests name (#2054), carry the planned
+    label: their labels are read in the same query, and no other ref's"""
     if not refs:
-        return {}, {}, frozenset()
+        return {}, {}, frozenset(), frozenset()
     ordered = sorted(refs)
-    proc = gh_call.run(["gh", "api", "graphql", "-f", f"query={states_query(ordered)}"])
+    proc = gh_call.run(["gh", "api", "graphql", "-f", f"query={states_query(ordered, labelled)}"])
     data = json.loads(proc.stdout or "{}").get("data") or {}
     states, closes = read_states(data, ordered)
-    return states, closes, issue_refs(data, ordered)
+    return states, closes, issue_refs(data, ordered), planned_refs(data, ordered, labelled)
+
+
+def planned_refs(data: dict[str, Any], ordered: list[Ref], labelled: frozenset[Ref]) -> frozenset[Ref]:
+    """#2054: the ``labelled`` refs states_query answered as issues carrying the planned label,
+    an opportunity the maintainer accepted; one with no node, or no labels read, carries none"""
+    found = set()
+    for i, ref in enumerate(ordered):
+        node = (data.get(f"r{i}") or {}).get("issueOrPullRequest") or {}
+        names = {n.get("name") for n in (node.get("labels") or {}).get("nodes") or () if isinstance(n, dict)}
+        if ref in labelled and node.get("__typename") == "Issue" and PLANNED_LABEL in names:
+            found.add(ref)
+    return frozenset(found)
 
 
 def issue_refs(data: dict[str, Any], ordered: list[Ref]) -> frozenset[Ref]:
@@ -1901,13 +1930,18 @@ def issue_refs(data: dict[str, Any], ordered: list[Ref]) -> frozenset[Ref]:
     )
 
 
-def states_query(ordered: list[Ref]) -> str:
-    """One query reading each ref's state, the i-th under alias r<i>"""
-    parts = [
-        f'r{i}: repository(owner: "{o}", name: "{n}") {{ issueOrPullRequest(number: {k}) '
-        "{ __typename ... on Issue { state stateReason closedAt } ... on PullRequest { state closedAt } } }"
-        for i, (o, n, k) in enumerate(ordered)
-    ]
+def states_query(ordered: list[Ref], labelled: frozenset[Ref] = frozenset()) -> str:
+    """One query reading each ref's state, the i-th under alias r<i>, and the labels of an issue
+    among ``labelled`` (#2054: whether a grouped request's opportunity closed planned)"""
+    parts = []
+    for i, ref in enumerate(ordered):
+        o, n, k = ref
+        labels = f" labels(first: {OPPORTUNITY_LABELS_READ}) {{ nodes {{ name }} }}" if ref in labelled else ""
+        parts.append(
+            f'r{i}: repository(owner: "{o}", name: "{n}") {{ issueOrPullRequest(number: {k}) '
+            f"{{ __typename ... on Issue {{ state stateReason closedAt{labels} }}"
+            " ... on PullRequest { state closedAt } } }"
+        )
     return "{" + " ".join(parts) + "}"
 
 
@@ -4102,6 +4136,57 @@ def grouped_in(issues: list[dict[str, Any]], repo: tuple[str, str]) -> dict[int,
     return {n: sorted(by) for n, by in found.items()}
 
 
+# #2054: product intake's verdict on a request it grouped (its references/opportunity.md),
+# "Triage: **opportunity**: grouped into #N ...", names the opportunity as #N or owner/name#N
+GROUPED_INTO = re.compile(r"\bgrouped into (?:(?P<owner>[\w.-]+)/(?P<name>[\w.-]+))?#(?P<num>\d+)\b", re.IGNORECASE)
+OPPORTUNITY_CLOSED = "OPPORTUNITY_CLOSED"
+OPPORTUNITY_LABELS_READ = 20  # labels(first: N) of a grouped request's opportunity, for its planned label
+# what a request whose opportunity closed would read otherwise: TRIAGED, or UNBLOCKED by a hold on it
+CLOSABLE = ("TRIAGED", "UNBLOCKED")
+
+
+def grouped_opportunity(issue: dict[str, Any], marker: str, bot_login: str | None, repo: tuple[str, str]) -> Ref | None:
+    """#2054: the opportunity of this repo a request handed to product intake was grouped into:
+    its newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the --bot-login (D-16) has
+    the verdict opportunity and names "grouped into #N" (or owner/name#N of the repo), else
+    holds on an issue of the repo (hold_refs), the first it names. None for an opportunity issue
+    itself (proposal), a newest trusted verdict of another kind, or one naming no such issue;
+    an outsider's triage comment names nothing"""
+    if proposal(issue):
+        return None
+    verdicts = [
+        c
+        for c in issue["comments"]["nodes"]
+        if c["body"].lstrip().startswith(marker)
+        and trusted(login(c.get("author")), str(c.get("authorAssociation") or "NONE"), bot_login)
+    ]
+    if not verdicts or verdict_word(verdicts[-1]["body"], marker) != "opportunity":
+        return None
+    own = (repo[0].lower(), repo[1].lower())
+    for m in GROUPED_INTO.finditer(verdicts[-1]["body"]):
+        if m["owner"] is None or (m["owner"].lower(), m["name"].lower()) == own:
+            number = int(m["num"])
+            return None if number == issue["number"] else (*repo, number)
+    held = hold_refs({"number": issue["number"], "comments": {"nodes": verdicts[-1:]}}, repo)
+    return next((r for r in held if fold(r)[:2] == own), None)
+
+
+def opportunity_closed(
+    found: tuple[str, str], opportunity: Ref | None, states: Mapping[Ref, str], planned: Container[Ref]
+) -> tuple[str, str]:
+    """#2054: the issue's state ``found`` as OPPORTUNITY_CLOSED when it reads TRIAGED or
+    UNBLOCKED and the opportunity it was grouped into (grouped_opportunity) closed, its note
+    "opportunity #N closed planned" when the opportunity closed as completed carrying the
+    planned label, "closed declined" otherwise (one closed as not planned shipped nothing, its
+    label left on or not); any other reading (POSTPONED, a question, a pull request in flight,
+    a hold still open), an open opportunity, or one whose state wasn't read, as it is"""
+    state = states.get(opportunity) if opportunity is not None else None
+    if found[0] not in CLOSABLE or opportunity is None or state not in ("CLOSED", "NOT_PLANNED"):
+        return found
+    outcome = "planned" if state == "CLOSED" and opportunity in planned else "declined"
+    return OPPORTUNITY_CLOSED, f"opportunity #{opportunity[2]} closed {outcome}"
+
+
 def added_by_person(events: list[Any], label: str, bot_login: str | None) -> bool:
     """Whether the newest labeled event adding label names a person as its actor: a User, never
     a Bot (the App) or the --bot-login; an event whose actor can't be read, or no such event in
@@ -4193,7 +4278,8 @@ def main() -> int:
         epilog=(
             "States: NEW NEEDS_PR IN_PROGRESS AGENT_DRAFT AGENT_DRAFT_HELD DONE_NOT_CLOSED BLOCKED UNFILLED "
             "MALFORMED_DEPENDS HOLD_UNLINKED CYCLE SPEC_REFUSED "
-            "UNBLOCKED POSTPONED REVISIT TRIAGED PARKED_DUE NEEDS_DECISION DECIDED RELAY_REFUSED VETOED UNTRUSTED "
+            "UNBLOCKED POSTPONED REVISIT TRIAGED PARKED_DUE OPPORTUNITY_CLOSED NEEDS_DECISION DECIDED RELAY_REFUSED "
+            "VETOED UNTRUSTED "
             "UPSTREAM UPSTREAM_UNOWNED OFF_MILESTONE; "
             "for an issue labelled human or role:<name> "
             "(a person's item) STALE_HANDOFF (its parent closed, or a linked PR merged after its hand-off) "
@@ -4307,7 +4393,15 @@ def main() -> int:
     # The forge's relations came with their states: ask only for the others
     holds = {r: h for issue in data["open"]["nodes"] for r, h in native_holds(issue).items()}
     native = {r: s for r, (_, s, _) in holds.items()}
-    upstream, closes, read_issues = upstream_reads(refs - set(native))
+    # #2054: the opportunity each grouped request names; one read open here is open, and the
+    # others' states and labels come in the holds' one query
+    opportunities = {
+        issue["number"]: grouped_opportunity(issue, args.marker, args.bot_login, (owner, name))
+        for issue in data["open"]["nodes"]
+    }
+    open_numbers = {issue["number"] for issue in data["open"]["nodes"]}
+    outcomes = frozenset(r for r in opportunities.values() if r is not None and r[2] not in open_numbers)
+    upstream, closes, read_issues, planned = upstream_reads((refs - set(native)) | outcomes, outcomes)
     # A component reads again, with the read token, the holds on other repos' items plain gh
     # couldn't (spec 065); without --home, or in the home, no `shipmill gh` runs
     unread = product_reads(upstream, (owner, name), args.home)
@@ -4363,7 +4457,9 @@ def main() -> int:
             started=started.get(issue["number"]),
         )
         revisited = direction_revisit(issue, found, args.marker, args.bot_login, ids)
-        return parked_due(issue, revisited, args.marker, args.parked_days, now, args.bot_login)
+        # #2054: a request whose opportunity closed is triage's to close
+        ended = opportunity_closed(revisited, opportunities[issue["number"]], states, planned)
+        return parked_due(issue, ended, args.marker, args.parked_days, now, args.bot_login)
 
     # An issue on a loop that waits on a question, or reads MALFORMED_DEPENDS (read before
     # CYCLE, so it reads so whatever its loop), breaks the loop: the others wait on it (spec 041)
@@ -4452,6 +4548,7 @@ def main() -> int:
         "REVISIT",
         PARKED_DUE,
         DECLINE_RECHECK,
+        OPPORTUNITY_CLOSED,
         "NEW",
         "NEEDS_PR",
         "AGENT_DRAFT",
