@@ -110,7 +110,7 @@ def test_s026_15_one_line_per_rule_on_or_off_and_why(agents_repo: Repo) -> None:
     key.parent.mkdir(parents=True)
     key.write_text("not a key\n", encoding="utf-8")
     found = hooks_block(doctor(agents_repo.root, home=home))
-    assert [c.status for c in found] == ["PASS"] * 7
+    assert [c.status for c in found] == ["PASS"] * 9  # spec 118 added session-trailer and review-writer
     assert found[0].detail.startswith("app-writes: off (no [agents] app_id)")
     assert found[6].detail == (
         "uv-run on: in a headless gate session, uv run starts only python, pytest, ruff, mypy,"
@@ -145,7 +145,8 @@ def test_s026_15_the_self_test_passes_on_the_installs_own_refusal(agents_repo: R
     found = run_test(agents_repo.root, Host(files), tmp_path / "home")
     assert found.ok, found.line()
     assert found.line() == (
-        f"self-test: shipmill@shipmill 0.52.0 (user scope) refused `{REFUSED}` and a final message asking the"
+        f"self-test: shipmill@shipmill 0.52.0 (user scope) refused `{REFUSED}`, `git commit -m x` without its"
+        " session trailer under a config with app_id and the App available, and a final message asking the"
         " maintainer with no request on GitHub (exit 2), and let it end on stop_hook_active"
     )
     checks = hooks_block(doctor(agents_repo.root, hooks=lambda: found))
