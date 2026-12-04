@@ -39,6 +39,7 @@ LINKED_STATES = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})  #
 OPEN_PULL = re.compile(r"(?<![\w/])#(\d+):(?:open|draft)\b")
 DONE = frozenset({"closed", "merged", "not_planned"})
 RATE_LIMIT = re.compile(r"rate limit", re.IGNORECASE)  # S-094-12: GitHub's primary or secondary limit
+ON_IT = re.compile(r"\bon it\b")  # S-094-7: a clears that acts on the item, named for one placed through another
 
 
 def own_holder(conditions: Sequence[Condition]) -> Holder:
@@ -288,12 +289,64 @@ class Queue:
         }
 
     def text(self) -> str:
+        """S-094-7: each holder's label with its items, an item others wait behind first (most
+        waiting first, then by number), the rest ascending; an item placed through another names
+        it, and the waits on you label counts the items to act on once it holds such an item"""
+        by_number = {i.number: i for i in self.items}
+        behind = waiting_behind(self.repo, self.items)
         lines = [f"{self.repo}: {counted(self.issues, 'open issue')}, {counted(self.pulls, 'pull request')}"]
         for holder, label in LINES:
-            held = [i for i in self.items if i.holder is holder]
-            lines.append(f"  {label}{'' if held else ': none'}")
-            lines += [f"    #{i.number} {i.kind.value}: {i.why} (clears: {i.clears})" for i in held]
+            held = sorted((i for i in self.items if i.holder is holder), key=lambda i: i.number)
+            lead = sorted((i for i in held if behind[i.number]), key=lambda i: (-len(behind[i.number]), i.number))
+            if not held:
+                lines.append(f"  {label}: none")
+            elif holder is Holder.MAINTAINER and any(i.via is not None for i in held):
+                own = sum(1 for i in held if i.via is None)
+                lines.append(f"  {label}: {own} to act on, {counted(len(held), 'item')}")
+            else:
+                lines.append(f"  {label}")
+            ordered = [*lead, *(i for i in held if not behind[i.number])]
+            lines += [f"    {item_line(i, carrier(i, by_number), behind[i.number])}" for i in ordered]
         return "\n".join(lines) + "\n"
+
+
+def carrier(item: Item, by_number: Mapping[int, Item]) -> int:
+    """S-094-7: the item whose own condition places it, at the end of its via links"""
+    while item.via is not None:
+        item = by_number[item.via]
+    return item.number
+
+
+def waiting_behind(repo: str, found: Sequence[Item]) -> dict[int, tuple[str, ...]]:
+    """S-094-7: for each item, the items that count with it through their via links and the
+    issues that wait on it (its blocks, S-094-14), this repo's as #N first by number, then the
+    others' as owner/name#N"""
+    by_number = {i.number: i for i in found}
+    refs: dict[int, dict[tuple[str, int], ItemRef]] = {i.number: {} for i in found}
+    for item in found:
+        for waiter in item.blocks:
+            refs[item.number].setdefault(waiter.ref.key, waiter.ref)
+        own = ItemRef(repo, item.number)
+        on = item.via
+        while on is not None:
+            refs[on].setdefault(own.key, own)
+            on = by_number[on].via
+    home = ItemRef(repo, 0)
+    return {
+        n: tuple(
+            r.shown(home) for r in sorted(held.values(), key=lambda r: (r.repo.casefold() != repo.casefold(), r.key))
+        )
+        for n, held in refs.items()
+    }
+
+
+def item_line(item: Item, on: int, behind: Sequence[str]) -> str:
+    """S-094-7: `#N <kind>: [via #M: ]<why> (clears: <clears>)[ [K wait behind it: #a, #b]]`;
+    the clears of an item placed through another says which item it acts on"""
+    via = "" if item.via is None else f"via #{item.via}: "
+    clears = item.clears if item.via is None else ON_IT.sub(f"on #{on}", item.clears)
+    waiting = f" [{len(behind)} wait{'s' if len(behind) == 1 else ''} behind it: {', '.join(behind)}]" if behind else ""
+    return f"#{item.number} {item.kind.value}: {via}{item.why} (clears: {clears}){waiting}"
 
 
 def counted(count: int, what: str) -> str:
