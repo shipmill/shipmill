@@ -1,3 +1,0 @@
-### Added
-
-- With `[agents] state_labels = true`, the labels keep themselves: a gate tick sets the state labels of the open items somebody changed since its last walk, after its decision, and `decision answer`, `goal-plan answer`, `project`, and `opportunity` set their item's with the state line they print. The gate writes on no item nobody changed and leaves out the subjects it just handed to a session; its last run is `labels.json` in the state directory, and a reconcile that fails prints one line and fails no tick. A `holder:`, `step:`, or `zone:` label on a pull request is no change of the change check's signature (spec 117, #2151)

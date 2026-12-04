@@ -7,6 +7,25 @@ bot.
 
 ## [Unreleased]
 
+## [0.227.0] - 2026-12-04
+
+### Changed
+
+- A gate's walk reads tier 6 patched by the issues that changed, not every open issue each time: its tier 6 read runs `watch_state.py --tier 6 --known <known.json> --patch <snapshot.json>`, and `triage_state.py --patch` keeps each open issue's reading in `snapshot.json` (`triage`, with its `links`, `due`, and `updated`, beside `inputs`, `reconciled`, and `read`) and reads again, by number, only the issues updated since its last read, those whose links name an issue or pull request updated since (a closed blocker reads its dependents again), and those whose `due` passed. No `triage`, other flags, changed inputs (the newest stable tag, the milestones, the roles), more than 100 changes, a merged pull request labelled decided updated since (its veto window may hold build issues), or a full read 24 hours or more ago read every open issue; such a full read compares its readings with the patched ones, prints `tier 6 patch drift: #<N> <patched> != <read>` to stderr for each that differs, and `tick.json` records them as `patch_drift`. The rows printed are a full read's either way (spec 103) (#1951)
+
+### Fixed
+
+- `watch_state.py` takes `--now`, an ISO-8601 time in UTC that replaces the wall clock in every mode, so the tests comparing a full report with an `--item` or `--open-items` run no longer fail when the runs straddle an item's age turning over (#2023)
+- `shipmill history` shows how long a session ran as its wall-clock span, from its launch to its log's last write, instead of the last `result` event's `duration_ms`, which a multi-turn session's last turn counts alone (`ended 11:36 after 0 min` for a session of 110 min); lines already in `sessions.jsonl` keep their seconds (#2116)
+- `shipmill queue`'s text names the item a line counts with (`#2127 issue: via #2128: ...`) and the item its clears acts on (`answer the question on #2128`) instead of printing a pull request's question as each issue's own; each section lists first the items others count with or wait behind, with `[2 wait behind it: #2127, #2035]`, and the waits on you label counts the things to act on beside its items (`waits on you: 19 to act on, 47 items`); `--json` is unchanged (#2133, #2139)
+
+### Added
+
+- Spec 117 sets how each open issue and pull request carries its state as labels: `holder:<holder>` in `queue`'s terms, `step:<kind>` for the kind of its next step, and `zone:<id>` for an open question, written by `shipmill labels`, by the gate's tick on the items somebody changed, and by the moves that change the state, behind `[agents] state_labels` (default false, nothing changes without it) (#2147)
+- `queue --json` and `status --item --json` carry `step_kind` on every condition and on each item's record: the kind of the step that clears it, one of `decide`, `accept`, `land`, `build`, `intake`, `triage` or `person`, or `null` for an item that waits on an event or that the gate's record holds. The schema stays 1 and the text of both commands is unchanged (spec 117, #2149)
+- `shipmill labels` sets each open issue's and pull request's state labels from the record `queue` builds: `holder:<holder>`, `step:<kind>` for the kind of its next step, and `zone:<id>` for an open needs-decision question. It reads the repo once, writes only where an item's state labels differ, as `shipmill gh` writes, and creates a label the repo lacks; `--item N` sets the items named, `--dry-run` prints without writing, `--clear` takes the state labels down, and `--json` prints one object. It writes only with the new `[agents] state_labels = true` (default false: nothing changes without it), and `status --item --json` carries the item's `labels` (spec 117, #2150)
+- With `[agents] state_labels = true`, the labels keep themselves: a gate tick sets the state labels of the open items somebody changed since its last walk, after its decision, and `decision answer`, `goal-plan answer`, `project`, and `opportunity` set their item's with the state line they print. The gate writes on no item nobody changed and leaves out the subjects it just handed to a session; its last run is `labels.json` in the state directory, and a reconcile that fails prints one line and fails no tick. A `holder:`, `step:`, or `zone:` label on a pull request is no change of the change check's signature (spec 117, #2151)
+
 ## [0.226.0] - 2026-12-04
 
 ### Changed
@@ -3816,7 +3835,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.226.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.227.0...HEAD
+[0.227.0]: https://github.com/shipmill/shipmill/compare/v0.226.0...v0.227.0
 [0.226.0]: https://github.com/shipmill/shipmill/compare/v0.225.0...v0.226.0
 [0.225.0]: https://github.com/shipmill/shipmill/compare/v0.224.0...v0.225.0
 [0.224.0]: https://github.com/shipmill/shipmill/compare/v0.223.2...v0.224.0
