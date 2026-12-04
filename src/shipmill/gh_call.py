@@ -6,6 +6,7 @@ import functools
 import importlib.util
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -21,20 +22,29 @@ _NAME = "shipmill_gh_call"  # the name each skill script registers it under, so 
 Runner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
 
+_LOADING = threading.Lock()  # one load at a time, so no thread sees a module still running
+
+
+def load(name: str, script: Path) -> ModuleType:
+    """The script loaded once under `name`, whole: a thread that asks while another loads it
+    waits for the load, and a load that fails registers nothing (#2129)"""
+    with _LOADING:
+        loaded = sys.modules.get(name)
+        if loaded is not None:
+            return loaded
+        spec = importlib.util.spec_from_file_location(name, script)
+        if spec is None or spec.loader is None:
+            raise ReleaseError(f"can't load {script}")
+        found = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(found)
+        sys.modules[name] = found  # only once it ran to the end
+        return found
+
+
 @functools.cache
 def module() -> ModuleType:
     """gh_call.py, loaded once"""
-    loaded = sys.modules.get(_NAME)
-    if loaded is not None:
-        return loaded
-    script = skills_dir().joinpath(*_SCRIPT)
-    spec = importlib.util.spec_from_file_location(_NAME, script)
-    if spec is None or spec.loader is None:
-        raise ReleaseError(f"can't load {script}")
-    found = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = found
-    spec.loader.exec_module(found)
-    return found
+    return load(_NAME, skills_dir().joinpath(*_SCRIPT))
 
 
 def pause_seconds() -> float:
