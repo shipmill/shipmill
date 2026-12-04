@@ -43,7 +43,7 @@ WITHDRAWN_MARKER = "<!-- shipmill:withdrawn -->"  # the first line of a comment 
 _TRIAGE = ("github-issue-triage", "scripts", "triage_state.py")
 _NAME = "shipmill_triage_state"
 # every page of an item's comments, one JSON line each: (login, author association, body)
-_JQ = '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // "")] | @json'
+COMMENTS_JQ = '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // "")] | @json'
 Comment = tuple[str, str, str]  # (login, author association, body), as triage_state.py reads a comment
 
 
@@ -74,9 +74,17 @@ def read_comments(
             "shipmill gh reads the needs-decision question before the label moves (#1312); the edit didn't run"
         )
 
-    code, out = capture([str(binary), "api", "--paginate", path, "--jq", _JQ], env)
+    code, out = capture([str(binary), "api", "--paginate", path, "--jq", COMMENTS_JQ], env)
     if code != 0:
         raise refused(f"gh api {path} exited {code}")
+    try:
+        return comment_rows(out)
+    except ValueError as exc:
+        raise refused(str(exc)) from None
+
+
+def comment_rows(out: str) -> list[Comment]:
+    """COMMENTS_JQ's lines as comments, oldest first; a line that is none raises ValueError"""
     comments: list[Comment] = []
     for line in out.splitlines():
         if not line.strip():
@@ -84,9 +92,9 @@ def read_comments(
         try:
             row = json.loads(line)
         except json.JSONDecodeError:
-            raise refused("gh's answer isn't JSON") from None
+            raise ValueError("gh's answer isn't JSON") from None
         if not isinstance(row, list) or len(row) != 3 or not all(isinstance(part, str) for part in row):
-            raise refused(f"gh printed {line[:80]!r}, not a comment")
+            raise ValueError(f"gh printed {line[:80]!r}, not a comment")
         comments.append((row[0], row[1], row[2]))
     return comments
 
@@ -342,6 +350,19 @@ def marker_lines(body: str) -> list[str]:
             break
         top.append(line.strip())
     return top
+
+
+def question_zone(comments: list[Comment], bot_login: str | None, known: frozenset[str]) -> str | None:
+    """Spec 117 (S-117-5): the zone an item's open question names: the first known zone id on a
+    zone line among the marker lines of its newest needs-decision question by the App or an
+    OWNER, MEMBER, or COLLABORATOR, found as the label's guard finds it (`_asked`). None with
+    no such question, no zone line, or no known id; bot_login None: no App, a person's question"""
+    asked = _triage().question(comments, None) if bot_login is None else _asked(comments, bot_login)
+    if asked is None:
+        return None
+    top = marker_lines(comments[asked][2])
+    named = [found.group(1) for found in map(_ZONE_LINE.fullmatch, top[1:]) if found is not None]
+    return next((zone for zone in named if zone in known), None)
 
 
 def zone_problem(body: str, known: frozenset[str]) -> str | None:

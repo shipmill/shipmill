@@ -360,6 +360,7 @@ modes](design/agent-modes.md) has the details.
    prune_hours = 6    # prune the landed worktrees this often, after the tick's decision; 0: every tick
    sweep_hours = 6    # read the timed sections (stalled releases, upgrades, plans) this often; 1..168
    claim_minutes = 60 # a session's claim on an issue or pull request lapses after this; 15..1440
+   state_labels = false # true: shipmill writes each open item's state as labels (holder:, step:, zone:)
    catch_up = true    # each tick fast-forwards your checkout's default branch when that can't lose work
    notify = true      # a desktop notification when a session waits on you
    remind_hours = 4   # repeat it while the session still waits
@@ -400,6 +401,23 @@ modes](design/agent-modes.md) has the details.
    gates on one repo, or a gate and a session you start by hand, share them: an issue
    another holder claims is left alone until its claim is released or lapses. `$CR claim
    --list` prints the live claims with their holders.
+
+   With `state_labels = true`, shipmill puts each open issue's and pull request's state on
+   the item as labels (spec 117), so GitHub's own lists can be filtered by it:
+   `holder:<holder>`, who holds it, one of the seven holders `$CR queue --json` names
+   (`maintainer`, `agent`, `attention`, `people`, `elsewhere`, `postponed`, `nobody`);
+   `step:<kind>`, the kind of its next step (`decide`, `accept`, `land`, `build`, `intake`,
+   `triage`, `person`), absent on an item that waits on an event; and `zone:<id>`, the zone
+   of its open needs-decision question. The labels are shipmill's to write: every label
+   whose name starts with `holder:`, `step:` or `zone:` is set from the record `queue`
+   builds, one set by hand is corrected, and nothing reads a state from one. `$CR labels`
+   sets them on every open item, writing only where they differ and creating a label the
+   repo lacks; `--item N` sets one item, `--dry-run` prints without writing, and `--clear`
+   takes them down. Run over a whole repo it writes on every item whose labels differ, and
+   each write moves that item's `updatedAt`, which the gate reads as somebody's change: an
+   idle subject is handed once more, and a parked or idle clock starts again. That is the
+   price of switching the labels on or taking them down in one run. Without the key
+   `$CR labels` exits 2 and writes nothing; `--dry-run` and `--clear` run either way.
 
    `shipmill roles` prints each role resolved (`--json`, or `--flags` for triage_state.py's
    `--role` arguments); a malformed `[agents.roles]` exits 2 from every command that reads
@@ -649,7 +667,7 @@ it can't be minted, the tick reads as your login, and its line ends `; reads as 
 `tick.json` and `shipmill gate --json` record `reads_as` either way (spec 093). The read
 commands you run yourself in the checkout read as the App with that same read-only token
 too: `shipmill status` (with `--item` and `--summary` as well), `shipmill queue` (but not
-`--fleet`), `shipmill goals report`, and `shipmill product plans`. Each passes the token to
+`--fleet`), the reads of `shipmill labels`, `shipmill goals report`, and `shipmill product plans`. Each passes the token to
 its own reads alone, never to your shell, and says on stderr whose reads they were:
 `reads as app <app_id>`, or `reads as host: <why>` when the token can't be minted, in which
 case it reads as your `gh` login and prints the same report (spec 112). Remove `app_id` and

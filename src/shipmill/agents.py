@@ -360,6 +360,8 @@ class AgentsConfig:
     verify: tuple[str, ...] = ()  # [agents] verify: the commands a headless session must be able to run (spec 064)
     merge: MergeMethod | None = None  # [agents] merge: the landing method (spec 072); None: the default, squash
     claim_minutes: int = CLAIM_MINUTES  # [agents] claim_minutes: a claim's lease, 15 to 1440 (S-102-15)
+    # [agents] state_labels: shipmill writes each open item's state labels (spec 117); off without the key
+    state_labels: bool = False
     # [autonomy] with spec 040's legacy reading of the prompt, as `shipmill autonomy` reads it;
     # load and Policy.parse set it, parse alone can't, as it sees [agents] only
     autonomy: AutonomyPolicy = AutonomyPolicy()
@@ -401,6 +403,7 @@ class AgentsConfig:
             "verify",
             "merge",
             "claim_minutes",
+            "state_labels",
             "sandbox",
         )
         sandbox, malformed = (
@@ -461,6 +464,7 @@ class AgentsConfig:
             verify=verify_of(table),
             merge=merge_method_of(table),
             claim_minutes=claim_minutes,
+            state_labels=table.boolean("state_labels", default=False),  # S-117-10
             sandbox=sandbox,
             refused=(*refusals, *malformed, *off_host),
         )
@@ -521,6 +525,7 @@ class GhIdentity:
     author: Author | None = None
     merge: MergeMethod | None = None  # None: no key, which reads as squash
     claim_minutes: int = CLAIM_MINUTES  # [agents] claim_minutes, `shipmill claim`'s lease (S-102-15)
+    state_labels: bool = False  # [agents] state_labels: shipmill writes the state labels (S-117-10)
 
     @property
     def trailer(self) -> str | None:
@@ -545,7 +550,14 @@ def gh_identity_of(root: Path) -> GhIdentity:
     agents = AgentsConfig.parse(Table(raw, path.name).table("agents"))
     catalogue.report(agents.refused)
     return GhIdentity(
-        True, agents.app_id, agents.identity, agents.credit, agents.author, agents.merge, agents.claim_minutes
+        True,
+        agents.app_id,
+        agents.identity,
+        agents.credit,
+        agents.author,
+        agents.merge,
+        agents.claim_minutes,
+        agents.state_labels,
     )
 
 
