@@ -1100,3 +1100,11 @@ entry that supersedes it, never by editing an old one.
 - Applies to: skills/github-pr-triage/scripts/pr_gate.py, docs/specs/085-allowed-files.md, docs/specs/055-landing-rules-in-code.md
 - Enforced by: tests/test_allowed_files.py's S-085-14 tests and tests/test_answer_carried_over.py
 - Supersedes: D-109
+
+## D-132: An agent's code pull request lands only on a review by a session that pushed none of its commits
+
+- Decided: 2026-12-04, in shipmill/shipmill#2040
+- Rule: pr_gate.py counts the --bot-login's merge record of an agent's code pull request (spec 055) only when its body names its writer on a <!-- shipmill:writer <id> --> line, the pull request's commits read whole (fewer than 250), every commit of fewer than two parents names its session on a Shipmill-Session: <id> line, and none names the writer; otherwise it reads UNREVIEWED unless a trusted person's approval covers the head. A session is a Claude Code session, its id the session_id of its hook input, its subagents included. Where the app-writes rule of D-54 is on, the delivery hook adds two rules to D-54's: session-trailer refuses a git commit without --trailer naming the session's own id, and review-writer refuses shipmill review record without --writer naming it; shipmill review record refuses, writing nothing, a writer one of the pull request's commits names (spec 118). This refines D-54 and spec 055's review record
+- Why: Every session writes as the App (D-14), so a review record by the session that wrote the change read exactly like an independent one, and on romamo/ena one CI change was reviewed by its own author (plan #2000, W-1); G-2's change failure rate rests on a review the maintainer can trust without reading every diff, so both the commits and the record name their session in their text, read as D-62 reads an agent's text, and a commit that names none fails closed
+- Applies to: hooks/delivery.py, src/shipmill/review_record.py, src/shipmill/cli.py, src/shipmill/doctor.py, skills/github-pr-triage/scripts/pr_gate.py, skills/github-pr-triage/SKILL.md, skills/github-pr-triage/references/landing.md, skills/github-pr-triage/references/reviewer-brief.md, skills/github-issue-resolve/SKILL.md, skills/github-issue-triage/references/implementer-brief.md, shipmill review record
+- Enforced by: the tests of spec 118's criteria, with the implementing pull requests
