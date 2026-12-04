@@ -29,10 +29,10 @@ from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, gate, load_launch, save_launch, state_dir
 from shipmill.github import RefTip
 from shipmill.gitrepo import Git
-from shipmill.walk import CURSOR, HANDED, Cursor, End
+from shipmill.walk import CURSOR, HANDED, Cursor, End, Hand, Handed
 
 from .test_claims import FakeHub
-from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, checkout, host
+from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, bg, checkout, host
 from .test_gate_ended_hands import ENDS, logged
 from .test_gate_headless import PID, STARTED
 from .test_gate_walk import INCIDENT, NOW, ONE, REPO, Source, cfg
@@ -367,6 +367,36 @@ def test_s102_9_a_still_working_tick_with_the_claims_far_from_their_until_reads_
     assert run(checkout, Source(), hub, started=lambda pid: STARTED).action is Action.RUNNING
     assert run(checkout, Source(), hub, started=lambda pid: STARTED, dry_run=True).action is Action.RUNNING
     assert hub.calls == []
+
+
+def test_s102_9_an_interactive_tick_whose_session_claude_lists_as_running_renews_too(checkout: Git) -> None:
+    hub = FakeHub()
+    mine = Holder(f"gate {EARLIER}")
+    claimed(hub, 842, mine, minutes=20)
+    last = Launch("f", "a", NOW - dt.timedelta(minutes=10), None, item="NEW #842")
+    save_launch(state_dir(checkout) / RECORD, replace_claims(last, Claimed(mine, (842,), until(20).value)))
+
+    decision = run(checkout, Source(), hub, agents=cfg(), claude=FakeClaude([bg("a", "busy", "working")]))
+
+    assert decision.action is Action.RUNNING
+    assert tip(hub, 842)[0] == Claim(ClaimNumber(842), mine, until(60))
+    launch = load_launch(state_dir(checkout) / RECORD)
+    assert launch is not None and launch.claims == Claimed(mine, (842,), until(60).value)
+
+
+def test_s102_4_a_subject_a_claim_takes_loses_its_past_retry_hand(checkout: Git) -> None:
+    """Accepted on #2144: another holder works it now, so its old hand, error back-off with it,
+    leaves handed.json, and only the claim's lapse is a change"""
+    hub = FakeHub()
+    claimed(hub, 842)
+    key = "ISSUES NEW #842"
+    old = Hand(str(EARLIER), NOW - dt.timedelta(days=3), ended=End.ERROR, errors=1, until=NOW - dt.timedelta(days=1))
+    Handed({key: old}).save(state_dir(checkout) / HANDED)
+
+    decision = run(checkout, Source({6: [issue(842)]}), hub)
+
+    assert decision.action is Action.UNCHANGED
+    assert key not in json.loads((state_dir(checkout) / HANDED).read_text())
 
 
 def test_s102_9_the_tick_that_records_the_sessions_end_releases_its_claims(checkout: Git) -> None:
