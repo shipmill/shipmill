@@ -7,6 +7,21 @@ bot.
 
 ## [Unreleased]
 
+## [0.228.0] - 2026-12-04
+
+### Changed
+
+- Spec 118 names its build issues: #2191, #2192, and #2193
+- `shipmill review record` takes a required `--writer <session id>`, checked before any GitHub read, writes it as `<!-- shipmill:writer <id> -->` after the verdict's marker and the findings line, and exits 2 writing nothing when a commit of the pull request names that session in a `Shipmill-Session:` line, when its commits can't be read, or when they reach GitHub's cap of 250 (spec 118) (#2191)
+
+### Fixed
+
+- `status --item` on a closing project head whose check issue waits on an open item, such as a `Depends on` another repo's open issue, names that item (`check #N waits on <ref> (open)`) and leaves the step to an event, held where the check is, instead of saying the check waits to be run by a person; a check with nothing open under it reads as before (#2188)
+
+### Added
+
+- Delivery hook: two rules of spec 118, on exactly where app-writes is: `session-trailer` refuses a `git commit` without `--trailer "Shipmill-Session: <id>"` naming the hook input's session, and `review-writer` refuses `shipmill review record` without `--writer <id>`; an input with no session id refuses both. `shipmill doctor`'s hooks block prints both, and its hook self-test now also expects `git commit -m x` refused under a config with `app_id` and the App available (#2192)
+
 ## [0.227.1] - 2026-12-04
 
 ### Fixed
@@ -3843,7 +3858,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.227.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.228.0...HEAD
+[0.228.0]: https://github.com/shipmill/shipmill/compare/v0.227.1...v0.228.0
 [0.227.1]: https://github.com/shipmill/shipmill/compare/v0.227.0...v0.227.1
 [0.227.0]: https://github.com/shipmill/shipmill/compare/v0.226.0...v0.227.0
 [0.226.0]: https://github.com/shipmill/shipmill/compare/v0.225.0...v0.226.0
