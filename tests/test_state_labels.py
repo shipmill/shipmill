@@ -14,6 +14,7 @@ import pytest
 
 from shipmill import state_labels
 from shipmill.agents import AgentsConfig, gh_identity_of
+from shipmill.app import default_key
 from shipmill.cli import main
 from shipmill.config import Table
 from shipmill.decision_label import QUESTION_MARKER, Comment, known_zones, question_zone
@@ -21,8 +22,9 @@ from shipmill.errors import ReleaseError
 from shipmill.item_status import Holder, Kind, Step
 from shipmill.queue import Item
 from shipmill.state_labels import Open, Plan, Request, change, description, is_state, labels, parse_open
+from tests import test_app
 from tests.test_app_gh import Host, host
-from tests.test_status_picture import REPO, repo_with_release
+from tests.test_status_picture import REPO, Refused, repo_with_release
 from tests.test_status_picture import host as login
 from tests.test_status_summary import SummaryFake
 
@@ -368,6 +370,35 @@ def test_s117_13_one_read_of_the_facts_one_of_the_labels_and_comments_only_under
     assert sorted(reads.routes()) == sorted([OPEN_ROUTE, LABELS_ROUTE, f"repos/{REPO}/issues/4/comments"])
     assert not any(c[:3] == ["gh", "pr", "view"] for c in reads.seen)  # no read per item
     assert not any(c[1:3] == ["status", "--item"] or "status" in c[:4] and "--item" in c for c in reads.seen)
+
+
+def test_s117_13_a_failed_read_of_the_apps_bot_login_exits_2_and_writes_nothing(
+    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # the App's questions would read unanswered, so its items' zones and holders would be wrong
+    config = f'[agents]\nprompt = "/t"\napp_id = {test_app.APP_ID}\nstate_labels = true\n' + ACT
+    root = checkout(tmp_path, config)
+    key = default_key(test_app.APP_ID, host.home)
+    key.parent.mkdir(parents=True, exist_ok=True)
+    key.write_text("not a real key\n", encoding="utf-8")
+    key.chmod(0o600)
+    reads, gh = Reads({4: ["needs-decision"]}, {4: [asked("scope", BOT, "NONE")]}), Gh()
+    try:
+        code = main(
+            ["--repo", str(root), "labels"],
+            state=reads,
+            login=login,
+            gh_capture=gh,
+            environ=host.env(),
+            home=host.home,
+            api=Refused(),
+            signer=test_app.FakeSigner(),
+        )
+    except ReleaseError as exc:
+        print(f"shipmill: {exc}", file=sys.stderr)
+        code = 2
+    assert code == 2 and gh.calls == []
+    assert "the App's bot login can't be read" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("fail", ["issues?state=open", "/comments", "/labels?per_page"])

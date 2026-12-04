@@ -5441,11 +5441,12 @@ def _labels_command(
     read: list[_Open] = []
 
     def bot_login(app_id: int, key: Path) -> str | None:
+        # S-117-13: a failed read exits 2; read without it, the App's questions would read
+        # unanswered, and their items' holders and zones would be written wrong
         try:
             return app_login(signer, api)(app_id, key)
-        except ReleaseError as exc:  # the App's questions then read unanswered, as queue reads them
-            print(f"shipmill: the App's bot login is unknown, so its questions read unanswered: {exc}", file=sys.stderr)
-            return None
+        except ReleaseError as exc:
+            raise ReleaseError(f"the App's bot login can't be read, so no state label is set: {exc}") from None
 
     def records() -> Mapping[int, queue_mod.Item]:
         resolved = roles.resolve(roles.configured(top), login, gate_maintainer)
