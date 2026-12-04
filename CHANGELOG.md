@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.223.2] - 2026-12-04
+
+### Fixed
+
+- The gate's QUIET line counts a pull request labelled `needs-decision` as waiting on a decision instead of waiting to land, and one that conflicts with the default branch as conflicting with it, by its name, instead of waiting on CI; the change check's one query reads each open pull request's `mergeable` state for it, and `shipmill gate --json` and tick.json's `in_flight` add `decision`, `conflicting`, and `default_branch` (#2131)
+
 ## [0.223.1] - 2026-12-04
 
 ### Fixed
@@ -3779,7 +3785,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.223.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.223.2...HEAD
+[0.223.2]: https://github.com/shipmill/shipmill/compare/v0.223.1...v0.223.2
 [0.223.1]: https://github.com/shipmill/shipmill/compare/v0.223.0...v0.223.1
 [0.223.0]: https://github.com/shipmill/shipmill/compare/v0.222.0...v0.223.0
 [0.222.0]: https://github.com/shipmill/shipmill/compare/v0.221.0...v0.222.0
