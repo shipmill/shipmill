@@ -490,7 +490,7 @@ working or waiting on the user. Something needs an agent when github-ship-watch'
 open PRs unless `[autonomy] land` is `observe` (spec 040; `[agents] prs` is deprecated, and
 doctor warns while it is set). docs/design/agent-modes.md has the details.
 
-A tick pre-checks first (spec 103, D-118): conditional REST reads (`If-None-Match`) of the
+A tick pre-checks first (spec 103): conditional REST reads (`If-None-Match`) of the
 newest updated issue or pull request, the default head, the latest release, each watched
 workflow's 10 newest runs, and the repo's 10 newest Actions runs, each kept as a digest in
 `precheck.json` in the state directory; a 304, or a 200 with the kept digest, is no move. The

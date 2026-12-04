@@ -15,7 +15,7 @@ def test_s103_22_the_docs_say_what_spec_103s_docs_list_and_the_read_say() -> Non
     # setup and install: the pre-check every --check-every, the change check at most every
     # --every, and an existing job speeds up once shipmill launchd writes it again
     setup = folded("skills", "shipmill-setup", "SKILL.md")
-    assert "A tick pre-checks first (spec 103, D-118)" in setup
+    assert "A tick pre-checks first (spec 103)" in setup
     assert "a tick every `--check-every` minutes (default 5)" in setup
     assert "runs at most once in any `--every` minutes (default 15)" in setup
     assert "speeds up only once `$CR launchd` writes it again" in setup
