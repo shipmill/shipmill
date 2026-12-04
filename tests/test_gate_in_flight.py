@@ -140,7 +140,9 @@ def test_s048_22_open_pull_requests_group_by_their_heads_rollup() -> None:
     draft["isDraft"], fork["isCrossRepository"] = True, True
     pulls = [*in_flight_answer()["data"]["repository"]["pulls"]["nodes"], pull(778, rollup="ERROR")]
     found = changed(graphql_answer(pulls=[*pulls, none_yet, draft, fork]))
-    assert found.flight == Flight((771, 773, 775), (772,), (774, 778), None, drafts=(776,))  # #914: a draft is open
+    assert found.flight == Flight(
+        (771, 773, 775), (772,), (774, 778), None, drafts=(776,), default_branch="main"
+    )  # #914: a draft is open
     with pytest.raises(ReleaseError, match="check rollup 'NEW'"):
         changed(graphql_answer(pulls=[pull(9, rollup="NEW")]))
 
@@ -301,6 +303,9 @@ def test_s048_25_json_prints_in_flight_on_quiet_and_null_otherwise(checkout: Git
         "result": None,
         "with_person": [],
         "drafts": [],
+        "decision": [],
+        "conflicting": [],
+        "default_branch": "main",
     }
     written = json.loads((state_dir(checkout) / TICK).read_text(encoding="utf-8"))
     assert written["in_flight"] == tick_record(quiet, None, (), (), dry_run=False)["in_flight"]
@@ -440,4 +445,124 @@ def test_914_tick_json_round_trips_drafts_and_reads_one_written_before_it(tmp_pa
     data["in_flight"]["drafts"] = ["#912"]
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ReleaseError, match=r"in_flight\.drafts must be a pull request number"):
+        load_tick(path)
+
+
+# -- #2131: a pull request held by a decision or by a conflict neither waits to land nor on CI
+
+
+def asking(number: int, rollup: str = "SUCCESS", mergeable: str = "MERGEABLE") -> dict[str, Any]:
+    """An open pull request labelled needs-decision"""
+    found: dict[str, Any] = pull(number, rollup=rollup, mergeable=mergeable)
+    found["labels"]["nodes"] = [{"name": "needs-decision"}]
+    return found
+
+
+def conflicting(number: int) -> dict[str, Any]:
+    """An open pull request that conflicts with the default branch: GitHub runs no checks on
+    its head, so its rollup is null"""
+    found: dict[str, Any] = pull(number, mergeable="CONFLICTING")
+    found["commits"]["nodes"][0]["commit"]["statusCheckRollup"] = None
+    return found
+
+
+def test_2131_a_needs_decision_pull_request_with_green_checks_waits_on_a_decision_not_to_land() -> None:
+    found = changed(graphql_answer(pulls=[asking(1991), asking(1992, rollup="FAILURE"), pull(772)]))
+    assert found.flight is not None
+    assert (found.flight.decision, found.flight.landing, found.flight.failing) == ((1991, 1992), (772,), ())
+
+
+def test_2131_a_pull_request_that_conflicts_with_main_and_has_no_checks_conflicts_not_waits_on_ci() -> None:
+    found = changed(graphql_answer(pulls=[conflicting(2035), pull(771, rollup="PENDING")]))
+    assert found.flight is not None
+    assert (found.flight.conflicting, found.flight.ci) == ((2035,), (771,))
+    assert found.flight.default_branch == "main"
+
+
+def test_2131_a_pull_request_both_asking_and_conflicting_counts_once_as_a_decision() -> None:
+    found = changed(graphql_answer(pulls=[asking(2040, mergeable="CONFLICTING")]))
+    assert found.flight is not None
+    assert (found.flight.decision, found.flight.conflicting, found.flight.landing) == ((2040,), (), ())
+
+
+def test_2131_a_draft_and_a_persons_pull_request_keep_their_groups_ahead_of_decision_and_conflict() -> None:
+    draft = asking(2041, mergeable="CONFLICTING")
+    draft["isDraft"] = True
+    person = held(2042, "romamo")
+    person["mergeable"] = "CONFLICTING"
+    found = changed(graphql_answer(pulls=[draft, person]))
+    assert found.flight is not None
+    assert (found.flight.drafts, found.flight.with_person) == ((2041,), ((2042, ("romamo",)),))
+    assert (found.flight.decision, found.flight.conflicting) == ((), ())
+
+
+def test_2131_an_unknown_mergeable_state_is_not_a_conflict() -> None:
+    found = changed(
+        graphql_answer(pulls=[pull(772, mergeable="UNKNOWN"), pull(771, rollup="PENDING", mergeable="UNKNOWN")])
+    )
+    assert found.flight is not None
+    assert (found.flight.landing, found.flight.ci, found.flight.conflicting) == ((772,), (771,), ())
+
+
+def test_2131_a_missing_or_unexpected_mergeable_state_fails_the_change_check() -> None:
+    with pytest.raises(ReleaseError, match="mergeable state 'MAYBE' for #5"):
+        changed(graphql_answer(pulls=[pull(5, mergeable="MAYBE")]))
+    missing = pull(5)
+    del missing["mergeable"]
+    with pytest.raises(ReleaseError, match="mergeable state None for #5"):
+        changed(graphql_answer(pulls=[missing]))
+
+
+def test_2131_the_change_check_reads_mergeable_in_its_one_query_and_leaves_it_out_of_the_signature() -> None:
+    gh = Gh([graphql_answer(pulls=[pull(3)])], runs())
+    check(REPO, NOW, "incident", (), gh.graphql, gh.read, NOW)
+    assert len(gh.queries) == 1 and " mergeable " in gh.queries[0]
+    before = changed(graphql_answer(pulls=[pull(3)]))
+    assert changed(graphql_answer(pulls=[pull(3, mergeable="CONFLICTING")])).signature == before.signature
+
+
+def test_2131_the_default_branchs_own_name_is_the_one_a_conflict_names() -> None:
+    answer = graphql_answer(pulls=[conflicting(2035)])
+    answer["data"]["repository"]["defaultBranchRef"]["name"] = "trunk"
+    found = changed(answer)
+    assert found.flight is not None and found.flight.default_branch == "trunk"
+    assert InFlight.of(found.flight, None).line(NOW).startswith("in flight: 1 conflicts with trunk (#2035);")
+
+
+def test_2131_the_quiet_line_names_the_pull_requests_waiting_on_a_decision_and_conflicting(checkout: Git) -> None:
+    pulls = [pull(772), held(160, "romamo"), asking(1991), asking(1992), conflicting(2035), conflicting(2036)]
+    quiet = tick(checkout, answering(graphql_answer(pulls=[*pulls, app_draft(912)])))
+    assert quiet.action is Action.QUIET
+    assert quiet.reason.endswith(
+        "in flight: 1 waits to land (#772), 1 waits on @romamo (#160), 2 wait on a decision (#1991, #1992),"
+        " 2 conflict with main (#2035, #2036), 1 is a draft (#912); no landed pull request in the last 10 commits;"
+        " no session has ended with a result yet"
+    )
+    one = InFlight((), (), (), None, None, decision=(1991,), conflicting=(2035,), default_branch="main")
+    assert one.line(NOW).startswith("in flight: 1 waits on a decision (#1991), 1 conflicts with main (#2035);")
+    assert quiet.in_flight is not None
+    record = quiet.in_flight.record()
+    assert (record["decision"], record["conflicting"], record["default_branch"]) == ([1991, 1992], [2035, 2036], "main")
+
+
+def test_2131_tick_json_round_trips_decision_and_conflicting_and_reads_one_written_before_it(tmp_path: Path) -> None:
+    flight = InFlight((), (772,), (), None, None, decision=(1991,), conflicting=(2035,), default_branch="main")
+    record = TickRecord(NOW, "QUIET", "no change since x; in flight: ...", None, None, None, flight)
+    path = tmp_path / TICK
+    save_tick(path, record)
+    assert load_tick(path) == record
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for key in ("decision", "conflicting", "default_branch"):
+        del data["in_flight"][key]  # a tick.json a shipmill before #2131 wrote
+    path.write_text(json.dumps(data), encoding="utf-8")
+    loaded = load_tick(path)
+    assert loaded is not None and loaded.in_flight == InFlight((), (772,), (), None, None)
+    data["in_flight"]["conflicting"] = [2035]  # a conflict with no branch to name
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ReleaseError, match=r"in_flight\.conflicting needs default_branch"):
+        load_tick(path)
+    del data["in_flight"]["conflicting"]
+    data["in_flight"]["decision"] = ["#1991"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ReleaseError, match=r"in_flight\.decision must be a pull request number"):
         load_tick(path)

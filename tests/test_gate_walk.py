@@ -257,12 +257,21 @@ def graphql_answer(
     }
 
 
-def pull(number: int, head: str = "a" * 40, rollup: str = "SUCCESS", updated: str = "2026-10-27T09:00:00Z") -> Any:
+def pull(
+    number: int,
+    head: str = "a" * 40,
+    rollup: str = "SUCCESS",
+    updated: str = "2026-10-27T09:00:00Z",
+    mergeable: str = "MERGEABLE",
+) -> Any:
+    """An open pull request as the change check's query reads it; mergeable, GitHub's
+    MergeableState (#2131)"""
     return {
         "number": number,
         "updatedAt": updated,
         "isDraft": False,
         "isCrossRepository": False,
+        "mergeable": mergeable,
         "headRefOid": head,
         "labels": {"nodes": []},
         "assignees": {"nodes": []},
