@@ -89,7 +89,15 @@ open issue and pull request, ascending by number:
   entry's `ref` is the `owner/name#N`
 
 The text prints the repo with its totals, then each holder's label, in the order of the table
-below, with its items under it, one line each: `#N <kind>: <why> (clears: <clears>)`.
+below, with its items under it, one line each: `#N <kind>: [via #M: ]<why> (clears:
+<clears>)[ [K wait behind it: #a, #b]]`. An item that counts with another names it after `via`,
+and its clears names the item the condition is on, so a question on a pull request reads as on
+that pull request. In each section the items others count with or wait behind come first, the
+most waited behind first, then by number, each saying how many wait behind it and which; the
+rest follow ascending. Once one of its items is placed through another, the waits on you label
+counts the things to act on, the items its own conditions place there, beside the total:
+`waits on you: 19 to act on, 47 items`. The JSON carries the same through `via`, `why`,
+`clears`, and `blocks`, unchanged.
 
 ### Finer holders
 
@@ -180,7 +188,7 @@ repo was read, 2 when one was not. `--fleet` with a repo named exits 2 naming th
 - S-094-4: a condition from an assignee or the reporter is `people`, save a person's item whose assignees or teams include one of spec 036's resolved `maintainer` role, which is `maintainer` with the reason `assigned to you: ...`; a wait on another repo's item, an upstream report, or labelled blocked is `elsewhere`; POSTPONED, triaged postponed, or any wait of a parent moving through its children is `postponed`; any other event is `nobody`
 - S-094-5: an item's line is the first in the order attention, maintainer, agent, people, elsewhere, postponed, nobody; a parent moving through its children counts by its own conditions alone
 - S-094-6: an issue triaged as an opportunity or a plan that is labelled `opportunity` or `goal-plan` has `accept` naming it and holder `maintainer`; one triaged as an opportunity without either label has `accept` null and is the agent's, waiting for product intake to group it, or, once an open opportunity issue's body names it in its Evidence section, holder `nobody` with `waits_on` naming that opportunity; any other item has `accept` null
-- S-094-7: the text of `queue` prints the repo with its totals, then each holder's label in the table's order with one line per item, `#N <kind>: <why> (clears: <clears>)`
+- S-094-7: the text of `queue` prints the repo with its totals, then each holder's label in the table's order with one line per item, `#N <kind>: [via #M: ]<why> (clears: <clears>)[ [K wait behind it: #a, #b]]`: an item placed through another names it after `via` and its clears names the item that carries the condition in place of `on it`; an item that others count with through `via` or wait behind (`blocks`) comes first in its section, the most waited behind first, then by number, and says how many and which, the rest ascending; the waits on you label, once one of its items is placed through another, counts the items its own conditions place there beside the total, as `waits on you: 19 to act on, 47 items`, and the other labels stay as they are (shipmill/shipmill#2133, shipmill/shipmill#2139)
 - S-094-8: `status --item N --json` carries the same `holder`, `via`, `accept`, `why`, `clears`, `waits_on`, and conditions as `queue`'s record of N, including an issue that counts with its pull request whose rows name only that pull request
 - S-094-9: the JSON of `queue --json`, `queue --fleet --json`, and `status --item --json` carries `"schema": 1` as its first key
 - S-094-10: `queue` reads the open pull requests' checks, review decision, and labels in one `gh pr list`, and runs no `gh pr view` and no command that writes, whatever the number of open items
