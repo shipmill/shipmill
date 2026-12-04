@@ -5138,9 +5138,11 @@ def _status_item(
         walked = pool.submit(chain)
         read = StateRead(bot_login=bot, roles=resolved)
         # S-094-8: a record placed through the open items it counts with reads their rows too,
-        # as the summary does, so --json reads the whole report's rows when the item links
+        # so --json then reads the open items' rows, the ones queue reads (#2156), not the whole
+        # report; only an open issue links, and the open-items read lists every open item
         links = () if not as_json else _item_links(slug, ref.number, issues.result(), pulls.result())
-        proc = run(watch_command(slug, top, read, json=True, host=False, item=None if links else ref.number))
+        only = None if links else ref.number
+        proc = run(watch_command(slug, top, read, json=True, host=False, item=only, open_items=bool(links)))
         sys.stderr.write(proc.stderr)  # S-008-10, as the picture writes it
         if state_failed(proc):
             print(f"shipmill: watch_state.py failed (exit {proc.returncode})", file=sys.stderr)
