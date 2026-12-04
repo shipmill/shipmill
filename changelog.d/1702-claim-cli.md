@@ -1,3 +1,0 @@
-### Added
-
-- `shipmill claim <N>` claims an issue or pull request for a session started by hand, as the claim ref on GitHub: it takes a free or lapsed number, renews the holder's own live claim (`--holder`, else `SHIPMILL_CLAIM_HOLDER`, else a new id it prints), and exits 1 naming the holder of another live claim; `--release` ends the holder's claim, `--list` (with `--json`) prints the live and unreadable claims, and writes go as `shipmill gh` writes them. `[agents] claim_minutes` (15 to 1440, default 60) sets the lease, and `shipmill doctor` warns when it isn't more than the launchd job's `--every` (#1702)

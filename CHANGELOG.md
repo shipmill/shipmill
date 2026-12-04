@@ -7,6 +7,21 @@ bot.
 
 ## [Unreleased]
 
+## [0.224.0] - 2026-12-04
+
+### Added
+
+- `shipmill claim <N>` claims an issue or pull request for a session started by hand, as the claim ref on GitHub: it takes a free or lapsed number, renews the holder's own live claim (`--holder`, else `SHIPMILL_CLAIM_HOLDER`, else a new id it prints), and exits 1 naming the holder of another live claim; `--release` ends the holder's claim, `--list` (with `--json`) prints the live and unreadable claims, and writes go as `shipmill gh` writes them. `[agents] claim_minutes` (15 to 1440, default 60) sets the lease, and `shipmill doctor` warns when it isn't more than the launchd job's `--every` (#1702)
+- Status: each `blocks:` entry of `shipmill status --item` prints its waiter's title in double quotes, cut at 80 characters with control characters dropped, from the reads already made, and `status --item --json` and `queue --json` carry it as `title` on each `blocks` entry, null when none was read (#1982)
+
+### Changed
+
+- `intake_state.py --plans` reads the accepted plans' filings (their items, the existing items' parents, and how the items closed) beside each other, up to four at once, and still builds the rows in the plans' order, so its output and a failed read's message are as before; on a repo with three filed plans it takes 5.1 s instead of 8.2 s, and `shipmill status --summary`, which waits on it through `watch_state.py --open-items`, 6.1 to 6.6 s instead of 9.3 to 9.8 s (#1995)
+
+### Fixed
+
+- Triage: a request grouped into an opportunity that has since closed reads `OPPORTUNITY_CLOSED` in `triage_state.py`, an action whose triage pass closes it as completed (the opportunity closed `planned`) or as not planned quoting the decline, and `shipmill status --item` says it waits on that pass instead of on a product intake pass that never runs (#2054)
+
 ## [0.223.2] - 2026-12-04
 
 ### Fixed
@@ -3785,7 +3800,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.223.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.224.0...HEAD
+[0.224.0]: https://github.com/shipmill/shipmill/compare/v0.223.2...v0.224.0
 [0.223.2]: https://github.com/shipmill/shipmill/compare/v0.223.1...v0.223.2
 [0.223.1]: https://github.com/shipmill/shipmill/compare/v0.223.0...v0.223.1
 [0.223.0]: https://github.com/shipmill/shipmill/compare/v0.222.0...v0.223.0
