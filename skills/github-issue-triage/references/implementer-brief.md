@@ -2,7 +2,7 @@
 
 Send one brief per agent (at most two issues each, grouped by the files they touch), all in one message (`subagent_type: general-purpose`, `isolation: "worktree"`). Fill in the `{...}` fields. Name each issue's specific risks: the brief is the only context the agent gets.
 
-Brief an agent only for an issue the pass's `shipmill claim` took (spec 102), and give it the holder that claim printed. An issue another holder claims gets no agent: list it as claimed in the pass's report. Where the claim exited 2 with the identity refusal (its message names the missing `[agents] app_id`, the identity choice, or `identity = "none"`), claims can't be written here: brief the agent without the Claim line.
+Brief an agent only for an issue the pass's `shipmill claim` took (spec 102), and give it the holder that claim printed. An issue another holder claims gets no agent: list it as claimed in the pass's report. Where the claim exited 2 with the identity refusal (its message names the missing `[agents] app_id`, the identity choice, or `identity = "none"`, or says the App isn't available here: `app_id` set and no App private key), claims can't be written here: brief the agent without the Claim line.
 
 ```text
 Repo {owner/repo} (remote origin), {one line: what the project is and its release phase}. You are in an isolated git worktree. Implement {one GitHub issue | two GitHub issues, each on its own branch and PR}, branched from the latest origin/{default} (`git fetch origin`, then `git switch -c <branch> --no-track origin/{default}`, and later `git push -u origin <branch>`, so the branch's upstream is its PR's head branch, D-91). Other PRs merge while you work: right before pushing, `git fetch origin`, then `git rebase origin/{default}`, and re-run the checks.

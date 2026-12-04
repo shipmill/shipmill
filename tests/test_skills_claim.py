@@ -52,7 +52,8 @@ def test_s102_17_triage_dispatches_only_what_its_claim_took() -> None:
 
 IDENTITY_REFUSAL = (
     "An exit 2 that is the identity refusal, its message naming the missing `[agents] app_id`, "
-    'the identity choice, or `identity = "none"`, means claims can\'t be written here'
+    'the identity choice, or `identity = "none"`, or saying the App isn\'t available here '
+    "(`app_id` set and no App private key), means claims can't be written here"
 )
 
 
@@ -65,7 +66,9 @@ def test_s102_17_an_identity_refusal_goes_on_without_a_claim_and_another_exit_2_
     triage = section(folded(TRIAGE), "### 4. Dispatch implementers", "### 5.")
     assert IDENTITY_REFUSAL in triage
     assert "dispatch without a claim, leaving the brief's Claim line out" in triage
-    assert "claims can't be written here: brief the agent without the Claim line" in folded(BRIEF)
+    brief = folded(BRIEF)
+    assert "says the App isn't available here: `app_id` set and no App private key)" in brief
+    assert "claims can't be written here: brief the agent without the Claim line" in brief
     for text in (resolve, triage):
         assert "Any other exit 2 is a stop like `shipmill gh`'s" in text
         assert "claimed by another holder meanwhile`" in text
