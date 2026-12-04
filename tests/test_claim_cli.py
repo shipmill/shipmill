@@ -11,9 +11,10 @@ import pytest
 
 from shipmill.agents import AgentsConfig, gh_identity_of
 from shipmill.claims import Claim, ClaimNumber, ClaimsHub, Holder, Until, read_claims, take
-from shipmill.cli import _claims_gh, _GhHub, main
+from shipmill.cli import _claims_gh, _gate_claims, _gate_writes, _GhHub, _GhPath, _GhReaders, main
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.errors import ReleaseError
+from shipmill.github import GhCli
 
 from .conftest import Repo
 from .test_claims import FakeHub
@@ -311,3 +312,72 @@ def test_s102_11_writes_go_as_shipmill_gh_writes_them(checkout: Repo, tmp_path: 
     home.mkdir()
     with pytest.raises(ReleaseError, match=re.escape(said)):
         _claims_gh(checkout.root, SLUG, True, environ={"PATH": ""}, home=home, hub=gh_hub())
+
+
+# -- `shipmill gate`'s claims seam (spec 102, #1703): what _gate hands gate() as claims=
+
+
+def gate_path(environ: dict[str, str], home: Path) -> _GhPath:
+    def unused(*args: object) -> object:
+        raise AssertionError("unused")
+
+    readers = _GhReaders(unused, unused, unused, unused, unused, home, unused, unused)  # type: ignore[arg-type]
+    return _GhPath(gh_hub(), environ, home, readers)
+
+
+def with_agents(checkout: Repo, agents: str) -> None:
+    checkout.write(str(CONFIG_PATH), checkout.read(str(CONFIG_PATH)) + f'\n[agents]\nprompt = "/t"\n{agents}\n')
+
+
+def fake_gh(tmp_path: Path) -> str:
+    """A PATH whose gh GhCli finds; never run here"""
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    gh = folder / "gh"
+    gh.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    gh.chmod(0o755)
+    return str(folder)
+
+
+def no_reads() -> dict[str, str]:
+    raise AssertionError("a real tick's claims don't go as the tick's reads")
+
+
+@pytest.mark.parametrize("agents", ["", 'identity = "none"'])
+def test_s102_8_a_gate_on_a_repo_with_no_writer_of_claims_gets_no_hub(
+    checkout: Repo, tmp_path: Path, agents: str
+) -> None:
+    """D-54: no App and no host identity, so the gate's tick reads and writes no claim rather
+    than failing every tick on a refused write"""
+    with_agents(checkout, agents)
+    made = _gate_claims(checkout.root, SLUG, gate_path({"PATH": ""}, tmp_path), False, no_reads)
+    assert made() is None
+
+
+def test_s102_8_a_gate_with_the_host_identity_writes_its_claims_as_shipmill_claim_does(
+    checkout: Repo, tmp_path: Path
+) -> None:
+    with_agents(checkout, 'identity = "host"')
+    made = _gate_claims(checkout.root, SLUG, gate_path({"PATH": fake_gh(tmp_path)}, tmp_path), False, no_reads)
+    hub = made()
+    assert isinstance(hub, GhCli) and hub.env is not None and hub.env["GH_REPO"] == SLUG
+
+
+def test_s102_8_a_gates_app_key_is_the_key_its_claims_are_written_with(checkout: Repo, tmp_path: Path) -> None:
+    """--app-key's key, as _gate_writes sets it: missing, the tick fails naming it, before any call"""
+    with_agents(checkout, "app_id = 4242")
+    key = tmp_path / "gate.pem"
+    path = _gate_writes(gate_path({"PATH": ""}, tmp_path), key)
+    made = _gate_claims(checkout.root, SLUG, path, False, no_reads)
+    with pytest.raises(ReleaseError, match=re.escape(f"no App private key at {key}")):
+        made()
+
+
+def test_s102_8_a_dry_run_gate_reads_the_claims_as_its_tick_reads_minting_no_write_token(
+    checkout: Repo, tmp_path: Path
+) -> None:
+    with_agents(checkout, "app_id = 4242")  # its key missing: a real tick would fail, a dry run never asks
+    token = {"GH_TOKEN": "read-token", "PATH": fake_gh(tmp_path)}
+    made = _gate_claims(checkout.root, SLUG, gate_path({"PATH": ""}, tmp_path), True, lambda: token)
+    hub = made()
+    assert isinstance(hub, GhCli) and hub.env == token

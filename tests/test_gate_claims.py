@@ -442,3 +442,37 @@ def test_s102_10_the_claims_read_is_one_paged_rest_list_and_a_graphql_query_per_
     calls = repo.calls()
     assert [endpoint(c) for c in calls] == ["git/matching-refs/shipmill/claims/", "graphql query", "graphql query"]
     assert "--paginate" in calls[0]["args"]
+
+
+# -- the CLI's factory gives None where the repo has no writer of claims (D-54)
+
+
+def test_s102_8_a_factory_that_gives_no_hub_reads_and_writes_no_claim(checkout: Git) -> None:
+    """`shipmill gate` on a repo with no App and no host identity: no writer of claims, so the
+    tick launches as before spec 102, its session's env carrying no holder"""
+    asked: list[str] = []
+
+    def no_writer() -> None:
+        asked.append("asked")
+
+    claude = FakeClaude()
+    decision, _, _, _ = gate(
+        checkout,
+        REPO,
+        headless,
+        claude,
+        lambda _: Source({6: [issue(842)]}),
+        NOW,
+        Hold,
+        FakeNotifier(),
+        NO_PRUNE,
+        login=host,
+        new_session=lambda: ONE,
+        claims=no_writer,
+    )
+
+    assert decision.action is Action.LAUNCH and len(claude.started) == 1 and asked == ["asked"]
+    (env,) = claude.envs
+    assert env is None or HOLDER_ENV not in env
+    launch = load_launch(state_dir(checkout) / RECORD)
+    assert launch is not None and launch.claims is None

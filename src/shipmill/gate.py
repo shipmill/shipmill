@@ -346,21 +346,35 @@ def gate_holder(session: str) -> Holder:
 
 class ClaimsOnce:
     """A tick's claims (spec 102): GitHub's claim refs made at their first use, and the claims
-    read at most once, by the walk, which the launch's writes start from (S-102-3)"""
+    read at most once, by the walk, which the launch's writes start from (S-102-3). A factory
+    that gives None says the repo has no writer of claims (D-54: no App and no host identity),
+    so the tick reads and writes none, as before spec 102"""
 
-    __slots__ = ("_hub", "_make", "_reads")
+    __slots__ = ("_hub", "_made", "_make", "_reads")
 
-    def __init__(self, make: Callable[[], ClaimsHub]) -> None:
+    def __init__(self, make: Callable[[], ClaimsHub | None]) -> None:
         self._make = make
+        self._made = False
         self._hub: ClaimsHub | None = None
         self._reads: list[ClaimRead] | None = None
 
-    def hub(self) -> ClaimsHub:
-        if self._hub is None:
+    def ready(self) -> bool:
+        """Whether the repo has a writer of claims, the factory called at the first ask"""
+        if not self._made:
             self._hub = self._make()
+            self._made = True
+        return self._hub is not None
+
+    def hub(self) -> ClaimsHub:
+        self.ready()
+        if self._hub is None:
+            raise ReleaseError("the gate has no writer of claims here, so it reads and writes none (spec 102)")
         return self._hub
 
     def reads(self) -> list[ClaimRead]:
+        """The claims, read once; none where the repo has no writer of claims"""
+        if not self.ready():
+            return []
         if self._reads is None:
             self._reads = read_claims(self.hub())
         return self._reads
@@ -381,7 +395,7 @@ def renewing(
     if claims is None or last is None or last.claims is None or dry_run:
         return
     lease = minutes()
-    if not last.claims.due(now, lease):
+    if not last.claims.due(now, lease) or not claims.ready():
         return
     span = dt.timedelta(minutes=lease)
     until = Until.at(now + span)
@@ -4387,7 +4401,7 @@ def gate(
     precheck: Prechecker | None = None,
     grants: GrantReads | None = None,
     labels: Labeller | None = None,
-    claims: Callable[[], ClaimsHub] | None = None,
+    claims: Callable[[], ClaimsHub | None] | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -4587,7 +4601,8 @@ def gate(
 
     claims gives GitHub's claim refs (spec 102, ClaimsHub), made at its first use, writing as
     the App where app_id is set, else as [agents] identity says; None, as in tests that don't
-    exercise it, reads and writes no claim. With it, a walk that would hand a subject reads the
+    exercise it, or a factory that gives None, a repo with no writer of claims, reads and writes
+    no claim. With it, a walk that would hand a subject reads the
     claims once and takes a subject another holder's live claim holds (S-102-4); a real LAUNCH
     claims each subject of its item as `gate <session id>` once its sandbox is built, before any
     session is stopped, cutting a subject whose claim reads taken, and with none left decides
@@ -4837,7 +4852,7 @@ def decided(
     precheck: PrecheckStep | None = None,
     grants: GrantReads | None = None,
     seen: list[Changes] | None = None,
-    claims: Callable[[], ClaimsHub] | None = None,
+    claims: Callable[[], ClaimsHub | None] | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...]]:
     """gate's tick up to its decision, as gate describes it: the decision, the launched
     session's id, and what the waiting step did; gate records it and prunes after it. seen
@@ -4985,7 +5000,7 @@ def decided(
     # releases its claims first (S-102-9); a dry run releases none, and its walk reads them as
     # the gate's own, never as another holder's
     own = () if last is None or last.claims is None else (last.claims.holder,)
-    if hub is not None and last is not None and last.claims is not None and not dry_run:
+    if hub is not None and last is not None and last.claims is not None and not dry_run and hub.ready():
         release_each(hub.hub(), last.claims.numbers, last.claims.holder, now)
         last = replace(last, claims=None)
         save_launch(record, last)
@@ -5090,7 +5105,7 @@ def decided(
     session_id = new_session() if headless else None
     claimed_now: Claimed | None = None
     numbers = subjects_of(decision.work[0]) if hub is not None and len(decision.work) == 1 else None
-    if hub is not None and numbers:
+    if hub is not None and numbers and hub.ready():
         holder = gate_holder(str(session_id if session_id is not None else new_session()))
         until = Until.at(now + dt.timedelta(minutes=agents.claim_minutes))
         won = claim_each(hub.hub(), hub.reads(), numbers, holder, until, now)
