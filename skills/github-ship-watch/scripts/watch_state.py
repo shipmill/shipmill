@@ -8472,10 +8472,13 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
         view = json.loads(run(["gh", "repo", "view", args.repo, "--json", "defaultBranchRef,deleteBranchOnMerge"]))
         default = view["defaultBranchRef"]["name"]
         branch = landing_branch(text, POLICY, default)
+        # #1995: base_red.py, the longest read left (its gh reads run one after another), reads
+        # the default branch through gh alone, never the fetched refs, so it starts beside the
+        # fetch; a failed fetch still stops the watch first, as base_read is read after it
+        base_read = pool.submit(base_red)
         fetch_landing(repo_dir, branch)
         intake_read = early if early is not None else pool.submit(intake_lines, False)
         bot_read = pool.submit(stalled)
-        base_read = pool.submit(base_red)
         idle_read = pool.submit(gate_wait_rows, args.repo, repo_dir, now)
 
         def pulls() -> IntakeReads:
