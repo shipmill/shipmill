@@ -266,6 +266,13 @@ spec follows the recommendation; an answer that takes another option revises it.
 The build issues, filled in once they are filed: one `- owner/repo#N: S-116-1, S-116-2` per
 line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
 
+- shipmill/shipmill#2211: S-116-1, S-116-2, S-116-3, S-116-4, S-116-5
+- shipmill/shipmill#2212: S-116-6, S-116-7, S-116-8, S-116-9
+- shipmill/shipmill#2214: S-116-10, S-116-11, S-116-12
+- shipmill/shipmill#2213: S-116-13, S-116-14, S-116-15
+- shipmill/shipmill#2216: S-116-16, S-116-17, S-116-18
+- shipmill/shipmill#2215: S-116-19, S-116-20
+
 ## Verification
 
 Filled in when the spec reaches `built`: one line per criterion id, saying how it was
