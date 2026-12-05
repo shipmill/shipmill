@@ -158,6 +158,24 @@ from interactive mode is still handled as spec 003 says. A
 `gate.json` without `mode` is an interactive launch. The gate never deletes a session's
 log.
 
+### The checkout's tmp/
+
+A headless session writes its comment and pull request drafts under `tmp/` in the gate's
+checkout (ignored by git) and can't `rm` them without a prompt, so they pile up (#2221).
+The gate empties that `tmp/` on a real headless LAUNCH, once the sandbox is built and
+before it claims the item or starts the session: a launch comes only after the tick found
+no session of the gate running or waiting, so no live session's drafts are removed. A
+tick that finds a session running (RUNNING, STALLED, WAITING) or held, a dry run, and an
+interactive launch, whose `--bg` sessions a person may still attach to, leave it as it is.
+
+It removes each file and each folder in `tmp/`, keeping the folder itself, and keeps a
+folder that holds a `.git` entry: a session's worktree (`tmp/wt-<slug>`) is the prune's
+to remove once it landed (D-127). A symlink in `tmp/` is removed as a link, its target
+untouched, and a folder is removed without following any symlink inside it. A `tmp/` that
+is itself a symlink, or isn't there, is left alone. Only the checkout the session starts
+in is cleared, never another folder. A failure to remove an entry fails the tick before
+any session is started.
+
 ### When a session needs a tool outside the list
 
 It can't prompt: Claude Code denies the call. The skill then treats the denial as a
@@ -343,6 +361,7 @@ an empty list when nothing waits or the tick didn't read the state.
 - S-005-19: a headless launch starts the session in a new process session with stdin from `/dev/null` and its output appended to `<state dir>/sessions/<uuid>.log`, returns without waiting for it, and records in `gate.json` the `mode`, the session id, the `pid`, and the process's start time beside the fingerprint and `at`; `--dry-run` starts nothing and writes nothing
 - S-005-20: when the last launch is headless, a tick reads RUNNING with `session <uuid> is still working: tail -f <log>` while a process with the recorded `pid` and start time exists, and goes on to decide as if no session ran once it doesn't, including when the pid exists with another start time; a headless session never reads WAITING and is never stopped by `max_wait_minutes`; a `gate.json` without `mode` reads as an interactive launch
 - S-005-21: `shipmill launchd` writes `AbandonProcessGroup` as true in the plist it installs and in `--print`
+- S-005-22: a real headless LAUNCH empties `tmp/` in the gate's checkout before it starts the session, keeping a folder that holds a `.git` entry, removing a symlink inside it without touching its target, and leaving a symlinked or missing `tmp/` alone; a tick that finds a session of the gate running, a dry run, and an interactive launch leave `tmp/` as it is
 
 ## Out of scope
 
@@ -373,6 +392,7 @@ an empty list when nothing waits or the tick didn't read the state.
 - shipmill/shipmill#162: S-005-1, S-005-2, S-005-3, S-005-5, S-005-6, S-005-11, S-005-19, S-005-20, S-005-21
 - shipmill/shipmill#163: S-005-12, S-005-13, S-005-14, S-005-15
 - shipmill/shipmill#164: S-005-16, S-005-18
+- shipmill/shipmill#2221: S-005-22
 
 ## Verification
 
@@ -408,3 +428,4 @@ read the same five rows as before, exit 0.
 - S-005-19: `test_s005_19_a_headless_launch_is_detached_logged_and_recorded`, `test_s005_19_a_dry_run_starts_and_writes_nothing`, `test_s005_19_the_session_runs_in_a_new_session_with_no_stdin_appending_its_log`, `test_s005_19_the_launch_returns_without_waiting_and_its_start_time_is_read`, `test_s005_19_a_command_that_cant_start_exits_2`, passing
 - S-005-20: `test_s005_20_a_running_headless_session_reads_running`, `test_s005_20_it_still_reads_running_after_the_mode_goes_back_to_interactive`, `test_s005_20_an_ended_session_or_a_reused_pid_decides_as_if_none_ran`, `test_s005_20_a_session_whose_start_time_wasnt_read_is_not_running`, `test_s005_20_a_headless_session_never_waits_and_is_never_stopped`, `test_s005_20_a_record_without_mode_is_an_interactive_launch`, `test_s005_20_a_malformed_headless_record_exits_2`, `test_s005_20_a_headless_record_needs_a_uuid_session`, `test_s005_20_a_headless_record_whose_session_isnt_a_string_exits_2`, passing
 - S-005-21: `test_s005_21_launchd_abandons_the_process_group`, passing; the `launchd --print` above showed `AbandonProcessGroup` true
+- S-005-22: `test_s005_22_a_headless_launch_with_no_session_live_empties_tmp`, `test_s005_22_a_live_session_leaves_tmp`, `test_s005_22_a_dry_run_or_an_interactive_launch_leaves_tmp`, `test_s005_22_a_symlink_in_tmp_goes_and_its_target_stays`, `test_s005_22_a_symlinked_tmp_is_left_alone`, `test_s005_22_a_checkout_without_tmp_launches`, passing

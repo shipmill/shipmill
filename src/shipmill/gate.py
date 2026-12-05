@@ -1605,6 +1605,22 @@ def session_log(state: Path, session: str) -> Path:
     return state / SESSIONS / f"{session}.log"
 
 
+def clear_drafts(root: Path) -> None:
+    """S-005-22 (#2221): empty the checkout's tmp/, where headless sessions leave the comment
+    drafts they can't rm, before a headless launch, which comes only once no session of the
+    gate runs. A tmp/ that is a symlink or missing is left alone; a symlink inside it goes
+    without its target, and rmtree never follows one; a folder holding a .git, a session's
+    worktree, stays for the prune (D-127)"""
+    folder = root / "tmp"
+    if folder.is_symlink() or not folder.is_dir():
+        return
+    for entry in folder.iterdir():
+        if entry.is_symlink() or not entry.is_dir():
+            entry.unlink()
+        elif not (entry / ".git").exists(follow_symlinks=False):
+            shutil.rmtree(entry)
+
+
 def log_written(log: Path, launch: Launch) -> dt.datetime:
     """A headless session's log's last write, its modification time; the launch itself when
     the log is gone, as the gate creates it when it starts the session"""
@@ -5099,6 +5115,8 @@ def decided(
     granting = None if grants is None else item_granting(decision.work, grants, read.bot_login, grant)
     confined = sandbox(env, granting) if headless and sandbox is not None else None
     decision = replace(decision, sandbox_grant=grant[0].lines if grant else ())
+    if headless:  # S-005-22: busy and still_working found no session of the gate running
+        clear_drafts(git.root)
     # spec 102 (S-102-3, S-102-8): each subject claimed as the session it starts, before any
     # session is stopped or started; an interactive session's id is claude's, so its claims'
     # holder is an id of the gate's own, which gate.json keeps
