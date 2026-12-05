@@ -323,14 +323,15 @@ Intake (github-issue-triage's triage_state.py):
                   `shipmill status --item`, `status --summary`, and `queue` read a held
                   plan's condition from it. The full report lists no held plan (spec 098's
                   Out of scope), so this row is in no other read
-  GOAL_STATE,     in an --item read only (S-106-25), from the same run: each goal's
-  PLAN_STATE,     state and holder (GOAL_STATE), each trusted open plan's answer date, the
-  PROJECT_STATE   plan replacing it, or its send-back (PLAN_STATE), and each project head's state, its check
-                  issue, why a held one is held, the product's active count under [agents]
-                  projects, and its overdue plans (PROJECT_STATE), as ids, numbers, states,
-                  and dates; `shipmill status --item` reads them. --item takes a goal id
-                  (G-3) too, which reads these rows, a hold, the gate's pause, and the PLANS
-                  row naming the goal. An --item read of a number runs intake_state.py with
+  GOAL_STATE,     in an --item or --open-items read only (S-106-25, #2224), from the same
+  PLAN_STATE,     run: each goal's state and holder (GOAL_STATE), each trusted open plan's
+  PROJECT_STATE   answer date, the plan replacing it, or its send-back (PLAN_STATE), and each
+                  project head's state, its check issue, why a held one is held, the
+                  product's active count under [agents] projects, and its overdue plans
+                  (PROJECT_STATE), as ids, numbers, states, and dates; `shipmill status
+                  --item` reads them, and `status --summary` and `queue` all but GOAL_STATE.
+                  --item takes a goal id (G-3) too, which reads these rows, a hold, the
+                  gate's pause, and the PLANS row naming the goal. An --item read of a number runs intake_state.py with
                   --projects alone, so no plan, goal, or retro is read, unless the item is
                   labelled goal-plan, goal-proposal, or opportunity, or --trusted-only is
                   given (#1831). An --open-items read carries PLAN_STATE and PROJECT_STATE
@@ -795,7 +796,8 @@ PLAN_OPEN_FIX = "answer the goal plan"
 # `#N(another parent: #a, #b)` from its note; no session, no tier, no action
 PLAN_FILED = "PLAN_FILED"
 ANOTHER_PARENT = re.compile(r"(?:^|; )another parent: (#[1-9]\d*(?:, #[1-9]\d*)*)(?:; |$)")
-# Spec 098: intake_state.py's held plans, `#N until <condition>`, read in an --item read only
+# Spec 098: intake_state.py's held plans, `#N until <condition>`, read in an --item or
+# --open-items read only (#2224)
 PLAN_HELD = "PLAN_HELD"
 HELD_UNTIL = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}|release|(?:[\w.-]+/[\w.-]+)?#[1-9][0-9]*", re.IGNORECASE)
 # Spec 096: intake_state.py's PLAN_OPEN note once the session asked about an unclear accept; the
@@ -831,8 +833,9 @@ OPPORTUNITY_GOAL_STATES = frozenset({*OPPORTUNITY_ACTION, "ACCEPTED_INTO", "GOAL
 PLANS_ACTION = (*PLAN_ACTION, *GOAL_ACTION, *OPPORTUNITY_ACTION, *PROJECT_ACTION)
 # a goal's horizon, a date or a release version, as the direction writes it
 HORIZON = re.compile(r"[\w.+-]+")
-# in an --item read only (S-106-25): each goal's, plan's, and project head's state, read by
-# `shipmill status --item` (its item_status.py), from the same intake_state.py run
+# in an --item read (S-106-25) and, all but GOAL_STATE, an --open-items read (#2224) only:
+# each goal's, plan's, and project head's state, read by `shipmill status --item` (its
+# item_status.py), `status --summary`, and `queue`, from the same intake_state.py run
 GOAL_STATE = "GOAL_STATE"
 PLAN_STATE = "PLAN_STATE"
 PROJECT_STATE = "PROJECT_STATE"
@@ -4688,8 +4691,9 @@ def plans_filed(text: str, repo: str, bot_login: str | None = None, trusted_only
 
 
 def item_states(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[Row]:
-    """S-106-25: in an --item read only, from intake_state.py --plans --goals --projects --json's
-    lines, the rows `shipmill status --item` reads a goal's, a plan's, and a project head's
+    """S-106-25: in an --item read, and through open_item_states all but GOAL_STATE in an
+    --open-items read (#2224), from intake_state.py --plans --goals --projects --json's lines,
+    the rows `shipmill status --item` reads a goal's, a plan's, and a project head's
     condition from, each part a fixed form of ids, numbers, states, and dates (D-16):
       GOAL_STATE     `G-<n> <STATE> holder=<h>[ by=<horizon>][ on=#P]` per goal of kind goal, on
                      the plan or project its note names; `#N GOAL_PROPOSED holder=maintainer` per
@@ -4776,10 +4780,11 @@ def open_item_states(text: str, repo: str, bot_login: str | None = None, trusted
     intake_state.py --plans --projects run, so `shipmill queue` reads a plan, a project head, and
     an accepted opportunity as `shipmill status --item` does (S-094-8, S-098-13, S-106-25),
     GOAL_PROPOSED only where intake_state.py reads it (S-106-24); no read of its own, trusted as
-    those rows trust (D-16). A plan issue's line whose held condition or answer date can't be
-    read is left out of these rows, said on stderr, so its plan reads as triage reads it and
-    the rest of the read stands, as before #2224; an --item read refuses it. Any other line
-    is refused as plans_rows and item_states refuse it"""
+    those rows trust (D-16). A plan issue's line that plans_held or item_states refuses (its
+    held condition or answer date can't be read, or a held plan's association isn't a string)
+    is left out of these rows, said on stderr, so its plan reads as triage reads it and the
+    rest of the read stands, as before #2224; an --item read refuses it. Any other line is
+    refused as plans_rows and item_states refuse it"""
     lines = text.splitlines()
     kept = lines[:1]  # the autonomy line, which feedback_rows checks on every read
     for line in lines[1:]:
@@ -8279,7 +8284,7 @@ def item_row(row: Row, number: int | str, grouped: frozenset[int] = frozenset())
             part.startswith(f"#{n} ") for part in row.detail.split("; ") for n in grouped
         ):
             return True
-    if row.state in (GOAL_STATE, PLAN_STATE, PROJECT_STATE):  # S-106-25: read whole, in an --item read only
+    if row.state in (GOAL_STATE, PLAN_STATE, PROJECT_STATE):  # S-106-25: read whole
         return True
     if isinstance(number, str):
         named = row.state == "PLANS" and number in GOAL_ID.findall(row.detail)
@@ -8415,7 +8420,8 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
         # requests unread (D-16), so neither starts before the intake's lines say it's read
         triage_read = None if args.trusted_only else pool.submit(triage)
         # #1831: with --trusted-only the plans' read is what keeps an outsider's plan in UNTRUSTED (D-16)
-        # --open-items: every open item's rows, the full report's (#1866: no goal's) and OPPORTUNITY_STATE (#2098)
+        # --open-items: every open item's rows, the full report's (#1866: no goal's), OPPORTUNITY_STATE
+        # (#2098), and PLAN_HELD, PLAN_STATE, and PROJECT_STATE (#2224)
         every = args.item is None
         projects_only = planned and not args.trusted_only and not every and not item_plans(args.repo, args.item)
         early = None if intake_after_fetch(args.item) else pool.submit(intake_lines, projects_only)

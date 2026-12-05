@@ -175,7 +175,8 @@ PLACED = {
     # #1824: the App's held drafts, report-only: the drafts line lists each, and a question-held
     # one is in NEEDS_DECISION too
     "AGENT_DRAFT_HELD",
-    # #1824: in a watch_state.py --item read only, never in the full report status reads
+    # #1824: in a watch_state.py --item or --open-items read only (#2224, no GOAL_STATE in the
+    # latter), never in the full report status reads
     "PLAN_HELD",
     "GOAL_STATE",
     "PLAN_STATE",
