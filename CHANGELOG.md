@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.231.1] - 2026-12-05
+
+### Fixed
+
+- An accepted opportunity that became a started project head (labelled `project`, not `held`, with its open check issue) no longer reads ACCEPTED_INTO for good: `intake_state.py` reads it ACCEPTED, noted `project started: hand it to triage's spec gate`, so the watch's SPEC_DUE row hands it to triage until triage's newer verdict reads it HANDED_OFF, and its goal's plan is not asked again for it (S-106-32) (#2161)
+
 ## [0.231.0] - 2026-12-05
 
 ### Changed
@@ -3882,7 +3888,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.231.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.231.1...HEAD
+[0.231.1]: https://github.com/shipmill/shipmill/compare/v0.231.0...v0.231.1
 [0.231.0]: https://github.com/shipmill/shipmill/compare/v0.230.0...v0.231.0
 [0.230.0]: https://github.com/shipmill/shipmill/compare/v0.229.0...v0.230.0
 [0.229.0]: https://github.com/shipmill/shipmill/compare/v0.228.0...v0.229.0
