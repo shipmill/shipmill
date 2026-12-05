@@ -1109,7 +1109,10 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      comment naming the tool. To widen it, pass `--claude-arg=--allowedTools --claude-arg
      "Bash(npm *)"` (the `=` matters: `--claude-arg --allowedTools` is an argument error)
      to `gate`, and to `launchd` again so the job gets it. It is not a sandbox: `git`, `gh`,
-     and `uv run` run code. Headless refuses a `--claude-arg` of `--permission-mode`,
+     and `uv run` run code. `--sandbox` (spec 087) runs each session in Claude Code's
+     sandbox, and when offering it say: `--sandbox is experimental: a session under it can't
+     reach GitHub yet (#2079, #2080)`; these words come off with the pull request that
+     closes the last of the two. Headless refuses a `--claude-arg` of `--permission-mode`,
      `--permission-prompts`, `--dangerously-skip-permissions`,
      `--allow-dangerously-skip-permissions`, `--bg`, `--background`, or `--session-id`
      with exit 2
