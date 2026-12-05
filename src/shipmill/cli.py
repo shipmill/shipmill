@@ -2434,6 +2434,8 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         grants=Deferred(lambda: GhCli(root, env=reads.env())) if args.sandbox else None,
         # spec 117: the state labels of the items somebody changed, read as the tick reads
         labels=_tick_labels(root, args.slug, _gate_writes(through, args.app_key), reads.env, now),
+        # spec 102: the claim refs, written as `shipmill claim` writes them, with --app-key's key
+        claims=_gate_claims(root, args.slug, _gate_writes(through, args.app_key), args.dry_run, reads.env),
     )
     if args.json:
         refusals = refused.records(_refused_or_none(root))  # S-052-11
@@ -5620,6 +5622,27 @@ def _gate_writes(path: _GhPath, app_key: Path | None) -> _GhPath:
     if app_key is None:
         return path
     return dataclasses.replace(path, environ={**path.environ, APP_KEY: str(app_key.expanduser())})
+
+
+def _gate_claims(
+    top: Path, repo: str, path: _GhPath, dry_run: bool, reads_env: Callable[[], Mapping[str, str] | None]
+) -> Callable[[], ClaimsHub | None]:
+    """Spec 102: what a gate tick reads and writes the claim refs through, made at the tick's
+    first use from the config as its refresh left it, as `shipmill claim` writes them: as the App
+    where [agents] app_id is set, else the host's login where [agents] identity = "host" (D-14,
+    D-54). A repo with neither has no writer of claims, so the factory gives None and the tick
+    reads and writes none, as before spec 102. A dry run, which writes none, reads them as the
+    tick's reads go (spec 093), minting no write token"""
+
+    def made() -> ClaimsHub | None:
+        identity = gh_identity_of(top)
+        if identity.app_id is None and identity.identity is not WriteAs.HOST:
+            return None
+        if dry_run:
+            return GhCli(top, env=reads_env())
+        return _claims_gh(top, repo, True, environ=path.environ, home=path.home, hub=path.reach)
+
+    return made
 
 
 def _tick_labels(
