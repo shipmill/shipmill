@@ -969,6 +969,23 @@ def test_s005_22_a_symlinked_tmp_is_left_alone(checkout: Git, tmp_path: Path) ->
     assert (outside / "file.md").read_text(encoding="utf-8") == "keep\n"
 
 
+def test_s005_22_an_entry_that_cant_go_fails_the_tick_with_its_fix(checkout: Git) -> None:
+    locked = checkout.root / "tmp" / "locked"
+    locked.mkdir(parents=True)
+    (locked / "draft.md").write_text("draft\n", encoding="utf-8")
+    locked.chmod(0o500)  # its file can't be removed
+    claude = FakeClaude()
+    try:
+        with pytest.raises(ReleaseError, match="can't be removed") as raised:
+            tick(checkout, headless(), claude, Reads())
+    finally:
+        locked.chmod(0o700)
+    assert str(locked) in (raised.value.fix or "")
+    assert claude.started == []
+    recorded = json.loads((state_dir(checkout) / "tick.json").read_text(encoding="utf-8"))
+    assert recorded["action"] == "ERROR"  # S-048-9: named in tick.json, as any failed tick is
+
+
 def test_s005_22_a_checkout_without_tmp_launches(checkout: Git) -> None:
     decision, *_ = tick(checkout, headless(), FakeClaude(), Reads())
     assert decision.action is Action.LAUNCH
