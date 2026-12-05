@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.231.0] - 2026-12-05
+
+### Changed
+
+- Spec 116 names its build issues: #2211, #2212, #2213, #2214, #2215, and #2216 (#1520)
+
 ## [0.230.0] - 2026-12-05
 
 ### Changed
@@ -3876,7 +3882,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.230.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.231.0...HEAD
+[0.231.0]: https://github.com/shipmill/shipmill/compare/v0.230.0...v0.231.0
 [0.230.0]: https://github.com/shipmill/shipmill/compare/v0.229.0...v0.230.0
 [0.229.0]: https://github.com/shipmill/shipmill/compare/v0.228.0...v0.229.0
 [0.228.0]: https://github.com/shipmill/shipmill/compare/v0.227.1...v0.228.0
