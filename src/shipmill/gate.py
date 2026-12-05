@@ -2927,15 +2927,17 @@ def questions_kept(state: Path, questions: int | None) -> Questions | None:
 
 def questions_step(state: Path, questions: int | None, decision: Decision, dry_run: bool) -> None:
     """Spec 120 (S-120-7): questions.json after a tick's walk. A walk that read the waiting tier
-    writes the limit it found reached, or removes the file when it found none; a file whose
-    limit the config no longer sets is removed whatever the walk read. A dry run writes nothing"""
+    writes the limit it found reached, or removes the file when it found none; one that stopped
+    before the waiting tier counted nothing, and a change brought it, so it removes the file
+    instead of leaving a count that may no longer hold; a tick that walked nothing keeps it,
+    save a file whose limit the config no longer sets. A dry run writes nothing"""
     if dry_run:
         return
     path = state / QUESTIONS
     walked = decision.walk.tiers if decision.walk is not None else ()
     if WAITING_TIER in walked and decision.questions is not None:
         decision.questions.save(path)
-    elif WAITING_TIER in walked or questions_kept(state, questions) is None:
+    elif walked or questions_kept(state, questions) is None:
         path.unlink(missing_ok=True)
 
 

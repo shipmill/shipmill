@@ -226,6 +226,24 @@ def test_s120_7_a_walk_that_finds_the_limit_not_reached_removes_the_file(checkou
     assert (decision.action, decision.questions, stored(checkout)) == (Action.LAUNCH, None, None)
 
 
+def test_s120_7_a_walk_that_stops_before_the_waiting_tier_removes_the_file(checkout: Git) -> None:
+    """An answer on a pull request makes it tier 3's, so the walk that follows it stops before
+    the waiting tier and counts nothing: the next tick with no change repeats no stale count"""
+    agents = cfg(land=Autonomy.ACT, questions=2)
+    source = Source({4: [WAITING], 6: [NEEDS_PR]}, signature="same")
+    tick(checkout, source, agents=agents)
+    assert stored(checkout) is not None
+    answered = Finding("PRS_OPEN", REPO, "#12", False, ((12, "a" * 40),), None)
+    source.tiers = {3: [answered], 4: [dataclasses.replace(WAITING, detail="#8")], 6: [NEEDS_PR]}
+    source.signature = "answered"
+    landing = tick(checkout, source, LATER, agents=agents)
+    assert (landing.action, landing.work, landing.questions) == (Action.LAUNCH, (answered,), None)
+    assert stored(checkout) is None
+    after = tick(checkout, source, LATER + dt.timedelta(minutes=15), agents=agents)
+    assert after.reason.startswith("no change since ") and HELD not in after.reason
+    assert after.questions is None
+
+
 @pytest.mark.parametrize("questions", [None, 3])
 def test_s120_7_a_limit_the_config_no_longer_sets_is_not_repeated(checkout: Git, questions: int | None) -> None:
     source = Source({4: [WAITING], 6: [NEEDS_PR]}, signature="same")

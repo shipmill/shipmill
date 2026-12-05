@@ -90,8 +90,12 @@ or without the key, has no such key. The tick record the gate keeps (spec 048) i
 
 A tick that finds no change walks nothing, so it can't count. The gate keeps the limit the
 last walk found reached in `questions.json` in its state directory, with the same four keys:
-a walk that read the waiting tier writes it at the limit and removes it below, and a dry run
-writes nothing. A tick with no change since the cursor repeats the stored line after
+a walk that read the waiting tier writes it at the limit and removes it below, a walk that
+stopped before the waiting tier removes it too, and a dry run writes nothing. A walk stops
+before the waiting tier for an item of tiers 1 to 3, such as a pull request whose question
+was just answered: it counted nothing, so the stored count may no longer hold, and the ticks
+after it say nothing of the limit until a walk counts again. A tick with no change since the
+cursor repeats the stored line after
 `no change since <time>` while the config still sets the same limit, and so does a tick whose
 pre-check found nothing moved (spec 103), after `pre-check unchanged`; an answer is a change,
 so the next walk counts again. A stored limit the config no longer sets is removed and not
@@ -188,7 +192,7 @@ exits 0.
 - S-120-4: `test_s120_4_*` reads the whole line of a QUIET, a LAUNCH, and an UNCHANGED tick, and the counts of 1 and of 4 waiting, holds
 - S-120-5: `test_s120_5_*` reads the tick, its line, its prompt, its JSON, `status`, and `queue` without the key, holds
 - S-120-6: `test_s120_6_*` reads `tick_record`'s `questions` at the limit and its absence below, holds
-- S-120-7: `test_s120_7_*` reads `questions.json` after a walk, the repeated line on a no-change tick and on an unchanged pre-check, its removal below the limit and on a changed or removed key, a dry run, and a malformed file, holds
+- S-120-7: `test_s120_7_*` reads `questions.json` after a walk, the repeated line on a no-change tick and on an unchanged pre-check, its removal below the limit, after a walk that stopped before the waiting tier, and on a changed or removed key, a dry run, and a malformed file, holds
 - S-120-8: `test_s120_8_*` reads the launched prompt in both modes and `prompt()`'s last lines, holds
 - S-120-9: `test_s120_9_*` reads the `status` line at, below, and with nothing waiting, holds
 - S-120-10: `test_s120_10_*` reads `queue`'s second line and its JSON, holds
