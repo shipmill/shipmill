@@ -133,8 +133,10 @@ frees the gate.
 
 `shipmill queue --json` gains `questions`, an object of `limit`, `waiting` (a count), and
 `free` (0 below the limit). Both count the numbers of the NEEDS_DECISION row of the read they
-already make, so they agree with the gate's walk. Without the key neither prints the line nor
-the key.
+already make, so they agree with the gate's walk when both read with the same trust: a
+headless gate reads with `--trusted-only` (D-16), and `status` and `queue`, which read without
+it, may count an untrusted author's item the gate doesn't. Without the key neither prints the
+line nor the key.
 
 ### Docs and skills
 
@@ -182,7 +184,7 @@ prompt carries the `Questions limit:` line to dispatch no implementer, and
 
 ## Verification
 
-Checked on the pull request's head over main at de3f38f4, by reading the code and running
+Checked on the pull request's head over main at 854478a4, by reading the code and running
 `tests/test_questions_limit.py` and `tests/test_config.py`; `specs.py coverage --spec 120`
 exits 0.
 
