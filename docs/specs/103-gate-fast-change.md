@@ -1,6 +1,6 @@
 # S-103: A gate acts on a change within minutes, and its session starts from the gate's read
 
-status: built
+status: approved
 serves: G-1
 
 ## Problem
