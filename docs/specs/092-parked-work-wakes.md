@@ -1,6 +1,6 @@
 # S-092: Work the gate parks moves again by itself or reaches the maintainer as one question
 
-status: approved
+status: built
 serves: G-1, G-4
 
 ## Problem
@@ -200,4 +200,23 @@ comment moves `updatedAt`, so the issue waits another `parked_days` at most befo
 
 ## Verification
 
-Filled in when the spec reaches `built`.
+Checked against the default branch with the build's pull requests (#1656, #1657, #1658, and
+this one for #1659) merged, besides the tests `specs.py coverage --spec 092` lists, each test
+file run on this branch and passing.
+
+- S-092-1: the defaults 3 and 7 without the keys, 0 to 90 read, and 91, -1, and a string refused naming the key, in `tests/test_parked_wakes.py`
+- S-092-2: a walk marking a hand idle records the marker's `o/r#5` as `waits`, none without a marker or on a hand not idle, and a malformed `waits` refused by shipmill and by watch_state.py naming the path, in `tests/test_parked_wakes.py`
+- S-092-3: a tick whose waited item was updated after the hand walks, takes the mark and `waits` off, and hands the subject again; one not updated reads QUIET, in `tests/test_parked_wakes.py`
+- S-092-4: one query per 100 waited items, none without an idle hand with `waits`, and a null answer no change, in `tests/test_parked_wakes.py`
+- S-092-5: an idle hand 3 days old handed cut to its subject with `"wake": "idle"`, one 2 days old QUIET and idle, `idle_days` setting the age, and a `waits` naming a closed item due, in `tests/test_idle_wake.py`
+- S-092-6: a `waits` naming an open item never due at any age, one naming a closed item due, in `tests/test_parked_wakes.py`
+- S-092-7: a hand with `wake` that turns idle never due again, the next tick QUIET, and a change on the subject replacing it with a hand without `wake`, in `tests/test_idle_wake.py`
+- S-092-8: under `idle_days = 0` no idle hand due and an old hand marked idle as spec 061 says, in `tests/test_idle_wake.py`
+- S-092-9: the prompt's `, idle <n> d` and its line, its numbers the gate's own, in `tests/test_idle_wake.py`
+- S-092-10: a tick handing a due subject and a PARKED_DUE issue makes no GitHub write of its own, in `tests/test_idle_wake.py`
+- S-092-11: `--parked-days 7` reading 7 and 18 days PARKED_DUE with its note, 6 days and a second short TRIAGED, and no flag or 0 TRIAGED, in `tests/test_parked_due.py`
+- S-092-12: `goal-plan`, `opportunity`, and a request a trusted triage comment handed to intake kept TRIAGED at any age, an outsider's verdict sparing nothing, in `tests/test_parked_due.py`
+- S-092-13: PARKED_DUE a tier 6 action with `agent` true, and `--tier 6` passing `[agents] parked_days`, the default 7, and 0 passing none, in `tests/test_parked_due.py`
+- S-092-14: the gate's own `Handed.save` of four idle hands read by `idle_rows` under `idle_days = 3` gives the three endings (`waits on o/lib#12`; `handed again 2026-11-13 09:30 UTC`, 3 days after the hand, in UTC from a hand at another offset too; `handed it after 3 d idle`), and under `idle_days = 0` S-061-20's exact detail; S-061-20's own tests pass unchanged; in `tests/test_parked_reports.py`
+- S-092-15: `status --item` on an idle subject due again names `the gate hands it again <YYYY-MM-DD HH:MM> UTC`, and on a TRIAGED issue, with the default `parked_days` read from `[agents]` and passed to triage_state.py, `it goes back to triage on <YYYY-MM-DD>`, the day triage_state.py prints from the issue's `updatedAt`; the item an idle subject waits on is named by #1992 (#1981), which reads the row's `waits on <owner/repo>#<N>` end this spec's watch row gives; in `tests/test_parked_reports.py`
+- S-092-16: the setup skill and `docs/install.md` name both keys, their defaults, and 0; the watch skill and `watch_state.py`'s help the three endings; triage's skill, rubric, and `triage_state.py`'s help PARKED_DUE; `needs-decision.md` and the pr-triage skill what a session handed a due subject does; specs 061 and 089 the amendment line, in `tests/test_parked_reports.py`

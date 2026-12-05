@@ -1,5 +1,6 @@
 """#1852, D-116: a project's check runs by reading alone, a check whose only form is a write
-asks the maintainer at once, and a check that didn't run is never closed at decided"""
+asks the maintainer at once, and a check that didn't run is never closed at decided; #2154:
+a check that runs a state script passes the App's --bot-login"""
 
 import re
 from pathlib import Path
@@ -58,6 +59,27 @@ def test_d116_product_intake_writes_the_check_to_run_by_reading() -> None:
     assert "**Never a write:** a check never opens an issue, adds a label, opens a pull request, or deploys" in plan
     assert "**A check whose only form is a write** says so in its `## Check`" in plan
     assert "**Never closed at `decided`:** a check that didn't run is closed only on the maintainer's" in plan
+
+
+BOT_LOGIN_RULE = (
+    "runs `triage_state.py`, `intake_state.py`, `watch_state.py` or `upstream_state.py` writes "
+    "`--bot-login '<slug>[bot]'` in its command when the repo sets `[agents] app_id`"
+)
+
+
+def test_2154_a_check_running_a_state_script_passes_the_bot_login() -> None:
+    plan = flat(INTAKE / "references" / "plan.md")
+    rules = plan.split("runs by reading alone (spec 042, D-116):", 1)[1].split("| Marker |", 1)[0]
+    assert BOT_LOGIN_RULE in rules
+    assert "`shipmill gate --dry-run` prints (`would launch as <slug>[bot]`)" in rules
+    assert "quoted since zsh globs the brackets" in rules
+
+    comments = flat(TRIAGE / "references" / "comments.md")
+    report = comments.split("The `## Check` section is optional:", 1)[1].split("A stand-in for", 1)[0]
+    parent = comments.split("## A parent's check", 1)[1].split("**VERIFY_DUE**", 1)[0]
+    for where in (report, parent):
+        assert BOT_LOGIN_RULE in where
+        assert "`shipmill gate --dry-run` prints (`would launch as <slug>[bot]`)" in where
 
 
 def test_d116_triage_never_closes_an_unrun_check_at_decided() -> None:

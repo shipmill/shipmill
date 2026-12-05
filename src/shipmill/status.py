@@ -31,7 +31,7 @@ from shipmill.catch_up import read_main as read_main
 from shipmill.claude_auth import FIX as AUTH_FIX
 from shipmill.claude_auth import MISSING_FIX
 from shipmill.claude_token import FIX_SHAPE as TOKEN_FIX
-from shipmill.claude_token import HOST, Credential, TokenFs, TokenSource, inspect, shown
+from shipmill.claude_token import HOST, Credential, KeySource, TokenFs, inspect, job_source, shown
 from shipmill.claude_token import REJECTED as TOKEN_REJECTED
 from shipmill.config import CONFIG_PATH, Table, config_path, policy_branch, read
 from shipmill.errors import ReleaseError
@@ -41,6 +41,7 @@ from shipmill.gate import (
     PruneRecord,
     StateRunner,
     TickRecord,
+    for_mode,
     minutes_between,
     refused_suffix,
     skills_dir,
@@ -74,6 +75,17 @@ UV_CAUSE = re.compile(r"^\s+Caused by: (.*)$")  # the chain uv prints under its 
 # #848: uv couldn't reach the index: its fetch failed on DNS or on the connection itself
 UV_OFFLINE = re.compile(r"^(?:dns error\b|client error \(Connect\)$)")
 PYPI_WAIT = re.compile(r"^PYPI_WAIT: plugin (\d+\.\d+\.\d+\S*) waits for PyPI\b")  # gate.Action.PYPI_WAIT's line
+# spec 100: the fixes the gate writes after "; fix: " for an API key file, as claude_token
+# writes them: KEY_REJECTED a key's authentication failure (key_rejected_fix: the preflight's,
+# a dead session's, an auth pause's), and KEY_FIX every CLAUDE_AUTH fix a key file brings
+KEY_REJECTED_SHAPE = r"the key in (?P<path>.+) was not accepted; create a Console API key and save it to (?P=path)"
+KEY_REJECTED = re.compile(KEY_REJECTED_SHAPE)
+KEY_FIX = re.compile(
+    rf"(?:{KEY_REJECTED_SHAPE}|create a Console API key and save it to .+"
+    r"|chown \d+ .+, or save a new Console API key there|create .+, or drop --anthropic-api-key"
+    r"|pass that file with --claude-token instead, or create a Console API key and save it to .+"
+    r'|set \[agents\] mode = "headless", or drop --anthropic-api-key)'
+)
 NEVER_EXITED = "(never exited)"  # launchctl's last exit code before a job's first run
 
 # watch_state.py's rows by the verdict they bring (S-009-2, S-009-5)
@@ -163,7 +175,8 @@ PLACED = {
     # #1824: the App's held drafts, report-only: the drafts line lists each, and a question-held
     # one is in NEEDS_DECISION too
     "AGENT_DRAFT_HELD",
-    # #1824: in a watch_state.py --item read only, never in the full report status reads
+    # #1824: in a watch_state.py --item or --open-items read only (#2224, no GOAL_STATE in the
+    # latter), never in the full report status reads
     "PLAN_HELD",
     "GOAL_STATE",
     "PLAN_STATE",
@@ -226,6 +239,7 @@ ISSUE_LINES = (
             "ASSIGN_DUE",  # spec 036: assign a person's item to its roles' users
             "OFF_MILESTONE",  # spec 022: a build issue outside its feature's milestone
             "PARKED_DUE",  # spec 092: triaged with nothing new for [agents] parked_days, decided again
+            "OPPORTUNITY_CLOSED",  # #2054: a request grouped into an opportunity that closed, to close
         ),
     ),
     ("to build", ("NEEDS_PR", "UNBLOCKED")),
@@ -325,6 +339,12 @@ class Issue:
     # (labelled opportunity or goal-plan), and the open opportunity issues that name a request
     proposal: bool = False
     grouped: tuple[int, ...] = ()
+    # S-104-7: its line's title, as GitHub gave it, None on a line without one; shown text, so it
+    # takes no part in comparing two lines
+    title: str | None = field(default=None, compare=False)
+    # S-092-15: the day a TRIAGED issue goes back to triage under [agents] parked_days, None
+    # when it never does (parked_days 0, a proposal, a request handed to intake)
+    parked: dt.date | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -480,9 +500,32 @@ def parse_issues(text: str) -> list[Issue]:
         if parent is not None and (not isinstance(parent, str) or PARENT_REF.fullmatch(parent) is None):
             raise ReleaseError(f"triage_state.py printed a parent that is no owner/name#N: {r!r}")
         proposal, grouped = intake_of(r, verdict)
+        title = r.get("title")
+        if title is not None and not isinstance(title, str):
+            raise ReleaseError(f"triage_state.py printed a title that isn't a string: {r!r}")
         number, state, note, closed = int(r["number"]), str(r["state"]), str(r["note"]), r.get("closed") is True
-        issues.append(Issue(number, state, note, people, closed, teams, verdict, parent, proposal, grouped))
+        parked = parked_of(r)
+        issues.append(
+            Issue(number, state, note, people, closed, teams, verdict, parent, proposal, grouped, title, parked)
+        )
     return issues
+
+
+PARKED_DATE = re.compile(r"\d{4}-\d\d-\d\d")  # S-092-15: a TRIAGED line's "parked", the day it goes back
+
+
+def parked_of(raw: Mapping[str, Any]) -> dt.date | None:
+    """S-092-15: a TRIAGED line's "parked", the UTC day it goes back to triage under
+    --parked-days; absent reads None, and anything but a TRIAGED line's YYYY-MM-DD is malformed"""
+    parked = raw.get("parked")
+    if parked is None:
+        return None
+    if raw["state"] != "TRIAGED" or not isinstance(parked, str) or PARKED_DATE.fullmatch(parked) is None:
+        raise ReleaseError(f"triage_state.py printed a parked it doesn't write: {raw!r}")
+    try:
+        return dt.date.fromisoformat(parked)
+    except ValueError:
+        raise ReleaseError(f"triage_state.py printed a parked it doesn't write: {raw!r}") from None
 
 
 def intake_of(raw: Mapping[str, Any], verdict: str | None) -> tuple[bool, tuple[int, ...]]:
@@ -584,12 +627,15 @@ def maintainer_of(roles: Sequence[ResolvedRole]) -> tuple[Filler, ...]:
     return next((r.fillers for r in roles if r.name.value == MAINTAINER), ())
 
 
-def read_issues(repo: str, run: StateRunner, bot_login: str | None, roles: Sequence[ResolvedRole] = ()) -> list[Issue]:
+def read_issues(
+    repo: str, run: StateRunner, bot_login: str | None, roles: Sequence[ResolvedRole] = (), parked_days: int = 0
+) -> list[Issue]:
     """triage_state.py's states, read as watch_state.py read them (the same --bot-login and
-    --role flags, spec 036)"""
+    --role flags, spec 036, and [agents] parked_days as --parked-days when not 0, spec 092)"""
     script = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
     login = [] if bot_login is None else ["--bot-login", bot_login]
-    proc = run([sys.executable, str(script), repo, "--json", *arguments(roles), *login])
+    parked = ["--parked-days", str(parked_days)] if parked_days else []
+    proc = run([sys.executable, str(script), repo, "--json", *arguments(roles), *parked, *login])
     if proc.returncode not in (0, 1):  # 1: an issue needs triage, an answer like 0
         raise ReleaseError(f"triage_state.py failed (exit {proc.returncode}): {proc.stderr.strip()[-500:]}")
     return parse_issues(proc.stdout)
@@ -899,8 +945,9 @@ def read_gate(
     """[agents] from the checkout's config; on a Mac, the gate's launchd job, its log, and the
     last wake; with an app_id, the App check, with the key the job passes the gate
     (`--app-key`), else the App's default key, unless that key isn't on this host. With
-    [agents], the Claude token file the gate would read (spec 035): the job's --claude-token,
-    else the default one, read with fs as the gate's user, uid"""
+    [agents], the credential file the gate would read: the job's --anthropic-api-key (spec
+    100), refused as the tick refuses it on an interactive gate, else its --claude-token, else
+    the default token file (spec 035), read with fs as the gate's user, uid"""
     raw = _raw(root)
     agents = AgentsConfig.load(root) if "agents" in raw else None
     table = raw.get("agents")
@@ -938,7 +985,7 @@ def read_gate(
                 identity = app(agents.app_id, path)
             except ReleaseError as exc:  # the check's failure is the report's finding (S-009-4)
                 error = str(exc)
-    credential = None if agents is None else inspect(TokenSource.of_job(job_args, home), fs, uid)
+    credential = None if agents is None else for_mode(inspect(job_source(job_args, home), fs, uid), agents.mode)
     return Gate(
         agents,
         mode_set,
@@ -1291,12 +1338,14 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
         found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, publish_fix(Version.parse(version))))
     elif last.startswith("CLAUDE_AUTH"):  # #500: no session starts until Claude Code can authenticate
         shown = "paused: Claude Code can't authenticate"
-        named = last.rpartition("; fix: ")[2]  # spec 035: a token file's fix names the file
-        fix = MISSING_FIX if named == MISSING_FIX else named if TOKEN_FIX.fullmatch(named) else AUTH_FIX
+        named = last.rpartition("; fix: ")[2]  # spec 035, spec 100: a token or key file's fix names the file
+        passed = named == MISSING_FIX or TOKEN_FIX.fullmatch(named) or KEY_FIX.fullmatch(named)
+        fix = named if passed else AUTH_FIX
         found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, fix))
     elif last.startswith("PAUSED: auth"):  # spec 089: a refused credential starts no session until a person acts
         named = last.rpartition("; fix: ")[2]  # the gate writes its fix last
-        fix = named if named == AUTH_FIX or TOKEN_REJECTED.fullmatch(named) else AUTH_FIX
+        passed = named == AUTH_FIX or TOKEN_REJECTED.fullmatch(named) or KEY_REJECTED.fullmatch(named)
+        fix = named if passed else AUTH_FIX
         found.append(
             JobProblem(Verdict.WAITS, f"the gate: {last}", "paused: Claude Code's credential was refused", fix)
         )
@@ -1310,6 +1359,7 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
         gates = (
             named == AUTH_FIX
             or TOKEN_REJECTED.fullmatch(named)  # spec 035: a token's authentication failure
+            or KEY_REJECTED.fullmatch(named)  # S-100-12: a key's
             or re.fullmatch(r"tail -n 20 \S+\.log|claude logs [\w-]+", named)
         )
         fix = named if gates else _log_fix(job, repo)  # claude logs: an interactive session leaves no log
@@ -1968,14 +2018,16 @@ def factory_lines(facts: Facts) -> list[str]:
 
 def auth_detail(gate: Gate) -> Detail | None:
     """S-035-15: what the gate's sessions authenticate with, `token file <path>`, `login`, or
-    the refused file with its fix; never the token"""
+    the refused file with its fix; S-100-17: `API key file <path>` for a key file its launchd
+    job names, or its refusal with its fix; never the token or the key"""
     found = gate.credential
     if found is None:
         return None
     path = found.source.path if gate.home is None else shown(found.source.path, gate.home)
+    kind = "API key file" if isinstance(found.source, KeySource) else "token file"
     if found.refused is not None:
-        return Detail("claude auth", f"token file {path}: {found.refused.reason}", found.refused.fix)
-    return Detail("claude auth", "login" if found.token is None else f"token file {path}")
+        return Detail("claude auth", f"{kind} {path}: {found.refused.reason}", found.refused.fix)
+    return Detail("claude auth", "login" if found.token is None else f"{kind} {path}")
 
 
 def agent_as_person_lines(facts: Facts) -> list[str]:

@@ -919,6 +919,7 @@ entry that supersedes it, never by editing an old one.
 - Why: An answer to a design question on the issue judged the plan before any work existed; letting it widen what the build may touch would make the files check bite only on issues the maintainer never answered, against spec 085's rule that nothing but the maintainer's answer on the pull request widens its allowance
 - Applies to: skills/github-pr-triage/scripts/pr_gate.py, docs/specs/085-allowed-files.md
 - Enforced by: review, until #1604's tests
+- Superseded by: D-131
 
 ## D-110: A pull request that widens [agents.sandbox] is security at ask, whatever [decisions] sets
 
@@ -1090,3 +1091,20 @@ entry that supersedes it, never by editing an old one.
 - Why: Questions with no zone line can't be told apart as the maintainer's by policy or an agent's to take without reading the whole thread (#1922); a rule in prose alone was left out in eight questions across five repos
 - Applies to: src/shipmill/decision_label.py, src/shipmill/app_gh.py, src/shipmill/cli.py, skills/*/references/*.md, needs-decision
 - Enforced by: the decision_label tests (with the implementing PR)
+
+## D-131: An accepting answer keeps lifting a files: line at a new head while its file's own change is the same
+
+- Decided: 2026-12-04, in shipmill/shipmill#2134
+- Rule: pr_gate.py lifts a files: line of spec 085 at the judged head when an accepting answer, read by spec 055's rules, answers a question whose <!-- shipmill:head <sha> --> line names that head, a head with S-055-5's same change, or any other head at which that file's own change is the same as at the judged head: the lines git diff adds and removes from each head's merge-base, compared as D-108 compares them; a file new or changed since keeps its line, a binary file or a failed git read lifts nothing, and a question naming no head lifts no files: line, so an issue answer given before the pull request opened still widens nothing on its own. Security and protected-path asks are not files: lines and still ask at every head the answer doesn't cover
+- Why: An answer covers the change it was asked about, not the commit around it; on 2026-12-04, 7 of 14 pull requests waiting on the maintainer carried a files: question already answered, asked again after a rebase or a commit elsewhere, each costing another wait of about 15 h at the median. The per-file comparison is the one D-108 already trusts for a rebase: like it, it ignores where a line sits, so a line moved within a file outside the allowance reads the same, which the issue's plan named as the risk taken; keeping security and protected paths per head leaves the risky asks as they were. Decided by `@romamo` on #2134 (option 1, relayed 2026-12-04)
+- Applies to: skills/github-pr-triage/scripts/pr_gate.py, docs/specs/085-allowed-files.md, docs/specs/055-landing-rules-in-code.md
+- Enforced by: tests/test_allowed_files.py's S-085-14 tests and tests/test_answer_carried_over.py
+- Supersedes: D-109
+
+## D-132: An agent's code pull request lands only on a review by a session that pushed none of its commits
+
+- Decided: 2026-12-04, in shipmill/shipmill#2040
+- Rule: pr_gate.py counts the --bot-login's merge record of an agent's code pull request (spec 055) only when its body names its writer on a <!-- shipmill:writer <id> --> line, the pull request's commits read whole (fewer than 250), every commit of fewer than two parents names its session on a Shipmill-Session: <id> line, and none names the writer; otherwise it reads UNREVIEWED unless a trusted person's approval covers the head. A session is a Claude Code session, its id the session_id of its hook input, its subagents included. Where the app-writes rule of D-54 is on, the delivery hook adds two rules to D-54's: session-trailer refuses a git commit without --trailer naming the session's own id, and review-writer refuses shipmill review record without --writer naming it; shipmill review record refuses, writing nothing, a writer one of the pull request's commits names (spec 118). This refines D-54 and spec 055's review record
+- Why: Every session writes as the App (D-14), so a review record by the session that wrote the change read exactly like an independent one, and on romamo/ena one CI change was reviewed by its own author (plan #2000, W-1); G-2's change failure rate rests on a review the maintainer can trust without reading every diff, so both the commits and the record name their session in their text, read as D-62 reads an agent's text, and a commit that names none fails closed
+- Applies to: hooks/delivery.py, src/shipmill/review_record.py, src/shipmill/cli.py, src/shipmill/doctor.py, skills/github-pr-triage/scripts/pr_gate.py, skills/github-pr-triage/SKILL.md, skills/github-pr-triage/references/landing.md, skills/github-pr-triage/references/reviewer-brief.md, skills/github-issue-resolve/SKILL.md, skills/github-issue-triage/references/implementer-brief.md, shipmill review record
+- Enforced by: the tests of spec 118's criteria, with the implementing pull requests

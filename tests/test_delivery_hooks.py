@@ -1289,7 +1289,9 @@ GATE_COMMANDS = (
     "git -C /tmp/worktree push -u origin feat/x",
     "git fetch origin",
     "git rebase origin/main",
-    'git commit -m "Add the hooks" -- hooks/delivery.py',
+    # spec 118: with app-writes on, a commit names the hook input's session
+    'git commit -m "Add the hooks" --trailer "Shipmill-Session: 00000000-0000-4000-8000-000000000000"'
+    " -- hooks/delivery.py",
     "gh pr view 7 --json state,mergeable,statusCheckRollup",
     "gh pr checks 7",
     "gh issue view 7 --comments",
@@ -1400,7 +1402,8 @@ QUOTED_BODY = (
 def test_s026_8_double_quotes_in_a_quoted_substitution_are_its_own(box: Sandbox) -> None:
     """A body's quotes inside "$(cat <<'EOF' ... EOF)" don't end the quotes around it"""
     allowed(bash(QUOTED_BODY, box.app))
-    allowed(bash(QUOTED_BODY.replace("uvx --from x shipmill gh pr create", "git commit"), box.app))
+    commit = "git commit --trailer=Shipmill-Session=00000000-0000-4000-8000-000000000000"  # spec 118
+    allowed(bash(QUOTED_BODY.replace("uvx --from x shipmill gh pr create", commit), box.app))
     instead = refused(bash(QUOTED_BODY.replace("uvx --from x shipmill gh", "gh"), box.app), "app-writes", "D-14")
     assert instead[:-1] == [*SHIPMILL, "gh", "pr", "create", "--title", "T", "--body"]
     assert instead[-1].startswith("$(cat <<'EOF'") and 'refuses "a && gh pr merge 5 --rebase"' in instead[-1]

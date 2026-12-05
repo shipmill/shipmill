@@ -13,7 +13,7 @@ passed, and a breaking change waits for the maintainer's hand start.
 Run the tool with:
 
 ```bash
-CR="uvx shipmill==0.221.0"
+CR="uvx shipmill==0.232.0"
 ```
 
 the release this plugin pins, from PyPI (spec 031), in every session, a headless gate's
@@ -519,6 +519,26 @@ github-ship-watch lists each one as a GATE_IDLE row, so it never waits unseen. B
 starting a session for HANDOFF_DUE the gate reads tier 6 again and hands only the issues
 that still read so. Tiers 1, 2, 5, and 7 keep `retry_hours`.
 
+Before it works an issue or pull request, a session claims it (spec 102): a ref on GitHub,
+`refs/shipmill/claims/<N>`, holding its holder and a lease that lapses by itself after
+`[agents] claim_minutes` (default 60, 15 to 1440). The gate claims each subject before it
+launches and renews the claim on its ticks while the session works, so `claim_minutes` must
+outlast the tick interval (`shipmill doctor` warns when it isn't more than the launchd job's
+`--every`); github-issue-resolve and github-issue-triage take theirs with `$CR claim <N>`.
+The claims are the repo's, not a gate's: two gates on one repo, or a gate and a session
+started by hand, share them, and a subject another holder claims is taken until its claim is
+released or lapses. `$CR claim --list` prints the live claims with their holders.
+
+Parked work wakes by itself (spec 092, D-111), by two `[agents]` keys, each an integer from
+0 to 90, one value per repo. `idle_days` (default 3, 0 never): an idle subject whose newest
+waits-on marker by the bot names an item wakes when that item changes, read in the change
+check; one that names nothing is handed once more after `idle_days`, to act, post its hold
+with the marker, or ask one needs-decision question, and is never handed on time again
+until it changes. `parked_days` (default 7, 0 never): an issue triaged with nothing pending
+and nothing new on it for that long reads PARKED_DUE and goes back to triage, save a goal
+plan, an opportunity, and a request handed to product intake. A config without the keys
+loads with the defaults; the gate writes nothing on GitHub to wake anything.
+
 The sweep also proposes config upgrades, as the App (spec 047): before its read it runs
 `shipmill upgrade --propose` for the config at the default branch's head, at `[autonomy]
 upgrade`, so a repo that releases rarely still hears of one; the release workflow's
@@ -626,6 +646,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    [agents]
    prompt = "/shipmill:github-issue-triage {repo} triage the new issues"
    retry_hours = 24   # unchanged findings start a new session after this
+   idle_days = 3      # an idle subject naming nothing to wait on is handed once more after this; 0..90, 0: never
+   parked_days = 7    # an issue triaged with nothing new goes back to triage after this; 0..90, 0: never
    notify = true      # a desktop notification when a session waits on you
    remind_hours = 4   # repeat it while the session still waits
    max_wait_minutes = 15 # stop a session that waited this long; 0: never
@@ -1151,7 +1173,19 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    and never ask for the token in the chat. A file elsewhere goes to `--claude-token
    <path>` on `launchd`, which writes the path, never the token, into the job: the token
    never goes in the plist or the repo. Then `$CR doctor`'s `claude auth` line should read
-   `token file`
+   `token file`.
+   For headless gates only, offer the Console API key instead (spec 100): the plan's monthly
+   API credit covers `claude -p` with a key, not interactive Claude Code, so a gate on it
+   leaves the subscription's weekly limit to the person. Tell the person to create the key
+   in the Claude Console themselves and save it with mode `600` to a path of their choosing,
+   suggesting `~/.config/shipmill/anthropic-api-key` (`install -m 600 /dev/null <path>`, then
+   paste it on one line). Never create the key, never read the file, and never ask for the
+   key in the chat. Then add `--anthropic-api-key <path>` to `launchd` for each gate that
+   should bill the credit (not with `--claude-token`); it writes the path, never the key, into
+   the job: the key never goes in the plist or the repo. Tell them the gate never falls back
+   to the subscription (a refused key or a used-up credit stops its sessions) and that the
+   Console's own billing settings decide whether use past the credit is charged. Then `$CR
+   doctor`'s `claude auth` line should read `API key file <path> (--anthropic-api-key)`
 8. **Hand over.** Tell the user how to see a session (`claude agents`, `claude attach
    <id>`), that a session waiting on a question holds the repo until they answer, that
    such a session sends a desktop notification at once and every `remind_hours` while it
@@ -1179,7 +1213,7 @@ AskUserQuestion, and run it only once the person agrees:
 2. **The job again.** Read the job's options from its plist, `plutil -p
    ~/Library/LaunchAgents/dev.shipmill.gate.<owner>.<repo>.plist`: `StartInterval` (seconds,
    so `--every` is it divided by 60), and in `ProgramArguments` any `--app-key <path>`,
-   `--claude-token <path>`, and each `--claude-arg=<flag>`. Then `$CR --repo
+   `--claude-token <path>` or `--anthropic-api-key <path>`, and each `--claude-arg=<flag>`. Then `$CR --repo
    ~/.local/share/shipmill/gates/<owner>/<repo> launchd <owner/repo> --every <minutes>`
    with each of those kept, which writes the job over the old one, loads it, and runs it
    once now

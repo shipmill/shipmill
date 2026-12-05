@@ -8,7 +8,7 @@ that carries it, or that it closed without one (#2001). It only reads (S-088-12)
 import json
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -30,6 +30,7 @@ from shipmill.item_links import (
     Reach,
     check_of,
     local_holds,
+    loops,
     merged,
     waiters,
 )
@@ -61,6 +62,10 @@ URL = re.compile(
 # a #N of this repo in a row's subject or detail, never one of owner/repo#N
 OWN_NUMBER = re.compile(r"(?<![\w/#])#(\d+)\b")
 GATE_IDLE = "GATE_IDLE"  # watch_state.py's row for an item handed to a session that wrote nothing on it
+# S-092-14: a GATE_IDLE row's end for a hand the gate hands again after [agents] idle_days
+HANDED_AGAIN = re.compile(
+    r"; waits for a change, or is handed again (?P<at>\d{4}-\d\d-\d\d \d\d:\d\d) UTC to name what it waits on$"
+)
 GATE_RETRY = "GATE_RETRY"  # spec 089: its row for an item whose session ended error, held by the backoff
 GATE_PAUSED = "GATE_PAUSED"  # spec 089: its row for the credential's pause, which holds every launch
 # what pauses the gate, by a GATE_PAUSED row's subject (spec 089, spec 095)
@@ -96,6 +101,20 @@ class Who(StrEnum):
         ]
 
 
+class Step(StrEnum):
+    """Spec 117: the kind of step that clears a condition, read from the code that prints the
+    step and never from its text. A condition an event clears, or one the gate's record holds,
+    has none"""
+
+    DECIDE = "decide"  # the maintainer answers a question on the item or settles it
+    ACCEPT = "accept"  # the maintainer accepts, declines or edits a proposal
+    LAND = "land"  # a pull request moves to its merge, by the maintainer or a session
+    BUILD = "build"  # the work itself, by an agent
+    INTAKE = "intake"  # a product intake pass
+    TRIAGE = "triage"  # a triage pass, the spec gate's included
+    PERSON = "person"  # a person's step: an assignee's, the reporter's, a draft's author's
+
+
 class Holder(StrEnum):
     """Who holds an open item, one of the summary's lines (spec 091, finer in spec 094)"""
 
@@ -108,6 +127,8 @@ class Holder(StrEnum):
     NOBODY = "nobody"
 
 
+# S-117-2: the kind of the step a gate session takes on an item of each stage it works
+STAGE_STEP = {StageKind.TRIAGE: Step.TRIAGE, StageKind.FIX: Step.BUILD, StageKind.LAND: Step.LAND}
 # S-094-4: a condition's holder from its who, unless the condition names another
 WHO_HOLDER = {
     Who.MAINTAINER: Holder.MAINTAINER,
@@ -204,6 +225,16 @@ class Condition:
     clears: str
     held: bool = False  # spec 091: the gate's record holds it (GATE_RETRY, GATE_IDLE, GATE_PAUSED)
     where: Holder | None = None  # S-094-4: a holder other than its who's
+    step: Step | None = None  # S-117-1: the kind of step that clears it
+
+    def __post_init__(self) -> None:
+        """S-117-1: a condition the maintainer, an agent or a person clears names its step kind,
+        and one an event clears or the gate's record holds names none"""
+        stepped = self.who is not Who.EVENT and not self.held
+        if stepped and self.step is None:
+            raise ValueError(f"a condition {self.who.text} clears needs its step kind: {self.reason!r}")
+        if not stepped and self.step is not None:
+            raise ValueError(f"a condition an event clears or the gate holds has no step kind: {self.reason!r}")
 
     @property
     def holder(self) -> Holder:
@@ -212,8 +243,14 @@ class Condition:
             return Holder.ATTENTION
         return self.where if self.where is not None else WHO_HOLDER[self.who]
 
-    def record(self) -> dict[str, str]:
-        return {"reason": self.reason, "who": self.who.value, "clears": self.clears, "holder": self.holder.value}
+    def record(self) -> dict[str, str | None]:
+        return {
+            "reason": self.reason,
+            "who": self.who.value,
+            "clears": self.clears,
+            "holder": self.holder.value,
+            "step_kind": None if self.step is None else self.step.value,  # S-117-3
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,20 +291,32 @@ class Explanation:
 
 # S-088-8: what a triaged issue's verdict waits on, and who clears it; an opportunity here is an
 # opportunity issue itself (Issue.proposal), and a request handed to intake waits as below (#1643)
-VERDICT_WAITS: dict[str, tuple[str, Who, str]] = {
+# S-117-2: each with the kind of the step that clears it
+VERDICT_WAITS: dict[str, tuple[str, Who, str, Step | None]] = {
     "opportunity": (
         "waits on the maintainer to accept or decline it",
         Who.MAINTAINER,
         "accept or decline the opportunity",
+        Step.ACCEPT,
     ),
-    "feature": ("waits on its spec", Who.AGENT, "the spec gate opens its spec, which the maintainer approves"),
-    "clarify": ("waits on the reporter's answer", Who.PERSON, "the reporter answers on the issue"),
-    "needs a decision": ("waits on the maintainer's decision", Who.MAINTAINER, "decide on the issue"),
-    "plan": ("waits on the maintainer's answer to the plan", Who.MAINTAINER, "accept or change the plan"),
-    "postponed": ("waits for a later release", Who.EVENT, "a stable release that makes triage revisit it"),
-    "won't fix": ("was declined and waits to be closed", Who.MAINTAINER, "close it"),
-    "duplicate": ("is a duplicate and waits to be closed", Who.MAINTAINER, "close it"),
-    "upstream": ("waits on the repo that owns the fault", Who.EVENT, "the upstream report closing"),
+    "feature": (
+        "waits on its spec",
+        Who.AGENT,
+        "the spec gate opens its spec, which the maintainer approves",
+        Step.TRIAGE,
+    ),
+    "clarify": ("waits on the reporter's answer", Who.PERSON, "the reporter answers on the issue", Step.PERSON),
+    "needs a decision": ("waits on the maintainer's decision", Who.MAINTAINER, "decide on the issue", Step.DECIDE),
+    "plan": (
+        "waits on the maintainer's answer to the plan",
+        Who.MAINTAINER,
+        "accept or change the plan",
+        Step.ACCEPT,
+    ),
+    "postponed": ("waits for a later release", Who.EVENT, "a stable release that makes triage revisit it", None),
+    "won't fix": ("was declined and waits to be closed", Who.MAINTAINER, "close it", Step.DECIDE),
+    "duplicate": ("is a duplicate and waits to be closed", Who.MAINTAINER, "close it", Step.DECIDE),
+    "upstream": ("waits on the repo that owns the fault", Who.EVENT, "the upstream report closing", None),
 }
 # S-094-4: the verdicts whose holder is not their who's
 VERDICT_HOLDER = {"postponed": Holder.POSTPONED, "upstream": Holder.ELSEWHERE}
@@ -277,12 +326,14 @@ ACCEPTED_WAITS = Condition(
     "triaged as opportunity and accepted: waits on triage's spec gate to give it a feature verdict",
     Who.AGENT,
     "triage's spec gate gives it a feature verdict and opens its spec",
+    step=Step.TRIAGE,
 )
 # #1707: a goal plan the maintainer accepted, with items still to file, is product intake's
 PLAN_ACCEPTED_WAITS = Condition(
     "triaged as plan and accepted: waits on product intake to file its items",
     Who.AGENT,
     "a product intake pass files its items",
+    step=Step.INTAKE,
 )
 PLANS = "PLANS"  # watch_state.py's row `PLAN_DUE G-1; PLAN_ACCEPTED #N ...`, from intake_state.py --plans
 PLAN_ACCEPTED = "PLAN_ACCEPTED "
@@ -294,6 +345,7 @@ PLAN_HOLD_MET_WAITS = Condition(
     "triaged as plan and held, and its hold was met: waits on product intake to re-check it",
     Who.AGENT,
     "a product intake pass posts the plan's re-check, then the plan waits on your answer again",
+    step=Step.INTAKE,
 )
 PLAN_HELD = "PLAN_HELD"
 HELD_PART = re.compile(r"#([1-9]\d*) until (\S+)")
@@ -307,13 +359,37 @@ PLAN_DONE_WAITS = Condition(
     "triaged as plan and its work closed: waits on product intake to post its outcome",
     Who.AGENT,
     "a product intake pass posts the plan's outcome and closes it",
+    step=Step.INTAKE,
 )
 SPEC_DUE = "SPEC_DUE"  # watch_state.py's row `ACCEPTED #N ...`: intake_state.py's ACCEPTED opportunities (spec 074)
 # #1643: a request triaged as an opportunity that no open opportunity issue names yet is product
 # intake's to group, not the maintainer's to accept
 INTAKE_WAITS = Condition(
-    "triaged as opportunity: waits for product intake to group it", Who.AGENT, "a product intake pass groups it"
+    "triaged as opportunity: waits for product intake to group it",
+    Who.AGENT,
+    "a product intake pass groups it",
+    step=Step.INTAKE,
 )
+
+
+# #2054: triage_state.py's OPPORTUNITY_CLOSED, a request grouped into an opportunity that closed,
+# is triage's to close; its note names the opportunity and how it closed
+OPPORTUNITY_CLOSED = "OPPORTUNITY_CLOSED"
+OPPORTUNITY_CLOSED_NOTE = re.compile(r"opportunity #(?P<number>[1-9]\d*) closed (?:planned|declined)")
+
+
+def closed_opportunity_waits(note: str) -> Condition:
+    """#2054: a request whose opportunity closed waits on a triage pass to close it, an agent's
+    work the gate launches, never on product intake to group it"""
+    closed = OPPORTUNITY_CLOSED_NOTE.fullmatch(note)
+    if closed is None:
+        raise ReleaseError(f"triage_state.py's {OPPORTUNITY_CLOSED} note is unreadable: {note!r}")
+    return Condition(
+        f"triaged as opportunity: grouped into #{closed['number']}, which closed: waits on triage to close it",
+        Who.AGENT,
+        "a triage pass closes it",
+        step=Step.TRIAGE,
+    )
 
 
 def accepts(facts: Facts, issue: Issue) -> str | None:
@@ -442,6 +518,7 @@ def answered_waits(facts: Facts) -> Condition:
         "triaged as plan and answered: waits on product intake to take up the answer",
         Who.AGENT,
         f"a product intake pass does what the answer says: closes, revises, or asks about the plan{when}",
+        step=Step.INTAKE,
     )
 
 
@@ -637,6 +714,7 @@ def opportunity_condition(facts: Facts, state: re.Match[str]) -> Condition:
             f"{accepted} into {goal}: waits on {goal}'s next plan to take it",
             Who.AGENT,
             f"a product intake pass proposes {goal}'s plan with it",
+            step=Step.INTAKE,
         )
     if state["proposal"] is not None:
         proposal = state["proposal"]
@@ -644,17 +722,20 @@ def opportunity_condition(facts: Facts, state: re.Match[str]) -> Condition:
             f"{accepted} for a new goal: its goal proposal #{proposal} waits on your answer",
             Who.MAINTAINER,
             f"answer goal proposal #{proposal}; {facts.command} status --item {proposal} says what holds it",
+            step=Step.ACCEPT,
         )
     if state["state"] == "GOAL_PROPOSAL_DUE":
         return Condition(
             f"{accepted} for a new goal: waits on a session to open its goal proposal",
             Who.AGENT,
             "a gate session opens a goal-proposal issue with it as its sub-issue",
+            step=Step.INTAKE,
         )
     return Condition(
         f"{accepted} into no open goal: waits on a session to ask which goal it serves",
         Who.AGENT,
         "a gate session asks you once; you answer `accept G-<n>` or `accept new goal`",
+        step=Step.INTAKE,
     )
 
 
@@ -697,12 +778,14 @@ def goal_condition(facts: Facts, goal: GoalState) -> Condition:
             "a goal proposal: waits on your answer",
             Who.MAINTAINER,
             "write the goal into the direction and close the proposal, or close it as not planned",
+            step=Step.ACCEPT,
         )
     if goal.state == "GOAL_OVERDUE":
         return Condition(
             f"past its horizon {goal.by}: waits on a session to ask you to extend, rewrite, or drop it",
             Who.AGENT,
             "a gate session opens its goal-review question, then you extend, rewrite, or drop the goal",
+            step=Step.INTAKE,
         )
     if goal.state in ("GOAL_MET", "GOAL_DROPPED"):
         said = GOAL_BUCKETS[goal.state]
@@ -712,6 +795,7 @@ def goal_condition(facts: Facts, goal: GoalState) -> Condition:
             f"written: its plan #{goal.on} waits on your answer",
             Who.MAINTAINER,
             f"answer plan #{goal.on}; {status} {goal.on} says what holds it",
+            step=Step.ACCEPT,
         )
     if goal.state == "GOAL_WRITTEN" and goal.holder == "none":  # #1905: no plan is due
         return Condition(
@@ -721,18 +805,22 @@ def goal_condition(facts: Facts, goal: GoalState) -> Condition:
             where=Holder.NOBODY,
         )
     if goal.state == "GOAL_WRITTEN":
-        return Condition("written: a plan is due", Who.AGENT, "a product intake pass proposes its plan")
+        return Condition(
+            "written: a plan is due", Who.AGENT, "a product intake pass proposes its plan", step=Step.INTAKE
+        )
     if goal.holder == "maintainer":  # planned, its check holds: the Met edit is the maintainer's to merge
         return Condition(
             "planned: its check holds, and the goal met waits on your merge",
             Who.MAINTAINER,
             "merge the pull request that adds `. Met: <date>` to the goal",
+            step=Step.LAND,
         )
     through = "" if goal.on is None else f" (#{goal.on})"
     return Condition(
         f"planned: its projects run{through}",
         Who.AGENT,
         "its last project closing, when its check is read again",
+        step=Step.BUILD,
     )
 
 
@@ -745,12 +833,14 @@ def plan_condition(plan: re.Match[str]) -> Condition:
             "triaged as plan and sent back with an edit: waits on product intake to revise it",
             Who.AGENT,
             "a product intake pass revises the plan, then the plan waits on your answer again",
+            step=Step.INTAKE,
         )
     if plan["by"] is not None:
         return Condition(
             f"triaged as plan: replaced by #{plan['by']}, waits on product intake to close it",
             Who.AGENT,
             f"a product intake pass closes it as not planned for #{plan['by']}",
+            step=Step.INTAKE,
         )
     overdue = "while it is overdue no held project of the product starts"
     if plan["edited"] is not None:  # #2100: an edit after the accept made the accept unread
@@ -759,23 +849,27 @@ def plan_condition(plan: re.Match[str]) -> Condition:
                 f"triaged as plan, edited after accept: answer due {plan['date']}, overdue",
                 Who.MAINTAINER,
                 f"accept the plan again, or change, decline, or hold it; {overdue}",
+                step=Step.ACCEPT,
             )
         return Condition(
             "triaged as plan, edited after accept: waits on the maintainer's answer to the plan again,"
             f" answer by {plan['date']}",
             Who.MAINTAINER,
             "accept the plan again, or change it",
+            step=Step.ACCEPT,
         )
     if plan["state"] == "PLAN_OVERDUE":
         return Condition(
             f"triaged as plan: answer due {plan['date']}, overdue",
             Who.MAINTAINER,
             f"accept, change, decline, or hold the plan; {overdue}",
+            step=Step.ACCEPT,
         )
     return Condition(
         f"triaged as plan: waits on the maintainer's answer to the plan, answer by {plan['date']}",
         Who.MAINTAINER,
         "accept or change the plan",
+        step=Step.ACCEPT,
     )
 
 
@@ -786,7 +880,12 @@ def held_for(facts: Facts, head: HeadState, product: Projects) -> Condition:
         ref = product.overdue[0]
         own = ref.rpartition("#")[0].casefold() == facts.repo.casefold()
         shown = f"#{ref.rpartition('#')[2]}" if own else ref
-        return Condition(f"held: plan {shown} overdue", Who.MAINTAINER, f"answer plan {shown}, then its turn to start")
+        return Condition(
+            f"held: plan {shown} overdue",
+            Who.MAINTAINER,
+            f"answer plan {shown}, then its turn to start",
+            step=Step.ACCEPT,
+        )
     if product.active is not None and product.active[0] >= product.active[1]:
         active, limit = product.active
         return Condition(
@@ -800,6 +899,7 @@ def held_for(facts: Facts, head: HeadState, product: Projects) -> Condition:
             "held: held by the maintainer",
             Who.MAINTAINER,
             f"remove the held label from #{head.number}, or its session does when its turn comes",
+            step=Step.DECIDE,
         )
     return Condition(
         "held: its turn comes after the older held projects of the product",
@@ -832,6 +932,7 @@ def head_condition(facts: Facts, head: HeadState, product: Projects) -> Conditio
             "held, and its turn to start: waits on a session to file its check issue",
             Who.AGENT,
             "a gate session files its `Check:` issue as its sub-issue, or removes the held label",
+            step=Step.INTAKE,
         )
     if head.state == "PROJECT_ACTIVE" and unbuilt(facts, head):
         return Condition(
@@ -839,18 +940,21 @@ def head_condition(facts: Facts, head: HeadState, product: Projects) -> Conditio
             Who.AGENT,
             "triage takes it up as any issue (the spec gate first, for a feature), then its parts, or pull requests"
             f" saying `Part of #{head.number}`, build it",
+            step=Step.TRIAGE,
         )
     if head.state == "PROJECT_ACTIVE":
         return Condition(
             "an active project: its parts are being built",
             Who.AGENT,
             f"its parts closing, then someone other than the builder runs {check}",
+            step=Step.BUILD,
         )
     if head.state == "PROJECT_FOCUS":
         return Condition(
             "a project in focus: your steps on it come first",
             Who.MAINTAINER,
             f"your steps on its parts, then someone other than the builder runs {check}",
+            step=Step.PERSON,
         )
     if head.state == "PROJECT_CLOSING" and head.checked:
         return Condition(
@@ -858,24 +962,38 @@ def head_condition(facts: Facts, head: HeadState, product: Projects) -> Conditio
             Who.AGENT,
             f"triage reads the head UNBLOCKED and a gate session closes it with a comment listing its"
             f" children, {check} among them, or you close it",
+            step=Step.TRIAGE,
+        )
+    holds = check_holds(facts, head) if head.state == "PROJECT_CLOSING" else []
+    if holds:  # #2188: the check can't be run while an item it waits on is open
+        return Condition(
+            f"closing: its work is done, and {check} {holds[0].reason}"
+            + "".join(f", {c.reason.removeprefix('waits on ')}" for c in holds[1:]),
+            Who.EVENT,
+            f"{' and '.join(c.clears for c in holds)}, then someone other than the builder runs {check} and closes it",
+            # held as the check is by these holds: elsewhere before postponed before nobody, as queue places them
+            where=min((c.holder for c in holds), key=(Holder.ELSEWHERE, Holder.POSTPONED, Holder.NOBODY).index),
         )
     if head.state == "PROJECT_CLOSING":
         return Condition(
             f"closing: its work is done, and {check} waits to be run",
             Who.PERSON,
             f"someone other than the builder runs {check} and closes it",
+            step=Step.PERSON,
         )
     if head.state == "PROJECT_IDLE":
         return Condition(
             "no change for 14 days: waits on a session to ask you to continue, hold, or stop it",
             Who.AGENT,
             "a gate session asks on it, then you answer continue, hold, or stop",
+            step=Step.INTAKE,
         )
     if head.state == "PROJECT_STOP_DUE":
         return Condition(
             "a stop was asked: waits on a session to stop the project",
             Who.AGENT,
             "a gate session closes its parts and check issue and records the stop",
+            step=Step.INTAKE,
         )
     return None
 
@@ -923,7 +1041,12 @@ def explain_goal(facts: Facts, ref: GoalRef) -> GoalExplanation:
         work = [r for r in facts.rows if r.state == PLANS and ref.goal in GOAL.findall(r.detail)]
         if work and facts.gate.agents is not None and not any(r.state == "HOLD" for r in facts.rows):
             conditions.append(
-                Condition("the gate takes it up on a coming tick, in its tier order", Who.AGENT, "the next gate tick")
+                Condition(
+                    "the gate takes it up on a coming tick, in its tier order",
+                    Who.AGENT,
+                    "the next gate tick",
+                    step=Step.INTAKE,
+                )
             )
     return GoalExplanation(facts.repo, ref.goal, GOAL_BUCKETS[goal.state], tuple(dict.fromkeys(conditions)))
 
@@ -1211,7 +1334,10 @@ def repo_conditions(facts: Facts, stage: str | None) -> list[Condition]:
     for n in holds:
         found.append(
             Condition(
-                f"the {HOLD_LABEL} issue #{n} holds what the gate does", Who.MAINTAINER, f"close #{n} once it can go on"
+                f"the {HOLD_LABEL} issue #{n} holds what the gate does",
+                Who.MAINTAINER,
+                f"close #{n} once it can go on",
+                step=Step.DECIDE,
             )
         )
     if stage is None:  # what no gate or a level holds back is the gate's work only
@@ -1222,6 +1348,7 @@ def repo_conditions(facts: Facts, stage: str | None) -> list[Condition]:
                 f"no gate works on it: no [agents] in {CONFIG_PATH}",
                 Who.MAINTAINER,
                 f"add [agents] to {CONFIG_PATH}, or do the step by hand",
+                step=Step.DECIDE,
             )
         )
         return found
@@ -1234,6 +1361,7 @@ def repo_conditions(facts: Facts, stage: str | None) -> list[Condition]:
                 f"[autonomy] {stage} is observe: no session acts on it",
                 Who.MAINTAINER,
                 f'set {stage} = "propose" or "act" in [autonomy], or do it by hand',
+                step=Step.DECIDE,
             )
         )
     elif level.effective is Autonomy.PROPOSE and stage != StageKind.LAND:
@@ -1242,15 +1370,57 @@ def repo_conditions(facts: Facts, stage: str | None) -> list[Condition]:
                 f"[autonomy] {stage} is propose: a session proposes and waits for your answer",
                 Who.MAINTAINER,
                 f'answer the proposal on it, or set {stage} = "act" in [autonomy]',
+                step=Step.DECIDE,
             )
         )
     return found
 
 
+# #1981: a GATE_IDLE row's detail ends with the item its hand waits on (handed.json's waits,
+# D-111), `waits on <owner/repo>#<N>` (S-092-14), a hand with wake's `, handed it after <n> d idle,` too
+IDLE_WAITS = re.compile(
+    r": session [^\s,]+(?:, handed it after \d+ d idle,)? wrote nothing on it; waits on"
+    r" (?P<ref>[\w.-]+/[\w.-]+#[1-9]\d*)$"
+)
+
+
+def idle_waits(facts: Facts, number: int) -> str | None:
+    """#1981: the item, owner/name#N, the gate's idle hand on the item waits on: the one its
+    subject's newest waits-on marker by the bot named when the gate marked it idle (D-111), as
+    its GATE_IDLE row names it; None without one, with no gate or under a hold (as
+    gate_conditions), or when it names an item of this repo no longer open, which holds nothing"""
+    if facts.gate.agents is None or any(r.state == "HOLD" for r in facts.rows):
+        return None
+    for r in facts.rows:
+        found = IDLE_WAITS.search(r.detail) if r.state == GATE_IDLE and names(r, number) else None
+        if found is not None:
+            own, _, n = found["ref"].rpartition("#")
+            mine = own.casefold() == facts.repo.casefold()
+            opened = {i.number for i in facts.issues if i.state not in CLOSED_STATES and not i.closed}
+            if not mine or (int(n) != number and int(n) in opened | {p.number for p in facts.pulls}):
+                return found["ref"]
+    return None
+
+
+def idle_wait(facts: Facts, on: str) -> Condition:
+    """#1981: what an idle item whose hand waits on another item says: it waits on that item,
+    held where that item is, and the gate hands it again once that item changes (D-111)"""
+    own, _, n = on.rpartition("#")
+    mine = own.casefold() == facts.repo.casefold()
+    clears = f"{on} changing, which hands it again"
+    return Condition(
+        f"waits on {on}, as the agent's hold on it says",
+        Who.EVENT,
+        f"{clears}; {facts.command} status --item {n} says what holds it" if mine else clears,
+        where=None if mine else Holder.ELSEWHERE,
+    )
+
+
 def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) -> list[Condition]:
     """S-088-9: the gate's work is the rows it starts a session on (their agent mark), and the
     open pull requests unless land is observe (gate.decide); an item it handed to a session that
-    wrote nothing on it waits for a change (GATE_IDLE); one whose session ended error waits for
+    wrote nothing on it waits for a change (GATE_IDLE), or on the open item its hand waits on
+    (#1981); one whose session ended error waits for
     its backoff (GATE_RETRY), and while the sessions' credential is paused the gate takes up
     nothing (GATE_PAUSED), each said instead of "the gate takes it up on a coming tick" (S-089-13)"""
     if facts.gate.agents is None or any(r.state == "HOLD" for r in facts.rows):
@@ -1259,7 +1429,21 @@ def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) ->
     if retry:
         return [Condition(f"the gate hands it again {retry[0].detail}", Who.AGENT, "the backoff's end", held=True)]
     idle = [r for r in facts.rows if r.state == GATE_IDLE and names(r, number)]
+    on = idle_waits(facts, number)
+    if on is not None:
+        return [idle_wait(facts, on)]
     if idle:
+        again = HANDED_AGAIN.search(idle[0].detail)  # S-092-15: when the gate hands it again, if it will
+        if again is not None:
+            return [
+                Condition(
+                    "the gate handed it to a session that wrote nothing on it; it waits for a change, or the gate"
+                    f" hands it again {again['at']} UTC to name what it waits on",
+                    Who.EVENT,
+                    f"a new comment, push, or label on it, or {again['at']} UTC",
+                    held=True,
+                )
+            ]
         return [
             Condition(
                 "the gate handed it to a session that wrote nothing on it; it waits for a change",
@@ -1288,7 +1472,14 @@ def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) ->
         else:
             who, clears = Who.MAINTAINER, paused.fix or "a new token"
         return [Condition(f"the gate starts no session {until}, paused by {cause}", who, clears, held=True)]
-    return [Condition("the gate takes it up on a coming tick, in its tier order", Who.AGENT, "the next gate tick")]
+    return [
+        Condition(
+            "the gate takes it up on a coming tick, in its tier order",
+            Who.AGENT,
+            "the next gate tick",
+            step=STAGE_STEP[StageKind(stage)],
+        )
+    ]
 
 
 WAIT = re.compile(r"(?P<ref>[\w.-]+/[\w.-]+#\d+):(?P<state>\w+)")
@@ -1355,26 +1546,56 @@ def postponed_until(facts: Facts, paths: str | None) -> str:
     return f"{moved}, or {tagged}{', '.join(others)}" if others else moved
 
 
+def hold_conditions(facts: Facts, note: str, own: Holder | None = None) -> list[Condition]:
+    """A BLOCKED note's items not closed or merged, each an event's to clear, held where own
+    says, else elsewhere for another repo's item"""
+    return [
+        Condition(
+            f"waits on {w['ref']} ({w['state'].lower()})",
+            Who.EVENT,
+            f"{w['ref']} closing or merging",
+            where=own
+            or (None if w["ref"].rpartition("#")[0].casefold() == facts.repo.casefold() else Holder.ELSEWHERE),
+        )
+        for w in WAIT.finditer(note)
+        if w["state"].lower() not in ("closed", "merged", "not_planned")
+    ]
+
+
+def check_holds(facts: Facts, head: HeadState) -> list[Condition]:
+    """#2188: the open items a head's check issue waits on, as the check's own BLOCKED note
+    reads them; none for a check the facts don't hold, as one of another repo"""
+    check = next((i for i in facts.issues if i.number == head.check), None)
+    if check is None or check.state != "BLOCKED":
+        return []
+    return hold_conditions(facts, check.note, Holder.POSTPONED if check.note.startswith(CHILDREN) else None)
+
+
 def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
+    """S-088-6, S-088-8: the issue's triage_state.py state and its note; S-092-15: a TRIAGED
+    issue under a non-zero [agents] parked_days says the day it goes back to triage"""
+    found = read_state(facts, issue)
+    if issue.parked is None or not found:
+        return found
+    first = found[0]
+    return [replace(first, reason=f"{first.reason}; it goes back to triage on {issue.parked.isoformat()}"), *found[1:]]
+
+
+def read_state(facts: Facts, issue: Issue) -> list[Condition]:
     """S-088-6, S-088-8: the issue's triage_state.py state and its note"""
     state, note = issue.state, issue.note
     if state == "NEEDS_DECISION":
         return [
-            Condition("waits on the answer to its needs-decision question", Who.MAINTAINER, "answer the question on it")
+            Condition(
+                "waits on the answer to its needs-decision question",
+                Who.MAINTAINER,
+                "answer the question on it",
+                step=Step.DECIDE,
+            )
         ]
     if state == "BLOCKED":
         own = Holder.POSTPONED if note.startswith(CHILDREN) else None  # S-094-4: a plan moving through its children
-        found = [
-            Condition(
-                f"waits on {w['ref']} ({w['state'].lower()})",
-                Who.EVENT,
-                f"{w['ref']} closing or merging",
-                where=own
-                or (None if w["ref"].rpartition("#")[0].casefold() == facts.repo.casefold() else Holder.ELSEWHERE),
-            )
-            for w in WAIT.finditer(note)
-            if w["state"].lower() not in ("closed", "merged", "not_planned")
-        ]
+        found = hold_conditions(facts, note, own)
         window = WINDOW.search(note)
         if window is not None:
             found.append(
@@ -1406,6 +1627,7 @@ def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
                     f"#{head}'s parts closing and its pull requests merging; "
                     f"{facts.command} status --item {head} says what holds it",
                     where=Holder.POSTPONED,
+                    step=Step.BUILD,
                 )
             )
         due = CHECK_DUE.fullmatch(note)
@@ -1415,6 +1637,7 @@ def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
                     f"its project's work is done: waits on check #{due['check']}",
                     Who.PERSON,
                     f"someone other than the builder runs check #{due['check']} and closes it",
+                    step=Step.PERSON,
                 )
             )
         if note == "labelled blocked":
@@ -1423,7 +1646,8 @@ def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
                     "labelled blocked",
                     Who.MAINTAINER,
                     f"gh issue edit {issue.number} -R {facts.repo} --remove-label blocked once it can go on",
-                    where=Holder.ELSEWHERE,  # S-094-4: it waits on an outside event, which the label marks
+                    where=Holder.ELSEWHERE,
+                    step=Step.DECIDE,  # S-094-4: it waits on an outside event, which the label marks
                 )
             )
         return found or [Condition("blocked", Who.EVENT, "the items it waits on closing or merging", where=own)]
@@ -1438,9 +1662,17 @@ def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
                     f"assigned to you: a person's item: waits on {people}",
                     Who.MAINTAINER,
                     "do the step and close it, with its other assignees",
+                    step=Step.PERSON,
                 )
             ]
-        return [Condition(f"a person's item: waits on {people}", Who.PERSON, "its assignees do the step and close it")]
+        return [
+            Condition(
+                f"a person's item: waits on {people}",
+                Who.PERSON,
+                "its assignees do the step and close it",
+                step=Step.PERSON,
+            )
+        ]
     if state in ("IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"):
         opened = [int(n) for n in re.findall(r"(?<![\w/])#(\d+):(?:open|draft)\b", note)]
         return [
@@ -1460,12 +1692,15 @@ def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
                 where=Holder.ELSEWHERE,
             )
         ]
+    if state == OPPORTUNITY_CLOSED:
+        return [closed_opportunity_waits(note)]
     if state == "UPSTREAM_UNOWNED":  # #1487: nobody linked it to an issue in another repo or took it
         return [
             Condition(
                 "an upstream report nobody linked or took: waits for you to report it where it belongs",
                 Who.MAINTAINER,
                 "a Depends on line naming the issue in the owning repo, or an assignee",
+                step=Step.DECIDE,
             )
         ]
     if state == "TRIAGED":
@@ -1499,9 +1734,15 @@ def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
             return [answered_waits(facts)]
         if issue.verdict == "opportunity" and not issue.proposal:  # #1643: a request handed to intake
             return grouped_waits(facts, issue) or [INTAKE_WAITS]
-        reason, who, clears = VERDICT_WAITS[issue.verdict]
+        reason, who, clears, step = VERDICT_WAITS[issue.verdict]
         return [
-            Condition(f"triaged as {issue.verdict}: {reason}", who, clears, where=VERDICT_HOLDER.get(issue.verdict))
+            Condition(
+                f"triaged as {issue.verdict}: {reason}",
+                who,
+                clears,
+                where=VERDICT_HOLDER.get(issue.verdict),
+                step=step,
+            )
         ]
     return []
 
@@ -1521,7 +1762,7 @@ def pull_holds(facts: Facts) -> Holds:
         on = pull_waits(facts, p.number)
         if on:
             ref = ItemRef(facts.repo, p.number)
-            found[ref.key] = (ref, "BLOCKED", tuple(ItemRef.parse(r) for r in on))
+            found[ref.key] = (ref, "BLOCKED", tuple(ItemRef.parse(r) for r in on), None)  # no title read
     return found
 
 
@@ -1543,35 +1784,57 @@ def pull_conditions(facts: Facts, pull: Pull, detail: PullDetail, window: LandWi
                     "the App's own draft: no session owns it any more (D-67)",
                     Who.AGENT,
                     "a gate session marks it ready once nothing it waits on is open",
+                    step=Step.BUILD,
                 )
             )
         else:
-            found.append(Condition("a draft: it belongs to its author (D-67)", Who.PERSON, "its author marks it ready"))
+            found.append(
+                Condition(
+                    "a draft: it belongs to its author (D-67)",
+                    Who.PERSON,
+                    "its author marks it ready",
+                    step=Step.PERSON,
+                )
+            )
     if pull.number in waiting(facts).pulls:
         found.append(
-            Condition("waits on the answer to its needs-decision question", Who.MAINTAINER, "answer the question on it")
+            Condition(
+                "waits on the answer to its needs-decision question",
+                Who.MAINTAINER,
+                "answer the question on it",
+                step=Step.DECIDE,
+            )
         )
     if pull.merge == "BEHIND":
         found.append(
             Condition(
-                f"behind {pull.base}", Who.AGENT, f"gh pr update-branch {pull.number} -R {facts.repo}, by a session"
+                f"behind {pull.base}",
+                Who.AGENT,
+                f"gh pr update-branch {pull.number} -R {facts.repo}, by a session",
+                step=Step.LAND,
             )
         )
     elif pull.merge == "DIRTY":
-        found.append(Condition(f"conflicts with {pull.base}", Who.AGENT, "a session rebases it"))
+        found.append(Condition(f"conflicts with {pull.base}", Who.AGENT, "a session rebases it", step=Step.LAND))
     elif pull.merge == "BLOCKED":
         found.append(
             Condition("branch protection blocks the merge", Who.EVENT, "what the rules require: checks, a review")
         )
     for c in detail.checks:
         if c.state in FAILED:
-            found.append(Condition(f"check {c.name} failed", Who.AGENT, "a session fixes the cause or reruns a flake"))
+            found.append(
+                Condition(
+                    f"check {c.name} failed", Who.AGENT, "a session fixes the cause or reruns a flake", step=Step.LAND
+                )
+            )
         elif c.state in PENDING:
             found.append(Condition(f"check {c.name} is pending", Who.EVENT, "its run finishing"))
     if detail.review == "CHANGES_REQUESTED":
-        found.append(Condition("a review requested changes", Who.AGENT, "a session addresses the review"))
+        found.append(
+            Condition("a review requested changes", Who.AGENT, "a session addresses the review", step=Step.LAND)
+        )
     elif detail.review == "REVIEW_REQUIRED":
-        found.append(Condition("a review is required", Who.MAINTAINER, "a review of its head"))
+        found.append(Condition("a review is required", Who.MAINTAINER, "a review of its head", step=Step.LAND))
     land = _level(facts, StageKind.LAND)
     proposes = facts.gate.agents is not None and land.effective is Autonomy.PROPOSE and land.source is not Source.HOLD
     if proposes and pull.number in to_land(facts.rows) and pull.number not in to_merge(facts):
@@ -1580,6 +1843,7 @@ def pull_conditions(facts: Facts, pull: Pull, detail: PullDetail, window: LandWi
                 "[autonomy] land is propose: a session reviews it and labels it shipmill-ready, then you merge it",
                 Who.MAINTAINER,
                 'merge it once it is labelled shipmill-ready, or set land = "act" in [autonomy]',
+                step=Step.LAND,
             )
         )
     if pull.number in to_merge(facts):
@@ -1588,6 +1852,7 @@ def pull_conditions(facts: Facts, pull: Pull, detail: PullDetail, window: LandWi
                 f'labelled {READY_LABEL} under [autonomy] land = "propose"',
                 Who.MAINTAINER,
                 "merge it once you have read it",
+                step=Step.LAND,
             )
         )
     if window is not None and window.held(detail.labels):
@@ -1732,7 +1997,9 @@ def explain(
     conditions += gate_conditions(facts, ref.number, kind, stage)
     if not conditions:
         conditions.append(
-            Condition("no reason read: the gate's next tick reads it again", Who.AGENT, "the next gate tick")
+            Condition(
+                "no reason read: the gate's next tick reads it again", Who.AGENT, "the next gate tick", step=Step.TRIAGE
+            )
         )
     links = None if reach is None else _links(facts, ItemRef(facts.repo, ref.number), reach, merge_read)
     return Explanation(facts.repo, ref.number, kind, shown, tuple(dict.fromkeys(conditions)), links, merge)
@@ -1740,9 +2007,10 @@ def explain(
 
 def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | None = None) -> Links:
     """S-088-14: the walk's waiters and this repo's BLOCKED notes together, each of this repo
-    with the picture's bucket"""
+    with the picture's bucket; S-104-1, S-104-2: each of them the item's step, trusted body, or
+    own hold names, a loop"""
     opened = {i.number for i in facts.issues if i.state not in CLOSED_STATES and not i.closed}
-    notes = [(i.number, i.state, i.note) for i in facts.issues if i.number in opened]
+    notes = [(i.number, i.state, i.note, i.title) for i in facts.issues if i.number in opened]
     pulls = pull_holds(facts)
     holds = merged(reach.chain or {}, local_holds(facts.repo, notes), pulls)
 
@@ -1752,6 +2020,8 @@ def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | No
         return bucket(facts, number, Kind.PULL) if (facts.repo.casefold(), number) in pulls else None
 
     blocks = () if reach.chain_error is not None else waiters(item, holds, local)
+    own = holds[item.key][2] if item.key in holds else ()  # the item's own open holds (S-104-2)
+    found = loops(item, blocks, reach.read.step, reach.read.body, own)
     merges: dict[tuple[str, int], str] = {}
     if merge_read is not None:  # S-104-4: under each pr: line; a pull request of another repo has no levels here
         merges = {
@@ -1760,4 +2030,5 @@ def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | No
             else f"unread: {p.ref} is a pull request of {p.ref.repo}: run status from a checkout of {p.ref.repo}"
             for p in reach.read.pulls
         }
-    return Links(item, reach.read.step, blocks, reach.chain_error, reach.read.closes, reach.read.pulls, merges)
+    read = reach.read
+    return Links(item, read.step, blocks, reach.chain_error, read.closes, read.pulls, merges, found)

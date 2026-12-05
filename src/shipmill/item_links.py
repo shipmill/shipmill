@@ -9,6 +9,7 @@ import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any
 
 from shipmill.errors import ReleaseError
@@ -18,8 +19,14 @@ from shipmill.status import gh_read
 HANDOFF_MARKER = "<!-- shipmill:handoff -->"  # triage_state.py's HANDOFF_MARKER
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # triage_state.py's TRUSTED (D-16)
 STEP_LIMIT = 200  # a step longer than this is cut, with an ellipsis
+TITLE_LIMIT = 80  # S-104-7: a waiter's title longer than this is cut, with an ellipsis
 CLOSING_LIMIT = 50  # the closing references read per pull request
 REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
+# S-104-1: a reference a text names, triage_state.py's DEPENDENCY: owner/name#N, an issue or
+# pull request URL (its https://github.com/ optional), or a #N of the text's own repo
+REFERENCE = re.compile(
+    r"(?:(?:https://github\.com/)?(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)(?:#|/issues/|/pull/)|(?<![\w/])#)(?P<num>\d+)\b"
+)
 WAIT = re.compile(r"(?P<ref>[\w.-]+/[\w.-]+#\d+):(?P<state>\w+)")  # item_status.py's WAIT
 MENTIONS = re.compile(r"^(?:@[\w.-]+(?:/[\w.-]+)?[\s,]*)+")
 LIST_MARK = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
@@ -62,12 +69,14 @@ query($owner: String!, $name: String!, $number: Int!) {
     issueOrPullRequest(number: $number) {
       __typename
       ... on Issue {
+        body authorAssociation author { __typename login }
         comments(last: 100) { nodes { body createdAt authorAssociation author { __typename login } } }
         closedByPullRequestsReferences(first: 20, includeClosedPrs: false) {
           nodes { number state repository { nameWithOwner } CLOSING_FIELDS PULL_FIELDS }
         }
       }
       ... on PullRequest {
+        body authorAssociation author { __typename login }
         comments(last: 100) { nodes { body createdAt authorAssociation author { __typename login } } }
         CLOSING_FIELDS
       }
@@ -103,16 +112,19 @@ class ItemRef:
         return f"#{self.number}" if self.repo.casefold() == home.repo.casefold() else str(self)
 
 
-# each open issue held by an open item: its reference, chains.py's state, and what holds it
-Holds = dict[tuple[str, int], tuple[ItemRef, str, tuple[ItemRef, ...]]]
+# each open issue held by an open item: its reference, chains.py's state, what holds it, and
+# its title as blocks: shows it (S-104-7), None when no read gave one
+Holds = dict[tuple[str, int], tuple[ItemRef, str, tuple[ItemRef, ...], str | None]]
 
 
 @dataclass(frozen=True, slots=True)
 class Step:
-    """S-088-13: the step a trusted hand-off quotes, and the day it was posted"""
+    """S-088-13: the step a trusted hand-off quotes, and the day it was posted; S-104-1: the
+    hand-off whole, uncut, whose references warning: reads"""
 
     text: str
     date: str  # YYYY-MM-DD
+    source: str = ""
 
     def record(self) -> dict[str, str]:
         return {"text": self.text, "date": self.date}
@@ -131,14 +143,21 @@ class Closing:
 
 @dataclass(frozen=True, slots=True)
 class Waiter:
-    """S-088-14: an open issue that waits on the item, its bucket, and the open items it waits on"""
+    """S-088-14: an open issue that waits on the item, its bucket, and the open items it waits on;
+    S-104-7: its title from a read already made, None without one"""
 
     ref: ItemRef
     bucket: str
     waits_on: tuple[ItemRef, ...]
+    title: str | None = None
 
     def record(self) -> dict[str, object]:
-        return {"ref": str(self.ref), "bucket": self.bucket, "waits_on": [str(r) for r in self.waits_on]}
+        return {
+            "ref": str(self.ref),
+            "bucket": self.bucket,
+            "waits_on": [str(r) for r in self.waits_on],
+            "title": self.title,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,17 +199,47 @@ class OpenPull:
 @dataclass(frozen=True, slots=True)
 class ItemRead:
     """The item's own GraphQL read: its newest trusted hand-off's step, its closing pull
-    requests, and the state of each open one that closes it (S-104-3, none for a pull request)"""
+    requests, and the state of each open one that closes it (S-104-3, none for a pull request);
+    S-104-2: the item's body when a trusted author wrote it (D-16), else None"""
 
     step: Step | None
     closes: tuple[Closing, ...]
     pulls: tuple[OpenPull, ...] = ()
+    body: str | None = None
+
+
+class Source(StrEnum):
+    """S-104-1, S-104-2: where a loop's reference was read"""
+
+    STEP = "step"
+    BODY = "body"
+    HOLD = "hold"
+
+
+@dataclass(frozen=True, slots=True)
+class Loop:
+    """S-104-1, S-104-2: a waiter of blocks: that the item's step, body, or own hold names, and
+    the path of holds from it to the item, the waiter first and the item last"""
+
+    source: Source
+    ref: ItemRef
+    path: tuple[ItemRef, ...]
+
+    def line(self, item: ItemRef) -> str:
+        shown = self.ref.shown(item)
+        path = " -> ".join("this" if r.key == item.key else r.shown(item) for r in self.path)
+        if self.source is Source.HOLD:
+            return f"  warning: this item waits on {shown}, which waits on it ({path}): neither can move"
+        return (
+            f"  warning: the {self.source} names {shown}, which waits on this item ({path}):"
+            " if the step needs it first, neither can move"
+        )
 
 
 @dataclass(frozen=True, slots=True)
 class Links:
-    """What --item prints after the conditions: step, each open closing pull request's pr:,
-    blocks (or why it can't be read), closes"""
+    """What --item prints after the conditions: step, each loop it names (S-104-1), each open
+    closing pull request's pr:, blocks (or why it can't be read), closes"""
 
     item: ItemRef
     step: Step | None
@@ -199,11 +248,13 @@ class Links:
     closes: tuple[Closing, ...]
     pulls: tuple[OpenPull, ...] = ()
     merges: Mapping[tuple[str, int], str] = field(default_factory=dict)  # S-104-4: each pull's merge: words
+    loops: tuple[Loop, ...] = ()
 
     def lines(self) -> list[str]:
         found = []
         if self.step is not None:
             found.append(f"  step:    {self.step.text} (handoff, {self.step.date})")
+        found += [loop.line(self.item) for loop in self.loops]  # S-104-1: between step: and blocks:
         for p in self.pulls:  # S-104-3, and under each its merge: line when read (S-104-4)
             found.append(p.line(self.item))
             merge = self.merges.get(p.ref.key)
@@ -224,7 +275,8 @@ class Links:
         for w in self.blocks:
             first = sorted(w.waits_on, key=lambda r: r.key != self.item.key)  # the item first, as this
             held = ", ".join("this" if r.key == self.item.key else r.shown(w.ref) for r in first)
-            entries.append(f"{w.ref} ({w.bucket}: waits on {held})")
+            titled = "" if w.title is None else f' "{w.title}"'  # S-104-7
+            entries.append(f"{w.ref}{titled} ({w.bucket}: waits on {held})")
         path = all(
             len(w.waits_on) == 1 and w.waits_on[0].key == (self.blocks[i - 1].ref if i else self.item).key
             for i, w in enumerate(self.blocks)
@@ -277,10 +329,27 @@ def step_of(body: str) -> str | None:
     else:
         first = next((line.strip() for line in lines if line.strip()), "")
         text = MENTIONS.sub("", first)
-    text = " ".join(CONTROL.sub(" ", text).split())
+    text = cleaned(text)
     if not text:
         return None
     return text if len(text) <= STEP_LIMIT else text[: STEP_LIMIT - 1].rstrip() + "…"
+
+
+def cleaned(text: str) -> str:
+    """An author's text as a line shows it: its control characters (CONTROL) become spaces and
+    its whitespace collapses, so its escape sequences never reach the terminal"""
+    return " ".join(CONTROL.sub(" ", text).split())
+
+
+def title_of(text: str | None) -> str | None:
+    """S-104-7: a waiter's title as blocks: shows it, its control characters dropped as a step's
+    are and whitespace collapsed, cut at TITLE_LIMIT; None for none, or a title of nothing else"""
+    if text is None:
+        return None
+    shown = cleaned(text)
+    if not shown:
+        return None
+    return shown if len(shown) <= TITLE_LIMIT else shown[: TITLE_LIMIT - 1].rstrip() + "…"
 
 
 def newest_step(comments: Sequence[dict[str, object]], bot_login: str | None) -> Step | None:
@@ -291,7 +360,7 @@ def newest_step(comments: Sequence[dict[str, object]], bot_login: str | None) ->
             continue
         text = step_of(body)
         if text is not None:
-            return Step(text, str(c["createdAt"])[:10])
+            return Step(text, str(c["createdAt"])[:10], body)
     return None
 
 
@@ -329,7 +398,7 @@ def _open_pull(node: dict[str, Any]) -> OpenPull:
     contexts = () if rollup is None else rollup["contexts"]["nodes"]
     return OpenPull(
         _ref(node),
-        " ".join(CONTROL.sub(" ", title).split()),
+        cleaned(title),
         draft,
         state,
         base,
@@ -349,12 +418,80 @@ def parse_item_read(text: str, item: ItemRef, bot_login: str | None) -> ItemRead
     if node is None:
         raise ReleaseError(f"gh api graphql gave no item {item}")
     step = newest_step(node["comments"]["nodes"], bot_login)
+    body = trusted_body(node, item, bot_login)
     if node["__typename"] == "PullRequest":
         own = _open_closing(node)
-        return ItemRead(step, (Closing(item, own),) if own else ())
+        return ItemRead(step, (Closing(item, own),) if own else (), body=body)
     pulls = sorted((p for p in node["closedByPullRequestsReferences"]["nodes"] if p["state"] == "OPEN"), key=_ref)
     closes = tuple(Closing(_ref(p), _open_closing(p)) for p in pulls)
-    return ItemRead(step, tuple(c for c in closes if c.issues), tuple(_open_pull(p) for p in pulls))
+    return ItemRead(step, tuple(c for c in closes if c.issues), tuple(_open_pull(p) for p in pulls), body)
+
+
+def trusted_body(node: dict[str, Any], item: ItemRef, bot_login: str | None) -> str | None:
+    """S-104-2: the item's body when an OWNER, MEMBER, or COLLABORATOR or the bot wrote it
+    (D-16), else None; a body or association of another type fails the read"""
+    body, association = node["body"], node["authorAssociation"]
+    if not isinstance(body, str) or not isinstance(association, str):
+        raise ReleaseError(f"gh api graphql gave a malformed body or author of {item}")
+    return body if _trusted({"authorAssociation": association, "author": node["author"]}, bot_login) else None
+
+
+def references(text: str, home: ItemRef) -> tuple[ItemRef, ...]:
+    """S-104-1: the items a text names, in REFERENCE's shapes, a #N of home's repo, each once in
+    the order named; home itself never"""
+    found: dict[tuple[str, int], ItemRef] = {}
+    for m in REFERENCE.finditer(text):
+        repo = home.repo if m["owner"] is None else f"{m['owner']}/{m['name']}"
+        ref = ItemRef(repo, int(m["num"]))
+        if ref.key != home.key:
+            found.setdefault(ref.key, ref)
+    return tuple(found.values())
+
+
+def path_to(start: ItemRef, item: ItemRef, blocks: Sequence[Waiter]) -> tuple[ItemRef, ...] | None:
+    """S-104-1: the shortest chain of blocks:'s holds from start to item, start first and item
+    last; among the shortest, the first by reference at each step. None when none leads there"""
+    held = {w.ref.key: w.waits_on for w in blocks}
+    before: dict[tuple[str, int], ItemRef | None] = {start.key: None}
+    level = [start]
+    while level and item.key not in before:
+        later: list[ItemRef] = []
+        for ref in level:
+            for on in sorted(held.get(ref.key, ()), key=lambda r: r.key):
+                if on.key not in before and (on.key == item.key or on.key in held):
+                    before[on.key] = ref
+                    later.append(on)
+        level = later
+    if item.key not in before:
+        return None
+    path = [item]
+    while (back := before[path[-1].key]) is not None:
+        path.append(back)
+    return tuple(reversed(path))
+
+
+def loops(
+    item: ItemRef, blocks: Sequence[Waiter], step: Step | None, body: str | None, holds: Sequence[ItemRef]
+) -> tuple[Loop, ...]:
+    """S-104-1, S-104-2: each waiter of blocks: that the item's own holds, its step's hand-off,
+    or its trusted body names, once, by the first of those that names it, nearest waiter first
+    (blocks:'s order); the item itself never"""
+    named: dict[tuple[str, int], Source] = {}
+    for source, refs in (
+        (Source.HOLD, tuple(holds)),
+        (Source.STEP, () if step is None else references(step.source, item)),
+        (Source.BODY, () if body is None else references(body, item)),
+    ):
+        for ref in refs:
+            if ref.key != item.key:
+                named.setdefault(ref.key, source)
+    found = []
+    for w in blocks:
+        by = named.get(w.ref.key)
+        path = None if by is None else path_to(w.ref, item, blocks)
+        if by is not None and path is not None:
+            found.append(Loop(by, w.ref, path))
+    return tuple(found)
 
 
 def read_item(item: ItemRef, bot_login: str | None, run: StateRunner) -> ItemRead:
@@ -375,22 +512,28 @@ def chains_command(item: ItemRef, bot_login: str | None) -> list[str]:
 
 def chain_holds(text: str) -> Holds:
     """chains.py show --json's open issues held by an open item: each with its state and holds.
-    An UNTRUSTED or UNREADABLE row, whose holds aren't read, waits on nothing here (spec 086)"""
+    An UNTRUSTED or UNREADABLE row, whose holds aren't read, waits on nothing here (spec 086);
+    each with its row's title (S-104-7), which chains.py prints only for a trusted item"""
     found: Holds = {}
     for row in json.loads(text)["rows"]:
         if row["state"] in WAITING_STATES:
             ref = ItemRef.parse(row["ref"])
-            found[ref.key] = (ref, row["state"], tuple(ItemRef.parse(h) for h in row["holds"]))
+            title = row.get("title")
+            if title is not None and not isinstance(title, str):
+                raise ReleaseError(f"chains.py show printed a title that isn't a string: {row!r}")
+            holds = tuple(ItemRef.parse(h) for h in row["holds"])
+            found[ref.key] = (ref, row["state"], holds, title_of(title))
     return found
 
 
-def local_holds(repo: str, notes: Sequence[tuple[int, str, str]]) -> Holds:
+def local_holds(repo: str, notes: Sequence[tuple[int, str, str, str | None]]) -> Holds:
     """This repo's BLOCKED issues from triage_state.py's notes (`owner/repo#5:open`), the
     Depends on lines a walk from the item can't find, since GitHub records no reverse of one;
     and a started project's (S-106-29): its check issue held on its head until the work is
-    done, then the head on its check issue, which no walk reads as the head's hold"""
+    done, then the head on its check issue, which no walk reads as the head's hold. Each note
+    comes with its row's title (S-104-7)"""
     found: Holds = {}
-    for number, state, note in notes:
+    for number, state, note, title in notes:
         if state != "BLOCKED":
             continue
         holds = tuple(
@@ -403,7 +546,7 @@ def local_holds(repo: str, notes: Sequence[tuple[int, str, str]]) -> Holds:
             holds += (ItemRef(repo, int(project.group(1))),)
         if holds:
             ref = ItemRef(repo, number)
-            found[ref.key] = (ref, state, holds)
+            found[ref.key] = (ref, state, holds, title_of(title))
     return found
 
 
@@ -416,7 +559,7 @@ def waiters(
     then by reference; the item itself never, so a cycle adds nothing of its own. An issue of
     the item's repo reads its bucket from the picture, any other its walk state's line"""
     held_by: dict[tuple[str, int], list[ItemRef]] = {}
-    for ref, _, on in holds.values():
+    for ref, _, on, _ in holds.values():
         for hold in on:
             held_by.setdefault(hold.key, []).append(ref)
     found: list[Waiter] = []
@@ -431,24 +574,26 @@ def waiters(
         nearest = sorted(later.values(), key=lambda r: r.key)
         for ref in nearest:
             seen.add(ref.key)
-            _, state, on = holds[ref.key]
+            _, state, on, title = holds[ref.key]
             local = ref.repo.casefold() == item.repo.casefold()
             shown = local_bucket(ref.number) if local else None
-            found.append(Waiter(ref, shown or CHAIN_BUCKET[state], on))
+            found.append(Waiter(ref, shown or CHAIN_BUCKET[state], on, title))
         level = nearest
     return tuple(found)
 
 
 def merged(*found: Holds) -> Holds:
-    """The holds of each waiter, a walk's and the notes' together, each hold once"""
+    """The holds of each waiter, a walk's and the notes' together, each hold once, with the
+    first title read"""
     out: Holds = {}
     for holds in found:
-        for key, (ref, state, on) in holds.items():
+        for key, (ref, state, on, title) in holds.items():
             if key in out:
                 before = out[key]
                 on = tuple({r.key: r for r in (*before[2], *on)}.values())
                 ref, state = before[0], before[1]
-            out[key] = (ref, state, tuple(sorted(on, key=lambda r: r.key)))
+                title = before[3] if before[3] is not None else title
+            out[key] = (ref, state, tuple(sorted(on, key=lambda r: r.key)), title)
     return out
 
 

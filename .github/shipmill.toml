@@ -157,6 +157,8 @@ retry_hours = 24
 app_id = 5209412   # gated sessions write as shipmill-romamo[bot] (spec 004)
 mode = "headless"  # what the gate runs; written out, not left to the default (D-20)
 projects = 3      # active projects at once in this product (spec 106): the maintainer's 2-3 per venture, 2026-11-27
+wip = 8           # issues in progress at once (D-32): the maintainer's limit until #2137 counts what waits on him, 2026-12-04
+state_labels = true  # each open item's state as holder:, step:, zone: labels (spec 117, #2157): needs v0.227.1, which carries #2165
 
 [autonomy]
 triage = "act"

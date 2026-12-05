@@ -71,6 +71,7 @@ def test_s094_1_every_open_item_has_one_record_on_its_split_line(
     assert list(found["split"]) == ["maintainer", "agent", "attention", "people", "elsewhere", "postponed", "nobody"]
     assert [i["number"] for i in found["items"]] == sorted(OPEN)
     keys = {"number", "kind", "holder", "via", "accept", "why", "clears", "waits_on", "parent", "blocks", "conditions"}
+    keys |= {"step_kind"}  # S-117-3
     assert all(set(i) == keys for i in found["items"])
     for record in found["items"]:
         line = found["split"][record["holder"]]
@@ -503,8 +504,8 @@ def test_s094_14_blocks_and_parent_come_from_the_facts() -> None:
     assert got[4].parent == f"{OTHER}#7" and got[5].parent is None
     assert got[8].blocks == () and got[6].blocks == ()
     assert got[4].record()["blocks"] == [
-        {"ref": f"{REPO}#5", "bucket": "parked", "waits_on": [f"{REPO}#4"]},
-        {"ref": f"{REPO}#6", "bucket": "parked", "waits_on": [f"{REPO}#5"]},
+        {"ref": f"{REPO}#5", "bucket": "parked", "waits_on": [f"{REPO}#4"], "title": None},
+        {"ref": f"{REPO}#6", "bucket": "parked", "waits_on": [f"{REPO}#5"], "title": None},
     ]
 
 
@@ -579,7 +580,7 @@ def test_s094_15_the_fleet_lists_another_repos_waiters(tmp_path: Path, capsys: p
     assert code == 0
     by = {r["repo"]: {i["number"]: i for i in r["items"]} for r in json.loads(out)["repos"]}
     web = by[REPO][4]["blocks"]
-    assert {"ref": "acme/api#2", "bucket": "parked", "waits_on": [f"{REPO}#4"]} in web
+    assert {"ref": "acme/api#2", "bucket": "parked", "waits_on": [f"{REPO}#4"], "title": "t"} in web
     assert [b["ref"] for b in web] == ["acme/api#2", f"{REPO}#5", f"{REPO}#7", f"{REPO}#6"]
     assert by["acme/api"][4]["blocks"] == []  # acme/api#4 is not acme/web#4
     triage = [c for c in fake.seen if c[1].endswith("triage_state.py")]

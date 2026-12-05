@@ -279,6 +279,8 @@ def review_cli(root: Path, host: Host, gh: ReviewGh, body: Path, key: Path) -> i
             "merge",
             "--body-file",
             str(body),
+            "--writer",
+            "reviewer-2",
         ],
         api=MintApi(expires_from=dt.datetime.now(dt.UTC)),
         signer=FakeSigner(),

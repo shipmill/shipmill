@@ -6,9 +6,11 @@ judges. The record is a pull request review posted as the App: event COMMENT, `c
 head, and a body whose first line is the verdict's marker, then, after a second look at a refusal
 (spec 075), the findings line with its counts, followed by the reviewer's report, and last the
 `## Landing` section: the landing level and evidence `decide classify --pr` gives at the head (spec
-083). Every check runs before the write: the head's form, the report's file, the App, the leak
-check of the report (spec 081), that the head is still the pull request's current one, and the
-classify at it; a failure writes nothing.
+083). Spec 118: the writer's line, naming the session that records it, follows the marker and the
+findings line, and a session that pushed a commit to the pull request records no review of it.
+Every check runs before the write: the head's form, the writer's, the report's file, the App, the
+leak check of the report (spec 081), that the head is still the pull request's current one, that
+no commit names the writer, and the classify at it; a failure writes nothing.
 """
 
 import re
@@ -21,6 +23,11 @@ from typing import Protocol
 from shipmill.errors import ReleaseError
 
 _SHA = re.compile(r"[0-9a-f]{40}")
+_SESSION = re.compile(r"[a-z0-9-]{1,64}")
+# S-118-7: a commit message's trailer line naming the session that wrote it, the key in any case
+_TRAILER = re.compile(r"shipmill-session:[ \t]*([A-Za-z0-9-]{1,64})", re.IGNORECASE)
+# GitHub lists at most 250 commits of a pull request, so a list that long may be cut
+COMMITS_CAP = 250
 
 
 class Verdict(StrEnum):
@@ -109,11 +116,55 @@ class Head:
         return self.sha
 
 
+@dataclass(frozen=True, slots=True)
+class SessionId:
+    """S-118: a Claude Code session's id, letters, digits, and dashes of 1 to 64 characters, kept
+    in lowercase, the form it is compared in"""
+
+    value: str
+
+    def __post_init__(self) -> None:
+        if _SESSION.fullmatch(self.value) is None:
+            raise ReleaseError(
+                "--writer is the recording session's id, letters, digits, and dashes of 1 to 64 characters; "
+                f"got {self.value!r}; nothing was read or written"
+            )
+
+    @classmethod
+    def parse(cls, text: str) -> SessionId:
+        return cls(text.lower() if re.fullmatch(r"[A-Za-z0-9-]{1,64}", text) else text)
+
+    @property
+    def line(self) -> str:
+        """S-118-8: the body's line naming the session that wrote the record"""
+        return f"<!-- shipmill:writer {self.value} -->"
+
+    def __str__(self) -> str:
+        return self.value
+
+
+@dataclass(frozen=True, slots=True)
+class Commit:
+    """A commit of the pull request: its SHA and its whole message"""
+
+    sha: str
+    message: str
+
+    def sessions(self) -> frozenset[SessionId]:
+        """The sessions its message names on a `Shipmill-Session: <id>` line of its own"""
+        found = (_TRAILER.fullmatch(line.strip()) for line in self.message.splitlines())
+        return frozenset(SessionId.parse(match.group(1)) for match in found if match)
+
+
 class Hub(Protocol):
     """The GitHub side of review record; every call goes as `shipmill gh` makes it"""
 
     def head(self, number: int) -> str:
         """Pull request number's current head SHA"""
+        ...
+
+    def commits(self, number: int) -> Sequence[Commit]:
+        """Pull request number's commits, every page; raises when they can't be read"""
         ...
 
     def post(self, number: int, head: Head, body: str) -> None:
@@ -123,13 +174,14 @@ class Hub(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class Request:
-    """`review record`'s arguments: the pull request, --head, --verdict, --body-file, and the
-    optional --findings, as its text or parsed"""
+    """`review record`'s arguments: the pull request, --head, --verdict, --body-file, --writer, and
+    the optional --findings, each as its text or parsed"""
 
     number: int
     head: str
     verdict: Verdict
     body_file: Path
+    writer: SessionId | str
     findings: Findings | str | None = None
 
 
@@ -146,10 +198,13 @@ def record(
     S-081-12: leaks raises when the report holds what the leak check refuses. S-083-11: landing,
     which the CLI always gives, is `decide classify --pr`'s landing level and evidence lines at
     the head, read once the head is the current one, and the body ends with them under `##
-    Landing`; it raises when classify fails, and then nothing is written"""
+    Landing`; it raises when classify fails, and then nothing is written. S-118-6 to S-118-8: the
+    writer is checked with the arguments, the commits read once the head is current, and the
+    writer's line follows the marker and the findings line"""
     if request.number < 1:
         raise ReleaseError(f"the pull request's number is 1 or more; got {request.number}")
     head = Head.parse(request.head)
+    writer = SessionId.parse(request.writer) if isinstance(request.writer, str) else request.writer
     findings = Findings.parse(request.findings) if isinstance(request.findings, str) else request.findings
     if findings is not None:
         findings.check(request.verdict)
@@ -162,11 +217,28 @@ def record(
             f"--head {head} is not #{request.number}'s current head, {current}: the pull request moved since the "
             "review, so review its current head and record that; nothing was written"
         )
+    _not_a_pusher(request.number, writer, hub.commits(request.number))
     section = None if landing is None else landing_section(landing(head))
-    marker = request.verdict.marker if findings is None else f"{request.verdict.marker}\n{findings.line}"
-    body = "\n\n".join(part for part in (marker, report, section) if part)
+    lines = [request.verdict.marker, *([] if findings is None else [findings.line]), writer.line]
+    body = "\n\n".join(part for part in ("\n".join(lines), report, section) if part)
     hub.post(request.number, head, body)
     return f"recorded {request.verdict} for #{request.number} at {head}"
+
+
+def _not_a_pusher(number: int, writer: SessionId, commits: Sequence[Commit]) -> None:
+    """S-118-7: a session that pushed a commit to the pull request records no review of it, and a
+    list of GitHub's cap may be cut, so it can't show the writer pushed none"""
+    if len(commits) >= COMMITS_CAP:
+        raise ReleaseError(
+            f"#{number} lists {len(commits)} commits, GitHub's cap, so the list may be cut and can't show that "
+            f"session {writer} pushed none of them; nothing was written"
+        )
+    for commit in commits:
+        if writer in commit.sessions():
+            raise ReleaseError(
+                f"session {writer} pushed commit {commit.sha[:7]} to #{number}, so its review is another session's; "
+                "nothing was written"
+            )
 
 
 def landing_section(lines: Sequence[str]) -> str:

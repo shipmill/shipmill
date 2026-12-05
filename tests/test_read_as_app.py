@@ -185,7 +185,7 @@ class DecisionGh:
 class ItemState:
     asked: list[int] = field(default_factory=list)
 
-    def __call__(self, root: Path, number: int) -> subprocess.CompletedProcess[str]:
+    def __call__(self, root: Path, number: int, as_json: bool = False) -> subprocess.CompletedProcess[str]:
         self.asked.append(number)
         return subprocess.CompletedProcess([], 0, "o/r#7 (https://github.com/o/r/issues/7): done\n", "")
 

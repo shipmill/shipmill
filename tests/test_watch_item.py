@@ -25,6 +25,8 @@ from tests.test_status_picture import facts
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 BOT = "shipmill-app[bot]"
+# #2023: every run reads this time, so runs compared row for row read the same ages
+NOW = "2026-12-02T08:59:59Z"
 CONFIG = """mode = "off"
 
 [environments.staging]
@@ -182,7 +184,11 @@ class Host:
         cmd = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(self.work), "--json", "--no-host"]
         # in the checkout, which has no docs/product.md: triage_state.py's spec 111 reads stay off
         proc = subprocess.run(
-            [*cmd, *flags, "--bot-login", BOT], capture_output=True, text=True, env=self.env, cwd=self.work
+            [*cmd, *flags, "--bot-login", BOT, "--now", NOW],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            cwd=self.work,
         )
         calls = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
         return proc, calls

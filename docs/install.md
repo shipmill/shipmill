@@ -359,6 +359,10 @@ modes](design/agent-modes.md) has the details.
    retry_hours = 24   # an item a session was handed goes to another after this
    prune_hours = 6    # prune the landed worktrees this often, after the tick's decision; 0: every tick
    sweep_hours = 6    # read the timed sections (stalled releases, upgrades, plans) this often; 1..168
+   claim_minutes = 60 # a session's claim on an issue or pull request lapses after this; 15..1440
+   state_labels = false # true: shipmill writes each open item's state as labels (holder:, step:, zone:)
+   idle_days = 3      # an idle subject naming nothing to wait on is handed once more after this; 0..90, 0: never
+   parked_days = 7    # an issue triaged with nothing new goes back to triage after this; 0..90, 0: never
    catch_up = true    # each tick fast-forwards your checkout's default branch when that can't lose work
    notify = true      # a desktop notification when a session waits on you
    remind_hours = 4   # repeat it while the session still waits
@@ -389,6 +393,51 @@ modes](design/agent-modes.md) has the details.
    `doctor`, the tick, and every command that loads the config; a key shipmill doesn't know
    there fails the load. A pull request that adds an entry under it asks the maintainer,
    whatever `[decisions] security` sets (D-110).
+
+   A session claims an issue or pull request before it works on it (spec 102): a ref on
+   GitHub, `refs/shipmill/claims/<N>`, naming its holder, with a lease of `claim_minutes`
+   that lapses by itself. The gate claims each subject before it launches and renews the
+   claim on its ticks, so `claim_minutes` must outlast the tick interval (`doctor` warns when
+   it isn't more than the launchd job's `--every`); github-issue-resolve and
+   github-issue-triage take theirs with `$CR claim <N>`. The claims are the repo's, so two
+   gates on one repo, or a gate and a session you start by hand, share them: an issue
+   another holder claims is left alone until its claim is released or lapses. `$CR claim
+   --list` prints the live claims with their holders.
+
+   With `state_labels = true`, shipmill puts each open issue's and pull request's state on
+   the item as labels (spec 117), so GitHub's own lists can be filtered by it:
+   `holder:<holder>`, who holds it, one of the seven holders `$CR queue --json` names
+   (`maintainer`, `agent`, `attention`, `people`, `elsewhere`, `postponed`, `nobody`);
+   `step:<kind>`, the kind of its next step (`decide`, `accept`, `land`, `build`, `intake`,
+   `triage`, `person`), absent on an item that waits on an event; and `zone:<id>`, the zone
+   of its open needs-decision question. The labels are shipmill's to write: every label
+   whose name starts with `holder:`, `step:` or `zone:` is set from the record `queue`
+   builds, one set by hand is corrected, and nothing reads a state from one. `$CR labels`
+   sets them on every open item, writing only where they differ and creating a label the
+   repo lacks; `--item N` sets one item, `--dry-run` prints without writing, and `--clear`
+   takes them down. Run over a whole repo it writes on every item whose labels differ, and
+   each write moves that item's `updatedAt`, which the gate reads as somebody's change: an
+   idle subject is handed once more, and a parked or idle clock starts again. That is the
+   price of switching the labels on or taking them down in one run. Without the key
+   `$CR labels` exits 2 and writes nothing; `--dry-run` and `--clear` run either way.
+
+   With the key on, the labels keep themselves. A gate tick sets them, after its decision,
+   on the open items somebody changed since its last walk, never on an item nobody wrote
+   on, since its own label would read as a change; it leaves out the subjects it just
+   handed to a session, and the state directory's `labels.json` holds its last run. A
+   reconcile that fails prints one line on stderr and fails no tick. `$CR decision
+   answer`, `$CR goal-plan answer`, `$CR project` and `$CR opportunity` set their item's
+   labels with the state line they print. A state that changes with no write on the item
+   (a check that turned green, a veto window that ran out) shows with the item's next
+   change, or when `$CR labels` is run.
+
+   Parked work wakes by itself (spec 092). `idle_days` (default 3, 0 never): a subject a
+   session wrote nothing on waits for the item its waits-on marker names to change, or, when
+   it names none, is handed once more after that many days to act, post its hold, or ask one
+   needs-decision question. `parked_days` (default 7, 0 never): an issue triaged with nothing
+   pending and nothing new for that long goes back to triage, save a goal plan, an
+   opportunity, and a request handed to product intake. Each is an integer from 0 to 90; a
+   config without them loads with the defaults.
 
    `shipmill roles` prints each role resolved (`--json`, or `--flags` for triage_state.py's
    `--role` arguments); a malformed `[agents.roles]` exits 2 from every command that reads
@@ -638,7 +687,7 @@ it can't be minted, the tick reads as your login, and its line ends `; reads as 
 `tick.json` and `shipmill gate --json` record `reads_as` either way (spec 093). The read
 commands you run yourself in the checkout read as the App with that same read-only token
 too: `shipmill status` (with `--item` and `--summary` as well), `shipmill queue` (but not
-`--fleet`), `shipmill goals report`, and `shipmill product plans`. Each passes the token to
+`--fleet`), the reads of `shipmill labels`, `shipmill goals report`, and `shipmill product plans`. Each passes the token to
 its own reads alone, never to your shell, and says on stderr whose reads they were:
 `reads as app <app_id>`, or `reads as host: <why>` when the token can't be minted, in which
 case it reads as your `gh` login and prints the same report (spec 112). Remove `app_id` and
@@ -677,6 +726,37 @@ which would outrank it. Before a launch, `claude auth status --json` runs with i
 name the token. `shipmill factory` prints a `claude auth` line under the gate's, and `shipmill doctor` warns
 when the gate leans on the login, and when the token file is older than 330 days: the token
 lasts a year, so run `claude setup-token` again and save it over the old one
+
+### Or bill a headless gate to a Console API key
+
+Max and Ultra plans include a monthly API credit on the Claude Console, which covers
+`claude -p` run with a Console API key but not interactive Claude Code (spec 100). A gate in
+headless mode can bill its sessions to that credit instead of the subscription's weekly
+limit, one gate at a time. Create a key in the Claude Console, then save it with mode `600`
+to a path of your choosing; `~/.config/shipmill/anthropic-api-key` is a good one:
+
+```bash
+mkdir -p ~/.config/shipmill
+install -m 600 /dev/null ~/.config/shipmill/anthropic-api-key
+$EDITOR ~/.config/shipmill/anthropic-api-key # paste the key on one line
+shipmill launchd <owner/repo> --every 15 --anthropic-api-key ~/.config/shipmill/anthropic-api-key
+```
+
+`--anthropic-api-key <path>` has no default, so only the gates you pass it to bill the
+credit; it can't go with `--claude-token`. It is for headless gates only: a gate whose
+`[agents] mode` is `interactive` refuses it with `CLAUDE_AUTH`. `launchd` checks the file as
+the gate would and writes the flag and the resolved path into the job's arguments: the key
+never goes in the plist or the repo, and no message, log, or state file shows it. The file
+gets the token file's checks (yours, mode `600` or `400`, one line, no whitespace) and must
+start with `sk-ant-api`.
+
+The gate never falls back to the subscription: a refused or rejected key starts no session,
+and a key whose credit ran out pauses the gate, which tries again later. Whether use past
+the month's credit is charged is up to the Console's own billing settings, not shipmill.
+`shipmill factory` prints `claude auth` in the gate's block as `API key file <path>`, or the
+refusal with its fix, and `shipmill status`'s one `factory` line counts a refused key as a
+problem. `shipmill doctor` passes it as `API key file <path> (--anthropic-api-key)`, or
+fails with the refusal and its fix.
 
 The App's identity covers the sessions you start yourself too, not only the gate's. The
 shipmill skills run every `gh` call that writes (an issue, a comment, a label, a pull

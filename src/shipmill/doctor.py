@@ -56,7 +56,7 @@ from shipmill.claude_auth import ClaudeAuth
 from shipmill.claude_pause import LOGIN as LOGIN_CREDENTIAL
 from shipmill.claude_pause import NAMED, credential_id, load_pause, pauses_dir
 from shipmill.claude_token import FLAG as TOKEN_FLAG
-from shipmill.claude_token import LIFETIME, MAX_AGE, SETUP, Credential, Kind, Token
+from shipmill.claude_token import KEY_FLAG, LIFETIME, MAX_AGE, SETUP, Credential, KeySource, Kind, Token
 from shipmill.config import config_path, policy_branch
 from shipmill.config import read as read_config
 from shipmill.decide import PART_ZONES, VETO_HOURS_KEY, DecisionPolicy, Zone, zones
@@ -73,13 +73,14 @@ from shipmill.downstream import (
     not_installed,
 )
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, VERIFY, Launch, load_launch, sandbox_where, skills_dir, state_dir
+from shipmill.gate import RECORD, VERIFY, Launch, for_mode, load_launch, sandbox_where, skills_dir, state_dir
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest
 from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
 from shipmill.landing import ROW as LANDING
 from shipmill.landing import Branch, Landing, RulesReader, land_environment, landing_checks, opts_in_to_bot_land
+from shipmill.launchd import EVERY_FLAG
 from shipmill.leaks import PRIVATE_FILE, Private, Visibility, checkout_dotenvs, secrets
 from shipmill.plugin import PLUGIN, USER_UPDATE, Fetch, GateCli, PyPI, publish_fix
 from shipmill.plugin import pypi as ask_pypi
@@ -277,6 +278,7 @@ def doctor(
     sandboxed: bool = False,
     platform: str = sys.platform,
     confines: Callable[[], Unconfined | None] | None = None,
+    launchd_every: int | None = None,
 ) -> list[Check]:
     """github reads the open hold and the shipmill-upgrade issues; None (no gh) reports that
     it can't. plugins reads the shipmill plugin's installs on this host; None checks none.
@@ -310,7 +312,9 @@ def doctor(
     token row reads, never writes (#1725); None takes $XDG_STATE_HOME's, as the gate does.
     sandboxed says the gate runs with --sandbox (spec 087), for the sandbox row headless mode
     gets; platform is the host's, as the gate reads the config on it, and confines asks whether
-    it can confine (S-087-17), None asking it of this host"""
+    it can confine (S-087-17), None asking it of this host. launchd_every is the minutes the
+    repo's launchd job passes the gate as --every (None: no job), which a claim's lease must
+    outlast (S-102-15)"""
     checks: list[Check] = []
 
     def add(ok: bool, name: str, detail: str, warn: bool = False) -> None:
@@ -346,9 +350,11 @@ def doctor(
         checks.extend(deprecation_checks(policy, "credit") or [credit_check(policy.agents)])
         checks.append(author_check(policy.agents, Path.home() if home is None else home))
         checks.append(identity_check(policy.agents, repo, identity))
+        if launchd_every is not None and (lease := claim_check(policy.agents, launchd_every)) is not None:
+            checks.append(lease)
         if session_app is not None and policy.agents.app_id is not None and repo is not None:
             checks.extend(optional_permission_checks(session_app, policy.agents.app_id, repo))
-        uses = None if credential is None else credential()
+        uses = None if credential is None else for_mode(credential(), policy.agents.mode)  # S-100-18
         if uses is not None:
             folder, record = None, None
             try:
@@ -768,8 +774,15 @@ def token_check(
     file was written and its expiry; with pauses, the folder of the pause records, whether one
     holds for that fingerprint, and with record, the gate's gate.json, a record that still
     holds for the fingerprint its last launch ran with, which the file no longer holds, as
-    stale (#1725). It reads the records and writes none; one it can't read is a FAIL"""
+    stale (#1725). It reads the records and writes none; one it can't read is a FAIL.
+
+    S-100-18: a key file --anthropic-api-key names is a PASS naming it, its fingerprint, and
+    with pauses whether a pause record holds for it, or a FAIL with the refusal the gate gives
+    (an interactive gate's included, for_mode); never the login's or an age WARN, as a Console
+    API key has no setup-token lifetime"""
     path = found.source.path
+    if isinstance(found.source, KeySource):
+        return key_check(found, pauses, record)
     if found.refused is not None:
         return Check("FAIL", "claude auth", f"token file: {found.refused.reason}; fix: {found.refused.fix}")
     if found.token is None:
@@ -802,6 +815,22 @@ def token_check(
         )
         return Check("WARN", "claude auth", detail)
     return Check("PASS", "claude auth", f"token file {path}{named}: {facts}")
+
+
+def key_check(found: Credential, pauses: Path | None, record: Path | None) -> Check:
+    """S-100-18: token_check's row for a key file: the kind, the path, and the flag, never the key"""
+    shown = f"API key file {found.source.path} ({KEY_FLAG})"
+    if found.refused is not None:
+        return Check("FAIL", "claude auth", f"{shown}: {found.refused.reason}; fix: {found.refused.fix}")
+    if found.token is None:
+        raise ReleaseError(f"{shown}: read neither a key nor a refusal")
+    facts = f"sessions billed to the Console API; fingerprint {credential_id(found.token)}"
+    try:
+        if pauses is not None:
+            facts += pause_note(pauses, credential_id(found.token), None if record is None else load_launch(record))
+    except ReleaseError as exc:
+        return Check("FAIL", "claude auth", f"{shown}: {facts}; {exc}; fix: {exc.fix}")
+    return Check("PASS", "claude auth", f"{shown}: {facts}")
 
 
 def pause_note(folder: Path, current: str, last: Launch | None) -> str:
@@ -1217,14 +1246,23 @@ def _uncommented(text: str) -> str:
     return "\n".join(re.sub(r"(?:^|\s)#.*$", "", line) for line in text.splitlines())
 
 
-def app_writes(app_id: int | None, home: Path) -> str:
-    """S-033-12: which case the host is in for the app-writes rule: on where the App's key is at
-    its default path, on in gate sessions only (which carry SHIPMILL_APP_KEY) where it isn't,
-    and off without app_id. The key is only looked for, never read"""
+def app_key_case(app_id: int | None, home: Path) -> tuple[bool | None, Path | None]:
+    """S-033-12's reading, which app-writes and spec 118's two rules share: (None, None) off
+    without app_id; (True, key) on where the App's key is at its default path; (False, key) on
+    in gate sessions only (which carry SHIPMILL_APP_KEY) where it isn't. The key is only looked
+    for, never read"""
     if app_id is None:
-        return "app-writes: off (no [agents] app_id), so gh writes go as your own login"
+        return None, None
     path = default_key(app_id, home)
-    if path.is_file():
+    return path.is_file(), path
+
+
+def app_writes(app_id: int | None, home: Path) -> str:
+    """S-033-12: which case the host is in for the app-writes rule (app_key_case)"""
+    on, path = app_key_case(app_id, home)
+    if on is None:
+        return "app-writes: off (no [agents] app_id), so gh writes go as your own login"
+    if on:
         return (
             f"app-writes: on (the App's key is at {path}), so a gh write must go as the App through shipmill gh"
             " (D-14, D-54)"
@@ -1235,10 +1273,62 @@ def app_writes(app_id: int | None, home: Path) -> str:
     )
 
 
+def session_rules(app_id: int | None, home: Path) -> list[str]:
+    """S-118-16: the session-trailer and review-writer lines, on or off by app_writes's reading
+    (app_key_case), since the hook holds them exactly where it holds app-writes (D-132)"""
+    rules = (
+        ("session-trailer", 'a git commit needs --trailer "Shipmill-Session: <session id>"'),
+        ("review-writer", "shipmill review record needs --writer <session id>"),
+    )
+    on, path = app_key_case(app_id, home)
+    if on is None:
+        return [f"{name} off: no [agents] app_id, as app-writes" for name, _ in rules]
+    if on:
+        return [f"{name} on: the App's key is at {path}, so {needs} (D-132)" for name, needs in rules]
+    return [
+        f"{name} on in gate sessions only: no key at {path} on this host, so in a session with SHIPMILL_APP_KEY"
+        f" {needs} (D-132)"
+        for name, needs in rules
+    ]
+
+
 def deprecation_checks(policy: Policy, row: str) -> list[Check]:
     """S-047-11: a WARN for each entry of the deprecations catalogue the config relies on whose
     row is row, with the catalogue's text; never a FAIL, as the config still loads (D-63)"""
     return [Check("WARN", row, detail) for detail in deprecations.warnings(policy, row)]
+
+
+CLAIMS = "claims"
+
+
+def claim_check(agents: AgentsConfig, every: int) -> Check | None:
+    """S-102-15: a WARN when [agents] claim_minutes isn't more than the launchd job's --every,
+    since the gate renews its claims on its ticks and a lease no longer than their spacing can
+    lapse while the session still works; None (no row) when it is more (D-9)"""
+    if agents.claim_minutes > every:
+        return None
+    return Check(
+        "WARN",
+        CLAIMS,
+        f"[agents] claim_minutes = {agents.claim_minutes} isn't more than the launchd job's --every {every}, so a"
+        f" gate's claim can lapse between two ticks and another session take its issue; set claim_minutes in"
+        f" {CONFIG_FILE} above {every}",
+    )
+
+
+def job_every(job: Mapping[str, object]) -> int | None:
+    """The minutes a launchd job's gate runs its change check at most every: its --every, else
+    (a job written before spec 103) its StartInterval; None when it names neither"""
+    args = job.get("ProgramArguments")
+    if isinstance(args, list) and EVERY_FLAG in args[:-1]:
+        value = args[args.index(EVERY_FLAG) + 1]
+        if isinstance(value, str) and value.isascii() and value.isdecimal():
+            return int(value)
+        raise ReleaseError(f"the launchd job {job.get('Label')!r} passes {EVERY_FLAG} {value!r}, not whole minutes")
+    interval = job.get("StartInterval")
+    if isinstance(interval, int) and not isinstance(interval, bool):
+        return interval // 60
+    return None
 
 
 def credit_check(agents: AgentsConfig) -> Check:
@@ -1601,6 +1691,7 @@ def hooks_checks(policy: Policy, git: Git, test: HookTester | None, home: Path) 
         Check("PASS", "hooks", "force-push on: always, a force push needs a lease pinned to a commit"),
         Check("PASS", "hooks", f"private-paths {private}"),
         Check("PASS", "hooks", f"uv-run {uv_run}"),
+        *(Check("PASS", "hooks", line) for line in session_rules(agents.app_id, home)),
     ]
     if test is not None:
         found = test()

@@ -46,6 +46,12 @@
   queue           read-only: who holds each open issue and pull request, why, and what clears
                   it, from one read of the repo's facts; --json for one object with a record
                   per item, --fleet for every gate job on this host, one repo at a time (spec 094)
+  labels          set each open issue's and pull request's state labels from the record queue
+                  builds: holder:<holder>, step:<kind> for the kind of its next step, and
+                  zone:<id> for an open question; it writes only where they differ, as gh does,
+                  and only with [agents] state_labels = true; --item N (repeatable) for those
+                  items alone, --dry-run to print without writing, --clear to take the state
+                  labels down, --json for one object (spec 117)
   history         read-only: what the gate did, one line per tick from its journal, with the
                   end of each session it launched, and each host pause that holds it, from the
                   host's pause journal; --since today|<N>h|<N>d|DATE|TIME (default today), --json
@@ -102,6 +108,11 @@
                   in a component, with a read-only token over its product's other repos (D-84).
                   `issue|pr comment <n> --status` writes the item's one status comment, creating
                   it once and editing it after (spec 090)
+  claim           claim an issue or pull request for a session, as a ref on GitHub whose lease lapses by
+                  itself (spec 102): `claim <N>` takes, takes over, or renews it for [agents] claim_minutes
+                  (or --minutes) as --holder, else $SHIPMILL_CLAIM_HOLDER, else a new id, and exits 1
+                  naming the holder of another live claim; --release ends the holder's claim; --list
+                  prints the live and unreadable claims (--json for a list); writes as gh does
   app-create      create the gate's GitHub App in one click: owner and visibility planned from the
                   repos holding .github/shipmill.toml, the key saved with mode 0600
   app-install     guide installing the App on more repos: the App's Install App page and what to pick
@@ -168,6 +179,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -175,7 +187,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from functools import partial
 from pathlib import Path, PurePosixPath
-from typing import TextIO
+from typing import Any, TextIO
 
 from shipmill import (
     agent_as_person,
@@ -183,6 +195,7 @@ from shipmill import (
     area_record,
     cli_command,
     decide,
+    decision_label,
     deprecations,
     deprecations_report,
     earned,
@@ -207,9 +220,11 @@ from shipmill import (
     review_record,
     roles,
     spec_open,
+    state_labels,
     status,
     status_summary,
 )
+from shipmill import claims as claims_mod
 from shipmill import history as history_mod
 from shipmill import queue as queue_mod
 from shipmill import verify as verifying
@@ -338,6 +353,17 @@ from shipmill.app_install import check as app_install_check
 from shipmill.app_login import AsApp, UrllibWeb, UserLogin, Web, Writer, decider_token, remove_login, store_login
 from shipmill.autonomy import Autonomy, AutonomyPolicy, EnvironmentName, Hold, Stage, StageKind
 from shipmill.bundle import skills_dir
+from shipmill.claims import (
+    CLAIM_MINUTES,
+    HOLDER_ENV,
+    MINUTES_MAX,
+    MINUTES_MIN,
+    Claim,
+    ClaimNumber,
+    ClaimsHub,
+    Holder,
+    Until,
+)
 from shipmill.classify import (
     DEFAULT_REF,
     Base,
@@ -352,7 +378,18 @@ from shipmill.claude_auth import ClaudeAuth, preflight_auth
 from shipmill.claude_pause import pauses_dir, usage_probe
 from shipmill.claude_token import FLAG as TOKEN_FLAG
 from shipmill.claude_token import HOST as TOKEN_FS
-from shipmill.claude_token import KEY_FLAG, Credential, KeySource, Token, TokenFs, TokenSource, inspect, read_token
+from shipmill.claude_token import (
+    KEY_FLAG,
+    Credential,
+    KeySource,
+    Token,
+    TokenFs,
+    TokenSource,
+    inspect,
+    job_source,
+    read_key,
+    read_token,
+)
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
 from shipmill.credit import (
@@ -377,6 +414,7 @@ from shipmill.doctor import (
     doctor,
     gitleaks_version,
     identity_on_host,
+    job_every,
     product_on_host,
     read_plugin_rows,
     repo_visibility,
@@ -402,6 +440,7 @@ from shipmill.gate import (
     TICK,
     ClaudeCli,
     Decision,
+    EnvStateRunner,
     Every,
     Sandboxer,
     StateRead,
@@ -434,6 +473,7 @@ from shipmill.github import UPGRADE_LABEL, GhCli, GitHub, PullChange, find_gh
 from shipmill.github_auth import github_auth
 from shipmill.github_budget import (
     HOST,
+    PRIORITY_ENV,
     Bucket,
     Clock,
     Ledger,
@@ -449,6 +489,8 @@ from shipmill.handoff_close import hold_close, issue_close
 from shipmill.hooks import HookTest, run_hook, self_test
 from shipmill.host_pause import HostSeams, host_dir, rate_probe
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
+from shipmill.label_reconcile import Labeller
+from shipmill.label_reconcile import error_line as labels_error
 from shipmill.land import (
     ActionsRun,
     AppPush,
@@ -525,7 +567,7 @@ from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
 from shipmill.version import Version
-from shipmill.walk import DECISION_LABEL, SWEEP, Swept
+from shipmill.walk import DECISION_LABEL, SWEEP, Swept, issue_updates
 from shipmill.worktrees import ClaudeSessions, Sessions, judge, prune, table
 from shipmill.worktrees import report as worktrees_report
 
@@ -808,6 +850,13 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument(
         "--body-file", required=True, type=Path, help="the reviewer's report, written after the verdict's marker line"
     )
+    q.add_argument(
+        "--writer",
+        required=True,
+        type=_session_id,
+        metavar="SESSION",
+        help="the recording session's id; a session that pushed a commit to the pull request can't record (spec 118)",
+    )
     q = reviews.add_parser(
         "history",
         help="print the history of the files a pull request touches: reverts and open pull requests (spec 073)",
@@ -873,6 +922,21 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--fleet", action="store_true", help="read every gate job's repo on this host, one at a time, from its checkout"
     )
+
+    p = sub.add_parser(
+        "labels",
+        help="set each open item's state labels: its holder, the kind of its next step, its question's zone (spec 117)",
+    )
+    p.add_argument(
+        "--item",
+        action="append",
+        type=_item_number,
+        metavar="N",
+        help="set this open issue or pull request alone (repeatable); default: every open item",
+    )
+    p.add_argument("--dry-run", action="store_true", help="print what it would set; write nothing")
+    p.add_argument("--clear", action="store_true", help="remove every state label from the open items")
+    p.add_argument("--json", action="store_true", help="print one JSON object")
 
     p = sub.add_parser("history", help="print what the gate did, one line per tick, with each session's end (spec 113)")
     p.add_argument(
@@ -1151,6 +1215,28 @@ def _parser() -> argparse.ArgumentParser:
             "lists, cached in app-token-read-<owner>.json, and refuses every command that writes (spec 065, D-84)"
         ),
     )
+
+    p = sub.add_parser(
+        "claim",
+        help=(
+            "claim an issue or pull request for a session, as a ref on GitHub that lapses by itself (spec 102); "
+            "exit 1 naming the holder when another holder's claim is live"
+        ),
+    )
+    p.add_argument("number", nargs="?", type=_claim_number, help="the issue or pull request number")
+    p.add_argument(
+        "--holder",
+        help=f"who claims: renews this holder's live claim (default: ${HOLDER_ENV}, else a new id, printed)",
+    )
+    p.add_argument(
+        "--minutes",
+        type=_claim_minutes,
+        help=f"the lease, {MINUTES_MIN}..{MINUTES_MAX} minutes (default: [agents] claim_minutes, {CLAIM_MINUTES})",
+    )
+    p.add_argument("--release", action="store_true", help="release the holder's claim; needs a holder")
+    p.add_argument("--list", action="store_true", help="print the live claims, oldest until first, and unreadable ones")
+    p.add_argument("--json", action="store_true", help="with --list, print them as a JSON list")
+    p.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
     p = sub.add_parser(
         "plugin-clean",
@@ -1574,7 +1660,7 @@ def _parser() -> argparse.ArgumentParser:
     credentials.add_argument(
         KEY_FLAG,
         type=Path,
-        help="a Console API key file for the job's gate; not written into a job yet, so refused alone",
+        help="pass the Console API key file's path (never the key) to the job's gate (made absolute)",
     )
     p.add_argument("--print", action="store_true", help="print the job's plist; install nothing")
     p.add_argument("--remove", action="store_true", help="unload and delete the repo's job")
@@ -1621,6 +1707,7 @@ def main(
     item_state: _ItemState | None = None,
     read_runner: _ReadRun | None = None,
     job_loaded: Callable[[str], bool] | None = None,
+    claims: _ClaimsOf | None = None,
 ) -> int:
     """github stands in for gh, http for the health checks, sessions for `claude agents`, api
     for GitHub's REST API, signer for openssl, stdin for git's credential request, state for
@@ -1644,7 +1731,8 @@ def main(
     `decide classify` when the base's levels ask for the production record (spec 083),
     and chains for the chains.py `link` and `unlink` run (spec 041), and read_runner for each
     gh read and script of the read commands spec 112 runs as the App, with its environment,
-    as tests pass fakes; stdin is also a `shipmill gh` merge's --body-file -, and
+    and claims for the claim refs `claim` reads and writes, given the checkout, its repo, and
+    whether the call writes (spec 102), as tests pass fakes; stdin is also a `shipmill gh` merge's --body-file -, and
     gh_capture also the gh whose output `spec open` reads"""
     refused.begin()  # each refused key is said once per command, however often it loads the config
     head, passed = _split_gh(argv)
@@ -1711,7 +1799,7 @@ def main(
             if code != 0 or args.dry_run:
                 return code
             closed = args.command == "opportunity" and args.move == "decline"
-            return _say_state(root, args.number, closed, item_state or _status_item_text)
+            return _say_state(root, args.number, closed, item_state or _status_item_read, through)
         return _spec_open(root, args, through, spec_checkout)
     if args.command == "leaks":  # reads no config: the private file and what is checked alone (spec 081)
         if args.leaks == "check":
@@ -1728,6 +1816,10 @@ def main(
             getattr(args, "no_text", False),
         )
         return link.run_link(request, root, chains or link.run_chains)
+    if args.command == "claim":  # spec 102: as `shipmill gh` would write, the App where app_id is set
+        reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
+        hub_of = claims or functools.partial(_claims_gh, environ=env, home=user_home, hub=reach)
+        return _claim(root, args, env, now or dt.datetime.now(dt.UTC), hub_of)
     # spec 112: a person's read commands read as the App, with the read token in their reads alone
     person = _person_reads(state, read_runner, env, user_home, api or UrllibApi(), signer or Openssl())
     if args.command == "goals" or (args.command == "product" and args.product == "plans"):
@@ -1779,6 +1871,31 @@ def main(
             now or dt.datetime.now(dt.UTC),
             job_loaded or loaded,
             env,
+        )
+    if args.command == "labels":  # spec 117: queue's read, then the writes as `shipmill gh` writes
+        hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
+        readers = _GhReaders(
+            merge_reader or _gh_reader,
+            credit_reader or _credit_reader,
+            stdin or sys.stdin,
+            gh_capture or capture_gh,
+            merge_gate or run_gate,
+            private_home,
+            feed,
+            probe,
+        )
+        through = _GhPath(_GhHub(hub_api, hub_signer, web or UrllibWeb()), env, user_home, readers)
+        return _labels_command(
+            root,
+            args,
+            state or run_state,
+            hub_api,
+            hub_signer,
+            login or (lambda: host_login(root)),
+            through,
+            home,
+            gate_maintainer=maintainer,
+            reads=person.state_runner,
         )
     if args.command == "queue":
         host = login or (lambda: host_login(root))
@@ -1914,7 +2031,7 @@ def main(
         key: Path | None = None if args.app_key is None else args.app_key.expanduser()
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
         job = None if slug is None or sys.platform != "darwin" else read_job(slug, user_home)
-        source = TokenSource.of_job(None if job is None else job_arguments(job), user_home)
+        source = job_source(None if job is None else job_arguments(job), user_home)  # S-100-18
         checks = doctor(
             root,
             github or (GhCli(root) if has_gh else None),
@@ -1925,6 +2042,7 @@ def main(
             auth=_claude_auth(env),
             credential=lambda: inspect(source),
             launchd_job=job is not None,
+            launchd_every=None if job is None else job_every(job),  # S-102-15
             downstream=downstream_reader or (GhReader(root) if has_gh else None),
             app=app_on_host(key, user_home, hub_signer, hub_api, lambda: dt.datetime.now(dt.UTC)),
             gate_cli=None if slug is None else (lambda: _gate_cli(root, slug, user_home)),
@@ -1949,7 +2067,19 @@ def main(
             print(f"{check.status} {check.name}: {check.detail}")
         return 1 if any(c.status == "FAIL" for c in checks) else 0
     if args.command == "gate":
-        return _gate(root, args, github or GhCli(root), sessions or ClaudeSessions(root))
+        readers = _GhReaders(
+            merge_reader or _gh_reader,
+            credit_reader or _credit_reader,
+            stdin or sys.stdin,
+            gh_capture or capture_gh,
+            merge_gate or run_gate,
+            private_home,
+            feed,
+            probe,
+        )
+        # spec 117: the tick's state labels are written as `shipmill gh` writes
+        through = _GhPath(_GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb()), env, user_home, readers)
+        return _gate(root, args, github or GhCli(root), sessions or ClaudeSessions(root), through)
     if args.command == "launchd":
         return _launchd(root, args)
     if args.command == "worktrees":
@@ -2178,7 +2308,7 @@ def _gate_cli(root: Path, repo: str, home: Path) -> GateCli | None:
     return None if version is None else gate_cli(version, read_job(repo, home), repo)
 
 
-def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessions) -> int:
+def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessions, through: _GhPath) -> int:
     git = Git(root)
     path = os.environ.get("PATH", "")
 
@@ -2302,6 +2432,10 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         precheck=gate_precheck(git, args.slug, state_dir(git), args.every, reads),  # spec 103
         # spec 087, Per item: a sandboxed launch's item's labels, read as the tick reads (spec 093)
         grants=Deferred(lambda: GhCli(root, env=reads.env())) if args.sandbox else None,
+        # spec 117: the state labels of the items somebody changed, read as the tick reads
+        labels=_tick_labels(root, args.slug, _gate_writes(through, args.app_key), reads.env, now),
+        # spec 102: the claim refs, written as `shipmill claim` writes them, with --app-key's key
+        claims=_gate_claims(root, args.slug, _gate_writes(through, args.app_key), args.dry_run, reads.env),
     )
     if args.json:
         refusals = refused.records(_refused_or_none(root))  # S-052-11
@@ -4285,27 +4419,36 @@ class _CheckHub(_MoveHub):
             )
 
 
-# S-108-13: `status --item <n>` run for the item a move wrote on, in its checkout
-type _ItemState = Callable[[Path, int], subprocess.CompletedProcess[str]]
+# S-108-13: `status --item <n>` run for the item a move wrote on, in its checkout; the last
+# argument asks for its --json form (S-117-19)
+type _ItemState = Callable[[Path, int, bool], subprocess.CompletedProcess[str]]
 STATE_TIMEOUT = 180  # seconds a move waits for status --item, its writes already done
 
 
-def _status_item_text(root: Path, number: int) -> subprocess.CompletedProcess[str]:
-    cmd = [sys.executable, "-m", "shipmill", "--repo", str(root), "status", "--item", str(number)]
+def _status_item_read(root: Path, number: int, as_json: bool) -> subprocess.CompletedProcess[str]:
+    form = ["--json"] if as_json else []
+    cmd = [sys.executable, "-m", "shipmill", "--repo", str(root), "status", "--item", str(number), *form]
     try:
         return subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=root, timeout=STATE_TIMEOUT)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(cmd, 1, "", f"no answer in {STATE_TIMEOUT} seconds\n")
 
 
-def _say_state(root: Path, number: int, closed: bool, item_state: _ItemState) -> int:
+def _say_state(root: Path, number: int, closed: bool, item_state: _ItemState, path: _GhPath) -> int:
     """S-108-13: after a move's URL, the item's state line as `status --item` reads it; a closed
     item (a decline) is no item `status --item` explains, so its line says it closed. A read that
-    fails exits with its code: the move is written, its URL printed above"""
+    fails exits with its code: the move is written, its URL printed above.
+
+    Spec 117 (S-117-19): with [agents] state_labels = true the read is `status --item N --json`,
+    once: the same line from that record, and the item's state labels set to its `labels` with
+    no second read of the repo's facts. A closed item gets none, and a label write that fails is
+    one line on stderr and leaves the exit code as it was (S-117-20)"""
     if closed:
         print("state: closed as not planned")
         return 0
-    proc = item_state(root, number)
+    top = Path(Git(root).run("rev-parse", "--show-toplevel").strip())
+    labelled = gh_identity_of(top).state_labels
+    proc = item_state(root, number, labelled)
     if proc.returncode != 0:
         said = proc.stderr.strip().splitlines()
         reason = said[-1] if said else "no message"
@@ -4315,12 +4458,33 @@ def _say_state(root: Path, number: int, closed: bool, item_state: _ItemState) ->
         )
         return proc.returncode
     try:
-        line = moves.state_line(proc.stdout)
+        found = moves.placed(proc.stdout) if labelled else None
+        line = moves.state_line(proc.stdout) if found is None else found.line
     except ReleaseError as exc:
         print(f"shipmill: the move is written, but status --item {number} printed no state: {exc}", file=sys.stderr)
         return 2
     print(line)
+    if found is not None:
+        try:
+            _label_item(top, number, found, path)
+        except ReleaseError as exc:
+            print(
+                f"shipmill: the move is written, but #{number}'s state labels aren't: {labels_error(exc)}",
+                file=sys.stderr,
+            )
     return 0
+
+
+def _label_item(top: Path, number: int, found: moves.Placed, path: _GhPath) -> None:
+    """S-117-19: the item's state labels set to the ones its record names, from its own labels
+    read and nothing else of the repo, through `shipmill gh`'s path"""
+    repo = _origin_repo(top)
+    if repo is None:
+        raise ReleaseError(f"{top}'s origin isn't a GitHub repo")
+    hub = _LabelsHub(top, repo, path, None)
+    kind = item_status.Kind.PULL if found.pull else item_status.Kind.ISSUE
+    item = state_labels.Open(number, kind, hub.item_labels(number))
+    state_labels.apply(state_labels.item_plan(repo, item, found.labels, hub), hub)
 
 
 def _read_text(flag: str, path: Path) -> str:
@@ -4485,6 +4649,95 @@ def _through_gh(top: Path, path: _GhPath, gh_args: list[str], *, composed_relay:
     return code, "".join(said)
 
 
+# What `claim` reads and writes the claim refs through, given the checkout, its repo, and whether
+# the call writes (spec 102)
+type _ClaimsOf = Callable[[Path, str, bool], ClaimsHub]
+
+
+def _claim(
+    root: Path, args: argparse.Namespace, environ: Mapping[str, str], now: dt.datetime, hub_of: _ClaimsOf
+) -> int:
+    """Spec 102: `claim <N>` takes, takes over, or renews #N's claim, `--release` releases it,
+    and `--list` prints the live and unreadable claims; exit 1 when another holder's live claim
+    stops it. Every flag, the number, and the holder are checked before any read or write
+    (S-102-14)"""
+    number: ClaimNumber | None = args.number
+    if args.list:
+        given = [
+            flag
+            for flag, set_ in (
+                ("a number", number is not None),
+                ("--holder", args.holder is not None),
+                ("--minutes", args.minutes is not None),
+                ("--release", args.release),
+            )
+            if set_
+        ]
+        if given:
+            raise ReleaseError(f"claim --list takes no {', '.join(given)}: it lists every claim and writes none")
+    elif number is None:
+        raise ReleaseError("claim needs the issue or pull request number, or --list")
+    elif args.json:
+        raise ReleaseError("claim takes --json with --list alone")
+    elif args.release and args.minutes is not None:
+        raise ReleaseError("claim --release takes no --minutes: a release ends the claim now")
+    named: str | None = args.holder if args.holder is not None else environ.get(HOLDER_ENV)
+    if args.release and named is None:
+        raise ReleaseError(
+            f"claim --release needs the holder whose claim it releases: --holder <id>, or {HOLDER_ENV} in the "
+            "environment; nothing was written"
+        )
+    holder = None if args.list else Holder(named if named is not None else str(uuid.uuid4()))
+    top, repo = _claim_checkout(root)
+    minutes: int = args.minutes if args.minutes is not None else gh_identity_of(top).claim_minutes
+    hub = hub_of(top, repo, not args.list)
+    if number is None or holder is None:  # --list
+        found = claims_mod.listed(claims_mod.read_claims(hub), now)
+        if args.json:
+            print(json.dumps([claims_mod.list_record(r) for r in found], indent=2))
+        else:
+            for read in found:
+                print(claims_mod.list_line(read))
+        return 0
+    if args.release:
+        answer = claims_mod.release_claim(hub, number, holder, now)
+    else:
+        until = Until.at(now + dt.timedelta(minutes=minutes))
+        answer = claims_mod.claim(hub, Claim(number, holder, until), now)
+    print(answer.line())
+    return answer.code
+
+
+def _claim_checkout(root: Path) -> tuple[Path, str]:
+    """The checkout `claim` runs in and its origin's owner/name, whose claim refs it reads"""
+    if not root.is_dir():
+        raise ReleaseError(f"--repo {root} is not a folder")
+    git = Git(root)
+    if not git.ok("rev-parse", "--show-toplevel"):
+        raise ReleaseError(f"claim runs in the repo's checkout, and git can't read {root}: `git -C {root} status`")
+    top = Path(git.run("rev-parse", "--show-toplevel").strip())
+    repo = _origin_repo(top)
+    if repo is None:
+        raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so claim has no repo to read the claims of")
+    return top, repo
+
+
+def _claims_gh(top: Path, repo: str, writes: bool, *, environ: Mapping[str, str], home: Path, hub: _GhHub) -> GhCli:
+    """D-14, D-54: gh on repo as `shipmill gh` writes: as the App where [agents] app_id is set,
+    its key missing or its token not had exiting 2 before any call; without app_id a write only
+    where [agents] identity = "host", as the host's login, and a read as the host's login"""
+    identity = gh_identity_of(top)
+    if identity.app_id is None:
+        if writes and identity.identity is WriteAs.NONE:
+            raise _owners_choice(repo)
+        if writes and identity.identity is not WriteAs.HOST:
+            raise _host_write_refused(top, top, repo, identity.config, None)
+        return GhCli(top, env={**as_host(environ), "GH_REPO": repo})
+    key = require_key(session_key(identity.app_id, environ, home))
+    token = _gh_token(state_dir(Git(top)) / CACHE, repo, identity.app_id, key, hub)
+    return GhCli(top, env={**as_app(environ, token), "GH_REPO": repo})
+
+
 # What `decide classify --pr` reads in a checkout: the pull request, the production record, and
 # the branch rules (spec 083); review record builds them only once its own checks pass
 type _PullReads = Callable[[Path], tuple[Pulls, area_record.Reads, RulesReader | None]]
@@ -4507,7 +4760,7 @@ def _review_record(root: Path, args: argparse.Namespace, path: _GhPath, classify
     if repo is None:
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so review record has no pull request to review")
     request = review_record.Request(
-        args.number, args.head, review_record.Verdict(args.verdict), args.body_file, args.findings
+        args.number, args.head, review_record.Verdict(args.verdict), args.body_file, args.writer, args.findings
     )
     vet = _through_vet(top, path)
 
@@ -4563,6 +4816,31 @@ class _ReviewHub:
         if not isinstance(sha, str):
             raise ReleaseError(f"gh api {route} answered no pull request's head: {out.strip()[:200]!r}")
         return sha
+
+    def commits(self, number: int) -> list[review_record.Commit]:
+        """S-118-7: every page of the pull request's commits, each its SHA and message"""
+        route = f"repos/{self._repo}/pulls/{number}/commits?per_page=100"
+        jq = ".[] | {sha: .sha, message: .commit.message}"
+        code, out = _through_gh(self._top, self._path, ["api", "--paginate", route, "--jq", jq])
+        if code != 0:
+            raise ReleaseError(
+                f"gh api {route} exited {code}, so #{number}'s commits can't be read to show the writer pushed none "
+                "of them; nothing was written"
+            )
+        found = []
+        for line in out.splitlines():
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                item = None
+            sha = item.get("sha") if isinstance(item, dict) else None
+            message = item.get("message") if isinstance(item, dict) else None
+            if not isinstance(sha, str) or not isinstance(message, str):
+                raise ReleaseError(f"gh api {route} answered no commit: {line.strip()[:200]!r}; nothing was written")
+            found.append(review_record.Commit(sha, message))
+        return found
 
     def post(self, number: int, head: review_record.Head, body: str) -> None:
         route = f"repos/{self._repo}/pulls/{number}/reviews"
@@ -4878,8 +5156,11 @@ def _status_item(
             return item_status.read_pull_detail(slug, ref.number, run) if listed else None
 
         detail = pool.submit(own_detail)
+        # S-117-14: --json names the item's state labels, so it reads the item's own labels too
+        labelled = pool.submit(_item_labels, slug, ref.number, run) if as_json else None
         bot = login.result()
-        issues = pool.submit(status.read_issues, slug, run, bot, resolved)
+        parked = 0 if gate.agents is None else gate.agents.parked_days  # S-092-15: as the watch reads them
+        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked)
         # #1473: the item's hand-off and closing pull requests, and the walk of what waits on
         # it, beside the reads above, so they add no step to --item's wait (#1469)
         item = item_links.ItemRef(slug, ref.number)
@@ -4892,9 +5173,11 @@ def _status_item(
         walked = pool.submit(chain)
         read = StateRead(bot_login=bot, roles=resolved)
         # S-094-8: a record placed through the open items it counts with reads their rows too,
-        # as the summary does, so --json reads the whole report's rows when the item links
+        # so --json then reads the open items' rows, the ones queue reads (#2156), not the whole
+        # report; only an open issue links, and the open-items read lists every open item
         links = () if not as_json else _item_links(slug, ref.number, issues.result(), pulls.result())
-        proc = run(watch_command(slug, top, read, json=True, host=False, item=None if links else ref.number))
+        only = None if links else ref.number
+        proc = run(watch_command(slug, top, read, json=True, host=False, item=only, open_items=bool(links)))
         sys.stderr.write(proc.stderr)  # S-008-10, as the picture writes it
         if state_failed(proc):
             print(f"shipmill: watch_state.py failed (exit {proc.returncode})", file=sys.stderr)
@@ -4930,12 +5213,18 @@ def _status_item(
         why = item_status.explain(facts, ref, read_detail, window, reach, merge_read)
         # S-094-8: the record the summary gives the item, built by the same code
         record = queue_mod.items(facts, read_detail, window, [ref.number])[ref.number] if as_json else None
+        shown: tuple[str, ...] = ()
+        if record is not None and labelled is not None:
+            # S-117-14: the labels function's answer for the item, its zone read only under a question
+            asked = DECISION_LABEL in labelled.result()
+            shown = state_labels.labels(record, _question_zone(slug, ref.number, bot, run) if asked else None)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
     if record is None:
         sys.stdout.write(why.text())
     else:  # S-094-9: the schema first
-        sys.stdout.write(json.dumps({"schema": queue_mod.SCHEMA, **why.record(), **record.placing()}) + "\n")
+        placed = {"schema": queue_mod.SCHEMA, **why.record(), **record.placing(), "labels": list(shown)}
+        sys.stdout.write(json.dumps(placed) + "\n")
     return 0
 
 
@@ -5011,6 +5300,7 @@ class _Open:
     facts: status.Facts
     details: Mapping[int, item_status.PullDetail]
     window: land_window.LandWindow | None
+    bot: str | None = None  # the App's bot login the read was made with, None without one
 
     def detail(self, number: int) -> item_status.PullDetail:
         return self.details[number]
@@ -5043,7 +5333,8 @@ def _read_open(
         upgrades = pool.submit(status.read_upgrades, slug, top, run)
         branch = pool.submit(status.landing_branch, slug, top, run)
         bot = login.result()
-        issues = pool.submit(status.read_issues, slug, run, bot, resolved)
+        parked = 0 if gate.agents is None else gate.agents.parked_days  # S-092-15: as --item reads them
+        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked)
         read = StateRead(bot_login=bot, roles=resolved)
         proc = run(watch_command(slug, top, read, json=True, host=False, open_items=open_items))
         sys.stderr.write(proc.stderr)  # S-008-10, as the picture writes it
@@ -5076,7 +5367,7 @@ def _read_open(
         window = land_window_of(top) if (top / CONFIG_PATH).is_file() else None
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
-    return _Open(facts, found, window)
+    return _Open(facts, found, window, bot)
 
 
 def _queue_command(
@@ -5135,6 +5426,253 @@ def _queue_command(
     found = read(top, slug, settle=True)
     sys.stdout.write(json.dumps(found.record()) + "\n" if args.json else found.text())
     return 0
+
+
+def _question_zone(repo: str, number: int, bot: str | None, run: StateRunner) -> str | None:
+    """S-117-5: the zone of the item's open needs-decision question, from one read of its
+    comments; asked only for an item that carries the needs-decision label"""
+    route = f"repos/{repo}/issues/{number}/comments"
+    cmd = ["gh", "api", "--paginate", route, "--jq", decision_label.COMMENTS_JQ]
+    try:
+        comments = decision_label.comment_rows(status.gh_read(cmd, run, f"gh api for #{number}'s comments"))
+    except ValueError as exc:
+        raise ReleaseError(f"#{number}'s comments can't be read, so its question's zone can't: {exc}") from None
+    return decision_label.question_zone(comments, bot, decision_label.known_zones())
+
+
+def _item_labels(repo: str, number: int, run: StateRunner) -> frozenset[str]:
+    """S-117-14: one item's label names, from its own labels read"""
+    cmd = ["gh", "api", "--paginate", f"repos/{repo}/issues/{number}/labels", "--jq", state_labels.LABELS_JQ]
+    out = status.gh_read(cmd, run, f"gh api for #{number}'s labels")
+    return frozenset(line for line in out.splitlines() if line)
+
+
+class _LabelsHub:
+    """Spec 117: `shipmill labels`' GitHub calls: its reads through the reading commands' runner,
+    its writes through `shipmill gh`'s path (S-117-12)"""
+
+    def __init__(self, top: Path, repo: str, path: _GhPath, reads: StateRunner | None) -> None:
+        self._top = top
+        self._repo = repo
+        self._path = path
+        self._reads = reads
+
+    def _read(self, gh_args: list[str], what: str) -> str:
+        """A gh read through the runner; with none, a move's, through `shipmill gh`'s path"""
+        if self._reads is not None:
+            return status.gh_read(["gh", *gh_args], self._reads, what)
+        code, out = _through_gh(self._top, self._path, gh_args)
+        if code != 0:
+            raise ReleaseError(f"{what} failed (gh exited {code})")
+        return out
+
+    def open_items(self) -> dict[int, state_labels.Open]:
+        route = f"repos/{self._repo}/issues?state=open&per_page=100"
+        out = self._read(
+            ["api", "--paginate", route, "--jq", state_labels.OPEN_JQ], "gh api for the open items' labels"
+        )
+        return state_labels.parse_open(out)
+
+    def repo_labels(self) -> frozenset[str]:
+        route = f"repos/{self._repo}/labels?per_page=100"
+        out = self._read(["api", "--paginate", route, "--jq", state_labels.LABELS_JQ], "gh api for the repo's labels")
+        return frozenset(line for line in out.splitlines() if line)
+
+    def item_labels(self, number: int) -> frozenset[str]:
+        """S-117-19: one item's label names, from its own labels read"""
+        route = f"repos/{self._repo}/issues/{number}/labels?per_page=100"
+        out = self._read(["api", "--paginate", route, "--jq", state_labels.LABELS_JQ], f"gh api for #{number}'s labels")
+        return frozenset(line for line in out.splitlines() if line)
+
+    def _write(self, gh_args: list[str], what: str) -> None:
+        code, out = _through_gh(self._top, self._path, gh_args)
+        if code != 0:
+            said = out.strip()[:200]
+            raise ReleaseError(
+                f"{what} failed (gh exited {code}{': ' + said if said else ''}); what was written before it stays "
+                "written, and the next run finishes the rest"
+            )
+
+    def create(self, name: str, description: str, color: str) -> None:
+        fields = ["-f", f"name={name}", "-f", f"description={description}", "-f", f"color={color}"]
+        self._write(["api", "--silent", "-X", "POST", f"repos/{self._repo}/labels", *fields], f"creating label {name}")
+
+    def add(self, number: int, names: Sequence[str]) -> None:
+        fields = [part for name in names for part in ("-f", f"labels[]={name}")]
+        route = f"repos/{self._repo}/issues/{number}/labels"
+        self._write(["api", "--silent", "-X", "POST", route, *fields], f"labelling #{number} {' '.join(names)}")
+
+    def remove(self, number: int, name: str) -> None:
+        self._write(unlabel_args(self._repo, number, name), f"removing {name} from #{number}")
+
+
+def _labels_command(
+    root: Path,
+    args: argparse.Namespace,
+    run: StateRunner,
+    api: Api,
+    signer: Signer,
+    login: LoginReader,
+    path: _GhPath,
+    home: Path | None = None,
+    platform: str = sys.platform,
+    now: dt.datetime | None = None,
+    gate_maintainer: str = "",
+    reads: Callable[[Path, str], StateRunner] | None = None,
+) -> int:
+    """Spec 117: set the open items' state labels to what the record `queue` builds gives. One
+    read of the repo's facts, as queue's (none with --clear), one paged read of the open items'
+    labels, and the comments of each item labelled needs-decision, for its question's zone; then
+    a write only where an item's state labels differ. Without [agents] state_labels = true it
+    exits 2 before any read, save with --dry-run or --clear (S-117-10)"""
+    home = home if home is not None else Path.home()
+    when = now if now is not None else dt.datetime.now(dt.UTC)
+    git = Git(root)
+    if not git.ok("rev-parse", "--show-toplevel"):
+        raise ReleaseError(f"{root} is not a git checkout; run labels in a checkout of the repo, or pass --repo PATH")
+    top = Path(git.run("rev-parse", "--show-toplevel").strip())
+    slug = _origin_repo(top)
+    if slug is None:
+        raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so labels has no item to set")
+    request = state_labels.Request(tuple(args.item or ()), args.dry_run, args.clear, args.json)
+    state_labels.refuse_off(request, gh_identity_of(top).state_labels, str(CONFIG_PATH))
+    through = reads(top, slug) if reads is not None else run  # S-112-17, as queue reads
+    hub = _LabelsHub(top, slug, path, through)
+    records, zone = _label_reads(top, slug, through, api, signer, login, gate_maintainer, home, platform, when)
+    return state_labels.run(request, slug, records, zone, hub, sys.stdout.write)
+
+
+def _label_reads(
+    top: Path,
+    slug: str,
+    through: StateRunner,
+    api: Api,
+    signer: Signer,
+    login: LoginReader,
+    gate_maintainer: str,
+    home: Path,
+    platform: str,
+    when: dt.datetime,
+) -> tuple[Callable[[], Mapping[int, queue_mod.Item]], Callable[[int], str | None]]:
+    """Spec 117: the two reads the labels function is fed from, each through the runner: the
+    repo's facts as queue reads them, once, for each open item's record, and the zone of one
+    item's open question, asked only for an item labelled needs-decision (S-117-5)"""
+    read: list[_Open] = []
+
+    def bot_login(app_id: int, key: Path) -> str | None:
+        # S-117-13: a failed read exits 2; read without it, the App's questions would read
+        # unanswered, and their items' holders and zones would be written wrong
+        try:
+            return app_login(signer, api)(app_id, key)
+        except ReleaseError as exc:
+            raise ReleaseError(f"the App's bot login can't be read, so no state label is set: {exc}") from None
+
+    def records() -> Mapping[int, queue_mod.Item]:
+        resolved = roles.resolve(roles.configured(top), login, gate_maintainer)
+        autonomy, environments = status.read_autonomy(top)
+        found = _read_open(
+            top, slug, through, resolved, autonomy, environments, home, platform, when, bot_login, open_items=True
+        )
+        read[:] = [found]
+        return queue_mod.items(found.facts, found.detail, found.window)
+
+    def zone(number: int) -> str | None:
+        return _question_zone(slug, number, read[0].bot, through)
+
+    return records, zone
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _TickLabels:
+    """Spec 117: a gate tick's reconcile (label_reconcile.Labeller): `shipmill labels --item`'s
+    reads through run, the tick's own environment at the budget's report priority, and its
+    writes through `shipmill gh`'s path"""
+
+    repo: str
+    hub: _LabelsHub
+    run: StateRunner
+    records: Callable[[], Mapping[int, queue_mod.Item]]
+    zone: Callable[[int], str | None]
+
+    def set(self, numbers: Sequence[int]) -> tuple[int, ...]:
+        return state_labels.reconcile(numbers, self.repo, self.records, self.zone, self.hub)
+
+    def updated(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]:
+        """S-117-18: the written items' updatedAt, in one query"""
+
+        def graphql(query: str, variables: Mapping[str, str]) -> dict[str, Any]:
+            fields = [arg for key, value in variables.items() for arg in ("-f", f"{key}={value}")]
+            cmd = ["gh", "api", "graphql", "-f", f"query={query}", *fields]
+            out = status.gh_read(cmd, self.run, "gh api graphql for the written items' updatedAt")
+            try:
+                found = json.loads(out)
+            except json.JSONDecodeError:
+                raise ReleaseError(f"gh api graphql printed {out[:200]!r}, not JSON") from None
+            if not isinstance(found, dict):
+                raise ReleaseError(f"gh api graphql printed {out[:200]!r}, not an object")
+            return found
+
+        try:
+            return issue_updates(self.repo, numbers, graphql)
+        except ValueError as exc:  # an updatedAt that is no timestamp
+            raise ReleaseError(f"the written items' updatedAt can't be read: {exc}") from None
+
+
+def _gate_writes(path: _GhPath, app_key: Path | None) -> _GhPath:
+    """`shipmill gh`'s path for a gate's own writes: the key `--app-key` names is the one it
+    writes with, as a session of that gate does"""
+    if app_key is None:
+        return path
+    return dataclasses.replace(path, environ={**path.environ, APP_KEY: str(app_key.expanduser())})
+
+
+def _gate_claims(
+    top: Path, repo: str, path: _GhPath, dry_run: bool, reads_env: Callable[[], Mapping[str, str] | None]
+) -> Callable[[], ClaimsHub | None]:
+    """Spec 102: what a gate tick reads and writes the claim refs through, made at the tick's
+    first use from the config as its refresh left it, as `shipmill claim` writes them: as the App
+    where [agents] app_id is set, else the host's login where [agents] identity = "host" (D-14,
+    D-54). A repo with neither has no writer of claims, so the factory gives None and the tick
+    reads and writes none, as before spec 102. A dry run, which writes none, reads them as the
+    tick's reads go (spec 093), minting no write token"""
+
+    def made() -> ClaimsHub | None:
+        identity = gh_identity_of(top)
+        if identity.app_id is None and identity.identity is not WriteAs.HOST:
+            return None
+        if dry_run:
+            return GhCli(top, env=reads_env())
+        return _claims_gh(top, repo, True, environ=path.environ, home=path.home, hub=path.reach)
+
+    return made
+
+
+def _tick_labels(
+    top: Path,
+    slug: str,
+    path: _GhPath,
+    reads_env: Callable[[], Mapping[str, str] | None],
+    now: dt.datetime,
+    run: EnvStateRunner = run_state,
+    login: LoginReader | None = None,
+    platform: str = sys.platform,
+) -> Labeller:
+    """Spec 117: what a gate tick sets state labels with. Every read, gh's and each script's,
+    runs in the environment the tick's reads run in (reads_env, None the gate's own) with
+    PRIORITY_ENV lowering it to the budget's report priority, the lowest, so the reconcile is
+    refused before a tick's own reads are (S-117-17)"""
+
+    def through(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        env = reads_env()
+        return run(cmd, {**(path.environ if env is None else env), PRIORITY_ENV: Priority.REPORT.value})
+
+    reach = path.reach
+    host = login or (lambda: host_login(top))
+    maintainer = path.environ.get(roles.GATE_MAINTAINER, "")
+    records, zone = _label_reads(
+        top, slug, through, reach.api, reach.signer, host, maintainer, path.home, platform, now
+    )
+    return _TickLabels(slug, _LabelsHub(top, slug, path, through), through, records, zone)
 
 
 def _history(
@@ -5848,6 +6386,35 @@ def _every(text: str) -> Every:
         raise argparse.ArgumentTypeError(str(exc)) from None
 
 
+def _claim_number(text: str) -> ClaimNumber:
+    """S-102-14: `shipmill claim`'s number, a positive whole number"""
+    if not re.fullmatch(r"[1-9][0-9]*", text, re.ASCII):
+        raise argparse.ArgumentTypeError(f"an issue or pull request number, such as 12; got {text!r}")
+    return ClaimNumber(int(text))
+
+
+def _session_id(text: str) -> review_record.SessionId:
+    """S-118-6: `review record --writer`, a session id, checked with the other arguments"""
+    try:
+        return review_record.SessionId.parse(text)
+    except ReleaseError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
+def _item_number(text: str) -> int:
+    """S-117-6: `shipmill labels --item`, a positive whole number"""
+    if not re.fullmatch(r"[1-9][0-9]*", text, re.ASCII):
+        raise argparse.ArgumentTypeError(f"an issue or pull request number, such as 12; got {text!r}")
+    return int(text)
+
+
+def _claim_minutes(text: str) -> int:
+    """S-102-14: `shipmill claim --minutes`, whole minutes within 15..1440"""
+    if not re.fullmatch(r"[0-9]+", text, re.ASCII) or not MINUTES_MIN <= int(text) <= MINUTES_MAX:
+        raise argparse.ArgumentTypeError(f"whole minutes, {MINUTES_MIN}..{MINUTES_MAX}; got {text!r}")
+    return int(text)
+
+
 def _case_path(text: str) -> PurePosixPath:
     if not evals.case_path_ok(text):
         raise argparse.ArgumentTypeError(f"a case's path relative to evals/, such as <skill>/<case>; got {text!r}")
@@ -6052,17 +6619,24 @@ def _product(root: Path, args: argparse.Namespace, reach: HomeReach) -> int:
     return 0
 
 
+def _job_key(given: Path | None) -> Path | None:
+    """S-100-9: the key file --anthropic-api-key names, made absolute, for the job's arguments,
+    once the gate's own read_key passes it: a file the gate would refuse is TokenRefused, exit 2,
+    before anything is written. The key read stays here; only the path goes into the job"""
+    if given is None:
+        return None
+    source = KeySource.of(given)
+    read_key(source)
+    return source.path
+
+
 def _launchd(root: Path, args: argparse.Namespace) -> int:
     home = Path.home()
     if args.remove:
         removed = remove(args.slug, home)
         print(f"removed {removed}" if removed else f"no launchd job for {args.slug}")
         return 0
-    if args.anthropic_api_key is not None:  # the parser refused it with --claude-token (S-100-7)
-        raise ReleaseError(
-            f"shipmill launchd doesn't write {KEY_FLAG} into a job yet; nothing was written",
-            f"drop {KEY_FLAG}, or run shipmill gate {KEY_FLAG} <path> from your own scheduler",
-        )
+    api_key = _job_key(args.anthropic_api_key)  # the parser refused it with --claude-token (S-100-7)
     git = Git(root)
     check_checkout(git, args.slug)
     key: Path | None = None if args.app_key is None else args.app_key.expanduser().resolve()
@@ -6080,6 +6654,7 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         claude_token=token,
         sandbox=args.sandbox,
         check_minutes=args.check_every,
+        anthropic_api_key=api_key,
     )
     if args.print:
         sys.stdout.write(job.document.decode())

@@ -34,7 +34,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from shipmill import gh_call, land_window
 from shipmill import history as journal
@@ -45,6 +45,19 @@ from shipmill.autonomy import AGENT_STAGES, Autonomy, AutonomyPolicy, Hold, Stag
 from shipmill.bundle import skills_dir as skills_dir
 from shipmill.catch_up import CatchUp
 from shipmill.catch_up import catch_up as fast_forward  # gate's own catch_up names the [agents] key's reader
+from shipmill.claims import (
+    HOLDER_ENV,
+    Claim,
+    ClaimRead,
+    ClaimsHub,
+    Holder,
+    Until,
+    claim_each,
+    others,
+    read_claims,
+    release_each,
+    renew_each,
+)
 from shipmill.claude_auth import FIX as AUTH_FIX
 from shipmill.claude_auth import ClaudeAuth
 from shipmill.claude_pause import (
@@ -58,7 +71,17 @@ from shipmill.claude_pause import (
 )
 from shipmill.claude_pause import LOGIN as LOGIN_CREDENTIAL
 from shipmill.claude_pause import NAMED as CREDENTIAL_NAMED
-from shipmill.claude_token import KEY_FLAG, ApiKey, Credential, Kind, Token, rejected_fix, session_env
+from shipmill.claude_token import (
+    KEY_FLAG,
+    ApiKey,
+    Credential,
+    Kind,
+    Token,
+    TokenRefused,
+    key_rejected_fix,
+    rejected_fix,
+    session_env,
+)
 from shipmill.config import CONFIG_PATH, Table, config_path, loads, read
 from shipmill.environments import OperateConfig
 from shipmill.errors import ReleaseError
@@ -76,6 +99,10 @@ from shipmill.github_budget import Bucket
 from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
 from shipmill.host_pause import HostSeams, bucket_held, host_paused, noted_host
+from shipmill.label_reconcile import LABELS as STATE_LABELS
+from shipmill.label_reconcile import Labeller
+from shipmill.label_reconcile import Run as LabelsRun
+from shipmill.label_reconcile import step as labels_step
 from shipmill.land_window import LandWindow
 from shipmill.launchd import EVERY_MAX, EVERY_MIN
 from shipmill.notify import Notifier, NotifyFailed
@@ -187,6 +214,9 @@ AUTH_FAILURE = re.compile(
     r"|Please run /login",
     re.IGNORECASE,
 )
+# spec 100 (S-100-13): what the API answers a Console API key whose credit ran out; a session
+# whose log holds it ended limit, as on a usage limit
+CREDIT_EXHAUSTED = re.compile(r"credit balance is too low", re.IGNORECASE)
 LOG_TAIL = 64 * 1024  # how much of a session's log the gate reads, from its end
 STREAM_HEAD = 256 * 1024  # how much of a session's log's start tells stream-json from text (S-048-17)
 
@@ -273,6 +303,138 @@ class Deaths:
 
 
 @dataclass(frozen=True, slots=True)
+class Claimed:
+    """Spec 102: the claims a launch wrote, gate.json's claims: their holder, `gate <session
+    id>`, the numbers, and the until they were last written with, which tells a still-working
+    tick when a renewal is due without reading GitHub"""
+
+    holder: Holder
+    numbers: tuple[int, ...]
+    until: dt.datetime
+
+    def __post_init__(self) -> None:
+        if not self.numbers or any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in self.numbers):
+            raise ValueError(f"claims.numbers must be issue or pull request numbers, got {self.numbers!r}")
+        moment = self.until
+        if moment.utcoffset() != dt.timedelta(0) or moment.second or moment.microsecond:
+            raise ValueError(f"claims.until must be a UTC time to the minute, got {moment.isoformat()}")
+
+    def record(self) -> dict[str, object]:
+        return {"holder": str(self.holder), "numbers": list(self.numbers), "until": self.until.isoformat()}
+
+    @classmethod
+    def of(cls, data: object) -> Claimed:
+        if not isinstance(data, dict) or set(data) != {"holder", "numbers", "until"}:
+            raise ValueError("claims: expected exactly holder, numbers, and until")
+        if not isinstance(data["holder"], str) or not isinstance(data["numbers"], list):
+            raise ValueError("claims: holder must be a string and numbers a list")
+        try:
+            holder = Holder(data["holder"])
+        except ReleaseError as exc:
+            raise ValueError(f"claims: {exc}") from None
+        return cls(holder, tuple(data["numbers"]), _moment(data["until"], "claims.until"))
+
+    def due(self, now: dt.datetime, minutes: int) -> bool:
+        """S-102-9: the claims are less than half of claim_minutes from their until"""
+        return self.until - now < dt.timedelta(minutes=minutes) / 2
+
+
+def gate_holder(session: str) -> Holder:
+    """A gate session's claims' holder (spec 102)"""
+    return Holder(f"gate {session}")
+
+
+class ClaimsOnce:
+    """A tick's claims (spec 102): GitHub's claim refs made at their first use, and the claims
+    read at most once, by the walk, which the launch's writes start from (S-102-3). A factory
+    that gives None says the repo has no writer of claims (D-54: no App and no host identity),
+    so the tick reads and writes none, as before spec 102"""
+
+    __slots__ = ("_hub", "_made", "_make", "_reads")
+
+    def __init__(self, make: Callable[[], ClaimsHub | None]) -> None:
+        self._make = make
+        self._made = False
+        self._hub: ClaimsHub | None = None
+        self._reads: list[ClaimRead] | None = None
+
+    def ready(self) -> bool:
+        """Whether the repo has a writer of claims, the factory called at the first ask"""
+        if not self._made:
+            self._hub = self._make()
+            self._made = True
+        return self._hub is not None
+
+    def hub(self) -> ClaimsHub:
+        self.ready()
+        if self._hub is None:
+            raise ReleaseError("the gate has no writer of claims here, so it reads and writes none (spec 102)")
+        return self._hub
+
+    def reads(self) -> list[ClaimRead]:
+        """The claims, read once; none where the repo has no writer of claims"""
+        if not self.ready():
+            return []
+        if self._reads is None:
+            self._reads = read_claims(self.hub())
+        return self._reads
+
+
+def renewing(
+    claims: ClaimsOnce | None,
+    last: Launch | None,
+    record: Path,
+    minutes: Callable[[], int],
+    now: dt.datetime,
+    dry_run: bool,
+) -> None:
+    """S-102-9: a tick that finds the gate's last session still working renews its claims once
+    gate.json's until is less than half of claim_minutes away, each live one of them as near its
+    until, to now plus claim_minutes, and records the new until; claim_minutes is read only for
+    a launch with claims, and GitHub only when a renewal is due. A dry run writes nothing"""
+    if claims is None or last is None or last.claims is None or dry_run:
+        return
+    lease = minutes()
+    if not last.claims.due(now, lease) or not claims.ready():
+        return
+    span = dt.timedelta(minutes=lease)
+    until = Until.at(now + span)
+    renew_each(claims.hub(), last.claims.numbers, last.claims.holder, until, now, span / 2)
+    save_launch(record, replace(last, claims=replace(last.claims, until=until.value)))
+
+
+def claims_of(claims: ClaimsOnce, own: Sequence[Holder], now: dt.datetime) -> Mapping[int, Claim]:
+    """S-102-4: the live claims of holders other than the gate's own session, as the walk reads
+    them, once a tick"""
+    return others(claims.reads(), own, now)
+
+
+def claim_cut(decision: Decision, numbers: Sequence[int], won: Sequence[int]) -> Decision:
+    """S-102-3: a LAUNCH cut to the subjects it claimed; with none, QUIET, starting nothing, and
+    the caller writes no cursor.json or handed.json, so the next tick walks again"""
+    if len(won) == len(numbers):
+        return decision
+    if not won:
+        named = " ".join(f"#{n}" for n in numbers)
+        return replace(
+            decision,
+            action=Action.QUIET,
+            reason=f"{named} claimed by another holder meanwhile; the next tick walks again",
+            work=(),
+            stop=(),
+            identity=None,
+            asks_as=None,
+            tier=None,
+            subjects=(),
+            idle=(),
+            sandbox_grant=(),
+        )
+    (item,) = decision.work
+    idle = tuple((n, d) for n, d in decision.idle if n in won)
+    return replace(decision, work=(cut(item, won),), subjects=tuple(won), idle=idle)
+
+
+@dataclass(frozen=True, slots=True)
 class Launch:
     """The last session the gate started, and the findings it started it for; process is set
     for a headless launch (D-17) and None for an interactive one; deaths, the dead sessions in
@@ -281,7 +443,9 @@ class Launch:
     STALLED tick first sent its process group SIGTERM (spec 048), None while the gate never did;
     credential, the credential it ran with as its pause names it (spec 089), never the token;
     sandboxed, a headless launch that ran in spec 087's sandbox, whose log the first tick after
-    its end reads for the sandbox's refusals (S-087-14)"""
+    its end reads for the sandbox's refusals (S-087-14); claims, the claims it wrote before it
+    started the session (spec 102), None when it wrote none or once the tick after its end
+    released them"""
 
     fingerprint: str
     session: str
@@ -292,6 +456,7 @@ class Launch:
     stopped: dt.datetime | None = None
     credential: str | None = None  # spec 089: credential_id of what it ran with; None before spec 089
     sandboxed: bool = False  # spec 087: absent, false, in one written before it or launched without --sandbox
+    claims: Claimed | None = None  # spec 102: absent in one written before it, or with no claim left
 
     def __post_init__(self) -> None:
         if not isinstance(self.sandboxed, bool):
@@ -376,7 +541,8 @@ class InFlight:
     directory alone: the open pull requests waiting on CI, waiting to land, and failing CI, the
     last landed pull request, and the last session that ended with a result. with_person: a
     person's pull requests, each with the logins it waits on (#853). drafts: the open drafts
-    (#914)"""
+    (#914). decision: those labelled needs-decision, conflicting: those that conflict with
+    default_branch, the default branch's name, which a tick.json written before #2131 lacks"""
 
     ci: tuple[int, ...]
     landing: tuple[int, ...]
@@ -385,18 +551,37 @@ class InFlight:
     result: LastResult | None
     with_person: tuple[tuple[int, tuple[str, ...]], ...] = ()
     drafts: tuple[int, ...] = ()
+    decision: tuple[int, ...] = ()
+    conflicting: tuple[int, ...] = ()
+    default_branch: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.conflicting and self.default_branch is None:
+            raise ValueError("in_flight.conflicting needs default_branch, the branch they conflict with")
 
     @classmethod
     def of(cls, flight: Flight, result: LastResult | None) -> InFlight:
-        return cls(flight.ci, flight.landing, flight.failing, flight.landed, result, flight.with_person, flight.drafts)
+        return cls(
+            flight.ci,
+            flight.landing,
+            flight.failing,
+            flight.landed,
+            result,
+            flight.with_person,
+            flight.drafts,
+            flight.decision,
+            flight.conflicting,
+            flight.default_branch,
+        )
 
     def line(self, now: dt.datetime) -> str:
         """`in flight: 2 wait on CI (#771, #773), 1 waits to land (#772), 1 waits on @amy
-        (#775); last landed #770 3 h ago; last result: ...`, each part with its own wording when
-        there is none (S-048-22)"""
+        (#775), 1 waits on a decision (#776), 1 conflicts with main (#777); last landed #770 3 h
+        ago; last result: ...`, each part with its own wording when there is none (S-048-22)"""
         people: dict[str, list[int]] = {}
         for number, logins in self.with_person:
             people.setdefault(" ".join(f"@{login}" for login in logins), []).append(number)
+        base = self.default_branch
         groups = [
             counted_pulls(numbers, one, many)
             for numbers, one, many in (
@@ -404,6 +589,8 @@ class InFlight:
                 (self.landing, "waits to land", "wait to land"),
                 (self.failing, "fails CI", "fail CI"),
                 *((tuple(n), f"waits on {who}", f"wait on {who}") for who, n in people.items()),
+                (self.decision, "waits on a decision", "wait on a decision"),  # #2131
+                (self.conflicting, f"conflicts with {base}", f"conflict with {base}"),  # #2131
                 (self.drafts, "is a draft", "are drafts"),  # #914: a draft is open too
             )
             if numbers
@@ -432,6 +619,9 @@ class InFlight:
             "result": None if self.result is None else self.result.record(),
             "with_person": [{"number": n, "assignees": list(logins)} for n, logins in self.with_person],
             "drafts": list(self.drafts),
+            "decision": list(self.decision),
+            "conflicting": list(self.conflicting),
+            "default_branch": self.default_branch,
         }
 
 
@@ -489,6 +679,7 @@ class Decision:
     credential: Kind = Kind.LOGIN  # what the sessions authenticate with (spec 035)
     prune: PruneRun | None = None  # what the tick's prune did, after the decision (spec 045); None: no prune step
     catch_up: CatchUp | None = None  # the default branch's catch-up after the prune (#886); None: none ran
+    labels: LabelsRun | None = None  # the reconcile of state labels after them (spec 117); None: none ran
     walk: WalkRun | None = None  # how far the tick's walk went (spec 046); None: the tick read no state
     tier: int | None = None  # the tier of the item a LAUNCH hands (spec 046)
     subjects: tuple[int, ...] = ()  # the subjects of a LAUNCH's item cut to those not taken (spec 061); (): whole
@@ -593,6 +784,10 @@ def walked_decision(found: Walked, sessions: Sequence[Session], retry: dt.timede
         return Decision(
             Action.LAUNCH, reason, (found.item,), finished, tier=found.tier, subjects=found.cut, idle=found.idle
         )
+    if found.taken is not None and found.claim is not None and found.subject is not None:  # S-102-4
+        held = found.claim
+        reason = f"every item was taken; the first, {found.subject}, is claimed by {held.holder} until {held.until}"
+        return Decision(Action.UNCHANGED, f"{reason}; {read}", (found.taken,))
     if found.taken is not None and found.hand is not None and found.subject is not None and found.hand.idle:
         reason = (
             f"every item was handed; the first, {found.subject}, went to session {found.hand.session},"
@@ -1083,11 +1278,13 @@ def watch_command(
     known: Path | None = None,
     item: int | str | None = None,
     open_items: bool = False,
+    patch: Path | None = None,
 ) -> list[str]:
     """The gate reads JSON lines; `shipmill status` prints the table unless asked (S-008-7).
     Without host the host's sessions and shipmill rows are left out, for status's picture to
     read each on its own (#745). The gate's walk reads one tier, given what its change check
-    read as known, or the sweep (spec 046); status passes neither and reads every section,
+    read as known, or the sweep (spec 046), and tier 6 patched by snapshot.json (patch, spec
+    103); status passes neither and reads every section,
     and `status --item` its item, the rows it can be named in alone (#1469): a number, or a
     goal id (S-106-25); `status --summary` the sections every open item's rows come from,
     open_items (#1855)"""
@@ -1102,6 +1299,7 @@ def watch_command(
         *([] if host or tier is not None or sweep else ["--no-host"]),
         *([] if tier is None else ["--tier", str(tier)]),
         *(["--known", str(known)] if known is not None else []),
+        *(["--patch", str(patch)] if patch is not None else []),
         *(["--sweep"] if sweep else []),
         *([] if item is None else ["--item", str(item)]),
         *(["--open-items"] if open_items else []),
@@ -1161,10 +1359,25 @@ class Repository:
         return self.ask(query)
 
 
+PATCHED_TIER = 6  # spec 103, Part 3: the tier a walk reads patched by snapshot.json
+PATCH_DRIFT = re.compile(r"^tier 6 patch drift: #(\d+) ")  # triage_state.py's line, through watch_state.py
+
+
+@runtime_checkable
+class Drifting(Protocol):
+    """A state read whose tier 6 read keeps the issues its reconciliation found patched wrong
+    (spec 103, S-103-21), as WatchState does"""
+
+    drift: list[int]
+
+
 class WatchState:
     """The gate's state read (spec 046): the change check through gh, and each tier and the
     sweep through watch_state.py, a tier given what the change check read (known.json in the
-    state directory) so it reads none of it again"""
+    state directory) so it reads none of it again. The tick's first tier 6 read, the walk's,
+    is patched by snapshot.json in the state directory (spec 103, Part 3), and drift holds the
+    issues its reconciliation found patched wrong (S-103-21); a later one, as spec 061's read
+    before a hand-off, reads every open issue"""
 
     def __init__(
         self,
@@ -1178,6 +1391,8 @@ class WatchState:
     ) -> None:
         self._repo, self._workspace, self._read, self._state, self._now = repo, workspace, read, state, now
         self._gh, self._run = gh, run
+        self._patched = False
+        self.drift: list[int] = []
 
     def _graphql(self, query: str, variables: Mapping[str, str]) -> dict[str, object]:
         fields = [arg for key, value in variables.items() for arg in ("-f", f"{key}={value}")]
@@ -1203,19 +1418,29 @@ class WatchState:
         return replace(found, window=window_change(window, held, since + CURSOR_OVERLAP, self._now, last))
 
     def _rows(self, cmd: list[str], what: str) -> list[Finding]:
+        return parse_findings(self._ran(cmd, what).stdout)
+
+    def _ran(self, cmd: list[str], what: str) -> subprocess.CompletedProcess[str]:
         proc = self._run(cmd)
         if state_failed(proc):
             raise ReleaseError(f"watch_state.py {what} failed (exit {proc.returncode}): {proc.stderr.strip()[-500:]}")
         for line in stale_lines(proc.stderr):  # #2021: the sweep read a kept goal report, said in the gate's log
             print(line, file=sys.stderr)
-        return parse_findings(proc.stdout)
+        return proc
 
     def tier(self, number: int, changes: Changes) -> list[Finding]:
         known = self._state / KNOWN
         known.parent.mkdir(parents=True, exist_ok=True)
         known.write_text(json.dumps(changes.known, indent=2) + "\n", encoding="utf-8")
-        cmd = watch_command(self._repo, self._workspace, self._read, tier=number, known=known)
-        return self._rows(cmd, f"--tier {number}")
+        patch = None
+        if number == PATCHED_TIER and not self._patched:
+            self._patched = True
+            patch = self._state.absolute() / SNAPSHOT
+        cmd = watch_command(self._repo, self._workspace, self._read, tier=number, known=known, patch=patch)
+        proc = self._ran(cmd, f"--tier {number}")
+        if patch is not None:
+            self.drift += drifted(proc.stderr)
+        return parse_findings(proc.stdout)
 
     def sweep(self, changes: Changes) -> list[Finding]:
         return self._rows(watch_command(self._repo, self._workspace, self._read, sweep=True), "--sweep")
@@ -1235,6 +1460,19 @@ class WatchState:
         """Spec 092 (S-092-4): the updatedAt and closed of the items idle hands wait on, one
         GraphQL query per 100 of them by URL"""
         return waited_items(items, self._graphql)
+
+
+def drifted(stderr: str) -> list[int]:
+    """S-103-21: the issues a tier 6 read's reconciliation found patched wrong, from its
+    `tier 6 patch drift: #<N> <patched> != <read>` lines, each printed again on the tick's
+    own stderr"""
+    found = []
+    for line in stderr.splitlines():
+        matched = PATCH_DRIFT.match(line)
+        if matched is not None:
+            sys.stderr.write(f"{line}\n")
+            found.append(int(matched.group(1)))
+    return found
 
 
 def tick_state(
@@ -1322,8 +1560,18 @@ def load_launch(path: Path) -> Launch | None:
         stopped = _moment(data["stopped"], "stopped") if "stopped" in data else None
         credential = data.get("credential")  # spec 089: absent in one written before it
         sandboxed = data.get("sandboxed", False)  # spec 087: absent in one written before it, or unsandboxed
+        claims = Claimed.of(data["claims"]) if "claims" in data else None  # spec 102
         return Launch(
-            str(data["fingerprint"]), str(data["session"]), at, process, deaths, item, stopped, credential, sandboxed
+            str(data["fingerprint"]),
+            str(data["session"]),
+            at,
+            process,
+            deaths,
+            item,
+            stopped,
+            credential,
+            sandboxed,
+            claims,
         )
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         raise malformed(path, exc) from None
@@ -1347,6 +1595,8 @@ def save_launch(path: Path, launch: Launch) -> None:
         record["credential"] = launch.credential
     if launch.sandboxed:  # spec 087: an unsandboxed launch's record is the one before it
         record["sandboxed"] = True
+    if launch.claims is not None:  # spec 102: a launch that claimed nothing has the record before it
+        record["claims"] = launch.claims.record()
     path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 
 
@@ -1440,13 +1690,16 @@ class Dead:
     last_line: str  # "" for an empty log
     deaths: Deaths  # this session and the dead ones right before it
     state: str | None = None  # an interactive session's state in `claude agents`: failed | done
-    token: Path | None = None  # the token file the gate's sessions use (spec 035); None: the login
+    token: Path | None = None  # the token or key file the gate's sessions use (spec 035, 100); None: the login
     end: End | None = None  # a headless session's end, as session_end reads it (spec 089); None: interactive
+    credential: Kind = Kind.TOKEN_FILE  # what token names: a token file, or an API key file (spec 100)
 
     @property
     def fix(self) -> str:
-        if self.auth:  # S-035-13: with a token, logging in can't help
-            return AUTH_FIX if self.token is None else rejected_fix(self.token)
+        if self.auth:  # S-035-13: with a token, logging in can't help; S-100-12: nor with a key
+            if self.token is None:
+                return AUTH_FIX
+            return key_rejected_fix(self.token) if self.credential is Kind.API_KEY else rejected_fix(self.token)
         return f"claude logs {self.session}" if self.log is None else f"tail -n 20 {self.log}"
 
     def summary(self) -> str:
@@ -1555,20 +1808,26 @@ def stream_last_line(lines: Sequence[str]) -> str:
     return ""
 
 
-def stream_auth_failed(lines: Sequence[str]) -> bool:
-    """#822: a stream-json log's tail holds an authentication failure on a line that isn't an
-    event, Claude Code's own stderr, or in a `result` event's text. A tool's result or an
-    assistant message that quotes one doesn't count, nor does a line that starts as JSON but
+def stream_says(lines: Sequence[str], pattern: re.Pattern[str], failed: bool = False) -> bool:
+    """A stream-json log's tail holds pattern on a line that isn't an event, Claude Code's own
+    stderr, or in a `result` event's text; with failed, only a result whose is_error isn't
+    false, so a finished session's summary that names the error isn't it. A tool's result or
+    an assistant message that quotes it doesn't count, nor does a line that starts as JSON but
     doesn't parse, an event cut off mid-write"""
     for line in lines:
         found = stream_event(line)
         if found is None and line.lstrip().startswith("{"):
             continue
-        if found is not None and found["type"] != "result":
+        if found is not None and (found["type"] != "result" or (failed and found.get("is_error") is False)):
             continue
-        if AUTH_FAILURE.search(line if found is None else event_text(found)) is not None:
+        if pattern.search(line if found is None else event_text(found)) is not None:
             return True
     return False
+
+
+def stream_auth_failed(lines: Sequence[str]) -> bool:
+    """#822: a stream-json log's tail holds an authentication failure, as stream_says reads one"""
+    return stream_says(lines, AUTH_FAILURE)
 
 
 def ended_dead(last: Launch | None, state: Path) -> Dead | None:
@@ -1643,9 +1902,11 @@ def limited(event: Mapping[str, object]) -> bool:
 def session_end(state: Path, last: Launch | None, session: str) -> End:
     """Spec 089 (S-089-1, D-100): how a headless session ended, read from its log's tail once
     its process is gone, in this order: limit, when an event holds an api_error_status of 429
-    or a rate_limit_event's status is rejected, whatever its result says and however long it
-    ran; auth, an api_error_status of 401 or an authentication failure as stream_auth_failed
-    reads one (#822); ok, the last `result` event has is_error false and outside_end reads no
+    or a rate_limit_event's status is rejected, or the API's `credit balance is too low` shows
+    as stream_says reads it on stderr or a failed result (S-100-13), whatever its result says
+    and however long it ran;
+    auth, an api_error_status of 401 or an authentication failure as stream_auth_failed reads
+    one (#822); ok, the last `result` event has is_error false and outside_end reads no
     outside cause in its failed tool results, which otherwise names the end (spec 095); error,
     anything else: a
     result with is_error true, no result at all however long it ran (DEAD_WITHIN decides
@@ -1661,7 +1922,7 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
         return End.AUTH if AUTH_FAILURE.search(log_tail(log)) is not None else End.ERROR
     lines = tail_lines(log)
     events = log_events(log, session, lines)
-    if any(limited(e) for e in events):
+    if any(limited(e) for e in events) or stream_says(lines, CREDIT_EXHAUSTED, failed=True):
         return End.LIMIT
     if any(e.get("api_error_status") == UNAUTHORIZED for e in events) or stream_auth_failed(lines):
         return End.AUTH
@@ -2489,6 +2750,7 @@ STATE_FILES = (
     BOT_IDS,
     HELPERS,
     BUDGET_SHIMS,
+    STATE_LABELS,
 )
 # [agents.sandbox.grant] as the launch reads it (None without it) -> the kinds its item was granted
 Granting = Callable[[SandboxConfig | None], Collection[GrantKind]]
@@ -2692,6 +2954,7 @@ def tick_walk(
     idle_days: int = 0,
     *,
     repo: str,
+    claimed: Callable[[], Mapping[int, Claim]] | None = None,
 ) -> Ticked:
     """The change check, then the sweep when due, at repo's phase points and past a failed
     sweep's back-off (spec 112), then the walk (spec 046). A sweep whose read fails raises
@@ -2720,7 +2983,10 @@ def tick_walk(
     (#1447). An idle hand with waits whose item the change check reads updated after the hand
     loses its idle mark and waits, a change, so the walk hands its subject again (spec 092). An
     idle hand due after idle_days ([agents] idle_days, 0 never) is a change on the gate's side,
-    once: the walk hands its subject, and the new hand records wake, never due (S-092-5, S-092-7)"""
+    once: the walk hands its subject, and the new hand records wake, never due (S-092-5, S-092-7).
+    Spec 102: the walk takes a subject another holder's live claim holds, as claimed reads them
+    (None: no claims), and the cursor records the earliest until of those claims, claims_until;
+    a tick at or after it is a change (S-102-7)"""
     cursor = Cursor.load(state / CURSOR)
     recorded = (state / HANDED).is_file()
     handed = Handed.load(state / HANDED)
@@ -2778,6 +3044,7 @@ def tick_walk(
         or ended  # spec 089: a hand dropped on its session's end, its item handed again
         or bool(stirred)  # spec 092: an item an idle subject waits on changed
         or handed.due(now, idle_days, waited)  # S-092-5: an idle subject handed once after idle_days
+        or (cursor is not None and cursor.lapsed(now))  # S-102-7: a claim the last walk honoured lapsed
     )
     if cursor is not None and not change and not sweeping:
         since = cursor.at.isoformat(timespec="minutes")
@@ -2808,6 +3075,7 @@ def tick_walk(
         None if dead is None else dead.session,
         idle_days,
         waited,
+        claimed,
     )
     decision = replace(
         walked_decision(found, sessions, retry, land),
@@ -2816,7 +3084,9 @@ def tick_walk(
         permissions=None if noticed is None else noticed.line,
     )
     stored = found.swept if sweeping or (known is not None and found.swept != known) else None
-    after = Cursor(now - CURSOR_OVERLAP, changes.signature, base_reading(found.tiers, found.rows, cursor))
+    after = Cursor(
+        now - CURSOR_OVERLAP, changes.signature, base_reading(found.tiers, found.rows, cursor), found.claims_until
+    )
     # a walk that stopped at an item didn't read the tiers below it, so it keeps their hands,
     # a subject's past retry_hours too (spec 061); one that read every tier keeps the idle ones
     hands = found.handed.stopped(now, retry) if found.item is not None else found.handed.kept(now, retry)
@@ -2985,6 +3255,7 @@ PRECHECKED = "precheck"  # spec 103: written only by a tick that ran the pre-che
 SANDBOX_REFUSALS = "sandbox_refused"
 # S-087-22 to S-087-24: written only by a launch whose item carries a sandbox:<kind> label
 SANDBOX_GRANT = "sandbox_grant"
+PATCH_DRIFTED = "patch_drift"  # spec 103: written only by a tick whose tier 6 reconciliation found one (S-103-21)
 TICK_ACTIONS = frozenset({a.value for a in Action} | {ERROR})
 
 
@@ -2996,7 +3267,8 @@ class TickRecord:
     in flight, the refused keys the tick ran without (S-052-10), whose budget its reads drew
     on (spec 093, None when it read nothing), what the sandbox refused in the session that
     ended before it (S-087-14), as `shipmill gate --json` prints them, and what the launch's
-    item granted or was refused (S-087-22 to S-087-24), each as the tick's line names it"""
+    item granted or was refused (S-087-22 to S-087-24), each as the tick's line names it;
+    and the issues its tier 6 reconciliation found patched wrong (spec 103, S-103-21)"""
 
     at: dt.datetime
     action: str
@@ -3010,6 +3282,7 @@ class TickRecord:
     precheck: PrecheckRun | None = None
     sandbox_refused: SandboxRefused | None = None
     sandbox_grant: tuple[str, ...] = ()
+    patch_drift: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         if self.action not in TICK_ACTIONS:
@@ -3034,6 +3307,8 @@ class TickRecord:
             found[SANDBOX_REFUSALS] = self.sandbox_refused.record()
         if self.sandbox_grant:
             found[SANDBOX_GRANT] = list(self.sandbox_grant)
+        if self.patch_drift:
+            found[PATCH_DRIFTED] = list(self.patch_drift)
         return found
 
 
@@ -3098,6 +3373,8 @@ def _running(value: object) -> Running | None:
 IN_FLIGHT_KEYS = {"ci", "landing", "failing", "landed", "result"}
 WITH_PERSON = "with_person"  # #853: in_flight's key a tick.json written before it lacks
 DRAFTS = "drafts"  # #914: another such key
+DECISION_KEY, CONFLICTING_KEY, DEFAULT_BRANCH = "decision", "conflicting", "default_branch"  # #2131: three more
+IN_FLIGHT_LATER = {WITH_PERSON, DRAFTS, DECISION_KEY, CONFLICTING_KEY, DEFAULT_BRANCH}
 
 
 def _number(value: object, what: str) -> int:
@@ -3124,11 +3401,12 @@ def _in_flight(value: object) -> InFlight | None:
     """tick.json's in_flight: --json's own (S-048-25), or null"""
     if value is None:
         return None
-    if not isinstance(value, dict) or set(value) - {WITH_PERSON, DRAFTS} != IN_FLIGHT_KEYS:
+    if not isinstance(value, dict) or set(value) - IN_FLIGHT_LATER != IN_FLIGHT_KEYS:
         raise ValueError(f"in_flight: expected exactly {', '.join(sorted(IN_FLIGHT_KEYS))}, or null")
     result = value["result"]
     if result is not None and (not isinstance(result, dict) or set(result) != LAST_RESULT_KEYS):
         raise ValueError("in_flight.result: expected exactly session, item, and at, or null")
+    base = value.get(DEFAULT_BRANCH)
     return InFlight(
         _numbers(value["ci"], "in_flight.ci"),
         _numbers(value["landing"], "in_flight.landing"),
@@ -3137,6 +3415,9 @@ def _in_flight(value: object) -> InFlight | None:
         None if result is None else _last_result(result),
         _with_person(value.get(WITH_PERSON, [])),
         _numbers(value.get(DRAFTS, []), "in_flight.drafts"),
+        _numbers(value.get(DECISION_KEY, []), "in_flight.decision"),
+        _numbers(value.get(CONFLICTING_KEY, []), "in_flight.conflicting"),
+        None if base is None else _text(base, "in_flight.default_branch"),
     )
 
 
@@ -3184,13 +3465,18 @@ def load_tick(path: Path) -> TickRecord | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        optional = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT}
+        optional = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT, PATCH_DRIFTED}
         if not isinstance(data, dict) or set(data) - optional != TICK_KEYS:
             raise ValueError(
                 f"expected exactly {', '.join(sorted(TICK_KEYS))}, {READS_AS}, {REFUSED} with a refusal,"
                 f" {PRECHECKED} after a pre-check, {SANDBOX_REFUSALS} with a sandbox refusal,"
-                f" and {SANDBOX_GRANT} with a sandbox grant"
+                f" {SANDBOX_GRANT} with a sandbox grant, and {PATCH_DRIFTED} after a patch drift"
             )
+        drift = data.get(PATCH_DRIFTED, [])
+        if not isinstance(drift, list) or (not drift and PATCH_DRIFTED in data):
+            raise ValueError(f"{PATCH_DRIFTED} must be a list of issue numbers, written only with one")
+        if not all(isinstance(n, int) and not isinstance(n, bool) and n > 0 for n in drift):
+            raise ValueError(f"{PATCH_DRIFTED} must be a list of issue numbers")
         run = data["failing"]
         if run is not None and (not isinstance(run, dict) or set(run) != {"since", "count"}):
             raise ValueError("failing: expected exactly since and count, or null")
@@ -3209,6 +3495,7 @@ def load_tick(path: Path) -> TickRecord | None:
             PrecheckRun.of(data.get(PRECHECKED)),  # spec 103: absent unless the tick ran the pre-check
             _sandbox_refused(data[SANDBOX_REFUSALS]) if SANDBOX_REFUSALS in data else None,
             _sandbox_grant(data[SANDBOX_GRANT]) if SANDBOX_GRANT in data else (),
+            tuple(drift),  # spec 103: absent unless the tick's tier 6 read found a patch drift
         )
     except ValueError as exc:  # json.JSONDecodeError is one
         raise malformed(path, exc) from None
@@ -3237,18 +3524,32 @@ def record_tick(
     precheck: PrecheckRun | None = None,
     sandbox_refused: SandboxRefused | None = None,
     sandbox_grant: tuple[str, ...] = (),
+    patch_drift: tuple[int, ...] = (),
 ) -> TickRecord:
     """Spec 048: write this tick's tick.json after previous, the one load_tick read when the
     tick started. A failing tick after a failing one keeps its since and counts one more; one
     after any other tick starts a run at now; a tick that doesn't fail ends the run. A refusal
     is recorded and never makes a tick fail (S-052-10), nor does a sandbox's (S-087-14), nor a
-    refused grant (S-087-23); precheck, what the tick's pre-check did (S-103-11)"""
+    refused grant (S-087-23); precheck, what the tick's pre-check did (S-103-11); patch_drift,
+    the issues its tier 6 reconciliation found patched wrong (S-103-21)"""
     run = None
     if fails:
         before = None if previous is None else previous.failing
         run = Failing(now, 1) if before is None else Failing(before.since, before.count + 1)
     record = TickRecord(
-        now, action, reason, fix, run, running, in_flight, refused, reads_as, precheck, sandbox_refused, sandbox_grant
+        now,
+        action,
+        reason,
+        fix,
+        run,
+        running,
+        in_flight,
+        refused,
+        reads_as,
+        precheck,
+        sandbox_refused,
+        sandbox_grant,
+        patch_drift,
     )
     save_tick(path, record)
     return record
@@ -3332,6 +3633,14 @@ def headless_only(key: ApiKey) -> Decision:
     covers `claude -p` only, and `claude --bg` stops to ask whether to use the key"""
     found = ClaudeAuth(HEADLESS_ONLY, token=key.path, remedy=HEADLESS_ONLY_FIX)
     return Decision(Action.CLAUDE_AUTH, found.reason(), (), mode=Mode.INTERACTIVE, auth=found, credential=Kind.API_KEY)
+
+
+def for_mode(found: Credential, mode: Mode) -> Credential:
+    """S-100-8 as status and doctor read it: a key file the gate reads, on a gate whose [agents]
+    mode is interactive, is refused with the reason and fix headless_only gives the tick"""
+    if isinstance(found.token, ApiKey) and mode is Mode.INTERACTIVE:
+        return Credential(found.source, None, TokenRefused(found.source.path, HEADLESS_ONLY, HEADLESS_ONLY_FIX))
+    return found
 
 
 def preflight(
@@ -3440,16 +3749,21 @@ def paused(
     be read, or fails, lifts it at its resetsAt, or retry_hours after it began without one
     (S-089-8), as does every tick with no probe given (usage None); an auth pause on a token file holds until the
     file's content changes, which names another credential with no pause, and on the login
-    until `claude auth status` (auth) reports one. A lifted pause is kept, marked lifted. An
+    until `claude auth status` (auth) reports one. A key file's pause (spec 100) is a token
+    file's, save that /usage names no plan window for a key, so no probe runs and a limit pause
+    lifts by the clock alone, and its auth pause holds until the key changes (S-100-14). A
+    lifted pause is kept, marked lifted. An
     auth pause sends one notification, recorded on the pause, so no later tick of any gate
     sends another; a failed send is tried again next tick. noted is the pause this tick wrote
     for the credential, which a dry run didn't write. None when no pause holds"""
     found = noted if noted is not None else load_pause(folder, credential)
     if found is None or not found.holds:
         return None
+    keyed = isinstance(token, ApiKey)
+    probe = None if keyed else usage
     retry = dt.timedelta(hours=agents.retry_hours)
     lifts = found.lifts_at(retry)
-    room = None if found.cause is not End.LIMIT or usage is None else usage(token)
+    room = None if found.cause is not End.LIMIT or probe is None else probe(token)
     if (
         room is True
         or (room is None and lifts is not None and now >= lifts)
@@ -3460,12 +3774,14 @@ def paused(
         return None
     fix = None
     if found.cause is End.AUTH:
-        fix = AUTH_FIX if token is None else rejected_fix(token.path)
+        fix = AUTH_FIX if token is None else key_rejected_fix(token.path) if keyed else rejected_fix(token.path)
     # a full window holds whatever the clock says, so PAUSED names no time it lifts at (S-089-7)
-    until = "/usage shows room" if room is False else found.until(credential, retry)
-    cause = "a usage limit" if found.cause is End.LIMIT else "a refused credential"
+    kind = Kind.API_KEY if keyed else Kind.TOKEN_FILE
+    until = "/usage shows room" if room is False else found.until(credential, retry, kind)
+    limit = "a usage limit or the API credit" if keyed else "a usage limit"
+    cause = limit if found.cause is End.LIMIT else "a refused credential"
     reason = f"{found.cause.value}: {cause} stopped session {found.session}; no session starts until {until}"
-    if found.cause is End.LIMIT and usage is not None:
+    if found.cause is End.LIMIT and probe is not None:
         reason += "; /usage shows a window full" if room is False else "; /usage can't be read"
     notice = None
     if found.cause is End.AUTH and agents.notify and found.notified is None:
@@ -3934,7 +4250,7 @@ def gate_side(
     past a failed sweep's back-off, spec 112), or a pull request queued for an open land window
     (spec 056). The config is read only once cursor.json is found"""
     cursor = Cursor.load(state / CURSOR)
-    if cursor is None:
+    if cursor is None or cursor.lapsed(now):  # S-102-7: a claim the last walk honoured lapsed
         return True
     agents = settings()
     handed = Handed.load(state / HANDED)
@@ -4084,6 +4400,8 @@ def gate(
     clock: Callable[[], dt.datetime] = utc_now,
     precheck: Prechecker | None = None,
     grants: GrantReads | None = None,
+    labels: Labeller | None = None,
+    claims: Callable[[], ClaimsHub | None] | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -4270,16 +4588,45 @@ def gate(
     and still working, then QUIET, reading nothing else from GitHub: no refresh, no pause probe,
     no App check, no hold read. A tick that runs it reads the hold first and keeps it, so a
     LAUNCH only ever follows a hold read (D-15); tick.json and --json's walk record what
-    the pre-check did"""
+    the pre-check did. A walk's tier 6 read is patched by snapshot.json (spec 103, Part 3),
+    and tick.json records the issues its daily full read found patched wrong (S-103-21)
+
+    labels sets state labels (spec 117, Labeller); None, as in tests that don't exercise it, sets
+    none. After the prune and the catch-up, a real tick whose change check ran and whose config
+    reads [agents] state_labels true sets them on the open items the check read as updated, less
+    the subjects of the item this tick handed to a session and the items whose updatedAt its own
+    last write left (label_reconcile.step), and records the run in labels.json. Its failure is
+    one line on stderr, after tick.json is written, so the decision, launch, record, and exit
+    code stay as they would be without it (D-56)
+
+    claims gives GitHub's claim refs (spec 102, ClaimsHub), made at its first use, writing as
+    the App where app_id is set, else as [agents] identity says; None, as in tests that don't
+    exercise it, or a factory that gives None, a repo with no writer of claims, reads and writes
+    no claim. With it, a walk that would hand a subject reads the
+    claims once and takes a subject another holder's live claim holds (S-102-4); a real LAUNCH
+    claims each subject of its item as `gate <session id>` once its sandbox is built, before any
+    session is stopped, cutting a subject whose claim reads taken, and with none left decides
+    QUIET, writing no cursor.json or handed.json (S-102-3); its session's env carries
+    SHIPMILL_CLAIM_HOLDER and gate.json the claims (S-102-8). A real tick that finds the
+    session still working renews the claims less than half of claim_minutes from their until,
+    and the first real tick that walks after its end releases them (S-102-9). A dry run reads
+    the claims and writes none"""
     tick = state_dir(git) / TICK  # first: a folder with no git directory has nowhere to record an error
     previous = None if dry_run else load_tick(tick)
     read: list[tuple[Refusal, ...]] = []  # the refusals of the tick's last config read, if it read one
     ran: list[PrecheckRun] = []  # what the tick's pre-check did, once it ran (spec 103)
+    sources: list[Source] = []  # the tick's state reads, whose tier 6 read may find a patch drift (spec 103)
+    seen: list[Changes] = []  # what the tick's change check read, once it ran (spec 117)
 
     def reading() -> AgentsConfig:
         agents = config()
         read[:] = [agents.refused]
         return agents
+
+    def sourcing(how: StateRead) -> Source:
+        found = as_source(findings(how))
+        sources.append(found)
+        return found
 
     try:
         # S-087-14: read before the tick acts, beside its decision, never in it
@@ -4290,7 +4637,7 @@ def gate(
             repo,
             reading,
             claude,
-            findings,
+            sourcing,
             now,
             hold,
             notifier,
@@ -4320,6 +4667,8 @@ def gate(
             host_seams=host_seams,
             precheck=None if precheck is None else PrecheckStep(precheck, config, ran),
             grants=grants,
+            seen=seen,
+            claims=claims,
         )
         decision = replace(
             decision,
@@ -4350,6 +4699,7 @@ def gate(
         flight = decision.in_flight
         reason, running = decision.reason, decision.running
         pre = ran[0] if ran else None
+        drift = tuple(n for s in sources if isinstance(s, Drifting) for n in s.drift)  # S-103-21
         recorded = record_tick(
             tick,
             previous,
@@ -4365,12 +4715,21 @@ def gate(
             pre,
             refusal,
             decision.sandbox_grant,
+            drift,
         )
         decision = replace(decision, history_error=history_step(state_dir(git), recorded, clock(), decision, launched))
     hours = (lambda: 0) if prune_hours is None else prune_hours
     run, pruned = prune_step(state_dir(git) / PRUNE, hours, worktrees, now, dry_run)
     caught = catch_up_step(git, catch_up, dry_run)
-    return replace(decision, prune=run, catch_up=caught), launched, waiting, pruned
+    # spec 117: the items somebody changed, less the subjects this tick handed to a session (S-117-21)
+    handed = (subjects_of(decision.work[0]) or ()) if launched is not None and len(decision.work) == 1 else ()
+    listed = seen[0].stamps if seen else None
+    labelled = labels_step(
+        state_dir(git) / STATE_LABELS, listed, handed, labels, lambda: config().state_labels, now, dry_run
+    )
+    if labelled is not None and labelled.error is not None:  # S-117-17: one line, and nothing else changes
+        to_stderr(f"shipmill: the tick stands, but its state labels weren't set: {labelled.error}")
+    return replace(decision, prune=run, catch_up=caught, labels=labelled), launched, waiting, pruned
 
 
 # spec 113: the decisions a tick reaches only once no session of the gate runs, so every session a
@@ -4492,9 +4851,13 @@ def decided(
     host_seams: HostSeams | None = None,
     precheck: PrecheckStep | None = None,
     grants: GrantReads | None = None,
+    seen: list[Changes] | None = None,
+    claims: Callable[[], ClaimsHub | None] | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...]]:
     """gate's tick up to its decision, as gate describes it: the decision, the launched
-    session's id, and what the waiting step did; gate records it and prunes after it"""
+    session's id, and what the waiting step did; gate records it and prunes after it. seen
+    is given what the change check read, once it ran (spec 117)"""
+    hub = None if claims is None else ClaimsOnce(claims)
     check_checkout(git, repo)
     found = None if credential is None else credential()
     if found is not None and found.refused is not None:
@@ -4537,8 +4900,16 @@ def decided(
     if stopped is not None:
         return replace(stopped, credential=kind), None, waiting
     last = load_launch(record)  # before busy: its RUNNING line names the last launch's item (S-048-15)
+
+    def lease() -> int:
+        """[agents] claim_minutes, read only when the last launch holds claims (spec 102)"""
+        return config().claim_minutes
+
     pending = busy(sessions, last, now)
     if pending is not None:
+        launched_it = pending.running is not None and last is not None and pending.running.session == last.session
+        if pending.action is Action.RUNNING and launched_it:  # S-102-9: the gate's own session still works
+            renewing(hub, last, record, lease, now, dry_run)
         return replace(pending, credential=kind), None, waiting
     working = still_working(last, state, started, now, lambda: config().stall_minutes)
     if working is not None and working.action is Action.STALLED and last is not None:
@@ -4546,11 +4917,13 @@ def decided(
         if first_stop is not None:
             save_launch(record, first_stop)
     if working is not None:
+        if working.action is Action.RUNNING:  # S-102-9
+            renewing(hub, last, record, lease, now, dry_run)
         return replace(working, credential=kind), None, waiting
     # a dead session was no attempt: its findings aren't handled (#500)
     dead = ended_dead(last, state) or listed_dead(last, sessions, now)
     if dead is not None and token is not None:
-        dead = replace(dead, token=token.path)
+        dead = replace(dead, token=token.path, credential=kind)
     # spec 048: the first tick that finds the last launch ended with a result records it
     if dead is None and last is not None and (result is None or result.session != last.session):
         ended = ended_with_result(last, state, sessions, now)
@@ -4623,6 +4996,15 @@ def decided(
     noticing = (
         None if permissions is None else partial(sweep_permissions, permissions, identity, repo, maintainers, dry_run)
     )
+    # spec 102: the gate's last session no longer runs, so this tick, which records its end,
+    # releases its claims first (S-102-9); a dry run releases none, and its walk reads them as
+    # the gate's own, never as another holder's
+    own = () if last is None or last.claims is None else (last.claims.holder,)
+    if hub is not None and last is not None and last.claims is not None and not dry_run and hub.ready():
+        release_each(hub.hub(), last.claims.numbers, last.claims.holder, now)
+        last = replace(last, claims=None)
+        save_launch(record, last)
+    claimed = None if hub is None else partial(claims_of, hub, own, now)
     try:
         ticked = tick_walk(
             source,
@@ -4642,11 +5024,14 @@ def decided(
             partial(hand_end, state, last) if headless else None,
             agents.idle_days,
             repo=repo,
+            claimed=claimed,
         )
     except SweepError as exc:  # S-112-13, S-112-15: a dry run writes no sweep-failed.json
         if not dry_run:
             exc.failed.save(state / SWEEP_FAILED)
         raise
+    if seen is not None:  # spec 117: the items it read as updated, for the reconcile after the decision
+        seen[:] = [ticked.changes]
     if pre is not None:  # S-103-8: the change check's reads went through
         pre.checked(ticked.changes, now, state, dry_run)
     waits = waiting_rows(ticked, source, state / DECISIONS, repo) if headless else []
@@ -4714,6 +5099,21 @@ def decided(
     granting = None if grants is None else item_granting(decision.work, grants, read.bot_login, grant)
     confined = sandbox(env, granting) if headless and sandbox is not None else None
     decision = replace(decision, sandbox_grant=grant[0].lines if grant else ())
+    # spec 102 (S-102-3, S-102-8): each subject claimed as the session it starts, before any
+    # session is stopped or started; an interactive session's id is claude's, so its claims'
+    # holder is an id of the gate's own, which gate.json keeps
+    session_id = new_session() if headless else None
+    claimed_now: Claimed | None = None
+    numbers = subjects_of(decision.work[0]) if hub is not None and len(decision.work) == 1 else None
+    if hub is not None and numbers and hub.ready():
+        holder = gate_holder(str(session_id if session_id is not None else new_session()))
+        until = Until.at(now + dt.timedelta(minutes=agents.claim_minutes))
+        won = claim_each(hub.hub(), hub.reads(), numbers, holder, until, now)
+        decision = claim_cut(decision, numbers, won)
+        if not won:  # QUIET, no cursor.json or handed.json: the next tick walks again
+            return decision, None, waiting
+        claimed_now = Claimed(holder, won, until.value)
+        env = {**(env or {}), HOLDER_ENV: str(holder)}
     # spec 103 (S-103-12): what the walk read, for the session's first read, before any session
     # is stopped or started; a dry run returned above and writes none
     snapshot = state.absolute() / SNAPSHOT
@@ -4746,17 +5146,19 @@ def decided(
     deaths = None if dead is None or last is None or item_key(item) != last.fingerprint else dead.deaths
     if dead is not None and dead.end in CAUSED and deaths is not None:  # S-089-6, S-095-2: no attempt counted
         deaths = None if last is None else last.deaths
-    if not headless:
+    if session_id is None:
         launched = claude.launch(git.root, name, text, env, token)
-        save_launch(record, Launch(item_key(item), launched, now, None, deaths, item.brief(), credential=current))
+        one = Launch(item_key(item), launched, now, None, deaths, item.brief(), credential=current, claims=claimed_now)
+        save_launch(record, one)
         settled(ticked.handed.handing(item, launched, now, pulls, woke))
         return decision, launched, waiting
-    session_id = new_session()
     log = session_log(state, str(session_id))
     pid = claude.start(git.root, name, text, session_id, log, env, token, maintainer=host, sandbox=confined)
     process = Process(pid, started(pid))
     sandboxed = confined is not None
-    started_one = Launch(item_key(item), str(session_id), now, process, deaths, item.brief(), None, current, sandboxed)
+    started_one = Launch(
+        item_key(item), str(session_id), now, process, deaths, item.brief(), None, current, sandboxed, claimed_now
+    )
     save_launch(record, started_one)
     settled(ticked.handed.handing(item, str(session_id), now, pulls, woke))
     return replace(decision, follow=f"tail -f {log}"), str(session_id), waiting
@@ -4854,6 +5256,8 @@ def tick_lines(
     # spec 035: the kind, never the token or its path; only on LAUNCH, as SESSION_DEAD ends with its fix
     if decision.credential is Kind.TOKEN_FILE and decision.action is Action.LAUNCH:
         who += " as token file"
+    elif decision.credential is Kind.API_KEY and decision.action is Action.LAUNCH:  # S-100-16: nor the key's
+        who += " as API key file"
     swept = "" if decision.upgrades is None else f"; {decision.upgrades}"  # S-047-10: a swept tick's proposal
     swept += "" if decision.permissions is None else f"; {decision.permissions}"  # S-060-8: then its notice
     tail = "" if decision.verify is None else f"; verify: {decision.verify}"  # S-064-6

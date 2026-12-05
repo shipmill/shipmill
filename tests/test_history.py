@@ -175,6 +175,36 @@ def test_s113_3_without_duration_ms_the_seconds_run_from_launch_to_the_last_writ
     assert (end["seconds"], end["subtype"], end["cost_usd"]) == (300, None, None)
 
 
+def test_s113_3_a_multi_turn_sessions_seconds_are_its_wall_clock_span(tmp_path: Path) -> None:
+    """#2116: one `result` per turn, the last counting its turn alone; seconds run from launch to
+    the log's last write, never from a result's duration_ms"""
+    launched = NOW - dt.timedelta(hours=2)
+    history.append(tmp_path / history.TICKS, launch_line("abc", launched))
+    first = {"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 3.0, "duration_ms": 5400000}
+    last = {"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 4.5, "duration_ms": 20000}
+    write_log(tmp_path, "abc", first, {"type": "user"}, last, written=launched + dt.timedelta(minutes=110))
+    record, decision = quiet()
+    assert history_step(tmp_path, record, LATER, decision, None) is None
+    [end] = ends(tmp_path)
+    assert (end["seconds"], end["subtype"], end["cost_usd"]) == (6600, "success", 4.5)
+    assert (
+        history.load_sessions(tmp_path / history.SESSIONS_JOURNAL)["abc"]
+        .line()
+        .endswith("after 110 min, success, $4.50")
+    )
+
+
+def test_s113_3_a_single_results_seconds_are_its_wall_clock_span_too(tmp_path: Path) -> None:
+    launched = NOW - dt.timedelta(minutes=38)
+    history.append(tmp_path / history.TICKS, launch_line("abc", launched))
+    result = {"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 1.0, "duration_ms": 300000}
+    write_log(tmp_path, "abc", result, written=launched + dt.timedelta(minutes=38))
+    record, decision = quiet()
+    assert history_step(tmp_path, record, LATER, decision, None) is None
+    [end] = ends(tmp_path)
+    assert end["seconds"] == 2280
+
+
 def test_s113_3_a_running_tick_records_no_end(tmp_path: Path) -> None:
     history.append(tmp_path / history.TICKS, launch_line("abc", NOW - dt.timedelta(minutes=5)))
     write_log(tmp_path, "abc", {"type": "system", "subtype": "init"})

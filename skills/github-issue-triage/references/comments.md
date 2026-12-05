@@ -10,7 +10,7 @@ Write each body to a file and post it with `gh issue comment <n> --body-file <fi
 
 ## Status comment
 
-Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill gh issue comment <n> --status --body-file <file>`, or `shipmill gh pr comment <n> --status --body-file <file>`, each run as `uvx shipmill==0.221.0 gh ...`, the release the plugin pins. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `--status` refuses a bare `@login`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
+Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill gh issue comment <n> --status --body-file <file>`, or `shipmill gh pr comment <n> --status --body-file <file>`, each run as `uvx shipmill==0.232.0 gh ...`, the release the plugin pins. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `--status` refuses a bare `@login`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
 
 These stay new comments, since they reach someone or a reader dates them by their place in the thread:
 
@@ -72,6 +72,18 @@ A request for a new capability that no accepted opportunity covers goes to produ
 
 ```markdown
 Triage: **opportunity**.{ Serves: G-n.} {What the request asks for, in one sentence}: a new capability, not a bug fix or a contract tweak. It goes to product intake, which groups it with the requests for the same outcome into one opportunity issue{, likely #{open opportunity}}; the maintainer accepts or declines that opportunity, and an accepted one gets a spec before anything is built. Follow this issue for the link to the opportunity.
+```
+
+### A grouped request's close
+
+`triage_state.py` reads OPPORTUNITY_CLOSED once the opportunity a request was grouped into closed (#2054). Post the comment, then close the request: as completed for `closed planned` (`gh issue close <n> --reason completed`), as not planned for `closed declined` (`gh issue close <n> --reason "not planned"`). The maintainer decided the opportunity (D-10); this comment only tells the filer. Name the opportunity, and no hold phrase.
+
+```markdown
+Closing: this request was grouped into #{opportunity}, which the maintainer accepted, and it shipped in {the spec, `docs/specs/{NNN}-{slug}.md`, and the pull requests that built it, #{PR}}{, released in {version}}. {What the request asked for, in one sentence, and how the shipped work covers it.}
+```
+
+```markdown
+Closing as not planned: this request was grouped into #{opportunity}, which the maintainer declined: "{the decline's reason, quoted from the opportunity}". {Anything the reason leaves open, such as what would bring it back.}
 ```
 
 ## Feature
@@ -233,7 +245,7 @@ A fault traced to a module another repo owns is reported in this repo, never in 
 {Optional, for a fault that shows in production: a command or a URL, and what it must return once the fix is in, such as the Reproduce above no longer reproducing in production}
 ```
 
-The `## Check` section is optional: add it when the fault shows in production, and leave it out otherwise (spec 042). With it, the coordinator closes the report only once the check holds there (SKILL.md, Reports from other repos); a check only reads, never writes to production.
+The `## Check` section is optional: add it when the fault shows in production, and leave it out otherwise (spec 042). With it, the coordinator closes the report only once the check holds there (SKILL.md, Reports from other repos); a check only reads, never writes to production. A check that runs `triage_state.py`, `intake_state.py`, `watch_state.py` or `upstream_state.py` writes `--bot-login '<slug>[bot]'` in its command when the repo sets `[agents] app_id`, the login the session's prompt names or `shipmill gate --dry-run` prints (`would launch as <slug>[bot]`), quoted since zsh globs the brackets.
 
 A stand-in for a dependency on another repo's work has the same label: an issue in the waiting repo saying what work it needs, with a `Stands in for owner/repo#N` line when the other repo's issue already exists ([triage-rubric.md](triage-rubric.md), Links between issues).
 
@@ -427,7 +439,7 @@ A goal plan (labelled `goal-plan`, its newest trusted triage comment product int
 
 ## A parent's check
 
-A parent with a `## Check` section reads VERIFY_DUE once its holds all close (an issue with one and no sub-issue, once its own pull request merged, #1671), CHECK_FAILED after a check-failed comment, and VERIFY_CLOSED when it closed before its check ran ([triage-rubric.md](triage-rubric.md), A parent's check). Each comment below starts with its marker as the first line, posted through `--body-file`, since `triage_state.py` reads the marker only there and only from the `--bot-login` or a trusted author. A check only reads: it runs a command or opens a URL and compares what comes back, and never writes to production.
+A parent with a `## Check` section reads VERIFY_DUE once its holds all close (an issue with one and no sub-issue, once its own pull request merged, #1671), CHECK_FAILED after a check-failed comment, and VERIFY_CLOSED when it closed before its check ran ([triage-rubric.md](triage-rubric.md), A parent's check). Each comment below starts with its marker as the first line, posted through `--body-file`, since `triage_state.py` reads the marker only there and only from the `--bot-login` or a trusted author. A check only reads: it runs a command or opens a URL and compares what comes back, and never writes to production. A check that runs `triage_state.py`, `intake_state.py`, `watch_state.py` or `upstream_state.py` writes `--bot-login '<slug>[bot]'` in its command when the repo sets `[agents] app_id`, the login the session's prompt names or `shipmill gate --dry-run` prints (`would launch as <slug>[bot]`), quoted since zsh globs the brackets.
 
 **VERIFY_DUE**, the check holds: close the parent as completed (`gh issue close <n> --reason completed`), then post the verified comment, after the close so `triage_state.py` dates it there. Never post it with `gh issue close --comment`, which posts the comment before the close. On VERIFY_CLOSED the parent is closed already: the comment alone.
 

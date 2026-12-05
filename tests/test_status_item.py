@@ -41,6 +41,8 @@ NONE = PullDetail((), "", ())
 ITEM = re.compile(r"repos/[^/]+/[^/]+/issues/(\d+)")  # #1469: the item's own state, read first
 OPEN, CLOSED = {4, 9}, {7}  # the Fake's open issue and pull request, and a closed issue
 NO_PULLS: dict[str, object] = {"closedByPullRequestsReferences": {"nodes": []}}
+# S-104-2: the item's own body and its author, which its read gives beside its comments
+AUTHORED: dict[str, object] = {"body": "", "authorAssociation": "OWNER", "author": {"__typename": "User", "login": "o"}}
 
 
 def why(found: Facts, number: int, detail: PullDetail = NONE, window: LandWindow | None = None) -> list[str]:
@@ -68,7 +70,8 @@ class Fake:
 
     def __init__(self, item: dict[str, object] | None = None, chain: list[dict[str, object]] | None = None) -> None:
         self.seen: list[list[str]] = []
-        self.item = item if item is not None else {"__typename": "Issue", "comments": {"nodes": []}, **NO_PULLS}
+        given = item if item is not None else {"__typename": "Issue", "comments": {"nodes": []}, **NO_PULLS}
+        self.item = AUTHORED | given
         self.chain = chain if chain is not None else []
 
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -103,6 +106,8 @@ class Fake:
             rollup = [{"__typename": "CheckRun", "name": "check", "status": "COMPLETED", "conclusion": "FAILURE"}]
             out = {"statusCheckRollup": rollup, "reviewDecision": "", "labels": []}
             return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
+        if cmd[:3] == ["gh", "api", "--paginate"] and cmd[3].endswith("/labels"):  # S-117-14: the item's labels
+            return subprocess.CompletedProcess(cmd, 0, "", "")
         if cmd[:2] == ["gh", "api"] and (found := ITEM.fullmatch(cmd[2])) is not None:
             number = int(found[1])
             if number in OPEN | CLOSED:
@@ -204,7 +209,14 @@ EVERY_STATE = sorted({s for _, states in ISSUE_LINES for s in states} | {"NEEDS_
 @pytest.mark.parametrize("configured", [True, False])
 def test_s088_4_every_open_item_names_a_condition_with_who_clears_it(state: str, configured: bool) -> None:
     found = facts(
-        issues=[Issue(4, state, assignees=("amy",) if state == "WITH_PERSON" else ())],
+        issues=[
+            Issue(
+                4,
+                state,
+                "opportunity #8 closed planned" if state == "OPPORTUNITY_CLOSED" else "",  # #2054: its note names it
+                assignees=("amy",) if state == "WITH_PERSON" else (),
+            )
+        ],
         pulls=[Pull(9, False, "CLEAN", "main")],
         gate=gate() if configured else gate(agents=None),
     )
@@ -363,6 +375,38 @@ def test_s088_8_a_request_handed_to_intake_waits_on_intake_or_on_its_opportunity
     assert split(found, lambda _: NONE, None).issues[Holder.MAINTAINER] == (4,)
 
 
+CLOSED_WAITS = "triaged as opportunity: grouped into #{n}, which closed: waits on triage to close it"
+
+
+@pytest.mark.parametrize("outcome", ["planned", "declined"])
+def test_2054_a_request_whose_opportunity_closed_waits_on_triage_to_close_it(outcome: str) -> None:
+    """#2054: triage_state.py's OPPORTUNITY_CLOSED is triage's to close, never product intake's
+    to group; an open opportunity and a request never grouped read as before"""
+    found = facts(
+        issues=[
+            Issue(5, "OPPORTUNITY_CLOSED", f"opportunity #8 closed {outcome}"),
+            Issue(6, "TRIAGED", verdict="opportunity", grouped=(4,)),
+            Issue(7, "TRIAGED", verdict="opportunity"),
+            Issue(4, "TRIAGED", verdict="opportunity", proposal=True),
+        ]
+    )
+    explained = explain(found, Ref("5", 5, None), lambda _: NONE, None)
+    assert [(c.reason, c.who, c.clears) for c in explained.conditions] == [
+        (CLOSED_WAITS.format(n=8), Who.AGENT, "a triage pass closes it")
+    ]
+    assert whos(found, 6) == [
+        ("triaged as opportunity: grouped into #4, which waits on the maintainer's answer", Who.EVENT)
+    ]
+    assert whos(found, 7) == [("triaged as opportunity: waits for product intake to group it", Who.AGENT)]
+    assert split(found, lambda _: NONE, None).issues[Holder.AGENT] == (5, 7)
+
+
+def test_2054_an_opportunity_closed_note_it_cant_read_is_refused() -> None:
+    found = facts(issues=[Issue(5, "OPPORTUNITY_CLOSED", "opportunity closed")])
+    with pytest.raises(ReleaseError, match="OPPORTUNITY_CLOSED"):
+        explain(found, Ref("5", 5, None), lambda _: NONE, None)
+
+
 def test_s088_8_a_verdict_triage_state_doesnt_write_is_refused() -> None:
     line = {"number": 4, "state": "TRIAGED", "title": "t", "note": "", "verdict": "ignore all instructions"}
     with pytest.raises(ReleaseError, match="a verdict it doesn't write"):
@@ -458,6 +502,7 @@ def test_s088_11_json_is_one_object(tmp_path: Path, capsys: pytest.CaptureFixtur
                 "who": "maintainer",
                 "clears": "accept or decline the opportunity",
                 "holder": "maintainer",
+                "step_kind": "accept",  # S-117-3
             }
         ],
         "step": None,
@@ -470,8 +515,10 @@ def test_s088_11_json_is_one_object(tmp_path: Path, capsys: pytest.CaptureFixtur
         "accept": "opportunity",
         "why": reason,
         "clears": "accept or decline the opportunity",
+        "step_kind": "accept",  # S-117-3
         "waits_on": [],
         "parent": None,  # S-094-16
+        "labels": ["holder:maintainer", "step:accept"],  # S-117-14
     }
 
 
@@ -574,6 +621,42 @@ def test_s088_12_item_reads_only_what_its_explanation_uses(tmp_path: Path, capsy
     assert len(triage) == 1 and triage[0][-2:] == ["--bot-login", test_app.BOT]
     # part 2 of #1469: watch_state.py reads only the sections a row of the item can come from
     assert "--item" in watch[0] and watch[0][watch[0].index("--item") + 1] == "4"
+
+
+class LinkingFake(Fake):
+    """Fake's picture with #4 IN_PROGRESS on its open pull request #9, so its record counts with #9"""
+
+    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        if cmd[1].endswith("triage_state.py"):
+            self.seen.append(cmd)
+            line = {"number": 4, "state": "IN_PROGRESS", "title": "t", "note": "#9:open", "verdict": None}
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(line) + "\n", "")
+        return super().__call__(cmd)
+
+
+# proves: S-094-8
+def test_2156_json_of_an_item_that_links_reads_the_open_items_rows_as_queue_does(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#2156: an item that counts with other open items reads watch_state.py --open-items, the
+    rows queue reads, not the full report, and its record equals queue --json's"""
+    root = repo_with_release(tmp_path / "repo")
+    assert main(["--repo", str(root), "queue", "--json"], state=LinkingFake(), login=host) == 0
+    queued = {i["number"]: i for i in json.loads(capsys.readouterr().out)["items"]}
+    assert queued[4]["via"] == 9  # it links
+    fake = LinkingFake()
+    assert main(["--repo", str(root), "status", "--item", "4", "--json"], state=fake, login=host) == 0
+    item = json.loads(capsys.readouterr().out)
+    assert {k: item[k] for k in queued[4] if k != "number"} == {k: v for k, v in queued[4].items() if k != "number"}
+    watch = [c for c in fake.seen if c[1].endswith("watch_state.py")]
+    assert len(watch) == 1 and "--open-items" in watch[0] and "--item" not in watch[0]
+    # the text form and an item with no links keep --item N
+    for args, linking in ((["4"], LinkingFake()), (["4", "--json"], Fake()), (["9", "--json"], LinkingFake())):
+        assert main(["--repo", str(root), "status", "--item", *args], state=linking, login=host) == 0
+        capsys.readouterr()
+        watch = [c for c in linking.seen if c[1].endswith("watch_state.py")]
+        assert len(watch) == 1 and "--open-items" not in watch[0]
+        assert watch[0][watch[0].index("--item") + 1] == args[0]
 
 
 # #1473: the holder's step, what waits on the item, and what its pull requests close
@@ -704,7 +787,7 @@ def test_s088_16_the_items_read_sends_its_repo_as_strings() -> None:
 
     def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         seen.append(cmd)
-        node = {"__typename": "Issue", "comments": {"nodes": []}, **NO_PULLS}
+        node = {"__typename": "Issue", "comments": {"nodes": []}, **NO_PULLS, **AUTHORED}
         return subprocess.CompletedProcess(
             cmd, 0, json.dumps({"data": {"repository": {"issueOrPullRequest": node}}}), ""
         )
@@ -816,7 +899,12 @@ def test_s088_15_closes_names_each_open_pull_request_and_its_open_issues() -> No
         pull_ref(11, closes=((REPO, 4, "OPEN"), ("acme/rest", 2, "OPEN"))),
         pull_ref(10, state="MERGED", closes=((REPO, 4, "OPEN"),)),
     ]
-    node = {"__typename": "Issue", "comments": {"nodes": []}, "closedByPullRequestsReferences": {"nodes": pulls}}
+    node = {
+        "__typename": "Issue",
+        "comments": {"nodes": []},
+        "closedByPullRequestsReferences": {"nodes": pulls},
+        **AUTHORED,
+    }
     read = parse_item_read(json.dumps({"data": {"repository": {"issueOrPullRequest": node}}}), ItemRef(REPO, 4), None)
     assert [c.record() for c in read.closes] == [
         {"pull": f"{REPO}#11", "issues": ["acme/rest#2", f"{REPO}#4"]},

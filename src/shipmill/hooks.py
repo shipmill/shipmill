@@ -9,7 +9,9 @@ with its rebase-merge refusal. The command is only shown to the hook, never run.
 it fails, each with its fix, when a Claude Code settings file sets disableAllHooks, when uv
 isn't on PATH, when no install applies to the checkout, or when the install has no
 hooks/hooks.json (one older than spec 026). Any other exit, including the 1 of a hook that
-can't start its script (D-40), fails with the hook's stderr.
+can't start its script (D-40), fails with the hook's stderr. The same command must then refuse
+`git commit -m x`, naming session-trailer (S-118-16), in a folder of its own whose config sets
+[agents] app_id, with SHIPMILL_APP_KEY in the hook's environment.
 
 Then it runs the install's Stop hook twice (spec 062, S-062-12), as a headless gate session
 would (SHIPMILL_GATE=1, SHIPMILL_MAINTAINER set, TMPDIR a new empty directory), on a transcript
@@ -43,6 +45,12 @@ from shipmill.plugin import (
 REFUSED = "gh pr merge 1 --rebase"  # what the hook is shown; rebase-merge refuses it in every repo with [agents]
 REFUSAL = "shipmill hook rebase-merge: "  # the refusal's first line starts so
 SESSION = "00000000-0000-4000-8000-000000000000"  # the self-test inputs' session_id
+# S-118-16: a commit without its session trailer, shown in a repo whose config sets app_id while
+# the App is available (SHIPMILL_APP_KEY set), which session-trailer refuses
+COMMIT = "git commit -m x"
+COMMIT_REFUSAL = "shipmill hook session-trailer: "
+COMMIT_CONFIG = "[agents]\napp_id = 1\n"
+COMMIT_CASE = "a config with app_id and the App available"
 MAINTAINER = "shipmill-self-test"  # the Stop cases' SHIPMILL_MAINTAINER (spec 062)
 ASKED = "Triaged the issue.\n\nFor you: @shipmill-self-test, decide whether to rotate the key."  # asks, files nothing
 CASE = "a final message asking the maintainer with no request on GitHub"  # the Stop cases, as failures name them
@@ -201,8 +209,8 @@ def stop_command(hooks_json: Path) -> tuple[str, float]:
     return declared(hooks_json, "Stop", None)
 
 
-def hook_input(cwd: Path) -> str:
-    """A PreToolUse input for REFUSED, in the shape Claude Code sends"""
+def hook_input(cwd: Path, command: str = REFUSED) -> str:
+    """A PreToolUse input for command, REFUSED unless given, in the shape Claude Code sends"""
     return json.dumps(
         {
             "session_id": SESSION,
@@ -211,10 +219,31 @@ def hook_input(cwd: Path) -> str:
             "permission_mode": "default",
             "hook_event_name": "PreToolUse",
             "tool_name": "Bash",
-            "tool_input": {"command": REFUSED, "description": "shipmill doctor's hook self-test"},
+            "tool_input": {"command": command, "description": "shipmill doctor's hook self-test"},
             "tool_use_id": "toolu_shipmill_self_test",
         }
     )
+
+
+def commit_test(
+    command: str, timeout: float, shell: str, hook: HookRunner, env: Mapping[str, str], named: str
+) -> tuple[str, str] | None:
+    """S-118-16: the PreToolUse hook refuses COMMIT, naming session-trailer, in a repo of its
+    own whose config sets app_id, with SHIPMILL_APP_KEY in the hook's environment, so the App
+    is available whatever this host holds; None when it does, else what failed and its stderr"""
+    with tempfile.TemporaryDirectory(prefix="shipmill-commit-test-") as folder:
+        repo = Path(folder)
+        (repo / ".git").mkdir()  # the hook finds the repo by its .git and starts no git
+        (repo / ".github").mkdir()
+        (repo / ".github" / "shipmill.toml").write_text(COMMIT_CONFIG, encoding="utf-8")
+        app = {**env, "SHIPMILL_APP_KEY": "shipmill doctor's self-test: the hook only reads that it is set"}
+        done = hook([shell, "-c", command], hook_input(repo, COMMIT), repo, app, timeout)
+    said = done.stderr.strip().splitlines()
+    if done.code == 2 and said and said[0].startswith(COMMIT_REFUSAL):
+        return None
+    exited = "didn't finish" if done.code is None else f"exited {done.code}"
+    shown = "; ".join(said)[:300] or "no stderr"
+    return f"the PreToolUse hook of {named} {exited} on `{COMMIT}` under {COMMIT_CASE}, not 2 with its refusal", shown
 
 
 def stop_transcript(cwd: Path) -> str:
@@ -335,6 +364,10 @@ def self_test(
         shown = "; ".join(said)[:300] or "no stderr"
         exited = "didn't finish" if done.code is None else f"exited {done.code}"
         return failed(f"the PreToolUse hook of {named} {exited} on `{REFUSED}`, not 2 with its refusal: {shown}", fix)
+    committed = commit_test(command, timeout, shell, hook, env, named)  # S-118-16
+    if committed is not None:
+        problem, shown = committed
+        return failed(f"{problem}: {shown}", fix)
     try:  # S-062-12: the Stop cases, against the same install
         stop, stop_timeout = stop_command(hooks_json)
     except ReleaseError as exc:
@@ -346,5 +379,8 @@ def self_test(
     if unreadable is not None:
         return unreadable
     return HookTest(
-        None, None, f"self-test: {named} refused `{REFUSED}` and {CASE} (exit 2), and let it end on stop_hook_active"
+        None,
+        None,
+        f"self-test: {named} refused `{REFUSED}`, `{COMMIT}` without its session trailer under {COMMIT_CASE},"
+        f" and {CASE} (exit 2), and let it end on stop_hook_active",
     )

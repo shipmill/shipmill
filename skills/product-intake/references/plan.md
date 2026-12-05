@@ -1,6 +1,6 @@
 # Goal plans and the comments around them
 
-Write each body to a file in the repo's `tmp/` and post it with `--body-file`, as for an opportunity ([opportunity.md](opportunity.md)). Every write runs as `shipmill gh` (SKILL.md, rule 7), as `uvx shipmill==0.221.0 gh ...`, the release this plugin pins (spec 031), in every session. Every comment intake writes on a plan issue starts with `Triage:` or a `<!-- shipmill:... -->` marker, so `intake_state.py` never reads it as the maintainer's answer, even where the session writes as the maintainer's own login.
+Write each body to a file in the repo's `tmp/` and post it with `--body-file`, as for an opportunity ([opportunity.md](opportunity.md)). Every write runs as `shipmill gh` (SKILL.md, rule 7), as `uvx shipmill==0.232.0 gh ...`, the release this plugin pins (spec 031), in every session. Every comment intake writes on a plan issue starts with `Triage:` or a `<!-- shipmill:... -->` marker, so `intake_state.py` never reads it as the maintainer's answer, even where the session writes as the maintainer's own login.
 
 ## The plan issue
 
@@ -126,6 +126,7 @@ The check issue's `## Check` is one a person other than its builder can run, and
 - **Read what already shows it:** existing issues and pull requests that show the behaviour, or the result of the released package's test that reproduces the project's repro, read where it ran
 - **Never a write:** a check never opens an issue, adds a label, opens a pull request, or deploys to see the behaviour happen, so a `## Cleanup` never has to undo the check itself
 - **A check whose only form is a write** says so in its `## Check`, and the session asks the maintainer on the check issue at once through the [needs-decision protocol](../../github-issue-triage/references/needs-decision.md): "leave it open: I check it and close it by hand" or "close it unchecked"
+- **The App's login in a state script's command:** a check that runs `triage_state.py`, `intake_state.py`, `watch_state.py` or `upstream_state.py` writes `--bot-login '<slug>[bot]'` in its command when the repo sets `[agents] app_id`, the login the session's prompt names or `shipmill gate --dry-run` prints (`would launch as <slug>[bot]`), quoted since zsh globs the brackets; without it the check shows none of the readings it describes
 - **Never closed at `decided`:** a check that didn't run is closed only on the maintainer's "close it unchecked" answer, whatever the zone's level, never at a `decided` comment
 
 | Marker | Where | Written on |
