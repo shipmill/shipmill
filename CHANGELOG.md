@@ -7,6 +7,18 @@ bot.
 
 ## [Unreleased]
 
+## [0.230.0] - 2026-12-05
+
+### Changed
+
+- Specs: spec 102 (an issue is never worked by two sessions at once, through claims as refs on GitHub) is built, each criterion verified on `main` (#1511)
+- Spec 119 names its build issues: #2202, #2203, #2204, #2205, and #2206 (#2039)
+- shipmill's own repository turns on `[agents] state_labels`, so each of its open issues and pull requests carries its state as `holder:`, `step:`, and `zone:` labels (spec 117, #2157)
+
+### Added
+
+- Spec 119 sets how every change carries its origin (a gate session, a person's steered session, or by hand) as `Shipmill-Session` and `Shipmill-Origin` lines that `shipmill gh pr create` requires and `shipmill gh pr merge` writes as trailers of the merge commit, and how `metrics.py` splits each repository's merges by origin in a Merges by origin measure (#2039)
+
 ## [0.229.0] - 2026-12-05
 
 ### Added
@@ -3864,7 +3876,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.229.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.230.0...HEAD
+[0.230.0]: https://github.com/shipmill/shipmill/compare/v0.229.0...v0.230.0
 [0.229.0]: https://github.com/shipmill/shipmill/compare/v0.228.0...v0.229.0
 [0.228.0]: https://github.com/shipmill/shipmill/compare/v0.227.1...v0.228.0
 [0.227.1]: https://github.com/shipmill/shipmill/compare/v0.227.0...v0.227.1
