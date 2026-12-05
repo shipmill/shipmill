@@ -2759,6 +2759,7 @@ STATE_FILES = (
     HELPERS,
     BUDGET_SHIMS,
     STATE_LABELS,
+    QUESTIONS,  # spec 120
 )
 # [agents.sandbox.grant] as the launch reads it (None without it) -> the kinds its item was granted
 Granting = Callable[[SandboxConfig | None], Collection[GrantKind]]
