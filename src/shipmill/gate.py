@@ -1610,15 +1610,22 @@ def clear_drafts(root: Path) -> None:
     drafts they can't rm, before a headless launch, which comes only once no session of the
     gate runs. A tmp/ that is a symlink or missing is left alone; a symlink inside it goes
     without its target, and rmtree never follows one; a folder holding a .git, a session's
-    worktree, stays for the prune (D-127)"""
+    worktree, stays for the prune (D-127). An entry that can't be removed fails the tick
+    with its path, recorded as any failed tick is (S-048-9)"""
     folder = root / "tmp"
     if folder.is_symlink() or not folder.is_dir():
         return
     for entry in folder.iterdir():
-        if entry.is_symlink() or not entry.is_dir():
-            entry.unlink()
-        elif not (entry / ".git").exists(follow_symlinks=False):
-            shutil.rmtree(entry)
+        try:
+            if entry.is_symlink() or not entry.is_dir():
+                entry.unlink()
+            elif not (entry / ".git").exists(follow_symlinks=False):
+                shutil.rmtree(entry)
+        except OSError as exc:
+            raise ReleaseError(
+                f"{entry} can't be removed before a headless launch ({exc}); no session starts",
+                f"remove {entry} by hand, or make it writable",
+            ) from exc
 
 
 def log_written(log: Path, launch: Launch) -> dt.datetime:
