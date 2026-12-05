@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.232.0] - 2026-12-05
+
+### Changed
+
+- The watch's notes, the PLACED comment in `status.py`, and S-098-13's and S-106-25's Verification lines say the `--open-items` read carries the `PLAN_HELD`, `PLAN_STATE`, and `PROJECT_STATE` rows too (#2224) and name the tests that prove `queue` reads them; the S-098-13 test once named `..._read_for_an_item_only` now says what it proves (#2227)
+
 ## [0.231.2] - 2026-12-05
 
 ### Fixed
@@ -3894,7 +3900,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.231.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.232.0...HEAD
+[0.232.0]: https://github.com/shipmill/shipmill/compare/v0.231.2...v0.232.0
 [0.231.2]: https://github.com/shipmill/shipmill/compare/v0.231.1...v0.231.2
 [0.231.1]: https://github.com/shipmill/shipmill/compare/v0.231.0...v0.231.1
 [0.231.0]: https://github.com/shipmill/shipmill/compare/v0.230.0...v0.231.0
