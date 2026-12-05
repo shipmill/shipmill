@@ -1154,6 +1154,40 @@ def waiting(facts: Facts) -> Waiting:
 
 
 @dataclass(frozen=True, slots=True)
+class QuestionsRoom:
+    """Spec 120 (S-120-9): the repo's [agents] questions limit against the items that wait on the
+    maintainer's answer, counted as the gate's walk counts them: the numbers of watch_state.py's
+    NEEDS_DECISION rows, issues and pull requests alike"""
+
+    limit: int
+    waiting: int
+
+    @property
+    def free(self) -> int:
+        """How many answers bring the waiting items under the limit; 0 below it"""
+        return max(self.waiting - self.limit + 1, 0)
+
+    def text(self) -> str:
+        waits = "1 waits" if self.waiting == 1 else f"{self.waiting} wait"
+        found = f"{waits} on your answer, the limit is {self.limit}"
+        if self.free == 0:
+            return found
+        answered = "1 is answered" if self.free == 1 else f"{self.free} are answered"
+        return f"{found}: the gate starts no build work until {answered}"
+
+    def record(self) -> dict[str, object]:
+        return {"limit": self.limit, "waiting": self.waiting, "free": self.free}
+
+
+def questions_room(facts: Facts) -> QuestionsRoom | None:
+    """None without [agents] questions, so every output without the key is as it was"""
+    agents = facts.gate.agents
+    if agents is None or agents.questions is None:
+        return None
+    return QuestionsRoom(agents.questions, len(set(_row_numbers(facts.rows, "NEEDS_DECISION"))))
+
+
+@dataclass(frozen=True, slots=True)
 class JobProblem:
     """Something wrong with, or waiting at, the gate's launchd job: the verdict it brings
     (None: the row behind it brings its own), its reason, and how the gate line shows it in
@@ -1639,6 +1673,8 @@ def item_lines(facts: Facts) -> list[str]:
     wait = waiting(facts)
     decide = [*(item(repo, n, False) for n in wait.issues), *(item(repo, n, True) for n in wait.pulls)]
     lines = _fixed("needs decision", [(v, DECISION_FIX) for v in decide])
+    room = questions_room(facts)  # S-120-9: only with [agents] questions
+    lines += [] if room is None else [_line("questions", room.text())]
     lines += _fixed("goal plan", [(item(repo, n, False), f) for n, f in open_plans(facts)])  # #1680
     lines += _fixed("hold", [(_subject_item(repo, r), fixed(r)) for r in of("HOLD")])
     lines += _fixed("incident", [(_subject_item(repo, r), fixed(r)) for r in of("INCIDENT_OPEN")])

@@ -138,3 +138,16 @@ def parse_heads(row: Mapping[str, object], line: str) -> tuple[tuple[int, str], 
     if numbers != {number for number, _ in heads}:
         raise ReleaseError(f"{shown}: heads must name exactly the pull requests its detail lists")
     return tuple(sorted(heads))
+
+
+def waiting_items(findings: Iterable[Finding]) -> list[int]:
+    """The items watch_state.py's NEEDS_DECISION row lists as `#N`; any other token is refused"""
+    items: set[int] = set()
+    for f in findings:
+        if f.state != NEEDS_DECISION:
+            continue
+        for token in f.detail.split():
+            if not re.fullmatch(r"#[1-9][0-9]*", token):
+                raise ReleaseError(f"watch_state.py's {NEEDS_DECISION} row lists {token[:50]!r}, not #N")
+            items.add(int(token[1:]))
+    return sorted(items)

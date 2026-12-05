@@ -108,7 +108,7 @@ Fill in [references/implementer-brief.md](references/implementer-brief.md): one 
 
 Headless (the prompt carries the `Headless:` paragraph, or AskUserQuestion is unavailable), launch the implementers with `run_in_background: false`, still all in one message so they run in parallel, or wait for every notification before ending the turn. Claude Code can stop a `claude -p` session's background agents once its turn ends: 1 of 11 PRs landed that way (#246).
 
-A spec's build issues go in dependency order (spec-gate.md, Dispatch the build): dispatch the ones whose dependencies are closed, and stack a dependent on its dependency's open PR when that saves a wait. When the config has `[agents] wip = N` (D-32), run `triage_state.py --wip N` and start no more than the room it reports; without that setting there is no limit.
+A spec's build issues go in dependency order (spec-gate.md, Dispatch the build): dispatch the ones whose dependencies are closed, and stack a dependent on its dependency's open PR when that saves a wait. When the config has `[agents] wip = N` (D-32), run `triage_state.py --wip N` and start no more than the room it reports; without that setting there is no limit. When the gate's prompt carries a `Questions limit:` line (the config sets `[agents] questions`, and that many items wait on the maintainer's answer, spec 120), start no new build work in this session: dispatch no implementer and open no pull request for an issue that reads NEEDS_PR or UNBLOCKED or that this pass gives an implement verdict; post the verdicts, take up answers, review, and land as usual. The gate hands those issues once enough questions are answered.
 
 ### 5. Vet each report
 
