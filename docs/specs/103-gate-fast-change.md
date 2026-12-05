@@ -130,12 +130,15 @@ It is a local cache of the forge, like `known.json` (N-2): the session never tak
 without checking that the forge still matches.
 
 **The prompt.** A launched session's prompt (`src/shipmill/gate.py`, `prompt`) replaces "Rerun
-watch_state.py for the details" with `Run watch_state.py --snapshot <path> <flags> for the
-details: it reads the state again when it changed since the gate read it.`, `<path>` being the
-snapshot's absolute path and `<flags>` the flags the snapshot was read with, its `flags`
-(`StateRead.flags()`: the role flags, `--trusted-only`, `--bot-login <slug>[bot]`), each argument
-shell-quoted as the path is (`--bot-login 'shipmill-romamo[bot]'`). A gate whose read carries no
-flags names `--snapshot <path>` alone. So the line, run as written, reads with the snapshot's
+watch_state.py for the details" with `Run watch_state.py <owner/repo> --snapshot <path> <flags>
+for the details: it reads the state again when it changed since the gate read it.`,
+`<owner/repo>` being the repo the gate read, `<path>` the snapshot's absolute path, and `<flags>`
+the flags the snapshot was read with, its `flags` (`StateRead.flags()`: the role flags,
+`--trusted-only`, `--bot-login <slug>[bot]`), each argument shell-quoted as the path is
+(`--bot-login 'shipmill-romamo[bot]'`). A gate whose read carries no flags names
+`<owner/repo> --snapshot <path>` alone. `watch_state.py` takes the repo as its one required
+positional, so a line without it exits 2 on a usage error and the session must guess the
+missing argument (#2124). So the line, run as written, runs, and reads with the snapshot's
 flags by construction: a headless gate's read carries at least `--trusted-only`, and a session
 that left it off would always fall back (#1994). The bot line (#329) and the role line (S-036-5)
 stay as they are: they tell the session which flags `triage_state.py` and every later
@@ -238,7 +241,7 @@ Part 1, the pre-check:
 Part 2, the session's snapshot:
 
 - S-103-12: a walk that launches a session writes `snapshot.json` with `at`, `flags`, `precheck`, `tiers`, and `rows`, the rows exactly those the walk's tiers printed and the sweep's, before the session starts; a dry run writes none
-- S-103-13: a launched session's prompt names `watch_state.py --snapshot <the snapshot's absolute path>` followed by the flags the snapshot was read with (its `flags`, `StateRead.flags()`), each argument shell-quoted, and none when the read carries none, and no longer says "Rerun watch_state.py for the details"
+- S-103-13: a launched session's prompt names `watch_state.py <the gate's owner/repo> --snapshot <the snapshot's absolute path>` followed by the flags the snapshot was read with (its `flags`, `StateRead.flags()`), each argument shell-quoted, and none when the read carries none, and no longer says "Rerun watch_state.py for the details"
 - S-103-14: `watch_state.py --json --snapshot` with a snapshot under 15 minutes old, the same flags, and every pre-check digest unchanged prints the snapshot's rows, which equal what `watch_state.py --json` restricted to the same tiers and sections prints on the same fake forge, and makes no GraphQL request and no REST request but the pre-check's
 - S-103-15: `watch_state.py --snapshot` with a missing file, a file that isn't the JSON the gate writes, a snapshot 15 minutes old or more, other flags, or one pre-check digest moved prints the rows a run without `--snapshot` prints and one stderr line `snapshot not used: <why>`, and exits as that run does
 - S-103-16: `pr_gate.py`, `triage_state.py`, and the skills' other state scripts take no `--snapshot`, so a read before a write is always fresh
@@ -255,6 +258,10 @@ Part 3, the patched tier 6 read:
 Part 2, amended in #1994:
 
 - S-103-23: a headless gate with an App and resolved roles launches a session whose prompt's `--snapshot` line, split as a shell splits it and run against the same fake forge within 15 minutes with no digest moved, prints the stderr line `read from the gate's snapshot of <at> (tiers <span>)` and not `snapshot not used: it was read with other flags: ...`
+
+Part 2, amended in #2124:
+
+- S-103-24: a launched session's prompt's `--snapshot` line, from `watch_state.py` to the last argument before ` for the details`, split as a shell splits it and run with no argument added against the same fake forge, exits without a usage error (not 2 with `the following arguments are required: repo`), and its first positional is the gate's repo
 
 ## Out of scope
 
@@ -296,7 +303,8 @@ Part 2, amended in #1994:
 - shipmill/shipmill#1950: S-103-12, S-103-14, S-103-15, S-103-16
 - shipmill/shipmill#1951: S-103-17, S-103-18, S-103-19, S-103-20, S-103-21
 - shipmill/shipmill#1952: S-103-22
-- shipmill/shipmill#1994: S-103-13, S-103-23
+- shipmill/shipmill#1994: S-103-23
+- shipmill/shipmill#2124: S-103-13, S-103-24
 
 ## Verification
 
