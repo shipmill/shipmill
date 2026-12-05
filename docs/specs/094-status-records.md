@@ -1,6 +1,6 @@
 # S-094: Give each open item's holder, why, and what clears it in one JSON, per repo and per host
 
-status: built
+status: approved
 serves: G-4
 
 ## Problem
@@ -40,7 +40,7 @@ checkout's origin, as `status` does.
            "people": {...}, "elsewhere": {...}, "postponed": {...}, "nobody": {...}},
  "items": [{"number": 1604, "kind": "issue", "holder": "elsewhere", "via": null, "accept": null,
             "why": "waits on other/repo#12 (open)", "clears": "other/repo#12 closing or merging",
-            "waits_on": ["other/repo#12"], "parent": null, "blocks": [],
+            "waits_on": ["other/repo#12"], "parent": null, "blocks": [], "answer_by": null,
             "conditions": [{"reason": "...", "who": "event", "clears": "...", "holder": "elsewhere"}]}]}
 ```
 
@@ -87,6 +87,18 @@ open issue and pull request, ascending by number:
   item is listed too. A string list under the same key would change the meaning of the
   `blocks` `status --item --json` already prints, which raises the schema (S-094-9); each
   entry's `ref` is the `owner/name#N`
+- **`answer_by`:** for a goal plan whose own PLAN_STATE row is PLAN_OPEN or PLAN_OVERDUE (spec
+  106, S-106-25), an edit after its accept included (shipmill/shipmill#2100), that row's
+  `answer_by` date as `"YYYY-MM-DD"`, whatever the record's `via`; it is the date the plan's own
+  conditions name in prose when they name one, `answer by <date>` or `answer due <date>,
+  overdue`, and a plan whose unclear accept is being asked (NEEDS_DECISION, spec 096) still
+  carries it, though its conditions name the question instead. A plan re-checked after its hold
+  was met reads PLAN_OPEN again (spec 098) and carries the date counted from the re-check.
+  `null` on every other record: a plan held or whose hold was met, replaced by another, sent
+  back for revision, or accepted; any other issue; a pull request. It comes from the PLAN_STATE
+  row the facts already carry (shipmill/shipmill#2224), with no read per item. A reader such as
+  a weekly review of what waits on the maintainer takes the date from here, not from the prose
+  of `why` (shipmill/shipmill#2225); whether it is overdue stays in the conditions
 
 The text prints the repo with its totals, then each holder's label, in the order of the table
 below, with its items under it, one line each: `#N <kind>: [via #M: ]<why> (clears:
@@ -144,7 +156,8 @@ code, and the same `holder` on each condition. To place an item that counts with
 reads the rows and the conditions of the open items of this repo it counts with, as `queue`
 does, so the two agree for every item.
 
-It carries `queue`'s `parent` too. Its `blocks` stays spec 088's: this repo's BLOCKED notes,
+It carries `queue`'s `parent` and `answer_by` too, read by the same code. Its `blocks` stays
+spec 088's: this repo's BLOCKED notes,
 which `queue` reads, together with `chains.py show`'s walk from the item, which also finds a
 native `blockedBy` from a repo `queue` didn't read. So it equals `queue`'s `blocks` when the
 walk reads and finds no hold outside the repo; with one, it lists that waiter too, or names
@@ -198,6 +211,7 @@ repo was read, 2 when one was not. `--fleet` with a repo named exits 2 naming th
 - S-094-14: each `queue --json` record carries `blocks`, one `{ref, bucket, waits_on}` per open issue of the repo that waits on the item, as `status --item --json`'s `blocks` reads it, and `[]` when none does, and `parent`, its open sub-issue parent as `owner/name#N` or `null`, read from the facts with no read per item; the schema stays 1
 - S-094-15: `queue --fleet --json` lists in an item's `blocks` the open issues of every repo it read that wait on the item, and reads no repo more than once
 - S-094-16: `status --item N --json` carries the same `parent` as `queue`'s record of N, and the same `blocks` when its walk reads and finds no hold outside the repo; a walk that fails leaves its `blocks` empty with `blocks_error`, as spec 088 says
+- S-094-17: each `queue --json` record and `status --item N --json` carry `answer_by`: for a goal plan whose own PLAN_STATE row is PLAN_OPEN or PLAN_OVERDUE, edited after its accept or not, NEEDS_DECISION or not, and whatever its `via`, that row's `answer_by` date as `"YYYY-MM-DD"`; `null` on every other record (a plan held or whose hold was met, replaced, sent back, or accepted; any other issue; a pull request); `status --item N --json` and `queue`'s record of N carry the same value when both read the plan's row, and a plan row `queue` leaves out for an unreadable date reads `null` there; `queue` reads it with no read per item, and the schema stays 1
 
 ## Out of scope
 
@@ -217,6 +231,7 @@ repo was read, 2 when one was not. `--fleet` with a repo named exits 2 naming th
 
 - shipmill/shipmill#1620: S-094-1, S-094-2, S-094-3, S-094-4, S-094-5, S-094-6, S-094-7, S-094-8, S-094-9, S-094-10, S-094-11, S-094-12, S-094-13
 - shipmill/shipmill#1639: S-094-14, S-094-15, S-094-16
+- shipmill/shipmill#2225: S-094-17
 
 ## Verification
 
