@@ -86,7 +86,9 @@ def test_s098_13_the_held_condition_is_cleared_by_an_event(ws: ModuleType, ist: 
     assert held.clears == "the hold's condition met (release), then product intake re-checks the plan"
 
 
-def test_s098_13_the_plan_held_row_is_read_for_an_item_only(ws: ModuleType, ist: ModuleType) -> None:
+def test_s098_13_the_plan_held_row_names_each_trusted_held_plan_and_starts_no_session(
+    ws: ModuleType, ist: ModuleType
+) -> None:
     text = intake_lines(
         held_line(ist, 27, "PLAN_HELD", "until release", "release", None),
         held_line(ist, 30, "PLAN_HELD", "until o/r#12", "o/r#12", None),
