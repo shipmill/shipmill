@@ -239,7 +239,11 @@ names. `intake_state.py` reads an accepted opportunity:
   the trigger `opportunity #<n> accepted`, even while it has an open plan, and the new plan
   proposes the opportunity as a `feature` item naming it. On the plan's accept, intake files no
   new issue for that item: it labels the opportunity `project` and links it as the plan's
-  sub-issue, so the opportunity is the project's head
+  sub-issue, so the opportunity is the project's head. Once that head is started (labelled
+  `project`, not `held`, with its open check issue among its sub-issues: active or in focus),
+  it reads ACCEPTED noted `project started: hand it to triage's spec gate` until triage takes
+  it, so the watch hands it to the spec gate as any accepted opportunity; triage's newer
+  verdict reads it HANDED_OFF, and a held head reads ACCEPTED_INTO as before
 - **GOAL_PROPOSAL_DUE**, an action, when the accept is `accept new goal`: its session opens an
   issue labelled `goal-proposal` with the outcome, a proposed check and horizon, and the
   opportunity as its sub-issue. The goal reads proposed; once the maintainer writes it into the
@@ -301,6 +305,7 @@ idle questions reach it as any needs-decision item does.
 - S-106-29: on a started project whose head has no parts, `triage_state.py` reads the head NEEDS_PR once it has an implement verdict, never held on its check issue, and the check issue BLOCKED `project #<head>: check waits on its work`, never NEW; once a `Part of #<head>` pull request merged and none is open (or, with parts, every part closed) the check issue reads VERIFY_DUE and the head BLOCKED `project #<head>: check #<check> due`; `intake_state.py` reads no sub-issue titled `Check: ` with a `## Check` section as NEW_FEEDBACK
 - S-106-30: `intake_state.py --projects` reads a started head with no parts PROJECT_ACTIVE until a pull request linked to it merged with none open, then PROJECT_CLOSING, and a head whose parts are closed but whose own pull request is open PROJECT_ACTIVE with `, a PR open` in its note, a merged pull request reverted by the `--bot-login`'s record counting for nothing, in the checkout's read and the product count; `chains.py show` lists no started head as held on its own check issue in its repo, a held head's and another repo's reading as before; and `shipmill status --item` on the check issue prints no `blocks:` naming the head while the work runs, and on the head names the check issue as waiting on it
 - S-106-31: `intake_state.py --projects` reads an open head whose check issue is closed as PROJECT_CLOSING noted `check #N closed; the head is open` with the holder `agent`, and `shipmill status --item` on it names the check as run and a gate session, an agent, as what closes the head; docs/flow.md's closing row names both cases
+- S-106-32: an accepted opportunity that would read ACCEPTED_INTO and is a started head (reading PROJECT_ACTIVE or PROJECT_FOCUS) reads ACCEPTED noted `project started: hand it to triage's spec gate`, so `watch_state.py` names it in SPEC_DUE, and its goal reads no PLAN_DUE `opportunity #<n> accepted` for it; a held head and an opportunity that is no head yet read ACCEPTED_INTO, and one triage's newer verdict took reads HANDED_OFF
 
 ## Out of scope
 
@@ -342,6 +347,7 @@ idle questions reach it as any needs-decision item does.
 - shipmill/shipmill#1802: S-106-29
 - shipmill/shipmill#1823: S-106-30
 - shipmill/shipmill#1851: S-106-31
+- shipmill/shipmill#2161: S-106-32
 
 ## Verification
 
@@ -381,3 +387,4 @@ running the tests named below, every one whose name carries its criterion's id
 - S-106-29: a started project's head is built like any issue, its check issue waits on its work and then reads by its `## Check`, and no check issue is feedback (`test_s106_29_a_head_with_no_parts_is_built_like_any_issue_not_held_on_its_check`, `test_s106_29_the_check_is_due_once_the_heads_part_of_prs_merged`, `test_s106_29_a_head_with_parts_waits_on_them_and_then_on_its_check`, `test_s106_29_a_due_check_still_waits_on_its_own_holds`, `test_s106_29_the_run_reads_a_started_project`, `test_s106_29_a_reverted_part_of_pr_is_no_done_work`, `test_s106_29_a_project_check_issue_is_no_feedback`); holds
 - S-106-30: intake reads a started project's work from its head's linked pull requests, the walk drops the head's hold on its own check issue, and `--item` reads the direction from triage's notes (`test_s106_30_a_head_with_no_parts_reads_closing_once_its_part_of_pr_merged`, `test_s106_30_a_head_with_parts_closes_once_they_closed_and_no_pr_of_its_is_open`, `test_s106_30_a_reverted_pr_is_no_done_work_while_its_revert_stands`, `test_s106_30_a_head_read_without_its_prs_or_with_more_than_a_page`, `test_s106_30_a_done_head_of_another_repo_counts_nothing`, `test_s106_30_a_pr_linked_to_the_head_moves_its_tree`, `test_s106_30_the_walk_never_holds_a_started_head_on_its_check`, `test_s106_30_a_held_head_another_repos_check_or_no_project_reads_as_before`, `test_s106_30_the_check_issue_waits_on_the_heads_work_not_the_head_on_it`, `test_s106_30_a_done_projects_head_waits_on_its_check`); holds
 - S-106-31: intake gives a closing head whose check issue closed the holder `agent`, `status --item` names the check as run and a gate session as what closes the head, and docs/flow.md's closing row names both cases (`test_s106_31_a_closing_head_whose_check_closed_is_an_agents`, `test_s106_31_flow_names_both_closing_cases`, `test_s106_25_a_closing_head_whose_check_closed_reads_checked`, `test_s106_25_a_head_whose_check_closed_waits_on_a_session`); holds
+- S-106-32: a started head with only intake's verdict reads ACCEPTED noted for the spec gate and the watch names it in SPEC_DUE, a held or unstarted one reads ACCEPTED_INTO, one triage took reads HANDED_OFF, the heads are read once and only for an opportunity into a goal, and the goal's plan is not asked again for it (`test_s106_32_a_started_head_reads_accepted_for_triages_spec_gate`, `test_s106_32_a_held_or_unstarted_head_reads_accepted_into`, `test_s106_32_a_head_triage_took_reads_handed_off`, `test_s106_32_the_heads_are_read_only_for_an_opportunity_into_a_goal`, `test_s106_32_the_watch_makes_the_started_heads_spec_due_row`, `test_s106_32_the_goals_plan_is_not_asked_again_for_its_started_head`); holds

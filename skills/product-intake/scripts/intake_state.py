@@ -4043,6 +4043,15 @@ def accept_goal(issue: dict[str, Any], marker: str, bot_login: str | None, maint
     return next(iter(goals)) if len(goals) == 1 else None
 
 
+STARTED_NOTE = "project started: hand it to triage's spec gate"
+
+
+def started_heads(heads: list[ProjectRow]) -> frozenset[int]:
+    """S-106-32: the heads started, read active or in focus (under an action too), as the
+    product's count reads them (ProjectRow.counted): a held head or one with no check issue isn't"""
+    return frozenset(h.number for h in heads if h.counted)
+
+
 def opportunity_goals(
     found: list[Item],
     intake: Intake,
@@ -4051,12 +4060,16 @@ def opportunity_goals(
     marker: str,
     bot_login: str | None,
     maintainers: frozenset[str],
+    heads: Callable[[], frozenset[int]] | None = None,
 ) -> list[Item]:
     """S-106-22, S-106-24: an ACCEPTED opportunity accepted from GOAL_ACCEPTS_FROM on reads by
     the goal it names: ACCEPTED_INTO `G-<n>` for a goal of kind goal still open (written or
     planned); for `accept new goal`, GOAL_PROPOSAL_DUE until the App's open `goal-proposal`
     issue is its sub-issue parent, then GOAL_PROPOSED; NEEDS_GOAL for no goal, or one that is a
-    measure, of no kind, met, dropped, or not listed. Any other opportunity reads as before"""
+    measure, of no kind, met, dropped, or not listed. Any other opportunity reads as before.
+    S-106-32: one that would read ACCEPTED_INTO but is a started head (heads, the started heads'
+    numbers, called at most once and only for such an opportunity) reads ACCEPTED, noted
+    STARTED_NOTE, until triage's newer verdict reads it HANDED_OFF"""
     issues = {int(i["number"]): i for i in intake.opportunity_issues}
     proposals = {
         int(i["number"])
@@ -4066,6 +4079,7 @@ def opportunity_goals(
         and PLANS.login(i.get("author")).lower() == bot_login.lower()
     }
     open_goals = {g.id for g in goals if g.kind == "goal" and g.state is None}
+    started: frozenset[int] | None = None  # read once, and only when an opportunity is into a goal
     rows = []
     for item in found:
         read = reads.get(item.number)
@@ -4080,12 +4094,29 @@ def opportunity_goals(
             else:
                 item = replace(item, state="GOAL_PROPOSAL_DUE", note="open its goal proposal")
         elif goal in open_goals:
-            item = replace(item, state="ACCEPTED_INTO", note=goal)
+            if started is None:
+                started = frozenset() if heads is None else heads()
+            if item.number in started:  # S-106-32: its check issue filed, triage takes it up
+                item = replace(item, note=STARTED_NOTE)
+            else:
+                item = replace(item, state="ACCEPTED_INTO", note=goal)
         else:
             why = "names no goal" if goal is None else f"{goal} is no goal still open"
             item = replace(item, state="NEEDS_GOAL", note=f"{why}: answer `accept G-<n>` or `accept new goal`")
         rows.append(item)
     return rows
+
+
+def accepted_into(found: list[Item], accepted: dict[int, Accepted]) -> dict[str, tuple[int, dt.datetime]]:
+    """S-106-22: each goal's lowest-numbered opportunity reading ACCEPTED_INTO, and when it was
+    accepted, its goal's `opportunity #<n> accepted` trigger; a started head reads ACCEPTED
+    (S-106-32), so the plan that filed it is never asked again"""
+    into: dict[str, tuple[int, dt.datetime]] = {}
+    for item in sorted(found, key=lambda i: i.number):
+        accepted_at = accepted[item.number].at if item.number in accepted else None
+        if item.state == "ACCEPTED_INTO" and accepted_at is not None and item.note not in into:
+            into[item.note] = (item.number, accepted_at)
+    return into
 
 
 def parse_non_goals(text: str) -> frozenset[str]:
@@ -4447,16 +4478,28 @@ def main() -> int:
     readings: list[tuple[Goal, GoalReport]] = []  # spec 110: each goal's reading in spec 027's report
     read_direction = uvx_direction(args.tool, execute)  # read at most once a run, and only when asked for
     triggers = not args.no_goal_triggers  # #1866: without them, spec 027's report is never read
+    kept_heads: list[list[ProjectRow]] = []  # spec 106: the heads, read at most once a run
+
+    def read_heads() -> list[ProjectRow]:
+        if not kept_heads:
+            kept_heads.append(fetch_projects(args.repo, args.bot_login, now, reads, args.marker, maintainers))
+        return kept_heads[0]
+
     if args.plans or args.goals:  # the goals are read once; --goals reads the plans to place each goal
         direction = uvx_goals(args.tool, direction=read_direction)()
         # spec 106: an accepted opportunity names its goal, and its goal's plan takes it
         accepted = accepted_reads(args.repo, args.accepted_label, reads) if direction else {}
-        found = opportunity_goals(found, intake, direction, accepted, args.marker, args.bot_login, maintainers)
-        into: dict[str, tuple[int, dt.datetime]] = {}
-        for item in sorted(found, key=lambda i: i.number):
-            accepted_at = accepted[item.number].at if item.number in accepted else None
-            if item.state == "ACCEPTED_INTO" and accepted_at is not None and item.note not in into:
-                into[item.note] = (item.number, accepted_at)
+        found = opportunity_goals(
+            found,
+            intake,
+            direction,
+            accepted,
+            args.marker,
+            args.bot_login,
+            maintainers,
+            lambda: started_heads(read_heads()),  # S-106-32
+        )
+        into = accepted_into(found, accepted)
         # every opportunity, open or closed: a plan item's head may close before its plan does
         named = {int(i["number"]): labels(i) for i in intake.opportunity_issues}
         planned = fetch_plans(
@@ -4483,7 +4526,7 @@ def main() -> int:
     heads: list[ProjectRow] = []
     projects = None
     if args.projects or args.goals:  # spec 106: the heads; --goals reads them for a planned goal
-        heads = fetch_projects(args.repo, args.bot_login, now, reads, args.marker, maintainers)
+        heads = read_heads()
     others: dict[str, list[ProjectRow]] = {}
     overdue: tuple[str, ...] = ()
     if args.plans or args.projects:  # spec 106: the product, as [agents] projects reads it
