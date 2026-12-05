@@ -12,7 +12,7 @@ import enum
 import json
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from shipmill.errors import ReleaseError
@@ -306,6 +306,13 @@ class Loaded:
     error: str | None = None
     shadowing: tuple[Shadow, ...] = ()
 
+    def skills(self, home: Path) -> Path | None:
+        """#2219: the skills/ folder of the install a session loads, as Listed.files finds its
+        files; None when the read failed or no install applies"""
+        if self.error is not None or self.install is None:
+            return None
+        return self.install.files(home) / "skills"
+
     def lines(self) -> list[str]:
         """The tick's lines: a failed read, no install that applies, then each finding with its
         fix; a current user install says nothing"""
@@ -484,10 +491,12 @@ def load_cli(path: Path) -> Version | None:
 class PluginHost:
     """What the gate reads the plugin with: the commands (`claude plugin`, the marketplace's `gh
     api` read), its own CLI, PyPI, the folder of the notification markers, and the config's
-    requires"""
+    requires; home, the folder Claude Code keeps its cache under, where an install the listing
+    names no installPath for has its files (#2219)"""
 
     run: Runner
     cli: GateCli
     fetch: Fetch
     markers: Path
     bound: Callable[[], Requires | None]
+    home: Path = field(default_factory=Path.home)
