@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.235.0] - 2026-12-05
+
+### Changed
+
+- A headless `shipmill gate` empties its checkout's `tmp/` before it launches a session, while no session of the gate runs, so the comment drafts sessions can't remove no longer pile up; a session's worktree there stays for the prune, and a symlink is removed without touching its target (#2221)
+- The test that gh_call skips its own wait on a read the gh budget shim already ran again (S-011-23) now takes the shim's line from the shim's own retry instead of a hand-typed copy, so a change to that line's wording fails the test (#2234)
+
+### Fixed
+
+- Parallel tick reads no longer fail with `FileNotFoundError` writing the `gh` shim, and the GitHub ledger no longer reports itself unusable when threads of one process save a record at once: each write now goes through a temporary file of its own instead of one per process (#2235)
+
 ## [0.234.0] - 2026-12-05
 
 ### Changed
@@ -3919,7 +3930,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.234.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.235.0...HEAD
+[0.235.0]: https://github.com/shipmill/shipmill/compare/v0.234.0...v0.235.0
 [0.234.0]: https://github.com/shipmill/shipmill/compare/v0.233.0...v0.234.0
 [0.233.0]: https://github.com/shipmill/shipmill/compare/v0.232.0...v0.233.0
 [0.232.0]: https://github.com/shipmill/shipmill/compare/v0.231.2...v0.232.0
