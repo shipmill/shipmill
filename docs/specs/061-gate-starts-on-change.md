@@ -39,6 +39,8 @@ The opportunity is shipmill/shipmill#1052.
 This spec extends spec 046 (the walk and `handed.json`), spec 040 (`land = "propose"`), and
 spec 048 (`tick.json`), and adds a row to github-ship-watch's report. A tick keeps spec 046's order: hold, busy, still working, the change
 check, the walk, the decision, then the prune (D-56).
+Spec 103 runs a pre-check before the hold check and the change check, and reuses the hold read
+between change checks: a tick that runs no change check reads no hold from GitHub (D-118).
 
 ### Subjects
 
