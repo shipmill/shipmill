@@ -517,7 +517,22 @@ modes](design/agent-modes.md) has the details.
    and runs it once now; the log is under `~/Library/Logs/shipmill/`. The job holds the
    checkout's absolute path, since launchd expands no `~`. On Linux, run
    `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> gate <owner/repo> --refresh`
-   from a systemd timer
+   from a systemd timer, whose interval plays `--check-every`'s part below
+
+   The job runs a tick every `--check-every` minutes (1 to `--every`, default 5), and the
+   tick's first GitHub read is a pre-check (spec 103): a few conditional REST reads (the
+   newest updated issue or pull request, the default head, the latest release, the watched
+   workflows' runs, and the repo's newest Actions runs) that GitHub answers 304 when nothing
+   moved, kept in the state directory's `precheck.json`. The change check, the GraphQL query
+   that decides whether to walk, runs at most once in any `--every` minutes (5 to 1440,
+   default 15): when the pre-check moved, when a gate-side change is due, or when 60 minutes
+   passed since the last one. So a change is seen within `--check-every` minutes, and read as
+   soon as `--every` minutes have passed since the last change check, at no more GraphQL
+   points than a tick every `--every` minutes. Between change checks a tick
+   reads no hold from GitHub and decides from the one the last change check read; a launch
+   always follows a change check, which reads the hold first. A job written before spec 103
+   keeps its old interval and runs the change check at most every 15 minutes; it speeds up
+   once you run the `launchd` command above again, which writes it over
 
    `$CR factory` checks this machine's side, one line per check: the launchd job and its
    log, the gate's sessions, the App, the shipmill installs, the checkout, and the
