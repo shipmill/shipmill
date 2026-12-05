@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.233.0] - 2026-12-05
+
+### Added
+
+- The reports say how parked work wakes (spec 092): github-ship-watch's GATE_IDLE row ends `waits on <owner/repo>#<N>` for a subject that waits on another item, `waits for a change, or is handed again <YYYY-MM-DD HH:MM> UTC to name what it waits on` for one the gate hands once more after `[agents] idle_days`, and `session <id>, handed it after <n> d idle, wrote nothing on it; waits for a change` once it was; `shipmill status --item` says when the gate hands an idle item again, and for an issue triaged with nothing pending the day it goes back to triage under `[agents] parked_days`; the setup, watch, triage, and pr-triage docs describe both keys (#1659)
+
+### Changed
+
+- Docs: shipmill-setup, the install guide, github-ship-watch, github-issue-triage, github-pr-triage, and specs 046 and 061 describe the gate's pre-check every `--check-every` minutes, the change check at most once in any `--every`, the kept hold between change checks, `watch_state.py --snapshot` and `--patch`, and that a launchd job written before spec 103 speeds up once `shipmill launchd` writes it again; spec 103 is built (#1952)
+- A `gh api` read GitHub refuses for a rate limit now waits as its `Retry-After` or `X-RateLimit-Reset` header says, up to a minute, and runs once more, and a longer wait fails naming it (`rate limited: resets in <n> s`) instead of gh's bare error; single-page reads run with `--include` and take their status and headers from the response, their stdout unchanged (#2119)
+
 ## [0.232.0] - 2026-12-05
 
 ### Changed
@@ -3900,7 +3911,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.232.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.233.0...HEAD
+[0.233.0]: https://github.com/shipmill/shipmill/compare/v0.232.0...v0.233.0
 [0.232.0]: https://github.com/shipmill/shipmill/compare/v0.231.2...v0.232.0
 [0.231.2]: https://github.com/shipmill/shipmill/compare/v0.231.1...v0.231.2
 [0.231.1]: https://github.com/shipmill/shipmill/compare/v0.231.0...v0.231.1
