@@ -39,7 +39,7 @@ from typing import Any, Protocol, runtime_checkable
 from shipmill import gh_call, land_window
 from shipmill import history as journal
 from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
-from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig
+from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, app_id_of
 from shipmill.app import APP_KEY, BOT_IDS, HELPERS, AppCheck, Identity
 from shipmill.autonomy import AGENT_STAGES, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
 from shipmill.bundle import skills_dir as skills_dir
@@ -1025,8 +1025,9 @@ def product_gh(root: Path, found: Loaded | None) -> str | None:
     """#2219: in a product's repo (its config's [product] home or repos), the command a headless
     session reads the product's other repos with, `uvx shipmill==<pin> gh --product` (D-84),
     pinned to the plugin the session loads as its skills pin it (D-50), else to the gate's own
-    version; None outside a product"""
-    if ProductConfig.load(root) is None:
+    version; None outside a product, and without [agents] app_id, which that command needs and
+    without which plain gh reads as the host's login"""
+    if ProductConfig.load(root) is None or app_id_of(root) is None:
         return None
     install = None if found is None or found.error is not None else found.install
     pin = running_version() if install is None else install.version

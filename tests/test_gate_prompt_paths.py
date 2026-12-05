@@ -194,9 +194,12 @@ def test_2219_the_interactive_prompt_gets_no_headless_advice(checkout: Git, tmp_
 
 
 PRODUCTS = {
-    "component": '[product]\nhome = "romamo/home"\n',
+    "component": '[agents]\nprompt = "/t"\napp_id = 1\n\n[product]\nhome = "romamo/home"\n',
     "home": '[agents]\nprompt = "/t"\napp_id = 1\n\n[product]\nrepos = ["romamo/web"]\n',
+    # a component may leave app_id out, and its `shipmill gh --product` then exits 2 (D-84)
+    "component without an App": '[product]\nhome = "romamo/home"\n',
 }
+WITH_APP = ("component", "home")
 
 
 def in_product(git: Git, kind: str) -> Git:
@@ -206,7 +209,7 @@ def in_product(git: Git, kind: str) -> Git:
     return git
 
 
-@pytest.mark.parametrize("kind", sorted(PRODUCTS))
+@pytest.mark.parametrize("kind", WITH_APP)
 def test_2219_in_a_product_the_headless_prompt_names_gh_product(checkout: Git, tmp_path: Path, kind: str) -> None:
     root = plugin_root(tmp_path / "install")
     text = launch(in_product(checkout, kind), Mode.HEADLESS, host(Listing(root), tmp_path / "home"))
@@ -226,3 +229,8 @@ def test_2219_an_interactive_prompt_in_a_product_names_no_gh_product(checkout: G
 
 def test_2219_outside_a_product_the_prompt_names_no_gh_product(checkout: Git) -> None:
     assert "--product" not in launch(checkout, Mode.HEADLESS, None)
+
+
+def test_2219_a_component_without_an_app_names_no_gh_product(checkout: Git) -> None:
+    # its gh --product needs [agents] app_id, and plain gh reads as the host's login there
+    assert "--product" not in launch(in_product(checkout, "component without an App"), Mode.HEADLESS, None)
