@@ -350,6 +350,9 @@ class AgentsConfig:
     # at most this many projects active or in focus at once for the product, set in its home
     # (spec 106); None: no limit
     projects: int | None = None
+    # the gate starts no build work while this many items or more wait on the maintainer's
+    # answer in the repo (spec 120); None: no limit
+    questions: int | None = None
     roles: RolesConfig = RolesConfig()  # [agents.roles]: who receives a step an agent can't do (spec 036)
     plugin: Plugin = Plugin.HOST  # [agents] plugin: per person, or committed for the repo (spec 033)
     identity: WriteAs = WriteAs.APP  # [agents] identity: who `shipmill gh` writes as without app_id (spec 037)
@@ -395,6 +398,7 @@ class AgentsConfig:
             "wip",
             "outcomes",
             "projects",
+            "questions",
             "roles",
             "plugin",
             "identity",
@@ -456,6 +460,7 @@ class AgentsConfig:
             wip=table.integer("wip", default=None, low=1, high=_MAX_WIP),
             outcomes=table.integer("outcomes", default=None, low=1, high=_MAX_WIP),  # S-101-1: wip's ceiling
             projects=table.integer("projects", default=None, low=1, high=_MAX_WIP),  # S-106-13: wip's ceiling
+            questions=table.integer("questions", default=None, low=1, high=_MAX_WIP),  # S-120-1: wip's ceiling
             roles=roles,
             plugin=plugin_of(table),
             identity=identity,

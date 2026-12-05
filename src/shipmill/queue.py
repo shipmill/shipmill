@@ -12,7 +12,7 @@ from shipmill import item_status
 from shipmill.item_links import Holds, ItemRef, Waiter, local_holds, merged, waiters
 from shipmill.item_status import CHILDREN, WAIT, Condition, Holder, Kind, PullDetail, Ref, Step, bucket, explain
 from shipmill.land_window import LandWindow
-from shipmill.status import CLOSED_STATES, Facts, Issue
+from shipmill.status import CLOSED_STATES, Facts, Issue, QuestionsRoom, questions_room
 
 SCHEMA = 1  # S-094-9: raised by a change that removes or renames a key, or changes a value's meaning
 # S-091-5, S-091-6, S-094-5: an item counts on the first of these that holds
@@ -268,6 +268,7 @@ class Queue:
     items: tuple[Item, ...]
     holds: Holds = field(default_factory=dict)  # S-094-15: its BLOCKED issues' holds, for the fleet
     buckets: Mapping[int, str] = field(default_factory=dict)  # and their buckets
+    questions: QuestionsRoom | None = None  # S-120-10: [agents] questions against what waits; None without the key
 
     def linked(self, fleet: Holds) -> Queue:
         """S-094-15: its records with what waits on each across the fleet's repos, its own
@@ -278,7 +279,7 @@ class Queue:
 
     def record(self) -> dict[str, object]:
         split = split_of({i.number: i for i in self.items})
-        return {
+        found: dict[str, object] = {
             "schema": SCHEMA,
             "repo": self.repo,
             "totals": {"issues": self.issues, "pulls": self.pulls},
@@ -287,6 +288,9 @@ class Queue:
             },
             "items": [i.record() for i in self.items],
         }
+        if self.questions is not None:  # S-120-10: an added key, there only with [agents] questions
+            found["questions"] = self.questions.record()
+        return found
 
     def text(self) -> str:
         """S-094-7: each holder's label with its items, an item others wait behind first (most
@@ -295,6 +299,8 @@ class Queue:
         by_number = {i.number: i for i in self.items}
         behind = waiting_behind(self.repo, self.items)
         lines = [f"{self.repo}: {counted(self.issues, 'open issue')}, {counted(self.pulls, 'pull request')}"]
+        if self.questions is not None:  # S-120-10
+            lines.append(f"  questions: {self.questions.text()}")
         for holder, label in LINES:
             held = sorted((i for i in self.items if i.holder is holder), key=lambda i: i.number)
             lead = sorted((i for i in held if behind[i.number]), key=lambda i: (-len(behind[i.number]), i.number))
@@ -357,7 +363,7 @@ def queue(facts: Facts, read_detail: Callable[[int], PullDetail], window: LandWi
     issues = sum(1 for i in facts.issues if i.state not in CLOSED_STATES and not i.closed)
     holds, buckets = local_links(facts)
     found = tuple(items(facts, read_detail, window, held=(holds, buckets)).values())
-    return Queue(facts.repo, issues, len(facts.pulls), found, holds, buckets)
+    return Queue(facts.repo, issues, len(facts.pulls), found, holds, buckets, questions_room(facts))
 
 
 def fleet_linked(queues: Sequence[Queue]) -> list[Queue]:

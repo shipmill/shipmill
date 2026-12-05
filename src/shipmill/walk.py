@@ -22,7 +22,7 @@ from typing import Any, Protocol
 
 from shipmill.claims import Claim
 from shipmill.errors import ReleaseError
-from shipmill.findings import ISSUES, PRS_OPEN, Finding, fingerprint
+from shipmill.findings import ISSUES, PRS_OPEN, Finding, fingerprint, waiting_items
 from shipmill.label_reconcile import is_state
 from shipmill.land_window import LandWindow
 from shipmill.permission_notice import Notice
@@ -111,6 +111,9 @@ SWEPT = frozenset(
 )
 DECISION_LABEL = "needs-decision"  # github-issue-triage's needs-decision.md
 WAITING_TIER = 4  # the tier whose read holds the items waiting on a decision
+# spec 120: the build work a gate at its [agents] questions limit starts none of (S-120-2)
+BUILD = frozenset({f"{ISSUES} NEEDS_PR", f"{ISSUES} UNBLOCKED"})
+QUESTIONS = "questions.json"  # spec 120: the last walk's questions limit, when it was reached
 
 # the release workflow's caller, as watch_state.py's bot_workflow finds it, and an operate caller
 RELEASE_CALLER = re.compile(r"shipmill|release-lanes|\./\.github/workflows/prepare\.yml")
@@ -1506,6 +1509,71 @@ class Rows:
         return [r for r in self.rows if r.state in SWEPT]
 
 
+def counted(count: int, one: str, many: str) -> str:
+    return f"1 {one}" if count == 1 else f"{count} {many}"
+
+
+@dataclass(frozen=True, slots=True)
+class Questions:
+    """Spec 120: the [agents] questions limit a walk found reached: the limit, the items that
+    wait on the maintainer's answer (the numbers of the NEEDS_DECISION rows), and the issues
+    of the build work the walk held back for it; every number is one the gate parsed (D-16)"""
+
+    limit: int
+    waiting: tuple[int, ...]
+    held: tuple[int, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.limit < 1 or len(self.waiting) < self.limit:
+            raise ValueError(f"a questions limit of {self.limit} is not reached by {len(self.waiting)} waiting item(s)")
+
+    @property
+    def free(self) -> int:
+        """How many answers bring the waiting items under the limit (S-120-4)"""
+        return len(self.waiting) - self.limit + 1
+
+    def line(self) -> str:
+        """The part a decision line carries at the limit (S-120-4)"""
+        held = f" on {' '.join(f'#{n}' for n in self.held)}" if self.held else ""
+        waits = counted(len(self.waiting), "waits", "wait")
+        frees = counted(self.free, "answer frees", "answers free")
+        return (
+            f"the questions limit holds build work{held}: {waits} on your answer, the limit is {self.limit}"
+            f" ([agents] questions), {frees} it"
+        )
+
+    def prompt_line(self) -> str:
+        """The line a session's prompt carries when the gate starts it at the limit (S-120-8)"""
+        return (
+            f"Questions limit: {counted(len(self.waiting), 'item waits', 'items wait')} on the maintainer's answer,"
+            f" at the limit of {self.limit} ([agents] questions). Start no new build work in this session: dispatch no"
+            " implementer and open no pull request for an issue that reads NEEDS_PR or UNBLOCKED, or that this"
+            " session's triage gives an implement verdict; triage, take up answers, review, and land as usual."
+        )
+
+    def record(self) -> dict[str, object]:
+        """`shipmill gate --json`'s questions, and questions.json's (S-120-6)"""
+        return {"limit": self.limit, "waiting": list(self.waiting), "held": list(self.held), "free": self.free}
+
+    @classmethod
+    def load(cls, path: Path) -> Questions | None:
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or set(data) != {"limit", "waiting", "held", "free"}:
+                raise ValueError("expected exactly limit, waiting, held, and free")
+            found = [data["limit"], *data["waiting"], *data["held"]]
+            if not all(isinstance(n, int) and not isinstance(n, bool) and n >= 1 for n in found):
+                raise ValueError("limit, waiting, and held hold positive whole numbers")
+            return cls(data["limit"], tuple(data["waiting"]), tuple(data["held"]))
+        except (TypeError, ValueError) as exc:  # json.JSONDecodeError is one
+            raise malformed(path, exc) from None
+
+    def save(self, path: Path) -> None:
+        write(path, self.record())
+
+
 @dataclass(frozen=True, slots=True)
 class Walked:
     """What a walk found (S-046-4): the item it hands, with its tier, or the first item it
@@ -1517,7 +1585,8 @@ class Walked:
     (spec 092), each with the whole days since that hand, digits the gate computed (D-16).
     claim: the claim that took the first taken item's first subject, when a claim took it (spec
     102), hand then None. claims_until: the earliest until of the claims that took a subject
-    this walk met (S-102-7), None when none did"""
+    this walk met (S-102-7), None when none did. questions: the [agents] questions limit, when
+    the walk read the waiting tier and found it reached (spec 120), with the build work it held"""
 
     item: Finding | None
     tier: int | None
@@ -1532,6 +1601,7 @@ class Walked:
     idle: tuple[tuple[int, int], ...] = ()
     claim: Claim | None = None
     claims_until: dt.datetime | None = None
+    questions: Questions | None = None
 
 
 def idle(hand: Hand, number: int, pulls: Mapping[int, Pull], issues: Mapping[int, dt.datetime]) -> bool:
@@ -1570,6 +1640,7 @@ def walk(
     idle_days: int = 0,
     waited_read: Mapping[Waited, WaitedItem] | None = None,
     claimed: Callable[[], Mapping[int, Claim]] | None = None,
+    questions: int | None = None,
 ) -> Walked:
     """Read the tiers in order and stop at the first item not handed within retry: tiers 1, 3,
     4, and 6 from their own read, tier 2 from its read and the sweep's BOT_STALLED, 5 and 7
@@ -1593,7 +1664,13 @@ def walk(
     Spec 102: claimed gives the live claims of holders other than the gate's own sessions, by
     number, read once, when a subject would be handed and not before (S-102-10); a subject with
     one is taken as a handed subject is (S-102-4), its hand past retry dropped, since another
-    holder works it now and only its claim's lapse, cursor.json's claims_until, is a change"""
+    holder works it now and only its claim's lapse, cursor.json's claims_until, is a change.
+    Spec 120: questions, [agents] questions (None: no limit). Once the waiting tier is read, with
+    that many items or more in the NEEDS_DECISION rows read so far, a row of a BUILD kind is no
+    item: it is neither handed nor taken, an expedite one too, and Walked.questions names the
+    limit, the waiting items, and the issues of the rows held back (S-120-2). A held subject's
+    idle hand keeps its mark, save one due after idle_days, which drops: the subject is handed
+    once the limit frees it, and until then its hand is no change"""
     read: list[int] = []
     waited = dict(waited_read or {})
     rows: list[Finding] = []
@@ -1602,6 +1679,12 @@ def walk(
     met: set[str] = set()  # the subjects this walk met
     found_claims: list[Mapping[int, Claim]] = []  # spec 102: the claims, once read
     holding: dict[str, Claim] = {}  # spec 102: the subjects a claim took, by key
+    asked: tuple[int, ...] | None = None  # spec 120: the waiting items, once the limit is reached
+    back: set[int] = set()  # and the issues of the build rows held back for it
+    freed: set[str] = set()  # and the held subjects whose idle hand was due, by key: their hands drop
+
+    def limit() -> Questions | None:
+        return None if questions is None or asked is None else Questions(questions, asked, tuple(sorted(back)))
 
     def claim_on(number: int) -> Claim | None:
         if claimed is None:
@@ -1611,8 +1694,9 @@ def walk(
         return found_claims[0].get(number)
 
     def ending(handed_now: Handed) -> Handed:
-        """The walk's hands less those of the subjects a claim took (spec 102)"""
-        return Handed({k: h for k, h in handed_now.hands.items() if k not in holding})
+        """The walk's hands less those of the subjects a claim took (spec 102), and of the held
+        build subjects whose idle hand was due (spec 120)"""
+        return Handed({k: h for k, h in handed_now.hands.items() if k not in holding and k not in freed})
 
     def lapse() -> dt.datetime | None:
         return min((c.until.value for c in holding.values()), default=None)
@@ -1629,6 +1713,24 @@ def walk(
         # A tier's read may name an earlier tier's kind (tier 6's DECIDED, relayed with the label
         # off, which tier 4 never reads): it is taken here; the sweep's rows only in their own tier
         mine = [f for f in found if tier_of(f) == number or (f in own and tier_of(f) < number)]
+        if questions is not None and number == WAITING_TIER and len(waiting := waiting_items(rows)) >= questions:
+            asked = tuple(waiting)
+        if asked is not None:  # S-120-2: at the limit a build row is no item
+            for f in mine:
+                if f.kind not in BUILD:
+                    continue
+                back.update(subjects(f) or ())
+                for n in subjects(f) or ():
+                    key = subject_key(f, n)
+                    given = handed.hands.get(key)
+                    # an idle hand due after idle_days would be handed (S-092-5): held, its hand
+                    # drops, as a claimed subject's does, or its being due would make every tick
+                    # walk; any other subject stays met, so an idle hand of one keeps its mark
+                    if given is not None and given.due(now, idle_days, waited):
+                        freed.add(key)
+                    else:
+                        met.add(key)
+            mine = [f for f in mine if f.kind not in BUILD]
         items = order(f for f in mine if (f.agent and f.state not in LANDING) or (lands and f.state in LANDING))
         issues = source.issues(past) if (past := past_issues(items, changes, handed, now, retry)) else {}
         woke = source.waited(late) if (late := past_subjects(items, handed, now, retry)) else {}
@@ -1642,7 +1744,16 @@ def walk(
             if numbers is None:
                 kept = handed.marked(marked).unmarked(unmet(handed, met, changes))
                 return Walked(
-                    item, number, None, None, tuple(read), tuple(rows), swept, handed=ending(kept), claims_until=lapse()
+                    item,
+                    number,
+                    None,
+                    None,
+                    tuple(read),
+                    tuple(rows),
+                    swept,
+                    handed=ending(kept),
+                    claims_until=lapse(),
+                    questions=limit(),
                 )
             left: list[int] = []
             due: list[tuple[int, int]] = []
@@ -1693,6 +1804,7 @@ def walk(
                     handed=ending(handed.marked(marked).unmarked(unmet(handed, met, changes))),
                     idle=tuple(due),
                     claims_until=lapse(),
+                    questions=limit(),
                 )
             if first is not None:
                 taken = taken or (item, first[1], first[0], first[2])
@@ -1701,7 +1813,7 @@ def walk(
     marks = handed.marked(marked)
     kept = ending(Handed({k: h for k, h in marks.hands.items() if not h.idle or k in met}))
     return Walked(
-        None, None, first_item, hand, tuple(read), tuple(rows), swept, taken_key, (), kept, (), claim, lapse()
+        None, None, first_item, hand, tuple(read), tuple(rows), swept, taken_key, (), kept, (), claim, lapse(), limit()
     )
 
 

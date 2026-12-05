@@ -1125,6 +1125,7 @@ the delivery loop (D-32); without it there is no limit:
 prompt = "/shipmill:github-issue-triage {repo} triage the new issues"
 wip = 3       # at most 3 issues in progress at once (1..100)
 outcomes = 5  # at most 5 outcomes in flight at once for the product (1..100)
+questions = 10  # no new build work while 10 or more items wait on your answer (1..100)
 ```
 
 `[agents] outcomes` caps how many outcomes product intake keeps in front of the maintainer
@@ -1132,6 +1133,24 @@ at once (spec 101): every open opportunity issue counts, waiting for an answer o
 and still being built. It takes the same range as `wip`, and without it there is no limit.
 A product's limit is set once, in its home: a component (`[product] home`) that sets it is
 refused, naming the home whose config holds it.
+
+`[agents] questions` caps how many items may wait on the maintainer's answer before the gate
+stops starting build work (spec 120). What counts is what `watch_state.py`'s NEEDS_DECISION
+row lists for the repo: the issues and pull requests labelled `needs-decision` whose question
+has no reply. With N or more of them, the gate's walk hands no issue that reads NEEDS_PR or
+UNBLOCKED, an `expedite` one included; it goes on with everything else (incidents, releases,
+landing, taking up answers, triage, intake), and a running session is never stopped. Its line
+says so, with how many answers free it:
+
+```text
+QUIET: nothing needs an agent; read tiers 1-7; the questions limit holds build work on #41 #57: 12 wait on your answer, the limit is 10 ([agents] questions), 3 answers free it
+```
+
+A session the gate starts at the limit carries a `Questions limit:` line in its prompt, which
+tells it to dispatch no implementer; `shipmill gate --json` gains `questions` (`limit`,
+`waiting`, `held`, `free`), and `shipmill status` and `shipmill queue` show a `questions` line
+whenever the key is set. The limit is per repo, like `wip`, and takes the same range; without
+the key there is no limit and nothing changes. A session started by hand is not held by it.
 
 `[roadmap]` is deprecated (D-32): shipmill no longer plans milestones, so nothing reads it.
 A config with it still loads and `doctor` warns, naming `[agents] wip`; move `wip` there
