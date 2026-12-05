@@ -15,6 +15,7 @@ from shipmill.errors import ReleaseError
 from shipmill.github import FileChange, GhCli, PullChange, RunAttempt, RunJob, SpecIssue, spec_issue_of
 
 from .conftest import POLICY, Repo
+from .gh_fakes import SH_DROP
 
 CONFIG = CONFIG_PATH.as_posix()
 BASE = "b" * 40
@@ -610,6 +611,7 @@ def test_s067_4_gh_reads_a_spec_for_issue_with_its_state_labels_author_and_body(
     script = tmp_path / "gh"
     script.write_text(
         "#!/bin/sh\n"
+        f"{SH_DROP}"
         f'printf "%s\\n" "$*" >> "{tmp_path / "args"}"\n'
         'case "$*" in\n'
         f"  *issues/12) echo '{json.dumps(found)}' ;;\n"
@@ -789,6 +791,7 @@ def test_s030_8_gh_reads_the_merge_base_the_head_and_every_file_with_its_patch(t
     script = tmp_path / "gh"
     script.write_text(
         "#!/bin/sh\n"
+        f"{SH_DROP}"
         f'printf "%s\\n" "$*" >> "{tmp_path / "args"}"\n'
         'case "$*" in\n'
         f"  *compare/*) echo {merge_base} ;;\n"
