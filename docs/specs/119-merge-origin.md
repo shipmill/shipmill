@@ -193,6 +193,12 @@ lists metrics.py's measures.
 The build issues, filled in once they are filed: one `- owner/repo#N: S-NNN-1, S-NNN-2` per
 line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
 
+- shipmill/shipmill#2202: S-119-1, S-119-2, S-119-3, S-119-4, S-119-6
+- shipmill/shipmill#2205: S-119-5
+- shipmill/shipmill#2203: S-119-7, S-119-8, S-119-9
+- shipmill/shipmill#2204: S-119-10, S-119-11, S-119-12, S-119-13
+- shipmill/shipmill#2206: S-119-14
+
 ## Verification
 
 Filled in when the spec reaches `built`: one line per criterion id, saying how it was
