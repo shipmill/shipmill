@@ -21,6 +21,7 @@ from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
 
 from .conftest import POLICY, Repo
+from .gh_fakes import SH_DROP
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_app_gh import WITH_APP
 from .test_app_token import executable
@@ -359,14 +360,18 @@ def test_s038_30_writes_nothing_in_the_home_and_needs_the_checkouts_repo(repo: R
     assert home.reads == [(HOME, FILE)]  # FakeHome has only reads: there is no write to make
 
 
-FAKE_GH = """#!/bin/sh
-printf '%s\\n' "$@" > "$(dirname "$0")/args"
+FAKE_GH = (
+    """#!/bin/sh
+"""
+    + SH_DROP
+    + """printf '%s\\n' "$@" > "$(dirname "$0")/args"
 case "$4" in
   repos/romamo/demo/*) printf '[product]\\nrepos = ["romamo/api"]\\n' ;;
   repos/romamo/gone/*) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
   *) echo 'gh: Resource not accessible (HTTP 403)' >&2; exit 1 ;;
 esac
 """
+)
 
 
 def test_s038_30_the_gh_reader_reads_one_file_of_the_home_and_a_404_is_none(tmp_path: Path) -> None:

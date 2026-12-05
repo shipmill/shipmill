@@ -29,6 +29,7 @@ from shipmill.gitrepo import Git
 from shipmill.init import init
 
 from .conftest import Repo, guarded_home
+from .gh_fakes import ARGS
 from .test_app import APP_ID, BOT_ID, REPO, FakeApi, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
@@ -346,9 +347,12 @@ def test_s033_4_disabled_reads_disabled_in_either_mode_and_fix_leaves_it(
 
 # setup_state.py as the skill runs it: a fake gh, no claude on PATH, a HOME of its own
 
-FAKE_SETUP_GH = """#!{python}
+FAKE_SETUP_GH = (
+    """#!{python}
 import json, sys
-args = sys.argv[1:]
+args = """
+    + ARGS
+    + """
 if args[:1] and args[0].startswith("shipmill=="):  # as uvx: `shipmill gh`, the writer with [agents] (spec 050)
     args = args[args.index("gh") + 1 :]
 if args[:2] == ["label", "list"]:
@@ -370,6 +374,7 @@ else:
     sys.stderr.write("unexpected gh " + " ".join(args) + "\\n")
     sys.exit(1)
 """
+)
 
 
 def setup_repo(tmp_path: Path, config: str, settings: str | None) -> Path:

@@ -20,6 +20,7 @@ from shipmill.policy import Policy
 from shipmill.review import parse as parse_review
 
 from .conftest import POLICY, copy_tree, no_auto_maintenance
+from .gh_fakes import ARGS
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-pr-triage" / "scripts" / "pr_gate.py"
 BOT = "shipmill-demo[bot]"
@@ -78,10 +79,13 @@ Fixes #7
 pytest
 """
 
-FAKE_GH = """#!{python}
+FAKE_GH = (
+    """#!{python}
 import json, os, re, sys
 fake = json.loads(open(os.environ["FAKE_GH_DATA"]).read())
-args = sys.argv[1:]
+args = """
+    + ARGS
+    + """
 with open(os.environ["FAKE_GH_CALLS"], "a") as calls:
     calls.write(json.dumps({{"args": args, "GH_REPO": os.environ.get("GH_REPO")}}) + "\\n")
 files = re.compile(r"repos/(.+)/pulls/([0-9]+)/files[?]per_page=100")
@@ -147,6 +151,7 @@ elif args[0] == "api" and "graphql" in args:  # a PR's thread and the issues nam
 else:
     sys.exit("unexpected gh call: " + " ".join(args))
 """
+)
 
 
 def load() -> ModuleType:

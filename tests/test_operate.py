@@ -47,6 +47,7 @@ from shipmill.policy import Lane
 from shipmill.version import Version
 
 from .conftest import POLICY, T0, FakeGitHub, Repo
+from .gh_fakes import SH_DROP
 
 S = DeploymentState
 STAGING = "https://staging.example.com/health"
@@ -1254,7 +1255,7 @@ def test_s084_6_a_pull_requests_body_is_read_through_the_issues_endpoint(tmp_pat
     script = tmp_path / "gh"
     log = tmp_path / "args"
     answer = tmp_path / "answer.json"
-    script.write_text(f'#!/bin/sh\necho "$@" > {log}\ncat {answer}\n', encoding="utf-8")
+    script.write_text(f'#!/bin/sh\n{SH_DROP}echo "$@" > {log}\ncat {answer}\n', encoding="utf-8")
     script.chmod(0o755)
     gh = GhCli(tmp_path, gh=str(script))
     answer.write_text(json.dumps({"number": 7, "body": "Changes answers: items", "pull_request": {}}), encoding="utf-8")
