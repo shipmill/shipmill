@@ -7,12 +7,14 @@ import importlib.util
 import json
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
 from shipmill import gh_call as bridge
+from shipmill import github_budget
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-ship-watch" / "scripts"
@@ -352,10 +354,32 @@ def test_s011_23_the_reads_metrics_and_retro_back_off_never_wait_in_gh_call(gc: 
     assert (slept, answers.paused) == ([60, 120, 240], [])  # metrics' waits alone
 
 
-def test_s011_23_a_read_the_gh_budget_shim_already_waited_on_is_not_waited_on_again(gc: ModuleType) -> None:
+def shim_stderr(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> str:
+    """#2234: the stderr the gh shim of spec 114 leaves when every run of a read meets the
+    secondary limit, taken from the shim's own retry, so a change to its wording reaches gh_call's
+    test; its waits recorded, never slept"""
+    slept: list[float] = []
+
+    def refused(argv: Sequence[str], env: Mapping[str, str]) -> github_budget.Ran:
+        print(SECONDARY, file=sys.stderr)  # relayed as run_relayed does
+        return github_budget.Ran(1, SECONDARY + "\n")
+
+    capsys.readouterr()
+    clock = github_budget.Clock(sleep=slept.append)
+    ledger = github_budget.Ledger(tmp_path / "host" / "github")
+    code = github_budget.call(
+        ledger, github_budget.HOST, github_budget.Priority.SESSION, READ, {}, refused, lambda: None, clock
+    )
+    assert code == 1 and slept == list(github_budget.SECONDARY_WAITS)  # the shim waited, and ran it again
+    return capsys.readouterr().err
+
+
+def test_s011_23_a_read_the_gh_budget_shim_already_waited_on_is_not_waited_on_again(
+    gc: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """The gh shim of spec 114 runs a read again after a secondary limit's wait (S-114-6) and
     says so on stderr: its last refusal comes back as it came"""
-    shim = "shipmill: GitHub's secondary limit refused gh on host; running it again in 60 s\n" + SECONDARY
+    shim = shim_stderr(tmp_path, capsys)
     answers = Answers(gc, (1, 403, {"retry-after": "30"}, shim))
     proc = run(gc, READ, answers)
     assert (len(answers.ran), answers.paused, proc.stderr) == (1, [], shim)
