@@ -59,6 +59,12 @@ pull request. Every other item is handed as today: incidents, the release, landi
 reviewing open pull requests, an answer to take up (DECIDED, a veto), new issues to triage,
 spec and plan work, intake, and the sweep's rows. Below the limit the walk is unchanged.
 
+A held issue's earlier hand stays as it is: an idle one (spec 061) keeps its mark, so the
+issue isn't handed again unchanged once the limit frees it. One exception: an idle hand due
+after `idle_days` (spec 092) would be handed, so its hand drops, as a claimed subject's does
+(spec 102). The issue is handed once the limit frees it, and until then its being due is no
+change, so no tick walks for it.
+
 A session that is running is never stopped, and a pull request that is open goes on to land:
 the limit holds only new starts, so the count falls as the maintainer answers and as answered
 work lands. A session started by hand is not held; the limit is the gate's.
@@ -177,7 +183,7 @@ Checked on the pull request's head over main at de3f38f4, by reading the code an
 exits 0.
 
 - S-120-1: `test_s120_1_*` (tests/test_config.py) loads 1, 3, and 100, reads None without the key, and reads each refusal's words, holds
-- S-120-2: `test_s120_2_*` walks a waiting tier of two items over NEEDS_PR, UNBLOCKED, and an expedite NEEDS_PR row at limits 1, 2, and 3, and launches the held row once the questions are answered, holds
+- S-120-2: `test_s120_2_*` walks a waiting tier of two items over NEEDS_PR, UNBLOCKED, and an expedite NEEDS_PR row at limits 1, 2, and 3, and launches the held row once the questions are answered; a held issue's idle hand keeps its mark, and one due after `idle_days` drops, so the next tick reads no tier, holds
 - S-120-3: `test_s120_3_*` launches for PRS_OPEN, DECIDED, and NEW at the limit with a NEEDS_PR row beside each, holds
 - S-120-4: `test_s120_4_*` reads the whole line of a QUIET, a LAUNCH, and an UNCHANGED tick, and the counts of 1 and of 4 waiting, holds
 - S-120-5: `test_s120_5_*` reads the tick, its line, its prompt, its JSON, `status`, and `queue` without the key, holds

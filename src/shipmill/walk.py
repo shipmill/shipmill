@@ -1668,7 +1668,9 @@ def walk(
     Spec 120: questions, [agents] questions (None: no limit). Once the waiting tier is read, with
     that many items or more in the NEEDS_DECISION rows read so far, a row of a BUILD kind is no
     item: it is neither handed nor taken, an expedite one too, and Walked.questions names the
-    limit, the waiting items, and the issues of the rows held back (S-120-2)"""
+    limit, the waiting items, and the issues of the rows held back (S-120-2). A held subject's
+    idle hand keeps its mark, save one due after idle_days, which drops: the subject is handed
+    once the limit frees it, and until then its hand is no change"""
     read: list[int] = []
     waited = dict(waited_read or {})
     rows: list[Finding] = []
@@ -1679,6 +1681,7 @@ def walk(
     holding: dict[str, Claim] = {}  # spec 102: the subjects a claim took, by key
     asked: tuple[int, ...] | None = None  # spec 120: the waiting items, once the limit is reached
     back: set[int] = set()  # and the issues of the build rows held back for it
+    freed: set[str] = set()  # and the held subjects whose idle hand was due, by key: their hands drop
 
     def limit() -> Questions | None:
         return None if questions is None or asked is None else Questions(questions, asked, tuple(sorted(back)))
@@ -1691,8 +1694,9 @@ def walk(
         return found_claims[0].get(number)
 
     def ending(handed_now: Handed) -> Handed:
-        """The walk's hands less those of the subjects a claim took (spec 102)"""
-        return Handed({k: h for k, h in handed_now.hands.items() if k not in holding})
+        """The walk's hands less those of the subjects a claim took (spec 102), and of the held
+        build subjects whose idle hand was due (spec 120)"""
+        return Handed({k: h for k, h in handed_now.hands.items() if k not in holding and k not in freed})
 
     def lapse() -> dt.datetime | None:
         return min((c.until.value for c in holding.values()), default=None)
@@ -1713,9 +1717,19 @@ def walk(
             asked = tuple(waiting)
         if asked is not None:  # S-120-2: at the limit a build row is no item
             for f in mine:
-                if f.kind in BUILD:  # its subjects stay met, so an idle hand of one keeps its mark
-                    back.update(subjects(f) or ())
-                    met.update(subject_key(f, n) for n in subjects(f) or ())
+                if f.kind not in BUILD:
+                    continue
+                back.update(subjects(f) or ())
+                for n in subjects(f) or ():
+                    key = subject_key(f, n)
+                    given = handed.hands.get(key)
+                    # an idle hand due after idle_days would be handed (S-092-5): held, its hand
+                    # drops, as a claimed subject's does, or its being due would make every tick
+                    # walk; any other subject stays met, so an idle hand of one keeps its mark
+                    if given is not None and given.due(now, idle_days, waited):
+                        freed.add(key)
+                    else:
+                        met.add(key)
             mine = [f for f in mine if f.kind not in BUILD]
         items = order(f for f in mine if (f.agent and f.state not in LANDING) or (lands and f.state in LANDING))
         issues = source.issues(past) if (past := past_issues(items, changes, handed, now, retry)) else {}

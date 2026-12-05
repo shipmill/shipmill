@@ -3,6 +3,7 @@ maintainer's answer starts no build work, goes on triaging and landing, and says
 what the limit holds and how many answers free it; without the key nothing changes"""
 
 import dataclasses
+import datetime as dt
 import json
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,7 @@ from shipmill.gate import Action, prompt, state_dir, tick_record
 from shipmill.gitrepo import Git
 from shipmill.queue import queue
 from shipmill.status import Facts, Issue, Pull, QuestionsRoom, Row, questions_room
-from shipmill.walk import CURSOR_OVERLAP, QUESTIONS, Questions
+from shipmill.walk import CURSOR_OVERLAP, HANDED, QUESTIONS, Hand, Handed, Questions
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_precheck import Forge, at
@@ -78,6 +79,34 @@ def test_s120_2_a_held_build_row_is_not_recorded_as_handed(checkout: Git) -> Non
     source.signature = "moved"
     decision = tick(checkout, source, LATER, agents=cfg(questions=2))
     assert (decision.action, decision.work) == (Action.LAUNCH, (NEEDS_PR,))
+
+
+def test_s120_2_a_held_subjects_due_idle_hand_is_no_change_on_every_tick(checkout: Git) -> None:
+    """A held build row's idle hand, due after idle_days (spec 092), would be handed, and the
+    limit holds it: its hand drops, as a claimed subject's does, so the ticks at the limit
+    read no tier for it, and the subject is handed once the questions are answered"""
+    at = NOW - dt.timedelta(days=4)
+    Handed({"ISSUES NEEDS_PR #7": Hand("s0", at, idle=True)}).save(state_dir(checkout) / HANDED)
+    source = Source({4: [WAITING], 6: [NEEDS_PR]}, signature="same", issued={7: at - dt.timedelta(hours=1)})
+    agents = cfg(questions=2, sweep_hours=48)
+    assert tick(checkout, source, agents=agents).questions == Questions(2, (8, 12), (7,))
+    source.reads.clear()
+    again = tick(checkout, source, LATER, agents=agents)
+    assert source.reads == ["changes"]  # no walk: the due hand is no change while the limit holds it
+    assert again.reason == f"no change since {CURSORED}; {HELD} on #7: {SAID}"
+    source.tiers[4] = []  # both questions were answered
+    source.signature = "moved"
+    freed = tick(checkout, source, LATER + dt.timedelta(minutes=15), agents=agents)
+    assert (freed.action, freed.work) == (Action.LAUNCH, (NEEDS_PR,))
+
+
+def test_s120_2_a_held_subjects_idle_hand_not_yet_due_keeps_its_mark(checkout: Git) -> None:
+    at = NOW - dt.timedelta(days=2)
+    Handed({"ISSUES NEEDS_PR #7": Hand("s0", at, idle=True)}).save(state_dir(checkout) / HANDED)
+    source = Source({4: [WAITING], 6: [NEEDS_PR]}, issued={7: at - dt.timedelta(hours=1)})
+    tick(checkout, source, agents=cfg(questions=2, sweep_hours=48))
+    kept = json.loads((state_dir(checkout) / HANDED).read_text(encoding="utf-8"))
+    assert kept == {"ISSUES NEEDS_PR #7": {"session": "s0", "at": at.isoformat(), "idle": True}}
 
 
 @pytest.mark.parametrize(
