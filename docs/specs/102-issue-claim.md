@@ -1,6 +1,6 @@
 # S-102: An issue is never worked by two sessions at once
 
-status: approved
+status: built
 serves: G-1
 
 ## Problem
@@ -267,3 +267,28 @@ A new command (`src/shipmill/cli.py`):
 - shipmill/shipmill#1704: S-102-17
 
 ## Verification
+
+Checked on main at 84a42dd9, once its last build issue (#1704, by #2144) closed. The tests
+naming each criterion pass there (`pytest -k s102`, 100 passed). Beyond the tests, on this
+repo's checkout as the App: `shipmill claim --list` and `--list --json` printed the live
+claims; a release of #1511's claim and a take-over by the same holder moved
+`refs/shipmill/claims/1511` through two claim commits on the empty tree, each parented on the
+one before, the release's `until` the minute of its write.
+
+- S-102-1: read `claims.py`'s `take` and `_move` and `GhCli.create_commit`, `create_ref`, and `update_ref`; `test_s102_1_*` in `tests/test_claims.py` and `tests/test_github_claims.py`, passing, and the live release and take-over above; holds
+- S-102-2: read `claims.py`'s `_move` and `_naming` and `GhCli.create_ref`'s 422 reading; `test_s102_2_*` in `tests/test_claims.py` and `tests/test_github_claims.py`, passing; holds
+- S-102-3: read `gate.py`'s launch claim and `claim_cut`, which returns QUIET before `cursor.json` or `handed.json` is saved; `test_s102_3_*` in `tests/test_gate_claims.py`, passing; holds
+- S-102-4: read `walk.py`'s walk, which cuts a claimed subject and drops its past-retry hand, and `gate.py`'s UNCHANGED line; `test_s102_4_*` in `tests/test_gate_claims.py`, passing; holds
+- S-102-5: `test_s102_5_*` in `tests/test_gate_claims.py`, passing; the walk reads every live claim of another holder, whoever wrote it; holds
+- S-102-6: read `claims.py`'s `claim_each`, which takes over a lapsed or unreadable claim on its tip; `test_s102_6_*` in `tests/test_gate_claims.py`, passing; holds
+- S-102-7: read `walk.py`'s `Cursor`, its `claims_until` and the change it counts; `test_s102_7_*` in `tests/test_gate_claims.py`, passing; holds
+- S-102-8: read `gate.py`'s launch, which claims as `gate <session id>`, records `gate.json`'s `claims`, and sets `SHIPMILL_CLAIM_HOLDER` in the env; `test_s102_8_*` in `tests/test_gate_claims.py` and `tests/test_claim_cli.py`, passing; holds
+- S-102-9: read `gate.py`'s `renewing` and the release before the walk; `test_s102_9_*` in `tests/test_gate_claims.py`, passing, and the live release above wrote `until` as the minute of the write; holds
+- S-102-10: read `GhCli.matching_refs` and `commit_messages` (`MESSAGES_PER_QUERY = 100`) and the walk's claims read on its first subject; `test_s102_10_*` in `tests/test_gate_claims.py`, passing; holds
+- S-102-11: `test_s102_11_*` in `tests/test_claim_cli.py`, passing, and the live take-over above printed `claimed #1511 until <time> as <holder>`; holds
+- S-102-12: `test_s102_12_*` in `tests/test_claim_cli.py`, passing, and the live release above printed `released #1511 as <holder>`, exit 0; holds
+- S-102-13: `test_s102_13_*` in `tests/test_claim_cli.py`, passing, and the live `--list` and `--list --json` above; holds
+- S-102-14: `test_s102_14_*` in `tests/test_claim_cli.py`, passing, and `shipmill claim 0x5` and `shipmill claim 1511 --minutes 10` exited 2 with a usage error, before any read; holds
+- S-102-15: read `agents.py`'s `claim_minutes` (default 60, 15 to 1440) and `doctor.py`'s warning; `test_s102_15_*` in `tests/test_claim_cli.py` and `tests/test_doctor_claims.py`, passing; holds
+- S-102-16: read `claims.py`'s `ClaimsHub`, its six calls the only ones a claim makes; `test_s102_16_*` in `tests/test_github_claims.py`, passing, and after the live release and take-over above #1511's `updatedAt` still read 2026-11-26T08:58:10Z, so its idle reading is unchanged; holds
+- S-102-17: read the five files, each saying what "The skills claim before they work" says; `test_s102_17_*` in `tests/test_skills_claim.py`, passing; holds
