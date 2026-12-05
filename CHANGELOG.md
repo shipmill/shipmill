@@ -7,6 +7,71 @@ bot.
 
 ## [Unreleased]
 
+## [0.232.0] - 2026-12-05
+
+### Changed
+
+- The watch's notes, the PLACED comment in `status.py`, and S-098-13's and S-106-25's Verification lines say the `--open-items` read carries the `PLAN_HELD`, `PLAN_STATE`, and `PROJECT_STATE` rows too (#2224) and name the tests that prove `queue` reads them; the S-098-13 test once named `..._read_for_an_item_only` now says what it proves (#2227)
+
+## [0.231.2] - 2026-12-05
+
+### Fixed
+
+- `shipmill queue` and `status --summary` read a goal plan and a project head as `status --item` does: a held plan is postponed `held until <condition>`, not the maintainer's, an open plan says `answer by <date>` and an overdue one `answer due <date>, overdue`, and a head reads by its project state. The watch's `--open-items` read now carries the `PLAN_HELD`, `PLAN_STATE`, and `PROJECT_STATE` rows from the intake read it already makes, still no goal's; a plan line whose hold or answer date can't be read is left out of them with a note on stderr instead of stopping the read (#2224)
+
+## [0.231.1] - 2026-12-05
+
+### Fixed
+
+- An accepted opportunity that became a started project head (labelled `project`, not `held`, with its open check issue) no longer reads ACCEPTED_INTO for good: `intake_state.py` reads it ACCEPTED, noted `project started: hand it to triage's spec gate`, so the watch's SPEC_DUE row hands it to triage until triage's newer verdict reads it HANDED_OFF, and its goal's plan is not asked again for it (S-106-32) (#2161)
+
+## [0.231.0] - 2026-12-05
+
+### Changed
+
+- Spec 116 names its build issues: #2211, #2212, #2213, #2214, #2215, and #2216 (#1520)
+
+## [0.230.0] - 2026-12-05
+
+### Changed
+
+- Specs: spec 102 (an issue is never worked by two sessions at once, through claims as refs on GitHub) is built, each criterion verified on `main` (#1511)
+- Spec 119 names its build issues: #2202, #2203, #2204, #2205, and #2206 (#2039)
+- shipmill's own repository turns on `[agents] state_labels`, so each of its open issues and pull requests carries its state as `holder:`, `step:`, and `zone:` labels (spec 117, #2157)
+
+### Added
+
+- Spec 119 sets how every change carries its origin (a gate session, a person's steered session, or by hand) as `Shipmill-Session` and `Shipmill-Origin` lines that `shipmill gh pr create` requires and `shipmill gh pr merge` writes as trailers of the merge commit, and how `metrics.py` splits each repository's merges by origin in a Merges by origin measure (#2039)
+
+## [0.229.0] - 2026-12-05
+
+### Added
+
+- `shipmill gate` honours the issue claims of spec 102, written as `shipmill claim` writes them (as the App, or the host's login where `[agents] identity = "host"`; a repo with neither reads and writes none): its walk takes a subject another holder's live claim holds, naming the claim on an UNCHANGED tick; a launch claims each subject as `gate <session id>` before the session starts, and with every subject claimed meanwhile decides QUIET; the session's env carries `SHIPMILL_CLAIM_HOLDER`, a still-working tick renews the claims, the first tick that walks after its end releases them, and `cursor.json`'s `claims_until` makes a lapsed claim a change (#1703)
+
+## [0.228.0] - 2026-12-04
+
+### Changed
+
+- Spec 118 names its build issues: #2191, #2192, and #2193
+- `shipmill review record` takes a required `--writer <session id>`, checked before any GitHub read, writes it as `<!-- shipmill:writer <id> -->` after the verdict's marker and the findings line, and exits 2 writing nothing when a commit of the pull request names that session in a `Shipmill-Session:` line, when its commits can't be read, or when they reach GitHub's cap of 250 (spec 118) (#2191)
+
+### Fixed
+
+- `status --item` on a closing project head whose check issue waits on an open item, such as a `Depends on` another repo's open issue, names that item (`check #N waits on <ref> (open)`) and leaves the step to an event, held where the check is, instead of saying the check waits to be run by a person; a check with nothing open under it reads as before (#2188)
+
+### Added
+
+- Delivery hook: two rules of spec 118, on exactly where app-writes is: `session-trailer` refuses a `git commit` without `--trailer "Shipmill-Session: <id>"` naming the hook input's session, and `review-writer` refuses `shipmill review record` without `--writer <id>`; an input with no session id refuses both. `shipmill doctor`'s hooks block prints both, and its hook self-test now also expects `git commit -m x` refused under a config with `app_id` and the App available (#2192)
+
+## [0.227.1] - 2026-12-04
+
+### Fixed
+
+- A check issue's `## Check` that runs `triage_state.py`, `intake_state.py`, `watch_state.py` or `upstream_state.py` now writes `--bot-login '<slug>[bot]'` in its command when the repo sets `[agents] app_id`, so the check shows the App's verdicts it describes (#2154)
+- `shipmill status --item N --json` for an item that counts with other open items reads the open items' rows, as `queue` does, in place of the full report, so it answers in seconds rather than minutes and within the 180 s a move under `[agents] state_labels` waits for it; its record still equals `queue --json`'s (#2156)
+- A started project's head no longer reads BLOCKED on its own check issue when `shipmill project check` or `chains.py link --child` also named the check on the head's `Depends on` line or a hold sentence named it: the head and its check stopped waiting on each other, and the head still waits on the check once its work is done (#2162)
+
 ## [0.227.0] - 2026-12-04
 
 ### Changed
@@ -3835,7 +3900,15 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.227.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.232.0...HEAD
+[0.232.0]: https://github.com/shipmill/shipmill/compare/v0.231.2...v0.232.0
+[0.231.2]: https://github.com/shipmill/shipmill/compare/v0.231.1...v0.231.2
+[0.231.1]: https://github.com/shipmill/shipmill/compare/v0.231.0...v0.231.1
+[0.231.0]: https://github.com/shipmill/shipmill/compare/v0.230.0...v0.231.0
+[0.230.0]: https://github.com/shipmill/shipmill/compare/v0.229.0...v0.230.0
+[0.229.0]: https://github.com/shipmill/shipmill/compare/v0.228.0...v0.229.0
+[0.228.0]: https://github.com/shipmill/shipmill/compare/v0.227.1...v0.228.0
+[0.227.1]: https://github.com/shipmill/shipmill/compare/v0.227.0...v0.227.1
 [0.227.0]: https://github.com/shipmill/shipmill/compare/v0.226.0...v0.227.0
 [0.226.0]: https://github.com/shipmill/shipmill/compare/v0.225.0...v0.226.0
 [0.225.0]: https://github.com/shipmill/shipmill/compare/v0.224.0...v0.225.0

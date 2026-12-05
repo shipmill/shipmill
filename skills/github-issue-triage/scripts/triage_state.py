@@ -208,7 +208,10 @@ For each open issue:
                    goal-plan, opportunity, or goal-proposal), or a request handed to product intake (its newest
                    trusted triage verdict opportunity), waits on the maintainer's answer
                    and keeps reading TRIAGED. Without the flag, or with 0, every such
-                   issue reads TRIAGED
+                   issue reads TRIAGED. With --json, a TRIAGED line that would read so
+                   once N days pass carries "parked", the UTC date <YYYY-MM-DD> it goes
+                   back to triage should nothing happen on it, for shipmill status
+                   --item (S-092-15)
   OPPORTUNITY_CLOSED a request handed to product intake whose newest triage comment by an
                    OWNER, MEMBER, or COLLABORATOR or the --bot-login (D-16) has the verdict
                    opportunity and names the opportunity of this repo it was grouped into,
@@ -3179,13 +3182,17 @@ def classify_open(
     held = bool(triage) or human
     body = dependency_refs(issue, repo) if held else []
     named = {**dict.fromkeys(body, -1), **hold_refs(issue, repo)}
+    native = native_holds(issue) if held else {}
+    own_check = fold((*repo, started.check)) if started is not None else None
+    if own_check is not None:
+        # #1802, #2162: a head is never held on its own check issue, whether linked as a child,
+        # named on a Depends on line (`project check` writes both), or in a hold sentence
+        named = {r: i for r, i in named.items() if fold(r) != own_check}
+        native = {r: v for r, v in native.items() if fold(r) != own_check}
     # The forge's relations join the text holds as one set: an issue named both ways counts
     # once, under the text's spelling. The note marks one only the forge records (native)
     # and a sub-issue (child), and a parent's starts with how many of its children closed
     texts = {fold(r): r for r in named}
-    native = native_holds(issue) if held else {}
-    if started is not None:  # #1802: a head is never held on its own check issue as on a child
-        native = {r: v for r, v in native.items() if fold(r) != fold((*repo, started.check))}
     states = {**states}
     closes = {**(closes or {})}
     marks: dict[Ref, str] = {}
@@ -3261,6 +3268,7 @@ def classify_open(
     # asks for no link, which would edit the plan's accepted body (spec 028)
     linkable = held and not goal_plan(issue, marker, bot_login)
     unlinked = unlinked_holds(issue, repo, bot_login, body, native, states, issues, home) if linkable else []
+    unlinked = [r for r in unlinked if fold(r) != own_check]  # #2162: the check asks for no link
     if unlinked:
         # A hold is recorded only as a link (#1645): an agent wrote one as prose, so a session
         # runs `shipmill link` for it. It still holds meanwhile, so nothing starts early
@@ -4240,14 +4248,31 @@ def parked_due(
     goal-plan, opportunity, or goal-proposal), and a request handed to product intake (its
     newest trusted triage verdict opportunity), wait on the maintainer's answer and keep
     reading TRIAGED"""
-    if found[0] != "TRIAGED" or days == 0 or proposal(issue) or handed_to_intake(issue, marker, bot_login):
+    returns = parked_returns(issue, found, marker, days, bot_login)
+    if returns is None or now < returns:
         return found
     span = now - timestamp(issue["updatedAt"])
     triaged = [c for c in issue["comments"]["nodes"] if c["body"].lstrip().startswith(marker)]
-    if span < dt.timedelta(days=days) or not triaged:
-        return found
     on = timestamp(triaged[-1]["createdAt"]).astimezone(UTC).date().isoformat()
     return PARKED_DUE, f"triaged {on}, nothing since ({span.days} d): {PARKED_FIX}"
+
+
+def parked_returns(
+    issue: dict[str, Any],
+    found: tuple[str, str],
+    marker: str,
+    days: int,
+    bot_login: str | None = None,
+) -> dt.datetime | None:
+    """Spec 092 (S-092-15): when an issue that reads ``found`` goes back to triage as
+    PARKED_DUE, ``days`` after its updatedAt, should nothing happen on it: None unless it
+    reads TRIAGED with a triage comment, ``days`` is not 0, and it is no proposal or request
+    handed to product intake, which parked_due keeps TRIAGED"""
+    if found[0] != "TRIAGED" or days == 0 or proposal(issue) or handed_to_intake(issue, marker, bot_login):
+        return None
+    if not any(c["body"].lstrip().startswith(marker) for c in issue["comments"]["nodes"]):
+        return None
+    return timestamp(issue["updatedAt"]) + dt.timedelta(days=days)
 
 
 def evidence_lines(body: str) -> str:
@@ -5126,6 +5151,9 @@ def main() -> int:
                 row["proposal"] = True
             elif verdict == "opportunity" and issue["number"] in grouped:  # #1643: intake grouped it
                 row["grouped"] = grouped[issue["number"]]
+            returns = parked_returns(issue, (state, note), args.marker, args.parked_days, args.bot_login)
+            if returns is not None:  # S-092-15: the day it goes back to triage, for shipmill status --item
+                row["parked"] = returns.astimezone(UTC).date().isoformat()
         if direction_issue(issue, args.bot_login):  # spec 034: github-ship-watch's, never in its issue rows
             row["direction"] = True
         parent = open_parent(issue)

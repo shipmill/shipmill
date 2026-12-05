@@ -8,7 +8,7 @@ that carries it, or that it closed without one (#2001). It only reads (S-088-12)
 import json
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -62,6 +62,10 @@ URL = re.compile(
 # a #N of this repo in a row's subject or detail, never one of owner/repo#N
 OWN_NUMBER = re.compile(r"(?<![\w/#])#(\d+)\b")
 GATE_IDLE = "GATE_IDLE"  # watch_state.py's row for an item handed to a session that wrote nothing on it
+# S-092-14: a GATE_IDLE row's end for a hand the gate hands again after [agents] idle_days
+HANDED_AGAIN = re.compile(
+    r"; waits for a change, or is handed again (?P<at>\d{4}-\d\d-\d\d \d\d:\d\d) UTC to name what it waits on$"
+)
 GATE_RETRY = "GATE_RETRY"  # spec 089: its row for an item whose session ended error, held by the backoff
 GATE_PAUSED = "GATE_PAUSED"  # spec 089: its row for the credential's pause, which holds every launch
 # what pauses the gate, by a GATE_PAUSED row's subject (spec 089, spec 095)
@@ -960,6 +964,16 @@ def head_condition(facts: Facts, head: HeadState, product: Projects) -> Conditio
             f" children, {check} among them, or you close it",
             step=Step.TRIAGE,
         )
+    holds = check_holds(facts, head) if head.state == "PROJECT_CLOSING" else []
+    if holds:  # #2188: the check can't be run while an item it waits on is open
+        return Condition(
+            f"closing: its work is done, and {check} {holds[0].reason}"
+            + "".join(f", {c.reason.removeprefix('waits on ')}" for c in holds[1:]),
+            Who.EVENT,
+            f"{' and '.join(c.clears for c in holds)}, then someone other than the builder runs {check} and closes it",
+            # held as the check is by these holds: elsewhere before postponed before nobody, as queue places them
+            where=min((c.holder for c in holds), key=(Holder.ELSEWHERE, Holder.POSTPONED, Holder.NOBODY).index),
+        )
     if head.state == "PROJECT_CLOSING":
         return Condition(
             f"closing: its work is done, and {check} waits to be run",
@@ -1363,8 +1377,11 @@ def repo_conditions(facts: Facts, stage: str | None) -> list[Condition]:
 
 
 # #1981: a GATE_IDLE row's detail ends with the item its hand waits on (handed.json's waits,
-# D-111), `waits on <owner/repo>#<N>` (S-092-14)
-IDLE_WAITS = re.compile(r": session \S+ wrote nothing on it; waits on (?P<ref>[\w.-]+/[\w.-]+#[1-9]\d*)$")
+# D-111), `waits on <owner/repo>#<N>` (S-092-14), a hand with wake's `, handed it after <n> d idle,` too
+IDLE_WAITS = re.compile(
+    r": session [^\s,]+(?:, handed it after \d+ d idle,)? wrote nothing on it; waits on"
+    r" (?P<ref>[\w.-]+/[\w.-]+#[1-9]\d*)$"
+)
 
 
 def idle_waits(facts: Facts, number: int) -> str | None:
@@ -1416,6 +1433,17 @@ def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) ->
     if on is not None:
         return [idle_wait(facts, on)]
     if idle:
+        again = HANDED_AGAIN.search(idle[0].detail)  # S-092-15: when the gate hands it again, if it will
+        if again is not None:
+            return [
+                Condition(
+                    "the gate handed it to a session that wrote nothing on it; it waits for a change, or the gate"
+                    f" hands it again {again['at']} UTC to name what it waits on",
+                    Who.EVENT,
+                    f"a new comment, push, or label on it, or {again['at']} UTC",
+                    held=True,
+                )
+            ]
         return [
             Condition(
                 "the gate handed it to a session that wrote nothing on it; it waits for a change",
@@ -1518,7 +1546,42 @@ def postponed_until(facts: Facts, paths: str | None) -> str:
     return f"{moved}, or {tagged}{', '.join(others)}" if others else moved
 
 
+def hold_conditions(facts: Facts, note: str, own: Holder | None = None) -> list[Condition]:
+    """A BLOCKED note's items not closed or merged, each an event's to clear, held where own
+    says, else elsewhere for another repo's item"""
+    return [
+        Condition(
+            f"waits on {w['ref']} ({w['state'].lower()})",
+            Who.EVENT,
+            f"{w['ref']} closing or merging",
+            where=own
+            or (None if w["ref"].rpartition("#")[0].casefold() == facts.repo.casefold() else Holder.ELSEWHERE),
+        )
+        for w in WAIT.finditer(note)
+        if w["state"].lower() not in ("closed", "merged", "not_planned")
+    ]
+
+
+def check_holds(facts: Facts, head: HeadState) -> list[Condition]:
+    """#2188: the open items a head's check issue waits on, as the check's own BLOCKED note
+    reads them; none for a check the facts don't hold, as one of another repo"""
+    check = next((i for i in facts.issues if i.number == head.check), None)
+    if check is None or check.state != "BLOCKED":
+        return []
+    return hold_conditions(facts, check.note, Holder.POSTPONED if check.note.startswith(CHILDREN) else None)
+
+
 def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
+    """S-088-6, S-088-8: the issue's triage_state.py state and its note; S-092-15: a TRIAGED
+    issue under a non-zero [agents] parked_days says the day it goes back to triage"""
+    found = read_state(facts, issue)
+    if issue.parked is None or not found:
+        return found
+    first = found[0]
+    return [replace(first, reason=f"{first.reason}; it goes back to triage on {issue.parked.isoformat()}"), *found[1:]]
+
+
+def read_state(facts: Facts, issue: Issue) -> list[Condition]:
     """S-088-6, S-088-8: the issue's triage_state.py state and its note"""
     state, note = issue.state, issue.note
     if state == "NEEDS_DECISION":
@@ -1532,17 +1595,7 @@ def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
         ]
     if state == "BLOCKED":
         own = Holder.POSTPONED if note.startswith(CHILDREN) else None  # S-094-4: a plan moving through its children
-        found = [
-            Condition(
-                f"waits on {w['ref']} ({w['state'].lower()})",
-                Who.EVENT,
-                f"{w['ref']} closing or merging",
-                where=own
-                or (None if w["ref"].rpartition("#")[0].casefold() == facts.repo.casefold() else Holder.ELSEWHERE),
-            )
-            for w in WAIT.finditer(note)
-            if w["state"].lower() not in ("closed", "merged", "not_planned")
-        ]
+        found = hold_conditions(facts, note, own)
         window = WINDOW.search(note)
         if window is not None:
             found.append(

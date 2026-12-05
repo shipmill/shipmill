@@ -850,6 +850,13 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument(
         "--body-file", required=True, type=Path, help="the reviewer's report, written after the verdict's marker line"
     )
+    q.add_argument(
+        "--writer",
+        required=True,
+        type=_session_id,
+        metavar="SESSION",
+        help="the recording session's id; a session that pushed a commit to the pull request can't record (spec 118)",
+    )
     q = reviews.add_parser(
         "history",
         help="print the history of the files a pull request touches: reverts and open pull requests (spec 073)",
@@ -2427,6 +2434,8 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         grants=Deferred(lambda: GhCli(root, env=reads.env())) if args.sandbox else None,
         # spec 117: the state labels of the items somebody changed, read as the tick reads
         labels=_tick_labels(root, args.slug, _gate_writes(through, args.app_key), reads.env, now),
+        # spec 102: the claim refs, written as `shipmill claim` writes them, with --app-key's key
+        claims=_gate_claims(root, args.slug, _gate_writes(through, args.app_key), args.dry_run, reads.env),
     )
     if args.json:
         refusals = refused.records(_refused_or_none(root))  # S-052-11
@@ -4751,7 +4760,7 @@ def _review_record(root: Path, args: argparse.Namespace, path: _GhPath, classify
     if repo is None:
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so review record has no pull request to review")
     request = review_record.Request(
-        args.number, args.head, review_record.Verdict(args.verdict), args.body_file, args.findings
+        args.number, args.head, review_record.Verdict(args.verdict), args.body_file, args.writer, args.findings
     )
     vet = _through_vet(top, path)
 
@@ -4807,6 +4816,31 @@ class _ReviewHub:
         if not isinstance(sha, str):
             raise ReleaseError(f"gh api {route} answered no pull request's head: {out.strip()[:200]!r}")
         return sha
+
+    def commits(self, number: int) -> list[review_record.Commit]:
+        """S-118-7: every page of the pull request's commits, each its SHA and message"""
+        route = f"repos/{self._repo}/pulls/{number}/commits?per_page=100"
+        jq = ".[] | {sha: .sha, message: .commit.message}"
+        code, out = _through_gh(self._top, self._path, ["api", "--paginate", route, "--jq", jq])
+        if code != 0:
+            raise ReleaseError(
+                f"gh api {route} exited {code}, so #{number}'s commits can't be read to show the writer pushed none "
+                "of them; nothing was written"
+            )
+        found = []
+        for line in out.splitlines():
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                item = None
+            sha = item.get("sha") if isinstance(item, dict) else None
+            message = item.get("message") if isinstance(item, dict) else None
+            if not isinstance(sha, str) or not isinstance(message, str):
+                raise ReleaseError(f"gh api {route} answered no commit: {line.strip()[:200]!r}; nothing was written")
+            found.append(review_record.Commit(sha, message))
+        return found
 
     def post(self, number: int, head: review_record.Head, body: str) -> None:
         route = f"repos/{self._repo}/pulls/{number}/reviews"
@@ -5125,7 +5159,8 @@ def _status_item(
         # S-117-14: --json names the item's state labels, so it reads the item's own labels too
         labelled = pool.submit(_item_labels, slug, ref.number, run) if as_json else None
         bot = login.result()
-        issues = pool.submit(status.read_issues, slug, run, bot, resolved)
+        parked = 0 if gate.agents is None else gate.agents.parked_days  # S-092-15: as the watch reads them
+        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked)
         # #1473: the item's hand-off and closing pull requests, and the walk of what waits on
         # it, beside the reads above, so they add no step to --item's wait (#1469)
         item = item_links.ItemRef(slug, ref.number)
@@ -5138,9 +5173,11 @@ def _status_item(
         walked = pool.submit(chain)
         read = StateRead(bot_login=bot, roles=resolved)
         # S-094-8: a record placed through the open items it counts with reads their rows too,
-        # as the summary does, so --json reads the whole report's rows when the item links
+        # so --json then reads the open items' rows, the ones queue reads (#2156), not the whole
+        # report; only an open issue links, and the open-items read lists every open item
         links = () if not as_json else _item_links(slug, ref.number, issues.result(), pulls.result())
-        proc = run(watch_command(slug, top, read, json=True, host=False, item=None if links else ref.number))
+        only = None if links else ref.number
+        proc = run(watch_command(slug, top, read, json=True, host=False, item=only, open_items=bool(links)))
         sys.stderr.write(proc.stderr)  # S-008-10, as the picture writes it
         if state_failed(proc):
             print(f"shipmill: watch_state.py failed (exit {proc.returncode})", file=sys.stderr)
@@ -5296,7 +5333,8 @@ def _read_open(
         upgrades = pool.submit(status.read_upgrades, slug, top, run)
         branch = pool.submit(status.landing_branch, slug, top, run)
         bot = login.result()
-        issues = pool.submit(status.read_issues, slug, run, bot, resolved)
+        parked = 0 if gate.agents is None else gate.agents.parked_days  # S-092-15: as --item reads them
+        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked)
         read = StateRead(bot_login=bot, roles=resolved)
         proc = run(watch_command(slug, top, read, json=True, host=False, open_items=open_items))
         sys.stderr.write(proc.stderr)  # S-008-10, as the picture writes it
@@ -5586,6 +5624,27 @@ def _gate_writes(path: _GhPath, app_key: Path | None) -> _GhPath:
     if app_key is None:
         return path
     return dataclasses.replace(path, environ={**path.environ, APP_KEY: str(app_key.expanduser())})
+
+
+def _gate_claims(
+    top: Path, repo: str, path: _GhPath, dry_run: bool, reads_env: Callable[[], Mapping[str, str] | None]
+) -> Callable[[], ClaimsHub | None]:
+    """Spec 102: what a gate tick reads and writes the claim refs through, made at the tick's
+    first use from the config as its refresh left it, as `shipmill claim` writes them: as the App
+    where [agents] app_id is set, else the host's login where [agents] identity = "host" (D-14,
+    D-54). A repo with neither has no writer of claims, so the factory gives None and the tick
+    reads and writes none, as before spec 102. A dry run, which writes none, reads them as the
+    tick's reads go (spec 093), minting no write token"""
+
+    def made() -> ClaimsHub | None:
+        identity = gh_identity_of(top)
+        if identity.app_id is None and identity.identity is not WriteAs.HOST:
+            return None
+        if dry_run:
+            return GhCli(top, env=reads_env())
+        return _claims_gh(top, repo, True, environ=path.environ, home=path.home, hub=path.reach)
+
+    return made
 
 
 def _tick_labels(
@@ -6332,6 +6391,14 @@ def _claim_number(text: str) -> ClaimNumber:
     if not re.fullmatch(r"[1-9][0-9]*", text, re.ASCII):
         raise argparse.ArgumentTypeError(f"an issue or pull request number, such as 12; got {text!r}")
     return ClaimNumber(int(text))
+
+
+def _session_id(text: str) -> review_record.SessionId:
+    """S-118-6: `review record --writer`, a session id, checked with the other arguments"""
+    try:
+        return review_record.SessionId.parse(text)
+    except ReleaseError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
 
 
 def _item_number(text: str) -> int:

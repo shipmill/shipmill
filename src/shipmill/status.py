@@ -175,7 +175,8 @@ PLACED = {
     # #1824: the App's held drafts, report-only: the drafts line lists each, and a question-held
     # one is in NEEDS_DECISION too
     "AGENT_DRAFT_HELD",
-    # #1824: in a watch_state.py --item read only, never in the full report status reads
+    # #1824: in a watch_state.py --item or --open-items read only (#2224, no GOAL_STATE in the
+    # latter), never in the full report status reads
     "PLAN_HELD",
     "GOAL_STATE",
     "PLAN_STATE",
@@ -341,6 +342,9 @@ class Issue:
     # S-104-7: its line's title, as GitHub gave it, None on a line without one; shown text, so it
     # takes no part in comparing two lines
     title: str | None = field(default=None, compare=False)
+    # S-092-15: the day a TRIAGED issue goes back to triage under [agents] parked_days, None
+    # when it never does (parked_days 0, a proposal, a request handed to intake)
+    parked: dt.date | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -500,8 +504,28 @@ def parse_issues(text: str) -> list[Issue]:
         if title is not None and not isinstance(title, str):
             raise ReleaseError(f"triage_state.py printed a title that isn't a string: {r!r}")
         number, state, note, closed = int(r["number"]), str(r["state"]), str(r["note"]), r.get("closed") is True
-        issues.append(Issue(number, state, note, people, closed, teams, verdict, parent, proposal, grouped, title))
+        parked = parked_of(r)
+        issues.append(
+            Issue(number, state, note, people, closed, teams, verdict, parent, proposal, grouped, title, parked)
+        )
     return issues
+
+
+PARKED_DATE = re.compile(r"\d{4}-\d\d-\d\d")  # S-092-15: a TRIAGED line's "parked", the day it goes back
+
+
+def parked_of(raw: Mapping[str, Any]) -> dt.date | None:
+    """S-092-15: a TRIAGED line's "parked", the UTC day it goes back to triage under
+    --parked-days; absent reads None, and anything but a TRIAGED line's YYYY-MM-DD is malformed"""
+    parked = raw.get("parked")
+    if parked is None:
+        return None
+    if raw["state"] != "TRIAGED" or not isinstance(parked, str) or PARKED_DATE.fullmatch(parked) is None:
+        raise ReleaseError(f"triage_state.py printed a parked it doesn't write: {raw!r}")
+    try:
+        return dt.date.fromisoformat(parked)
+    except ValueError:
+        raise ReleaseError(f"triage_state.py printed a parked it doesn't write: {raw!r}") from None
 
 
 def intake_of(raw: Mapping[str, Any], verdict: str | None) -> tuple[bool, tuple[int, ...]]:
@@ -603,12 +627,15 @@ def maintainer_of(roles: Sequence[ResolvedRole]) -> tuple[Filler, ...]:
     return next((r.fillers for r in roles if r.name.value == MAINTAINER), ())
 
 
-def read_issues(repo: str, run: StateRunner, bot_login: str | None, roles: Sequence[ResolvedRole] = ()) -> list[Issue]:
+def read_issues(
+    repo: str, run: StateRunner, bot_login: str | None, roles: Sequence[ResolvedRole] = (), parked_days: int = 0
+) -> list[Issue]:
     """triage_state.py's states, read as watch_state.py read them (the same --bot-login and
-    --role flags, spec 036)"""
+    --role flags, spec 036, and [agents] parked_days as --parked-days when not 0, spec 092)"""
     script = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
     login = [] if bot_login is None else ["--bot-login", bot_login]
-    proc = run([sys.executable, str(script), repo, "--json", *arguments(roles), *login])
+    parked = ["--parked-days", str(parked_days)] if parked_days else []
+    proc = run([sys.executable, str(script), repo, "--json", *arguments(roles), *parked, *login])
     if proc.returncode not in (0, 1):  # 1: an issue needs triage, an answer like 0
         raise ReleaseError(f"triage_state.py failed (exit {proc.returncode}): {proc.stderr.strip()[-500:]}")
     return parse_issues(proc.stdout)

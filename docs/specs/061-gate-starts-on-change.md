@@ -134,6 +134,11 @@ UTC (<age> ago): session <id> wrote nothing on it; waits for a change`, where th
 hand's `at`, the age is worded by `ago` as the other rows word one, and the id is the hand's
 session. The rows are ordered oldest first, so the longest wait leads.
 
+Amended by spec 092 (#1659): Spec 092 reads the waited item in the change check and hands an
+idle subject that names nothing once after `idle_days`, so an idle subject no longer waits
+with no ceiling when it names nothing; the row's end says which (S-092-14), and with
+`idle_days = 0` and no waited item it reads as above.
+
 - **Where it reads:** the state directory of the gate's folder (`gate_folder`: launchd's
   working directory, else `tmp/shipmill-gate` beside the main checkout, else the checkout),
   `<git rev-parse --git-common-dir>/shipmill/handed.json`, as JSON with the standard library.

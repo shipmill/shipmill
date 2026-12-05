@@ -14,12 +14,15 @@ from typing import Any
 
 import pytest
 
+from .gh_fakes import ARGS
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
 
 # A stand-in for gh: it answers each call by its kind from a JSON file, after a delay its seed
 # picks, so the calls a run starts at once answer in a different order on each seed
-FAKE_GH = '''#!{python}
+FAKE_GH = (
+    '''#!{python}
 import json, os, random, sys, time
 
 
@@ -54,13 +57,17 @@ def answer(argv, data, seed):
 
 if __name__ == "__main__":
     data = json.load(open(os.environ["FAKE_GH_DATA"]))
-    code, out, err = answer(sys.argv[1:], data, os.environ.get("FAKE_GH_SEED", ""))
+    args = '''
+    + ARGS
+    + """
+    code, out, err = answer(args, data, os.environ.get("FAKE_GH_SEED", ""))
     with open(os.environ["FAKE_GH_LOG"], "a") as log:
-        log.write(kind(sys.argv[1:]) + "\\n")
+        log.write(kind(args) + "\\n")
     sys.stdout.write(out)
     sys.stderr.write(err)
     sys.exit(code)
-'''
+"""
+)
 
 TAGS = [
     ("v1.1.0", "2026-08-01T10:00:00Z"),

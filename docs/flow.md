@@ -114,7 +114,7 @@ Beside each goal's state, the watch's full report reads its measure (spec 110), 
 
 A held project's turn reads PROJECT_START_DUE (its session files the check issue first), a project whose tree had no update for 14 days PROJECT_IDLE (its session asks you to continue, hold, or stop), and a trusted `stop: <reason>` PROJECT_STOP_DUE (its session closes the parts, records the stop, and sets its spec to `stopped`). A held project's `status --item` names what it waits for: `plan #P overdue`, `a free slot: K of N active`, or `held by the maintainer`.
 
-**An accepted opportunity** names the goal it serves (`accept G-<n>`, or the one goal its `Serves:` line names): it reads ACCEPTED_INTO that goal, whose next plan takes it; `accept new goal` reads GOAL_PROPOSAL_DUE until the App's `goal-proposal` issue holds it; one that names no open goal reads NEEDS_GOAL, whose session asks you once which goal it serves. `fleet.py queue` lists a PLAN_OVERDUE plan as an overdue `PLAN` row and a NEEDS_GOAL opportunity as an `OPPORTUNITY` row.
+**An accepted opportunity** names the goal it serves (`accept G-<n>`, or the one goal its `Serves:` line names): it reads ACCEPTED_INTO that goal, whose next plan takes it, until that plan's project starts it as a head, when it reads ACCEPTED for triage's spec gate (S-106-32); `accept new goal` reads GOAL_PROPOSAL_DUE until the App's `goal-proposal` issue holds it; one that names no open goal reads NEEDS_GOAL, whose session asks you once which goal it serves. `fleet.py queue` lists a PLAN_OVERDUE plan as an overdue `PLAN` row and a NEEDS_GOAL opportunity as an `OPPORTUNITY` row.
 
 | Label | On | Means |
 |---|---|---|

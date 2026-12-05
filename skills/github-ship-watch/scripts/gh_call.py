@@ -1,9 +1,16 @@
-"""One way every shipmill script runs gh (S-011-11, #2117).
+"""One way every shipmill script runs gh (S-011-11, #2117; S-011-21 to S-011-23, #2119).
 
 A gh read that fails on a transient GitHub error (a 5xx, a timeout, a cut connection) is run
 once more after GH_PAUSE seconds, and a second failure ends its stderr with GH_RERUN; an
-auth, not-found, rate-limit, or bad-query failure is returned as it came, and a mutation is
-never run twice. Any other command runs once, as given.
+auth, not-found, or bad-query failure is returned as it came, and a mutation is never run
+twice. Any other command runs once, as given.
+
+A single-page `gh api` read runs with `--include`: the status line and headers come off its
+stdout onto the result (`status`, `headers`), so the caller reads the body as before. One
+GitHub refused for a rate limit (403 or 429) waits as `Retry-After` says, or until
+`X-RateLimit-Reset` once `X-RateLimit-Remaining` is 0, when that is GH_LIMIT_WAIT seconds or
+less, and runs once more; a longer wait, or a second refusal, ends its stderr naming it
+(`rate limited: resets in <n> s`).
 
 Every skill script loads this file by path once, registered as `shipmill_gh_call`, and the
 package loads it from its bundled skills (shipmill.gh_call), so the rule and its tests live
@@ -12,11 +19,13 @@ in one place. Python 3.10, standard library only, as every skill script.
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
+from email.utils import parsedate_to_datetime
 
 # a failure whose stderr names one of these is transient: a server error, a timeout, a reset
 # or refused connection, or a cut-off response
@@ -29,12 +38,54 @@ GH_FIELDS = ("-f", "-F", "--field", "--raw-field", "--input")  # make gh api POS
 GH_PAUSE = 5.0  # seconds before the one rerun
 GH_RERUN = "transient GitHub API error: rerun"  # ends a failure whose rerun failed too
 
+# --include (S-011-21): never beside a flag that already shapes what gh prints (headers of its
+# own, nothing, a debug log) or with --paginate, which prints a header block per page
+GH_NO_INCLUDE = ("--paginate", "--include", "-i", "--silent", "--verbose")
+# the status line gh prints first with --include: "HTTP/2.0 429 Too Many Requests"
+GH_STATUS_LINE = re.compile(r"HTTP/\d+(?:\.\d+)? (\d{3})\b[^\n]*\n")
+GH_LIMIT_STATUS = (403, 429)  # GitHub's answers for a rate limit (S-011-22)
+GH_LIMIT_WAIT = 60  # the longest wait, in seconds, a rate-limited read waits before its one rerun
+GH_LIMITED = "rate limited: resets in {} s"  # ends a rate-limited failure that is not run again
+GH_LIMIT_NAMED = re.compile(r"rate limited: resets in \d+ s$")
+# the gh budget shim's line (spec 114, S-114-6): it already ran the call again after a wait,
+# so gh_call adds none (S-011-23)
+GH_BUDGET_WAITED = re.compile(r"GitHub's secondary limit refused gh on ")
+
 Execute = Callable[[list[str]], "subprocess.CompletedProcess[str]"]
+
+
+class Response(subprocess.CompletedProcess):  # type: ignore[type-arg]
+    """A gh api read run with --include: stdout is the body alone, as without it; the status
+    and the headers (by lower-case name) are what GitHub answered, None and empty when gh
+    printed no status line (it failed before an answer)"""
+
+    def __init__(
+        self, args: list[str], returncode: int, stdout: str, stderr: str, status: int | None, headers: dict[str, str]
+    ) -> None:
+        super().__init__(args, returncode, stdout, stderr)
+        self.status = status
+        self.headers = headers
 
 
 def is_gh(program: str) -> bool:
     """gh, by name or by the path a caller found it at"""
     return os.path.basename(program) == "gh"
+
+
+def api_method(words: Sequence[str]) -> tuple[str | None, bool]:
+    """A gh api command's last -X (None when none is given) and whether it passes a field"""
+    method = None  # the last -X wins, as gh reads it: "-X POST", "-XPOST", "--method=POST"
+    fields = False  # "-f x", "-fx", "--field=x", "--input=x"
+    for at, word in enumerate(words):
+        if word in ("-X", "--method"):
+            method = words[at + 1] if at + 1 < len(words) else ""
+        elif word.startswith("--method="):
+            method = word.partition("=")[2]
+        elif word.startswith("-X"):
+            method = word[2:]
+        elif word.split("=")[0] in GH_FIELDS or word[:2] in ("-f", "-F"):
+            fields = True
+    return method, fields
 
 
 def gh_read(cmd: Sequence[str]) -> bool:
@@ -48,19 +99,50 @@ def gh_read(cmd: Sequence[str]) -> bool:
         return bool(queries) and not any(q.lstrip().startswith("mutation") for q in queries)
     if cmd[1] != "api":
         return cmd[2] in {"list", "view"}
-    words = list(cmd)
-    method = None  # the last -X wins, as gh reads it: "-X POST", "-XPOST", "--method=POST"
-    fields = False  # "-f x", "-fx", "--field=x", "--input=x"
-    for at, word in enumerate(words):
-        if word in ("-X", "--method"):
-            method = words[at + 1] if at + 1 < len(words) else ""
-        elif word.startswith("--method="):
-            method = word.partition("=")[2]
-        elif word.startswith("-X"):
-            method = word[2:]
-        elif word.split("=")[0] in GH_FIELDS or word[:2] in ("-f", "-F"):
-            fields = True
+    method, fields = api_method(list(cmd))
     return method.upper() == "GET" if method is not None else not fields
+
+
+def includes(cmd: Sequence[str]) -> bool:
+    """S-011-21: a single-page `gh api` read, which runs with --include: a GET, by default or
+    by an explicit -X GET when it passes a field, never with --paginate or a flag that already
+    shapes what gh prints, and never a GraphQL query (a POST with its query as a field)"""
+    if len(cmd) < 3 or not is_gh(cmd[0]) or cmd[1] != "api":
+        return False
+    if any(word == flag or word.startswith(f"{flag}=") for word in cmd for flag in GH_NO_INCLUDE):
+        return False
+    method, fields = api_method(list(cmd))
+    return method.upper() == "GET" if method is not None else not fields
+
+
+def included(cmd: Sequence[str]) -> list[str]:
+    """The command as spawn runs it: --include after `api` on a single-page read"""
+    words = list(cmd)
+    return [words[0], "api", "--include", *words[2:]] if includes(words) else words
+
+
+def split_response(stdout: str) -> tuple[int | None, dict[str, str], str]:
+    """gh api --include's stdout as its status, its headers by lower-case name, and the body.
+    The block ends at its first empty line, so a body that looks like a header stays the body;
+    no status line (gh failed before an answer, or a stand-in printed none) leaves stdout as
+    the body. A header line without a colon fails: that is not gh's --include block"""
+    found = GH_STATUS_LINE.match(stdout)
+    if found is None:
+        return None, {}, stdout
+    headers: dict[str, str] = {}
+    at = found.end()
+    while at < len(stdout):
+        end = stdout.find("\n", at)
+        line = stdout[at:] if end < 0 else stdout[at:end]
+        at = len(stdout) if end < 0 else end + 1
+        line = line.rstrip("\r")
+        if not line:
+            break
+        name, colon, value = line.partition(":")
+        if not colon or not name.strip():
+            raise ValueError(f"gh api --include printed a header line without a name: {line!r}")
+        headers[name.strip().lower()] = value.strip()
+    return int(found.group(1)), headers, stdout[at:]
 
 
 def transient(cmd: Sequence[str], proc: subprocess.CompletedProcess[str]) -> bool:
@@ -74,6 +156,46 @@ def transient(cmd: Sequence[str], proc: subprocess.CompletedProcess[str]) -> boo
     return GH_TRANSIENT.search(proc.stderr) is not None
 
 
+def seconds_until(value: str, now: float, header: str) -> int:
+    """Whole seconds from now to a header's time, never below 0: Retry-After's delay in
+    seconds or its HTTP date, X-RateLimit-Reset's epoch seconds. A value that is neither fails"""
+    text = value.strip()
+    if text.isdigit():
+        moment = float(text) if header == "x-ratelimit-reset" else now + int(text)
+    elif header == "retry-after":
+        try:
+            moment = parsedate_to_datetime(text).timestamp()
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"GitHub's Retry-After is neither seconds nor a date: {value!r}") from exc
+    else:
+        raise ValueError(f"GitHub's {header} is not a whole number: {value!r}")
+    return max(0, math.ceil(moment - now))
+
+
+def limit_wait(cmd: Sequence[str], proc: subprocess.CompletedProcess[str], now: float) -> int | None:
+    """S-011-22: the seconds GitHub's headers say a read it refused for a rate limit waits,
+    None when it is not one: a success, a command that runs without --include (a mutation, a
+    GraphQL query, a --paginate read: their callers' own back-off is the only wait, S-011-23),
+    an answer without the headers (a 403 for a permission), one the gh budget shim already
+    waited on, or one a runner this one wraps already named"""
+    headers = getattr(proc, "headers", None)
+    if proc.returncode == 0 or not headers or getattr(proc, "status", None) not in GH_LIMIT_STATUS:
+        return None
+    if not includes(cmd) or GH_LIMIT_NAMED.search(proc.stderr) or GH_BUDGET_WAITED.search(proc.stderr):
+        return None
+    if "retry-after" in headers:
+        return seconds_until(headers["retry-after"], now, "retry-after")
+    if headers.get("x-ratelimit-remaining", "").strip() == "0" and "x-ratelimit-reset" in headers:
+        return seconds_until(headers["x-ratelimit-reset"], now, "x-ratelimit-reset")
+    return None
+
+
+def named(proc: subprocess.CompletedProcess[str], wait: int) -> subprocess.CompletedProcess[str]:
+    """A rate-limited failure that is not run again, its stderr on one line naming the wait"""
+    proc.stderr = f"{' '.join(proc.stderr.split())}; {GH_LIMITED.format(wait)}"
+    return proc
+
+
 def spawn(
     cmd: Sequence[str],
     cwd: object = None,
@@ -81,9 +203,12 @@ def spawn(
     stdin: str | None = None,
     timeout: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """The command run once, its output read as UTF-8, as gh writes it whatever the locale"""
-    return subprocess.run(
-        list(cmd),
+    """The command run once, its output read as UTF-8, as gh writes it whatever the locale. A
+    single-page gh api read runs with --include and comes back a Response, its stdout the body
+    alone (S-011-21)"""
+    words = list(cmd)
+    proc = subprocess.run(
+        included(words),
         cwd=cwd,  # type: ignore[arg-type]
         env=None if env is None else dict(env),
         input=stdin,
@@ -93,6 +218,10 @@ def spawn(
         check=False,
         timeout=timeout,
     )
+    if not includes(words):
+        return proc
+    status, headers, body = split_response(proc.stdout)
+    return Response(words, proc.returncode, body, proc.stderr, status, headers)
 
 
 def run(
@@ -103,13 +232,24 @@ def run(
     timeout: float | None = None,
     execute: Execute | None = None,
     pause: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.time,
 ) -> subprocess.CompletedProcess[str]:
     """The command's result; a gh read that failed on a transient error run once more after
-    GH_PAUSE seconds, and a second transient failure's stderr on one line ending GH_RERUN.
-    `execute` stands in for spawn (a test, a caller's own runner)"""
+    GH_PAUSE seconds, and a second transient failure's stderr on one line ending GH_RERUN. A
+    read refused for a rate limit waits as its headers say, up to GH_LIMIT_WAIT seconds, and
+    runs once more; a longer wait, or a second refusal, ends its stderr naming the wait.
+    `execute` stands in for spawn (a test, a caller's own runner); `clock` is the epoch time"""
     words = list(cmd)
     once: Execute = execute or (lambda c: spawn(c, cwd, env, stdin, timeout))
     proc = once(words)
+    wait = limit_wait(words, proc, clock())
+    if wait is not None:
+        if wait > GH_LIMIT_WAIT:
+            return named(proc, wait)
+        pause(wait)
+        proc = once(words)
+        again = limit_wait(words, proc, clock())
+        return proc if again is None else named(proc, again)
     if not transient(words, proc):
         return proc
     pause(GH_PAUSE)
