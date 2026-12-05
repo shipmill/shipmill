@@ -901,6 +901,97 @@ def test_s005_20_a_headless_record_whose_session_isnt_a_string_exits_2(checkout:
         load_launch(path)
 
 
+# S-005-22
+
+
+def drafts(git: Git) -> Path:
+    """The checkout's tmp/ as sessions leave it: a draft, a folder of drafts, and a worktree"""
+    folder = git.root / "tmp"
+    (folder / "sub").mkdir(parents=True)
+    (folder / "comment.md").write_text("draft\n", encoding="utf-8")
+    (folder / "sub" / "pr.md").write_text("draft\n", encoding="utf-8")
+    (folder / "wt-fix").mkdir()
+    (folder / "wt-fix" / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+    (folder / "wt-fix" / "work.py").write_text("x = 1\n", encoding="utf-8")
+    return folder
+
+
+def test_s005_22_a_headless_launch_with_no_session_live_empties_tmp(checkout: Git) -> None:
+    folder = drafts(checkout)
+    decision, launched, _, _ = tick(checkout, headless(), FakeClaude(), Reads())
+    assert (decision.action, launched) == (Action.LAUNCH, str(SESSION))
+    assert sorted(p.name for p in folder.iterdir()) == ["wt-fix"]  # a worktree is the prune's (D-127)
+    assert (folder / "wt-fix" / "work.py").read_text(encoding="utf-8") == "x = 1\n"
+
+
+def test_s005_22_a_live_session_leaves_tmp(checkout: Git) -> None:
+    folder = drafts(checkout)
+    write_headless_record(checkout)
+    decision, *_ = tick(checkout, headless(stall_minutes=0), FakeClaude(), unread)
+    assert decision.action is Action.RUNNING
+    assert sorted(p.name for p in folder.iterdir()) == ["comment.md", "sub", "wt-fix"]
+
+
+def test_s005_22_a_dry_run_or_an_interactive_launch_leaves_tmp(checkout: Git) -> None:
+    folder = drafts(checkout)
+    decision, *_ = tick(checkout, headless(), FakeClaude(), Reads(), dry_run=True)
+    assert decision.action is Action.LAUNCH
+    decision, *_ = tick(checkout, interactive(), FakeClaude(), Reads())
+    assert decision.action is Action.LAUNCH
+    assert sorted(p.name for p in folder.iterdir()) == ["comment.md", "sub", "wt-fix"]
+
+
+def test_s005_22_a_symlink_in_tmp_goes_and_its_target_stays(checkout: Git, tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    (outside / "keep").mkdir(parents=True)
+    (outside / "keep" / "file.md").write_text("keep\n", encoding="utf-8")
+    (outside / "one.md").write_text("keep\n", encoding="utf-8")
+    folder = checkout.root / "tmp"
+    (folder / "sub").mkdir(parents=True)
+    (folder / "to-folder").symlink_to(outside / "keep", target_is_directory=True)
+    (folder / "to-file").symlink_to(outside / "one.md")
+    (folder / "sub" / "deeper").symlink_to(outside, target_is_directory=True)
+    decision, *_ = tick(checkout, headless(), FakeClaude(), Reads())
+    assert decision.action is Action.LAUNCH
+    assert list(folder.iterdir()) == []
+    assert (outside / "keep" / "file.md").read_text(encoding="utf-8") == "keep\n"
+    assert (outside / "one.md").read_text(encoding="utf-8") == "keep\n"
+
+
+def test_s005_22_a_symlinked_tmp_is_left_alone(checkout: Git, tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "file.md").write_text("keep\n", encoding="utf-8")
+    (checkout.root / "tmp").symlink_to(outside, target_is_directory=True)
+    decision, *_ = tick(checkout, headless(), FakeClaude(), Reads())
+    assert decision.action is Action.LAUNCH
+    assert (checkout.root / "tmp").is_symlink()
+    assert (outside / "file.md").read_text(encoding="utf-8") == "keep\n"
+
+
+def test_s005_22_an_entry_that_cant_go_fails_the_tick_with_its_fix(checkout: Git) -> None:
+    locked = checkout.root / "tmp" / "locked"
+    locked.mkdir(parents=True)
+    (locked / "draft.md").write_text("draft\n", encoding="utf-8")
+    locked.chmod(0o500)  # its file can't be removed
+    claude = FakeClaude()
+    try:
+        with pytest.raises(ReleaseError, match="can't be removed") as raised:
+            tick(checkout, headless(), claude, Reads())
+    finally:
+        locked.chmod(0o700)
+    assert str(locked) in (raised.value.fix or "")
+    assert claude.started == []
+    recorded = json.loads((state_dir(checkout) / "tick.json").read_text(encoding="utf-8"))
+    assert recorded["action"] == "ERROR"  # S-048-9: named in tick.json, as any failed tick is
+
+
+def test_s005_22_a_checkout_without_tmp_launches(checkout: Git) -> None:
+    decision, *_ = tick(checkout, headless(), FakeClaude(), Reads())
+    assert decision.action is Action.LAUNCH
+    assert not (checkout.root / "tmp").exists()
+
+
 # S-005-21
 
 
