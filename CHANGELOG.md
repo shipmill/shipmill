@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.229.0] - 2026-12-05
+
+### Added
+
+- `shipmill gate` honours the issue claims of spec 102, written as `shipmill claim` writes them (as the App, or the host's login where `[agents] identity = "host"`; a repo with neither reads and writes none): its walk takes a subject another holder's live claim holds, naming the claim on an UNCHANGED tick; a launch claims each subject as `gate <session id>` before the session starts, and with every subject claimed meanwhile decides QUIET; the session's env carries `SHIPMILL_CLAIM_HOLDER`, a still-working tick renews the claims, the first tick that walks after its end releases them, and `cursor.json`'s `claims_until` makes a lapsed claim a change (#1703)
+
 ## [0.228.0] - 2026-12-04
 
 ### Changed
@@ -3858,7 +3864,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.228.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.229.0...HEAD
+[0.229.0]: https://github.com/shipmill/shipmill/compare/v0.228.0...v0.229.0
 [0.228.0]: https://github.com/shipmill/shipmill/compare/v0.227.1...v0.228.0
 [0.227.1]: https://github.com/shipmill/shipmill/compare/v0.227.0...v0.227.1
 [0.227.0]: https://github.com/shipmill/shipmill/compare/v0.226.0...v0.227.0
