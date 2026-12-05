@@ -1,0 +1,228 @@
+"""#2219: the gate's prompt gives a session commands it can run as written.
+
+Headless sessions shortened the state scripts' long versioned plugin path with `S=...; $S/...`,
+which Claude Code denies; they removed tmp/ drafts, made folders, waited with Monitor or shell
+loops, and read a product's other repos with plain gh. The prompt now names the scripts by their
+absolute path in the install the session loads, the headless paragraph says how to do the rest,
+and in a product it names `shipmill gh --product`"""
+
+import json
+import shlex
+import subprocess
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+
+from shipmill.agents import AgentsConfig, Mode
+from shipmill.autonomy import Hold
+from shipmill.gate import (
+    StateScripts,
+    bot_line,
+    details_line,
+    gate,
+    headless_paragraph,
+    role_line,
+    state_dir,
+)
+from shipmill.gitrepo import Git
+from shipmill.plugin import CACHE, READ_MARKETPLACE, GateCli, PluginHost
+from shipmill.requires import running
+from shipmill.snapshot import SNAPSHOT
+from shipmill.version import Version
+
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier
+from .test_gate_plugin import FakePyPI, marketplace
+
+REPO = "romamo/demo"
+LOGIN = "amy"
+VERSION = "0.32.2"
+WATCH = Path("github-ship-watch") / "scripts" / "watch_state.py"
+TRIAGE = Path("github-issue-triage") / "scripts" / "triage_state.py"
+
+
+def plugin_root(folder: Path) -> Path:
+    """An install's files: skills/ holding the two state scripts, under folder, a path with a space"""
+    for script in (WATCH, TRIAGE):
+        path = folder / "skills" / script
+        path.parent.mkdir(parents=True)
+        path.write_text("", encoding="utf-8")
+    return folder
+
+
+@dataclass
+class Listing:
+    """`claude plugin list --json` naming one user install, with installPath when path is given,
+    and the marketplace's latest release"""
+
+    path: Path | None = None
+    error: str | None = None
+    calls: list[list[str]] = field(default_factory=list)
+
+    def __call__(self, cmd: list[str], cwd: Path) -> str:
+        self.calls.append(cmd)
+        if cmd[:3] == ["claude", "plugin", "list"]:
+            if self.error is not None:
+                return self.error
+            entry = {"id": "shipmill@shipmill", "scope": "user", "version": VERSION}
+            if self.path is not None:
+                entry["installPath"] = str(self.path)
+            return json.dumps([entry])
+        if cmd == READ_MARKETPLACE:
+            return marketplace(f"v{VERSION}")
+        raise AssertionError(f"unexpected command {cmd}")
+
+
+def host(listing: Listing, home: Path) -> PluginHost:
+    cli = GateCli(Version.parse(VERSION), "uv tool upgrade shipmill")
+    return PluginHost(listing, cli, FakePyPI(), home / "markers", lambda: None, home=home)
+
+
+@pytest.fixture
+def checkout(tmp_path: Path) -> Git:
+    root = tmp_path / "demo"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    git = Git(root)
+    git.run("remote", "add", "origin", f"https://github.com/{REPO}.git")
+    return git
+
+
+def config(mode: Mode) -> AgentsConfig:
+    return AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=mode)
+
+
+def launch(git: Git, mode: Mode, plugin: PluginHost | None) -> str:
+    """The prompt of the one session a tick starts"""
+    claude = FakeClaude()
+    gate(
+        git,
+        REPO,
+        lambda: config(mode),
+        claude,
+        lambda _: [ISSUES],
+        NOW,
+        Hold,
+        FakeNotifier(),
+        NO_PRUNE,
+        login=lambda: LOGIN,
+        started=lambda _: "Tue Oct  6 10:09:01 2026",
+        new_session=lambda: uuid.UUID(int=1),
+        plugin=plugin,
+    )
+    [text] = [text for _, text in claude.launched] + [text for _, text, _, _ in claude.started]
+    return text
+
+
+def uv_run(script: Path) -> list[str]:
+    return ["uv", "run", "--no-project", "python", str(script)]
+
+
+def details_argv(text: str) -> list[str]:
+    """The details line's command, from its "Run " to " for the details", split as a shell would"""
+    (line,) = [line for line in text.splitlines() if line.startswith("Run ")]
+    found, sep, _ = line.removeprefix("Run ").partition(" for the details")
+    assert sep, line
+    return shlex.split(found)
+
+
+@pytest.mark.parametrize("mode", [Mode.HEADLESS, Mode.INTERACTIVE])
+def test_2219_the_prompt_names_watch_state_by_its_install_path(checkout: Git, tmp_path: Path, mode: Mode) -> None:
+    root = plugin_root(tmp_path / "Claude Code" / "shipmill" / VERSION)
+    text = launch(checkout, mode, host(Listing(root), tmp_path / "home"))
+    snapshot = str(state_dir(checkout).absolute() / SNAPSHOT)
+    flags = ["--trusted-only"] if mode is Mode.HEADLESS else []
+    # a command line a session copies as it is, the path's space quoted
+    assert details_argv(text) == [*uv_run(root / "skills" / WATCH), "--snapshot", snapshot, *flags]
+    assert "Run watch_state.py" not in text
+
+
+def test_2219_without_an_install_path_the_cache_folder_is_named(checkout: Git, tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    root = plugin_root(home / CACHE / VERSION)
+    text = launch(checkout, Mode.HEADLESS, host(Listing(), home))
+    assert details_argv(text)[:5] == uv_run(root / "skills" / WATCH)
+
+
+@pytest.mark.parametrize("case", ["no scripts there", "read failed", "no plugin read"])
+def test_2219_an_install_that_cant_be_resolved_keeps_the_bare_name(checkout: Git, tmp_path: Path, case: str) -> None:
+    plugin = {
+        "no scripts there": host(Listing(tmp_path / "empty"), tmp_path / "home"),
+        "read failed": host(Listing(error="not json"), tmp_path / "home"),
+        "no plugin read": None,
+    }[case]
+    text = launch(checkout, Mode.HEADLESS, plugin)  # the tick still starts the session
+    assert details_argv(text)[:2] == ["watch_state.py", "--snapshot"]
+
+
+def test_2219_the_bot_and_role_lines_name_both_scripts_by_path(tmp_path: Path) -> None:
+    root = plugin_root(tmp_path / "a b")
+    scripts = StateScripts.of(root / "skills")
+    triage = shlex.join(uv_run(root / "skills" / TRIAGE))
+    watch = shlex.join(uv_run(root / "skills" / WATCH))
+    bot = bot_line("shipmill-amy[bot]", scripts)
+    assert f"pass --bot-login 'shipmill-amy[bot]' to {triage} and {watch}, so" in bot
+    assert f"to {triage} and {watch} when you read the state again" in role_line([], scripts)
+    snapshot = Path("/w/snapshot.json")
+    flags = ["--bot-login", "x[bot]"]
+    line = details_line(snapshot, flags, scripts)
+    assert details_argv(line) == [*uv_run(root / "skills" / WATCH), "--snapshot", str(snapshot), *flags]
+    # none resolved: the lines as they were
+    bare = StateScripts.of(None)
+    assert StateScripts.of(tmp_path / "missing") == bare
+    assert "to triage_state.py and watch_state.py, so" in bot_line("b[bot]", bare)
+    assert details_line(snapshot, [], bare).startswith("Run watch_state.py --snapshot /w/snapshot.json for")
+
+
+def test_2219_the_headless_paragraph_says_how_to_keep_files_and_wait() -> None:
+    paragraph = headless_paragraph(LOGIN)
+    assert "tmp/" in paragraph and "rm" in paragraph and "mkdir" in paragraph and "Write" in paragraph
+    assert "gh run watch" in paragraph and "pr_gate.py --wait" in paragraph and "run_in_background" in paragraph
+    assert "never Monitor or a shell loop" in paragraph
+    assert "--product" not in paragraph
+    # spec 062's sentence stays last
+    assert paragraph.endswith(
+        " Before you end, every request to @amy in your final message is an issue or a needs-decision question on"
+        " GitHub."
+    )
+
+
+def test_2219_the_interactive_prompt_gets_no_headless_advice(checkout: Git, tmp_path: Path) -> None:
+    text = launch(checkout, Mode.INTERACTIVE, None)
+    assert "mkdir" not in text and "Monitor" not in text
+
+
+PRODUCTS = {
+    "component": '[product]\nhome = "romamo/home"\n',
+    "home": '[agents]\nprompt = "/t"\napp_id = 1\n\n[product]\nrepos = ["romamo/web"]\n',
+}
+
+
+def in_product(git: Git, kind: str) -> Git:
+    config_file = git.root / ".github" / "shipmill.toml"
+    config_file.parent.mkdir()
+    config_file.write_text(PRODUCTS[kind], encoding="utf-8")
+    return git
+
+
+@pytest.mark.parametrize("kind", sorted(PRODUCTS))
+def test_2219_in_a_product_the_headless_prompt_names_gh_product(checkout: Git, tmp_path: Path, kind: str) -> None:
+    root = plugin_root(tmp_path / "install")
+    text = launch(in_product(checkout, kind), Mode.HEADLESS, host(Listing(root), tmp_path / "home"))
+    # the plugin's pin, as its skills run the CLI (D-50)
+    assert f"`uvx shipmill=={VERSION} gh --product <owner/name> <gh command>`" in text
+    assert text.endswith(headless_paragraph(LOGIN, f"uvx shipmill=={VERSION} gh --product"))
+
+
+def test_2219_with_no_install_resolved_the_gates_own_version_pins_gh_product(checkout: Git) -> None:
+    text = launch(in_product(checkout, "component"), Mode.HEADLESS, None)
+    assert f"`uvx shipmill=={running()} gh --product <owner/name> <gh command>`" in text
+
+
+def test_2219_an_interactive_prompt_in_a_product_names_no_gh_product(checkout: Git) -> None:
+    assert "--product" not in launch(in_product(checkout, "component"), Mode.INTERACTIVE, None)
+
+
+def test_2219_outside_a_product_the_prompt_names_no_gh_product(checkout: Git) -> None:
+    assert "--product" not in launch(checkout, Mode.HEADLESS, None)

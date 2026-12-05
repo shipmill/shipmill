@@ -623,6 +623,9 @@ def test_s005_6_the_headless_prompt_ends_with_the_paragraph_naming_the_login(che
         "Headless: nobody can answer AskUserQuestion or a permission prompt. A decision for the user,"
         " or a tool call that was denied, becomes the needs-decision protocol (github-issue-triage's"
         " references/needs-decision.md): mention @amy, label the item needs-decision, and leave it."
+        " Leave the files under tmp/ in place (no rm) and create files with Write, not mkdir. Wait with one"
+        " blocking command (gh run watch, pr_gate.py --wait) or Bash's run_in_background, never Monitor or a"
+        " shell loop."  # #2219
         " Before you end, every request to @amy in your final message is an issue or a needs-decision question"
         " on GitHub."  # spec 062
     )
