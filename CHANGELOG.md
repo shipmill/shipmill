@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.231.2] - 2026-12-05
+
+### Fixed
+
+- `shipmill queue` and `status --summary` read a goal plan and a project head as `status --item` does: a held plan is postponed `held until <condition>`, not the maintainer's, an open plan says `answer by <date>` and an overdue one `answer due <date>, overdue`, and a head reads by its project state. The watch's `--open-items` read now carries the `PLAN_HELD`, `PLAN_STATE`, and `PROJECT_STATE` rows from the intake read it already makes, still no goal's; a plan line whose hold or answer date can't be read is left out of them with a note on stderr instead of stopping the read (#2224)
+
 ## [0.231.1] - 2026-12-05
 
 ### Fixed
@@ -3888,7 +3894,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.231.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.231.2...HEAD
+[0.231.2]: https://github.com/shipmill/shipmill/compare/v0.231.1...v0.231.2
 [0.231.1]: https://github.com/shipmill/shipmill/compare/v0.231.0...v0.231.1
 [0.231.0]: https://github.com/shipmill/shipmill/compare/v0.230.0...v0.231.0
 [0.230.0]: https://github.com/shipmill/shipmill/compare/v0.229.0...v0.230.0
