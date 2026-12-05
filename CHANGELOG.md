@@ -7,6 +7,14 @@ bot.
 
 ## [Unreleased]
 
+## [0.234.0] - 2026-12-05
+
+### Changed
+
+- `shipmill gate --sandbox` and `shipmill launchd --sandbox` say the flag is experimental, since a session under it can't reach GitHub yet (#2079, #2080): in their help, in one stderr line when the flag is passed, and on doctor's `sandbox` row, with `docs/install.md`, the setup skill and spec 087's Rollout saying the same; the flag works as before (#2082)
+- Spec 099 (a spec's contradictions) adds `specs.py contradictions --new-only`, which `shipmill spec open` runs, so amending an approved or built spec reports only the findings the amendment adds over the default branch's copy; S-099-14 to S-099-16 are added on #2127, and the spec is `approved` again until they are built (#2127)
+- Spec 094 (each open item's holder, why, and what clears it in one JSON) gives a goal plan's record in `shipmill queue --json` and `status --item --json` its answer date as a key of its own, `answer_by` (`YYYY-MM-DD`, or `null` on any other record), so a reader no longer takes it out of `why`'s prose; S-094-17 is added on #2225 and the schema stays 1 (#2225)
+
 ## [0.233.0] - 2026-12-05
 
 ### Added
@@ -3911,7 +3919,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.233.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.234.0...HEAD
+[0.234.0]: https://github.com/shipmill/shipmill/compare/v0.233.0...v0.234.0
 [0.233.0]: https://github.com/shipmill/shipmill/compare/v0.232.0...v0.233.0
 [0.232.0]: https://github.com/shipmill/shipmill/compare/v0.231.2...v0.232.0
 [0.231.2]: https://github.com/shipmill/shipmill/compare/v0.231.1...v0.231.2
