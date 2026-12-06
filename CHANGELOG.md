@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.243.0] - 2026-12-06
+
+### Added
+
+- `[agents] questions = N` holds a gate's new build work while N or more items wait on the maintainer's answer (the issues and pull requests in `watch_state.py`'s NEEDS_DECISION row): the walk hands no issue that reads NEEDS_PR or UNBLOCKED, goes on with landing, answers, and triage, and its line says `the questions limit holds build work ...` with how many answers free it; a session started at the limit carries a `Questions limit:` line, `gate --json` gains `questions`, and `status` and `queue` show the count against the limit. Without the key nothing changes (spec 120, #2181)
+
+### Changed
+
+- `shipmill gate`'s change check also reads the items that open non-draft pull requests' `Depends on` lines name, in any repo, in the same GraphQL query as the items idle hands wait on, so a pull request parked on another repo's item, or on an issue of its own repo closed by hand, wakes on the first change check after that item changes, within 60 minutes, not on the next sweep (#2244)
+- Fewer repeat `needs-decision` questions (spec 122): an accepting answer, `security` and `protected` included, carries to a new head when the change since is main's change plus `uvx shipmill==` pins moved to the base's plugin version; a spec approval and a departure from an approved spec carry while the spec's change is the same, a renumbered criterion included; `PRS_OPEN` lists answered pull requests first; a spec of work the App filed under an accepted plan or opportunity reads `accepted-spec`; and a build may change the files its approved spec names (#2258, #2257)
+
 ## [0.242.0] - 2026-12-06
 
 ### Changed
@@ -4007,7 +4018,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.242.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.243.0...HEAD
+[0.243.0]: https://github.com/shipmill/shipmill/compare/v0.242.0...v0.243.0
 [0.242.0]: https://github.com/shipmill/shipmill/compare/v0.241.0...v0.242.0
 [0.241.0]: https://github.com/shipmill/shipmill/compare/v0.240.0...v0.241.0
 [0.240.0]: https://github.com/shipmill/shipmill/compare/v0.239.0...v0.240.0
