@@ -41,8 +41,14 @@ NONE = PullDetail((), "", ())
 ITEM = re.compile(r"repos/[^/]+/[^/]+/issues/(\d+)")  # #1469: the item's own state, read first
 OPEN, CLOSED = {4, 9}, {7}  # the Fake's open issue and pull request, and a closed issue
 NO_PULLS: dict[str, object] = {"closedByPullRequestsReferences": {"nodes": []}}
-# S-104-2: the item's own body and its author, which its read gives beside its comments
-AUTHORED: dict[str, object] = {"body": "", "authorAssociation": "OWNER", "author": {"__typename": "User", "login": "o"}}
+# S-104-2: the item's own body and its author, which its read gives beside its comments; S-104-10:
+# and its title, which a pull request item's read gives for its own entry in --json's pulls
+AUTHORED: dict[str, object] = {
+    "title": "t",
+    "body": "",
+    "authorAssociation": "OWNER",
+    "author": {"__typename": "User", "login": "o"},
+}
 
 
 def why(found: Facts, number: int, detail: PullDetail = NONE, window: LandWindow | None = None) -> list[str]:
@@ -509,6 +515,9 @@ def test_s088_11_json_is_one_object(tmp_path: Path, capsys: pytest.CaptureFixtur
         "blocks": [],
         "blocks_error": None,
         "closes": [],
+        "warnings": [],  # S-104-10
+        "pulls": [],
+        "blocks_unread": None,
         # S-094-8: the summary's record of the item
         "holder": "maintainer",
         "via": None,

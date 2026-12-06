@@ -1,6 +1,6 @@
 # S-104: Say why an item can't move: a loop in its step, its pull request's state and merger, and every waiter in the product
 
-status: approved
+status: built
 serves: G-4
 
 ## Problem
@@ -242,3 +242,16 @@ repo, a waiter the search finds being outside it. `queue` carries no `warnings` 
 - shipmill/shipmill#1987: S-104-10, S-104-12
 
 ## Verification
+
+- S-104-1: ran `status --item` on fixture facts whose hand-off names a waiter (`tests/test_status_item_warnings.py`), read the `warning:` line with its path between `step:` and `blocks:`, and none for a step naming nothing in the chain or an unread chain; holds
+- S-104-2: read `item_links.loops` and `trusted_body`, and ran the body, hold, bot, and self-reference cases (`tests/test_status_item_warnings.py`); holds
+- S-104-3: ran each `mergeStateStatus` value and each checks case through the item's one GraphQL read, with no `gh pr view` in the commands the CLI ran (`tests/test_status_item_pr.py`); holds
+- S-104-4: ran `who_merges` on each row of the table, `--squash` and `--merge` (`tests/test_status_item_merge.py`); holds
+- S-104-5: ran a protected-area pull request that also lowers `[decisions]`, read at `origin/HEAD` (`tests/test_status_item_merge.py`); holds
+- S-104-6: ran each unreadable checkout and a failed classify read, and `status --item` on a pull request item, which exits 0 with `merge: unread: <why>` and no `pr:` line (`tests/test_status_item_merge.py`); holds
+- S-104-7: ran titles past 80 characters and with control characters, and an entry without a read title (`tests/test_status_item_titles.py`); holds
+- S-104-8: ran the injected search with a second repo's waiter and a third repo's waiter on it, and each noise hit (`tests/test_status_item_product.py`); holds
+- S-104-9: ran a repo with no `[product]`, a component, the 10-request cap, paging, and a failed and an incomplete search (`tests/test_status_item_product.py`); holds
+- S-104-10: ran `status --item --json` on an issue and on a pull request item and compared its keys with every key it gave before, `"schema": 1` kept and `warnings`, `pulls` (`merger` or `merger_error`), each `blocks` entry's `title`, and `blocks_unread` added (`tests/test_status_item_json.py`, `tests/test_status_item.py`'s whole-object comparison); holds
+- S-104-11: ran `queue --json` beside `status --item --json` on the same waiters, the titles equal and no new read (`tests/test_status_item_titles.py`); holds
+- S-104-12: ran `status --item` on the fixture of shipmill/shipmill#1541's Check with the fixture's repo names (`acme/web#96`, `acme/rest#262`, `acme/ops#263`), and read the `warning:` line, `pr:` with `merge: the maintainer (...) only, by hand (protected: ...)`, and `blocks:` listing both other repos' waiters with their titles (`tests/test_status_item_json.py`); holds
