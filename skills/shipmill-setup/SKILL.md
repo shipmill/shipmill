@@ -13,7 +13,7 @@ passed, and a breaking change waits for the maintainer's hand start.
 Run the tool with:
 
 ```bash
-CR="uvx shipmill==0.243.1"
+CR="uvx shipmill==0.245.0"
 ```
 
 the release this plugin pins, from PyPI (spec 031), in every session, a headless gate's
@@ -259,8 +259,10 @@ operate.yml -f approve=production -f dry-run=false`), and the same for rollbacks
 with `[agents] app_id` set, offer to add the App's private key as the repository secret
 `SHIPMILL_OPERATE_KEY` and pass it on the job that calls operate.yml (`secrets:
 SHIPMILL_OPERATE_KEY: ${{ secrets.SHIPMILL_OPERATE_KEY }}`): the proposal is then opened as
-the App, so the maintainer queue shows it; without it, the workflow token opens it as
-`github-actions[bot]`, which the queue leaves out. Point the user at
+the App, so the maintainer queue shows it, and every deploy and rollback operate starts is
+dispatched as the App (it needs Issues: write and Actions: write on the repository), so a
+production guard can admit `<app-slug>[bot]` and no other workflow; without it, the
+workflow token does both as `github-actions[bot]`, which the queue leaves out. Point the user at
 `.github/workflows/operate.yml` as an extra scheduled workflow, and skip it for a
 library with no environments.
 
