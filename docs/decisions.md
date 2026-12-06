@@ -1128,6 +1128,7 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/gate.py, src/shipmill/history.py, src/shipmill/history_chart.py, src/shipmill/status.py, src/shipmill/queue.py, skills/github-ship-watch/scripts/watch_state.py, docs/specs/095-gate-outside-failure-ends.md, handed.json, denied.json
 - Enforced by: tests of spec 095's no_github criterion, with the implementing pull request
 - Supersedes: D-113
+- Superseded by: D-136
 
 ## D-135: The change check also reads the Depends on targets of open pull requests
 
@@ -1136,3 +1137,12 @@ entry that supersedes it, never by editing an old one.
 - Why: Since #1647 such a pull request is parked and never handed, so spec 092's wake of idle hands never saw it, and it waited up to sweep_hours (default 6) after its hold in a component repo closed; the maintainer chose option 1, Wake it too, on shipmill/shipmill#1613 on 2026-12-01
 - Applies to: src/shipmill/walk.py, src/shipmill/gate.py, docs/specs/092-parked-work-wakes.md, cursor.json
 - Enforced by: tests of S-092-17 and S-092-18, with the implementing PR of shipmill/shipmill#2244
+
+## D-136: A session whose every GitHub call failed ends no_github, save a GitHub rate limit's github_limit
+
+- Decided: 2026-12-06, in shipmill/shipmill#2252
+- Rule: A denied permission, in the last result's permission_denials or a failed tool result, is no end, as D-113 says, with one exception: a headless session whose log, read whole and not only its tail, holds at least one GitHub call (a Bash tool use running gh or shipmill gh, through uvx too) and no GitHub call that succeeded, each refused or erroring, ends no_github, read after spec 089's limit and auth ends and spec 095's github_limit cause, and before spec 095's disk and network causes; such a session whose failed GitHub calls read GitHub's rate limit, their failed results read in the whole log and not only its tail, keeps ending github_limit and pauses the host, and every other such session ends no_github; a session that made no GitHub call keeps the end it had. status, queue, the tick, and history name no_github as they name the other ends, and it reads as a dead end with its fix. Every other part of D-113 stands: the denied.json record and one notification per tool not yet recorded, and D-112's github_limit, disk, and network ends and the host's pause. This restates D-134 with the new order
+- Why: D-134 read no_github before every spec 095 cause, so a session whose GitHub calls all failed on GitHub's rate limit would end no_github, a dead end blaming the gate's allowlist, sandbox, or token, and the host's limit pause would never start, leaving the other gates to spend the spent budget. The rate limit names the real cause and its pause clears it. Decided by the maintainer on #2252 (option 1, relayed 2026-12-06): A session whose failed GitHub calls read GitHub's rate limit keeps ending github_limit, and no_github covers every other all-failed log
+- Applies to: src/shipmill/gate.py, src/shipmill/history.py, src/shipmill/history_chart.py, src/shipmill/status.py, src/shipmill/queue.py, skills/github-ship-watch/scripts/watch_state.py, docs/specs/095-gate-outside-failure-ends.md, handed.json, denied.json
+- Enforced by: tests of spec 095's S-095-1 and S-095-9, with the implementing pull request shipmill/shipmill#2252
+- Supersedes: D-134
