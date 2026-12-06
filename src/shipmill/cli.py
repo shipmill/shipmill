@@ -5338,7 +5338,7 @@ def _list_open(slug: str, run: StateRunner) -> item_list.Listing:
     through run"""
 
     def graphql(query: str, variables: Mapping[str, str]) -> dict[str, Any]:
-        fields = [arg for key, value in variables.items() for arg in ("-F", f"{key}={value}")]
+        fields = [arg for key, value in variables.items() for arg in ("-f", f"{key}={value}")]
         out = status.gh_read(
             ["gh", "api", "graphql", "-f", f"query={query}", *fields], run, "gh api graphql (the open items' list)"
         )

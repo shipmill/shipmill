@@ -1469,33 +1469,47 @@ def last_landed(default: Mapping[str, Any]) -> Landed | None:
 # -- the list read (spec 123) ----------------------------------------------------------------
 
 
-def load_listed(path: Path) -> dt.datetime | None:
-    """listed.json: the start, less CURSOR_OVERLAP, of the last walk that read tiers 4 and 6;
-    None before one did. A malformed file fails, naming its path (S-123-6)"""
+@dataclass(frozen=True, slots=True)
+class ListedMark:
+    """listed.json (S-123-6): at, the start, less CURSOR_OVERLAP, of the last walk that read
+    tiers 4 and 6 and handed nothing from either; open, the numbers its list read open"""
+
+    at: dt.datetime
+    open: frozenset[int]
+
+
+def load_listed(path: Path) -> ListedMark | None:
+    """listed.json; None before a walk wrote one, or after one handed an item of tier 4 or 6.
+    A malformed file fails, naming its path (S-123-6)"""
     if not path.is_file():
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or set(data) != {"at"}:
-            raise ValueError("expected exactly at")
-        return moment(data["at"], "at")
+        if not isinstance(data, dict) or set(data) != {"at", "open"}:
+            raise ValueError("expected exactly at and open")
+        numbers = data["open"]
+        if not isinstance(numbers, list) or not all(
+            isinstance(n, int) and not isinstance(n, bool) and n >= 1 for n in numbers
+        ):
+            raise ValueError("open must be a list of issue and pull request numbers")
+        return ListedMark(moment(data["at"], "at"), frozenset(numbers))
     except ValueError as exc:  # json.JSONDecodeError is one
         raise malformed(path, exc) from None
 
 
-def save_listed(path: Path, at: dt.datetime) -> None:
-    write(path, {"at": at.isoformat()})
+def save_listed(path: Path, mark: ListedMark) -> None:
+    write(path, {"at": mark.at.isoformat(), "open": sorted(mark.open)})
 
 
 @dataclass(frozen=True, slots=True)
 class Pick:
     """Spec 123: what a walk with [agents] state_labels = true decides tiers 4 and 6 by. read:
-    the list read, made once when the walk reaches tier 4; at: listed.json's; written: each
+    the list read, made once when the walk reaches tier 4; listed: listed.json; written: each
     item's updatedAt the reconcile's own last write left (labels.json); always: a sweep tick,
     a forced change check, or a lapsed claim, on which the walk reads both tiers"""
 
     read: Callable[[], Listing]
-    at: dt.datetime | None
+    listed: ListedMark | None
     written: Mapping[int, dt.datetime] = field(default_factory=dict)
     always: bool = False
 
@@ -1524,6 +1538,17 @@ def listed_hands(listing: Listing, handed: Handed) -> dict[str, tuple[int, Hand]
     return found
 
 
+def printed_hands(handed: Handed) -> frozenset[str]:
+    """The hands keyed by an item's fingerprint: a skip can't tell a tier 4 or 6 item's (one
+    with no subjects, as SPEC_UNSPLIT) from a gone item's of a tier it read, so it keeps them"""
+    return frozenset(k for k in handed.hands if hand_subject(k) is None)
+
+
+def prints_due(handed: Handed, now: dt.datetime, retry: dt.timedelta) -> bool:
+    """S-123-4: a hand keyed by fingerprint past retry_hours, which the walk would hand again"""
+    return any(not handed.hands[k].within(now, retry) for k in printed_hands(handed))
+
+
 def due_items(
     listing: Listing,
     pick: Pick,
@@ -1533,16 +1558,17 @@ def due_items(
     idle_days: int,
     waited: Mapping[Waited, WaitedItem],
 ) -> tuple[int, ...]:
-    """S-123-4: the open items that make a walk read tiers 4 and 6, ascending: every one without
+    """S-123-4: the items that make a walk read tiers 4 and 6, ascending: every open one without
     listed.json or when pick.always; else each written on at or after listed.json's at, save
-    one whose updatedAt is the reconcile's own write; each issue a blocker of which closed at or
-    after it; and each whose tier 4 or 6 subject's hand the walk would hand again or re-mark:
+    one whose updatedAt is the reconcile's own write; each listed.json read open that the list
+    no longer names, as it closed; each issue a blocker of which closed at or after at; and
+    each whose tier 4 or 6 subject's hand the walk would hand again or re-mark:
     past retry and not idle, idle and due after idle_days, or idle and waiting on an item the
     change check didn't read or read as updated after the hand"""
-    if pick.always or pick.at is None:
+    if pick.always or pick.listed is None:
         return tuple(sorted(listing.items))
-    at = pick.at
-    found = {
+    at = pick.listed.at
+    found = set(pick.listed.open - listing.items.keys()) | {
         n
         for n, item in listing.items.items()
         if (item.updated >= at and pick.written.get(n) != item.updated) or item.freed(at)
@@ -1683,8 +1709,9 @@ class Walked:
     102), hand then None. claims_until: the earliest until of the claims that took a subject
     this walk met (S-102-7), None when none did. questions: the [agents] questions limit, when
     the walk read the waiting tier and found it reached (spec 120), with the build work it held.
-    kept: the hand keys of tier 4 and 6 subjects of open items when the walk skipped those tiers
-    (spec 123), which a tick keeps as they are"""
+    kept: the hand keys of tier 4 and 6 subjects of open items, and those keyed by fingerprint,
+    when the walk skipped those tiers (spec 123), which a tick keeps as they are. listed: the
+    numbers the walk's list read open, None when it read no list"""
 
     item: Finding | None
     tier: int | None
@@ -1701,6 +1728,7 @@ class Walked:
     claims_until: dt.datetime | None = None
     questions: Questions | None = None
     kept: frozenset[str] = frozenset()  # spec 123: the hands of the tiers a walk skipped, kept as they are
+    listed: frozenset[int] | None = None  # spec 123: the numbers its list read open, when it read one
 
 
 def idle(hand: Hand, number: int, pulls: Mapping[int, Pull], issues: Mapping[int, dt.datetime]) -> bool:
@@ -1778,6 +1806,7 @@ def walk(
     read: list[int] = []
     skip = False  # spec 123: the list read shows no item due, so tiers 4 and 6 aren't read
     skipped: frozenset[str] = frozenset()
+    opened: frozenset[int] | None = None  # the numbers the list read open, once read
     waited = dict(waited_read or {})
     rows: list[Finding] = []
     taken: tuple[Finding, Hand | None, str | None, Claim | None] | None = None
@@ -1810,10 +1839,14 @@ def walk(
     for number in TIERS:
         if pick is not None and number == WAITING_TIER:
             listing = pick.read()
-            skip = not due_items(listing, pick, handed, now, retry, idle_days, waited)
+            opened = frozenset(listing.items)
+            skip = not due_items(listing, pick, handed, now, retry, idle_days, waited) and not prints_due(
+                handed, now, retry
+            )
             if skip:
                 skipped = frozenset(listed_hands(listing, handed))
                 met.update(skipped)
+                skipped |= printed_hands(handed)  # S-123-5
                 if (
                     questions is not None
                     and len(waiting := sorted(n for n, i in listing.items.items() if i.asked)) >= questions
@@ -1874,6 +1907,7 @@ def walk(
                     claims_until=lapse(),
                     questions=limit(),
                     kept=skipped,
+                    listed=opened,
                 )
             left: list[int] = []
             due: list[tuple[int, int]] = []
@@ -1926,6 +1960,7 @@ def walk(
                     claims_until=lapse(),
                     questions=limit(),
                     kept=skipped,
+                    listed=opened,
                 )
             if first is not None:
                 taken = taken or (item, first[1], first[0], first[2])
@@ -1949,6 +1984,7 @@ def walk(
         lapse(),
         limit(),
         skipped,
+        opened,
     )
 
 

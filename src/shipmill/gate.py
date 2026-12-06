@@ -166,6 +166,7 @@ from shipmill.walk import (
     Hand,
     Handed,
     Landed,
+    ListedMark,
     Marker,
     Pick,
     Questions,
@@ -3108,7 +3109,8 @@ class Ticked:
     rows: tuple[Finding, ...]
     hand: Hand | None
     sweep_rows: tuple[Finding, ...] = ()
-    listed: dt.datetime | None = None  # spec 123: listed.json's at, when the walk read tiers 4 and 6 with its list
+    listed: ListedMark | None = None  # spec 123: listed.json, when the walk read tiers 4 and 6 and handed from neither
+    unlisted: bool = False  # spec 123: the walk handed an item of tier 4 or 6, so listed.json goes
 
 
 def held_items(changes: Changes, repo: str) -> list[Waited]:
@@ -3197,8 +3199,10 @@ def tick_walk(
     Spec 123: with listing, the [agents] state_labels list read, the walk reads tiers 4 and 6
     only when it names an item due since listed.json's at (Pick), always on a sweep tick, a
     forced change check, or a lapsed claim; Ticked.listed is the walk's start less
-    CURSOR_OVERLAP when it read both, for listed.json, and the hands of a walk that skipped them
-    keep their tier 4 and 6 subjects of open items (S-123-5)"""
+    CURSOR_OVERLAP and the numbers its list read open when it read both and handed from neither,
+    for listed.json, Ticked.unlisted that it handed an item of either, which deletes it, and the
+    hands of a walk that skipped them keep their tier 4 and 6 subjects of open items and those
+    keyed by fingerprint (S-123-5)"""
     cursor = Cursor.load(state / CURSOR)
     recorded = (state / HANDED).is_file()
     handed = Handed.load(state / HANDED)
@@ -3320,9 +3324,16 @@ def tick_walk(
     hands = found.handed.stopped(now, retry) if found.item is not None else found.handed.kept(now, retry)
     if found.item is None:  # spec 123: a skipped tier's hands stay as they are (S-123-5)
         hands = Handed({**{k: h for k, h in hands.hands.items() if k in found.kept}, **hands.found(found.rows).hands})
-    read_both = pick is not None and all(t in found.tiers for t in LISTED_TIERS)
-    listed = now - CURSOR_OVERLAP if read_both else None  # S-123-6
-    return Ticked(decision, changes, after, stored, hands, found.rows, found.hand, found.swept.rows, listed)
+    # S-123-6: a walk that handed an item of tier 4 or 6 leaves the rows after it unhanded, so
+    # the next walk reads both tiers again; one that read both and handed from neither records it
+    unlisted = found.listed is not None and found.item is not None and found.tier in LISTED_TIERS
+    read_both = found.listed is not None and all(t in found.tiers for t in LISTED_TIERS)
+    listed = (
+        ListedMark(now - CURSOR_OVERLAP, found.listed)
+        if read_both and not unlisted and found.listed is not None
+        else None
+    )
+    return Ticked(decision, changes, after, stored, hands, found.rows, found.hand, found.swept.rows, listed, unlisted)
 
 
 def waiting_rows(ticked: Ticked, source: Source, path: Path, repo: str) -> list[Finding]:
@@ -5299,6 +5310,8 @@ def decided(
             handed.save(state / HANDED)
             if ticked.listed is not None:  # S-123-6
                 save_listed(state / LISTED, ticked.listed)
+            elif ticked.unlisted:
+                (state / LISTED).unlink(missing_ok=True)
         elif handed != Handed.load(state / HANDED):
             handed.save(state / HANDED)
 

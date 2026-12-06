@@ -32,6 +32,7 @@ from shipmill.walk import (
     End,
     Hand,
     Handed,
+    ListedMark,
     Pick,
     Swept,
     Waited,
@@ -205,8 +206,13 @@ def walked(source: Listed4, pick: Pick | None, handed: Handed | None = None, que
     return walk(source, Changes("sig"), Swept(NOW, (), None), hands, NOW, RETRY, True, questions=questions, pick=pick)
 
 
+def mark_of(source: Listed4, at: dt.datetime | None = T0) -> ListedMark | None:
+    """listed.json as the last list read left it, every item open then still open"""
+    return None if at is None else ListedMark(at, frozenset(source.listed.items))
+
+
 def pick_of(source: Listed4, at: dt.datetime | None = T0, **keys: Any) -> Pick:
-    return Pick(source.listing, at, **keys)
+    return Pick(source.listing, mark_of(source, at), **keys)
 
 
 def test_s123_3_with_no_item_due_the_walk_reads_neither_tier_4_nor_6() -> None:
@@ -265,7 +271,7 @@ def test_s123_3_the_list_is_read_once_and_only_by_a_walk_that_reaches_tier_4() -
 )
 def test_s123_4_an_item_is_due(why: str, pick: dict[str, Any], items: list[Listed], hands: dict[str, Hand]) -> None:
     source = Listed4({}, listed=listing(*items))
-    chosen = Pick(source.listing, pick.get("at", T0), always=pick.get("always", False))
+    chosen = Pick(source.listing, mark_of(source, pick.get("at", T0)), always=pick.get("always", False))
     waited = {Waited(REPO, 98): WaitedItem(AFTER, False)}
     assert due_items(source.listed, chosen, Handed(hands), NOW, RETRY, 3, waited) == (items[0].number,), why
     swept = Swept(NOW, (), None)
@@ -301,8 +307,25 @@ def test_s123_4_an_item_is_not_due(
     why: str, items: list[Listed], hands: dict[str, Hand], written: dict[int, dt.datetime]
 ) -> None:
     source = Listed4({}, listed=listing(*items))
-    found = due_items(source.listed, Pick(source.listing, T0, written), Handed(hands), NOW, RETRY, 3, {})
+    found = due_items(source.listed, Pick(source.listing, mark_of(source), written), Handed(hands), NOW, RETRY, 3, {})
     assert found == (), why
+
+
+def test_s123_4_an_item_closed_since_the_last_read_is_due() -> None:
+    source = Listed4({}, listed=listing(item(7)))
+    closed = Pick(source.listing, ListedMark(T0, frozenset({7, 8})))  # #8 was open then
+    assert due_items(source.listed, closed, Handed(), NOW, RETRY, 3, {}) == (8,)
+    walked(source, closed)
+    assert "tier 4" in source.reads and "tier 6" in source.reads
+
+
+def test_s123_4_a_hand_by_fingerprint_past_retry_makes_the_walk_read_both_tiers() -> None:
+    source = Listed4({}, listed=listing(item(7)))
+    walked(source, pick_of(source), Handed({"f" * 16: Hand("s", NOW - RETRY * 2)}))
+    assert "tier 4" in source.reads and "tier 6" in source.reads
+    within = Listed4({}, listed=listing(item(7)))
+    walked(within, pick_of(within), Handed({"f" * 16: Hand("s", NOW - dt.timedelta(hours=1))}))
+    assert "tier 6" not in within.reads
 
 
 def test_s123_5_a_skip_keeps_the_hands_of_open_items_and_their_idle_marks() -> None:
@@ -313,6 +336,23 @@ def test_s123_5_a_skip_keeps_the_hands_of_open_items_and_their_idle_marks() -> N
     assert found.kept == frozenset({"ISSUES NEEDS_PR #7"})
     assert set(found.handed.hands) == {"ISSUES NEEDS_PR #7"}  # #8's idle hand went with its item
     assert found.handed.hands["ISSUES NEEDS_PR #7"].idle
+    assert found.listed == frozenset({7})
+
+
+def test_s123_5_a_skip_keeps_a_tier_6_hand_by_fingerprint(checkout: Git) -> None:
+    spec = Finding("ISSUES", "docs/specs/1-x.md", "SPEC_UNSPLIT S-001 x (docs/specs/1-x.md)", True, (), "triage")
+    source = Listed4({6: [spec]}, listed=listing(item(7)))
+    claude = FakeClaude()
+    first = tick(checkout, source, agents=cfg(state_labels=True), claude=claude)
+    assert first.action is Action.LAUNCH and first.work == (spec,)
+    handed = json.loads((state_dir(checkout) / HANDED).read_text(encoding="utf-8"))
+    (state_dir(checkout) / "gate.json").unlink()  # the session ended
+    save_listed(state_dir(checkout) / LISTED, ListedMark(T0, frozenset({7})))
+    source.reads.clear()
+    source.signature = "moved"
+    tick(checkout, source, LATER, agents=cfg(state_labels=True), claude=claude)
+    assert "tier 6" not in source.reads
+    assert json.loads((state_dir(checkout) / HANDED).read_text(encoding="utf-8")).keys() == handed.keys()
 
 
 def test_s123_5_at_the_questions_limit_a_skip_counts_the_labelled_items_and_holds_no_build_row() -> None:
@@ -329,6 +369,7 @@ def test_s123_5_a_tick_that_skips_keeps_its_hands_in_handed_json(checkout: Git) 
     first = tick(checkout, source, agents=cfg(state_labels=True), claude=claude)  # no listed.json: reads
     assert first.action is Action.LAUNCH and first.work == (NEEDS_PR,)
     (state_dir(checkout) / "gate.json").unlink()  # the session ended
+    save_listed(state_dir(checkout) / LISTED, ListedMark(T0, frozenset({7})))  # a walk since handed none
     source.reads.clear()
     source.signature = "moved"  # a change the walk reads tiers 1 to 3 for, and no item written on
     later = tick(checkout, source, LATER, agents=cfg(state_labels=True), claude=claude)
@@ -344,28 +385,59 @@ def test_s123_5_a_tick_that_skips_keeps_its_hands_in_handed_json(checkout: Git) 
 def test_s123_6_a_tick_that_read_both_tiers_writes_listed_json(checkout: Git) -> None:
     source = Listed4({1: []}, listed=listing(item(7)))
     tick(checkout, source, agents=cfg(state_labels=True))
-    assert load_listed(state_dir(checkout) / LISTED) == NOW - CURSOR_OVERLAP
+    assert load_listed(state_dir(checkout) / LISTED) == ListedMark(NOW - CURSOR_OVERLAP, frozenset({7}))
+
+
+def test_s123_6_a_walk_that_hands_from_tier_6_deletes_it_and_the_next_hands_the_rest(checkout: Git) -> None:
+    path = state_dir(checkout) / LISTED
+    save_listed(path, ListedMark(T0, frozenset({7, 8})))
+    new = Finding("ISSUES", REPO, "NEW #8", True, (), "triage")
+    source = Listed4({6: [new, NEEDS_PR]}, listed=listing(item(7), item(8, updated=AFTER)))
+    claude = FakeClaude()
+    first = tick(checkout, source, agents=cfg(state_labels=True), claude=claude)
+    assert first.action is Action.LAUNCH and first.work == (new,)
+    assert not path.exists()  # #7 is left unhanded, so the next walk reads tier 6 again
+    (state_dir(checkout) / "gate.json").unlink()  # the session ended
+    source.reads.clear()
+    source.signature = "moved"
+    later = tick(checkout, source, LATER, agents=cfg(state_labels=True), claude=claude)
+    assert "tier 6" in source.reads and later.action is Action.LAUNCH and later.work == (NEEDS_PR,)
 
 
 def test_s123_6_a_skip_a_stop_before_tier_6_and_a_dry_run_leave_it(checkout: Git) -> None:
     path = state_dir(checkout) / LISTED
     tick(checkout, Listed4({}, listed=listing(item(7))), agents=cfg(state_labels=True), dry_run=True)
     assert not path.exists()
-    save_listed(path, T0)
-    stopped = Listed4({4: [WAITING], 6: []}, listed=listing(item(7, updated=NOW)))
-    stopped.tiers[4] = [Finding("ISSUES", REPO, "DECIDED #4", True, (), "triage")]
-    tick(checkout, stopped, agents=cfg(state_labels=True))  # hands tier 4's DECIDED #4: tier 6 unread
-    assert load_listed(path) == T0
+    stopped = Listed4({}, listed=listing(item(4), item(7)))
+    stopped.tiers[1] = [INCIDENT]
+    save_listed(path, ListedMark(T0, frozenset({4, 7})))
+    tick(checkout, stopped, agents=cfg(state_labels=True))  # hands tier 1's incident: no list read
+    assert "list" not in stopped.reads and load_listed(path) == ListedMark(T0, frozenset({4, 7}))
     (state_dir(checkout) / "gate.json").unlink()
+    tier4 = Listed4({4: [WAITING], 6: []}, listed=listing(item(4), item(7, updated=NOW)), signature="moved")
+    tier4.tiers[4] = [Finding("ISSUES", REPO, "DECIDED #4", True, (), "triage")]
+    handed = tick(checkout, tier4, LATER, agents=cfg(state_labels=True))  # hands tier 4's DECIDED #4: tier 6 unread
+    assert handed.action is Action.LAUNCH and "tier 6" not in tier4.reads
+    assert not path.exists()  # it handed an item of tier 4
+    (state_dir(checkout) / "gate.json").unlink()
+    save_listed(path, ListedMark(T0, frozenset({7})))
     skipped = Listed4({}, listed=listing(item(7, updated=BEFORE)), signature="moved")
-    tick(checkout, skipped, LATER, agents=cfg(state_labels=True))
-    assert "tier 6" not in skipped.reads and load_listed(path) == T0
+    tick(checkout, skipped, LATER + dt.timedelta(minutes=5), agents=cfg(state_labels=True))
+    assert "tier 6" not in skipped.reads and load_listed(path) == ListedMark(T0, frozenset({7}))
 
 
 def test_s123_6_a_malformed_listed_json_fails_naming_its_path(tmp_path: Path) -> None:
     path = tmp_path / LISTED
     assert load_listed(path) is None
-    for text in ("{", "[]", '{"at": "2026-10-27T10:00:00"}', '{"at": "2026-10-27T10:00:00Z", "more": 1}'):
+    for text in (
+        "{",
+        "[]",
+        '{"at": "2026-10-27T10:00:00Z"}',
+        '{"at": "2026-10-27T10:00:00", "open": []}',
+        '{"at": "2026-10-27T10:00:00Z", "open": [true]}',
+        '{"at": "2026-10-27T10:00:00Z", "open": [0]}',
+        '{"at": "2026-10-27T10:00:00Z", "open": [], "more": 1}',
+    ):
         path.write_text(text, encoding="utf-8")
         with pytest.raises(ReleaseError, match=re.escape(str(path))):
             load_listed(path)
