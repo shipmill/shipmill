@@ -58,6 +58,11 @@ def test_s104_1_a_part_of_line_counts_in_the_body_only() -> None:
     assert warnings(said(plan(), PARENT, handoff("Part of #9: deploy it first"))) == [LOOP_9]
 
 
+def test_s104_1_takes_up_counts_for_nothing_only_after_then_and_within_its_clause() -> None:
+    for steps in ("Wait until #9 takes effect, then set up the probe", "Once #9 takes the lock; set it up"):
+        assert warnings(said(plan(), PARENT, handoff(steps))) == [LOOP_9], steps
+
+
 def test_references_still_reads_every_mention() -> None:
     text = "Part of #9. #9 waits on its answer.\n\n## Check\n\n#11 takes it up."
     assert references(text, ITEM) == (ItemRef(REPO, 9), ItemRef(REPO, 11))

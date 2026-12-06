@@ -31,7 +31,7 @@ REFERENCE = re.compile(
 # right after a body's `Part of`, one followed by `waits on` or `then takes ... up`, and a check's
 REFERENCE_SHAPE = r"(?:(?:https://github\.com/)?[\w.-]+/[\w.-]+(?:#|/issues/|/pull/)|(?<![\w/])#)\d+\b"
 PARENT_OF = re.compile(rf"\bpart of:?\s+(?:{REFERENCE_SHAPE}(?:,\s*|\s+and\s+|\s+))*$", re.IGNORECASE)
-WAITS_ON_IT = re.compile(r"\s+(?:then\s+)?(?:waits\s+on\b|takes\b[^.!?\n]*\bup\b)", re.IGNORECASE)
+WAITS_ON_IT = re.compile(r"\s+(?:waits\s+on\b|then\s+takes\b[^.!?,;\n]*\bup\b)", re.IGNORECASE)
 CHECK_HEADING = re.compile(r"^##\s+check\s*$", re.IGNORECASE)
 CHECK_ENDS = re.compile(r"^#{1,2}\s")
 HANDOFF_CHECK = re.compile(r"^when it['’]s done, this must hold:$", re.IGNORECASE)  # comments.md's HANDOFF_DUE
