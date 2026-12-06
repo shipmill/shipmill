@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.247.0] - 2026-12-06
+
+### Changed
+
+- Spec 125 names its build issues: #2316, #2317, and #2318 (#2274)
+
+### Added
+
+- `deploy = "push"` in `[environments.<name>]` declares an environment whose workflow deploys each push: `shipmill operate` checks its health on the current deployment's commit, reports it as `<ref>@<sha7>`, and records the same health statuses as for a tagged environment, while nothing is promoted to it or caught up; a tag environment whose deployment runs a branch now suggests the key (#2316)
+
 ## [0.246.1] - 2026-12-06
 
 ### Fixed
@@ -4054,7 +4064,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.246.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.247.0...HEAD
+[0.247.0]: https://github.com/shipmill/shipmill/compare/v0.246.1...v0.247.0
 [0.246.1]: https://github.com/shipmill/shipmill/compare/v0.246.0...v0.246.1
 [0.246.0]: https://github.com/shipmill/shipmill/compare/v0.245.0...v0.246.0
 [0.245.0]: https://github.com/shipmill/shipmill/compare/v0.244.0...v0.245.0
