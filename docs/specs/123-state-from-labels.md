@@ -1,6 +1,6 @@
 # S-123: A tick, queue and status --summary read each open item's state from one list query
 
-status: approved
+status: built
 serves: G-15
 
 ## Problem
@@ -157,10 +157,18 @@ the gate's state files, and runs no `watch_state.py`.
 
 ## Issues
 
-The build issues, filled in once they are filed: one `- owner/repo#N: S-NNN-1, S-NNN-2` per
-line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
+- shipmill/shipmill#2208: S-123-1, S-123-2, S-123-3, S-123-4, S-123-5, S-123-6, S-123-7, S-123-8, S-123-9, S-123-10, S-123-11
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+- S-123-1: `item_list.read` read; one query pages issues and pulls on their own cursors, and a node, page or answer of another shape is refused, in `tests/test_state_from_labels.py`; holds
+- S-123-2: `Listed.holder`, `step`, `zone` and `waits_on` read; none or two labels of a group read as none, a closed blocker isn't waited on, in `tests/test_state_from_labels.py`; holds
+- S-123-3: `walk` with a `Pick` read; the list is read once at tier 4, a skip reads neither tier 4 nor 6 and names neither, and a later tier's item is still handed, in `tests/test_state_from_labels.py`; holds
+- S-123-4: `due_items` and `prints_due` read; each of the four conditions, a close since the last read and a fingerprint hand past retry make the walk read both tiers, and a write the reconcile made doesn't, in `tests/test_state_from_labels.py`; holds
+- S-123-5: a skip keeps tier 4 and 6 hands of open items with their idle marks and a `SPEC_UNSPLIT` hand by fingerprint in `handed.json`, drops closed ones, and at the questions limit counts `needs-decision` labels with no build row, in `tests/test_state_from_labels.py`; holds
+- S-123-6: `listed.json` written with the open numbers after a walk that read both tiers and handed from neither, deleted by a hand from tier 4 or tier 6 (the next tick hands the second tier 6 item), left by a skip, a stop before tier 4 and a dry run, and a malformed one fails naming its path, in `tests/test_state_from_labels.py`; holds
+- S-123-7: without the key or a source with no `listing` the walk reads both tiers and no list, in `tests/test_state_from_labels.py`; holds
+- S-123-8: `label_reconcile.step` read; only a sweep tick reconciles, every open item, and records `labels.json`, a failure leaves the decision and exit code, in `tests/test_state_from_labels.py` and `tests/test_state_labels_gate.py`; holds
+- S-123-9: `queue` with the key reads the list alone, places items by label, lists unlabelled ones apart with `read` and `unlabelled` and `schema` 1, and `--full` reads the facts with `"read": "full"`, in `tests/test_state_from_labels.py`; holds
+- S-123-10: `status --summary` with the key reads the list and no `watch_state.py`, folds holder labels, prints the unlabelled line, and `--full` goes with `--summary` only, in `tests/test_state_from_labels.py`; holds
+- S-123-11: `docs/install.md`'s `state_labels` paragraph read, in `tests/test_state_from_labels.py`; holds
