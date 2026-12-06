@@ -1913,13 +1913,16 @@ def log_tail(log: Path) -> str:
         return handle.read().decode("utf-8", errors="replace")
 
 
+LAST_LINE_CUT = 200  # a log's last line, as last_line keeps it, its ellipsis included
+
+
 def last_line(text: str) -> str:
-    """The last non-blank line, its control characters as spaces, cut to 200 characters"""
+    """The last non-blank line, its control characters as spaces, cut to LAST_LINE_CUT characters"""
     lines = [line for line in text.splitlines() if line.strip()]
     if not lines:
         return ""
     shown = re.sub(r"[\x00-\x1f\x7f]", " ", lines[-1]).strip()
-    return shown if len(shown) <= 200 else shown[:199] + "…"
+    return shown if len(shown) <= LAST_LINE_CUT else shown[: LAST_LINE_CUT - 1] + "…"
 
 
 def stream_event(line: str) -> dict[str, object] | None:

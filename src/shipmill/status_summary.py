@@ -19,6 +19,7 @@ from shipmill import queue, status
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
+    LAST_LINE_CUT,
     LAST_RESULT,
     RECORD,
     TICK,
@@ -65,6 +66,8 @@ SESSION_SHOWN = 8  # a session id's first characters on the text line
 # #1668: a SESSION_DEAD tick's reason opens with the dead session, as gate.py's Dead.summary writes it
 DEAD_NAMED = re.compile(r"session (\S+) ended ")
 CAUSE_SHOWN = 80  # #1672: a dead session's cause on the text line, its ellipsis included
+# #1672: the word last_line's cut ends, when it mixes letters and digits as a key does (operate's _OPAQUE)
+CUT_WORD = re.compile(r"(?<![\w+/=.-])(?=[\w+/=.-]*\d)(?=[\w+/=.-]*[A-Za-z])[\w+/=.-]+…$")
 CREDENTIAL_WIDE = "every gate on this host on this credential"
 # #1672: whom a GATE_PAUSED row's pause holds, by its subject (spec 089, D-100, spec 095, D-124)
 PAUSE_SCOPE = {
@@ -155,6 +158,15 @@ class Pause:
 
     def record(self) -> dict[str, object]:
         return {"cause": self.cause, "until": self.until}
+
+
+def redacted_cause(recorded: str) -> str:
+    """#1672: a dead session's recorded cause with what looks like a secret redacted. In a last
+    line the gate cut at LAST_LINE_CUT, a cut word of letters and digits is redacted too: a
+    key's start, too short there to look like one, would otherwise show"""
+    if len(recorded) == LAST_LINE_CUT:
+        recorded = CUT_WORD.sub("[redacted]…", recorded)
+    return excerpt(recorded)
 
 
 def shown_cause(cause: str) -> str:
@@ -312,7 +324,7 @@ def read_gate_state(
             except CHECK_FAILURES as exc:  # a reason the gate didn't write: tick.json's error (D-55)
                 tick_error, tick, named = first_line(exc), None, None
             else:
-                cause = None if recorded is None else excerpt(recorded)
+                cause = None if recorded is None else redacted_cause(recorded)
     if tick is not None and tick.action in RUNS and tick.running is not None:
         running = Session(tick.running.session, tick.running.item)
     elif tick is not None and tick.action in LAUNCHES:
