@@ -506,7 +506,8 @@ def with_body(args: Sequence[str], body: str) -> list[str]:
 
 def without_author_email(args: Sequence[str]) -> list[str]:
     """S-051-11: `gh pr merge`'s args with every --author-email/-A and its value dropped, as
-    `with_body` drops a body: the token's user is the merge's author (D-73)"""
+    `with_body` drops a body: GitHub refuses it with a user access token and keeps the pull
+    request's opener as the merge's author (D-133)"""
     return _merge_replaced(args, frozenset({"--author-email"}), frozenset("A"), ())
 
 
