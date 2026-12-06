@@ -437,8 +437,8 @@ modes](design/agent-modes.md) has the details.
    `updatedAt` and GitHub blocked-by relations, and reads tiers 4 and 6 (the comments of
    the items waiting on a decision, and `triage_state.py` over the open issues) only when
    an item was written on since the last walk that read them (`listed.json` in the state
-   directory), a blocker of one closed since, a hand of theirs is due again, or the tick
-   sweeps. `$CR queue` and `$CR status --summary` read each item's holder from its labels
+   directory), an item or a blocker of one closed since, a hand of theirs is due again,
+   the last walk handed from them, or the tick sweeps. `$CR queue` and `$CR status --summary` read each item's holder from its labels
    in that one list query and list an item with no `holder:` label apart; `--full` reads
    the repo's facts with every reason, as without the key.
 
