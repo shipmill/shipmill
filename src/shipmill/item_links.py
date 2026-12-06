@@ -38,6 +38,23 @@ PROJECT_DUE = re.compile(r"project #[1-9]\d*: check #(?P<check>[1-9]\d*) due\b")
 WAITING_STATES = frozenset({"BLOCKED", "CYCLE"})  # chains.py show's open issue held by an open item
 CHAIN_BUCKET = {"BLOCKED": "parked", "CYCLE": "to triage"}  # the picture's line for each (ISSUE_LINES)
 
+# S-104-8: a strict Depends on line outside a fence (spec 041), triage_state.py's DEPENDS,
+# STRICT_REF, STRICT_DEPENDS, and FENCE (tests/test_status_item_product.py keeps them equal)
+DEPENDS = re.compile(r"^[ \t]*(?:[-*][ \t]+)?depends on\b:?(?P<refs>.*)$", re.IGNORECASE | re.MULTILINE)
+STRICT_REF = r"(?:https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+|(?:[\w.-]+/[\w.-]+)?#(?:\d+|\{[^{}\s]*\}))"
+STRICT_DEPENDS = re.compile(
+    rf"[ \t]*(?P<refs>{STRICT_REF}(?:(?:[ \t]|,|\band\b)+{STRICT_REF})*)(?:(?:[ \t]+\(|[ \t]*;|[ \t]+—[ \t]).*)?[ \t]*"
+)
+FENCE = re.compile(r"^[ \t]*(?:```|~~~)")
+# S-104-9: the product's search: at most SEARCH_LIMIT requests per command, each query naming
+# items in at most QUERY_TERMS terms (GitHub's five OR operators) of at most QUERY_TEXT
+# characters, one page of PAGE_SIZE hits per request
+SEARCH_LIMIT = 10
+QUERY_TERMS = 6
+QUERY_TEXT = 256
+PAGE_SIZE = 100
+REPO_URL = re.compile(r"https://api\.github\.com/repos/(?P<repo>[\w.-]+/[\w.-]+)")
+
 # a check's conclusion or state that failed, or that hasn't finished (item_status.py reads them too)
 FAILED = frozenset({"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"})
 PENDING = frozenset({"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"})
@@ -249,6 +266,7 @@ class Links:
     pulls: tuple[OpenPull, ...] = ()
     merges: Mapping[tuple[str, int], str] = field(default_factory=dict)  # S-104-4: each pull's merge: words
     loops: tuple[Loop, ...] = ()
+    blocks_unread: str | None = None  # S-104-9: why the product's other repos weren't all searched
 
     def lines(self) -> list[str]:
         found = []
@@ -264,6 +282,8 @@ class Links:
             found.append(f"  blocks:  unread: {self.blocks_error}")
         elif self.blocks:
             found.append(f"  blocks:  {self._blocks()}")
+        if self.blocks_error is None and self.blocks_unread is not None:  # S-104-9: under what was found
+            found.append(f"  blocks:  other repos unread: {self.blocks_unread}")
         if self.closes:
             found.append(f"  closes:  {'; '.join(self._closing(c) for c in self.closes)}")
         return found
@@ -597,14 +617,207 @@ def merged(*found: Holds) -> Holds:
     return out
 
 
+# S-104-9: the issue search, given its query and page: the search API's answer as JSON text, or
+# a ReleaseError saying why it failed
+Search = Callable[[str, int], str]
+
+
+@dataclass(frozen=True, slots=True)
+class ProductSearch:
+    """S-104-8, S-104-9: the product's repos other than the item's that blocks: searches, the
+    search that reads them, the bot's login a hit's author may be (D-16), and the requests a
+    command may make"""
+
+    others: tuple[str, ...]
+    search: Search
+    bot_login: str | None
+    limit: int = SEARCH_LIMIT
+
+
 @dataclass(frozen=True, slots=True)
 class Reach:
     """The reads the three lines come from: the item's own, and chains.py show's walk from it
-    (None for a pull request, which no walk starts from) or the first line of why it failed"""
+    (None for a pull request, which no walk starts from) or the first line of why it failed;
+    S-104-8: the product's search, None in a repo with no [product] or when the product's repos
+    can't be read, product_error then saying why"""
 
     read: ItemRead
     chain: Holds | None
     chain_error: str | None = None
+    product: ProductSearch | None = None
+    product_error: str | None = None
+
+
+def strict_refs(body: str, repo: str) -> tuple[ItemRef, ...]:
+    """S-104-8: the items a body's strict Depends on lines name outside a ``` or ~~~ fence, as
+    triage_state.py's depends_lines reads them, a #N of repo's own, each once in the order
+    named; a malformed line (outside the strict shape) names nothing"""
+    found: dict[tuple[str, int], ItemRef] = {}
+    fenced = False
+    for line in body.replace("\r\n", "\n").split("\n"):
+        if FENCE.match(line):
+            fenced = not fenced
+            continue
+        depends = None if fenced else DEPENDS.fullmatch(line)
+        strict = None if depends is None else STRICT_DEPENDS.fullmatch(depends["refs"])
+        if strict is None:
+            continue
+        for m in REFERENCE.finditer(strict["refs"]):
+            ref = ItemRef(repo if m["owner"] is None else f"{m['owner']}/{m['name']}", int(m["num"]))
+            found.setdefault(ref.key, ref)
+    return tuple(found.values())
+
+
+def queries(items: Sequence[ItemRef], others: Sequence[str]) -> list[tuple[str, tuple[ItemRef, ...]]]:
+    """S-104-9: the issue searches naming items, each as owner/name#N and as its URL path, in
+    others' open issues, split where GitHub's operator or length limit requires; each with the
+    items it names"""
+    scope = "is:issue is:open " + " ".join(f"repo:{r}" for r in others)
+    found: list[tuple[str, tuple[ItemRef, ...]]] = []
+    terms: list[str] = []
+    named: list[ItemRef] = []
+    for ref in items:
+        own = [f'"{ref}"', f'"{ref.repo}/issues/{ref.number}"']
+        wider = [*terms, *own]
+        if named and (len(wider) > QUERY_TERMS or len(" OR ".join(wider)) > QUERY_TEXT):
+            found.append((f"{scope} {' OR '.join(terms)}", tuple(named)))
+            terms, named = [], []
+        terms += own
+        named.append(ref)
+    if named:
+        found.append((f"{scope} {' OR '.join(terms)}", tuple(named)))
+    return found
+
+
+# a counted hit: its reference, its title, and the items its strict Depends on lines name
+Hit = tuple[ItemRef, str | None, tuple[ItemRef, ...]]
+
+
+def search_hits(text: str, others: Sequence[str], bot_login: str | None) -> tuple[list[Hit], int, bool]:
+    """S-104-8: one page of the search's answer: each open issue of others by a trusted author
+    (D-16) with its title and strict Depends on references, then the answer's total count and
+    whether GitHub said it is incomplete. A pull request, a closed issue, a repo outside others,
+    and an untrusted author's issue count nothing; a malformed answer fails the read"""
+    try:
+        raw = json.loads(text)
+    except json.JSONDecodeError:
+        raise ReleaseError("gh api search/issues printed no JSON") from None
+    items = raw.get("items") if isinstance(raw, dict) else None
+    total = raw.get("total_count") if isinstance(raw, dict) else None
+    incomplete = raw.get("incomplete_results") if isinstance(raw, dict) else None
+    if not isinstance(items, list) or not isinstance(total, int) or not isinstance(incomplete, bool):
+        raise ReleaseError("gh api search/issues gave no items, total_count, and incomplete_results")
+    product = {r.casefold() for r in others}
+    found: list[Hit] = []
+    for item in items:
+        hit = _hit(item)
+        if hit is None:
+            continue
+        ref, state, title, body, by = hit
+        if ref.repo.casefold() in product and state == "open" and _trusted(by, bot_login):
+            found.append((ref, title_of(title), strict_refs(body, ref.repo)))
+    return found, total, incomplete
+
+
+def _hit(item: object) -> tuple[ItemRef, str, str, str, dict[str, object]] | None:
+    """A search item's reference, state, title, body, and author as _trusted reads it; None for
+    a pull request; a field of another type fails the read"""
+    if not isinstance(item, dict):
+        raise ReleaseError("gh api search/issues gave an item that isn't an object")
+    if "pull_request" in item:
+        return None
+    url, number, state, title = item.get("repository_url"), item.get("number"), item.get("state"), item.get("title")
+    body, association, user = item.get("body"), item.get("author_association"), item.get("user")
+    repo = REPO_URL.fullmatch(url) if isinstance(url, str) else None
+    if (
+        repo is None
+        or not isinstance(number, int)
+        or not isinstance(state, str)
+        or not isinstance(title, str)
+        or not isinstance(body, str | None)
+        or not isinstance(association, str)
+        or not isinstance(user, dict | None)
+    ):
+        raise ReleaseError(f"gh api search/issues gave a malformed issue: {url!r} #{number!r}")
+    login = None if user is None else user.get("login")  # the REST login, a Bot's with [bot] already
+    author: dict[str, object] = {
+        "authorAssociation": association,
+        "author": None if login is None else {"login": login},
+    }
+    return ItemRef(repo["repo"], number), state, title, body or "", author
+
+
+def product_holds(item: ItemRef, holds: Holds, product: ProductSearch) -> tuple[Holds, str | None]:
+    """S-104-8, S-104-9: the open issues of the product's other repos that wait on the item, or
+    on a waiter of it, through a strict Depends on line, each `parked` (BLOCKED) with its title
+    and as holds the open items its lines name that the search or the walk saw. Each level of the
+    walk searches the items not yet searched, nearest first; past product.limit requests, or on a
+    failed or incomplete search, what was found and why the rest is unread"""
+    hits: dict[tuple[str, int], Hit] = {}
+    searched: set[tuple[str, int]] = set()
+    requests = 0
+    others = tuple(r for r in product.others if r.casefold() != item.repo.casefold())
+    level: tuple[ItemRef, ...] = (item,)
+    while level and others:
+        for query, named in queries(level, others):
+            wanted = {r.key for r in named}
+            page = 1
+            while True:
+                if requests >= product.limit:
+                    left = ", ".join(str(r) for r in level if r.key not in searched)
+                    why = f"the search stopped at its {product.limit} requests a command, before {left}"
+                    return _counted(item, holds, hits), why
+                requests += 1
+                try:
+                    found, total, incomplete = search_hits(product.search(query, page), others, product.bot_login)
+                except ReleaseError as exc:
+                    first = cleaned((str(exc).strip().splitlines() or ["no reason given"])[0])
+                    return _counted(item, holds, hits), f"the search failed: {first}"
+                for ref, title, refs in found:
+                    if any(r.key in wanted for r in refs):
+                        hits.setdefault(ref.key, (ref, title, refs))
+                if incomplete:
+                    return _counted(item, holds, hits), "GitHub's search gave incomplete results"
+                if page * PAGE_SIZE >= total:
+                    break
+                page += 1
+            searched |= wanted
+        known = merged(holds, _counted(item, holds, hits))
+        level = tuple(w.ref for w in waiters(item, known, lambda _: None) if w.ref.key not in searched)
+    return _counted(item, holds, hits), None
+
+
+def _counted(item: ItemRef, holds: Holds, hits: Mapping[tuple[str, int], Hit]) -> Holds:
+    """Each hit as a hold: BLOCKED, its title, and as what it waits on the references of its
+    lines the walk, the notes, or the search saw, never itself"""
+    known = {item.key, *holds, *hits}
+    return {
+        key: (
+            ref,
+            "BLOCKED",
+            tuple(sorted((r for r in refs if r.key in known and r.key != key), key=lambda r: r.key)),
+            title,
+        )
+        for key, (ref, title, refs) in hits.items()
+    }
+
+
+def gh_search(run: StateRunner) -> Search:
+    """S-104-9: GitHub's issue search through run, the command's own reads (the App's read
+    token where one is configured, spec 112); one request a call, never rerun, so the limit
+    counts every request; a failure raises its first line"""
+
+    def search(query: str, page: int) -> str:
+        cmd = ["gh", "api", "-X", "GET", "search/issues", "-f", f"q={query}"]
+        cmd += ["-f", f"per_page={PAGE_SIZE}", "-f", f"page={page}"]
+        proc = run(cmd)
+        if proc.returncode != 0:
+            raise ReleaseError(
+                CONTROL.sub(" ", last_line(proc.stderr)).strip() or f"gh api search/issues exited {proc.returncode}"
+            )
+        return proc.stdout
+
+    return search
 
 
 def read_chain(item: ItemRef, bot_login: str | None, run: StateRunner) -> tuple[Holds | None, str | None]:
