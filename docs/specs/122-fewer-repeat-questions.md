@@ -1,6 +1,6 @@
 # S-122: Fewer repeat questions: an answer carries per ask, accepted plans' work and the files a spec names ask nothing new
 
-status: approved
+status: built
 serves: G-1
 
 ## Problem
@@ -218,20 +218,28 @@ anything is left, the answered-at line stays as today.
 - D-48
 - D-62
 - D-81
-- D-88
+- D-138 (supersedes D-88)
 - D-96
-- D-108
+- D-136 and D-140 (supersede D-108)
 - D-110
 - D-119
-- D-131
+- D-136 (supersedes D-131)
 - D-132
 
 ## Issues
 
-The build issues, filled in once they are filed: one `- owner/repo#N: S-122-1, S-122-2` per
-line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
+- shipmill/shipmill#2258: S-122-1, S-122-2, S-122-3, S-122-4, S-122-5, S-122-6, S-122-7, S-122-8, S-122-9, S-122-10, S-122-11
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+- S-122-1: `pins_moved` in `pr_gate.py` read; a rebase moving the pull request's own pin to the plugin version reads READY with the pins line, beside main's change in the same file too, in `tests/test_answer_per_ask.py`; holds
+- S-122-2: a pin moved to another version, another character, another line, a line moved within its file or under another TOML table, a plugin.json missing, unparsed, or with no version, a binary file, a failed git read, and a question naming no head each ask again, in `tests/test_answer_per_ask.py`; holds
+- S-122-3: a protected ask without `[agents]` and every ask zone carry over, a files: line lifts with its pins set aside, a never zone stays MAINTAINER_ONLY, and an approved spec failing same-approval asks, in `tests/test_answer_per_ask.py`; holds
+- S-122-4: `PRS_OPEN` lists answered pull requests first by their reply's time from the comments NEEDS_DECISION reads, and `landing.md` says a pass records their review first, in `tests/test_answered_lands_first.py`; holds
+- S-122-5: `classify.py`'s `planned_work` read; an App-filed issue under an accepted opportunity or a plan read PLAN_ACCEPTED or PLAN_FILED, a relay counting for the base's role maintainer, reads `accepted-spec`, in `tests/test_accepted_plan_work.py`; holds
+- S-122-6: no parent, an unreadable or other repository's parent, a closed opportunity, one without planned, a plan in any other state, and an outside contributor's issue stay `scope`, in `tests/test_accepted_plan_work.py`; holds
+- S-122-7: `spec_allowed` in `pr_gate.py` read; a path in the approved spec's Behaviour or Acceptance criteria code spans lifts its files: line, one in Problem, a draft spec, an issue naming no spec, and a glob or folder span don't, in `tests/test_spec_named_files.py`; holds
+- S-122-8: a test file adding `test_s054_1_...` or `proves: S-054-1` lifts, one naming no criterion of the spec doesn't, in `tests/test_spec_named_files.py`; holds
+- S-122-9: `comments.md`'s allowed-files paragraph read, in `tests/test_spec_named_files.py`; holds
+- S-122-10: `spec_asks_lifted` in `pr_gate.py` read; a spec approval and a departure from an approved spec lift while same-approval passes and ask when it fails, in `tests/test_answer_per_ask.py`; holds
+- S-122-11: `forced_renumbering` in `specs.py` read; a criterion renumbered because main took its id reads as format, other text or an unforced renumbering exits 1, in `tests/test_answer_per_ask.py`; holds

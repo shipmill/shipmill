@@ -747,6 +747,7 @@ entry that supersedes it, never by editing an old one.
 - Why: The maintainer keeps deciding what is built, and on 2026-11-13 agreed that the spec of work they already accepted may go ahead on the agent's recommendations; N-3 changed to match on 2026-11-15 (#1186), so asking twice for one accepted feature only delays its build
 - Applies to: the decision policy's zones, src/shipmill/decide.py, src/shipmill/classify.py, skills/github-issue-triage/scripts/decisions.py, skills/github-pr-triage/scripts/pr_gate.py, skills/github-issue-triage/scripts/triage_state.py, spec approval
 - Enforced by: spec 067: decide levels and Policy.parse (S-067-1 to S-067-3), decide classify (S-067-4 to S-067-6), pr_gate.py (S-067-7, S-067-8), triage_state.py (S-067-9), retro.py (S-067-10)
+- Superseded by: D-138
 
 ## D-89: The merge gate reads the newest trusted answer to a question
 
@@ -912,6 +913,7 @@ entry that supersedes it, never by editing an old one.
 - Why: #1502 and #1506 were asked the same rule-departure question three times, each after a rebase that only resolved a conflict with main and left the approved spec text unchanged; a conflict resolution that also changed the code must still ask, since the answer judged the old code
 - Applies to: skills/github-pr-triage/scripts/pr_gate.py, skills/github-issue-triage/scripts/specs.py, docs/specs/055-landing-rules-in-code.md
 - Enforced by: review, until #1587's tests
+- Superseded by: D-136, D-140
 
 ## D-109: An answer given before an agent's pull request opened never widens its files
 
@@ -1102,6 +1104,7 @@ entry that supersedes it, never by editing an old one.
 - Applies to: skills/github-pr-triage/scripts/pr_gate.py, docs/specs/085-allowed-files.md, docs/specs/055-landing-rules-in-code.md
 - Enforced by: tests/test_allowed_files.py's S-085-14 tests and tests/test_answer_carried_over.py
 - Supersedes: D-109
+- Superseded by: D-136
 
 ## D-132: An agent's code pull request lands only on a review by a session that pushed none of its commits
 
@@ -1136,3 +1139,46 @@ entry that supersedes it, never by editing an old one.
 - Why: Since #1647 such a pull request is parked and never handed, so spec 092's wake of idle hands never saw it, and it waited up to sweep_hours (default 6) after its hold in a component repo closed; the maintainer chose option 1, Wake it too, on shipmill/shipmill#1613 on 2026-12-01
 - Applies to: src/shipmill/walk.py, src/shipmill/gate.py, docs/specs/092-parked-work-wakes.md, cursor.json
 - Enforced by: tests of S-092-17 and S-092-18, with the implementing PR of shipmill/shipmill#2244
+
+## D-136: An answer carries over main's change plus pins moved to the base's plugin version, security and protected included
+
+- Decided: 2026-12-06, in shipmill/shipmill#2265
+- Rule: pr_gate.py counts an answer on a pull request for a later head, beyond S-055-5's equal patch, when every approved or built spec the pull request edits passes specs.py same-approval between the answered head and the judged head, and the change between those two heads is exactly main's change between their two merge-bases, compared file by file on the lines git diff adds and removes, its line then answer carried over from <sha7>: only main's changes since (D-108's rule, kept); or when that change is main's change plus pin pairs and nothing else, its line then answer carried over from <sha7>: only main's changes and pins moved to <version> since. A pin is `uvx shipmill==` and the version after it; a pin pair is a removed and an added line at the same offset of one change block whose runs have the same length, equal once each pin's version is set aside, with as many pins, a version moved, and every pin on the added line naming the version .claude-plugin/plugin.json names at the judged head's merge-base. Main's lines are set aside first; a line in no pin pair, a pin moved to another version, a line moved within or between files or kept under another TOML table or YAML job, a binary file, a git read that fails, a base with no plugin version, and a question naming no head carry nothing. Either carry lifts every ask the answer lifted at its head, security and protected included, a never zone aside, and a files: line of spec 085 lifts, as D-131 says, for a file whose own change is the same at both heads, compared with the pins' versions set aside after a pin carry; at any other head D-131's per-file reading of files: lines stays. same-approval alone carries nothing, save for D-140's spec asks
+- Why: #2011 was asked the same security question three times about one unchanged [[version_lines]] entry, each new head made by a release moving its `uvx shipmill==` pin while it waited for review and landing (#2257); a release moves main's pins several times a day, so an answered pull request carrying a pin drifts on its own. Only a pin moved to the version the base itself pins carries: any other change still asks, and the only comparison that ignores where a line sits stays D-108's reading of main's change. Approved by `@romamo` on #2265, point (a) narrowed by him to main's change plus pins moved to the base's plugin version (2026-12-06)
+- Applies to: skills/github-pr-triage/scripts/pr_gate.py, docs/specs/055-landing-rules-in-code.md, docs/specs/085-allowed-files.md, docs/specs/122-fewer-repeat-questions.md
+- Enforced by: tests/test_answer_per_ask.py (S-122-1 to S-122-3), tests/test_answer_carried_over.py
+- Supersedes: D-108, D-131
+
+## D-137: An answered pull request is reviewed and listed first
+
+- Decided: 2026-12-06, in shipmill/shipmill#2265
+- Rule: watch_state.py's PRS_OPEN row lists the same pull requests as before, each as #N only, first those labelled needs-decision whose newest question has a trusted reply, by that reply's time, oldest first, from the read NEEDS_DECISION already makes, then the others in their old order; one whose reply has no time keeps its old place. A landing pass keeps its order (D-96's stacks first, then the oldest answered decision first) and records its review (D-132) of an answered pull request before it reviews any unanswered one
+- Why: An answered pull request that waits behind new work gives a release time to move main and make it rebase, which asked again before D-136; listing it first shortens that wait without a new read or a change to what the walk reads. Approved by `@romamo` on #2265 (point (b) as recommended, 2026-12-06)
+- Applies to: skills/github-ship-watch/scripts/watch_state.py, skills/github-pr-triage/references/landing.md, PRS_OPEN
+- Enforced by: tests/test_answered_lands_first.py (S-122-4)
+
+## D-138: The spec of work the App filed under an accepted plan or opportunity is accepted-spec
+
+- Decided: 2026-12-06, in shipmill/shipmill#2265
+- Rule: Approving a spec whose pull request's every Spec for issue is accepted work falls in the zone accepted-spec, not scope: its default is ask and its floor notify, so a repository opts in with [decisions] accepted-spec = "notify" and none changes on upgrade (D-63). Accepted work is an open issue that is an accepted opportunity (opportunity and planned), an issue the maintainer filed (an OWNER, MEMBER, or COLLABORATOR, not a bot, with no agent marker), or an issue the App filed or carrying the agent marker (D-62), its author no outside contributor, whose parent read through GitHub's sub-issues is an issue of the same repository that is open and labelled opportunity and planned, or labelled goal-plan and read PLAN_ACCEPTED or PLAN_FILED by intake_state.py's plan rules, a relay counting when it names a login the base's [agents.roles] maintainer lists. No parent, a parent that can't be read or is another repository's, a closed opportunity, one without planned, and a plan in any other state stay scope. At notify the session takes each recommended option of the spec pull request's Decisions for you and posts the decided comment naming its head, and pr_gate.py lands it on that comment once green; an item in a stricter zone makes it ask. The spec's build issues wait until its veto window has passed, and a veto within it reverts the spec to draft and asks in scope. Every other spec, accepting an opportunity, a goal plan, and a milestone stay in scope with the floor ask. This refines D-48 and D-49 as D-88 did
+- Why: The App files the work of a plan or opportunity the maintainer accepted, so its issues carry the agent marker; D-88 read them as scope, and #2240, #2242, #2246, and #2126 asked for approval of work the maintainer had already accepted. Approved by `@romamo` on #2265 (point (c) as recommended, 2026-12-06)
+- Applies to: the decision policy's zones, src/shipmill/classify.py, src/shipmill/github.py, src/shipmill/decide.py, skills/github-pr-triage/scripts/pr_gate.py, docs/specs/067-accepted-spec.md, spec approval
+- Enforced by: tests/test_accepted_plan_work.py (S-122-5, S-122-6), and spec 067's tests
+- Supersedes: D-88
+
+## D-139: The files an approved spec names are allowed to its build
+
+- Decided: 2026-12-06, in shipmill/shipmill#2265
+- Rule: For an agent's pull request, pr_gate.py's files: check (spec 085) also covers, for each scoped issue whose body names a spec file docs/specs/NNN-<slug>.md whose text on the base reads status: approved or status: built, each relative path that spec's Behaviour or Acceptance criteria section writes in a code span on the base (no white space, glob character, or trailing `/`, and a `/` or a file's extension), covered as an allowed path is, and a test file (under a tests/ directory, or named test_* or *_test.*) whose own change adds a test named for one of that spec's criteria as specs.py coverage reads a name. A path the spec names only in another section, a draft spec, and an issue naming no spec allow nothing more. A spec's build issue lists on its Files: line the spec file, the paths the spec names, and the file that defines the command-line entry point a criterion runs through. This amends S-085-1, under which only a counting comment's Files: lines add up to an allowance
+- Why: #2243 (src/shipmill/cli.py) and #2245 (tests/test_status_records.py) asked whether a build may change a file its approved spec names or a test of that spec's own criteria, a question the spec's approval already answered. Approved by `@romamo` on #2265 (point (d) as recommended, 2026-12-06)
+- Applies to: skills/github-pr-triage/scripts/pr_gate.py, skills/github-issue-triage/references/comments.md, docs/specs/085-allowed-files.md
+- Enforced by: tests/test_spec_named_files.py (S-122-7 to S-122-9)
+
+## D-140: A spec approval and a departure from an approved spec carry while the spec's change is the same
+
+- Decided: 2026-12-06, in shipmill/shipmill#2265
+- Rule: When an accepting answer doesn't cover the judged head, pr_gate.py still lifts there a scope or accepted-spec ask for a spec whose status becomes approved, when the spec read approved at the answered head too, and a `<spec> changes approved Behaviour` ask, each when that spec file passes specs.py same-approval between the answered head and the judged head; when every ask, spec ask, and files: line has lifted by this or by D-136's per-file reading, the head reads answered, with answer carried over from <sha7>: the asked files' own change is the same, and otherwise the answered-at line stays. specs.py same-approval also reads as format a criterion id the change adds at the answered head, S-NNN-k, that the judged head's merge-base holds with other text, renumbered at the judged head to an id its merge-base hasn't, when the criterion's text after the id is the same, mapped as a claimed D-n is. This departs from D-108's "same-approval alone carries nothing" for these asks, and refines D-81's "any change to a criterion asks again" for a renumbering the base forced
+- Why: #2113 was asked again after its new criterion's id S-091-13 was taken on main and renumbered, and #2097 and #2126 after a commit that left the spec as approved; the answer approved the spec's text, which same-approval already compares. Approved by `@romamo` on #2265 (point (e) as recommended, 2026-12-06)
+- Applies to: skills/github-pr-triage/scripts/pr_gate.py, skills/github-issue-triage/scripts/specs.py, docs/specs/055-landing-rules-in-code.md, spec approval
+- Enforced by: tests/test_answer_per_ask.py (S-122-10, S-122-11)
+- Supersedes: D-108
