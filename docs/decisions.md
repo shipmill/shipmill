@@ -1198,3 +1198,11 @@ entry that supersedes it, never by editing an old one.
 - Why: On 2026-12-06 the App installation writing for the shipmill org ran out of its hourly requests, spent mostly by the tier reads of every walk and spec 117's reconcile on every changed tick (#2208); the list read costs 3 GraphQL points on shipmill/shipmill. Reading the pick from updatedAt instead of the labels alone means a writer that leaves a label stale costs one more read, never a missed item. Accepted by `@romamo` as expedite on #2208, with queue and status --summary on the same list
 - Applies to: src/shipmill/item_list.py, src/shipmill/walk.py, src/shipmill/gate.py, src/shipmill/label_reconcile.py, src/shipmill/queue.py, src/shipmill/status_summary.py, src/shipmill/cli.py, docs/specs/123-state-from-labels.md, docs/specs/117-item-state-labels.md, [agents] state_labels, listed.json, labels.json
 - Enforced by: tests of spec 123 (test_s123_*), with the implementing PR
+
+## D-143: A push environment is rolled back through shipmill's own rollback branch
+
+- Decided: 2026-12-06, in shipmill/shipmill#2274
+- Rule: As D-31, save that a push environment ([environments.<name>] deploy = "push", spec 125) is rolled back by moving shipmill's own branch shipmill/rollback/<env> to the last commit that deployed success there and dispatching the environment's deploy workflow on that branch; the branch is a reference of shipmill's own, like a floating major tag, and the workflow still redeploys. operate asks for contents: write only where a push environment sets health. This refines D-31
+- Why: A push deploy has no tag to redeploy, and a dispatch on the default branch with a commit input would record the deployment at the bad head; a branch of shipmill's own makes GitHub record the rollback's deployment at the target commit, so the next run reads what runs there from the deployment alone
+- Applies to: src/shipmill/operate.py, src/shipmill/github.py, src/shipmill/doctor.py, docs/release-lanes.md
+- Enforced by: spec 125's tests (S-125-4, S-125-13)
