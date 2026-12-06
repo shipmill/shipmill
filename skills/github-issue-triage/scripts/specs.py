@@ -83,7 +83,9 @@ same-approval
           at REF, or the built-in one), the same D-n ids in another shape under
           Decisions relied on, and a D-n the pull request claims (a heading its change to
           the decisions log adds, matched by its title) renumbered, with the lines citing
-          it. Exit 1 prints each remaining difference by section: what changed since the
+          it, and so a criterion id the change adds at ANSWERED_HEAD, S-NNN-k, renumbered at
+          HEAD because HEAD's merge-base holds S-NNN-k with other text, its text after the
+          id the same (S-122-11). Exit 1 prints each remaining difference by section: what changed since the
           answer. Run it in the repo's checkout
 contradictions
           what one spec's Behaviour and Acceptance criteria name in code spans that the
@@ -1086,6 +1088,36 @@ def renumbering(answered: dict[int, str], now: dict[int, str]) -> dict[int, int]
     return moved
 
 
+def criteria_in(text: str, spec_id: str) -> dict[int, str]:
+    """The spec's criteria, k to the text after `S-NNN-k`, for its own id"""
+    found = {}
+    for line in text.splitlines():
+        m = CRITERION.match(line)
+        if m is not None and f"S-{m.group(1)}" == spec_id:
+            found[int(m.group(2))] = m.group(3).strip()
+    return found
+
+
+def forced_renumbering(spec_id: str, answered_base: str, answered: str, head_base: str, head: str) -> dict[int, int]:
+    """S-122-11, D-140: each criterion id the pull request's change adds at the answered head,
+    k, that the judged head's merge-base holds with other text, to the id the judged head adds
+    the same text under instead, a k' its merge-base hasn't: a renumbering the base forced. A
+    text one of a kind on both sides only, as renumbering() maps a claimed D-n"""
+    before, then = criteria_in(answered_base, spec_id), criteria_in(answered, spec_id)
+    base_now, now = criteria_in(head_base, spec_id), criteria_in(head, spec_id)
+    added_then = {k: t for k, t in then.items() if k not in before}
+    added_now = {k: t for k, t in now.items() if k not in base_now}
+    moved = {}
+    for k, text in added_then.items():
+        if k not in base_now or base_now[k] == text:
+            continue  # the base didn't take k, or took it with this very text: nothing forced
+        same_then = [n for n, t in added_then.items() if t == text]
+        later = [n for n, t in added_now.items() if t == text]
+        if len(same_then) == len(later) == 1 and later[0] != k:
+            moved[k] = later[0]
+    return moved
+
+
 def change(before: list[str], after: list[str]) -> tuple[list[str], list[str]]:
     """The blocks a patch from before to after removes, and the ones it adds"""
     removed: list[str] = []
@@ -1129,6 +1161,17 @@ def same_approval(path: str, answered_ref: str, head_ref: str, base_ref: str) ->
     placeholder = blocks(template_text.replace("S-NNN", spec_id))
     moved = renumbering(claimed(answered_base, answered), claimed(head_base, head))
     answered_text = DECISION_ID.sub(lambda m: f"D-{moved.get(int(m.group(1)), int(m.group(1)))}", texts[answered_ref])
+    # S-122-11: a criterion the base forced to another id reads as format, mapped as a claimed D-n is
+    forced = forced_renumbering(
+        spec_id,
+        file_at(answered_base, path) or "",
+        texts[answered_ref],
+        file_at(head_base, path) or "",
+        texts[head_ref],
+    )
+    if forced:
+        own = re.compile(rf"(?<![\w-]){spec_id}-(\d+)(?!\d)")
+        answered_text = own.sub(lambda m: f"{spec_id}-{forced.get(int(m.group(1)), int(m.group(1)))}", answered_text)
     then = (format_free(file_at(answered_base, path) or "", placeholder), format_free(answered_text, placeholder))
     now = (format_free(file_at(head_base, path) or "", placeholder), format_free(texts[head_ref], placeholder))
     names = [s for s in (PREAMBLE, *SECTIONS) if any(s in side for side in (*then, *now))]

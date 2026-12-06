@@ -52,8 +52,16 @@ or a line of the PR's own moved or changed, doesn't (#2074). It also covers a
 head the PR was rebased to when every approved or built spec it edits passes `specs.py
 same-approval` between the two heads and the change between them is exactly main's change between
 their merge-bases, file by file on the lines git diff removes and adds; then `  accepted: answer
-carried over from <sha7>: only main's changes since` (S-055-20, D-108). Otherwise the
-asks stay, with `  needs-decision: answered at <sha7>, and the change differs since`,
+carried over from <sha7>: only main's changes since` (S-055-20, D-136). It covers it too when
+that change is main's change plus pin pairs, a removed and an added line at one offset of a change
+block that differ only by a `uvx shipmill==` pin moved to the version .claude-plugin/plugin.json
+names at the judged head's merge-base: `  accepted: answer carried over from <sha7>: only main's
+changes and pins moved to <version> since` (S-122-1, D-136); either lifts every ask, security and
+protected included. At a head the answer doesn't cover, a scope or accepted-spec ask for a spec
+that becomes approved, and a `<spec> changes approved Behaviour` ask, lift when that spec passes
+`specs.py same-approval` between the two heads, and with nothing left the head reads `  accepted:
+answer carried over from <sha7>: the asked files' own change is the same` (S-122-10, D-140).
+Otherwise the asks stay, with `  needs-decision: answered at <sha7>, and the change differs since`,
 `  needs-decision: the answer doesn't take the recommended option`, or `  needs-decision: the
 question names no head: ask again with its `<!-- shipmill:head <sha> -->` line`. It reads the PR's
 opener, newest 100 comments, and force-pushes, and the issues' threads, from the one GraphQL read
@@ -167,7 +175,10 @@ at both heads, keeps a file new or changed since with `, and changed since the a
 after its line, and adds no `answered at <sha7>, and the change differs since` line when nothing is
 left to ask (S-085-14, D-131); an answer on an issue given before the PR opened, or carried over a
 rebase (S-055-20), lifts a `files:` line only so, and one to a question naming no head none; a
-verdict written after the PR opened widens nothing. A
+verdict written after the PR opened widens nothing.  An
+issue whose body names an approved or built spec also allows the paths that spec's Behaviour or
+Acceptance criteria write in code spans on the base, and a test file whose own change adds a test
+named for one of its criteria (S-122-7, S-122-8, D-139). A
 person's PR, and an agent's whose issues declare none or that names no issue, is judged as before.
 
 An issue's open question (#1942): an open PR, whoever opened it, reads NEEDS_DECISION,
@@ -324,6 +335,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
+from collections import Counter
 from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -2016,7 +2028,9 @@ FORCE_PUSHES = (
     "nodes { ... on HeadRefForcePushedEvent { createdAt beforeCommit { oid } } } }"
 )
 # an issue's thread, and its labels: a needs-decision label holds a pull request naming it (#1942)
-ISSUE_THREAD = f"{THREAD} labels(first: 100) {{ nodes {{ name }} }}"
+# an issue's thread with its body, which may name the spec it builds (S-122-7)
+ISSUE_BODY = f"{THREAD} body"
+ISSUE_THREAD = f"{ISSUE_BODY} labels(first: 100) {{ nodes {{ name }} }}"
 OPENED_BY = "author { __typename login } authorAssociation"  # who opened the pull request (S-055-7)
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 # the head a question on a pull request was asked at, in full: its hidden line under `CI on <sha7>: ...`
@@ -2292,7 +2306,7 @@ def with_branch_issue(data: dict, number: int, repo: str | None, thread: dict, i
     extra = branch_issue(thread, number)
     if extra is None or extra in issues:
         return issues
-    return {**issues, **issues_of([extra], number, repo, THREAD)[1]}
+    return {**issues, **issues_of([extra], number, repo, ISSUE_BODY)[1]}
 
 
 @dataclass(frozen=True)
@@ -2350,6 +2364,106 @@ def outside_of(allowances: Iterable[Allowance], changed: Iterable[str], fragment
 
     outside = [path for path in dict.fromkeys(changed) if not covered(path, union) and not fragment(path)]
     return Outside(tuple(outside), tuple(sorted(a.issue for a in declared)))
+
+
+# S-122-7, S-122-8, D-139: the files an approved spec its issue names allows to its build
+SPEC_NAMED = re.compile(r"(?<![\w/.-])(docs/specs/[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md)(?![\w/-]|\.\w)")
+NAMING_SECTIONS = frozenset({"Behaviour", "Acceptance criteria"})
+SECTION_HEADING = re.compile(r"^## (.+?)\s*$")
+GLOB_CHARS = ("*", "?", "[", "{")
+
+
+def spec_paths(text: str) -> list[str]:
+    """The relative paths a spec writes in code spans in its Behaviour or Acceptance criteria
+    section: a span with no white space or glob character that files_problem reads as a path, and
+    holds a `/` or ends in a file's extension (specs.py's EXTENSION); a folder, ending in `/`, is none"""
+    sp = specs_script()
+    section, lines = "", []
+    for line in text.splitlines():
+        heading = SECTION_HEADING.match(line)
+        if heading is not None:
+            section = heading.group(1)
+        elif section in NAMING_SECTIONS:
+            lines.append(line)
+    found = []
+    for _, span in sp.SPAN.findall("\n".join(lines)):
+        span = span.strip()
+        if not span or any(c.isspace() for c in span) or any(c in span for c in GLOB_CHARS):
+            continue
+        if files_problem([span]) or span.startswith("-") or span.endswith("/"):
+            continue
+        if "/" in span or sp.EXTENSION.match(span):
+            found.append(span)
+    return found
+
+
+def is_test_file(path: str) -> bool:
+    """A test file (S-122-8): under a tests/ directory, or named test_* or *_test.*"""
+    pure = PurePosixPath(path)
+    return "tests" in pure.parts[:-1] or pure.name.startswith("test_") or pure.stem.endswith("_test")
+
+
+def proven_ids(text: str) -> set[str]:
+    """The criterion ids text's lines name as specs.py coverage reads a test's name or a
+    `proves:` line"""
+    sp = specs_script()
+    ids = set()
+    for pattern in (sp.PY_NAME, sp.GO_NAME, sp.RS_NAME):
+        ids |= {f"S-{int(m.group(2)):03d}-{int(m.group(3))}" for m in pattern.finditer(text)}
+    for m in sp.JS_NAME.finditer(text):
+        spec, k = (m.group(2), m.group(3)) if m.group(1) else (m.group(5), m.group(6))
+        ids.add(f"S-{int(spec):03d}-{int(k)}")
+    for pattern in (sp.HASH_PROVES, sp.SLASH_PROVES):
+        for line in pattern.finditer(text):
+            ids |= {f"S-{int(a):03d}-{int(b)}" for a, b in sp.PROVEN_ID.findall(line.group(1))}
+    return ids
+
+
+def spec_allowed(outside: Outside, data: dict, number: int, thread: dict, issues: Issues, checkout: str) -> Outside:
+    """outside without the paths an approved spec allows its build (S-122-7, S-122-8, D-139): for
+    each scoped issue whose body names a spec file whose text on origin/<base> says `status:
+    approved` or `status: built`, each path its Behaviour or Acceptance criteria name in a code
+    span (spec_paths), covered as an allowed path is, and a test file whose own change adds a test
+    named for one of its criteria. A head the checkout can't read lifts no test file"""
+    base_ref = base_of(data, checkout)
+    read = file_in(checkout)
+    named: list[str] = []
+    criteria: set[str] = set()
+    sp = specs_script()
+    for n in scoped_issues(data, number, thread):
+        node = issues.get(n)
+        body = node.get("body") if isinstance(node, dict) and node.get("__typename") == "Issue" else None
+        if not isinstance(body, str):
+            continue
+        for spec in dict.fromkeys(SPEC_NAMED.findall(body)):
+            text = read(base_ref, spec)
+            if text is None or spec_status(text) not in APPROVED_STATUSES:
+                continue
+            named += spec_paths(text)
+            spec_id = f"S-{int(spec.split('/')[-1].split('-')[0]):03d}"
+            for line in text.splitlines():
+                found = sp.CRITERION.match(line)
+                if found is not None and f"S-{found.group(1)}" == spec_id:
+                    criteria.add(f"{spec_id}-{int(found.group(2))}")
+    if not named and not criteria:
+        return outside
+    covered = metrics().covered
+    own: list[dict[bytes, LineChange] | None] = []
+
+    def proves(path: str) -> bool:
+        if not criteria or not is_test_file(path):
+            return False
+        if not own:
+            own.append(own_lines(checkout, base_ref, str(data["headRefOid"])))
+        lines = own[0]
+        change = lines.get(diff_key(path)) if lines is not None else None
+        if change is None:
+            return False
+        added = b"\n".join(change[2]).decode("utf-8", "replace")
+        return bool(proven_ids(added) & criteria)
+
+    kept = tuple(p for p in outside.paths if not covered(p, named) and not proves(p))
+    return Outside(kept, outside.issues)
 
 
 def files_outside(allowances: Iterable[Allowance], changed: Iterable[str], fragments: str | None) -> tuple[str, ...]:
@@ -2807,6 +2921,141 @@ def main_change_only(checkout: str, base_ref: str, answered: str, head: str, spe
     return ours is not None and ours == line_changes(checkout, answered_base, head_base)
 
 
+# S-122-1, D-136: an answer carried over main's change and pins moved to the base's plugin version
+CARRIED_PINS = "answer carried over from {sha7}: only main's changes and pins moved to {version} since"
+PLUGIN_JSON = ".claude-plugin/plugin.json"
+PIN = re.compile(rb"uvx shipmill==([0-9A-Za-z.+-]+)")  # a pin: the text, then its version
+PIN_TEXT = b"uvx shipmill=="
+Block = tuple[list[bytes], list[bytes]]  # a hunk's change block: a run of removed lines, then of added
+LineBlocks = tuple[list[bytes], list[Block]]  # a file's mode lines and its change blocks, in order
+
+
+def plugin_version(checkout: str, commit: str) -> str | None:
+    """The version .claude-plugin/plugin.json names at commit; None when the file is missing,
+    isn't a JSON object, or names no version as a string"""
+    if quiet(checkout, "cat-file", "-e", f"{commit}:{PLUGIN_JSON}") is None:
+        return None
+    try:
+        found = json.loads(git(checkout, "show", f"{commit}:{PLUGIN_JSON}"))
+    except ValueError:
+        return None
+    version = found.get("version") if isinstance(found, dict) else None
+    return version if isinstance(version, str) and version else None
+
+
+def line_blocks(checkout: str, old: str, new: str) -> dict[bytes, LineBlocks] | None:
+    """The change from old to new file by file, as line_changes reads it but in order: each
+    file's mode lines and its change blocks, a block a run of removed lines followed directly by a
+    run of added lines; None when git fails, or for a binary file (fail closed)"""
+    proc = subprocess.run(["git", "-C", checkout, *LINE_DIFF, old, new, "--"], capture_output=True)
+    if proc.returncode != 0:
+        return None
+    files: dict[bytes, LineBlocks] = {}
+    current: LineBlocks | None = None
+    block: Block | None = None
+    last: list[bytes] | None = None
+    hunk = False
+    for line in proc.stdout.split(b"\n"):
+        if line.startswith(b"diff --git "):
+            current, block, last, hunk = ([], []), None, None, False
+            files[line] = current
+        elif current is None:
+            if line:
+                return None
+        elif line.startswith(b"@@"):
+            hunk, block = True, None
+        elif not hunk:
+            if line.startswith((b"Binary files ", b"GIT binary patch")):
+                return None
+            if line.startswith(MODE_LINES):
+                current[0].append(line)
+        elif line.startswith((b"-", b"+")):
+            removing = line.startswith(b"-")
+            if block is None or (removing and block[1]):  # a removed line after added ones starts a block
+                block = ([], [])
+                current[1].append(block)
+            last = block[0] if removing else block[1]
+            last.append(line[1:])
+        elif line.startswith(b"\\") and last:
+            last[-1] += b"\n\\"
+    return files
+
+
+def pin_pair(old: bytes, new: bytes, version: bytes) -> bool:
+    """Whether a removed and an added line are a pin pair (S-122-1): equal once each pin's
+    version is set aside, the same number of pins, at least one version moved, and every pin on
+    the added line naming version"""
+    before, after = PIN.findall(old), PIN.findall(new)
+    if not after or len(before) != len(after) or before == after:
+        return False
+    if PIN.sub(PIN_TEXT, old) != PIN.sub(PIN_TEXT, new):
+        return False
+    return all(v == version for v in after)
+
+
+def only_pins_left(blocks: list[Block], mains: LineChange, version: bytes) -> bool:
+    """Whether a file's change blocks are main's lines plus pin pairs: main's removed and added
+    lines are set aside first, each once, in order; every line left pairs at its offset in a
+    block whose runs have the same length with a line left on the other side as a pin pair"""
+    removed, added = Counter(mains[1]), Counter(mains[2])
+
+    def aside(lines: list[bytes], left: Counter[bytes]) -> list[bool]:
+        marks = []
+        for line in lines:
+            marks.append(left[line] > 0)
+            if left[line] > 0:
+                left[line] -= 1
+        return marks
+
+    marked = [(aside(r, removed), aside(a, added)) for r, a in blocks]
+    if +removed or +added:  # a line of main's change the change since doesn't carry
+        return False
+    for (r, a), (r_aside, a_aside) in zip(blocks, marked, strict=True):
+        for i, line in enumerate(r):
+            if r_aside[i]:
+                continue
+            if len(r) != len(a) or a_aside[i] or not pin_pair(line, a[i], version):
+                return False
+        for i in range(len(a)):
+            if not a_aside[i] and (len(r) != len(a) or r_aside[i]):
+                return False
+    return True
+
+
+def pins_moved(checkout: str, base_ref: str, answered: str, head: str, specs: tuple[str, ...]) -> str | None:
+    """The plugin version when the change from the answered head to the judged head is main's
+    change between their merge-bases plus pin pairs moving a pin to the version
+    .claude-plugin/plugin.json names at the judged head's merge-base, and every spec named passes
+    specs.py same-approval between the two heads (S-122-1, D-136); None otherwise: a line in no
+    pin pair, a pin moved to another version, a line moved, a binary file, a git read that fails,
+    a base with no plugin version"""
+    if not has_commit(checkout, answered) or not has_commit(checkout, head):
+        return None
+    answered_base = quiet(checkout, "merge-base", base_ref, answered)
+    head_base = quiet(checkout, "merge-base", base_ref, head)
+    if not answered_base or not head_base:
+        return None
+    version = plugin_version(checkout, head_base)
+    if version is None:
+        return None
+    if not all(same_approval(checkout, base_ref, spec, answered, head) for spec in specs):
+        return None
+    mains = line_changes(checkout, answered_base, head_base)
+    ours = line_blocks(checkout, answered, head)
+    if mains is None or ours is None or not set(mains) <= set(ours):
+        return None
+    for key, (modes, blocks) in ours.items():
+        main = mains.get(key, ([], [], []))
+        if sorted(modes) != main[0] or not only_pins_left(blocks, main, version.encode()):
+            return None
+    return version
+
+
+def pins_aside(lines: list[bytes]) -> list[bytes]:
+    """Lines with each pin's version set aside, sorted again"""
+    return sorted(PIN.sub(PIN_TEXT, line) for line in lines)
+
+
 def own_lines(checkout: str, base_ref: str, sha: str) -> dict[bytes, LineChange] | None:
     """A head's own change as line_changes reads it, from its merge-base with the base; None when
     git can't read it or a file is binary (fail closed)"""
@@ -2829,10 +3078,17 @@ class Since:
     then: dict[bytes, LineChange]
     now: dict[bytes, LineChange]
 
-    def same(self, path: str) -> bool:
-        """Whether both heads change path, and its own change is the same at both"""
+    def same(self, path: str, pins: bool = False) -> bool:
+        """Whether both heads change path, and its own change is the same at both; with pins,
+        once each pin's version is set aside, for an answer carried over moved pins (S-122-3)"""
         key = diff_key(path)
-        return key in self.then and key in self.now and self.then[key] == self.now[key]
+        if key not in self.then or key not in self.now:
+            return False
+        then, now = self.then[key], self.now[key]
+        if pins:
+            pairs = zip(then[1:], now[1:], strict=True)
+            return then[0] == now[0] and all(pins_aside(a) == pins_aside(b) for a, b in pairs)
+        return then == now
 
 
 def since(checkout: str, base_ref: str, answered: str, head: str) -> Since | None:
@@ -2923,7 +3179,54 @@ def acceptance(
     if not moved and main_change_only(checkout, base_ref, answered, head, (*specs, *edited)):
         # S-055-20, D-108: it lifts the other asks, and a files: line by its file (S-085-14, D-131)
         return Answer(True, CARRIED.format(sha7=answered[:7]), False, answered)
+    version = None if moved else pins_moved(checkout, base_ref, answered, head, (*specs, *edited))
+    if version is not None:
+        # S-122-1, D-136: main's change and pins moved to the plugin version: every ask, as above
+        return Answer(True, CARRIED_PINS.format(sha7=answered[:7], version=version), False, answered, True)
     return Answer(False, DIFFERS.format(sha7=answered[:7]), False, answered)
+
+
+# S-122-10, D-140: an answer that doesn't cover the judged head still lifts a spec's asks there
+SAME_ASKED = "answer carried over from {sha7}: the asked files' own change is the same"
+# classify's ask for a spec whose status becomes approved (spec 067): its zone, then its path
+APPROVAL_ASK = re.compile(r"(?:scope|accepted-spec): (docs/specs/[^/']+\.md)'s status line becomes approved")
+
+
+def spec_asks_lifted(judged: Gate, data: dict, checkout: str, answered: str) -> Gate:
+    """The judged head's asks with each spec ask lifted whose spec file passes specs.py
+    same-approval between the answered head and the judged head (S-122-10, D-140): a scope or
+    accepted-spec ask for a spec whose status becomes approved, when it read approved at the
+    answered head too, and a `<spec> changes approved Behaviour` ask. A head the checkout can't
+    read lifts nothing"""
+    head = judged.head
+    if not has_commit(checkout, answered) or not has_commit(checkout, head):
+        return judged
+    base_ref = base_of(data, checkout)
+    read = file_in(checkout)
+    known: dict[str, bool] = {}
+
+    def same(spec: str) -> bool:
+        if spec not in known:
+            known[spec] = same_approval(checkout, base_ref, spec, answered, head)
+        return known[spec]
+
+    def lifted(ask: str) -> bool:
+        found = APPROVAL_ASK.match(ask)
+        if found is None:
+            return False
+        spec = found.group(1)
+        return spec_status(read(answered, spec) or "") == "approved" and same(spec)
+
+    asks = tuple(a for a in judged.asks if not lifted(a))
+    edits = {CHANGES_APPROVED.format(spec=s): s for s in specs_of(judged.spec_asks)}
+    spec_asks = tuple(a for a in judged.spec_asks if not (a in edits and same(edits[a])))
+    return replace(judged, asks=asks, spec_asks=spec_asks)
+
+
+def specs_of(spec_asks: Iterable[str]) -> list[str]:
+    """The spec each `<spec> changes approved Behaviour` ask names"""
+    suffix = CHANGES_APPROVED.format(spec="")
+    return [a[: -len(suffix)] for a in spec_asks if a.endswith(suffix)]
 
 
 @dataclass(frozen=True)
@@ -2934,6 +3237,7 @@ class Answer:
     why: str | None = None  # the line saying why it doesn't, or that it was carried over (S-055-20)
     at_head: bool = False  # it covers the head by the head its question names or its same change
     named: str | None = None  # the head the question of an answer that counts names (S-085-14, D-131)
+    pins: bool = False  # carried over pins moved to the plugin version: files compare pins aside (S-122-3)
 
 
 # The spec of accepted work at notify (spec 067): the --bot-login's decided comment covers its head
@@ -3345,6 +3649,9 @@ def main() -> int:
                     # the issue its branch names holds it too, whatever its body links (#1943)
                     scoped = with_branch_issue(data, number, args.repo, thread, issues)
                     files, outside = files_hold(data, number, args.repo, thread, scoped, args.bot_login, base)
+                    if outside is not None and outside.paths and bases.inside:  # S-122-7, S-122-8, D-139
+                        outside = spec_allowed(outside, data, number, thread, scoped, bases.checkout)
+                        files = outside.lines()
                     judged = replace(judged, files=files)
                     if base.ids is not None:  # the plan serves a goal its issues' verdicts name (#1767)
                         missed = serves_missed(data, number, thread, issues, args.bot_login, base.ids)
@@ -3362,14 +3669,19 @@ def main() -> int:
                         # paths are asks, which only a covering answer lifts
                         read = since(bases.checkout, base_of(data, bases.checkout), answer.named, judged.head)
                         if read is not None:
-                            same = {p for p in outside.paths if read.same(p)}
+                            same = {p for p in outside.paths if read.same(p, answer.pins)}
                             files = outside.lines(lifted=same, answered=answer.named)
                     if answer.covered:  # why, on a covered answer, says it was carried (S-055-20)
                         judged = replace(judged, asks=(), spec_asks=(), files=files, carried=answer.why or "")
                     else:
                         judged = replace(judged, files=files)
-                        if answer.why and (judged.asks or judged.spec_asks or judged.files or judged.questions):
-                            judged = replace(judged, asks=(*judged.asks, answer.why))  # nothing left, no line
+                        if answer.named is not None:  # S-122-10, D-140: the spec asks lift on the spec alone
+                            judged = spec_asks_lifted(judged, data, bases.checkout, answer.named)
+                        left = judged.asks or judged.spec_asks or judged.files or judged.questions
+                        if answer.named is not None and not left:
+                            judged = replace(judged, carried=SAME_ASKED.format(sha7=answer.named[:7]))
+                        elif answer.why and left:
+                            judged = replace(judged, asks=(*judged.asks, answer.why))
                 if data["state"] == "OPEN":
                     branch = str(data["baseRefName"])
                     if branch not in heads:
