@@ -47,6 +47,7 @@ from shipmill.policy import Lane
 from shipmill.version import Version
 
 from .conftest import POLICY, T0, FakeGitHub, Repo
+from .gh_fakes import SH_DROP
 
 S = DeploymentState
 STAGING = "https://staging.example.com/health"
@@ -825,6 +826,15 @@ def test_an_incident_quotes_no_token_of_the_health_body() -> None:
     assert excerpt("x " + "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZg") == "x [redacted]"  # a long opaque run
 
 
+def test_a_bearer_token_after_an_unquoted_authorization_header_is_redacted() -> None:
+    """#2260: the header's scheme is no secret's value; the token after it is"""
+    assert excerpt("curl -H Authorization: Bearer short-tok3n failed") == (
+        "curl -H Authorization: Bearer [redacted] failed"
+    )
+    assert excerpt("auth=Basic dXNlcjpw done") == "auth=Basic [redacted] done"
+    assert excerpt("token=bearer-ish ok") == "token=[redacted] ok"  # a value that only starts like one
+
+
 def test_the_operate_section_is_read_strictly(repo: Repo) -> None:
     configure(repo)
     assert (repo.policy.operate.rollback_after, repo.policy.operate.incident_label) == (3, "incident")
@@ -1254,7 +1264,7 @@ def test_s084_6_a_pull_requests_body_is_read_through_the_issues_endpoint(tmp_pat
     script = tmp_path / "gh"
     log = tmp_path / "args"
     answer = tmp_path / "answer.json"
-    script.write_text(f'#!/bin/sh\necho "$@" > {log}\ncat {answer}\n', encoding="utf-8")
+    script.write_text(f'#!/bin/sh\n{SH_DROP}echo "$@" > {log}\ncat {answer}\n', encoding="utf-8")
     script.chmod(0o755)
     gh = GhCli(tmp_path, gh=str(script))
     answer.write_text(json.dumps({"number": 7, "body": "Changes answers: items", "pull_request": {}}), encoding="utf-8")

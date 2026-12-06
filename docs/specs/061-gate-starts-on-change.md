@@ -39,6 +39,8 @@ The opportunity is shipmill/shipmill#1052.
 This spec extends spec 046 (the walk and `handed.json`), spec 040 (`land = "propose"`), and
 spec 048 (`tick.json`), and adds a row to github-ship-watch's report. A tick keeps spec 046's order: hold, busy, still working, the change
 check, the walk, the decision, then the prune (D-56).
+Spec 103 runs a pre-check before the hold check and the change check, and reuses the hold read
+between change checks: a tick that runs no change check reads no hold from GitHub (D-118).
 
 ### Subjects
 
@@ -131,6 +133,11 @@ Its subject is the hand's key, `<kind> #<N>`; its detail reads `idle since <YYYY
 UTC (<age> ago): session <id> wrote nothing on it; waits for a change`, where the time is the
 hand's `at`, the age is worded by `ago` as the other rows word one, and the id is the hand's
 session. The rows are ordered oldest first, so the longest wait leads.
+
+Amended by spec 092 (#1659): Spec 092 reads the waited item in the change check and hands an
+idle subject that names nothing once after `idle_days`, so an idle subject no longer waits
+with no ceiling when it names nothing; the row's end says which (S-092-14), and with
+`idle_days = 0` and no waited item it reads as above.
 
 - **Where it reads:** the state directory of the gate's folder (`gate_folder`: launchd's
   working directory, else `tmp/shipmill-gate` beside the main checkout, else the checkout),

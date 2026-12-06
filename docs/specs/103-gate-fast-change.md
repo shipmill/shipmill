@@ -130,12 +130,15 @@ It is a local cache of the forge, like `known.json` (N-2): the session never tak
 without checking that the forge still matches.
 
 **The prompt.** A launched session's prompt (`src/shipmill/gate.py`, `prompt`) replaces "Rerun
-watch_state.py for the details" with `Run watch_state.py --snapshot <path> <flags> for the
-details: it reads the state again when it changed since the gate read it.`, `<path>` being the
-snapshot's absolute path and `<flags>` the flags the snapshot was read with, its `flags`
-(`StateRead.flags()`: the role flags, `--trusted-only`, `--bot-login <slug>[bot]`), each argument
-shell-quoted as the path is (`--bot-login 'shipmill-romamo[bot]'`). A gate whose read carries no
-flags names `--snapshot <path>` alone. So the line, run as written, reads with the snapshot's
+watch_state.py for the details" with `Run watch_state.py <owner/repo> --snapshot <path> <flags>
+for the details: it reads the state again when it changed since the gate read it.`,
+`<owner/repo>` being the repo the gate read, `<path>` the snapshot's absolute path, and `<flags>`
+the flags the snapshot was read with, its `flags` (`StateRead.flags()`: the role flags,
+`--trusted-only`, `--bot-login <slug>[bot]`), each argument shell-quoted as the path is
+(`--bot-login 'shipmill-romamo[bot]'`). A gate whose read carries no flags names
+`<owner/repo> --snapshot <path>` alone. `watch_state.py` takes the repo as its one required
+positional, so a line without it exits 2 on a usage error and the session must guess the
+missing argument (#2124). So the line, run as written, runs, and reads with the snapshot's
 flags by construction: a headless gate's read carries at least `--trusted-only`, and a session
 that left it off would always fall back (#1994). The bot line (#329) and the role line (S-036-5)
 stay as they are: they tell the session which flags `triage_state.py` and every later
@@ -238,7 +241,7 @@ Part 1, the pre-check:
 Part 2, the session's snapshot:
 
 - S-103-12: a walk that launches a session writes `snapshot.json` with `at`, `flags`, `precheck`, `tiers`, and `rows`, the rows exactly those the walk's tiers printed and the sweep's, before the session starts; a dry run writes none
-- S-103-13: a launched session's prompt names `watch_state.py --snapshot <the snapshot's absolute path>` followed by the flags the snapshot was read with (its `flags`, `StateRead.flags()`), each argument shell-quoted, and none when the read carries none, and no longer says "Rerun watch_state.py for the details"
+- S-103-13: a launched session's prompt names `watch_state.py <the gate's owner/repo> --snapshot <the snapshot's absolute path>` followed by the flags the snapshot was read with (its `flags`, `StateRead.flags()`), each argument shell-quoted, and none when the read carries none, and no longer says "Rerun watch_state.py for the details"
 - S-103-14: `watch_state.py --json --snapshot` with a snapshot under 15 minutes old, the same flags, and every pre-check digest unchanged prints the snapshot's rows, which equal what `watch_state.py --json` restricted to the same tiers and sections prints on the same fake forge, and makes no GraphQL request and no REST request but the pre-check's
 - S-103-15: `watch_state.py --snapshot` with a missing file, a file that isn't the JSON the gate writes, a snapshot 15 minutes old or more, other flags, or one pre-check digest moved prints the rows a run without `--snapshot` prints and one stderr line `snapshot not used: <why>`, and exits as that run does
 - S-103-16: `pr_gate.py`, `triage_state.py`, and the skills' other state scripts take no `--snapshot`, so a read before a write is always fresh
@@ -255,6 +258,10 @@ Part 3, the patched tier 6 read:
 Part 2, amended in #1994:
 
 - S-103-23: a headless gate with an App and resolved roles launches a session whose prompt's `--snapshot` line, split as a shell splits it and run against the same fake forge within 15 minutes with no digest moved, prints the stderr line `read from the gate's snapshot of <at> (tiers <span>)` and not `snapshot not used: it was read with other flags: ...`
+
+Part 2, amended in #2124:
+
+- S-103-24: a launched session's prompt's `--snapshot` line, from `watch_state.py` to the last argument before ` for the details`, split as a shell splits it and run with no argument added against the same fake forge, exits without a usage error (not 2 with `the following arguments are required: repo`), and its first positional is the gate's repo
 
 ## Out of scope
 
@@ -296,9 +303,36 @@ Part 2, amended in #1994:
 - shipmill/shipmill#1950: S-103-12, S-103-14, S-103-15, S-103-16
 - shipmill/shipmill#1951: S-103-17, S-103-18, S-103-19, S-103-20, S-103-21
 - shipmill/shipmill#1952: S-103-22
-- shipmill/shipmill#1994: S-103-13, S-103-23
+- shipmill/shipmill#1994: S-103-23
+- shipmill/shipmill#2124: S-103-13, S-103-24
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+Checked against the default branch at 77e7c309 (v0.227.0) plus #1952's docs, beyond the tests
+`specs.py coverage --spec 103` lists for each criterion (`tests/test_gate_precheck.py`,
+`tests/test_launchd_precheck.py`, `tests/test_gate_snapshot.py`, `tests/test_watch_snapshot.py`,
+`tests/test_gate_patch.py`, `tests/test_triage_patch.py`, `tests/test_spec103_docs.py`).
+
+- S-103-1: read `decide()` in `src/shipmill/gate.py`: with the pre-check not running the change check, the tick returns `Prechecked.quiet` before `refresh`, the config, the App check, and the state read, and the line is `no change since <cursor>; pre-check unchanged`; `precheck.py shipmill/shipmill --default main --workflow release.yml --kept <its own output>` run against GitHub made 5 reads and moved none, holds
+- S-103-2: `precheck.py`'s reads are the five the table names, one per watched workflow, each digest over the fields it lists; the live run above, with no kept reads, read all five as moved, and `prechecked()` runs the change check on a move once `--every` passed since the last try, holds
+- S-103-3: the live run with a made-up ETag over the repo's Actions runs got a 200 with the kept digest and listed no move; `precheck()` marks any status but 200, 304, and the latest release's 404 as moved and keeps the old entry, holds
+- S-103-4: read `prechecked()` and `Prechecked.quiet`: a wanted check not due sets `pending` (keeping an earlier one) and decides `change seen at <HH:MM>; the change check runs at <HH:MM> (--every <N>)`, and a kept `pending` keeps it wanted on the next tick whatever its own reads, holds
+- S-103-5: read `gate_side()` and `prechecked()`: no `cursor.json`, a hand past `retry_hours` not idle, a dead last session, a sweep due, and a queued pull request each make it wanted, and `PRECHECK_FLOOR` is 60 minutes, holds
+- S-103-6: read `prechecked()`: the change check runs only when the last try is `--every` or more ago, whatever the launchd interval, so a 5- or 1-minute tick runs it no more often than a 15-minute one, holds
+- S-103-7: read `decide()`: the hold (`gh issue list`) is read only when the change check runs, then kept by `Prechecked.holding`; otherwise `held()` reads the kept hold, and a LAUNCH only follows the change check's path, holds
+- S-103-8: read `Prechecked.checked` (sets `checked`, clears `pending`, only after the change check's reads went through), `Prechecked.save` (nothing on a dry run), and `Prechecks.load` (a missing file reads as no `checked`, so the floor wants the change check), holds
+- S-103-9: ran `shipmill gate --every 4` (exit 2, `--every must be 5..1440 minutes, got 4`), `shipmill launchd --every 1441` (exit 2, `--every must be 5..1440 minutes, got 1441`), and `shipmill launchd --every 15 --check-every 16` (exit 2, `--check-every must be 1..15 minutes (--every)`); read `build()` in `src/shipmill/launchd.py`: `StartInterval` is `--check-every` times 60, the gate's arguments carry `--every`, and the defaults are 5 and 15, holds
+- S-103-10: read `cli_fix()` in `src/shipmill/launchd.py`: a job with `--every` is written again with it and `--check-every` from its `StartInterval`; one without keeps its `StartInterval` as both, holds
+- S-103-11: read `decide()`'s caller: `walk.precheck` carries `moved`, `requests`, `not_modified`, and `due` into `tick.json` and `--json`; `--walk` and `--sweep` pass `forced`; the `/usage` probe and the host pause check sit after the early QUIET return, holds
+- S-103-12: read the launch path in `src/shipmill/gate.py`: `save_snapshot` writes `snapshot.json` with `at`, `flags`, `precheck`, `tiers`, and `rows` (the walk's tier rows, then the sweep's) before the session starts, and not on a dry run, holds
+- S-103-13: read `details_line()`: `Run watch_state.py --snapshot <absolute path> <flags> for the details`, joined with `shlex.join`, and no flags when the read carries none; the old line appears only in the snapshot-less test path, holds
+- S-103-14: read `fresh_snapshot()` in `watch_state.py`: a fresh snapshot prints its rows, writes `read from the gate's snapshot of <at> (tiers <span>)`, and makes no read but `precheck.py`'s, holds
+- S-103-15: read `fresh_snapshot()` and `main()`: every refusal (missing, unreadable, 15 minutes old, other flags, other repo, a moved digest) returns its reason, printed as `snapshot not used: <why>` before the full read, holds
+- S-103-16: ran `pr_gate.py 1 --snapshot tmp/x.json` and `triage_state.py shipmill/shipmill --snapshot tmp/x.json`: each exits 2, `unrecognized arguments: --snapshot`, holds
+- S-103-17: `triage_state.py --help` names `--patch FILE`, and `watch_state.py --tier 6 --patch` passes it on; read the patch read: the updated-since query, the reverse index of `links`, and the issues not in `triage`, holds
+- S-103-18: read the reverse index in `triage_state.py`'s patch: closing an issue reads again every issue whose `links` name it, so its `Depends on` reading is recomputed, holds
+- S-103-19: read the patch's selection: an issue whose `due` has passed is read again, holds
+- S-103-20: read the full-read conditions in `triage_state.py`'s patch: no `triage`, other flags, changed `inputs`, more than 100 changes, a merged `decided` pull request since `read`, and `reconciled` 24 hours or more ago, holds
+- S-103-21: read the reconciliation: a full read compares with the patched `triage`, prints `tier 6 patch drift: #<N> <patched> != <read>`, and the gate records `patch_drift` in `tick.json`, holds
+- S-103-22: read each doc the Docs list names after #1952: `skills/shipmill-setup/SKILL.md` (The gate, Schedule it, Move the gate), `docs/install.md` (Schedule it), `skills/github-ship-watch/SKILL.md`, `skills/github-issue-triage/SKILL.md`, `skills/github-pr-triage/SKILL.md`, and specs 046 (under S-046-1 and S-046-3) and 061 (its tick order), holds
+- S-103-23: read `decide()`'s launch: the snapshot's `flags` and the prompt's line both come from `StateRead.flags()` of the same read, so the line run as written matches, holds

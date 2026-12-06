@@ -129,6 +129,7 @@ from shipmill.sandbox import (
     Violation,
     Where,
     confinement,
+    deny_file,
     editable,
     violations,
     widening,
@@ -1296,18 +1297,22 @@ class ClaudeCli:
         carries its sandbox and permissions and its env gains the uv cache and gh config
         folders, and the allowlist's Edit and Write are narrowed to the write scope; nothing is
         written to a settings file. A token or a key file (specs 035, 100) goes into the
-        process env alone, never an argument"""
+        process env alone, never an argument; a key file's path is denied to the session,
+        sandboxed or not, after every read entry and grant (S-100-20)"""
         # every headless session's hooks read it as a gate session: its uv run starts only
         # Python and the project's tools (D-82), and its Stop hook reads whom its final message
         # may not ask without a request on GitHub (spec 062)
         gate_env = {GATE_SESSION: "1", MAINTAINER: maintainer}
         allowed = HEADLESS_TOOLS
+        carried: dict[str, object]
         if sandbox is None:
-            settings = ["--settings", json.dumps({"env": {**(env or {}), **gate_env}})]
+            carried = {"env": {**(env or {}), **gate_env}}
         else:
             carried = {"env": {**(env or {}), **sandbox.env, **gate_env}, **sandbox.settings}
-            settings = ["--settings", json.dumps(carried)]
             allowed = sandbox.tools(HEADLESS_TOOLS)
+        if isinstance(token, ApiKey):
+            carried = deny_file(carried, token.path)
+        settings = ["--settings", json.dumps(carried)]
         tools = ["--allowedTools", allowed, "--disallowedTools", "AskUserQuestion"]
         stream = ["--output-format", "stream-json", "--verbose"]
         head = ["claude", "-p", "--permission-prompts", "none", *stream, *tools, "--session-id", str(session)]
@@ -1670,6 +1675,29 @@ def save_launch(path: Path, launch: Launch) -> None:
 def session_log(state: Path, session: str) -> Path:
     """A headless session's output, appended; the gate never deletes it"""
     return state / SESSIONS / f"{session}.log"
+
+
+def clear_drafts(root: Path) -> None:
+    """S-005-22 (#2221): empty the checkout's tmp/, where headless sessions leave the comment
+    drafts they can't rm, before a headless launch, which comes only once no session of the
+    gate runs. A tmp/ that is a symlink or missing is left alone; a symlink inside it goes
+    without its target, and rmtree never follows one; a folder holding a .git, a session's
+    worktree, stays for the prune (D-127). An entry that can't be removed fails the tick
+    with its path, recorded as any failed tick is (S-048-9)"""
+    folder = root / "tmp"
+    if folder.is_symlink() or not folder.is_dir():
+        return
+    for entry in folder.iterdir():
+        try:
+            if entry.is_symlink() or not entry.is_dir():
+                entry.unlink()
+            elif not (entry / ".git").exists(follow_symlinks=False):
+                shutil.rmtree(entry)
+        except OSError as exc:
+            raise ReleaseError(
+                f"{entry} can't be removed before a headless launch ({exc}); no session starts",
+                f"remove {entry} by hand, or make it writable",
+            ) from exc
 
 
 def log_written(log: Path, launch: Launch) -> dt.datetime:
@@ -5166,6 +5194,8 @@ def decided(
     granting = None if grants is None else item_granting(decision.work, grants, read.bot_login, grant)
     confined = sandbox(env, granting) if headless and sandbox is not None else None
     decision = replace(decision, sandbox_grant=grant[0].lines if grant else ())
+    if headless:  # S-005-22: busy and still_working found no session of the gate running
+        clear_drafts(git.root)
     # spec 102 (S-102-3, S-102-8): each subject claimed as the session it starts, before any
     # session is stopped or started; an interactive session's id is claude's, so its claims'
     # holder is an id of the gate's own, which gate.json keeps

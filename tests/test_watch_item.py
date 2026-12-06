@@ -18,6 +18,7 @@ import pytest
 from shipmill import item_status
 from shipmill.status import Issue, Pull, parse_rows
 from shipmill.status_summary import Split, split
+from tests.gh_fakes import ARGS
 from tests.test_status_item import NONE
 from tests.test_status_picture import facts
 
@@ -48,9 +49,12 @@ HANDS = {
 # A repo with a hold (#40), an incident (#30), an issue waiting on its question (#20), a new
 # issue (#12), and four open pull requests: one to land (#3), a person's (#4), one waiting on
 # its question (#5), and the App's own draft (#6). It answers each read the full report makes
-FAKE_GH = """#!{python}
+FAKE_GH = (
+    """#!{python}
 import json, os, re, sys
-args = sys.argv[1:]
+args = """
+    + ARGS
+    + """
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps(args) + "\\n")
 QUESTION = "<!-- shipmill:needs-decision -->\\n@alice Decision needed: which way?"
@@ -127,6 +131,7 @@ else:
     sys.stderr.write("unexpected gh call: " + joined + "\\n")
     sys.exit(1)
 """
+)
 
 
 @pytest.fixture(scope="module")

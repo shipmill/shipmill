@@ -92,6 +92,7 @@ from shipmill.requires import Requires
 from shipmill.requires import check as check_requires
 from shipmill.sandbox import (
     DEFAULT_DOMAINS,
+    EXPERIMENTAL,
     WIDENING_FIX,
     GrantKind,
     SandboxConfig,
@@ -659,7 +660,7 @@ def sandbox_check(
     """S-087-18: with headless mode, one sandbox row. WARN while the gate runs without
     --sandbox; FAIL with the tick's text and fix for a host that can't confine (S-087-17) or a
     settings file that would widen the session's sandbox (S-087-13); else PASS with what
-    [agents.sandbox] opens, and what its grant table may"""
+    [agents.sandbox] opens, and what its grant table may, and that the flag is experimental (#2082)"""
     if not on:
         return Check("WARN", SANDBOX_ROW, SANDBOX_OFF)
     unconfined = confines()
@@ -674,7 +675,7 @@ def sandbox_check(
         return Check("FAIL", SANDBOX_ROW, f"{exc}; fix: {exc.fix}")
     if widened is not None:
         return Check("FAIL", SANDBOX_ROW, f"{widened.message}; fix: {WIDENING_FIX}")
-    return Check("PASS", SANDBOX_ROW, sandbox_summary(declared))
+    return Check("PASS", SANDBOX_ROW, f"{sandbox_summary(declared)}; {EXPERIMENTAL}")
 
 
 def sandbox_summary(declared: SandboxConfig) -> str:

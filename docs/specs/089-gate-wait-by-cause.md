@@ -123,6 +123,7 @@ a coming tick".
 - S-089-10: An `auth` pause sends one notification, and later ticks under the same pause send none
 - S-089-11: An item whose session ended `error` is handed again 15 minutes, then 1 hour, then 4 hours after each death in its run; after `DEAD_STREAK` `error` ends in a row it is held for `retry_hours` and reported SESSION_DEAD, and a session ending `ok` on it resets the run
 - S-089-12: An idle subject whose newest `<!-- shipmill:waits-on owner/repo#N -->` comment by the `--bot-login` names an item updated after the hand's `at` is handed again on that walk; the same marker by any other author leaves it idle
+  - Amended by spec 092 (#1659): Spec 092 reads the waited item in the change check, so a close in another repo wakes the subject on the next tick, and hands an idle subject that names nothing once after `idle_days` (S-092-3, S-092-5)
 - S-089-13: `shipmill status` and `watch_state.py` print `GATE_PAUSED` with the cause and its end for a paused credential and `GATE_RETRY` with the item, the time, and the count for an item in backoff; `shipmill status --item N` names the pause or the backoff for an item it holds
 - S-089-14: A session that ended `ok` and wrote nothing behaves as before this spec: a subject goes idle until it changes (spec 061), and an item without subjects is handed again after `retry_hours`
 

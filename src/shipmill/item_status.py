@@ -8,7 +8,7 @@ that carries it, or that it closed without one (#2001). It only reads (S-088-12)
 import json
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -32,6 +32,7 @@ from shipmill.item_links import (
     local_holds,
     loops,
     merged,
+    product_holds,
     waiters,
 )
 from shipmill.land_window import LandWindow
@@ -62,6 +63,10 @@ URL = re.compile(
 # a #N of this repo in a row's subject or detail, never one of owner/repo#N
 OWN_NUMBER = re.compile(r"(?<![\w/#])#(\d+)\b")
 GATE_IDLE = "GATE_IDLE"  # watch_state.py's row for an item handed to a session that wrote nothing on it
+# S-092-14: a GATE_IDLE row's end for a hand the gate hands again after [agents] idle_days
+HANDED_AGAIN = re.compile(
+    r"; waits for a change, or is handed again (?P<at>\d{4}-\d\d-\d\d \d\d:\d\d) UTC to name what it waits on$"
+)
 GATE_RETRY = "GATE_RETRY"  # spec 089: its row for an item whose session ended error, held by the backoff
 GATE_PAUSED = "GATE_PAUSED"  # spec 089: its row for the credential's pause, which holds every launch
 # what pauses the gate, by a GATE_PAUSED row's subject (spec 089, spec 095)
@@ -671,6 +676,14 @@ def plan_states(facts: Facts) -> dict[int, re.Match[str]]:
             raise unreadable(PLAN_STATE, part)
         found[int(plan["number"])] = plan
     return found
+
+
+def answer_dates(facts: Facts) -> dict[int, str]:
+    """S-094-17: each goal plan's answer date, "YYYY-MM-DD", from its own PLAN_STATE part when
+    that is PLAN_OPEN or PLAN_OVERDUE, edited after its accept or not; a plan replaced or sent
+    back has none, nor has one the row doesn't name (held, hold met, accepted, or left out of an
+    --open-items read for an unreadable date); no read of its own"""
+    return {n: plan["date"] for n, plan in plan_states(facts).items() if plan["state"] is not None}
 
 
 def held_opportunities(facts: Facts) -> list[str]:
@@ -1373,8 +1386,11 @@ def repo_conditions(facts: Facts, stage: str | None) -> list[Condition]:
 
 
 # #1981: a GATE_IDLE row's detail ends with the item its hand waits on (handed.json's waits,
-# D-111), `waits on <owner/repo>#<N>` (S-092-14)
-IDLE_WAITS = re.compile(r": session \S+ wrote nothing on it; waits on (?P<ref>[\w.-]+/[\w.-]+#[1-9]\d*)$")
+# D-111), `waits on <owner/repo>#<N>` (S-092-14), a hand with wake's `, handed it after <n> d idle,` too
+IDLE_WAITS = re.compile(
+    r": session [^\s,]+(?:, handed it after \d+ d idle,)? wrote nothing on it; waits on"
+    r" (?P<ref>[\w.-]+/[\w.-]+#[1-9]\d*)$"
+)
 
 
 def idle_waits(facts: Facts, number: int) -> str | None:
@@ -1426,6 +1442,17 @@ def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) ->
     if on is not None:
         return [idle_wait(facts, on)]
     if idle:
+        again = HANDED_AGAIN.search(idle[0].detail)  # S-092-15: when the gate hands it again, if it will
+        if again is not None:
+            return [
+                Condition(
+                    "the gate handed it to a session that wrote nothing on it; it waits for a change, or the gate"
+                    f" hands it again {again['at']} UTC to name what it waits on",
+                    Who.EVENT,
+                    f"a new comment, push, or label on it, or {again['at']} UTC",
+                    held=True,
+                )
+            ]
         return [
             Condition(
                 "the gate handed it to a session that wrote nothing on it; it waits for a change",
@@ -1554,6 +1581,16 @@ def check_holds(facts: Facts, head: HeadState) -> list[Condition]:
 
 
 def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
+    """S-088-6, S-088-8: the issue's triage_state.py state and its note; S-092-15: a TRIAGED
+    issue under a non-zero [agents] parked_days says the day it goes back to triage"""
+    found = read_state(facts, issue)
+    if issue.parked is None or not found:
+        return found
+    first = found[0]
+    return [replace(first, reason=f"{first.reason}; it goes back to triage on {issue.parked.isoformat()}"), *found[1:]]
+
+
+def read_state(facts: Facts, issue: Issue) -> list[Condition]:
     """S-088-6, S-088-8: the issue's triage_state.py state and its note"""
     state, note = issue.state, issue.note
     if state == "NEEDS_DECISION":
@@ -1979,8 +2016,9 @@ def explain(
 
 def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | None = None) -> Links:
     """S-088-14: the walk's waiters and this repo's BLOCKED notes together, each of this repo
-    with the picture's bucket; S-104-1, S-104-2: each of them the item's step, trusted body, or
-    own hold names, a loop"""
+    with the picture's bucket; S-104-8: and the waiters the product's search finds in its other
+    repos; S-104-1, S-104-2: each of them the item's step, trusted body, or own hold names, a
+    loop"""
     opened = {i.number for i in facts.issues if i.state not in CLOSED_STATES and not i.closed}
     notes = [(i.number, i.state, i.note, i.title) for i in facts.issues if i.number in opened]
     pulls = pull_holds(facts)
@@ -1991,6 +2029,12 @@ def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | No
             return bucket(facts, number, Kind.ISSUE)
         return bucket(facts, number, Kind.PULL) if (facts.repo.casefold(), number) in pulls else None
 
+    unread = None  # S-104-8, S-104-9: the product's other repos, searched only once blocks: reads
+    if reach.chain_error is None and reach.product is not None:
+        found_holds, unread = product_holds(item, holds, reach.product)
+        holds = merged(holds, found_holds)
+    elif reach.chain_error is None:
+        unread = reach.product_error
     blocks = () if reach.chain_error is not None else waiters(item, holds, local)
     own = holds[item.key][2] if item.key in holds else ()  # the item's own open holds (S-104-2)
     found = loops(item, blocks, reach.read.step, reach.read.body, own)
@@ -2003,4 +2047,4 @@ def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | No
             for p in reach.read.pulls
         }
     read = reach.read
-    return Links(item, read.step, blocks, reach.chain_error, read.closes, read.pulls, merges, found)
+    return Links(item, read.step, blocks, reach.chain_error, read.closes, read.pulls, merges, found, unread)

@@ -3,6 +3,7 @@ at max_wait_minutes"""
 
 import datetime as dt
 import json
+import re
 import subprocess
 import sys
 import tomllib
@@ -515,4 +516,5 @@ def test_s003_16_the_docs_document_the_wait_keys_and_the_record() -> None:
     watch = (root / "skills" / "github-ship-watch" / "SKILL.md").read_text(encoding="utf-8")
     gate_py = (root / "src" / "shipmill" / "gate.py").read_text(encoding="utf-8")
     for text in (skill, modes, watch, gate_py):
-        assert "D-11" not in text and "D-13" not in text and "D-15" in text
+        cited = set(re.findall(r"\bD-\d+\b", text))
+        assert "D-11" not in cited and "D-13" not in cited and "D-15" in cited

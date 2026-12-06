@@ -7,8 +7,8 @@ serves: G-8
 
 G-8 asks that each person's profile credit the work they decided, and that the record still
 tell their words from their agents'. Specs 049 and 051 write that credit: autonomous mode names
-the decider in a `Co-authored-by` trailer on the merge commit, and assisted mode makes the
-decider the merge commit's author with the App's bot as co-author (D-73). Nothing reads it
+the decider in a `Co-authored-by` trailer on the merge commit, and assisted mode, by D-133, keeps the
+author GitHub writes, the pull request's opener, and names the decider as co-author too. Nothing reads it
 back. Whether G-8 holds on a connected repository is today a hand count: open each merged pull
 request, work out who decided it, and look the merge commit up on their profile. The live
 check of spec 051 (#870) did that for one merge.
@@ -133,7 +133,7 @@ and `skills/github-ship-watch/SKILL.md` names the two measures where it lists me
 - D-61
 - D-62
 - D-65
-- D-73
+- D-133 (supersedes D-73)
 
 ## Issues
 

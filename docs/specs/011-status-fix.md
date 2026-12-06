@@ -86,6 +86,31 @@ error: rerun`. Any other failure (auth, not found, a bad query) fails at once, a
 `status`'s own `gh` reads (`gh pr list`, `gh repo view` in `src/shipmill/status.py`)
 follow the same rule.
 
+### Every script: a rate limit, read from GitHub's headers
+
+Added by #2119. Every script and the package run `gh` through
+`skills/github-ship-watch/scripts/gh_call.py` (#2117), which reads a rate limit from
+GitHub's answer rather than from gh's stderr:
+
+- A single-page `gh api` read runs with `--include` after `api`: a GET, by default or by an
+  explicit `-X GET` beside its fields, never with `--paginate`, `-i`/`--include`, `--silent`
+  or `--verbose`, never a GraphQL query, and never a mutation (`-X`/`--method` other than
+  GET, or `-f`/`-F`/`--field`/`--raw-field`/`--input` without an explicit GET). The status
+  line and the header block, up to the first empty line, come off its stdout onto the
+  result (`status`, `headers` by lower-case name), so the caller reads the body as gh prints
+  it without `--include`
+- A read GitHub refused with a 403 or 429 for a rate limit waits as `Retry-After` says (its
+  seconds or its date), or until `X-RateLimit-Reset` once `X-RateLimit-Remaining` is `0`,
+  when that wait is 60 seconds or less, and runs once more. A longer wait, or a second
+  refusal, fails at once, its stderr on one line ending `rate limited: resets in <n> s`. A
+  403 without those headers (a permission) fails as gh gave it, and a mutation is never run
+  twice
+- The wait applies once, in one place: `metrics.py` and `retro.py` back off a secondary
+  limit 60, 120, then 240 seconds (S-112-10) around GraphQL, `--paginate`, and list reads,
+  which run without `--include`, so `gh_call.py` adds no wait to theirs; a refusal the gh
+  budget shim (spec 114) already ran again after its own wait, or one a runner `gh_call.py`
+  wraps already named, is not waited on again
+
 ### status: the summary's fixes
 
 Every reason the verdict has, STUCK or WAITS ON YOU, carries a fix: in `status.py` a
@@ -209,6 +234,21 @@ waiting it is unchanged.
   before
   - Amended by spec 046 (D-57): the line ends with how far the walk went, `; read tiers 1-8` (S-046-18)
   - Amended by D-69 (#921): no tier 8, so a walk that read every tier ends `; read tiers 1-7`
+- S-011-21: `gh_call.py` runs a single-page `gh api` read with `--include` after `api`, and
+  no mutation, GraphQL query, `--paginate` read, or read already given `-i`, `--include`,
+  `--silent`, or `--verbose`; the status and headers come off its stdout, CRLF or LF, from
+  an `HTTP/2.0` or `HTTP/1.1` status line, up to the first empty line, so the caller's
+  stdout is the body as gh prints it without `--include`, a body that looks like a header
+  block included
+- S-011-22: a read refused with a 403 or 429 waits as `Retry-After` says, or until
+  `X-RateLimit-Reset` once `X-RateLimit-Remaining` is `0`, when that is 60 seconds or less,
+  and runs once more; a longer wait or a second refusal fails at once, its stderr ending
+  `rate limited: resets in <n> s`; a 403 or 429 without a wait in its headers is not run
+  again, nor is a mutation
+- S-011-23: the reads `metrics.py` and `retro.py` back off (S-112-10) run without
+  `--include` and get no wait from `gh_call.py`, so their waits are the only ones; a refusal
+  the gh budget shim already ran again, or one a wrapped runner already named, is not waited
+  on again; no wait is longer than 60 seconds
 
 ## Out of scope
 
@@ -242,6 +282,7 @@ waiting it is unchanged.
   an interactive session
 - D-98 (supersedes D-19): a gate without an App is unfinished setup; its fix is the App step
 - D-50 (superseding D-44, which superseded D-43, which superseded D-35): each fix works when run where it says, as the plugin update's already does
+- D-124: the gh budget's entry point waits out a reset up to 5 minutes before a call; `gh_call.py`'s wait, after a refusal, stays within a minute and adds none to the shim's secondary-limit waits (S-011-23)
 
 ## Issues
 
@@ -249,6 +290,7 @@ waiting it is unchanged.
 - shipmill/shipmill#259: S-011-12, S-011-13, S-011-14, S-011-15, S-011-16, S-011-17, S-011-18, S-011-19
 - shipmill/shipmill#260: S-011-10, S-011-20
 - shipmill/shipmill#261: S-011-11
+- shipmill/shipmill#2119: S-011-21, S-011-22, S-011-23
 
 ## Verification
 
@@ -278,3 +320,6 @@ test for every criterion.
 - S-011-18: `test_s011_18_in_progress_names_its_pull_requests_and_parked_says_why` and `test_s011_18_no_title_reaches_the_summary`, passing
 - S-011-19: `test_s011_19_each_draft_names_the_command_that_readies_it`, passing
 - S-011-20: `test_s011_20_quiet_names_the_pull_requests_no_gate_lands` and `test_s011_20_quiet_with_no_pull_request_waiting_reads_as_before`, passing
+- S-011-21: the `test_s011_21_*` tests in `tests/test_gh_call_limit.py`, passing; checked by hand against gh 2.106.0 too, where `spawn`'s stdout equals plain `gh api`'s for a 200, a 404, and a `-X GET` search
+- S-011-22: the `test_s011_22_*` tests in `tests/test_gh_call_limit.py`, passing, with the pause and the clock injected
+- S-011-23: the `test_s011_23_*` tests in `tests/test_gh_call_limit.py`, passing; the S-011-23 test runs `metrics.patient` around a refused GraphQL read and finds its 60, 120, 240 s waits alone

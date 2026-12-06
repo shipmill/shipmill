@@ -13,7 +13,7 @@ passed, and a breaking change waits for the maintainer's hand start.
 Run the tool with:
 
 ```bash
-CR="uvx shipmill==0.231.0"
+CR="uvx shipmill==0.238.0"
 ```
 
 the release this plugin pins, from PyPI (spec 031), in every session, a headless gate's
@@ -490,7 +490,23 @@ working or waiting on the user. Something needs an agent when github-ship-watch'
 open PRs unless `[autonomy] land` is `observe` (spec 040; `[agents] prs` is deprecated, and
 doctor warns while it is set). docs/design/agent-modes.md has the details.
 
-A tick checks for change first (spec 046, D-58): one GraphQL query and one read of each
+A tick pre-checks first (spec 103): conditional REST reads (`If-None-Match`) of the
+newest updated issue or pull request, the default head, the latest release, each watched
+workflow's 10 newest runs, and the repo's 10 newest Actions runs, each kept as a digest in
+`precheck.json` in the state directory; a 304, or a 200 with the kept digest, is no move. The
+launchd job runs a tick every `--check-every` minutes (default 5), and the change check below
+runs at most once in any `--every` minutes (default 15), when the pre-check moved, a move is
+pending, a gate-side change is due, or 60 minutes passed since the last one. A tick that runs
+no change check reads nothing else from GitHub: it decides HELD from the hold `precheck.json`
+keeps, or QUIET, `no change since <cursor>; pre-check unchanged`, or, while a move waits its
+turn, `change seen at <HH:MM>; the change check runs at <HH:MM> (--every <N>)`. A launch only
+ever follows a change check, which reads the hold first. `tick.json` and `--json`'s `walk`
+record `precheck`: the reads that moved, the requests, how many answered 304, and when a
+pending change check runs. A job written before spec 103 has no `--every` in its gate's
+arguments: it keeps its old `StartInterval` and runs the change check at most every 15
+minutes, and speeds up only once `$CR launchd` writes it again (step 7 below).
+
+The change check (spec 046, D-58) is one GraphQL query and one read of each
 watched workflow's 10 newest runs (the release workflow and each `[operate]` workflow),
 against the cursor of its last walk (`cursor.json` in the state directory). With nothing changed it reads nothing more and prints `QUIET: no change since
 <cursor>`, a few seconds. Both QUIET lines end with what is in flight, from that query and the state directory alone (spec 048): the open PRs waiting on CI, waiting to land, and failing CI, the last landed PR, and the last session that ended with a result (`last-result.json`). On a change, or when a handed item's `retry_hours` ran out or the
@@ -528,6 +544,16 @@ outlast the tick interval (`shipmill doctor` warns when it isn't more than the l
 The claims are the repo's, not a gate's: two gates on one repo, or a gate and a session
 started by hand, share them, and a subject another holder claims is taken until its claim is
 released or lapses. `$CR claim --list` prints the live claims with their holders.
+
+Parked work wakes by itself (spec 092, D-111), by two `[agents]` keys, each an integer from
+0 to 90, one value per repo. `idle_days` (default 3, 0 never): an idle subject whose newest
+waits-on marker by the bot names an item wakes when that item changes, read in the change
+check; one that names nothing is handed once more after `idle_days`, to act, post its hold
+with the marker, or ask one needs-decision question, and is never handed on time again
+until it changes. `parked_days` (default 7, 0 never): an issue triaged with nothing pending
+and nothing new on it for that long reads PARKED_DUE and goes back to triage, save a goal
+plan, an opportunity, and a request handed to product intake. A config without the keys
+loads with the defaults; the gate writes nothing on GitHub to wake anything.
 
 The sweep also proposes config upgrades, as the App (spec 047): before its read it runs
 `shipmill upgrade --propose` for the config at the default branch's head, at `[autonomy]
@@ -636,6 +662,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    [agents]
    prompt = "/shipmill:github-issue-triage {repo} triage the new issues"
    retry_hours = 24   # unchanged findings start a new session after this
+   idle_days = 3      # an idle subject naming nothing to wait on is handed once more after this; 0..90, 0: never
+   parked_days = 7    # an issue triaged with nothing new goes back to triage after this; 0..90, 0: never
    notify = true      # a desktop notification when a session waits on you
    remind_hours = 4   # repeat it while the session still waits
    max_wait_minutes = 15 # stop a session that waited this long; 0: never
@@ -1081,7 +1109,10 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      comment naming the tool. To widen it, pass `--claude-arg=--allowedTools --claude-arg
      "Bash(npm *)"` (the `=` matters: `--claude-arg --allowedTools` is an argument error)
      to `gate`, and to `launchd` again so the job gets it. It is not a sandbox: `git`, `gh`,
-     and `uv run` run code. Headless refuses a `--claude-arg` of `--permission-mode`,
+     and `uv run` run code. `--sandbox` (spec 087) runs each session in Claude Code's
+     sandbox, and when offering it say: `--sandbox is experimental: a session under it can't
+     reach GitHub yet (#2079, #2080)`; these words come off with the pull request that
+     closes the last of the two. Headless refuses a `--claude-arg` of `--permission-mode`,
      `--permission-prompts`, `--dangerously-skip-permissions`,
      `--allow-dangerously-skip-permissions`, `--bg`, `--background`, or `--session-id`
      with exit 2
@@ -1148,7 +1179,10 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    `$CR worktrees --prune --dry-run` lists them anytime
 7. **Schedule it.** `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> launchd <owner/repo> --every 15` writes
    `~/Library/LaunchAgents/dev.shipmill.gate.<owner>.<repo>.plist`, loads it, and runs
-   it once now. Leave `~` unquoted so the shell expands it: launchd expands no `~`, and
+   it once now. The job pre-checks every `--check-every` minutes (1 to `--every`, default 5;
+   its `StartInterval`) and passes `--every` (5 to 1440, default 15) to the gate, the least
+   time between two change checks (spec 103). Running it again writes an existing job over
+   with these, which is how a job written before spec 103 speeds up. Leave `~` unquoted so the shell expands it: launchd expands no `~`, and
    shipmill writes the absolute path as the job's `WorkingDirectory`. Its log is under `~/Library/Logs/shipmill/`. `--remove` unloads it; on
    Linux, run the same `gate` command from a systemd timer. With an App whose key isn't at
    the default path, add `--app-key <path>`: the job's gate gets it, made absolute, and
@@ -1200,11 +1234,13 @@ AskUserQuestion, and run it only once the person agrees:
    the person opens `claude` in it once and accepts the trust prompt
 2. **The job again.** Read the job's options from its plist, `plutil -p
    ~/Library/LaunchAgents/dev.shipmill.gate.<owner>.<repo>.plist`: `StartInterval` (seconds,
-   so `--every` is it divided by 60), and in `ProgramArguments` any `--app-key <path>`,
-   `--claude-token <path>` or `--anthropic-api-key <path>`, and each `--claude-arg=<flag>`. Then `$CR --repo
-   ~/.local/share/shipmill/gates/<owner>/<repo> launchd <owner/repo> --every <minutes>`
-   with each of those kept, which writes the job over the old one, loads it, and runs it
-   once now
+   so `--check-every` is it divided by 60), and in `ProgramArguments` the gate's `--every
+   <minutes>`, any `--app-key <path>`, `--claude-token <path>` or `--anthropic-api-key
+   <path>`, and each `--claude-arg=<flag>`. A job with no `--every` there predates spec 103:
+   its `StartInterval` divided by 60 is its `--every`, and leaving `--check-every` out gives
+   the 5-minute pre-check. Then `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo>
+   launchd <owner/repo> --every <minutes> --check-every <minutes>` with each of those kept,
+   which writes the job over the old one, loads it, and runs it once now
 3. **The old checkout, last.** Once the new job ticks with exit 0 (`launchctl print
    gui/$(id -u)/dev.shipmill.gate.<owner>.<repo>` reads `last exit code = 0`, and its log
    shows the tick's decision), `git worktree remove tmp/shipmill-gate` in the main checkout.
