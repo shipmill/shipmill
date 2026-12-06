@@ -703,6 +703,47 @@ def launch(
     )
 
 
+def deny_file(settings: Mapping[str, object], path: Path) -> dict[str, object]:
+    """S-100-20: a session's --settings JSON with path, a file no session may read (the gate's
+    Console API key file), added to sandbox.filesystem.denyRead and to permissions.deny as its
+    Read and Edit rules. Applied to the settings as built, after spec 087's read entries and
+    grants took their paths out of the deny list, so none of them takes this one out. Every
+    other key stays as it was; settings without a sandbox gain only these two lists, which turn
+    no sandbox on"""
+    if not path.is_absolute():
+        raise ReleaseError(f"the file a session is denied must be an absolute path, got {str(path)!r}")
+    box = _object(settings, "sandbox")
+    filesystem = _object(box, "filesystem")
+    permissions = _object(settings, "permissions")
+    reads = _added(_strings(filesystem, "denyRead"), str(path))
+    rules = _added(_added(_strings(permissions, "deny"), _rule("Read", path)), _rule("Edit", path))
+    return {
+        **settings,
+        "sandbox": {**box, "filesystem": {**filesystem, "denyRead": reads}},
+        "permissions": {**permissions, "deny": rules},
+    }
+
+
+def _object(found: Mapping[str, object], key: str) -> dict[str, object]:
+    """found's key, a JSON object, as a new dict; empty without it"""
+    value = found.get(key, {})
+    if not isinstance(value, dict):
+        raise ReleaseError(f"the session's settings hold {key} as {type(value).__name__}, not an object")
+    return {str(k): v for k, v in value.items()}
+
+
+def _strings(found: Mapping[str, object], key: str) -> list[str]:
+    """found's key, a JSON list of strings; empty without it"""
+    value = found.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ReleaseError(f"the session's settings hold {key} as {value!r}, not a list of strings")
+    return [v for v in value if isinstance(v, str)]
+
+
+def _added(entries: list[str], entry: str) -> list[str]:
+    return entries if entry in entries else [*entries, entry]
+
+
 # What the sandbox says when it refuses (#1524, #1588, docs/design/agent-modes.md): a refused
 # host leaves a <sandbox_violations> block of `deny <operation> <target> (<why>)` lines in the
 # tool result, and the proxy's own answer reads BLOCKED. A refused path leaves only the
