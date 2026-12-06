@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.244.0] - 2026-12-06
+
+### Changed
+
+- With `SHIPMILL_OPERATE_KEY` and `[agents] app_id`, `operate.yml` mints the App's token with `actions: write` beside `issues: write`, still limited to the repository, and operate starts every deploy and rollback with it (a promotion, a missed deploy, a rollback, `--approve`, `--approve-rollback`), so the deploy run's triggering actor is `<app-slug>[bot]` and a production guard can admit the App and no other workflow; the App needs Actions: write on the repository; without the secret every dispatch stays on `github.token` (#2276)
+- Decisions: D-141 records that `operate` starts every deploy workflow as the App when the caller passes `SHIPMILL_OPERATE_KEY`, so a production guard can admit the App alone (#2276)
+
 ## [0.243.1] - 2026-12-06
 
 ### Fixed
@@ -4024,7 +4031,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.243.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.244.0...HEAD
+[0.244.0]: https://github.com/shipmill/shipmill/compare/v0.243.1...v0.244.0
 [0.243.1]: https://github.com/shipmill/shipmill/compare/v0.243.0...v0.243.1
 [0.243.0]: https://github.com/shipmill/shipmill/compare/v0.242.0...v0.243.0
 [0.242.0]: https://github.com/shipmill/shipmill/compare/v0.241.0...v0.242.0

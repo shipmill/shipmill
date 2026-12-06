@@ -4,8 +4,9 @@ rollback and incidents (#31)"""
 
 import datetime as dt
 import json
+import os
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -1637,3 +1638,192 @@ def test_doctor_asks_for_issues_write_for_an_environment_with_probes_and_no_heal
     )
     repo.write(str(OPERATE_CALLER), operate_caller_text().replace("      issues: write", "      issues: read"))
     assert operate_check() == ("WARN", f"the job in {OPERATE_CALLER} that calls operate.yml lacks issues: write")
+
+
+# -- every dispatch as the App (#2276, D-141) ------------------------------------------------
+
+
+def the_app(repo: Repo) -> FakeGitHub:
+    """The App's client, as operate.yml's SHIPMILL_DISPATCH_TOKEN makes it: a run it starts is
+    one the workflow token's client lists, as GitHub shows every run of the repository"""
+    return FakeGitHub(runs=repo.github.runs)
+
+
+def run_as(repo: Repo, http: FakeHttp, at: dt.datetime, app: FakeGitHub | None) -> dict[str, Report]:
+    """One operate run, with the App's dispatcher when given"""
+    repo.github.now = at
+    if app is not None:
+        app.now = at
+    reports = operate(repo.policy, repo.git, repo.github, http, at, False, dispatcher=app)
+    return {r.environment: r for r in reports}
+
+
+def started(repo: Repo, app: FakeGitHub | None) -> tuple[list[object], list[object]]:
+    """The dispatches the App made, then those the workflow token made"""
+    return list(app.dispatched if app is not None else []), list(repo.github.dispatched)
+
+
+def expected(app: FakeGitHub | None, *dispatches: object) -> tuple[list[object], list[object]]:
+    """With the App every dispatch is its own and none the workflow token's; without it, the
+    workflow token's, as before"""
+    return (list(dispatches), []) if app is not None else ([], list(dispatches))
+
+
+@pytest.mark.parametrize("as_app", [True, False])
+def test_a_promotion_after_the_bake_is_dispatched_with_the_apps_token_when_given(
+    setup: tuple[Repo, FakeHttp], as_app: bool
+) -> None:
+    repo, http = setup
+    app = the_app(repo) if as_app else None
+    found = run_as(repo, http, minutes(61), app)
+    assert started(repo, app) == expected(app, TO_PRODUCTION)
+    assert "dispatch deploy.yml with v1.1.0rc1" in found["production"].action
+    # the run the App started counts as started: the next run doesn't dispatch it again
+    found = run_as(repo, http, minutes(71), app)
+    assert started(repo, app) == expected(app, TO_PRODUCTION)
+    assert "deploy.yml already ran with v1.1.0rc1 (queued, run 1)" in found["production"].action
+
+
+@pytest.mark.parametrize("as_app", [True, False])
+def test_a_missed_lane_deploy_is_dispatched_with_the_apps_token_when_given(
+    setup: tuple[Repo, FakeHttp], as_app: bool
+) -> None:
+    repo, http = setup
+    app = the_app(repo) if as_app else None
+    tag(repo, "v1.1.0rc2", minutes(100))
+    found = run_as(repo, http, minutes(131), app)
+    rc2 = ("deploy.yml", "v1.1.0rc2", "v1.1.0rc2", {"environment": "staging"})
+    # the catch-up to staging, and production's promotion of the rc1 staging baked meanwhile
+    assert started(repo, app) == expected(app, rc2, TO_PRODUCTION)
+    assert "the newest rc release, which its deploy missed" in found["staging"].action
+
+
+@pytest.mark.parametrize("as_app", [True, False])
+def test_a_health_rollback_is_dispatched_with_the_apps_token_when_given(
+    failing: tuple[Repo, FakeHttp], as_app: bool
+) -> None:
+    repo, http = failing
+    app = the_app(repo) if as_app else None
+    for at in (0, 10, 20):
+        run_as(repo, http, minutes(at), app)
+    assert started(repo, app) == expected(app, ROLLBACK)
+    # the incident stays the workflow token's, and names the run the App started
+    issue = incident(repo)
+    assert "started deploy.yml with v1.0.0: https://github.com/o/demo/actions/runs/1" in issue.body
+    if app is not None:  # the statuses and the incident stay the workflow token's
+        assert app.issues == {} and app.comments == {} and app.status_writes == []
+        assert repo.github.status_writes != []
+    run_as(repo, http, minutes(30), app)
+    assert started(repo, app) == expected(app, ROLLBACK)  # started once
+
+
+@pytest.mark.parametrize("as_app", [True, False])
+def test_a_compare_rollback_is_dispatched_with_the_apps_token_when_given(probed: Probed, as_app: bool) -> None:
+    repo, http = probed.repo, probed.http
+    rollback_autonomy(repo, "act")
+    app = the_app(repo) if as_app else None
+    http.answer(NEW_AT + ITEMS, HALF)
+    run_as(repo, http, minutes(0), app)
+    run_as(repo, http, minutes(10), app)
+    assert started(repo, app) == expected(app, ROLLBACK_STAGING)
+    assert "state=rolled-back cause=compare" in incident(repo).body
+    if app is not None:
+        assert app.issues == {}
+
+
+@pytest.mark.parametrize("as_app", [True, False])
+def test_approve_dispatches_with_the_apps_token_when_given(setup: tuple[Repo, FakeHttp], as_app: bool) -> None:
+    repo, http = setup
+    configure(repo, 'deploy.production = "propose"\n')
+    run(repo, http, minutes(61))
+    [number] = repo.github.issues
+    app = the_app(repo) if as_app else None
+    if app is not None:
+        app.now = minutes(62)
+    done = approve(repo.policy, repo.github, "production", dry_run=False, dispatcher=app)
+    assert done == f"dispatched deploy.yml with v1.1.0rc1 to production; closed #{number}"
+    assert started(repo, app) == expected(app, TO_PRODUCTION)
+    assert "Approved" in repo.github.closed[number]  # the close stays the workflow token's
+
+
+@pytest.mark.parametrize("as_app", [True, False])
+def test_approve_rollback_dispatches_with_the_apps_token_when_given(
+    failing: tuple[Repo, FakeHttp], as_app: bool
+) -> None:
+    repo, http = failing
+    configure(repo, 'rollback = "propose"\n')
+    fail_three_times(repo, http)
+    issue = incident(repo)
+    app = the_app(repo) if as_app else None
+    done = approve_rollback(repo.policy, repo.github, "production", dry_run=False, dispatcher=app)
+    assert done == f"dispatched deploy.yml with v1.0.0 to production; rolled back for incident #{issue.number}"
+    assert started(repo, app) == expected(app, ROLLBACK)
+    [comment] = repo.github.comments[issue.number]  # the comment stays the workflow token's
+    assert comment.startswith("Approved: rolled back, started `deploy.yml` with v1.0.0")
+
+
+@dataclass
+class RefusingDispatch(FakeGitHub):
+    """GitHub refusing a dispatch, as for an App installed without Actions: write"""
+
+    def dispatch(self, workflow: str, ref: str, tag: str, inputs: Mapping[str, str] | None = None) -> str | None:
+        raise ReleaseError("gh workflow run failed: HTTP 403: Resource not accessible by integration")
+
+
+def test_a_dispatch_the_app_is_refused_names_actions_write(setup: tuple[Repo, FakeHttp]) -> None:
+    repo, http = setup
+    repo.github.now = minutes(61)
+    refusing = RefusingDispatch(runs=repo.github.runs, now=minutes(61))
+    with pytest.raises(ReleaseError, match="give the App in \\[agents\\] app_id Actions: write on this repository"):
+        operate(repo.policy, repo.git, repo.github, http, minutes(61), False, dispatcher=refusing)
+    assert repo.github.dispatched == []  # no fallback to the workflow token
+
+
+def fake_gh(tmp_path: Path) -> Path:
+    """A gh on PATH that records the token and arguments of each call and prints a run URL"""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gh = bin_dir / "gh"
+    gh.write_text(
+        f'#!/bin/sh\necho "$GH_TOKEN $*" >> "{tmp_path}/calls"\necho https://github.com/o/demo/actions/runs/9\n'
+    )
+    gh.chmod(0o755)
+    return bin_dir
+
+
+@pytest.mark.parametrize("command", ["operate", "--approve", "--approve-rollback"])
+def test_cli_dispatches_with_the_dispatch_token_through_gh(
+    failing: tuple[Repo, FakeHttp], tmp_path: Path, command: str
+) -> None:
+    """operate.yml's SHIPMILL_DISPATCH_TOKEN reaches gh as GH_TOKEN for the dispatch alone, on
+    every path the CLI starts one; the reads and other writes stay with the given client"""
+    repo, http = failing
+    if command == "--approve":
+        configure(repo, 'deploy.production = "propose"\n')
+        repo.github.envs["production"] = [d for d in repo.github.envs["production"] if d.ref != "v1.1.0rc1"]
+        http.answer(PRODUCTION, '{"version": "v1.0.0"}')
+        run(repo, http, minutes(61))
+        argv, wanted = ["--approve", "production"], TO_PRODUCTION
+    elif command == "--approve-rollback":
+        configure(repo, 'rollback = "propose"\n')
+        fail_three_times(repo, http)
+        argv, wanted = ["--approve-rollback", "production"], ROLLBACK
+    else:
+        run(repo, http, minutes(0))
+        run(repo, http, minutes(10))
+        repo.github.now = minutes(20)
+        argv, wanted = ["--now", minutes(20).isoformat()], ROLLBACK  # the third failed check rolls back
+    environ = {"PATH": f"{fake_gh(tmp_path)}{os.pathsep}{os.environ['PATH']}", "SHIPMILL_DISPATCH_TOKEN": "ghs_app"}
+    assert main(["--repo", str(repo.root), "operate", *argv], repo.github, http, environ=environ) == 0
+    workflow, ref, tag_name, inputs = wanted
+    fields = " ".join(f"-f {k}={v}" for k, v in {"tag": tag_name, **inputs}.items())
+    assert (tmp_path / "calls").read_text() == f"ghs_app workflow run {workflow} --ref {ref} {fields}\n"
+    assert wanted not in repo.github.dispatched
+
+
+def test_a_dispatch_the_workflow_token_is_refused_is_raised_as_it_is(setup: tuple[Repo, FakeHttp]) -> None:
+    repo, http = setup
+    refusing = RefusingDispatch(envs=repo.github.envs, statuses=repo.github.statuses, now=minutes(61))
+    with pytest.raises(ReleaseError) as raised:
+        operate(repo.policy, repo.git, refusing, http, minutes(61), False)
+    assert "Actions: write" not in str(raised.value)

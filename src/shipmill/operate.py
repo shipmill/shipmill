@@ -427,6 +427,19 @@ def _approve_rollback_how(env: str, cause: str) -> tuple[str, ...]:
     return (how, "", "```", command, "```")
 
 
+def _dispatch(github: GitHub, dispatcher: GitHub, env: Environment, tag: Version) -> str | None:
+    """Start the environment's workflow on the tag through the dispatcher: the App's client
+    when operate.yml minted its token, so the run's triggering actor is the App (#2276),
+    else github itself, the workflow token's"""
+    try:
+        return dispatcher.dispatch(env.workflow, tag.tag, tag.tag, env.inputs)
+    except ReleaseError as exc:
+        if dispatcher is github:
+            raise
+        fix = "give the App in [agents] app_id Actions: write on this repository"
+        raise ReleaseError(f"{exc}; if GitHub refused it (403): {fix}") from exc
+
+
 @dataclass(frozen=True, slots=True)
 class Rollback:
     """What this run did about rolling an environment back"""
@@ -438,7 +451,13 @@ class Rollback:
 
 
 def _rollback(
-    policy: Policy, github: GitHub, seen: Observed, tags: Sequence[Tag], hold: Hold, dry_run: bool
+    policy: Policy,
+    github: GitHub,
+    dispatcher: GitHub,
+    seen: Observed,
+    tags: Sequence[Tag],
+    hold: Hold,
+    dry_run: bool,
 ) -> Rollback:
     to = _last_good(github, seen, tags)
     if to is None:
@@ -453,7 +472,7 @@ def _rollback(
             return Rollback(to, IncidentState.ROLLED_BACK, f"rollback to {to.tag} started already ({started})")
         if dry_run:
             return Rollback(to, IncidentState.ROLLED_BACK, f"would roll back: start {env.workflow} with {to.tag}")
-        url = github.dispatch(env.workflow, to.tag, to.tag, env.inputs)
+        url = _dispatch(github, dispatcher, env, to)
         run = f": {url}" if url else ""
         return Rollback(to, IncidentState.ROLLED_BACK, f"rolled back: started {env.workflow} with {to.tag}{run}")
     cause = policy.autonomy.cause(stage, hold)
@@ -518,6 +537,7 @@ def _healthy_again(github: GitHub, seen: Observed, incident: Incident, detail: s
 def _incident(
     policy: Policy,
     github: GitHub,
+    dispatcher: GitHub,
     seen: Observed,
     tags: Sequence[Tag],
     known: Sequence[Incident],
@@ -568,7 +588,7 @@ def _incident(
             " another only if it fails again after recovering"
         )
     if incident is None:
-        rollback = _rollback(policy, github, seen, tags, hold, dry_run)
+        rollback = _rollback(policy, github, dispatcher, seen, tags, hold, dry_run)
         if dry_run:
             return f"would open an incident; {rollback.text}"
         fix = f"grant `issues: write` to the job that calls operate.yml in {OPERATE_CALLER}"
@@ -584,7 +604,7 @@ def _incident(
     if incident.tag == seen.tag:
         if incident.state is not IncidentState.HEALTHY:
             return f"incident #{incident.number} open ({incident.state})"
-        rollback = _rollback(policy, github, seen, tags, hold, dry_run)
+        rollback = _rollback(policy, github, dispatcher, seen, tags, hold, dry_run)
         if not dry_run:
             text = [f"{env} fails its health checks again on {seen.tag.tag} ({seen.probe.detail}).", ""]
             text += [f"**Rollback**: {rollback.text}.", *(("", *rollback.how) if rollback.how else ())]
@@ -954,6 +974,7 @@ def compare_incident_body(policy: Policy, seen: Observed, compared: Compared, ro
 def _compare_incident(
     policy: Policy,
     github: GitHub,
+    dispatcher: GitHub,
     seen: Observed,
     compared: Compared,
     tags: Sequence[Tag],
@@ -972,7 +993,9 @@ def _compare_incident(
         # an incident healthy again is rolled back for this as for a failed check; any other
         # has its rollback made, proposed, or stopped already
         rollback = (
-            _rollback(policy, github, seen, tags, hold, dry_run) if incident.state is IncidentState.HEALTHY else None
+            _rollback(policy, github, dispatcher, seen, tags, hold, dry_run)
+            if incident.state is IncidentState.HEALTHY
+            else None
         )
         if not dry_run:
             text = [f"{env} answers differently on {seen.tag.tag} than {compared.previous.tag}.", ""]
@@ -984,7 +1007,7 @@ def _compare_incident(
             github.update_issue(incident.number, incident.issue.title, incident.moved(state, to, Cause.COMPARE))
         tail = f"; {rollback.text}" if rollback is not None else ""
         return f"{would}comment on incident #{incident.number}: answers differently{tail}"
-    rollback = _rollback(policy, github, seen, tags, hold, dry_run)
+    rollback = _rollback(policy, github, dispatcher, seen, tags, hold, dry_run)
     if dry_run:
         return f"would open an incident; {rollback.text}"
     fix = f"grant `issues: write` to the job that calls operate.yml in {OPERATE_CALLER}"
@@ -1002,6 +1025,7 @@ def _compare_incident(
 def _mark_compared(
     policy: Policy,
     github: GitHub,
+    dispatcher: GitHub,
     seen: Observed,
     compared: Compared,
     tags: Sequence[Tag],
@@ -1015,7 +1039,7 @@ def _mark_compared(
     mark = "would mark" if dry_run else "marked"
     done = [f"{compared.text}, {mark} {compared.state}"]
     if compared.state is DeploymentState.FAILURE:
-        done.append(_compare_incident(policy, github, seen, compared, tags, known, hold, dry_run))
+        done.append(_compare_incident(policy, github, dispatcher, seen, compared, tags, known, hold, dry_run))
     if not dry_run:
         github.create_deployment_status(seen.current.id, compared.state, compared.description)
     return "; ".join(done)
@@ -1216,6 +1240,7 @@ def _act(
     policy: Policy,
     github: GitHub,
     proposer: GitHub,
+    dispatcher: GitHub,
     env: Environment,
     wanted: Wanted,
     hold: Hold,
@@ -1226,7 +1251,7 @@ def _act(
     would = "would " if dry_run else ""
     if level is Autonomy.ACT:
         if not dry_run:
-            github.dispatch(env.workflow, wanted.tag.tag, wanted.tag.tag, env.inputs)
+            _dispatch(github, dispatcher, env, wanted.tag)
         return f"{would}dispatch {env.workflow} with {wanted.tag.tag} ({wanted.why})"
     cause = policy.autonomy.cause(stage, hold)
     if level is Autonomy.OBSERVE:
@@ -1251,10 +1276,14 @@ def operate(
     now: dt.datetime,
     dry_run: bool,
     proposer: GitHub | None = None,
+    dispatcher: GitHub | None = None,
 ) -> list[Report]:
     """One run over every environment; git is operate's checkout, which holds the release tags.
     proposer, when given, opens and updates the deploy proposals (the App's token, so the
-    maintainer queue trusts them, #1371); github does everything else"""
+    maintainer queue trusts them, #1371); dispatcher, when given, starts every deploy and
+    rollback (the App's token, so a deploy guard can admit it, #2276); github does everything
+    else"""
+    starts = dispatcher or github
     environments = policy.environments
     tags = git.tags()
     hold = Hold.read(github) if environments else Hold()
@@ -1280,7 +1309,7 @@ def operate(
         status = _status(seen, target, rollback_after, now)
         # the incident before the status: if opening it fails, the next run still counts
         # this check, and tries again
-        incident = _incident(policy, github, seen, tags, known, hold, now, dry_run)
+        incident = _incident(policy, github, starts, seen, tags, known, hold, now, dry_run)
         if status is not None:
             assert seen.current is not None  # a status is only wanted for a current deployment
             if not dry_run:
@@ -1291,7 +1320,7 @@ def operate(
         # after the health status: the compare follows a check this run passed
         compared = compares[name]
         if isinstance(compared, Compared):
-            actions.append(_mark_compared(policy, github, seen, compared, tags, known, hold, dry_run))
+            actions.append(_mark_compared(policy, github, starts, seen, compared, tags, known, hold, dry_run))
         elif compared is not None:
             actions.append(compared)
         wanted = _wanted(seen, observed, tags, now, differing)
@@ -1311,7 +1340,7 @@ def operate(
             )
         else:
             waits = True
-            actions.append(_act(policy, github, proposer or github, seen.env, wanted, hold, dry_run))
+            actions.append(_act(policy, github, proposer or github, starts, seen.env, wanted, hold, dry_run))
         if not waits and (closed := _close_deployed(github, seen, dry_run)) is not None:
             actions.append(closed)
         tag = seen.tag.tag if seen.tag else (seen.current.ref if seen.current else "-")
@@ -1320,9 +1349,10 @@ def operate(
     return reports
 
 
-def approve(policy: Policy, github: GitHub, name: str, dry_run: bool) -> str:
+def approve(policy: Policy, github: GitHub, name: str, dry_run: bool, dispatcher: GitHub | None = None) -> str:
     """Deploy the tag a proposal issue names, once, and close the issue; a person acting, so
-    it goes under propose and observe, but never under the hold (D-8)"""
+    it goes under propose and observe, but never under the hold (D-8). dispatcher, when
+    given, starts the deploy (the App's token, #2276)"""
     env = policy.environments.get(name)
     if env is None:
         known = ", ".join(policy.environments) or "none"
@@ -1350,14 +1380,15 @@ def approve(policy: Policy, github: GitHub, name: str, dry_run: bool) -> str:
         )
     if dry_run:
         return f"would dispatch {env.workflow} with {tag.tag} to {name} and close #{issue.number}"
-    github.dispatch(env.workflow, tag.tag, tag.tag, env.inputs)
+    _dispatch(github, dispatcher or github, env, tag)
     github.close_issue(issue.number, f"Approved: started `{env.workflow}` with {tag.tag} for {name}.")
     return f"dispatched {env.workflow} with {tag.tag} to {name}; closed #{issue.number}"
 
 
-def approve_rollback(policy: Policy, github: GitHub, name: str, dry_run: bool) -> str:
+def approve_rollback(policy: Policy, github: GitHub, name: str, dry_run: bool, dispatcher: GitHub | None = None) -> str:
     """Start the rollback an incident proposes, once; a person acting, so it goes under
-    propose and observe, but never under the hold (D-8)"""
+    propose and observe, but never under the hold (D-8). dispatcher, when given, starts the
+    rollback (the App's token, #2276)"""
     env = policy.environments.get(name)
     if env is None:
         known = ", ".join(policy.environments) or "none"
@@ -1391,7 +1422,7 @@ def approve_rollback(policy: Policy, github: GitHub, name: str, dry_run: bool) -
         )
     if dry_run:
         return f"would dispatch {env.workflow} with {to.tag} to {name}, rolling back for incident #{incident.number}"
-    url = github.dispatch(env.workflow, to.tag, to.tag, env.inputs)
+    url = _dispatch(github, dispatcher or github, env, to)
     run = f": {url}" if url else ""
     github.update_issue(incident.number, incident.issue.title, incident.moved(IncidentState.ROLLED_BACK, to))
     github.comment_issue(incident.number, f"Approved: rolled back, started `{env.workflow}` with {to.tag}{run}.")

@@ -1183,7 +1183,15 @@ entry that supersedes it, never by editing an old one.
 - Enforced by: tests/test_answer_per_ask.py (S-122-10, S-122-11)
 - Supersedes: D-108
 
-## D-141: With state labels on, a tick reads the comment tiers only when its list read shows an item due, and the labels are corrected once per sweep
+## D-141: operate starts every deploy workflow as the App when the caller passes its key
+
+- Decided: 2026-12-06, in shipmill/shipmill#2276
+- Rule: With SHIPMILL_OPERATE_KEY passed and [agents] app_id set, operate.yml mints the App's token limited to the repository with only the permissions it uses (D-90), actions: write among them, and operate starts every workflow_dispatch with it (a promotion, an approve, the missed-deploy catch-up, a rollback, an approve-rollback), so the run's triggering actor is <app-slug>[bot]; without the secret every dispatch goes with github.token as before
+- Why: A deploy workflow that guards production by who started it can admit only the App, one identity the owner chose to trust, where github-actions[bot] would admit every workflow holding github.token; the maintainer chose option 1 on the issue
+- Applies to: .github/workflows/operate.yml, src/shipmill/operate.py, docs/release-lanes.md
+- Enforced by: tests of the dispatch token chosen with and without the secret (#2276)
+
+## D-142: With state labels on, a tick reads the comment tiers only when its list read shows an item due, and the labels are corrected once per sweep
 
 - Decided: 2026-12-06, in shipmill/shipmill#2208
 - Rule: With [agents] state_labels = true (spec 123), a walk that reaches tier 4 reads one list query of the open issues and pull requests with their labels, updatedAt, and blocked-by relations, and reads tiers 4 and 6 only when an item is due: written on since the last walk that read them (listed.json's at), save the reconcile's own write, an issue whose blocker closed since then, a tier 4 or 6 hand the walk would hand again or re-mark, a sweep tick, a forced change, a lapsed claim, or no listed.json. listed.json, like known.json, is a cache of what the gate read and decides no hand. The state labels are reconciled on a sweep tick alone, over every open item, and labels.json counts what was corrected; queue and status --summary read the labels from the same list, and --full reads the repo's facts. This refines spec 117's reading of D-87, that labels decide only the reconcile's own read: they now decide what queue and status --summary show, while the pick reads updatedAt, which every write, a label's included, moves
