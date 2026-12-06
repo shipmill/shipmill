@@ -62,3 +62,12 @@ def test_s099_13_the_gate_reads_a_spec_for_contradictions_between_check_it_and_o
         "`specs.py contradictions` and a fresh reader on the [spec reader brief](references/spec-reader-brief.md)"
         in skill
     )
+
+
+def test_s099_16_an_amendment_runs_contradictions_new_only_and_fixes_only_what_it_prints() -> None:
+    steps = folded(GATE).split("## The gate", 1)[1].split("## Status", 1)[0]
+    step = steps[steps.index("**Read it for contradictions**") : steps.index("4. **Open the spec PR")]
+    amendment = step[step.index("For an amendment to a spec already on the default branch") :]
+    amendment = amendment[: amendment.index("Then send")]
+    assert "`specs.py contradictions --new-only --base origin/<default> docs/specs/NNN-<slug>.md`" in amendment
+    assert "you fix only the findings it prints" in amendment

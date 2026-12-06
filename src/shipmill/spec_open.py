@@ -3,7 +3,8 @@
 Every check runs before the first write: the path, `specs.py check`, the spec's status, the
 App, the leak check of --body-file (spec 081), the feature issue, the branch on origin, and that
 no file it commits changed on the default branch since the working tree's base (#1623), and
-`specs.py contradictions` on the spec against origin's default branch (spec 099).
+`specs.py contradictions --new-only` on the spec against origin's default branch, so an
+amendment answers only for the findings its copy there doesn't have (spec 099).
 Then one commit, checked for leaks before it is pushed, on `spec/NNN-<slug>` from
 origin's default branch and its push, the pull request whose body starts `Spec for #N`, and the
 feature verdict on #N in comments.md's Feature template, whose hold line holds the issue on the
@@ -102,8 +103,9 @@ class Checkout(Protocol):
         ...
 
     def contradictions(self, base: str, spec: PurePosixPath) -> tuple[str, ...]:
-        """`specs.py contradictions` on the working tree's spec against origin's base (spec 099):
-        one line per finding, none when it finds nothing; raises when it can't run"""
+        """`specs.py contradictions --new-only` on the working tree's spec against origin's base
+        (spec 099): one line per finding the base's copy of the spec doesn't also yield, none when
+        it finds nothing; raises when it can't run"""
         ...
 
     def publish(
@@ -353,7 +355,15 @@ class GitCheckout:
     def contradictions(self, base: str, spec: PurePosixPath) -> tuple[str, ...]:
         self._fetch(base)
         done = subprocess.run(
-            [sys.executable, str(_script("specs.py")), "contradictions", "--base", f"{REMOTE}/{base}", spec.as_posix()],
+            [
+                sys.executable,
+                str(_script("specs.py")),
+                "contradictions",
+                "--new-only",  # S-099-15: an amendment answers only for the findings it adds
+                "--base",
+                f"{REMOTE}/{base}",
+                spec.as_posix(),
+            ],
             cwd=self._top,
             capture_output=True,
             text=True,

@@ -11,7 +11,7 @@ Usage:
   specs.py split [--dir D] [--repo OWNER/REPO] [--group K,K...]... [--after B:A]... [--milestone T]
                  [--base REF] [--json] NNN
   specs.py same-approval [--base REF] SPEC ANSWERED_HEAD HEAD
-  specs.py contradictions [--base REF] [--decisions F] [--json] SPEC
+  specs.py contradictions [--base REF] [--decisions F] [--new-only] [--json] SPEC
 
 A spec has a title line, a status line, and fixed sections, in this order:
 
@@ -98,8 +98,11 @@ contradictions
           the spec is not on REF, an added path or flagless command REF already has is
           `already exists`. The code is read through git at REF only, never the working
           tree. One `<spec>:<line>: <kind>: <name>: <other side>` line each, or `no
-          contradictions found`; --json prints one object. check doesn't run it; split and
-          `shipmill spec open` do
+          contradictions found`; --json prints one object. --new-only also runs the check
+          on the spec's copy at REF and drops each finding with the kind, name, and other
+          side that copy yields, at any line, so an amendment is judged on what it adds; a
+          spec REF lacks reports every finding. check doesn't run it; split does, without
+          --new-only, and `shipmill spec open` with it
 
 Exit 0 on success (find: at least one match; same-approval: only the format changed), 1
 when check (or criteria or split, for its spec) finds a problem, find matches nothing,
@@ -1448,16 +1451,28 @@ def repo_path(path: Path) -> str | None:
         return None
 
 
-def find_contradictions(path: Path, base: str, decisions: str | None) -> list[Finding]:
+def find_contradictions(path: Path, base: str, decisions: str | None, new_only: bool = False) -> list[Finding]:
     """The spec's findings against the code at base and the decisions log, by line; a missing
-    spec file, a spec parse refuses, or a base git can't read raises"""
+    spec file, a spec parse refuses, or a base git can't read raises. With new_only, only the
+    findings the spec's copy at base doesn't also yield (S-099-14)"""
     if not path.is_file():
         raise SpecError(f"no spec file {path.as_posix()}")
     spec, problems = parse(path)
     if spec is None:
         raise SpecError(problems[0])
     tree = Tree(commit_of(base), base)
-    findings = decision_findings(spec, decision_log(decisions)) + name_findings(spec, repo_path(path), tree)
+    log = decision_log(decisions)
+    rel = repo_path(path)
+    findings = decision_findings(spec, log) + name_findings(spec, rel, tree)
+    if new_only and rel is not None and rel in tree.modes:
+        # The copy at base, read through git: a read that fails raises, only a path base lacks is no copy
+        old, problems = parse(path, git("show", f"{tree.commit}:{rel}"))
+        if old is None:
+            raise SpecError(f"{rel} at {base}: {problems[0]}")
+        # Matched as a set, the line left out: a name the base's copy carries is no new
+        # contradiction, however many lines of the amendment carry it
+        carried = {(f.kind, f.name, f.other) for f in decision_findings(old, log) + name_findings(old, rel, tree)}
+        findings = [f for f in findings if (f.kind, f.name, f.other) not in carried]
     findings.sort(key=lambda f: f.line)
     return findings
 
@@ -1466,9 +1481,9 @@ def finding_line(shown: str, finding: Finding) -> str:
     return f"{shown}:{finding.line}: {finding.kind}: {finding.name}: {finding.other}"
 
 
-def contradictions(given: str, base: str, decisions: str | None, as_json: bool) -> int:
+def contradictions(given: str, base: str, decisions: str | None, as_json: bool, new_only: bool = False) -> int:
     path = Path(given)
-    findings = find_contradictions(path, base, decisions)
+    findings = find_contradictions(path, base, decisions, new_only)
     shown = path.as_posix()
     if as_json:
         print(json.dumps({"spec": shown, "base": base, "findings": [vars(f) for f in findings]}, indent=2))
@@ -1515,13 +1530,16 @@ def main() -> int:
     p.add_argument("--base", default="origin/main", help="the code to read, through git (default: origin/main)")
     p.add_argument("--decisions", help="the decisions log (default: DECISIONS.md or docs/decisions.md)")
     p.add_argument("--json", action="store_true", help="print the findings as one JSON object")
+    p.add_argument(
+        "--new-only", action="store_true", help="only the findings the spec's copy at REF doesn't also yield"
+    )
     p.add_argument("spec", metavar="SPEC", help="the spec file, docs/specs/NNN-<slug>.md")
     args = parser.parse_args()
     try:
         if args.command == "same-approval":
             return same_approval(args.spec, args.answered, args.head, args.base)
         if args.command == "contradictions":
-            return contradictions(args.spec, args.base, args.decisions, args.json)
+            return contradictions(args.spec, args.base, args.decisions, args.json, args.new_only)
         if args.command == "new":
             return new(args.dir, args.slug, args.title)
         if args.command == "criteria":
