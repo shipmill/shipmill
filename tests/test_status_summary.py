@@ -563,6 +563,11 @@ def test_s091_14_a_long_or_secret_cause_is_cut_and_redacted(tmp_path: Path) -> N
     cause = text.partition("; cause: ")[2]
     assert len(cause) == 80 and cause.endswith("…") and cause.startswith('it\'s "quoted" yyy')
     assert long.record()["cause"] == shown  # --json carries it whole, as the gate recorded it
+    # a key the gate's cut at 200 characters leaves too short to look like one shows no start
+    key = "sk1" + "A9" * 30
+    cut = dead_gate(state, died(last_line("z" * 180 + " " + key)))
+    assert cut.record()["cause"] == "z" * 180 + " [redacted]…"
+    assert key[:8] not in cut.text(NOW)
     secret = dead_gate(state, died("auth failed with token=not-a-real-value"))
     assert secret.text(NOW).endswith("; cause: auth failed with token=[redacted]")
     assert secret.record()["cause"] == "auth failed with token=[redacted]"
