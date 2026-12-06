@@ -529,7 +529,7 @@ def dead_gate(state: Path, dead: Dead) -> GateState:
     return read_gate_state(state, True, None)
 
 
-def test_s091_13_a_dead_sessions_cause_ends_the_gate_line(tmp_path: Path) -> None:
+def test_s091_14_a_dead_sessions_cause_ends_the_gate_line(tmp_path: Path) -> None:
     """#1672: the cause the gate recorded for the dead session ends its line, and --json
     carries it as cause next to dead; null when the gate recorded none"""
     state = tmp_path / "state"
@@ -552,7 +552,7 @@ def test_s091_13_a_dead_sessions_cause_ends_the_gate_line(tmp_path: Path) -> Non
         assert silent.record()["dead"] == {"session": DEAD, "item": None}
 
 
-def test_s091_13_a_long_or_secret_cause_is_cut_and_redacted(tmp_path: Path) -> None:
+def test_s091_14_a_long_or_secret_cause_is_cut_and_redacted(tmp_path: Path) -> None:
     """#1672: the gate keeps a log's last line on one line, cut at 200 characters; the summary
     cuts it shorter, with an ellipsis, and never shows what looks like a secret"""
     state = tmp_path / "state"
@@ -568,7 +568,7 @@ def test_s091_13_a_long_or_secret_cause_is_cut_and_redacted(tmp_path: Path) -> N
     assert secret.record()["cause"] == "auth failed with token=[redacted]"
 
 
-def test_s091_13_a_cause_that_does_not_print_or_is_damaged(tmp_path: Path) -> None:
+def test_s091_14_a_cause_that_does_not_print_or_is_damaged(tmp_path: Path) -> None:
     """#1672: a C1 control or a bidi override the gate's last line keeps, escaped in its
     reason, reads as a space, never as itself; a quoted line that isn't a string literal is
     tick.json's error, not a traceback"""
@@ -614,23 +614,23 @@ PAUSED_AT = NOW - dt.timedelta(minutes=12)
         ),
     ],
 )
-def test_s091_14_a_paused_gate_line_names_the_pauses_cause_and_end(row: Row, said: str, pause: dict[str, str]) -> None:
+def test_s091_15_a_paused_gate_line_names_the_pauses_cause_and_end(row: Row, said: str, pause: dict[str, str]) -> None:
     """#1672: a PAUSED tick's line names what paused the gate and when it lifts, from the
     GATE_PAUSED row `shipmill queue` reads, and --json carries it as pause"""
     tick = TickRecord(PAUSED_AT, "PAUSED", "paused", None, None)
     found = facts(row)
     summary = summarize(found, GateState(True, tick), holders(found))
     assert summary.gate.text(NOW).startswith(f"PAUSED 12 min ago {said}: no session runs;")
-    assert summary.record()["gate"]["pause"] == pause  # type: ignore[index]
+    assert summary.record(NOW)["gate"]["pause"] == pause  # type: ignore[index]
 
 
-def test_s091_14_no_pause_row_or_another_tick_adds_nothing() -> None:
+def test_s091_15_no_pause_row_or_another_tick_adds_nothing() -> None:
     row = Row("GATE_PAUSED", "auth", "until the token changes: its token was refused for session abc", False)
     for tick, rows in (("PAUSED", ()), ("QUIET", (row,))):
         found = facts(*rows)
         state = GateState(True, TickRecord(PAUSED_AT, tick, "r", None, None))
         summary = summarize(found, state, holders(found))
         assert summary.gate.text(NOW).startswith(f"{tick} 12 min ago: no session runs;")
-        assert summary.record()["gate"]["pause"] is None  # type: ignore[index]
+        assert summary.record(NOW)["gate"]["pause"] is None  # type: ignore[index]
     unconfigured = summarize(facts(row), GateState(False), holders(facts(row)))
-    assert unconfigured.record()["gate"] == {"configured": False}
+    assert unconfigured.record(NOW)["gate"] == {"configured": False}
