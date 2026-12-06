@@ -59,6 +59,23 @@ worktree of the checkout) and one GitHub read:
   `session <dead8> ended dead on <item>; no session runs`; `--json` carries it as `dead`. A
   `SESSION_DEAD` reason that names no session is its part's error. A session id is shown by
   its first 8 characters on the text line and in full in `--json`
+- **Why the dead session died (#1672):** a `SESSION_DEAD` tick's line ends with `; cause:
+  <cause>`, the cause its reason records: the outside cause the session's log shows (`its log
+  shows a usage limit`, an authentication failure, GitHub's rate limit, no space left on
+  device), else its log's last line. It is cut to 80 characters with an ellipsis, and what
+  looks like a secret (a secret key's value, a bearer token, a URL's credentials, a long
+  opaque string) reads `[redacted]`, as `shipmill operate`'s incident excerpt does. The reason
+  records none for an empty log or an interactive session; then nothing is added. `--json`
+  carries it whole, redacted, as `cause` next to `dead`, null when none is recorded
+- **Why the gate is paused (#1672):** a `PAUSED` tick's action is followed by the pause's
+  cause, end, and scope, read from the first `GATE_PAUSED` row, the one `shipmill queue` and
+  `status --item` read, with no state of its own: `PAUSED 12 min ago by a usage limit until
+  2026-11-26 14:50 UTC, or once /usage shows room (every gate on this host on this
+  credential): no session runs; ...`, `by a refused credential until the token changes` for
+  an `auth` pause, `by GitHub's rate limit until ...` and `by a full disk until ...` for the
+  host's pauses (every gate on this host, on its GitHub bucket for a rate limit). `--json`
+  carries it as `pause`, `{"cause": "<the row's subject>", "until": "<its end>"}`, null on
+  any other tick or without the row
 - **The last result:** `last-result.json`'s session, item, and age, `last result <ago> ago
   (session <id8> on <item>)`; `no session has ended with a result yet` without the file
 - **The last landed pull request:** the newest `mergedAt` among the merged pull requests of
@@ -113,7 +130,8 @@ own conditions alone; an item of another repo or a closed one adds nothing.
   "repo": "owner/name",
   "gate": {"configured": true, "tick": {"at": "...", "action": "RUNNING"}, "tick_error": null,
            "no_tick_reason": null, "no_tick_fix": null,
-           "running": {"session": "...", "item": "..."}, "result": {"session": "...", "item": "...", "at": "..."},
+           "running": {"session": "...", "item": "..."}, "running_error": null, "dead": null,
+           "cause": null, "pause": null, "result": {"session": "...", "item": "...", "at": "..."},
            "result_error": null, "landed": {"number": 1592, "at": "..."}},
   "totals": {"issues": 87, "pulls": 6},
   "split": {"maintainer": {"issues": [1604], "pulls": [1598]}, "agent": {...}, "attention": {...}, "nobody": {...}},
@@ -159,6 +177,8 @@ as `shipmill status` exits 2.
 - S-091-11: the text prints the fix for a missing, unloaded, or never-ticked job on a line under the gate line, and `--json`'s `gate` carries `no_tick_reason` (`no_launchd`, `no_job`, `not_loaded`, `never_ticked`) and `no_tick_fix`
 - S-091-12: with `tick.json` there or unreadable, the summary reads no launchd job: it runs no `launchctl`, and `no_tick_reason` and `no_tick_fix` are null
 - S-091-13: `--json` carries `text`, the exact output `status --summary` prints for the same read at the same time
+- S-091-14: a `SESSION_DEAD` tick's gate line ends with `; cause: <cause>`, the outside cause its reason records or else its log's last line, cut to 80 characters with an ellipsis and with what looks like a secret redacted; `--json`'s `gate` carries it whole and redacted as `cause`, null when the reason records none; every other key and value is unchanged
+- S-091-15: a `PAUSED` tick's gate line names the pause's cause, its end, and whom it holds from the first `GATE_PAUSED` row (`by a usage limit until <when>, or once /usage shows room`, `by a refused credential until the token changes`), and `--json`'s `gate` carries it as `pause`, `cause` and `until`, null on any other tick or without the row
 
 ## Out of scope
 
@@ -178,6 +198,7 @@ as `shipmill status` exits 2.
 - shipmill/shipmill#1522: S-091-1, S-091-2, S-091-3, S-091-4, S-091-5, S-091-6, S-091-7, S-091-8, S-091-9
 - shipmill/shipmill#1900: S-091-10, S-091-11, S-091-12
 - shipmill/shipmill#1885: S-091-13
+- shipmill/shipmill#1672: S-091-14, S-091-15
 
 ## Verification
 
