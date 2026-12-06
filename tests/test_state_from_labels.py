@@ -614,6 +614,21 @@ def test_s123_9_queue_reads_the_list_and_not_the_repos_facts(
     assert [i["step_kind"] for i in found["items"]] == ["build", "land"]
 
 
+def test_s123_9_queue_from_the_labels_keeps_the_questions_limit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = labelled(configured(repo_with_release(tmp_path / "repo")))
+    config = root / ".github" / "shipmill.toml"
+    config.write_text(config.read_text(encoding="utf-8").replace("[agents]\n", "[agents]\nquestions = 1\n"))
+    code = main(["--repo", str(root), "queue", "--json"], state=ListFake(), login=host)
+    found = json.loads(capsys.readouterr().out)
+    assert code == 0 and found["read"] == "labels"
+    assert found["questions"] == {"limit": 1, "waiting": 0, "free": 0}  # S-120-10, counted from the labels
+    labels = from_labels(REPO, LISTED_ITEMS, 1)
+    assert labels.questions is not None and labels.questions.waiting == 1  # #5 carries needs-decision
+    assert "  questions: 1 waits on your answer" in labels.text()
+
+
 def test_s123_9_queue_full_reads_the_facts_and_says_so(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root = labelled(configured(repo_with_release(tmp_path / "repo")))
     fake = ListFake()

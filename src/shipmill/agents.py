@@ -531,6 +531,7 @@ class GhIdentity:
     merge: MergeMethod | None = None  # None: no key, which reads as squash
     claim_minutes: int = CLAIM_MINUTES  # [agents] claim_minutes, `shipmill claim`'s lease (S-102-15)
     state_labels: bool = False  # [agents] state_labels: shipmill writes the state labels (S-117-10)
+    questions: int | None = None  # [agents] questions: queue's limit line from the labels too (S-120-10, S-123-9)
 
     @property
     def trailer(self) -> str | None:
@@ -563,6 +564,7 @@ def gh_identity_of(root: Path) -> GhIdentity:
         agents.merge,
         agents.claim_minutes,
         agents.state_labels,
+        agents.questions,
     )
 
 

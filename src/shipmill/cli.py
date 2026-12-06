@@ -5462,9 +5462,10 @@ def _queue_command(
 
     def read(top: Path, slug: str, settle: bool = False) -> queue_mod.Queue:
         through = reads(top, slug) if settle and reads is not None else run  # S-112-17
-        labelled = gh_identity_of(top).state_labels  # S-123-9: each repo by its own config
+        identity = gh_identity_of(top)  # S-123-9: each repo by its own config
+        labelled = identity.state_labels
         if labelled and not args.full:
-            return queue_mod.from_labels(slug, _list_open(slug, through))
+            return queue_mod.from_labels(slug, _list_open(slug, through), identity.questions)
         resolved = roles.resolve(roles.configured(top), login, gate_maintainer)
         autonomy, environments = status.read_autonomy(top)
         # #1921: the open items' rows alone, as status --summary reads them (#1855): each record is

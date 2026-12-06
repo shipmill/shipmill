@@ -410,9 +410,11 @@ def labelled_step(item: Listed) -> Step | None:
     return None if item.step is None or item.step not in Step else Step(item.step)
 
 
-def from_labels(repo: str, listing: Listing) -> Queue:
+def from_labels(repo: str, listing: Listing, questions: int | None = None) -> Queue:
     """S-123-9: the open items placed by their state labels alone, from one list read: each on
-    its label's holder with its step kind and open blockers, and with no holder label apart"""
+    its label's holder with its step kind and open blockers, and with no holder label apart;
+    with [agents] questions, its limit against the open items labelled needs-decision, as a
+    walk that skips tier 4 counts them (S-120-10, S-123-5)"""
     found: list[Item] = []
     unlabelled: list[int] = []
     for n in sorted(listing.items):
@@ -429,4 +431,5 @@ def from_labels(repo: str, listing: Listing) -> Queue:
         )
     pulls = sum(1 for i in listing.items.values() if i.pull)
     issues = len(listing.items) - pulls
-    return Queue(repo, issues, pulls, tuple(found), read=LABELS_READ, unlabelled=tuple(unlabelled))
+    room = None if questions is None else QuestionsRoom(questions, sum(1 for i in listing.items.values() if i.asked))
+    return Queue(repo, issues, pulls, tuple(found), questions=room, read=LABELS_READ, unlabelled=tuple(unlabelled))
