@@ -1,0 +1,3 @@
+### Fixed
+
+- The gate's prompt names `watch_state.py` and `triage_state.py` as full `uv run --no-project python <absolute path>` command lines in the plugin install the session loads, so headless sessions stop shortening the path with a shell variable Claude Code denies; the headless paragraph says to leave `tmp/` files in place, create files with Write rather than `mkdir`, and wait with one blocking command or `run_in_background` rather than Monitor or a shell loop, and in a product's repo it names `shipmill gh --product` for reads of the product's other repos; github-pr-triage's CI advice no longer suggests Monitor (#2219)

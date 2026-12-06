@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 
+from .gh_fakes import ARGS
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
 POSTPONE = "Triage: postpone, no goal it serves yet.\n\nRevisit on: `src/a/**`"
@@ -235,15 +237,20 @@ def test_s061_18_a_path_matches_by_its_own_glob_rules(ts: ModuleType, path: str,
     assert ts.glob_match(path, filename) is matches
 
 
-FAKE_GH = """#!{python}
+FAKE_GH = (
+    """#!{python}
 import json, os, sys
-if sys.argv[1:3] == ["api", "graphql"]:
+args = """
+    + ARGS
+    + """
+if args[0:2] == ["api", "graphql"]:
     print(open(os.environ["FAKE_GH_DATA"]).read())
 else:
     with open(os.environ["FAKE_GH_LOG"], "a") as log:
-        log.write(sys.argv[2] + "\\n")
+        log.write(args[1] + "\\n")
     print(json.dumps({{"files": [{{"filename": "src/a/x.py"}}]}}))
 """
+)
 
 
 def test_s061_14_the_script_reads_the_compare_for_a_postponed_issue(tmp_path: Path) -> None:

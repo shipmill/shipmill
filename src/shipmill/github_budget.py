@@ -21,6 +21,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -268,14 +269,12 @@ class Ledger:
             raise ReleaseError(f"{path} is malformed ({exc}); delete it to start over", f"rm {path}") from None
 
     def save(self, record: Record) -> None:
-        """Written to a temporary file of this process's and moved into place, so concurrent
+        """Written to a temporary file of this call's own and moved into place, so concurrent
         writers never leave half a file"""
         path = self.path(record.bucket)
-        temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            temp.write_text(json.dumps(record.record(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
-            os.replace(temp, path)
+            _put(path, json.dumps(record.record(), indent=2, sort_keys=True) + "\n")
         except OSError as exc:  # a full disk or an unwritable folder must not stop gh, a write least of all
             _unusable(path, exc)
 
@@ -325,6 +324,21 @@ class Ledger:
                     handle.flush()
                 except OSError as exc:  # the write already ran; only its time goes unrecorded
                     _unusable(path, exc)
+
+
+def _put(path: Path, text: str, mode: int = 0o600) -> None:
+    """text moved into path, at mode, from a temporary file beside it that only this call
+    writes, so threads of one process never rename each other's file away (#2235); the
+    temporary file is removed when the move fails"""
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    temp = Path(name)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as file:
+            file.write(text)
+        temp.chmod(mode)
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def _unusable(path: Path, exc: OSError) -> None:
@@ -542,11 +556,7 @@ def shim_text(python: Path, gh: Path, bucket: Bucket, priority: Priority) -> str
 def write_shim(folder: Path, python: Path, gh: Path, bucket: Bucket, priority: Priority) -> Path:
     """The shim written as folder/gh, mode 0700; folder returned, to go first on PATH"""
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / "gh"
-    temp = folder / f".gh.{os.getpid()}.tmp"
-    temp.write_text(shim_text(python, gh, bucket, priority), encoding="utf-8")
-    temp.chmod(0o700)
-    os.replace(temp, path)
+    _put(folder / "gh", shim_text(python, gh, bucket, priority), 0o700)
     return folder
 
 

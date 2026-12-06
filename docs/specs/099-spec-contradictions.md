@@ -1,6 +1,6 @@
 # S-099: Find a spec's contradictions before it is approved
 
-status: built
+status: approved
 serves: G-1, G-2
 
 ## Problem
@@ -85,14 +85,29 @@ prints `no contradictions found`. `--json` prints one object:
 1 with one, and 2 on bad input: no such spec file, a spec `parse` refuses, or a REF git
 can't read.
 
+**Only what the change adds** (amended in #2127). `--new-only` reports only the findings the
+working tree's spec adds against REF: it also runs the check on the spec's copy at REF (the
+same path, read through git) against the same code and log, and drops each finding whose kind,
+name, and other side that copy also yields, its line not compared, since an amendment moves
+lines. A spec with no copy at REF (a new spec) reports every finding, as without the flag.
+So an amendment to an approved or built spec whose names the code renamed since, or whose
+later parts are not built yet, is judged only on what it changes: a name the base's copy
+already carries is no new contradiction.
+
+Adds: `specs.py contradictions --new-only`
+
 ### Where it runs
 
 - **`shipmill spec open`** (`src/shipmill/spec_open.py`, spec 053) runs `specs.py
-  contradictions` on the spec against origin's default branch after `specs.py check` and
-  before its first write. A finding stops it: it exits 2, prints each finding, and pushes,
-  opens, and comments nothing, as its other checks do
-- **`specs.py split`** runs the same check first, with `--base REF` (default `origin/main`),
-  since the code may have moved since the spec merged. A finding stops it: it exits 1, prints
+  contradictions --new-only` on the spec against origin's default branch after `specs.py
+  check` and before its first write. A finding stops it: it exits 2, prints each finding, and
+  pushes, opens, and comments nothing, as its other checks do. A finding the default branch's
+  copy of the spec already has doesn't stop it (#2127): amending spec 103 for #2124 exited 2 on
+  26 findings, every one also on `origin/main`'s unamended copy (state files the gate writes
+  in the checkout's git directory, a flag of a part not built yet), so the session opened the pull
+  request by hand, without the `Spec for #N` line and the verdict
+- **`specs.py split`** runs the same check first, without `--new-only`, with `--base REF`
+  (default `origin/main`), since the code may have moved since the spec merged. A finding stops it: it exits 1, prints
   each finding on stderr, and prints no build issue
 - **`specs.py check`** and CI do not run it: a built spec's names may be renamed later
   without the spec being wrong about the build it described
@@ -118,7 +133,9 @@ then fix each finding in the spec (a wrong name, a missing `Adds:` line, a crite
 disagrees). A contradiction only the maintainer can settle (two rules that both hold and
 disagree) goes under the pull request's "Decisions for you" as its own item, with both lines
 quoted and their `path:line`. So the spec pull request asks for approval with no
-contradiction left unsaid.
+contradiction left unsaid. For an amendment to a spec already on the default branch, the step
+runs `specs.py contradictions --new-only`, as `spec open` does, and the writer fixes only what
+the amendment adds (#2127).
 
 ## Acceptance criteria
 
@@ -136,6 +153,12 @@ contradiction left unsaid.
 - S-099-12: `skills/github-issue-triage/references/spec-reader-brief.md` exists and names the four kinds (criterion against criterion, against a `D-n`, against another spec, against the code), the reads (`specs.py contradictions`, `decisions.py find`, `specs.py find`), a fresh agent that is not the writer, and the report line `C-n` with both sides' `path:line` quoted, or `none`
 - S-099-13: `skills/github-issue-triage/references/spec-gate.md` has a step between "Check it" and "Open the spec PR" that runs `specs.py contradictions` and the reader brief, and puts a contradiction only the maintainer can settle under "Decisions for you" with both lines quoted
 
+Amended in #2127:
+
+- S-099-14: `specs.py contradictions --new-only SPEC` on a spec whose copy at REF yields a finding prints no line for a finding of the working tree's spec with the same kind, name, and other side, at any line, and prints one for each finding the copy at REF doesn't yield, with the exit codes of S-099-1; on a spec with no copy at REF it prints what the run without the flag prints; `specs.py split` reports every finding as before
+- S-099-15: `shipmill spec open` on an amended spec whose every finding the default branch's copy also yields pushes its branch, opens the pull request, and posts the verdict; with one finding the copy doesn't yield it exits 2 as S-099-9 says, printing only the findings the amendment adds
+- S-099-16: `skills/github-issue-triage/references/spec-gate.md`'s contradictions step says that an amendment to a spec already on the default branch runs `specs.py contradictions --new-only` and fixes only the findings it prints
+
 ## Out of scope
 
 - Enforcing the reader's judgment in code: `spec open` cannot tell whether the reader ran or what it found; the brief and the gate step carry it
@@ -145,6 +168,8 @@ contradiction left unsaid.
 - A spec held in another, private repo of the product that a session cannot read: access across a product's repos (D-60, D-84), not this outcome
 - A change to `docs/specs/TEMPLATE.md` or the built-in template for the `Adds:` line: the line is optional, and the gate documents it
 - github-pr-triage's review of a spec pull request revised after an answer: D-81 already asks again on any change to a criterion
+- Reading a placeholder in prose (`<the snapshot's absolute path>`) as a subcommand, which #2127 also saw: a finding of the base's copy too, so `--new-only` drops it; parsing such spans is its own fix
+- `--new-only` in `specs.py split`: a spec merged before its split is its own base copy, so the flag would drop every finding the moved code causes
 
 ## Decisions relied on
 
@@ -158,6 +183,7 @@ contradiction left unsaid.
 - shipmill/shipmill#1698: S-099-1, S-099-2, S-099-3, S-099-4, S-099-5, S-099-6, S-099-7, S-099-8, S-099-11
 - shipmill/shipmill#1699: S-099-9, S-099-10
 - shipmill/shipmill#1700: S-099-12, S-099-13
+- shipmill/shipmill#2127: S-099-14, S-099-15, S-099-16
 
 ## Verification
 

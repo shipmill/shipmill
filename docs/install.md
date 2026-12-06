@@ -361,6 +361,8 @@ modes](design/agent-modes.md) has the details.
    sweep_hours = 6    # read the timed sections (stalled releases, upgrades, plans) this often; 1..168
    claim_minutes = 60 # a session's claim on an issue or pull request lapses after this; 15..1440
    state_labels = false # true: shipmill writes each open item's state as labels (holder:, step:, zone:)
+   idle_days = 3      # an idle subject naming nothing to wait on is handed once more after this; 0..90, 0: never
+   parked_days = 7    # an issue triaged with nothing new goes back to triage after this; 0..90, 0: never
    catch_up = true    # each tick fast-forwards your checkout's default branch when that can't lose work
    notify = true      # a desktop notification when a session waits on you
    remind_hours = 4   # repeat it while the session still waits
@@ -391,6 +393,12 @@ modes](design/agent-modes.md) has the details.
    `doctor`, the tick, and every command that loads the config; a key shipmill doesn't know
    there fails the load. A pull request that adds an entry under it asks the maintainer,
    whatever `[decisions] security` sets (D-110).
+
+   `--sandbox is experimental: a session under it can't reach GitHub yet (#2079, #2080)`:
+   `gh` is refused its login and `uvx shipmill gh` uv's tool dir, so a gate started with
+   `shipmill gate --sandbox` or `shipmill launchd --sandbox` runs sessions that write nothing.
+   Its help, a stderr line when the flag is passed, and doctor's `sandbox` row say so; these
+   words come off with the pull request that closes the last of the two.
 
    A session claims an issue or pull request before it works on it (spec 102): a ref on
    GitHub, `refs/shipmill/claims/<N>`, naming its holder, with a lease of `claim_minutes`
@@ -428,6 +436,14 @@ modes](design/agent-modes.md) has the details.
    labels with the state line they print. A state that changes with no write on the item
    (a check that turned green, a veto window that ran out) shows with the item's next
    change, or when `$CR labels` is run.
+
+   Parked work wakes by itself (spec 092). `idle_days` (default 3, 0 never): a subject a
+   session wrote nothing on waits for the item its waits-on marker names to change, or, when
+   it names none, is handed once more after that many days to act, post its hold, or ask one
+   needs-decision question. `parked_days` (default 7, 0 never): an issue triaged with nothing
+   pending and nothing new for that long goes back to triage, save a goal plan, an
+   opportunity, and a request handed to product intake. Each is an integer from 0 to 90; a
+   config without them loads with the defaults.
 
    `shipmill roles` prints each role resolved (`--json`, or `--flags` for triage_state.py's
    `--role` arguments); a malformed `[agents.roles]` exits 2 from every command that reads
@@ -517,7 +533,22 @@ modes](design/agent-modes.md) has the details.
    and runs it once now; the log is under `~/Library/Logs/shipmill/`. The job holds the
    checkout's absolute path, since launchd expands no `~`. On Linux, run
    `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> gate <owner/repo> --refresh`
-   from a systemd timer
+   from a systemd timer, whose interval plays `--check-every`'s part below
+
+   The job runs a tick every `--check-every` minutes (1 to `--every`, default 5), and the
+   tick's first GitHub read is a pre-check (spec 103): a few conditional REST reads (the
+   newest updated issue or pull request, the default head, the latest release, the watched
+   workflows' runs, and the repo's newest Actions runs) that GitHub answers 304 when nothing
+   moved, kept in the state directory's `precheck.json`. The change check, the GraphQL query
+   that decides whether to walk, runs at most once in any `--every` minutes (5 to 1440,
+   default 15): when the pre-check moved, when a gate-side change is due, or when 60 minutes
+   passed since the last one. So a change is seen within `--check-every` minutes, and read as
+   soon as `--every` minutes have passed since the last change check, at no more GraphQL
+   points than a tick every `--every` minutes. Between change checks a tick
+   reads no hold from GitHub and decides from the one the last change check read; a launch
+   always follows a change check, which reads the hold first. A job written before spec 103
+   keeps its old interval and runs the change check at most every 15 minutes; it speeds up
+   once you run the `launchd` command above again, which writes it over
 
    `$CR factory` checks this machine's side, one line per check: the launchd job and its
    log, the gate's sessions, the App, the shipmill installs, the checkout, and the

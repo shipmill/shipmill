@@ -622,6 +622,7 @@ entry that supersedes it, never by editing an old one.
 - Why: The live check of spec 051 (#870, 2026-11-07) showed GitHub refuses a noreply --author-email with a user access token (GraphQL: Invalid email address), for both noreply forms, so every merge written as a person would fail, while the same merge without the flag has the token's user as its author and keeps the App's trailer. The flag was a hedge for not knowing who GitHub makes the author, and the check answered that. Granting the App the Email addresses permission might make GitHub accept it, but would widen the App's access to keep a flag the merge doesn't need
 - Applies to: src/shipmill/app_gh.py, src/shipmill/app_login.py, src/shipmill/cli.py, docs/specs/051-write-as-the-decider.md, shipmill gh pr merge
 - Enforced by: tests/test_person_write.py (S-051-11)
+- Superseded by: D-133
 
 ## D-74: The evals of the agents' instructions are not run, and no gate depends on them
 
@@ -952,6 +953,7 @@ entry that supersedes it, never by editing an old one.
 - Why: In one host's gate logs of 14 days, 1006 of 1109 sessions whose result was no error listed a denied Bash or Monitor call. As an end that drops its hand, a denial would have handed nearly every ok session again on every tick, with no ceiling, undoing spec 061's change-gated launches (#1648's review). A denial is a gap in the allowlist for the maintainer to close, which a notification reaches, not a fault of the item
 - Applies to: src/shipmill/gate.py, src/shipmill/walk.py, skills/github-ship-watch/scripts/watch_state.py, docs/specs/095-gate-outside-failure-ends.md, handed.json, denied.json
 - Enforced by: tests of spec 095 (test_s095_1_*, test_s095_7_*), with the implementing PR
+- Superseded by: D-134
 
 ## D-114: An accepted goal plan's existing items of this repository become its sub-issues
 
@@ -1108,3 +1110,29 @@ entry that supersedes it, never by editing an old one.
 - Why: Every session writes as the App (D-14), so a review record by the session that wrote the change read exactly like an independent one, and on romamo/ena one CI change was reviewed by its own author (plan #2000, W-1); G-2's change failure rate rests on a review the maintainer can trust without reading every diff, so both the commits and the record name their session in their text, read as D-62 reads an agent's text, and a commit that names none fails closed
 - Applies to: hooks/delivery.py, src/shipmill/review_record.py, src/shipmill/cli.py, src/shipmill/doctor.py, skills/github-pr-triage/scripts/pr_gate.py, skills/github-pr-triage/SKILL.md, skills/github-pr-triage/references/landing.md, skills/github-pr-triage/references/reviewer-brief.md, skills/github-issue-resolve/SKILL.md, skills/github-issue-triage/references/implementer-brief.md, shipmill review record
 - Enforced by: the tests of spec 118's criteria, with the implementing pull requests
+
+## D-133: Assisted mode's merge keeps GitHub's author and always names the decider as co-author
+
+- Decided: 2026-12-06, in shipmill/shipmill#2077
+- Rule: shipmill gh pr merge, written as a person with their user access token (D-65), passes no --author-email and drops one it is given, and keeps the author GitHub writes for a squash merge, the pull request's opener; it always adds a Co-authored-by trailer naming the decider, as autonomous mode does, whoever opened the pull request, and adds no trailer naming the App when the App is the merge's author. Spec 051's mode table is restated to say so
+- Why: The live check of #1768 (2026-12-03) showed GitHub makes a squash merge's author the pull request's opener, not the account whose token merges it: an App-opened pull request merged with the maintainer's user access token had the App as author and as its own co-author, and named no decider. #870 could not tell the two apart, since one account opened and merged. Always adding the decider's trailer credits them on every merge, while the App as author keeps the record telling the agent's work from the person's decision (G-8). Decided by `@romamo` on #2077 (option 1, relayed 2026-12-05)
+- Applies to: src/shipmill/app_gh.py, src/shipmill/app_login.py, src/shipmill/credit.py, src/shipmill/cli.py, docs/specs/051-write-as-the-decider.md, shipmill gh pr merge
+- Enforced by: tests/test_person_write.py (S-051-11), with the implementing pull request
+- Supersedes: D-73
+
+## D-134: A session whose every GitHub call failed ends no_github
+
+- Decided: 2026-12-06, in shipmill/shipmill#2090
+- Rule: A denied permission, in the last result's permission_denials or a failed tool result, is no end, as D-113 says, with one exception: a headless session whose log, read whole and not only its tail, holds at least one GitHub call (a Bash tool use running gh or shipmill gh, through uvx too) and no GitHub call that succeeded, each refused or erroring, ends no_github, read after spec 089's limit and auth ends and before spec 095's causes; a session that made no GitHub call keeps the end it had. status, queue, the tick, and history name no_github as they name the other ends, and it reads as a dead end with its fix. Every other part of D-113 stands: the denied.json record and one notification per tool not yet recorded, and D-112's github_limit, disk, and network ends and the host's pause
+- Why: A session refused every gh and shipmill gh call ended ok and its hand read as an ordinary end (romamo/ydtb, 2026-12-03, session ed3fe4e3, #2079, #2080), so a sandbox or token fault showed only as untouched items. Counting every GitHub call, not the first, keeps a session that recovered through a retry ok, and a session with no GitHub call at all may have had nothing to read; D-113's reason, that denials of other tools would hand nearly every ok session again, does not hold for a session that never reached GitHub. Decided by `@romamo` on #2090 (option 1, relayed 2026-12-05)
+- Applies to: src/shipmill/gate.py, src/shipmill/history.py, src/shipmill/history_chart.py, src/shipmill/status.py, src/shipmill/queue.py, skills/github-ship-watch/scripts/watch_state.py, docs/specs/095-gate-outside-failure-ends.md, handed.json, denied.json
+- Enforced by: tests of spec 095's no_github criterion, with the implementing pull request
+- Supersedes: D-113
+
+## D-135: The change check also reads the Depends on targets of open pull requests
+
+- Decided: 2026-12-01, in shipmill/shipmill#1613
+- Rule: Refines D-111: besides the items idle hands' waits name, the change check reads the items that open non-draft pull requests (none from a fork, D-16) name on spec 041's strict Depends on lines, in any repo, save an open pull request its own query lists, in the same GraphQL queries per 100 items, and only when there is at least one; such an item updated after the cursor is a change, so a pull request parked on it (PRS_PARKED, WAITS_ON) wakes on the first change check after that item changes, which D-118 runs within 60 minutes, not on the next sweep. The pre-check reads nothing more, and nothing about it is recorded in handed.json
+- Why: Since #1647 such a pull request is parked and never handed, so spec 092's wake of idle hands never saw it, and it waited up to sweep_hours (default 6) after its hold in a component repo closed; the maintainer chose option 1, Wake it too, on shipmill/shipmill#1613 on 2026-12-01
+- Applies to: src/shipmill/walk.py, src/shipmill/gate.py, docs/specs/092-parked-work-wakes.md, cursor.json
+- Enforced by: tests of S-092-17 and S-092-18, with the implementing PR of shipmill/shipmill#2244

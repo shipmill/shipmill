@@ -10,7 +10,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -38,6 +38,7 @@ from shipmill.github_budget import (
     ledger_dir,
     priority_of,
     reading_of,
+    shim_text,
     spends,
     write_shim,
 )
@@ -258,6 +259,55 @@ def test_s114_3_a_shim_runs_the_real_gh_through_the_budget(tmp_path: Path) -> No
         and "graphql budget of app-5209412-shipmill is at its tick reserve" in done.stderr
     )
     assert calls.read_text().count("\n") == 1
+
+
+RACERS = 12
+ROUNDS = 40
+
+
+def race(work: Callable[[], object]) -> list[BaseException]:
+    """work run ROUNDS times by each of RACERS threads at once; what they raised"""
+    start = threading.Barrier(RACERS)
+    raised: list[BaseException] = []
+
+    def racer() -> None:
+        start.wait()
+        for _ in range(ROUNDS):
+            try:
+                work()
+            except OSError as exc:
+                raised.append(exc)
+                return
+
+    threads = [threading.Thread(target=racer) for _ in range(RACERS)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return raised
+
+
+def test_s114_3_threads_of_one_process_write_the_shim_at_once(tmp_path: Path) -> None:
+    # #2235: parallel tick reads each wrote the shim through one temp file per process
+    folder, real = tmp_path / "shim", tmp_path / "real" / "gh"
+    assert race(lambda: write_shim(folder, Path(sys.executable), real, APP, Priority.TICK)) == []
+    shim = folder / "gh"
+    assert shim.read_text(encoding="utf-8") == shim_text(Path(sys.executable), real, APP, Priority.TICK)
+    assert shim.stat().st_mode & 0o777 == 0o700
+    assert sorted(p.name for p in folder.iterdir()) == ["gh"]  # no temp file left behind
+
+
+def test_s114_2_threads_of_one_process_save_a_record_at_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # #2235: Ledger.save had the shim's race, each lost rename reported as an unusable ledger
+    found = ledger(tmp_path)
+    record = reading_of(rate_text(4000, 4000, NOW + dt.timedelta(hours=1)), APP, NOW)
+    assert record is not None
+    assert race(lambda: found.save(record)) == []
+    assert capsys.readouterr().err == ""
+    assert found.load(APP) == record
+    assert sorted(p.name for p in found.folder.iterdir()) == [found.path(APP).name]
 
 
 def test_s114_3_a_ticks_reads_put_the_shim_first_on_path_as_the_app_and_as_the_host(tmp_path: Path) -> None:

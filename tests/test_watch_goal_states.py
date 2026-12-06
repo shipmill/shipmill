@@ -232,26 +232,28 @@ def test_2009_the_item_read_gives_an_accepted_opportunity_its_goal_state(ws: Mod
 
 def test_s106_24_open_items_carries_each_accepted_opportunitys_state_alone(ws: ModuleType, ist: ModuleType) -> None:
     """#2098: an --open-items read carries intake_state.py's OPPORTUNITY_STATE row, as an --item
-    read does, so `queue` reads GOAL_PROPOSED only where intake does (S-106-24, S-094-8); none
-    of the goals', plans', or project heads' states, and no read of its own"""
+    read does, so `queue` reads GOAL_PROPOSED only where intake does (S-106-24, S-094-8); #2224:
+    and the plans' and project heads' states, but no goal's, and no read of its own"""
     outsider = opportunity(ist, 43, "GOAL_PROPOSED", "goal proposal #60 waits on your answer", author="drive-by")
     text = spec106_lines(ist) + outsider + "\n"
-    (row,) = ws.open_item_states(text, REPO, BOT)
-    assert row == next(r for r in ws.item_states(text, REPO, BOT) if r.state == "OPPORTUNITY_STATE")
+    found = {r.state: r for r in ws.open_item_states(text, REPO, BOT)}
+    assert set(found) == {"PLAN_STATE", "PROJECT_STATE", "OPPORTUNITY_STATE"}
+    assert list(found.values()) == [r for r in ws.item_states(text, REPO, BOT) if r.state != "GOAL_STATE"]
     assert (
-        row.detail
+        found["OPPORTUNITY_STATE"].detail
         == "#40 NEEDS_GOAL; #41 GOAL_PROPOSAL_DUE; #42 ACCEPTED_INTO goal=G-1; #43 GOAL_PROPOSED proposal=#60"
     )
-    (headless,) = ws.open_item_states(text, REPO, BOT, trusted_only=True)
-    assert "#43" not in headless.detail  # D-16: an outsider's opportunity
-    assert ws.open_item_states(intake_lines(head(ist, 53, "PROJECT_HELD", "no check issue")), REPO, BOT) == []
+    headless = {r.state: r for r in ws.open_item_states(text, REPO, BOT, trusted_only=True)}
+    assert "#43" not in headless["OPPORTUNITY_STATE"].detail  # D-16: an outsider's opportunity
+    (alone,) = ws.open_item_states(intake_lines(head(ist, 53, "PROJECT_HELD", "no check issue")), REPO, BOT)
+    assert (alone.state, alone.detail) == ("PROJECT_STATE", "#53 PROJECT_HELD holder=start held=check")
     with pytest.raises(ws.Refused, match="malformed opportunity row"):
         ws.open_item_states(intake_lines(opportunity(ist, 44, "ACCEPTED_INTO", "SECRET")), REPO, BOT)
 
 
 def test_2098_open_items_parses_the_opportunity_rows_alone(ws: ModuleType, ist: ModuleType) -> None:
-    """#2098: an --open-items read parses no plan, goal, or head row for its OPPORTUNITY_STATE,
-    so a malformed PLAN_STATE line it never prints can't stop it; an --item read still refuses it"""
+    """#2098: a malformed PLAN_STATE line can't stop an --open-items read (#2224: the line is
+    left out of its rows); an --item read still refuses it"""
     late = '{"goal": "G-1", "kind": "plan", "number": 9, "state": "PLAN_OVERDUE", "title": "t", "note": "",'
     late += ' "author": "shipmill-app[bot]", "association": "NONE"}'
     text = intake_lines(late, opportunity(ist, 42, "ACCEPTED_INTO", "G-1"))
