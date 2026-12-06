@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.238.0] - 2026-12-06
+
+### Changed
+
+- `shipmill status --json` and the gate's sweep read faster: the full report runs triage_state.py from its start and intake_state.py (with spec 027's goal report) once the landing branch is fetched, beside its other sections, and metrics.py reads the releases in the window, the merged pull requests, the batches of deciders, and the counted issues' comments six at a time, with the deployments and the incident and blocker issues beside them, and the goal report reads the merged pull requests beside the issues; the rows and their order are unchanged (#2256)
+
 ## [0.237.0] - 2026-12-06
 
 ### Changed
@@ -3968,7 +3974,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.237.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.238.0...HEAD
+[0.238.0]: https://github.com/shipmill/shipmill/compare/v0.237.0...v0.238.0
 [0.237.0]: https://github.com/shipmill/shipmill/compare/v0.236.1...v0.237.0
 [0.236.1]: https://github.com/shipmill/shipmill/compare/v0.236.0...v0.236.1
 [0.236.0]: https://github.com/shipmill/shipmill/compare/v0.235.0...v0.236.0
