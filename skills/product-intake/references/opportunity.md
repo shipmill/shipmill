@@ -44,15 +44,17 @@ gh issue create -R {owner/repo} --title "{outcome}" --label opportunity --body-f
 ## Intake's triage line on the opportunity
 
 ```markdown
-Triage: **opportunity**.{ Serves: G-n.} {N} requests ask for this outcome; it waits for the maintainer's call: accept with the `planned` label, or decline by closing it as not planned with the reason in a comment. For a class of service other than standard, accept with `planned` and add `expedite`, or `fixed-date` with a due date on the milestone it is in. Once accepted, it goes through the spec gate as a feature.
+Triage: **opportunity**.{ Serves: G-n.} {N} requests ask for this outcome; it waits for the maintainer's call: accept it with `shipmill opportunity accept {n} G-n --by <login>`, or decline it with `shipmill opportunity decline {n} --by <login> --reason "<why>"`, or answer in a session, which runs the same command. For a class of service other than standard, accept it, then add `expedite`, or `fixed-date` with a due date on the milestone it is in. Once accepted, it goes through the spec gate as a feature.
 ```
+
+`G-n` names only an open goal of kind goal, the one the accept would name: read the goals with `shipmill product show --json`, whose `kind` is `goal` and `state` null for one. A measure, a goal of no kind, or a met or dropped goal is never named here, since `shipmill opportunity accept` refuses it and the `planned` label alone would read NEEDS_GOAL (spec 106); with no such goal, use the template for an opportunity that serves no goal below. The accept adds `planned` and the decline closes it as not planned with the reason (spec 108); `<login>` is the maintainer's, who runs the command or answers in a session that relays it (D-115). Without `uv tool install shipmill`, each command here runs as `uvx shipmill==0.241.0 ...`, the release this plugin pins (spec 031).
 
 The class of service is the maintainer's choice (spec 070): only a label a person adds counts, so never add `expedite` or `fixed-date` yourself, and never copy one onto a build issue.
 
 For an opportunity that serves no goal, the accept question says so instead of `{ Serves: G-n.}`, and demand alone never makes it a candidate:
 
 ```markdown
-Triage: **opportunity**. Serves no goal{; hits N-n: "{the non-goal's words}"}. {N} requests ask for this outcome, but demand alone doesn't make it a candidate: it serves no goal of the direction. It waits for the maintainer's call: add the goal it would need, such as "{a goal in the direction's words}", to `docs/product.md` and then accept it with the `planned` label (adding `expedite` or `fixed-date` for a class other than standard), or decline it by closing it as not planned with the reason in a comment{; one that hits N-n is recommended for decline}.
+Triage: **opportunity**. Serves no goal{; hits N-n: "{the non-goal's words}"}. {N} requests ask for this outcome, but demand alone doesn't make it a candidate: it serves no goal of the direction. It waits for the maintainer's call: accept it for a new goal, such as "{a goal in the direction's words}", with `shipmill opportunity accept {n} new --by <login>`, which has a goal proposed for the direction (then add `expedite` or `fixed-date` for a class other than standard), or decline it with `shipmill opportunity decline {n} --by <login> --reason "<why>"`{; one that hits N-n is recommended for decline}.
 ```
 
 A repo without `docs/product.md` leaves `{ Serves: G-n.}` out and uses the first template only. Never use the word "implement" here: `triage_state.py` reads the newest triage comment's verdict from it.

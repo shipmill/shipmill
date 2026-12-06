@@ -141,7 +141,7 @@ Two requests belong together when they want the **same outcome** for the user, e
 
 ### 3. Write
 
-Under `propose`, write each group with the templates in [references/opportunity.md](references/opportunity.md), every body through `--body-file` in the repo's `tmp/`. Its `Serves` line (rule 8) names a goal only when the outcome reaches it in the goal's own words; never stretch a goal to fit the demand, and never invent one. Create the `opportunity` and `planned` labels once if they're missing. Then:
+Under `propose`, write each group with the templates in [references/opportunity.md](references/opportunity.md), every body through `--body-file` in the repo's `tmp/`. Its `Serves` line (rule 8) names a goal only when the outcome reaches it in the goal's own words; never stretch a goal to fit the demand, and never invent one. It names only an open goal of kind goal (`kind` `goal` and `state` null in `shipmill product show --json`), the one an accept can name: a measure, a goal of no kind, or a met or dropped goal makes it `Serves no goal`, whose accept is `accept new goal` (spec 106). Create the `opportunity` and `planned` labels once if they're missing. Then:
 
 - Open the opportunity issue with the `opportunity` label, and comment intake's triage line on it
 - Comment on each request it groups, linking the opportunity
@@ -161,7 +161,7 @@ Under `observe`, write nothing: put each proposed group in the report with its r
 
 ### 4. The maintainer's call
 
-Accepting is the `planned` label, declining is closing the opportunity as not planned with the reason in a comment. With it the maintainer may choose a class of service other than standard (spec 070): `expedite`, or `fixed-date` with a due date on the milestone the opportunity is in. Only a label a person adds counts, so never add either yourself. When a reason is a rule rather than a one-off ("shipmill stays GitHub-only"), recommend recording it in the decisions log through the [design gate](../github-issue-triage/references/design-gate.md) (Recording a decision); the log entry, not the opportunity, is what later designs are checked against. Don't add the entry yourself unless the maintainer says so.
+The maintainer accepts with `shipmill opportunity accept <n> G-<n>|new --by <login>`, which writes the goal it serves and adds `planned`, and declines with `shipmill opportunity decline <n> --by <login> --reason "<why>"`, which closes it as not planned with the reason (spec 108), or answers in a session that runs the same command (D-115). A `planned` label alone reads NEEDS_GOAL unless the `Serves:` line names exactly one open goal of kind goal (S-106-22, S-106-24). With the accept the maintainer may choose a class of service other than standard (spec 070): `expedite`, or `fixed-date` with a due date on the milestone the opportunity is in. Only a label a person adds counts, so never add either yourself. When a reason is a rule rather than a one-off ("shipmill stays GitHub-only"), recommend recording it in the decisions log through the [design gate](../github-issue-triage/references/design-gate.md) (Recording a decision); the log entry, not the opportunity, is what later designs are checked against. Don't add the entry yourself unless the maintainer says so.
 
 ### 5. Hand an accepted opportunity to triage
 
