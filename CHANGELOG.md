@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.243.1] - 2026-12-06
+
+### Fixed
+
+- Product intake: the opportunity verdict's `Serves: G-n` names only an open goal of kind goal, and its accept is `shipmill opportunity accept <n> G-<n>|new --by <login>` and its decline `shipmill opportunity decline <n> --by <login> --reason "<why>"`, in place of the bare `planned` label, which read NEEDS_GOAL; an opportunity that serves no such goal is accepted with `new` (#2008)
+
 ## [0.243.0] - 2026-12-06
 
 ### Added
@@ -4018,7 +4024,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.243.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.243.1...HEAD
+[0.243.1]: https://github.com/shipmill/shipmill/compare/v0.243.0...v0.243.1
 [0.243.0]: https://github.com/shipmill/shipmill/compare/v0.242.0...v0.243.0
 [0.242.0]: https://github.com/shipmill/shipmill/compare/v0.241.0...v0.242.0
 [0.241.0]: https://github.com/shipmill/shipmill/compare/v0.240.0...v0.241.0
