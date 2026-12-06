@@ -128,6 +128,7 @@ from shipmill.sandbox import (
     Violation,
     Where,
     confinement,
+    deny_file,
     editable,
     violations,
     widening,
@@ -1229,18 +1230,22 @@ class ClaudeCli:
         carries its sandbox and permissions and its env gains the uv cache and gh config
         folders, and the allowlist's Edit and Write are narrowed to the write scope; nothing is
         written to a settings file. A token or a key file (specs 035, 100) goes into the
-        process env alone, never an argument"""
+        process env alone, never an argument; a key file's path is denied to the session,
+        sandboxed or not, after every read entry and grant (S-100-20)"""
         # every headless session's hooks read it as a gate session: its uv run starts only
         # Python and the project's tools (D-82), and its Stop hook reads whom its final message
         # may not ask without a request on GitHub (spec 062)
         gate_env = {GATE_SESSION: "1", MAINTAINER: maintainer}
         allowed = HEADLESS_TOOLS
+        carried: dict[str, object]
         if sandbox is None:
-            settings = ["--settings", json.dumps({"env": {**(env or {}), **gate_env}})]
+            carried = {"env": {**(env or {}), **gate_env}}
         else:
             carried = {"env": {**(env or {}), **sandbox.env, **gate_env}, **sandbox.settings}
-            settings = ["--settings", json.dumps(carried)]
             allowed = sandbox.tools(HEADLESS_TOOLS)
+        if isinstance(token, ApiKey):
+            carried = deny_file(carried, token.path)
+        settings = ["--settings", json.dumps(carried)]
         tools = ["--allowedTools", allowed, "--disallowedTools", "AskUserQuestion"]
         stream = ["--output-format", "stream-json", "--verbose"]
         head = ["claude", "-p", "--permission-prompts", "none", *stream, *tools, "--session-id", str(session)]

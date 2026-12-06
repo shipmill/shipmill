@@ -1,6 +1,6 @@
 # S-100: A gate's headless sessions can be billed to a Console API key from a file
 
-status: approved
+status: built
 serves: G-1
 
 ## Problem
@@ -183,3 +183,24 @@ chat.
 - shipmill/shipmill#2108: S-100-20
 
 ## Verification
+
+- S-100-1: `ApiKey.env` sets `ANTHROPIC_API_KEY` and `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` and drops `KEY_DROPPED`, and `ClaudeCli.start` spawns `claude -p` with it; test_s100_1_a_headless_session_gets_the_key_and_the_scrub_and_none_of_the_inherited_credentials passes, holds
+- S-100-2: `cli._credential` reads only the key file when `--anthropic-api-key` is given; test_s100_2_with_the_key_flag_the_default_token_file_is_never_opened records every stat and read, holds
+- S-100-3: test_s100_3_no_start_argument_nor_its_settings_holds_8_characters_of_the_key scans the started command, its `--settings` JSON, and a whole tick's, holds
+- S-100-4: `read_key` checks the mode before it reads; test_s100_4_a_key_file_with_a_group_or_other_bit_exits_2_unopened_starting_and_stopping_none and test_s100_4_mode_400_is_accepted pass, holds
+- S-100-5: `line_of` and `read_key` name the path and the rule; test_s100_5_a_malformed_key_exits_2_naming_the_rule_and_nothing_past_its_first_13_characters and test_s100_5_a_subscription_token_in_the_key_file_names_claude_token pass, holds
+- S-100-6: test_s100_6_a_missing_key_file_a_folder_or_another_users_never_falls_back passes, holds
+- S-100-7: the parser refuses both flags together; test_s100_7_the_key_and_the_token_flag_together_exit_2_writing_nothing passes, holds
+- S-100-8: `ClaudeCli.launch` refuses an `ApiKey`, and the tick reports `CLAUDE_AUTH`; test_s100_8_an_interactive_gate_with_a_key_exits_2_and_runs_no_claude_bg passes, holds
+- S-100-9: `launchd.build(anthropic_api_key=...)` writes the flag and the resolved path; test_s100_9_launchd_writes_the_flag_and_the_resolved_path_never_the_key and test_s100_9_launchd_exits_2_before_the_plist_is_written_for_a_file_the_gate_refuses pass, holds
+- S-100-10: test_s100_10_claude_agents_stop_plugin_and_the_hooks_self_test_run_without_the_key passes, holds
+- S-100-11: the preflight runs in the key's env and wants `authMethod` `api_key`; test_s100_11_the_preflight_runs_with_the_key_and_refuses_a_reply_not_on_it and test_s100_11_the_preflight_passes_on_the_key_and_the_usage_probe_runs_in_its_env pass, holds. The `api_key` value is not checked against a live `claude`
+- S-100-12: test_s100_12_a_dead_key_sessions_fix_in_the_tick_names_the_key_file, test_s100_12_an_auth_pause_on_the_key_reads_the_keys_fix, test_s100_12_shipmill_status_passes_the_keys_fix_on, and test_s100_12_watch_state_passes_the_keys_fix_on pass, holds
+- S-100-13: test_s100_13_a_credit_balance_too_low_ends_limit, test_s100_13_a_finished_session_whose_summary_quotes_the_credit_error_ends_ok, and test_s100_13_a_key_sessions_credit_end_pauses_the_key_and_counts_no_attempt pass, holds
+- S-100-14: test_s100_14_a_key_gates_pause_is_named_by_the_key_files_hash, test_s100_14_a_login_or_token_pause_never_holds_a_key_gate_and_the_reverse, test_s100_14_an_auth_pause_on_the_key_lifts_once_the_key_file_changes, and test_s100_14_gate_paused_reads_until_the_key_changes pass, holds
+- S-100-15: test_s100_15_a_sentinel_key_tick_writes_no_part_of_the_key_anywhere scans the tick's text, `--json`, every file under the state directory, and the notifications, holds
+- S-100-16: test_s100_16_a_launch_with_a_key_file_says_as_api_key_file passes, holds
+- S-100-17: `status.auth_lines` reads the launchd job's `--anthropic-api-key`; test_s100_17_status_reads_the_key_file_the_launchd_job_names and test_s100_17_status_prints_the_refusal_with_its_fix_on_the_next_line_never_the_key pass, holds
+- S-100-18: `doctor.token_check` for a key; test_s100_18_doctor_passes_a_valid_key_naming_the_file_and_the_flag, test_s100_18_doctor_fails_a_file_the_gate_refuses_without_opening_it, test_s100_18_doctor_fails_a_key_the_gate_refuses_with_its_rule, and test_s100_18_doctor_fails_a_key_on_an_interactive_gate pass, holds
+- S-100-19: test_s100_19_the_docs_and_the_setup_skill_describe_the_api_key_choice and test_s100_19_the_setup_skill_has_the_person_create_and_save_the_key_themselves pass, holds
+- S-100-20: `ClaudeCli.start` applies `sandbox.deny_file` with the key file's resolved path last, after spec 087's read entries and grants, to a sandboxed and an unsandboxed session's settings alike; test_s100_20_an_unsandboxed_key_gates_session_has_the_key_file_denied, test_s100_20_a_sandboxed_key_gates_session_has_the_key_file_denied_whatever_read_names, test_s100_20_a_trusted_sandbox_read_grant_never_takes_the_key_file_out, test_s100_20_a_key_file_named_through_a_link_is_denied_where_it_resolves, and test_s100_20_a_gate_without_a_key_file_keeps_its_settings_as_they_were pass, holds. That the sandbox then refuses `cat <path>` and the Read tool refuses the path is read from the settings Claude Code is handed, not checked against a live `claude`; an unsandboxed session's Bash is held by its allowlist, which runs no `cat`, but not from `uv run python -c` or `uvx`, which D-82 leaves open; only a sandboxed gate keeps the file from Bash
