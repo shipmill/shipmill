@@ -913,7 +913,7 @@ entry that supersedes it, never by editing an old one.
 - Why: #1502 and #1506 were asked the same rule-departure question three times, each after a rebase that only resolved a conflict with main and left the approved spec text unchanged; a conflict resolution that also changed the code must still ask, since the answer judged the old code
 - Applies to: skills/github-pr-triage/scripts/pr_gate.py, skills/github-issue-triage/scripts/specs.py, docs/specs/055-landing-rules-in-code.md
 - Enforced by: review, until #1587's tests
-- Superseded by: D-136, D-140
+- Superseded by: D-140
 
 ## D-109: An answer given before an agent's pull request opened never widens its files
 
@@ -1147,7 +1147,7 @@ entry that supersedes it, never by editing an old one.
 - Why: #2011 was asked the same security question three times about one unchanged [[version_lines]] entry, each new head made by a release moving its `uvx shipmill==` pin while it waited for review and landing (#2257); a release moves main's pins several times a day, so an answered pull request carrying a pin drifts on its own. Only a pin moved to the version the base itself pins carries: any other change still asks, and the only comparison that ignores where a line sits stays D-108's reading of main's change. Approved by `@romamo` on #2265, point (a) narrowed by him to main's change plus pins moved to the base's plugin version (2026-12-06)
 - Applies to: skills/github-pr-triage/scripts/pr_gate.py, docs/specs/055-landing-rules-in-code.md, docs/specs/085-allowed-files.md, docs/specs/122-fewer-repeat-questions.md
 - Enforced by: tests/test_answer_per_ask.py (S-122-1 to S-122-3), tests/test_answer_carried_over.py
-- Supersedes: D-108, D-131
+- Supersedes: D-131
 
 ## D-137: An answered pull request is reviewed and listed first
 

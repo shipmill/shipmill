@@ -220,7 +220,7 @@ anything is left, the answered-at line stays as today.
 - D-81
 - D-138 (supersedes D-88)
 - D-96
-- D-136 and D-140 (supersede D-108)
+- D-140 (supersedes D-108)
 - D-110
 - D-119
 - D-136 (supersedes D-131)

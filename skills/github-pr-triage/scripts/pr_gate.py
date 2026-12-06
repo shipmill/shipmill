@@ -54,7 +54,7 @@ same-approval` between the two heads and the change between them is exactly main
 their merge-bases, file by file on the lines git diff removes and adds; then `  accepted: answer
 carried over from <sha7>: only main's changes since` (S-055-20, D-136). It covers it too when
 that change is main's change plus pin pairs, a removed and an added line at one offset of a change
-block that differ only by a `uvx shipmill==` pin moved to the version .claude-plugin/plugin.json
+block that differ only by a pinned `uvx shipmill` version moved to the version .claude-plugin/plugin.json
 names at the judged head's merge-base: `  accepted: answer carried over from <sha7>: only main's
 changes and pins moved to <version> since` (S-122-1, D-136); either lifts every ask, security and
 protected included. At a head the answer doesn't cover, a scope or accepted-spec ask for a spec
@@ -2939,8 +2939,8 @@ def main_change_only(checkout: str, base_ref: str, answered: str, head: str, spe
 # S-122-1, D-136: an answer carried over main's change and pins moved to the base's plugin version
 CARRIED_PINS = "answer carried over from {sha7}: only main's changes and pins moved to {version} since"
 PLUGIN_JSON = ".claude-plugin/plugin.json"
-PIN = re.compile(rb"uvx shipmill==([0-9A-Za-z.+-]+)")  # a pin: the text, then its version
-PIN_TEXT = b"uvx shipmill=="
+PIN_TEXT = b"uvx shipmill" + b"=="  # split so the release stamp leaves it alone
+PIN = re.compile(re.escape(PIN_TEXT) + rb"([0-9A-Za-z.+-]+)")  # a pin: the text, then its version
 Block = tuple[list[bytes], list[bytes]]  # a hunk's change block: a run of removed lines, then of added
 LineBlocks = tuple[list[bytes], list[Block]]  # a file's mode lines and its change blocks, in order
 
