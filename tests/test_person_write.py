@@ -240,6 +240,24 @@ def test_s051_11_a_merge_that_falls_back_to_the_app_keeps_spec_049s_trailers_and
     assert body_of(argv).endswith(OCTOCAT_TRAILER) and BOT_TRAILER not in body_of(argv)
 
 
+def test_s051_9_a_merge_that_falls_back_to_the_app_drops_the_opener_its_assisted_read_kept(
+    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # #2254: assisted mode keeps the opener among the deciders (D-133); a merge as the App names
+    # them as autonomous mode does, all but the pull request's author
+    key = connected(repo, tmp_path, ASSISTED)  # no stored token: the App merges
+    runner = EnvRunner(capsys)
+    # octocat opened the pull request and filed the issue it closes; hubot approved it
+    reads = FakeCredit(
+        record=pull(author=Person("octocat", False)), closes=[filed(9)], reviews=[approved("hubot", "MEMBER")]
+    )
+    assert gh(repo, tmp_path, key, MERGE, runner, CreditReader(reads)) == 0
+    [argv] = runner.calls
+    body = body_of(argv)
+    assert body.endswith(HUBOT_TRAILER) and OCTOCAT_TRAILER not in body and BOT_TRAILER not in body
+    assert "credit: `@octocat`" not in runner.stderr[0]
+
+
 def test_s051_11_autonomous_mode_merges_with_spec_049s_trailers_only(
     repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
