@@ -1,6 +1,6 @@
 # S-094: Give each open item's holder, why, and what clears it in one JSON, per repo and per host
 
-status: approved
+status: built
 serves: G-4
 
 ## Problem
@@ -250,4 +250,5 @@ repo was read, 2 when one was not. `--fleet` with a repo named exits 2 naming th
 - S-094-14: `shipmill queue --json` on shipmill/shipmill on 2026-11-25 printed `blocks` and `parent` on all 80 records with `"schema": 1`: #1616 listed #1610, #1589, and #1439, nearest first, #1534 had `parent` `shipmill/shipmill#1439` and #1439 itself `blocks: []` and `parent: null`; `test_s094_14_queue_prints_blocks_and_parent_with_no_read_per_item` asserts no item's own read and no walk
 - S-094-15: `test_s094_15_the_fleet_lists_another_repos_waiters` reads two gate jobs, lists acme/api#2 in acme/web#4's `blocks`, and runs triage_state.py once per repo
 - S-094-16: `status --item N --json` for #1616, #1534, and #1439 in that run matched `queue`'s `parent` and `blocks` of N, and every other key of its record
+- S-094-17: `tests/test_queue_answer_by.py`'s `test_s094_17_*` build `queue`'s and `status --item --json`'s records from intake_state.py's own plan lines through watch_state.py's --open-items and --item rows: an open, overdue, edited, and NEEDS_DECISION plan carries its row's date in both alike, and a plan placed through a pull request keeps its own; a held, hold-met, replaced, sent-back, and accepted plan, any other issue, and a pull request carry `null`, every `queue --json` record has the key with `"schema": 1`, and a plan line the --open-items read leaves out for an unreadable date reads `null`
 - S-094-13: `shipmill status --summary` on shipmill/shipmill printed spec 091's four lines, its JSON with spec 091's keys, with #338 and the postponed issues on waits on nobody; an item assigned to the maintainer counts on waits on you in `test_s094_13_the_summary_counts_the_maintainers_assigned_item_as_waiting_on_you`

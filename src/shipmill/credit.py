@@ -508,12 +508,21 @@ def issue_accepters(reads: CreditReads, issues: Sequence[Filed], app: str) -> li
 SOURCES: tuple[Source, ...] = (approvers, answerers, authors, accepters)
 
 
-def deciders(reads: CreditReads, pull: Pull, app: str, sources: Sequence[Source] = SOURCES) -> list[Named]:
+def deciders(
+    reads: CreditReads, pull: Pull, app: str, sources: Sequence[Source] = SOURCES, *, keep_author: bool = False
+) -> list[Named]:
     """S-049-7: the trusted people the sources name, in order, each once; never a bot, the App
-    (app, its bot login), or the pull request's author, whom the commit already credits"""
-    return _first_named(functools.partial(source, reads, pull, app) for source in sources)(
-        {pull.author.login.lower(), app.lower()}
-    )
+    (app, its bot login), or the pull request's author, whom the commit already credits. With
+    keep_author (S-051-11, D-133), a merge written as a person, the author is kept: the decider
+    is named whoever opened the pull request"""
+    seen = {app.lower()} if keep_author else {pull.author.login.lower(), app.lower()}
+    return _first_named(functools.partial(source, reads, pull, app) for source in sources)(seen)
+
+
+def opened_by(pull: Pull, login: str) -> bool:
+    """Whether login (such as the App's bot login) opened the pull request, so GitHub makes it
+    the author of the pull request's squash merge (D-133)"""
+    return pull.author.login.lower() == login.lower()
 
 
 def _first_named(named_by: Iterable[Callable[[], list[Named]]]) -> Callable[[set[str]], list[Named]]:

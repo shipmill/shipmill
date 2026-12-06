@@ -7,6 +7,50 @@ bot.
 
 ## [Unreleased]
 
+## [0.238.0] - 2026-12-06
+
+### Changed
+
+- `shipmill status --json` and the gate's sweep read faster: the full report runs triage_state.py from its start and intake_state.py (with spec 027's goal report) once the landing branch is fetched, beside its other sections, and metrics.py reads the releases in the window, the merged pull requests, the batches of deciders, and the counted issues' comments six at a time, with the deployments and the incident and blocker issues beside them, and the goal report reads the merged pull requests beside the issues; the rows and their order are unchanged (#2256)
+
+## [0.237.0] - 2026-12-06
+
+### Changed
+
+- Spec 121 (land as the App from a repository outside shipmill's owner) specifies a local land job: `shipmill init --caller --land-as-app` writes `.github/workflows/shipmill-land.yml`, a marked copy of `land.yml`, for a repository whose owner isn't `shipmill`, so it lands as the App with the key still in `land-environment`, and `doctor`'s `landing` row fails when the copy's `land.yml` digest or text no longer matches (#1968)
+- Spec 103 (a gate session starts from the gate's read) has the prompt's `watch_state.py --snapshot` line name the gate's repo before `--snapshot`, so the line run as written no longer exits 2 on the missing positional; S-103-13 is amended and moves to #2124 with S-103-24 added (#2124)
+- Spec 092 (parked work wakes) also wakes a pull request parked on a `Depends on` line: the change check reads the items those lines name, in the same GraphQL queries as idle hands' `waits`, so the pull request is handed within the change check's 60-minute floor after its hold closes, not on the next sweep; S-092-17 and S-092-18, and D-135 refining D-111 (#2244)
+
+### Added
+
+- `shipmill status --item N`'s `blocks:` lists the open issues of the product's other repos (`[product] repos`, or the home's config read once in a component) that wait on the item, or on a waiter of it, through a strict `Depends on` line by a trusted author, found by at most 10 issue searches a command; a capped or failed search keeps what it found and adds `blocks:  other repos unread: <why>` (#1983)
+- `shipmill queue --json` and `shipmill status --item N --json` carry `answer_by` on each record: an open or overdue goal plan's answer date as `"YYYY-MM-DD"`, from its PLAN_STATE row, and `null` on every other record, so a reader no longer takes the date out of `why`; the schema stays 1 (#2225)
+
+### Fixed
+
+- An issue or pull request the gate handed to a session that ended ok and wrote nothing on it now reads, in `shipmill queue`, `status --summary` and `status --item`, as an idle subject under needs attention ("the gate handed it to a session that wrote nothing on it; it waits for a change") as soon as the session's end is recorded, instead of "the gate takes it up on a coming tick" until `retry_hours` ran out: the watch lists such a hand as `GATE_IDLE` when GitHub shows its subject unchanged since the hand (its `updatedAt`, and a pull request's head and check rollup), with one query per 50 such hands and none without one. A hand whose session still runs, whose subject changed since, or whose session ended error reads as before, and the gate hands nothing earlier (#2085)
+
+### Security
+
+- An incident's quoted health body no longer shows a bearer or basic token that follows an unquoted `Authorization:` header: the header's scheme was taken as the secret and the token after it stayed (#2260)
+
+## [0.236.1] - 2026-12-06
+
+### Fixed
+
+- In assisted mode (`[agents] author = "decider"`), `shipmill gh pr merge` written as a person now always names the decider in a `Co-authored-by` trailer, whoever opened the pull request, since GitHub makes a squash merge's author the pull request's opener, and names the App's bot only when the App did not open it, so a merge of the App's pull request no longer credits the App as co-author of its own commit and a pull request its decider opened no longer merges with no decider (#2077)
+
+### Security
+
+- A gate run with `--anthropic-api-key` denies its headless sessions the key file: the file's path joins each session's `sandbox.filesystem.denyRead` and `permissions.deny` as `Read` and `Edit` rules, sandboxed or not, wherever the file lives, and no `[agents.sandbox] read` entry or `sandbox:read` grant takes it out. Only a gate run with `--sandbox` keeps the file from the session's Bash: without it, the deny rules hold the Read and Edit tools, but `uv run python -c` and `uvx`, which D-82 leaves open, can still read the file; a gate without the flag starts its sessions with the same settings as before (S-100-20) (#2108)
+
+## [0.236.0] - 2026-12-06
+
+### Changed
+
+- The decisions log records D-133, which supersedes D-73: assisted mode's merge keeps the author GitHub writes (the pull request's opener) and always names the decider in a `Co-authored-by` trailer (#2077); spec 100's S-100-20 now covers a key file inside `~/.config/shipmill` too (#2086)
+- The decisions log records D-134, which supersedes D-113: a gate session whose every GitHub call failed ends `no_github`, and spec 095 gains S-095-9 for it (#2090)
+
 ## [0.235.0] - 2026-12-05
 
 ### Changed
@@ -3930,7 +3974,11 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.235.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.238.0...HEAD
+[0.238.0]: https://github.com/shipmill/shipmill/compare/v0.237.0...v0.238.0
+[0.237.0]: https://github.com/shipmill/shipmill/compare/v0.236.1...v0.237.0
+[0.236.1]: https://github.com/shipmill/shipmill/compare/v0.236.0...v0.236.1
+[0.236.0]: https://github.com/shipmill/shipmill/compare/v0.235.0...v0.236.0
 [0.235.0]: https://github.com/shipmill/shipmill/compare/v0.234.0...v0.235.0
 [0.234.0]: https://github.com/shipmill/shipmill/compare/v0.233.0...v0.234.0
 [0.233.0]: https://github.com/shipmill/shipmill/compare/v0.232.0...v0.233.0
