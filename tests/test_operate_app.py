@@ -3,7 +3,9 @@ caller passes the App's private key as the optional SHIPMILL_OPERATE_KEY secret 
 config sets [agents] app_id, so the maintainer queue, which trusts the --bot-login and never
 github-actions[bot] (S-069-9, D-30), shows it as a PROMOTION row (S-069-5). The token is
 limited to the repository and issues: write (D-90's --permission); without the secret the
-workflow token opens it, as before.
+workflow token opens it, as before. #2276: the same token carries actions: write too, and
+operate starts every deploy and rollback with it (SHIPMILL_DISPATCH_TOKEN), so the run's
+triggering actor is the App (D-141).
 
 The workflow is read with the eval suite's strict YAML reader, and its token step runs here as
 bash with the env GitHub gives it and a fake uvx on PATH, so its exits, outputs, and the key
@@ -16,15 +18,17 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from shipmill import evals
-from shipmill.cli import PROPOSAL_TOKEN, _proposer
+from shipmill.cli import DISPATCH_TOKEN, PROPOSAL_TOKEN, _app_gh
 from shipmill.github import GhCli
 
 ROOT = Path(__file__).resolve().parents[1]
 TEXT = (ROOT / ".github" / "workflows" / "operate.yml").read_text(encoding="utf-8")
 DOC: Any = evals._Yaml(TEXT, "operate.yml").mapping()
 STEPS: list[dict[str, Any]] = DOC["jobs"]["operate"]["steps"]
-TOKEN_STEP = "Mint the App's token for the proposals"
+TOKEN_STEP = "Mint the App's token for the proposals and dispatches"
 OPERATE_STEP = "Operate"
 PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA0secret\nline2secret\n-----END RSA PRIVATE KEY-----"
 CONFIG = "[agents]\napp_id = 42   # the App\n"
@@ -113,21 +117,22 @@ def test_the_key_is_an_optional_secret_only_the_token_step_reads() -> None:
     assert names.index(TOKEN_STEP) < names.index(OPERATE_STEP)
 
 
-def test_operate_keeps_the_workflow_token_and_gets_the_apps_for_the_proposals() -> None:
+def test_operate_keeps_the_workflow_token_and_gets_the_apps_for_the_proposals_and_dispatches() -> None:
     env = _step(OPERATE_STEP)["env"]
     assert env["GH_TOKEN"] == "${{ github.token }}"
     assert env[PROPOSAL_TOKEN] == "${{ steps.app.outputs.token }}"
+    assert env[DISPATCH_TOKEN] == "${{ steps.app.outputs.token }}"  # #2276
     assert _step(TOKEN_STEP)["id"] == "app"
 
 
-def test_without_the_secret_the_proposals_keep_the_workflow_token(tmp_path: Path) -> None:
+def test_without_the_secret_the_proposals_and_dispatches_keep_the_workflow_token(tmp_path: Path) -> None:
     proc = _bash(tmp_path, _checkout(tmp_path, CONFIG), {"KEY": ""})
     assert proc.returncode == 0, proc.stderr
     assert "workflow token" in proc.stdout
     assert _outputs(tmp_path) == {} and not (tmp_path / "argv").exists()  # nothing minted
 
 
-def test_with_the_key_and_app_id_it_mints_an_issues_write_token(tmp_path: Path) -> None:
+def test_with_the_key_and_app_id_it_mints_an_issues_and_actions_write_token(tmp_path: Path) -> None:
     proc = _bash(tmp_path, _checkout(tmp_path, CONFIG), {"KEY": PEM})
     assert proc.returncode == 0, proc.stderr
     assert _outputs(tmp_path) == {"token": "ghs_minted"}
@@ -135,7 +140,8 @@ def test_with_the_key_and_app_id_it_mints_an_issues_write_token(tmp_path: Path) 
     assert argv[:4] == ["--from", "git+https://github.com/shipmill/shipmill@v0", "shipmill", "app-token"]
     assert argv[4] == "o/r"
     assert argv[argv.index("--app-id") + 1] == "42"
-    assert [argv[i + 1] for i, a in enumerate(argv) if a == "--permission"] == ["issues=write"]  # D-90
+    # D-90: only what operate's App writes use, the proposal and the dispatches (#2276)
+    assert [argv[i + 1] for i, a in enumerate(argv) if a == "--permission"] == ["issues=write", "actions=write"]
     assert "--git-credential" not in argv
     # the key reached the mint in a file only the job's user reads, and is gone after
     assert (tmp_path / "key-seen").read_text() == PEM + "\n"
@@ -160,18 +166,24 @@ def test_a_failed_mint_fails_and_leaves_no_key(tmp_path: Path) -> None:
     proc = _bash(tmp_path, _checkout(tmp_path, CONFIG), {"KEY": PEM}, exit_code=2)
     assert proc.returncode == 1
     assert "::error::" in proc.stdout and "SHIPMILL_OPERATE_KEY" in proc.stdout
+    assert "Issues: write and Actions: write" in proc.stdout  # #2276: the permissions the App needs
     assert _outputs(tmp_path) == {}
     assert list((tmp_path / "runner").iterdir()) == []
 
 
-def test_the_proposer_is_gh_with_the_apps_token_only_when_it_is_set(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", [PROPOSAL_TOKEN, DISPATCH_TOKEN])
+def test_the_apps_gh_has_its_token_only_when_it_is_set(tmp_path: Path, name: str) -> None:
     gh = tmp_path / "gh"
     gh.write_text("#!/bin/sh\n")
     gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
     environ = {"PATH": str(tmp_path), "GH_TOKEN": "ghs_workflow"}
-    assert _proposer(tmp_path, environ, "CHANGELOG.md") is None
-    assert _proposer(tmp_path, environ | {PROPOSAL_TOKEN: ""}, "CHANGELOG.md") is None
-    proposer = _proposer(tmp_path, environ | {PROPOSAL_TOKEN: "ghs_app"}, "CHANGES.md")
-    assert isinstance(proposer, GhCli)
-    assert proposer.env is not None and proposer.env["GH_TOKEN"] == "ghs_app"
-    assert proposer.changelog == "CHANGES.md"
+    assert _app_gh(tmp_path, environ, "CHANGELOG.md", name) is None
+    assert _app_gh(tmp_path, environ | {name: ""}, "CHANGELOG.md", name) is None
+    app = _app_gh(tmp_path, environ | {name: "ghs_app"}, "CHANGES.md", name)
+    assert isinstance(app, GhCli)
+    assert app.env is not None and app.env["GH_TOKEN"] == "ghs_app"
+    assert app.changelog == "CHANGES.md"
+    # the other variable alone never makes this one's client: an operate.yml that mints the
+    # proposal's token without actions: write leaves the dispatches on the workflow token
+    other = DISPATCH_TOKEN if name == PROPOSAL_TOKEN else PROPOSAL_TOKEN
+    assert _app_gh(tmp_path, environ | {other: "ghs_app"}, "CHANGELOG.md", name) is None

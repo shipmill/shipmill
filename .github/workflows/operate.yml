@@ -9,11 +9,15 @@ name: shipmill operate
 # `approve-rollback`, it starts the rollback an incident proposes for it, once.
 #
 # With the caller passing SHIPMILL_OPERATE_KEY, the private key of the App in [agents] app_id,
-# the deploy proposal ("Ready to promote") is opened and updated as the App, with a token
-# limited to this repository and issues: write (D-90), so the maintainer queue, which trusts
-# the App and not github-actions[bot] (S-069-9), shows it (#1371). Everything else, the
-# proposal's closing included, stays with the workflow token. Without the secret, the
-# workflow token opens the proposal too.
+# operate mints the App's token, limited to this repository with issues: write and
+# actions: write (D-90), and uses it for two things alone: the deploy proposal ("Ready to
+# promote") is opened and updated as the App, so the maintainer queue, which trusts the App
+# and not github-actions[bot] (S-069-9), shows it (#1371); and every deploy and rollback
+# operate starts (a promotion, a missed deploy, a rollback, approve, approve-rollback) is
+# dispatched as the App, so the deploy run's triggering actor is <app-slug>[bot] and a guard
+# can admit operate and no other workflow (#2276, D-141). Everything else, the reads, the
+# statuses, the incidents, and the proposal's closing, stays with the workflow token. Without
+# the secret, the workflow token does all of it.
 
 on:
   workflow_call:
@@ -35,7 +39,7 @@ on:
         default: "git+https://github.com/shipmill/shipmill@v0"
     secrets:
       SHIPMILL_OPERATE_KEY:
-        description: "The private key of the App in [agents] app_id, which opens the deploy proposal; absent: the workflow token"
+        description: "The private key of the App in [agents] app_id, which opens the deploy proposal and starts every deploy and rollback; absent: the workflow token"
         required: false
 
 # No permissions here or on the job: it runs with the caller's grant, as a reusable job that
@@ -61,10 +65,10 @@ jobs:
 
       # The secret, masked line by line before anything prints, in a file only this job's user
       # reads and removed once the token is minted; the token, masked, is the step's only
-      # output. Without the secret the step mints nothing and operate opens the proposal with
-      # the workflow token; a key without [agents] app_id, or one that mints no token, fails
-      # the run here, before operate writes anything
-      - name: Mint the App's token for the proposals
+      # output. Without the secret the step mints nothing and operate opens the proposal and
+      # starts every deploy with the workflow token; a key without [agents] app_id, or one
+      # that mints no token, fails the run here, before operate writes anything
+      - name: Mint the App's token for the proposals and dispatches
         id: app
         shell: bash
         env:
@@ -72,7 +76,7 @@ jobs:
           TOOL: ${{ inputs.tool }}
         run: |
           if [ -z "$KEY" ]; then
-            echo "no SHIPMILL_OPERATE_KEY: the deploy proposal is opened with the workflow token"
+            echo "no SHIPMILL_OPERATE_KEY: the deploy proposal and every deploy and rollback go with the workflow token"
             exit 0
           fi
           while IFS= read -r line; do
@@ -91,21 +95,22 @@ jobs:
           (umask 077; printf '%s\n' "$KEY" > "$key")
           chmod 600 "$key"
           if ! token=$(uvx --from "$TOOL" shipmill app-token "$GITHUB_REPOSITORY" \
-            --permission issues=write --app-id "$app_id" --app-key "$key"); then
+            --permission issues=write --permission actions=write --app-id "$app_id" --app-key "$key"); then
             rm -f "$key"
-            echo "::error::shipmill operate: the App $app_id minted no token with SHIPMILL_OPERATE_KEY (its error above says why); check the secret is that App's private key and the App is installed on $GITHUB_REPOSITORY with Issues: write, or stop passing the secret"
+            echo "::error::shipmill operate: the App $app_id minted no token with SHIPMILL_OPERATE_KEY (its error above says why); check the secret is that App's private key and the App is installed on $GITHUB_REPOSITORY with Issues: write and Actions: write, or stop passing the secret"
             exit 1
           fi
           rm -f "$key"
           echo "::add-mask::$token"
           echo "token=$token" >> "$GITHUB_OUTPUT"
-          echo "the deploy proposal is opened as the App $app_id"
+          echo "the deploy proposal is opened, and every deploy and rollback started, as the App $app_id"
 
       - name: Operate
         env:
           GH_TOKEN: ${{ github.token }}
-          # empty without the App: the proposal goes with GH_TOKEN
+          # both empty without the App: the proposal and the dispatches go with GH_TOKEN
           SHIPMILL_PROPOSAL_TOKEN: ${{ steps.app.outputs.token }}
+          SHIPMILL_DISPATCH_TOKEN: ${{ steps.app.outputs.token }}
           TOOL: ${{ inputs.tool }}
           APPROVE: ${{ inputs.approve }}
           APPROVE_ROLLBACK: ${{ inputs.approve-rollback }}
