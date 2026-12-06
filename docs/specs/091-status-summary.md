@@ -1,7 +1,7 @@
 # S-091: Say in a few lines whether the gate works and who holds the open work
 
 status: approved
-serves: G-4
+serves: G-1
 
 ## Problem
 

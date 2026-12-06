@@ -1,7 +1,7 @@
 # S-124: What the questions cost: the wait for an answer, the questions asked again, and what waits behind each
 
 status: approved
-serves: G-14
+serves: G-22
 
 ## Problem
 
