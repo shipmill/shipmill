@@ -210,6 +210,10 @@ Adds: `deploy`, `Environment.push`, `move_branch`, `shipmill/rollback/<env>`, `c
 The build issues, filled in once they are filed: one `- owner/repo#N: S-125-1, S-125-2` per
 line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
 
+- shipmill/shipmill#2316: S-125-1, S-125-2, S-125-3, S-125-10, S-125-11
+- shipmill/shipmill#2317: S-125-4, S-125-5, S-125-6, S-125-7, S-125-8, S-125-9, S-125-12
+- shipmill/shipmill#2318: S-125-13, S-125-14
+
 ## Verification
 
 Filled in when the spec reaches `built`: one line per criterion id, saying how it was
