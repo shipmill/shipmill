@@ -30,7 +30,9 @@ REFERENCE = re.compile(
 # #2259: the mentions of a waiter that don't say the step needs it first (needed()): the references
 # right after a body's `Part of`, one followed by `waits on` or `then takes ... up`, and a check's
 REFERENCE_SHAPE = r"(?:(?:https://github\.com/)?[\w.-]+/[\w.-]+(?:#|/issues/|/pull/)|(?<![\w/])#)\d+\b"
-PARENT_OF = re.compile(rf"\bpart of:?\s+(?:{REFERENCE_SHAPE}(?:,\s*|\s+and\s+|\s+))*$", re.IGNORECASE)
+PARENT_OF = re.compile(
+    rf"(?:^|[.!?]\s+)[\s>*_`-]*part of:?\s+(?:{REFERENCE_SHAPE}(?:,\s*|\s+and\s+|\s+))*$", re.IGNORECASE | re.MULTILINE
+)
 WAITS_ON_IT = re.compile(r"\s+(?:waits\s+on\b|then\s+takes\b[^.!?,;\n]*\bup\b)", re.IGNORECASE)
 CHECK_HEADING = re.compile(r"^##\s+check\s*$", re.IGNORECASE)
 CHECK_ENDS = re.compile(r"^#{1,2}\s")

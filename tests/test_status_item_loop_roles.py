@@ -63,6 +63,13 @@ def test_s104_1_takes_up_counts_for_nothing_only_after_then_and_within_its_claus
         assert warnings(said(plan(), PARENT, handoff(steps))) == [LOOP_9], steps
 
 
+def test_s104_2_part_of_counts_for_nothing_only_where_a_line_or_sentence_opens_with_it() -> None:
+    needs = "Ship this on the first part of #9, which deploys first."
+    assert warnings(said(plan(), PARENT, body=body_of(node(needs, "OWNER")))) == [BODY_LOOP_9]
+    for parent in ("- **Part of #9**", "It runs once. Part of #9.", "`Part of #9`"):
+        assert warnings(said(plan(), PARENT, body=body_of(node(parent, "OWNER")))) == [], parent
+
+
 def test_references_still_reads_every_mention() -> None:
     text = "Part of #9. #9 waits on its answer.\n\n## Check\n\n#11 takes it up."
     assert references(text, ITEM) == (ItemRef(REPO, 9), ItemRef(REPO, 11))
