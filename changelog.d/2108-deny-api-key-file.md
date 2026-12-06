@@ -1,3 +1,0 @@
-### Security
-
-- A gate run with `--anthropic-api-key` denies its headless sessions the key file: the file's path joins each session's `sandbox.filesystem.denyRead` and `permissions.deny` as `Read` and `Edit` rules, sandboxed or not, wherever the file lives, and no `[agents.sandbox] read` entry or `sandbox:read` grant takes it out. Only a gate run with `--sandbox` keeps the file from the session's Bash: without it, the deny rules hold the Read and Edit tools, but `uv run python -c` and `uvx`, which D-82 leaves open, can still read the file; a gate without the flag starts its sessions with the same settings as before (S-100-20) (#2108)

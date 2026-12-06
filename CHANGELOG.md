@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.236.1] - 2026-12-06
+
+### Fixed
+
+- In assisted mode (`[agents] author = "decider"`), `shipmill gh pr merge` written as a person now always names the decider in a `Co-authored-by` trailer, whoever opened the pull request, since GitHub makes a squash merge's author the pull request's opener, and names the App's bot only when the App did not open it, so a merge of the App's pull request no longer credits the App as co-author of its own commit and a pull request its decider opened no longer merges with no decider (#2077)
+
+### Security
+
+- A gate run with `--anthropic-api-key` denies its headless sessions the key file: the file's path joins each session's `sandbox.filesystem.denyRead` and `permissions.deny` as `Read` and `Edit` rules, sandboxed or not, wherever the file lives, and no `[agents.sandbox] read` entry or `sandbox:read` grant takes it out. Only a gate run with `--sandbox` keeps the file from the session's Bash: without it, the deny rules hold the Read and Edit tools, but `uv run python -c` and `uvx`, which D-82 leaves open, can still read the file; a gate without the flag starts its sessions with the same settings as before (S-100-20) (#2108)
+
 ## [0.236.0] - 2026-12-06
 
 ### Changed
@@ -3937,7 +3947,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.236.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.236.1...HEAD
+[0.236.1]: https://github.com/shipmill/shipmill/compare/v0.236.0...v0.236.1
 [0.236.0]: https://github.com/shipmill/shipmill/compare/v0.235.0...v0.236.0
 [0.235.0]: https://github.com/shipmill/shipmill/compare/v0.234.0...v0.235.0
 [0.234.0]: https://github.com/shipmill/shipmill/compare/v0.233.0...v0.234.0
