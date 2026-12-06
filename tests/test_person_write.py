@@ -223,6 +223,35 @@ def test_s051_11_a_pull_request_its_decider_opened_merges_as_them_naming_them_an
     assert body_of(argv).endswith(f"{OCTOCAT_TRAILER}\n{BOT_TRAILER}")
 
 
+@pytest.mark.parametrize(
+    ("method", "opener", "names_app"),
+    [
+        ("--merge", APP, True),  # GitHub makes the merging person a merge commit's author (#2254)
+        ("--squash", APP, False),  # a squash keeps the App, its opener, as the author (D-133)
+        ("--merge", Person("mona", False), True),  # named once, never twice
+    ],
+)
+def test_s051_11_a_merge_commit_as_a_person_names_the_apps_bot_whoever_opened_it(
+    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], method: str, opener: Person, names_app: bool
+) -> None:
+    key = connected(repo, tmp_path, ASSISTED)
+    store(tmp_path)
+    runner = EnvRunner(capsys)
+    reader = CreditReader(FakeCredit(record=pull(author=opener), reviews=[approved("octocat", "MEMBER")]))
+    api = UserApi()
+    assert gh(repo, tmp_path, key, ["pr", "merge", "7", method], runner, reader, api) == 0
+    as_person(runner, "approved the pull request")
+    [argv] = runner.calls
+    assert "--author-email" not in argv
+    body = body_of(argv)
+    if names_app:
+        assert body.endswith(f"{OCTOCAT_TRAILER}\n{BOT_TRAILER}") and body.count(BOT_TRAILER) == 1
+        assert (BOT_PATH, APP_TOKEN) in api.calls
+    else:
+        assert body.endswith(OCTOCAT_TRAILER) and BOT_TRAILER not in body
+        assert (BOT_PATH, APP_TOKEN) not in api.calls
+
+
 def test_s051_11_an_author_email_given_is_dropped() -> None:
     assert without_author_email(["pr", "merge", "7", "-sA", "me@x", "--", "x"]) == ["pr", "merge", "7", "-s", "--", "x"]
     assert without_author_email(["pr", "merge", "7", "--author-email=me@x"]) == ["pr", "merge", "7"]
