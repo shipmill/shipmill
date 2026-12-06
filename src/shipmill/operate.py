@@ -134,7 +134,7 @@ class Probe:
 _REDACTED = "[redacted]"
 _SECRET_VALUE = re.compile(  # the value after a key that names a secret: "password": "x", token=x
     r"""(?i)(["']?[\w-]*(?:passw|pwd|secret|token|api[_-]?key|auth|cookie|session|credential)[\w-]*["']?"""
-    r"""\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&}]+)"""
+    r"""\s*[:=]\s*)(?!(?:bearer|basic)\s)("[^"]*"|'[^']*'|[^\s,;&}]+)"""  # a header's scheme: _BEARER's
 )
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[^\s\"',;}]+")
 _URL_USER = re.compile(r"(\w+://)[^/\s@]+@")  # credentials in a URL the body names

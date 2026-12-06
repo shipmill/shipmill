@@ -32,6 +32,7 @@ from shipmill.item_links import (
     local_holds,
     loops,
     merged,
+    product_holds,
     waiters,
 )
 from shipmill.land_window import LandWindow
@@ -675,6 +676,14 @@ def plan_states(facts: Facts) -> dict[int, re.Match[str]]:
             raise unreadable(PLAN_STATE, part)
         found[int(plan["number"])] = plan
     return found
+
+
+def answer_dates(facts: Facts) -> dict[int, str]:
+    """S-094-17: each goal plan's answer date, "YYYY-MM-DD", from its own PLAN_STATE part when
+    that is PLAN_OPEN or PLAN_OVERDUE, edited after its accept or not; a plan replaced or sent
+    back has none, nor has one the row doesn't name (held, hold met, accepted, or left out of an
+    --open-items read for an unreadable date); no read of its own"""
+    return {n: plan["date"] for n, plan in plan_states(facts).items() if plan["state"] is not None}
 
 
 def held_opportunities(facts: Facts) -> list[str]:
@@ -2007,8 +2016,9 @@ def explain(
 
 def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | None = None) -> Links:
     """S-088-14: the walk's waiters and this repo's BLOCKED notes together, each of this repo
-    with the picture's bucket; S-104-1, S-104-2: each of them the item's step, trusted body, or
-    own hold names, a loop"""
+    with the picture's bucket; S-104-8: and the waiters the product's search finds in its other
+    repos; S-104-1, S-104-2: each of them the item's step, trusted body, or own hold names, a
+    loop"""
     opened = {i.number for i in facts.issues if i.state not in CLOSED_STATES and not i.closed}
     notes = [(i.number, i.state, i.note, i.title) for i in facts.issues if i.number in opened]
     pulls = pull_holds(facts)
@@ -2019,6 +2029,12 @@ def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | No
             return bucket(facts, number, Kind.ISSUE)
         return bucket(facts, number, Kind.PULL) if (facts.repo.casefold(), number) in pulls else None
 
+    unread = None  # S-104-8, S-104-9: the product's other repos, searched only once blocks: reads
+    if reach.chain_error is None and reach.product is not None:
+        found_holds, unread = product_holds(item, holds, reach.product)
+        holds = merged(holds, found_holds)
+    elif reach.chain_error is None:
+        unread = reach.product_error
     blocks = () if reach.chain_error is not None else waiters(item, holds, local)
     own = holds[item.key][2] if item.key in holds else ()  # the item's own open holds (S-104-2)
     found = loops(item, blocks, reach.read.step, reach.read.body, own)
@@ -2031,4 +2047,4 @@ def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | No
             for p in reach.read.pulls
         }
     read = reach.read
-    return Links(item, read.step, blocks, reach.chain_error, read.closes, read.pulls, merges, found)
+    return Links(item, read.step, blocks, reach.chain_error, read.closes, read.pulls, merges, found, unread)
