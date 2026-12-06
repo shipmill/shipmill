@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.236.0] - 2026-12-06
+
+### Changed
+
+- The decisions log records D-133, which supersedes D-73: assisted mode's merge keeps the author GitHub writes (the pull request's opener) and always names the decider in a `Co-authored-by` trailer (#2077); spec 100's S-100-20 now covers a key file inside `~/.config/shipmill` too (#2086)
+- The decisions log records D-134, which supersedes D-113: a gate session whose every GitHub call failed ends `no_github`, and spec 095 gains S-095-9 for it (#2090)
+
 ## [0.235.0] - 2026-12-05
 
 ### Changed
@@ -3930,7 +3937,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.235.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.236.0...HEAD
+[0.236.0]: https://github.com/shipmill/shipmill/compare/v0.235.0...v0.236.0
 [0.235.0]: https://github.com/shipmill/shipmill/compare/v0.234.0...v0.235.0
 [0.234.0]: https://github.com/shipmill/shipmill/compare/v0.233.0...v0.234.0
 [0.233.0]: https://github.com/shipmill/shipmill/compare/v0.232.0...v0.233.0
