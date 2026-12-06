@@ -1,6 +1,7 @@
 """Spec 051, what a write as a person carries: an issue or pull request keeps the agent marker
-and names whose decision it was (S-051-10); a merge names the decider as its author and the
-App's bot as a co-author (S-051-11); and the readers never take such a record for that
+and names whose decision it was (S-051-10); a merge keeps the author GitHub writes, the pull
+request's opener, and names the decider as a co-author, and the App's bot when the App did not
+open it (S-051-11, D-133); and the readers never take such a record for that
 person's decision, filing, or answer (S-051-13). No test reaches the network"""
 
 from pathlib import Path
@@ -23,7 +24,17 @@ from .test_agent_marker_readers import bot as gql_bot
 from .test_agent_marker_readers import comment as gql_comment
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH
 from .test_app_gh_merge import connected
-from .test_credit import APP, HUBOT_TRAILER, OCTOCAT_TRAILER, WITH_APP, CreditReader, FakeCredit, approved, body_of
+from .test_credit import (
+    APP,
+    HUBOT_TRAILER,
+    OCTOCAT_TRAILER,
+    WITH_APP,
+    CreditReader,
+    FakeCredit,
+    approved,
+    body_of,
+    pull,
+)
 from .test_decider_token import (
     APP_TOKEN,
     ASSISTED,
@@ -154,7 +165,7 @@ def test_s051_10_autonomous_mode_and_no_author_add_no_line(
 # -- S-051-11: a merge written as a person -----------------------------------------------------
 
 
-def test_s051_11_a_merge_as_a_person_passes_no_author_email_and_names_the_apps_bot_last(
+def test_s051_11_a_merge_as_a_person_of_a_pull_request_the_app_opened_names_the_decider_and_not_the_app(
     repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     key = connected(repo, tmp_path, ASSISTED)
@@ -162,18 +173,54 @@ def test_s051_11_a_merge_as_a_person_passes_no_author_email_and_names_the_apps_b
     runner = EnvRunner(capsys)
     reviews = [approved("octocat", "MEMBER"), approved("hubot", "MEMBER")]  # octocat first: the decider
     api = UserApi()
-    assert gh(repo, tmp_path, key, MERGE, runner, CreditReader(FakeCredit(reviews=reviews)), api) == 0
+    reader = CreditReader(FakeCredit(record=pull(author=APP), reviews=reviews))
+    assert gh(repo, tmp_path, key, MERGE, runner, reader, api) == 0
     as_person(runner, "approved the pull request")
     [argv] = runner.calls
-    assert "--author-email" not in argv  # GitHub refuses it with a user access token, and the token names the author
+    assert "--author-email" not in argv  # GitHub refuses it with a user access token
     body = body_of(argv)
-    assert body.endswith(f"{HUBOT_TRAILER}\n{BOT_TRAILER}")  # spec 049's other decider, then the App
-    assert OCTOCAT_TRAILER not in body and body.count("Co-authored-by: ") == 3  # with the commit's own
+    # GitHub makes the App, the opener, the author (D-133): the decider always, then spec 049's other
+    assert body.endswith(f"{OCTOCAT_TRAILER}\n{HUBOT_TRAILER}")
+    assert BOT_TRAILER not in body and body.count("Co-authored-by: ") == 3  # with the commit's own
+    assert "credit: `@octocat` approved the pull request" in runner.stderr[0]
     assert "credit: `@hubot` approved the pull request" in runner.stderr[0]
-    assert "credit: `@octocat`" not in runner.stderr[0]
     assert sum(path == "/user" for path, _ in api.calls) == 1
+    assert (BOT_PATH, APP_TOKEN) not in api.calls  # no trailer for the App on a commit it authors
+
+
+def test_s051_11_a_merge_as_a_person_of_a_pull_request_a_person_opened_names_the_decider_and_the_apps_bot_last(
+    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    key = connected(repo, tmp_path, ASSISTED)
+    store(tmp_path)
+    runner = EnvRunner(capsys)
+    reviews = [approved("octocat", "MEMBER"), approved("hubot", "MEMBER")]
+    api = UserApi()
+    reader = CreditReader(FakeCredit(record=pull(author=Person("mona", False)), reviews=reviews))
+    assert gh(repo, tmp_path, key, MERGE, runner, reader, api) == 0
+    as_person(runner, "approved the pull request")
+    [argv] = runner.calls
+    assert "--author-email" not in argv
+    body = body_of(argv)
+    assert body.endswith(f"{OCTOCAT_TRAILER}\n{HUBOT_TRAILER}\n{BOT_TRAILER}")  # the deciders, then the App
+    assert body.count("Co-authored-by: ") == 4
     # #1034: the bot read carries the App's token, never anonymous under the host's shared per-IP limit
     assert (BOT_PATH, APP_TOKEN) in api.calls and (BOT_PATH, None) not in api.calls
+
+
+def test_s051_11_a_pull_request_its_decider_opened_merges_as_them_naming_them_and_the_apps_bot(
+    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    key = connected(repo, tmp_path, ASSISTED)
+    store(tmp_path)
+    runner = EnvRunner(capsys)
+    # octocat opened the pull request and filed the issue it closes: the decider, never dropped as its author
+    reads = FakeCredit(record=pull(author=Person("octocat", False)), closes=[filed(9)])
+    assert gh(repo, tmp_path, key, MERGE, runner, CreditReader(reads), UserApi()) == 0
+    as_person(runner, "filed #9")
+    [argv] = runner.calls
+    assert "--author-email" not in argv
+    assert body_of(argv).endswith(f"{OCTOCAT_TRAILER}\n{BOT_TRAILER}")
 
 
 def test_s051_11_an_author_email_given_is_dropped() -> None:
@@ -211,7 +258,10 @@ def test_s051_11_a_bot_id_that_cant_be_read_merges_as_the_app_with_autonomous_mo
     key = connected(repo, tmp_path, ASSISTED)
     store(tmp_path)
     runner = EnvRunner(capsys)
-    reader = CreditReader(FakeCredit(reviews=[approved("octocat", "MEMBER")]))
+    # a person opened it, so the merge names the App's bot, whose id is read
+    reader = CreditReader(
+        FakeCredit(record=pull(author=Person("mona", False)), reviews=[approved("octocat", "MEMBER")])
+    )
     api = UserApi(bot=Answer(404, '{"message": "Not Found"}'))
     assert gh(repo, tmp_path, key, MERGE, runner, reader, api) == 0  # no exit 2: S-051-9's fallback
     as_app(runner, f"a merge as `@octocat` names the App's bot {BOT} in Co-authored-by, whose user id can't be "
