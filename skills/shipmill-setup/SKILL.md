@@ -13,7 +13,7 @@ passed, and a breaking change waits for the maintainer's hand start.
 Run the tool with:
 
 ```bash
-CR="uvx shipmill==0.240.0"
+CR="uvx shipmill==0.242.0"
 ```
 
 the release this plugin pins, from PyPI (spec 031), in every session, a headless gate's
@@ -672,6 +672,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    # wip = 3          # at most 3 issues in progress at once (1..100); unset: no limit
    # outcomes = 5     # at most 5 open opportunities at once for the product (1..100, spec 101); set in the home only
    # projects = 2     # at most 2 projects active or in focus at once for the product (1..100, spec 106); set in the home only
+   # questions = 10   # no new build work while 10 or more items wait on your answer (1..100, spec 120); unset: no limit
    # author = "app"   # whose account agents' issues, PRs, merges go out as (spec 051); unset: the App's, no trailer
    # merge = "merge"  # land with a merge commit, each commit of a branch kept (spec 072, D-96); unset: "squash"
    ```

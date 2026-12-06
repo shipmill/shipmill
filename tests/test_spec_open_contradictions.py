@@ -70,6 +70,46 @@ def test_s099_9_a_decision_the_with_file_adds_counts_and_the_spec_opens(clone: P
     assert git(clone, "ls-remote", "--heads", "origin", BRANCH).strip()
 
 
+CARRIED = "Writes `src/tool/state.json` and the `--dry-run` flag, as D-9 says."
+
+
+def on_origin(clone: Path) -> None:
+    """The spec, with CARRIED's two findings, merged on origin's main"""
+    (clone / SPEC).write_text(spec_text().replace(ORIGINAL, CARRIED), encoding="utf-8")
+    git(clone, "add", SPEC)
+    git(clone, "commit", "-q", "-m", "Spec 1")
+    git(clone, "push", "-q", "origin", "main")
+
+
+def test_s099_15_an_amendment_whose_every_finding_the_default_branch_has_opens(clone: Path) -> None:
+    on_origin(clone)
+    amended = spec_text().replace(ORIGINAL, f"Moved down.\n\n{CARRIED}").replace("writes nothing", "writes no file")
+    (clone / SPEC).write_text(amended, encoding="utf-8")
+    hub = FakeHub()
+    open_spec(clone, REPO, request(), GitCheckout(clone), hub, available, NO_LEAKS)
+    assert [write[0] for write in hub.writes] == ["pull", "comment"]  # the pull request and the verdict
+    assert git(clone, "ls-remote", "--heads", "origin", BRANCH).strip()
+
+
+def test_s099_15_a_finding_the_amendment_adds_exits_2_printing_only_it(clone: Path) -> None:
+    on_origin(clone)
+    amended = spec_text().replace(ORIGINAL, f"Moved down.\n\n{CARRIED}\n\nAnd `src/tool/gone.py`.")
+    (clone / SPEC).write_text(amended, encoding="utf-8")
+    before = git(clone, "ls-remote", "origin").splitlines()
+    hub = FakeHub()
+    with pytest.raises(ReleaseError) as raised:
+        open_spec(clone, REPO, request(), GitCheckout(clone), hub, available, NO_LEAKS)
+    message = str(raised.value)
+    assert "nothing was written" in message
+    assert (
+        message.splitlines()[-1]
+        == f"{SPEC}:{line_of(clone, 'gone.py')}: missing path: src/tool/gone.py: not in origin/main"
+    )
+    assert "state.json" not in message and "D-9" not in message
+    assert hub.writes == []
+    assert git(clone, "ls-remote", "origin").splitlines() == before
+
+
 def test_contradictions_that_cant_run_raise_rather_than_read_as_none(clone: Path) -> None:
     with pytest.raises(ReleaseError, match="no spec file docs/specs/002-gone.md"):
         GitCheckout(clone).contradictions("main", PurePosixPath("docs/specs/002-gone.md"))

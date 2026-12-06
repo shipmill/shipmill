@@ -1,6 +1,6 @@
 # S-099: Find a spec's contradictions before it is approved
 
-status: approved
+status: built
 serves: G-1, G-2
 
 ## Problem
@@ -200,3 +200,6 @@ Amended in #2127:
 - S-099-11: `specs.py check` passes on main while `specs.py contradictions docs/specs/005-headless-mode.md` reports findings, and `ci.yml` runs only `check` and `coverage`, holds
 - S-099-12: read `skills/github-issue-triage/references/spec-reader-brief.md`: a fresh agent never the writer, the reads `specs.py contradictions`, `decisions.py find`, `specs.py find`, the four kinds, and the `C-n` line with both sides' `path:line` quoted, or `none`, holds
 - S-099-13: read `skills/github-issue-triage/references/spec-gate.md`: under step 3, before step 4, "Read it for contradictions" runs `specs.py contradictions` and the reader brief, and puts a contradiction only the maintainer can settle under "Decisions for you" with both lines quoted, holds
+- S-099-14: on main, `specs.py contradictions docs/specs/103-gate-fast-change.md` printed 25 findings and exited 1, while with `--new-only` it printed `no contradictions found` and exited 0; `test_specs_contradictions.py` proves a moved finding dropped, a new one printed with exit 1, a repeated carried finding dropped on every line (matched as a set), a spec with no copy at REF printed as without the flag, `--json` filtered the same, and a copy at REF git can't read exiting 2; `test_specs_split_contradictions.py` proves `split` still reports a finding the base's copy also yields, holds
+- S-099-15: read `src/shipmill/spec_open.py`: `GitCheckout.contradictions` runs `specs.py contradictions --new-only`; `test_spec_open_contradictions.py` proves an amendment whose every finding origin's main has pushes, opens the pull request, and posts the verdict, and one adding a missing path exits 2 printing only that finding with nothing written, holds
+- S-099-16: read `skills/github-issue-triage/references/spec-gate.md`: step 3's "Read it for contradictions" says an amendment to a spec already on the default branch runs `specs.py contradictions --new-only` and fixes only the findings it prints, as `test_specs_reader_brief.py` proves, holds

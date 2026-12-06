@@ -136,7 +136,7 @@ change only when the set of due issues does.
 - D-10
 - D-16
 - D-58
-- D-88
+- D-138 (supersedes D-88)
 
 ## Issues
 

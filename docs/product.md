@@ -32,13 +32,15 @@ below.
 - G-10: A stopped gate is noticed by something outside it, not by a person wondering why nothing moves. Check: unloading a gate's launchd job raises its declared receiver's missing-heartbeat alert within two periods, and `doctor` fails when a heartbeat is declared and none went out within two periods. By: 2027-03-31
 - G-11: The gate merges no pull request that a known risk or the owner's rule holds. Check: `pr_gate.py` never reads READY for a pull request that an open bug or security issue filed after it names as its cause, nor for one carrying a label the repo declares owner-merged without an owner's answer bound to its head. By: 2027-03-31
 - G-12: A gate session's parallel work survives the usage limit. Check: an implementer stopped on the usage limit leaves its commits pushed to a branch named on its issue, the gate starts no session until the limit resets, and no session dispatches more implementers at once than a declared cap. By: 2027-03-31
+- G-13: A release reaches production with no person's step but the owner's `rollout:high` approvals. Check: on the factory's full-cycle pilot (romamo/ydtb#19, deployed through Cloudfall), a `normal` release deploys after its pre-production check with no person, a release with a known defect is rolled back by itself with one incident (the drill, cloudfall-dev/cloudfall#652), and a `high` release opens a dated proposal and deploys only on the owner's approval. By: 2027-03-31
+- G-14: The maintainer's answer moves work at once, and a question is asked once. Check: on a repo whose tiers 1 to 6 never empty for a day, an item that waits only on an agent after the maintainer's answer, an answered goal plan among them, is handed to a session within a declared time of the answer; a tick picks its next item and what blocks it, and `status --summary` and `queue` read each open item's state, from one list query of labels and blocked-by relations, reading no comments; an issue whose allowed files overlap an open pull request waiting on an answer doesn't start, and is held naming that pull request until it closes; and the decision retro reports per zone the time from a question to its answer (median and 90th percentile), the questions asked again on an item already answered, and the open items waiting behind each unanswered one. By: 2027-03-31
 
 ## Non-goals
 
 - N-1: Executing a rollout: staged rollout, traffic shifting, and deploys to customers belong to the platform; shipmill decides and verifies (D-31)
 - N-2: A server or state of its own: the forge holds the state, in issues, labels, pull requests, tags, and deployments
 - N-3: Making the maintainer's decisions: accepting an opportunity, approving the spec of work not yet accepted, or changing this direction
-- N-4: The software lifecycle outside the delivery loop for now: strategy, discovery, operations and SLOs, support, deprecation
+- N-4: The software lifecycle outside the delivery loop for now: strategy, discovery, operations and SLOs beyond a release's rollout and rollback, support, deprecation; taking a release to production and back is in the loop (G-13)
 - N-5: A coding agent or model of its own: shipmill directs an existing agent
 
 ## Quality bar

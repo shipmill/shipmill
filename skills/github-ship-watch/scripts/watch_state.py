@@ -212,7 +212,9 @@ Intake (github-issue-triage's triage_state.py):
                   MEMBER, or COLLABORATOR or the --bot-login, which triage_state.py marks
                   "direction": true on its line) is in neither ISSUES nor ISSUES_OPEN
   PRS_OPEN        open non-draft pull requests (reported, never an action by itself),
-                  less the ones NEEDS_DECISION, UNTRUSTED, and PRS_PARKED list. Its fix follows the
+                  less the ones NEEDS_DECISION, UNTRUSTED, and PRS_PARKED list, as #N each:
+                  first the ones labelled needs-decision whose question has a trusted reply,
+                  oldest reply first, then the rest (S-122-4). Its fix follows the
                   config's [autonomy] land as shipmill reads it (spec 040: default propose;
                   with none of triage, fix, and land set, act when the [agents] prompt says
                   "merge when green" or "land"; an open shipmill-hold issue turns act into
@@ -3211,12 +3213,51 @@ def operations_rows(
 Comments = list[tuple[str, str, str]]  # (login, author association, body), oldest first
 
 
+class Comment(tuple[str, str, str]):
+    """A comment as the decision rules read it, (login, author association, body), that also
+    carries when it was posted (at) from the same read, so the PRS_OPEN row orders the answered
+    pull requests by their reply's time (S-122-4) with no read of its own; at is None only when
+    the read gave no time"""
+
+    at: dt.datetime | None
+
+    def __new__(cls, login: str, association: str, body: str, at: dt.datetime | None) -> Comment:
+        made = super().__new__(cls, (login, association, body))
+        made.at = at
+        return made
+
+
+def comment_time(value: object) -> dt.datetime | None:
+    """A comment's time as a read gives it: None when the read gave none, else an ISO time"""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise Refused(f"error: a comment's time must be an ISO time string, got {value!r}")
+    return parse_time(value)
+
+
 def pr_comments(repo: str, number: int, read: Callable[[list[str]], str] = run) -> Comments:
     """A pull request's conversation comments, every page, through the REST API (a Bot's
-    login carries "[bot]" there, as --bot-login does)"""
-    jq = '.[] | [(.user.login // "ghost"), .author_association, (.body // "")]'
+    login carries "[bot]" there, as --bot-login does), each with its time"""
+    jq = '.[] | [(.user.login // "ghost"), .author_association, (.body // ""), .created_at]'
     out = read(["gh", "api", "--paginate", f"repos/{repo}/issues/{number}/comments", "--jq", jq])
-    return [(str(c[0]), str(c[1]), str(c[2])) for c in map(json.loads, out.splitlines())]
+    return [
+        Comment(str(c[0]), str(c[1]), str(c[2]), comment_time(c[3] if len(c) > 3 else None))
+        for c in map(json.loads, out.splitlines())
+    ]
+
+
+def reply_time(comments: Comments, bot_login: str | None) -> dt.datetime | None:
+    """S-122-4: the time of the first trusted reply (a person's, as triage_state.py's replies
+    reads one) to a needs-decision item's newest question, from the comments NEEDS_DECISION
+    already read; None when it has no such reply or its read gave no time"""
+    asked = TRIAGE.question(comments, bot_login)
+    if asked is None:
+        return None
+    for comment in comments[asked + 1 :]:
+        if TRIAGE.replies(comment, bot_login):
+            return comment.at if isinstance(comment, Comment) else None
+    return None
 
 
 @dataclass(frozen=True)
@@ -3818,7 +3859,8 @@ def intake(
     else in no row when a person's draft, else in PRS_PARKED as WITH_PERSON #N (@login ...) when a person's
     item with an assignee (pr_people, #853), else in the land window's queue, else in PRS_PARKED
     as TO_MERGE #N when land is propose and it is labelled shipmill-ready, waiting on a person's
-    merge (S-061-11), else in PRS_OPEN. closed_prs are the closed and
+    merge (S-061-11), else in PRS_OPEN, the answered needs-decision ones first by their reply's
+    time, oldest first, from the comments already read (S-122-4). closed_prs are the closed and
     merged pull requests labelled decided in the veto window (number, isCrossRepository):
     each with such a veto is VETOED too, save a fork's with trusted_only. VETOED issues and
     pull requests share one row, an agent's (spec 030), and an issue in it is in no other
@@ -3887,6 +3929,7 @@ def intake(
     queued: list[int] = []  # spec 056: the ones in the land window's queue, out of PRS_OPEN
     to_merge: list[int] = []  # S-061-11: under land = "propose", the ones labelled shipmill-ready
     waits: list[tuple[int, list[str]]] = []  # spec 041: held by a Depends on line naming an open item
+    answers: dict[int, dt.datetime | None] = {}  # S-122-4: the answered needs-decision ones, by reply time
     linked = depends_holds([p for p in prs if not (trusted_only and p["isCrossRepository"])], repo, hold_states)
     for pr in prs:
         number = int(pr["number"])
@@ -3894,7 +3937,7 @@ def intake(
         mine = own_draft(pr, bot_login)
         if trusted_only and pr["isCrossRepository"]:
             untrusted.append(number)
-        elif TRIAGE.DECISION_LABEL in labels and TRIAGE.waits_on_decision(comments_of(number), bot_login):
+        elif TRIAGE.DECISION_LABEL in labels and TRIAGE.waits_on_decision(asked_in := comments_of(number), bot_login):
             waiting.append(number)
             if mine:
                 held.append((number, "question"))
@@ -3918,6 +3961,8 @@ def intake(
             to_merge.append(number)  # S-061-11: reviewed and labelled, it waits on a person's merge
         else:
             ready.append((number, head_sha(pr)))
+            if TRIAGE.DECISION_LABEL in labels:  # S-122-4: its question has a trusted reply, so it is not waiting
+                answers[number] = reply_time(asked_in, bot_login)
     for pr in closed_prs:
         number = int(pr["number"])
         if trusted_only and pr["isCrossRepository"]:
@@ -3927,7 +3972,7 @@ def intake(
     if queue is not None and queued:
         rows += land_rows(queue, queued, repo)
     if ready:
-        listed = " ".join(f"#{n}" for n, _ in ready)
+        listed = " ".join(f"#{n}" for n in answered_first([n for n, _ in ready], answers))
         rows.append(Row("PRS_OPEN", repo, listed, land_fix(land, repo), tuple(sorted(ready))))
     parts = []
     if parked:
@@ -4037,6 +4082,15 @@ def depends_holds(
         if still:
             found[number] = [f"{o}/{n}#{k}" for o, n, k in still]
     return found
+
+
+def answered_first(numbers: list[int], answers: dict[int, dt.datetime | None]) -> list[int]:
+    """S-122-4: PRS_OPEN's order: first the answered needs-decision pull requests, oldest reply
+    first, then the rest in their order; one whose read gave no reply time has nothing to order
+    by and stays with the rest (every read of GitHub's gives one)"""
+    timed = sorted((at, n) for n in numbers if (at := answers.get(n)) is not None)
+    first = [n for _, n in timed]
+    return first + [n for n in numbers if n not in first]
 
 
 def open_hold(comments: Comments, repo: str, number: int, hold_states: HoldStates | None = None) -> str | None:
@@ -7477,7 +7531,7 @@ def batched_comments(repo: str, numbers: Sequence[int], read: Callable[[list[str
 def comments_chunk(repo: str, wanted: list[int], read: Callable[[list[str]], str]) -> dict[int, Comments]:
     """batched_comments' one query, for at most COMMENTS_CHUNK items"""
     owner, _, name = repo.partition("/")
-    nodes = "nodes { author { __typename login } authorAssociation body }"
+    nodes = "nodes { author { __typename login } authorAssociation body createdAt }"
     fields = f"comments(last: {COMMENTS_LAST}) {{ pageInfo {{ hasPreviousPage }} {nodes} }}"
     parts = " ".join(
         f"n{n}: issueOrPullRequest(number: {n}) {{ ... on Issue {{ {fields} }} ... on PullRequest {{ {fields} }} }}"
@@ -7497,7 +7551,13 @@ def comments_chunk(repo: str, wanted: list[int], read: Callable[[list[str]], str
             found[n] = pr_comments(repo, n, read)
             continue
         found[n] = [
-            (comment_login(c["author"]), str(c["authorAssociation"]), c["body"] or "") for c in comments["nodes"]
+            Comment(
+                comment_login(c["author"]),
+                str(c["authorAssociation"]),
+                c["body"] or "",
+                comment_time(c.get("createdAt")),
+            )
+            for c in comments["nodes"]
         ]
     return found
 

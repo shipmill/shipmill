@@ -256,6 +256,114 @@ def spec_issue_of(found: Any, number: int) -> SpecIssue:
 
 
 @dataclass(frozen=True, slots=True)
+class IssueParent:
+    """An issue's parent, as GitHub's sub-issues read it (spec 122): its number, its repository
+    as owner/name, its state (open or closed) and labels. A field GitHub gave no readable value
+    for is None, and counts as not accepted"""
+
+    number: int
+    repo: str | None
+    state: str | None
+    labels: tuple[str, ...] | None
+
+
+# The issue's parent through GraphQL's sub-issues field (as intake_state.py's existing_parents reads it)
+PARENT_QUERY = (
+    "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { "
+    "issue(number: $number) { parent { number state repository { nameWithOwner } "
+    "labels(first: 100) { pageInfo { hasNextPage } nodes { name } } } } } }"
+)
+
+
+def issue_parent_of(found: Any, number: int) -> IssueParent | None:
+    """The parent PARENT_QUERY's answer names for issue #number; None with none. An answer that
+    names no issue, or a parent with no number, stops it; any other field that doesn't read is None"""
+    data = found.get("data") if isinstance(found, dict) else None
+    repository = data.get("repository") if isinstance(data, dict) else None
+    issue = repository.get("issue") if isinstance(repository, dict) else None
+    if not isinstance(issue, dict):
+        raise ReleaseError(f"gh api graphql of issue #{number}'s parent printed {str(found)[:300]}, no issue")
+    parent = issue.get("parent")
+    if parent is None:
+        return None
+    if not isinstance(parent, dict) or not isinstance(parent.get("number"), int):
+        raise ReleaseError(f"gh api graphql gave issue #{number} a parent with no number: {str(parent)[:300]}")
+    repo = parent.get("repository")
+    name = repo.get("nameWithOwner") if isinstance(repo, dict) else None
+    state = parent.get("state")
+    raw = parent.get("labels")
+    nodes = raw.get("nodes") if isinstance(raw, dict) else None
+    more = raw.get("pageInfo", {}).get("hasNextPage") if isinstance(raw, dict) else None
+    labels = (
+        tuple(str(x["name"]) for x in nodes)
+        if more is False
+        and isinstance(nodes, list)
+        and all(isinstance(x, dict) and isinstance(x.get("name"), str) for x in nodes)
+        else None
+    )
+    return IssueParent(
+        int(parent["number"]),
+        name if isinstance(name, str) else None,
+        state.lower() if isinstance(state, str) else None,  # GraphQL's OPEN, as REST's open
+        labels,
+    )
+
+
+GH_PLACEHOLDERS = ("{owner}", "{repo}")  # gh api fills these in from the checkout's repository
+# Runs one GraphQL query with its variables, as intake_state.py's Runner: the parsed answer
+GraphqlRunner = Callable[[str, dict[str, Any]], dict[str, Any]]
+
+
+def plan_query(comments: str) -> str:
+    """One plan issue with the fields intake_state.py's PLAN_ISSUES reads of each, comments its COMMENTS"""
+    return (
+        "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { "
+        "issue(number: $number) { number title url state stateReason closedAt createdAt lastEditedAt body "
+        "author { __typename login } authorAssociation labels(first: 100) { pageInfo { hasNextPage } nodes { name } } "
+        f"{comments} }} }} }}"
+    )
+
+
+def read_plan_state(
+    run: GraphqlRunner, repo: str, number: int, maintainers: frozenset[str] = frozenset()
+) -> str | None:
+    """The state product-intake's intake_state.py reads goal-plan issue repo#number in (spec 122):
+    its plan_state rule, the plan's filing read by its gh_filing; None for an issue that is no
+    plan, or a plan closed that reads no row. Read alone, not beside the repo's other plans: the
+    plan's own opener, when a Bot, is the login whose revisions and filed items count (no
+    --bot-login is known here), a relay counts when it names one of maintainers (the base's
+    [agents.roles] maintainer, as the gate passes --role), the marker's goal isn't checked
+    against the direction, a hold reads held, and an older plan a newer one of its goal replaces
+    reads as itself. A read intake_state.py stops on stops it"""
+    from shipmill.answer import MARKER, _intake  # answer's imports reach back to this module
+
+    intake = _intake()
+    owner, _, name = repo.partition("/")
+    try:
+        data = intake.repository(run, plan_query(intake.COMMENTS), {"owner": owner, "name": name, "number": number})
+        issue = data.get("issue")
+        if issue is None:
+            raise Missing(f"no issue {repo}#{number}, which an issue names as its parent")
+        author = issue.get("author") or {}
+        bot = intake.PLANS.login(author) if author.get("__typename") == "Bot" else None
+        if not intake.is_plan(issue, bot):
+            return None
+        intake.complete_plan_comments(run, owner, name, issue)
+        row = intake.plan_state(
+            issue,
+            goals=None,  # plans.py's parse: the marker's goal isn't checked against the direction
+            marker=MARKER,
+            bot_login=bot,
+            filing=intake.gh_filing(repo, bot, run),
+            maintainers=maintainers,
+            holds=intake.unmet,
+        )
+    except SystemExit as exc:  # intake_state.py's fail(), its message already on stderr
+        raise ReleaseError(f"intake_state.py couldn't read plan {repo}#{number}'s state") from exc
+    return None if row is None else str(row.state)
+
+
+@dataclass(frozen=True, slots=True)
 class MergeMethods:
     """Which merge methods the repo's settings allow, as `GET /repos/<owner>/<repo>` gives them
     (Settings > General > Pull Requests): allow_squash_merge and allow_merge_commit"""
@@ -1127,6 +1235,28 @@ class GhCli:
         """The issue a spec pull request's `Spec for #N` line names: its state, labels, author,
         and body (spec 067); a GET. Missing when GitHub has no such issue"""
         return spec_issue_of(self._api("-X", "GET", f"repos/{{owner}}/{{repo}}/issues/{number}"), number)
+
+    def run_graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        """One GraphQL read with its variables, as intake_state.py's runner: an int goes as a
+        number, gh's {owner} and {repo} placeholders as the repository's, any other value as a
+        string; a failed call stops it"""
+        args = ["api", "graphql", "-f", f"query={query}"]
+        for key, value in variables.items():
+            typed = isinstance(value, int) or value in GH_PLACEHOLDERS  # -F fills a placeholder in
+            args += ["-F" if typed else "-f", f"{key}={value}"]
+        found = json.loads(self._gh(*args))
+        if not isinstance(found, dict):
+            raise ReleaseError(f"gh api graphql printed {str(found)[:300]}, not an answer")
+        return found
+
+    def issue_parent(self, number: int) -> IssueParent | None:
+        """The issue's parent through GitHub's sub-issues field (spec 122); None with none. A read"""
+        variables: dict[str, Any] = {"owner": "{owner}", "name": "{repo}", "number": number}
+        return issue_parent_of(self.run_graphql(PARENT_QUERY, variables), number)
+
+    def plan_state(self, repo: str, number: int, maintainers: frozenset[str]) -> str | None:
+        """The goal-plan issue's state as intake_state.py reads it (spec 122); reads alone"""
+        return read_plan_state(self.run_graphql, repo, number, maintainers)
 
     def pull_body(self, number: int) -> str:
         """A pull request's body, through `GET /repos/{owner}/{repo}/issues/{N}` (spec 084);

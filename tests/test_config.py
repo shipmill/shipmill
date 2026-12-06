@@ -240,7 +240,7 @@ MESSAGES: dict[str, str] = {
     "autonomy deploy environment name": "an environment name is letters, digits, '.', '_', or '-'; got 'pro duction'",
     "autonomy deploy unknown environment": "shipmill.toml [autonomy]: deploy.qa names no environment in [environments]; known: staging",
     "autonomy a table": "shipmill.toml: autonomy must be a table, got 1",
-    "agents unknown key": "shipmill.toml [agents]: unknown keys ['when']; allowed: ['app_id', 'author', 'catch_up', 'claim_minutes', 'credit', 'identity', 'idle_days', 'max_wait_minutes', 'merge', 'mode', 'notify', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prs', 'prune_hours', 'remind_hours', 'retry_hours', 'roles', 'sandbox', 'stall_minutes', 'state_labels', 'sweep_hours', 'verify', 'wip']",
+    "agents unknown key": "shipmill.toml [agents]: unknown keys ['when']; allowed: ['app_id', 'author', 'catch_up', 'claim_minutes', 'credit', 'identity', 'idle_days', 'max_wait_minutes', 'merge', 'mode', 'notify', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prs', 'prune_hours', 'questions', 'remind_hours', 'retry_hours', 'roles', 'sandbox', 'stall_minutes', 'state_labels', 'sweep_hours', 'verify', 'wip']",
     "agents prompt required": "shipmill.toml [agents]: prompt is required",
     "agents prompt empty": "shipmill.toml [agents]: prompt must not be empty",
     "agents retry range": "shipmill.toml [agents]: retry_hours must be in 1..168, got 0",
@@ -395,7 +395,7 @@ def test_the_agents_section_alone_is_read_with_the_same_words(tmp_path: Path) ->
     assert refusal(lambda: AgentsConfig.load(tmp_path)) == "shipmill.toml: agents must be a table, got 1"
     path.write_text('[agents]\nprompt = "/t"\nwhen = 1\n', encoding="utf-8")
     assert refusal(lambda: AgentsConfig.load(tmp_path)) == (
-        "shipmill.toml [agents]: unknown keys ['when']; allowed: ['app_id', 'author', 'catch_up', 'claim_minutes', 'credit', 'identity', 'idle_days', 'max_wait_minutes', 'merge', 'mode', 'notify', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prs', 'prune_hours', 'remind_hours', 'retry_hours', 'roles', 'sandbox', 'stall_minutes', 'state_labels', 'sweep_hours', 'verify', 'wip']"
+        "shipmill.toml [agents]: unknown keys ['when']; allowed: ['app_id', 'author', 'catch_up', 'claim_minutes', 'credit', 'identity', 'idle_days', 'max_wait_minutes', 'merge', 'mode', 'notify', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prs', 'prune_hours', 'questions', 'remind_hours', 'retry_hours', 'roles', 'sandbox', 'stall_minutes', 'state_labels', 'sweep_hours', 'verify', 'wip']"
     )
 
 
@@ -493,6 +493,27 @@ def test_s106_13_a_bad_projects_limit_is_refused_naming_the_key(line: str, refus
     assert refusal(lambda: agents(line + "\n")) == f"shipmill.toml [agents]: {refused}"
 
 
+def test_s120_1_the_questions_limit_reads_1_to_wips_ceiling_and_is_none_when_omitted() -> None:
+    assert agents("").questions is None
+    assert agents("questions = 3\n").questions == 3
+    assert (agents("questions = 1\n").questions, agents("questions = 100\n").questions) == (1, 100)
+
+
+@pytest.mark.parametrize(
+    ("line", "refused"),
+    [
+        ("questions = 0", "questions must be in 1..100, got 0"),
+        ("questions = -1", "questions must be in 1..100, got -1"),
+        ("questions = 101", "questions must be in 1..100, got 101"),
+        ('questions = "3"', "questions must be an integer, got '3'"),
+        ("questions = 2.5", "questions must be an integer, got 2.5"),
+        ("questions = true", "questions must be an integer, got True"),
+    ],
+)
+def test_s120_1_a_bad_questions_limit_is_refused_naming_the_key(line: str, refused: str) -> None:
+    assert refusal(lambda: agents(line + "\n")) == f"shipmill.toml [agents]: {refused}"
+
+
 def test_no_doc_or_skill_still_names_the_removed_roadmap_plan() -> None:
     """D-32 (#377): outside the history (CHANGELOG, fragments, decisions), nothing points at
     roadmap_state.py or a [roadmap] wip limit"""
@@ -522,12 +543,12 @@ WAIT_REFUSALS = {
     'max_wait_minutes = "4"': "max_wait_minutes must be an integer, got '4'",
     "max_wait_hours = 4": (
         "unknown keys ['max_wait_hours']; allowed: "
-        "['app_id', 'author', 'catch_up', 'claim_minutes', 'credit', 'identity', 'idle_days', 'max_wait_minutes', 'merge', 'mode', 'notify', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prs', 'prune_hours', 'remind_hours', 'retry_hours', "
+        "['app_id', 'author', 'catch_up', 'claim_minutes', 'credit', 'identity', 'idle_days', 'max_wait_minutes', 'merge', 'mode', 'notify', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prs', 'prune_hours', 'questions', 'remind_hours', 'retry_hours', "
         "'roles', 'sandbox', 'stall_minutes', 'state_labels', 'sweep_hours', 'verify', 'wip']"
     ),
     "wait_hours = 4": (
         "unknown keys ['wait_hours']; allowed: "
-        "['app_id', 'author', 'catch_up', 'claim_minutes', 'credit', 'identity', 'idle_days', 'max_wait_minutes', 'merge', 'mode', 'notify', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prs', 'prune_hours', 'remind_hours', 'retry_hours', "
+        "['app_id', 'author', 'catch_up', 'claim_minutes', 'credit', 'identity', 'idle_days', 'max_wait_minutes', 'merge', 'mode', 'notify', 'outcomes', 'parked_days', 'plugin', 'projects', 'prompt', 'prs', 'prune_hours', 'questions', 'remind_hours', 'retry_hours', "
         "'roles', 'sandbox', 'stall_minutes', 'state_labels', 'sweep_hours', 'verify', 'wip']"
     ),
 }

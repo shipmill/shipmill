@@ -7,6 +7,18 @@ bot.
 
 ## [Unreleased]
 
+## [0.242.0] - 2026-12-06
+
+### Changed
+
+- Spec 122 (fewer repeat questions) specifies five separable ways fewer `needs-decision` questions reach the maintainer without lowering D-48's floors: an accepting answer, `security` and `protected` included, carries to a new head when the change since is main's change plus `uvx shipmill==` pins moved to the version the base's `.claude-plugin/plugin.json` names; a spec approval and a departure from an approved spec carry while the spec's change is the same; an answered pull request is reviewed and landed first; a spec of work the App filed under an accepted plan or opportunity reads `accepted-spec`; and a build may change the files its approved spec names (#2258, #2257)
+
+## [0.241.0] - 2026-12-06
+
+### Changed
+
+- `shipmill spec open` no longer refuses to amend an approved or built spec over findings the default branch's copy already has: it runs the new `specs.py contradictions --new-only`, which also checks the spec's copy at REF and drops each finding with the same kind, name, and other side, at any line, so an amendment exits 2 only on the findings it adds; a new spec reports every finding as before, `specs.py split` still reports every finding, the spec gate's contradictions step runs `--new-only` for an amendment, and spec 099 is built (#2127)
+
 ## [0.240.0] - 2026-12-06
 
 ### Added
@@ -3995,7 +4007,9 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.240.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.242.0...HEAD
+[0.242.0]: https://github.com/shipmill/shipmill/compare/v0.241.0...v0.242.0
+[0.241.0]: https://github.com/shipmill/shipmill/compare/v0.240.0...v0.241.0
 [0.240.0]: https://github.com/shipmill/shipmill/compare/v0.239.0...v0.240.0
 [0.239.0]: https://github.com/shipmill/shipmill/compare/v0.238.0...v0.239.0
 [0.238.0]: https://github.com/shipmill/shipmill/compare/v0.237.0...v0.238.0
