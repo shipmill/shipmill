@@ -575,9 +575,32 @@ The workflow token opens the proposal, as `github-actions[bot]`, which the maint
 (`fleet.py queue`, spec 069) doesn't trust. With `[agents] app_id` set, pass the App's
 private key to operate.yml as its optional `SHIPMILL_OPERATE_KEY` secret (`secrets:
 SHIPMILL_OPERATE_KEY: ${{ secrets.SHIPMILL_OPERATE_KEY }}` on the job that calls it) and the
-proposal is opened and updated as the App, with a token limited to the repository and
-`issues: write`, so the queue shows it as a `PROMOTION` row. Everything else stays with the
-workflow token; a key without `[agents] app_id`, or one that mints no token, fails the run.
+proposal is opened and updated as the App, so the queue shows it as a `PROMOTION` row, and
+every deploy and rollback operate starts (a promotion, a missed deploy, a rollback, an
+approve, an approved rollback) is dispatched as the App. The token is limited to the
+repository with `issues: write` and `actions: write`, so the App needs both on it.
+Everything else (the reads, the statuses, the incidents, the proposal's closing) stays with
+the workflow token; a key without `[agents] app_id`, or one that mints no token, fails the
+run. Without the secret every dispatch goes with the workflow token, as
+`github-actions[bot]`, which any workflow in the repository holding `github.token` is too.
+
+A deploy workflow that guards production by who started it can then admit operate and no
+other workflow: a run operate dispatches as the App has `<app-slug>[bot]` as its
+`GITHUB_TRIGGERING_ACTOR` (the App's slug as in its URL, `github.com/apps/<app-slug>`). For
+example, a guard that admits the maintainer and the App:
+
+```yaml
+- name: Admit the maintainer and shipmill operate
+  if: inputs.environment == 'production'
+  env:
+    ACTOR: ${{ github.triggering_actor }}
+  run: |
+    case "$ACTOR" in
+      <maintainer> | "<app-slug>[bot]") ;;
+      *) echo "::error::$ACTOR may not deploy production"; exit 1 ;;
+    esac
+```
+
 The run summary lists
 each environment's tag, health, and what the run did; `shipmill operate --dry-run` shows the
 same and changes nothing.

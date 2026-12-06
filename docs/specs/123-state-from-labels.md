@@ -151,7 +151,7 @@ the gate's state files, and runs no `watch_state.py`.
 
 - D-56: the reconcile follows the prune's rule, after the decision and never failing a tick
 - D-58: the change check is the tick's one question about change; the list read is asked only by a walk that reaches tier 4
-- D-87: the state directory decides no hand; `listed.json`, like `known.json`, is a cache of what the gate read, deleted with no loss but one more read. This spec records D-141, which refines the reading spec 117 gave D-87 (labels decide only the reconcile's own read)
+- D-87: the state directory decides no hand; `listed.json`, like `known.json`, is a cache of what the gate read, deleted with no loss but one more read. This spec records D-142, which refines the reading spec 117 gave D-87 (labels decide only the reconcile's own read)
 - D-111: the gate writes nothing to GitHub to wake anything; the reconcile writes only on a sweep tick
 - D-118: the pre-check stays the tick's trigger
 
