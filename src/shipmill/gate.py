@@ -151,6 +151,7 @@ from shipmill.walk import (
     LOGIN,
     SWEEP,
     SWEEP_FAILED,
+    WAITED_REPO,
     WAITING_TIER,
     Backoff,
     Changes,
@@ -1529,8 +1530,8 @@ class WatchState:
         return {} if bot is None else waits(self._repo, numbers, bot, self._graphql)
 
     def waited_items(self, items: Sequence[Waited]) -> Mapping[Waited, WaitedItem]:
-        """Spec 092 (S-092-4): the updatedAt and closed of the items idle hands wait on, one
-        GraphQL query per 100 of them by URL"""
+        """Spec 092 (S-092-4, S-092-17): the updatedAt and closed of the items idle hands wait
+        on and open pull requests' Depends on lines name, one GraphQL query per 100 of them by URL"""
         return waited_items(items, self._graphql)
 
 
@@ -3030,6 +3031,29 @@ class Ticked:
     sweep_rows: tuple[Finding, ...] = ()
 
 
+def held_items(changes: Changes, repo: str) -> list[Waited]:
+    """S-092-17: the items the open non-draft pull requests' strict Depends on lines name (spec
+    041), in any repo, repo's own included, from the bodies the change check read, each once.
+    A fork's pull request names none, its body an outsider's text (D-16), nor does a line
+    outside the strict shape; an open pull request the change check lists is left out, the
+    signature carrying its state, and so is a name no GitHub repo can have. A source that
+    reads no pull requests (rows a test hands) names none"""
+    from shipmill.item_links import strict_refs  # here: item_links imports this module
+
+    prs = changes.known.get("prs", [])
+    if not isinstance(prs, list):
+        raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
+    found: set[Waited] = set()
+    for p in prs:
+        if p["isDraft"] or p["isCrossRepository"]:
+            continue
+        for ref in strict_refs(str(p["body"]), repo):
+            listed = ref.repo.lower() == repo.lower() and ref.number in changes.pulls
+            if not listed and re.fullmatch(WAITED_REPO, ref.repo) is not None:
+                found.add(Waited(ref.repo, ref.number))
+    return sorted(found, key=lambda w: (w.repo, w.number))
+
+
 def tick_walk(
     source: Source,
     state: Path,
@@ -3079,6 +3103,9 @@ def tick_walk(
     loses its idle mark and waits, a change, so the walk hands its subject again (spec 092). An
     idle hand due after idle_days ([agents] idle_days, 0 never) is a change on the gate's side,
     once: the walk hands its subject, and the new hand records wake, never due (S-092-5, S-092-7).
+    The items open pull requests' Depends on lines name (held_items) are read with those idle
+    hands wait on, in one waited_items read, and one updated after the cursor is a change, so
+    the walk reads tier 3 again (S-092-17, S-092-18).
     Spec 102: the walk takes a subject another holder's live claim holds, as claimed reads them
     (None: no claims), and the cursor records the earliest until of those claims, claims_until;
     a tick at or after it is a change (S-102-7)"""
@@ -3117,9 +3144,14 @@ def tick_walk(
     dropped = len(asked.hands) < len(handed.hands)
     handed = asked
     # spec 092 (S-092-3, S-092-4): the items idle hands wait on, read only when one names one; an
-    # idle hand whose item was updated since it loses its mark, so the walk reads its subject again
+    # idle hand whose item was updated since it loses its mark, so the walk reads its subject again.
+    # S-092-17: with the items open pull requests' Depends on lines name, in the same read
     named = handed.waiting()
-    waited = source.waited_items(named) if named else {}
+    holds = held_items(changes, repo)
+    both = sorted({*named, *holds}, key=lambda w: (w.repo, w.number))
+    waited = source.waited_items(both) if both else {}
+    # S-092-18: a hold updated after the cursor is a change, so the walk reads tier 3 again
+    moved = cursor is not None and any((seen := waited.get(h)) is not None and seen.updated > cursor.at for h in holds)
     stirred = handed.stirred(waited)
     handed = handed.unmarked(stirred)
     failed = SweepFailed.load(state / SWEEP_FAILED)
@@ -3138,6 +3170,7 @@ def tick_walk(
         or dropped  # #1447: an ended session's question on a pull request
         or ended  # spec 089: a hand dropped on its session's end, its item handed again
         or bool(stirred)  # spec 092: an item an idle subject waits on changed
+        or moved  # S-092-18: an item an open pull request's Depends on line names changed
         or handed.due(now, idle_days, waited)  # S-092-5: an idle subject handed once after idle_days
         or (cursor is not None and cursor.lapsed(now))  # S-102-7: a claim the last walk honoured lapsed
     )
