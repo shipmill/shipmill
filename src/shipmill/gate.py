@@ -36,7 +36,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol, runtime_checkable
 
-from shipmill import gh_call, land_window
+from shipmill import gh_call, item_list, land_window
 from shipmill import history as journal
 from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
 from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, app_id_of
@@ -104,6 +104,7 @@ from shipmill.label_reconcile import LABELS as STATE_LABELS
 from shipmill.label_reconcile import Labeller
 from shipmill.label_reconcile import Run as LabelsRun
 from shipmill.label_reconcile import step as labels_step
+from shipmill.label_reconcile import written as labels_written
 from shipmill.land_window import LandWindow
 from shipmill.launchd import EVERY_MAX, EVERY_MIN
 from shipmill.notify import Notifier, NotifyFailed
@@ -149,6 +150,8 @@ from shipmill.walk import (
     HANDED,
     KNOWN,
     LANDED,
+    LISTED,
+    LISTED_TIERS,
     LOGIN,
     QUESTIONS,
     SWEEP,
@@ -163,7 +166,9 @@ from shipmill.walk import (
     Hand,
     Handed,
     Landed,
+    ListedMark,
     Marker,
+    Pick,
     Questions,
     Rows,
     Source,
@@ -178,8 +183,10 @@ from shipmill.walk import (
     cut,
     issue_updates,
     item_key,
+    load_listed,
     malformed,
     queued,
+    save_listed,
     sweep_due,
     tier_of,
     waited_items,
@@ -1583,6 +1590,18 @@ class WatchState:
         """Spec 092 (S-092-4, S-092-17): the updatedAt and closed of the items idle hands wait
         on and open pull requests' Depends on lines name, one GraphQL query per 100 of them by URL"""
         return waited_items(items, self._graphql)
+
+    def listing(self) -> item_list.Listing:
+        """Spec 123 (S-123-1): the open items with their labels, updatedAt and blockers, in one
+        paged GraphQL query"""
+        return item_list.read(self._repo, self._graphql)
+
+
+@runtime_checkable
+class Lister(Protocol):
+    """A state read that can list the open items (spec 123), as WatchState does"""
+
+    def listing(self) -> item_list.Listing: ...
 
 
 def drifted(stderr: str) -> list[int]:
@@ -3090,6 +3109,8 @@ class Ticked:
     rows: tuple[Finding, ...]
     hand: Hand | None
     sweep_rows: tuple[Finding, ...] = ()
+    listed: ListedMark | None = None  # spec 123: listed.json, when the walk read tiers 4 and 6 and handed from neither
+    unlisted: bool = False  # spec 123: the walk handed an item of tier 4 or 6, so listed.json goes
 
 
 def held_items(changes: Changes, repo: str) -> list[Waited]:
@@ -3136,6 +3157,7 @@ def tick_walk(
     repo: str,
     claimed: Callable[[], Mapping[int, Claim]] | None = None,
     questions: int | None = None,
+    listing: Callable[[], item_list.Listing] | None = None,
 ) -> Ticked:
     """The change check, then the sweep when due, at repo's phase points and past a failed
     sweep's back-off (spec 112), then the walk (spec 046). A sweep whose read fails raises
@@ -3173,7 +3195,14 @@ def tick_walk(
     a tick at or after it is a change (S-102-7).
     Spec 120: questions, [agents] questions (None: no limit), is the walk's; the QUIET of a tick
     with no change repeats the limit the last walk found reached, from questions.json, while the
-    config still sets that limit (S-120-7)"""
+    config still sets that limit (S-120-7).
+    Spec 123: with listing, the [agents] state_labels list read, the walk reads tiers 4 and 6
+    only when it names an item due since listed.json's at (Pick), always on a sweep tick, a
+    forced change check, or a lapsed claim; Ticked.listed is the walk's start less
+    CURSOR_OVERLAP and the numbers its list read open when it read both and handed from neither,
+    for listed.json, Ticked.unlisted that it handed an item of either, which deletes it, and the
+    hands of a walk that skipped them keep their tier 4 and 6 subjects of open items and those
+    keyed by fingerprint (S-123-5)"""
     cursor = Cursor.load(state / CURSOR)
     recorded = (state / HANDED).is_file()
     handed = Handed.load(state / HANDED)
@@ -3260,6 +3289,11 @@ def tick_walk(
         swept = Swept(now, rows, changes.tag, kept, held)
     else:  # backing off before any good sweep: the walk has no swept rows, and none is stored
         swept = known if known is not None else Swept(now, (), changes.tag)
+    lapsed = cursor is not None and cursor.lapsed(now)
+    pick = None
+    if listing is not None:
+        always = sweeping or changes.forced or lapsed
+        pick = Pick(listing, load_listed(state / LISTED), labels_written(state / STATE_LABELS), always)
     found: Walked = walk(
         source,
         changes,
@@ -3273,6 +3307,7 @@ def tick_walk(
         waited,
         claimed,
         questions,
+        pick,
     )
     decision = replace(
         walked_decision(found, sessions, retry, land),
@@ -3287,8 +3322,18 @@ def tick_walk(
     # a walk that stopped at an item didn't read the tiers below it, so it keeps their hands,
     # a subject's past retry_hours too (spec 061); one that read every tier keeps the idle ones
     hands = found.handed.stopped(now, retry) if found.item is not None else found.handed.kept(now, retry)
-    hands = hands if found.item is not None else hands.found(found.rows)
-    return Ticked(decision, changes, after, stored, hands, found.rows, found.hand, found.swept.rows)
+    if found.item is None:  # spec 123: a skipped tier's hands stay as they are (S-123-5)
+        hands = Handed({**{k: h for k, h in hands.hands.items() if k in found.kept}, **hands.found(found.rows).hands})
+    # S-123-6: a walk that handed an item of tier 4 or 6 leaves the rows after it unhanded, so
+    # the next walk reads both tiers again; one that read both and handed from neither records it
+    unlisted = found.listed is not None and found.item is not None and found.tier in LISTED_TIERS
+    read_both = found.listed is not None and all(t in found.tiers for t in LISTED_TIERS)
+    listed = (
+        ListedMark(now - CURSOR_OVERLAP, found.listed)
+        if read_both and not unlisted and found.listed is not None
+        else None
+    )
+    return Ticked(decision, changes, after, stored, hands, found.rows, found.hand, found.swept.rows, listed, unlisted)
 
 
 def waiting_rows(ticked: Ticked, source: Source, path: Path, repo: str) -> list[Finding]:
@@ -4922,12 +4967,9 @@ def gate(
     hours = (lambda: 0) if prune_hours is None else prune_hours
     run, pruned = prune_step(state_dir(git) / PRUNE, hours, worktrees, now, dry_run)
     caught = catch_up_step(git, catch_up, dry_run)
-    # spec 117: the items somebody changed, less the subjects this tick handed to a session (S-117-21)
-    handed = (subjects_of(decision.work[0]) or ()) if launched is not None and len(decision.work) == 1 else ()
-    listed = seen[0].stamps if seen else None
-    labelled = labels_step(
-        state_dir(git) / STATE_LABELS, listed, handed, labels, lambda: config().state_labels, now, dry_run
-    )
+    # spec 123: on a sweep tick alone, every open item (S-123-8)
+    sweeping = decision.walk is not None and decision.walk.sweep
+    labelled = labels_step(state_dir(git) / STATE_LABELS, sweeping, labels, lambda: config().state_labels, now, dry_run)
     if labelled is not None and labelled.error is not None:  # S-117-17: one line, and nothing else changes
         to_stderr(f"shipmill: the tick stands, but its state labels weren't set: {labelled.error}")
     return replace(decision, prune=run, catch_up=caught, labels=labelled), launched, waiting, pruned
@@ -5228,6 +5270,7 @@ def decided(
             repo=repo,
             claimed=claimed,
             questions=agents.questions,
+            listing=source.listing if agents.state_labels and isinstance(source, Lister) else None,
         )
     except SweepError as exc:  # S-112-13, S-112-15: a dry run writes no sweep-failed.json
         if not dry_run:
@@ -5265,6 +5308,10 @@ def decided(
         if ticked.cursor is not None:
             ticked.cursor.save(state / CURSOR)
             handed.save(state / HANDED)
+            if ticked.listed is not None:  # S-123-6
+                save_listed(state / LISTED, ticked.listed)
+            elif ticked.unlisted:
+                (state / LISTED).unlink(missing_ok=True)
         elif handed != Handed.load(state / HANDED):
             handed.save(state / HANDED)
 
