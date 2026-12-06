@@ -4,8 +4,9 @@ An open issue or pull request carries its state on GitHub as labels of three gro
 `holder:<holder>`, who holds it in `queue`'s terms (spec 094), always one; `step:<kind>`, the
 kind of its next step, when its record has one; and `zone:<id>`, the zone of its open
 needs-decision question (D-130). They are output only: shipmill writes them from the record
-`queue` and `status --item` build, nobody sets one by hand, and nothing reads a state from one.
-No other label is read or changed here.
+`queue` and `status --item` build, and nobody sets one by hand. With `[agents] state_labels`,
+`queue` and `status --summary` read the state back from them, and a gate tick corrects them once
+per sweep (spec 123). No other label is read or changed here.
 """
 
 import json
@@ -282,24 +283,14 @@ def apply(found: Plan, hub: Hub) -> None:
 
 
 def reconcile(
-    numbers: Sequence[int],
     repo: str,
     records: Callable[[], Mapping[int, Item]],
     zone: Callable[[int], str | None],
     hub: Hub,
 ) -> tuple[int, ...]:
-    """S-117-16: a gate tick's set of these items, as `labels --item` sets them, and the items
-    it wrote on. An item no longer open is left out, and with none left the repo's facts aren't
-    read; one opened while they were read is left to the tick that lists it next"""
-    opened = hub.open_items()
-    still = tuple(n for n in numbers if n in opened)
-    if not still:
-        return ()
-    found = records()
-    still = tuple(n for n in still if n in found)
-    if not still:
-        return ()
-    planned = plan(Request(still), repo, opened, lambda: found, zone, hub)
+    """S-123-8: a sweep tick's set of every open item's state labels, as `shipmill labels`
+    sets them, and the items it wrote on"""
+    planned = plan(Request(()), repo, hub.open_items(), records, zone, hub)
     apply(planned, hub)
     return tuple(c.number for c in planned.changes if c.changed)
 
