@@ -108,7 +108,7 @@ the queue lists it as a ninth kind, `UPSTREAM` (S-069-14).
 - D-34
 - D-49
 - D-55
-- D-88
+- D-138 (supersedes D-88)
 
 ## Issues
 

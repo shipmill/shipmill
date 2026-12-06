@@ -171,7 +171,7 @@ gate's NEEDS_DECISION line and its `files:` lines. No flag of `shipmill gh` or o
 - D-89: the newest trusted answer is the one read
 - D-93: a relayed answer is read by the relay grammar
 - D-106: a counting comment edited after the pull request opened holds it
-- D-131: an accepting answer keeps lifting a `files:` line at a new head while its file's own change is the same (supersedes D-109)
+- D-136 (supersedes D-131, which superseded D-109): an accepting answer keeps lifting a `files:` line at a new head while its file's own change is the same
 
 ## Issues
 

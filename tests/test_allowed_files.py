@@ -526,13 +526,18 @@ def moved_on(tmp_path: Path, work: Path, first: str, head: str, issue: dict[str,
     return answered(tmp_path, data, pr_thread, issue, work)
 
 
+def same_asked(first: str) -> str:
+    """S-122-10: the line a head reads with, once D-131 lifted every files: line at it"""
+    return f"  accepted: answer carried over from {first[:7]}: the asked files' own change is the same\n"
+
+
 def test_s085_14_a_commit_added_to_an_allowed_file_keeps_the_answer_on_the_unchanged_one(tmp_path: Path) -> None:
     """#1991, #2024, #2037: asked again at a new head that only added a commit to an allowed file"""
     work = checkout(tmp_path, {})
     first = branched(tmp_path, work, {"src/a.py": "a = 1\n", CI: "on: push\n"})
     head = committed(work, {"src/a.py": "a = 2\n"}, "Fix the review")
     proc = moved_on(tmp_path, work, first, head, thread(verdict("src/a.py")))
-    assert (proc.returncode, proc.stdout) == (0, ready_line(head)), proc.stdout + proc.stderr
+    assert (proc.returncode, proc.stdout) == (0, ready_line(head) + same_asked(first)), proc.stdout + proc.stderr
 
 
 def test_s085_14_a_rebase_and_an_added_test_commit_keep_the_answer(tmp_path: Path) -> None:
@@ -543,7 +548,7 @@ def test_s085_14_a_rebase_and_an_added_test_commit_keep_the_answer(tmp_path: Pat
     git(work, "rebase", "-q", "origin/main")
     head = committed(work, {"tests/test_a.py": "def test_a():\n    pass\n"}, "Test it")
     proc = moved_on(tmp_path, work, first, head, thread(verdict("src/a.py", "tests/test_a.py")))
-    assert (proc.returncode, proc.stdout) == (0, ready_line(head)), proc.stdout + proc.stderr
+    assert (proc.returncode, proc.stdout) == (0, ready_line(head) + same_asked(first)), proc.stdout + proc.stderr
 
 
 def test_s085_14_a_conflict_resolved_in_another_file_keeps_the_answer(tmp_path: Path) -> None:
@@ -554,7 +559,7 @@ def test_s085_14_a_conflict_resolved_in_another_file_keeps_the_answer(tmp_path: 
     git(work, "switch", "-q", "-c", "resolved", "origin/main")
     head = committed(work, {"src/a.py": "a = 10\n", CI: "on: push\n"}, "Change")
     proc = moved_on(tmp_path, work, first, head, thread(verdict("src/a.py")))
-    assert (proc.returncode, proc.stdout) == (0, ready_line(head)), proc.stdout + proc.stderr
+    assert (proc.returncode, proc.stdout) == (0, ready_line(head) + same_asked(first)), proc.stdout + proc.stderr
 
 
 def test_s085_14_a_protected_path_still_asks_at_a_new_head(tmp_path: Path) -> None:
