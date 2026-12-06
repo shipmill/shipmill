@@ -1206,3 +1206,11 @@ entry that supersedes it, never by editing an old one.
 - Why: A push deploy has no tag to redeploy, and a dispatch on the default branch with a commit input would record the deployment at the bad head; a branch of shipmill's own makes GitHub record the rollback's deployment at the target commit, so the next run reads what runs there from the deployment alone
 - Applies to: src/shipmill/operate.py, src/shipmill/github.py, src/shipmill/doctor.py, docs/release-lanes.md
 - Enforced by: spec 125's tests (S-125-4, S-125-13)
+
+## D-144: A gate takes an API key file only with --sandbox
+
+- Decided: 2026-12-06, in shipmill/shipmill#2253
+- Rule: shipmill gate and shipmill launchd install refuse --anthropic-api-key without --sandbox, exit 2 naming --sandbox as the fix; a gate already installed that way starts no session until reinstalled with --sandbox, and doctor and status name the refusal
+- Why: An unsandboxed session's Bash allowlist still reads the key file (git diff --no-index, gh --body-file, uv run python, uvx under D-82), so only Claude Code's enforced sandbox denyRead keeps it from Bash; the maintainer asked that neither a session's Read tool nor its Bash can read the key (#1692). Decided by `@romamo` on shipmill/shipmill#2253 (option 1, Refuse --anthropic-api-key without --sandbox), 2026-12-06
+- Applies to: src/shipmill/cli.py, src/shipmill/gate.py, src/shipmill/launchd.py, src/shipmill/doctor.py, src/shipmill/status.py, docs/specs/100-gate-api-credit.md
+- Enforced by: tests of S-100-21 to S-100-24, with the implementing PR
