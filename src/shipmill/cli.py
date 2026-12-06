@@ -2199,13 +2199,16 @@ def main(
             print(f"synced {changed}")
     elif args.command == "operate":
         operated = hub()  # before git reads the tags: no gh fails first, with the fix
+        dispatcher = _app_gh(root, env, policy.changelog, DISPATCH_TOKEN)
         if args.approve:
-            report = approve(policy, operated, args.approve, args.dry_run) + "\n"
+            report = approve(policy, operated, args.approve, args.dry_run, dispatcher) + "\n"
         elif args.approve_rollback:
-            report = approve_rollback(policy, operated, args.approve_rollback, args.dry_run) + "\n"
+            report = approve_rollback(policy, operated, args.approve_rollback, args.dry_run, dispatcher) + "\n"
         else:
-            proposer = _proposer(root, env, policy.changelog)
-            reports = operate(policy, git, operated, http or UrllibHttp(), _now(args.now), args.dry_run, proposer)
+            proposer = _app_gh(root, env, policy.changelog, PROPOSAL_TOKEN)
+            reports = operate(
+                policy, git, operated, http or UrllibHttp(), _now(args.now), args.dry_run, proposer, dispatcher
+            )
             report = summary(reports, args.dry_run)
         sys.stdout.write(report)
         if args.step_summary is not None:
@@ -6036,14 +6039,17 @@ def _land_app(root: Path, key: Path, environ: Mapping[str, str], api: Api | None
     return mint_land(app_id, repo, key.expanduser(), dt.datetime.now(dt.UTC), signer or Openssl(), api or UrllibApi())
 
 
-PROPOSAL_TOKEN = "SHIPMILL_PROPOSAL_TOKEN"
+PROPOSAL_TOKEN = "SHIPMILL_PROPOSAL_TOKEN"  # opens the deploy proposals (#1371)
+# starts every deploy and rollback (#2276); its own name, so an operate.yml that mints the
+# token without actions: write never hands operate one it can't dispatch with
+DISPATCH_TOKEN = "SHIPMILL_DISPATCH_TOKEN"
 
 
-def _proposer(root: Path, environ: Mapping[str, str], changelog: str) -> GitHub | None:
-    """operate's deploy proposals as the App (#1371): gh with operate.yml's App token, limited
-    to issues: write, in GH_TOKEN; None when the token is unset or empty, so the workflow
-    token opens them"""
-    token = environ.get(PROPOSAL_TOKEN, "")
+def _app_gh(root: Path, environ: Mapping[str, str], changelog: str, name: str) -> GitHub | None:
+    """operate's writes as the App: gh with operate.yml's App token, from the env var name
+    (PROPOSAL_TOKEN or DISPATCH_TOKEN), in GH_TOKEN; None when it is unset or empty, so the
+    workflow token makes them"""
+    token = environ.get(name, "")
     if not token:
         return None
     return GhCli(root, changelog=changelog, env=as_app(environ, token))
