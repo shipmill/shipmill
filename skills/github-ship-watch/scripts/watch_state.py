@@ -6002,7 +6002,41 @@ def ended_subjects(path: Path) -> list[int]:
     return sorted({int(key.rsplit("#", 1)[1]) for key, entry in hands_of(path).items() if ended_hand(key, entry)})
 
 
-def subject_reads(repo: str, numbers: Sequence[int], read: Callable[[list[str]], str] = run) -> dict[int, Subject]:
+def subject_answer(cmd: list[str]) -> str:
+    """subject_reads' gh api graphql answer. gh exits 1 on any GraphQL error, and GitHub adds a
+    NOT_FOUND error on its alias to the null it answers for a gone subject, which reads changed:
+    an answer with only such errors is read; any other failure stops the watch (exit 2)"""
+    proc = capture(cmd)
+    if proc.returncode != 0 and gone_only(proc.stdout):
+        return proc.stdout
+    return checked(cmd, proc)
+
+
+def gone_only(stdout: str) -> bool:
+    """A GraphQL answer whose errors are all NOT_FOUND on a subject's alias, `repository.h<N>`"""
+    try:
+        data = json.loads(stdout)
+    except json.JSONDecodeError:
+        return False
+    errors = data.get("errors") if isinstance(data, dict) else None
+    return (
+        isinstance(errors, list)
+        and bool(errors)
+        and all(
+            isinstance(e, dict)
+            and e.get("type") == "NOT_FOUND"
+            and isinstance(e.get("path"), list)
+            and len(e["path"]) == 2
+            and e["path"][0] == "repository"
+            and re.fullmatch(r"h\d+", str(e["path"][1])) is not None
+            for e in errors
+        )
+    )
+
+
+def subject_reads(
+    repo: str, numbers: Sequence[int], read: Callable[[list[str]], str] = subject_answer
+) -> dict[int, Subject]:
     """#2085: each subject's updatedAt, and a pull request's head and check rollup, in one
     GraphQL query per SUBJECTS_CHUNK of them; no query without a number. One GitHub answers
     null for (gone) is left out, so it reads changed, as shipmill's walk reads it"""

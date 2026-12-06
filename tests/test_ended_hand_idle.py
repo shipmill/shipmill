@@ -66,6 +66,9 @@ ANSWER = {
     }
 }
 IDLE = ["ISSUES NEEDS_PR #35", "PRS_OPEN #41"]
+# as gh prints it, exiting 1: GitHub adds a NOT_FOUND error to the null for a gone subject
+NOT_FOUND = {"type": "NOT_FOUND", "path": ["repository", "h39"], "message": "Could not resolve to an issue"}
+GH_ANSWER = {**ANSWER, "errors": [NOT_FOUND]}
 
 
 @pytest.fixture(scope="module")
@@ -170,7 +173,8 @@ def test_2085_status_summary_and_queue_place_the_ended_hand_under_needs_attentio
 SUBJECTS_GH = FAKE_GH.replace(
     'if args[:2] == ["repo", "view"]:',
     'if args[:2] == ["api", "graphql"] and any("issueOrPullRequest(" in a for a in args):\n'
-    f"    print(json.dumps({ANSWER!r}))\n"
+    f"    print(json.dumps({GH_ANSWER!r}))\n"
+    "    sys.exit(1)\n"
     'elif args[:2] == ["repo", "view"]:',
 )
 
