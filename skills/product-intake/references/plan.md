@@ -107,6 +107,8 @@ The `project` label makes the filed item a project's head (spec 106): `intake_st
 
 Then make it a sub-issue of the plan with github-issue-triage's `chains.py link {owner/repo}#{plan} --child {owner/repo}#{item} --no-text`: `--no-text` writes GitHub's relation alone, with no `Depends on` line in the plan's body, which stays as accepted
 
+A kept item the row's note names `move from #{proposal}: #{n}` (#2300) is still the sub-issue of its goal proposal, a closed `goal-proposal` issue by a trusted author or the App whose goal landed: unlink it there first with `shipmill unlink {owner/repo}#{proposal} --child {owner/repo}#{n}`, then link it under the plan as above. A resumed pass reads it `not linked: #{n}` between the two steps and linked after, so neither runs twice. Any other parent (an open proposal, another plan, a person's issue, an untrusted author's proposal) stays `another parent` and is not linked (D-114)
+
 ## Spec 106's states, labels, and markers
 
 A goal reads proposed, written, planned, met, or dropped; a plan PLAN_OPEN with its answer date, PLAN_OVERDUE past it, or PLAN_REPLACED once a newer plan of its goal is open; a project held, active, in focus, closing, closed, or stopped (docs/flow.md's "Goals, plans, and projects" has the tables). The labels and markers they are read from:
@@ -144,7 +146,7 @@ Triage: **plan**: accepted and filed: W-2 #{a}, W-3 #{b}{; linked: W-1 #{n}}{; n
 ```
 
 - With no `feature` or `fix` item to file, the filed part is `nothing new` (`accepted and filed: nothing new; linked: W-1 #{n}`)
-- `linked:` names each `existing` item of this repository made a sub-issue of the plan (D-114), kept ones alone after a partial accept; `not linked:` names each kept `existing` item of another repository, and each one with another parent, marked `(another parent)`: neither is linked
+- `linked:` names each `existing` item of this repository made a sub-issue of the plan (D-114), kept ones alone after a partial accept, one moved from its closed goal proposal (#2300) included; `not linked:` names each kept `existing` item of another repository, and each one with another parent, marked `(another parent)`: neither is linked
 - `dropped:` names each item a partial accept dropped (`accept W-1, W-3` or `accept except W-2`, spec 096), in Work order; a full accept leaves the part out. A dropped item is never filed, linked, or put in the milestone
 - `W-k filed without its after W-j` names each kept item whose `(after W-j)` was on a dropped item: it got no `Depends on` line and no relation for W-j
 - Each `{...}` part is there only when it applies; the ids are placeholders, so an item is named in one part at most
