@@ -1182,3 +1182,11 @@ entry that supersedes it, never by editing an old one.
 - Applies to: skills/github-pr-triage/scripts/pr_gate.py, skills/github-issue-triage/scripts/specs.py, docs/specs/055-landing-rules-in-code.md, spec approval
 - Enforced by: tests/test_answer_per_ask.py (S-122-10, S-122-11)
 - Supersedes: D-108
+
+## D-141: operate starts every deploy workflow as the App when the caller passes its key
+
+- Decided: 2026-12-06, in shipmill/shipmill#2276
+- Rule: With SHIPMILL_OPERATE_KEY passed and [agents] app_id set, operate.yml mints the App's token limited to the repository with only the permissions it uses (D-90), actions: write among them, and operate starts every workflow_dispatch with it (a promotion, an approve, the missed-deploy catch-up, a rollback, an approve-rollback), so the run's triggering actor is <app-slug>[bot]; without the secret every dispatch goes with github.token as before
+- Why: A deploy workflow that guards production by who started it can admit only the App, one identity the owner chose to trust, where github-actions[bot] would admit every workflow holding github.token; the maintainer chose option 1 on the issue
+- Applies to: .github/workflows/operate.yml, src/shipmill/operate.py, docs/release-lanes.md
+- Enforced by: tests of the dispatch token chosen with and without the secret (#2276)
