@@ -1,6 +1,6 @@
 # S-051: Write as the decider
 
-status: approved
+status: built
 serves: G-8
 
 ## Problem
@@ -212,7 +212,7 @@ Checked on main at 8058c441 (#863 to #868 merged) plus #869's docs: `tests/test_
 - S-051-8: the tests refresh an expired token before the write and store it again `0600`; a refused refresh deletes the file and writes as the App
 - S-051-9: the tests write with no decider, a decider without a stored token, and a refused token: each goes as the App with autonomous mode's trailer after one stderr line, the login in a code span
 - S-051-10: the tests create an issue and a pull request as a person: the body keeps the agent marker and ends with the `Opened by an agent through shipmill` line, once
-- S-051-11: the tests merge as a person: no `--author-email` reaches gh and the body ends with the App's bot trailer; other deciders keep spec 049's trailers
+- S-051-11: rebuilt by #2077 (D-133): `tests/test_person_write.py` merges as a person a pull request the App opened, one another person opened, and one its decider opened: no `--author-email` reaches gh, the body always names the decider in `Co-authored-by`, then spec 049's other deciders, and ends with the App's bot trailer only when the App did not open it, whose id is then read and otherwise not; a merge that falls back to the App keeps autonomous mode's trailers
 - S-051-12: the tests run every other `shipmill gh` command with `author = "decider"` and read the App's installation token
 - S-051-13: the tests read a person-written record carrying the marker through `triage_state.py`, `watch_state.py`, and `credit.py`: none takes it for the person's decision, filing, or answer
 - S-051-14: the test skips a marked record whose `performed_via_github_app` names the repo's App and flags one made without it

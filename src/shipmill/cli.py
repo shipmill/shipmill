@@ -403,6 +403,7 @@ from shipmill.credit import (
     deciders,
     default_body,
     issue_deciders,
+    opened_by,
     with_parents,
 )
 from shipmill.decision_label import hold_label, hold_question, hold_zone
@@ -2979,7 +2980,7 @@ def _gh(
             _queue(held, exc, binary, env, readers.current)
             raise
         if trailer is not None and app is not None:
-            credit = _merge_credit(top, pull, gh_args, env, binary, readers, app)
+            credit = _merge_credit(top, pull, gh_args, env, binary, readers, app, assisted)
             author = _AsApp(dict(env))
             if assisted:  # S-051-7: the pull request's deciders, by spec 049
                 found = [] if credit is None else credit.found
@@ -2988,7 +2989,8 @@ def _gh(
                 )
             if credit is not None:
                 bot = None
-                if author.writer is not None:
+                # S-051-11, D-133: the App's bot only when the App, which GitHub would make the author, didn't open it
+                if author.writer is not None and not opened_by(credit.record, app()):
                     try:
                         bot = _bot_account(app(), app_id, api, token, author.writer.login)
                     except AsApp as exc:  # S-051-9: as the App, with autonomous mode's trailer
@@ -3235,17 +3237,19 @@ def _merge_credit(
     binary: Path,
     readers: _GhReaders,
     app: Callable[[], str],
+    assisted: bool,
 ) -> _MergeCredit | None:
     """Spec 049: the records and deciders of `gh pr merge` of the pull request (repo, number);
     None for a rebase (spec 026 refuses it) and for --disable-auto, which read none. app reads
-    the App's bot login, once the merge's records are read"""
+    the App's bot login, once the merge's records are read. In assisted mode (S-051-11, D-133)
+    the deciders keep the pull request's author, so its decider is named whoever opened it"""
     repo, number = pull
     flags = merge_flags(gh_args)
     if flags.disable_auto or flags.method == "rebase":
         return None
     reads = readers.credit(top, binary, {**env, "GH_REPO": repo})
     record = reads.credit_pull(number)
-    return _MergeCredit(number, reads, record, deciders(reads, record, app()))
+    return _MergeCredit(number, reads, record, deciders(reads, record, app(), keep_author=assisted))
 
 
 def _credit(
@@ -3262,9 +3266,13 @@ def _credit(
     doesn't name yet, and one stderr line per decider; unchanged when no record names one.
     trailer names the setting that asked for the credit (spec 051), and method the one
     [agents] merge names, which a merge naming none is told to add (S-072-7). Written as a person
-    (writer, S-051-11), the merge's author is them as the token's user (D-73), so the trailers name
-    every other decider and then the App's bot"""
+    (writer, S-051-11), the merge's author is the pull request's opener, as GitHub writes it
+    (D-133), so the trailers name every decider, the writer first, and then the App's bot (bot,
+    None when the App opened it); as the App, the deciders but the pull request's author, as
+    autonomous mode names them"""
     number, reads, record, found = credit.number, credit.reads, credit.record, credit.found
+    if writer is None:  # S-051-9: autonomous mode's trailers, even when assisted mode kept the author
+        found = [n for n in found if n.person.login.lower() != record.author.login.lower()]
     if not found:
         return gh_args
     flags = merge_flags(gh_args)
@@ -3283,9 +3291,8 @@ def _credit(
         messages = reads.credit_messages()
         setting = messages.squash if squash else messages.merge
         base = default_body(setting, record, reads.credit_commits(number), squash)
-    others = [n for n in found if writer is None or n.person.login.lower() != writer.login.key]
-    accounts = [reads.credit_account(named.person.login) for named in others]
-    for named in others:  # S-049-9: a code span, so no email goes out for it (D-61)
+    accounts = [reads.credit_account(named.person.login) for named in found]
+    for named in found:  # S-049-9: a code span, so no email goes out for it (D-61)
         print(f"credit: `@{named.person.login}` {named.why}", file=sys.stderr)
     if writer is not None and bot is not None:  # S-051-11: the App's bot, last
         accounts.append(bot)
