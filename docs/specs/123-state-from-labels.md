@@ -1,7 +1,7 @@
 # S-123: A tick, queue and status --summary read each open item's state from one list query
 
 status: approved
-serves: G-14
+serves: G-15
 
 ## Problem
 
