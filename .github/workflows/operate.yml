@@ -10,14 +10,16 @@ name: shipmill operate
 #
 # With the caller passing SHIPMILL_OPERATE_KEY, the private key of the App in [agents] app_id,
 # operate mints the App's token, limited to this repository with issues: write and
-# actions: write (D-90), and uses it for two things alone: the deploy proposal ("Ready to
-# promote") is opened and updated as the App, so the maintainer queue, which trusts the App
-# and not github-actions[bot] (S-069-9), shows it (#1371); and every deploy and rollback
-# operate starts (a promotion, a missed deploy, a rollback, approve, approve-rollback) is
-# dispatched as the App, so the deploy run's triggering actor is <app-slug>[bot] and a guard
-# can admit operate and no other workflow (#2276, D-141). Everything else, the reads, the
-# statuses, the incidents, and the proposal's closing, stays with the workflow token. Without
-# the secret, the workflow token does all of it.
+# actions: write (D-90), plus contents: write where a push environment sets health, whose
+# rollback moves the branch shipmill/rollback/<env> (spec 125), and uses it for two things
+# alone: the deploy proposal ("Ready to promote") is opened and updated as the App, so the
+# maintainer queue, which trusts the App and not github-actions[bot] (S-069-9), shows it
+# (#1371); and every deploy and rollback operate starts (a promotion, a missed deploy, a
+# rollback, approve, approve-rollback) is dispatched as the App, so the deploy run's
+# triggering actor is <app-slug>[bot] and a guard can admit operate and no other workflow
+# (#2276, D-141). Everything else, the reads, the statuses, the incidents, and the
+# proposal's closing, stays with the workflow token. Without the secret, the workflow token
+# does all of it.
 
 on:
   workflow_call:
@@ -44,7 +46,8 @@ on:
 
 # No permissions here or on the job: it runs with the caller's grant, as a reusable job that
 # asks for more than its caller grants fails to start. It needs contents: read, deployments:
-# write, actions: write, and issues: write to open a proposal or an incident issue
+# write, actions: write, and issues: write to open a proposal or an incident issue; contents:
+# write instead of read where a push environment sets health, to move its rollback branch
 
 jobs:
   operate:
@@ -91,13 +94,22 @@ jobs:
             echo "::error::shipmill operate: SHIPMILL_OPERATE_KEY is set, but .github/shipmill.toml sets no [agents] app_id, the App whose key it is; set it, or stop passing the secret"
             exit 1
           fi
+          # contents: write only where a push environment sets health: its rollback moves the
+          # branch shipmill/rollback/<env> before dispatching on it (spec 125, D-143)
+          moves_branch=$(python3 -c 'import tomllib; envs = tomllib.load(open(".github/shipmill.toml", "rb")).get("environments", {}); print("yes" if any(e.get("deploy") == "push" and e.get("health") for e in envs.values()) else "")')
+          permissions=(--permission issues=write --permission actions=write)
+          needs="Issues: write and Actions: write"
+          if [ "$moves_branch" = yes ]; then
+            permissions+=(--permission contents=write)
+            needs="$needs, and Contents: write for a push environment's rollback branch"
+          fi
           key="$RUNNER_TEMP/shipmill-operate-key.pem"
           (umask 077; printf '%s\n' "$KEY" > "$key")
           chmod 600 "$key"
           if ! token=$(uvx --from "$TOOL" shipmill app-token "$GITHUB_REPOSITORY" \
-            --permission issues=write --permission actions=write --app-id "$app_id" --app-key "$key"); then
+            "${permissions[@]}" --app-id "$app_id" --app-key "$key"); then
             rm -f "$key"
-            echo "::error::shipmill operate: the App $app_id minted no token with SHIPMILL_OPERATE_KEY (its error above says why); check the secret is that App's private key and the App is installed on $GITHUB_REPOSITORY with Issues: write and Actions: write, or stop passing the secret"
+            echo "::error::shipmill operate: the App $app_id minted no token with SHIPMILL_OPERATE_KEY (its error above says why); check the secret is that App's private key and the App is installed on $GITHUB_REPOSITORY with $needs, or stop passing the secret"
             exit 1
           fi
           rm -f "$key"

@@ -488,6 +488,62 @@ allowing only `main`, and rejects a run on `v1.2.0`. Add a tag rule `v*` under S
 Environments → `<environment>` → Deployment branches and tags, or run
 `gh api -X POST repos/<owner>/<repo>/environments/<environment>/deployment-branch-policies -f name='v*' -f type=tag`.
 
+**Push environments.** A service whose deploy workflow deploys each push to the default
+branch, rather than a release tag, declares it with `deploy = "push"` (spec 125):
+
+```toml
+[environments.production]
+deploy = "push"                       # its workflow deploys each push to the default branch
+workflow = "deploy.yml"
+health = "https://example.com/health"
+```
+
+`deploy` is `"tag"` (the default, everything above) or `"push"`. A push environment sets
+neither `lane` nor `from`, and no `bake_minutes` or probes, and no `from` may name it: it has
+no release to take, promote, or compare. Its deployments are commits on the branch, so
+`shipmill operate` names its current one `<ref>@<first 7 of sha>` (`main@1a2b3c4`), checks
+its `health` without comparing a `version` in the body, and promotes and catches up nothing.
+
+Its workflow runs on `push` to the default branch, for the deploys, and on
+`workflow_dispatch` with an `environment` input, for the rollback, and a job sets
+`environment:` so GitHub records a deployment. It takes no `tag` input and needs no ref
+guard:
+
+```yaml
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: string
+        required: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'production' }}
+    steps:
+      - uses: actions/checkout@v7   # the commit the run is on: the push, or the rollback's
+```
+
+A rollback redeploys an earlier commit through the same workflow: operate moves the branch
+`shipmill/rollback/<env>`, shipmill's own, to the commit to redeploy (creating it the first
+time) and runs the workflow there with `gh workflow run deploy.yml --ref
+shipmill/rollback/<env> -f environment=<env>`. The workflow file that runs is that commit's,
+so it must already declare `workflow_dispatch` with the `environment` input there. A GitHub
+environment with deployment protection must allow that branch: add the deployment branch
+rule `shipmill/rollback/*` under Settings → Environments → `<environment>` → Deployment
+branches and tags, or run
+`gh api -X POST repos/<owner>/<repo>/environments/<environment>/deployment-branch-policies -f name='shipmill/rollback/*' -f type=branch`.
+An unfiltered `on: push` deploys the rollback branch's push as well, so filter it to the
+default branch (`branches: [main]`) as above, or the branch move starts a second deploy of
+the same commit.
+
+`doctor` FAILs a push environment's `environment` row when no job sets `environment:`, and
+WARNs when its workflow has no `push` trigger or no `workflow_dispatch` with an
+`environment` input, since a rollback can't start then; it asks for no `tag` input and no
+ref guard.
+
 **Probes.** An environment may declare probes: requests `shipmill operate` sends to the new
 release and to the release before it after a deploy, to compare their answers (spec 084,
 [Comparing answers](#operate-health-bake-promotion-and-rollback) below):
@@ -578,7 +634,9 @@ SHIPMILL_OPERATE_KEY: ${{ secrets.SHIPMILL_OPERATE_KEY }}` on the job that calls
 proposal is opened and updated as the App, so the queue shows it as a `PROMOTION` row, and
 every deploy and rollback operate starts (a promotion, a missed deploy, a rollback, an
 approve, an approved rollback) is dispatched as the App. The token is limited to the
-repository with `issues: write` and `actions: write`, so the App needs both on it.
+repository with `issues: write` and `actions: write`, so the App needs both on it, and with
+`contents: write` too where a [push environment](#environments) sets `health`, whose
+rollback moves `shipmill/rollback/<env>`.
 Everything else (the reads, the statuses, the incidents, the proposal's closing) stays with
 the workflow token; a key without `[agents] app_id`, or one that mints no token, fails the
 run. Without the secret every dispatch goes with the workflow token, as
@@ -697,7 +755,19 @@ rollback it would start), writing nothing.
 The operate job needs `deployments: write` (statuses) and `actions: write` (deploys), and
 `issues: write` to open a proposal or an incident; `init --operate` grants them, and
 `doctor` warns when one is missing, only once an environment uses `from`, `health`, or
-probes (`issues: write` once one has `health` or probes, or a stage proposes).
+probes (`issues: write` once one has `health` or probes, or a stage proposes). A push
+environment that sets `health` needs `contents: write` instead of `contents: read` on that
+job, since its rollback moves the branch `shipmill/rollback/<env>` before running the
+workflow there; `init --operate` writes `contents: read`, so change that line by hand, and
+`doctor` asks for the grant only where such an environment exists:
+
+```yaml
+    permissions:
+      contents: write # moves shipmill/rollback/<env> for a push environment's rollback
+      deployments: write
+      actions: write
+      issues: write
+```
 
 ## Autonomy and the stop switch
 
