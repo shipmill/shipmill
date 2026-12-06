@@ -706,15 +706,16 @@ def accepted_issue(issue: SpecIssue) -> tuple[bool, str]:
 
 
 def agents_issue(issue: SpecIssue) -> bool:
-    """Whether the issue is an open one the App filed (a bot's) or one carrying the agent marker
-    by an OWNER, MEMBER, or COLLABORATOR (D-62), every field read: an outside contributor's is not"""
+    """Whether the issue is an open one carrying the agent marker (D-62), as every issue the App
+    files does, by a bot or by an OWNER, MEMBER, or COLLABORATOR, every field read: an outside
+    contributor's is not, nor a bot's without the marker, such as a workflow's or Dependabot's"""
     if issue.pull or issue.state != OPEN or issue.labels is None or issue.login is None:
         return False
     if issue.bot is None or issue.association is None:
         return False
-    if issue.bot:
-        return True
-    return issue.association in TRUSTED and issue.body is not None and agent_marker.carries(issue.body)
+    if not issue.bot and issue.association not in TRUSTED:
+        return False
+    return issue.body is not None and agent_marker.carries(issue.body)
 
 
 def planned_work(

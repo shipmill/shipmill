@@ -34,9 +34,9 @@ A digest is posted by `src/b.py` with each release, read as `docs/` and `*.toml`
 """
 
 
-def issue(body: str = f"Build of {SPEC}.\n") -> dict[str, Any]:
-    """#12, whose body names the spec, its verdict allowing src/a.py alone"""
-    return {**thread(verdict("src/a.py")), "body": body}
+def issue(body: str = f"Build of {SPEC}.\n", **kw: Any) -> dict[str, Any]:
+    """#12, the App's, whose body names the spec, its verdict allowing src/a.py alone"""
+    return {**thread(verdict("src/a.py"), **kw), "body": body}
 
 
 # S-122-7
@@ -74,7 +74,33 @@ def test_s122_7_a_glob_or_folder_in_a_code_span_allows_nothing(tmp_path: Path) -
     assert held(proc) == [outside("docs/x.md"), outside("pyproject.toml")]
 
 
+@pytest.mark.parametrize(
+    "named",
+    [
+        pytest.param(issue(author={"login": "mallory", "__typename": "User"}, association="NONE"), id="an outsider's"),
+        pytest.param({**issue(), "lastEditedAt": at(11)}, id="edited after the pull request opened"),
+    ],
+)
+def test_s122_7_an_untrusted_issue_body_names_no_spec(tmp_path: Path, named: dict[str, Any]) -> None:
+    """anyone may write an issue's body: only the App's or a trusted person's, unedited since the
+    pull request opened, widens its allowance (D-106's reading of an allowance)"""
+    work = checkout(tmp_path, {SPEC: NAMING})
+    assert held(gated(tmp_path, ("src/a.py", "src/b.py"), {12: named}, work=work)) == [outside("src/b.py")]
+
+
+def test_s122_7_a_maintainers_issue_body_names_the_spec(tmp_path: Path) -> None:
+    work = checkout(tmp_path, {SPEC: NAMING})
+    owner = issue(author={"login": "romamo", "__typename": "User"}, association="OWNER")
+    ready(gated(tmp_path, ("src/a.py", "src/b.py"), {12: owner}, work=work))
+
+
 # S-122-8
+
+
+@pytest.mark.parametrize("path", ["tests/conftest.py", "tests/__init__.py", ".github/workflows/test_release.yml"])
+def test_s122_8_a_fixture_or_workflow_is_no_test_file(tmp_path: Path, path: str) -> None:
+    _, proc = built(tmp_path, {"src/a.py": "a = 1\n", path: "# proves: S-054-1\n"})
+    assert proc.stdout.splitlines()[1:] == [outside(path)]
 
 
 def built(tmp_path: Path, files: dict[str, str]) -> Any:

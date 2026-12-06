@@ -74,15 +74,30 @@ def drifted(
     return work, answered, head
 
 
+def zoned(answered: str, zone: str | None) -> dict[str, Any]:
+    """The App's question asked at answered, its zone line naming zone under the marker"""
+    question = asked(head=answered)
+    if zone is None:
+        return question
+    marker = "<!-- shipmill:needs-decision -->\n"
+    return {**question, "body": question["body"].replace(marker, f"{marker}<!-- shipmill:zone {zone} -->\n", 1)}
+
+
 def judged(
-    tmp_path: Path, work: Path, answered: str, head: str, zones: list[dict[str, str]] | None = None, **kw: Any
+    tmp_path: Path,
+    work: Path,
+    answered: str,
+    head: str,
+    zones: list[dict[str, str]] | None = None,
+    zone: str | None = None,
+    **kw: Any,
 ) -> tuple[int, list[str]]:
-    """The gate on #7 at head, the agent's pull request, its question asked at answered and
-    answered 1; classify gives zones (default: the security ask)"""
+    """The gate on #7 at head, the agent's pull request, its question asked at answered in zone
+    and answered 1; classify gives zones (default: the security ask)"""
     classify_as(tmp_path, {7: [SECURITY] if zones is None else zones})
     files = tuple(git(work, "diff", "--name-only", "origin/main...HEAD").split())
     data = headed(head, ((head, at(13)),), files=files, **kw)
-    proc = protected(tmp_path, work, data, thread(asked(head=answered), comment("1", at(12))))
+    proc = protected(tmp_path, work, data, thread(zoned(answered, zone), comment("1", at(12))))
     assert f" head={head} " in proc.stdout.splitlines()[0], proc.stdout + proc.stderr
     return proc.returncode, proc.stdout.splitlines()[1:]
 
@@ -299,19 +314,27 @@ def spec_moved(tmp_path: Path, base_spec: str, ours: str, later: str) -> tuple[P
 )
 def test_s122_10_a_spec_approval_lifts_while_the_spec_is_the_same(tmp_path: Path, later: str) -> None:
     work, answered, head = spec_moved(tmp_path, DRAFT, APPROVED_SPEC, later)
-    assert judged(tmp_path, work, answered, head, [APPROVAL]) == (0, [same_asked(answered)])
+    assert judged(tmp_path, work, answered, head, [APPROVAL], "scope") == (0, [same_asked(answered)])
 
 
 def test_s122_10_a_spec_approval_whose_spec_changed_asks_again(tmp_path: Path) -> None:
     later = APPROVED_SPEC.replace("each release.\n", "each tagged release.\n")
     work, answered, head = spec_moved(tmp_path, DRAFT, APPROVED_SPEC, later)
-    assert judged(tmp_path, work, answered, head, [APPROVAL]) == (5, [APPROVAL_ASK, differs(answered)])
+    assert judged(tmp_path, work, answered, head, [APPROVAL], "scope") == (5, [APPROVAL_ASK, differs(answered)])
 
 
 def test_s122_10_an_approval_the_answered_head_didnt_hold_asks_again(tmp_path: Path) -> None:
     """the answer was to another question: the spec read draft at the answered head"""
     work, answered, head = spec_moved(tmp_path, DRAFT.replace("each release", "each run"), DRAFT, APPROVED_SPEC)
-    assert judged(tmp_path, work, answered, head, [APPROVAL]) == (5, [APPROVAL_ASK, differs(answered)])
+    assert judged(tmp_path, work, answered, head, [APPROVAL], "scope") == (5, [APPROVAL_ASK, differs(answered)])
+
+
+@pytest.mark.parametrize("zone", [None, "security"])
+def test_s122_10_an_answer_to_another_question_approves_no_spec(tmp_path: Path, zone: str | None) -> None:
+    """the question at the answered head asked in another zone, or named none: the scope ask at
+    the judged head, such as one whose work is no longer accepted, was never answered"""
+    work, answered, head = spec_moved(tmp_path, DRAFT, APPROVED_SPEC, APPROVED_SPEC)
+    assert judged(tmp_path, work, answered, head, [APPROVAL], zone) == (5, [APPROVAL_ASK, differs(answered)])
 
 
 def test_s122_10_a_departure_from_an_approved_spec_lifts_while_it_is_the_same(tmp_path: Path) -> None:
@@ -325,7 +348,10 @@ def test_s122_10_a_departure_from_an_approved_spec_lifts_while_it_is_the_same(tm
 
 def test_s122_10_another_ask_left_keeps_the_answered_at_line(tmp_path: Path) -> None:
     work, answered, head = spec_moved(tmp_path, DRAFT, APPROVED_SPEC, APPROVED_SPEC)
-    assert judged(tmp_path, work, answered, head, [APPROVAL, SECURITY]) == (5, [SECURITY_ASK, differs(answered)])
+    assert judged(tmp_path, work, answered, head, [APPROVAL, SECURITY], "scope") == (
+        5,
+        [SECURITY_ASK, differs(answered)],
+    )
 
 
 # S-122-11

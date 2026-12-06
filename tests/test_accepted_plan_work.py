@@ -118,6 +118,13 @@ BOT = f"#12 was filed by {APP}, a bot"
             "#12 was filed by someone (CONTRIBUTOR), not an OWNER, MEMBER, or COLLABORATOR",
             id="outside-contributor",
         ),
+        pytest.param(
+            filed(login="github-actions", body="Filed by a workflow"),
+            OPPORTUNITY,
+            None,
+            "#12 was filed by github-actions, a bot",
+            id="a-bots-issue-without-the-agent-marker",
+        ),
         pytest.param(filed(state="closed"), OPPORTUNITY, None, "#12 is not open", id="closed-issue"),
         pytest.param(filed(labels=None), OPPORTUNITY, None, "#12 has labels that can't be read", id="labels-unread"),
         pytest.param(filed(association=None), OPPORTUNITY, None, None, id="association-unread"),

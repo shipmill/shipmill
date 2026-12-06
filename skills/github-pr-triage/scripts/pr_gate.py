@@ -2028,10 +2028,10 @@ FORCE_PUSHES = (
     "nodes { ... on HeadRefForcePushedEvent { createdAt beforeCommit { oid } } } }"
 )
 # an issue's thread, and its labels: a needs-decision label holds a pull request naming it (#1942)
-# an issue's thread with its body, which may name the spec it builds (S-122-7)
-ISSUE_BODY = f"{THREAD} body"
-ISSUE_THREAD = f"{ISSUE_BODY} labels(first: 100) {{ nodes {{ name }} }}"
 OPENED_BY = "author { __typename login } authorAssociation"  # who opened the pull request (S-055-7)
+# an issue's thread with its body, which may name the spec it builds, and who wrote it (S-122-7)
+ISSUE_BODY = f"{THREAD} body lastEditedAt {OPENED_BY}"
+ISSUE_THREAD = f"{ISSUE_BODY} labels(first: 100) {{ nodes {{ name }} }}"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 # the head a question on a pull request was asked at, in full: its hidden line under `CI on <sha7>: ...`
 # (needs-decision.md); a 7-hex prefix is no name, since a commit sharing it can be made to order
@@ -2397,9 +2397,15 @@ def spec_paths(text: str) -> list[str]:
     return found
 
 
+NOT_TESTS = frozenset({"conftest.py", "__init__.py"})  # fixtures and package setup every test runs
+
+
 def is_test_file(path: str) -> bool:
-    """A test file (S-122-8): under a tests/ directory, or named test_* or *_test.*"""
+    """A test file (S-122-8): under a tests/ directory, or named test_* or *_test.*; never one
+    under .github/ (a workflow), nor a conftest.py or __init__.py, which other tests import"""
     pure = PurePosixPath(path)
+    if pure.parts[0] == ".github" or pure.name in NOT_TESTS:
+        return False
     return "tests" in pure.parts[:-1] or pure.name.startswith("test_") or pure.stem.endswith("_test")
 
 
@@ -2419,9 +2425,12 @@ def proven_ids(text: str) -> set[str]:
     return ids
 
 
-def spec_allowed(outside: Outside, data: dict, number: int, thread: dict, issues: Issues, checkout: str) -> Outside:
+def spec_allowed(
+    outside: Outside, data: dict, number: int, thread: dict, issues: Issues, checkout: str, bot_login: str | None
+) -> Outside:
     """outside without the paths an approved spec allows its build (S-122-7, S-122-8, D-139): for
-    each scoped issue whose body names a spec file whose text on origin/<base> says `status:
+    each scoped issue whose body, by the --bot-login or an OWNER, MEMBER, or COLLABORATOR and not
+    edited since the pull request opened, names a spec file whose text on origin/<base> says `status:
     approved` or `status: built`, each path its Behaviour or Acceptance criteria name in a code
     span (spec_paths), covered as an allowed path is, and a test file whose own change adds a test
     named for one of its criteria. A head the checkout can't read lifts no test file"""
@@ -2430,10 +2439,16 @@ def spec_allowed(outside: Outside, data: dict, number: int, thread: dict, issues
     named: list[str] = []
     criteria: set[str] = set()
     sp = specs_script()
+    bots = frozenset({bot_login}) if bot_login else frozenset()
+    opened = moment(thread.get("createdAt"), f"#{number}'s createdAt")
     for n in scoped_issues(data, number, thread):
         node = issues.get(n)
         body = node.get("body") if isinstance(node, dict) and node.get("__typename") == "Issue" else None
-        if not isinstance(body, str):
+        if not isinstance(body, str) or not isinstance(node, dict):
+            continue
+        # only a body the --bot-login or a trusted person wrote, unedited since the pull request
+        # opened, names the spec: an outsider's body widens nothing (S-085-13's reading, D-106)
+        if not retro().trusted(node, bots) or edited_since(node, n, opened):
             continue
         for spec in dict.fromkeys(SPEC_NAMED.findall(body)):
             text = read(base_ref, spec)
@@ -3183,21 +3198,25 @@ def acceptance(
     if version is not None:
         # S-122-1, D-136: main's change and pins moved to the plugin version: every ask, as above
         return Answer(True, CARRIED_PINS.format(sha7=answered[:7], version=version), False, answered, True)
-    return Answer(False, DIFFERS.format(sha7=answered[:7]), False, answered)
+    return Answer(False, DIFFERS.format(sha7=answered[:7]), False, answered, question=str(comments[asked]["body"]))
 
 
 # S-122-10, D-140: an answer that doesn't cover the judged head still lifts a spec's asks there
 SAME_ASKED = "answer carried over from {sha7}: the asked files' own change is the same"
+# a question's zone line (needs-decision.md, The zone line): what the answered question asked
+ZONE_LINE = re.compile(r"(?m)^<!-- shipmill:zone ([a-z][a-z-]*)\b")
+APPROVAL_ZONES = ("scope", "accepted-spec")
 # classify's ask for a spec whose status becomes approved (spec 067): its zone, then its path
 APPROVAL_ASK = re.compile(r"(?:scope|accepted-spec): (docs/specs/[^/']+\.md)'s status line becomes approved")
 
 
-def spec_asks_lifted(judged: Gate, data: dict, checkout: str, answered: str) -> Gate:
+def spec_asks_lifted(judged: Gate, data: dict, checkout: str, answered: str, question: str) -> Gate:
     """The judged head's asks with each spec ask lifted whose spec file passes specs.py
     same-approval between the answered head and the judged head (S-122-10, D-140): a scope or
     accepted-spec ask for a spec whose status becomes approved, when it read approved at the
-    answered head too, and a `<spec> changes approved Behaviour` ask. A head the checkout can't
-    read lifts nothing"""
+    answered head too and the answered question's zone line names scope or accepted-spec, so an
+    answer to another question approves no spec, and a `<spec> changes approved Behaviour` ask. A
+    head the checkout can't read lifts nothing"""
     head = judged.head
     if not has_commit(checkout, answered) or not has_commit(checkout, head):
         return judged
@@ -3213,6 +3232,9 @@ def spec_asks_lifted(judged: Gate, data: dict, checkout: str, answered: str) -> 
     def lifted(ask: str) -> bool:
         found = APPROVAL_ASK.match(ask)
         if found is None:
+            return False
+        zone = ZONE_LINE.search(question)
+        if zone is None or zone.group(1) not in APPROVAL_ZONES:
             return False
         spec = found.group(1)
         return spec_status(read(answered, spec) or "") == "approved" and same(spec)
@@ -3238,6 +3260,7 @@ class Answer:
     at_head: bool = False  # it covers the head by the head its question names or its same change
     named: str | None = None  # the head the question of an answer that counts names (S-085-14, D-131)
     pins: bool = False  # carried over pins moved to the plugin version: files compare pins aside (S-122-3)
+    question: str = ""  # the answered question's body, whose zone line says what it asked (S-122-10)
 
 
 # The spec of accepted work at notify (spec 067): the --bot-login's decided comment covers its head
@@ -3650,7 +3673,7 @@ def main() -> int:
                     scoped = with_branch_issue(data, number, args.repo, thread, issues)
                     files, outside = files_hold(data, number, args.repo, thread, scoped, args.bot_login, base)
                     if outside is not None and outside.paths and bases.inside:  # S-122-7, S-122-8, D-139
-                        outside = spec_allowed(outside, data, number, thread, scoped, bases.checkout)
+                        outside = spec_allowed(outside, data, number, thread, scoped, bases.checkout, args.bot_login)
                         files = outside.lines()
                     judged = replace(judged, files=files)
                     if base.ids is not None:  # the plan serves a goal its issues' verdicts name (#1767)
@@ -3676,7 +3699,7 @@ def main() -> int:
                     else:
                         judged = replace(judged, files=files)
                         if answer.named is not None:  # S-122-10, D-140: the spec asks lift on the spec alone
-                            judged = spec_asks_lifted(judged, data, bases.checkout, answer.named)
+                            judged = spec_asks_lifted(judged, data, bases.checkout, answer.named, answer.question)
                         left = judged.asks or judged.spec_asks or judged.files or judged.questions
                         if answer.named is not None and not left:
                             judged = replace(judged, carried=SAME_ASKED.format(sha7=answer.named[:7]))
