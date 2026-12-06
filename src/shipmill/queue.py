@@ -149,10 +149,11 @@ class Item:
     conditions: tuple[Condition, ...]
     blocks: tuple[Waiter, ...] = ()
     parent: str | None = None
+    answer_by: str | None = None  # S-094-17: an open goal plan's answer date, from its PLAN_STATE row
 
     def placing(self) -> dict[str, object]:
-        """S-094-8, S-094-16: the keys --item adds to its explanation, the same as the
-        summary's; its blocks come from its own walk (S-088-14)"""
+        """S-094-8, S-094-16, S-094-17: the keys --item adds to its explanation, the same as
+        the summary's; its blocks come from its own walk (S-088-14)"""
         return {
             "holder": self.holder.value,
             "via": self.via,
@@ -162,6 +163,7 @@ class Item:
             "step_kind": None if self.step is None else self.step.value,
             "waits_on": list(self.waits_on),
             "parent": self.parent,
+            "answer_by": self.answer_by,
         }
 
     def record(self) -> dict[str, object]:
@@ -224,6 +226,7 @@ def items(
         return next(c for c in conditions[n] if c.holder is holder)
 
     holds, buckets = local_links(facts) if held is None else held
+    dates = item_status.answer_dates(facts)  # S-094-17: read once, from the rows the facts carry
     found = {}
     for n in sorted(conditions):
         holder, via = lines[n]
@@ -246,6 +249,7 @@ def items(
             conditions[n],
             blocking(facts.repo, n, holds, buckets),
             None if issue is None else issue.parent,
+            None if issue is None else dates.get(n),
         )
     return found
 

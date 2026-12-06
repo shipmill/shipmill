@@ -678,6 +678,14 @@ def plan_states(facts: Facts) -> dict[int, re.Match[str]]:
     return found
 
 
+def answer_dates(facts: Facts) -> dict[int, str]:
+    """S-094-17: each goal plan's answer date, "YYYY-MM-DD", from its own PLAN_STATE part when
+    that is PLAN_OPEN or PLAN_OVERDUE, edited after its accept or not; a plan replaced or sent
+    back has none, nor has one the row doesn't name (held, hold met, accepted, or left out of an
+    --open-items read for an unreadable date); no read of its own"""
+    return {n: plan["date"] for n, plan in plan_states(facts).items() if plan["state"] is not None}
+
+
 def held_opportunities(facts: Facts) -> list[str]:
     """#2068: the OPPORTUNITY_STATE parts a read holds without that row: the PLANS row's
     GOAL_PROPOSAL_DUE and NEEDS_GOAL parts. GOAL_PROPOSED comes from the row alone, which the
