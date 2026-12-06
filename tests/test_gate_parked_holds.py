@@ -76,6 +76,7 @@ def test_s092_17_the_change_check_reads_the_items_open_pull_requests_depends_on_
         pr(9, "```\nDepends on o/lib#16\n```"),  # fenced
         pr(10, "Depends on #11 and ROMAMO/demo#4"),  # open pull requests the query lists
         pr(11, "Depends on o_x/r#1"),  # a name no GitHub repo can have
+        pr(12, "Depends on #0 and o/lib#0"),  # a number no item can have
     )
     assert held_items(changes, REPO) == [Waited("o/lib", 12), Waited(REPO, 40), Waited("x/y", 7)]
 

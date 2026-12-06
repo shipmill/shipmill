@@ -3036,8 +3036,8 @@ def held_items(changes: Changes, repo: str) -> list[Waited]:
     041), in any repo, repo's own included, from the bodies the change check read, each once.
     A fork's pull request names none, its body an outsider's text (D-16), nor does a line
     outside the strict shape; an open pull request the change check lists is left out, the
-    signature carrying its state, and so is a name no GitHub repo can have. A source that
-    reads no pull requests (rows a test hands) names none"""
+    signature carrying its state, and so is a name no GitHub repo can have or a #0. A source
+    that reads no pull requests (rows a test hands) names none"""
     from shipmill.item_links import strict_refs  # here: item_links imports this module
 
     prs = changes.known.get("prs", [])
@@ -3049,7 +3049,7 @@ def held_items(changes: Changes, repo: str) -> list[Waited]:
             continue
         for ref in strict_refs(str(p["body"]), repo):
             listed = ref.repo.lower() == repo.lower() and ref.number in changes.pulls
-            if not listed and re.fullmatch(WAITED_REPO, ref.repo) is not None:
+            if not listed and ref.number > 0 and re.fullmatch(WAITED_REPO, ref.repo) is not None:
                 found.add(Waited(ref.repo, ref.number))
     return sorted(found, key=lambda w: (w.repo, w.number))
 
