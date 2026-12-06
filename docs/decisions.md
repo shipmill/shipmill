@@ -1136,3 +1136,11 @@ entry that supersedes it, never by editing an old one.
 - Why: Since #1647 such a pull request is parked and never handed, so spec 092's wake of idle hands never saw it, and it waited up to sweep_hours (default 6) after its hold in a component repo closed; the maintainer chose option 1, Wake it too, on shipmill/shipmill#1613 on 2026-12-01
 - Applies to: src/shipmill/walk.py, src/shipmill/gate.py, docs/specs/092-parked-work-wakes.md, cursor.json
 - Enforced by: tests of S-092-17 and S-092-18, with the implementing PR of shipmill/shipmill#2244
+
+## D-136: A gate takes an API key file only with --sandbox
+
+- Decided: 2026-12-06, in shipmill/shipmill#2253
+- Rule: shipmill gate and shipmill launchd install refuse --anthropic-api-key without --sandbox, exit 2 naming --sandbox as the fix; a gate already installed that way starts no session until reinstalled with --sandbox, and doctor and status name the refusal
+- Why: An unsandboxed session's Bash allowlist still reads the key file (git diff --no-index, gh --body-file, uv run python, uvx under D-82), so only Claude Code's enforced sandbox denyRead keeps it from Bash; the maintainer asked that neither a session's Read tool nor its Bash can read the key (#1692). Decided by `@romamo` on shipmill/shipmill#2253 (option 1, Refuse --anthropic-api-key without --sandbox), 2026-12-06
+- Applies to: src/shipmill/cli.py, src/shipmill/gate.py, src/shipmill/launchd.py, src/shipmill/doctor.py, src/shipmill/status.py, docs/specs/100-gate-api-credit.md
+- Enforced by: tests of S-100-21 to S-100-24, with the implementing PR
