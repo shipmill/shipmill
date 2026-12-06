@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.246.0] - 2026-12-06
+
+### Changed
+
+- With `[agents] state_labels = true`, a gate tick reads the open items' labels, `updatedAt` and blocked-by relations in one list query and reads tiers 4 and 6 only when an item is due, the state labels are corrected once per `sweep_hours` instead of on every tick, and `queue` and `status --summary` read each item's state from its labels (`--full` reads the facts as before; spec 123) (#2208)
+- Spec 100 (a gate's API credit) adds S-100-21 to S-100-24 and D-144: `shipmill gate` and `shipmill launchd install` refuse `--anthropic-api-key` without `--sandbox`, since an unsandboxed session's Bash can still read the key file; the spec is `approved` again until they are built (#2253)
+
+### Added
+
+- Spec 125: an environment whose deploy runs on a push to the default branch (`deploy = "push"`) is health-checked, rolled back to the last commit that deployed `success` through shipmill's own rollback branch, and gets one incident per bad commit; D-143 records the rollback branch (#2274)
+
 ## [0.245.0] - 2026-12-06
 
 ### Changed
@@ -4037,7 +4048,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.245.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.246.0...HEAD
+[0.246.0]: https://github.com/shipmill/shipmill/compare/v0.245.0...v0.246.0
 [0.245.0]: https://github.com/shipmill/shipmill/compare/v0.244.0...v0.245.0
 [0.244.0]: https://github.com/shipmill/shipmill/compare/v0.243.1...v0.244.0
 [0.243.1]: https://github.com/shipmill/shipmill/compare/v0.243.0...v0.243.1
