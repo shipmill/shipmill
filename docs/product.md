@@ -18,13 +18,14 @@ below.
 
 ## Goals
 
-- G-1: Held: a connected repository ships fast: a new issue reaches an announced release with no wait but the maintainer's own decisions, and the loop asks the maintainer only in the classes of decision that are theirs. Threshold: its measure line, and the time items wait on the maintainer is reported apart from the loop's own time. Source: ship-watch's weekly metrics
+- G-1: Held: a connected repository ships as fast and as much as it can, with high autonomy: a new issue reaches an announced release with no wait but the maintainer's own decisions. Threshold: its measure line; deploy frequency and agent share are reported beside it. Source: ship-watch's weekly metrics
   measure: issue_to_release_p90 < 2d
-- G-2: Held: a change that breaks something is found and fixed or reverted fast; breaking things is expected, staying broken is not. Threshold: its measure line. Source: ship-watch's weekly metrics
+- G-2: Held: agents experiment and decide without fear, because a change that breaks something is found and fixed or rolled back fast; breaking things is expected, staying broken is not. Threshold: its measure line. Source: ship-watch's weekly metrics
   measure: time_to_restore_median < 1d
-- G-10: A gate that stops working signals it by itself, not a person wondering why nothing moves. Check: unloading a gate's launchd job raises its declared receiver's missing-heartbeat alert within two periods, and `doctor` fails when a heartbeat is declared and none went out within two periods. By: 2027-03-31
 - G-13: A release reaches production with no person's step but the owner's `rollout:high` approvals. Check: on the factory's full-cycle pilot (romamo/ydtb#19, deployed through Cloudfall), a `normal` release deploys after its pre-production check with no person, a release with a known defect is rolled back by itself with one incident (the drill, cloudfall-dev/cloudfall#652), and a `high` release opens a dated proposal and deploys only on the owner's approval. By: 2027-03-31
 - G-15: Held: every run and every command of shipmill spends as few GitHub calls as it can, so the same limits carry more work: a gate's ticks and sessions, and the maintainer's reads (status, queue, history, metrics, and a round built on them); its main lever is reading an item's state from its labels and blocked-by relations in one list query instead of its comments and the whole repository (spec 117, #2208). Threshold: a gate spends at most 3% of its bucket's hourly GraphQL and REST limits, its sessions included; one run of a read spends at most 3% of those limits for each repository it reads; and no call meets GitHub's per-minute (secondary) limit in 7 days. Source: each run's own spend and a count of per-minute refusals per bucket
+- G-16: Held: the maintainer is not bothered with trifles: the loop asks only in the classes of decision that are theirs, and never asks again what they already answered or approved. Threshold: its measure line, and no question asked again on an item already answered. Source: ship-watch's weekly metrics, and the decision retro's count of questions asked again (#2184)
+  measure: human_touch <= 20%
 
 ## Non-goals
 
