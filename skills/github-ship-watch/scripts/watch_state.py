@@ -4133,7 +4133,12 @@ def triage_run(
     """triage_state.py's exit code (0 or 1) and its --json lines; with patch, each of its
     patch drift lines goes on to stderr (spec 103, S-103-21)"""
     cmd = triage_command(repo, bot_login, trusted_only, home, roles, labels, parked, patch)
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return triage_result(subprocess.run(cmd, capture_output=True, text=True, check=False), patch)
+
+
+def triage_result(proc: subprocess.CompletedProcess[str], patch: Path | None = None) -> tuple[int, str]:
+    """triage_run's reading of a triage_state.py run that ended: its exit code and its lines,
+    a failure stopping the watch (exit 2) with triage_state.py's error"""
     if proc.returncode not in (0, 1):
         sys.stderr.write(f"error: triage_state.py: {proc.stderr.strip()}\n")
         raise SystemExit(2)
@@ -4455,6 +4460,22 @@ def intake_run(
     `goal report stale:` stderr line is passed on to this watch's stderr. A failure
     (exit 2) stops the watch, save the pinned shipmill's "no version" error, which it has
     retried already: that raises PypiWait (#597)"""
+    cmd = intake_command(repo, plans, tool, bot_login, wip, roles, projects_only, goals, stale)
+    return intake_result(execute(cmd, repo_dir, None), plans, tool)
+
+
+def intake_command(
+    repo: str,
+    plans: bool,
+    tool: str | None = None,
+    bot_login: str | None = None,
+    wip: int | None = None,
+    roles: Sequence[str] = (),
+    projects_only: bool = False,
+    goals: str = ALL_GOALS,
+    stale: Path | None = None,
+) -> list[str]:
+    """intake_run's intake_state.py command line"""
     if goals not in (ALL_GOALS, GOAL_PROPOSALS, NO_GOALS):
         raise ValueError(f"intake_run's goals is {goals!r}, not one of {ALL_GOALS}, {GOAL_PROPOSALS}, {NO_GOALS}")
     read = {
@@ -4471,7 +4492,12 @@ def intake_run(
         cmd += ["--wip", str(wip)] if wip is not None and not projects_only else []
     cmd += ["--bot-login", bot_login] if bot_login is not None else []
     cmd += [item for value in roles for item in ("--role", value)] if plans else []
-    proc = execute(cmd, repo_dir, None)
+    return cmd
+
+
+def intake_result(proc: subprocess.CompletedProcess[str], plans: bool, tool: str | None = None) -> str:
+    """intake_run's reading of an intake_state.py run that ended: its lines, PypiWait for the
+    pinned shipmill's "no version", a failure stopping the watch"""
     if proc.returncode == 2 and plans and tool is None and no_version(proc.stderr) == plugin_version():
         raise PypiWait(plugin_version())
     if proc.returncode not in (0, 1):  # 1 is "something needs action", not a failure
@@ -8245,14 +8271,52 @@ def arguments() -> argparse.ArgumentParser:
 
 
 def report_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime, host: bool = True) -> list[Row]:
-    """Every section's rows, the full report; without host, none of the host's rows"""
+    """Every section's rows, the full report; without host, none of the host's rows. #2256:
+    triage_state.py and intake_state.py, the report's longest reads (intake_state.py's runs
+    spec 027's goal report), run beside the other sections: triage_state.py from the start,
+    intake_state.py once the landing branch is fetched, as its goal report reads origin/HEAD.
+    Each is read where a serial report reads it, so the rows, their order, and a failure's
+    one error line are the same; a failure elsewhere stops the watch once both have ended"""
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        return report_read(args, repo_dir, now, host, pool)
+
+
+def report_read(
+    args: argparse.Namespace, repo_dir: Path, now: dt.datetime, host: bool, pool: ThreadPoolExecutor
+) -> list[Row]:
+    """report_rows' rows, triage_state.py and intake_state.py run on pool"""
     grace = dt.timedelta(minutes=args.grace)
 
     view = json.loads(run(["gh", "repo", "view", args.repo, "--json", "defaultBranchRef,deleteBranchOnMerge"]))
     policy = policy_file(repo_dir)
     config_text = None if policy is None else (repo_dir / policy).read_text(encoding="utf-8")
+    planned = (repo_dir / DIRECTION).is_file()  # a goal's plan needs goals (spec 028)
+
+    def triage_started() -> subprocess.CompletedProcess[str]:
+        """triage_state.py run as the report runs it below; a malformed config raises here,
+        and below first"""
+        table = None if policy is None or config_text is None else agents_table(config_text, policy)
+        home = None if policy is None or config_text is None else triage_home(config_text, policy, args.repo)
+        parked = parked_days(table)
+        cmd = triage_command(args.repo, args.bot_login, args.trusted_only, home, args.role, parked=parked)
+        return subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+    def intake_started() -> subprocess.CompletedProcess[str]:
+        """intake_state.py run as the report runs it below, in the checkout"""
+        table = None if policy is None or config_text is None else agents_table(config_text, policy)
+        wip = plan_wip(table, POLICY) if planned else None
+        roles = args.role if planned else ()
+        # #2021: the sweep reads the goal report the last good sweep kept when its gather fails
+        state = gate_state(repo_dir) if args.sweep else None
+        stale = None if state is None else state / GOAL_REPORT_KEPT
+        return spawn(intake_command(args.repo, planned, args.tool, args.bot_login, wip, roles, stale=stale), repo_dir)
+
+    # with --trusted-only, PyPI's wait for the plans' shipmill leaves the issues unread (D-16),
+    # so triage_state.py starts only once the intake's lines say it's read, as before
+    triage_read = None if args.trusted_only else pool.submit(triage_started)
     branch = landing_branch(config_text, POLICY, view["defaultBranchRef"]["name"])
     fetch_landing(repo_dir, branch)
+    intake_read = pool.submit(intake_started)
 
     rows: list[Row] = settings_rows(args.repo, view["deleteBranchOnMerge"])
     bot = bot_workflow(repo_dir)
@@ -8351,14 +8415,8 @@ def report_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime, host
     waiting: list[Row] = []
     goals: list[Row] = []  # spec 110: GOALS, report-only, and DIRECTION_DUE, from the same run
     unplanned = None  # PyPI's wait for the plans' pinned shipmill (#597)
-    planned = (repo_dir / DIRECTION).is_file()  # a goal's plan needs goals (spec 028)
-    try:  # one intake_state.py run per repo, its plans only with goals (spec 074)
-        wip = plan_wip(table, POLICY) if planned else None
-        roles = args.role if planned else ()
-        # #2021: the sweep reads the goal report the last good sweep kept when its gather fails
-        state = gate_state(repo_dir) if args.sweep else None
-        stale = None if state is None else state / GOAL_REPORT_KEPT
-        lines = intake_run(args.repo, repo_dir, planned, args.tool, args.bot_login, wip, roles=roles, stale=stale)
+    try:  # one intake_state.py run per repo, its plans only with goals (spec 074), started above (#2256)
+        lines = intake_result(intake_read.result(), planned, args.tool)
         plans = plans_rows(lines, args.repo, args.bot_login, args.trusted_only) if planned else plans
         waiting = plans_waiting(lines, args.repo, args.bot_login, args.trusted_only) if planned else []
         waiting += plans_filed(lines, args.repo, args.bot_login, args.trusted_only) if planned else []  # #1724
@@ -8377,8 +8435,11 @@ def report_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime, host
         rows.append(pypi_wait_row(unplanned.version, "plans, feedback, issues, and pull requests"))
     else:
         rows += [] if unplanned is None else [pypi_wait_row(unplanned.version, "plans and feedback")]
-        parked = parked_days(table)  # spec 092: as tier 6 reads them, so the report shows what the gate hands
-        code, triage = triage_run(args.repo, args.bot_login, args.trusted_only, home, args.role, parked=parked)
+        if triage_read is not None:  # started above (#2256)
+            code, triage = triage_result(triage_read.result())
+        else:
+            parked = parked_days(table)  # spec 092: as tier 6 reads them, so the report shows what the gate hands
+            code, triage = triage_run(args.repo, args.bot_login, args.trusted_only, home, args.role, parked=parked)
         # the open direction issues, from triage_state.py's lines: no gh call of their own (spec 034)
         directions = triage_directions(triage) if table is not None else frozenset()
         default = view["defaultBranchRef"]["name"]
