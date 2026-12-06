@@ -10,7 +10,7 @@ import pytest
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.github import DeploymentState
-from shipmill.operate import PUSH_RELEASE, PUSH_ROLLBACK_PENDING, STATUS_PREFIX, approve, summary
+from shipmill.operate import PUSH_RELEASE, STATUS_PREFIX, approve, summary
 
 from .conftest import POLICY, T0, Repo
 from .test_operate import FakeHttp, minutes, run, tag
@@ -68,10 +68,10 @@ def test_s125_3_failed_checks_write_one_failure_per_run_until_rollback_after(pus
     failure = (S.FAILURE, f"{STATUS_PREFIX}: HTTP 503")
     assert writes(repo) == [failure, failure, failure]  # rollback_after = 3, then no more
     assert reports[1].health.startswith("unhealthy: HTTP 503, failing for 10 min, 2 of 3 failed checks")
-    assert PUSH_ROLLBACK_PENDING not in reports[1].action
-    # the incident and rollback of a push environment are not built yet: nothing is opened or started
-    assert PUSH_ROLLBACK_PENDING in reports[2].action and PUSH_ROLLBACK_PENDING in reports[3].action
-    assert repo.github.issues == {} and repo.github.dispatched == []
+    assert "incident" not in reports[1].action
+    # at rollback_after one incident opens (#2317); with no earlier commit, nothing is started
+    assert "opened incident" in reports[2].action and "open (failing)" in reports[3].action
+    assert len(repo.github.issues) == 1 and repo.github.dispatched == []
     http.answer(HEALTH, "ok")
     assert run(repo, http, minutes(40))["production"].health == "healthy (HTTP 200)"
     assert writes(repo)[-1] == (S.SUCCESS, f"{STATUS_PREFIX}: healthy")

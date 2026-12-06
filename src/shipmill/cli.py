@@ -553,7 +553,16 @@ from shipmill.leaks import (
 from shipmill.lineedit import LineText
 from shipmill.merge_gate import GateRun, Queued, hold_gate, label_args, run_gate, unlabel_args
 from shipmill.notify import Desktop
-from shipmill.operate import Http, Unreachable, UrllibHttp, approve, approve_rollback, operate, summary
+from shipmill.operate import (
+    Http,
+    RollbackNotStarted,
+    Unreachable,
+    UrllibHttp,
+    approve,
+    approve_rollback,
+    operate,
+    summary,
+)
 from shipmill.permission_notice import Seams, api_reads
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
 from shipmill.plugin import CLI_RECORD, MARKERS, GateCli, PluginHost, Runner, load_cli
@@ -2218,20 +2227,26 @@ def main(
     elif args.command == "operate":
         operated = hub()  # before git reads the tags: no gh fails first, with the fix
         dispatcher = _app_gh(root, env, policy.changelog, DISPATCH_TOKEN)
+        not_started: RollbackNotStarted | None = None
         if args.approve:
             report = approve(policy, operated, args.approve, args.dry_run, dispatcher) + "\n"
         elif args.approve_rollback:
             report = approve_rollback(policy, operated, args.approve_rollback, args.dry_run, dispatcher) + "\n"
         else:
             proposer = _app_gh(root, env, policy.changelog, PROPOSAL_TOKEN)
-            reports = operate(
-                policy, git, operated, http or UrllibHttp(), _now(args.now), args.dry_run, proposer, dispatcher
-            )
+            try:
+                reports = operate(
+                    policy, git, operated, http or UrllibHttp(), _now(args.now), args.dry_run, proposer, dispatcher
+                )
+            except RollbackNotStarted as exc:  # S-125-9: every environment is reported, then exit 2
+                reports, not_started = list(exc.reports), exc
             report = summary(reports, args.dry_run)
         sys.stdout.write(report)
         if args.step_summary is not None:
             with args.step_summary.open("a", encoding="utf-8") as out:
                 out.write(report)
+        if not_started is not None:
+            raise not_started
     elif args.command == "notes":
         text = git.show(args.version.tag, policy.changelog)
         if text is None:
