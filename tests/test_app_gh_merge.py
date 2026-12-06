@@ -13,7 +13,7 @@ from shipmill.app_gh import GhCapture, Merge, merge_of
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
-from shipmill.github import FileChange, MergeMethods, PullChange, RunAttempt, RunJob, SpecIssue
+from shipmill.github import FileChange, IssueParent, MergeMethods, PullChange, RunAttempt, RunJob, SpecIssue
 
 from .conftest import POLICY, Repo, guarded_home
 from .test_agent_marker import HOST_IDENTITY, sent
@@ -57,6 +57,12 @@ class FakeReads:
 
     def spec_issue(self, number: int) -> SpecIssue:
         raise AssertionError(f"no Spec for issue is read for these paths, got #{number}")
+
+    def issue_parent(self, number: int) -> IssueParent | None:
+        raise AssertionError(f"no issue's parent is read for these paths, got #{number}")
+
+    def plan_state(self, repo: str, number: int, maintainers: frozenset[str]) -> str | None:
+        raise AssertionError(f"no plan is read for these paths, got {repo}#{number}")
 
     def pull_of(self, selector: str | None) -> str:
         self.selectors.append(selector)

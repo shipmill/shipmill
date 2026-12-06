@@ -12,7 +12,16 @@ from shipmill.classify import Pulls, RepoPath
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
-from shipmill.github import FileChange, GhCli, PullChange, RunAttempt, RunJob, SpecIssue, spec_issue_of
+from shipmill.github import (
+    FileChange,
+    GhCli,
+    IssueParent,
+    PullChange,
+    RunAttempt,
+    RunJob,
+    SpecIssue,
+    spec_issue_of,
+)
 
 from .conftest import POLICY, Repo
 from .gh_fakes import SH_DROP
@@ -74,6 +83,8 @@ class FakePulls:
     run_reads: list[tuple[str, object]] = field(default_factory=list)
     issues: dict[int, SpecIssue] = field(default_factory=dict)
     issue_reads: list[int] = field(default_factory=list)
+    parents: dict[int, IssueParent] = field(default_factory=dict)  # spec 122: none unless given
+    plans: dict[int, str | None] = field(default_factory=dict)  # each plan's state, as intake_state.py reads it
 
     def pull_change(self, number: int) -> PullChange:
         return PullChange(number, BASE, HEAD, self.files, (), self.body, "o/demo")
@@ -97,6 +108,12 @@ class FakePulls:
     def spec_issue(self, number: int) -> SpecIssue:
         self.issue_reads.append(number)
         return self.issues[number]
+
+    def issue_parent(self, number: int) -> IssueParent | None:
+        return self.parents.get(number)
+
+    def plan_state(self, repo: str, number: int, maintainers: frozenset[str]) -> str | None:
+        return self.plans[number]
 
 
 def commit(repo: Repo, config: str = POLICY, **files: str) -> None:
