@@ -11,7 +11,8 @@ On 2026-12-06, 14 `needs-decision` questions waited on the maintainer in this re
 
 - A question asked again after a rebase. #2011 asked the same `security` question three
   times (answered `1` on 2026-12-03, 2026-12-05 and 2026-12-06) about one `[[version_lines]]`
-  entry that never changed (shipmill/shipmill#2257). D-131 carries an accepting answer to a new
+  entry that never changed (shipmill/shipmill#2257); each new head came from a
+  `uvx shipmill==` pin moved after a release (0.215 to 0.232 to 0.236.1). D-131 carries an accepting answer to a new
   head only for spec 085's `files:` lines and says "Security and protected-path asks are not
   files: lines and still ask at every head the answer doesn't cover"; D-108 carries an answer
   only when the change since it is exactly main's. A spec approval or a departure from an
@@ -34,7 +35,7 @@ separable points, (a) to (e), each the maintainer's to take or drop. D-48's floo
 
 ## Behaviour
 
-Adds: `tests/test_answer_per_ask.py`, `tests/test_accepted_plan_work.py`, `tests/test_spec_named_files.py`, `answer carried over from <sha7>: the asked files' own change is the same`, `changed since the answer at <sha7>`
+Adds: `tests/test_answer_per_ask.py`, `tests/test_accepted_plan_work.py`, `tests/test_spec_named_files.py`, `answer carried over from <sha7>: the asked files' own change is the same`, `answer carried over from <sha7>: only main's changes and pins moved to <version> since`
 
 ### Terms
 
@@ -47,32 +48,52 @@ Adds: `tests/test_answer_per_ask.py`, `tests/test_accepted_plan_work.py`, `tests
   the head's merge-base with the base, sorted, its mode lines kept, as `line_changes` and
   `Since.same` read it for D-131. A binary file, or a git read that fails, has no own change
   that compares equal (fail closed)
+- **Pin**: the text `uvx shipmill==` and the version after it, the run of digits, letters,
+  `.`, `+`, and `-` that follows. **Plugin version**: the `version` that
+  `.claude-plugin/plugin.json` names at H's merge-base with the base
 - **Not covered**: the answer covers neither H itself, nor a head with S-055-6's same change,
-  nor a head S-055-20 (D-108) carries it to. Today every ask then stays, with
-  `needs-decision: answered at <sha7>, and the change differs since`. This spec changes only
-  that case
+  nor a head S-055-20 (D-108) or (a) carries it to. Today every ask then stays, with
+  `needs-decision: answered at <sha7>, and the change differs since`. Points (a) and (e)
+  change only that case
 
-### (a) A security or protected ask carries while its files' own change is the same
+### (a) An answer carries over main's change and pins moved to the plugin version
 
-When the answer doesn't cover H, `pr_gate.py` reads each `security` and `protected` ask at H
-separately. `shipmill decide classify --pr N --json` (`src/shipmill/classify.py`) already
-lists the changed `paths` behind each zone; `pr_gate.py`'s `Zone`, which keeps only the zone,
-its level, and its reason today, keeps them too. Without
-`[agents]`, a Protected areas ask names its file in its line, and that file is its path.
+When neither S-055-6 nor S-055-20 covers H, an accepting answer at A also covers H when the
+change between A and H is main's change, as S-055-20 compares it, plus pins moved to the
+plugin version, and nothing else. It carries the whole answer, like S-055-20: every ask it
+lifted at A, `security` and `protected` included, and the asks of every other zone, the
+spec asks of (e), and spec 085's `files:` lines. `pr_gate.py` reads it file by file on
+`git diff A H`:
 
-- The ask lifts when every path behind it has the same own change at A and at H. That covers
-  the [[version_lines]] case: the pin moved by a release changes main's lines, not the pull
-  request's own change to its protected file
-- It stays when one of its paths is new since A or its own change differs, and then reads
-  `needs-decision: <zone>: <path> changed since the answer at <sha7>` for the first such path
-- An ask with no path behind it lifts nothing. D-110's widening of `[agents.sandbox]` names
-  `.github/shipmill.toml` and carries like any other security ask: an entry added since A is
-  a changed own change of that file
-- A `never` zone is still MAINTAINER_ONLY whatever the answer (S-055-11)
+- It first sets aside the lines that match main's change between the two merge-bases, as
+  S-055-20 matches them
+- Every line left must belong to a pin pair: in one change block of a hunk (a run of removed
+  lines followed directly by a run of added lines of the same length), the removed and the
+  added line at the same offset in their runs, counting every line of the block. The two
+  lines are equal once each pin's version is set aside, carry the same number of pins, differ
+  in at least one version, and every pin on the added line names the plugin version
+- Anything else asks again, with `needs-decision: answered at <sha7>, and the change differs
+  since`: a line left that is in no pin pair, a pair that differs anywhere but a pin's
+  version, a pin moved to another version, a line moved within its file or to another file,
+  a line kept with the same text under another TOML table or YAML job (it reads as a removed
+  and an added line in different blocks), a binary file, a git read that fails, a base whose
+  `.claude-plugin/plugin.json` is missing or names no `version`, and a question naming no
+  head
+- An approved or built spec the pull request edits must still pass `specs.py same-approval`
+  between A and H, as S-055-20 requires, and a `never` zone is still MAINTAINER_ONLY
+  whatever the answer (S-055-11)
+- A `files:` line lifts, as S-055-20 says, for a file whose own change is the same at A and
+  at H once its pin pairs are set aside
 
-This departs from the last sentence of D-131 for these two zones, and from S-085-14's "lifts
-no security or Protected areas ask": the build records a `D-n` that supersedes D-131 and
-amends S-085-14 by name.
+A pin moved by a release on main's own lines is main's change already; the pair covers a pin
+on a line the pull request itself adds or rewrites, which a rebase after a release moves.
+Nothing carries per path, and the only comparison that ignores where a line sits stays
+D-108's reading of main's change.
+
+This departs from D-108's "any other difference asks again" and from the last sentence of
+D-131, "Security and protected-path asks are not files: lines and still ask at every head the
+answer doesn't cover", only by the pin pairs above: the build records a `D-n` that supersedes
+D-108 and D-131 for them and amends S-055-20 by name.
 
 ### (b) An answered pull request lands first
 
@@ -144,18 +165,20 @@ records a `D-n` that supersedes D-108 and refines D-81 by name.
 
 ### Together
 
-When the answer doesn't cover H and every ask, spec ask, and `files:` line has lifted by (a),
-(e), or D-131, `pr_gate.py` reads H as answered, with
+When (a) carries the answer, `pr_gate.py` reads H as answered, with
+`  accepted: answer carried over from <sha7>: only main's changes and pins moved to <version> since`.
+When the answer doesn't cover H and every ask, spec ask, and `files:` line has lifted by (e)
+or D-131, it reads H as answered, with
 `  accepted: answer carried over from <sha7>: the asked files' own change is the same`. When
-anything is left, the answered-at line stays as today, beside the lines of (a).
+anything is left, the answered-at line stays as today.
 
 ## Acceptance criteria
 
-(a) Security and protected asks
+(a) Main's change and moved pins
 
-- S-122-1: `pr_gate.py` reads READY, with `  accepted: answer carried over from <sha7>: the asked files' own change is the same`, a green pull request whose only ask at the judged head is `security` for `.github/shipmill.toml`, answered with the recommended option at a head A that H doesn't equal and that neither S-055-6 nor S-055-20 carries to H, when `.github/shipmill.toml`'s own change is the same at A and H while another file's own change differs
-- S-122-2: The same pull request reads NEEDS_DECISION with `  needs-decision: security: .github/shipmill.toml changed since the answer at <sha7>` when that file's own change differs at H, and when the security ask at H has a path the answered head's own change doesn't touch; a binary file, a git read that fails, and a question naming no head lift nothing
-- S-122-3: A `protected` ask, from classify's zone or, without `[agents]`, from a REVIEW.md Protected areas glob, lifts and stays by the same rule as S-122-1 and S-122-2, path by path; a `never` zone reads MAINTAINER_ONLY and a `direction`, `decision-policy`, `contract-change`, `deploy-step`, `area-record`, or `unknown` ask stays with `  needs-decision: answered at <sha7>, and the change differs since`, as before
+- S-122-1: `pr_gate.py` reads READY, with `  accepted: answer carried over from <sha7>: only main's changes and pins moved to <version> since`, a green pull request whose only ask is `security` for `.github/shipmill.toml`, answered with the recommended option at a head A that neither S-055-6 nor S-055-20 carries to H, when the change between A and H is main's change plus a line the pull request adds whose `uvx shipmill==` pin moved, in the same place and with the rest of the line the same, from A's version to the version `.claude-plugin/plugin.json` names at H's merge-base
+- S-122-2: The same pull request reads NEEDS_DECISION with `  needs-decision: answered at <sha7>, and the change differs since` when the pin moved to any other version, when the pinned line differs in any other character, when a line of its own change moved within its file or keeps its text under another TOML table or YAML job, when its own change adds, removes, or rewrites any other line, also in `.github/shipmill.toml` alone, and when the base's `.claude-plugin/plugin.json` is missing or names no `version`; a binary file, a git read that fails, and a question naming no head carry nothing
+- S-122-3: The same rule carries every other ask the answer lifted at A: a `protected` ask, from classify's zone or, without `[agents]`, from a REVIEW.md Protected areas glob, a `direction`, `decision-policy`, `contract-change`, `deploy-step`, `area-record`, or `unknown` ask, and a `files:` line whose file's own change is the same once its pin pairs are set aside; a `never` zone reads MAINTAINER_ONLY whatever the answer, and an approved spec the pull request edits that fails `specs.py same-approval` between A and H keeps NEEDS_DECISION, as S-055-20 says
 
 (b) Landing order
 
@@ -174,7 +197,7 @@ anything is left, the answered-at line stays as today, beside the lines of (a).
 
 (e) Spec approvals and departures from an approved spec
 
-- S-122-10: `pr_gate.py` lifts a `scope` or `accepted-spec` ask, and a `spec: <spec> changes approved Behaviour` ask, at a judged head the answer doesn't cover when that spec file passes `specs.py same-approval` between the answered head and the judged head, and reads READY with the S-122-1 line when nothing else is left; a spec that fails it keeps the ask with `  needs-decision: answered at <sha7>, and the change differs since`
+- S-122-10: `pr_gate.py` lifts a `scope` or `accepted-spec` ask, and a `spec: <spec> changes approved Behaviour` ask, at a judged head the answer doesn't cover when that spec file passes `specs.py same-approval` between the answered head and the judged head, and reads READY with `  accepted: answer carried over from <sha7>: the asked files' own change is the same` when nothing else is left; a spec that fails it keeps the ask with `  needs-decision: answered at <sha7>, and the change differs since`
 - S-122-11: `specs.py same-approval` exits 0 when the only difference between the two heads' change to a spec is a criterion id the change adds at the answered head, `S-NNN-k`, renumbered at the judged head because its merge-base holds `S-NNN-k` with other text, with the criterion's text after the id the same; a criterion whose text differs too, or a renumbering the base didn't force, exits 1
 
 ## Out of scope
