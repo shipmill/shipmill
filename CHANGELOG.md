@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.245.0] - 2026-12-06
+
+### Changed
+
+- shipmill's own repository turns `[agents] state_labels` off until #2208 lands: spec 117's labels only display a state the full read already computed, and their reconcile and writes spent the App installation's hourly GitHub limit on 2026-12-06; #2208 makes the gate read state from them and turns them back on
+
 ## [0.244.0] - 2026-12-06
 
 ### Changed
@@ -4031,7 +4037,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.244.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.245.0...HEAD
+[0.245.0]: https://github.com/shipmill/shipmill/compare/v0.244.0...v0.245.0
 [0.244.0]: https://github.com/shipmill/shipmill/compare/v0.243.1...v0.244.0
 [0.243.1]: https://github.com/shipmill/shipmill/compare/v0.243.0...v0.243.1
 [0.243.0]: https://github.com/shipmill/shipmill/compare/v0.242.0...v0.243.0
