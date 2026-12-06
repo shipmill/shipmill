@@ -432,7 +432,7 @@ def test_s024_4_ids_lists_every_id_with_its_text(tmp_path: Path, capsys: pytest.
 def test_s024_4_ids_of_the_repos_own_direction(capsys: pytest.CaptureFixture[str]) -> None:
     assert run(ROOT, "ids") == 0
     ids = [line.split(":", 1)[0] for line in capsys.readouterr().out.splitlines()]
-    assert ids[0] == "U-1" and "G-7" in ids and "N-5" in ids and "Q-6" in ids
+    assert ids[0] == "U-1" and "G-13" in ids and "N-5" in ids and "Q-6" in ids
     assert len(ids) == len(set(ids))
 
 

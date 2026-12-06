@@ -506,7 +506,7 @@ def test_s106_1_a_met_or_dropped_goal_reads_as_kind_goal(plans: ModuleType) -> N
 
 def test_s105_9_check_reads_this_repositorys_direction(plans: ModuleType) -> None:
     kinds = plans.goal_kinds(SCRIPT.parents[3])
-    assert kinds["G-1"] == "measure" and kinds["G-3"] == "goal"
+    assert kinds["G-1"] == "measure" and kinds["G-13"] == "goal"
 
 
 def test_s105_9_check_passes_a_plan_for_each_kind(
