@@ -532,3 +532,23 @@ def test_2309_a_held_head_with_a_ready_closing_pull_request_reads_the_pull_reque
     labelled = facts(*status_rows(ws, room), issues=[held])
     assert read_with(labelled, 53)[0][:2] == ("held: held by the maintainer", Who.MAINTAINER)
     assert read_with(labelled, 53, landing(2302))[0][0] == "its pull request #2302 is open"
+
+
+def test_2309_a_held_head_waiting_on_another_repos_closing_pull_request_is_held_elsewhere(
+    ws: ModuleType, ist: ModuleType
+) -> None:
+    """S-094-4: a held head whose ready closing pull request is another repo's waits on that
+    repo's item, so its holder is elsewhere, as a BLOCKED note's wait on another repo's item is;
+    one of this repo keeps its who's holder"""
+    held = Issue(53, "BLOCKED", note="project #53 held")
+    full = intake_lines(head(ist, 53, "PROJECT_HELD", "labelled held")).replace(
+        '{"autonomy": "propose"}', first(ist, active=3, limit=3)
+    )
+    found = facts(*status_rows(ws, full), issues=[held])
+
+    def holders(pull: OpenPull) -> list[Holder]:
+        reach = Reach(ItemRead(None, (), (pull,)), {})
+        return [c.holder for c in explain(found, Ref("53", 53, None), lambda _: NONE, None, reach).conditions]
+
+    assert holders(landing(7, repo="acme/rest")) == [Holder.ELSEWHERE]
+    assert holders(landing(2302)) == [Holder.NOBODY]

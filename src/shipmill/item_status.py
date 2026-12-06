@@ -1523,7 +1523,8 @@ def landing_conditions(facts: Facts, ready: Sequence[OpenPull], window: LandWind
         shown = p.ref.shown(home)
         own = p.ref.repo.casefold() == facts.repo.casefold()
         more = f"; {facts.command} status --item {p.ref.number} says what holds it" if own else ""
-        found.append(Condition(f"its pull request {shown} is open", Who.EVENT, f"{shown} merging{more}"))
+        where = None if own else Holder.ELSEWHERE  # S-094-4: a wait on another repo's item
+        found.append(Condition(f"its pull request {shown} is open", Who.EVENT, f"{shown} merging{more}", where=where))
         if own:
             pull = Pull(p.ref.number, p.draft, p.merge_state, p.base)
             detail = PullDetail(tuple(Check(name, state) for name, state in p.checks), "", p.labels)
