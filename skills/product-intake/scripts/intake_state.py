@@ -246,10 +246,13 @@ answer, read from its first non-blank line after the relay line (D-68):
                     reads it), or the Milestone names a title and a kept filed item or a
                     kept existing item of this repo isn't in it, or a kept existing item of
                     this repo, open or closed, has no parent, so it isn't yet the plan's
-                    sub-issue (D-114, "not linked: #n"); the note names them, then
-                    "another parent: #n" for a kept existing item whose parent is another
-                    issue (named, never holding the plan), then `dropped: <ids>` after a
-                    partial accept
+                    sub-issue (D-114, "not linked: #n"), or a kept item of this repo is
+                    still the sub-issue of a CLOSED issue of this repo labelled
+                    goal-proposal and opened by an OWNER, MEMBER, or COLLABORATOR or the
+                    --bot-login, so it moves under the plan (#2300, "move from #p: #n");
+                    the note names them, then "another parent: #n" for a kept existing item
+                    whose parent is any other issue (named, never holding the plan), then
+                    `dropped: <ids>` after a partial accept
   PLAN_FILED        accepted, and none holds, and a kept item's issue of this repo (a
                     filed item's, or an existing item here) is still open; the note names
                     "another parent: #n" and the dropped ids too
@@ -2501,15 +2504,35 @@ def existing_milestones(run: Runner, owner: str, name: str, numbers: list[int]) 
     return found
 
 
-def existing_parents(run: Runner, owner: str, name: str, numbers: list[int]) -> dict[int, tuple[str, int] | None]:
-    """The parent of each issue of this repo, as (owner/name in lower case, number), or None
-    with none, 50 to a query (D-114)"""
-    found: dict[int, tuple[str, int] | None] = {}
+PARENT_FIELDS = (
+    "number state author { __typename login } authorAssociation "
+    "labels(first: 100) { pageInfo { hasNextPage } nodes { name } } repository { nameWithOwner }"
+)
+
+
+def closed_proposal(parent: dict[str, Any], bot_login: str | None) -> bool:
+    """#2300: a parent read by existing_parents that is a CLOSED issue labelled goal-proposal,
+    opened by an OWNER, MEMBER, or COLLABORATOR or the --bot-login (D-16): its goal landed, so
+    an accepted plan's item still under it moves under the plan (refining D-114)"""
+    if parent.get("state") != "CLOSED" or not PLANS.trusted(parent, bot_login):
+        return False
+    found = parent.get("labels") or {}
+    if (found.get("pageInfo") or {}).get("hasNextPage"):
+        fail(f"bad input: issue #{parent.get('number')} has more than 100 labels, which intake_state.py does not page")
+    return GOAL_PROPOSAL_LABEL in {str(n.get("name")) for n in found.get("nodes") or []}
+
+
+def existing_parents(
+    run: Runner, owner: str, name: str, numbers: list[int], bot_login: str | None = None
+) -> dict[int, tuple[str, int, bool] | None]:
+    """The parent of each issue of this repo, as (owner/name in lower case, number, whether it
+    is a closed goal proposal of this repo by a trusted author, #2300), or None with none, 50 to
+    a query (D-114)"""
+    found: dict[int, tuple[str, int, bool] | None] = {}
+    here = f"{owner}/{name}".lower()
     for start in range(0, len(numbers), 50):
         chunk = numbers[start : start + 50]
-        parts = " ".join(
-            f"p{n}: issue(number: {n}) {{ parent {{ number repository {{ nameWithOwner }} }} }}" for n in chunk
-        )
+        parts = " ".join(f"p{n}: issue(number: {n}) {{ parent {{ {PARENT_FIELDS} }} }}" for n in chunk)
         query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
         data = repository(run, query, {"owner": owner, "name": name})
         for n in chunk:
@@ -2523,7 +2546,8 @@ def existing_parents(run: Runner, owner: str, name: str, numbers: list[int]) -> 
             repo = str((parent.get("repository") or {}).get("nameWithOwner") or "")
             if not repo or not isinstance(parent.get("number"), int):
                 fail(f"#{n} in {owner}/{name} has a parent with no repository or number")
-            found[n] = (repo.lower(), int(parent["number"]))
+            moved = repo.lower() == here and closed_proposal(parent, bot_login)
+            found[n] = (repo.lower(), int(parent["number"]), moved)
     return found
 
 
@@ -2603,11 +2627,17 @@ def gh_filing(
             titles = existing_milestones(run, owner, name, sorted(set(here)))
             outside += [n for n in sorted(set(here)) if titles[n] != plan.milestone]
         # D-114: each existing item of this repo becomes the plan's sub-issue, open or closed; one
-        # with another parent is named and holds nothing, as GitHub gives an issue one parent
-        parents = existing_parents(run, owner, name, sorted(set(here))) if here else {}
+        # with another parent is named and holds nothing, as GitHub gives an issue one parent;
+        # one still under its closed goal proposal is owed, moved under the plan (#2300)
+        parents = existing_parents(run, owner, name, sorted(set(here)), bot_login) if here else {}
         ours = (f"{owner}/{name}".lower(), int(issue["number"]))
         unlinked = [n for n, parent in parents.items() if parent is None]
-        elsewhere = [n for n, parent in parents.items() if parent is not None and parent != ours]
+        others = {n: parent for n, parent in parents.items() if parent is not None and parent[:2] != ours}
+        elsewhere = [n for n, parent in others.items() if not parent[2]]
+        moves: dict[int, list[int]] = {}
+        for n, parent in others.items():
+            if parent[2]:
+                moves.setdefault(parent[1], []).append(n)
         notes = []
         if unfiled:
             notes.append(f"not filed: {', '.join(unfiled)}")
@@ -2615,6 +2645,8 @@ def gh_filing(
             notes.append(f"not in milestone {plan.milestone}: {', '.join(f'#{n}' for n in sorted(set(outside)))}")
         if unlinked:
             notes.append(f"not linked: {', '.join(f'#{n}' for n in unlinked)}")
+        for proposal, moved in sorted(moves.items()):
+            notes.append(f"move from #{proposal}: {', '.join(f'#{n}' for n in moved)}")
         if unlabelled:
             notes.append(f"not labelled project: {', '.join(f'#{n}' for n in unlabelled)}")
         other = f"another parent: {', '.join(f'#{n}' for n in elsewhere)}" if elsewhere else ""
