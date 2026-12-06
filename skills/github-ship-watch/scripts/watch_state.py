@@ -6116,7 +6116,8 @@ def idle_rows(
         hand = idle_hand(path, key, entry)
         if hand is None and ended_hand(key, entry) and unchanged(entry, found.get(int(key.rsplit("#", 1)[1]))):
             at = dt.datetime.fromisoformat(entry["at"])  # hands_of checked it
-            hand = IdleHand(entry["session"], at.astimezone(dt.timezone.utc), None, False)  # noqa: UP017 (dt.UTC needs 3.11)
+            # no waits on a hand not marked idle (idle_hand); wake on the one idle_days handed (spec 092)
+            hand = IdleHand(entry["session"], at.astimezone(dt.timezone.utc), None, "wake" in entry)  # noqa: UP017 (dt.UTC needs 3.11)
         if hand is not None:
             idle.append((hand.at, key, hand))
     return [

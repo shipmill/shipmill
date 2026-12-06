@@ -119,6 +119,18 @@ def test_2085_an_ended_hand_with_an_unchanged_subject_is_gate_idle_before_retry_
     assert ws.idle_rows(path, NOW) == []  # no read of the subjects, no ended hand read as idle
 
 
+def test_2085_an_ended_wake_hand_reads_as_spec_092_words_it(ws: ModuleType, tmp_path: Path) -> None:
+    """S-092-14: the hand of the one more session idle_days hands carries wake; ended ok with its
+    subject unchanged, it is never handed on time again, so its row names no such time"""
+    path = tmp_path / HANDED
+    Handed({"ISSUES NEEDS_PR #35": Hand(SESSION, AT, ended=End.OK, wake=True)}).save(path)
+    found = ws.idle_rows(path, NOW, 3, reads=ws.subject_reads(REPO, ws.ended_subjects(path), answer([])))
+    assert [r.detail for r in found] == [
+        f"idle since 2026-12-03 09:05 UTC (60 min ago): session {SESSION}, handed it after 3 d idle,"
+        " wrote nothing on it; waits for a change"
+    ]
+
+
 def views(ws: ModuleType, tmp_path: Path) -> Facts:
     """The facts status and queue read: the gate's rows for #35 to #42 and the watch's
     GATE_IDLE rows from the saved hands"""
