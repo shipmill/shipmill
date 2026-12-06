@@ -635,6 +635,58 @@ def test_1493_children_closed_before_the_newest_triage_comment_still_count(ts: M
     assert found == ("UNBLOCKED", "children 1/1 closed o/r#13:closed(child)")
 
 
+SPEC_HELD = ("2026-11-01T10:00:00Z", "Triage: **feature**. On hold: the build waits on #21, the spec PR.")
+BUILD_DUE = ("2026-11-03T10:00:00Z", "Triage: **implement**. The spec merged, so the build is what's left.")
+SPEC_MERGED = {("o", "r", 21): "MERGED"}, {("o", "r", 21): "2026-11-02T10:00:00Z"}
+
+
+def spec_built(spec: str, *builds: int) -> dict[str, Any]:
+    """#2127's shape (#2248): #12 has a ## Check, a feature verdict held it on its spec PR #21
+    (body ``spec``, which also says "Part of #12"), #21 merged, a newer implement verdict, and
+    each of ``builds`` a merged build PR saying it is part of #12"""
+    item = issue(SPEC_HELD, BUILD_DUE, body="Serve it.\n\n## Check\n\nRun it.\n")
+    item["number"] = 12
+    pulls = [{"number": 21, "state": "MERGED", "title": "Spec 099", "body": spec, "mergedAt": "2026-11-02T10:00:00Z"}]
+    pulls += [
+        {"number": n, "state": "MERGED", "title": "Build", "body": "Part of #12", "mergedAt": "2026-11-05T10:00:00Z"}
+        for n in builds
+    ]
+    item["timelineItems"] = {
+        "nodes": [{"willCloseTarget": False, "isCrossRepository": False, "source": p} for p in pulls]
+    }
+    return item
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        pytest.param("Spec for #12\n\nPart of #12", id="spec-for"),
+        pytest.param("\n- Spec for o/r#12\n\nPart of #12", id="bullet-and-own-repo"),
+    ],
+)
+def test_2248_a_merged_spec_pr_is_no_build_of_an_issue_with_a_check(ts: ModuleType, spec: str) -> None:
+    states, closes = SPEC_MERGED
+    found = ts.classify_open(spec_built(spec), "Triage:", "postponed", states, None, REPO, BOT, closes)
+    assert found == ("NEEDS_PR", "#21:merged(part)")
+    built = ts.classify_open(spec_built(spec, 22), "Triage:", "postponed", states, None, REPO, BOT, closes)
+    assert built == ("VERIFY_DUE", "#21:merged(part) #22:merged(part): run its ## Check")
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        pytest.param("Part of #12\n\nSpec for #12", id="not-the-first-line"),
+        pytest.param("Spec for #13\n\nPart of #12", id="another-issue"),
+        pytest.param("Spec for other/repo#12\n\nPart of #12", id="another-repo"),
+        pytest.param("`Spec for #12`\n\nPart of #12", id="code-span"),
+    ],
+)
+def test_2248_a_spec_line_elsewhere_keeps_the_pr_the_issue_s_own_work(ts: ModuleType, spec: str) -> None:
+    states, closes = SPEC_MERGED
+    found = ts.classify_open(spec_built(spec), "Triage:", "postponed", states, None, REPO, BOT, closes)
+    assert found == ("VERIFY_DUE", "#21:merged(part): run its ## Check")
+
+
 def test_416_github_s_link_still_links_and_a_mid_line_part_of_does_not(ts: ModuleType) -> None:
     # a cross-repo or full-URL closer reaches triage as GitHub's willCloseTarget; "part of #12"
     # quoted mid-line links nothing since #1678, as a mid-line closing keyword doesn't

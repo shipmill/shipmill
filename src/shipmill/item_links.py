@@ -10,7 +10,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner, last_line, skills_dir
@@ -93,7 +93,7 @@ query($owner: String!, $name: String!, $number: Int!) {
         }
       }
       ... on PullRequest {
-        body authorAssociation author { __typename login }
+        title body authorAssociation author { __typename login }
         comments(last: 100) { nodes { body createdAt authorAssociation author { __typename login } } }
         CLOSING_FIELDS
       }
@@ -177,6 +177,18 @@ class Waiter:
         }
 
 
+class MergeSaid(Protocol):
+    """S-104-4: who may merge a pull request, as its merge: line reads (item_status.py's
+    Merger), and S-104-10: as JSON, the merger or why it is unread"""
+
+    @property
+    def reads(self) -> str: ...
+
+    def merger(self) -> dict[str, object] | None: ...
+
+    def merger_error(self) -> str | None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class OpenPull:
     """S-104-3: an open pull request that closes the item, as the item's read gives it: checks
@@ -192,15 +204,37 @@ class OpenPull:
     files: tuple[str, ...]
     checks: tuple[tuple[str, str], ...]
 
+    def _named(self, states: frozenset[str]) -> list[str]:
+        return list(dict.fromkeys(name for name, state in self.checks if state in states))
+
+    def checks_state(self) -> str:
+        """failing when a check failed, else pending when one hasn't finished, else passing, or
+        none with no check"""
+        if self._named(FAILED):
+            return "failing"
+        if self._named(PENDING):
+            return "pending"
+        return "passing" if self.checks else "none"
+
     def checks_text(self) -> str:
         """passing, failing: <names>, pending: <names>, or none"""
-        failing = [name for name, state in self.checks if state in FAILED]
-        pending = [name for name, state in self.checks if state in PENDING]
-        if failing:
-            return "failing: " + ", ".join(dict.fromkeys(failing))
-        if pending:
-            return "pending: " + ", ".join(dict.fromkeys(pending))
-        return "passing" if self.checks else "none"
+        state = self.checks_state()
+        if state == "failing":
+            return "failing: " + ", ".join(self._named(FAILED))
+        if state == "pending":
+            return "pending: " + ", ".join(self._named(PENDING))
+        return state
+
+    def record(self, merge: MergeSaid | None) -> dict[str, object]:
+        """S-104-10: its pr: line, and its merge: line's who, or why that is unread, as JSON"""
+        return {
+            "pull": str(self.ref),
+            "title": self.title,
+            "checks": {"state": self.checks_state(), "failing": self._named(FAILED), "pending": self._named(PENDING)},
+            "merge_state": self.merge_state,
+            "merger": None if merge is None else merge.merger(),
+            "merger_error": "who may merge it was not read" if merge is None else merge.merger_error(),
+        }
 
     def mergeability(self) -> str:
         """The table's words for its mergeStateStatus; one outside GitHub's enum is said unread"""
@@ -217,12 +251,14 @@ class OpenPull:
 class ItemRead:
     """The item's own GraphQL read: its newest trusted hand-off's step, its closing pull
     requests, and the state of each open one that closes it (S-104-3, none for a pull request);
-    S-104-2: the item's body when a trusted author wrote it (D-16), else None"""
+    S-104-2: the item's body when a trusted author wrote it (D-16), else None; S-104-10: a pull
+    request item's own title, for its entry in --json's pulls (None for an issue)"""
 
     step: Step | None
     closes: tuple[Closing, ...]
     pulls: tuple[OpenPull, ...] = ()
     body: str | None = None
+    title: str | None = None
 
 
 class Source(StrEnum):
@@ -252,6 +288,10 @@ class Loop:
             " if the step needs it first, neither can move"
         )
 
+    def record(self) -> dict[str, object]:
+        """S-104-10: its warning: line as JSON, path from the named waiter to the item"""
+        return {"source": self.source.value, "ref": str(self.ref), "path": [str(r) for r in self.path]}
+
 
 @dataclass(frozen=True, slots=True)
 class Links:
@@ -264,7 +304,7 @@ class Links:
     blocks_error: str | None
     closes: tuple[Closing, ...]
     pulls: tuple[OpenPull, ...] = ()
-    merges: Mapping[tuple[str, int], str] = field(default_factory=dict)  # S-104-4: each pull's merge: words
+    merges: Mapping[tuple[str, int], MergeSaid] = field(default_factory=dict)  # S-104-4: each pull's merge: line
     loops: tuple[Loop, ...] = ()
     blocks_unread: str | None = None  # S-104-9: why the product's other repos weren't all searched
 
@@ -277,7 +317,7 @@ class Links:
             found.append(p.line(self.item))
             merge = self.merges.get(p.ref.key)
             if merge is not None:
-                found.append(f"           merge: {merge}")
+                found.append(f"           merge: {merge.reads}")
         if self.blocks_error is not None:
             found.append(f"  blocks:  unread: {self.blocks_error}")
         elif self.blocks:
@@ -308,11 +348,16 @@ class Links:
         return issues if closing.pull.key == self.item.key else f"{issues} (by {closing.pull.shown(self.item)})"
 
     def record(self) -> dict[str, object]:
+        """Spec 088's keys, and S-104-10's, each new key added after them: warnings, pulls,
+        blocks_unread (blocks' title is each Waiter's)"""
         return {
             "step": None if self.step is None else self.step.record(),
             "blocks": [w.record() for w in self.blocks],
             "blocks_error": self.blocks_error,
             "closes": [c.record() for c in self.closes],
+            "warnings": [loop.record() for loop in self.loops],
+            "pulls": [p.record(self.merges.get(p.ref.key)) for p in self.pulls],
+            "blocks_unread": self.blocks_unread,
         }
 
 
@@ -441,7 +486,10 @@ def parse_item_read(text: str, item: ItemRef, bot_login: str | None) -> ItemRead
     body = trusted_body(node, item, bot_login)
     if node["__typename"] == "PullRequest":
         own = _open_closing(node)
-        return ItemRead(step, (Closing(item, own),) if own else (), body=body)
+        title = node["title"]
+        if not isinstance(title, str):
+            raise ReleaseError(f"gh api graphql gave a malformed title of {item}")
+        return ItemRead(step, (Closing(item, own),) if own else (), body=body, title=cleaned(title))
     pulls = sorted((p for p in node["closedByPullRequestsReferences"]["nodes"] if p["state"] == "OPEN"), key=_ref)
     closes = tuple(Closing(_ref(p), _open_closing(p)) for p in pulls)
     return ItemRead(step, tuple(c for c in closes if c.issues), tuple(_open_pull(p) for p in pulls), body)

@@ -7,6 +7,39 @@ bot.
 
 ## [Unreleased]
 
+## [0.242.0] - 2026-12-06
+
+### Changed
+
+- Spec 122 (fewer repeat questions) specifies five separable ways fewer `needs-decision` questions reach the maintainer without lowering D-48's floors: an accepting answer, `security` and `protected` included, carries to a new head when the change since is main's change plus `uvx shipmill==` pins moved to the version the base's `.claude-plugin/plugin.json` names; a spec approval and a departure from an approved spec carry while the spec's change is the same; an answered pull request is reviewed and landed first; a spec of work the App filed under an accepted plan or opportunity reads `accepted-spec`; and a build may change the files its approved spec names (#2258, #2257)
+
+## [0.241.0] - 2026-12-06
+
+### Changed
+
+- `shipmill spec open` no longer refuses to amend an approved or built spec over findings the default branch's copy already has: it runs the new `specs.py contradictions --new-only`, which also checks the spec's copy at REF and drops each finding with the same kind, name, and other side, at any line, so an amendment exits 2 only on the findings it adds; a new spec reports every finding as before, `specs.py split` still reports every finding, the spec gate's contradictions step runs `--new-only` for an amendment, and spec 099 is built (#2127)
+
+## [0.240.0] - 2026-12-06
+
+### Added
+
+- `shipmill status --item --json` carries what its text shows since spec 104: `warnings` (each loop's source, waiter, and path to the item), `pulls` (each open closing pull request's title, checks, merge state, and who may merge it as `merger`, or why that is unread as `merger_error`; a pull request item has one entry for itself), and `blocks_unread` (why the product's search stopped); `"schema"` stays 1 and every earlier key is kept (#1987)
+
+### Fixed
+
+- `triage_state.py` no longer reads an issue with a `## Check` VERIFY_DUE once only its spec pull request merged: a merged pull request whose body starts with a `Spec for #N` line naming the issue ends the spec hold as before, but is no build of it, so the issue reads by its newest triage verdict (NEEDS_PR for an **implement**) until another pull request merges (#2248)
+
+## [0.239.0] - 2026-12-06
+
+### Changed
+
+- `shipmill status --summary`, `shipmill queue`, and `status --item` start base_red.py's read of the default branch beside the landing branch's fetch instead of after it, about 0.6 s off their longest read; the rows and which failure stops the read are unchanged (#1995)
+- A test now proves that an assisted merge falling back to the App (S-051-9) drops the pull request's opener from its `Co-authored-by` trailers, as autonomous mode does, though assisted mode's read kept the opener among the deciders, so removing that filter fails the suite (#2254)
+
+### Fixed
+
+- The gate's prompt names `watch_state.py` and `triage_state.py` as full `uv run --no-project python <absolute path>` command lines in the plugin install the session loads, so headless sessions stop shortening the path with a shell variable Claude Code denies; the headless paragraph says to leave `tmp/` files in place, create files with Write rather than `mkdir`, and wait with one blocking command or `run_in_background` rather than Monitor or a shell loop, and in a product's repo it names `shipmill gh --product` for reads of the product's other repos; github-pr-triage's CI advice no longer suggests Monitor (#2219)
+
 ## [0.238.0] - 2026-12-06
 
 ### Changed
@@ -3974,7 +4007,11 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.238.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.242.0...HEAD
+[0.242.0]: https://github.com/shipmill/shipmill/compare/v0.241.0...v0.242.0
+[0.241.0]: https://github.com/shipmill/shipmill/compare/v0.240.0...v0.241.0
+[0.240.0]: https://github.com/shipmill/shipmill/compare/v0.239.0...v0.240.0
+[0.239.0]: https://github.com/shipmill/shipmill/compare/v0.238.0...v0.239.0
 [0.238.0]: https://github.com/shipmill/shipmill/compare/v0.237.0...v0.238.0
 [0.237.0]: https://github.com/shipmill/shipmill/compare/v0.236.1...v0.237.0
 [0.236.1]: https://github.com/shipmill/shipmill/compare/v0.236.0...v0.236.1

@@ -215,6 +215,80 @@ def test_s099_11_check_passes_a_spec_with_contradictions(tmp_path: Path) -> None
     assert (done.returncode, done.stdout) == (0, ""), done.stdout
 
 
+CARRIED = "Writes `src/tool/state.json` with `tool run --wet`, as D-9 says."
+
+
+def amended(tmp_path: Path, behaviour: str) -> Path:
+    """The code repo whose main holds the spec with CARRIED's three findings, and whose working
+    tree amends it with behaviour, a line further down"""
+    root = with_spec(tmp_path, CARRIED)
+    commit(root)
+    (root / SPEC).write_text(spec("001", behaviour="Moved down.\n\n" + behaviour))
+    return root
+
+
+def test_s099_14_new_only_prints_no_finding_the_copy_at_ref_also_yields_at_any_line(tmp_path: Path) -> None:
+    root = amended(tmp_path, CARRIED)
+    assert len(run(root).stdout.splitlines()) == 3  # without the flag, every finding
+    done = run(root, "--new-only")
+    assert (done.returncode, done.stdout) == (0, "no contradictions found\n"), done.stdout
+
+    (root / SPEC).write_text(spec("001", behaviour=f"Moved down.\n\n{CARRIED}\n\nAnd `src/tool/gone.py`, `tool frob`."))
+    done = run(root, "--new-only")
+    at = line_of(root, "gone.py")
+    assert done.returncode == 1
+    assert done.stdout.splitlines() == [
+        f"{SPEC}:{at}: missing path: src/tool/gone.py: not in main",
+        f'{SPEC}:{at}: missing command: tool frob: no "frob" in src/tool/ at main',
+    ]
+
+
+def test_s099_14_the_other_side_counts_so_the_same_name_against_another_source_is_new(tmp_path: Path) -> None:
+    root = amended(tmp_path, f"{CARRIED}\n\nRuns `check.py verify --wet`.")
+    done = run(root, "--new-only")
+    assert done.returncode == 1
+    assert done.stdout == (
+        f'{SPEC}:{line_of(root, "check.py")}: missing flag: --wet: no "--wet" in scripts/check.py at main\n'
+    )
+
+
+def test_s099_14_a_finding_the_copy_at_ref_yields_once_drops_every_line_that_repeats_it(tmp_path: Path) -> None:
+    # matched as a set: a name the base's copy already carries is no new contradiction
+    root = amended(tmp_path, f"{CARRIED}\n\nThen `tool run --wet` again, as D-9 says.")
+    assert len(run(root).stdout.splitlines()) == 5
+    done = run(root, "--new-only")
+    assert (done.returncode, done.stdout) == (0, "no contradictions found\n"), done.stdout
+
+
+def test_s099_14_a_spec_with_no_copy_at_ref_prints_what_the_run_without_the_flag_prints(tmp_path: Path) -> None:
+    root = with_spec(tmp_path, CARRIED)
+    plain, new_only = run(root), run(root, "--new-only")
+    assert plain.returncode == new_only.returncode == 1
+    assert new_only.stdout == plain.stdout and len(plain.stdout.splitlines()) == 3
+
+
+def test_s099_14_json_filters_the_same_and_the_exit_codes_hold(tmp_path: Path) -> None:
+    root = amended(tmp_path, f"{CARRIED}\n\nRuns `tool run --dry`.")
+    done = run(root, "--new-only", "--json")
+    assert done.returncode == 1
+    found = {"line": line_of(root, "--dry`"), "kind": "missing flag", "name": "--dry"}
+    assert json.loads(done.stdout) == {
+        "spec": SPEC,
+        "base": "main",
+        "findings": [{**found, "other": 'no "--dry" in src/tool/ at main'}],
+    }
+    assert specs(root, "contradictions", "--new-only", "--base", "no-such-ref", SPEC).returncode == 2
+
+
+def test_s099_14_a_copy_at_ref_git_cant_read_exits_2_rather_than_reading_as_no_copy(tmp_path: Path) -> None:
+    root = amended(tmp_path, CARRIED)
+    blob = git(root, "rev-parse", f"main:{SPEC}")
+    (root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()  # the tree lists it, its content is gone
+    done = run(root, "--new-only")
+    assert (done.returncode, done.stdout) == (2, ""), done.stdout
+    assert blob[:7] in done.stderr or SPEC in done.stderr, done.stderr
+
+
 @pytest.fixture(scope="module")
 def module() -> ModuleType:
     folder = str(SCRIPT.parent)

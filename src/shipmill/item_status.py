@@ -27,6 +27,7 @@ from shipmill.item_links import (
     Holds,
     ItemRef,
     Links,
+    OpenPull,
     Reach,
     check_of,
     local_holds,
@@ -263,6 +264,7 @@ class Explanation:
     conditions: tuple[Condition, ...]
     links: Links | None = None  # #1473: step, blocks, and closes, when read
     merge: Merger | None = None  # S-104-6: a pull request item's own merge: line, when read
+    own: OpenPull | None = None  # S-104-10: a pull request item's own state, its one entry in --json's pulls
 
     @property
     def url(self) -> str:
@@ -279,6 +281,9 @@ class Explanation:
         return "\n".join(lines) + "\n"
 
     def record(self) -> dict[str, object]:
+        links = {} if self.links is None else self.links.record()
+        if links and self.own is not None:  # S-104-10: a pull request item has one entry for itself
+            links["pulls"] = [self.own.record(self.merge)]
         return {
             "repo": self.repo,
             "number": self.number,
@@ -286,7 +291,7 @@ class Explanation:
             "url": self.url,
             "bucket": self.bucket,
             "conditions": [c.record() for c in self.conditions],
-            **({} if self.links is None else self.links.record()),
+            **links,
         }
 
 
@@ -1893,16 +1898,27 @@ MergeRead = Callable[[int], MergeBase]
 class Merger:
     """S-104-4: who may merge a pull request, by the first row of spec 104's table that
     applies, with the maintainer's own merge command where the row names one; who is None
-    when the line says why it is unread (S-104-6)"""
+    when the line says why it is unread (S-104-6), error then saying why"""
 
     who: Who | None
     reads: str
     zones: tuple[str, ...] = ()
     command: str | None = None
+    error: str | None = None
+
+    def merger(self) -> dict[str, object] | None:
+        """S-104-10: who may merge it as JSON, None when unread; command None when the
+        maintainer runs none"""
+        if self.who is None:
+            return None
+        return {"who": self.who.value, "reads": self.reads, "zones": list(self.zones), "command": self.command}
+
+    def merger_error(self) -> str | None:
+        return self.error
 
 
 def unread_merge(why: str) -> Merger:
-    return Merger(None, f"unread: {why}")
+    return Merger(None, f"unread: {why}", error=why)
 
 
 def base_unread(facts: Facts, number: int) -> str | None:
@@ -1998,11 +2014,24 @@ def explain(
     if issue is not None:
         conditions += issue_conditions(facts, issue)
     merge = None
+    own = None
     if pull is not None:
         detail = read_detail(pull.number)
         conditions += pull_conditions(facts, pull, detail, window)
         if merge_read is not None:  # S-104-6: a pull request item's own merge: line
             merge = who_merges(facts, pull.number, pull.draft, detail.labels, merge_read)
+        if reach is not None and reach.read.title is not None:  # S-104-10: its own entry in --json's pulls
+            checks = tuple((c.name, c.state) for c in detail.checks)
+            own = OpenPull(
+                ItemRef(facts.repo, pull.number),
+                reach.read.title,
+                pull.draft,
+                pull.merge,
+                pull.base,
+                detail.labels,
+                (),
+                checks,
+            )
     conditions += gate_conditions(facts, ref.number, kind, stage)
     if not conditions:
         conditions.append(
@@ -2011,7 +2040,7 @@ def explain(
             )
         )
     links = None if reach is None else _links(facts, ItemRef(facts.repo, ref.number), reach, merge_read)
-    return Explanation(facts.repo, ref.number, kind, shown, tuple(dict.fromkeys(conditions)), links, merge)
+    return Explanation(facts.repo, ref.number, kind, shown, tuple(dict.fromkeys(conditions)), links, merge, own)
 
 
 def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | None = None) -> Links:
@@ -2038,12 +2067,12 @@ def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | No
     blocks = () if reach.chain_error is not None else waiters(item, holds, local)
     own = holds[item.key][2] if item.key in holds else ()  # the item's own open holds (S-104-2)
     found = loops(item, blocks, reach.read.step, reach.read.body, own)
-    merges: dict[tuple[str, int], str] = {}
+    merges: dict[tuple[str, int], Merger] = {}
     if merge_read is not None:  # S-104-4: under each pr: line; a pull request of another repo has no levels here
         merges = {
-            p.ref.key: who_merges(facts, p.ref.number, p.draft, p.labels, merge_read).reads
+            p.ref.key: who_merges(facts, p.ref.number, p.draft, p.labels, merge_read)
             if p.ref.repo.casefold() == facts.repo.casefold()
-            else f"unread: {p.ref} is a pull request of {p.ref.repo}: run status from a checkout of {p.ref.repo}"
+            else unread_merge(f"{p.ref} is a pull request of {p.ref.repo}: run status from a checkout of {p.ref.repo}")
             for p in reach.read.pulls
         }
     read = reach.read

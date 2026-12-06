@@ -361,11 +361,12 @@ A parent (an open issue with a sub-issue, not a person's item; an upstream one r
 UPSTREAM) whose body has a "## Check" section (spec 042) reads, where it would read
 UNBLOCKED, one of these. So does an issue with the section and no sub-issue, not a
 person's item, once its own work merged (#1671): a merged PR links it (a closer or "Part
-of #N", not reverted), where it would read UNBLOCKED, DONE_NOT_CLOSED, NEEDS_PR, TRIAGED,
-or NEW, its closed holds' closes and those PRs' merges dating its comments; labelled
-postponed with a trusted triage comment (#1766), it reads POSTPONED. With no such PR,
-its holds all closed (merged PRs among them, as a feature issue's spec PR), it reads
-UNBLOCKED, work to build or split (#1027).
+of #N", not reverted, nor its spec PR, whose body starts "Spec for #N", #2248), where it
+would read UNBLOCKED, DONE_NOT_CLOSED, NEEDS_PR, TRIAGED, or NEW, its closed holds'
+closes and those PRs' merges dating its comments; labelled postponed with a trusted
+triage comment (#1766), it reads POSTPONED. With no such PR, its holds all closed (merged
+PRs among them, as a feature issue's spec PR), it reads UNBLOCKED, work to build or split
+(#1027).
 Without the section it reads as before:
   VERIFY_DUE       no check-failed comment came after the newest close among its holds:
                    run its ## Check. Its note is the children's progress and its holds
@@ -1155,6 +1156,8 @@ FENCE = re.compile(r"^[ \t]*(?:```|~~~)")
 PART_OF = r"part of:?\s+#(\d+)\b"
 LINE_PART_OF = re.compile(rf"^\s*(?:[-*]\s*)?{PART_OF}", re.IGNORECASE)
 TITLE_PART_OF = re.compile(rf"\b{PART_OF}", re.IGNORECASE)
+# A spec PR's first body line (spec 053), as github-pr-triage's pr_gate.py reads a `Spec for` line
+SPEC_FOR = re.compile(r"^(?:[-*]\s+)?Spec for\s+([\w.-]+/[\w.-]+)?#([0-9]+)\b")
 
 
 def graphql_cmd(query: str, variables: Variables) -> list[str]:
@@ -1840,6 +1843,23 @@ def linked_prs(issue: dict[str, Any]) -> list[tuple[int, str, bool]]:
             _, before = found.get(pr["number"], ("", False))
             found[pr["number"]] = (pr["state"], whole or before)
     return sorted((n, s, w) for n, (s, w) in found.items())
+
+
+def spec_prs(issue: dict[str, Any], repo: tuple[str, str]) -> set[int]:
+    """#2248: the same-repo linked PRs that are the issue's spec, not its fix: the body's first
+    line is `Spec for #N` naming the issue, as a plain #N or the repo's own owner/repo#N. A
+    `Spec for` line further down, or naming another issue, makes none"""
+    found: set[int] = set()
+    for node in issue["timelineItems"]["nodes"]:
+        if "source" not in node or node.get("isCrossRepository"):
+            continue
+        pr = node["source"] or {}
+        named = SPEC_FOR.match(first_line(str(pr.get("body") or "")))
+        if named is None or int(named.group(2)) != issue["number"] or "number" not in pr:
+            continue
+        if named.group(1) is None or named.group(1).lower() == "/".join(repo).lower():
+            found.add(int(pr["number"]))
+    return found
 
 
 def merge_times(issue: dict[str, Any], numbers: list[int]) -> list[str]:
@@ -3237,8 +3257,10 @@ def classify_open(
     # a linked PR of its own (a closer or "Part of #N", not reverted). A merged hold is no such
     # PR: a feature issue's spec PR merging starts its split. Held only by closed holds, it is
     # work to build (#1027). Its comments are dated against its closed holds' closes and those
-    # PRs' merges
-    built = [n for n, s, _ in prs if s == "MERGED" and n not in standing]
+    # PRs' merges. Its spec PR (`Spec for #N` first, #2248) is no such PR either, though it
+    # says "Part of #N": until a build merges, it reads by its newest triage verdict
+    specs = spec_prs(issue, repo)
+    built = [n for n, s, _ in prs if s == "MERGED" and n not in standing and n not in specs]
     own_work = checked and not human and not children and bool(built)
     own_ends = [
         *(closes[r] for r in waits if r in closes and states.get(r) in CLOSED_STATES),
