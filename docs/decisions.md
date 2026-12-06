@@ -1128,3 +1128,11 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/gate.py, src/shipmill/history.py, src/shipmill/history_chart.py, src/shipmill/status.py, src/shipmill/queue.py, skills/github-ship-watch/scripts/watch_state.py, docs/specs/095-gate-outside-failure-ends.md, handed.json, denied.json
 - Enforced by: tests of spec 095's no_github criterion, with the implementing pull request
 - Supersedes: D-113
+
+## D-135: The change check also reads the Depends on targets of open pull requests
+
+- Decided: 2026-12-01, in shipmill/shipmill#1613
+- Rule: Refines D-111: besides the items idle hands' waits name, the change check reads the items that open non-draft pull requests (none from a fork, D-16) name on spec 041's strict Depends on lines, in any repo, save an open pull request its own query lists, in the same GraphQL queries per 100 items, and only when there is at least one; such an item updated after the cursor is a change, so a pull request parked on it (PRS_PARKED, WAITS_ON) wakes on the first change check after that item changes, which D-118 runs within 60 minutes, not on the next sweep. The pre-check reads nothing more, and nothing about it is recorded in handed.json
+- Why: Since #1647 such a pull request is parked and never handed, so spec 092's wake of idle hands never saw it, and it waited up to sweep_hours (default 6) after its hold in a component repo closed; the maintainer chose option 1, Wake it too, on shipmill/shipmill#1613 on 2026-12-01
+- Applies to: src/shipmill/walk.py, src/shipmill/gate.py, docs/specs/092-parked-work-wakes.md, cursor.json
+- Enforced by: tests of S-092-17 and S-092-18, with the implementing PR of shipmill/shipmill#2244
