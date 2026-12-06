@@ -1,6 +1,6 @@
 # S-092: Work the gate parks moves again by itself or reaches the maintainer as one question
 
-status: built
+status: approved
 serves: G-1, G-4
 
 ## Problem
@@ -28,6 +28,14 @@ updated since the hand, but only on a walk that reaches its tier, and the change
 decides whether a tick walks reads only the gate's own repo: a close in another repo wakes
 nothing until some other change or the next sweep makes a walk reach it. A subject with no
 marker, and a TRIAGED issue, have no wake at all.
+
+Since #1647, a pull request whose body's `Depends on` line names an item still open is parked
+(`watch_state.py`'s PRS_PARKED row, `WAITS_ON`) and never handed, so it never becomes an idle
+hand with `waits`, and the wake above never sees it. When the item it names is in another repo,
+its close changes nothing the change check reads, and the pull request wakes only when a walk
+reaches tier 3 for another reason, at the latest on the sweep (every `sweep_hours`, default 6).
+This is the Problem's own case, a held pull request whose real hold is in a component repo. The
+maintainer chose on #1613 (2026-12-01) that the change check read those items too (#2244).
 
 ## Behaviour
 
@@ -71,13 +79,41 @@ The change check (S-046-2, `tick_walk` in `src/shipmill/gate.py`) reads the `upd
 names one; a tick with none runs no such query. An item updated after its hand's `at` is a
 change: the hand's idle mark and `waits` come off, so the walk reads the subject past
 `retry_hours`, re-reads its marker, and hands it again by S-089-12. An item GitHub answers null
-for (gone, or a repo the token can't read) is no change, as in `waited_updates`. The cursor and
+for (gone, or a repo the token can't read) is no change, as in `waited_items`. The cursor and
 signature are unchanged, so this read wakes a subject only once per change of the item it waits
 on.
 
 So the held pull request of the Problem wakes on the first tick after its upstream report in the
 component repo closes, without anyone writing on the pull request, and the issues that depend on
 it move once it merges, as spec 017's UNBLOCKED reads them.
+
+### The change check reads what parked pull requests wait on
+
+The change check already reads each open pull request's body (spec 041, `src/shipmill/walk.py`).
+From the body of each open non-draft pull request that is not from a fork, it takes the items its
+`Depends on` lines name, read as spec 041's strict shape reads them (`Depends on owner/repo#N,
+...`), in any repo, the gate's own included: its own query reads only open issues, so a hold of
+its own repo closed by hand is no change it sees today. It leaves out an item that is itself an
+open pull request the same query lists, whose state the signature already carries. A line outside
+the strict shape names nothing here, and a fork's pull request names nothing, since its body is an
+outsider's text (D-16). It reads the items' `updatedAt` and `closed` in the same GraphQL queries
+per 100 items as the items idle hands' `waits` name (`waited_query`), one set of items for both,
+so a run with both adds no query when they are 100 or fewer together, and a run with neither runs
+none.
+
+Such an item updated after the cursor's `at` is a change (S-046-2), as an item of the gate's own
+repo updated since the cursor is, so the walk runs and reads tier 3 as it reads it on any change;
+an item GitHub answers null for (gone, or a repo the token can't read) is no change, as in
+`waited_items`. The walk moves the cursor, so one update of the item wakes the pull request once.
+The gate records no hand for it: the pull request's body is the fact, read again on every change
+check.
+
+The read rides the change check, which runs as D-118 says: when the pre-check moved, a gate-side
+change is due, or 60 minutes passed since the last one. A close in another repo moves no pre-check
+of the gate's repo, so a parked pull request whose cross-repo hold closes leaves PRS_PARKED on the
+first change check after the close, within 60 minutes, not on the next sweep (every
+`sweep_hours`, default 6), and is handed from PRS_OPEN as any pull request is. The pre-check
+itself reads nothing more.
 
 ### An idle subject that names nothing to wait on is handed once to say what it waits on
 
@@ -166,6 +202,8 @@ comment moves `updatedAt`, so the issue waits another `parked_days` at most befo
 - S-092-14: `watch_state.py`'s GATE_IDLE row ends `waits on <owner/repo>#<N>` for a hand with `waits`, `waits for a change, or is handed again <YYYY-MM-DD HH:MM> UTC to name what it waits on` for a hand that will be due, and `session <id>, handed it after <n> d idle, wrote nothing on it; waits for a change` for a hand with `wake`; with `idle_days = 0` and no `waits` it reads exactly as S-061-20 says
 - S-092-15: `shipmill status --item N` names the item an idle subject waits on, or when the gate hands it again, and for a TRIAGED issue under a non-zero `parked_days` the date it goes back to triage
 - S-092-16: The files the Docs list names say what it says
+- S-092-17: The change check reads the items that open non-draft pull requests' `Depends on` lines name, in any repo, in the same GraphQL queries per 100 items as idle hands' `waits`, one query for both when the two together are 100 or fewer; it runs no such query when no idle hand has `waits` and no such pull request names an item; a fork's pull request, a line outside spec 041's strict shape, and an open pull request the change check's own query lists add no item to it
+- S-092-18: A change check where such an item (in another repo, or an issue of the gate's own repo closed by hand) was updated after the cursor's `at`, and nothing else new, walks and reads tier 3, and a pull request whose only open hold was that item, now closed, is in PRS_OPEN; with the item not updated since the cursor, or answered null, the tick reads QUIET
 
 ## Out of scope
 
@@ -173,6 +211,8 @@ comment moves `updatedAt`, so the issue waits another `parked_days` at most befo
   own repo's work, and spec 086's chain impact shows what it holds back
 - A cross-repo `Depends on` line of an issue: triage reads it on any walk that reaches tier 6,
   and at least once per sweep, as today
+- A parked pull request's hold comment without a `Depends on` line: since #1645 a hold is
+  recorded only as a link, and a pull request's link is its `Depends on` line
 - Ages per tier: only tiers 3, 4, and 6 have subjects, and one value per repo is what the issue's
   case needs (Decisions for you)
 - The pin bump a woken chain may need after its upstream fix lands: the session handed the woken
@@ -183,13 +223,17 @@ comment moves `updatedAt`, so the issue waits another `parked_days` at most befo
 ## Decisions relied on
 
 - D-4: the two keys live in `.github/shipmill.toml`
-- D-16: a due subject's prompt names only digits the gate parsed
+- D-16: a due subject's prompt names only digits the gate parsed, and a fork's pull request
+  names no item for the change check to read
 - D-58: the change check, which this spec gives one more read under D-111
 - D-63: a config without the new keys keeps loading
 - D-87: idle subjects; D-111 refines it with the read of what they wait on and the one hand
   after `idle_days`
 - D-100: the waits-on marker this spec records and reads in the change check
 - D-111: added with this spec (Decisions for you)
+- D-118: the pre-check and when the change check runs, unchanged here
+- D-135: the change check's read of parked pull requests' `Depends on` targets, refining
+  D-111, decided on #1613
 
 ## Issues
 
@@ -197,6 +241,7 @@ comment moves `updatedAt`, so the issue waits another `parked_days` at most befo
 - shipmill/shipmill#1657: S-092-5, S-092-7, S-092-8, S-092-9, S-092-10
 - shipmill/shipmill#1658: S-092-11, S-092-12, S-092-13
 - shipmill/shipmill#1659: S-092-14, S-092-15, S-092-16
+- shipmill/shipmill#2244: S-092-17, S-092-18
 
 ## Verification
 
