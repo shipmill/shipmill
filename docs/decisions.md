@@ -953,7 +953,6 @@ entry that supersedes it, never by editing an old one.
 - Why: In one host's gate logs of 14 days, 1006 of 1109 sessions whose result was no error listed a denied Bash or Monitor call. As an end that drops its hand, a denial would have handed nearly every ok session again on every tick, with no ceiling, undoing spec 061's change-gated launches (#1648's review). A denial is a gap in the allowlist for the maintainer to close, which a notification reaches, not a fault of the item
 - Applies to: src/shipmill/gate.py, src/shipmill/walk.py, skills/github-ship-watch/scripts/watch_state.py, docs/specs/095-gate-outside-failure-ends.md, handed.json, denied.json
 - Enforced by: tests of spec 095 (test_s095_1_*, test_s095_7_*), with the implementing PR
-- Superseded by: D-134
 
 ## D-114: An accepted goal plan's existing items of this repository become its sub-issues
 
@@ -1119,12 +1118,3 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/app_gh.py, src/shipmill/app_login.py, src/shipmill/credit.py, src/shipmill/cli.py, docs/specs/051-write-as-the-decider.md, shipmill gh pr merge
 - Enforced by: tests/test_person_write.py (S-051-11), with the implementing pull request
 - Supersedes: D-73
-
-## D-134: A session whose every GitHub call failed ends no_github
-
-- Decided: 2026-12-06, in shipmill/shipmill#2090
-- Rule: A denied permission, in the last result's permission_denials or a failed tool result, is no end, as D-113 says, with one exception: a headless session whose log, read whole and not only its tail, holds at least one GitHub call (a Bash tool use running gh or shipmill gh, through uvx too) and no GitHub call that succeeded, each refused or erroring, ends no_github, read after spec 089's limit and auth ends and before spec 095's causes; a session that made no GitHub call keeps the end it had. status, queue, the tick, and history name no_github as they name the other ends, and it reads as a dead end with its fix. Every other part of D-113 stands: the denied.json record and one notification per tool not yet recorded, and D-112's github_limit, disk, and network ends and the host's pause
-- Why: A session refused every gh and shipmill gh call ended ok and its hand read as an ordinary end (romamo/ydtb, 2026-12-03, session ed3fe4e3, #2079, #2080), so a sandbox or token fault showed only as untouched items. Counting every GitHub call, not the first, keeps a session that recovered through a retry ok, and a session with no GitHub call at all may have had nothing to read; D-113's reason, that denials of other tools would hand nearly every ok session again, does not hold for a session that never reached GitHub. Decided by `@romamo` on #2090 (option 1, relayed 2026-12-05)
-- Applies to: src/shipmill/gate.py, src/shipmill/history.py, src/shipmill/history_chart.py, src/shipmill/status.py, src/shipmill/queue.py, skills/github-ship-watch/scripts/watch_state.py, docs/specs/095-gate-outside-failure-ends.md, handed.json, denied.json
-- Enforced by: tests of spec 095's no_github criterion, with the implementing pull request
-- Supersedes: D-113
