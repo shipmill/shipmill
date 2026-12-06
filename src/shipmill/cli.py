@@ -42,10 +42,13 @@
                   bucket and each condition that keeps it open, with who clears it (spec 088),
                   and a goal id (G-3) a goal's state, who holds it, and what moves it (spec 106);
                   --summary says in a few lines whether the gate works and who holds the open
-                  work: you, the agent, needs attention, or nobody (spec 091)
+                  work: you, the agent, needs attention, or nobody (spec 091); with [agents]
+                  state_labels = true it reads the state labels, --full the repo's facts (spec 123)
   queue           read-only: who holds each open issue and pull request, why, and what clears
                   it, from one read of the repo's facts; --json for one object with a record
-                  per item, --fleet for every gate job on this host, one repo at a time (spec 094)
+                  per item, --fleet for every gate job on this host, one repo at a time (spec 094);
+                  with [agents] state_labels = true it reads the state labels from one list
+                  query, and --full the repo's facts (spec 123)
   labels          set each open issue's and pull request's state labels from the record queue
                   builds: holder:<holder>, step:<kind> for the kind of its next step, and
                   zone:<id> for an open question; it writes only where they differ, as gh does,
@@ -205,6 +208,7 @@ from shipmill import (
     gh_call,
     history_chart,
     item_links,
+    item_list,
     item_status,
     land_window,
     link,
@@ -913,6 +917,11 @@ def _parser() -> argparse.ArgumentParser:
             " with --json, one JSON object"
         ),
     )
+    p.add_argument(
+        "--full",
+        action="store_true",
+        help="with --summary and [agents] state_labels = true: read the repo's facts, not the state labels (spec 123)",
+    )
 
     p = sub.add_parser(
         "queue", help="say who holds each open issue and pull request, why, and what clears it (spec 094)"
@@ -923,6 +932,11 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="print one JSON object")
     p.add_argument(
         "--fleet", action="store_true", help="read every gate job's repo on this host, one at a time, from its checkout"
+    )
+    p.add_argument(
+        "--full",
+        action="store_true",
+        help="with [agents] state_labels = true: read the repo's facts, not the state labels (spec 123)",
     )
 
     p = sub.add_parser(
@@ -4965,6 +4979,8 @@ def _status(
         raise ReleaseError("--item explains one item and can't be combined with --rows; use --item REF [--json]")
     if args.summary and (args.rows or args.item is not None):  # S-091-1: before any read
         raise ReleaseError("--summary can't be combined with --rows or --item; use --summary [--json]")
+    if args.full and not args.summary:  # S-123-10: before any read
+        raise ReleaseError("--full goes with --summary; use status --summary --full [--json]")
     ref = None if args.item is None else item_status.parse_item(args.item, slug)  # S-088-2: before any read
     picture = ref is not None or not (args.rows or args.json)
     resolved = roles.resolve(roles.configured(top), login, gate_maintainer)
@@ -4991,8 +5007,9 @@ def _status(
             return None
 
     if args.summary:  # spec 091: the gate's state and who holds the open work, in a few lines
+        labelled = gh_identity_of(top).state_labels and not args.full  # S-123-10
         return _status_summary(
-            top, slug, args.json, run, resolved, autonomy, environments, home, platform, when, bot_login
+            top, slug, args.json, run, resolved, autonomy, environments, home, platform, when, bot_login, labelled
         )
     if isinstance(ref, item_status.GoalRef):  # S-106-25: a goal's state, from the watch's rows alone
         return _status_goal(
@@ -5280,23 +5297,32 @@ def _status_summary(
     platform: str,
     when: dt.datetime,
     bot_login: Callable[[int, Path], str | None],
+    labelled: bool = False,
 ) -> int:
     """Spec 091: the summary of the checkout's repo, as text or one JSON object: the open items'
     readings, the default branch's last landed pull request beside them, then the gate's state
     files, each failing on its own part (D-55). Without a tick, the gate's launchd job says
     why (S-091-10); none of the host's other checks is read: they are shipmill factory's, and
     watch_state.py reads only the sections the open items' rows come from (#1855): its lines
-    are those items' placings and the gate's state files"""
+    are those items' placings and the gate's state files. labelled ([agents] state_labels =
+    true, no --full): the open items' holders come from their state labels in one list read,
+    and no watch_state.py runs (S-123-10)"""
+
+    def no_tick() -> status_summary.NoTick:  # S-091-10: read only when no tick is recorded
+        return status_summary.read_no_tick(slug, home, platform, run, os.getuid(), cli_command())
+
     with ThreadPoolExecutor(max_workers=1) as side:
         landed = side.submit(status_summary.read_landed, slug, run)
+        if labelled:
+            listing = _list_open(slug, run)
+            state = status_summary.read_gate_state(state_dir(Git(top)), True, landed.result(), no_tick)
+            summary = status_summary.summarize_labels(slug, listing, state)
+            sys.stdout.write(json.dumps(summary.record(when)) + "\n" if as_json else summary.text(when))
+            return 0
         read = _read_open(
             top, slug, run, resolved, autonomy, environments, home, platform, when, bot_login, open_items=True
         )
         found = status_summary.split(read.facts, read.detail, read.window)
-
-        def no_tick() -> status_summary.NoTick:  # S-091-10: read only when no tick is recorded
-            return status_summary.read_no_tick(slug, home, platform, run, os.getuid(), cli_command())
-
         configured = read.facts.gate.agents is not None
         state = status_summary.read_gate_state(state_dir(Git(top)), configured, landed.result(), no_tick)
     summary = status_summary.summarize(read.facts, state, found)
@@ -5305,6 +5331,26 @@ def _status_summary(
 
 
 NO_DETAIL = item_status.PullDetail((), "", ())
+
+
+def _list_open(slug: str, run: StateRunner) -> item_list.Listing:
+    """S-123-9, S-123-10: the open items with their labels and blockers, one paged GraphQL read
+    through run"""
+
+    def graphql(query: str, variables: Mapping[str, str]) -> dict[str, Any]:
+        fields = [arg for key, value in variables.items() for arg in ("-F", f"{key}={value}")]
+        out = status.gh_read(
+            ["gh", "api", "graphql", "-f", f"query={query}", *fields], run, "gh api graphql (the open items' list)"
+        )
+        try:
+            found = json.loads(out)
+        except json.JSONDecodeError:
+            raise ReleaseError(f"gh api graphql printed {out[:200]!r}, not JSON") from None
+        if not isinstance(found, dict):
+            raise ReleaseError(f"gh api graphql printed {out[:200]!r}, not an object")
+        return found
+
+    return item_list.read(slug, graphql)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -5412,15 +5458,19 @@ def _queue_command(
             return None
 
     def read(top: Path, slug: str, settle: bool = False) -> queue_mod.Queue:
+        through = reads(top, slug) if settle and reads is not None else run  # S-112-17
+        labelled = gh_identity_of(top).state_labels  # S-123-9: each repo by its own config
+        if labelled and not args.full:
+            return queue_mod.from_labels(slug, _list_open(slug, through))
         resolved = roles.resolve(roles.configured(top), login, gate_maintainer)
         autonomy, environments = status.read_autonomy(top)
-        through = reads(top, slug) if settle and reads is not None else run  # S-112-17
         # #1921: the open items' rows alone, as status --summary reads them (#1855): each record is
         # built from them, and no goal's trigger or report is read (#1866)
         found = _read_open(
             top, slug, through, resolved, autonomy, environments, home, platform, when, bot_login, open_items=True
         )
-        return queue_mod.queue(found.facts, found.detail, found.window)
+        full = queue_mod.queue(found.facts, found.detail, found.window)
+        return dataclasses.replace(full, read=queue_mod.FULL_READ) if labelled else full
 
     if args.fleet:
         if args.slug is not None:  # S-094-12: before any read
@@ -5598,9 +5648,9 @@ def _label_reads(
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _TickLabels:
-    """Spec 117: a gate tick's reconcile (label_reconcile.Labeller): `shipmill labels --item`'s
-    reads through run, the tick's own environment at the budget's report priority, and its
-    writes through `shipmill gh`'s path"""
+    """Spec 123: a sweep tick's reconcile (label_reconcile.Labeller) over every open item, as
+    `shipmill labels` reads it, through run, the tick's own environment at the budget's report
+    priority, and its writes through `shipmill gh`'s path"""
 
     repo: str
     hub: _LabelsHub
@@ -5608,11 +5658,11 @@ class _TickLabels:
     records: Callable[[], Mapping[int, queue_mod.Item]]
     zone: Callable[[int], str | None]
 
-    def set(self, numbers: Sequence[int]) -> tuple[int, ...]:
-        return state_labels.reconcile(numbers, self.repo, self.records, self.zone, self.hub)
+    def set(self) -> tuple[int, ...]:
+        return state_labels.reconcile(self.repo, self.records, self.zone, self.hub)
 
     def updated(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]:
-        """S-117-18: the written items' updatedAt, in one query"""
+        """S-123-8: the written items' updatedAt, in one query"""
 
         def graphql(query: str, variables: Mapping[str, str]) -> dict[str, Any]:
             fields = [arg for key, value in variables.items() for arg in ("-f", f"{key}={value}")]

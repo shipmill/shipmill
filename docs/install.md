@@ -418,7 +418,7 @@ modes](design/agent-modes.md) has the details.
    `triage`, `person`), absent on an item that waits on an event; and `zone:<id>`, the zone
    of its open needs-decision question. The labels are shipmill's to write: every label
    whose name starts with `holder:`, `step:` or `zone:` is set from the record `queue`
-   builds, one set by hand is corrected, and nothing reads a state from one. `$CR labels`
+   builds, and one set by hand is corrected. `$CR labels`
    sets them on every open item, writing only where they differ and creating a label the
    repo lacks; `--item N` sets one item, `--dry-run` prints without writing, and `--clear`
    takes them down. Run over a whole repo it writes on every item whose labels differ, and
@@ -427,15 +427,20 @@ modes](design/agent-modes.md) has the details.
    price of switching the labels on or taking them down in one run. Without the key
    `$CR labels` exits 2 and writes nothing; `--dry-run` and `--clear` run either way.
 
-   With the key on, the labels keep themselves. A gate tick sets them, after its decision,
-   on the open items somebody changed since its last walk, never on an item nobody wrote
-   on, since its own label would read as a change; it leaves out the subjects it just
-   handed to a session, and the state directory's `labels.json` holds its last run. A
-   reconcile that fails prints one line on stderr and fails no tick. `$CR decision
-   answer`, `$CR goal-plan answer`, `$CR project` and `$CR opportunity` set their item's
-   labels with the state line they print. A state that changes with no write on the item
-   (a check that turned green, a veto window that ran out) shows with the item's next
-   change, or when `$CR labels` is run.
+   With the key on, the labels keep themselves and the gate reads them (spec 123). A gate
+   tick sets every open item's labels on a sweep tick, once per `sweep_hours`, after its
+   decision, and the state directory's `labels.json` counts how many it corrected; a
+   reconcile that fails prints one line on stderr and fails no tick. `$CR decision answer`,
+   `$CR goal-plan answer`, `$CR project` and `$CR opportunity` set their item's labels with
+   the state line they print. Between sweeps a label can lag its item, so the tick picks by
+   what every write moves: a walk reads one list query of the open items' labels,
+   `updatedAt` and GitHub blocked-by relations, and reads tiers 4 and 6 (the comments of
+   the items waiting on a decision, and `triage_state.py` over the open issues) only when
+   an item was written on since the last walk that read them (`listed.json` in the state
+   directory), a blocker of one closed since, a hand of theirs is due again, or the tick
+   sweeps. `$CR queue` and `$CR status --summary` read each item's holder from its labels
+   in that one list query and list an item with no `holder:` label apart; `--full` reads
+   the repo's facts with every reason, as without the key.
 
    Parked work wakes by itself (spec 092). `idle_days` (default 3, 0 never): a subject a
    session wrote nothing on waits for the item its waits-on marker names to change, or, when

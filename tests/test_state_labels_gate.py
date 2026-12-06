@@ -1,5 +1,5 @@
-"""Spec 117: a gate tick sets the state labels of the items somebody changed, after its decision,
-and the moves that read `status --item` set their item's"""
+"""Spec 117: a gate tick sets the state labels after its decision, on a sweep tick since spec
+123, and the moves that read `status --item` set their item's"""
 
 import datetime as dt
 import json
@@ -17,14 +17,14 @@ from shipmill.errors import ReleaseError
 from shipmill.gate import Action, Decision, failing, state_dir
 from shipmill.github_budget import PRIORITY_ENV
 from shipmill.gitrepo import Git
-from shipmill.label_reconcile import LABELS, Record, Run, due, load, save, step
+from shipmill.label_reconcile import LABELS, Record, Run, load, save
 from shipmill.moves import placed
 from shipmill.walk import CONNECTIONS, Changes, change_query
 
 from .test_app_gh import Host
 from .test_app_gh import checkout as move_checkout
 from .test_gate import FakeClaude
-from .test_gate_walk import INCIDENT, LATER, NOW, PRS, Source, cfg, changed, graphql_answer, pull, tick
+from .test_gate_walk import INCIDENT, NOW, Source, cfg, changed, graphql_answer, pull, tick
 from .test_gate_walk import checkout as checkout
 from .test_moves import URL, FakeGh, ItemState, cli
 from .test_moves import host as host
@@ -52,20 +52,20 @@ class Stamped(Source):
 
 @dataclass
 class Labels:
-    """The reconcile's GitHub calls: the items it was asked to set, the ones it says it wrote on
-    (wrote; None: every one asked), and each written item's updatedAt after the write"""
+    """The reconcile's GitHub calls: how often it was asked to set every open item, the items it
+    says it wrote on, and each written item's updatedAt after the write"""
 
     stamps: dict[int, dt.datetime] = field(default_factory=dict)
-    wrote: tuple[int, ...] | None = None
+    wrote: tuple[int, ...] = ()
     fail: str | None = None
-    asked: list[tuple[int, ...]] = field(default_factory=list)
+    asked: int = 0
     read: list[tuple[int, ...]] = field(default_factory=list)
 
-    def set(self, numbers: Sequence[int]) -> tuple[int, ...]:
-        self.asked.append(tuple(numbers))
+    def set(self) -> tuple[int, ...]:
+        self.asked += 1
         if self.fail is not None:
             raise ReleaseError(self.fail)
-        return tuple(numbers) if self.wrote is None else self.wrote
+        return self.wrote
 
     def updated(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]:
         self.read.append(tuple(numbers))
@@ -114,49 +114,11 @@ def test_s117_22_a_state_label_on_a_pull_request_is_no_change_of_the_signature(l
 # -- the tick's reconcile
 
 
-def test_s117_16_a_tick_sets_labels_on_the_items_its_change_check_listed_and_no_other(checkout: Git) -> None:
-    source = Stamped({1: [INCIDENT]}, stamps={12: T1, 3: T2})
-    labels = Labels(stamps={3: T3, 12: T3})
-    decision = tick(checkout, source, agents=cfg(state_labels=True), labels=labels)
-    assert decision.action is Action.LAUNCH  # after its decision, whatever it is
-    assert labels.asked == [(3, 12)] and labels.read == [(3, 12)]
-    assert decision.labels == Run((3, 12), 2)
-    assert recorded(checkout) == {
-        "at": NOW.isoformat(),
-        "changed": 2,
-        "error": None,
-        "written": {"3": T3.isoformat(), "12": T3.isoformat()},
-    }
-
-
-@pytest.mark.parametrize("why", ["lists none", "dry run", "no key", "no labeller"])
-def test_s117_16_a_tick_that_lists_none_a_dry_run_and_one_without_the_key_reconcile_nothing(
-    checkout: Git, why: str
-) -> None:
-    source = Stamped({1: [INCIDENT]}, stamps={} if why == "lists none" else {12: T1})
-    labels = Labels(stamps={12: T3})
-    flags: dict[str, Any] = {"labels": None if why == "no labeller" else labels}
-    if why == "dry run":
-        flags["dry_run"] = True
-    decision = tick(checkout, source, agents=cfg(state_labels=why != "no key"), **flags)
-    assert labels.asked == [] and labels.read == []  # none of the reconcile's reads
-    assert not (state_dir(checkout) / LABELS).exists()
-    assert decision.labels == (Run() if why == "lists none" else None)
-
-
-def test_s117_16_a_tick_that_runs_no_change_check_leaves_labels_json_as_it_is(checkout: Git) -> None:
-    kept = Record(T1, 1, None, {12: T3})
-    save(state_dir(checkout) / LABELS, kept)
-    # nothing listed: the step is given no change check's answer at all
-    assert step(state_dir(checkout) / LABELS, None, (), Labels(), lambda: True, NOW, False) is None
-    assert load(state_dir(checkout) / LABELS) == kept
-
-
 def test_s117_17_a_reconcile_that_fails_leaves_the_decision_and_the_exit_code(
     checkout: Git, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def ticked(git: Git, labels: Labels | None) -> Decision:
-        source = Stamped({1: [INCIDENT]}, stamps={12: T1})
+        source = Stamped({1: [INCIDENT]}, stamps={12: T1})  # a first tick sweeps
         return tick(git, source, agents=cfg(state_labels=True), claude=FakeClaude(), labels=labels)
 
     other = tmp_path / "other"
@@ -169,21 +131,11 @@ def test_s117_17_a_reconcile_that_fails_leaves_the_decision_and_the_exit_code(
     assert replace(failed, labels=None) == without  # the decision as it would be without it
     assert not failing(failed) and failed.action is Action.LAUNCH  # so the tick's exit code is 0 still
     error = "gh api for the open items' labels failed (exit 75)"
-    assert failed.labels == Run((12,), 0, error)
+    assert failed.labels == Run((), 0, error)
     assert capsys.readouterr().err.splitlines() == [
         f"shipmill: the tick stands, but its state labels weren't set: {error}"
     ]
     assert recorded(checkout) == {"at": NOW.isoformat(), "changed": 0, "error": error, "written": {}}
-
-
-def test_s117_17_a_malformed_labels_json_is_the_runs_error_and_stays_for_a_person(checkout: Git) -> None:
-    path = state_dir(checkout) / LABELS
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('{"at": 1}\n', encoding="utf-8")
-    labels = Labels()
-    found = step(path, {12: T1}, (), labels, lambda: True, NOW, False)
-    assert found is not None and found.error is not None and "is malformed" in found.error
-    assert labels.asked == [] and path.read_text(encoding="utf-8") == '{"at": 1}\n'
 
 
 def test_s117_17_the_reconciles_reads_run_at_the_report_priority(tmp_path: Path, host: Host) -> None:
@@ -205,11 +157,11 @@ def test_s117_17_the_reconciles_reads_run_at_the_report_priority(tmp_path: Path,
     path = _GhPath(_GhHub(unused, unused, unused), host.env(), host.home, readers)  # type: ignore[arg-type]
     token = {"GH_TOKEN": "read-token", "PATH": "/shims:/bin"}
     labeller = _tick_labels(root, PICTURE, path, lambda: token, NOW, run=run, login=login)
-    assert labeller.set([4, 77]) == (4,)  # #77 is no longer open, so it is left out
+    assert labeller.set() == (4, 9)  # every open item whose labels differ
     assert labeller.updated([4]) == {4: T3}
     assert envs and all(env is not None and env[PRIORITY_ENV] == "report" for env in envs)
     assert all(env is not None and env["GH_TOKEN"] == "read-token" for env in envs)  # as the tick reads
-    # the writes go the way `shipmill labels --item 4` writes them
+    # the writes go the way `shipmill labels` writes them
     assert [c for c in gh.writes if f"repos/{PICTURE}/issues/4/labels" in c][0][-4:] == [
         "-f",
         f"labels[]={WANTED[4][0]}",
@@ -226,74 +178,6 @@ def test_s117_17_a_gates_app_key_is_the_key_its_label_writes_use(tmp_path: Path)
     path = _GhPath(_GhHub(unused, unused, unused), {"PATH": "/bin"}, tmp_path, readers)  # type: ignore[arg-type]
     assert _gate_writes(path, None) is path
     assert _gate_writes(path, tmp_path / "app.pem").environ["SHIPMILL_APP_KEY"] == str(tmp_path / "app.pem")
-
-
-def test_s117_18_the_written_items_updated_at_is_recorded_and_a_later_tick_leaves_them_out(checkout: Git) -> None:
-    source = Stamped({1: [INCIDENT]}, stamps={12: T1, 3: T2})
-    labels = Labels(stamps={12: T3}, wrote=(12,))  # #3's labels matched: no write on it, no entry
-    tick(checkout, source, agents=cfg(state_labels=True), labels=labels)
-    assert labels.read == [(12,)]  # one query, for the written items alone
-    assert recorded(checkout)["written"] == {"12": T3.isoformat()}
-    (state_dir(checkout) / "gate.json").unlink()  # the session ended
-    # the next change check lists #12 with the updatedAt the write left, and #3 unchanged since
-    source.stamps = {12: T3, 3: T2}
-    later = Labels(stamps={}, wrote=())
-    tick(checkout, source, LATER, agents=cfg(state_labels=True), labels=later)
-    assert later.asked == [(3,)]  # #12's only change since is the reconcile's own write
-    assert recorded(checkout)["written"] == {"12": T3.isoformat()}
-
-
-def test_s117_18_an_item_updated_again_is_set_and_written_keeps_only_the_listed_items(checkout: Git) -> None:
-    path = state_dir(checkout) / LABELS
-    save(path, Record(T1, 2, None, {12: T2, 40: T2}))
-    newer = T3 + dt.timedelta(minutes=1)
-    labels = Labels(stamps={12: newer})
-    found = step(path, {12: T3}, (), labels, lambda: True, NOW, False)  # somebody wrote on #12 after the label
-    assert found == Run((12,), 1) and labels.asked == [(12,)]
-    assert load(path) == Record(NOW, 1, None, {12: newer})  # #40 is listed no more: its entry goes
-    # a tick with nothing due still drops the entries of the items it no longer lists, reading nothing
-    quiet = Labels()
-    assert step(path, {7: T1}, (7,), quiet, lambda: True, LATER, False) == Run()
-    assert quiet.asked == [] and load(path) == Record(NOW, 1, None, {})
-
-
-def test_s117_18_due_leaves_out_the_handed_and_the_items_its_own_write_left() -> None:
-    assert due({3: T1, 12: T2, 40: T3}, (3,), {12: T2, 40: T1}) == (40,)
-    assert due({}, (), {12: T2}) == ()
-
-
-def test_s117_21_the_reconcile_leaves_out_the_subjects_the_tick_handed_to_a_session(checkout: Git) -> None:
-    source = Stamped({3: [PRS]}, stamps={3: T1, 12: T2})  # PRS_OPEN #3 is the item the tick hands
-    labels = Labels(stamps={12: T3})
-    decision = tick(checkout, source, agents=cfg(state_labels=True), labels=labels)
-    assert decision.action is Action.LAUNCH and decision.work == (PRS,)
-    assert labels.asked == [(12,)]  # the session writes on #3, and it comes back as updated
-    assert recorded(checkout)["written"] == {"12": T3.isoformat()}
-
-
-def test_s117_21_a_tick_that_hands_nothing_leaves_no_subject_out(checkout: Git) -> None:
-    source = Stamped({3: [PRS]}, stamps={3: T1})
-    claude = FakeClaude()
-    tick(checkout, source, agents=cfg(state_labels=True), claude=claude)
-    (state_dir(checkout) / "gate.json").unlink()
-    labels = Labels(stamps={3: T3})
-    # the same item, handed a quarter of an hour ago: this tick starts nothing, so #3 is set
-    decision = tick(checkout, source, LATER, agents=cfg(state_labels=True), claude=claude, labels=labels)
-    assert decision.action is Action.UNCHANGED and labels.asked == [(3,)]
-
-
-# -- the gate's set of items, as `labels --item` sets them
-
-
-def test_s117_16_the_gates_set_reads_no_facts_when_no_item_is_still_open() -> None:
-    class Hub:
-        def open_items(self) -> dict[int, state_labels.Open]:
-            return {}
-
-    def unread() -> Any:
-        raise AssertionError("no item is open: the repo's facts aren't read")
-
-    assert state_labels.reconcile([12], "o/r", unread, lambda n: None, Hub()) == ()  # type: ignore[arg-type]
 
 
 # -- the moves
@@ -451,7 +335,7 @@ def test_s117_20_a_label_write_that_fails_is_one_stderr_line_and_the_moves_exit_
 # -- the record
 
 
-def test_s117_18_labels_json_round_trips_and_a_malformed_one_fails(tmp_path: Path) -> None:
+def test_s123_8_labels_json_round_trips_and_a_malformed_one_fails(tmp_path: Path) -> None:
     path = tmp_path / LABELS
     assert load(path) is None
     record = Record(NOW, 2, None, {12: T3, 3: T2})
