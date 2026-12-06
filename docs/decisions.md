@@ -622,6 +622,7 @@ entry that supersedes it, never by editing an old one.
 - Why: The live check of spec 051 (#870, 2026-11-07) showed GitHub refuses a noreply --author-email with a user access token (GraphQL: Invalid email address), for both noreply forms, so every merge written as a person would fail, while the same merge without the flag has the token's user as its author and keeps the App's trailer. The flag was a hedge for not knowing who GitHub makes the author, and the check answered that. Granting the App the Email addresses permission might make GitHub accept it, but would widen the App's access to keep a flag the merge doesn't need
 - Applies to: src/shipmill/app_gh.py, src/shipmill/app_login.py, src/shipmill/cli.py, docs/specs/051-write-as-the-decider.md, shipmill gh pr merge
 - Enforced by: tests/test_person_write.py (S-051-11)
+- Superseded by: D-133
 
 ## D-74: The evals of the agents' instructions are not run, and no gate depends on them
 
@@ -1108,3 +1109,12 @@ entry that supersedes it, never by editing an old one.
 - Why: Every session writes as the App (D-14), so a review record by the session that wrote the change read exactly like an independent one, and on romamo/ena one CI change was reviewed by its own author (plan #2000, W-1); G-2's change failure rate rests on a review the maintainer can trust without reading every diff, so both the commits and the record name their session in their text, read as D-62 reads an agent's text, and a commit that names none fails closed
 - Applies to: hooks/delivery.py, src/shipmill/review_record.py, src/shipmill/cli.py, src/shipmill/doctor.py, skills/github-pr-triage/scripts/pr_gate.py, skills/github-pr-triage/SKILL.md, skills/github-pr-triage/references/landing.md, skills/github-pr-triage/references/reviewer-brief.md, skills/github-issue-resolve/SKILL.md, skills/github-issue-triage/references/implementer-brief.md, shipmill review record
 - Enforced by: the tests of spec 118's criteria, with the implementing pull requests
+
+## D-133: Assisted mode's merge keeps GitHub's author and always names the decider as co-author
+
+- Decided: 2026-12-06, in shipmill/shipmill#2077
+- Rule: shipmill gh pr merge, written as a person with their user access token (D-65), passes no --author-email and drops one it is given, and keeps the author GitHub writes for a squash merge, the pull request's opener; it always adds a Co-authored-by trailer naming the decider, as autonomous mode does, whoever opened the pull request, and adds no trailer naming the App when the App is the merge's author. Spec 051's mode table is restated to say so
+- Why: The live check of #1768 (2026-12-03) showed GitHub makes a squash merge's author the pull request's opener, not the account whose token merges it: an App-opened pull request merged with the maintainer's user access token had the App as author and as its own co-author, and named no decider. #870 could not tell the two apart, since one account opened and merged. Always adding the decider's trailer credits them on every merge, while the App as author keeps the record telling the agent's work from the person's decision (G-8). Decided by `@romamo` on #2077 (option 1, relayed 2026-12-05)
+- Applies to: src/shipmill/app_gh.py, src/shipmill/app_login.py, src/shipmill/credit.py, src/shipmill/cli.py, docs/specs/051-write-as-the-decider.md, shipmill gh pr merge
+- Enforced by: tests/test_person_write.py (S-051-11), with the implementing pull request
+- Supersedes: D-73
