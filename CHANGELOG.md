@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.240.0] - 2026-12-06
+
+### Added
+
+- `shipmill status --item --json` carries what its text shows since spec 104: `warnings` (each loop's source, waiter, and path to the item), `pulls` (each open closing pull request's title, checks, merge state, and who may merge it as `merger`, or why that is unread as `merger_error`; a pull request item has one entry for itself), and `blocks_unread` (why the product's search stopped); `"schema"` stays 1 and every earlier key is kept (#1987)
+
+### Fixed
+
+- `triage_state.py` no longer reads an issue with a `## Check` VERIFY_DUE once only its spec pull request merged: a merged pull request whose body starts with a `Spec for #N` line naming the issue ends the spec hold as before, but is no build of it, so the issue reads by its newest triage verdict (NEEDS_PR for an **implement**) until another pull request merges (#2248)
+
 ## [0.239.0] - 2026-12-06
 
 ### Changed
@@ -3985,7 +3995,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.239.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.240.0...HEAD
+[0.240.0]: https://github.com/shipmill/shipmill/compare/v0.239.0...v0.240.0
 [0.239.0]: https://github.com/shipmill/shipmill/compare/v0.238.0...v0.239.0
 [0.238.0]: https://github.com/shipmill/shipmill/compare/v0.237.0...v0.238.0
 [0.237.0]: https://github.com/shipmill/shipmill/compare/v0.236.1...v0.237.0
