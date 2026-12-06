@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.242.0] - 2026-12-06
+
+### Changed
+
+- Spec 122 (fewer repeat questions) specifies five separable ways fewer `needs-decision` questions reach the maintainer without lowering D-48's floors: an accepting answer, `security` and `protected` included, carries to a new head when the change since is main's change plus `uvx shipmill==` pins moved to the version the base's `.claude-plugin/plugin.json` names; a spec approval and a departure from an approved spec carry while the spec's change is the same; an answered pull request is reviewed and landed first; a spec of work the App filed under an accepted plan or opportunity reads `accepted-spec`; and a build may change the files its approved spec names (#2258, #2257)
+
 ## [0.241.0] - 2026-12-06
 
 ### Changed
@@ -4001,7 +4007,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.241.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.242.0...HEAD
+[0.242.0]: https://github.com/shipmill/shipmill/compare/v0.241.0...v0.242.0
 [0.241.0]: https://github.com/shipmill/shipmill/compare/v0.240.0...v0.241.0
 [0.240.0]: https://github.com/shipmill/shipmill/compare/v0.239.0...v0.240.0
 [0.239.0]: https://github.com/shipmill/shipmill/compare/v0.238.0...v0.239.0
