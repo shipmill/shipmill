@@ -556,7 +556,7 @@ from shipmill.pr_plan import hold_plan
 from shipmill.product import DIRECTION, GitRef, GoalEnd, Horizon, Inherited, ItemId, Measure, Section, Serves
 from shipmill.product import check as check_product
 from shipmill.product import read as read_product
-from shipmill.product_home import HomeReach, inherited
+from shipmill.product_home import HomeReach, inherited, product_search
 from shipmill.propose import close_released, propose, run_url
 from shipmill.roles import LoginReader
 from shipmill.ruleset import ruleset as branch_ruleset
@@ -5184,6 +5184,7 @@ def _status_item(
             return (None, None) if listed else item_links.read_chain(item, bot, run)
 
         walked = pool.submit(chain)
+        searching = pool.submit(product_search, top, slug, bot, run)  # S-104-8: the product's other repos
         read = StateRead(bot_login=bot, roles=resolved)
         # S-094-8: a record placed through the open items it counts with reads their rows too,
         # so --json then reads the open items' rows, the ones queue reads (#2156), not the whole
@@ -5221,7 +5222,7 @@ def _status_item(
 
         window = land_window_of(top) if (top / CONFIG_PATH).is_file() else None
         holds, chain_error = walked.result()
-        reach = item_links.Reach(own.result(), holds, chain_error)
+        reach = item_links.Reach(own.result(), holds, chain_error, *searching.result())
         merge_read = None if classify is None else _merge_read(top, classify)
         why = item_status.explain(facts, ref, read_detail, window, reach, merge_read)
         # S-094-8: the record the summary gives the item, built by the same code
