@@ -19,8 +19,11 @@ request's (--pr) by its files and their patches too, read through gh:
 - accepted-spec (spec 067): in scope's place, when the spec's work is accepted: every issue a
   `Spec for #N` line of the pull request's body names is an open issue of its repo, and either
   labelled opportunity and planned, or filed by an OWNER, MEMBER, or COLLABORATOR, not a bot,
-  with no agent marker in its body (D-62); a body naming none, an issue of another repo, and a
-  field that can't be read stay scope
+  with no agent marker in its body (D-62); or, filed by a bot or with the agent marker by an
+  OWNER, MEMBER, or COLLABORATOR, its parent through GitHub's sub-issues is an issue of the same
+  repo, open and labelled opportunity and planned, or labelled goal-plan and read PLAN_ACCEPTED
+  or PLAN_FILED by product-intake's intake_state.py (spec 122); a body naming none, an issue of
+  another repo, and a field that can't be read stay scope
 - contract-change: an added line under a heading [bump] major lists, in the changelog or a
   changelog fragment
 - deploy-step (spec 063): a changed job of a deploy workflow, one an [environments] table at
@@ -51,7 +54,7 @@ from shipmill.autonomy import AutonomyPolicy, EnvironmentName, Hold
 from shipmill.config import CONFIG_PATH, Table, loads
 from shipmill.decide import EARNED_KEY, Candidate, Level, Part, Zone, candidates
 from shipmill.errors import ReleaseError
-from shipmill.github import FileChange, Missing, PullChange, RunAttempt, RunJob, SpecIssue
+from shipmill.github import FileChange, IssueParent, Missing, PullChange, RunAttempt, RunJob, SpecIssue
 from shipmill.gitrepo import Git
 from shipmill.policy import Policy
 from shipmill.review import REVIEW, Protected
@@ -93,6 +96,8 @@ _SPEC_FOR = re.compile(r"^\s*(?:[-*]\s+)?Spec for\s+([\w.-]+/[\w.-]+)?#([0-9]+)\
 OPEN = "open"
 OPPORTUNITY = ("opportunity", "planned")  # an accepted opportunity carries both (spec 067)
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16
+GOAL_PLAN = "goal-plan"  # a plan issue's label (spec 028)
+PLAN_ACCEPTED = ("PLAN_ACCEPTED", "PLAN_FILED")  # an accepted plan's states, as intake_state.py reads them
 
 
 class Pulls(Protocol):
@@ -110,6 +115,10 @@ class Pulls(Protocol):
     def blob_at(self, sha: str, path: str) -> str: ...
 
     def spec_issue(self, number: int) -> SpecIssue: ...
+
+    def issue_parent(self, number: int) -> IssueParent | None: ...
+
+    def plan_state(self, repo: str, number: int, maintainers: frozenset[str]) -> str | None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -443,7 +452,7 @@ def classify_change(base: Base, pulls: Pulls, change: PullChange) -> Classificat
         if is_workflow(file.path):
             _deploy_step(found, pulls, change, file, runs)
         if _is_spec(file.path) and _becomes_approved(pulls, change, file):
-            work = spec_work(pulls, change) if work is None else work
+            work = spec_work(pulls, change, maintainers_of(base)) if work is None else work
             _approval(found, file.path, work)
         if _changelog(base.policy, file.path):
             head = pulls.text_at(change.head, file.path)
@@ -630,7 +639,15 @@ def spec_refs(body: str) -> list[tuple[str | None, int]]:
     return found
 
 
-def spec_work(pulls: Pulls, change: PullChange) -> SpecWork:
+def maintainers_of(base: Base) -> frozenset[str]:
+    """The logins the base's [agents.roles] maintainer lists, lowercased, whose relayed answer on a
+    plan counts, as the gate passes them to intake_state.py with --role; none without the table"""
+    agents = base.policy.agents
+    role = agents.roles.get("maintainer") if agents is not None else None
+    return frozenset(login.value.lower() for login in role.users) if role is not None else frozenset()
+
+
+def spec_work(pulls: Pulls, change: PullChange, maintainers: frozenset[str] = frozenset()) -> SpecWork:
     """The pull request's spec work is accepted when every issue its body's `Spec for` lines
     name is an issue of its repository and accepted; the issues are read in order, up to the
     first that isn't, so a failure to read one stops it rather than deciding; a number GitHub
@@ -650,6 +667,8 @@ def spec_work(pulls: Pulls, change: PullChange) -> SpecWork:
         except Missing:  # a body anyone writes names it: not accepted, so it asks (S-067-5)
             return SpecWork(False, f"#{number} is no issue GitHub has")
         accepted, note = accepted_issue(issue)
+        if not accepted:
+            accepted, note = planned_work(pulls, change.repo, issue, note, maintainers)
         if not accepted:
             return SpecWork(False, f"#{number} {note}")
         notes.append(f"#{number} {note}")
@@ -684,6 +703,59 @@ def accepted_issue(issue: SpecIssue) -> tuple[bool, str]:
         return True, f"was filed by {author}"
     opportunity = "is an opportunity without planned, and " if "opportunity" in labels else ""
     return False, opportunity + why
+
+
+def agents_issue(issue: SpecIssue) -> bool:
+    """Whether the issue is an open one carrying the agent marker (D-62), as every issue the App
+    files does, by a bot or by an OWNER, MEMBER, or COLLABORATOR, every field read: an outside
+    contributor's is not, nor a bot's without the marker, such as a workflow's or Dependabot's"""
+    if issue.pull or issue.state != OPEN or issue.labels is None or issue.login is None:
+        return False
+    if issue.bot is None or issue.association is None:
+        return False
+    if not issue.bot and issue.association not in TRUSTED:
+        return False
+    return issue.body is not None and agent_marker.carries(issue.body)
+
+
+def planned_work(
+    pulls: Pulls, repo: str | None, issue: SpecIssue, why: str, maintainers: frozenset[str] = frozenset()
+) -> tuple[bool, str]:
+    """Spec 122 (c): an issue of the App's or with the agent marker is accepted work when its
+    parent is an issue of the same repository that is an open accepted opportunity, or a plan
+    intake_state.py reads PLAN_ACCEPTED or PLAN_FILED. Any other issue keeps why; one with no
+    parent keeps it as it is, and a parent or plan GitHub has none of is not accepted"""
+    if not agents_issue(issue):
+        return False, why
+    try:
+        parent = pulls.issue_parent(issue.number)
+    except Missing:
+        return False, f"{why}, and its parent can't be read"
+    if parent is None:
+        return False, why
+    by = f"was filed by {issue.login}" + ("" if issue.bot else " with the agent marker")
+    if parent.repo is None or parent.state is None or parent.labels is None:
+        return False, f"{why}, and its parent #{parent.number} can't be read"
+    if repo is None or parent.repo.lower() != repo.lower():
+        here = repo or "its repository"
+        return False, f"{why}, and its parent {parent.repo}#{parent.number} is not an issue of {here}"
+    labels = {label.lower() for label in parent.labels}
+    if all(label in labels for label in OPPORTUNITY):
+        if parent.state != OPEN:
+            return False, f"{why}, and its parent #{parent.number} is an accepted opportunity that is not open"
+        return True, f"{by} under the accepted opportunity #{parent.number}"
+    if GOAL_PLAN in labels:
+        try:
+            state = pulls.plan_state(repo, parent.number, maintainers)
+        except Missing:
+            return False, f"{why}, and its parent plan #{parent.number} can't be read"
+        if state in PLAN_ACCEPTED:
+            return True, f"{by} under the accepted plan #{parent.number} ({state})"
+        read = "as no plan" if state is None else state
+        return False, f"{why}, and its parent #{parent.number} is a goal-plan intake_state.py reads {read}"
+    if "opportunity" in labels:
+        return False, f"{why}, and its parent #{parent.number} is an opportunity without planned"
+    return False, f"{why}, and its parent #{parent.number} is no accepted opportunity or plan"
 
 
 def _spec_status(text: str) -> str | None:

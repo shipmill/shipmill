@@ -175,7 +175,7 @@ comment.
 - D-65
 - D-67
 - D-79
-- D-88
+- D-138 (supersedes D-88)
 - D-94
 
 ## Issues
