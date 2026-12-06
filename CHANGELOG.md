@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.246.1] - 2026-12-06
+
+### Fixed
+
+- An accepted goal plan's item still under its closed goal proposal no longer reads as `another parent` and queues last: product intake reads it owed, `move from #<proposal>: #n`, unlinks it from the proposal and links it under the plan; an open proposal or any other parent stays as D-114 says (D-145) (#2300)
+
 ## [0.246.0] - 2026-12-06
 
 ### Changed
@@ -4048,7 +4054,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.246.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.246.1...HEAD
+[0.246.1]: https://github.com/shipmill/shipmill/compare/v0.246.0...v0.246.1
 [0.246.0]: https://github.com/shipmill/shipmill/compare/v0.245.0...v0.246.0
 [0.245.0]: https://github.com/shipmill/shipmill/compare/v0.244.0...v0.245.0
 [0.244.0]: https://github.com/shipmill/shipmill/compare/v0.243.1...v0.244.0
