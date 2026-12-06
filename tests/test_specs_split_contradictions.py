@@ -35,6 +35,17 @@ def test_s099_10_a_finding_at_base_exits_1_on_stderr_with_no_build_issue(tmp_pat
         assert "S-007 names what moved or the decisions log lacks" in done.stderr
 
 
+def test_s099_14_split_reports_a_finding_the_copy_at_base_also_yields(tmp_path: Path) -> None:
+    root = moved(tmp_path)  # the spec is on `moved` as in the working tree, so --new-only drops its finding
+    done = specs(root, "contradictions", "--new-only", "--base", "moved", SPEC)
+    assert (done.returncode, done.stdout) == (0, "no contradictions found\n"), done.stdout
+    done = specs(root, "split", "--base", "moved", "7")
+    assert (done.returncode, done.stdout) == (1, "")
+    assert (
+        done.stderr.splitlines()[0] == f"{SPEC}:{line_of(root, 'run.py')}: missing path: src/tool/run.py: not in moved"
+    )
+
+
 def test_s099_10_with_no_finding_it_splits_as_before(tmp_path: Path) -> None:
     root = moved(tmp_path)
     for base in ((), ("--base", "origin/main"), ("--base", "main")):
