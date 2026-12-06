@@ -45,7 +45,7 @@ Since the evals stopped (D-74), no pull request gets an `evals` check, a fork's 
 
 `scripts/pr_gate.py` counts a check as green only when its status is COMPLETED and its conclusion SUCCESS (or NEUTRAL or SKIPPED). An empty rollup right after a push counts as pending, not green. Each pending check's line says whether it waits or runs: `pending: <name> (queued)`, `(running since HH:MM UTC)`, or `(pending)` for a commit status; a check queued behind another's job on the one self-hosted runner waits, it isn't stalled. Pass `--wait` to poll until every check has finished; it gives up after `--timeout` (30 min by default) with exit 3. If that happens, report which jobs are still running and ask the user rather than merge. A docs-only PR gets no exemption from the gate: wait for its slow jobs too.
 
-Run the gate in the background (Monitor, or Bash with `run_in_background`), not as a foreground sleep loop.
+Run the gate in the background (Bash with `run_in_background`), or wait with its one blocking `--wait` call; never a sleep loop or Monitor, which a headless session is denied.
 
 A label added after the PR opens (`full-ci`) starts a second run that cancels the first. The gate then counts the first run's CANCELLED jobs as failed and exits 1 while the new run is still pending. Before calling the PR red, check `gh pr checks <n>`: if each cancelled job has a passing or pending twin from the newer run, wait on that run (`gh run watch <id>`) and treat it as the gate. Better, add the label in `gh pr create --label`, which starts one run.
 
