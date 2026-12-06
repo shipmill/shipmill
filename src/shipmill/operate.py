@@ -45,7 +45,12 @@ is explained by a `Changes answers:` line in the body of a pull request merged b
 two tags, which also writes success; an unexplained one opens the incident at once (its
 hidden line holding `cause=compare`), rolls back as a failed health check does, writes a
 `failure` compare status, and keeps the deployment from promotion and from being a rollback's
-target. A compare incident reads healthy again only once another tag passes its check."""
+target. A compare incident reads healthy again only once another tag passes its check.
+
+A push environment (`deploy = "push"`, spec 125) deploys each push on its own: its current
+deployment is a commit, named `<ref>@<sha7>`, whose health is checked and recorded as a
+tagged one's, with no `version` compared and no bake. Nothing is promoted to it or caught up,
+and it opens no incident and starts no rollback yet."""
 
 import datetime as dt
 import http.client
@@ -82,6 +87,9 @@ _EXCERPT_LIMIT = 300  # characters of a failing health body an incident quotes
 _POINTERS_SHOWN = 10  # differing JSON pointers a compare incident names per probe
 _POINTER_LIMIT = 120  # characters of one pointer it shows
 _SHA = re.compile(r"[0-9a-f]{40}")
+PUSH_RELEASE = "deploys on push: no release to promote or catch up"  # a push environment's deploy (spec 125)
+PUSH_ROLLBACK_PENDING = "rollback_after reached: no incident or rollback yet for a push environment"
+_PUSH_HINT = '; set deploy = "push" in [environments.{name}] if its workflow deploys on push'
 
 
 # -- health ----------------------------------------------------------------------------------
@@ -167,7 +175,9 @@ def shown_url(url: str) -> str:
     return f"{parts.scheme}://{host}{f':{parts.port}' if parts.port else ''}{parts.path}"
 
 
-def probe(http: Http, url: str, deployed: Version) -> Probe:
+def probe(http: Http, url: str, deployed: Version | None) -> Probe:
+    """Check the health URL; deployed None (a push environment's commit, spec 125) has no
+    release version for a JSON body's `version` to name, so that is not compared"""
     try:
         answer = http.get(url, HEALTH_TIMEOUT)
     except Unreachable as exc:
@@ -178,6 +188,8 @@ def probe(http: Http, url: str, deployed: Version) -> Probe:
     if answer.seconds > HEALTH_TIMEOUT:
         return Probe(False, f"answered in {answer.seconds:.1f} s, over {HEALTH_TIMEOUT:.0f} s", quoted)
     named = named_version(answer.body)
+    if deployed is None:
+        return Probe(True, f"HTTP {answer.status}", quoted)
     if named is not None and named not in (str(deployed), deployed.tag):
         return Probe(False, f"answers version {named}, but {deployed.tag} is deployed", quoted)
     return Probe(True, f"HTTP {answer.status}" + (f", version {named}" if named else ""), quoted)
@@ -262,8 +274,9 @@ def observe(github: GitHub, http: Http, env: Environment, tags: Sequence[Tag], n
             break
     else:
         return Observed(env, deployments, None, (), None, None, None, None, 0)
-    tag = tag_of(deployment, tags)
-    checked = probe(http, env.health, tag) if env.health and tag is not None else None
+    # a push environment's deployment is its commit, whatever its ref (spec 125): no release
+    tag = None if env.push else tag_of(deployment, tags)
+    checked = probe(http, env.health, tag) if env.health and (tag is not None or env.push) else None
     ours = [s for s in statuses if _ours(s)]
     failures = [s for s in ours if s.state is DeploymentState.FAILURE]
     bake_start: dt.datetime | None = succeeded[0].created_at
@@ -546,6 +559,13 @@ def _incident(
     dry_run: bool,
 ) -> str | None:
     """Open, comment on, or roll back for this environment's incident; what it did"""
+    if seen.env.push:
+        # a push environment's incident and rollback name commits, not tags; until they are
+        # built it opens nothing and starts nothing, and says so once its checks reach the count
+        unhealthy = seen.probe is not None and not seen.probe.healthy
+        if unhealthy and seen.failed_checks >= policy.operate.rollback_after:
+            return PUSH_ROLLBACK_PENDING
+        return None
     if seen.current is None or seen.tag is None:
         return None
     if seen.env.health is None:
@@ -1080,7 +1100,7 @@ def _health_text(seen: Observed, target: int, rollback_after: int, now: dt.datet
         return "no deployment"
     if not seen.env.health:
         return "no health URL"
-    if seen.tag is None or seen.probe is None:
+    if seen.probe is None:  # a tag environment's deployment is checked only when it names a release
         return "not checked"
     if not seen.probe.healthy:
         since = f", failing for {_minutes(now - seen.failing_since)} min" if seen.failing_since else ""
@@ -1133,6 +1153,8 @@ def _wanted(
     """The deploy this environment waits for, or why none; differing names the environments
     whose current deployment answers differently from its previous release (spec 084)"""
     env = seen.env
+    if env.push:
+        return PUSH_RELEASE
     if env.source is not None:
         source = observed[env.source]
         if source.current is None:
@@ -1161,13 +1183,21 @@ def _wanted(
     if seen.current is None:
         return f"no deployment yet; {newest.name} is the newest {env.lane} release"
     if seen.tag is None:
-        return f"deployment ref {seen.current.ref!r} names no release tag"
+        hint = _PUSH_HINT.format(name=env.name) if _branch(seen.current.ref, tags) else ""
+        return f"deployment ref {seen.current.ref!r} names no release tag{hint}"
     if seen.tag >= newest.version:
         return "up to date"
     if now - newest.date < MISSED_GRACE:
         return f"{newest.name} just landed; its deploy may still be starting"
     why = f"the newest {env.lane} release, which its deploy missed"
     return Wanted(newest.version, why, promote=False, since=newest.date)
+
+
+def _branch(ref: str, tags: Sequence[Tag]) -> bool:
+    """Whether a deployment's ref names a branch: not a sha, and no tag of the repository"""
+    if ref.startswith("refs/tags/") or _SHA.fullmatch(ref):
+        return False
+    return ref.removeprefix("refs/heads/") not in {t.name for t in tags}
 
 
 def _started(github: GitHub, env: Environment, tag: Version, since: dt.datetime) -> WorkflowRun | None:
@@ -1343,7 +1373,10 @@ def operate(
             actions.append(_act(policy, github, proposer or github, starts, seen.env, wanted, hold, dry_run))
         if not waits and (closed := _close_deployed(github, seen, dry_run)) is not None:
             actions.append(closed)
-        tag = seen.tag.tag if seen.tag else (seen.current.ref if seen.current else "-")
+        if seen.current is not None and seen.env.push:  # a commit, named by its ref and sha (spec 125)
+            tag = f"{seen.current.ref}@{seen.current.sha[:7]}"
+        else:
+            tag = seen.tag.tag if seen.tag else (seen.current.ref if seen.current else "-")
         health = _health_text(seen, target, rollback_after, now)
         reports.append(Report(name, tag, health, "; ".join(actions)))
     return reports
@@ -1357,6 +1390,8 @@ def approve(policy: Policy, github: GitHub, name: str, dry_run: bool, dispatcher
     if env is None:
         known = ", ".join(policy.environments) or "none"
         raise ReleaseError(f"no environment {name!r} in [environments]; known: {known}")
+    if env.push:
+        raise ReleaseError(f"{name} {PUSH_RELEASE}")
     hold = Hold.read(github)
     if hold.on:
         raise ReleaseError(f"{hold.reason}; close it to approve a deploy")
