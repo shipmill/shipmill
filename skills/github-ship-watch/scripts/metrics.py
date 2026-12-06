@@ -97,8 +97,10 @@ rejects for its resource limits is asked again at half the size, down to 10 item
 rejected at 10 fails with one error line. A read GitHub refuses with its secondary rate limit
 (gh's stderr says "secondary rate limit") waits 60, 120, then 240 seconds, one stderr line per
 wait, and a fourth refusal fails; one refused with the primary limit ("API rate limit
-exceeded") fails at once (spec 112). Needs the gh CLI, authenticated. Python 3.10+,
-standard library only.
+exceeded") fails at once (spec 112). The reads of each release in the window, each merged
+PR, each batch of deciders, and each counted issue's comments run READS at a time, and
+their answers are taken in the order a serial read takes them, so the report is the same
+(#2256). Needs the gh CLI, authenticated. Python 3.10+, standard library only.
 """
 
 from __future__ import annotations
@@ -115,6 +117,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Any, NoReturn
@@ -561,6 +564,27 @@ def pages(
         variables["cursor"] = advance(connection["pageInfo"]["endCursor"], seen, what)
 
 
+READS = 6  # the reads one metrics.py run has open at once (#2256), well under GitHub's concurrency limit
+Item = Any  # what each() hands its read: a release, a pull request, a batch, a counted issue
+Result = Any  # what each() hands back for it
+
+
+def each(read: Callable[[Item], Result], items: Sequence[Item], reads: int = READS) -> list[Result]:
+    """read(item) for every item, up to reads at once, its results in the items' order (#2256).
+    The first failure in that order is raised, as a serial read raises it, once every read
+    started has ended; the reads not yet started are dropped, and a read already running that
+    fails too prints its own error line. Fewer than two items read serially"""
+    if len(items) < 2 or reads < 2:
+        return [read(item) for item in items]
+    with ThreadPoolExecutor(max_workers=min(reads, len(items))) as pool:
+        started = [pool.submit(read, item) for item in items]
+        try:
+            return [future.result() for future in started]  # a fail() in a read is its SystemExit
+        finally:  # after a failure, the reads not started yet never start; a done one ignores it
+            for future in started:
+                future.cancel()
+
+
 def timestamp(text: str) -> dt.datetime:
     """A GitHub ISO 8601 time; its "Z" is rejected by fromisoformat before Python 3.11"""
     try:
@@ -685,57 +709,29 @@ def fetch(
     sizes = dict(SIZES)
     since = window.start.isoformat().replace("+00:00", "Z")
 
-    # Every release: a release's previous version may be older than any date cutoff
-    releases = stable_releases(pages(run, RELEASES, base, sizes, ["releases"], "releases"))
-    recent = [r for r in releases if r.published in window]
-    shipped: dict[str, set[str]] = {}
-    hotfixes: set[str] = set()
-    oldest = window.start
-    for release in recent:
-        head = f"refs/tags/{release.tag}"
-        prev = previous(release, releases)
-        if prev is not None:
-            what = f"the commits {release.tag} adds over {prev.tag}"
-            variables: Variables = {**base, "base": f"refs/tags/{prev.tag}", "head": head}
-            commits = pages(run, COMPARE, variables, sizes, ["base", "compare", "commits"], what)
-            shipped[release.tag] = {c["oid"] for c in commits}
-            oldest = min([oldest, *(timestamp(c["committedDate"]) for c in commits)])
-        if release.version is not None and release.version[2] > 0:
-            major, minor, _ = release.version
-            variables = {**base, "branch": f"refs/heads/release/{major}.{minor}", "head": head}
-            line = repository(run, LINE, variables)["line"]  # one status, nothing to page or shrink
-            if line is not None and line["compare"]["status"] in ("IDENTICAL", "BEHIND"):
-                hotfixes.add(release.tag)
+    def beside() -> tuple[list[Node], list[Node], list[Node]]:
+        """The deployments, newest first, back to the window's start; with --environment, also
+        back to a chosen environment's deployment, so one deployed only before the window still
+        counts as deployed. Then the incident and blocker issues. None of them depends on the
+        releases or the PRs, so they are read beside them (#2256)"""
+        deploys = pages(
+            run,
+            DEPLOYMENTS,
+            base,
+            sizes,
+            ["deployments"],
+            "deployments",
+            lambda n: (
+                timestamp(n["createdAt"]) < window.start and (not environments or n["environment"] in environments)
+            ),
+        )
+        return deploys, labelled(run, base, sizes, incident, since), labelled(run, base, sizes, blocker, since)
 
-    # Merged PRs, newest update first, back to the oldest commit a release in the window
-    # shipped (a merge's commit date is its merge time; a day covers clock skew)
-    cutoff = oldest - dt.timedelta(days=1)
-    pulls = pages(run, PULLS, base, sizes, ["pullRequests"], "merged pull requests", lambda n: _older(n, cutoff))
-    todo: list[Node] = []  # the PRs merged in the window, whose deciders spec 109 reads
-    for pr in pulls:
-        pull_commits(run, base, sizes, pr, window)
-        if not merged(pr, window):
-            continue
-        made = agent_made(pr)
-        if made or decided:  # the agent quality measures and spec 109's approvers read all its reviews
-            extend(run, base, sizes, pr, "verdicts", PULL_VERDICTS, f"the reviews of PR #{pr['number']}")
-        if made:  # the agent quality measures read its files
-            extend(run, base, sizes, pr, "files", PULL_FILES, f"the changed files of PR #{pr['number']}")
-        if decided:
-            todo.append(pr)
-    decisions = decisions_of(run, base, sizes, todo, bots)
-
-    # Newest first, back to the window's start; with --environment, also back to a chosen
-    # environment's deployment, so one deployed only before the window still counts as deployed
-    deploys = pages(
-        run,
-        DEPLOYMENTS,
-        base,
-        sizes,
-        ["deployments"],
-        "deployments",
-        lambda n: timestamp(n["createdAt"]) < window.start and (not environments or n["environment"] in environments),
-    )
+    with ThreadPoolExecutor(max_workers=1) as side:
+        later = side.submit(beside)
+        found = fetch_releases_and_pulls(run, base, sizes, window, decided, bots)
+        deploys, incidents, blockers = later.result()  # a failure above is raised once this read ends
+    releases, shipped, hotfixes, pulls, decisions = found
     # Deployed by the window's end: with --until, a repo that first deployed later still
     # counted its releases then
     chosen = [d for d in deploys if not environments or d["environment"] in environments]
@@ -745,29 +741,94 @@ def fetch(
         if d["statuses"]["pageInfo"]["hasNextPage"] and not _succeeded(d):
             fail(f"a deployment to {d['environment']} at {d['createdAt']} has over 100 statuses, none a success")
 
-    incidents = labelled(run, base, sizes, incident, since)
-    blockers = labelled(run, base, sizes, blocker, since)
     data = Data(releases, shipped, hotfixes, pulls, deployed, in_window, incidents, blockers, bots, decisions)
-    for closed in closed_issues(data, window):
-        issue_comments(run, sizes, closed, bots)
+    each(lambda closed: issue_comments(run, sizes, closed, bots), closed_issues(data, window))
     return data
+
+
+# fetch_releases_and_pulls' answer: the releases, shipped, hotfixes, the merged PRs, decisions
+Fetched = tuple[list[Release], dict[str, set[str]], set[str], list[Node], dict[int, Decision]]
+
+
+def fetch_releases_and_pulls(
+    run: Runner, base: Variables, sizes: Sizes, window: Window, decided: bool, bots: frozenset[str]
+) -> Fetched:
+    """fetch's releases, the commits each in the window ships and its hotfixes, the merged PRs
+    back to the oldest of those commits, and with decided their deciders' records"""
+    # Every release: a release's previous version may be older than any date cutoff
+    releases = stable_releases(pages(run, RELEASES, base, sizes, ["releases"], "releases"))
+    recent = [r for r in releases if r.published in window]
+
+    def release_reads(release: Release) -> tuple[list[Node] | None, bool]:
+        """The commits the release adds over its previous stable version (None without one),
+        and whether it is a hotfix"""
+        head = f"refs/tags/{release.tag}"
+        prev = previous(release, releases)
+        commits = None
+        if prev is not None:
+            what = f"the commits {release.tag} adds over {prev.tag}"
+            variables: Variables = {**base, "base": f"refs/tags/{prev.tag}", "head": head}
+            commits = pages(run, COMPARE, variables, sizes, ["base", "compare", "commits"], what)
+        hotfix = False
+        if release.version is not None and release.version[2] > 0:
+            major, minor, _ = release.version
+            variables = {**base, "branch": f"refs/heads/release/{major}.{minor}", "head": head}
+            line = repository(run, LINE, variables)["line"]  # one status, nothing to page or shrink
+            hotfix = line is not None and line["compare"]["status"] in ("IDENTICAL", "BEHIND")
+        return commits, hotfix
+
+    shipped: dict[str, set[str]] = {}
+    hotfixes: set[str] = set()
+    oldest = window.start
+    for release, (commits, hotfix) in zip(recent, each(release_reads, recent), strict=True):
+        if commits is not None:
+            shipped[release.tag] = {c["oid"] for c in commits}
+            oldest = min([oldest, *(timestamp(c["committedDate"]) for c in commits)])
+        if hotfix:
+            hotfixes.add(release.tag)
+
+    # Merged PRs, newest update first, back to the oldest commit a release in the window
+    # shipped (a merge's commit date is its merge time; a day covers clock skew)
+    cutoff = oldest - dt.timedelta(days=1)
+    pulls = pages(run, PULLS, base, sizes, ["pullRequests"], "merged pull requests", lambda n: _older(n, cutoff))
+
+    def pull_reads(pr: Node) -> bool:
+        """Page the PR's commits, and for one merged in the window what its measures read;
+        whether it was merged in the window"""
+        pull_commits(run, base, sizes, pr, window)
+        if not merged(pr, window):
+            return False
+        made = agent_made(pr)
+        if made or decided:  # the agent quality measures and spec 109's approvers read all its reviews
+            extend(run, base, sizes, pr, "verdicts", PULL_VERDICTS, f"the reviews of PR #{pr['number']}")
+        if made:  # the agent quality measures read its files
+            extend(run, base, sizes, pr, "files", PULL_FILES, f"the changed files of PR #{pr['number']}")
+        return True
+
+    # the PRs merged in the window, whose deciders spec 109 reads
+    todo = [pr for pr, inside in zip(pulls, each(pull_reads, pulls), strict=True) if inside and decided]
+    return releases, shipped, hotfixes, pulls, decisions_of(run, base, sizes, todo, bots)
 
 
 def decisions_of(
     run: Runner, base: Variables, sizes: Sizes, pulls: Sequence[Node], bots: frozenset[str]
 ) -> dict[int, Decision]:
     """Spec 109: each PR's records, read BATCH PRs to a DECIDED query; a batch short of BATCH
-    asks its last PR again in the free places"""
+    asks its last PR again in the free places. The batches' queries run at once (each), and
+    their records are read in the batches' order, so an issue or a person is read once"""
     decisions: dict[int, Decision] = {}
     threads: dict[int, Thread] = {}
     permissions: dict[str, str] = {}
-    for start in range(0, len(pulls), BATCH):
-        batch = pulls[start : start + BATCH]
+    batches = [pulls[start : start + BATCH] for start in range(0, len(pulls), BATCH)]
+
+    def deciders(batch: Sequence[Node]) -> dict[str, Any]:
         numbers = [pr["number"] for pr in batch]
         padded = numbers + [numbers[-1]] * (BATCH - len(numbers))
         variables: Variables = {**base, **{f"n{k}": n for k, n in enumerate(padded)}}
         what = f"the deciders of PRs {', '.join(f'#{n}' for n in numbers)}"
-        found = sized(run, DECIDED, variables, sizes, what)
+        return sized(run, DECIDED, variables, sizes, what)
+
+    for batch, found in zip(batches, each(deciders, batches), strict=True):
         for k, pr in enumerate(batch):
             node = dig(found, [f"p{k}"], f"the deciders of PR #{pr['number']}")
             decisions[pr["number"]] = decision(run, base, sizes, pr, node, threads, permissions, bots)

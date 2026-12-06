@@ -140,6 +140,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Container, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -1160,8 +1161,10 @@ def goals_report(
     end = timestamp(reports[0]["end"])
     this_week = Window(timestamp(reports[0]["start"]), end)  # from a UTC midnight to now (spec 112)
     windows = [this_week, *weeks(this_week.start, args.days, max(2, args.stalled_weeks) - 1)]
-    issues = fetch_issues(sources, args.repo, windows[-1].start, bots)
-    pulls = fetch_merged(sources, args.repo, windows[-1].start)
+    with ThreadPoolExecutor(max_workers=1) as side:  # #2256: two paged reads, neither needing the other
+        merged = side.submit(fetch_merged, sources, args.repo, windows[-1].start)
+        issues = fetch_issues(sources, args.repo, windows[-1].start, bots)
+        pulls = merged.result()  # a failed issues read above is raised once this one ends
     work = served(issues, pulls, windows, spec_goals(at.folder, args.repo), bots)
 
     def report(k: int) -> dict[str, Any]:
