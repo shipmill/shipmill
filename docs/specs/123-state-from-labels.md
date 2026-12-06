@@ -62,25 +62,32 @@ when any of these holds:
 2. an open issue or pull request whose `updatedAt` is at or after `listed.json`'s `at`, save
    one whose `updatedAt` is the one the reconcile's own last write left on it (`labels.json`'s
    `written`): somebody wrote on it since the tiers were last read
-3. an open issue with a blocker that closed at or after `listed.json`'s `at`: a wait ended
-   with no write on the waiting item
+3. an open issue with a blocker that closed at or after `listed.json`'s `at`, or an item
+   `listed.json` holds open that the list no longer names: a wait ended, a question was freed,
+   or a spec merged, with no write on an open item
 4. a hand in `handed.json` of a tier 4 or tier 6 subject (`ISSUES <state> #N` or `VETOED #N`)
    whose item is open, and that the walk would hand again or re-mark: past `retry_hours` and
    not idle, or idle and due after `idle_days` (spec 092), or idle and waiting on an item the
-   change check didn't read or read as updated after the hand
+   change check didn't read or read as updated after the hand; or a hand keyed by an item's
+   fingerprint (an item with no subjects, as `SPEC_UNSPLIT`) past `retry_hours`
 
 With an item due, the walk reads both tiers as it does today, and so briefs the session it
 hands from the same rows as before. With none, it reads neither tier and records neither as
 read (so the snapshot names neither, and a session reads them itself), keeps the hands of tier
-4 and 6 subjects of open items as they are, idle marks included, and drops those of items no
-longer open. With `[agents] questions` (spec 120), the items waiting on the maintainer are then
+4 and 6 subjects of open items as they are, idle marks included, and every hand keyed by
+fingerprint within `retry_hours` (a skip can't tell a tier 6 one from a gone item's of a tier it
+read, so a gone item's waits out its `retry_hours`), and drops those of items no longer open.
+With `[agents] questions` (spec 120), the items waiting on the maintainer are then
 the open items labelled `needs-decision` on the list, and the walk holds no build row, since it
 read none.
 
-`listed.json` in the gate's state directory holds `{"at": <time>}`: the start, less
-`CURSOR_OVERLAP`, of the last walk that read both tiers. A real tick writes it once its walk
-read tiers 4 and 6; a walk that stopped before tier 6, a skipped one and a dry run leave it as
-it is. It is a cache of what the gate read: deleted, the next walk reads both tiers. A
+`listed.json` in the gate's state directory holds `{"at": <time>, "open": [<n>, ...]}`: the
+start, less `CURSOR_OVERLAP`, of the last walk that read both tiers and handed an item of
+neither, and the numbers its list read open. A real tick writes it once its walk read tiers 4
+and 6 and handed from neither. A walk that handed an item of tier 4 or 6 deletes it, since the
+rows after the one it handed are left unhanded, so the next walk reads both tiers again until
+one hands from neither. A walk that stopped before tier 4, a skipped one and a dry run leave
+it as it is. It is a cache of what the gate read: deleted, the next walk reads both tiers. A
 malformed file fails the tick with its path and the command that deletes it.
 
 What a skip costs: a state that changes with no write on the item and no hand of its own, by
@@ -123,9 +130,9 @@ the gate's state files, and runs no `watch_state.py`.
 - S-123-1: the list read is one paged GraphQL query of the open issues and pull requests with their number, title, `updatedAt`, labels, and an issue's blocked-by relations with each blocker's repo, number, state, and `closedAt`; a page of another shape is refused
 - S-123-2: a listed item's holder, step kind, and zone are its one `holder:`, `step:`, and `zone:` label, none with zero or several, and its open blockers are those whose state isn't closed
 - S-123-3: with `state_labels = true`, a walk that reaches tier 4 reads the list once, and with no item due reads neither tier 4 nor tier 6, names neither among the tiers it read, and hands an item of a later tier as before
-- S-123-4: an item is due when there is no `listed.json`, the change check is forced, the tick sweeps, or a claim lapsed; when an open item's `updatedAt` is at or after `listed.json`'s `at` and isn't its `labels.json` `written` entry; when an open issue's blocker closed at or after `at`; and when a hand of a tier 4 or 6 subject of an open item is past `retry_hours` and not idle, idle and due after `idle_days`, or idle and waiting on an item unread or updated after the hand; with one due the walk reads both tiers
-- S-123-5: a walk that skips the tiers keeps the hands of tier 4 and 6 subjects of open items with their idle marks, drops those of items no longer open, and with `[agents] questions` counts the open items labelled `needs-decision` as waiting and holds no build row
-- S-123-6: a real tick whose walk read tiers 4 and 6 writes `listed.json` with its walk's start less `CURSOR_OVERLAP`; a walk that skipped them or stopped before tier 6, and a dry run, leave it as it is; a malformed one fails the tick naming its path
+- S-123-4: an item is due when there is no `listed.json`, the change check is forced, the tick sweeps, or a claim lapsed; when an open item's `updatedAt` is at or after `listed.json`'s `at` and isn't its `labels.json` `written` entry; when an open issue's blocker closed at or after `at`, or an item `listed.json` holds open is no longer on the list; when a hand keyed by fingerprint is past `retry_hours`; and when a hand of a tier 4 or 6 subject of an open item is past `retry_hours` and not idle, idle and due after `idle_days`, or idle and waiting on an item unread or updated after the hand; with one due the walk reads both tiers
+- S-123-5: a walk that skips the tiers keeps the hands of tier 4 and 6 subjects of open items with their idle marks and those keyed by fingerprint within `retry_hours`, drops those of items no longer open, and with `[agents] questions` counts the open items labelled `needs-decision` as waiting and holds no build row
+- S-123-6: a real tick whose walk read tiers 4 and 6 and handed an item of neither writes `listed.json` with its walk's start less `CURSOR_OVERLAP` and the numbers its list read open; one that handed an item of tier 4 or 6 deletes it; a walk that skipped them or stopped before tier 4, and a dry run, leave it as it is; a malformed one fails the tick naming its path
 - S-123-7: without `state_labels = true`, or from a source that has no list, the walk reads the tiers as before and reads no list
 - S-123-8: a tick reconciles state labels only on a sweep tick, over every open item, and records `at`, `changed`, `error`, and `written` in `labels.json`; a tick that doesn't sweep, a dry run, and a tick without the key reconcile nothing; a failure leaves the decision and exit code as they are
 - S-123-9: with `state_labels = true`, `queue` reads the list and not the repo's facts, places each item on its label's holder with its step kind and open blockers, lists unlabelled items apart, and adds `read` and `unlabelled` to `--json` with `schema` 1; `queue --full` reads as before and says `"read": "full"`
