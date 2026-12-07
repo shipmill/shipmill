@@ -130,6 +130,8 @@ Then comment the PR link on the issue, with what it does and any trade-off. When
 
 Hand the PRs to github-pr-triage with the user's scope, each marked ready: a person's draft is its author's and github-pr-triage leaves it (hard rule 7, D-67). A gate, a loop, or a routine hands them over whenever `land` is `propose` or `act`, and github-pr-triage lands no further than that level (hard rule 14). It owns the CI gate, rebases, CHANGELOG conflicts, flaky-CI diagnosis, merge order, and releases. Don't merge from this skill. Its report ends with a handback list of refused and held PRs, each with its issue; step 7 acts on it.
 
+A pull request this session's agents opened or pushed to is left for another session's review, the gate's next PRS_OPEN hand: every commit an implementer or reviewer agent makes carries this session's `Shipmill-Session` trailer, so `review record` refuses this session as its writer (D-132), and a reviewer dispatched here would spend a review that can't count. The session dispatches no reviewer for it and ends its pass with each such pull request's status comment (`shipmill gh pr comment <n> --status --body-file <file>`), saying it is open, ready, and waits for another session's review. Under "merge when green", the pull requests other sessions opened are handed over as before.
+
 ### 7. Close the loop
 
 Re-run `triage_state.py`, with step 1's `--bot-login '<slug>[bot]'` when `[agents] app_id` is set. New issues arrive during a pass: 16 did in one session. For each flag:
