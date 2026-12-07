@@ -82,15 +82,19 @@ name. A record has:
 - **former descriptions**: every description a released shipmill wrote for it and the registry
   no longer gives, so `doctor` can tell shipmill's stale description from a person's own
 - **wanted when**: always, with `[agents]`, with `[agents] app_id`, with `[land.window]`, with
-  `[autonomy] revert` above `observe`, by its writer, or never (GitHub's defaults, legacy and
-  example names)
+  `[autonomy] revert` above `observe`, by its writer, or never (GitHub's defaults, example names, and
+  `roadmap` and `milestone-proposal`, which nothing writes today). `human` stays wanted with
+  `[agents]`, as setup creates it today (S-017-21), though it is legacy and only read
 - **deprecated**: none, or the spec and issue that deprecated it (D-63)
 - **example**: true for a name the prose uses as a repository's own (`rollout:high`,
   `full-ci`), which setup never creates and `doctor` never checks
 
 Where two writers disagree today, the registry keeps one description and lists the other under
-former descriptions: `revert`'s is `src/shipmill/revert.py`'s, and a label `github.py` creates
-without a description of its own (`shipmill-proposal`, `shipmill-upgrade`) gets the registry's.
+former descriptions: `revert`'s is `src/shipmill/revert.py`'s, and `setup_state.py`'s becomes a
+former one. The descriptions `github.py`'s `_LABEL_DESCRIPTIONS` gives today (`shipmill-proposal`,
+`shipmill-upgrade`, `shipmill-permission`, `role:maintainer`) become the registry's, and its
+fallback "Opened by shipmill; holds releases while open", for a label it has no description
+for, goes: every label `github.py` creates has a record.
 No label is renamed or removed, and no label's meaning, writer or reader changes. This spec
 marks no label deprecated: spec 126 deprecates `blocked` (#2351) by setting its record's
 deprecated field, and the checks below then apply to it.
@@ -101,7 +105,9 @@ Every module in `src/shipmill/` that names a label takes the name, color and des
 the registry instead of a constant of its own: `answer.py`, `app_gh.py`, `autonomy.py`,
 `doctor.py`, `github.py` (`_LABEL_DESCRIPTIONS` goes), `land_window.py`, `moves.py`,
 `permission_notice.py`, `revert.py`, `status.py`, `walk.py`, and `state_labels.py` with
-`label_reconcile.py` for the prefixes and colors of the state labels. A config key's label
+`label_reconcile.py` for the prefixes, colors and descriptions of the state labels (the
+registry holds `HOLDER_SAYS` and `STEP_SAYS`, keyed by the holder and step values
+`src/shipmill/item_status.py` defines). A config key's label
 keeps its default in the registry, and `src/shipmill/policy.py` and `src/shipmill/init.py`
 read that default from it.
 
@@ -138,8 +144,10 @@ no label and passes.
 ### `shipmill doctor`'s labels row
 
 `src/shipmill/doctor.py` gains a `labels` section, read with one `gh label list` of names and
-descriptions and one search of open issues and pull requests per deprecated label, replacing
-the decided-label check it has today:
+descriptions and one search of open issues and pull requests per deprecated label. The `decisions`
+section keeps its WARN for a missing `decided` label (S-030-19), and the `labels` row leaves
+`decided` to it, so one missing label is never warned twice; it reads its name, color and
+description from the registry:
 
 - a label the registry wants under the repository's config and the repository lacks: WARN,
   naming the label and the command that creates it with the registry's color and description
