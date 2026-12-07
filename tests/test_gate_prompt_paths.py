@@ -134,7 +134,7 @@ def test_2219_the_prompt_names_watch_state_by_its_install_path(checkout: Git, tm
     snapshot = str(state_dir(checkout).absolute() / SNAPSHOT)
     flags = ["--trusted-only"] if mode is Mode.HEADLESS else []
     # a command line a session copies as it is, the path's space quoted
-    assert details_argv(text) == [*uv_run(root / "skills" / WATCH), "--snapshot", snapshot, *flags]
+    assert details_argv(text) == [*uv_run(root / "skills" / WATCH), REPO, "--snapshot", snapshot, *flags]
     assert "Run watch_state.py" not in text
 
 
@@ -153,7 +153,7 @@ def test_2219_an_install_that_cant_be_resolved_keeps_the_bare_name(checkout: Git
         "no plugin read": None,
     }[case]
     text = launch(checkout, Mode.HEADLESS, plugin)  # the tick still starts the session
-    assert details_argv(text)[:2] == ["watch_state.py", "--snapshot"]
+    assert details_argv(text)[:3] == ["watch_state.py", REPO, "--snapshot"]
 
 
 def test_2219_the_bot_and_role_lines_name_both_scripts_by_path(tmp_path: Path) -> None:
@@ -166,13 +166,15 @@ def test_2219_the_bot_and_role_lines_name_both_scripts_by_path(tmp_path: Path) -
     assert f"to {triage} and {watch} when you read the state again" in role_line([], scripts)
     snapshot = Path("/w/snapshot.json")
     flags = ["--bot-login", "x[bot]"]
-    line = details_line(snapshot, flags, scripts)
-    assert details_argv(line) == [*uv_run(root / "skills" / WATCH), "--snapshot", str(snapshot), *flags]
+    line = details_line(REPO, snapshot, flags, scripts)
+    assert details_argv(line) == [*uv_run(root / "skills" / WATCH), REPO, "--snapshot", str(snapshot), *flags]
     # none resolved: the lines as they were
     bare = StateScripts.of(None)
     assert StateScripts.of(tmp_path / "missing") == bare
     assert "to triage_state.py and watch_state.py, so" in bot_line("b[bot]", bare)
-    assert details_line(snapshot, [], bare).startswith("Run watch_state.py --snapshot /w/snapshot.json for")
+    assert details_line(REPO, snapshot, [], bare).startswith(
+        f"Run watch_state.py {REPO} --snapshot /w/snapshot.json for"
+    )
 
 
 def test_2219_the_headless_paragraph_says_how_to_keep_files_and_wait() -> None:

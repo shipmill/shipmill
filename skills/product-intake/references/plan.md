@@ -39,7 +39,7 @@ none
   - a measure, `Held: <statement>. Threshold: <threshold>. Source: <source>`: `Threshold: {threshold}`, `Source: {source}`, then `Measure: {the measure line, or "none"}`
   - a goal of kind none: `Measure: {the measure line, or "none yet"}`, as before spec 105
   - A missing line, a line of another kind, or one given twice is refused naming the line
-- A measure is held for good: it gets a plan only when the maintainer asks for one (`requested in #N`), never on `no-work`
+- A measure is held for good: it gets a plan only when the maintainer asks for one (`requested in #N`), never on `no-work`; an `accept G-<n>` naming it on an accepted opportunity counts as that request, and the measure's plan takes the opportunity (`opportunity #<n> accepted`, #2324)
 - The marker is the first line; `rev` starts at 1 and rises by one with each rewrite
 - Headings Goal, Work, Order, Milestone, and Notes, in this order; Notes may be left out
 - Work items are `- W-<n> <feature|fix|existing>: <text>`, numbered from W-1 in the order the work should start. `existing` names one open issue that already serves the goal (`#N` or `owner/repo#N`), never proposed a second time. `(after W-k[, W-j])` names earlier items an item depends on

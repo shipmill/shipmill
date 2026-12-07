@@ -2665,10 +2665,10 @@ def test_s062_the_pre_and_post_hooks_still_read_their_own_events(box: Sandbox) -
     assert hook("{}", "nope").stderr.startswith("usage: delivery.py pre|post|stop")
 
 
-# --- #2345, D-154: a subagent never writes with git in the gate session's own checkout -------
+# --- #2345, D-155: a subagent never writes with git in the gate session's own checkout -------
 
 AGENT_ID = "a1f2784d50afe931a"
-GATE_RULE = ("gate-checkout", "D-154")
+GATE_RULE = ("gate-checkout", "D-155")
 
 
 @dataclass(frozen=True)
@@ -2799,7 +2799,7 @@ def test_2345_the_refusal_reads_as_the_rule(checkout: GateCheckout) -> None:
     lines = result.stderr.splitlines()
     assert lines[0] == f"shipmill hook gate-checkout: {command}"
     assert lines[1].startswith("Rule: a subagent writes with git only in its own worktree")
-    assert lines[1].endswith("(D-154)")
+    assert lines[1].endswith("(D-155)")
     assert str(checkout.gate) in lines[2]
 
 

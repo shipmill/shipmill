@@ -53,7 +53,7 @@ limit: `uv run python -c`, the allowlist's `Bash(uvx *)`, and `uv tool run`, the
 uvx, still start any program, so it narrows the routing around a denied command without closing
 it.
 
-The gate-checkout rule (D-154, #2345) applies in the same gate sessions: a git write (switch,
+The gate-checkout rule (D-155, #2345) applies in the same gate sessions: a git write (switch,
 checkout, commit, cherry-pick, push, reset, rebase, merge, pull, revert, am, restore) from a
 subagent, a hook input with an agent_id, is refused when its working tree (--work-tree, else -C,
 else the cwd) is the session's own checkout, CLAUDE_PROJECT_DIR in the hook's environment,
@@ -145,7 +145,7 @@ class HookInput:
     tool_input: Mapping[str, object]
     cwd: Path
     session_id: object = None  # as the input gives it, any type; spec 118's rules read it
-    agent_id: str | None = None  # set when a subagent makes the call (D-154)
+    agent_id: str | None = None  # set when a subagent makes the call (D-155)
 
     def text(self, key: str) -> str:
         value = self.tool_input.get(key)
@@ -775,7 +775,7 @@ class Context:
     env: Mapping[str, str] = field(default_factory=lambda: os.environ)  # the hook's own environment (spec 033)
     timed: TimedRunner | None = None  # for the leak check, which has a timeout (spec 081); None: runner's
     session: object = None  # the hook input's session_id as given, read by session_id() (spec 118)
-    agent: str | None = None  # the hook input's agent_id: a subagent's call (D-154)
+    agent: str | None = None  # the hook input's agent_id: a subagent's call (D-155)
 
 
 APP_KEY = "SHIPMILL_APP_KEY"  # the gate sets it on every session it starts (spec 033)
@@ -1711,7 +1711,7 @@ def _resolution_check(cmd: Simple, config: Config, ctx: Context) -> str | None:
     return f"{commit}, then {resume}"
 
 
-# --- D-154: a subagent never writes with git in the gate session's own checkout ----------------
+# --- D-155: a subagent never writes with git in the gate session's own checkout ----------------
 
 # git's subcommands that move HEAD, change the working tree or index, make commits, or push
 CHECKOUT_WRITES = frozenset(
@@ -1748,7 +1748,7 @@ def _checkout_of(path: Path) -> Path:
 
 
 def _gate_checkout_check(cmd: Simple, config: Config, ctx: Context) -> str | None:
-    """D-154: in a gate session, a subagent's git write whose working tree is the session's own
+    """D-155: in a gate session, a subagent's git write whose working tree is the session's own
     checkout, CLAUDE_PROJECT_DIR, compared as resolved real paths; a subagent's own worktree,
     a folder with its own .git file, is another checkout and passes"""
     project = ctx.env.get(PROJECT_DIR, "")
@@ -1988,7 +1988,7 @@ RULES = (
     Rule(
         "gate-checkout",
         "a subagent writes with git only in its own worktree, never in the gate session's own checkout",
-        "D-154",
+        "D-155",
         is_checkout_write,
         _gate_checkout_check,
         gate=True,
