@@ -157,8 +157,11 @@ print no label), after the build issue.
 
 ## Issues
 
-The build issues, filled in once they are filed: one `- owner/repo#N: S-131-1, S-131-2` per
-line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
+- shipmill/shipmill#2417: S-131-1, S-131-2, S-131-3, S-131-9
+- shipmill/shipmill#2418: S-131-6, S-131-7, S-131-8
+- shipmill/shipmill#2419: S-131-4, S-131-5, S-131-10, S-131-11, S-131-12
+
+The person's step after the release, deleting the state labels: shipmill/shipmill#2420.
 
 ## Verification
 
