@@ -60,8 +60,11 @@ import binascii
 import importlib.util
 import json
 import re
+import subprocess
 import sys
+import threading
 import urllib.parse
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -72,6 +75,8 @@ DEFAULT_LIMIT = 30
 TAGS_READ = 100  # the newest tags by their commit's date a candidate is checked against
 REPO = re.compile(r"(?:[^/\s]+/)?([^/\s]+)/([^/\s]+)")
 ASKED = "<!-- shipmill:base-red {branch} -->"
+OPEN_ITEMS = "repos/{owner}/{repo}/issues?state=open&per_page=100"
+AHEAD_WORKERS = 4  # #2287: the gh reads started ahead that run at once
 TAGS_QUERY = """
 query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
@@ -112,7 +117,11 @@ gate = load_gate()
 
 
 class GitHub:
-    """`gh api` for one repo: {owner}/{repo} filled in from GH_REPO, as pr_gate.py's api does"""
+    """`gh api` for one repo: {owner}/{repo} filled in from GH_REPO, as pr_gate.py's api does.
+    #2287: a read the run will ask for may start ahead on a worker (start), which only runs gh;
+    text takes its result where the serial run read it, so every error, its message, and the
+    order the reads are judged in are the serial run's, and a read started ahead that the run
+    never asks for changes nothing it prints"""
 
     def __init__(self, repo: str) -> None:
         found = REPO.fullmatch(repo)
@@ -120,10 +129,32 @@ class GitHub:
             raise BaseRedError(f"{repo!r} is not owner/name")
         self.repo = repo
         self.owner, self.name = found.groups()
+        self.lock = threading.Lock()
+        self.pool: ThreadPoolExecutor | None = None
+        self.started: dict[tuple[str, ...], Future[subprocess.CompletedProcess[str]]] = {}
+
+    def run(self, args: list[str]) -> subprocess.CompletedProcess[str]:
+        cmd, env = gate.api(args, self.repo)
+        proc: subprocess.CompletedProcess[str] = gate.gh_call.run(cmd, env=env)  # pr_gate's gh_call (#2117)
+        return proc
+
+    def start(self, args: list[str]) -> None:
+        """Start a read text will be asked for, unless it is started"""
+        with self.lock:
+            if tuple(args) in self.started:
+                return
+            if self.pool is None:
+                self.pool = ThreadPoolExecutor(max_workers=AHEAD_WORKERS)
+            self.started[tuple(args)] = self.pool.submit(self.run, list(args))
+
+    def start_lines(self, path: str, jq: str) -> None:
+        """Start the read lines(path, jq) makes"""
+        self.start(["--paginate", path, "--jq", jq])
 
     def text(self, args: list[str]) -> str:
-        cmd, env = gate.api(args, self.repo)
-        proc = gate.gh_call.run(cmd, env=env)  # pr_gate's gh_call (#2117)
+        with self.lock:
+            future = self.started.pop(tuple(args), None)
+        proc = self.run(args) if future is None else future.result()
         if proc.returncode != 0:
             raise BaseRedError(f"gh api {' '.join(args)} failed: {proc.stderr.strip()}")
         return proc.stdout
@@ -276,6 +307,19 @@ def actions_run(entry: dict) -> int | None:
     return None
 
 
+def workflow_run_args(run: int) -> list[str]:
+    """The read of an Actions job's workflow run, failed_check's"""
+    return [f"repos/{{owner}}/{{repo}}/actions/runs/{run}"]
+
+
+def start_failed_checks(gh: GitHub, entries: list[dict]) -> None:
+    """#2287: start the workflow run read failed_check makes for each failed Actions job"""
+    for entry in entries:
+        run = actions_run(entry) if "status" in entry else None
+        if run is not None:
+            gh.start(workflow_run_args(run))
+
+
 def failed_check(gh: GitHub, entry: dict) -> Failed:
     """A failed check of the head, with its run's attempt and workflow for an Actions job"""
     check = gate.check_of(entry)
@@ -285,7 +329,7 @@ def failed_check(gh: GitHub, entry: dict) -> Failed:
     app = entry.get("app") if isinstance(entry.get("app"), int) else None
     if run is None:  # another app's check run: nothing here re-runs it
         return Failed(check.name, str((entry.get("urls") or [""])[0]), entry, app=app)
-    data = gh.json([f"repos/{{owner}}/{{repo}}/actions/runs/{run}"])
+    data = gh.json(workflow_run_args(run))
     what = f"workflow run {run}"
     attempt = int_of(data, "run_attempt", what)
     workflow = int_of(data, "workflow_id", what)
@@ -375,6 +419,25 @@ class History:
             raise BaseRedError(str(exc)) from None
 
 
+def check_runs_path(failed: Failed, sha: str) -> str:
+    """The check's runs on a commit, as judge reads them"""
+    name = urllib.parse.quote(failed.name, safe="")
+    return f"repos/{{owner}}/{{repo}}/commits/{sha}/check-runs?check_name={name}&filter=all&per_page=100"
+
+
+def workflow_runs_path(sha: str) -> str:
+    """The workflow runs on a commit, as judge reads them for an Actions job"""
+    return f"repos/{{owner}}/{{repo}}/actions/runs?head_sha={sha}&per_page=100"
+
+
+def start_judge(gh: GitHub, failed: Failed, sha: str) -> None:
+    """#2287: start judge's two reads of an Actions job on a commit, the check's runs and the
+    workflow's runs, beside each other; judge takes them in its order"""
+    if not failed.status and failed.workflow is not None:
+        gh.start_lines(check_runs_path(failed, sha), ".check_runs[]")
+        gh.start_lines(workflow_runs_path(sha), ".workflow_runs[]")
+
+
 def judge(gh: GitHub, failed: Failed, sha: str, branch: str) -> Verdict:
     """The check's newest run on a commit, as pr_gate.py reads a run: green, red, or never
     completed there, with a cancelled run of its workflow to re-run"""
@@ -386,19 +449,13 @@ def judge(gh: GitHub, failed: Failed, sha: str, branch: str) -> Verdict:
         entries = [gate.status_entry(s, branch) for s in statuses]
         entries = [e for e in entries if e["context"] == failed.name]
         return Verdict(verdict_of(entries))
-    name = urllib.parse.quote(failed.name, safe="")
-    runs = gh.lines(
-        f"repos/{{owner}}/{{repo}}/commits/{sha}/check-runs?check_name={name}&filter=all&per_page=100",
-        ".check_runs[]",
-    )
+    runs = gh.lines(check_runs_path(failed, sha), ".check_runs[]")
     entries = [gate.run_entry(r, branch) for r in runs]
     entries = [e for e in entries if failed.app is None or e.get("app") == failed.app]
     if failed.workflow is None:
         return Verdict(verdict_of(entries))
     workflow_runs = [
-        w
-        for w in gh.lines(f"repos/{{owner}}/{{repo}}/actions/runs?head_sha={sha}&per_page=100", ".workflow_runs[]")
-        if w.get("workflow_id") == failed.workflow
+        w for w in gh.lines(workflow_runs_path(sha), ".workflow_runs[]") if w.get("workflow_id") == failed.workflow
     ]
     suites = {f"suite {w.get('check_suite_id')}" for w in workflow_runs}
     state = verdict_of([e for e in entries if e["workflowName"] in suites])
@@ -434,6 +491,7 @@ def walk(gh: GitHub, history: History, failed: Failed, branch: str) -> tuple[lis
         sha = history.at(index)
         if sha is None:
             break
+        start_judge(gh, failed, sha)
         verdict = judge(gh, failed, sha, branch)
         if verdict.state == GREEN:
             green = index
@@ -446,9 +504,14 @@ def walk(gh: GitHub, history: History, failed: Failed, branch: str) -> tuple[lis
     return [(i, verdicts[i]) for i in range(len(verdicts) - 1, first_red - 1, -1)], True
 
 
+def pulls_args(sha: str) -> list[str]:
+    """The read of the pull requests a commit belongs to, merged_pull's first"""
+    return [f"repos/{{owner}}/{{repo}}/commits/{sha}/pulls"]
+
+
 def merged_pull(gh: GitHub, sha: str) -> tuple[int | None, str | None]:
     """The pull request whose merge commit the commit is, and who merged it"""
-    pulls = gh.json([f"repos/{{owner}}/{{repo}}/commits/{sha}/pulls"])
+    pulls = gh.json(pulls_args(sha))
     if not isinstance(pulls, list):
         raise BaseRedError(f"the pull requests of {sha[:7]} are not a list: {str(pulls)[:200]}")
     for pull in pulls:
@@ -538,7 +601,7 @@ def judge_candidate(gh: GitHub, candidate: Candidate, bot: str | None, tags: Tag
 
 
 def open_items(gh: GitHub) -> list[dict]:
-    return gh.lines("repos/{owner}/{repo}/issues?state=open&per_page=100", ".[]")
+    return gh.lines(OPEN_ITEMS, ".[]")
 
 
 def repairs(items: list[dict], failed: list[Failed]) -> list[int]:
@@ -571,6 +634,8 @@ def asked(items: list[dict], bot: str | None, branch: str) -> list[int]:
 
 
 def read(gh: GitHub, branch: str | None, bot: str | None, limit: int) -> Reading:
+    if bot is not None:  # #2287: read whatever the head reads, so it starts beside the head's reads
+        gh.start_lines(OPEN_ITEMS, ".[]")
     if branch is None:
         branch = str_of(gh.json(["repos/{owner}/{repo}"]), "default_branch", gh.repo)
     try:
@@ -580,6 +645,7 @@ def read(gh: GitHub, branch: str | None, bot: str | None, limit: int) -> Reading
     except json.JSONDecodeError as exc:
         raise BaseRedError(f"the checks of {branch}'s head are not JSON: {exc}") from None
     red = [e for e in entries if gate.check_of(e).done and gate.check_of(e).conclusion not in gate.NOT_RED]
+    start_failed_checks(gh, red)
     failed = not_released(gh, sha, [failed_check(gh, e) for e in red])
     reading = Reading("GREEN", branch, sha, failed)
     if not failed:
@@ -615,6 +681,8 @@ def blame(
                     candidate.rerun.append(verdict.rerun)
     candidates = [found[i] for i in sorted(found, reverse=True)]  # oldest first
     tags = Tags(gh)
+    for candidate in candidates:  # #2287: each candidate's first read, beside the others
+        gh.start(pulls_args(candidate.sha))
     for candidate in candidates:
         judge_candidate(gh, candidate, bot, tags, history)
     if no_green:
