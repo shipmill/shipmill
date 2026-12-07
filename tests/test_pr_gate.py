@@ -90,6 +90,7 @@ with open(os.environ["FAKE_GH_CALLS"], "a") as calls:
     calls.write(json.dumps({{"args": args, "GH_REPO": os.environ.get("GH_REPO")}}) + "\\n")
 files = re.compile(r"repos/(.+)/pulls/([0-9]+)/files[?]per_page=100")
 reviews = re.compile(r"repos/[^/]+/[^/]+/pulls/([0-9]+)/reviews[?]per_page=100")
+pulled = re.compile(r"repos/[^/]+/[^/]+/pulls/([0-9]+)/commits[?]per_page=100")
 compare = re.compile(r"repos/[^/]+/[^/]+/compare/([^/]+)")  # <base tip>...<head> (#1944)
 base = fake["base"]
 if args[:2] == ["pr", "view"]:
@@ -120,6 +121,11 @@ elif args[0] == "api" and any(compare.fullmatch(a) for a in args):  # the tip's 
     print(json.dumps(fake.get("behind", {{}}).get(basehead, 0)))  # as gh --jq .behind_by prints it
 elif args[:2] == ["pr", "diff"]:
     sys.exit("HTTP 406: Sorry, the diff exceeded the maximum number of files (300)")
+elif args[0] == "api" and any(pulled.fullmatch(a) for a in args):  # the commits of a PR (spec 118)
+    number = [pulled.fullmatch(a) for a in args if pulled.fullmatch(a)][0].group(1)
+    for commit in fake[number]["commits"]:  # every page, one object a line, as gh --jq prints them
+        message = commit["messageHeadline"] + ("\\n\\n" + commit["messageBody"] if commit["messageBody"] else "")
+        print(json.dumps({{"sha": commit["oid"], "message": message, "parents": commit.get("parents", 1)}}))
 elif args[0] == "api" and any(reviews.fullmatch(a) for a in args):  # the review records (spec 055)
     number = [reviews.fullmatch(a) for a in args if reviews.fullmatch(a)][0].group(1)
     for review in fake["reviews"][number]:  # every page, one object a line, as gh --jq .[] prints them
@@ -188,6 +194,12 @@ def checkout(tmp_path: Path, files: dict[str, str]) -> Path:
     return tmp_path / "work"
 
 
+# spec 118: the session that pushed a test PR's commits, and the one that recorded its review
+AUTHOR = "author-1"
+AUTHORED = f"Shipmill-Session: {AUTHOR}"
+WRITER = "reviewer-2"
+
+
 def pr(
     body: str = PLAN,
     login: str = "app/shipmill-demo",
@@ -197,7 +209,7 @@ def pr(
     renamed: dict[str, str] | None = None,
     draft: bool = False,
     added: tuple[str, ...] = (),
-    commits: tuple[str, ...] = ("Change the app",),
+    commits: tuple[str, ...] = (f"Change the app\n\n{AUTHORED}",),
     title: str = "Change the app",
     labels: tuple[str, ...] = (),
     patches: dict[str, str | None] | None = None,
@@ -252,9 +264,11 @@ def review(
 APPROVED = review()  # a trusted person's approval of the head: every test's PR is reviewed unless it says
 
 
-def recorded(verdict: str, commit: str = HEAD_SHA) -> dict[str, Any]:
-    """The App's review record, as `shipmill review record` posts it (spec 055)"""
-    body = f"<!-- shipmill:review {verdict} -->\n\nThe report.\n\n<!-- shipmill:agent -->"
+def recorded(verdict: str, commit: str = HEAD_SHA, writer: str | None = WRITER) -> dict[str, Any]:
+    """The App's review record, as `shipmill review record` posts it (spec 055), by session writer
+    (spec 118; None: a record written before it, naming none)"""
+    named = "" if writer is None else f"\n<!-- shipmill:writer {writer} -->"
+    body = f"<!-- shipmill:review {verdict} -->{named}\n\nThe report.\n\n<!-- shipmill:agent -->"
     return review(body, commit, BOT, "COMMENTED", "NONE", "Bot")
 
 
@@ -1399,7 +1413,8 @@ def spec_pr(body: str = SPEC_BODY, files: tuple[str, ...] = (SPEC,), **kw: Any) 
 def calls_of(tmp_path: Path) -> list[str]:
     """Each gh call the gate made, by its kind: `pr view`, `files` (the files API), `thread` (the PR's
     thread and its issues', #1309), any other `graphql`, the base head's `status` and `check-runs`
-    (D-75), the review records' `reviews` (spec 055), or an environment's `deployments` (#1481)"""
+    (D-75), the review records' `reviews` (spec 055), the PR's `commits` (spec 118), or an
+    environment's `deployments` (#1481)"""
     kinds = []
     for call in gh_calls(tmp_path):
         args = call["args"]
@@ -1412,7 +1427,7 @@ def calls_of(tmp_path: Path) -> list[str]:
         base = [
             a.rsplit("/", 1)[-1].split("?")[0]
             for a in args
-            if a.startswith("repos/") and ("/commits/" in a or "/reviews?" in a)
+            if a.startswith("repos/") and ("/commits/" in a or "/commits?" in a or "/reviews?" in a)
         ]
         if base:
             kinds.append(base[0])
@@ -2427,7 +2442,8 @@ def headed(
     data = pr(**kw)
     data["headRefOid"] = head
     data["commits"] = [
-        {"oid": oid, "messageHeadline": "Change", "messageBody": "", "committedDate": when} for oid, when in commits
+        {"oid": oid, "messageHeadline": "Change", "messageBody": AUTHORED, "committedDate": when}
+        for oid, when in commits
     ]
     return data
 
@@ -3370,8 +3386,11 @@ def test_s055_14_the_records_that_cover_the_judged_head(
 
 
 def findings_record(verdict: str, second: str) -> dict[str, Any]:
-    """The App's record with `second` as its body's line right after the marker"""
-    body = f"<!-- shipmill:review {verdict} -->\n{second}\n\nThe report.\n\n<!-- shipmill:agent -->"
+    """The App's record with `second` as its body's line right after the marker, then its writer's"""
+    body = (
+        f"<!-- shipmill:review {verdict} -->\n{second}\n<!-- shipmill:writer {WRITER} -->\n\nThe report.\n\n"
+        "<!-- shipmill:agent -->"
+    )
     return review(body, HEAD_SHA, BOT, "COMMENTED", "NONE", "Bot")
 
 
@@ -3409,6 +3428,200 @@ def test_s075_7_the_gate_says_which_refusal_it_reads(
     proc = run_gate(tmp_path, None, {7: pr()}, "--bot-login", BOT, reviews={7: records})
     expected = MAIN_READY if line is None else MAIN_UNREVIEWED + line + "\n"
     assert (proc.returncode, proc.stdout) == (code, expected), proc.stderr
+
+
+# spec 118: a merge record counts only when another session than any the commits name wrote it
+
+C7 = "abc1234"  # pr()'s first commit's short sha; its second is abc2234
+NO_WRITER = (
+    f"  unreviewed: the review of {HEAD_SHA[:7]} on record names no writer; review it again, then record it with "
+    "shipmill review record"
+)
+TOO_MANY = (
+    f"  unreviewed: #7 has 250 commits or more, more than the gate reads, so no record shows its review is another "
+    f"session's; a person's approval of {HEAD_SHA[:7]} lands it"
+)
+
+
+def pusher(c7: str = C7, writer: str = WRITER) -> str:
+    return (
+        f"  unreviewed: the review of {HEAD_SHA[:7]} on record is by session {writer}, which pushed commit {c7} to "
+        "it; review it in another session, then record it with shipmill review record"
+    )
+
+
+def no_session(c7: str = C7) -> str:
+    return (
+        f"  unreviewed: commit {c7} names no session, so no record shows its review is another session's; a "
+        f"person's approval of {HEAD_SHA[:7]} lands it"
+    )
+
+
+@pytest.mark.parametrize(
+    "trailer",
+    [f"Shipmill-Session: {WRITER}", f"shipmill-session:{WRITER.upper()}", f"  SHIPMILL-SESSION:\t{WRITER}  "],
+)
+def test_s118_9_a_record_by_a_session_that_pushed_a_commit_reads_unreviewed(tmp_path: Path, trailer: str) -> None:
+    data = pr(commits=(f"Change the app\n\n{AUTHORED}", f"Fix it\n\nWhy.\n\n{trailer}"))
+    proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: [recorded("merge")]})
+    assert proc.returncode == gate.UNREVIEWED == 9, proc.stdout + proc.stderr
+    assert proc.stdout == MAIN_UNREVIEWED + pusher("abc2234") + "\n"
+
+
+def test_s118_9_the_writer_is_compared_in_lowercase(tmp_path: Path) -> None:
+    data = pr(commits=(f"Change the app\n\nShipmill-Session: {WRITER}",))
+    proc = run_gate(
+        tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: [recorded("merge", writer="Reviewer-2")]}
+    )
+    assert (proc.returncode, proc.stdout) == (9, MAIN_UNREVIEWED + pusher() + "\n"), proc.stderr
+
+
+@pytest.mark.parametrize(
+    "commits",
+    [
+        (f"Change the app\n\n{AUTHORED}",),
+        (f"Change the app\n\n{AUTHORED}", "Fix it\n\nShipmill-Session: fixer-3"),
+        (f"Change the app\n\nSays Shipmill-Session: {WRITER} in prose\n\n{AUTHORED}",),  # not a line of its own
+    ],
+)
+def test_s118_10_a_record_by_another_session_than_every_commits_reads_ready(
+    tmp_path: Path, commits: tuple[str, ...]
+) -> None:
+    proc = run_gate(tmp_path, None, {7: pr(commits=commits)}, "--bot-login", BOT, reviews={7: [recorded("merge")]})
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+    assert calls_of(tmp_path).count("commits") == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<!-- shipmill:review merge -->\n\nThe report.",  # a record written before spec 118
+        f"<!-- shipmill:review merge -->\n\n<!-- shipmill:writer {WRITER} -->",  # after the first blank line
+        f"<!-- shipmill:review merge -->\nWritten by <!-- shipmill:writer {WRITER} -->\n\nThe report.",
+        "<!-- shipmill:review merge -->\n<!-- shipmill:writer not_a_session -->\n\nThe report.",
+    ],
+)
+def test_s118_11_a_merge_record_naming_no_writer_reads_unreviewed(tmp_path: Path, body: str) -> None:
+    record = review(body, HEAD_SHA, BOT, "COMMENTED", "NONE", "Bot")
+    proc = run_gate(tmp_path, None, {7: pr()}, "--bot-login", BOT, reviews={7: [record]})
+    assert (proc.returncode, proc.stdout) == (9, MAIN_UNREVIEWED + NO_WRITER + "\n"), proc.stderr
+    assert "commits" not in calls_of(tmp_path)  # no writer to compare: the commits aren't read
+
+
+def test_s118_11_a_writer_line_after_the_findings_line_names_the_writer(tmp_path: Path) -> None:
+    record = findings_record("merge", "<!-- shipmill:findings confirmed=0 rejected=0 minor=0 -->")
+    proc = run_gate(tmp_path, None, {7: pr()}, "--bot-login", BOT, reviews={7: [record]})
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+def test_s118_12_a_commit_naming_no_session_reads_unreviewed(tmp_path: Path) -> None:
+    data = pr(commits=(f"Change the app\n\n{AUTHORED}", "Fix it", "Fix more"))
+    proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: [recorded("merge")]})
+    assert (proc.returncode, proc.stdout) == (9, MAIN_UNREVIEWED + no_session("abc2234") + "\n"), proc.stderr
+
+
+def test_s118_12_a_merge_commit_with_no_trailer_holds_nothing(tmp_path: Path) -> None:
+    data = pr(commits=(f"Change the app\n\n{AUTHORED}", "Merge branch 'main' into feat"))
+    data["commits"][1]["parents"] = 2
+    proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: [recorded("merge")]})
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+@pytest.mark.parametrize(("count", "code"), [(250, 9), (249, 0)])
+def test_s118_13_a_commits_read_listing_250_reads_unreviewed(tmp_path: Path, count: int, code: int) -> None:
+    data = pr(commits=tuple(f"Change {i}\n\n{AUTHORED}" for i in range(count)))
+    proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: [recorded("merge")]})
+    assert (proc.returncode, proc.stdout) == (code, MAIN_UNREVIEWED + TOO_MANY + "\n" if code else MAIN_READY)
+
+
+def failing(kind: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """An agent's code PR and the App's merge record of its head that fails spec 118's check kind"""
+    if kind == "no writer":
+        return pr(), recorded("merge", writer=None)
+    if kind == "250 commits":
+        return pr(commits=tuple(f"Change {i}\n\n{AUTHORED}" for i in range(250))), recorded("merge")
+    if kind == "pusher":
+        return pr(commits=(f"Change the app\n\nShipmill-Session: {WRITER}",)), recorded("merge")
+    return pr(commits=("Change the app",)), recorded("merge")
+
+
+@pytest.mark.parametrize("kind", ["no writer", "250 commits", "pusher", "no session"])
+def test_s118_14_a_persons_approval_lands_a_pr_whose_record_fails(tmp_path: Path, kind: str) -> None:
+    data, record = failing(kind)
+    for records in ([record, APPROVED], [APPROVED, record]):
+        proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: records})
+        assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stdout + proc.stderr
+    # an agent's approval is no person's (D-62)
+    agents = review(body="Looks right\n\n<!-- shipmill:agent -->")
+    proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: [record, agents]})
+    assert proc.returncode == 9, proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize(
+    ("commits", "writer", "line"),
+    [
+        ((f"Change\n\nShipmill-Session: {WRITER}", "No session"), None, NO_WRITER),
+        ((*(f"C{i}\n\nShipmill-Session: {WRITER}" for i in range(249)), "No session"), WRITER, TOO_MANY),
+        (("No session", f"Fix\n\nShipmill-Session: {WRITER}"), WRITER, pusher("abc2234")),
+        (("No session", "Neither"), WRITER, no_session()),
+    ],
+)
+def test_s118_14_the_first_check_that_fails_gives_the_line(
+    tmp_path: Path, commits: tuple[str, ...], writer: str | None, line: str
+) -> None:
+    data = pr(commits=commits)
+    proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: [recorded("merge", writer=writer)]})
+    assert (proc.returncode, proc.stdout) == (9, MAIN_UNREVIEWED + line + "\n"), proc.stderr
+
+
+@pytest.mark.parametrize(
+    ("data", "records"),
+    [
+        pytest.param(pr(files=("docs/guide.md",)), [recorded("merge")], id="docs-only"),
+        pytest.param(pr(body="Fixes #7", login="amy"), [recorded("merge")], id="a person's"),
+        pytest.param(pr(), [recorded("refuse")], id="a refuse record"),
+        pytest.param(pr(), [recorded("merge"), recorded("refuse")], id="a newer refuse record"),
+        pytest.param(pr(), [], id="no record"),
+        pytest.param(pr(), [APPROVED], id="a person's approval only"),
+        pytest.param(pr(), [recorded("merge", OTHER_SHA)], id="a record of another head"),
+    ],
+)
+def test_s118_15_no_commits_read_without_a_covering_merge_record(
+    tmp_path: Path, data: dict[str, Any], records: list[dict[str, Any]]
+) -> None:
+    run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: records})
+    assert "commits" not in calls_of(tmp_path)
+
+
+def test_s118_15_a_wait_reads_a_heads_commits_once(tmp_path: Path) -> None:
+    """#7 reads READY on its merge record while #8's check runs, so --wait judges #7 again each pass"""
+    pending = pr()
+    pending["statusCheckRollup"] = [{"name": "test", "status": "IN_PROGRESS", "conclusion": None}]
+    prs = {7: pr(), 8: pending}
+    proc = run_gate(
+        tmp_path, None, prs, "--bot-login", BOT, "--wait", "--interval", "1", "--timeout", "2",
+        reviews={7: [recorded("merge")], 8: []},
+    )  # fmt: skip
+    assert proc.stdout.startswith(MAIN_READY), proc.stdout + proc.stderr
+    calls = gh_calls(tmp_path)
+    assert sum(call["args"][:3] == ["pr", "view", "7"] for call in calls) >= 2  # judged on more than one pass
+    reads = [a for call in calls for a in call["args"] if a.endswith("/commits?per_page=100")]
+    assert reads == ["repos/{owner}/{repo}/pulls/7/commits?per_page=100"]
+
+
+def test_s118_15_commits_once_reads_a_head_once() -> None:
+    reads: list[int] = []
+
+    def read() -> tuple[Any, ...]:
+        reads.append(1)
+        return (gate.PullCommit("a" * 40, frozenset({AUTHOR}), 1),)
+
+    pushed: dict[tuple[int, str], tuple[Any, ...]] = {}
+    first = gate.commits_once(pushed, (7, HEAD_SHA), read)
+    assert first() == first() == gate.commits_once(pushed, (7, HEAD_SHA), read)()
+    assert len(reads) == 1
+    gate.commits_once(pushed, (7, OTHER_SHA), read)()  # a new head is read again
+    assert len(reads) == 2
 
 
 def test_s055_14_without_bot_login_the_apps_record_is_no_record(tmp_path: Path) -> None:

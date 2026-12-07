@@ -43,10 +43,12 @@ test "$(git rev-list --count origin/<default>.."$sha")" -gt 0
 Once the reviewer's head is the PR's head (its fixes pushed, as above), record the reviewer's verdict on it, with its report as the body, through the App:
 
 ```bash
-uvx shipmill==0.250.0 review record <n> --head <reviewed head> --verdict merge|refuse --body-file <report>
+uvx shipmill==0.250.0 review record <n> --head <reviewed head> --verdict merge|refuse --writer <session id> --body-file <report>
 ```
 
-A refusal is recorded only after the second look ([SKILL.md](../SKILL.md#3-verify-each-reviewers-report), spec 075), with `--findings` holding the verifier's counts of confirmed, rejected, and minor findings, `review record <n> --head <reviewed head> --verdict refuse --findings confirmed=N,rejected=N,minor=N --body-file <report>`, and a report that ends with its "Second look" part. A refusal it overturned (nothing confirmed) is recorded `merge` with its `--findings`, which is how the retro counts it; `review record` exits 2 writing nothing on `refuse` with `confirmed=0` or `merge` with a `confirmed` above 0. Without a second look, as for a reviewer's MERGE, leave `--findings` out.
+`--writer` is the recording session's id, the one the delivery hook's refusal names (spec 118), and every commit carries it as `--trailer "Shipmill-Session: <session id>"`. A session that pushed a commit to the PR, a reviewer's fix included, records no review of it: `review record` exits 2 writing nothing when a commit names its writer. Push the fix, leave the PR UNREVIEWED with its `unreviewed:` line, and another session reviews and records it; a MERGE AFTER SMALL FIX is recorded by the next session's review of the fixed head. `pr_gate.py` counts a merge record only when it names a writer, the PR has fewer than 250 commits, no commit names the writer, and every commit but a merge commit names a session; otherwise the `unreviewed:` line says which, and a trusted person's approval of the head still lands it.
+
+A refusal is recorded only after the second look ([SKILL.md](../SKILL.md#3-verify-each-reviewers-report), spec 075), with `--findings` holding the verifier's counts of confirmed, rejected, and minor findings, `review record <n> --head <reviewed head> --verdict refuse --writer <session id> --findings confirmed=N,rejected=N,minor=N --body-file <report>`, and a report that ends with its "Second look" part. A refusal it overturned (nothing confirmed) is recorded `merge` with its `--findings`, which is how the retro counts it; `review record` exits 2 writing nothing on `refuse` with `confirmed=0` or `merge` with a `confirmed` above 0. Without a second look, as for a reviewer's MERGE, leave `--findings` out.
 
 It posts a COMMENT review at that head whose first line is `<!-- shipmill:review merge -->` or `<!-- shipmill:review refuse -->`, and whose body ends with a `## Landing` section: the landing level and one line per piece of evidence (`checks`, `size`, `record`, `kind`) that `decide classify --pr <n>` gives at the recorded head, by the default branch's levels (spec 083). It exits 2 writing nothing when the head isn't the full 40-character SHA, isn't the PR's current head (it moved since the review: review the new head), that classify fails, or the App isn't available (hard rule 8). Then run the gate again. A record covers the judged head at its own commit, and after a rebase or a merge of the base that leaves the PR's own change the same; a push that changes the PR's own change needs a review of the new head and a new record. The App's newest record covering the head counts, so a refuse keeps the PR UNREVIEWED until a merge record follows it. A trusted person's APPROVED review without the agent marker is a record too.
 
@@ -98,7 +100,7 @@ scripts/changelog_guard.py check --base origin/<default>
 # on exit 1:
 scripts/changelog_guard.py move --base origin/<default>
 scripts/changelog_guard.py check --base origin/<default>
-git commit --amend --no-edit CHANGELOG.md  # the planner reads the committed CHANGELOG, not the working tree
+git commit --amend --no-edit --trailer "Shipmill-Session: <session id>" CHANGELOG.md  # the planner reads the committed CHANGELOG, not the working tree
 # then the release planner's dry run, where the repo has one (shipmill: `uvx shipmill==0.250.0 plan --dry-run`, the release this plugin pins, in every session)
 awk '/^## \[Unreleased\]/{p=1; print; next} /^## \[/{p=0} p' CHANGELOG.md
 ```
