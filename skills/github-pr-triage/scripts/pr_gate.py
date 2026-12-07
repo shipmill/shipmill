@@ -228,7 +228,12 @@ PR's is its dependency's branch. One read a PR and pass, `repos/<o>/<r>/compare/
 (`--jq .behind_by`), the tip's commits the head lacks; an answer that isn't a count stops the gate,
 exit 2, so no head reads READY on it. Two PRs green on bases that lack each other turned main red
 together (#1596, #1593): a PR merely behind is rebased, its CI runs on the result, and it lands on
-the gate's next read.
+the gate's next read. A head behind only by documentation is not held (D-151, #2342): when the
+count isn't 0, one more read, `repos/<o>/<r>/compare/<head>...<tip>`, lists the files the base
+changed since their merge-base, and when each of them, and a renamed file's old path, is
+documentation as the review check below reads a path, no `behind:` line is written and no rebase
+or new CI run is asked. A list of 300 files (GitHub's cap, so it may be cut), an empty one, or one
+the gate can't read keeps the line, as one code path does.
 
 A revert (spec 079): a PR the --bot-login authored whose body has a `Reverts #N` line (retro.py's
 REVERTS) and a `Repairs:` line, both outside a fence, and that would otherwise read READY, reads
@@ -1775,12 +1780,43 @@ def base_head(branch: str, number: int, repo: str | None, config: str | None = N
 def behind(branch: str, tip: str, head: str, number: int, repo: str | None) -> str:
     """The `behind:` line when head lacks tip, the base branch's current head, else "" (#1944):
     GitHub's compare of tip with head, whose behind_by counts the tip's commits the head lacks. A
-    compare that isn't a count stops the gate, so no head reads READY on it"""
+    compare that isn't a count stops the gate, so no head reads READY on it. A head behind only by
+    commits that change documentation alone reads as current (D-151, docs_since)"""
     cmd, env = api([f"repos/{{owner}}/{{repo}}/compare/{tip}...{head}", "--jq", ".behind_by"], repo)
     out = gh(cmd, number, env).strip()
     if not out.isascii() or not out.isdigit():
         raise GateError(f"GitHub's compare of {branch}@{tip[:7]} with the head {head[:7]} is not a count: {out!r}")
-    return f"the head lacks origin/{branch} at {tip[:7]}" if int(out) else ""
+    if not int(out) or docs_since(tip, head, number, repo):
+        return ""
+    return f"the head lacks origin/{branch} at {tip[:7]}"
+
+
+# D-151: the files GitHub's compare of a head with the base's tip lists, the base's change since
+# their merge-base, each as [its path, a renamed file's old path or null]; GitHub lists at most 300
+GAINED = "[(.files // [])[] | [.filename, .previous_filename]]"
+COMPARE_FILES_CAP = 300
+
+
+def docs_since(tip: str, head: str, number: int, repo: str | None) -> bool:
+    """Whether every file the base changed since the head's merge-base with it is documentation,
+    as docs_only reads a path, a renamed file's old path too (D-151): one read of GitHub's compare
+    of the head with the tip. A list of 300 files may be cut, and an empty list or one the gate
+    can't read shows nothing, so each reads as code: the behind: line stays"""
+    cmd, env = api([f"repos/{{owner}}/{{repo}}/compare/{head}...{tip}", "--jq", GAINED], repo)
+    try:
+        entries = json.loads(gh(cmd, number, env))
+    except json.JSONDecodeError:
+        return False
+    if not isinstance(entries, list) or not entries or len(entries) >= COMPARE_FILES_CAP:
+        return False
+    for entry in entries:
+        if not isinstance(entry, list) or len(entry) != 2 or not isinstance(entry[0], str) or not entry[0]:
+            return False
+        if not isinstance(entry[1], str | None):
+            return False
+        if not all(documentation(path) for path in entry if path):
+            return False
+    return True
 
 
 RELEASE_KEYS = ("dispatch", "after_publish")  # a lane's workflows shipmill dispatches for a tag

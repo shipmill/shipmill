@@ -116,9 +116,12 @@ elif args[:2] == ["issue", "list"]:  # the open incidents, by the label read fro
 elif args[0] == "api" and any(re.fullmatch(r"repos/.+/deployments", a) for a in args):  # newest first (#1481)
     environment = [a for a in args if a.startswith("environment=")][0].partition("=")[2]
     print(json.dumps(fake["deployments"].get(environment, [])[:1]))
-elif args[0] == "api" and any(compare.fullmatch(a) for a in args):  # the tip's commits the head lacks (#1944)
+elif args[0] == "api" and any(compare.fullmatch(a) for a in args) and ".behind_by" in args:  # #1944
     basehead = [compare.fullmatch(a) for a in args if compare.fullmatch(a)][0].group(1)
     print(json.dumps(fake.get("behind", {{}}).get(basehead, 0)))  # as gh --jq .behind_by prints it
+elif args[0] == "api" and any(compare.fullmatch(a) for a in args):  # the files the base changed since (D-151)
+    basehead = [compare.fullmatch(a) for a in args if compare.fullmatch(a)][0].group(1)
+    print(json.dumps(fake.get("gained", {{}}).get(basehead, [])))  # as the gate's --jq prints them
 elif args[:2] == ["pr", "diff"]:
     sys.exit("HTTP 406: Sorry, the diff exceeded the maximum number of files (300)")
 elif args[0] == "api" and any(pulled.fullmatch(a) for a in args):  # the commits of a PR (spec 118)
@@ -314,6 +317,7 @@ def run_gate(
     deployments: dict[str, list[dict[str, Any]]] | None = None,
     incidents: dict[str, list[dict[str, Any]]] | None = None,
     behind: dict[str, Any] | None = None,
+    gained: dict[str, Any] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """The gate with --checkout work, or, for None, run in a folder outside any checkout; issues
     are what GitHub's GraphQL answers for the repo demo/app's numbers; base, the base branch head's
@@ -343,6 +347,9 @@ def run_gate(
         # GitHub's compare of the base's tip with a head, by `<tip>...<head>`: the tip's commits the
         # head lacks (default 0: every head contains the tip, #1944)
         "behind": behind or {},
+        # GitHub's compare of a head with the base's tip, by `<head>...<tip>`: each file the base
+        # changed since their merge base, [path, old path or None] (default none, D-151)
+        "gained": gained or {},
     }
     data.write_text(json.dumps(fake), encoding="utf-8")
     env = {
@@ -3577,6 +3584,16 @@ def test_s118_9_a_record_by_a_session_that_pushed_a_commit_reads_unreviewed(tmp_
     assert proc.stdout == MAIN_UNREVIEWED + pusher("abc2234") + "\n"
 
 
+def test_2344_a_record_by_the_session_that_resolved_a_rebase_conflict_reads_unreviewed(tmp_path: Path) -> None:
+    """D-150: a rebase keeps the commit's author's trailer; the resolved commit adds its
+    resolver's, and a review that session records reads UNREVIEWED"""
+    data = pr(
+        commits=(f"Change the app\n\n{AUTHORED}", f"Fix it\n\nShipmill-Session: fixer-3\nShipmill-Session: {WRITER}")
+    )
+    proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: [recorded("merge")]})
+    assert (proc.returncode, proc.stdout) == (9, MAIN_UNREVIEWED + pusher("abc2234") + "\n"), proc.stderr
+
+
 def test_s118_9_the_writer_is_compared_in_lowercase(tmp_path: Path) -> None:
     data = pr(commits=(f"Change the app\n\nShipmill-Session: {WRITER}",))
     proc = run_gate(
@@ -4766,7 +4783,10 @@ def test_1944_a_stacked_pr_is_read_against_the_branch_it_targets(tmp_path: Path)
     proc = run_gate(tmp_path, None, {7: data}, base={"sha": tip}, behind={f"{tip}...{HEAD_SHA}": 1})
     assert proc.returncode == gate.BLOCKED, proc.stdout + proc.stderr
     assert proc.stdout.splitlines()[1:] == [f"  behind: the head lacks origin/feature at {tip[:7]}"]
-    assert compares(tmp_path) == [["api", f"repos/{{owner}}/{{repo}}/compare/{tip}...{HEAD_SHA}", "--jq", ".behind_by"]]
+    assert compares(tmp_path) == [
+        ["api", f"repos/{{owner}}/{{repo}}/compare/{tip}...{HEAD_SHA}", "--jq", ".behind_by"],
+        ["api", f"repos/{{owner}}/{{repo}}/compare/{HEAD_SHA}...{tip}", "--jq", gate.GAINED],  # D-151
+    ]
 
 
 @pytest.mark.parametrize("answer", ["null", "-1", '"2"'])
@@ -4787,6 +4807,42 @@ def test_1944_a_pr_held_otherwise_keeps_its_verdict_and_reads_no_compare(tmp_pat
     proc = run_gate(tmp_path, None, {7: data}, behind={f"{BASE_SHA}...{HEAD_SHA}": 2})
     assert proc.returncode == gate.FAILED, proc.stdout + proc.stderr
     assert "behind:" not in proc.stdout and compares(tmp_path) == []
+
+
+# #2342, D-151: a head behind only by commits that touch no code lands without a rebase and a new
+# CI run; one code path among them keeps #1944's behind: line
+GAINED_COMPARE = f"repos/{{owner}}/{{repo}}/compare/{HEAD_SHA}...{BASE_SHA}"
+
+
+def test_2342_a_head_behind_only_by_a_docs_specs_commit_reads_ready(tmp_path: Path) -> None:
+    gained = {f"{HEAD_SHA}...{BASE_SHA}": [["docs/specs/120-a-spec.md", None], ["CHANGELOG.md", None]]}
+    data = pr(body="Fixes #7", login="amy")
+    proc = run_gate(tmp_path, None, {7: data}, behind={f"{BASE_SHA}...{HEAD_SHA}": 2}, gained=gained)
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+    assert compares(tmp_path) == [["api", COMPARE, "--jq", ".behind_by"], ["api", GAINED_COMPARE, "--jq", gate.GAINED]]
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param([["src/app.py", None]], id="code"),
+        pytest.param([["docs/specs/120-a-spec.md", None], ["src/app.py", None]], id="mixed"),
+        pytest.param([["docs/app.md", "src/app.py"]], id="renamed-out-of-code"),
+        pytest.param([["skills/x/SKILL.md", None]], id="instructions"),
+        pytest.param([[f"docs/n{i}.md", None] for i in range(300)], id="cut-at-300-files"),
+        pytest.param([], id="no-files"),
+        pytest.param(None, id="unreadable"),
+        pytest.param([["docs/a.md"]], id="not-a-pair"),
+    ],
+)
+def test_2342_a_head_behind_by_code_or_an_unreadable_compare_reads_blocked(
+    tmp_path: Path, files: list[Any] | None
+) -> None:
+    """a code path, an instruction file, or a compare the gate can't read whole keeps the behind: line"""
+    gained = {f"{HEAD_SHA}...{BASE_SHA}": files}
+    data = pr(body="Fixes #7", login="amy")
+    proc = run_gate(tmp_path, None, {7: data}, behind={f"{BASE_SHA}...{HEAD_SHA}": 2}, gained=gained)
+    assert (proc.returncode, proc.stdout) == (gate.BLOCKED, MAIN_BLOCKED + BEHIND_LINE + "\n"), proc.stderr
 
 
 # #1942: an issue the PR closes or is part of, holding an unanswered needs-decision question, holds the PR
