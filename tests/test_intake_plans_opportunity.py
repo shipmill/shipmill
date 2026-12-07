@@ -154,9 +154,12 @@ def test_s106_24_an_accepted_opportunitys_measure_reaches_its_plan(ist: ModuleTy
 
 
 def test_s106_24_the_skill_reads_a_measures_accept_as_its_request() -> None:
-    """#2324: SKILL.md and plan.md say an accept naming a measure is its plan request"""
+    """#2324: SKILL.md, plan.md, and docs/flow.md say an accept naming a measure is its plan request"""
     skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
     plan = (ROOT / "references" / "plan.md").read_text(encoding="utf-8")
+    flow = (ROOT.parents[1] / "docs" / "flow.md").read_text(encoding="utf-8")
+    assert "or an opportunity you accept with `accept G-<n>` naming it" in flow
+    assert "or a standing measure its `accept G-<n>` names" in flow
     into = next(line for line in skill.splitlines() if line.startswith("| ACCEPTED_INTO |"))
     needs = next(line for line in skill.splitlines() if line.startswith("| NEEDS_GOAL |"))
     assert "a standing measure its `accept G-<n>` names" in into
