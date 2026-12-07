@@ -1,3 +1,0 @@
-### Added
-
-- A push environment (`deploy = "push"`) is rolled back after `[operate] rollback_after` failed checks: `shipmill operate` opens one incident per bad commit, its hidden line naming `commit=`, moves shipmill's own branch `shipmill/rollback/<env>` to the newest earlier commit that reached `success` there, and starts the environment's workflow on that branch with `environment=<env>` alone, under the rollback autonomy and the hold as for a tag, with `--approve-rollback <env>` for a proposed one; when GitHub refuses the branch move or the dispatch, the incident opens as `failing` and the run exits 2 once every environment is reported (#2317)
