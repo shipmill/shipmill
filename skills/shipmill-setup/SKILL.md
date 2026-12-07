@@ -501,7 +501,14 @@ runs at most once in any `--every` minutes (default 15), when the pre-check move
 pending, a gate-side change is due, or 60 minutes passed since the last one. A tick that runs
 no change check reads nothing else from GitHub: it decides HELD from the hold `precheck.json`
 keeps, or QUIET, `no change since <cursor>; pre-check unchanged`, or, while a move waits its
-turn, `change seen at <HH:MM>; the change check runs at <HH:MM> (--every <N>)`. A launch only
+turn, `change seen at <HH:MM>; the change check runs at <HH:MM> (--every <N>)`. So the change
+check runs at most once in any `--every` minutes save on a trusted person's comment while no
+session of the gate works, which runs it on the next tick (D-146): when the newest issue or pull
+request moved and no session of the gate is running, waiting, or still working, the tick makes
+one REST read of the repo's newest comment, and a comment on that item by an `OWNER`, `MEMBER`,
+or `COLLABORATOR` other than the gate's own writer (the App's login, or the host's under
+`identity = "host"`, kept in `precheck.json` as `writer`) runs the change check at once; every
+other move waits its turn. A launch only
 ever follows a change check, which reads the hold first. `tick.json` and `--json`'s `walk`
 record `precheck`: the reads that moved, the requests, how many answered 304, and when a
 pending change check runs. A job written before spec 103 has no `--every` in its gate's

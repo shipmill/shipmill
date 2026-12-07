@@ -549,7 +549,11 @@ modes](design/agent-modes.md) has the details.
    default 15): when the pre-check moved, when a gate-side change is due, or when 60 minutes
    passed since the last one. So a change is seen within `--check-every` minutes, and read as
    soon as `--every` minutes have passed since the last change check, at no more GraphQL
-   points than a tick every `--every` minutes. Between change checks a tick
+   points than a tick every `--every` minutes. The change check runs at most once in any
+   `--every` minutes save on a trusted person's comment while no session of the gate works,
+   which runs it on the next tick: an answer by an owner, member, or collaborator other than
+   the gate's own writer (the App, or your login under `identity = "host"`) is read within
+   `--check-every` minutes, at the cost of one more REST read. Between change checks a tick
    reads no hold from GitHub and decides from the one the last change check read; a launch
    always follows a change check, which reads the hold first. A job written before spec 103
    keeps its old interval and runs the change check at most every 15 minutes; it speeds up

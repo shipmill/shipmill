@@ -16,7 +16,8 @@ from typing import Any
 
 import pytest
 
-from shipmill.agents import AgentsConfig, Mode
+from shipmill.agents import AgentsConfig, Mode, WriteAs
+from shipmill.app import Identity
 from shipmill.autonomy import Hold
 from shipmill.claude_pause import LOGIN, Pause, save_pause
 from shipmill.errors import ReleaseError
@@ -53,7 +54,7 @@ from shipmill.walk import (
     item_key,
 )
 
-from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, checkout, host
+from .test_gate import HOST, NO_PRUNE, FakeClaude, FakeNotifier, bg, checkout, host
 from .test_gate_probe import Probe
 from .test_gate_walk import INCIDENT, NOW, ONE, REPO, Source, cfg, dead_launch
 
@@ -86,11 +87,23 @@ class Forge:
     salt: str = ""
     failing: set[str] = field(default_factory=set)
     requests: list[str] = field(default_factory=list)
+    # the attribution read's newest comment (#2209): its item, updated_at, login, author_association
+    comment: tuple[int, str, str, str] | None = None
+    garbled: bool = False  # the attribution read answers 200 with a body that isn't its JSON
 
     def body(self, path: str) -> tuple[int, Any]:
         def listed(runs: Sequence[tuple[int, str, str | None]]) -> list[dict[str, Any]]:
             return [{"id": i, "status": s, "conclusion": c, "name": "x"} for i, s, c in runs]
 
+        if "/issues/comments?" in path:
+            if self.garbled:
+                return 200, {"message": "not a list"}
+            if self.comment is None:
+                return 200, []
+            number, updated, login, association = self.comment
+            url = f"https://api.github.com/repos/{REPO}/issues/{number}"
+            found = {"issue_url": url, "updated_at": updated, "user": {"login": login}}
+            return 200, [{**found, "author_association": association, "body": "an answer"}]
         if "/issues?" in path:
             number, updated = self.issue
             return 200, [{"number": number, "updated_at": updated, "title": "t"}]
@@ -583,3 +596,270 @@ def test_s103_11_a_tick_without_a_change_check_runs_no_usage_probe_and_no_host_c
     forge.head = "h2"
     paused = tick(checkout, source, forge, at(15), pauses=pauses, usage=probe, host_seams=seams)
     assert paused.action is Action.PAUSED and probe.tokens == [None]
+
+
+# -- spec 103 amended in #2209: a trusted person's comment on an idle gate runs it at once
+
+APP = Identity(7, "demo-agent", 99, Path("/k.pem"))
+AS_HOST = cfg(identity=WriteAs.HOST)  # the gate's writer is the host's gh login, HOST
+ANSWERER = "bob"  # a trusted person other than the writer
+ATTRIBUTION = f"repos/{REPO}/issues/comments?sort=updated&direction=desc&per_page=1"
+WAITS = "change seen at 12:03; the change check runs at 12:15 (--every 15)"
+
+
+def answered(
+    forge: Forge,
+    minute: float,
+    login: str = ANSWERER,
+    association: str = "OWNER",
+    number: int = 1,
+    before: dt.timedelta = dt.timedelta(0),
+) -> None:
+    """Issue #1 updated at minute by a comment on number, stamped before ahead of the item"""
+    forge.updated(at(minute))
+    forge.comment = (number, stamp(at(minute) - before), login, association)
+
+
+def first_as_host(git: Git, source: Source, forge: Forge, holds: Holds | None = None) -> None:
+    """The first tick, at NOW, under identity = "host": it runs the change check and keeps the writer"""
+    tick(git, source, forge, NOW, holds, agents=AS_HOST)
+    assert "changes" in source.reads and kept(git)["writer"] == HOST
+    source.reads.clear()
+    forge.requests.clear()
+
+
+@pytest.mark.parametrize(("association", "before"), [("OWNER", 0), ("MEMBER", 5), ("COLLABORATOR", 2)])
+def test_s103_25_a_trusted_persons_comment_on_an_idle_gate_runs_the_change_check_at_once(
+    checkout: Git, association: str, before: int
+) -> None:
+    source, forge, holds = Source(), Forge(), Holds()
+    first_as_host(checkout, source, forge, holds)
+    answered(forge, 3, association=association, before=dt.timedelta(seconds=before))
+    decision = tick(checkout, source, forge, at(3), holds, agents=AS_HOST)
+    assert decision.reason != WAITS
+    assert holds.calls == 2  # the hold read first (S-103-7)
+    assert source.reads[0] == "changes"  # then the change check and the walk
+    assert (kept(checkout)["checked"], kept(checkout)["pending"]) == (at(3).isoformat(), None)
+    assert kept(checkout)["tried"] == at(3).isoformat()
+
+
+def answered_failing(forge: Forge, read: str) -> None:
+    """A trusted answer at minute 3 whose read named by read answers 500"""
+    answered(forge, 3)
+    forge.failing.add(read)
+
+
+def answered_garbled(forge: Forge) -> None:
+    """A trusted answer at minute 3 whose attribution read answers 200 with another shape"""
+    answered(forge, 3)
+    forge.garbled = True
+
+
+def commented_quietly(forge: Forge, head: str | None = None) -> None:
+    """A trusted comment at minute 3 that the issues read doesn't see move; head moves the
+    default head"""
+    forge.comment = (1, stamp(at(3)), ANSWERER, "OWNER")
+    if head is not None:
+        forge.head = head
+
+
+WINDOW_KEPT: dict[str, Callable[[Forge], None]] = {
+    "a comment by the kept writer": lambda f: answered(f, 3, login=HOST),
+    "an untrusted author (CONTRIBUTOR)": lambda f: answered(f, 3, association="CONTRIBUTOR"),
+    "an untrusted author (NONE)": lambda f: answered(f, 3, association="NONE"),
+    "a comment on another item": lambda f: answered(f, 3, number=2),
+    "a comment 6 seconds before the item": lambda f: answered(f, 3, before=dt.timedelta(seconds=6)),
+    # a comment stamped after the item it moved (an edit the item's updated_at didn't take) isn't before it
+    "a comment a minute after the item": lambda f: answered(f, 3, before=dt.timedelta(seconds=-60)),
+    "a failed attribution read": lambda f: answered_failing(f, "/issues/comments"),
+    "an unreadable attribution read": answered_garbled,
+    "a repo with no comment": lambda f: f.updated(at(3)),
+}
+
+
+@pytest.mark.parametrize("case", list(WINDOW_KEPT))
+def test_s103_26_every_other_move_keeps_the_window(checkout: Git, case: str) -> None:
+    source, forge, holds = Source(), Forge(), Holds()
+    first_as_host(checkout, source, forge, holds)
+    WINDOW_KEPT[case](forge)
+    decision = tick(checkout, source, forge, at(3), holds, agents=AS_HOST)
+    assert (decision.action, decision.reason, source.reads, holds.calls) == (Action.QUIET, WAITS, [], 1)
+    assert kept(checkout)["pending"] == at(3).isoformat()
+    assert ATTRIBUTION in forge.requests  # the read was made, and couldn't tell or told otherwise
+
+
+def test_s103_26_no_writer_kept_keeps_the_window(checkout: Git) -> None:
+    source, forge = Source(), Forge()
+    first(checkout, source, forge)  # identity = "app" with no app_id: no writer
+    assert kept(checkout)["writer"] is None
+    answered(forge, 3)
+    decision = tick(checkout, source, forge, at(3))
+    assert (decision.action, decision.reason, source.reads) == (Action.QUIET, WAITS, [])
+    assert kept(checkout)["pending"] == at(3).isoformat()
+
+
+def test_s103_27_the_attribution_read_is_one_rest_request_counted_in_requests(checkout: Git) -> None:
+    source, forge = Source(), Forge()
+    first_as_host(checkout, source, forge)
+    answered(forge, 3)
+    decision = tick(checkout, source, forge, at(3), agents=AS_HOST)
+    assert forge.requests == [*paths(), ATTRIBUTION]  # one REST read, unconditional, after the pre-check's
+    assert decision.walk is not None and decision.walk.precheck is not None
+    assert decision.walk.precheck.requests == 6
+    assert decision.walk.precheck.moved == (paths()[0],)  # not a move of its own
+
+
+NO_ATTRIBUTION: dict[str, Callable[[Forge], None]] = {
+    "nothing moved (S-103-1)": commented_quietly,
+    "only the default head moved": lambda f: commented_quietly(f, head="h2"),
+    "the issues read failed": lambda f: answered_failing(f, "/issues?"),
+}
+
+
+@pytest.mark.parametrize("case", list(NO_ATTRIBUTION))
+def test_s103_27_a_tick_whose_issues_read_didnt_move_makes_no_attribution_read(checkout: Git, case: str) -> None:
+    source, forge = Source(), Forge()
+    first_as_host(checkout, source, forge)
+    NO_ATTRIBUTION[case](forge)
+    decision = tick(checkout, source, forge, at(3), agents=AS_HOST)
+    assert ATTRIBUTION not in forge.requests and source.reads == []
+    assert decision.walk is not None and decision.walk.precheck is not None
+    assert decision.walk.precheck.requests == 5
+
+
+@pytest.mark.parametrize(("status", "state"), [("busy", "working"), ("idle", "blocked")])
+def test_s103_27_a_tick_whose_session_works_or_waits_makes_no_attribution_read(
+    checkout: Git, status: str, state: str
+) -> None:
+    source, forge = Source(), Forge()
+    first_as_host(checkout, source, forge)
+    answered(forge, 3)
+    claude = FakeClaude([bg("s9", status, state)])
+    decision = tick(checkout, source, forge, at(3), agents=AS_HOST, claude=claude)
+    assert decision.action in (Action.RUNNING, Action.WAITING)
+    assert ATTRIBUTION not in forge.requests and source.reads == []
+
+
+def test_s103_27_a_change_check_due_anyway_makes_no_attribution_read(checkout: Git) -> None:
+    source, forge = Source(), Forge()
+    first_as_host(checkout, source, forge)
+    answered(forge, 15)
+    tick(checkout, source, forge, at(15), agents=AS_HOST)
+    assert "changes" in source.reads and ATTRIBUTION not in forge.requests
+
+
+def test_s103_28_a_change_check_keeps_the_writer_the_sessions_write_as(checkout: Git) -> None:
+    source, forge = Source(), Forge()
+    tick(checkout, source, forge, NOW, agents=cfg(app_id=7), app=lambda app_id: APP)
+    assert kept(checkout)["writer"] == "demo-agent[bot]"  # the App's login with app_id
+    tick(checkout, source, forge, at(60), agents=AS_HOST)
+    assert kept(checkout)["writer"] == HOST  # the host's gh login under identity = "host"
+    tick(checkout, source, forge, at(120), agents=cfg(identity=WriteAs.NONE))
+    assert kept(checkout)["writer"] is None  # null under identity = "none"
+
+
+def test_s103_28_a_precheck_json_without_writer_loads_with_writer_null(checkout: Git) -> None:
+    source, forge = Source(), Forge()
+    first_as_host(checkout, source, forge)
+    path = state_dir(checkout) / PRECHECK
+    old = kept(checkout)
+    del old["writer"]  # as a gate before #2209 wrote it
+    path.write_text(json.dumps(old))
+    answered(forge, 3)
+    decision = tick(checkout, source, forge, at(3), agents=AS_HOST)  # no malformed error
+    assert (decision.reason, source.reads) == (WAITS, [])  # no writer kept: the window holds
+    assert ATTRIBUTION not in forge.requests
+    assert kept(checkout)["writer"] is None
+
+
+def test_s103_28_a_dry_run_writes_no_writer(checkout: Git) -> None:
+    tick(checkout, Source(), Forge(), NOW, agents=AS_HOST, dry_run=True)
+    assert not (state_dir(checkout) / PRECHECK).exists()
+
+
+# the newest comment's (login, association) on issue #1 as it moves at a minute; None: no comment
+Comments = Callable[[float], tuple[str, str] | None]
+
+
+def simulate_comments(
+    git: Git, updates: list[dt.datetime], cadence: int, comments: Comments
+) -> tuple[int, list[dt.datetime], int]:
+    """S-103-6's simulation under identity = "host", the newest comment on issue #1 as comments
+    gives its author at each update: the GraphQL requests, when each change check ran, and the
+    most any one tick made"""
+    source, forge, holds = Live(updates=updates), Forge(), Holds()
+    most = 0
+    for minute in range(0, 60, cadence):
+        now = at(minute)
+        source.now = now
+        done = [u for u in updates if u <= now]
+        if done:
+            newest = max(done)
+            forge.updated(newest)
+            author = comments((newest - NOW) / MINUTE)
+            forge.comment = None if author is None else (1, stamp(newest), *author)
+        before = len(source.reads) + holds.calls
+        tick(git, source, forge, now, holds, agents=AS_HOST)
+        most = max(most, len(source.reads) + holds.calls - before)
+    return len(source.reads) + holds.calls, source.checks, most
+
+
+UNTRUSTED_SCENARIOS: dict[str, Comments] = {
+    "every comment by the writer": lambda minute: (HOST, "OWNER"),
+    "every comment by an untrusted author": lambda minute: ("eve", "NONE"),
+    "every move other than a comment": lambda minute: None,
+}
+
+
+@pytest.mark.parametrize("comments", list(UNTRUSTED_SCENARIOS))
+@pytest.mark.parametrize("scenario", list(SCENARIOS))
+def test_s103_29_moves_the_window_keeps_make_no_more_graphql_requests_than_s103_6_allows(
+    tmp_path: Path, scenario: str, comments: str
+) -> None:
+    updates = SCENARIOS[scenario]
+    today, _ = simulate(fresh(tmp_path, "today"), updates, None)
+    for cadence in (5, 1):
+        made, checks, _ = simulate_comments(
+            fresh(tmp_path, f"every-{cadence}"), updates, cadence, UNTRUSTED_SCENARIOS[comments]
+        )
+        assert made <= today, (cadence, made, today)
+        assert all(b - a >= dt.timedelta(minutes=15) for a, b in zip(checks, checks[1:], strict=False)), checks
+
+
+def test_s103_29_a_trusted_comment_at_minute_7_runs_the_change_check_on_the_next_tick(tmp_path: Path) -> None:
+    def trusted(minute: float) -> tuple[str, str]:
+        return (ANSWERER, "MEMBER")
+
+    def writer(minute: float) -> tuple[str, str]:
+        return (HOST, "OWNER")
+
+    for cadence in (5, 1):
+        made, checks, most = simulate_comments(fresh(tmp_path, f"trusted-{cadence}"), [at(7)], cadence, trusted)
+        without, _, _ = simulate_comments(fresh(tmp_path, f"writer-{cadence}"), [at(7)], cadence, writer)
+        first_tick = next(at(m) for m in range(0, 60, cadence) if at(m) >= at(7))
+        assert first_tick in checks, (cadence, checks)
+        assert made - without <= most, (cadence, made, without, most)  # at most one change check's
+
+
+def test_s103_29_a_trusted_comment_on_every_tick_runs_the_change_check_at_most_once_a_tick(tmp_path: Path) -> None:
+    for cadence in (5, 1):
+        updates = [at(m) for m in range(1, 60)]
+        _, checks, _ = simulate_comments(
+            fresh(tmp_path, f"every-{cadence}"), updates, cadence, lambda m: (ANSWERER, "OWNER")
+        )
+        assert len(checks) == len(set(checks)) and len(checks) <= len(range(0, 60, cadence))
+
+
+def test_s103_30_the_docs_say_a_trusted_comment_on_an_idle_gate_runs_the_change_check_on_the_next_tick() -> None:
+    root = Path(__file__).resolve().parents[1]
+    line = (
+        "runs at most once in any `--every` minutes save on a trusted person's comment while no session of"
+        " the gate works, which runs it on the next tick"
+    )
+    for doc in (
+        ("skills", "shipmill-setup", "SKILL.md"),
+        ("docs", "install.md"),
+        ("skills", "github-ship-watch", "SKILL.md"),
+    ):
+        text = " ".join(root.joinpath(*doc).read_text(encoding="utf-8").split())
+        assert line in text, doc
