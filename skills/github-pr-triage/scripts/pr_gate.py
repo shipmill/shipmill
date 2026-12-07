@@ -95,6 +95,16 @@ above; the plan check stays. Each zone by its level, read from that branch, neve
   comment before it merges
 - act: nothing
 
+--park (#2341): a PR the run reads MAINTAINER_ONLY is parked for the maintainer's hand merge, the
+`never` step of needs-decision.md in code: one `gh pr view N --json labels,assignees` read, then,
+for what it lacks, `shipmill --repo <checkout> gh pr edit N --add-label role:maintainer
+--add-assignee <login>...`, run as `decide classify` is, the logins the maintainer role's users
+`shipmill roles --json` resolves (read once a run, only for such a PR). A PR labelled role:maintainer
+(or human) with one of those users assigned is left as it is. Its `  parked: ...` line says which;
+watch_state.py then lists it in PRS_PARKED as WITH_PERSON (#853), not PRS_OPEN, so the gate hands it
+to no session. A role naming no user, a read or a write that fails, exits 2. Without --park nothing
+is written.
+
 The spec of accepted work (spec 067): classify's `accepted-spec` zone at notify, a level read from
 that branch, never the PR, lifts no ask on its own. The --bot-login's newest decided comment on the
 PR (its first line `<!-- shipmill:decided zone=<id> until=<time> -->`, read from the PR's thread as
@@ -488,6 +498,7 @@ class Gate:
     carried: str = ""  # the answer carried over a rebase that only brought main's changes (S-055-20, D-108)
     behind: str = ""  # why an otherwise READY head lacks its base branch's current tip (#1944)
     questions: tuple[str, ...] = ()  # the issues it names that wait on their question: only it lifts them (#1942)
+    parked: str = ""  # --park: how a MAINTAINER_ONLY PR was parked for the maintainer's hand merge (#2341)
 
     @property
     def verdict(self) -> int:
@@ -1464,6 +1475,104 @@ def labels_of(number: int, repo: str | None) -> tuple[str, ...]:
     if not isinstance(found, list) or not all(isinstance(e, dict) and isinstance(e.get("name"), str) for e in found):
         raise GateError(f"gh pr view {number} --json labels printed no labels list: {str(data)[:200]}")
     return tuple(e["name"] for e in found)
+
+
+MAINTAINER_LABEL = "role:maintainer"  # a person's item, the maintainer role's (spec 036)
+LEGACY_LABEL = "human"  # the label before roles, which reads as role:maintainer (spec 036)
+
+
+class Parker:
+    """--park (#2341): a MAINTAINER_ONLY PR is labelled role:maintainer and assigned the maintainer
+    role's users through `shipmill gh`, so watch_state.py parks it as WITH_PERSON (#853) and the gate
+    hands it to no session while it waits on the maintainer's hand merge. The users come from `shipmill
+    --repo <checkout> roles --json`, run as `decide classify` is, once a run and only for such a PR; a
+    role naming no user, a read or a write that fails, stops the gate with exit 2"""
+
+    def __init__(self, checkout: str, repo: str | None, tool: str | None) -> None:
+        self.checkout = checkout
+        self.repo = repo
+        self.tool = tool
+        self.users: tuple[str, ...] | None = None
+
+    def cli(self) -> list[str]:
+        ws = watch_state()
+        try:
+            cli: list[str] = ws.shipmill_cli(self.tool)
+        except ws.Refused as refused:
+            raise GateError(str(refused).removeprefix("error: ")) from None
+        return cli
+
+    def shipmill(self, args: list[str], what: str) -> str:
+        cmd = [*self.cli(), "--repo", self.checkout, *args]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True)
+        except FileNotFoundError:
+            raise GateError(
+                f"{cmd[0]} is not on PATH: --park {what} with `shipmill`; install uv, https://docs.astral.sh/uv/"
+            ) from None
+        if proc.returncode != 0:
+            why = proc.stderr.strip() or proc.stdout.strip()
+            raise GateError(f"`{' '.join(cmd)}` failed (exit {proc.returncode}): {why}")
+        return proc.stdout
+
+    def maintainers(self) -> tuple[str, ...]:
+        """The maintainer role's users, as `shipmill roles --json` resolves them, read once"""
+        if self.users is None:
+            self.users = parse_maintainers(self.shipmill(["roles", "--json"], "reads the maintainer"))
+        return self.users
+
+    def park(self, number: int) -> str:
+        """The PR's parked: line, after adding what it lacks: the label, and the maintainer's users
+        when none of them is assigned; a PR carrying both is left as it is"""
+        cmd = ["gh", "pr", "view", str(number), "--json", "labels,assignees"]
+        if self.repo:
+            cmd += ["-R", self.repo]
+        data = json.loads(gh(cmd, number))
+        labels = data.get("labels") if isinstance(data, dict) else None
+        assignees = data.get("assignees") if isinstance(data, dict) else None
+        if not isinstance(labels, list) or not all(
+            isinstance(e, dict) and isinstance(e.get("name"), str) for e in labels
+        ):
+            raise GateError(f"gh pr view {number} --json labels,assignees printed no labels list: {str(data)[:200]}")
+        if not isinstance(assignees, list) or not all(
+            isinstance(e, dict) and isinstance(e.get("login"), str) for e in assignees
+        ):
+            raise GateError(f"gh pr view {number} --json labels,assignees printed no assignees list: {str(data)[:200]}")
+        names = {str(e["name"]).lower() for e in labels}
+        assigned = {str(e["login"]).lower() for e in assignees}
+        users = self.maintainers()
+        edit: list[str] = []
+        if not names & {MAINTAINER_LABEL, LEGACY_LABEL}:
+            edit += ["--add-label", MAINTAINER_LABEL]
+        if not assigned & {u.lower() for u in users}:
+            edit += [a for user in users for a in ("--add-assignee", user)]
+        logins = " ".join(f"`@{u}`" for u in users)
+        if not edit:
+            return f"left as it is: labelled {MAINTAINER_LABEL} and assigned {logins}; it waits on their hand merge"
+        target = ["-R", self.repo] if self.repo else []
+        self.shipmill(["gh", "pr", "edit", str(number), *target, *edit], f"parks #{number}")
+        return f"labelled {MAINTAINER_LABEL} and assigned {logins}; it waits on their hand merge (#2341)"
+
+
+def parse_maintainers(text: str) -> tuple[str, ...]:
+    """The maintainer role's users from `shipmill roles --json`; a role naming none (teams alone,
+    which can't be assigned), or anything the gate can't read, stops it"""
+    what = "`shipmill roles --json`"
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise GateError(f"{what} printed no JSON: {exc}") from None
+    roles = data.get("roles") if isinstance(data, dict) else None
+    role = roles.get("maintainer") if isinstance(roles, dict) else None
+    users = role.get("users") if isinstance(role, dict) else None
+    if not isinstance(users, list) or not all(isinstance(u, str) and u for u in users):
+        raise GateError(f"{what} printed no maintainer users list")
+    if not users:
+        raise GateError(
+            f"{what} names no maintainer user to assign (a team can't be assigned): list a login in "
+            "[agents.roles] maintainer, then run the gate again"
+        )
+    return tuple(users)
 
 
 def parse_zones(text: str, number: int) -> tuple[Zone, ...]:
@@ -3694,6 +3803,7 @@ def render(gate: Gate) -> str:
     lines += [f"  refused: {reason}" for reason in gate.refused]
     lines += [f"  spec: {reason}" for reason in (*gate.spec, *gate.spec_asks)]
     lines += [f"  maintainer-only: {reason}" for reason in gate.never]
+    lines += [f"  parked: {gate.parked}"] if gate.parked else []
     lines += [f"  needs-decision: {reason}" for reason in (*gate.asks, *gate.questions)]
     lines += [f"  files: {line}" for line in gate.files]
     lines += [f"  accepted: {gate.carried}"] if gate.carried else []
@@ -3759,6 +3869,12 @@ def main() -> int:
         "--tool",
         help="with [agents] on the base: where uvx gets shipmill for `decide classify` (default: "
         "shipmill==<the plugin.json version>)",
+    )
+    parser.add_argument(
+        "--park",
+        action="store_true",
+        help="label each MAINTAINER_ONLY PR role:maintainer and assign the maintainer through shipmill gh, "
+        "so the gate stops handing it (#2341); a land-stage write: pass it at land act or propose",
     )
     args = parser.parse_args()
     if args.maintainer_accepted:
@@ -3896,6 +4012,11 @@ def main() -> int:
                 gates.append(judged)
             worst = max((g.verdict for g in gates), key=RANK.index)
             if not args.wait or not polls(gates) or time.monotonic() >= deadline:
+                if args.park:  # the maintainer's hand merge: parked as WITH_PERSON, so no session is handed it (#2341)
+                    parker = Parker(bases.checkout, args.repo, args.tool)
+                    gates = [
+                        replace(g, parked=parker.park(g.number)) if g.verdict == MAINTAINER_ONLY else g for g in gates
+                    ]
                 print("\n".join(render(g) for g in gates))
                 return worst
             time.sleep(args.interval)
