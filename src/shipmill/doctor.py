@@ -5,6 +5,7 @@ import datetime as dt
 import importlib.util
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -73,7 +74,17 @@ from shipmill.downstream import (
     not_installed,
 )
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, VERIFY, Launch, for_mode, load_launch, sandbox_where, skills_dir, state_dir
+from shipmill.gate import (
+    HEADLESS_TOOLS,
+    RECORD,
+    VERIFY,
+    Launch,
+    for_mode,
+    load_launch,
+    sandbox_where,
+    skills_dir,
+    state_dir,
+)
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest
@@ -343,6 +354,7 @@ def doctor(
     if policy.agents is not None:
         checks.append(direction_check(root))
         checks.extend(hooks_checks(policy, Git(root), hooks, Path.home() if home is None else home))
+        checks.extend(runner_checks(root, policy))  # #2346: after the hooks block's uv-run line
         checks.extend(merge_checks(policy.agents, github))
         if rules is not None:  # spec 080, D-9: what gates a merge, only where agents merge
             checks.extend(merge_checks_rows(root, policy, repo, rules()))
@@ -1702,6 +1714,94 @@ def hooks_checks(policy: Policy, git: Git, test: HookTester | None, home: Path) 
         detail = "origin/HEAD is unset, so a hook can't tell the default branch: git remote set-head origin --auto"
         checks.append(Check("WARN", "hooks", detail))
     return checks
+
+
+# What a headless gate session's `uv run` starts by itself (D-82), besides [hooks] uv_run, a .py
+# file, and the checkout's [project.scripts]: hooks/delivery.py's UV_RUN_PROGRAMS, which the
+# package can't import; a test keeps the two equal (#2346)
+UV_RUN_PROGRAMS = frozenset({"python", "python3", "pytest", "ruff", "mypy"})
+# The programs a headless session runs as a Bash call of their own, its allowlist's Bash rules: a
+# test_proof.py command led by one needs no [hooks] uv_run entry, but uv's own `uv run`
+_RUNS_ITSELF = frozenset(re.findall(r"Bash\((\S+) \*\)", HEADLESS_TOOLS))
+_UV_RUN = ("uv", "run")
+# A test runner merge_checks' table can't name, as it reads a program's arguments without options
+_OPTION_RUNNERS = frozenset({("node", "--test")})
+
+
+def _test_words(command: gating.Command) -> tuple[list[str], list[str]] | None:
+    """A command's words as its step writes them, and those of what it runs: the same, but for a
+    package manager's script, whose command reads `<part>: <a part of the script's command>`;
+    None when shlex can't split them"""
+    head, sep, inner = command.text.partition(": ")
+    if sep:
+        words = gating._words(head)
+        if words is not None and gating._script(gating._program(words)[0]) is not None:
+            runs = gating._words(inner)
+            return None if runs is None else (words, runs)
+    words = gating._words(command.text)
+    return None if words is None else (words, words)
+
+
+def _runs_tests(command: gating.Command, runs: list[str]) -> bool:
+    """Whether merge_checks reads the command as tests, or it runs a runner chosen by an option"""
+    if command.kind is gating.Kind.TESTS:
+        return True
+    rest = gating._program(runs)[0]
+    return any(tuple(rest[:1]) == (program,) and option in rest[1:] for program, option in _OPTION_RUNNERS)
+
+
+def _proof_program(words: list[str]) -> str | None:
+    """The program a session's `test_proof.py -- uv run <command>` asks uv run to start: the
+    command's own program, or the one after its `uv run`; None for a command the headless
+    allowlist runs as a call of its own (uvx, a uv command other than run)"""
+    rest = list(words)
+    while rest and gating._ASSIGNMENT.match(rest[0]):
+        rest = rest[1:]
+    if not rest:
+        return None
+    if tuple(rest[:2]) == _UV_RUN:
+        after = gating._past_options(rest[2:], gating.WRAPPERS[_UV_RUN])
+        return after[0] if after else None
+    return None if rest[0] in _RUNS_ITSELF else rest[0]
+
+
+def runner_checks(root: Path, policy: Policy) -> list[Check]:
+    """#2346: a WARN when the test command of a job that runs on pull requests, as merge_checks
+    reads the workflows, runs a program a headless gate session's uv run won't start (D-82), so
+    the hook refuses the session's test_proof.py call; it names the [hooks] uv_run line to add.
+    Only with [agents] in headless mode, the only sessions the rule holds (D-9); a checkout
+    whose workflows can't be read is a WARN naming the file"""
+    agents = policy.agents
+    if agents is None or agents.mode is not AgentsMode.HEADLESS:
+        return []
+    try:
+        found = gating.reporters(root)
+    except ReleaseError as exc:
+        return [Check("WARN", "hooks", f"uv-run can't read the test command: {exc}")]
+    listed = policy.hooks.uv_run
+    refused: dict[str, list[str]] = {}
+    for job in found:
+        for command in job.reading.commands:
+            split = _test_words(command)
+            if split is None or not _runs_tests(command, split[1]):
+                continue
+            program = _proof_program(split[0])
+            if program is None or program in UV_RUN_PROGRAMS or program in listed or program.endswith(".py"):
+                continue
+            shown = f"`{shlex.join(split[0])}` ({job})"
+            if shown not in refused.setdefault(program, []):
+                refused[program].append(shown)
+    if not refused:
+        return []
+    commands = ", ".join(shown for shows in refused.values() for shown in shows)
+    line = "uv_run = [" + ", ".join(f'"{name}"' for name in (*listed, *refused)) + "]"
+    first = next(iter(refused))
+    detail = (
+        f"uv-run: the test command {commands} runs {', '.join(refused)}, which a headless gate session's uv run"
+        f" won't start (D-82), so the hook refuses its test_proof.py -- uv run {first} ...: add {line} under"
+        f" [hooks] in {CONFIG_FILE}"
+    )
+    return [Check("WARN", "hooks", detail)]
 
 
 def _schedule(policy: Policy, caller: str, today: dt.date) -> Check:
