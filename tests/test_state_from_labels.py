@@ -32,8 +32,10 @@ from shipmill.walk import (
     End,
     Hand,
     Handed,
+    Head,
     ListedMark,
     Pick,
+    Pull,
     Swept,
     Waited,
     WaitedItem,
@@ -529,6 +531,29 @@ def test_s123_8_the_written_entries_leave_the_reconciles_own_write_out_of_being_
     source.signature = "moved again"
     tick(checkout, source, LATER + dt.timedelta(minutes=15), agents=cfg(state_labels=True))
     assert "tier 6" in source.reads
+
+
+@pytest.mark.parametrize("pull", [False, True])
+def test_2349_the_reconciles_own_write_leaves_an_idle_hand_idle_and_another_write_wakes_it(pull: bool) -> None:
+    handed_at = NOW - RETRY - dt.timedelta(hours=1)  # past retry, so only its being idle keeps it
+    head = Head("a" * 40, "SUCCESS")
+    hands = Handed({"ISSUES NEEDS_PR #7": Hand("s", handed_at, idle=True, head=head if pull else None)})
+    relabelled = handed_at + dt.timedelta(hours=2)  # the reconcile changed #7's labels since the hand
+
+    def walked_with(written: dict[int, dt.datetime]) -> Any:
+        source = Listed4({6: [NEEDS_PR]}, listed=listing(item(7, updated=relabelled, pull=pull)))
+        if pull:
+            source.pulls = {7: Pull(head, relabelled)}
+        else:
+            source.issued = {7: relabelled}
+        pick = pick_of(source, written=written, always=True)  # a sweep tick reads tier 6
+        return walk(source, source.changes(None), Swept(NOW, (), None), hands, NOW, RETRY, True, idle_days=3, pick=pick)
+
+    own = walked_with({7: relabelled})
+    assert own.item is None, "the reconcile's own write is no change on the subject"
+    assert own.handed.hands["ISSUES NEEDS_PR #7"].idle
+    other = walked_with({7: relabelled - dt.timedelta(minutes=5)})  # someone wrote after the reconcile
+    assert other.item == NEEDS_PR, "a write by anyone else wakes it"
 
 
 # -- queue and status --summary

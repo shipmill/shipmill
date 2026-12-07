@@ -1774,15 +1774,23 @@ class Walked:
     more: tuple[Picked, ...] = ()  # spec 116: the items after the first, when the walk had room for more
 
 
-def idle(hand: Hand, number: int, pulls: Mapping[int, Pull], issues: Mapping[int, dt.datetime]) -> bool:
+def idle(
+    hand: Hand,
+    number: int,
+    pulls: Mapping[int, Pull],
+    issues: Mapping[int, dt.datetime],
+    written: Mapping[int, dt.datetime],
+) -> bool:
     """Nothing changed on a subject since its hand (spec 061): its updatedAt earlier than the
-    hand's at less CURSOR_OVERLAP, and an open pull request's head and rollup the hand's. One
-    whose updatedAt the gate couldn't read reads changed: one more session, never a missed one"""
+    hand's at less CURSOR_OVERLAP, or the one the label reconcile's own last write left
+    (written, labels.json's entries, as S-123-4 reads them; #2349), and an open pull request's
+    head and rollup the hand's. One whose updatedAt the gate couldn't read reads changed: one
+    more session, never a missed one"""
     pull = pulls.get(number)
     if pull is not None:
-        return hand.head == pull.head and untouched(hand, pull.updated)
+        return hand.head == pull.head and untouched(hand, pull.updated, written.get(number))
     updated = issues.get(number)
-    return updated is not None and untouched(hand, updated)
+    return updated is not None and untouched(hand, updated, written.get(number))
 
 
 def woken(hand: Hand, marker: Marker | None) -> bool:
@@ -1792,10 +1800,10 @@ def woken(hand: Hand, marker: Marker | None) -> bool:
     return marker is not None and marker.read is not None and marker.read.updated > hand.at
 
 
-def untouched(hand: Hand, updated: dt.datetime) -> bool:
-    """A subject's updatedAt earlier than its hand's at less CURSOR_OVERLAP: nobody wrote on it
-    since the hand"""
-    return updated < hand.at - CURSOR_OVERLAP
+def untouched(hand: Hand, updated: dt.datetime, own: dt.datetime | None = None) -> bool:
+    """A subject's updatedAt earlier than its hand's at less CURSOR_OVERLAP, or own, the one the
+    label reconcile's own write left: nobody else wrote on it since the hand"""
+    return updated == own or updated < hand.at - CURSOR_OVERLAP
 
 
 def walk(
@@ -1884,6 +1892,7 @@ def walk(
     skipped: frozenset[str] = frozenset()
     opened: frozenset[int] | None = None  # the numbers the list read open, once read
     waited = dict(waited_read or {})
+    written = {} if pick is None else pick.written  # #2349: the reconcile's own writes, no change
     rows: list[Finding] = []
     taken: tuple[Finding, Hand | None, str | None, Claim | None] | None = None
     marked: dict[str, Waited | None] = {}
@@ -2018,7 +2027,7 @@ def walk(
                 elif (
                     given.ended in (None, End.OK)
                     and given.session != dead
-                    and idle(given, n, changes.pulls, issues)
+                    and idle(given, n, changes.pulls, issues, written)
                     and not woken(given, woke.get(n))
                 ):
                     waits = None if (marker := woke.get(n)) is None else marker.item
