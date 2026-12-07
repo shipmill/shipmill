@@ -279,6 +279,11 @@ $CR plan --lane stable --dry-run
   run, judged at the configured `[autonomy] land`. Under `land = "act"` it is a WARN when no
   check is required or none that is runs tests, a type check, a lint, or an import-boundary
   check; the row is never a FAIL, and its WARN leaves doctor's exit code as it is
+- With `[agents] mode = "headless"`, a `hooks` WARN when a pull-request workflow's test
+  command runs a program a headless gate session's `uv run` won't start (D-82), such as
+  `node --test` or `npm test`, so the hook refuses the session's `test_proof.py` call; it
+  names the line to add, such as `uv_run = ["node"]` under `[hooks]`. The WARN leaves
+  doctor's exit code as it is
 - The `shipmill@shipmill` plugin installs on this host, as `status` reads them: a WARN with
   the update when the user install is behind the latest release (read with `gh`), and a
   `PLUGIN_SHADOWING` WARN naming `plugin-clean` for the project- and local-scope installs;
