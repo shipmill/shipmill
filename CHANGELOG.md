@@ -7,6 +7,14 @@ bot.
 
 ## [Unreleased]
 
+## [0.256.1] - 2026-12-07
+
+### Fixed
+
+- A gate tick that launched more than one session above `[agents] max_sessions` 1 now gets a `sessions.jsonl` end line for each of them, read from its `ticks.jsonl` line's `launches`, not only for the first; a line written before `launches` reads as before (#2340)
+- `specs.py split` splits the spec as merged at `--base` (default `origin/main`), read through `git show`, and runs its `contradictions` check on that text: a spec not merged there, or a working copy that differs from it, exits 2 naming the file and prints no build issue, so an edit in the checkout no longer reaches build issues nobody approved (#2343)
+- `shipmill doctor` warns, in a repo whose `[agents]` run headless, when a pull-request workflow's test command runs a program a gate session's `uv run` won't start (D-82), such as `node --test`, and names the `[hooks] uv_run` line to add; before, the maintainer met the refusal of `test_proof.py` only in a session (#2346)
+
 ## [0.256.0] - 2026-12-07
 
 ### Changed
@@ -4135,7 +4143,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.256.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.256.1...HEAD
+[0.256.1]: https://github.com/shipmill/shipmill/compare/v0.256.0...v0.256.1
 [0.256.0]: https://github.com/shipmill/shipmill/compare/v0.255.0...v0.256.0
 [0.255.0]: https://github.com/shipmill/shipmill/compare/v0.254.0...v0.255.0
 [0.254.0]: https://github.com/shipmill/shipmill/compare/v0.253.0...v0.254.0
