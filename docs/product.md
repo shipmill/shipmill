@@ -26,6 +26,7 @@ below.
 - G-15: Held: every run and every command of shipmill spends as few GitHub calls as it can, so the same limits carry more work: a gate's ticks and sessions, and the maintainer's reads (status, queue, history, metrics, and a round built on them); its main lever is reading an item's state from its labels and blocked-by relations in one list query instead of its comments and the whole repository (spec 117, #2208). Threshold: a gate spends at most 3% of its bucket's hourly GraphQL and REST limits, its sessions included; one run of a read spends at most 3% of those limits for each repository it reads; and no call meets GitHub's per-minute (secondary) limit in 7 days. Source: each run's own spend and a count of per-minute refusals per bucket
 - G-22: Held: the maintainer is not bothered with trifles: the loop asks only in the classes of decision that are theirs, and never asks again what they already answered or approved. Threshold: its measure line, and no question asked again on an item already answered. Source: ship-watch's weekly metrics, and the decision retro's count of questions asked again (#2184)
   measure: human_touch <= 20%
+- G-23: Every fact the gate starts work from has one source in code, read alike by the gate, the skills and status, so the gate starts only what can start and wakes a waiting hand when its cause clears. Check: the Success lines of #2363 hold on main. By: 2027-01-31
 
 ## Non-goals
 
