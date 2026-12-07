@@ -1,4 +1,4 @@
-# S-132: Deprecate `[agents] wip` in favour of `[agents] questions` and the gate's start predicate
+# S-135: Deprecate `[agents] wip` in favour of `[agents] questions` and the gate's start predicate
 
 status: draft
 serves: G-23
@@ -37,7 +37,7 @@ shipmill alone.
 - id `agents-wip`, subject `[agents] wip`, `since` the release that ships this build, replacement
   `[agents] questions`, upgrade `drop-agents-wip`, doctor row `wip`
 - its warning, while the config sets `[agents] wip`:
-  `[agents] wip is deprecated (spec 132): the gate's start predicate still honours it until it is refused; [agents] questions limits new build work while answers wait, and without wip the gate takes every item no other clause holds; delete wip, or run `shipmill upgrade --apply drop-agents-wip``
+  `[agents] wip is deprecated (spec 135): the gate's start predicate still honours it until it is refused; [agents] questions limits new build work while answers wait, and without wip the gate takes every item no other clause holds; delete wip, or run `shipmill upgrade --apply drop-agents-wip``
 
 `shipmill doctor` (`src/shipmill/doctor.py`) prints it as a WARN on a new `wip` row, through
 `deprecation_checks`, never a FAIL, and prints no `wip` row for a config without the key.
@@ -60,8 +60,8 @@ listing it (D-63).
 ### `[roadmap]` stops pointing at `wip`
 
 The `roadmap` deprecation names `[agents] wip` as its replacement and tells the reader to move
-`wip` there, and the `drop-roadmap` upgrade moves a `[roadmap] wip` into `[agents]` when
-`[agents]` sets none. Both would now write or recommend a deprecated key, and `[roadmap] wip` has
+`wip` there, and the `drop-roadmap` upgrade moves the `wip` of a `[roadmap]` table into `[agents]` when
+`[agents]` sets none. Both would now write or recommend a deprecated key, and the `wip` of `[roadmap]` has
 been read by nothing since D-32. So:
 
 - the `roadmap` entry's replacement becomes `[agents] questions`, and its warning says
@@ -75,7 +75,7 @@ While the key loads, the flags keep working and print what they print today; eac
 `--wip` also writes one line to stderr:
 
 - `skills/github-issue-triage/scripts/triage_state.py --wip N`:
-  `triage_state.py: --wip is deprecated (spec 132): the gate's start predicate decides whether build work starts; read `shipmill status --item N --json`'s start, and set [agents] questions to limit new work`
+  `triage_state.py: --wip is deprecated (spec 135): the gate's start predicate decides whether build work starts; read `shipmill status --item N --json`'s start, and set [agents] questions to limit new work`
 - `skills/product-intake/scripts/intake_state.py --plans --wip N`: the same line with its own
   name, which says a goal plan's trigger waits on the questions limit in the gate instead
 - `shipmill plans --wip N` (`src/shipmill/cli.py`) passes the flag on as today, and its stderr
@@ -134,7 +134,7 @@ under `[agents] wip`; spec 130 already points the build decision to the gate's s
   by the gate's start predicate until refused, and points to `[agents] questions` and
   `drop-agents-wip`; the `[roadmap]` paragraph names `[agents] questions`; `docs/goals.md` says a
   `no-work` plan waits while the questions limit holds
-- `docs/state-model.md` 1.4's `[agents] wip` row and 4.2's table say spec 132 deprecated it
+- `docs/state-model.md` 1.4's `[agents] wip` row and 4.2's table say spec 135 deprecated it
 
 ### Refusal is a later decision
 
@@ -174,22 +174,22 @@ this spec:
   `skills/github-ship-watch/scripts/watch_state.py`, the skills' `wip` prose,
   `docs/release-lanes.md`, `docs/goals.md`, `[agents] wip`, `[agents] questions`, `[roadmap]`,
   PLAN_WAITS
-- Enforced by: tests of spec 132 (test_s132_*)
+- Enforced by: tests of spec 135 (test_s135_*)
 
 ## Acceptance criteria
 
-- S-132-1: a config that sets `[agents] wip = N` loads in every command with no new error or stderr line of the config's own, and the start predicate's `wip` clause holds as S-130-9 says
-- S-132-2: `deprecations.CATALOGUE` holds `agents-wip` (subject `[agents] wip`, replacement `[agents] questions`, upgrade `drop-agents-wip`, `since` the shipping release); `doctor` prints its warning as a WARN on the `wip` row for a config that sets the key, and no `wip` row for one that doesn't
-- S-132-3: `shipmill deprecations` lists a connected repo whose config sets `[agents] wip` under `agents-wip`, and leaves out one whose config doesn't
-- S-132-4: the `drop-agents-wip` upgrade removes `wip` from `[agents]` and changes nothing else in the file, and its proposal names `[agents] questions` and says the gate then takes every build row no other clause holds
-- S-132-5: the `roadmap` deprecation names `[agents] questions` and no longer tells the reader to move `wip`, and `drop-roadmap` drops `[roadmap]` without writing `wip` into `[agents]`, with or without an `[agents]` table
-- S-132-6: `triage_state.py --wip N` prints the same stdout and exit code as without this change and writes one stderr line naming spec 132, the gate's start predicate and `shipmill status --item N --json`; without `--wip` it writes no such line
-- S-132-7: `intake_state.py --plans --wip N` prints the same rows and exit code as without this change and writes one such stderr line, and `shipmill plans --wip N` carries it once; without `--wip`, neither writes it
-- S-132-8: with `[agents] questions = N` reached, the walk hands no PLANS row whose only due goals are `no-work` or `stalled` PLAN_DUE, records no hand for it, and names those goals in its `Questions` record's `plans`, the decision line, `gate --json` and `questions.json`; a requested plan and PLAN_MALFORMED, PLAN_ANSWERED, PLAN_ACCEPTED and PLAN_REPLACED are handed as before; below the limit or without the key, PLANS rows are handed as before
-- S-132-9: `shipmill status` and `shipmill queue` name the goals the questions limit holds on their `questions` line, as the maintainer's
-- S-132-10: `watch_state.py` passes `--wip` to `intake_state.py` only for a repo whose config sets `[agents] wip`, which keeps reading PLAN_WAITS from room; a repo without it reads no PLAN_WAITS from room, and PLAN_WAITS from an overdue plan (S-106-9) holds unchanged
-- S-132-11: no file under `skills/` tells a session to run a `--wip` flag, to start no more than a room under `[agents] wip`, or that triage takes filed items up within `[agents] wip`; the setup template and `docs/install.md`'s carry no `wip` line
-- S-132-12: `docs/release-lanes.md` says `[agents] wip` is deprecated and still honoured until refused, names `[agents] questions` and `drop-agents-wip`, and its `[roadmap]` paragraph names `[agents] questions`; `docs/goals.md` says a `no-work` plan waits while the questions limit holds
+- S-135-1: a config that sets `[agents] wip = N` loads in every command with no new error or stderr line of the config's own, and the start predicate's `wip` clause holds as S-130-9 says
+- S-135-2: `deprecations.CATALOGUE` holds `agents-wip` (subject `[agents] wip`, replacement `[agents] questions`, upgrade `drop-agents-wip`, `since` the shipping release); `doctor` prints its warning as a WARN on the `wip` row for a config that sets the key, and no `wip` row for one that doesn't
+- S-135-3: `shipmill deprecations` lists a connected repo whose config sets `[agents] wip` under `agents-wip`, and leaves out one whose config doesn't
+- S-135-4: the `drop-agents-wip` upgrade removes `wip` from `[agents]` and changes nothing else in the file, and its proposal names `[agents] questions` and says the gate then takes every build row no other clause holds
+- S-135-5: the `roadmap` deprecation names `[agents] questions` and no longer tells the reader to move `wip`, and `drop-roadmap` drops `[roadmap]` without writing `wip` into `[agents]`, with or without an `[agents]` table
+- S-135-6: `triage_state.py --wip N` prints the same stdout and exit code as without this change and writes one stderr line naming spec 135, the gate's start predicate and `shipmill status --item N --json`; without `--wip` it writes no such line
+- S-135-7: `intake_state.py --plans --wip N` prints the same rows and exit code as without this change and writes one such stderr line, and `shipmill plans --wip N` carries it once; without `--wip`, neither writes it
+- S-135-8: with `[agents] questions = N` reached, the walk hands no PLANS row whose only due goals are `no-work` or `stalled` PLAN_DUE, records no hand for it, and names those goals in its `Questions` record's `plans`, the decision line, `gate --json` and `questions.json`; a requested plan and PLAN_MALFORMED, PLAN_ANSWERED, PLAN_ACCEPTED and PLAN_REPLACED are handed as before; below the limit or without the key, PLANS rows are handed as before
+- S-135-9: `shipmill status` and `shipmill queue` name the goals the questions limit holds on their `questions` line, as the maintainer's
+- S-135-10: `watch_state.py` passes `--wip` to `intake_state.py` only for a repo whose config sets `[agents] wip`, which keeps reading PLAN_WAITS from room; a repo without it reads no PLAN_WAITS from room, and PLAN_WAITS from an overdue plan (S-106-9) holds unchanged
+- S-135-11: no file under `skills/` tells a session to run a `--wip` flag, to start no more than a room under `[agents] wip`, or that triage takes filed items up within `[agents] wip`; the setup template and `docs/install.md`'s carry no `wip` line
+- S-135-12: `docs/release-lanes.md` says `[agents] wip` is deprecated and still honoured until refused, names `[agents] questions` and `drop-agents-wip`, and its `[roadmap]` paragraph names `[agents] questions`; `docs/goals.md` says a `no-work` plan waits while the questions limit holds
 
 ## Out of scope
 
