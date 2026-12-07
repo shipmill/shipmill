@@ -33,7 +33,7 @@ from shipmill.host_pause import DISK_FLOOR, HostPause, HostSeams, Rate, load_hos
 from shipmill.walk import End
 
 from .test_claims import FakeHub
-from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier
+from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, bg
 from .test_gate_ended_hands import ENDS
 from .test_gate_ends import INIT, OK
 from .test_gate_headless import Reads, checkout
@@ -275,6 +275,27 @@ def test_s116_14_a_paused_tick_under_the_cap_closes_no_running_sessions_journal(
 
     assert decision.action is Action.PAUSED and "left to end on their own" in decision.reason
     assert not (state / history.SESSIONS_JOURNAL).exists()  # both still run: no end recorded
+
+
+@pytest.mark.parametrize("kind", ["credential", "host", "bucket"])
+def test_s116_14_a_session_the_gate_didnt_launch_is_counted_and_named(checkout: Git, host: Host, kind: str) -> None:
+    """Spec 116 counts a session `claude agents` lists that the gate didn't launch: under the cap
+    the PAUSED line names it beside the gate's own, and at the cap the tick stays RUNNING"""
+    save_launches(state_dir(checkout) / RECORD, Launches(on_login(launch(NEWEST, "NEW #842")), ()))
+    logged(checkout, NEWEST, *WORKING, at=NOW - MINUTE)
+    pause_of(kind, host)
+    outside = FakeClaude([bg("x", "busy", "working")])
+
+    under = tick(checkout, agents(3), host, started=running(NEWEST), claude=outside)
+
+    assert under.action is Action.PAUSED and not outside.started
+    assert under.reason.endswith(
+        f"left to end on their own: session {NEWEST} on NEW #842, running 20 min; session x, not started by the gate"
+    )
+    at_cap = tick(checkout, agents(2), host, started=running(NEWEST), claude=FakeClaude([bg("x", "busy", "working")]))
+    assert at_cap.action is (Action.PAUSED if kind == "bucket" else Action.RUNNING)  # the bucket reads nothing first
+    if kind != "bucket":
+        assert at_cap.reason.startswith("2 of 2 sessions running: ")
 
 
 @pytest.mark.parametrize("kind", ["credential", "host"])
