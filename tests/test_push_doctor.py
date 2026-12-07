@@ -157,6 +157,35 @@ def test_s125_13_the_operate_row_asks_for_contents_write_only_where_a_push_envir
 @pytest.mark.parametrize(
     ("environments", "contents"),
     [
+        (PUSH, "write"),
+        (PUSH.replace(f'health = "{HEALTH}"\n', ""), "read"),  # a push environment without health
+        (PUSH.replace('deploy = "push"', 'lane = "rc"'), "read"),  # a tag environment with health
+        ("", "read"),  # no [environments]
+    ],
+)
+def test_init_operate_grants_contents_write_only_where_a_push_environment_sets_health(
+    repo: Repo, environments: str, contents: str
+) -> None:
+    """#2323: init --operate writes the grant doctor's operate row asks for, so the row passes
+    right after init; every other config keeps the caller byte for byte (D-9)"""
+    repo.write(".github/workflows/deploy.yml", ON + JOBS)
+    repo.write(repo.policy_file, POLICY + environments)
+    init_operate(repo.root, force=False)
+    written = (repo.root / OPERATE_CALLER).read_text(encoding="utf-8")
+    row = rows(repo).get("operate")
+    if contents == "read":
+        assert written == operate_caller_text()
+        assert row is None or row[0] == "PASS", row
+    else:
+        assert "      contents: write # moves shipmill/rollback/<env> for a push environment's rollback\n" in written
+        assert "contents: read # the config" not in written
+        assert row is not None and row[0] == "PASS", row
+        assert row[1].startswith(f"{OPERATE_CALLER} runs shipmill operate with deployments, actions, issues, contents")
+
+
+@pytest.mark.parametrize(
+    ("environments", "contents"),
+    [
         (PUSH, True),
         (PUSH.replace(f'health = "{HEALTH}"\n', ""), False),  # a push environment without health
         (PUSH.replace('deploy = "push"', 'lane = "rc"'), False),  # a tag environment with health

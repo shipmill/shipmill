@@ -325,8 +325,15 @@ jobs:
 """
 
 
-def operate_caller_text() -> str:
+_CONTENTS_READ = "contents: read # the config and the release tags"
+_CONTENTS_WRITE = "contents: write # moves shipmill/rollback/<env> for a push environment's rollback"
+
+
+def operate_caller_text(rollback_branch: bool = False) -> str:
+    """The operate caller; rollback_branch: a push environment sets health, so its rollback
+    moves shipmill/rollback/<env> and the job needs contents: write (spec 125, D-9, D-143)"""
     uses = f"{BOT_REPO}/.github/workflows"
+    contents = _CONTENTS_WRITE if rollback_branch else _CONTENTS_READ
     return f"""name: Operate
 
 # shipmill: https://github.com/{BOT_REPO}. Every 10 minutes shipmill operate checks the
@@ -365,7 +372,7 @@ jobs:
       approve-rollback: ${{{{ inputs.approve-rollback || '' }}}}
       dry-run: ${{{{ inputs.dry-run || false }}}}
     permissions:
-      contents: read # the config and the release tags
+      {contents}
       deployments: write # reads deployments and records health as their statuses
       actions: write # starts the deploy workflows
       issues: write # the hold, the issue a deploy under propose or the hold opens, and incidents
@@ -504,7 +511,8 @@ def init_operate(root: Path, force: bool) -> tuple[Path, ...]:
     add to the policy's [autonomy] each operate stage it doesn't set, at its default: rollback,
     and deploy.<env> for each environment (S-040-16). A policy that isn't there or doesn't load
     refuses, and so does a caller already there without force, before anything is written; the
-    rest of the policy stays byte for byte"""
+    rest of the policy stays byte for byte. The job gets contents: write only where a push
+    environment sets health, the grant doctor's operate row asks for (#2323)"""
     config = config_path(root)
     policy = Policy.load(config)
     path = root / OPERATE_CALLER
@@ -512,8 +520,9 @@ def init_operate(root: Path, force: bool) -> tuple[Path, ...]:
         raise ReleaseError(f"{OPERATE_CALLER} exists; pass --force to overwrite")
     text = config.read_bytes().decode("utf-8")
     edited = _with_operate_autonomy(text, sorted(policy.environments))
+    rollback_branch = any(e.push and e.health for e in policy.environments.values())
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(operate_caller_text(), encoding="utf-8")
+    path.write_text(operate_caller_text(rollback_branch), encoding="utf-8")
     if edited == text:
         return (path,)
     config.write_bytes(edited.encode("utf-8"))
