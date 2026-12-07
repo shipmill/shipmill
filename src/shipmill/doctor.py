@@ -519,7 +519,11 @@ def doctor(
     operate_caller = _operate_caller(root)
     for env in policy.environments.values():
         watched = env.source is not None or bool(env.health) or bool(env.probes)  # D-9: only these need operate
-        checks.append(_deploy(root / ".github" / "workflows" / env.workflow, env.name, operate_caller, watched))
+        deploy_file = root / ".github" / "workflows" / env.workflow
+        if env.push:  # spec 125: its workflow deploys each push, so it takes no tag
+            checks.append(_push_deploy(deploy_file, env.name, operate_caller, watched))
+        else:
+            checks.append(_deploy(deploy_file, env.name, operate_caller, watched))
     named = {env.workflow for env in policy.environments.values()}
     checks.extend(Check(status, deploy_runner.ROW, detail) for status, detail in deploy_runner.check(root, named))
     if policy.trends is not None:  # D-9: no trends line without [trends] (spec 078)
@@ -1850,6 +1854,44 @@ def _deploy(path: Path, environment: str, caller: Path, operated: bool) -> Check
             " deploys the tag under the branch's ref, which names no release tag (the README's deploy workflow"
             " shows the guard)"
         )
+    return _deploy_row(text, caller, operated, passed, warned)
+
+
+def _push_deploy(path: Path, environment: str, caller: Path, operated: bool) -> Check:
+    """A push environment's workflow (spec 125): a job names the environment, without which
+    GitHub records no deployment (a FAIL); a WARN without a `push` trigger, which deploys each
+    push to the default branch, or without `workflow_dispatch` taking the `environment` input,
+    on which operate starts a rollback on shipmill/rollback/<env>. It takes no tag, so neither
+    the 'tag' input nor the ref guard is asked for"""
+    name = f"{path.name} ({environment})"
+    if not path.is_file():
+        return Check("FAIL", "environment", f"{name}: no .github/workflows/{path.name}")
+    text = path.read_text(encoding="utf-8")
+    if not _sets_environment(path, set()):
+        return Check(
+            "FAIL", "environment", f"{name} lacks a job with environment: (GitHub records a deployment only then)"
+        )
+    warned = []
+    if _on_push(text):
+        passed = [f"{name} deploys on push"]
+    else:
+        passed = [f"{name} has a job with environment:"]
+        warned.append('it has no push trigger, so a push to the default branch doesn\'t deploy it (deploy = "push")')
+    branch = f"shipmill/rollback/{environment}"  # D-143: the branch a push environment's rollback runs on
+    if _takes_input(text, "workflow_dispatch", "environment"):
+        passed.append(f"runs on workflow_dispatch with an 'environment' input for a rollback on {branch}")
+    else:
+        warned.append(
+            "it doesn't run on workflow_dispatch with an 'environment' input, so a rollback can't start: operate"
+            f" moves {branch} to the commit to redeploy and runs the workflow there with -f environment={environment}"
+        )
+    return _deploy_row(text, caller, operated, passed, warned)
+
+
+def _deploy_row(text: str, caller: Path, operated: bool, passed: list[str], warned: list[str]) -> Check:
+    """The environment row, once its contract holds: a WARN when an environment operate
+    watches (D-9) has a workflow that doesn't start the operate caller after the deploy, for a
+    first check right away (#84)"""
     starts = _starts(text, caller.name)
     if starts is True:
         passed.append(f"starts {caller.name} after the deploy")
@@ -1865,6 +1907,26 @@ def _deploy(path: Path, environment: str, caller: Path, operated: bool) -> Check
     if warned:
         return Check("WARN", "environment", f"{detail}, but {'; and '.join(warned)}")
     return Check("PASS", "environment", detail)
+
+
+def _on_push(text: str) -> bool:
+    """Whether a workflow runs on `push`: `on: push`, `on: [push, ...]`, or a `push` key (or
+    list item) directly under `on:`; a text check, not a YAML parse"""
+    m = re.search(
+        r"""^["']?on["']?:[ \t]*(?P<inline>[^#\n]*)(?:#.*)?$(?P<body>(?:\n(?:[ \t].*|[ \t]*)$)*)""", text, re.M
+    )
+    if m is None:
+        return False
+    if m["inline"].strip():
+        return re.search(r"(?<![\w-])push(?![\w-])", m["inline"]) is not None
+    keys = [line for line in m["body"].splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    if not keys:
+        return False
+    indent = len(keys[0]) - len(keys[0].lstrip())
+    return any(
+        len(line) - len(line.lstrip()) == indent and re.match(r"(?:-[ \t]*)?push(?::|[ \t]*$|[ \t]+#)", line.strip())
+        for line in keys
+    )
 
 
 # the guard a deploy workflow runs: a line that compares the run's ref (github.ref or
@@ -2046,7 +2108,8 @@ _LOCAL_OPERATE = re.compile(rf"^\s+uses:\s*\./\.github/workflows/{re.escape(OPER
 def _operate(policy: Policy, hold: Hold, root: Path, caller: Path) -> Check | None:
     """The operate caller (relative to root), only when an environment is promoted, has a
     health URL, or declares probes (D-9): it runs on a schedule, writes deployment statuses,
-    and starts deploy workflows"""
+    and starts deploy workflows; contents: write only where a push environment sets health,
+    whose rollback moves a branch (spec 125)"""
     used = [e.name for e in policy.environments.values() if e.source is not None or e.health or e.probes]
     if not used:
         return None
@@ -2065,6 +2128,9 @@ def _operate(policy: Policy, hold: Hold, root: Path, caller: Path) -> Check | No
         # the proposal issue a deploy under propose or the hold opens, and the incident a
         # failing environment with a health URL, or one whose probes answer differently, opens
         needed.append("issues")
+    if any(e.push and e.health for e in policy.environments.values()):
+        # spec 125, D-9: a push environment's rollback moves shipmill/rollback/<env>, a branch
+        needed.append("contents")
     missing = [f"{name}: write" for name in needed if not _job_grants(text, "operate.yml", name)]
     if missing:
         return Check("WARN", "operate", f"the job in {caller} that calls operate.yml lacks {', '.join(missing)}")

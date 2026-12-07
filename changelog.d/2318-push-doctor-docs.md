@@ -1,0 +1,3 @@
+### Added
+
+- `shipmill doctor` reads a push environment's workflow by its own contract: it FAILs the `environment` row without a job setting `environment:`, WARNs without a `push` trigger or without `workflow_dispatch` taking an `environment` input, which a rollback on `shipmill/rollback/<env>` runs on, and asks for no `tag` input or ref guard; its `operate` row asks for `contents: write` only where a push environment sets `health`, and `operate.yml` mints the App's token with `contents: write` only then. `docs/release-lanes.md` documents `deploy = "push"`, its workflow, the rollback branch and its deployment branch rule `shipmill/rollback/*` (#2318)
