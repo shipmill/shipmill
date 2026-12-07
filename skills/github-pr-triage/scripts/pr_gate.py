@@ -3008,7 +3008,7 @@ def same_change(checkout: str, base_ref: str, answered: str, head: str, specs: t
         own_change(checkout, base_ref, answered, leaving), own_change(checkout, base_ref, head, leaving), moved
     ):
         return True
-    return own_merge(checkout, head_base, answered, head, leaving, (answered_base, moved))
+    return own_merge(checkout, head_base, answered, head, leaving, moved)
 
 
 def own_merge(
@@ -3017,7 +3017,7 @@ def own_merge(
     answered: str,
     head: str,
     leaving: tuple[str, ...],
-    claim: tuple[str, dict[int, int]] | None = None,
+    moved: dict[int, int] | None = None,
 ) -> bool:
     """Whether the judged head is what git itself makes of the answered head on the judged head's
     base (#2074): `git merge-tree --write-tree` merges the answered head into head_base, the judged
@@ -3025,16 +3025,16 @@ def own_merge(
     the judged head has it, the files named aside, which same_change reads its own way. So a
     rebase or a merge of the base that git did on its own keeps the same own change, whatever
     main changed in the pull request's files since, and a line, a file, or a place in a file that
-    differs from git's merge doesn't. With claim, the answered head's merge-base and the D-n ids
-    the rebase moved (D-49), two things more read the same (#2389), since main took the id the
-    PR claimed: a conflict only in the files named, the decisions log both appended an entry to,
-    and a file that differs from git's merge only where a line the answered head's own change
-    added cites a moved id, written there as the id it moved to (only_renumbered). Any other
+    differs from git's merge doesn't. With moved, the D-n ids the rebase moved (D-49), two
+    things more read the same (#2389), since main took the id the PR claimed: a conflict only in
+    the files named, the decisions log both appended an entry to, and a file that differs from
+    git's merge only where a line the answered head's own change put there cites a moved id,
+    written there as the id it moved to (only_renumbered). Any other
     conflict, which someone resolved (S-055-20's case), a git that can't write the tree (before
     2.38), or any other failure reads as a difference. The names are read as bytes, as git wrote
     them: quiet() strips white space, and a file named as one of the files named after a space
     would pass for it"""
-    moved = claim[1] if claim is not None else {}
+    moved = moved or {}
     aside = {path.encode() for path in leaving}
     cmd = ["git", "-C", checkout, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z"]
     merging = subprocess.run([*cmd, head_base, answered], capture_output=True)
@@ -3050,13 +3050,14 @@ def own_merge(
     left = [path for path in differing.stdout.split(b"\0") if path and path not in aside]
     if not left:
         return True
-    if claim is None or not moved:
+    if not moved:
         return False
-    answered_base = claim[0]
-    return all(only_renumbered(checkout, answered_base, answered, tree, head, path, moved) for path in left)
+    return all(only_renumbered(checkout, head_base, tree.decode(), head, path, moved) for path in left)
 
 
-Hunk = tuple[list[str], list[str]]  # a hunk's lines removed and lines added, in order
+# a hunk's first line removed and its lines removed, its first line added and its lines added
+Hunk = tuple[int, list[str], int, list[str]]
+HUNK_HEADER = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
 def hunks(checkout: str, old: str, new: str, path: bytes, lines_only: bool) -> list[Hunk] | None:
@@ -3074,30 +3075,32 @@ def hunks(checkout: str, old: str, new: str, path: bytes, lines_only: bool) -> l
         if lines_only and line.startswith(("\\", *(mode.decode() for mode in MODE_LINES))):
             return None
         if line.startswith("@@ "):
-            found.append(([], []))
+            header = HUNK_HEADER.match(line)
+            if header is None:
+                return None
+            found.append((int(header.group(1)), [], int(header.group(2)), []))
         elif found and line.startswith("-"):
-            found[-1][0].append(line[1:])
-        elif found and line.startswith("+"):
             found[-1][1].append(line[1:])
+        elif found and line.startswith("+"):
+            found[-1][3].append(line[1:])
     return found
 
 
-def only_renumbered(
-    checkout: str, answered_base: str, answered: str, merged: str, head: str, path: bytes, moved: dict[int, int]
-) -> bool:
+def only_renumbered(checkout: str, head_base: str, merged: str, head: str, path: bytes, moved: dict[int, int]) -> bool:
     """Whether a file of the judged head differs from git's merge of the answered head (merged,
     a tree) only by the moved D-n ids (#2389): each hunk of git diff between them removes lines
     and adds as many, each the removed line with a moved id written as the id it moved to, and
-    every line removed is one the answered head's own change added. So a line of main's, such as
-    one citing the D-n main took, renumbered too, a changed line beyond the id, a line citing
-    another decision, or a line more or fewer still differs"""
+    every line removed is, by its place in merged, one git's merge put there over head_base: the
+    answered head's own. So a line of main's, such as one citing the D-n main took, renumbered,
+    even one written as a line of the PR's, a changed line beyond the id, a line citing another
+    decision, or a line more or fewer still differs"""
     change = hunks(checkout, merged, head, path, lines_only=True)
-    own = hunks(checkout, answered_base, answered, path, lines_only=False)
+    own = hunks(checkout, head_base, merged, path, lines_only=False)
     if not change or own is None:
         return False
-    own_added = {line for _, added in own for line in added}
-    for removed, added in change:
-        if len(removed) != len(added) or not set(removed) <= own_added:
+    own_places = {start + i for _, _, start, added in own for i in range(len(added))}
+    for start, removed, _, added in change:
+        if len(removed) != len(added) or not {start + i for i in range(len(removed))} <= own_places:
             return False
         if any(renumbered(old, moved) != new or old == new for old, new in zip(removed, added, strict=True)):
             return False
