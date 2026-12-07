@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.260.0] - 2026-12-07
+
+### Fixed
+
+- `shipmill doctor` reads a push environment's `on:` block past a comment at column 0 and a list written at the key's own indent (`on:` then `- push`), so it no longer warns that a valid workflow has no `push` trigger (#2318)
+
+### Changed
+
+- G-15's main lever is reading only what changed, from one list query of the open items' `updatedAt` and blocked-by relations, with nothing written to GitHub for display alone; it no longer names the state labels, which #2395 removes (#2395)
+
 ## [0.259.0] - 2026-12-07
 
 ### Added
@@ -4180,7 +4190,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.259.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.260.0...HEAD
+[0.260.0]: https://github.com/shipmill/shipmill/compare/v0.259.0...v0.260.0
 [0.259.0]: https://github.com/shipmill/shipmill/compare/v0.258.0...v0.259.0
 [0.258.0]: https://github.com/shipmill/shipmill/compare/v0.257.0...v0.258.0
 [0.257.0]: https://github.com/shipmill/shipmill/compare/v0.256.1...v0.257.0
