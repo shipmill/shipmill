@@ -758,8 +758,8 @@ The operate job needs `deployments: write` (statuses) and `actions: write` (depl
 probes (`issues: write` once one has `health` or probes, or a stage proposes). A push
 environment that sets `health` needs `contents: write` instead of `contents: read` on that
 job, since its rollback moves the branch `shipmill/rollback/<env>` before running the
-workflow there; `init --operate` writes `contents: read`, so change that line by hand, and
-`doctor` asks for the grant only where such an environment exists:
+workflow there; `init --operate` writes `contents: write` on that job itself where such an
+environment exists, and `doctor` asks for the grant only there:
 
 ```yaml
     permissions:

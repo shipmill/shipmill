@@ -520,9 +520,8 @@ def init_operate(root: Path, force: bool) -> tuple[Path, ...]:
         raise ReleaseError(f"{OPERATE_CALLER} exists; pass --force to overwrite")
     text = config.read_bytes().decode("utf-8")
     edited = _with_operate_autonomy(text, sorted(policy.environments))
-    rollback_branch = any(e.push and e.health for e in policy.environments.values())
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(operate_caller_text(rollback_branch), encoding="utf-8")
+    path.write_text(operate_caller_text(policy.push_health), encoding="utf-8")
     if edited == text:
         return (path,)
     config.write_bytes(edited.encode("utf-8"))
