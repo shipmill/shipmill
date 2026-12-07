@@ -36,6 +36,8 @@ This spec extends spec 046 (the change check, the tiers, `cursor.json`, `known.j
 every read below that a tick makes goes as spec 093 says). It has three parts, each buildable
 on its own in this order: the pre-check, the session's snapshot, and the patched tier 6 read.
 
+Adds: `precheck.json` and `snapshot.json`, files of the gate's state directory, never of the tree, as are the ones it reads from specs 046, 048, and 061: `cursor.json`, `known.json`, `handed.json`, and `tick.json`
+
 ### Part 1: the pre-check
 
 **What it reads.** A set of conditional REST reads (`If-None-Match` with the ETag GitHub gave
@@ -58,7 +60,9 @@ The digest rules live once, in `skills/github-ship-watch/scripts/precheck.py` (P
 standard library, `gh api -i`), which the gate runs and `watch_state.py` imports (Part 2).
 
 **What it keeps.** `precheck.json` in the gate's state directory, beside `cursor.json`: each
-read's path, ETag, and digest; `checked`, when the change check last ran; `pending`, when a move
+read's path, ETag, and digest; `checked`, when the change check last ran; `tried`, when a tick
+last set out to run it with its hold read (so `--every` spaces a held or failed try too);
+`pending`, when a move
 was first seen that no change check has read yet, or null; `hold`, the open `shipmill-hold`
 issues the last hold read found; and `flight`, what was in flight at the last change check (spec
 048). Like `handed.json` it is a cache of what the forge holds (N-2): deleted, the next tick
@@ -71,9 +75,10 @@ change check is **wanted** when the pre-check moved, `pending` is set, or a gate
 due (no `cursor.json`, a hand past `retry_hours` not yet marked idle, a dead last session, a
 sweep due, a pull request queued for the land window, spec 056), or `checked` is 60 minutes or
 more ago (the floor, for what the pre-check can't see: an outside App's check run, a run that
-finished behind 10 newer ones, a reaction). It **runs** when it is wanted and `checked` is at
-least `--every` minutes ago, or there is no `checked`. So the change check runs at most once in
-any `--every` minutes, as it does today with the tick on that interval.
+finished behind 10 newer ones, a reaction). It **runs** when it is wanted and the later of `checked` and
+`tried` is at least `--every` minutes ago, or there is neither. So the change check runs at most once in
+any `--every` minutes, as it does today with the tick on that interval, save after a trusted
+person's comment on an idle gate, which the amendment in #2209 runs at once.
 
 - **Not wanted:** the tick reads nothing else from GitHub. It runs the hold, busy, and
   still-working checks with the hold `precheck.json` keeps, and when none of them decides, it
@@ -82,7 +87,8 @@ any `--every` minutes, as it does today with the tick on that interval.
   `--refresh` fetch
 - **Wanted, not yet due:** the tick sets `pending` (keeping an earlier one) and decides QUIET
   `change seen at <HH:MM>; the change check runs at <HH:MM> (--every <N>)`, reading nothing
-  else from GitHub as above
+  else from GitHub as above, save the one move that runs it at once
+  ([Part 1, amended in #2209](#part-1-amended-in-2209-a-trusted-persons-comment-on-an-idle-gate))
 - **Runs:** the tick goes on as today: `--refresh`, the hold read (which `precheck.json` then
   keeps), busy, still working, the App check, the roles, the change check, and the walk. Once
   the change check's reads went through it sets `checked` to the tick's start and clears
@@ -213,6 +219,84 @@ or more issues, which reads BLOCKED until then rather than CYCLE.
 Tiers other than 6 read as today: tiers 1 and 3 already cost no read beyond the change check
 (S-046-6), and tier 4 reads only the labelled items.
 
+### Part 1, amended in #2209: a trusted person's comment on an idle gate
+
+The `--every` window holds every move the pre-check sees until `--every` minutes have passed
+since the last change check (S-103-4), so a maintainer's answer posted 3 minutes after one
+waits 12 more before a session takes it up (shipmill/shipmill#2209). Most moves the window holds
+back are the gate's own session writing on its subject; an answer while the gate is idle is the
+move the maintainer waits on. This amendment lets that one move through and keeps the window
+for every other, so S-103-6's bound holds as stated below. It refines D-118 by D-146.
+
+**Who made the move.** The pre-check's issues read names the newest item's number and
+`updated_at`, but not who changed it: the REST issue carries its author, never its last actor.
+So telling the actor takes one more read, the **attribution read**:
+
+| Read | Gives |
+|---|---|
+| `repos/{repo}/issues/comments?sort=updated&direction=desc&per_page=1` | the newest issue or pull request conversation comment's item (the number `issue_url` ends with), `updated_at`, `user.login`, and `author_association` |
+
+The move is **a trusted person's comment** when all of these hold:
+
+- the issues read moved on this tick (a 200 whose digest differs from the kept one), and its
+  answer's newest item is the comment's item
+- the comment's `updated_at` is no more than 5 seconds before that item's `updated_at`: the two
+  stamps come from one write, so the comment is the item's last change; a later change (a
+  label, a push, a review, a close, an edit of the body) leaves the item's newer
+- the comment's `author_association` is `OWNER`, `MEMBER`, or `COLLABORATOR` (D-16)
+- the comment's `user.login` is not the gate's writer kept in `precheck.json` (below)
+
+Anything else keeps the window: a move by the writer, by an author outside those three
+associations, or one the attribution read can't tell (a move other than a comment, a newest
+comment on another item, a failed or unreadable attribution read, or no writer kept). A failed
+attribution read is not a move of its own: the issues read already moved.
+
+**When it runs at once.** A tick whose change check is wanted and not due (S-103-4) makes the
+attribution read only when the issues read moved and no session of this gate is running,
+waiting, or still working (the `busy` and `still_working` checks `prechecked` already makes,
+`src/shipmill/gate.py`). When the move is a trusted person's comment, the change check **runs**
+on that tick though `checked` or `tried` is under `--every` minutes ago: the hold read first (S-103-7),
+then the change check and the walk as any run, and `checked` and `pending` as S-103-8 says. Every
+other move sets `pending` and decides S-103-4's QUIET line, as before. A tick with a session of
+this gate working makes no attribution read: the tick stops at RUNNING or WAITING as today, and
+a move then waits for the window.
+
+**The writer.** `precheck.json` gains `writer`: the login the gate's sessions write as, kept by
+each change check whose reads went through. It is the App's login (`<slug>[bot]`, the identity
+`as_app` returns) when `[agents] app_id` is set, the host's gh login (`host_login`, read once on
+that tick) under `[agents] identity = "host"`, and null under `identity = "none"`. A
+`precheck.json` written before this amendment has no `writer` key and loads with `writer` null,
+not as malformed (`Prechecks.load`, `PRECHECK_KEYS`); with no writer kept, every move keeps the
+window until the next change check keeps one. A dry run writes none.
+
+**The bound.** The attribution read is a REST read through the tick's read token (spec 093) and
+the bucket's ledger at tick priority (spec 114, D-124): at most one request a tick, on a tick
+whose issues read moved, and no GraphQL point. Each early change check costs what any change
+check costs (D-58), and needs a new comment by a trusted person other than the writer, seen on
+a tick with no session of this gate working; it runs at most once a tick. So:
+
+- S-103-6 holds as written for every move this amendment leaves to the window: the writer's,
+  an untrusted author's, and a move the attribution read can't tell. A busy repository whose
+  moves are its own gate's sessions and outsiders makes no more GraphQL requests than before
+- With trusted people's comments, an hour of ticks makes at most S-103-6's count plus one
+  change check per such comment, and never more change checks than ticks: 60 / `--check-every`
+  an hour, 12 at the default 5, against 4 with `--every 15`, only while a trusted person
+  comments on every tick with no session of the gate working. No cap on early checks is added:
+  a second answer within `--every` minutes is the case #2209 exists for
+
+**Where it is built.** `skills/github-ship-watch/scripts/precheck.py` gains the attribution
+read's path and its reduction, and returns the issues read's newest number and `updated_at` with
+a 200 answer (the digest is unchanged, so a kept `precheck.json` and a session's snapshot still
+match); `src/shipmill/gate.py` makes the read in `prechecked`, keeps `writer` in `Prechecks`,
+and sets it in `Prechecked.checked`. The pre-check's reads table, its digests, `precheck.py`'s
+command line, and `watch_state.py --snapshot` are unchanged. The tests go in
+`tests/test_gate_precheck.py`.
+
+**Docs.** `skills/shipmill-setup/SKILL.md` (The gate), `docs/install.md` (Schedule it), and
+`skills/github-ship-watch/SKILL.md` say the change check runs at most once in any `--every`
+minutes save on a trusted person's comment while no session of the gate works, which runs it on
+the next tick.
+
 ### Docs
 
 - `skills/shipmill-setup/SKILL.md`, The gate, and `docs/install.md`: the pre-check every
@@ -227,11 +311,11 @@ Tiers other than 6 read as today: tiers 1 and 3 already cost no read beyond the 
 Part 1, the pre-check:
 
 - S-103-1: a tick whose pre-check reads every answer 304 (or a 200 with the kept digest), with no `pending`, no gate-side change due, and `checked` under 60 minutes ago makes no GraphQL request, no REST request but the pre-check's reads, and no `--refresh` fetch, and decides QUIET `no change since <cursor>; pre-check unchanged`
-- S-103-2: each of a newer `updated_at` on the newest issue or pull request, a moved default head, a new latest release, a changed run in a watched workflow's newest 10, and a changed `total_count` or run in the repo's newest 10 Actions runs reads as a move, and a tick with that move and `checked` at least `--every` minutes ago runs the change check
+- S-103-2: each of a newer `updated_at` on the newest issue or pull request, a moved default head, a new latest release, a changed run in a watched workflow's newest 10, and a changed `total_count` or run in the repo's newest 10 Actions runs reads as a move, and a tick with that move and `checked` and `tried` at least `--every` minutes ago runs the change check
 - S-103-3: a 200 answer whose digest equals the kept one is no move, and a failed pre-check read is a move
-- S-103-4: a move seen while `checked` is under `--every` minutes ago runs no change check, sets `pending`, and decides QUIET `change seen at <HH:MM>; the change check runs at <HH:MM> (--every <N>)`; the first tick at or after that time runs the change check though its own pre-check reads every answer 304
+- S-103-4: a move seen while `checked` is under `--every` minutes ago runs no change check, sets `pending`, and decides QUIET `change seen at <HH:MM>; the change check runs at <HH:MM> (--every <N>)`; the first tick at or after that time runs the change check though its own pre-check reads every answer 304; a trusted person's comment on an idle gate runs it at once instead (S-103-25, amended in #2209)
 - S-103-5: with no `cursor.json`, a hand past `retry_hours` not yet idle, a dead last session, a sweep due, or a pull request queued for the land window, the change check is wanted without a pre-check move; with nothing wanted for 60 minutes since `checked`, a tick runs it anyway
-- S-103-6: on a fake transport that counts GraphQL requests, 60 simulated minutes of ticks every 5 minutes, and again every 1 minute, with `--every 15` make no more GraphQL requests than the same 60 minutes of today's ticks every 15 minutes, under each of: nothing changes; one issue updated at minute 7; an issue updated every minute; and the change check runs at most once in any 15 minutes
+- S-103-6: on a fake transport that counts GraphQL requests, 60 simulated minutes of ticks every 5 minutes, and again every 1 minute, with `--every 15` make no more GraphQL requests than the same 60 minutes of today's ticks every 15 minutes, under each of: nothing changes; one issue updated at minute 7; an issue updated every minute; and the change check runs at most once in any 15 minutes; it holds for every move the window keeps, and S-103-29 bounds the moves that run it at once (amended in #2209)
 - S-103-7: a tick that runs no change check reads no hold from GitHub and decides HELD from the hold `precheck.json` keeps when it names an open `shipmill-hold` issue; a tick that runs the change check reads the hold first and keeps it, and no LAUNCH follows a tick that read no hold
 - S-103-8: a change check whose reads went through sets `checked` to the tick's start and clears `pending`; a failed read changes neither; a dry run writes no `precheck.json`; a deleted `precheck.json` makes the next tick run the change check
 - S-103-9: `shipmill gate --every` and `shipmill launchd --every` refuse a value outside 5 to 1440; `shipmill launchd --check-every` refuses one outside 1 to `--every`; the job's `StartInterval` is `--check-every` times 60 and its gate arguments carry `--every <N>`; with neither flag the job runs every 5 minutes with `--every 15`
@@ -263,6 +347,15 @@ Part 2, amended in #2124:
 
 - S-103-24: a launched session's prompt's `--snapshot` line, from `watch_state.py` to the last argument before ` for the details`, split as a shell splits it and run with no argument added against the same fake forge, exits without a usage error (not 2 with `the following arguments are required: repo`), and its first positional is the gate's repo
 
+Part 1, amended in #2209:
+
+- S-103-25: a tick whose issues read moved, with `checked` and `tried` under `--every` minutes ago, no session of this gate running, waiting, or still working, and an attribution read whose newest comment is on the issues read's newest item, at most 5 seconds before its `updated_at`, by an `OWNER`, `MEMBER`, or `COLLABORATOR` whose login is not the kept `writer`, runs the change check on that tick: it reads the hold first, runs the change check and the walk, sets `checked` to the tick's start, and clears `pending`
+- S-103-26: each of a newest comment by the kept `writer`, one whose `author_association` is anything but `OWNER`, `MEMBER`, or `COLLABORATOR`, one on another item than the issues read's newest, one more than 5 seconds before that item's `updated_at`, a failed or unreadable attribution read, and no `writer` kept, under S-103-25's other conditions, runs no change check, sets `pending`, and decides S-103-4's QUIET `change seen at <HH:MM>; the change check runs at <HH:MM> (--every <N>)`
+- S-103-27: the attribution read, `repos/{repo}/issues/comments?sort=updated&direction=desc&per_page=1`, is made only on a tick whose change check is wanted and not otherwise due, whose issues read moved, and with no session of this gate running, waiting, or still working; it makes no GraphQL request, counts in `precheck`'s `requests`, and a tick under S-103-1, a tick whose only moved reads are others than the issues read, and a tick whose session still works make none
+- S-103-28: a change check whose reads went through keeps `writer` in `precheck.json`: the App's login when `[agents] app_id` is set, the host's gh login under `identity = "host"`, and null under `identity = "none"`; a `precheck.json` with no `writer` key loads with `writer` null and no malformed error; a dry run writes none
+- S-103-29: on S-103-6's fake transport, 60 simulated minutes of ticks every 5 and every 1 minutes with `--every 15` make no more GraphQL requests than S-103-6 allows when every comment is by the writer or an untrusted author, or every move is other than a comment; with a trusted person's comment at minute 7 and no session working, the change check runs on the first tick at or after minute 7, and the hour's GraphQL requests exceed that run's without the comment by at most one change check's; with such a comment on every tick, the change check runs at most once a tick
+- S-103-30: `skills/shipmill-setup/SKILL.md`, `docs/install.md`, and `skills/github-ship-watch/SKILL.md` say the change check runs at most once in any `--every` minutes save on a trusted person's comment while no session of the gate works, which runs it on the next tick
+
 ## Out of scope
 
 - Webhooks instead of polling: they need a public receiver, a host decision per maintainer
@@ -283,6 +376,11 @@ Part 2, amended in #2124:
   (#1994's other proposal): it would print rows read under flags the session never chose, for
   instance a trust filter a session reading interactively doesn't want, and a session that
   passed none could not tell; the prompt carrying the flags gets the same match without it
+- Telling the actor of a move other than a conversation comment (a label, a review, a push, a
+  close, a merge) for the amendment in #2209: each would need a read of its own, and the
+  answers the maintainer waits on come as comments; those moves keep the window
+- An early change check for a gate under `identity = "none"`, which keeps no writer: its
+  moves keep the window
 
 ## Decisions relied on
 
@@ -296,6 +394,16 @@ Part 2, amended in #2124:
   departure)
 - D-87: hands, idle subjects, and their `updatedAt` reads are unchanged; a hand past
   `retry_hours` not yet idle is a gate-side change, as today
+- D-118: the pre-check, `precheck.json`, and the `--every` window, which the amendment in #2209
+  refines by D-146 for a trusted person's comment on an idle gate
+- D-146: the amendment in #2209 (added with it): such a comment runs the change check at once;
+  every other move keeps D-118's window
+- D-16: in the amendment in #2209, only an `OWNER`, `MEMBER`, or `COLLABORATOR`'s comment runs
+  an early change check, so an outsider can't spend the change check's points
+- D-14 and D-54: the writer is the App's login when `app_id` is set, the identity every
+  session writes as; the host's login only under `identity = "host"`
+- D-124: the attribution read goes through the bucket's ledger at tick priority, like the
+  pre-check's other reads
 
 ## Issues
 
@@ -305,6 +413,7 @@ Part 2, amended in #2124:
 - shipmill/shipmill#1952: S-103-22
 - shipmill/shipmill#1994: S-103-23
 - shipmill/shipmill#2124: S-103-13, S-103-24
+- shipmill/shipmill#2209: S-103-25, S-103-26, S-103-27, S-103-28, S-103-29, S-103-30
 
 ## Verification
 
