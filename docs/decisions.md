@@ -1262,10 +1262,11 @@ entry that supersedes it, never by editing an old one.
 ## D-150: A session that resolved a rebase conflict counts as a writer of the head it pushed
 
 - Decided: 2026-12-07, in shipmill/shipmill#2344
-- Rule: Refines D-132, which stands otherwise: pr_gate.py counts as one of an agent's code pull request's writers the session that pushed the reviewed head when that head is not a clean rebase of the head before it (same_change false), so that session's own review record reads UNREVIEWED and another session reviews it; a clean rebase (same_change true) adds no writer, so a routine landing stays as fast
+- Zone: contract-change (notify, veto until 2026-12-08T17:15:00Z)
+- Rule: Refines D-132, which stands otherwise: a session that resolves a conflict while rebasing a pull request is one of its writers, so its own review record reads UNREVIEWED and another session reviews it; a clean rebase adds no writer, so a routine landing stays as fast. Where the app-writes rule of D-54 is on, the delivery hook refuses git rebase --continue while the rebase stopped on a conflict and the resolved change isn't yet committed with --trailer naming the session's own id, so the resolved commit names that session on its Shipmill-Session: line and D-132's existing check reads it as a writer. Nothing records which session pushed a head (every session pushes as the App), so the gate tells the writer by the commit's trailer, not by the push. Zone contract-change for the mechanism, decided at notify on #2344
 - Why: A rebase keeps the commits' Shipmill-Session trailers, so the landing session that rewrote code to resolve a conflict read as independent, recorded the review of its own head and merged it (#2113 on 2026-12-07), the case spec 118's Out of scope left for a follow-up. Zone rule-departure, decided by `@romamo`'s answer on #2344 (option 1, No)
-- Applies to: skills/github-pr-triage/scripts/pr_gate.py, skills/github-pr-triage/references/landing.md, src/shipmill/review_record.py, hooks/delivery.py
-- Enforced by: tests/test_pr_gate*.py (test_2344_*), with the implementing pull request
+- Applies to: hooks/delivery.py, skills/github-pr-triage/SKILL.md, skills/github-pr-triage/references/landing.md, skills/github-pr-triage/scripts/pr_gate.py
+- Enforced by: tests of the delivery hook (test_2344_*), with the implementing pull request
 
 ## D-151: A green pull request behind only by non-code commits lands without a new CI run
 
@@ -1282,3 +1283,11 @@ entry that supersedes it, never by editing an old one.
 - Why: #2297 cut the direction to four standing measures and said the removed goals' work becomes projects under them, while S-106-24 read every accept naming a measure NEEDS_GOAL, so twelve accepted opportunities had no fitting answer. Zone scope, decided by `@romamo`'s own answer on #2324 (option 1, narrowed)
 - Applies to: skills/product-intake/SKILL.md, skills/product-intake/references/plan.md, skills/product-intake/scripts/intake_state.py, docs/specs/105-goal-or-measure.md, docs/specs/106-goal-plan-project-states.md
 - Enforced by: tests of the amended S-106-22 and S-106-24, with the implementing pull request
+
+## D-153: A pull request parked for the maintainer's merge reads as waiting on him, not needs attention
+
+- Decided: 2026-12-07, in shipmill/shipmill#2313
+- Rule: Refines S-091-5, which stands otherwise: an open pull request labelled role:maintainer and assigned the maintainer (the park github-pr-triage writes on a pr_gate exit 7, #2341) reads under waits on you, with its merge as the step that clears it, in status --item, status --summary, and queue, even when a GATE_IDLE row names it; the fact comes from the list read's labels and assignees, with no read per item (S-094-10 holds)
+- Why: A pull request only the maintainer may merge (D-34, D-99) read as needs attention once a gate session was handed it, though nothing was left for an agent (#2313). Zone contract-change, decided by `@romamo`'s answer on #2313 (option 1, A row the facts carry)
+- Applies to: src/shipmill/item_status.py, src/shipmill/queue.py, src/shipmill/status_summary.py, docs/specs/091-status-summary.md
+- Enforced by: tests of #2313's implementing pull request
