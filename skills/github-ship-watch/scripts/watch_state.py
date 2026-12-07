@@ -6507,7 +6507,7 @@ def retry_rows(path: Path, record: Path, now: dt.datetime) -> list[Row]:
 
 
 def no_github_rows(path: Path, record: Path) -> list[Row]:
-    """S-095-9 (D-134): one GATE_NO_GITHUB row per hand in handed.json whose session ended
+    """S-095-9 (D-147): one GATE_NO_GITHUB row per hand in handed.json whose session ended
     no_github, oldest first: the subject named as retry_rows names it, the detail naming the
     session, and the fix shipmill's gate.no_github_fix gives, with the session's log in the
     gate's state folder. Reported, never an agent's: the maintainer fixes the gate's grants

@@ -98,9 +98,7 @@ DENIALS = {
 @pytest.mark.parametrize(
     ("lines", "end"),
     [
-        # its only GitHub call hit the limit: S-095-9 reads first, so it never reached GitHub (D-134)
-        ((INIT, used("Bash", "gh pr list"), GH_LIMIT, SAID, OK), End.NO_GITHUB),
-        ((INIT, used("Bash", "gh pr list", "t0"), answered("[]", "t0"), GH_LIMIT, SAID, OK), End.GITHUB_LIMIT),
+        ((INIT, used("Bash", "gh pr list"), GH_LIMIT, SAID, OK), End.GITHUB_LIMIT),
         ((INIT, failed("You have exceeded a secondary rate limit"), OK), End.GITHUB_LIMIT),
         ((INIT, DISK_FULL, OK), End.DISK),
         ((INIT, NETWORK, OK), End.ERROR),
@@ -529,7 +527,7 @@ def test_s095_8_status_item_names_the_hosts_pause_instead_of_a_coming_tick() -> 
     assert "GATE_PAUSED disk until 2.0 GiB free" in text
 
 
-# -- S-095-9: a session whose every GitHub call failed ends no_github (D-134)
+# -- S-095-9: a session whose every GitHub call failed ends no_github, save GitHub's rate limit (D-147)
 
 REFUSED_GH = failed("Permission to use Bash has been denied.", "g1")
 PADDING = [SAID] * (LOG_TAIL // len(json.dumps(SAID)) + 10)  # pushes what comes before it out of the tail
@@ -541,6 +539,11 @@ PADDING = [SAID] * (LOG_TAIL // len(json.dumps(SAID)) + 10)  # pushes what comes
         (INIT, used("Bash", "gh issue view 3", "g1"), REFUSED_GH, OK),
         (INIT, used("Bash", "uvx shipmill==0.235.0 gh issue view 3", "g1"), failed("exit 2: refused", "g1"), OK),
         (INIT, used("Bash", "shipmill gh pr list", "g1"), failed("Exit code 1", "g1"), OK),
+        # uvx's --from with its package: the call is shipmill gh all the same
+        (INIT, used("Bash", "uvx --from shipmill==0.247.0 shipmill gh pr list", "g1"), REFUSED_GH, OK),
+        (INIT, used("Bash", "uvx --from shipmill shipmill gh issue view 3", "g1"), REFUSED_GH, OK),
+        # a call with no result beside one that failed: none succeeded
+        (INIT, used("Bash", "gh pr list", "g0"), used("Bash", "gh issue view 3", "g1"), REFUSED_GH, OK),
         # each call failed, refused or erroring; a call that isn't GitHub's succeeding changes nothing
         (
             INIT,
@@ -552,8 +555,9 @@ PADDING = [SAID] * (LOG_TAIL // len(json.dumps(SAID)) + 10)  # pushes what comes
             failed("Permission for this tool use was denied", "g2"),
             OK,
         ),
-        # read before S-095-1's causes, and whatever the result says
+        # read before S-095-1's disk and error causes, and whatever the result says
         (INIT, used("Bash", "gh pr list", "g1"), failed("No space left on device", "g1"), OK),
+        (INIT, used("Bash", "gh pr list", "g1"), failed("Could not resolve host: api.github.com", "g1"), OK),
         (INIT, used("Bash", "gh pr list", "g1"), REFUSED_GH, {**OK, "subtype": "error_max_turns", "is_error": True}),
         # the whole log, not only its tail: the failed call is long out of it
         (INIT, used("Bash", "gh issue view 3", "g1"), REFUSED_GH, *PADDING, OK),
@@ -623,6 +627,62 @@ def test_s095_9_a_session_with_no_github_call_or_one_that_succeeded_keeps_its_en
 ) -> None:
     logged(tmp_path, *lines)
     assert session_end(tmp_path, launch(), SESSION) is end
+
+
+@pytest.mark.parametrize(
+    ("lines", "stopped", "end"),
+    [
+        ((INIT, used("Bash", "gh pr list", "g1"), OK), False, End.OK),
+        ((INIT, used("Bash", "uvx shipmill gh pr list", "g1"), DISK_FULL, OK), False, End.DISK),
+        # stopped during its only gh call: spec 089's error, not no_github
+        ((INIT, used("Bash", "gh pr list", "g1")), False, End.ERROR),
+        ((INIT, used("Bash", "gh pr list", "g1")), True, End.ERROR),
+    ],
+)
+def test_s095_9_a_github_call_with_no_result_never_failed_and_keeps_the_s095_1_end(
+    tmp_path: Path, lines: tuple[object, ...], stopped: bool, end: End
+) -> None:
+    logged(tmp_path, *lines)
+    assert session_end(tmp_path, launch(NOW if stopped else None), SESSION) is end
+
+
+RATE_LIMITED_GH = failed("gh: API rate limit already exceeded for user ID 1. (HTTP 403)", "g2")
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        # S-095-1's tail reads it first
+        (INIT, used("Bash", "gh pr list", "g1"), REFUSED_GH, used("Bash", "gh pr view 9", "g2"), RATE_LIMITED_GH, OK),
+        # out of the log's tail, within the whole log: the failed GitHub results are read whole
+        (INIT, used("Bash", "gh pr list", "g2"), RATE_LIMITED_GH, *PADDING, OK),
+        (
+            INIT,
+            used("Bash", "uvx --from shipmill==0.247.0 shipmill gh pr view 9", "g2"),
+            RATE_LIMITED_GH,
+            *PADDING,
+            used("Bash", "gh pr list", "g1"),
+            REFUSED_GH,
+            OK,
+        ),
+    ],
+)
+def test_s095_9_a_session_whose_failed_github_calls_read_the_rate_limit_ends_github_limit(
+    tmp_path: Path, lines: tuple[object, ...]
+) -> None:
+    logged(tmp_path, *lines)
+    assert session_end(tmp_path, launch(), SESSION) is End.GITHUB_LIMIT
+
+
+def test_s095_9_a_rate_limit_out_of_the_tail_pauses_the_host(checkout: Git, folder: Path) -> None:
+    gate = HostGate(checkout, folder)
+    gate.tick(NOW)
+    gate.ended(INIT, used("Bash", "gh pr list", "g2"), RATE_LIMITED_GH, *PADDING, OK)
+    decision = gate.tick(NOW + dt.timedelta(minutes=10))
+    assert decision.dead is not None and decision.dead.end is End.GITHUB_LIMIT
+    found = load_host_pause(folder, End.GITHUB_LIMIT, HOST)
+    assert found is not None and found.session == LAUNCHED
+    assert gate.tick(NOW + dt.timedelta(minutes=20)).action is Action.PAUSED
 
 
 def test_s095_9_a_malformed_tool_result_out_of_the_tail_fails_fast(tmp_path: Path) -> None:

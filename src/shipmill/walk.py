@@ -447,8 +447,9 @@ class End(enum.StrEnum):
     D-100): ok, its last `result` has is_error false; limit, a usage limit stopped it; auth, its
     credential was refused; error, anything else. Spec 095 (D-112) reads an ok one's failed tool
     calls first: github_limit, GitHub's rate limit stopped them; disk, the disk was full. A denied
-    tool call is no end (D-113), save no_github: the log holds a GitHub call and none that
-    succeeded, read before those (S-095-9, D-134)"""
+    tool call is no end (D-113), save no_github: the log holds a GitHub call, each answered one
+    failed and none reading GitHub's rate limit, read after github_limit and before disk
+    (S-095-9, D-147)"""
 
     OK = "ok"
     LIMIT = "limit"

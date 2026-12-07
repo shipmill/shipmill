@@ -1846,7 +1846,7 @@ SAID_LINE = re.compile("; " + re.escape(LAST_LINE_SAID) + r"""('(?:[^'\\]|\\.)*'
 
 
 def no_github_fix(log: Path) -> str:
-    """S-095-9 (D-134): a no_github end's fix, naming the gate's allowlist, its sandbox, and the
+    """S-095-9 (D-147): a no_github end's fix, naming the gate's allowlist, its sandbox, and the
     GitHub token, and the log holding the calls; NO_GITHUB_FIX reads it back"""
     return (
         "allow gh and uvx shipmill gh in the gate's allowlist and [agents.sandbox], or fix the GitHub token"
@@ -2121,8 +2121,9 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
     as stream_says reads it on stderr or a failed result (S-100-13), whatever its result says
     and however long it ran;
     auth, an api_error_status of 401 or an authentication failure as stream_auth_failed reads
-    one (#822); no_github, its whole log holds a GitHub call and none that succeeded, as
-    never_reached_github reads it (S-095-9, D-134); ok, the last `result` event has is_error
+    one (#822); github_limit or no_github, its whole log holds a GitHub call answered by a failed
+    result and none that succeeded, as github_end reads it, unless a failed tool result in its
+    tail reads GitHub's rate limit, which outside_end reads (S-095-9, D-147); ok, the last `result` event has is_error
     false and outside_end reads no outside cause in its failed tool results, which otherwise
     names the end (spec 095); error, anything else: a
     result with is_error true, no result at all however long it ran (DEAD_WITHIN decides
@@ -2142,8 +2143,11 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
         return End.LIMIT
     if any(e.get("api_error_status") == UNAUTHORIZED for e in events) or stream_auth_failed(lines):
         return End.AUTH
-    if never_reached_github(log, session):  # S-095-9 (D-134): before spec 095's causes, whatever the result
-        return End.NO_GITHUB
+    # S-095-1: a failed tool result in the tail reading GitHub's rate limit leaves the ok session
+    # to outside_end's github_limit; S-095-9 (D-147) reads the rest before disk and error, whatever the result
+    tail_limited = any(GITHUB_LIMITED.search(result_text(b)) for b in failed_results(events))
+    if not tail_limited and (github := github_end(log, session)) is not None:
+        return github
     if last is not None and last.session == session and last.stopped is not None:
         return End.ERROR
     results = [e for e in events if e["type"] == "result"]
@@ -2287,9 +2291,11 @@ def unreadable_end(log: Path, session: str, exc: ValueError) -> ReleaseError:
 
 
 # S-095-9: a Bash command that runs gh or shipmill gh, through uvx too, at the start of the
-# command or of one of its parts, after any VAR=value assignments
+# command or of one of its parts, after any VAR=value assignments; uvx's options before it, its
+# --from with its package too (`uvx --from shipmill==X shipmill gh`)
 GITHUB_CALL = re.compile(
-    r"(?:^|[;&|(\n`]|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:uvx\s+(?:-\S+\s+)*)?(?:shipmill(?:[=@]\S*)?\s+)?gh(?:\s|$)"
+    r"(?:^|[;&|(\n`]|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?"
+    r"(?:shipmill(?:[=@]\S*)?\s+)?gh(?:\s|$)"
 )
 
 
@@ -2302,12 +2308,15 @@ def github_call(block: Mapping[str, object]) -> str | None:
     return called if isinstance(command, str) and GITHUB_CALL.search(command) is not None else None
 
 
-def never_reached_github(log: Path, session: str) -> bool:
-    """S-095-9 (D-134): a stream-json log, read whole and line by line, never in full into
-    memory, holds at least one GitHub call (github_call) and no tool_result answering one whose
-    is_error isn't true; a refused or erroring call is one that failed, and one with no result
-    never succeeded. A malformed event fails the tick, as log_events does"""
+def github_end(log: Path, session: str) -> End | None:
+    """S-095-9 (D-147): how a session whose GitHub calls all failed ends, read from its
+    stream-json log whole and line by line, never in full into memory: None when a tool_result
+    answering a GitHub call (github_call) has is_error other than true, or when no GitHub call
+    has a failed tool_result, since a call with no result (a session stopped during it) neither
+    failed nor succeeded; otherwise github_limit when one of those failed results reads GitHub's
+    rate limit, and no_github. A malformed event fails the tick, as log_events does"""
     calls: set[str] = set()
+    failed = limited = False
     with log.open(encoding="utf-8", errors="replace") as lines:
         for line in lines:
             found = stream_event(line)
@@ -2324,10 +2333,14 @@ def never_reached_github(log: Path, session: str) -> bool:
                     event["type"] == "user"
                     and block.get("type") == "tool_result"
                     and str(block.get("tool_use_id")) in calls
-                    and block.get("is_error") is not True
                 ):
-                    return False
-    return bool(calls)
+                    if block.get("is_error") is not True:
+                        return None
+                    failed = True
+                    limited = limited or GITHUB_LIMITED.search(result_text(block)) is not None
+    if not failed:
+        return None
+    return End.GITHUB_LIMIT if limited else End.NO_GITHUB
 
 
 def session_resets(state: Path, session: str) -> dt.datetime | None:
