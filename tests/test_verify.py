@@ -134,10 +134,11 @@ def test_2496_the_simulated_session_denies_what_the_launch_denies(tmp_path: Path
 
 def test_2221_the_checks_copy_of_a_session_carries_the_read_grant_and_no_write_grant(tmp_path: Path) -> None:
     # the check reads a session's permissions as the gate starts it: the read-only grant for the
-    # plugin install and the gates' worktrees comes with HEADLESS_TOOLS, and nothing widens writes
+    # plugin install comes with HEADLESS_TOOLS, and nothing widens writes; the read of the gate's
+    # own repo, added at launch, is a Read rule too, which no command of the check matches
     allowed = Headless.of([], {}, tmp_path).allowed
     assert "Read(~/.claude/plugins/cache/shipmill/**)" in allowed
-    assert "Read(~/.local/share/shipmill/gates/**)" in allowed
+    assert not any("shipmill/gates" in rule for rule in allowed)
     assert not any(rule.startswith(("Edit(", "Write(")) for rule in allowed)
     # a Read rule never lets a shell command through the check's allowlist
     reads = [rule for rule in allowed if rule.startswith("Read")]
