@@ -195,7 +195,9 @@ too it prints the goal proposals' GOAL_PROPOSED rows alone, as a goal's own stat
 triggers; watch_state.py's --open-items and its --item read of a number pass it.
 A goal the direction records as met or dropped (its `state`, spec 106) reads no trigger, not
 even a request's. A goal whose `kind` is measure (spec 105, a standing measure) is planned only on request:
-it reads `requested in #N` alone, never a no-work or stalled PLAN_DUE or PLAN_WAITS. A goal
+it reads `requested in #N` alone, or `opportunity #<n> accepted` for an opportunity a trusted
+`accept G-<n>` accepted into it (#2324, the same request), never a no-work or stalled PLAN_DUE
+or PLAN_WAITS. A goal
 of kind goal, or with no kind (null, or absent from an older shipmill), reads every trigger.
 A goal with an open plan issue reads nothing, whatever its trigger; nor does a goal no
 trigger holds for. When the goal's newest plan was closed as completed with a trusted outcome
@@ -4058,6 +4060,16 @@ def accept_goal(issue: dict[str, Any], marker: str, bot_login: str | None, maint
     """S-106-22: the goal an accepted opportunity serves: the newest trusted reply whose first
     line is `accept G-<n>` or `accept new goal` (the App's relay naming a maintainer too, D-68),
     else the one goal its body's `Serves:` line names; None with neither"""
+    named = accept_named(issue, marker, bot_login, maintainers)
+    if named is not None:
+        return named
+    goals = serves(issue.get("body") or "")
+    return next(iter(goals)) if len(goals) == 1 else None
+
+
+def accept_named(issue: dict[str, Any], marker: str, bot_login: str | None, maintainers: frozenset[str]) -> str | None:
+    """The goal the newest trusted `accept G-<n>` or `accept new goal` reply names (NEW_GOAL for
+    the latter), None without one; a goal its `Serves:` line names alone is none (#2324)"""
     named: str | None = None
     for comment in (issue.get("comments") or {}).get("nodes") or []:
         answer = relayed_answer(comment, bot_login, marker, maintainers)
@@ -4069,10 +4081,7 @@ def accept_goal(issue: dict[str, Any], marker: str, bot_login: str | None, maint
             named = goal.group(1).upper()
         elif ACCEPT_NEW_GOAL.match(first):
             named = NEW_GOAL
-    if named is not None:
-        return named
-    goals = serves(issue.get("body") or "")
-    return next(iter(goals)) if len(goals) == 1 else None
+    return named
 
 
 STARTED_NOTE = "project started: hand it to triage's spec gate"
@@ -4096,9 +4105,11 @@ def opportunity_goals(
 ) -> list[Item]:
     """S-106-22, S-106-24: an ACCEPTED opportunity accepted from GOAL_ACCEPTS_FROM on reads by
     the goal it names: ACCEPTED_INTO `G-<n>` for a goal of kind goal still open (written or
-    planned); for `accept new goal`, GOAL_PROPOSAL_DUE until the App's open `goal-proposal`
-    issue is its sub-issue parent, then GOAL_PROPOSED; NEEDS_GOAL for no goal, or one that is a
-    measure, of no kind, met, dropped, or not listed. Any other opportunity reads as before.
+    planned), or for a standing measure a trusted `accept G-<n>` names, which counts as that
+    measure's plan request (#2324, D-152); for `accept new goal`, GOAL_PROPOSAL_DUE until the
+    App's open `goal-proposal` issue is its sub-issue parent, then GOAL_PROPOSED; NEEDS_GOAL for
+    no goal, a measure only its `Serves:` line names, or a goal of no kind, met, dropped, or not
+    listed. Any other opportunity reads as before.
     S-106-32: one that would read ACCEPTED_INTO but is a started head (heads, the started heads'
     numbers, called at most once and only for such an opportunity) reads ACCEPTED, noted
     STARTED_NOTE, until triage's newer verdict reads it HANDED_OFF"""
@@ -4111,6 +4122,7 @@ def opportunity_goals(
         and PLANS.login(i.get("author")).lower() == bot_login.lower()
     }
     open_goals = {g.id for g in goals if g.kind == "goal" and g.state is None}
+    measures = {g.id for g in goals if g.kind == "measure" and g.state is None}
     started: frozenset[int] | None = None  # read once, and only when an opportunity is into a goal
     rows = []
     for item in found:
@@ -4119,13 +4131,14 @@ def opportunity_goals(
         if item.state != "ACCEPTED" or read is None or issue is None or read.at is None or read.at < GOAL_ACCEPTS_FROM:
             rows.append(item)
             continue
-        goal = accept_goal(issue, marker, bot_login, maintainers)
+        named = accept_named(issue, marker, bot_login, maintainers)
+        goal = named if named is not None else accept_goal(issue, marker, bot_login, maintainers)
         if goal == NEW_GOAL:
             if read.parent in proposals:
                 item = replace(item, state="GOAL_PROPOSED", note=f"goal proposal #{read.parent} waits on your answer")
             else:
                 item = replace(item, state="GOAL_PROPOSAL_DUE", note="open its goal proposal")
-        elif goal in open_goals:
+        elif goal in open_goals or (goal in measures and goal == named):  # #2324: the accept requests its plan
             if started is None:
                 started = frozenset() if heads is None else heads()
             if item.number in started:  # S-106-32: its check issue filed, triage takes it up
@@ -4133,7 +4146,12 @@ def opportunity_goals(
             else:
                 item = replace(item, state="ACCEPTED_INTO", note=goal)
         else:
-            why = "names no goal" if goal is None else f"{goal} is no goal still open"
+            if goal is None:
+                why = "names no goal"
+            elif goal in measures:
+                why = f"{goal} is a measure no accept names"
+            else:
+                why = f"{goal} is no goal still open"
             item = replace(item, state="NEEDS_GOAL", note=f"{why}: answer `accept G-<n>` or `accept new goal`")
         rows.append(item)
     return rows

@@ -4,6 +4,7 @@ with or without an open plan, PLAN_REPLACED, and an opportunity filed as its own
 
 import datetime as dt
 from collections.abc import Sequence
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 
@@ -24,6 +25,7 @@ from .test_intake_plans import (
 
 __all__ = ["ist"]  # the module fixture
 
+ROOT = Path(__file__).resolve().parents[1] / "skills" / "product-intake"
 AFTER = dt.datetime(2026, 11, 28, tzinfo=dt.UTC)  # accepted after spec 106's build
 BEFORE = dt.datetime(2026, 11, 20, tzinfo=dt.UTC)
 
@@ -66,19 +68,104 @@ def test_s106_22_an_accepted_opportunity_reads_into_its_goal(ist: ModuleType) ->
 
 def test_s106_24_a_new_goal_waits_on_its_proposal_and_no_goal_needs_one(ist: ModuleType) -> None:
     proposal = issue(60, labels=("goal-proposal",), author="shipmill-app", bot=True)
-    issues = [opp(50, "accept new goal"), opp(51, "accept new goal"), opp(52), opp(53, "accept G-2")]
+    issues = [opp(50, "accept new goal"), opp(51, "accept new goal"), opp(52)]
     issues += [opp(54, "accept G-3"), opp(55, "accept G-4"), opp(56, "accept G-9"), opp(57, serves="Serves: G-1, G-4")]
     reads = {int(i["number"]): ist.Accepted(AFTER, None) for i in issues} | {51: ist.Accepted(AFTER, 60)}
     found = classify(ist, issues, reads, [proposal])
     assert found[50] == ("GOAL_PROPOSAL_DUE", "open its goal proposal")
     assert found[51] == ("GOAL_PROPOSED", "goal proposal #60 waits on your answer")
     assert found[52][0] == found[57][0] == "NEEDS_GOAL" and found[52][1].startswith("names no goal")
-    for number, goal in ((53, "G-2"), (54, "G-3"), (55, "G-4"), (56, "G-9")):  # measure, met, no kind, unlisted
+    for number, goal in ((54, "G-3"), (55, "G-4"), (56, "G-9")):  # met, no kind, unlisted (a measure: #2324)
         assert found[number] == (
             "NEEDS_GOAL",
             f"{goal} is no goal still open: answer `accept G-<n>` or `accept new goal`",
         )
     assert "GOAL_PROPOSAL_DUE" in ist.ACTION and "NEEDS_GOAL" not in ist.ACTION
+
+
+def test_s106_24_an_accept_naming_a_measure_is_its_plan_request(ist: ModuleType) -> None:
+    """#2324 (D-152): `accept G-<n>` naming a standing measure counts as that measure's request,
+    so it reads ACCEPTED_INTO the measure; a plain accept whose `Serves:` names a measure, and an
+    accept naming a goal the direction no longer lists, still read NEEDS_GOAL"""
+    issues = [opp(53, "accept G-2"), opp(58, "Accept g-2."), opp(59, serves="Serves: G-2"), opp(56, "accept G-9")]
+    found = classify(ist, issues, {int(i["number"]): ist.Accepted(AFTER, None) for i in issues})
+    assert found[53] == found[58] == ("ACCEPTED_INTO", "G-2")
+    assert found[59] == ("NEEDS_GOAL", "G-2 is a measure no accept names: answer `accept G-<n>` or `accept new goal`")
+    assert found[56] == ("NEEDS_GOAL", "G-9 is no goal still open: answer `accept G-<n>` or `accept new goal`")
+
+
+def measure_rows(ist: ModuleType, fake: Fake, into: dict[str, Any] | None, room: int = 1) -> dict[str, tuple[str, str]]:
+    """The plan rows of a goal (G-1) and a measure (G-2), with room under a WIP limit of 2"""
+    intake = ist.fetch(
+        "o/r",
+        label="opportunity",
+        accepted="planned",
+        marker="Triage:",
+        skip=set(ist.SKIP_LABELS),
+        categories=None,
+        autonomy="propose",
+        run=fake,
+    )
+    goals = [
+        ist.Goal("G-1", "Ship. Check: c. By: 2026-12-31", "goal"),
+        ist.Goal("G-2", "Held: a. Threshold: t. Source: s", "measure"),
+    ]
+    found = ist.fetch_plans(
+        "o/r",
+        intake,
+        now=PLANS_NOW,
+        goals=lambda: goals,
+        marker="Triage:",
+        bot_login=BOT,
+        wip=2,
+        room=lambda limit: room,
+        run=fake,
+        filing=lambda issue, plan: ("PLAN_FILED", ""),
+        into=into,
+    )
+    return {r.goal: (r.state, r.note) for r in found if r.kind == "goal"}
+
+
+def test_s106_22_a_measures_plan_takes_the_opportunity_its_accept_names(ist: ModuleType) -> None:
+    """#2324: the measure's plan is due for the opportunity accepted into it, with or without an
+    open plan and without room, as for a request; a measure nobody asked for still reads no plan
+    (S-105-10)"""
+    into = {"G-2": (53, dt.datetime(2026, 10, 2, tzinfo=dt.UTC))}
+    assert measure_rows(ist, Fake(), into, room=0)["G-2"] == ("PLAN_DUE", "opportunity #53 accepted")
+    plan = opened(open_plan(20, body=full_plan("G-2")), "2026-10-01T09:00:00Z")
+    assert measure_rows(ist, Fake(plans=[plan]), into)["G-2"] == ("PLAN_DUE", "opportunity #53 accepted")
+    assert "G-2" not in measure_rows(ist, Fake(), None)
+    assert "G-2" not in measure_rows(ist, Fake(), {"G-1": (40, dt.datetime(2026, 10, 2, tzinfo=dt.UTC))})
+
+
+def test_s106_24_an_accepted_opportunitys_measure_reaches_its_plan(ist: ModuleType) -> None:
+    """#2324: the opportunity read ACCEPTED_INTO a measure becomes that measure's plan trigger"""
+    issues = [opp(53, "accept G-2")]
+    rows = ist.opportunity_goals(
+        [ist.Item(53, "opportunity", "t", 0, state="ACCEPTED")],
+        ist.Intake("propose", [], [], {}, opportunity_issues=issues),
+        [ist.Goal("G-2", "Held: a. Threshold: t. Source: s", "measure")],
+        {53: ist.Accepted(AFTER, None)},
+        "Triage:",
+        BOT,
+        frozenset(),
+    )
+    assert ist.accepted_into(rows, {53: ist.Accepted(AFTER, None)}) == {"G-2": (53, AFTER)}
+
+
+def test_s106_24_the_skill_reads_a_measures_accept_as_its_request() -> None:
+    """#2324: SKILL.md, plan.md, and docs/flow.md say an accept naming a measure is its plan request"""
+    skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    plan = (ROOT / "references" / "plan.md").read_text(encoding="utf-8")
+    flow = (ROOT.parents[1] / "docs" / "flow.md").read_text(encoding="utf-8")
+    assert "or an opportunity you accept with `accept G-<n>` naming it" in flow
+    assert "or a standing measure its `accept G-<n>` names" in flow
+    into = next(line for line in skill.splitlines() if line.startswith("| ACCEPTED_INTO |"))
+    needs = next(line for line in skill.splitlines() if line.startswith("| NEEDS_GOAL |"))
+    assert "a standing measure its `accept G-<n>` names" in into
+    assert "a measure no `accept G-<n>` names" in needs
+    assert "an `accept G-<n>` naming it on an accepted opportunity counts as that request" in plan
+    assert "an `accept G-<n>` naming it on an accepted opportunity counts as that request" in skill
 
 
 def test_s106_24_an_opportunity_accepted_before_the_build_reads_as_before(ist: ModuleType) -> None:
