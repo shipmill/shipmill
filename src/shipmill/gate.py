@@ -532,6 +532,33 @@ class Running:
         return {"session": self.session, "item": self.item, "minutes": self.minutes, "log_grew": self.log_grew}
 
 
+@dataclass(frozen=True, slots=True)
+class LiveRunning:
+    """Spec 116 (S-116-16): one live session as tick.json's and `shipmill gate --json`'s live
+    list holds it: running's own keys (S-048-16) and worktree, the session's own worktree, None
+    for a launch that started in the gate's checkout, as one at max_sessions 1 did"""
+
+    running: Running
+    worktree: str | None
+
+    def record(self) -> dict[str, object]:
+        return self.running.record() | {"worktree": self.worktree}
+
+
+@dataclass(frozen=True, slots=True)
+class LiveRecord:
+    """Spec 116 (S-116-16): the gate's live sessions, the newest first, and [agents]
+    max_sessions as the tick read it; tick.json and `shipmill gate --json` carry them only for a
+    gate.json written above max_sessions 1 (its live key)"""
+
+    sessions: tuple[LiveRunning, ...]
+    cap: int
+
+    def __post_init__(self) -> None:
+        if isinstance(self.cap, bool) or not isinstance(self.cap, int) or self.cap < 1:
+            raise ValueError(f"max_sessions must be a positive integer, got {self.cap!r}")
+
+
 def ago(span: dt.timedelta) -> str:
     """How long ago, as `shipmill status` says it: minutes, then hours, then days"""
     minutes = int(span.total_seconds() // 60)
@@ -728,6 +755,8 @@ class Decision:
     # the items after the first a LAUNCH under [agents] max_sessions starts a session each for, in
     # walk order (spec 116, S-116-8); (): one item
     more: tuple[Picked, ...] = ()
+    # the gate's live sessions, for a gate.json written above max_sessions 1 (spec 116, S-116-16); None: no live key
+    live: LiveRecord | None = None
 
 
 def refused_suffix(refusals: Iterable[Refusal]) -> str:
@@ -2017,6 +2046,32 @@ def running_launches(launches: Launches | None, started: StartTime, now: dt.date
     }
 
 
+def live_record(state: Path, started: StartTime, now: dt.datetime, cap: Callable[[], int]) -> LiveRecord | None:
+    """S-116-16, after the tick's decision: each launch gate.json holds whose process runs, this
+    tick's own included (running_launches), the newest first, as running_of names it, with its
+    worktree; cap reads [agents] max_sessions. None for a gate.json without its live key, as a gate
+    at max_sessions 1 writes it (S-116-2), and then cap isn't read"""
+    launches = load_launches(state / RECORD)
+    if launches is None or launches.live is None:
+        return None
+    alive = running_launches(launches, started, now)
+    every = (launches.newest, *reversed(launches.others))  # live holds the oldest first
+    newest_first = sorted((o for o in every if o.session in alive), key=lambda o: o.at, reverse=True)
+    sessions = tuple(
+        LiveRunning(running_of(o, state, now), None if o.worktree is None else str(o.worktree)) for o in newest_first
+    )
+    return LiveRecord(sessions, cap())
+
+
+def with_live(decision: Decision, live: LiveRecord | None) -> Decision:
+    """S-116-16: the decision with the tick's live sessions; a RUNNING or STALLED one's running
+    names the newest of them. Without live, the decision as it is"""
+    if live is None:
+        return decision
+    running = decision.running if decision.running is None or not live.sessions else live.sessions[0].running
+    return replace(decision, live=live, running=running)
+
+
 def trees_step(
     git: Git,
     before: Launches | None,
@@ -2058,6 +2113,17 @@ def log_written(log: Path, launch: Launch) -> dt.datetime:
     return dt.datetime.fromtimestamp(log.stat().st_mtime, tz=dt.UTC)
 
 
+def log_grew(launch: Launch, state: Path, now: dt.datetime) -> int:
+    """The whole minutes since a headless session's log last grew, as of now (S-048-15)"""
+    return minutes_between(log_written(session_log(state, launch.session), launch), now)
+
+
+def running_of(launch: Launch, state: Path, now: dt.datetime) -> Running:
+    """A headless launch as `running` names it (S-048-16): its item, the minutes since its
+    launch, and the minutes since its log last grew, as of now"""
+    return Running(launch.session, launch.item, launch.minutes(now), log_grew(launch, state, now))
+
+
 def still_working(
     last: Launch | None, state: Path, started: StartTime, now: dt.datetime, stall: Callable[[], int] | None = None
 ) -> Decision | None:
@@ -2072,7 +2138,7 @@ def still_working(
     if started(last.process.pid) != last.process.started:
         return None
     log = session_log(state, last.session)
-    grew = minutes_between(log_written(log, last), now)
+    grew = log_grew(last, state, now)
     running = Running(last.session, last.item, last.minutes(now), grew)
     limit = 0 if stall is None else stall()
     if limit > 0 and grew >= limit:
@@ -3986,6 +4052,9 @@ SANDBOX_REFUSALS = "sandbox_refused"
 # S-087-22 to S-087-24: written only by a launch whose item carries a sandbox:<kind> label
 SANDBOX_GRANT = "sandbox_grant"
 PATCH_DRIFTED = "patch_drift"  # spec 103: written only by a tick whose tier 6 reconciliation found one (S-103-21)
+# S-116-16: written only for a gate.json written above max_sessions 1 (its live key), both or neither
+MAX_SESSIONS = "max_sessions"
+LIVE_KEYS = {LIVE, MAX_SESSIONS}
 TICK_ACTIONS = frozenset({a.value for a in Action} | {ERROR})
 
 
@@ -3998,7 +4067,8 @@ class TickRecord:
     on (spec 093, None when it read nothing), what the sandbox refused in the session that
     ended before it (S-087-14), as `shipmill gate --json` prints them, and what the launch's
     item granted or was refused (S-087-22 to S-087-24), each as the tick's line names it;
-    and the issues its tier 6 reconciliation found patched wrong (spec 103, S-103-21)"""
+    the issues its tier 6 reconciliation found patched wrong (spec 103, S-103-21); and the
+    gate's live sessions with max_sessions, for a gate.json written above max_sessions 1 (S-116-16)"""
 
     at: dt.datetime
     action: str
@@ -4013,6 +4083,7 @@ class TickRecord:
     sandbox_refused: SandboxRefused | None = None
     sandbox_grant: tuple[str, ...] = ()
     patch_drift: tuple[int, ...] = ()
+    live: LiveRecord | None = None
 
     def __post_init__(self) -> None:
         if self.action not in TICK_ACTIONS:
@@ -4039,7 +4110,14 @@ class TickRecord:
             found[SANDBOX_GRANT] = list(self.sandbox_grant)
         if self.patch_drift:
             found[PATCH_DRIFTED] = list(self.patch_drift)
-        return found
+        return found | live_keys(self.live)
+
+
+def live_keys(live: LiveRecord | None) -> dict[str, object]:
+    """S-116-16: tick.json's and `shipmill gate --json`'s live and max_sessions; none without live"""
+    if live is None:
+        return {}
+    return {LIVE: [s.record() for s in live.sessions], MAX_SESSIONS: live.cap}
 
 
 REFUSAL_KEYS = {"key", "spec", "off", "fix"}
@@ -4098,6 +4176,30 @@ def _running(value: object) -> Running | None:
         _minutes(value["minutes"], "running.minutes"),
         _minutes(value["log_grew"], "running.log_grew"),
     )
+
+
+LIVE_ENTRY_KEYS = RUNNING_KEYS | {"worktree"}
+
+
+def _live(value: object, cap: object) -> LiveRecord:
+    """tick.json's live and max_sessions, as live_keys writes them (S-116-16): a list of
+    running's objects, each with its worktree, a path or null"""
+    if not isinstance(value, list):
+        raise ValueError(f"{LIVE} must be a list of sessions")
+    found = []
+    for entry in value:
+        if not isinstance(entry, dict) or set(entry) != LIVE_ENTRY_KEYS:
+            raise ValueError(f"{LIVE}: expected exactly {', '.join(sorted(LIVE_ENTRY_KEYS))}")
+        running = _running({k: entry[k] for k in RUNNING_KEYS})
+        if running is None:
+            raise ValueError(f"{LIVE}: a session can't be null")
+        tree = entry["worktree"]
+        if tree is not None and (not isinstance(tree, str) or not tree):
+            raise ValueError(f"{LIVE}.worktree must be a non-empty path or null")
+        found.append(LiveRunning(running, tree))
+    if isinstance(cap, bool) or not isinstance(cap, int):
+        raise ValueError(f"{MAX_SESSIONS} must be an integer")
+    return LiveRecord(tuple(found), cap)
 
 
 IN_FLIGHT_KEYS = {"ci", "landing", "failing", "landed", "result"}
@@ -4195,13 +4297,16 @@ def load_tick(path: Path) -> TickRecord | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        optional = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT, PATCH_DRIFTED}
+        optional = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT, PATCH_DRIFTED, *LIVE_KEYS}
         if not isinstance(data, dict) or set(data) - optional != TICK_KEYS:
             raise ValueError(
                 f"expected exactly {', '.join(sorted(TICK_KEYS))}, {READS_AS}, {REFUSED} with a refusal,"
                 f" {PRECHECKED} after a pre-check, {SANDBOX_REFUSALS} with a sandbox refusal,"
-                f" {SANDBOX_GRANT} with a sandbox grant, and {PATCH_DRIFTED} after a patch drift"
+                f" {SANDBOX_GRANT} with a sandbox grant, {PATCH_DRIFTED} after a patch drift,"
+                f" and {LIVE} with {MAX_SESSIONS} above max_sessions 1"
             )
+        if len(LIVE_KEYS & set(data)) == 1:
+            raise ValueError(f"{LIVE} and {MAX_SESSIONS} go together")
         drift = data.get(PATCH_DRIFTED, [])
         if not isinstance(drift, list) or (not drift and PATCH_DRIFTED in data):
             raise ValueError(f"{PATCH_DRIFTED} must be a list of issue numbers, written only with one")
@@ -4226,6 +4331,7 @@ def load_tick(path: Path) -> TickRecord | None:
             _sandbox_refused(data[SANDBOX_REFUSALS]) if SANDBOX_REFUSALS in data else None,
             _sandbox_grant(data[SANDBOX_GRANT]) if SANDBOX_GRANT in data else (),
             tuple(drift),  # spec 103: absent unless the tick's tier 6 read found a patch drift
+            _live(data[LIVE], data[MAX_SESSIONS]) if LIVE in data else None,  # S-116-16: absent at max_sessions 1
         )
     except ValueError as exc:  # json.JSONDecodeError is one
         raise malformed(path, exc) from None
@@ -4255,13 +4361,15 @@ def record_tick(
     sandbox_refused: SandboxRefused | None = None,
     sandbox_grant: tuple[str, ...] = (),
     patch_drift: tuple[int, ...] = (),
+    live: LiveRecord | None = None,
 ) -> TickRecord:
     """Spec 048: write this tick's tick.json after previous, the one load_tick read when the
     tick started. A failing tick after a failing one keeps its since and counts one more; one
     after any other tick starts a run at now; a tick that doesn't fail ends the run. A refusal
     is recorded and never makes a tick fail (S-052-10), nor does a sandbox's (S-087-14), nor a
     refused grant (S-087-23); precheck, what the tick's pre-check did (S-103-11); patch_drift,
-    the issues its tier 6 reconciliation found patched wrong (S-103-21)"""
+    the issues its tier 6 reconciliation found patched wrong (S-103-21); live, the gate's live
+    sessions above max_sessions 1 (S-116-16)"""
     run = None
     if fails:
         before = None if previous is None else previous.failing
@@ -4280,6 +4388,7 @@ def record_tick(
         sandbox_refused,
         sandbox_grant,
         patch_drift,
+        live,
     )
     save_tick(path, record)
     return record
@@ -5536,6 +5645,8 @@ def gate(
             decision,
             denied=denied_step(state_dir(git), ended_session(git, decision), config, notifier, repo, now, dry_run),
         )
+        # S-116-16: above max_sessions 1, every live session as the tick leaves gate.json
+        decision = with_live(decision, live_record(state_dir(git), started, now, lambda: sessions_cap(config())))
     except ReleaseError as exc:
         if not dry_run:  # S-093-11: the reads it made before it failed, as the App or the host
             found = read[0] if read else ()
@@ -5578,6 +5689,7 @@ def gate(
             refusal,
             decision.sandbox_grant,
             drift,
+            decision.live,
         )
         decision = replace(
             decision, history_error=history_step(state_dir(git), recorded, clock(), decision, launched, started)
@@ -5594,6 +5706,8 @@ def gate(
     return replace(decision, prune=run, catch_up=caught, labels=labelled), launched, waiting, pruned
 
 
+# S-116-18: a LAUNCH tick's ticks.jsonl key above max_sessions 1, each session it started with its item
+LAUNCHED = "launches"
 # spec 113: the decisions a tick reaches only once no session of the gate runs, so every session a
 # journalled LAUNCH started, save this tick's, has ended (S-113-3)
 SETTLED = frozenset(
@@ -5644,11 +5758,12 @@ def history_step(
     (S-113-5, D-122). As the prune (D-56), a shipmill error is its first line and changes
     nothing else in the tick; None when it worked. Spec 116: with gate.json's live key, written
     above max_sessions 1, a settled tick goes on beside live sessions, so a launch in gate.json
-    whose process runs (started, D-17) gets no end yet, the ones this tick started included"""
+    whose process runs (started, D-17) gets no end yet, the ones this tick started included; a
+    LAUNCH tick's line lists under launches each session it started with its item, and the logs
+    kept are those of every launch gate.json holds, live included (S-116-18)"""
     try:
         ticks, ends_path = state / journal.TICKS, state / journal.SESSIONS_JOURNAL
         launches = load_launches(state / RECORD)
-        last = None if launches is None else launches.newest
         every = () if launches is None else (launches.newest, *launches.others)
         item = next((o.item for o in every if launched is not None and o.session == launched), None)
         running = (
@@ -5663,6 +5778,11 @@ def history_step(
             "tier": None if decision is None else decision.tier,
             "findings": [] if decision is None else journal.noted(decision.work),
         }
+        if launches is not None and launches.live is not None and record.action == Action.LAUNCH.value:
+            # S-116-18: above max_sessions 1, each session the tick started with its item, in launch order
+            line[LAUNCHED] = [
+                {"session": o.session, "item": o.item} for o in (*launches.others, launches.newest) if o.at == record.at
+            ]
         journal.append(ticks, line)
         if decision is not None and decision.action in SETTLED:
             for tick in journal.unended(journal.load_ticks(ticks), journal.load_sessions(ends_path)):
@@ -5672,7 +5792,7 @@ def history_step(
         journal.prune_journal(ticks, "at", ended)
         journal.prune_journal(ends_path, "launched", ended)
         named = {h.session for h in Handed.load(state / HANDED).hands.values()}
-        named |= set() if last is None else {last.session}
+        named |= {o.session for o in every}  # D-122, S-116-18: the newest launch's, and each one live holds
         journal.prune_logs(state / SESSIONS, ended, named)
     except ReleaseError as exc:
         return error_line(exc)
@@ -6310,7 +6430,7 @@ def tick_record(
     }
     if decision.questions is not None:
         record["questions"] = decision.questions.record()
-    return record
+    return record | live_keys(decision.live)  # S-116-16: only above max_sessions 1, as tick.json
 
 
 def tick_lines(
