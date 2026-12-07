@@ -496,8 +496,10 @@ from shipmill.handoff_close import hold_close, issue_close
 from shipmill.hooks import HookTest, run_hook, self_test
 from shipmill.host_pause import HostSeams, host_dir, rate_probe
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
+from shipmill.label_reconcile import LABELS as LABELS_RECORD
 from shipmill.label_reconcile import Labeller
 from shipmill.label_reconcile import error_line as labels_error
+from shipmill.label_reconcile import record_run as record_labels_run
 from shipmill.land import (
     ActionsRun,
     AppPush,
@@ -5536,6 +5538,7 @@ class _LabelsHub:
         self._repo = repo
         self._path = path
         self._reads = reads
+        self.wrote: list[int] = []  # #2327: the items a label was added to or removed from, in order
 
     def _read(self, gh_args: list[str], what: str) -> str:
         """A gh read through the runner; with none, a move's, through `shipmill gh`'s path"""
@@ -5581,9 +5584,15 @@ class _LabelsHub:
         fields = [part for name in names for part in ("-f", f"labels[]={name}")]
         route = f"repos/{self._repo}/issues/{number}/labels"
         self._write(["api", "--silent", "-X", "POST", route, *fields], f"labelling #{number} {' '.join(names)}")
+        self._wrote(number)
 
     def remove(self, number: int, name: str) -> None:
         self._write(unlabel_args(self._repo, number, name), f"removing {name} from #{number}")
+        self._wrote(number)
+
+    def _wrote(self, number: int) -> None:
+        if number not in self.wrote:
+            self.wrote.append(number)
 
 
 def _labels_command(
@@ -5619,7 +5628,11 @@ def _labels_command(
     through = reads(top, slug) if reads is not None else run  # S-112-17, as queue reads
     hub = _LabelsHub(top, slug, path, through)
     records, zone = _label_reads(top, slug, through, api, signer, login, gate_maintainer, home, platform, when)
-    return state_labels.run(request, slug, records, zone, hub, sys.stdout.write)
+    code = state_labels.run(request, slug, records, zone, hub, sys.stdout.write)
+    if hub.wrote:  # #2327: as a sweep tick's reconcile records its own writes (S-123-8); a dry run writes none
+        stamps = _written_updates(slug, hub.wrote, through)
+        record_labels_run(state_dir(git) / LABELS_RECORD, when, hub.wrote, stamps)
+    return code
 
 
 def _label_reads(
@@ -5679,23 +5692,29 @@ class _TickLabels:
 
     def updated(self, numbers: Sequence[int]) -> Mapping[int, dt.datetime]:
         """S-123-8: the written items' updatedAt, in one query"""
+        return _written_updates(self.repo, numbers, self.run)
 
-        def graphql(query: str, variables: Mapping[str, str]) -> dict[str, Any]:
-            fields = [arg for key, value in variables.items() for arg in ("-f", f"{key}={value}")]
-            cmd = ["gh", "api", "graphql", "-f", f"query={query}", *fields]
-            out = status.gh_read(cmd, self.run, "gh api graphql for the written items' updatedAt")
-            try:
-                found = json.loads(out)
-            except json.JSONDecodeError:
-                raise ReleaseError(f"gh api graphql printed {out[:200]!r}, not JSON") from None
-            if not isinstance(found, dict):
-                raise ReleaseError(f"gh api graphql printed {out[:200]!r}, not an object")
-            return found
 
+def _written_updates(repo: str, numbers: Sequence[int], run: StateRunner) -> Mapping[int, dt.datetime]:
+    """S-123-8, #2327: the items a state label write was made on, their updatedAt read through
+    run in one query"""
+
+    def graphql(query: str, variables: Mapping[str, str]) -> dict[str, Any]:
+        fields = [arg for key, value in variables.items() for arg in ("-f", f"{key}={value}")]
+        cmd = ["gh", "api", "graphql", "-f", f"query={query}", *fields]
+        out = status.gh_read(cmd, run, "gh api graphql for the written items' updatedAt")
         try:
-            return issue_updates(self.repo, numbers, graphql)
-        except ValueError as exc:  # an updatedAt that is no timestamp
-            raise ReleaseError(f"the written items' updatedAt can't be read: {exc}") from None
+            found = json.loads(out)
+        except json.JSONDecodeError:
+            raise ReleaseError(f"gh api graphql printed {out[:200]!r}, not JSON") from None
+        if not isinstance(found, dict):
+            raise ReleaseError(f"gh api graphql printed {out[:200]!r}, not an object")
+        return found
+
+    try:
+        return issue_updates(repo, numbers, graphql)
+    except ValueError as exc:  # an updatedAt that is no timestamp
+        raise ReleaseError(f"the written items' updatedAt can't be read: {exc}") from None
 
 
 def _gate_writes(path: _GhPath, app_key: Path | None) -> _GhPath:

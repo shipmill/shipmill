@@ -125,6 +125,19 @@ def written(path: Path) -> Mapping[int, dt.datetime]:
     return {} if found is None else found.written
 
 
+def record_run(path: Path, now: dt.datetime, wrote: Sequence[int], stamps: Mapping[int, dt.datetime]) -> Record:
+    """#2327: `shipmill labels` run by hand records its writes as a reconcile does, so the walk
+    (S-123-4) and the watch's idle reading leave out the `updatedAt` each left: the run's time,
+    how many items it wrote on, and their stamps added to those already recorded, since a run
+    with --item writes only some items. An item gone before the read has no stamp. A malformed
+    labels.json fails, naming its path"""
+    found = load(path)
+    kept = {} if found is None else dict(found.written)
+    record = Record(now, len(wrote), None, {**kept, **{n: stamps[n] for n in wrote if n in stamps}})
+    save(path, record)
+    return record
+
+
 def step(
     path: Path,
     sweeping: bool,

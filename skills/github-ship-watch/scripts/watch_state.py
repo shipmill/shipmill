@@ -6069,6 +6069,35 @@ def hands_of(path: Path) -> dict[str, Any]:
     return data
 
 
+LABELS = "labels.json"  # shipmill's label_reconcile.LABELS, in the gate's state directory
+LABELS_KEYS = frozenset({"at", "changed", "error", "written"})  # label_reconcile.KEYS
+
+
+def label_writes(path: Path) -> dict[int, dt.datetime]:
+    """#2327: labels.json's `written`, the updatedAt each recorded state label write left on
+    its item (S-123-4, S-123-8), checked as shipmill's label_reconcile.load reads it; {}
+    without the file. A file that isn't the one shipmill writes is refused, naming its path"""
+    if not path.is_file():
+        return {}
+    where = f"error: {path}"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise Refused(f"{where}: not JSON: {exc}") from None
+    if not isinstance(data, dict) or set(data) != LABELS_KEYS:
+        raise Refused(f"{where}: expected exactly {', '.join(sorted(LABELS_KEYS))}, as shipmill writes it")
+    written = data["written"]
+    if not isinstance(written, dict):
+        raise Refused(f"{where}: written must map item numbers to their updatedAt")
+    found = {}
+    for number, stamp in written.items():
+        when = moment_of(stamp)
+        if not (number.isascii() and number.isdigit() and int(number) > 0) or when is None:
+            raise Refused(f"{where}: written's {number!r} must be an item number with an ISO 8601 time and its offset")
+        found[int(number)] = when
+    return found
+
+
 def ended_hand(key: str, entry: dict[str, Any]) -> bool:
     """#2085: a subject's hand, `<kind> #<N>`, not marked idle, whose session ended ok (#2093
     records it on the tick that finds the session gone): it may be idle before a walk past
@@ -6167,13 +6196,16 @@ def subject_of(repo: str, number: int, item: object) -> Subject:
     return Subject(updated, head, None if status is None else status["state"])
 
 
-def unchanged(entry: dict[str, Any], subject: Subject | None) -> bool:
+def unchanged(entry: dict[str, Any], subject: Subject | None, written: dt.datetime | None = None) -> bool:
     """#2085: nothing changed on a hand's subject since the hand, as shipmill's walk.idle reads
     it (D-87): its updatedAt earlier than the hand's at less CURSOR_OVERLAP, and a pull
-    request's head and check rollup the hand's. One GitHub didn't answer for reads changed"""
+    request's head and check rollup the hand's. One GitHub didn't answer for reads changed.
+    #2327: an updatedAt that is written, the one a recorded state label write left on it
+    (labels.json), is that write's, not a change, as the walk's Pick leaves it out (S-123-4)"""
     if subject is None:
         return False
-    if subject.updated >= dt.datetime.fromisoformat(entry["at"]) - CURSOR_OVERLAP:  # hands_of checked at
+    at = dt.datetime.fromisoformat(entry["at"])  # hands_of checked it
+    if subject.updated >= at - CURSOR_OVERLAP and subject.updated != written:
         return False
     if "head" not in entry:
         return subject.head is None
@@ -6181,20 +6213,27 @@ def unchanged(entry: dict[str, Any], subject: Subject | None) -> bool:
 
 
 def idle_rows(
-    path: Path, now: dt.datetime, idle_days: int = 0, *, reads: Mapping[int, Subject] | None = None
+    path: Path,
+    now: dt.datetime,
+    idle_days: int = 0,
+    *,
+    reads: Mapping[int, Subject] | None = None,
+    written: Mapping[int, dt.datetime] | None = None,
 ) -> list[Row]:
     """Spec 061: one GATE_IDLE row per hand in the gate's handed.json marked idle, oldest first;
     none without the file. #2085: with reads, the subjects of its ended hands (ended_subjects,
     read by subject_reads), also one per ended hand whose subject is unchanged since the hand,
-    before a walk past retry_hours marks it idle: its session ended ok and wrote nothing on it.
+    before a walk past retry_hours marks it idle: its session ended ok and wrote nothing on it;
+    written (label_writes, #2327) the updatedAt state label writes left, which are no change.
     Reported, never an action: the subject waits on someone or something outside the gate. Its
     end is spec 092's for the config's [agents] idle_days (IdleHand.ending). A file that isn't
     the JSON object of hands the gate writes is refused, naming its path"""
-    found = reads or {}
+    found, stamps = reads or {}, written or {}
     idle = []
     for key, entry in hands_of(path).items():
         hand = idle_hand(path, key, entry)
-        if hand is None and ended_hand(key, entry) and unchanged(entry, found.get(int(key.rsplit("#", 1)[1]))):
+        number = int(key.rsplit("#", 1)[1]) if hand is None and ended_hand(key, entry) else None
+        if number is not None and unchanged(entry, found.get(number), stamps.get(number)):
             at = dt.datetime.fromisoformat(entry["at"])  # hands_of checked it
             # no waits on a hand not marked idle (idle_hand); wake on the one idle_days handed (spec 092)
             hand = IdleHand(entry["session"], at.astimezone(dt.timezone.utc), None, "wake" in entry)  # noqa: UP017 (dt.UTC needs 3.11)
@@ -6538,7 +6577,7 @@ def gate_wait_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
     )
     hosted = host_paused_rows(pauses.parent.parent / HOST_PAUSES)  # spec 095: the host's, after the credential's
     reads = subject_reads(repo, ended_subjects(state / HANDED))  # #2085: no query without an ended hand
-    idle = idle_rows(state / HANDED, now, idle_days(repo_dir), reads=reads)
+    idle = idle_rows(state / HANDED, now, idle_days(repo_dir), reads=reads, written=label_writes(state / LABELS))
     return [*idle, *paused, *hosted, *retry_rows(state / HANDED, state / "gate.json", now)]
 
 
