@@ -135,8 +135,8 @@ the gate's state files, and runs no `watch_state.py`.
 - S-123-6: a real tick whose walk read tiers 4 and 6 and handed an item of neither writes `listed.json` with its walk's start less `CURSOR_OVERLAP` and the numbers its list read open; one that handed an item of tier 4 or 6 deletes it; a walk that skipped them or stopped before tier 4, and a dry run, leave it as it is; a malformed one fails the tick naming its path
 - S-123-7: without `state_labels = true`, or from a source that has no list, the walk reads the tiers as before and reads no list
 - S-123-8: a tick reconciles state labels only on a sweep tick, over every open item, and records `at`, `changed`, `error`, and `written` in `labels.json`; a tick that doesn't sweep, a dry run, and a tick without the key reconcile nothing; a failure leaves the decision and exit code as they are
-- S-123-9: with `state_labels = true`, `queue` reads the list and not the repo's facts, places each item on its label's holder with its step kind and open blockers, lists unlabelled items apart, and adds `read` and `unlabelled` to `--json` with `schema` 1; `queue --full` reads as before and says `"read": "full"`
-- S-123-10: with `state_labels = true`, `status --summary` reads the list and not `watch_state.py`, folds the holder labels onto its four lines, and prints the unlabelled items on a line of their own; `--full` reads as before
+- S-123-9: dropped in #2395, see S-131-7 (`queue` reads the repo's facts in every repo, its JSON with neither `read` nor `unlabelled`)
+- S-123-10: dropped in #2395, see S-131-7 (`status --summary` reads the repo's facts in every repo, its split with no `unlabelled`)
 - S-123-11: `docs/install.md` says what `state_labels` now switches: the tick's list read, the reconcile once per `sweep_hours`, and `queue` and `status --summary` read from the labels
 
 ## Out of scope
@@ -169,6 +169,6 @@ the gate's state files, and runs no `watch_state.py`.
 - S-123-6: `listed.json` written with the open numbers after a walk that read both tiers and handed from neither, deleted by a hand from tier 4 or tier 6 (the next tick hands the second tier 6 item), left by a skip, a stop before tier 4 and a dry run, and a malformed one fails naming its path, in `tests/test_state_from_labels.py`; holds
 - S-123-7: without the key or a source with no `listing` the walk reads both tiers and no list, in `tests/test_state_from_labels.py`; holds
 - S-123-8: `label_reconcile.step` read; only a sweep tick reconciles, every open item, and records `labels.json`, a failure leaves the decision and exit code, in `tests/test_state_from_labels.py` and `tests/test_state_labels_gate.py`; holds
-- S-123-9: `queue` with the key reads the list alone, places items by label, lists unlabelled ones apart with `read` and `unlabelled` and `schema` 1, and `--full` reads the facts with `"read": "full"`, in `tests/test_state_from_labels.py`; holds
-- S-123-10: `status --summary` with the key reads the list and no `watch_state.py`, folds holder labels, prints the unlabelled line, and `--full` goes with `--summary` only, in `tests/test_state_from_labels.py`; holds
+- S-123-9: dropped in #2395; before it, checked in `tests/test_state_from_labels.py`; holds
+- S-123-10: dropped in #2395; before it, checked in `tests/test_state_from_labels.py`; holds
 - S-123-11: `docs/install.md`'s `state_labels` paragraph read, in `tests/test_state_from_labels.py`; holds
