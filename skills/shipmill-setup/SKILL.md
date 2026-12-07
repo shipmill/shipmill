@@ -1149,9 +1149,10 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      `shipmill@shipmill` entry of `enabledPlugins`, and puts `env` into the session's process
      environment, never an argument (D-176). The user's allow rules, other plugins,
      own `CLAUDE.md`, skills, agents, commands, and auto-memory don't reach the session
-   - **The allowlist** is `HEADLESS_TOOLS` in `src/shipmill/gate.py`: `Read Edit Write
-     Glob Grep Skill Agent SendMessage ListAgents TodoWrite Bash(gh *) Bash(git *) Bash(uv
-     *) Bash(uvx *)`. Beside it, `HEADLESS_DENIED` is always denied, sandboxed or not
+   - **The allowlist** is `HEADLESS_TOOLS` in `src/shipmill/gate.py`: `Read
+     Read(~/.claude/plugins/cache/shipmill/**) Read(~/.local/share/shipmill/gates/**) Edit
+     Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite Bash(gh *) Bash(git *)
+     Bash(uv *) Bash(uvx *)`. Beside it, `HEADLESS_DENIED` is always denied, sandboxed or not
      (D-162): `AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger
      PushNotification Workflow`. A call outside the allowlist is denied, and the session
      posts a needs-decision comment naming the tool. To widen it, pass
