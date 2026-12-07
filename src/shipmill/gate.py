@@ -4540,7 +4540,7 @@ def trusted_comment(repo: str, newest: NewestItem, writer: str, prechecker: Prec
     stamped = github_time(str(comment.updated_at))
     return (
         stamped is not None
-        and newest.updated - stamped <= ONE_WRITE
+        and dt.timedelta(0) <= newest.updated - stamped <= ONE_WRITE  # before the item, never after it
         and comment.association in TRUSTED_ASSOCIATIONS
         and comment.login != writer
     )

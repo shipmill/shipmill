@@ -669,6 +669,8 @@ WINDOW_KEPT: dict[str, Callable[[Forge], None]] = {
     "an untrusted author (NONE)": lambda f: answered(f, 3, association="NONE"),
     "a comment on another item": lambda f: answered(f, 3, number=2),
     "a comment 6 seconds before the item": lambda f: answered(f, 3, before=dt.timedelta(seconds=6)),
+    # a comment stamped after the item it moved (an edit the item's updated_at didn't take) isn't before it
+    "a comment a minute after the item": lambda f: answered(f, 3, before=dt.timedelta(seconds=-60)),
     "a failed attribution read": lambda f: answered_failing(f, "/issues/comments"),
     "an unreadable attribution read": answered_garbled,
     "a repo with no comment": lambda f: f.updated(at(3)),
