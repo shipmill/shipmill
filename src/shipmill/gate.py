@@ -464,7 +464,8 @@ class Launch:
     sandboxed, a headless launch that ran in spec 087's sandbox, whose log the first tick after
     its end reads for the sandbox's refusals (S-087-14); claims, the claims it wrote before it
     started the session (spec 102), None when it wrote none or once the tick after its end
-    released them"""
+    released them; worktree, the directory its session started in, recorded only with
+    [agents] max_sessions above 1 (spec 116), None otherwise"""
 
     fingerprint: str
     session: str
@@ -476,8 +477,11 @@ class Launch:
     credential: str | None = None  # spec 089: credential_id of what it ran with; None before spec 089
     sandboxed: bool = False  # spec 087: absent, false, in one written before it or launched without --sandbox
     claims: Claimed | None = None  # spec 102: absent in one written before it, or with no claim left
+    worktree: Path | None = None  # spec 116: absent at max_sessions 1, and in one written before it
 
     def __post_init__(self) -> None:
+        if self.worktree is not None and (not isinstance(self.worktree, Path) or not self.worktree.is_absolute()):
+            raise ValueError(f"worktree must be an absolute path, got {self.worktree!r}")
         if not isinstance(self.sandboxed, bool):
             raise ValueError(f"sandboxed must be true or false, got {self.sandboxed!r}")
         if self.sandboxed and self.process is None:
@@ -1680,55 +1684,131 @@ def state_dir(git: Git) -> Path:
     return (common if common.is_absolute() else git.root / common) / "shipmill"
 
 
-def load_launch(path: Path) -> Launch | None:
-    """gate.json; one without mode, as written before headless mode, is an interactive launch,
-    one without dead, as written before #500, follows a session that ran, one without
-    item, as written before spec 048, names no item (S-048-14), and one without stopped
-    follows a session the gate never stopped"""
+LIVE = "live"  # gate.json's list of the launches besides the newest whose end isn't recorded (spec 116)
+
+
+@dataclass(frozen=True, slots=True)
+class Launches:
+    """gate.json (spec 116): newest, the newest launch, today's object, and live, every other
+    launch whose session's end isn't recorded yet, each a headless one, tracked by its own
+    process (D-17); live is None for a gate.json without the key, as written at max_sessions 1
+    or before spec 116, which reads as its one launch and no other (S-116-3)"""
+
+    newest: Launch
+    live: tuple[Launch, ...] | None = None
+
+    def __post_init__(self) -> None:
+        others = () if self.live is None else self.live
+        if any(launch.process is None for launch in others):
+            raise ValueError("live: every launch in it must be a headless one, with its pid and start time")
+        sessions = [self.newest.session, *(launch.session for launch in others)]
+        if len(set(sessions)) != len(sessions):
+            raise ValueError("live: a session must appear once in gate.json, its newest launch included")
+
+    @property
+    def others(self) -> tuple[Launch, ...]:
+        """The launches besides the newest whose end isn't recorded: none without live"""
+        return () if self.live is None else self.live
+
+
+def kept_live(live: Sequence[Launch], cap: int) -> tuple[Launch, ...] | None:
+    """gate.json's live as written: a list with [agents] max_sessions above 1, and at 1 only while
+    a launch in it is still live, so a gate at 1 writes no live key (S-116-2)"""
+    return tuple(live) if cap > 1 or live else None
+
+
+def launch_of(data: object) -> Launch:
+    """One launch object of gate.json; one without mode, as written before headless mode, is an
+    interactive launch, one without dead, as written before #500, follows a session that ran,
+    one without item, as written before spec 048, names no item (S-048-14), one without stopped
+    follows a session the gate never stopped, and one without worktree was written at
+    max_sessions 1 or before spec 116"""
+    if not isinstance(data, dict):
+        raise ValueError("expected a JSON object")
+    process = None
+    if Mode(data.get("mode", Mode.INTERACTIVE.value)) is Mode.HEADLESS:
+        if not isinstance(data["session"], str):
+            raise TypeError(f"session must be a string, got {data['session']!r}")
+        uuid.UUID(data["session"])
+        process = Process(data["pid"], data["started"])
+    deaths = None
+    if "dead" in data:
+        dead = data["dead"]
+        if not isinstance(dead, dict) or set(dead) != {"count", "since"}:
+            raise ValueError("dead: expected exactly count and since")
+        deaths = Deaths(dead["count"], _moment(dead["since"], "dead.since"))
+    at = dt.datetime.fromisoformat(data["at"])
+    item = data.get("item")  # S-048-14: absent in one written before spec 048
+    stopped = _moment(data["stopped"], "stopped") if "stopped" in data else None
+    credential = data.get("credential")  # spec 089: absent in one written before it
+    sandboxed = data.get("sandboxed", False)  # spec 087: absent in one written before it, or unsandboxed
+    claims = Claimed.of(data["claims"]) if "claims" in data else None  # spec 102
+    worktree = None
+    if "worktree" in data:  # spec 116: absent at max_sessions 1, and in one written before it
+        if not isinstance(data["worktree"], str) or not data["worktree"]:
+            raise ValueError(f"worktree must be a non-empty path, got {data['worktree']!r}")
+        worktree = Path(data["worktree"])
+    return Launch(
+        str(data["fingerprint"]),
+        str(data["session"]),
+        at,
+        process,
+        deaths,
+        item,
+        stopped,
+        credential,
+        sandboxed,
+        claims,
+        worktree,
+    )
+
+
+def load_launches(path: Path) -> Launches | None:
+    """gate.json, its newest launch and its live list (spec 116); None without the file"""
     if not path.is_file():
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("expected a JSON object")
-        process = None
-        if Mode(data.get("mode", Mode.INTERACTIVE.value)) is Mode.HEADLESS:
-            if not isinstance(data["session"], str):
-                raise TypeError(f"session must be a string, got {data['session']!r}")
-            uuid.UUID(data["session"])
-            process = Process(data["pid"], data["started"])
-        deaths = None
-        if "dead" in data:
-            dead = data["dead"]
-            if not isinstance(dead, dict) or set(dead) != {"count", "since"}:
-                raise ValueError("dead: expected exactly count and since")
-            deaths = Deaths(dead["count"], _moment(dead["since"], "dead.since"))
-        at = dt.datetime.fromisoformat(data["at"])
-        item = data.get("item")  # S-048-14: absent in one written before spec 048
-        stopped = _moment(data["stopped"], "stopped") if "stopped" in data else None
-        credential = data.get("credential")  # spec 089: absent in one written before it
-        sandboxed = data.get("sandboxed", False)  # spec 087: absent in one written before it, or unsandboxed
-        claims = Claimed.of(data["claims"]) if "claims" in data else None  # spec 102
-        return Launch(
-            str(data["fingerprint"]),
-            str(data["session"]),
-            at,
-            process,
-            deaths,
-            item,
-            stopped,
-            credential,
-            sandboxed,
-            claims,
-        )
+        live = None
+        if LIVE in data:
+            if not isinstance(data[LIVE], list):
+                raise ValueError(f"live must be a list of launches, got {data[LIVE]!r}")
+            live = tuple(launch_of(entry) for entry in data[LIVE])
+        newest = launch_of({k: v for k, v in data.items() if k != LIVE})
+        return Launches(newest, live)
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         raise malformed(path, exc) from None
 
 
+def load_launch(path: Path) -> Launch | None:
+    """gate.json's newest launch, as launch_of reads it; None without the file"""
+    found = load_launches(path)
+    return None if found is None else found.newest
+
+
 def save_launch(path: Path, launch: Launch) -> None:
-    """An interactive launch's record is the one written before headless mode; dead is written
-    only after a run of dead sessions (#500), and stopped only once a STALLED tick stopped it"""
+    """gate.json with launch as its newest, keeping the live list the file holds, if any"""
+    found = load_launches(path)
+    others = None if found is None else found.live
+    kept = None if others is None else tuple(o for o in others if o.session != launch.session)
+    save_launches(path, Launches(launch, kept))
+
+
+def save_launches(path: Path, launches: Launches) -> None:
+    """gate.json: the newest launch's object, and live only when launches has it (spec 116)"""
     path.parent.mkdir(parents=True, exist_ok=True)
+    record = launch_record(launches.newest)
+    if launches.live is not None:
+        record[LIVE] = [launch_record(launch) for launch in launches.live]
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+
+
+def launch_record(launch: Launch) -> dict[str, object]:
+    """An interactive launch's record is the one written before headless mode; dead is written
+    only after a run of dead sessions (#500), stopped only once a STALLED tick stopped it, and
+    worktree only with max_sessions above 1 (spec 116)"""
     record: dict[str, object] = {"fingerprint": launch.fingerprint, "session": launch.session}
     if launch.item is not None:  # S-048-14: beside its fingerprint
         record["item"] = launch.item
@@ -1745,7 +1825,9 @@ def save_launch(path: Path, launch: Launch) -> None:
         record["sandboxed"] = True
     if launch.claims is not None:  # spec 102: a launch that claimed nothing has the record before it
         record["claims"] = launch.claims.record()
-    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    if launch.worktree is not None:  # spec 116: written only with max_sessions above 1
+        record["worktree"] = str(launch.worktree)
+    return record
 
 
 def session_log(state: Path, session: str) -> Path:
@@ -1835,6 +1917,73 @@ def stalled(
         return replace(decision, reason=f"{decision.reason}; it ended before the gate stopped it; {fix}"), None
     first = None if last.stopped is not None else replace(last, stopped=now)  # a later tick sends SIGTERM again
     return replace(decision, reason=f"{decision.reason}; stopped it; {fix}"), first
+
+
+@dataclass(frozen=True, slots=True)
+class LiveChecked:
+    """Spec 116: gate.json's live launches, each checked on its own: live, those whose process
+    still runs, a stalled one with when a tick first stopped it; held, the RUNNING or STALLED
+    decision of the first of them, None when none runs; ended, each one whose process is gone
+    with its end as read from its own log"""
+
+    live: tuple[Launch, ...]
+    held: Decision | None
+    ended: tuple[tuple[Launch, End], ...]
+
+
+def checked_live(
+    live: Sequence[Launch],
+    state: Path,
+    started: StartTime,
+    stop: Stop | None,
+    now: dt.datetime,
+    stall: Callable[[], int],
+    dry_run: bool,
+) -> LiveChecked:
+    """S-116-4, S-116-5: each launch in gate.json's live checked on its own, as still_working
+    checks the newest: running, it stays; its log silent for stall_minutes, STALLED, its process
+    group stopped as spec 048 stops one, whatever the others do, and it stays until its process is
+    gone; ended, its end read from its own log (session_end), and it leaves live"""
+    kept: list[Launch] = []
+    held: Decision | None = None
+    ended: list[tuple[Launch, End]] = []
+    for launch in live:
+        working = still_working(launch, state, started, now, stall)
+        if working is None:
+            ended.append((launch, session_end(state, launch, launch.session)))
+            continue
+        if working.action is Action.STALLED:
+            working, first = stalled(working, launch, state, started, stop, now, dry_run)
+            launch = launch if first is None else first
+        kept.append(launch)
+        held = working if held is None else held
+    return LiveChecked(tuple(kept), held, tuple(ended))
+
+
+def own_end(session: str, end: End, of: str) -> End | None:
+    """end for session's hands alone: every other hand stays as it is (Handed.ending)"""
+    return end if of == session else None
+
+
+def ended_live(
+    checked: LiveChecked, state: Path, claims: ClaimsOnce | None, retry: Callable[[], dt.timedelta], now: dt.datetime
+) -> None:
+    """S-116-4: each live launch whose process is gone has its end recorded on its own hands in
+    handed.json, as a walk records one (spec 089: a limit, auth, github_limit, or disk hand drops,
+    an error one is held for its backoff), and its claims released (spec 102)"""
+    if not checked.ended:
+        return
+    handed = Handed.load(state / HANDED)
+    for launch, end in checked.ended:
+        fresh = [k for k, h in handed.hands.items() if h.session == launch.session and h.ended is None]
+        handed = handed.ending(partial(own_end, launch.session, end)).settled(
+            fresh, partial(session_died, state), retry()
+        )
+    if handed != Handed.load(state / HANDED):
+        handed.save(state / HANDED)
+    for launch, _ in checked.ended:
+        if claims is not None and launch.claims is not None and claims.ready():
+            release_each(claims.hub(), launch.claims.numbers, launch.claims.holder, now)
 
 
 # what a headless session's log shows, as SESSION_DEAD names it (spec 089, spec 095)
@@ -5291,7 +5440,17 @@ def decided(
     stopped = held(on_hold, sessions)
     if stopped is not None:
         return replace(stopped, credential=kind), None, waiting
-    last = load_launch(record)  # before busy: its RUNNING line names the last launch's item (S-048-15)
+    # before busy: its RUNNING line names the last launch's item (S-048-15)
+    launches = load_launches(record)
+    last = None if launches is None else launches.newest
+    # spec 116: every other launch gate.json holds is checked on its own, before the newest
+    live = checked_live(
+        () if launches is None else launches.others, state, started, stop, now, lambda: config().stall_minutes, dry_run
+    )
+    if launches is not None and launches.others and not dry_run:
+        ended_live(live, state, hub, lambda: dt.timedelta(hours=config().retry_hours), now)
+        if live.live != launches.others:
+            save_launches(record, Launches(launches.newest, kept_live(live.live, config().max_sessions)))
 
     def lease() -> int:
         """[agents] claim_minutes, read only when the last launch holds claims (spec 102)"""
@@ -5312,6 +5471,8 @@ def decided(
         if working.action is Action.RUNNING:  # S-102-9
             renewing(hub, last, record, lease, now, dry_run)
         return replace(working, credential=kind), None, waiting
+    if live.held is not None:  # spec 116: a live launch still runs, so no session starts (#2212 counts them)
+        return replace(live.held, credential=kind), None, waiting
     # a dead session was no attempt: its findings aren't handled (#500)
     dead = ended_dead(last, state) or listed_dead(last, sessions, now)
     if dead is not None and token is not None:
@@ -5557,10 +5718,23 @@ def decided(
     pid = claude.start(git.root, name, text, session_id, log, env, token, maintainer=host, sandbox=confined)
     process = Process(pid, started(pid))
     sandboxed = confined is not None
+    # spec 116 (S-116-3): above max_sessions 1 the launch records the directory its session
+    # started in, and gate.json lists the launches still live beside it; at 1 neither is written
+    cap = agents.max_sessions
     started_one = Launch(
-        item_key(item), str(session_id), now, process, deaths, item.brief(), None, current, sandboxed, claimed_now
+        item_key(item),
+        str(session_id),
+        now,
+        process,
+        deaths,
+        item.brief(),
+        None,
+        current,
+        sandboxed,
+        claimed_now,
+        git.root.absolute() if cap > 1 else None,
     )
-    save_launch(record, started_one)
+    save_launches(record, Launches(started_one, kept_live(live.live, cap)))
     settled(ticked.handed.handing(item, str(session_id), now, pulls, woke))
     return replace(decision, follow=f"tail -f {log}"), str(session_id), waiting
 
