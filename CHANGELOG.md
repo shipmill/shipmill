@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.254.0] - 2026-12-07
+
+### Added
+
+- Above `[agents] max_sessions` 1, the reports name every live gate session: `tick.json` and `shipmill gate --json` carry `live`, one object per session with its `session`, `item`, `minutes`, `log_grew`, and `worktree`, newest first, beside `max_sessions`; `shipmill status --summary`'s gate line says `<n> of <M> sessions: session <id8> on <item>, ...` and its `--json` gate record carries the same `live`; `shipmill factory`'s sessions check lists each live session with its item, minutes, and worktree; a LAUNCH tick's `ticks.jsonl` line lists under `launches` each session it started with its item; and the gate keeps the log of every session `gate.json` names, `live` included, past 30 days; at the default of 1 nothing changes (#2216)
+
 ## [0.253.0] - 2026-12-07
 
 ### Added
@@ -4117,7 +4123,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.253.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.254.0...HEAD
+[0.254.0]: https://github.com/shipmill/shipmill/compare/v0.253.0...v0.254.0
 [0.253.0]: https://github.com/shipmill/shipmill/compare/v0.252.0...v0.253.0
 [0.252.0]: https://github.com/shipmill/shipmill/compare/v0.251.0...v0.252.0
 [0.251.0]: https://github.com/shipmill/shipmill/compare/v0.250.0...v0.251.0
