@@ -400,6 +400,29 @@ def test_s116_8_a_tick_beside_live_sessions_journals_no_end_for_live_or_just_lau
     assert {str(FIRST), str(THIRD)} <= set(journal.load_sessions(journalled))
 
 
+def test_s116_8_a_tick_that_launched_two_sessions_journals_an_end_for_each(checkout: Git) -> None:
+    # proves: S-113-3 (#2340)
+    state = state_of(checkout)
+    journalled = state / journal.SESSIONS_JOURNAL
+    claude = FakeClaude()
+
+    first, _ = tick(
+        checkout, Source({6: [NEW_TWO]}), headless(2), started=lambda pid: STARTED, claude=claude, clock=lambda: NOW
+    )
+    assert first.action is Action.LAUNCH and len(claude.started) == 2  # FIRST on #5, SECOND on #6
+    assert journal.load_sessions(journalled) == {}  # both just started: no end yet
+
+    later = NOW + MINUTE
+    ended, _ = tick(
+        checkout, Source({}), headless(2), started=lambda pid: None, claude=claude, now=later, clock=lambda: later
+    )
+    assert (ended.action, ended.history_error) == (Action.QUIET, None)  # both ended: a settled tick
+
+    found = journal.load_sessions(journalled)
+    assert {s: e.item for s, e in found.items()} == {str(FIRST): NEW_ONE.brief(), str(SECOND): NEW_SIX.brief()}
+    assert len((journalled).read_text(encoding="utf-8").splitlines()) == 2  # one line each
+
+
 def test_s116_8_the_tiers_ending_first_launches_as_many_as_they_held(checkout: Git) -> None:
     source, claude = Source({6: [NEEDS_PR]}), FakeClaude()
 
