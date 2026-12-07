@@ -28,6 +28,7 @@ _MAX_WAIT_MINUTES = 15
 _STALL_MINUTES = 30  # a headless session whose log is silent this long is stopped (spec 048)
 _MAX_STALL_MINUTES = 24 * 60  # a day
 _MAX_WIP = 100
+MAX_SESSIONS = 8  # [agents] max_sessions' ceiling: the most gate sessions at once in a repo (S-116-1)
 _IDLE_DAYS = 3  # an idle subject that names nothing to wait on is handed once more after this (spec 092)
 _PARKED_DAYS = 7  # a TRIAGED issue with nothing new on it goes back to triage after this (spec 092)
 _MAX_DAYS = 90
@@ -365,6 +366,9 @@ class AgentsConfig:
     claim_minutes: int = CLAIM_MINUTES  # [agents] claim_minutes: a claim's lease, 15 to 1440 (S-102-15)
     # [agents] state_labels: shipmill writes each open item's state labels (spec 117); off without the key
     state_labels: bool = False
+    # [agents] max_sessions: the most gate sessions that run at once in the repo, 1 to 8 (spec 116);
+    # 1, the default, records and checks one launch as before it (D-63)
+    max_sessions: int = 1
     # [autonomy] with spec 040's legacy reading of the prompt, as `shipmill autonomy` reads it;
     # load and Policy.parse set it, parse alone can't, as it sees [agents] only
     autonomy: AutonomyPolicy = AutonomyPolicy()
@@ -408,6 +412,7 @@ class AgentsConfig:
             "merge",
             "claim_minutes",
             "state_labels",
+            "max_sessions",
             "sandbox",
         )
         sandbox, malformed = (
@@ -441,7 +446,9 @@ class AgentsConfig:
         claim_minutes = table.integer("claim_minutes", default=CLAIM_MINUTES, low=MINUTES_MIN, high=MINUTES_MAX)
         assert retry is not None and prune_hours is not None and sweep_hours is not None  # defaults were given
         assert remind is not None and max_wait is not None and stall is not None
+        max_sessions = table.integer("max_sessions", default=1, low=1, high=MAX_SESSIONS)  # S-116-1
         assert idle_days is not None and parked_days is not None and claim_minutes is not None
+        assert max_sessions is not None
         return cls(
             prompt=prompt,
             prs=table.boolean("prs", default=False) if "prs" in table.raw else None,
@@ -470,6 +477,7 @@ class AgentsConfig:
             merge=merge_method_of(table),
             claim_minutes=claim_minutes,
             state_labels=table.boolean("state_labels", default=False),  # S-117-10
+            max_sessions=max_sessions,
             sandbox=sandbox,
             refused=(*refusals, *malformed, *off_host),
         )
