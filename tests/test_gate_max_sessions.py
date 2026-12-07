@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from shipmill import history as journal
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.claims import Claim, ClaimNumber, take
@@ -345,6 +346,55 @@ def test_s116_8_a_launch_whose_session_didnt_start_leaves_no_hand_for_it(checkou
     assert {k: h.session for k, h in hands(checkout).items()} == {item_key(INCIDENT): str(FIRST)}  # S-046-11
     found = load_launches(state_of(checkout) / RECORD)
     assert found is not None and found.newest.session == str(FIRST)
+
+
+def test_s116_8_a_tick_beside_live_sessions_journals_no_end_for_live_or_just_launched_sessions(
+    checkout: Git,
+) -> None:
+    # proves: S-113-3
+    state = state_of(checkout)
+    journalled = state / journal.SESSIONS_JOURNAL
+    claude = FakeClaude()
+    alive = lambda pid: STARTED  # noqa: E731  every session the gate starts runs on
+    at = [NOW + k * MINUTE for k in range(4)]
+
+    first, _ = tick(checkout, Source({6: [NEW_TWO]}), headless(3), started=alive, claude=claude, clock=lambda: at[0])
+    assert first.action is Action.LAUNCH and len(claude.started) == 2  # FIRST on #5, SECOND on #6
+    [line] = journal.load_ticks(state / journal.TICKS)
+    assert (line.session, line.item) == (str(FIRST), NEW_ONE.brief())  # its item, though gate.json's newest is SECOND
+
+    source = Source({1: [INCIDENT], 6: [NEW_TWO]})
+    quiet, _ = tick(checkout, source, headless(3), started=alive, claude=claude, now=at[1], clock=lambda: at[1])
+    assert quiet.action is Action.QUIET and quiet.history_error is None  # nothing changed, beside two live sessions
+    assert journal.load_sessions(journalled) == {}  # FIRST and SECOND still run: no end yet
+
+    second, _ = tick(
+        checkout,
+        source,
+        headless(3),
+        started=alive,
+        claude=claude,
+        new_session=ids(THIRD),
+        now=at[2],
+        clock=lambda: at[2],
+        walk_now=True,
+    )
+    assert second.action is Action.LAUNCH and len(claude.started) == 3  # THIRD on the incident, beside both
+    assert journal.load_sessions(journalled) == {}  # FIRST, SECOND, and THIRD all still run: no end yet
+
+    fourth = uuid.UUID("dddddddd-dddd-4ddd-8ddd-dddddddddddd")
+    tick(
+        checkout,
+        Source({}),
+        headless(3),
+        started=lambda pid: None,  # every session's process is gone
+        claude=claude,
+        new_session=ids(fourth),
+        now=at[3],
+        clock=lambda: at[3],
+    )
+    # the journalled launches get their ends once they end
+    assert {str(FIRST), str(THIRD)} <= set(journal.load_sessions(journalled))
 
 
 def test_s116_8_the_tiers_ending_first_launches_as_many_as_they_held(checkout: Git) -> None:

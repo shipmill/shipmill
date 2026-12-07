@@ -5386,7 +5386,9 @@ def gate(
             decision.sandbox_grant,
             drift,
         )
-        decision = replace(decision, history_error=history_step(state_dir(git), recorded, clock(), decision, launched))
+        decision = replace(
+            decision, history_error=history_step(state_dir(git), recorded, clock(), decision, launched, started)
+        )
     hours = (lambda: 0) if prune_hours is None else prune_hours
     run, pruned = prune_step(state_dir(git) / PRUNE, hours, worktrees, now, dry_run)
     caught = catch_up_step(git, catch_up, dry_run)
@@ -5433,7 +5435,12 @@ def session_close(state: Path, tick: journal.TickLine) -> journal.SessionEnd:
 
 
 def history_step(
-    state: Path, record: TickRecord, ended: dt.datetime, decision: Decision | None, launched: str | None
+    state: Path,
+    record: TickRecord,
+    ended: dt.datetime,
+    decision: Decision | None,
+    launched: str | None,
+    started: StartTime | None = None,
 ) -> str | None:
     """Spec 113, after tick.json: the tick's line goes in ticks.jsonl, tick.json's record with
     its end, the session it launched and its item, its tier, and its findings (S-113-1); then,
@@ -5441,11 +5448,20 @@ def history_step(
     tick launched, gets its line in sessions.jsonl (S-113-3); then both journals drop what is older than RETENTION and
     the session logs not written for as long go, save those gate.json and handed.json name
     (S-113-5, D-122). As the prune (D-56), a shipmill error is its first line and changes
-    nothing else in the tick; None when it worked"""
+    nothing else in the tick; None when it worked. Spec 116: with gate.json's live key, written
+    above max_sessions 1, a settled tick goes on beside live sessions, so a launch in gate.json
+    whose process runs (started, D-17) gets no end yet, the ones this tick started included"""
     try:
         ticks, ends_path = state / journal.TICKS, state / journal.SESSIONS_JOURNAL
-        last = load_launch(state / RECORD)
-        item = last.item if launched is not None and last is not None and last.session == launched else None
+        launches = load_launches(state / RECORD)
+        last = None if launches is None else launches.newest
+        every = () if launches is None else (launches.newest, *launches.others)
+        item = next((o.item for o in every if launched is not None and o.session == launched), None)
+        running = (
+            set()
+            if launches is None or launches.live is None or started is None
+            else {o.session for o in live_sessions(launches, (), started, 1).own}
+        )
         line = record.record() | {
             "ended": ended.isoformat(),
             "session": launched,
@@ -5456,7 +5472,8 @@ def history_step(
         journal.append(ticks, line)
         if decision is not None and decision.action in SETTLED:
             for tick in journal.unended(journal.load_ticks(ticks), journal.load_sessions(ends_path)):
-                if tick.session != launched:  # this tick's own session has only just started
+                # this tick's own session has only just started; a live one still runs (spec 116)
+                if tick.session != launched and tick.session not in running:
                     journal.append(ends_path, session_close(state, tick).record())
         journal.prune_journal(ticks, "at", ended)
         journal.prune_journal(ends_path, "launched", ended)
