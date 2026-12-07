@@ -2,9 +2,8 @@
 
 One paged GraphQL query reads every open issue and pull request with its number, title,
 `updatedAt` and labels, and an issue's GitHub-native blocked-by relations with each blocker's
-repo, number, state and `closedAt` (S-123-1). Each item's state is read from its labels alone:
-its holder, step kind and zone are its one `holder:`, `step:` and `zone:` label, and an item
-with none or several of a group has none of it (S-123-2).
+repo, number, state and `closedAt` (S-123-1). It gives an item no holder, step kind or zone
+(S-131-9): a `holder:`, `step:` or `zone:` label is one of its labels as any other.
 
 Spec 126: the page reads no body. When a listed issue carries `text-wait`, a wait of it lives in
 a `Depends on` line no relation records, so those issues' bodies are read, and the items their
@@ -22,7 +21,6 @@ from enum import StrEnum
 from typing import Any
 
 from shipmill.errors import ReleaseError
-from shipmill.label_reconcile import HOLDER, STEP, ZONE
 
 PAGE = 100  # items of each kind a page asks for, and the items a body or state query reads
 TEXT_WAIT = "text-wait"  # spec 126: an issue whose body holds a wait no relation records
@@ -90,23 +88,6 @@ class Listed:
     updated: dt.datetime
     labels: frozenset[str]
     blockers: tuple[Blocker, ...] = ()
-
-    def _one(self, prefix: str) -> str | None:
-        found = [name.removeprefix(prefix) for name in self.labels if name.startswith(prefix)]
-        return found[0] if len(found) == 1 else None
-
-    @property
-    def holder(self) -> str | None:
-        """S-123-2: the value of its one `holder:` label; None with none or several"""
-        return self._one(HOLDER)
-
-    @property
-    def step(self) -> str | None:
-        return self._one(STEP)
-
-    @property
-    def zone(self) -> str | None:
-        return self._one(ZONE)
 
     @property
     def asked(self) -> bool:
