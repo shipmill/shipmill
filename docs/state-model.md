@@ -235,7 +235,7 @@ Three rules carry the model:
 | Fact | Source | Derived from it |
 |---|---|---|
 | F1 Wait, issue on issue, where the forge allows the relation | the native blocked-by relation (W4) | `holder:elsewhere`, W15 cycles, spec 086 impact, the list read's due test |
-| F1 Wait, issue on issue, where the forge refuses the relation (`chains.py` prints `text only:`, as for a cross-owner link GitHub doesn't allow, or a forge without issue dependencies) | the issue body's `Depends on` line (W1), marked by the `text-wait` label, which code alone writes and the sweep's reconcile corrects; the list read reads the bodies of labelled issues only (spec 126) | as W4; a missing label delays the due test by at most `sweep_hours`, never starts work early |
+| F1 Wait, issue on issue, where the forge refuses the relation (`chains.py` prints `text only:`, as for a cross-owner link GitHub doesn't allow, or a forge without issue dependencies) | the issue body's `Depends on` line (W1), marked by the `text-wait` label, which code alone writes with the link change itself (a hand edit of the body leaves it stale); the list read reads the bodies of labelled issues only (spec 126) | as W4; a missing label delays the due test by at most `sweep_hours`, never starts work early |
 | F1 Wait, of an issue on its spec pull request (W10) | the spec pull request's first body line `Spec for #N`, written once by `shipmill spec open`, since GitHub has no relation from an issue to a pull request (spec 126) | the issue's BLOCKED and SPEC_REFUSED in TS; the list read, which reads no pull request body, doesn't see it, and the held issue is no build row; the hold sentence is display |
 | F1 Wait, of a pull request | its `Depends on` line (W2), since GitHub has no relation on a pull request | the change check (D-135) |
 | F1 Wait, of a stack | the pull request's base branch | the start rule (3.2) |
@@ -299,7 +299,7 @@ The `updatedAt` idle heuristic stays only for a session that ended without writi
 | W12 revert hold | kept | |
 | W13 waits-on marker | merged into the session outcome | |
 | W14 `blocked` label | removed | a wait with no target; deprecated (spec 126: `doctor` warns), then read as nothing by its own decision (D-63, D-64) |
-| `text-wait` label | new, derived (spec 126) | marks an open issue with a W1 line no W4 records; written by `chains.py link` and `unlink`, `shipmill link --migrate`, and the sweep's reconcile, never by prose; tells the list read whose bodies to read |
+| `text-wait` label | new, derived (spec 126) | marks an open issue with a W1 line no W4 records; written by `chains.py link` and `unlink` and `shipmill link --migrate` in the same call as the link change, never by prose or the sweep; a hand edit leaves it stale; tells the list read whose bodies to read |
 | W15 cycle | derived | from W4, W5 and W1 where the forge refuses the relation |
 | Triage states | kept, the source of F2 | |
 | Watch rows, tier kinds, holders, steps, `status --item` buckets, `queue` lines | derived from one table | `watch_state.py`'s `TIERS` reads its tiers from that table |
@@ -352,7 +352,7 @@ Each is its own spec, accepted on its own. Earlier ones don't wait on later ones
 3. **Every issue wait is native.** Spec 126. `shipmill link --migrate`, a command run once per
    repo, carries each W1 line of an open issue, and the W3 holds those lines record, into W4.
    A W1 line no relation records stays the source, and its issue carries the `text-wait` label,
-   which code alone writes and the sweep's reconcile corrects; the list read stays labels,
+   which code alone writes with the link change itself; the list read stays labels,
    `updatedAt` and W4 (D-142), and reads the bodies of labelled issues alone, so spec 086's
    impact and the list read then see every issue-on-issue wait. W10's source is the spec pull
    request's first line, read by TS. The `blocked` label (W14) is deprecated here (4.2)
