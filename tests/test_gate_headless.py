@@ -459,6 +459,22 @@ def test_2221_a_sandboxed_launch_keeps_the_reads_and_narrows_only_edit_and_write
     assert edits == ["Edit(//gate/**)", "Write(//gate/**)"]
 
 
+def test_2221_a_gate_grants_a_read_of_its_own_repos_gate_and_no_other(tmp_path: Path) -> None:
+    """D-14: a session of the gate for o/a reads gates/o/a, never gates/o/b nor every gate"""
+    spawned: list[list[str]] = []
+
+    def spawn(cmd: list[str], cwd: Path, log: Path, env: Mapping[str, str]) -> int:
+        spawned.append(cmd)
+        return 42
+
+    cli = ClaudeCli(run=lambda cmd, cwd: "", spawn=spawn, environ={})
+    cli.start(tmp_path, "n", "p", uuid.UUID(int=1), tmp_path / "s.log", maintainer="amy", repo="o/a")
+    [cmd] = spawned
+    entries = cmd[cmd.index("--allowedTools") + 1].split(" ")
+    assert "Read(~/.local/share/shipmill/gates/o/a/**)" in entries
+    assert not any("gates/o/b" in e or e.endswith("gates/**)") for e in entries)
+
+
 def test_2221_the_refusals_still_hold() -> None:
     assert "--permission-mode" in HEADLESS_REFUSED and "--add-dir" in SANDBOX_REFUSED
 
