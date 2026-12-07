@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.256.0] - 2026-12-07
+
+### Changed
+
+- A triage or landing pass leaves a pull request its own agents opened or pushed to for another session's review, the gate's next PRS_OPEN hand: since D-132 `review record` refuses that session as the writer, so it dispatches no reviewer for it and ends its pass with the pull request's status comment; pull requests other sessions opened are still handed over and reviewed (#2334)
+
 ## [0.255.0] - 2026-12-07
 
 ### Added
@@ -4129,7 +4135,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.255.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.256.0...HEAD
+[0.256.0]: https://github.com/shipmill/shipmill/compare/v0.255.0...v0.256.0
 [0.255.0]: https://github.com/shipmill/shipmill/compare/v0.254.0...v0.255.0
 [0.254.0]: https://github.com/shipmill/shipmill/compare/v0.253.0...v0.254.0
 [0.253.0]: https://github.com/shipmill/shipmill/compare/v0.252.0...v0.253.0
