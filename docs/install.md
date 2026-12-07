@@ -897,7 +897,8 @@ the gate's own environment to choose another ceiling.
    `src/shipmill/gate.py`:
 
    ```
-   Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite
+   Read Read(~/.claude/plugins/cache/shipmill/**) Read(~/.local/share/shipmill/gates/**)
+   Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite
    Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)
    ```
 

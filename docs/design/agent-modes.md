@@ -129,7 +129,8 @@ section is what that takes.
 `--allowedTools` argument:
 
 ```
-Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite
+Read Read(~/.claude/plugins/cache/shipmill/**) Read(~/.local/share/shipmill/gates/**)
+Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite
 Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)
 ```
 

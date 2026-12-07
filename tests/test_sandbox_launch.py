@@ -523,7 +523,8 @@ def test_s087_7_edit_and_write_are_narrowed_to_the_write_scope_and_the_memory_fo
     edits = " ".join(f"Edit(/{p}/**)" for p in paths)
     writes = " ".join(f"Write(/{p}/**)" for p in paths)
     assert allowed == (
-        f"Read {edits} {writes} Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
+        "Read Read(~/.claude/plugins/cache/shipmill/**) Read(~/.local/share/shipmill/gates/**)"
+        f" {edits} {writes} Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
         " Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)"
     )
     entries = allowed.split(" ")
@@ -649,7 +650,8 @@ def test_s087_19_without_sandbox_a_headless_launch_is_the_one_before_this_spec(c
         "stream-json",
         "--verbose",
         "--allowedTools",
-        "Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
+        "Read Read(~/.claude/plugins/cache/shipmill/**) Read(~/.local/share/shipmill/gates/**)"
+        " Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
         " Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)",
         "--disallowedTools",
         "AskUserQuestion",
