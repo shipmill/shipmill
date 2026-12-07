@@ -53,7 +53,9 @@ Adds: `text-wait`.
 An open issue carries `text-wait` exactly when its body has a `Depends on` line whose wait no
 blocked-by relation of the issue records: a strict line the forge refused as a relation (such
 as a cross-owner one), a line naming a pull request, a line with a `{Bk}` placeholder, or a
-malformed line. It is written by code alone, never by a session's prose:
+malformed line. It is written and removed by code alone, at the link change itself and in the
+same call that changes the line or the relation, never by a session's prose and never by the
+gate:
 
 - `chains.py link --blocked-by` (`skills/github-issue-triage/scripts/chains.py`), and so
   `shipmill link`, adds it when it prints `text only:`, and removes it when the relation it
@@ -61,14 +63,11 @@ malformed line. It is written by code alone, never by a session's prose:
 - `chains.py unlink` removes it when the line it takes off was the last such line
 - `shipmill link --migrate` adds it to each issue it leaves with such a line, and removes it
   from each issue it leaves with none
-- the gate's reconcile (`src/shipmill/label_reconcile.py`), on a sweep tick alone with
-  `state_labels = true` (S-123-8), sets it from the sweep's full tier 6 read, which reads every
-  body and relation, and counts each label it corrects in labels.json's `changed`, as it
-  counts a state label's: a body edited by hand, or a writer that left the label stale, is
-  corrected within `sweep_hours`
 
-The label's writes are label writes like the state labels': they move the issue's `updatedAt`,
-and the list read leaves the reconcile's own write out of an item's being due (S-123-4).
+The sweep's reconcile (`src/shipmill/label_reconcile.py`) never reads or writes it: it isn't a
+state label (S-117-7). The label's write moves the issue's `updatedAt` in the same call as the
+link change, which is itself a change on the issue, so it makes the issue due once, as the link
+change would.
 
 ### `shipmill link --migrate`
 
@@ -129,15 +128,21 @@ The spec gate hold isn't on the list read: the list read reads no pull request b
 none: while its spec pull request is open the feature issue reads BLOCKED in tier 6, so it is no
 build row, and nothing starts on it from the list read.
 
-### When the label is missing or stale
+### Known limit: a hand edit leaves the label stale
 
-- **Missing** (a body edited by hand, a write that failed after the line): the list read sees
-  no `line` blocker for the issue, so the issue isn't due when its text-only blocker closes. It
-  becomes due on a write on the issue, or on the next sweep, whose full tier 6 read reads the
-  line and whose reconcile adds the label: at most `sweep_hours` late. Nothing starts early: a
-  build row comes from tier 6, which reads every line whatever the label says
+Nothing corrects the label after the link change: a `Depends on` line added, removed or
+rewritten by hand in an issue's body, or a link call that failed between its line and its label
+write, leaves it as it was until the next `shipmill link`, `unlink` or `--migrate` on that issue
+sets it again (`--migrate` sets it from the body on every issue it reads).
+
+- **Missing** (a text-only line the label doesn't mark): the list read sees no `line` blocker
+  for the issue, so the issue isn't due when its text-only blocker closes. A full tier 6 read
+  still reads the line: the issue becomes due on a write on it, or on the next tick that reads
+  tier 6 in full (a sweep tick, D-142), at most `sweep_hours` late. Nothing starts early: a build
+  row comes from tier 6, which reads every line whatever the label says
 - **Stale** (the label left on an issue with no such line): one more body read on each walk
-  that reads the list, until the sweep's reconcile removes it
+  that reads the list, finding no `line` blocker, until a link call on the issue removes it;
+  `doctor`'s list shows the issue with no item named
 
 ### The `blocked` label
 
@@ -169,7 +174,7 @@ The `blocked` label (W14) is deprecated as a reading, as D-63 deprecates one:
 - S-126-6: `shipmill link --migrate` exits 1 naming the pair when a write fails with an error that is no refusal of the relation
 - S-126-7: after `shipmill link --migrate`, an open issue carries `text-wait` exactly when its body has a `Depends on` line no blocked-by relation of it records
 - S-126-8: `chains.py link --blocked-by` adds `text-wait` to the issue when it prints `text only:`, and removes it when the relation it adds leaves the issue no line without one; `chains.py unlink` removes it when the line it takes off was the last such line
-- S-126-9: the gate's reconcile, on a sweep tick with `state_labels = true`, adds `text-wait` to an open issue with a line no relation records and removes it from one with none, counting each in labels.json's `changed`
+- S-126-9: the gate's reconcile and `shipmill labels` never add or remove `text-wait`, and a `chains.py link` or `unlink` call that changes the label writes it in the same call as the line or the relation
 - S-126-10: the list read's page carries no issue body; with no listed issue labelled `text-wait` it makes one query per page and nothing more
 - S-126-11: with listed issues labelled `text-wait`, the list read reads their bodies and the named items in one batched query per 100 items, and gives each such issue a `Blocker` with source `line` for each strict `Depends on` line no relation records, with that item's state and `closedAt`
 - S-126-12: `Listed.freed` reads an issue as due when a `line` blocker of it closed since the last walk, as for a relation
@@ -182,24 +187,24 @@ The `blocked` label (W14) is deprecated as a reading, as D-63 deprecates one:
 
 ## Out of scope
 
+- Correcting a stale `text-wait` after a hand edit of a body: a known limit (Behaviour); the wider change to state labels, written at each transition on every related item with no sweep reconcile, is its own issue under plan shipmill/shipmill#2367
 - The gate's start predicate, and `queue` and `status` naming the clause that holds an item: W-5, shipmill/shipmill#2352, which reads the waits this spec gives the list read
 - The spec gate hold on the list read, and making a feature issue due the moment its spec pull request merges: the list read reads no pull request body, and the merge is no change on the issue; how the walk notices it is W-5's
 - Reading the `blocked` label as nothing, and setup no longer creating it: its own decision under D-63 and D-64
 - Linking an unlinked W3 hold: HOLD_UNLINKED already hands it, and `--migrate` only reports it
 - Waits of a pull request (W2) and of a stack (W7): GitHub has no relation for either; they keep their sources (`docs/state-model.md` 3.1)
-- Running the migration from the sweep: the gate writes no relation; the sweep corrects only the label
+- Running the migration from the sweep: the gate writes no relation and no `text-wait` label
 
 ## Decisions relied on
 
 - D-5: this spec merges before its build
 - D-54: the migration's and `chains.py`'s writes, the label's included, run through `shipmill gh` as the App; without the App they stop before their first write
-- D-56: the reconcile's label correction follows the prune's rule: a failure is one line and changes nothing else in the tick
 - D-60: no component item waits on a home-repo item, so no migrated pair crosses from a component to its home
 - D-63: the `blocked` label is a deprecated reading: it keeps its reading while `doctor` warns
 - D-64: refusing it is its own decision, no sooner than 14 days after the deprecating release
 - D-87: the state directory decides no hand, so a `line` blocker read into `listed.json` decides none by itself
-- D-142: the list read stays labels, `updatedAt` and blocked-by relations, and the labels are corrected once per sweep; the bodies of issues labelled `text-wait`, read only when one exists, refine it, as D-148 records (the maintainer's decision of 2026-12-07)
-- D-148: the list read reads the bodies of issues labelled `text-wait`, and no other body
+- D-142: the list read stays labels, `updatedAt` and blocked-by relations; the bodies of issues labelled `text-wait`, read only when one exists, refine it, as D-149 records (the maintainer's decisions of 2026-12-07)
+- D-149: the list read reads the bodies of issues labelled `text-wait`, and no other body; the label is written only with the link change, and no sweep corrects it (supersedes D-148)
 
 ## Issues
 

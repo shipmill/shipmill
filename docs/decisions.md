@@ -1248,3 +1248,13 @@ entry that supersedes it, never by editing an old one.
 - Why: A wait the forge refuses as a relation (a cross-owner one) lives only in a Depends on line, which the list read couldn't see (#2351). Reading every body on every walk would grow the read the rate-limit incident of D-142 shrank; the maintainer decided on 2026-12-07 that a code-written label marks the few issues whose bodies must be read
 - Applies to: src/shipmill/item_list.py, src/shipmill/label_reconcile.py, src/shipmill/link.py, src/shipmill/doctor.py, skills/github-issue-triage/scripts/chains.py, docs/specs/126-native-waits.md, docs/specs/123-state-from-labels.md, text-wait, labels.json
 - Enforced by: tests of spec 126 (S-126-7 to S-126-11), with the implementing PR
+- Superseded by: D-149
+
+## D-149: The text-wait label is written only with the link change, and no sweep corrects it
+
+- Decided: 2026-12-07, in shipmill/shipmill#2351
+- Rule: Restates D-148 with one change: the text-wait label is written and removed by code alone, by chains.py link and unlink (and so shipmill link) and shipmill link --migrate, in the same call that changes the Depends on line or the relation; the sweep's reconcile and shipmill labels never read or write it. A hand edit of a body leaves the label stale until the next link call on that issue, --migrate included, which sets it from the body. The rest of D-148 stands: the list read's page stays labels, updatedAt and blocked-by relations with no body, and when at least one listed issue carries text-wait it reads those issues' bodies and the items their lines name in one batched query per 100 items, and nothing more with none. A missing label delays an issue's due test by at most sweep_hours, since a full tier 6 read still reads the line, and never starts work early
+- Why: The maintainer decided on 2026-12-07, after spec 126 merged, to drop the label reconcile and write labels together with the change that makes them, on every related item; the wider change to state labels is its own issue under plan #2367, and text-wait follows it from the start
+- Applies to: src/shipmill/item_list.py, src/shipmill/link.py, src/shipmill/doctor.py, src/shipmill/label_reconcile.py, skills/github-issue-triage/scripts/chains.py, docs/specs/126-native-waits.md, docs/specs/123-state-from-labels.md, text-wait
+- Enforced by: tests of spec 126 (S-126-7 to S-126-11), with the implementing PR
+- Supersedes: D-148
