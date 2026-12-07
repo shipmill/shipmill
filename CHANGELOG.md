@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.251.0] - 2026-12-07
+
+### Changed
+
+- `pr_gate.py` counts an agent's `merge` review record only when it names its writer (`<!-- shipmill:writer <id> -->`) and that session pushed none of the pull request's commits: a record naming no writer, a pull request of 250 commits or more, a writer a commit's `Shipmill-Session` trailer names, or a commit naming no session reads UNREVIEWED, exit 9, with its own `unreviewed:` line, unless a trusted person's approval covers the head; records written before this release name no writer, so an agent's open code pull request needs a new record of its head. The skills commit with `--trailer "Shipmill-Session: <session id>"`, record with `shipmill review record --writer <session id>`, and leave a pull request's review record to a session that pushed none of its commits (#2193)
+
+### Added
+
+- `[agents] max_sessions`, an integer from 1 to 8 that defaults to 1, and `gate.json` gains `live`, the launches besides the newest whose end isn't recorded, each with its `worktree`, written only above 1; each tick checks every launch on its own, stopping a stalled one and recording an ended one's end on its own hands and releasing its claims, while a gate at 1 records and checks one launch as before (spec 116) (#2211)
+
 ## [0.250.0] - 2026-12-07
 
 ### Changed
@@ -4095,7 +4105,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.250.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.251.0...HEAD
+[0.251.0]: https://github.com/shipmill/shipmill/compare/v0.250.0...v0.251.0
 [0.250.0]: https://github.com/shipmill/shipmill/compare/v0.249.0...v0.250.0
 [0.249.0]: https://github.com/shipmill/shipmill/compare/v0.248.0...v0.249.0
 [0.248.0]: https://github.com/shipmill/shipmill/compare/v0.247.0...v0.248.0
