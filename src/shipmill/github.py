@@ -713,9 +713,16 @@ class GitHub(Protocol):
 
     def create_release(self, tag: str, title: str, notes: str, prerelease: bool) -> None: ...
 
-    def dispatch(self, workflow: str, ref: str, tag: str, inputs: Mapping[str, str] | None = None) -> str | None:
-        """Start the workflow on ref with -f tag=<tag>, and -f name=value for each of inputs;
-        the run's URL when GitHub tells it"""
+    def dispatch(self, workflow: str, ref: str, tag: str | None, inputs: Mapping[str, str] | None = None) -> str | None:
+        """Start the workflow on ref with -f tag=<tag> (none for tag None: a push environment's
+        rollback, spec 125), and -f name=value for each of inputs; the run's URL when GitHub
+        tells it"""
+        ...
+
+    def move_branch(self, branch: str, sha: str) -> None:
+        """Point the branch at the commit, creating it when absent and moving it by force when
+        present (spec 125: shipmill's own `shipmill/rollback/<env>`); a ReleaseError holding
+        GitHub's message when GitHub refuses"""
         ...
 
     def find_issue(self, marker: str) -> Issue | None:
@@ -1083,8 +1090,8 @@ class GhCli:
             args.append("--prerelease")
         self._gh(*args, stdin=self._fit(notes, NOTES_LIMIT, tag))
 
-    def dispatch(self, workflow: str, ref: str, tag: str, inputs: Mapping[str, str] | None = None) -> str | None:
-        fields = [f"tag={tag}", *(f"{k}={v}" for k, v in (inputs or {}).items())]
+    def dispatch(self, workflow: str, ref: str, tag: str | None, inputs: Mapping[str, str] | None = None) -> str | None:
+        fields = [*([f"tag={tag}"] if tag is not None else []), *(f"{k}={v}" for k, v in (inputs or {}).items())]
         out = self._gh("workflow", "run", workflow, "--ref", ref, *(a for f in fields for a in ("-f", f)))
         found = re.search(r"https://\S+/actions/runs/\d+", out)  # gh prints the run's URL when GitHub returns it
         return found[0] if found else None
@@ -1511,6 +1518,18 @@ class GhCli:
         if re.search(r"\bHTTP 422\b", proc.stderr):
             return False
         raise _failure(args, proc.stderr)
+
+    def move_branch(self, branch: str, sha: str) -> None:
+        # PATCH moves a branch that exists, by force; GitHub answers 422 "Reference does not
+        # exist" for one that doesn't yet, which POST then creates
+        patch = ("api", "-X", "PATCH", f"repos/{{owner}}/{{repo}}/git/refs/heads/{branch}", "--input", "-")
+        proc = self._run(*patch, stdin=json.dumps({"sha": sha, "force": True}))
+        if proc.returncode == 0:
+            return
+        if not (re.search(r"\bHTTP 422\b", proc.stderr) and "Reference does not exist" in proc.stderr):
+            raise _failure(patch, proc.stderr)
+        post = ("api", "-X", "POST", "repos/{owner}/{repo}/git/refs", "--input", "-")
+        self._gh(*post, stdin=json.dumps({"ref": f"refs/heads/{branch}", "sha": sha}))
 
     def update_ref(self, ref: str, before: str, after: str) -> None:
         """Move the ref from before to after with GraphQL's `updateRefs`, which refuses a move

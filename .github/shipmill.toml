@@ -162,14 +162,17 @@ retry_hours = 24
 app_id = 5209412   # gated sessions write as shipmill-romamo[bot] (spec 004)
 mode = "headless"  # what the gate runs; written out, not left to the default (D-20)
 projects = 3      # active projects at once in this product (spec 106): the maintainer's 2-3 per venture, 2026-11-27
-wip = 8           # issues in progress at once (D-32): the maintainer's limit until #2137 counts what waits on him, 2026-12-04
-state_labels = false  # off until #2208 lands: spec 117 labels are display only and cost the App installation its hourly limit on 2026-12-06; turned back on with #2208
+# State labels (spec 117): off from #2299 (2026-12-06) while they were display only and their writes
+# spent the App installation's hourly limit; on again (#2310) since #2302 (spec 123) makes the gate,
+# queue and status --summary read item state from them in one list query
+state_labels = true
 
 [autonomy]
 triage = "act"
 fix = "act"
 land = "act"
 upgrade = "act"                   # shipmill config migrations land without a question
+revert = "act"                    # a gate merge that turns main red is backed out by a revert pull request, landed like any other (spec 079)
 
 # Who decides (spec 030, Roman 2026-11-13). shipmill is a pre-1.0 alpha: a
 # changed command, flag, format or default is listed under Changed and undone by a revert within

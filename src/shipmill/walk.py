@@ -1697,6 +1697,47 @@ class Questions:
 
 
 @dataclass(frozen=True, slots=True)
+class Live:
+    """Spec 116 (S-116-7): the gate's live sessions, whose work a walk under [agents]
+    max_sessions never hands again while they live, whatever retry_hours says: at, each
+    session's launch by its id; items, the session each launch's fingerprint went to;
+    numbers, the session whose claims (spec 102) hold each subject. Empty: no live session"""
+
+    at: Mapping[str, dt.datetime] = field(default_factory=dict)
+    items: Mapping[str, str] = field(default_factory=dict)
+    numbers: Mapping[int, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not set(self.items.values()) <= set(self.at) or not set(self.numbers.values()) <= set(self.at):
+            raise ValueError("live: every item and claimed number must name a live session")
+
+    def hand(self, session: str) -> Hand:
+        """The hand a live session holds its work by, as of its launch"""
+        return Hand(session, self.at[session])
+
+    def without(self, handed: Handed) -> Handed:
+        """handed less the hands of the live sessions"""
+        return Handed({k: h for k, h in handed.hands.items() if h.session not in self.at})
+
+    def kept(self, handed: Handed, after: Handed) -> Handed:
+        """after, with every hand of a live session handed holds put back: a walk's ending drops
+        a hand past retry_hours, but a live session's hand is its subject's taken mark"""
+        return Handed({**after.hands, **{k: h for k, h in handed.hands.items() if h.session in self.at}})
+
+
+@dataclass(frozen=True, slots=True)
+class Picked:
+    """Spec 116 (S-116-8): an item a walk with room for more than one session holds after its
+    first, in walk order: the item, cut to the subjects it hands, its tier, the subjects it was
+    cut to (() for one handed whole), and those of them whose idle hand was due (spec 092)"""
+
+    item: Finding
+    tier: int
+    cut: tuple[int, ...] = ()
+    idle: tuple[tuple[int, int], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class Walked:
     """What a walk found (S-046-4): the item it hands, with its tier, or the first item it
     found handed; the tiers it read in order, every row they printed, and the sweep record as
@@ -1711,7 +1752,8 @@ class Walked:
     the walk read the waiting tier and found it reached (spec 120), with the build work it held.
     kept: the hand keys of tier 4 and 6 subjects of open items, and those keyed by fingerprint,
     when the walk skipped those tiers (spec 123), which a tick keeps as they are. listed: the
-    numbers the walk's list read open, None when it read no list"""
+    numbers the walk's list read open, None when it read no list. more: the items after the
+    first a walk with room above one holds, in walk order (spec 116)"""
 
     item: Finding | None
     tier: int | None
@@ -1729,17 +1771,26 @@ class Walked:
     questions: Questions | None = None
     kept: frozenset[str] = frozenset()  # spec 123: the hands of the tiers a walk skipped, kept as they are
     listed: frozenset[int] | None = None  # spec 123: the numbers its list read open, when it read one
+    more: tuple[Picked, ...] = ()  # spec 116: the items after the first, when the walk had room for more
 
 
-def idle(hand: Hand, number: int, pulls: Mapping[int, Pull], issues: Mapping[int, dt.datetime]) -> bool:
+def idle(
+    hand: Hand,
+    number: int,
+    pulls: Mapping[int, Pull],
+    issues: Mapping[int, dt.datetime],
+    written: Mapping[int, dt.datetime],
+) -> bool:
     """Nothing changed on a subject since its hand (spec 061): its updatedAt earlier than the
-    hand's at less CURSOR_OVERLAP, and an open pull request's head and rollup the hand's. One
-    whose updatedAt the gate couldn't read reads changed: one more session, never a missed one"""
+    hand's at less CURSOR_OVERLAP, or the one the label reconcile's own last write left
+    (written, labels.json's entries, as S-123-4 reads them; #2349), and an open pull request's
+    head and rollup the hand's. One whose updatedAt the gate couldn't read reads changed: one
+    more session, never a missed one"""
     pull = pulls.get(number)
     if pull is not None:
-        return hand.head == pull.head and untouched(hand, pull.updated)
+        return hand.head == pull.head and untouched(hand, pull.updated, written.get(number))
     updated = issues.get(number)
-    return updated is not None and untouched(hand, updated)
+    return updated is not None and untouched(hand, updated, written.get(number))
 
 
 def woken(hand: Hand, marker: Marker | None) -> bool:
@@ -1749,10 +1800,10 @@ def woken(hand: Hand, marker: Marker | None) -> bool:
     return marker is not None and marker.read is not None and marker.read.updated > hand.at
 
 
-def untouched(hand: Hand, updated: dt.datetime) -> bool:
-    """A subject's updatedAt earlier than its hand's at less CURSOR_OVERLAP: nobody wrote on it
-    since the hand"""
-    return updated < hand.at - CURSOR_OVERLAP
+def untouched(hand: Hand, updated: dt.datetime, own: dt.datetime | None = None) -> bool:
+    """A subject's updatedAt earlier than its hand's at less CURSOR_OVERLAP, or own, the one the
+    label reconcile's own write left: nobody else wrote on it since the hand"""
+    return updated == own or updated < hand.at - CURSOR_OVERLAP
 
 
 def walk(
@@ -1769,6 +1820,10 @@ def walk(
     claimed: Callable[[], Mapping[int, Claim]] | None = None,
     questions: int | None = None,
     pick: Pick | None = None,
+    *,
+    room: int = 1,
+    one_each: bool = False,
+    live: Live | None = None,
 ) -> Walked:
     """Read the tiers in order and stop at the first item not handed within retry: tiers 1, 3,
     4, and 6 from their own read, tier 2 from its read and the sweep's BOT_STALLED, 5 and 7
@@ -1802,12 +1857,42 @@ def walk(
     Spec 123: with pick, the walk reads the list once on reaching tier 4, and reads tiers 4 and
     6 only when due_items names an item; else it reads neither, names neither in its tiers, meets
     the hands of their subjects of open items, which keep their marks (Walked.kept), and with
-    questions counts the open items labelled needs-decision as waiting (S-123-3, S-123-5)"""
+    questions counts the open items labelled needs-decision as waiting (S-123-3, S-123-5).
+    Spec 116: room, the sessions the gate may still start, is how many untaken items the walk
+    holds before it stops (S-116-8): the first is Walked.item, the others Walked.more, in walk
+    order, and a walk that holds fewer reads on until the tiers end; room 1 stops at the first,
+    as D-58 says. one_each, with [agents] max_sessions above 1, cuts an item with subjects to
+    its first untaken subject and hands each next one as its own item (S-116-9); without it
+    the cut item keeps every untaken subject (spec 061). live, the gate's live sessions: a
+    subject or an item one of them was handed, or a subject one of their claims holds, is
+    taken in whichever tier names it, whatever retry_hours says, never idle, and no change
+    (S-116-7). A subject an earlier item of the same walk holds is met and skipped"""
+    if room < 1:
+        raise ValueError(f"room must be at least 1, got {room}")
+    alive = Live() if live is None else live
+    live_hands = {k: h for k, h in handed.hands.items() if h.session in alive.at}
+    live_subjects: dict[int, Hand] = {}
+    for key, live_hand in live_hands.items():
+        if (named := hand_subject(key)) is not None:
+            live_subjects.setdefault(named[1], live_hand)
+    for n, session in alive.numbers.items():
+        live_subjects.setdefault(n, alive.hand(session))
+
+    def live_item(item: Finding) -> Hand | None:
+        key = item_key(item)
+        if key in live_hands:
+            return live_hands[key]
+        session = alive.items.get(key)
+        return None if session is None else alive.hand(session)
+
+    picks: list[Picked] = []  # spec 116: the untaken items held so far, in walk order
+    picked: set[int] = set()  # and the subjects they hold
     read: list[int] = []
     skip = False  # spec 123: the list read shows no item due, so tiers 4 and 6 aren't read
     skipped: frozenset[str] = frozenset()
     opened: frozenset[int] | None = None  # the numbers the list read open, once read
     waited = dict(waited_read or {})
+    written = {} if pick is None else pick.written  # #2349: the reconcile's own writes, no change
     rows: list[Finding] = []
     taken: tuple[Finding, Hand | None, str | None, Claim | None] | None = None
     marked: dict[str, Waited | None] = {}
@@ -1835,6 +1920,27 @@ def walk(
 
     def lapse() -> dt.datetime | None:
         return min((c.until.value for c in holding.values()), default=None)
+
+    def stop_here() -> Walked:
+        """The walk stopped at the items it holds: the first is the item it hands (spec 116)"""
+        first, *rest = picks
+        return Walked(
+            first.item,
+            first.tier,
+            None,
+            None,
+            tuple(read),
+            tuple(rows),
+            swept,
+            cut=first.cut,
+            handed=ending(handed.marked(marked).unmarked(unmet(handed, met, changes))),
+            idle=first.idle,
+            claims_until=lapse(),
+            questions=limit(),
+            kept=skipped,
+            listed=opened,
+            more=tuple(rest),
+        )
 
     for number in TIERS:
         if pick is not None and number == WAITING_TIER:
@@ -1888,33 +1994,29 @@ def walk(
         woke = source.waited(late) if (late := past_subjects(items, handed, now, retry)) else {}
         waited |= {m.item: m.read for m in woke.values() if m.read is not None}
         for item in items:
-            hand = handed.taken(item, now, retry)
+            hand = handed.taken(item, now, retry) or live_item(item)
             numbers = subjects(item)
             if hand is not None:
                 taken = taken or (item, hand, None, None)
                 continue
             if numbers is None:
-                kept = handed.marked(marked).unmarked(unmet(handed, met, changes))
-                return Walked(
-                    item,
-                    number,
-                    None,
-                    None,
-                    tuple(read),
-                    tuple(rows),
-                    swept,
-                    handed=ending(kept),
-                    claims_until=lapse(),
-                    questions=limit(),
-                    kept=skipped,
-                    listed=opened,
-                )
+                if any(p.item == item for p in picks):  # spec 116: a row two tiers print, held once
+                    continue
+                picks.append(Picked(item, number))
+                if len(picks) >= room:
+                    return stop_here()
+                continue
             left: list[int] = []
             due: list[tuple[int, int]] = []
             first: tuple[str, Hand | None, Claim | None] | None = None
             for n in numbers:
                 key = subject_key(item, n)
                 met.add(key)
+                if n in picked:  # spec 116: an earlier item of this walk holds it
+                    continue
+                if (busy := live_subjects.get(n)) is not None:  # S-116-7: a live session holds it
+                    first = first or (key, busy, None)
+                    continue
                 given = handed.hands.get(key)
                 days: int | None = None  # spec 092: a due idle hand's whole days
                 if given is None:
@@ -1925,7 +2027,7 @@ def walk(
                 elif (
                     given.ended in (None, End.OK)
                     and given.session != dead
-                    and idle(given, n, changes.pulls, issues)
+                    and idle(given, n, changes.pulls, issues, written)
                     and not woken(given, woke.get(n))
                 ):
                     waits = None if (marker := woke.get(n)) is None else marker.item
@@ -1944,26 +2046,19 @@ def walk(
                 left.append(n)
                 if days is not None:
                     due.append((n, days))
-            if left:
-                whole = len(left) == len(numbers)
-                return Walked(
-                    item if whole else cut(item, left),
-                    number,
-                    None,
-                    None,
-                    tuple(read),
-                    tuple(rows),
-                    swept,
-                    cut=() if whole else tuple(left),
-                    handed=ending(handed.marked(marked).unmarked(unmet(handed, met, changes))),
-                    idle=tuple(due),
-                    claims_until=lapse(),
-                    questions=limit(),
-                    kept=skipped,
-                    listed=opened,
-                )
-            if first is not None:
+            # S-116-9: one subject per session with max_sessions above 1, each next one its own item
+            for chosen in [[n] for n in left] if one_each else [left] if left else []:
+                whole = len(chosen) == len(numbers)
+                shown = tuple((n, d) for n, d in due if n in chosen)
+                handing = item if whole else cut(item, chosen)
+                picks.append(Picked(handing, number, () if whole else tuple(chosen), shown))
+                picked.update(chosen)
+                if len(picks) >= room:
+                    return stop_here()
+            if first is not None and not left:
                 taken = taken or (item, first[1], first[0], first[2])
+    if picks:  # spec 116: the tiers ended before the walk held room items
+        return stop_here()
     first_item, hand, taken_key, claim = (None, None, None, None) if taken is None else taken
     # a walk that read every tier met every item: an idle hand it didn't meet is no item's now
     marks = handed.marked(marked)

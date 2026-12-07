@@ -7,6 +7,166 @@ bot.
 
 ## [Unreleased]
 
+## [0.262.0] - 2026-12-07
+
+### Changed
+
+- Specs: spec 125 (a push deploy is watched and rolled back like a tagged one) is built, each criterion verified on `main` (#2274)
+
+### Fixed
+
+- `shipmill init --operate` writes `contents: write` on the operate job where a push environment (`deploy = "push"`) sets `health`, whose rollback moves `shipmill/rollback/<env>`, so `shipmill doctor`'s `operate` row no longer warns about the file init just wrote; every other config keeps `contents: read` (#2323)
+
+## [0.261.0] - 2026-12-07
+
+### Changed
+
+- `pr_gate.py` reads a green pull request behind its base only by commits that change documentation as READY, so it lands without a rebase and a new CI run; one code path among the base's new files, or a compare GitHub cuts at 300 files, keeps the `behind:` line (D-151) (#2342)
+- Where app-writes is on, the delivery hook refuses `git rebase --continue` while a rebase stopped with a change not yet committed, such as a resolved conflict, and names `git commit -C REBASE_HEAD --trailer "Shipmill-Session: <id>"` then `git rebase --continue` (`--skip` under the apply backend), so the session that resolved a conflict reads as a writer of the head and its own review record reads UNREVIEWED (D-150) (#2344)
+- The decisions log records four rules settled on 2026-12-07: a session that resolved a rebase conflict counts as a writer of that pull request (D-150, #2344), a green pull request behind only by non-code commits lands without a new CI run (D-151, #2342), an accept naming a standing measure is that measure's request for a plan (D-152, #2324), and a pull request parked for the maintainer's merge reads as waiting on him (D-153, #2313)
+
+## [0.260.0] - 2026-12-07
+
+### Fixed
+
+- `shipmill doctor` reads a push environment's `on:` block past a comment at column 0 and a list written at the key's own indent (`on:` then `- push`), so it no longer warns that a valid workflow has no `push` trigger (#2318)
+
+### Changed
+
+- G-15's main lever is reading only what changed, from one list query of the open items' `updatedAt` and blocked-by relations, with nothing written to GitHub for display alone; it no longer names the state labels, which #2395 removes (#2395)
+
+## [0.259.0] - 2026-12-07
+
+### Added
+
+- A push environment (`deploy = "push"`) is rolled back after `[operate] rollback_after` failed checks: `shipmill operate` opens one incident per bad commit, its hidden line naming `commit=`, moves shipmill's own branch `shipmill/rollback/<env>` to the newest earlier commit that reached `success` there, and starts the environment's workflow on that branch with `environment=<env>` alone, under the rollback autonomy and the hold as for a tag, with `--approve-rollback <env>` for a proposed one; when GitHub refuses the branch move or the dispatch, the incident opens as `failing` and the run exits 2 once every environment is reported (#2317)
+- `shipmill doctor` reads a push environment's workflow by its own contract: it FAILs the `environment` row without a job setting `environment:`, WARNs without a `push` trigger or without `workflow_dispatch` taking an `environment` input, which a rollback on `shipmill/rollback/<env>` runs on, and asks for no `tag` input or ref guard; its `operate` row asks for `contents: write` only where a push environment sets `health`, and `operate.yml` mints the App's token with `contents: write` only then. `docs/release-lanes.md` documents `deploy = "push"`, its workflow, the rollback branch and its deployment branch rule `shipmill/rollback/*` (#2318)
+
+### Fixed
+
+- An answer that holds an item on other items now has its link written before the answer is relayed or the `needs-decision` label comes off, so a held pull request never reads `to land` in between, and a question naming a departure from a spec, a criterion, or a `D-n` is placed in `rule-departure`, with `unknown` kept for a decision no zone fits (#2388)
+
+## [0.258.0] - 2026-12-07
+
+### Changed
+
+- shipmill's own repository drops `[agents] wip` and sets no `[agents] questions`: on 2026-12-07 the full `wip = 8` held eight ready issues for two days while the sessions the gate handed wrote nothing, so the gate now takes every item it can (#2336)
+- Spec 126: the `text-wait` label is written and removed only with the link change itself (`shipmill link`, `unlink`, `--migrate`), never by the sweep's reconcile; a hand edit of a body leaves it stale, a stated limit; D-149 supersedes D-148 (#2351)
+
+### Fixed
+
+- The gate's idle test now reads an item's `updatedAt` that the label reconcile's own write left (its `labels.json` `written` entry) as no change on the subject, as the due test already does (S-123-4), so a reconcile that rewrites an idle subject's labels no longer hands it again; a write by anyone else still does (#2349)
+- Spec 130 relies on D-149, which superseded the D-148 it named when spec 126 merged beside it, so `specs.py check` passes on `main` again (#2352)
+
+### Added
+
+- Spec 127: one table in `triage_state.py` gives each triage state its tier, place, holder, step, producing fact and writer, read by the walk, `status` and `watch_state.py` (#2350)
+- Spec 126: every issue-on-issue wait becomes GitHub's blocked-by relation where the forge allows it (`shipmill link --migrate`); a wait left only in a `Depends on` line keeps the line as its source and its issue carries the code-written `text-wait` label, so the list read reads only those bodies; the spec gate hold reads from the spec pull request's `Spec for #N` line; the `blocked` label is deprecated; `docs/state-model.md` corrected to match (#2351)
+- Spec 130: the gate's walk alone decides whether build work starts, from one start predicate in code with a clause per hold (blocker, spec gate hold, revert hold, veto window, stack, claim, `wip`, questions); `queue` and `status --item` name the clause that holds an issue, a stack starts only on a base that waits on no answer, and the list read runs whatever `[agents] state_labels` says; `docs/state-model.md` 3.2 corrected to match (#2352)
+- Spec 128: one registry in code defines every label shipmill reads or writes; setup, the writers, `shipmill doctor` and the docs' label tables take their labels from it, and a test checks every label name in the code, the skill scripts and the skills' prose against it (#2355)
+- Spec 129: `shipmill states` counts how often each triage state is read and handed across a host's or fleet's gates, from the gate's own journals, and `docs/state-model.md` gets the table with a verdict for every state no gate handed (#2356)
+
+## [0.257.0] - 2026-12-07
+
+### Changed
+
+- The direction gains G-23: every fact the gate starts work from has one source in code, read alike by the gate, the skills and status, by 2027-01-31; it is the goal of the state-model opportunity #2363 (#2365)
+
+## [0.256.1] - 2026-12-07
+
+### Fixed
+
+- A gate tick that launched more than one session above `[agents] max_sessions` 1 now gets a `sessions.jsonl` end line for each of them, read from its `ticks.jsonl` line's `launches`, not only for the first; a line written before `launches` reads as before (#2340)
+- `specs.py split` splits the spec as merged at `--base` (default `origin/main`), read through `git show`, and runs its `contradictions` check on that text: a spec not merged there, or a working copy that differs from it, exits 2 naming the file and prints no build issue, so an edit in the checkout no longer reaches build issues nobody approved (#2343)
+- `shipmill doctor` warns, in a repo whose `[agents]` run headless, when a pull-request workflow's test command runs a program a gate session's `uv run` won't start (D-82), such as `node --test`, and names the `[hooks] uv_run` line to add; before, the maintainer met the refusal of `test_proof.py` only in a session (#2346)
+
+## [0.256.0] - 2026-12-07
+
+### Changed
+
+- A triage or landing pass leaves a pull request its own agents opened or pushed to for another session's review, the gate's next PRS_OPEN hand: since D-132 `review record` refuses that session as the writer, so it dispatches no reviewer for it and ends its pass with the pull request's status comment; pull requests other sessions opened are still handed over and reviewed (#2334)
+
+## [0.255.0] - 2026-12-07
+
+### Added
+
+- Docs: `docs/state-model.md` maps every dependency form, state and label shipmill reads or writes, where one fact is stored twice or lives only in skill prose, and proposes one source per fact and one place that decides whether an item may start, with a migration plan for the next version (#2337)
+
+## [0.254.0] - 2026-12-07
+
+### Added
+
+- Above `[agents] max_sessions` 1, the reports name every live gate session: `tick.json` and `shipmill gate --json` carry `live`, one object per session with its `session`, `item`, `minutes`, `log_grew`, and `worktree`, newest first, beside `max_sessions`; `shipmill status --summary`'s gate line says `<n> of <M> sessions: session <id8> on <item>, ...` and its `--json` gate record carries the same `live`; `shipmill factory`'s sessions check lists each live session with its item, minutes, and worktree; a LAUNCH tick's `ticks.jsonl` line lists under `launches` each session it started with its item; and the gate keeps the log of every session `gate.json` names, `live` included, past 30 days; at the default of 1 nothing changes (#2216)
+
+## [0.253.0] - 2026-12-07
+
+### Added
+
+- Above `[agents] max_sessions` 1, each gate session runs in its own worktree, `<gate checkout>/.claude/worktrees/gate-<session id>`, created detached at the commit the tick's refresh checked out, and a sandboxed session may write it in place of the gate's checkout; the tick that finds the session ended removes the worktree with `git worktree remove`, never `--force`, only when it is clean (untracked files count), holds no other worktree, and its `HEAD` is on a local branch or in `origin/<default>`, else keeps it and says why, each prune step tries it again, and `shipmill factory` lists it as `kept: gate session <id8>: <why>`; at the default of 1 nothing changes (#2214)
+
+## [0.252.0] - 2026-12-07
+
+### Added
+
+- `shipmill gate` runs up to `[agents] max_sessions` headless sessions at once: at the cap a tick decides RUNNING naming each live session and makes no change check; under it the walk holds as many untaken items as there is room and the tick starts one session per item in walk order, each claimed and recorded in `handed.json` before it starts, one subject each, never handing a live session's work again; at the default of 1 nothing changes (#2212)
+
+## [0.251.0] - 2026-12-07
+
+### Changed
+
+- `pr_gate.py` counts an agent's `merge` review record only when it names its writer (`<!-- shipmill:writer <id> -->`) and that session pushed none of the pull request's commits: a record naming no writer, a pull request of 250 commits or more, a writer a commit's `Shipmill-Session` trailer names, or a commit naming no session reads UNREVIEWED, exit 9, with its own `unreviewed:` line, unless a trusted person's approval covers the head; records written before this release name no writer, so an agent's open code pull request needs a new record of its head. The skills commit with `--trailer "Shipmill-Session: <session id>"`, record with `shipmill review record --writer <session id>`, and leave a pull request's review record to a session that pushed none of its commits (#2193)
+
+### Added
+
+- `[agents] max_sessions`, an integer from 1 to 8 that defaults to 1, and `gate.json` gains `live`, the launches besides the newest whose end isn't recorded, each with its `worktree`, written only above 1; each tick checks every launch on its own, stopping a stalled one and recording an ended one's end on its own hands and releasing its claims, while a gate at 1 records and checks one launch as before (spec 116) (#2211)
+
+## [0.250.0] - 2026-12-07
+
+### Changed
+
+- shipmill's own repository turns `[agents] state_labels` back on, so its open issues and pull requests carry their state labels again and its gate reads their state from them in one list query (spec 123) (#2310)
+
+## [0.249.0] - 2026-12-07
+
+### Changed
+
+- `shipmill gate` takes up a maintainer's answer within `--check-every` minutes, not up to `--every`: when the pre-check sees the newest issue or pull request move inside the `--every` window and no session of the gate works, one REST read of the repo's newest comment tells who moved it, and a comment by an owner, member, or collaborator other than the gate's writer runs the change check on that tick; every other move keeps the window. `precheck.json` keeps the gate's `writer`, and one written before loads without it (D-146, S-103-25 to S-103-30) (#2209)
+
+### Security
+
+- A gate takes a Console API key file only with `--sandbox` (D-144): `shipmill gate --anthropic-api-key <path>` without it reports `CLAUDE_AUTH` with the fix `shipmill launchd <owner/repo> --sandbox --anthropic-api-key <path>`, starts and stops no session, and never opens the file; `shipmill launchd` exits 2 before writing the job, and `shipmill doctor` and `shipmill status` show the refusal, since an unsandboxed session's Bash (`git diff --no-index`, `gh --body-file`, `uv run python`) could read the key. A gate already installed with the key and without `--sandbox` stops until it is reinstalled with it. Spec 100 is built (#2253)
+
+## [0.248.0] - 2026-12-07
+
+### Added
+
+- `shipmill status --summary` now says why the gate stopped. A `SESSION_DEAD` gate line ends with `; cause: <cause>`: the outside cause the dead session's log shows, or else its log's last line, cut to 80 characters with an ellipsis and with anything that looks like a secret redacted. A `PAUSED` line names the pause's cause, its end and which gates it holds, for example `PAUSED 12 min ago by a usage limit until 2026-11-26 14:50 UTC, or once /usage shows room (every gate on this host on this credential)`. `--json` adds `gate.cause` and `gate.pause`, both null when there is nothing to say, and every existing key stays as it was (#1672)
+
+### Changed
+
+- Spec 103 (a gate acts on a change within minutes) is amended so that a comment by an owner, member, or collaborator other than the gate's writer, seen by the pre-check while no session of the gate works, runs the change check on that tick instead of waiting out the `--every` window; every other move keeps the window, one REST read tells who commented, and D-146 refines D-118 (S-103-25 to S-103-30) (#2209)
+- Spec 095 (outside failure ends) reads the `no_github` end after the `github_limit` cause and before `disk` and the network's `error`: a headless session whose every GitHub call failed and whose failed GitHub calls read GitHub's rate limit, anywhere in its log, ends `github_limit` and pauses the host, and every other all-failed log ends `no_github`; S-095-1 and S-095-9, and D-147 superseding D-134 (#2262)
+
+### Fixed
+
+- `status --item` no longer warns of a loop when the item's hand-off or body names a waiter only as its parent (`Part of #N`), as what waits on the item (`#N waits on its answer`, `#N then takes it up`), or in its check; any other mention of the waiter still warns (#2259)
+
+## [0.247.0] - 2026-12-06
+
+### Changed
+
+- Spec 125 names its build issues: #2316, #2317, and #2318 (#2274)
+
+### Added
+
+- `deploy = "push"` in `[environments.<name>]` declares an environment whose workflow deploys each push: `shipmill operate` checks its health on the current deployment's commit, reports it as `<ref>@<sha7>`, and records the same health statuses as for a tagged environment, while nothing is promoted to it or caught up; a tag environment whose deployment runs a branch now suggests the key (#2316)
+
+## [0.246.1] - 2026-12-06
+
+### Fixed
+
+- An accepted goal plan's item still under its closed goal proposal no longer reads as `another parent` and queues last: product intake reads it owed, `move from #<proposal>: #n`, unlinks it from the proposal and links it under the plan; an open proposal or any other parent stays as D-114 says (D-145) (#2300)
+
 ## [0.246.0] - 2026-12-06
 
 ### Changed
@@ -4048,7 +4208,25 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.246.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.262.0...HEAD
+[0.262.0]: https://github.com/shipmill/shipmill/compare/v0.261.0...v0.262.0
+[0.261.0]: https://github.com/shipmill/shipmill/compare/v0.260.0...v0.261.0
+[0.260.0]: https://github.com/shipmill/shipmill/compare/v0.259.0...v0.260.0
+[0.259.0]: https://github.com/shipmill/shipmill/compare/v0.258.0...v0.259.0
+[0.258.0]: https://github.com/shipmill/shipmill/compare/v0.257.0...v0.258.0
+[0.257.0]: https://github.com/shipmill/shipmill/compare/v0.256.1...v0.257.0
+[0.256.1]: https://github.com/shipmill/shipmill/compare/v0.256.0...v0.256.1
+[0.256.0]: https://github.com/shipmill/shipmill/compare/v0.255.0...v0.256.0
+[0.255.0]: https://github.com/shipmill/shipmill/compare/v0.254.0...v0.255.0
+[0.254.0]: https://github.com/shipmill/shipmill/compare/v0.253.0...v0.254.0
+[0.253.0]: https://github.com/shipmill/shipmill/compare/v0.252.0...v0.253.0
+[0.252.0]: https://github.com/shipmill/shipmill/compare/v0.251.0...v0.252.0
+[0.251.0]: https://github.com/shipmill/shipmill/compare/v0.250.0...v0.251.0
+[0.250.0]: https://github.com/shipmill/shipmill/compare/v0.249.0...v0.250.0
+[0.249.0]: https://github.com/shipmill/shipmill/compare/v0.248.0...v0.249.0
+[0.248.0]: https://github.com/shipmill/shipmill/compare/v0.247.0...v0.248.0
+[0.247.0]: https://github.com/shipmill/shipmill/compare/v0.246.1...v0.247.0
+[0.246.1]: https://github.com/shipmill/shipmill/compare/v0.246.0...v0.246.1
 [0.246.0]: https://github.com/shipmill/shipmill/compare/v0.245.0...v0.246.0
 [0.245.0]: https://github.com/shipmill/shipmill/compare/v0.244.0...v0.245.0
 [0.244.0]: https://github.com/shipmill/shipmill/compare/v0.243.1...v0.244.0

@@ -260,10 +260,15 @@ env. `--json` reports `"auth": "token-file"` or `"login"` (the preflight's verdi
 Spec 100 adds a third credential, for headless gates only: a Console API key, which the
 plan's monthly API credit covers for `claude -p` but not for interactive Claude Code. The
 person creates the key in the Claude Console and saves it with mode `600` to a path of their
-choosing, such as `~/.config/shipmill/anthropic-api-key`; `--anthropic-api-key <path>`, which
-has no default and can't go with `--claude-token`, picks it per gate, and `shipmill launchd
---anthropic-api-key <path>` writes the flag and the resolved path, never the key, into the
-job's arguments. The key never goes in the plist or the repo. The file gets the token's
+choosing, such as `~/.config/shipmill/anthropic-api-key`; `--sandbox --anthropic-api-key
+<path>`, whose key flag has no default and can't go with `--claude-token`, picks it per gate,
+and `shipmill launchd <owner/repo> --sandbox --anthropic-api-key <path>` writes both flags and
+the resolved path, never the key, into the job's arguments. The key never goes in the plist or
+the repo. A gate without the sandbox refuses the key file (D-144): an unsandboxed session's
+Bash allowlist reads it (`git diff --no-index`, `gh --body-file`, `uv run python`), so the tick
+reports `CLAUDE_AUTH` naming `--sandbox` and the reinstall, starts no session and stops none,
+without opening the file, `launchd` without `--sandbox` exits 2 before the plist is written,
+and `doctor` and `status` show the same refusal. The file gets the token's
 checks in the same order and must start with `sk-ant-api`; with the flag the default token
 file is never opened, and a refused file, a rejected key, or an interactive gate (`[agents]
 mode = "interactive"`) is `CLAUDE_AUTH`, exit 2: the gate never falls back to the

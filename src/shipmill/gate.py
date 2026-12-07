@@ -16,6 +16,7 @@ the local default branch where that can't lose work, and a failed catch-up never
 tick either (#886, D-66).
 """
 
+import ast
 import datetime as dt
 import enum
 import functools
@@ -39,7 +40,7 @@ from typing import Any, Protocol, runtime_checkable
 from shipmill import gh_call, item_list, land_window
 from shipmill import history as journal
 from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
-from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, app_id_of
+from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, WriteAs, app_id_of
 from shipmill.app import APP_KEY, BOT_IDS, HELPERS, AppCheck, Identity
 from shipmill.autonomy import AGENT_STAGES, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
 from shipmill.bundle import skills_dir as skills_dir
@@ -71,13 +72,18 @@ from shipmill.claude_pause import (
 )
 from shipmill.claude_pause import LOGIN as LOGIN_CREDENTIAL
 from shipmill.claude_pause import NAMED as CREDENTIAL_NAMED
+from shipmill.claude_token import HOST as TOKEN_FS
 from shipmill.claude_token import (
     KEY_FLAG,
     ApiKey,
     Credential,
+    KeySource,
     Kind,
     Token,
+    TokenFs,
     TokenRefused,
+    inspect,
+    job_source,
     key_rejected_fix,
     rejected_fix,
     session_env,
@@ -106,7 +112,7 @@ from shipmill.label_reconcile import Run as LabelsRun
 from shipmill.label_reconcile import step as labels_step
 from shipmill.label_reconcile import written as labels_written
 from shipmill.land_window import LandWindow
-from shipmill.launchd import EVERY_MAX, EVERY_MIN
+from shipmill.launchd import EVERY_MAX, EVERY_MIN, SANDBOX_FLAG
 from shipmill.notify import Notifier, NotifyFailed
 from shipmill.permission_notice import Seams, SweptPermissions, sweep_permissions
 from shipmill.plugin import (
@@ -167,8 +173,10 @@ from shipmill.walk import (
     Handed,
     Landed,
     ListedMark,
+    Live,
     Marker,
     Pick,
+    Picked,
     Questions,
     Rows,
     Source,
@@ -198,7 +206,7 @@ from shipmill.walk import (
 )
 from shipmill.walk import span as tier_span
 from shipmill.walk import subjects as subjects_of
-from shipmill.worktrees import Judged, Sessions, Verdict, judge, prune
+from shipmill.worktrees import Judged, Sessions, Verdict, judge, parse_worktrees, prune
 
 RECORD = "gate.json"
 DENIED_RECORD = "denied.json"  # each tool a headless session was denied, notified once (spec 095)
@@ -458,7 +466,8 @@ class Launch:
     sandboxed, a headless launch that ran in spec 087's sandbox, whose log the first tick after
     its end reads for the sandbox's refusals (S-087-14); claims, the claims it wrote before it
     started the session (spec 102), None when it wrote none or once the tick after its end
-    released them"""
+    released them; worktree, the directory its session started in, recorded only with
+    [agents] max_sessions above 1 (spec 116), None otherwise"""
 
     fingerprint: str
     session: str
@@ -470,8 +479,11 @@ class Launch:
     credential: str | None = None  # spec 089: credential_id of what it ran with; None before spec 089
     sandboxed: bool = False  # spec 087: absent, false, in one written before it or launched without --sandbox
     claims: Claimed | None = None  # spec 102: absent in one written before it, or with no claim left
+    worktree: Path | None = None  # spec 116: absent at max_sessions 1, and in one written before it
 
     def __post_init__(self) -> None:
+        if self.worktree is not None and (not isinstance(self.worktree, Path) or not self.worktree.is_absolute()):
+            raise ValueError(f"worktree must be an absolute path, got {self.worktree!r}")
         if not isinstance(self.sandboxed, bool):
             raise ValueError(f"sandboxed must be true or false, got {self.sandboxed!r}")
         if self.sandboxed and self.process is None:
@@ -518,6 +530,33 @@ class Running:
 
     def record(self) -> dict[str, object]:
         return {"session": self.session, "item": self.item, "minutes": self.minutes, "log_grew": self.log_grew}
+
+
+@dataclass(frozen=True, slots=True)
+class LiveRunning:
+    """Spec 116 (S-116-16): one live session as tick.json's and `shipmill gate --json`'s live
+    list holds it: running's own keys (S-048-16) and worktree, the session's own worktree, None
+    for a launch that started in the gate's checkout, as one at max_sessions 1 did"""
+
+    running: Running
+    worktree: str | None
+
+    def record(self) -> dict[str, object]:
+        return self.running.record() | {"worktree": self.worktree}
+
+
+@dataclass(frozen=True, slots=True)
+class LiveRecord:
+    """Spec 116 (S-116-16): the gate's live sessions, the newest first, and [agents]
+    max_sessions as the tick read it; tick.json and `shipmill gate --json` carry them only for a
+    gate.json written above max_sessions 1 (its live key)"""
+
+    sessions: tuple[LiveRunning, ...]
+    cap: int
+
+    def __post_init__(self) -> None:
+        if isinstance(self.cap, bool) or not isinstance(self.cap, int) or self.cap < 1:
+            raise ValueError(f"max_sessions must be a positive integer, got {self.cap!r}")
 
 
 def ago(span: dt.timedelta) -> str:
@@ -713,6 +752,11 @@ class Decision:
     sandbox_grant: tuple[str, ...] = ()
     # the [agents] questions limit, when the tick's walk, or the last one, found it reached (spec 120)
     questions: Questions | None = None
+    # the items after the first a LAUNCH under [agents] max_sessions starts a session each for, in
+    # walk order (spec 116, S-116-8); (): one item
+    more: tuple[Picked, ...] = ()
+    # the gate's live sessions, for a gate.json written above max_sessions 1 (spec 116, S-116-16); None: no live key
+    live: LiveRecord | None = None
 
 
 def refused_suffix(refusals: Iterable[Refusal]) -> str:
@@ -810,6 +854,7 @@ def walked_decision(found: Walked, sessions: Sequence[Session], retry: dt.timede
             subjects=found.cut,
             idle=found.idle,
             questions=limit,
+            more=found.more,
         )
     if found.taken is not None and found.claim is not None and found.subject is not None:  # S-102-4
         held = found.claim
@@ -1674,55 +1719,131 @@ def state_dir(git: Git) -> Path:
     return (common if common.is_absolute() else git.root / common) / "shipmill"
 
 
-def load_launch(path: Path) -> Launch | None:
-    """gate.json; one without mode, as written before headless mode, is an interactive launch,
-    one without dead, as written before #500, follows a session that ran, one without
-    item, as written before spec 048, names no item (S-048-14), and one without stopped
-    follows a session the gate never stopped"""
+LIVE = "live"  # gate.json's list of the launches besides the newest whose end isn't recorded (spec 116)
+
+
+@dataclass(frozen=True, slots=True)
+class Launches:
+    """gate.json (spec 116): newest, the newest launch, today's object, and live, every other
+    launch whose session's end isn't recorded yet, each a headless one, tracked by its own
+    process (D-17); live is None for a gate.json without the key, as written at max_sessions 1
+    or before spec 116, which reads as its one launch and no other (S-116-3)"""
+
+    newest: Launch
+    live: tuple[Launch, ...] | None = None
+
+    def __post_init__(self) -> None:
+        others = () if self.live is None else self.live
+        if any(launch.process is None for launch in others):
+            raise ValueError("live: every launch in it must be a headless one, with its pid and start time")
+        sessions = [self.newest.session, *(launch.session for launch in others)]
+        if len(set(sessions)) != len(sessions):
+            raise ValueError("live: a session must appear once in gate.json, its newest launch included")
+
+    @property
+    def others(self) -> tuple[Launch, ...]:
+        """The launches besides the newest whose end isn't recorded: none without live"""
+        return () if self.live is None else self.live
+
+
+def kept_live(live: Sequence[Launch], cap: int) -> tuple[Launch, ...] | None:
+    """gate.json's live as written: a list with [agents] max_sessions above 1, and at 1 only while
+    a launch in it is still live, so a gate at 1 writes no live key (S-116-2)"""
+    return tuple(live) if cap > 1 or live else None
+
+
+def launch_of(data: object) -> Launch:
+    """One launch object of gate.json; one without mode, as written before headless mode, is an
+    interactive launch, one without dead, as written before #500, follows a session that ran,
+    one without item, as written before spec 048, names no item (S-048-14), one without stopped
+    follows a session the gate never stopped, and one without worktree was written at
+    max_sessions 1 or before spec 116"""
+    if not isinstance(data, dict):
+        raise ValueError("expected a JSON object")
+    process = None
+    if Mode(data.get("mode", Mode.INTERACTIVE.value)) is Mode.HEADLESS:
+        if not isinstance(data["session"], str):
+            raise TypeError(f"session must be a string, got {data['session']!r}")
+        uuid.UUID(data["session"])
+        process = Process(data["pid"], data["started"])
+    deaths = None
+    if "dead" in data:
+        dead = data["dead"]
+        if not isinstance(dead, dict) or set(dead) != {"count", "since"}:
+            raise ValueError("dead: expected exactly count and since")
+        deaths = Deaths(dead["count"], _moment(dead["since"], "dead.since"))
+    at = dt.datetime.fromisoformat(data["at"])
+    item = data.get("item")  # S-048-14: absent in one written before spec 048
+    stopped = _moment(data["stopped"], "stopped") if "stopped" in data else None
+    credential = data.get("credential")  # spec 089: absent in one written before it
+    sandboxed = data.get("sandboxed", False)  # spec 087: absent in one written before it, or unsandboxed
+    claims = Claimed.of(data["claims"]) if "claims" in data else None  # spec 102
+    worktree = None
+    if "worktree" in data:  # spec 116: absent at max_sessions 1, and in one written before it
+        if not isinstance(data["worktree"], str) or not data["worktree"]:
+            raise ValueError(f"worktree must be a non-empty path, got {data['worktree']!r}")
+        worktree = Path(data["worktree"])
+    return Launch(
+        str(data["fingerprint"]),
+        str(data["session"]),
+        at,
+        process,
+        deaths,
+        item,
+        stopped,
+        credential,
+        sandboxed,
+        claims,
+        worktree,
+    )
+
+
+def load_launches(path: Path) -> Launches | None:
+    """gate.json, its newest launch and its live list (spec 116); None without the file"""
     if not path.is_file():
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("expected a JSON object")
-        process = None
-        if Mode(data.get("mode", Mode.INTERACTIVE.value)) is Mode.HEADLESS:
-            if not isinstance(data["session"], str):
-                raise TypeError(f"session must be a string, got {data['session']!r}")
-            uuid.UUID(data["session"])
-            process = Process(data["pid"], data["started"])
-        deaths = None
-        if "dead" in data:
-            dead = data["dead"]
-            if not isinstance(dead, dict) or set(dead) != {"count", "since"}:
-                raise ValueError("dead: expected exactly count and since")
-            deaths = Deaths(dead["count"], _moment(dead["since"], "dead.since"))
-        at = dt.datetime.fromisoformat(data["at"])
-        item = data.get("item")  # S-048-14: absent in one written before spec 048
-        stopped = _moment(data["stopped"], "stopped") if "stopped" in data else None
-        credential = data.get("credential")  # spec 089: absent in one written before it
-        sandboxed = data.get("sandboxed", False)  # spec 087: absent in one written before it, or unsandboxed
-        claims = Claimed.of(data["claims"]) if "claims" in data else None  # spec 102
-        return Launch(
-            str(data["fingerprint"]),
-            str(data["session"]),
-            at,
-            process,
-            deaths,
-            item,
-            stopped,
-            credential,
-            sandboxed,
-            claims,
-        )
+        live = None
+        if LIVE in data:
+            if not isinstance(data[LIVE], list):
+                raise ValueError(f"live must be a list of launches, got {data[LIVE]!r}")
+            live = tuple(launch_of(entry) for entry in data[LIVE])
+        newest = launch_of({k: v for k, v in data.items() if k != LIVE})
+        return Launches(newest, live)
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         raise malformed(path, exc) from None
 
 
+def load_launch(path: Path) -> Launch | None:
+    """gate.json's newest launch, as launch_of reads it; None without the file"""
+    found = load_launches(path)
+    return None if found is None else found.newest
+
+
 def save_launch(path: Path, launch: Launch) -> None:
-    """An interactive launch's record is the one written before headless mode; dead is written
-    only after a run of dead sessions (#500), and stopped only once a STALLED tick stopped it"""
+    """gate.json with launch as its newest, keeping the live list the file holds, if any"""
+    found = load_launches(path)
+    others = None if found is None else found.live
+    kept = None if others is None else tuple(o for o in others if o.session != launch.session)
+    save_launches(path, Launches(launch, kept))
+
+
+def save_launches(path: Path, launches: Launches) -> None:
+    """gate.json: the newest launch's object, and live only when launches has it (spec 116)"""
     path.parent.mkdir(parents=True, exist_ok=True)
+    record = launch_record(launches.newest)
+    if launches.live is not None:
+        record[LIVE] = [launch_record(launch) for launch in launches.live]
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+
+
+def launch_record(launch: Launch) -> dict[str, object]:
+    """An interactive launch's record is the one written before headless mode; dead is written
+    only after a run of dead sessions (#500), stopped only once a STALLED tick stopped it, and
+    worktree only with max_sessions above 1 (spec 116)"""
     record: dict[str, object] = {"fingerprint": launch.fingerprint, "session": launch.session}
     if launch.item is not None:  # S-048-14: beside its fingerprint
         record["item"] = launch.item
@@ -1739,7 +1860,9 @@ def save_launch(path: Path, launch: Launch) -> None:
         record["sandboxed"] = True
     if launch.claims is not None:  # spec 102: a launch that claimed nothing has the record before it
         record["claims"] = launch.claims.record()
-    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    if launch.worktree is not None:  # spec 116: written only with max_sessions above 1
+        record["worktree"] = str(launch.worktree)
+    return record
 
 
 def session_log(state: Path, session: str) -> Path:
@@ -1770,12 +1893,235 @@ def clear_drafts(root: Path) -> None:
             ) from exc
 
 
+SESSION_TREES = Path(".claude") / "worktrees"  # spec 116: under the gate's checkout, each session's worktree
+SESSION_TREE = "gate-"  # a session's worktree's name, before its session id
+
+
+def session_tree(root: Path, session: str) -> Path:
+    """Spec 116 (S-116-10): the worktree a session started above max_sessions 1 runs in,
+    `<gate checkout>/.claude/worktrees/gate-<session id>`"""
+    return root.absolute() / SESSION_TREES / f"{SESSION_TREE}{uuid.UUID(session)}"
+
+
+def tree_session(path: Path) -> str | None:
+    """The session id a worktree's path names as session_tree places it,
+    `<checkout>/.claude/worktrees/gate-<session id>`; None for any other path"""
+    if path.parent.name != SESSION_TREES.name or path.parent.parent.name != SESSION_TREES.parent.name:
+        return None
+    named = path.name.removeprefix(SESSION_TREE)
+    if named == path.name:
+        return None
+    try:
+        session = str(uuid.UUID(named))
+    except ValueError:
+        return None
+    return session if session == named else None
+
+
+def add_session_tree(git: Git, session: str) -> Path:
+    """S-116-10: the session's worktree, created detached at the commit the gate's checkout
+    holds, the one the tick's refresh checked out; the gate's checkout itself isn't touched"""
+    path = session_tree(git.root, session)
+    head = git.run("rev-parse", "--verify", "HEAD^{commit}").strip()
+    git.run("worktree", "add", "--detach", str(path), head)
+    return path
+
+
+def tree_kept(git: Git, path: Path, trees: Collection[Path], default: Callable[[], str]) -> str | None:
+    """S-116-12: why a session's worktree stays, None once it is proved clean and landed: no
+    worktree of trees lies inside it, `git status --porcelain` in it prints nothing, untracked
+    files included, and its HEAD is contained in a local branch or in origin/<default>, with
+    default() read only when no local branch holds it"""
+    inside = sorted(t for t in trees if path.resolve() in t.resolve().parents)
+    if inside:
+        return f"holds worktree {inside[0]}"
+    tree = Git(path)
+    changed = tree.run("status", "--porcelain", "--untracked-files=all").splitlines()
+    if changed:
+        return f"uncommitted changes ({len(changed)} {'path' if len(changed) == 1 else 'paths'})"
+    head = tree.run("rev-parse", "--verify", "HEAD^{commit}").strip()
+    if git.run("for-each-ref", "--count=1", "--contains", head, "refs/heads").strip():
+        return None
+    branch = default()  # inside a ref pattern only, never an argument git could read as an option (#889)
+    if git.run("for-each-ref", "--count=1", "--contains", head, f"refs/remotes/origin/{branch}").strip():
+        return None
+    return f"HEAD {head[:12]} is on no local branch and not in origin/{branch}"
+
+
+def worktree_paths(git: Git) -> list[Path]:
+    """Every worktree of the repository whose directory is there, as `git worktree list` names it"""
+    listed = parse_worktrees(git.run("worktree", "list", "--porcelain", "-z"))
+    return [w.path for w in listed if not w.prunable and w.path.is_dir()]
+
+
+@dataclass(frozen=True, slots=True)
+class TreeKept:
+    """S-116-12: a session's worktree the gate kept, and why"""
+
+    session: str
+    path: Path
+    why: str
+
+    def line(self) -> str:
+        return f"kept gate session {self.session[:8]}'s worktree {self.path}: {self.why}"
+
+
+@dataclass(frozen=True, slots=True)
+class TreesRun:
+    """What a removal of the gate's sessions' worktrees did: the worktrees removed, by session,
+    and those kept"""
+
+    removed: tuple[tuple[str, Path], ...] = ()
+    kept: tuple[TreeKept, ...] = ()
+
+    def lines(self) -> list[str]:
+        gone = [f"removed gate session {s[:8]}'s worktree {p}" for s, p in self.removed]
+        return [*gone, *(k.line() for k in self.kept)]
+
+
+def removed_trees(
+    git: Git, sessions: Collection[str] | None, running: Collection[str], default: Callable[[], str]
+) -> TreesRun:
+    """S-116-12: the worktrees of the gate's sessions under its checkout's .claude/worktrees,
+    those of sessions when given, else every one (the prune step's retry), save a running
+    session's: each removed with `git worktree remove`, never --force, once tree_kept proves it
+    clean and landed, else kept with why. A shipmill error on one keeps it with that error"""
+    paths = worktree_paths(git)
+    own = (git.root.absolute() / SESSION_TREES).resolve()
+    removed: list[tuple[str, Path]] = []
+    kept: list[TreeKept] = []
+    for path in paths:
+        session = tree_session(path)
+        if session is None or path.parent.resolve() != own or session in running:
+            continue
+        if sessions is not None and session not in sessions:
+            continue
+        try:
+            why = tree_kept(git, path, [p for p in paths if p != path], default)
+            if why is None:
+                git.run("worktree", "remove", str(path))
+        except ReleaseError as exc:
+            why = f"git refused: {error_line(exc)}"
+        if why is None:
+            removed.append((session, path))
+        else:
+            kept.append(TreeKept(session, path, why))
+    return TreesRun(tuple(removed), tuple(kept))
+
+
+def landing_once(git: Git) -> Callable[[], str]:
+    """git.landing_branch, read at most once, and only when asked"""
+    found: list[str] = []
+
+    def read() -> str:
+        if not found:
+            found.append(git.landing_branch())
+        return found[0]
+
+    return read
+
+
+def dropped_tree(git: Git, session: str) -> None:
+    """A launch's worktree whose session never started (its start failed, or another holder won
+    its claims): removed by the rule S-116-12 removes any by, and kept with one line otherwise.
+    A shipmill error is that line, so the launch's own outcome stands"""
+    try:
+        found = removed_trees(git, (session,), (), landing_once(git))
+    except ReleaseError as exc:
+        to_stderr(f"shipmill: session {session[:8]}'s worktree wasn't checked: {error_line(exc)}")
+        return
+    for line in found.lines():
+        to_stderr(f"shipmill: {line}")
+
+
+def running_launches(launches: Launches | None, started: StartTime, now: dt.datetime) -> set[str]:
+    """The sessions of gate.json whose process runs (D-17), and those launched at now, this
+    tick's, whose process has only just started"""
+    every = () if launches is None else (launches.newest, *launches.others)
+    return {
+        o.session
+        for o in every
+        if o.at == now
+        or (o.process is not None and o.process.started is not None and started(o.process.pid) == o.process.started)
+    }
+
+
+def live_record(state: Path, started: StartTime, now: dt.datetime, cap: Callable[[], int]) -> LiveRecord | None:
+    """S-116-16, after the tick's decision: each launch gate.json holds whose process runs, this
+    tick's own included (running_launches), the newest first, as running_of names it, with its
+    worktree; cap reads [agents] max_sessions. None for a gate.json without its live key, as a gate
+    at max_sessions 1 writes it (S-116-2), and then cap isn't read"""
+    launches = load_launches(state / RECORD)
+    if launches is None or launches.live is None:
+        return None
+    alive = running_launches(launches, started, now)
+    every = (launches.newest, *reversed(launches.others))  # live holds the oldest first
+    newest_first = sorted((o for o in every if o.session in alive), key=lambda o: o.at, reverse=True)
+    sessions = tuple(
+        LiveRunning(running_of(o, state, now), None if o.worktree is None else str(o.worktree)) for o in newest_first
+    )
+    return LiveRecord(sessions, cap())
+
+
+def with_live(decision: Decision, live: LiveRecord | None) -> Decision:
+    """S-116-16: the decision with the tick's live sessions; a RUNNING or STALLED one's running
+    names the newest of them. Without live, the decision as it is"""
+    if live is None:
+        return decision
+    running = decision.running if decision.running is None or not live.sessions else live.sessions[0].running
+    return replace(decision, live=live, running=running)
+
+
+def trees_step(
+    git: Git,
+    before: Launches | None,
+    pruned: bool,
+    started: StartTime,
+    now: dt.datetime,
+    dry_run: bool,
+) -> TreesRun | None:
+    """S-116-12, after the tick's decision and its prune: the worktree of each session gate.json
+    named at the tick's start whose process is gone is removed as removed_trees removes one, and
+    on a tick whose prune ran (spec 045) every kept one is tried again; one line each. A dry run
+    removes nothing. As the prune (D-56), a shipmill error is one line and fails nothing; None
+    when nothing was tried"""
+    folder = git.root.absolute() / SESSION_TREES
+    if dry_run or not folder.is_dir():  # at max_sessions 1 there is none: nothing more is read
+        return None
+    try:
+        if not any(tree_session(p) is not None for p in folder.iterdir()):
+            return None
+        running = running_launches(load_launches(state_dir(git) / RECORD), started, now)
+        named = () if before is None else (before.newest, *before.others)
+        ended = {o.session for o in named if o.worktree is not None and o.session not in running}
+        if not pruned and not ended:
+            return None
+        found = removed_trees(git, None if pruned else ended, running, landing_once(git))
+    except ReleaseError as exc:
+        to_stderr(f"shipmill: the tick stands, but its sessions' worktrees weren't checked: {error_line(exc)}")
+        return None
+    for line in found.lines():
+        to_stderr(f"shipmill: {line}")
+    return found
+
+
 def log_written(log: Path, launch: Launch) -> dt.datetime:
     """A headless session's log's last write, its modification time; the launch itself when
     the log is gone, as the gate creates it when it starts the session"""
     if not log.is_file():
         return launch.at
     return dt.datetime.fromtimestamp(log.stat().st_mtime, tz=dt.UTC)
+
+
+def log_grew(launch: Launch, state: Path, now: dt.datetime) -> int:
+    """The whole minutes since a headless session's log last grew, as of now (S-048-15)"""
+    return minutes_between(log_written(session_log(state, launch.session), launch), now)
+
+
+def running_of(launch: Launch, state: Path, now: dt.datetime) -> Running:
+    """A headless launch as `running` names it (S-048-16): its item, the minutes since its
+    launch, and the minutes since its log last grew, as of now"""
+    return Running(launch.session, launch.item, launch.minutes(now), log_grew(launch, state, now))
 
 
 def still_working(
@@ -1792,7 +2138,7 @@ def still_working(
     if started(last.process.pid) != last.process.started:
         return None
     log = session_log(state, last.session)
-    grew = minutes_between(log_written(log, last), now)
+    grew = log_grew(last, state, now)
     running = Running(last.session, last.item, last.minutes(now), grew)
     limit = 0 if stall is None else stall()
     if limit > 0 and grew >= limit:
@@ -1831,12 +2177,83 @@ def stalled(
     return replace(decision, reason=f"{decision.reason}; stopped it; {fix}"), first
 
 
+@dataclass(frozen=True, slots=True)
+class LiveChecked:
+    """Spec 116: gate.json's live launches, each checked on its own: live, those whose process
+    still runs, a stalled one with when a tick first stopped it; held, the RUNNING or STALLED
+    decision of the first of them, None when none runs; ended, each one whose process is gone
+    with its end as read from its own log"""
+
+    live: tuple[Launch, ...]
+    held: Decision | None
+    ended: tuple[tuple[Launch, End], ...]
+
+
+def checked_live(
+    live: Sequence[Launch],
+    state: Path,
+    started: StartTime,
+    stop: Stop | None,
+    now: dt.datetime,
+    stall: Callable[[], int],
+    dry_run: bool,
+) -> LiveChecked:
+    """S-116-4, S-116-5: each launch in gate.json's live checked on its own, as still_working
+    checks the newest: running, it stays; its log silent for stall_minutes, STALLED, its process
+    group stopped as spec 048 stops one, whatever the others do, and it stays until its process is
+    gone; ended, its end read from its own log (session_end), and it leaves live"""
+    kept: list[Launch] = []
+    held: Decision | None = None
+    ended: list[tuple[Launch, End]] = []
+    for launch in live:
+        working = still_working(launch, state, started, now, stall)
+        if working is None:
+            ended.append((launch, session_end(state, launch, launch.session)))
+            continue
+        if working.action is Action.STALLED:
+            working, first = stalled(working, launch, state, started, stop, now, dry_run)
+            launch = launch if first is None else first
+        kept.append(launch)
+        held = working if held is None else held
+    return LiveChecked(tuple(kept), held, tuple(ended))
+
+
+def own_end(session: str, end: End, of: str) -> End | None:
+    """end for session's hands alone: every other hand stays as it is (Handed.ending)"""
+    return end if of == session else None
+
+
+def ended_live(
+    checked: LiveChecked, state: Path, claims: ClaimsOnce | None, retry: Callable[[], dt.timedelta], now: dt.datetime
+) -> None:
+    """S-116-4: each live launch whose process is gone has its end recorded on its own hands in
+    handed.json, as a walk records one (spec 089: a limit, auth, github_limit, or disk hand drops,
+    an error one is held for its backoff), and its claims released (spec 102)"""
+    if not checked.ended:
+        return
+    handed = Handed.load(state / HANDED)
+    for launch, end in checked.ended:
+        fresh = [k for k, h in handed.hands.items() if h.session == launch.session and h.ended is None]
+        handed = handed.ending(partial(own_end, launch.session, end)).settled(
+            fresh, partial(session_died, state), retry()
+        )
+    if handed != Handed.load(state / HANDED):
+        handed.save(state / HANDED)
+    for launch, _ in checked.ended:
+        if claims is not None and launch.claims is not None and claims.ready():
+            release_each(claims.hub(), launch.claims.numbers, launch.claims.holder, now)
+
+
 # what a headless session's log shows, as SESSION_DEAD names it (spec 089, spec 095)
 OUTSIDE_WHY = {
     End.LIMIT: ", its log shows a usage limit",
     End.GITHUB_LIMIT: ", its tool calls hit GitHub's rate limit",
     End.DISK: ", its tool calls found no space left on device",
 }
+AUTH_WHY = ", its log shows an authentication failure"
+LAST_LINE_SAID = "its log's last line: "
+# #1672: the last line Dead.summary writes with !r, ended by the reason's next part or its end
+SAID_LINE = re.compile("; " + re.escape(LAST_LINE_SAID) + r"""('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")(?:; |$)""")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1873,9 +2290,9 @@ class Dead:
         if self.state is not None:
             within = "" if self.seconds is None else f", within {self.seconds} s of its launch"
             return f"session {self.session} ended {self.state} in claude agents{within}{streak}"
-        why = ", its log shows an authentication failure" if self.auth else ""
+        why = AUTH_WHY if self.auth else ""
         why = OUTSIDE_WHY.get(self.end, why) if self.end is not None else why
-        said = f"its log's last line: {self.last_line!r}" if self.last_line else "its log is empty"
+        said = f"{LAST_LINE_SAID}{self.last_line!r}" if self.last_line else "its log is empty"
         lead = f"session {self.session} ended {self.seconds} s after its launch{why}"
         return f"{lead}{streak}; {said}"
 
@@ -1895,6 +2312,30 @@ class Dead:
         }
 
 
+def dead_cause(reason: str) -> str | None:
+    """#1672: why the session a SESSION_DEAD reason names died, read back from what
+    Dead.summary wrote: the outside cause its log shows (a usage limit, an authentication
+    failure, GitHub's rate limit, a full disk), else its log's last line; None when it
+    recorded neither (an empty log, or an interactive session, which leaves none). Its
+    characters that don't print (a C1 control, a bidi override), which last_line keeps and the
+    reason holds escaped, read as spaces. A quoted line that isn't a string literal is a
+    ReleaseError"""
+    lead = reason.partition("; ")[0]  # the session, its end, and its run: no log text
+    for why in (AUTH_WHY, *OUTSIDE_WHY.values()):
+        if why in lead:
+            return why.removeprefix(", ")
+    found = SAID_LINE.search(reason)
+    if found is None:
+        return None
+    try:
+        said = ast.literal_eval(found.group(1))
+    except (SyntaxError, ValueError) as exc:
+        raise ReleaseError(f"a SESSION_DEAD reason's last line is no quoted text: {found.group(1)[:100]}") from exc
+    if not isinstance(said, str):  # a quoted literal is always a str: a check for mypy
+        raise ReleaseError(f"a SESSION_DEAD reason's last line must be text, got {said!r}")
+    return "".join(c if c.isprintable() else " " for c in said) or None
+
+
 def log_tail(log: Path) -> str:
     """The end of a session's log, LOG_TAIL bytes at most, as text"""
     with log.open("rb") as handle:
@@ -1903,13 +2344,16 @@ def log_tail(log: Path) -> str:
         return handle.read().decode("utf-8", errors="replace")
 
 
+LAST_LINE_CUT = 200  # a log's last line, as last_line keeps it, its ellipsis included
+
+
 def last_line(text: str) -> str:
-    """The last non-blank line, its control characters as spaces, cut to 200 characters"""
+    """The last non-blank line, its control characters as spaces, cut to LAST_LINE_CUT characters"""
     lines = [line for line in text.splitlines() if line.strip()]
     if not lines:
         return ""
     shown = re.sub(r"[\x00-\x1f\x7f]", " ", lines[-1]).strip()
-    return shown if len(shown) <= 200 else shown[:199] + "…"
+    return shown if len(shown) <= LAST_LINE_CUT else shown[: LAST_LINE_CUT - 1] + "…"
 
 
 def stream_event(line: str) -> dict[str, object] | None:
@@ -2256,6 +2700,94 @@ def hand_end(state: Path, last: Launch | None, session: str) -> End | None:
     if last is not None and last.process is None and last.session == session:
         return None
     return session_end(state, last, session)
+
+
+def live_end(live: frozenset[str], ends: Callable[[str], End | None], session: str) -> End | None:
+    """Spec 116: a hand's session's end as ends reads it, save a live session's, which has none yet"""
+    return None if session in live else ends(session)
+
+
+def sessions_cap(agents: AgentsConfig) -> int:
+    """Spec 116: the most gate sessions at once, [agents] max_sessions in headless mode, where the
+    gate tracks each session by its own process (D-17); 1 in interactive mode (Q-3)"""
+    return agents.max_sessions if agents.mode is Mode.HEADLESS else 1
+
+
+@dataclass(frozen=True, slots=True)
+class LiveSessions:
+    """Spec 116 (S-116-6): the sessions that count toward [agents] max_sessions on a tick: own,
+    the gate's launches whose process runs, the newest first; others, the sessions `claude
+    agents` lists running for the repo that the gate didn't launch; cap, max_sessions as the
+    tick reads it"""
+
+    own: tuple[Launch, ...]
+    others: tuple[str, ...]
+    cap: int
+
+    @property
+    def count(self) -> int:
+        return len(self.own) + len(self.others)
+
+    @property
+    def room(self) -> int:
+        """How many more sessions the tick may start"""
+        return max(0, self.cap - self.count)
+
+    def line(self, now: dt.datetime) -> str:
+        """`<n> of <M> sessions running: session <id8> on <item>, running <m> min; ...`"""
+        named = [f"session {o.session[:8]} on {o.named}, running {o.minutes(now)} min" for o in self.own]
+        named += [f"session {s[:8]}, not started by the gate" for s in self.others]
+        return f"{self.count} of {self.cap} sessions running: {'; '.join(named)}"
+
+    def live(self) -> Live:
+        """The walk's view of the gate's own live sessions (S-116-7)"""
+        return Live(
+            {o.session: o.at for o in self.own},
+            {o.fingerprint: o.session for o in self.own},
+            {n: o.session for o in self.own if o.claims is not None for n in o.claims.numbers},
+        )
+
+
+def live_sessions(
+    launches: Launches | None,
+    sessions: Sequence[Session],
+    started: StartTime,
+    cap: int,
+) -> LiveSessions:
+    """Spec 116: the live sessions of a tick as LiveSessions counts them; a launch is live while a
+    process with its pid and recorded start time runs (D-17), a STALLED one too, until it is gone"""
+    launched = () if launches is None else (launches.newest, *launches.others)
+    own = tuple(
+        o
+        for o in launched
+        if o.process is not None and o.process.started is not None and started(o.process.pid) == o.process.started
+    )
+    ids = {o.session for o in launched}
+    others = tuple(s.id for s in sessions if s.running and s.id not in ids)
+    return LiveSessions(own, others, cap)
+
+
+def beside(decision: Decision, running: LiveSessions | None, now: dt.datetime) -> Decision:
+    """Spec 116: a tick under max_sessions that goes on beside live sessions names them after its
+    reason; with none live, the decision as it is"""
+    if running is None or not running.count:
+        return decision
+    return replace(decision, reason=f"{decision.reason}; {running.line(now)}")
+
+
+def sessions_held(
+    launches: Launches | None, agents: AgentsConfig, sessions: Sequence[Session], started: StartTime, one: bool
+) -> bool:
+    """Whether the sessions hold the repo from the change check and the walk, for a gate.json
+    written above max_sessions 1 (its live key): at max_sessions 1, the one session busy or
+    still_working finds (one), as before spec 116; above it, a session waiting on the user, or
+    max_sessions live ones (S-116-6)"""
+    cap = sessions_cap(agents)
+    if cap == 1:
+        return one
+    if any(s.blocked for s in sessions):
+        return True
+    return live_sessions(launches, sessions, started, cap).room == 0
 
 
 def counted(last: Launch) -> Deaths:
@@ -2911,10 +3443,13 @@ Granting = Callable[[SandboxConfig | None], Collection[GrantKind]]
 
 
 class Sandboxer(Protocol):
-    """The session's env, and the grant of its item (spec 087, Per item; None: none) -> its
+    """The session's env, the grant of its item (spec 087, Per item; None: none), and the
+    session's own worktree above max_sessions 1 (spec 116; None: the gate's checkout) -> its
     sandbox, read at the launch"""
 
-    def __call__(self, env: Mapping[str, str] | None, granting: Granting | None = None, /) -> Sandbox: ...
+    def __call__(
+        self, env: Mapping[str, str] | None, granting: Granting | None = None, tree: Path | None = None, /
+    ) -> Sandbox: ...
 
 
 def trusted_sandbox(git: Git, platform: str = sys.platform) -> SandboxConfig:
@@ -2938,12 +3473,14 @@ def trusted_sandbox(git: Git, platform: str = sys.platform) -> SandboxConfig:
     return opened
 
 
-def sandbox_where(git: Git, repo: str, home: Path, ledger: Path | None = None) -> Where:
+def sandbox_where(git: Git, repo: str, home: Path, ledger: Path | None = None, tree: Path | None = None) -> Where:
     """The host paths a sandboxed launch in git's checkout is built from: the checkout, its git
     common dir as git names it (a linked worktree's differs from the checkout's .git), the main
-    working tree, the state dir, and ledger, the host's GitHub ledger (S-114-3)"""
+    working tree, the state dir, and ledger, the host's GitHub ledger (S-114-3). tree, the
+    session's own worktree above max_sessions 1, takes the checkout's place (S-116-11): it
+    shares the checkout's common dir, so every other path stays"""
     common = Path(git.run("rev-parse", "--path-format=absolute", "--git-common-dir").strip()).resolve()
-    checkout = git.root.resolve()
+    checkout = (git.root if tree is None else tree).resolve()
     main = session_project(checkout, str(common))
     return Where(home, checkout, common, main, common / "shipmill", repo, ledger)
 
@@ -2973,10 +3510,11 @@ def sandbox_for(
     [agents.sandbox], once sandbox_preflight passes; ledger, the host's GitHub ledger, is
     writable (S-114-3); confines asks whether the host can confine at all. granting, given the
     declared [agents.sandbox.grant], names the kinds a trusted person granted the launch's item
-    (S-087-22), read after the preflight, so a host that can't confine reads no label"""
+    (S-087-22), read after the preflight, so a host that can't confine reads no label. tree,
+    the session's own worktree above max_sessions 1, is its checkout (S-116-11)"""
 
-    def build(env: Mapping[str, str] | None, granting: Granting | None = None, /) -> Sandbox:
-        where = sandbox_where(git, repo, home, ledger)
+    def build(env: Mapping[str, str] | None, granting: Granting | None = None, tree: Path | None = None, /) -> Sandbox:
+        where = sandbox_where(git, repo, home, ledger, tree)
         found = declared(git)
         sandbox_preflight(where, found, confines)
         key = None if env is None or not env.get(APP_KEY) else Path(env[APP_KEY])
@@ -3159,6 +3697,9 @@ def tick_walk(
     claimed: Callable[[], Mapping[int, Claim]] | None = None,
     questions: int | None = None,
     listing: Callable[[], item_list.Listing] | None = None,
+    live: Live | None = None,
+    room: int = 1,
+    one_each: bool = False,
 ) -> Ticked:
     """The change check, then the sweep when due, at repo's phase points and past a failed
     sweep's back-off (spec 112), then the walk (spec 046). A sweep whose read fails raises
@@ -3203,7 +3744,13 @@ def tick_walk(
     CURSOR_OVERLAP and the numbers its list read open when it read both and handed from neither,
     for listed.json, Ticked.unlisted that it handed an item of either, which deletes it, and the
     hands of a walk that skipped them keep their tier 4 and 6 subjects of open items and those
-    keyed by fingerprint (S-123-5)"""
+    keyed by fingerprint (S-123-5).
+    Spec 116: live, the gate's sessions still running on a tick under [agents] max_sessions, room
+    and one_each, are the walk's (S-116-7 to S-116-9); a live session's hands record no end, are
+    no change past retry_hours, and stay in handed.json whatever the walk keeps"""
+    alive = Live() if live is None else live
+    if ends is not None and alive.at:
+        ends = partial(live_end, frozenset(alive.at), ends)
     cursor = Cursor.load(state / CURSOR)
     recorded = (state / HANDED).is_file()
     handed = Handed.load(state / HANDED)
@@ -3260,7 +3807,7 @@ def tick_walk(
         or changes.signature != cursor.signature
         or bool(changes.updated)
         or changes.window  # spec 056: the land window opened, or its spacing passed, with a queue
-        or handed.expired(now, retry)
+        or alive.without(handed).expired(now, retry)  # spec 116: a live session's hand holds past it
         or unseen  # a capped one holds its item: its expiry is the change
         or dropped  # #1447: an ended session's question on a pull request
         or ended  # spec 089: a hand dropped on its session's end, its item handed again
@@ -3309,6 +3856,9 @@ def tick_walk(
         claimed,
         questions,
         pick,
+        room=room,
+        one_each=one_each,
+        live=alive,
     )
     decision = replace(
         walked_decision(found, sessions, retry, land),
@@ -3325,9 +3875,12 @@ def tick_walk(
     hands = found.handed.stopped(now, retry) if found.item is not None else found.handed.kept(now, retry)
     if found.item is None:  # spec 123: a skipped tier's hands stay as they are (S-123-5)
         hands = Handed({**{k: h for k, h in hands.hands.items() if k in found.kept}, **hands.found(found.rows).hands})
+    if alive.at:  # spec 116: a live session's hands mark its work taken until it ends
+        hands = alive.kept(found.handed, hands)
     # S-123-6: a walk that handed an item of tier 4 or 6 leaves the rows after it unhanded, so
     # the next walk reads both tiers again; one that read both and handed from neither records it
-    unlisted = found.listed is not None and found.item is not None and found.tier in LISTED_TIERS
+    handing = (found.tier, *(p.tier for p in found.more))
+    unlisted = found.listed is not None and found.item is not None and any(t in LISTED_TIERS for t in handing)
     read_both = found.listed is not None and all(t in found.tiers for t in LISTED_TIERS)
     listed = (
         ListedMark(now - CURSOR_OVERLAP, found.listed)
@@ -3499,6 +4052,9 @@ SANDBOX_REFUSALS = "sandbox_refused"
 # S-087-22 to S-087-24: written only by a launch whose item carries a sandbox:<kind> label
 SANDBOX_GRANT = "sandbox_grant"
 PATCH_DRIFTED = "patch_drift"  # spec 103: written only by a tick whose tier 6 reconciliation found one (S-103-21)
+# S-116-16: written only for a gate.json written above max_sessions 1 (its live key), both or neither
+MAX_SESSIONS = "max_sessions"
+LIVE_KEYS = {LIVE, MAX_SESSIONS}
 TICK_ACTIONS = frozenset({a.value for a in Action} | {ERROR})
 
 
@@ -3511,7 +4067,8 @@ class TickRecord:
     on (spec 093, None when it read nothing), what the sandbox refused in the session that
     ended before it (S-087-14), as `shipmill gate --json` prints them, and what the launch's
     item granted or was refused (S-087-22 to S-087-24), each as the tick's line names it;
-    and the issues its tier 6 reconciliation found patched wrong (spec 103, S-103-21)"""
+    the issues its tier 6 reconciliation found patched wrong (spec 103, S-103-21); and the
+    gate's live sessions with max_sessions, for a gate.json written above max_sessions 1 (S-116-16)"""
 
     at: dt.datetime
     action: str
@@ -3526,6 +4083,7 @@ class TickRecord:
     sandbox_refused: SandboxRefused | None = None
     sandbox_grant: tuple[str, ...] = ()
     patch_drift: tuple[int, ...] = ()
+    live: LiveRecord | None = None
 
     def __post_init__(self) -> None:
         if self.action not in TICK_ACTIONS:
@@ -3552,7 +4110,14 @@ class TickRecord:
             found[SANDBOX_GRANT] = list(self.sandbox_grant)
         if self.patch_drift:
             found[PATCH_DRIFTED] = list(self.patch_drift)
-        return found
+        return found | live_keys(self.live)
+
+
+def live_keys(live: LiveRecord | None) -> dict[str, object]:
+    """S-116-16: tick.json's and `shipmill gate --json`'s live and max_sessions; none without live"""
+    if live is None:
+        return {}
+    return {LIVE: [s.record() for s in live.sessions], MAX_SESSIONS: live.cap}
 
 
 REFUSAL_KEYS = {"key", "spec", "off", "fix"}
@@ -3611,6 +4176,30 @@ def _running(value: object) -> Running | None:
         _minutes(value["minutes"], "running.minutes"),
         _minutes(value["log_grew"], "running.log_grew"),
     )
+
+
+LIVE_ENTRY_KEYS = RUNNING_KEYS | {"worktree"}
+
+
+def _live(value: object, cap: object) -> LiveRecord:
+    """tick.json's live and max_sessions, as live_keys writes them (S-116-16): a list of
+    running's objects, each with its worktree, a path or null"""
+    if not isinstance(value, list):
+        raise ValueError(f"{LIVE} must be a list of sessions")
+    found = []
+    for entry in value:
+        if not isinstance(entry, dict) or set(entry) != LIVE_ENTRY_KEYS:
+            raise ValueError(f"{LIVE}: expected exactly {', '.join(sorted(LIVE_ENTRY_KEYS))}")
+        running = _running({k: entry[k] for k in RUNNING_KEYS})
+        if running is None:
+            raise ValueError(f"{LIVE}: a session can't be null")
+        tree = entry["worktree"]
+        if tree is not None and (not isinstance(tree, str) or not tree):
+            raise ValueError(f"{LIVE}.worktree must be a non-empty path or null")
+        found.append(LiveRunning(running, tree))
+    if isinstance(cap, bool) or not isinstance(cap, int):
+        raise ValueError(f"{MAX_SESSIONS} must be an integer")
+    return LiveRecord(tuple(found), cap)
 
 
 IN_FLIGHT_KEYS = {"ci", "landing", "failing", "landed", "result"}
@@ -3708,13 +4297,16 @@ def load_tick(path: Path) -> TickRecord | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        optional = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT, PATCH_DRIFTED}
+        optional = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT, PATCH_DRIFTED, *LIVE_KEYS}
         if not isinstance(data, dict) or set(data) - optional != TICK_KEYS:
             raise ValueError(
                 f"expected exactly {', '.join(sorted(TICK_KEYS))}, {READS_AS}, {REFUSED} with a refusal,"
                 f" {PRECHECKED} after a pre-check, {SANDBOX_REFUSALS} with a sandbox refusal,"
-                f" {SANDBOX_GRANT} with a sandbox grant, and {PATCH_DRIFTED} after a patch drift"
+                f" {SANDBOX_GRANT} with a sandbox grant, {PATCH_DRIFTED} after a patch drift,"
+                f" and {LIVE} with {MAX_SESSIONS} above max_sessions 1"
             )
+        if len(LIVE_KEYS & set(data)) == 1:
+            raise ValueError(f"{LIVE} and {MAX_SESSIONS} go together")
         drift = data.get(PATCH_DRIFTED, [])
         if not isinstance(drift, list) or (not drift and PATCH_DRIFTED in data):
             raise ValueError(f"{PATCH_DRIFTED} must be a list of issue numbers, written only with one")
@@ -3739,6 +4331,7 @@ def load_tick(path: Path) -> TickRecord | None:
             _sandbox_refused(data[SANDBOX_REFUSALS]) if SANDBOX_REFUSALS in data else None,
             _sandbox_grant(data[SANDBOX_GRANT]) if SANDBOX_GRANT in data else (),
             tuple(drift),  # spec 103: absent unless the tick's tier 6 read found a patch drift
+            _live(data[LIVE], data[MAX_SESSIONS]) if LIVE in data else None,  # S-116-16: absent at max_sessions 1
         )
     except ValueError as exc:  # json.JSONDecodeError is one
         raise malformed(path, exc) from None
@@ -3768,13 +4361,15 @@ def record_tick(
     sandbox_refused: SandboxRefused | None = None,
     sandbox_grant: tuple[str, ...] = (),
     patch_drift: tuple[int, ...] = (),
+    live: LiveRecord | None = None,
 ) -> TickRecord:
     """Spec 048: write this tick's tick.json after previous, the one load_tick read when the
     tick started. A failing tick after a failing one keeps its since and counts one more; one
     after any other tick starts a run at now; a tick that doesn't fail ends the run. A refusal
     is recorded and never makes a tick fail (S-052-10), nor does a sandbox's (S-087-14), nor a
     refused grant (S-087-23); precheck, what the tick's pre-check did (S-103-11); patch_drift,
-    the issues its tier 6 reconciliation found patched wrong (S-103-21)"""
+    the issues its tier 6 reconciliation found patched wrong (S-103-21); live, the gate's live
+    sessions above max_sessions 1 (S-116-16)"""
     run = None
     if fails:
         before = None if previous is None else previous.failing
@@ -3793,6 +4388,7 @@ def record_tick(
         sandbox_refused,
         sandbox_grant,
         patch_drift,
+        live,
     )
     save_tick(path, record)
     return record
@@ -3876,6 +4472,35 @@ def headless_only(key: ApiKey) -> Decision:
     covers `claude -p` only, and `claude --bg` stops to ask whether to use the key"""
     found = ClaudeAuth(HEADLESS_ONLY, token=key.path, remedy=HEADLESS_ONLY_FIX)
     return Decision(Action.CLAUDE_AUTH, found.reason(), (), mode=Mode.INTERACTIVE, auth=found, credential=Kind.API_KEY)
+
+
+NEEDS_SANDBOX = "an API key file needs the sandbox: an unsandboxed session's Bash can read it"
+
+
+def needs_sandbox_fix(repo: str, path: Path) -> str:
+    """S-100-21: the reinstall that gives a key gate's job the sandbox"""
+    return f"reinstall the job with shipmill launchd {repo} {SANDBOX_FLAG} {KEY_FLAG} {path}"
+
+
+def unsandboxed(source: KeySource, repo: str) -> Credential:
+    """Spec 100 (S-100-21, D-144): the key file of a gate run without --sandbox, refused before
+    it is looked at: an unsandboxed session's Bash allowlist (git diff --no-index, gh
+    --body-file, uv run python) can read any file its user can, so only the sandbox's denyRead
+    keeps the key from it. The tick then starts no session and stops none, as for any refused
+    key file"""
+    return Credential(source, None, TokenRefused(source.path, NEEDS_SANDBOX, needs_sandbox_fix(repo, source.path)))
+
+
+def job_credential(
+    args: Sequence[str] | None, home: Path, repo: str, fs: TokenFs = TOKEN_FS, uid: int | None = None
+) -> Credential:
+    """The credential the gate's launchd job reads, as status and doctor show it: its key file
+    refused unopened when the job doesn't pass --sandbox (S-100-23), else inspect's answer for
+    the source the job's arguments name"""
+    source = job_source(args, home)
+    if isinstance(source, KeySource) and (args is None or SANDBOX_FLAG not in args):
+        return unsandboxed(source, repo)
+    return inspect(source, fs, uid)
 
 
 def for_mode(found: Credential, mode: Mode) -> Credential:
@@ -4227,8 +4852,11 @@ PRECHECK_FLOOR = dt.timedelta(minutes=60)  # the change check runs at least this
 EVERY_RANGE = (EVERY_MIN, EVERY_MAX)  # `shipmill gate --every`'s, as `shipmill launchd --every`'s
 _PRECHECK_SCRIPT = ("github-ship-watch", "scripts", "precheck.py")
 _PRECHECK_NAME = "shipmill_precheck"
-PRECHECK_KEYS = {"reads", "checked", "tried", "pending", "hold", "flight", "default"}
+PRECHECK_KEYS = {"reads", "checked", "tried", "pending", "hold", "flight", "default", "writer"}
+PRECHECK_BEFORE_WRITER = PRECHECK_KEYS - {"writer"}  # a precheck.json written before #2209 (S-103-28)
 PRECHECK_RUN_KEYS = {"moved", "requests", "not_modified", "due"}
+TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16: whose comment runs it at once
+ONE_WRITE = dt.timedelta(seconds=5)  # a comment and its item's updated_at stamped by one write (S-103-25)
 
 # (path, the ETag kept or None) -> (HTTP status, 0 for no answer; the answer's ETag or None; its body)
 PrecheckTransport = Callable[[str, str | None], tuple[int, str | None, str]]
@@ -4309,8 +4937,10 @@ class Prechecks:
     tick last set out to run it with its hold read (tried: --every spaces the hold read too, so
     a tick held, paused, or failed before the change check doesn't read the hold again on each
     tick), when a move no change check read yet was first seen (pending), the hold the last
-    hold read found, what was in flight at the last change check, and the default branch it
-    read. A cache of the forge (N-2): without it every read is a move and the change check runs"""
+    hold read found, what was in flight at the last change check, the default branch it
+    read, and the login the gate's sessions write as that it kept (writer, #2209; None under
+    identity = "none", and in a file written before #2209). A cache of the forge (N-2): without
+    it every read is a move and the change check runs"""
 
     reads: tuple[KeptRead, ...] = ()
     checked: dt.datetime | None = None
@@ -4319,6 +4949,7 @@ class Prechecks:
     hold: Hold = Hold()
     flight: InFlight | None = None
     default: str | None = None
+    writer: str | None = None
 
     @classmethod
     def load(cls, path: Path) -> Prechecks:
@@ -4326,7 +4957,7 @@ class Prechecks:
             return cls()
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or set(data) != PRECHECK_KEYS:
+            if not isinstance(data, dict) or set(data) not in (PRECHECK_KEYS, PRECHECK_BEFORE_WRITER):
                 raise ValueError(f"expected exactly {', '.join(sorted(PRECHECK_KEYS))}")
             reads = data["reads"]
             if not isinstance(reads, list):
@@ -4342,6 +4973,7 @@ class Prechecks:
             if not isinstance(hold, list):
                 raise ValueError("hold must be a list of issues")
             default = data["default"]
+            writer = data.get("writer")  # S-103-28: absent before #2209, read as null
             checked, tried, pending = (
                 None if data[k] is None else _moment(data[k], k) for k in ("checked", "tried", "pending")
             )
@@ -4353,6 +4985,7 @@ class Prechecks:
                 Hold(tuple(_text(issue, "hold") for issue in hold)),
                 _in_flight(data["flight"]),
                 None if default is None else _text(default, "default"),
+                None if writer is None else _text(writer, "writer"),
             )
         except ValueError as exc:  # json.JSONDecodeError is one
             raise malformed(path, exc) from None
@@ -4368,6 +5001,7 @@ class Prechecks:
                 "hold": list(self.hold.issues),
                 "flight": None if self.flight is None else self.flight.record(),
                 "default": self.default,
+                "writer": self.writer,
             },
         )
 
@@ -4407,17 +5041,68 @@ class PrecheckRun:
         return cls(tuple(_text(m, "precheck.moved") for m in moved), requests, not_modified, due)
 
 
-def read_prechecks(
-    repo: str, default: str, prechecker: Prechecker, kept: Sequence[KeptRead]
-) -> tuple[tuple[KeptRead, ...], tuple[str, ...], int]:
+@dataclass(frozen=True, slots=True)
+class NewestItem:
+    """The issue or pull request the pre-check's issues read found newest, when that read
+    moved with a 200 answer (#2209): its number and updated_at"""
+
+    number: int
+    updated: dt.datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PrecheckReads:
     """The pre-check's reads through precheck.py: what to keep, the paths that moved (a failed
-    read is one, S-103-3), and how many answered 304"""
+    read is one, S-103-3), how many answered 304, and the issues read's newest item when that
+    read moved with a 200 answer"""
+
+    reads: tuple[KeptRead, ...]
+    moved: tuple[str, ...]
+    not_modified: int
+    newest: NewestItem | None
+
+
+def github_time(value: str) -> dt.datetime | None:
+    """A REST answer's timestamp (`2026-10-27T11:00:00Z`) as an aware datetime; None for one
+    that doesn't read as that, which the attribution can't use, so the move keeps the window"""
+    try:
+        found = dt.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return found if found.tzinfo is not None else None
+
+
+def read_prechecks(repo: str, default: str, prechecker: Prechecker, kept: Sequence[KeptRead]) -> PrecheckReads:
+    """The pre-check's reads through precheck.py, as PrecheckReads holds them"""
     script = precheck_script()
     paths = script.paths(repo, default, prechecker.workflows())
     found = script.precheck(paths, [script.Kept(k.path, k.etag, k.digest) for k in kept], prechecker.transport)
     reads = tuple(KeptRead(r.kept.path, r.kept.etag, r.kept.digest) for r in found)
     moved = tuple(str(r.kept.path) for r in found if r.moved)
-    return reads, moved, sum(1 for r in found if r.not_modified)
+    issues = found[0]  # precheck.py's first read is the issues read
+    newest = None
+    if issues.moved and not issues.failed and issues.newest is not None:
+        updated = github_time(str(issues.newest.updated_at))
+        newest = None if updated is None else NewestItem(int(issues.newest.number), updated)
+    return PrecheckReads(reads, moved, sum(1 for r in found if r.not_modified), newest)
+
+
+def trusted_comment(repo: str, newest: NewestItem, writer: str, prechecker: Prechecker) -> bool:
+    """Spec 103, amended in #2209 (S-103-25, S-103-26): one attribution read, the repo's newest
+    issue comment, tells whether the issues read's move is a trusted person's comment: on that
+    newest item, no more than ONE_WRITE before its updated_at, by an OWNER, MEMBER, or
+    COLLABORATOR (D-16) whose login is not the gate's writer. A failed or unreadable read, or a
+    repo with no comment, can't tell, so the move keeps the window"""
+    comment = precheck_script().attribution(repo, prechecker.transport)
+    if comment is None or comment.number != newest.number:
+        return False
+    stamped = github_time(str(comment.updated_at))
+    return (
+        stamped is not None
+        and dt.timedelta(0) <= newest.updated - stamped <= ONE_WRITE  # before the item, never after it
+        and comment.association in TRUSTED_ASSOCIATIONS
+        and comment.login != writer
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -4443,9 +5128,10 @@ class Prechecked:
         found.save(state, dry_run)
         return found
 
-    def checked(self, changes: Changes, now: dt.datetime, state: Path, dry_run: bool) -> None:
+    def checked(self, changes: Changes, now: dt.datetime, state: Path, dry_run: bool, writer: str | None) -> None:
         """S-103-8: the change check's reads went through: checked is the tick's start and
-        pending clears; what was in flight and the default branch it read are kept"""
+        pending clears; what was in flight and the default branch it read are kept, and the
+        login the gate's sessions write as (S-103-28)"""
         default = changes.known.get("default_branch")
         kept = replace(
             self.kept,
@@ -4453,6 +5139,7 @@ class Prechecked:
             pending=None,
             flight=self.kept.flight if changes.flight is None else InFlight.of(changes.flight, None),
             default=default if isinstance(default, str) else self.kept.default,
+            writer=writer,
         )
         replace(self, kept=kept).save(state, dry_run)
 
@@ -4481,6 +5168,15 @@ class Prechecked:
         return Decision(Action.QUIET, reason, (), walk=walk, in_flight=flight, questions=questions)
 
 
+def writer_of(identity: Identity | None, agents: AgentsConfig, host: LoginReader) -> str | None:
+    """S-103-28: the login the gate's sessions write as: the App's with app_id (D-14), the
+    host's gh login under identity = "host", read at most once a tick, and None under
+    identity = "none", whose gate writes nothing to GitHub"""
+    if identity is not None:
+        return identity.login
+    return host() if agents.identity is WriteAs.HOST else None
+
+
 def gate_side(
     state: Path,
     settings: Callable[[], AgentsConfig],
@@ -4489,20 +5185,26 @@ def gate_side(
     now: dt.datetime,
     queued: Callable[[dt.datetime], bool],
     repo: str,
+    live: Callable[[AgentsConfig], Live] | None = None,
 ) -> bool:
     """S-103-5: a change due on the gate's side, wanted without a pre-check move: no cursor.json,
     a hand past retry_hours not yet idle, an idle hand due after idle_days (S-092-5; one whose
     waits names an item waits on that item, whose close the pre-check sees, so none is read
     here), a dead last session whose hand is still held, a sweep due (at repo's phase point and
     past a failed sweep's back-off, spec 112), or a pull request queued for an open land window
-    (spec 056). The config is read only once cursor.json is found"""
+    (spec 056). The config is read only once cursor.json is found. live, the gate's live
+    sessions under [agents] max_sessions above 1 (spec 116): their hands past retry_hours, and
+    the newest launch while it runs, are none"""
     cursor = Cursor.load(state / CURSOR)
     if cursor is None or cursor.lapsed(now):  # S-102-7: a claim the last walk honoured lapsed
         return True
     agents = settings()
+    alive = Live() if live is None else live(agents)
     handed = Handed.load(state / HANDED)
-    if handed.expired(now, dt.timedelta(hours=agents.retry_hours)) or handed.due(now, agents.idle_days, {}):
+    held = alive.without(handed)
+    if held.expired(now, dt.timedelta(hours=agents.retry_hours)) or handed.due(now, agents.idle_days, {}):
         return True
+    last = None if last is not None and last.session in alive.at else last
     dead = ended_dead(last, state) or listed_dead(last, sessions, now)
     capped = dead is not None and dead.end not in CAUSED and dead.deaths.count >= DEAD_STREAK
     if dead is not None and not capped and any(h.session == dead.session for h in handed.hands.values()):
@@ -4528,27 +5230,48 @@ def prechecked(
     floor, 60 minutes since checked) and checked is --every or more ago, or none; --walk and
     --sweep force it (forced). A session still working or waiting runs none either, as busy and
     still working would stop the tick before it, so the hold is read no more often than the
-    change check runs. pending keeps the first time a wanted change check didn't run"""
+    change check runs. pending keeps the first time a wanted change check didn't run.
+
+    Inside the --every window (D-146, spec 103 amended in #2209): a tick whose change check is
+    wanted and not due, whose issues read moved, with no session of this gate working and a
+    writer kept, makes one attribution read, counted in requests; a trusted person's comment
+    (trusted_comment) runs the change check on that tick, and every other move keeps the window"""
     kept = Prechecks.load(state / PRECHECK)
     default = kept.default if kept.default is not None else prechecker.branch()
-    reads, moved, not_modified = read_prechecks(repo, default, prechecker, kept.reads)
-    last = load_launch(state / RECORD)
+    found_reads = read_prechecks(repo, default, prechecker, kept.reads)
+    reads, moved, not_modified = found_reads.reads, found_reads.moved, found_reads.not_modified
+    launches = load_launches(state / RECORD)
+    last = None if launches is None else launches.newest
+
+    def alive(agents: AgentsConfig) -> Live:
+        """Spec 116: above max_sessions 1 the gate's live sessions' work is taken, no change on its side"""
+        if launches is None or launches.live is None or (cap := sessions_cap(agents)) == 1:
+            return Live()
+        return live_sessions(launches, sessions, started, cap).live()
+
     checked = kept.checked
     floor = checked is None or now - checked >= PRECHECK_FLOOR
     wanted = (
         bool(moved)
         or kept.pending is not None
         or floor
-        or gate_side(state, settings, last, sessions, now, prechecker.queued, repo)
+        or gate_side(state, settings, last, sessions, now, prechecker.queued, repo, alive)
     )
     tries = [t for t in (checked, kept.tried) if t is not None]
     last_try = max(tries) if tries else None
     due = last_try is None or now - last_try >= prechecker.every.span
     working = busy(sessions, last, now) is not None or still_working(last, state, started, now) is not None
+    if launches is not None and launches.live is not None:  # spec 116: a count, not one session
+        working = sessions_held(launches, settings(), sessions, started, working)
     runs = forced or (wanted and due and not working)
+    attributed = 0  # S-103-27: the attribution read, made at most once a tick
+    newest, writer = found_reads.newest, kept.writer
+    if not runs and wanted and not working and newest is not None and writer is not None:
+        attributed = 1
+        runs = trusted_comment(repo, newest, writer, prechecker)  # S-103-25, S-103-26
     pending = (kept.pending or now) if wanted or runs else None
     later = None if runs or pending is None or last_try is None else last_try + prechecker.every.span
-    run = PrecheckRun(moved, len(reads), not_modified, later)
+    run = PrecheckRun(moved, len(reads) + attributed, not_modified, later)
     found = replace(kept, reads=reads, pending=pending, default=default)
     return Prechecked(found, runs, wanted, run, prechecker.every, Cursor.load(state / CURSOR))
 
@@ -4876,6 +5599,7 @@ def gate(
         return found
 
     try:
+        before = load_launches(tick.parent / RECORD)  # S-116-12: the sessions whose end the tick may record
         # S-087-14: read before the tick acts, beside its decision, never in it
         ended = unread_sandboxed(tick.parent, started)
         refusal = None if ended is None else sandbox_refused(session_log(tick.parent, ended.session), ended.session)
@@ -4921,6 +5645,8 @@ def gate(
             decision,
             denied=denied_step(state_dir(git), ended_session(git, decision), config, notifier, repo, now, dry_run),
         )
+        # S-116-16: above max_sessions 1, every live session as the tick leaves gate.json
+        decision = with_live(decision, live_record(state_dir(git), started, now, lambda: sessions_cap(config())))
     except ReleaseError as exc:
         if not dry_run:  # S-093-11: the reads it made before it failed, as the App or the host
             found = read[0] if read else ()
@@ -4963,10 +5689,14 @@ def gate(
             refusal,
             decision.sandbox_grant,
             drift,
+            decision.live,
         )
-        decision = replace(decision, history_error=history_step(state_dir(git), recorded, clock(), decision, launched))
+        decision = replace(
+            decision, history_error=history_step(state_dir(git), recorded, clock(), decision, launched, started)
+        )
     hours = (lambda: 0) if prune_hours is None else prune_hours
     run, pruned = prune_step(state_dir(git) / PRUNE, hours, worktrees, now, dry_run)
+    trees_step(git, before, run.ran, started, now, dry_run)  # S-116-12: after the prune, which may free one
     caught = catch_up_step(git, catch_up, dry_run)
     # spec 123: on a sweep tick alone, every open item (S-123-8)
     sweeping = decision.walk is not None and decision.walk.sweep
@@ -4976,6 +5706,8 @@ def gate(
     return replace(decision, prune=run, catch_up=caught, labels=labelled), launched, waiting, pruned
 
 
+# S-116-18: a LAUNCH tick's ticks.jsonl key above max_sessions 1, each session it started with its item
+LAUNCHED = journal.LAUNCHES
 # spec 113: the decisions a tick reaches only once no session of the gate runs, so every session a
 # journalled LAUNCH started, save this tick's, has ended (S-113-3)
 SETTLED = frozenset(
@@ -4991,27 +5723,30 @@ SETTLED = frozenset(
 )
 
 
-def session_close(state: Path, tick: journal.TickLine) -> journal.SessionEnd:
+def session_close(state: Path, launch: journal.Launched) -> journal.SessionEnd:
     """Spec 113 (S-113-3): a journalled session's end, read once from its log: the log's last
     write is its end, and its last `result` event gives its subtype, cost, and duration. A
     session with no log, an interactive one's, ended at a time no one recorded. A field of a
     type Claude Code doesn't write fails, its fix reading the log"""
-    session = tick.session
-    if session is None:
-        raise ValueError("session_close needs a LAUNCH tick")
+    session = launch.session
     log = session_log(state, session)
     if not log.is_file():
-        return journal.SessionEnd(session, tick.item, tick.at, None, None, None, None)
+        return journal.SessionEnd(session, launch.item, launch.at, None, None, None, None)
     ended = dt.datetime.fromtimestamp(log.stat().st_mtime, tz=dt.UTC)
     events = log_events(log, session, tail_lines(log)) if is_stream_json(log) else []
     try:
-        return journal.result_end(session, tick.item, tick.at, ended, events)
+        return journal.result_end(session, launch.item, launch.at, ended, events)
     except ValueError as exc:
         raise ReleaseError(f"session {session}'s log {log} is malformed: {exc}", f"tail -n 20 {log}") from None
 
 
 def history_step(
-    state: Path, record: TickRecord, ended: dt.datetime, decision: Decision | None, launched: str | None
+    state: Path,
+    record: TickRecord,
+    ended: dt.datetime,
+    decision: Decision | None,
+    launched: str | None,
+    started: StartTime | None = None,
 ) -> str | None:
     """Spec 113, after tick.json: the tick's line goes in ticks.jsonl, tick.json's record with
     its end, the session it launched and its item, its tier, and its findings (S-113-1); then,
@@ -5019,11 +5754,21 @@ def history_step(
     tick launched, gets its line in sessions.jsonl (S-113-3); then both journals drop what is older than RETENTION and
     the session logs not written for as long go, save those gate.json and handed.json name
     (S-113-5, D-122). As the prune (D-56), a shipmill error is its first line and changes
-    nothing else in the tick; None when it worked"""
+    nothing else in the tick; None when it worked. Spec 116: with gate.json's live key, written
+    above max_sessions 1, a settled tick goes on beside live sessions, so a launch in gate.json
+    whose process runs (started, D-17) gets no end yet, the ones this tick started included; a
+    LAUNCH tick's line lists under launches each session it started with its item, and the logs
+    kept are those of every launch gate.json holds, live included (S-116-18)"""
     try:
         ticks, ends_path = state / journal.TICKS, state / journal.SESSIONS_JOURNAL
-        last = load_launch(state / RECORD)
-        item = last.item if launched is not None and last is not None and last.session == launched else None
+        launches = load_launches(state / RECORD)
+        every = () if launches is None else (launches.newest, *launches.others)
+        item = next((o.item for o in every if launched is not None and o.session == launched), None)
+        running = (
+            set()
+            if launches is None or launches.live is None or started is None
+            else {o.session for o in live_sessions(launches, (), started, 1).own}
+        )
         line = record.record() | {
             "ended": ended.isoformat(),
             "session": launched,
@@ -5031,15 +5776,23 @@ def history_step(
             "tier": None if decision is None else decision.tier,
             "findings": [] if decision is None else journal.noted(decision.work),
         }
+        own = {launched}
+        if launches is not None and launches.live is not None and record.action == Action.LAUNCH.value:
+            # S-116-18: above max_sessions 1, each session the tick started with its item, in launch order
+            this = [o for o in (*launches.others, launches.newest) if o.at == record.at]
+            line[LAUNCHED] = [{"session": o.session, "item": o.item} for o in this]
+            own |= {o.session for o in this}
         journal.append(ticks, line)
         if decision is not None and decision.action in SETTLED:
-            for tick in journal.unended(journal.load_ticks(ticks), journal.load_sessions(ends_path)):
-                if tick.session != launched:  # this tick's own session has only just started
-                    journal.append(ends_path, session_close(state, tick).record())
+            for ending in journal.unended(journal.load_ticks(ticks), journal.load_sessions(ends_path)):
+                # the sessions this tick started have only just started; a live one still runs (spec 116);
+                # each session a tick started gets its end, not only its first (#2340)
+                if ending.session not in own and ending.session not in running:
+                    journal.append(ends_path, session_close(state, ending).record())
         journal.prune_journal(ticks, "at", ended)
         journal.prune_journal(ends_path, "launched", ended)
         named = {h.session for h in Handed.load(state / HANDED).hands.values()}
-        named |= set() if last is None else {last.session}
+        named |= {o.session for o in every}  # D-122, S-116-18: the newest launch's, and each one live holds
         journal.prune_logs(state / SESSIONS, ended, named)
     except ReleaseError as exc:
         return error_line(exc)
@@ -5143,14 +5896,31 @@ def decided(
     stopped = held(on_hold, sessions)
     if stopped is not None:
         return replace(stopped, credential=kind), None, waiting
-    last = load_launch(record)  # before busy: its RUNNING line names the last launch's item (S-048-15)
+    # before busy: its RUNNING line names the last launch's item (S-048-15)
+    launches = load_launches(record)
+    last = None if launches is None else launches.newest
+    # spec 116: every other launch gate.json holds is checked on its own, before the newest
+    live = checked_live(
+        () if launches is None else launches.others, state, started, stop, now, lambda: config().stall_minutes, dry_run
+    )
+    if launches is not None and launches.others and not dry_run:
+        ended_live(live, state, hub, lambda: dt.timedelta(hours=config().retry_hours), now)
+        if live.live != launches.others:
+            save_launches(record, Launches(launches.newest, kept_live(live.live, config().max_sessions)))
 
     def lease() -> int:
         """[agents] claim_minutes, read only when the last launch holds claims (spec 102)"""
         return config().claim_minutes
 
+    def cap_now() -> int:
+        """Spec 116: max_sessions, read only for a gate.json written above 1 (its live key), so a
+        tick at 1 with a session running reads no config, as before it"""
+        return 1 if launches is None or launches.live is None else sessions_cap(config())
+
     pending = busy(sessions, last, now)
-    if pending is not None:
+    # spec 116: above max_sessions 1 a running session no longer holds the repo by itself; one
+    # waiting on the user still does
+    if pending is not None and (pending.action is Action.WAITING or cap_now() == 1):
         launched_it = pending.running is not None and last is not None and pending.running.session == last.session
         if pending.action is Action.RUNNING and launched_it:  # S-102-9: the gate's own session still works
             renewing(hub, last, record, lease, now, dry_run)
@@ -5160,10 +5930,26 @@ def decided(
         working, first_stop = stalled(working, last, state, started, stop, now, dry_run)
         if first_stop is not None:
             save_launch(record, first_stop)
-    if working is not None:
-        if working.action is Action.RUNNING:  # S-102-9
+    running_now: LiveSessions | None = None  # spec 116: the live sessions a tick under the cap goes on beside
+    if working is not None or live.held is not None or pending is not None:
+        cap = cap_now()
+        if cap == 1 and working is not None:
+            if working.action is Action.RUNNING:  # S-102-9
+                renewing(hub, last, record, lease, now, dry_run)
+            return replace(working, credential=kind), None, waiting
+        if cap == 1 and live.held is not None:  # a live launch kept from a larger max_sessions still runs
+            return replace(live.held, credential=kind), None, waiting
+        if working is not None and working.action is Action.RUNNING:  # S-102-9
             renewing(hub, last, record, lease, now, dry_run)
-        return replace(working, credential=kind), None, waiting
+        running_now = live_sessions(None if last is None else Launches(last, live.live), sessions, started, cap)
+        if running_now.room == 0:  # S-116-6: at the cap, RUNNING naming each, and no change check
+            base = working or live.held or pending
+            if base is None:
+                raise ValueError("a tick at max_sessions found no session running")
+            note = "" if base.action is Action.RUNNING else f"; {base.reason}"
+            return replace(base, reason=f"{running_now.line(now)}{note}", credential=kind), None, waiting
+        if working is not None:  # the newest runs on: its end, claims, and pauses are read once it ends
+            last = None
     # a dead session was no attempt: its findings aren't handled (#500)
     dead = ended_dead(last, state) or listed_dead(last, sessions, now)
     if dead is not None and token is not None:
@@ -5177,7 +5963,8 @@ def decided(
                 write(state / LAST_RESULT, ended.record())
     if pre is not None and not pre.runs:  # S-103-1, S-103-4: nothing else from GitHub
         # spec 120: nothing moved since the last walk, so the limit it found reached still holds
-        return replace(pre.quiet(now, result, Questions.load(state / QUESTIONS)), credential=kind), None, waiting
+        quiet = beside(pre.quiet(now, result, Questions.load(state / QUESTIONS)), running_now, now)
+        return replace(quiet, credential=kind), None, waiting
     detached = refresh(git, detach=True, clock=lambda: now) if refresh_checkout and not dry_run else None
     agents = config()
     if app_key_named and agents.app_id is None:  # read after the refresh, so a stale checkout can't stall it
@@ -5249,6 +6036,15 @@ def decided(
         release_each(hub.hub(), last.claims.numbers, last.claims.holder, now)
         last = replace(last, claims=None)
         save_launch(record, last)
+    # spec 116: the room max_sessions leaves beside the live sessions, and their work, taken
+    cap = sessions_cap(agents)
+    alive = Live() if running_now is None else running_now.live()
+    room = cap - (0 if running_now is None else running_now.count)
+    if running_now is not None and room < 1:  # the refreshed config lowered max_sessions
+        at_cap = Decision(Action.RUNNING, running_now.line(now), (), mode=agents.mode, detached=detached, dead=dead)
+        return replace(at_cap, credential=kind), None, waiting
+    # S-116-7: a claim held as `gate <id>` of a live session of the gate's own reads as handed
+    own = (*own, *(o.claims.holder for o in (() if running_now is None else running_now.own) if o.claims is not None))
     claimed = None if hub is None else partial(claims_of, hub, own, now)
     try:
         ticked = tick_walk(
@@ -5272,6 +6068,9 @@ def decided(
             claimed=claimed,
             questions=agents.questions,
             listing=source.listing if agents.state_labels and isinstance(source, Lister) else None,
+            live=alive,
+            room=room,
+            one_each=cap > 1,
         )
     except SweepError as exc:  # S-112-13, S-112-15: a dry run writes no sweep-failed.json
         if not dry_run:
@@ -5281,7 +6080,7 @@ def decided(
     if seen is not None:  # spec 117: the items it read as updated, for the reconcile after the decision
         seen[:] = [ticked.changes]
     if pre is not None:  # S-103-8: the change check's reads went through
-        pre.checked(ticked.changes, now, state, dry_run)
+        pre.checked(ticked.changes, now, state, dry_run, writer_of(identity, agents, host_read))
     waits = waiting_rows(ticked, source, state / DECISIONS, repo) if headless else []
     if ticked.swept is not None and not dry_run:  # every read went through: the sweep stands, whatever the decision
         ticked.swept.save(state / SWEEP)
@@ -5289,7 +6088,12 @@ def decided(
         (state / SWEEP_FAILED).unlink(missing_ok=True)  # S-112-15: a sweep that succeeds ends the back-off
     asked = ask(state / DECISIONS, repo, waits, agents, notifier, now, dry_run) if headless else ()
     decision = replace(
-        ticked.decision, mode=agents.mode, decisions=asked, detached=detached, dead=dead, credential=kind
+        beside(ticked.decision, running_now, now),
+        mode=agents.mode,
+        decisions=asked,
+        detached=detached,
+        dead=dead,
+        credential=kind,
     )
     if decision.action is Action.QUIET and ticked.changes.flight is not None:  # spec 048: from no other read
         flight = InFlight.of(ticked.changes.flight, result)
@@ -5340,96 +6144,227 @@ def decided(
     decision = self_tested(decision, hooks, headless)  # of the install the session loads
     if decision.action in (Action.PYPI_WAIT, Action.HOOKS_FAILED):
         return decision, None, waiting
-    decision = handed_off(decision, source, ticked.changes)
-    if decision.action is not Action.LAUNCH:  # S-061-13: no cursor.json or handed.json, so the next tick walks
-        return decision, None, waiting
-    decision = verified(decision, verify, agents, state / VERIFY, notifier, repo, now, headless)
-    decision = relaunching(decision)
-    # spec 087: read at this launch, before any session is stopped, so a failure stops none;
-    # the item's grant with it, from its labels as they stand, kept nowhere (S-087-25)
-    grant: list[Grant] = []
-    granting = None if grants is None else item_granting(decision.work, grants, read.bot_login, grant)
-    confined = sandbox(env, granting) if headless and sandbox is not None else None
-    decision = replace(decision, sandbox_grant=grant[0].lines if grant else ())
-    if headless:  # S-005-22: busy and still_working found no session of the gate running
-        clear_drafts(git.root)
-    # spec 102 (S-102-3, S-102-8): each subject claimed as the session it starts, before any
-    # session is stopped or started; an interactive session's id is claude's, so its claims'
-    # holder is an id of the gate's own, which gate.json keeps
-    session_id = new_session() if headless else None
-    claimed_now: Claimed | None = None
-    numbers = subjects_of(decision.work[0]) if hub is not None and len(decision.work) == 1 else None
-    if hub is not None and numbers and hub.ready():
-        holder = gate_holder(str(session_id if session_id is not None else new_session()))
-        until = Until.at(now + dt.timedelta(minutes=agents.claim_minutes))
-        won = claim_each(hub.hub(), hub.reads(), numbers, holder, until, now)
-        decision = claim_cut(decision, numbers, won)
-        if not won:  # QUIET, no cursor.json or handed.json: the next tick walks again
-            return decision, None, waiting
-        claimed_now = Claimed(holder, won, until.value)
-        env = {**(env or {}), HOLDER_ENV: str(holder)}
+    six: list[list[Finding]] = []  # spec 116: tier 6 read again once a tick, however many items it hands
+
+    def tier_six() -> list[Finding]:
+        if not six:
+            six.append(source.tier(6, ticked.changes))
+        return six[0]
+
+    # S-116-8: one session per item the walk held, in walk order, the first the decision's own
+    queue = [decision] + [
+        replace(
+            decision,
+            reason=f"{p.item.brief()} needs an agent (tier {p.tier})",
+            work=(p.item,),
+            tier=p.tier,
+            subjects=p.cut,
+            idle=p.idle,
+            more=(),
+        )
+        for p in (decision.more if headless else ())
+    ]
     # spec 103 (S-103-12): what the walk read, for the session's first read, before any session
     # is stopped or started; a dry run returned above and writes none
     snapshot = state.absolute() / SNAPSHOT
-    walked = decision.walk.tiers if decision.walk is not None else ()
-    kept = () if pre is None else tuple(r.record() for r in pre.kept.reads)
     flags = read.flags()  # the snapshot's, which its prompt line names (S-103-13)
-    save_snapshot(snapshot, now, flags, kept, walked, ticked.rows, ticked.sweep_rows)
-    for session in decision.stop:
-        claude.stop(session)
     name = f"{session_name(repo)} {now:%Y-%m-%d %H:%M}"
-    (item,) = decision.work
-    # built once the item is cut (spec 061); #2219: naming the scripts in the install the session loads
-    told = (decision.work, now, host, read.bot_login, read.roles, levels, decision.subjects, decision.idle)
     skills = None if decision.loaded is None or plugin is None else decision.loaded.skills(plugin.home)
     scripts = StateScripts.of(skills)
     questions_limit = decision.questions  # spec 120: the questions limit's prompt line
-    if headless:
-        gh = product_gh(git.root, decision.loaded)
-        text = headless_prompt(
-            agents.prompt, repo, *told, snapshot, flags, questions=questions_limit, scripts=scripts, product_gh=gh
-        )
-    else:
-        text = interactive_prompt(
-            agents.prompt, repo, *told, snapshot, flags, questions=questions_limit, scripts=scripts
-        )
     pulls = ticked.changes.pulls
-    woke = [n for n, _ in decision.idle]  # spec 092: their new hands record wake
-    # the run of dead sessions is this item's: another item starts its own (S-046-15)
-    deaths = None if dead is None or last is None or item_key(item) != last.fingerprint else dead.deaths
-    if dead is not None and dead.end in CAUSED and deaths is not None:  # S-089-6, S-095-2: no attempt counted
-        deaths = None if last is None else last.deaths
-    if session_id is None:
-        launched = claude.launch(git.root, name, text, env, token)
-        one = Launch(item_key(item), launched, now, None, deaths, item.brief(), credential=current, claims=claimed_now)
-        save_launch(record, one)
-        settled(ticked.handed.handing(item, launched, now, pulls, woke))
-        return decision, launched, waiting
-    log = session_log(state, str(session_id))
-    pid = claude.start(git.root, name, text, session_id, log, env, token, maintainer=host, sandbox=confined)
-    process = Process(pid, started(pid))
-    sandboxed = confined is not None
-    started_one = Launch(
-        item_key(item), str(session_id), now, process, deaths, item.brief(), None, current, sandboxed, claimed_now
-    )
-    save_launch(record, started_one)
-    settled(ticked.handed.handing(item, str(session_id), now, pulls, woke))
-    return replace(decision, follow=f"tail -f {log}"), str(session_id), waiting
+    # spec 116 (S-116-3): gate.json lists, beside the newest launch, the gate's other live ones
+    still = list(live.live) if running_now is None else own_live(record, running_now)
+    handed_now = [ticked.handed]  # the hands as each launch of this tick leaves them
+    first = [True]  # the tick's first launch, which stops the finished sessions and writes the snapshot
+
+    def launch_one(one: Decision) -> tuple[Decision, str | None]:
+        """One session for one's item, as launch_in starts it; above max_sessions 1 in its own
+        worktree, created first and removed again when its session didn't start (S-116-10)"""
+        session_id = new_session() if headless else None
+        if session_id is None or cap == 1:
+            return launch_in(one, session_id, None)
+        tree = add_session_tree(git, str(session_id))
+        try:
+            made = launch_in(one, session_id, tree)
+        except ReleaseError:
+            dropped_tree(git, str(session_id))
+            raise
+        if made[1] is None:  # another holder won every claim: no session runs in it
+            dropped_tree(git, str(session_id))
+        return made
+
+    def launch_in(one: Decision, session_id: uuid.UUID | None, tree: Path | None) -> tuple[Decision, str | None]:
+        """One session for one's item: its sandbox, its claims, then its start and records; the
+        decision with the session it started, or QUIET and None when another holder won every
+        claim meanwhile (S-102-3). session_id, a headless session's; tree, its own worktree
+        above max_sessions 1, else None: it starts in the gate's checkout"""
+        env_one = env
+        workspace = git.root if tree is None else tree
+        # spec 087: read at this launch, before any session is stopped, so a failure stops none;
+        # the item's grant with it, from its labels as they stand, kept nowhere (S-087-25)
+        grant: list[Grant] = []
+        granting = None if grants is None else item_granting(one.work, grants, read.bot_login, grant)
+        confined = None
+        if headless and sandbox is not None:  # S-116-11: its own worktree in the checkout's place
+            confined = sandbox(env_one, granting) if tree is None else sandbox(env_one, granting, tree)
+        one = replace(one, sandbox_grant=grant[0].lines if grant else ())
+        # S-005-22: no session runs (spec 116: beside a live one the drafts stay)
+        if headless and first[0] and (running_now is None or not running_now.count):
+            clear_drafts(git.root)
+        # spec 102 (S-102-3, S-102-8): each subject claimed as the session it starts, before any
+        # session is stopped or started; an interactive session's id is claude's, so its claims'
+        # holder is an id of the gate's own, which gate.json keeps
+        claimed_now: Claimed | None = None
+        numbers = subjects_of(one.work[0]) if hub is not None and len(one.work) == 1 else None
+        if hub is not None and numbers and hub.ready():
+            holder = gate_holder(str(session_id if session_id is not None else new_session()))
+            until = Until.at(now + dt.timedelta(minutes=agents.claim_minutes))
+            won = claim_each(hub.hub(), hub.reads(), numbers, holder, until, now)
+            one = claim_cut(one, numbers, won)
+            if not won:  # QUIET, no cursor.json or handed.json: the next tick walks again
+                return one, None
+            claimed_now = Claimed(holder, won, until.value)
+            env_one = {**(env_one or {}), HOLDER_ENV: str(holder)}
+        if first[0]:
+            first[0] = False
+            walked = decision.walk.tiers if decision.walk is not None else ()
+            kept = () if pre is None else tuple(r.record() for r in pre.kept.reads)
+            save_snapshot(snapshot, now, flags, kept, walked, ticked.rows, ticked.sweep_rows)
+            for session in decision.stop:
+                claude.stop(session)
+        (item,) = one.work
+        # built once the item is cut (spec 061); #2219: naming the scripts in the install the session loads
+        told = (one.work, now, host, read.bot_login, read.roles, levels, one.subjects, one.idle)
+        if headless:
+            gh = product_gh(git.root, one.loaded)
+            text = headless_prompt(
+                agents.prompt, repo, *told, snapshot, flags, questions=questions_limit, scripts=scripts, product_gh=gh
+            )
+        else:
+            text = interactive_prompt(
+                agents.prompt, repo, *told, snapshot, flags, questions=questions_limit, scripts=scripts
+            )
+        woke = [n for n, _ in one.idle]  # spec 092: their new hands record wake
+        # the run of dead sessions is this item's: another item starts its own (S-046-15)
+        deaths = None if dead is None or last is None or item_key(item) != last.fingerprint else dead.deaths
+        if dead is not None and dead.end in CAUSED and deaths is not None:  # S-089-6, S-095-2: no attempt counted
+            deaths = None if last is None else last.deaths
+        if session_id is None:
+            launched = claude.launch(git.root, name, text, env_one, token)
+            record_one = Launch(
+                item_key(item), launched, now, None, deaths, item.brief(), credential=current, claims=claimed_now
+            )
+            save_launch(record, record_one)
+            settled(handed_now[0].handing(item, launched, now, pulls, woke))
+            return one, launched
+        log = session_log(state, str(session_id))
+        handing = handed_now[0].handing(item, str(session_id), now, pulls, woke)
+        start = partial(claude.start, workspace, name, text, session_id, log, env_one, token, maintainer=host)
+        if cap > 1:  # S-116-8: claimed, then recorded in handed.json, before its session starts
+            kept_files = {f: (state / f).read_bytes() for f in (CURSOR, HANDED, LISTED) if (state / f).is_file()}
+            settled(handing)
+            try:
+                pid = start(sandbox=confined)
+            except ReleaseError:  # S-046-11: a launch that didn't start leaves no record, so the next tick walks
+                restored(state, kept_files)
+                raise
+        else:
+            pid = start(sandbox=confined)
+        process = Process(pid, started(pid))
+        # spec 116 (S-116-3, S-116-10): above max_sessions 1 the launch records the worktree its
+        # session started in, and gate.json lists the launches still live beside it; at 1 neither is written
+        started_one = Launch(
+            item_key(item),
+            str(session_id),
+            now,
+            process,
+            deaths,
+            item.brief(),
+            None,
+            current,
+            confined is not None,
+            claimed_now,
+            tree,
+        )
+        save_launches(record, Launches(started_one, kept_live(still, cap)))
+        still.append(started_one)
+        if cap == 1:
+            settled(handing)
+        handed_now[0] = handing
+        return replace(one, follow=f"tail -f {log}"), str(session_id)
+
+    results: list[tuple[Decision, str | None]] = []
+    checked_verify = False
+    for one in queue:
+        one = handed_off(one, source, ticked.changes, tier_six)
+        if one.action is not Action.LAUNCH:  # S-061-13: no cursor.json or handed.json, so the next tick walks
+            results.append((one, None))
+            continue
+        if not checked_verify:  # spec 064: once a tick, before its first session starts
+            checked_verify = True
+            one = relaunching(verified(one, verify, agents, state / VERIFY, notifier, repo, now, headless))
+        results.append(launch_one(one))
+    made, session = launches_made(results)
+    return made, session, waiting
 
 
 HANDOFF_DUE = f"{ISSUES} HANDOFF_DUE"
 
 
-def handed_off(decision: Decision, source: Source, changes: Changes) -> Decision:
+def launches_made(results: Sequence[tuple[Decision, str | None]]) -> tuple[Decision, str | None]:
+    """Spec 116 (S-116-8): a tick's launches as one decision: the first that started a session,
+    its line naming each other session the tick started and each item it didn't start one for;
+    with none started, the first item's decision. With one item, its decision as it is"""
+    if not results:
+        raise ValueError("a launch step needs at least one item")
+    at = next((i for i, r in enumerate(results) if r[1] is not None), 0)
+    decision, session = results[at]
+    notes = []
+    for i, (other, started_as) in enumerate(results):
+        if i == at:
+            continue
+        if started_as is None:
+            notes.append(other.reason)
+        else:
+            notes.append(f"also session {started_as[:8]} on {other.work[0].brief()} (tier {other.tier})")
+    return (decision if not notes else replace(decision, reason="; ".join([decision.reason, *notes]))), session
+
+
+def own_live(record: Path, running: LiveSessions) -> list[Launch]:
+    """Spec 116: the gate's launches still live beside a tick's launches, as gate.json holds them
+    now, after any renewal this tick wrote (S-102-9), the oldest first"""
+    ids = {o.session for o in running.own}
+    found = load_launches(record)
+    every = () if found is None else (*found.others, found.newest)
+    return [o for o in every if o.session in ids]
+
+
+def restored(state: Path, files: Mapping[str, bytes]) -> None:
+    """The tick's records as they were before a launch whose session didn't start: each file
+    put back, and one that didn't exist then removed (S-046-11)"""
+    for name in (CURSOR, HANDED, LISTED):
+        path = state / name
+        if name in files:
+            path.write_bytes(files[name])
+        else:
+            path.unlink(missing_ok=True)
+
+
+def handed_off(
+    decision: Decision, source: Source, changes: Changes, read: Callable[[], Sequence[Finding]] | None = None
+) -> Decision:
     """Spec 061: before a LAUNCH of an `ISSUES HANDOFF_DUE` item, after the preflights, tier 6
     is read again with the change check's data and the item cut to the subjects that still
     read HANDOFF_DUE (S-061-12). With none, the tick is QUIET and starts nothing; the caller
-    writes no cursor.json or handed.json, so the next tick walks again (S-061-13)"""
+    writes no cursor.json or handed.json, so the next tick walks again (S-061-13). read, the
+    tick's one read of tier 6 again, shared by its launches (spec 116); None reads source"""
     if decision.action is not Action.LAUNCH or len(decision.work) != 1 or decision.work[0].kind != HANDOFF_DUE:
         return decision
     (item,) = decision.work
     numbers = subjects_of(item) or ()
-    due = {n for row in source.tier(6, changes) if row.kind == HANDOFF_DUE for n in subjects_of(row) or ()}
+    rows = source.tier(6, changes) if read is None else read()
+    due = {n for row in rows if row.kind == HANDOFF_DUE for n in subjects_of(row) or ()}
     still = tuple(n for n in numbers if n in due)
     if not still:
         named = " ".join(f"#{n}" for n in numbers)
@@ -5495,7 +6430,7 @@ def tick_record(
     }
     if decision.questions is not None:
         record["questions"] = decision.questions.record()
-    return record
+    return record | live_keys(decision.live)  # S-116-16: only above max_sessions 1, as tick.json
 
 
 def tick_lines(

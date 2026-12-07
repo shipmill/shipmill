@@ -31,17 +31,19 @@ from shipmill.catch_up import read_main as read_main
 from shipmill.claude_auth import FIX as AUTH_FIX
 from shipmill.claude_auth import MISSING_FIX
 from shipmill.claude_token import FIX_SHAPE as TOKEN_FIX
-from shipmill.claude_token import HOST, Credential, KeySource, TokenFs, inspect, job_source, shown
+from shipmill.claude_token import HOST, Credential, KeySource, TokenFs, shown
 from shipmill.claude_token import REJECTED as TOKEN_REJECTED
 from shipmill.config import CONFIG_PATH, Table, config_path, policy_branch, read
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     ERROR,
     Action,
+    LiveRunning,
     PruneRecord,
     StateRunner,
     TickRecord,
     for_mode,
+    job_credential,
     minutes_between,
     refused_suffix,
     skills_dir,
@@ -84,7 +86,8 @@ KEY_FIX = re.compile(
     rf"(?:{KEY_REJECTED_SHAPE}|create a Console API key and save it to .+"
     r"|chown \d+ .+, or save a new Console API key there|create .+, or drop --anthropic-api-key"
     r"|pass that file with --claude-token instead, or create a Console API key and save it to .+"
-    r'|set \[agents\] mode = "headless", or drop --anthropic-api-key)'
+    r'|set \[agents\] mode = "headless", or drop --anthropic-api-key'
+    r"|reinstall the job with shipmill launchd \S+ --sandbox --anthropic-api-key .+)"  # S-100-21
 )
 NEVER_EXITED = "(never exited)"  # launchctl's last exit code before a job's first run
 
@@ -274,6 +277,9 @@ DECISION_FIX = "answer the needs-decision question on each item named"
 # spec 040: under land = "propose", github-pr-triage labels a pull request that passes every
 # check with it, and a person merges; a repo without the label has no such pull request
 READY_LABEL = "shipmill-ready"
+# D-153: a person's pull request for the maintainer, as triage_state.py's item_roles reads its
+# labels case-blind, human counting as role:maintainer (spec 036)
+MAINTAINER_LABELS = frozenset({"human", f"role:{MAINTAINER}"})
 MERGE_FIX = f'merge each pull request named once you have read it, or set land = "act" in [autonomy] in {CONFIG_PATH}'
 AUTONOMY_ROW = "AUTONOMY"  # the --json line that carries the stages (S-040-10)
 
@@ -350,13 +356,15 @@ class Issue:
 @dataclass(frozen=True, slots=True)
 class Pull:
     """An open pull request; merge is GitHub's mergeStateStatus, base its base branch, ready
-    whether it is labelled shipmill-ready (spec 040)"""
+    whether it is labelled shipmill-ready (spec 040), maintainer whether it is labelled
+    role:maintainer or human, which counts as it (spec 036, D-153)"""
 
     number: int
     draft: bool
     merge: str
     base: str
     ready: bool = False
+    maintainer: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -648,7 +656,8 @@ def gh_read(cmd: list[str], run: StateRunner, what: str, pause: Callable[[float]
 
 
 def read_pulls(repo: str, run: StateRunner, pause: Callable[[float], None] = time.sleep) -> list[Pull]:
-    """The open pull requests, with their labels in the same read (spec 040's shipmill-ready)"""
+    """The open pull requests, with their labels in the same read (spec 040's shipmill-ready,
+    D-153's role:maintainer or human)"""
     fields = "number,isDraft,mergeStateStatus,baseRefName,labels"
     out = gh_read(["gh", "pr", "list", "-R", repo, "--json", fields, "-L", "1000"], run, "gh pr list", pause)
     found = json.loads(out)
@@ -659,6 +668,7 @@ def read_pulls(repo: str, run: StateRunner, pause: Callable[[float], None] = tim
             str(p["mergeStateStatus"]),
             str(p["baseRefName"]),
             any(str(name["name"]) == READY_LABEL for name in p["labels"]),
+            any(str(name["name"]).lower() in MAINTAINER_LABELS for name in p["labels"]),
         )
         for p in found
     ]
@@ -946,7 +956,8 @@ def read_gate(
     last wake; with an app_id, the App check, with the key the job passes the gate
     (`--app-key`), else the App's default key, unless that key isn't on this host. With
     [agents], the credential file the gate would read: the job's --anthropic-api-key (spec
-    100), refused as the tick refuses it on an interactive gate, else its --claude-token, else
+    100), refused as the tick refuses it on an interactive gate or, unopened, on a job without
+    --sandbox (S-100-23), else its --claude-token, else
     the default token file (spec 035), read with fs as the gate's user, uid"""
     raw = _raw(root)
     agents = AgentsConfig.load(root) if "agents" in raw else None
@@ -985,7 +996,7 @@ def read_gate(
                 identity = app(agents.app_id, path)
             except ReleaseError as exc:  # the check's failure is the report's finding (S-009-4)
                 error = str(exc)
-    credential = None if agents is None else for_mode(inspect(job_source(job_args, home), fs, uid), agents.mode)
+    credential = None if agents is None else for_mode(job_credential(job_args, home, repo, fs, uid), agents.mode)
     return Gate(
         agents,
         mode_set,
@@ -1597,16 +1608,34 @@ def _promotion(repo: str, r: Row) -> str:
     return f"{r.subject} {item(repo, int(proposal.group(1)), False)}" if proposal else f"{r.subject}: {r.detail}"
 
 
-def session_values(rows: Sequence[Row], gate: Gate | None) -> list[str]:
-    """The gate's sessions, counted: those `claude agents` lists, else the headless one the
-    gate's log says runs; or why the sessions weren't read"""
+def session_values(rows: Sequence[Row], gate: Gate | None, now: dt.datetime) -> list[str]:
+    """The gate's sessions, counted: those `claude agents` lists, and each live one tick.json
+    names above max_sessions 1 (S-116-17), else the headless one the gate's log says runs; or
+    why the sessions weren't read"""
     unknown = [f"not read: {r.detail}" for r in rows if r.state == "HOST_UNKNOWN"]
     gates = [r for r in rows if r.state == "AGENT_SESSION" and r.detail.startswith("gate ")]
     shown = [f"{r.detail.split(',')[0]} ({r.subject})" for r in gates]
-    running = None if gate is None else headless_running(gate)
-    if not gates and running is not None:
-        shown.append(f"gate log {running}")
+    tick = None if gate is None else gate.tick
+    if tick is not None and tick.live is not None:
+        shown += [live_session_shown(s, minutes_between(tick.at, now)) for s in tick.live.sessions]
+    else:
+        running = None if gate is None else headless_running(gate)
+        if not gates and running is not None:
+            shown.append(f"gate log {running}")
     return [*unknown, *([f"{len(shown)}: {'; '.join(shown)}"] if shown else [])]
+
+
+def live_session_shown(live: LiveRunning, since: int) -> str:
+    """S-116-17: a live gate session, `gate session <id8> on <item>, running <m> min, worktree
+    <path>`, its minutes aged by since, the minutes from its tick to now, as running_shown ages
+    them; a session that started in the gate's checkout names no worktree"""
+    found = live.running
+    parts = [f"gate session {found.session[:8]} on {found.item or 'item not recorded'}"]
+    if found.minutes is not None:
+        parts.append(f"running {found.minutes + since} min")
+    if live.worktree is not None:
+        parts.append(f"worktree {live.worktree}")
+    return ", ".join(parts)
 
 
 def issue_value(repo: str, issue: Issue) -> str:
@@ -1757,7 +1786,7 @@ def item_lines(facts: Facts) -> list[str]:
     drafts = sorted((p.number for p in facts.pulls if p.draft), reverse=True)
     ready = [f"{item(repo, n, True)}: gh pr ready {n} -R {repo} once it is ready" for n in drafts]
     lines += _group("drafts", ready)  # S-011-19
-    lines += _group("sessions", session_values(facts.rows, facts.gate))
+    lines += _group("sessions", session_values(facts.rows, facts.gate, facts.now))
     runs = of("RUNS_ACTIVE")
     # the run's link, before the "; " that starts what its jobs do (#1014)
     shown = ", ".join(f"{r.subject} {r.detail.partition('; ')[0].rsplit(', ', 1)[-1]}" for r in runs)
@@ -1913,11 +1942,12 @@ def gate_check(gate: Gate, repo: str, now: dt.datetime, command: str) -> Check:
     return Check("gate", ok, value, tuple(fixes), tuple(details), tuple(stuck), tuple(yours))
 
 
-def sessions_check(rows: Sequence[Row], gate: Gate | None) -> Check:
-    """The gate's live sessions, counted, or none; or why they weren't read. A gate job on
+def sessions_check(rows: Sequence[Row], gate: Gate | None, now: dt.datetime) -> Check:
+    """The gate's live sessions, counted, or none; or why they weren't read; above max_sessions
+    1 each with its item, minutes, and worktree, aged to now (S-116-17). A gate job on
     this host whose checkout is gone (#1155), this repo's or another's, is a problem that waits
     on you, with the row's fix: launchd stops it before the gate runs, so nothing else says it"""
-    values = session_values(rows, gate)
+    values = session_values(rows, gate, now)
     missing = [r for r in rows if r.state == CHECKOUT_MISSING and r.fix is not None]
     if missing:
         jobs = "gate job without its checkout" if len(missing) == 1 else "gate jobs without their checkout"
@@ -2018,7 +2048,7 @@ def host_checks(facts: Facts) -> list[Check]:
     def sessions() -> Check:
         if gate.sessions_error is not None:
             return failed_check("sessions", gate.sessions_error, command)
-        return sessions_check(facts.rows, gate)
+        return sessions_check(facts.rows, gate, facts.now)
 
     def shipmill() -> Check:
         cli_error = gate.cli_error if gate.shipmill_error is None else gate.shipmill_error

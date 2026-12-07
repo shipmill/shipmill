@@ -491,6 +491,34 @@ def test_split_leaves_out_a_dropped_criterion(tmp_path: Path) -> None:
     assert specs(root, "check").stdout == ""
 
 
+# #2343: split judges and splits the spec as merged at --base, never an edit in the checkout
+
+
+def test_split_refuses_a_working_copy_that_differs_from_base(tmp_path: Path) -> None:
+    root = on_main(repo(tmp_path, **{"007-dry-run.md": spec("007", issues="")}))
+    path = root / "docs" / "specs" / "007-dry-run.md"
+    approved = path.read_text()
+    # An edit to the approved Behaviour (the flag renamed) that nobody approved
+    path.write_text(approved.replace("--dry-run", "--try-run"))
+    for args in ((), ("--json",), ("--base", "main")):
+        out = specs(root, "split", *args, "7")
+        assert (out.returncode, out.stdout) == (2, ""), (args, out.stdout)
+        assert "docs/specs/007-dry-run.md differs from its copy at" in out.stderr, out.stderr
+    # Its working copy put back, the spec splits as before, from the text at base
+    path.write_text(approved)
+    out = specs(root, "split", "7")
+    assert out.returncode == 0, out.stderr
+    assert "- S-007-2: tool run --dry-run writes nothing" in out.stdout
+
+
+def test_split_refuses_a_spec_base_lacks(tmp_path: Path) -> None:
+    root = on_main(repo(tmp_path, **{"007-dry-run.md": spec("007", issues="")}))
+    (root / "docs" / "specs" / "008-later.md").write_text(spec("008", issues=""))  # not merged yet
+    out = specs(root, "split", "8")
+    assert (out.returncode, out.stdout) == (2, ""), out.stdout
+    assert "docs/specs/008-later.md is not at origin/main" in out.stderr, out.stderr
+
+
 # A spec names the goals it serves (spec 024) once the repo has a direction, docs/product.md
 
 DIRECTION = """\

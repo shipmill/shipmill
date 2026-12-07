@@ -13,7 +13,21 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill.errors import ReleaseError
-from shipmill.gate import PruneRecord, StateRunner, skills_dir, state_failed
+from shipmill.gate import (
+    RECORD,
+    PruneRecord,
+    StartTime,
+    StateRunner,
+    load_launches,
+    running_launches,
+    skills_dir,
+    start_time,
+    state_dir,
+    state_failed,
+    tree_kept,
+    tree_session,
+)
+from shipmill.gitrepo import Git
 from shipmill.plugin import GateCli
 from shipmill.refused import Refusal, records
 from shipmill.status import (
@@ -99,18 +113,44 @@ def read_rows(repo: str, workspace: Path, section: str, run: StateRunner, *, wid
     return read_section(repo, workspace, section, run, wide=wide).rows
 
 
-def worktrees_check(found: Worktrees, command: str) -> Check:
+def sessions_kept(found: Worktrees, now: dt.datetime, started: StartTime = start_time) -> tuple[Detail, ...]:
+    """S-116-12: each worktree of a gate session (`.claude/worktrees/gate-<id>`) whose session
+    no longer runs and which the gate's rule keeps, `kept: gate session <id8>: <why>`, as the
+    gate's prune step would judge it, without its fetch: origin/<branch> as the checkout holds
+    it. Reads nothing when no such worktree is listed"""
+    trees = [j.worktree.path for j in found.judged if j.verdict is Verdict.KEPT and tree_session(j.worktree.path)]
+    if not trees:
+        return ()
+    git = Git(found.main)
+    running = running_launches(load_launches(state_dir(git) / RECORD), started, now)
+    every = [j.worktree.path for j in found.judged]
+    details: list[Detail] = []
+    for path in trees:
+        session = tree_session(path)
+        if session is None or session in running:
+            continue
+        try:
+            why = tree_kept(git, path, [p for p in every if p != path], lambda: found.branch)
+        except ReleaseError as exc:
+            why = f"can't be checked: {first_line(exc)}"
+        if why is not None:
+            details.append(Detail("", f"kept: gate session {session[:8]}: {why}"))
+    return tuple(details)
+
+
+def worktrees_check(found: Worktrees, command: str, sessions: Sequence[Detail] = ()) -> Check:
     """S-044-12: one line counting the removable and kept worktrees and, of the kept shipmill
     ones, those with commits not landed, with uncommitted changes, and created over 7 days
     ago, which are the problem; one fix points at `shipmill worktrees`, which lists each
-    (#1674: a line and a fix per stale worktree buried the other checks)"""
+    (#1674: a line and a fix per stale worktree buried the other checks). sessions, a line per
+    gate session's worktree the gate keeps (S-116-12), follow it"""
     judged = found.judged
     removable = sum(1 for j in judged if j.verdict is Verdict.REMOVABLE)
     kept = sum(1 for j in judged if j.verdict is Verdict.KEPT)
     value = f"{removable} removable, {kept} kept"
     ours = [j for j in judged if j.verdict is Verdict.KEPT and j.reason not in NOT_SHIPMILL]
     if not ours:
-        return Check("worktrees", True, value)
+        return Check("worktrees", True, value, details=tuple(sessions))
     # the reasons `shipmill worktrees` gives, by their text
     unlanded = sum(1 for j in ours if j.reason is not None and j.reason.endswith(UNLANDED))
     dirty = sum(1 for j in ours if j.reason == UNCOMMITTED)
@@ -120,7 +160,7 @@ def worktrees_check(found: Worktrees, command: str) -> Check:
         f" {dirty} with uncommitted changes, {stale} over 7 days old"
     )
     fixes = (f"see each kept worktree and why it is kept: {command} worktrees",) if stale else ()
-    return Check("worktrees", not stale, value, fixes=fixes)
+    return Check("worktrees", not stale, value, fixes=fixes, details=tuple(sessions))
 
 
 def checks(repo: str, host: Host, cli: str, checkout: Path, now: dt.datetime, command: str) -> list[Check]:
@@ -157,13 +197,17 @@ def checks(repo: str, host: Host, cli: str, checkout: Path, now: dt.datetime, co
             return found
         return dataclasses.replace(found, ok=False, details=(*found.details, *keyed))
 
+    def worktrees() -> Check:
+        found = host.worktrees()
+        return worktrees_check(found, command, sessions_kept(found, now))
+
     return [
         with_gate("gate", lambda g: gate_check(g, repo, now, command)),
-        guarded("sessions", command, lambda: sessions_check(host.rows("sessions"), gate)),
+        guarded("sessions", command, lambda: sessions_check(host.rows("sessions"), gate, now)),
         with_gate("github app", lambda g: github_app_check(g, repo, command)),
         guarded("shipmill", command, shipmill),
         guarded("checkout", command, lambda: checkout_check(host.main(), checkout)),
-        guarded("worktrees", command, lambda: worktrees_check(host.worktrees(), command)),
+        guarded("worktrees", command, worktrees),
         guarded("prune", command, lambda: prune_check(host.prune(), command)),
     ]
 

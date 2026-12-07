@@ -1,6 +1,6 @@
 # S-125: A push deploy is watched and rolled back like a tagged one
 
-status: approved
+status: built
 serves: G-13, G-2
 
 ## Problem
@@ -207,10 +207,29 @@ Adds: `deploy`, `Environment.push`, `move_branch`, `shipmill/rollback/<env>`, `c
 
 ## Issues
 
-The build issues, filled in once they are filed: one `- owner/repo#N: S-125-1, S-125-2` per
-line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
+- shipmill/shipmill#2316: S-125-1, S-125-2, S-125-3, S-125-10, S-125-11
+- shipmill/shipmill#2317: S-125-4, S-125-5, S-125-6, S-125-7, S-125-8, S-125-9, S-125-12
+- shipmill/shipmill#2318: S-125-13, S-125-14
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+Checked on main at df314fe4, after its build issues closed (#2316 by #2320, #2317 by #2322,
+#2318 by #2321, with #2392's follow-up to doctor's push trigger reading). The tests naming
+each criterion pass there (`pytest -k s125`, 53 passed), as do `tests/test_operate.py`,
+`tests/test_operate_push.py`, `tests/test_environments.py`, and `tests/test_push_doctor.py`
+whole (194 passed). Nothing ran against GitHub or a live service.
+
+- S-125-1: read `environments.py`'s `_environment`, `_push`, and `_chain`; `shipmill decide levels` on a scratch config loaded a `deploy = "push"` environment beside a `lane` one, and exited 2 with `[environments] [production]: lane does not apply to deploy = "push"` and with `deploy must be "tag" or "push", got 'branch'`; `test_s125_1_*` in `tests/test_environments.py`, passing; holds
+- S-125-2: read `operate.py`'s `observe`, which checks a push environment's health with no tag, `probe`, which compares no `version` without a release, and `running`, which names `<ref>@<sha7>`; `test_s125_2_*` in `tests/test_operate_push.py`, passing; holds
+- S-125-3: read `operate.py`'s `_status`, shared with tagged environments, writing a `failure` per run until `rollback_after` and `success` `shipmill health: healthy` after; `test_s125_3_*` in `tests/test_operate_push.py`, passing; holds
+- S-125-4: read `operate.py`'s `_push_previous`, `_start_push_rollback`, and `_dispatch`, `Environment.inputs` (`environment` alone), and `GhCli.move_branch` (PATCH with `force`, POST on 422 `Reference does not exist`) and `dispatch` with no tag; `test_s125_4_*` in `tests/test_operate.py`, passing; holds
+- S-125-5: read `operate.py`'s `_push_rolled_back`, a newer deployment on the target sha or a run on `shipmill/rollback/<env>` since the checks began failing; `test_s125_5_*` in `tests/test_operate.py`, passing; holds
+- S-125-6: read `operate.py`'s `_push_rollback` under the rollback autonomy and the hold, and `_approve_push_rollback`, which refuses a second start; `test_s125_6_*` in `tests/test_operate.py`, passing; holds
+- S-125-7: read `operate.py`'s `commit_incident_title`, `commit_incident_line`, `commit_incident_body`, `CommitIncident`, `read_incident`, and `_push_incident`, and `area_record.py`'s `counted`, which skips a `CommitIncident`; `test_s125_7_*` in `tests/test_operate.py`, passing; holds
+- S-125-8: read `operate.py`'s `_push_incident`: `_healthy_again` on the rollback's commit, and one `stopped` comment with no second rollback when that commit fails `rollback_after` checks; `test_s125_8_*` in `tests/test_operate.py`, passing; holds
+- S-125-9: read `operate.py`'s `_push_rollback`, which catches the refusal into a `failing` incident, `operate`, which raises `RollbackNotStarted` after every report, and `cli.py`, which prints the reports and then raises it (exit 2); `test_s125_9_*` in `tests/test_operate.py`, for the branch move and the dispatch, passing; holds
+- S-125-10: read `operate.py`'s `_wanted`, which returns `PUSH_RELEASE` before any promotion, catch-up, or proposal, and `approve`, which raises it; `test_s125_10_*` in `tests/test_operate_push.py`, passing; holds
+- S-125-11: read `operate.py`'s `_wanted` and `_branch` (the hint only for a branch ref) and `observe` (no tag, no check); the tag environments' tests in `tests/test_operate.py` changed only the type of the fake `dispatch`'s tag, and pass; `test_s125_11_*` in `tests/test_operate_push.py`, passing; holds
+- S-125-12: read `operate.py`'s `_push_incident` and `_push_rollback` under `dry_run`, which return `would open an incident; would roll back to <sha>: move ...` with no write, and `operate`'s `would mark`; `test_s125_12_*` in `tests/test_operate.py`, passing; holds
+- S-125-13: read `doctor.py`'s `_push_deploy`, `_on_push`, and `_operate`, and `operate.yml`'s mint of `contents=write` only for a push environment with `health`; `test_s125_13_*` in `tests/test_push_doctor.py`, passing; holds
+- S-125-14: read `docs/release-lanes.md`'s Push environments paragraph under Environments and the Operate section's `contents: write`; `test_s125_14_*` in `tests/test_push_doctor.py`, passing; holds

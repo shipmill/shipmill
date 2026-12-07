@@ -1,6 +1,7 @@
 """The [environments] section of the config: where releases deploy. An environment either
 takes every release of a lane straight away (`lane`) or is promoted from another
-environment later (`from`); its `workflow` does the deploying, and GitHub's deployments,
+environment later (`from`), unless its workflow deploys each push (`deploy = "push"`, spec
+125), when it takes neither; its `workflow` does the deploying, and GitHub's deployments,
 recorded because that workflow's job sets `environment:`, say what runs where"""
 
 import re
@@ -20,6 +21,8 @@ _MAX_PROBES = 20  # in one environment
 _PROBE_NAME = re.compile(r"[A-Za-z0-9._-]+")
 _PROBE_PATH = re.compile(r"/\S*")
 _WILDCARD = "*"
+_TAG = "tag"  # `deploy`: the default, a deploy dispatched on a release tag
+_PUSH = "push"  # `deploy`: the workflow deploys each push to the default branch (spec 125)
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +69,7 @@ class Environment:
     health: str | None  # a URL that answers while the environment is healthy
     bake_minutes: int  # with `from`: how long the source must stay healthy before promotion
     probes: tuple[Probe, ...] = ()  # compared after a deploy; none: health alone, as before
+    push: bool = False  # `deploy = "push"`: its workflow deploys each push, so it has no lane or source (spec 125)
 
     @property
     def inputs(self) -> Mapping[str, str]:
@@ -108,7 +112,12 @@ def deployed_from(environments: Mapping[str, Environment], lane: Lane) -> tuple[
 def _environment(name: str, t: Table, lanes: Mapping[Lane, object]) -> Environment:
     if not _NAME.fullmatch(name):
         raise ReleaseError(f"{t.where}: an environment name is letters, digits, '.', '_', and '-'")
-    t.allow("lane", "from", "workflow", "health", "bake_minutes", "probes")
+    t.allow("deploy", "lane", "from", "workflow", "health", "bake_minutes", "probes")
+    deploy = t.string("deploy", default=_TAG)
+    if deploy not in (_TAG, _PUSH):
+        raise ReleaseError(f'{t.where}: deploy must be "{_TAG}" or "{_PUSH}", got {deploy!r}')
+    if deploy == _PUSH:
+        return _push(name, t)
     lane_text = t.string("lane", default="")
     source = t.string("from", default="")
     if bool(lane_text) == bool(source):
@@ -121,16 +130,40 @@ def _environment(name: str, t: Table, lanes: Mapping[Lane, object]) -> Environme
             raise ReleaseError(f"{t.where}: lane must be one of {[e.value for e in Lane]}, got {lane_text!r}") from None
         if lane not in lanes:
             raise ReleaseError(f"{t.where}: lane {lane} is not enabled in [lanes]")
-    workflow = t.string("workflow")
-    if "/" in workflow or not workflow.endswith((".yml", ".yaml")):
-        raise ReleaseError(f"{t.where}: workflow names a file in .github/workflows, got {workflow!r}")
-    health = t.string("health", default="")
-    if health and not re.fullmatch(r"https?://\S+", health):
-        raise ReleaseError(f"{t.where}: health must be an http(s) URL, got {health!r}")
+    workflow = _workflow(t)
+    health = _health(t)
     bake = t.integer("bake_minutes", default=None, low=0, high=_MAX_BAKE)
     if bake is not None and lane is not None:
         raise ReleaseError(f"{t.where}: bake_minutes applies to an environment promoted with from, not lane")
     return Environment(name, workflow, lane, source or None, health or None, bake or 0, _probes(t))
+
+
+def _push(name: str, t: Table) -> Environment:
+    """A push environment: its workflow deploys each push, so there is no release to take
+    from a lane or a source, to bake, or to compare with (spec 125)"""
+    for key, why in (
+        ("lane", "it takes no release of a lane"),
+        ("from", "nothing is promoted to it"),
+        ("bake_minutes", "nothing is promoted to it"),
+        ("probes", "its answers are compared between releases, and it has none"),
+    ):
+        if key in t.raw:
+            raise ReleaseError(f'{t.where}: {key} does not apply to deploy = "{_PUSH}": {why}')
+    return Environment(name, _workflow(t), None, None, _health(t) or None, 0, (), push=True)
+
+
+def _workflow(t: Table) -> str:
+    workflow = t.string("workflow")
+    if "/" in workflow or not workflow.endswith((".yml", ".yaml")):
+        raise ReleaseError(f"{t.where}: workflow names a file in .github/workflows, got {workflow!r}")
+    return workflow
+
+
+def _health(t: Table) -> str:
+    health = t.string("health", default="")
+    if health and not re.fullmatch(r"https?://\S+", health):
+        raise ReleaseError(f"{t.where}: health must be an http(s) URL, got {health!r}")
+    return health
 
 
 def _probes(t: Table) -> tuple[Probe, ...]:
@@ -168,5 +201,10 @@ def _chain(env: Environment, found: Mapping[str, Environment], where: str) -> No
             raise ReleaseError(f"{where} [{current.name}]: from names an unknown environment {current.source!r}")
         if current.source in seen:
             raise ReleaseError(f"{where}: environments promote in a cycle: {' -> '.join([*seen, current.source])}")
+        if found[current.source].push:
+            raise ReleaseError(
+                f'{where} [{current.name}]: from names {current.source!r}, which sets deploy = "{_PUSH}":'
+                " a push deploy has no release to promote"
+            )
         seen.append(current.source)
         current = found[current.source]

@@ -95,6 +95,16 @@ above; the plan check stays. Each zone by its level, read from that branch, neve
   comment before it merges
 - act: nothing
 
+--park (#2341): a PR the run reads MAINTAINER_ONLY is parked for the maintainer's hand merge, the
+`never` step of needs-decision.md in code: one `gh pr view N --json labels,assignees` read, then,
+for what it lacks, `shipmill --repo <checkout> gh pr edit N --add-label role:maintainer
+--add-assignee <login>...`, run as `decide classify` is, the logins the maintainer role's users
+`shipmill roles --json` resolves (read once a run, only for such a PR). A PR labelled role:maintainer
+(or human) with one of those users assigned is left as it is. Its `  parked: ...` line says which;
+watch_state.py then lists it in PRS_PARKED as WITH_PERSON (#853), not PRS_OPEN, so the gate hands it
+to no session. A role naming no user, a read or a write that fails, exits 2. Without --park nothing
+is written.
+
 The spec of accepted work (spec 067): classify's `accepted-spec` zone at notify, a level read from
 that branch, never the PR, lifts no ask on its own. The --bot-login's newest decided comment on the
 PR (its first line `<!-- shipmill:decided zone=<id> until=<time> -->`, read from the PR's thread as
@@ -218,7 +228,12 @@ PR's is its dependency's branch. One read a PR and pass, `repos/<o>/<r>/compare/
 (`--jq .behind_by`), the tip's commits the head lacks; an answer that isn't a count stops the gate,
 exit 2, so no head reads READY on it. Two PRs green on bases that lack each other turned main red
 together (#1596, #1593): a PR merely behind is rebased, its CI runs on the result, and it lands on
-the gate's next read.
+the gate's next read. A head behind only by documentation is not held (D-151, #2342): when the
+count isn't 0, one more read, `repos/<o>/<r>/compare/<head>...<tip>`, lists the files the base
+changed since their merge-base, and when each of them, and a renamed file's old path, is
+documentation as the review check below reads a path, no `behind:` line is written and no rebase
+or new CI run is asked. A list of 300 files (GitHub's cap, so it may be cut), an empty one, or one
+the gate can't read keeps the line, as one code path does.
 
 A revert (spec 079): a PR the --bot-login authored whose body has a `Reverts #N` line (retro.py's
 REVERTS) and a `Repairs:` line, both outside a fence, and that would otherwise read READY, reads
@@ -283,7 +298,16 @@ unreviewed: the newest review of <sha7> on record refuses it on N confirmed find
 the line right after its marker is exactly `<!-- shipmill:findings confirmed=N rejected=N minor=N
 -->` (spec 075), else `  unreviewed: the newest review of <sha7> on record refuses it on findings
 no second reviewer checked; ...`; a merge, with or without that line, or a person's approval, lets
-it read READY.
+it read READY. A merge record counts only when another session than any the commits name wrote it
+(spec 118), checked in this order, the first that fails giving the line: its body names a writer,
+`<!-- shipmill:writer <id> -->` before its first blank line, else `  unreviewed: the review of
+<sha7> on record names no writer; ...`; the commits, read once a head from `repos/<o>/<r>/pulls/<n>/
+commits` (only for such a record), number fewer than 250, else `  unreviewed: #<n> has 250
+commits or more, ...`; no commit's message has the line `Shipmill-Session: <writer>` (in any
+case), else `  unreviewed: the review of <sha7> on record is by session <writer>, which pushed
+commit <c7> to it; ...`; and each commit of fewer than two parents names a session, else `
+unreviewed: commit <c7> names no session, ...`. A record that fails reads as none: a person's
+approval covering the head still lets it read READY.
 
 The land window (spec 056): when the base's .github/shipmill.toml has [land.window], the gate
 reads it with `shipmill --repo <checkout> window --json --ref <the base>`, run as `decide
@@ -327,6 +351,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import functools
 import importlib.util
 import json
 import os
@@ -473,6 +498,7 @@ class Gate:
     carried: str = ""  # the answer carried over a rebase that only brought main's changes (S-055-20, D-108)
     behind: str = ""  # why an otherwise READY head lacks its base branch's current tip (#1944)
     questions: tuple[str, ...] = ()  # the issues it names that wait on their question: only it lifts them (#1942)
+    parked: str = ""  # --park: how a MAINTAINER_ONLY PR was parked for the maintainer's hand merge (#2341)
 
     @property
     def verdict(self) -> int:
@@ -1451,6 +1477,104 @@ def labels_of(number: int, repo: str | None) -> tuple[str, ...]:
     return tuple(e["name"] for e in found)
 
 
+MAINTAINER_LABEL = "role:maintainer"  # a person's item, the maintainer role's (spec 036)
+LEGACY_LABEL = "human"  # the label before roles, which reads as role:maintainer (spec 036)
+
+
+class Parker:
+    """--park (#2341): a MAINTAINER_ONLY PR is labelled role:maintainer and assigned the maintainer
+    role's users through `shipmill gh`, so watch_state.py parks it as WITH_PERSON (#853) and the gate
+    hands it to no session while it waits on the maintainer's hand merge. The users come from `shipmill
+    --repo <checkout> roles --json`, run as `decide classify` is, once a run and only for such a PR; a
+    role naming no user, a read or a write that fails, stops the gate with exit 2"""
+
+    def __init__(self, checkout: str, repo: str | None, tool: str | None) -> None:
+        self.checkout = checkout
+        self.repo = repo
+        self.tool = tool
+        self.users: tuple[str, ...] | None = None
+
+    def cli(self) -> list[str]:
+        ws = watch_state()
+        try:
+            cli: list[str] = ws.shipmill_cli(self.tool)
+        except ws.Refused as refused:
+            raise GateError(str(refused).removeprefix("error: ")) from None
+        return cli
+
+    def shipmill(self, args: list[str], what: str) -> str:
+        cmd = [*self.cli(), "--repo", self.checkout, *args]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True)
+        except FileNotFoundError:
+            raise GateError(
+                f"{cmd[0]} is not on PATH: --park {what} with `shipmill`; install uv, https://docs.astral.sh/uv/"
+            ) from None
+        if proc.returncode != 0:
+            why = proc.stderr.strip() or proc.stdout.strip()
+            raise GateError(f"`{' '.join(cmd)}` failed (exit {proc.returncode}): {why}")
+        return proc.stdout
+
+    def maintainers(self) -> tuple[str, ...]:
+        """The maintainer role's users, as `shipmill roles --json` resolves them, read once"""
+        if self.users is None:
+            self.users = parse_maintainers(self.shipmill(["roles", "--json"], "reads the maintainer"))
+        return self.users
+
+    def park(self, number: int) -> str:
+        """The PR's parked: line, after adding what it lacks: the label, and the maintainer's users
+        when none of them is assigned; a PR carrying both is left as it is"""
+        cmd = ["gh", "pr", "view", str(number), "--json", "labels,assignees"]
+        if self.repo:
+            cmd += ["-R", self.repo]
+        data = json.loads(gh(cmd, number))
+        labels = data.get("labels") if isinstance(data, dict) else None
+        assignees = data.get("assignees") if isinstance(data, dict) else None
+        if not isinstance(labels, list) or not all(
+            isinstance(e, dict) and isinstance(e.get("name"), str) for e in labels
+        ):
+            raise GateError(f"gh pr view {number} --json labels,assignees printed no labels list: {str(data)[:200]}")
+        if not isinstance(assignees, list) or not all(
+            isinstance(e, dict) and isinstance(e.get("login"), str) for e in assignees
+        ):
+            raise GateError(f"gh pr view {number} --json labels,assignees printed no assignees list: {str(data)[:200]}")
+        names = {str(e["name"]).lower() for e in labels}
+        assigned = {str(e["login"]).lower() for e in assignees}
+        users = self.maintainers()
+        edit: list[str] = []
+        if not names & {MAINTAINER_LABEL, LEGACY_LABEL}:
+            edit += ["--add-label", MAINTAINER_LABEL]
+        if not assigned & {u.lower() for u in users}:
+            edit += [a for user in users for a in ("--add-assignee", user)]
+        logins = " ".join(f"`@{u}`" for u in users)
+        if not edit:
+            return f"left as it is: labelled {MAINTAINER_LABEL} and assigned {logins}; it waits on their hand merge"
+        target = ["-R", self.repo] if self.repo else []
+        self.shipmill(["gh", "pr", "edit", str(number), *target, *edit], f"parks #{number}")
+        return f"labelled {MAINTAINER_LABEL} and assigned {logins}; it waits on their hand merge (#2341)"
+
+
+def parse_maintainers(text: str) -> tuple[str, ...]:
+    """The maintainer role's users from `shipmill roles --json`; a role naming none (teams alone,
+    which can't be assigned), or anything the gate can't read, stops it"""
+    what = "`shipmill roles --json`"
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise GateError(f"{what} printed no JSON: {exc}") from None
+    roles = data.get("roles") if isinstance(data, dict) else None
+    role = roles.get("maintainer") if isinstance(roles, dict) else None
+    users = role.get("users") if isinstance(role, dict) else None
+    if not isinstance(users, list) or not all(isinstance(u, str) and u for u in users):
+        raise GateError(f"{what} printed no maintainer users list")
+    if not users:
+        raise GateError(
+            f"{what} names no maintainer user to assign (a team can't be assigned): list a login in "
+            "[agents.roles] maintainer, then run the gate again"
+        )
+    return tuple(users)
+
+
 def parse_zones(text: str, number: int) -> tuple[Zone, ...]:
     """classify's JSON zones, each a known zone at a known level; anything else stops the gate"""
     decisions = module("shipmill_decisions", DECISIONS)
@@ -1656,12 +1780,43 @@ def base_head(branch: str, number: int, repo: str | None, config: str | None = N
 def behind(branch: str, tip: str, head: str, number: int, repo: str | None) -> str:
     """The `behind:` line when head lacks tip, the base branch's current head, else "" (#1944):
     GitHub's compare of tip with head, whose behind_by counts the tip's commits the head lacks. A
-    compare that isn't a count stops the gate, so no head reads READY on it"""
+    compare that isn't a count stops the gate, so no head reads READY on it. A head behind only by
+    commits that change documentation alone reads as current (D-151, docs_since)"""
     cmd, env = api([f"repos/{{owner}}/{{repo}}/compare/{tip}...{head}", "--jq", ".behind_by"], repo)
     out = gh(cmd, number, env).strip()
     if not out.isascii() or not out.isdigit():
         raise GateError(f"GitHub's compare of {branch}@{tip[:7]} with the head {head[:7]} is not a count: {out!r}")
-    return f"the head lacks origin/{branch} at {tip[:7]}" if int(out) else ""
+    if not int(out) or docs_since(tip, head, number, repo):
+        return ""
+    return f"the head lacks origin/{branch} at {tip[:7]}"
+
+
+# D-151: the files GitHub's compare of a head with the base's tip lists, the base's change since
+# their merge-base, each as [its path, a renamed file's old path or null]; GitHub lists at most 300
+GAINED = "[(.files // [])[] | [.filename, .previous_filename]]"
+COMPARE_FILES_CAP = 300
+
+
+def docs_since(tip: str, head: str, number: int, repo: str | None) -> bool:
+    """Whether every file the base changed since the head's merge-base with it is documentation,
+    as docs_only reads a path, a renamed file's old path too (D-151): one read of GitHub's compare
+    of the head with the tip. A list of 300 files may be cut, and an empty list or one the gate
+    can't read shows nothing, so each reads as code: the behind: line stays"""
+    cmd, env = api([f"repos/{{owner}}/{{repo}}/compare/{head}...{tip}", "--jq", GAINED], repo)
+    try:
+        entries = json.loads(gh(cmd, number, env))
+    except json.JSONDecodeError:
+        return False
+    if not isinstance(entries, list) or not entries or len(entries) >= COMPARE_FILES_CAP:
+        return False
+    for entry in entries:
+        if not isinstance(entry, list) or len(entry) != 2 or not isinstance(entry[0], str) or not entry[0]:
+            return False
+        if not isinstance(entry[1], str | None):
+            return False
+        if not all(documentation(path) for path in entry if path):
+            return False
+    return True
 
 
 RELEASE_KEYS = ("dispatch", "after_publish")  # a lane's workflows shipmill dispatches for a tag
@@ -3339,6 +3494,104 @@ REVIEW_UNVERIFIED = (
     "the newest review of {sha7} on record refuses it on findings no second reviewer checked; verify them "
     "(reviewer-brief.md, Verify a refusal), then record it again"
 )
+# spec 118: the session that wrote a merge record, and the sessions the pull request's commits name
+WRITER_LINE = re.compile(r"<!-- shipmill:writer ([A-Za-z0-9-]{1,64}) -->")
+SESSION_TRAILER = re.compile(r"shipmill-session:[ \t]*([A-Za-z0-9-]{1,64})", re.IGNORECASE)
+COMMITS_CAP = 250  # GitHub lists at most 250 commits of a pull request, so a list that long may be cut
+NO_WRITER = (
+    "the review of {sha7} on record names no writer; review it again, then record it with shipmill review record"
+)
+TOO_MANY_COMMITS = (
+    "#{number} has 250 commits or more, more than the gate reads, so no record shows its review is another "
+    "session's; a person's approval of {sha7} lands it"
+)
+WRITER_PUSHED = (
+    "the review of {sha7} on record is by session {writer}, which pushed commit {c7} to it; review it in another "
+    "session, then record it with shipmill review record"
+)
+NO_SESSION = (
+    "commit {c7} names no session, so no record shows its review is another session's; a person's approval of "
+    "{sha7} lands it"
+)
+
+
+@dataclass(frozen=True)
+class PullCommit:
+    """A commit of the pull request as `pulls/<n>/commits` lists it: its SHA, the sessions its
+    message names on `Shipmill-Session: <id>` lines of their own (lowercase), and its parents' count"""
+
+    sha: str
+    sessions: frozenset[str]
+    parents: int
+
+
+def writer_of(review: dict) -> str | None:
+    """S-118-11: the session a record names on a `<!-- shipmill:writer <id> -->` line before its
+    body's first blank line, in lowercase, else None"""
+    for line in str(review.get("body") or "").lstrip().split("\n"):
+        if not line.strip():
+            return None
+        found = WRITER_LINE.fullmatch(line.strip())
+        if found:
+            return found.group(1).lower()
+    return None
+
+
+def pull_commits(number: int, repo: str | None) -> tuple[PullCommit, ...]:
+    """The pull request's commits, oldest first, every page: one read; a gh failure exits 1, a
+    commit the gate can't read stops it"""
+    path = f"repos/{{owner}}/{{repo}}/pulls/{number}/commits?per_page=100"
+    jq = ".[] | {sha: .sha, message: .commit.message, parents: (.parents | length)}"
+    cmd, env = api(["--paginate", path, "--jq", jq], repo)
+    found = []
+    for line in gh(cmd, number, env).splitlines():
+        if not line.strip():
+            continue
+        commit = json.loads(line)
+        if (
+            not isinstance(commit, dict)
+            or not isinstance(commit.get("sha"), str)
+            or not isinstance(commit.get("message"), str)
+            or not isinstance(commit.get("parents"), int)
+        ):
+            raise GateError(f"a commit of #{number} is not {{sha, message, parents}}: {commit!r}")
+        named = (SESSION_TRAILER.fullmatch(text.strip()) for text in commit["message"].splitlines())
+        sessions = frozenset(match.group(1).lower() for match in named if match)
+        found.append(PullCommit(commit["sha"], sessions, commit["parents"]))
+    return tuple(found)
+
+
+def commits_once(
+    pushed: dict[tuple[int, str], tuple[PullCommit, ...]],
+    key: tuple[int, str],
+    read: Callable[[], tuple[PullCommit, ...]],
+) -> Callable[[], tuple[PullCommit, ...]]:
+    """S-118-15: read, for a pull request at a head (key), made the first time it is asked for
+    and kept in pushed, so a --wait reads each head's commits once"""
+
+    def once() -> tuple[PullCommit, ...]:
+        if key not in pushed:
+            pushed[key] = read()
+        return pushed[key]
+
+    return once
+
+
+def not_independent(writer: str | None, commits: Callable[[], tuple[PullCommit, ...]], number: int, sha7: str) -> str:
+    """S-118-9 to S-118-13: why a merge record isn't another session's review, the first check
+    that fails, in the spec's order, or "" when it passes; commits are read only past a writer"""
+    if writer is None:
+        return NO_WRITER.format(sha7=sha7)
+    listed = commits()
+    if len(listed) >= COMMITS_CAP:
+        return TOO_MANY_COMMITS.format(number=number, sha7=sha7)
+    for commit in listed:
+        if writer in commit.sessions:
+            return WRITER_PUSHED.format(sha7=sha7, writer=writer, c7=commit.sha[:7])
+    for commit in listed:
+        if commit.parents < 2 and not commit.sessions:
+            return NO_SESSION.format(c7=commit.sha[:7], sha7=sha7)
+    return ""
 
 
 def documentation(path: str) -> bool:
@@ -3421,11 +3674,21 @@ def confirmed_of(review: dict) -> int | None:
     return None if found is None else int(found.group(1))
 
 
-def unreviewed(data: dict, number: int, repo: str | None, bot_login: str | None, checkout: str, inside: bool) -> str:
+def unreviewed(
+    data: dict,
+    number: int,
+    repo: str | None,
+    bot_login: str | None,
+    checkout: str,
+    inside: bool,
+    commits: Callable[[], tuple[PullCommit, ...]],
+) -> str:
     """Why an agent's code pull request has no review record covering its judged head (spec 055),
     or "" when one does: the --bot-login's newest record covering it, else a trusted person's
     approval covering it. A record covers the head at its commit_id, or, in a checkout of the repo,
-    at a head whose own change is the same, as same_change reads it for the maintainer's answer"""
+    at a head whose own change is the same, as same_change reads it for the maintainer's answer. A
+    merge record counts only when another session than any its commits name wrote it (spec 118),
+    else it reads as none: a person's approval still lands it, and without one its line is why"""
     ts = triage_state()
     bot = bot_login.lower() if bot_login else None
     head = str(data["headRefOid"])
@@ -3445,6 +3708,7 @@ def unreviewed(data: dict, number: int, repo: str | None, bot_login: str | None,
     def specs() -> tuple[str, ...]:
         return added_specs(data, number, repo)
 
+    why = NO_REVIEW.format(sha7=head[:7])
     for commit, kind, review in reversed(records):
         if kind != "approved" and covers(commit):
             if kind == "refuse":
@@ -3452,10 +3716,13 @@ def unreviewed(data: dict, number: int, repo: str | None, bot_login: str | None,
                 if confirmed is None:
                     return REVIEW_UNVERIFIED.format(sha7=head[:7])
                 return REVIEW_REFUSED.format(sha7=head[:7], confirmed=confirmed)
-            return ""
+            why = not_independent(writer_of(review), commits, number, head[:7])
+            if not why:
+                return ""
+            break
     if any(kind == "approved" and covers(commit) for commit, kind, _ in records):
         return ""
-    return NO_REVIEW.format(sha7=head[:7])
+    return why
 
 
 def base_of(data: dict, checkout: str) -> str:
@@ -3536,6 +3803,7 @@ def render(gate: Gate) -> str:
     lines += [f"  refused: {reason}" for reason in gate.refused]
     lines += [f"  spec: {reason}" for reason in (*gate.spec, *gate.spec_asks)]
     lines += [f"  maintainer-only: {reason}" for reason in gate.never]
+    lines += [f"  parked: {gate.parked}"] if gate.parked else []
     lines += [f"  needs-decision: {reason}" for reason in (*gate.asks, *gate.questions)]
     lines += [f"  files: {line}" for line in gate.files]
     lines += [f"  accepted: {gate.carried}"] if gate.carried else []
@@ -3602,6 +3870,12 @@ def main() -> int:
         help="with [agents] on the base: where uvx gets shipmill for `decide classify` (default: "
         "shipmill==<the plugin.json version>)",
     )
+    parser.add_argument(
+        "--park",
+        action="store_true",
+        help="label each MAINTAINER_ONLY PR role:maintainer and assign the maintainer through shipmill gh, "
+        "so the gate stops handing it (#2341); a land-stage write: pass it at land act or propose",
+    )
     args = parser.parse_args()
     if args.maintainer_accepted:
         parser.error(MAINTAINER_ACCEPTED_GONE)
@@ -3618,6 +3892,7 @@ def main() -> int:
         # closing keywords (D-76, #987)
         edits: dict[tuple[int, str], tuple[str, ...]] = {}  # the approved specs each head changes (#1311)
         maintainers: dict[frozenset[str], Maintainers] = {}  # who a relayed answer may name (spec 055)
+        pushed: dict[tuple[int, str], tuple[PullCommit, ...]] = {}  # each head's commits, read once (S-118-15)
         while True:
             gates = []
             heads: dict[str, tuple[str, list[dict]]] = {}  # each base branch's head, read once a pass (D-75)
@@ -3713,7 +3988,9 @@ def main() -> int:
                     judged = replace(judged, base_red=red, base_repairs=repairs, base_pending=rerun)
                 # a review of the merging head (spec 055), before the window: QUEUED only takes READY's place
                 if judged.verdict == READY and agent and not docs_only(data, number, args.repo):
-                    why = unreviewed(data, number, args.repo, args.bot_login, bases.checkout, bases.inside)
+                    at_head = (number, str(data["headRefOid"]))
+                    commits = commits_once(pushed, at_head, functools.partial(pull_commits, number, args.repo))
+                    why = unreviewed(data, number, args.repo, args.bot_login, bases.checkout, bases.inside, commits)
                     judged = replace(judged, unreviewed=why)
                 # a head without its base branch's current tip is rebased first, so two PRs green on
                 # stale bases never land together (#1944); the tip is the one the base checks read
@@ -3735,6 +4012,11 @@ def main() -> int:
                 gates.append(judged)
             worst = max((g.verdict for g in gates), key=RANK.index)
             if not args.wait or not polls(gates) or time.monotonic() >= deadline:
+                if args.park:  # the maintainer's hand merge: parked as WITH_PERSON, so no session is handed it (#2341)
+                    parker = Parker(bases.checkout, args.repo, args.tool)
+                    gates = [
+                        replace(g, parked=parker.park(g.number)) if g.verdict == MAINTAINER_ONLY else g for g in gates
+                    ]
                 print("\n".join(render(g) for g in gates))
                 return worst
             time.sleep(args.interval)

@@ -1,0 +1,75 @@
+"""#2259 (S-104-1, S-104-2): a waiter the step or body names only as the item's parent, as what
+waits on the item, or in its check is no loop; any other mention of it still warns"""
+
+from shipmill.item_links import ItemRef, Step, references
+from tests.test_status_item import row
+from tests.test_status_item_warnings import CHAIN, ITEM, LOOP_263, body_of, node, plan, said, step
+from tests.test_status_picture import REPO
+
+# acme/web#9 waits on the item, acme/web#4, as #2221 waited on #2236
+PARENT = [row(f"{REPO}#4", "READY"), row(f"{REPO}#9", "BLOCKED", f"{REPO}#4")]
+LOOP_9 = (
+    "  warning: the step names #9, which waits on this item (#9 -> this): if the step needs it first, neither can move"
+)
+BODY_LOOP_9 = LOOP_9.replace("the step names", "the body names")
+
+
+def handoff(steps: str, check: str | None = None, opening: str = "nothing holds this probe") -> Step:
+    """A trusted hand-off in comments.md's shape: its opening, its steps quoted, its check quoted"""
+    text = f"<!-- shipmill:handoff -->\n@amy, it's your turn: {opening}.\n\nWhat to do, from this issue:\n\n> {steps}\n"
+    if check is not None:
+        text += f"\nWhen it's done, this must hold:\n\n> {check}\n"
+    text += "\nReply `done` here when it's finished, or close the issue.\n"
+    return Step("Run the probe", "2026-12-06", text)
+
+
+def warnings(lines: list[str]) -> list[str]:
+    return [line for line in lines if line.startswith("  warning:")]
+
+
+def test_s104_1_a_hand_off_naming_the_waiter_as_what_waits_on_it_and_in_its_check_warns_nothing() -> None:
+    """The issue's Check: #2236's hand-off, `#N waits on its answer` and a check naming #N"""
+    given = handoff(
+        "1. Run a headless session and post its answer here",
+        "This issue carries the answer. #9 then takes the grant up.",
+        "nothing holds this probe, and #9 waits on its answer",
+    )
+    assert warnings(said(plan(), PARENT, given)) == []
+    assert warnings(said(plan(), PARENT, handoff("Run the probe", "acme/web#9 reads the answer"))) == []
+
+
+def test_s104_2_a_body_naming_the_waiter_as_its_parent_or_in_its_check_warns_nothing() -> None:
+    for parent in ("Part of #9: the probe its grant waits on.", "Part of: #9", "part of #9, #11 and #12"):
+        body = body_of(node(f"{parent} A person runs it.\n\n## Check\n\n#9 takes it up.\n", "OWNER"))
+        assert warnings(said(plan(), PARENT, body=body)) == [], parent
+
+
+def test_s104_1_a_waiter_named_also_as_needed_first_still_warns() -> None:
+    both = handoff("Deploy once acme/web#9 is deployed", "#9 then takes it up", "#9 waits on its answer")
+    assert warnings(said(plan(), PARENT, both)) == [LOOP_9]
+    assert warnings(said(plan(), CHAIN, step("Run it once acme/rest#263 is deployed"))) == [LOOP_263]
+    after_check = "Part of #9.\n\n## Check\n\nIt runs.\n\n## Steps\n\nShip it after #9 deploys.\n"
+    assert warnings(said(plan(), PARENT, body=body_of(node(after_check, "OWNER")))) == [BODY_LOOP_9]
+    needs = "Part of #9, which ships first: run it after #9's deploy."
+    assert warnings(said(plan(), PARENT, body=body_of(node(needs, "OWNER")))) == [BODY_LOOP_9]
+
+
+def test_s104_1_a_part_of_line_counts_in_the_body_only() -> None:
+    assert warnings(said(plan(), PARENT, handoff("Part of #9: deploy it first"))) == [LOOP_9]
+
+
+def test_s104_1_takes_up_counts_for_nothing_only_after_then_and_within_its_clause() -> None:
+    for steps in ("Wait until #9 takes effect, then set up the probe", "Once #9 takes the lock; set it up"):
+        assert warnings(said(plan(), PARENT, handoff(steps))) == [LOOP_9], steps
+
+
+def test_s104_2_part_of_counts_for_nothing_only_where_a_line_or_sentence_opens_with_it() -> None:
+    needs = "Ship this on the first part of #9, which deploys first."
+    assert warnings(said(plan(), PARENT, body=body_of(node(needs, "OWNER")))) == [BODY_LOOP_9]
+    for parent in ("- **Part of #9**", "It runs once. Part of #9.", "`Part of #9`"):
+        assert warnings(said(plan(), PARENT, body=body_of(node(parent, "OWNER")))) == [], parent
+
+
+def test_references_still_reads_every_mention() -> None:
+    text = "Part of #9. #9 waits on its answer.\n\n## Check\n\n#11 takes it up."
+    assert references(text, ITEM) == (ItemRef(REPO, 9), ItemRef(REPO, 11))

@@ -18,6 +18,11 @@ The reads, in order:
       each run's id, status, and conclusion
   repos/{repo}/actions/runs?per_page=10          total_count, and each run's id, status, conclusion
 
+The gate alone, inside its --every window and with no session of its own working, also makes
+the attribution read (spec 103, amended in #2209), never part of this command line:
+  repos/{repo}/issues/comments?sort=updated&direction=desc&per_page=1
+      the newest comment's item, updated_at, author's login, and author_association
+
 The digest rules live here alone: the gate loads this file, and watch_state.py imports it.
 Python 3.10, the standard library, and `gh api -i`.
 """
@@ -61,13 +66,66 @@ class Kept:
 
 
 @dataclass(frozen=True)
+class Newest:
+    """The issues read's newest item on a 200 answer: its number and updated_at (#2209)"""
+
+    number: int
+    updated_at: str
+
+
+@dataclass(frozen=True)
 class Read:
-    """One read's outcome: what to keep, whether it moved, answered 304, or failed"""
+    """One read's outcome: what to keep, whether it moved, answered 304, or failed; the issues
+    read's newest item when it answered 200 with one, else None"""
 
     kept: Kept
     moved: bool
     not_modified: bool
     failed: bool
+    newest: Newest | None = None
+
+
+@dataclass(frozen=True)
+class Comment:
+    """The attribution read's newest issue comment (#2209): its item's number, updated_at,
+    author's login, and author_association"""
+
+    number: int
+    updated_at: str
+    login: str
+    association: str
+
+
+def attribution_path(repo: str) -> str:
+    """The attribution read: the repo's newest issue or pull request conversation comment"""
+    return f"repos/{repo}/issues/comments?sort=updated&direction=desc&per_page=1"
+
+
+def comment_of(body: Any) -> Comment | None:
+    """The attribution read's 200 answer reduced: None for an empty list; ValueError, KeyError,
+    TypeError, or IndexError on another shape"""
+    if not isinstance(body, list):
+        raise ValueError("the comments answer is not a list")
+    if not body:
+        return None
+    first = body[0]
+    number = int(str(first["issue_url"]).rstrip("/").rsplit("/", 1)[1])
+    fields = (first["updated_at"], first["user"]["login"], first["author_association"])
+    if not all(isinstance(f, str) for f in fields):
+        raise TypeError("updated_at, user.login, and author_association must be strings")
+    return Comment(number, fields[0], fields[1], fields[2])
+
+
+def attribution(repo: str, transport: Transport) -> Comment | None:
+    """The attribution read, unconditional: the newest comment, or None when the read failed,
+    its answer can't be read, or the repo has no comment, which can't tell who moved"""
+    status, _, body = transport(attribution_path(repo), None)
+    if status != OK:
+        return None
+    try:
+        return comment_of(json.loads(body))
+    except UNREADABLE:
+        return None
 
 
 def paths(repo: str, default: str, workflows: Sequence[str]) -> list[str]:
@@ -112,6 +170,17 @@ def digest(path: str, body: Any) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
+def newest_of(path: str, body: Any) -> Newest | None:
+    """The issues read's newest item, for the attribution read; None for another read or an
+    empty list. Its digest is unchanged, so a kept precheck.json still matches"""
+    if "/issues?" not in path or not body:
+        return None
+    number, updated = reduced(path, body)
+    if isinstance(number, bool) or not isinstance(number, int) or not isinstance(updated, str):
+        raise TypeError("the newest item's number must be an integer and its updated_at a string")
+    return Newest(number, updated)
+
+
 def read_one(path: str, kept: Kept | None, transport: Transport) -> Read:
     """One conditional read, compared with what was kept"""
     before = kept if kept is not None else Kept(path, None, None)
@@ -122,10 +191,12 @@ def read_one(path: str, kept: Kept | None, transport: Transport) -> Read:
         return Read(Kept(path, etag, NONE), before.digest != NONE, False, False)
     if status == OK:
         try:
-            found = digest(path, json.loads(body))
+            answer = json.loads(body)
+            found = digest(path, answer)
+            newest = newest_of(path, answer)
         except UNREADABLE:
             return Read(before, True, False, True)
-        return Read(Kept(path, etag, found), found != before.digest, False, False)
+        return Read(Kept(path, etag, found), found != before.digest, False, False, newest)
     return Read(before, True, False, True)  # a 304 with nothing kept is a failed read too
 
 

@@ -163,6 +163,42 @@ def test_s113_3_a_settled_tick_records_a_launched_sessions_end_once(tmp_path: Pa
     assert [line["action"] for line in journal(tmp_path)] == ["LAUNCH", "QUIET", "QUIET"]
 
 
+def test_s113_3_each_session_a_launch_tick_started_gets_its_end_once(tmp_path: Path) -> None:
+    """#2340: above max_sessions 1 a LAUNCH line's launches names each session it started (S-116-18),
+    its session the first of them; each gets its own end line, once"""
+    launched = NOW - dt.timedelta(minutes=30)
+    started = [{"session": "abc", "item": "ISSUES NEW #5"}, {"session": "def", "item": "ISSUES NEW #6"}]
+    history.append(tmp_path / history.TICKS, launch_line("abc", launched, "ISSUES NEW #5") | {"launches": started})
+    done = {"type": "result", "subtype": "success", "is_error": False}
+    write_log(tmp_path, "abc", done | {"total_cost_usd": 1.0}, written=NOW)
+    write_log(tmp_path, "def", done | {"total_cost_usd": 2.0}, written=NOW)
+    record, decision = quiet()
+    assert history_step(tmp_path, record, LATER, decision, None) is None
+    assert history_step(tmp_path, record, LATER, decision, None) is None  # the second tick adds none
+    assert [(e["session"], e["item"], e["cost_usd"]) for e in ends(tmp_path)] == [
+        ("abc", "ISSUES NEW #5", 1.0),
+        ("def", "ISSUES NEW #6", 2.0),
+    ]
+
+
+@pytest.mark.parametrize(
+    "launches",
+    [
+        "abc",
+        ["abc"],
+        [{"session": "abc"}],
+        [{"session": "", "item": None}],
+        [{"session": "abc", "item": 5}],
+        [{"session": "abc", "item": None, "extra": 1}],
+        [{"session": "abc", "item": None}, {"session": "abc", "item": None}],
+    ],
+)
+def test_s116_18_a_malformed_launches_entry_fails_naming_the_line(tmp_path: Path, launches: object) -> None:
+    history.append(tmp_path / history.TICKS, launch_line("abc", NOW) | {"launches": launches})
+    with pytest.raises(ReleaseError, match="line 1 is malformed"):
+        history.load_ticks(tmp_path / history.TICKS)
+
+
 def test_s113_3_without_duration_ms_the_seconds_run_from_launch_to_the_last_write(tmp_path: Path) -> None:
     launched = NOW - dt.timedelta(minutes=30)
     history.append(tmp_path / history.TICKS, launch_line("abc", launched))

@@ -1131,6 +1131,7 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/gate.py, src/shipmill/history.py, src/shipmill/history_chart.py, src/shipmill/status.py, src/shipmill/queue.py, skills/github-ship-watch/scripts/watch_state.py, docs/specs/095-gate-outside-failure-ends.md, handed.json, denied.json
 - Enforced by: tests of spec 095's no_github criterion, with the implementing pull request
 - Supersedes: D-113
+- Superseded by: D-147
 
 ## D-135: The change check also reads the Depends on targets of open pull requests
 
@@ -1214,3 +1215,79 @@ entry that supersedes it, never by editing an old one.
 - Why: An unsandboxed session's Bash allowlist still reads the key file (git diff --no-index, gh --body-file, uv run python, uvx under D-82), so only Claude Code's enforced sandbox denyRead keeps it from Bash; the maintainer asked that neither a session's Read tool nor its Bash can read the key (#1692). Decided by `@romamo` on shipmill/shipmill#2253 (option 1, Refuse --anthropic-api-key without --sandbox), 2026-12-06
 - Applies to: src/shipmill/cli.py, src/shipmill/gate.py, src/shipmill/launchd.py, src/shipmill/doctor.py, src/shipmill/status.py, docs/specs/100-gate-api-credit.md
 - Enforced by: tests of S-100-21 to S-100-24, with the implementing PR
+
+## D-145: A plan item still under its closed goal proposal moves under the accepted plan
+
+- Decided: 2026-12-06, in shipmill/shipmill#2300
+- Rule: Refines D-114, which stands otherwise: an accepted goal plan's kept item of this repository (an existing item, or an accepted opportunity a feature item names, S-106-23) whose parent is a CLOSED issue of this repository labelled goal-proposal and opened by an OWNER, MEMBER, or COLLABORATOR or the --bot-login (D-16) is owed, not another parent: intake_state.py reads the plan PLAN_ACCEPTED with the note move from #<proposal>: #n, and product intake runs shipmill unlink <owner/repo>#<proposal> --child <owner/repo>#n, then links it under the plan with --no-text, so a resumed pass reads it not linked or linked and repeats nothing. Any other parent (an open proposal, another plan, a person's issue, an untrusted author's proposal, another repository's issue) is named and not linked, as D-114 says. The parent's state, labels, and opener come in the same batched parent read, with no extra GitHub call
+- Why: A goal proposal (spec 106) links each opportunity as its sub-issue and keeps it when it closes on its goal landing, so the goal's accepted plan read those items as another parent, never linked them, and they queued last (#2290 holding #2208, #2231, #2182, #2184 while plan #2295 was accepted). A closed proposal has done its work; its children belong to the plan that carries the goal. Zone rule-departure, decided by `@romamo`'s answer on #2300 (option 1, Move it)
+- Applies to: skills/product-intake/SKILL.md, skills/product-intake/references/plan.md, skills/product-intake/scripts/intake_state.py, docs/specs/106-goal-plan-project-states.md
+- Enforced by: tests/test_intake_plan_proposal_move.py (test_2300_*)
+
+## D-146: A trusted person's comment on an idle gate runs the change check at once, inside the --every window
+
+- Decided: 2026-12-06, in shipmill/shipmill#2209
+- Rule: Refines D-118, which stands otherwise: a gate tick whose change check is wanted and not due, whose pre-check's issues read moved, with no session of this gate running, waiting, or still working, makes one REST attribution read, the repo's newest issue comment (`issues/comments?sort=updated&direction=desc&per_page=1`), and runs the change check on that tick, inside the --every window, when that comment is on the issues read's newest item, no more than 5 seconds before its updated_at, by an OWNER, MEMBER, or COLLABORATOR whose login is not the gate's writer (the App's login with app_id, the host's gh login under identity = "host"), which precheck.json keeps from the last change check. Every other move, and every move the attribution read can't tell, keeps D-118's pending and window, so the change check still runs at most once in any --every minutes for the gate's own writes, outsiders, and a busy repository, and at most once a tick otherwise
+- Why: Spec 103's window held a maintainer's answer for up to 15 minutes after the last change check, the delay #1626 set out to remove (#2209). Most moves the window holds back are the gate's own session writing, and an answer while the gate is idle is the move the maintainer waits on; the REST issue carries its author, never its last actor, so one REST read, no GraphQL point, tells who commented, and D-16's trusted associations keep an outsider from spending the change check's points
+- Applies to: src/shipmill/gate.py, skills/github-ship-watch/scripts/precheck.py, skills/github-ship-watch/SKILL.md, skills/shipmill-setup/SKILL.md, docs/install.md, docs/specs/103-*, shipmill gate, precheck.json
+- Enforced by: spec 103's S-103-25 to S-103-30, with the implementing pull request
+
+## D-147: A session whose every GitHub call failed ends no_github, save a GitHub rate limit's github_limit
+
+- Decided: 2026-12-06, in shipmill/shipmill#2252
+- Rule: A denied permission, in the last result's permission_denials or a failed tool result, is no end, as D-113 says, with one exception: a headless session whose log, read whole and not only its tail, holds at least one GitHub call (a Bash tool use running gh or shipmill gh, through uvx too) and no GitHub call that succeeded, each refused or erroring, ends no_github, read after spec 089's limit and auth ends and spec 095's github_limit cause, and before spec 095's disk and network causes; such a session whose failed GitHub calls read GitHub's rate limit, their failed results read in the whole log and not only its tail, keeps ending github_limit and pauses the host, and every other such session ends no_github; a session that made no GitHub call keeps the end it had. status, queue, the tick, and history name no_github as they name the other ends, and it reads as a dead end with its fix. Every other part of D-113 stands: the denied.json record and one notification per tool not yet recorded, and D-112's github_limit, disk, and network ends and the host's pause. This restates D-134 with the new order
+- Why: D-134 read no_github before every spec 095 cause, so a session whose GitHub calls all failed on GitHub's rate limit would end no_github, a dead end blaming the gate's allowlist, sandbox, or token, and the host's limit pause would never start, leaving the other gates to spend the spent budget. The rate limit names the real cause and its pause clears it. Decided by the maintainer on #2252 (option 1, relayed 2026-12-06): A session whose failed GitHub calls read GitHub's rate limit keeps ending github_limit, and no_github covers every other all-failed log
+- Applies to: src/shipmill/gate.py, src/shipmill/history.py, src/shipmill/history_chart.py, src/shipmill/status.py, src/shipmill/queue.py, skills/github-ship-watch/scripts/watch_state.py, docs/specs/095-gate-outside-failure-ends.md, handed.json, denied.json
+- Enforced by: tests of spec 095's S-095-1 and S-095-9, with the implementing pull request shipmill/shipmill#2252
+- Supersedes: D-134
+
+## D-148: The list read reads the bodies of issues labelled text-wait, and no other body
+
+- Decided: 2026-12-07, in shipmill/shipmill#2351
+- Rule: Refines D-142: the list read's page stays labels, updatedAt and blocked-by relations, with no issue or pull request body. When at least one listed issue carries the text-wait label, which code alone writes on an open issue whose body has a Depends on line no blocked-by relation records (chains.py link and unlink, shipmill link --migrate, and the sweep's reconcile, which corrects it and counts it in labels.json), the list read reads those issues' bodies and the items their lines name in one batched query per 100 items; with none it reads nothing more. A missing label delays an issue's due test by at most sweep_hours, since the sweep's full tier 6 read still reads the line, and never starts work early
+- Why: A wait the forge refuses as a relation (a cross-owner one) lives only in a Depends on line, which the list read couldn't see (#2351). Reading every body on every walk would grow the read the rate-limit incident of D-142 shrank; the maintainer decided on 2026-12-07 that a code-written label marks the few issues whose bodies must be read
+- Applies to: src/shipmill/item_list.py, src/shipmill/label_reconcile.py, src/shipmill/link.py, src/shipmill/doctor.py, skills/github-issue-triage/scripts/chains.py, docs/specs/126-native-waits.md, docs/specs/123-state-from-labels.md, text-wait, labels.json
+- Enforced by: tests of spec 126 (S-126-7 to S-126-11), with the implementing PR
+- Superseded by: D-149
+
+## D-149: The text-wait label is written only with the link change, and no sweep corrects it
+
+- Decided: 2026-12-07, in shipmill/shipmill#2351
+- Rule: Restates D-148 with one change: the text-wait label is written and removed by code alone, by chains.py link and unlink (and so shipmill link) and shipmill link --migrate, in the same call that changes the Depends on line or the relation; the sweep's reconcile and shipmill labels never read or write it. A hand edit of a body leaves the label stale until the next link call on that issue, --migrate included, which sets it from the body. The rest of D-148 stands: the list read's page stays labels, updatedAt and blocked-by relations with no body, and when at least one listed issue carries text-wait it reads those issues' bodies and the items their lines name in one batched query per 100 items, and nothing more with none. A missing label delays an issue's due test by at most sweep_hours, since a full tier 6 read still reads the line, and never starts work early
+- Why: The maintainer decided on 2026-12-07, after spec 126 merged, to drop the label reconcile and write labels together with the change that makes them, on every related item; the wider change to state labels is its own issue under plan #2367, and text-wait follows it from the start
+- Applies to: src/shipmill/item_list.py, src/shipmill/link.py, src/shipmill/doctor.py, src/shipmill/label_reconcile.py, skills/github-issue-triage/scripts/chains.py, docs/specs/126-native-waits.md, docs/specs/123-state-from-labels.md, text-wait
+- Enforced by: tests of spec 126 (S-126-7 to S-126-11), with the implementing PR
+- Supersedes: D-148
+
+## D-150: A session that resolved a rebase conflict counts as a writer of the head it pushed
+
+- Decided: 2026-12-07, in shipmill/shipmill#2344
+- Zone: contract-change (notify, veto until 2026-12-08T17:15:00Z)
+- Rule: Refines D-132, which stands otherwise: a session that resolves a conflict while rebasing a pull request is one of its writers, so its own review record reads UNREVIEWED and another session reviews it; a clean rebase adds no writer, so a routine landing stays as fast. Where the app-writes rule of D-54 is on, the delivery hook refuses git rebase --continue while the rebase stopped on a conflict and the resolved change isn't yet committed with --trailer naming the session's own id, so the resolved commit names that session on its Shipmill-Session: line and D-132's existing check reads it as a writer. Nothing records which session pushed a head (every session pushes as the App), so the gate tells the writer by the commit's trailer, not by the push. Zone contract-change for the mechanism, decided at notify on #2344
+- Why: A rebase keeps the commits' Shipmill-Session trailers, so the landing session that rewrote code to resolve a conflict read as independent, recorded the review of its own head and merged it (#2113 on 2026-12-07), the case spec 118's Out of scope left for a follow-up. Zone rule-departure, decided by `@romamo`'s answer on #2344 (option 1, No)
+- Applies to: hooks/delivery.py, skills/github-pr-triage/SKILL.md, skills/github-pr-triage/references/landing.md, skills/github-pr-triage/scripts/pr_gate.py
+- Enforced by: tests of the delivery hook (test_2344_*), with the implementing pull request
+
+## D-151: A green pull request behind only by non-code commits lands without a new CI run
+
+- Decided: 2026-12-07, in shipmill/shipmill#2342
+- Rule: Refines D-119, which stands otherwise: pr_gate.py accepts a head that lacks its base's tip when every commit the base gained since the pull request's merge base touches only paths its docs-only rule reads as non-code; one code path among them keeps D-119's behind: line, rebase, and CI run
+- Why: Each docs-only merge on the default branch sent every green pull request behind it through its whole CI again (four reruns of about 75 minutes for one pull request on 2026-12-07); a documentation change can't turn a tested build red. Zone rule-departure, decided by `@romamo`'s answer on #2342 (option 1, Skip the rerun for docs-only moves)
+- Applies to: skills/github-pr-triage/scripts/pr_gate.py, skills/github-pr-triage/references/landing.md
+- Enforced by: tests/test_pr_gate*.py (test_2342_*), with the implementing pull request
+
+## D-152: An accept naming a standing measure is that measure's request for a plan
+
+- Decided: 2026-12-07, in shipmill/shipmill#2324
+- Rule: Amends spec 106's S-106-22 and S-106-24: an accepted opportunity whose accept names a standing measure (accept G-n, a goal of kind measure) counts as that measure's "requested in #N" of spec 105, so the measure's plan takes the opportunity, and intake_state.py no longer reads it NEEDS_GOAL. A measure still gets no plan nobody requested (S-105-10 stands)
+- Why: #2297 cut the direction to four standing measures and said the removed goals' work becomes projects under them, while S-106-24 read every accept naming a measure NEEDS_GOAL, so twelve accepted opportunities had no fitting answer. Zone scope, decided by `@romamo`'s own answer on #2324 (option 1, narrowed)
+- Applies to: skills/product-intake/SKILL.md, skills/product-intake/references/plan.md, skills/product-intake/scripts/intake_state.py, docs/specs/105-goal-or-measure.md, docs/specs/106-goal-plan-project-states.md
+- Enforced by: tests of the amended S-106-22 and S-106-24, with the implementing pull request
+
+## D-153: A pull request parked for the maintainer's merge reads as waiting on him, not needs attention
+
+- Decided: 2026-12-07, in shipmill/shipmill#2313
+- Rule: Refines S-091-5, which stands otherwise: an open pull request labelled role:maintainer and assigned the maintainer (the park github-pr-triage writes on a pr_gate exit 7, #2341) reads under waits on you, with its merge as the step that clears it, in status --item, status --summary, and queue, even when a GATE_IDLE row names it; the fact comes from the list read's labels and assignees, with no read per item (S-094-10 holds)
+- Why: A pull request only the maintainer may merge (D-34, D-99) read as needs attention once a gate session was handed it, though nothing was left for an agent (#2313). Zone contract-change, decided by `@romamo`'s answer on #2313 (option 1, A row the facts carry)
+- Applies to: src/shipmill/item_status.py, src/shipmill/queue.py, src/shipmill/status_summary.py, docs/specs/091-status-summary.md
+- Enforced by: tests of #2313's implementing pull request

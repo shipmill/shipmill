@@ -390,7 +390,6 @@ from shipmill.claude_token import (
     TokenFs,
     TokenSource,
     inspect,
-    job_source,
     read_key,
     read_token,
 )
@@ -441,6 +440,7 @@ from shipmill.downstream import (
 )
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
+    NEEDS_SANDBOX,
     PRUNE,
     TICK,
     ClaudeCli,
@@ -457,6 +457,7 @@ from shipmill.gate import (
     gate_precheck,
     head_config,
     host_login,
+    job_credential,
     land_window_of,
     load_prune,
     load_tick,
@@ -472,6 +473,7 @@ from shipmill.gate import (
     tick_lines,
     tick_record,
     tick_state,
+    unsandboxed,
     watch_command,
 )
 from shipmill.github import UPGRADE_LABEL, GhCli, GitHub, PullChange, find_gh
@@ -551,7 +553,16 @@ from shipmill.leaks import (
 from shipmill.lineedit import LineText
 from shipmill.merge_gate import GateRun, Queued, hold_gate, label_args, run_gate, unlabel_args
 from shipmill.notify import Desktop
-from shipmill.operate import Http, Unreachable, UrllibHttp, approve, approve_rollback, operate, summary
+from shipmill.operate import (
+    Http,
+    RollbackNotStarted,
+    Unreachable,
+    UrllibHttp,
+    approve,
+    approve_rollback,
+    operate,
+    summary,
+)
 from shipmill.permission_notice import Seams, api_reads
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
 from shipmill.plugin import CLI_RECORD, MARKERS, GateCli, PluginHost, Runner, load_cli
@@ -2050,7 +2061,7 @@ def main(
         key: Path | None = None if args.app_key is None else args.app_key.expanduser()
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
         job = None if slug is None or sys.platform != "darwin" else read_job(slug, user_home)
-        source = job_source(None if job is None else job_arguments(job), user_home)  # S-100-18
+        job_args = None if job is None else job_arguments(job)
         checks = doctor(
             root,
             github or (GhCli(root) if has_gh else None),
@@ -2059,7 +2070,9 @@ def main(
             slug,
             hooks=hooks,
             auth=_claude_auth(env),
-            credential=lambda: inspect(source),
+            # S-100-18, S-100-23: the job's credential, its key refused unopened without --sandbox;
+            # without a slug there is no job, so the repo is never named
+            credential=lambda: job_credential(job_args, user_home, slug or "<owner/repo>"),
             launchd_job=job is not None,
             launchd_every=None if job is None else job_every(job),  # S-102-15
             downstream=downstream_reader or (GhReader(root) if has_gh else None),
@@ -2214,20 +2227,26 @@ def main(
     elif args.command == "operate":
         operated = hub()  # before git reads the tags: no gh fails first, with the fix
         dispatcher = _app_gh(root, env, policy.changelog, DISPATCH_TOKEN)
+        not_started: RollbackNotStarted | None = None
         if args.approve:
             report = approve(policy, operated, args.approve, args.dry_run, dispatcher) + "\n"
         elif args.approve_rollback:
             report = approve_rollback(policy, operated, args.approve_rollback, args.dry_run, dispatcher) + "\n"
         else:
             proposer = _app_gh(root, env, policy.changelog, PROPOSAL_TOKEN)
-            reports = operate(
-                policy, git, operated, http or UrllibHttp(), _now(args.now), args.dry_run, proposer, dispatcher
-            )
+            try:
+                reports = operate(
+                    policy, git, operated, http or UrllibHttp(), _now(args.now), args.dry_run, proposer, dispatcher
+                )
+            except RollbackNotStarted as exc:  # S-125-9: every environment is reported, then exit 2
+                reports, not_started = list(exc.reports), exc
             report = summary(reports, args.dry_run)
         sys.stdout.write(report)
         if args.step_summary is not None:
             with args.step_summary.open("a", encoding="utf-8") as out:
                 out.write(report)
+        if not_started is not None:
+            raise not_started
     elif args.command == "notes":
         text = git.show(args.version.tag, policy.changelog)
         if text is None:
@@ -2433,7 +2452,7 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         hooks=_hook_test(root, os.environ, Path.home()),
         auth=_claude_auth(os.environ),
         roles=roles.resolve,
-        credential=lambda: _credential(args.claude_token, Path.home(), args.anthropic_api_key),
+        credential=lambda: _gate_credential(args, Path.home()),
         prune_hours=lambda: AgentsConfig.load(root, args.slug).prune_hours,
         walk_now=args.walk,
         sweep_now=args.sweep,
@@ -2486,6 +2505,14 @@ def _credential(given: Path | None, home: Path, key: Path | None = None, fs: Tok
     if key is not None:
         return inspect(KeySource.of(key), fs)
     return inspect(TokenSource.of(given, home), fs)
+
+
+def _gate_credential(args: argparse.Namespace, home: Path, fs: TokenFs = TOKEN_FS) -> Credential:
+    """The tick's credential: S-100-21, a key file without --sandbox refused before it is
+    looked at (D-144); else _credential's"""
+    if args.anthropic_api_key is not None and not args.sandbox:
+        return unsandboxed(KeySource.of(args.anthropic_api_key), args.slug)
+    return _credential(args.claude_token, home, args.anthropic_api_key, fs)
 
 
 def _gate_exit(decision: Decision) -> int:
@@ -6707,6 +6734,10 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         removed = remove(args.slug, home)
         print(f"removed {removed}" if removed else f"no launchd job for {args.slug}")
         return 0
+    if args.anthropic_api_key is not None and not args.sandbox:  # S-100-22, D-144: before the key is read
+        named = KeySource.of(args.anthropic_api_key).path
+        fix = f"run shipmill launchd {args.slug} {SANDBOX_FLAG} {KEY_FLAG} {named}"
+        raise ReleaseError(f"{KEY_FLAG} needs {SANDBOX_FLAG}: {NEEDS_SANDBOX}; fix: {fix}", fix)
     api_key = _job_key(args.anthropic_api_key)  # the parser refused it with --claude-token (S-100-7)
     if args.sandbox:  # #2082: stderr only, never written into the job or --print's plist
         print(SANDBOX_EXPERIMENTAL, file=sys.stderr)

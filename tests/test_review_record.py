@@ -721,10 +721,13 @@ def test_s055_18_the_reviewer_reports_its_head_and_landing_records_it() -> None:
     assert "the HEAD SHA of review-{N}, the head you reviewed" in brief
     assert "shipmill review record" in brief
     landing = folded(SKILLS / "github-pr-triage" / "references" / "landing.md")
-    assert "review record <n> --head <reviewed head> --verdict merge|refuse --body-file" in landing
+    # S-118: the command names its writer
+    assert (
+        "review record <n> --head <reviewed head> --verdict merge|refuse --writer <session id> --body-file" in landing
+    )
     assert "UNREVIEWED" in landing and "exit 9" in landing
     skill = folded(SKILLS / "github-pr-triage" / "SKILL.md")
-    assert "Exit 9 (UNREVIEWED)" in skill and "the pinned CLI's `review record`" in skill
+    assert "Exit 9 (UNREVIEWED)" in skill and "the pinned CLI's `review record --writer <session id>`" in skill
     assert "Record the reviewed head." in skill and "(references/landing.md#recording-the-review)" in skill
 
 

@@ -1402,8 +1402,11 @@ def idle_waits(facts: Facts, number: int) -> str | None:
     """#1981: the item, owner/name#N, the gate's idle hand on the item waits on: the one its
     subject's newest waits-on marker by the bot named when the gate marked it idle (D-111), as
     its GATE_IDLE row names it; None without one, with no gate or under a hold (as
-    gate_conditions), or when it names an item of this repo no longer open, which holds nothing"""
+    gate_conditions), or when it names an item of this repo no longer open, which holds nothing;
+    and for a pull request parked for the maintainer's merge, which waits on that alone (#2313)"""
     if facts.gate.agents is None or any(r.state == "HOLD" for r in facts.rows):
+        return None
+    if parked_for_maintainer(facts, number) is not None:
         return None
     for r in facts.rows:
         found = IDLE_WAITS.search(r.detail) if r.state == GATE_IDLE and names(r, number) else None
@@ -1436,13 +1439,16 @@ def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) ->
     wrote nothing on it waits for a change (GATE_IDLE), or on the open item its hand waits on
     (#1981); one whose session ended error waits for
     its backoff (GATE_RETRY), and while the sessions' credential is paused the gate takes up
-    nothing (GATE_PAUSED), each said instead of "the gate takes it up on a coming tick" (S-089-13)"""
+    nothing (GATE_PAUSED), each said instead of "the gate takes it up on a coming tick" (S-089-13).
+    A pull request parked for the maintainer's merge reads no GATE_IDLE: the maintainer's merge,
+    its own condition, is what clears it, and the gate hands it to no session (#2313)"""
     if facts.gate.agents is None or any(r.state == "HOLD" for r in facts.rows):
         return []
     retry = [r for r in facts.rows if r.state == GATE_RETRY and names(r, number)]
     if retry:
         return [Condition(f"the gate hands it again {retry[0].detail}", Who.AGENT, "the backoff's end", held=True)]
-    idle = [r for r in facts.rows if r.state == GATE_IDLE and names(r, number)]
+    parked_merge = kind is Kind.PULL and parked_for_maintainer(facts, number) is not None
+    idle = [] if parked_merge else [r for r in facts.rows if r.state == GATE_IDLE and names(r, number)]
     on = idle_waits(facts, number)
     if on is not None:
         return [idle_wait(facts, on)]
@@ -1791,6 +1797,22 @@ def pull_waits(facts: Facts, number: int) -> tuple[str, ...]:
     return next((on for n, on in parked(facts.rows).waits if n == number), ())
 
 
+def parked_for_maintainer(facts: Facts, number: int) -> str | None:
+    """#2313: whom a pull request parked as a person's item waits on (watch_state.py's PRS_PARKED
+    WITH_PERSON, #853), as `@login ...`, when one of them fills spec 036's maintainer role
+    (S-094-4): a pull request labelled role:maintainer and assigned the maintainer, as
+    github-pr-triage's `pr_gate.py --park` leaves one only the maintainer merges (#2341); None for
+    any other, a pull request of another role among them, which the row lists alike: read from the
+    rows and the open pull requests' labels the facts carry (D-153)"""
+    if not any(p.number == number and p.maintainer for p in facts.pulls):
+        return None
+    mine = {f.key for f in facts.maintainer}
+    for n, people in parked(facts.rows).people:
+        if n == number and any(p.lower() in mine or p.lower().removeprefix("@") in mine for p in people.split(" ")):
+            return people
+    return None
+
+
 def pull_holds(facts: Facts) -> Holds:
     """S-041-22: the repo's pull requests held by their Depends on lines, each with the items
     it waits on, as the BLOCKED issues' holds are read (local_holds), so what waits on an item
@@ -1834,6 +1856,17 @@ def pull_conditions(facts: Facts, pull: Pull, detail: PullDetail, window: LandWi
                     step=Step.PERSON,
                 )
             )
+    people = parked_for_maintainer(facts, pull.number)
+    if people is not None:  # #2313: the maintainer's own merge, which wins over GATE_IDLE (gate_conditions)
+        method = "squash" if facts.gate.agents is None else facts.gate.agents.merge_method.value
+        found.append(
+            Condition(
+                f"assigned to you: a person's pull request, parked for its merge: waits on {people}",
+                Who.MAINTAINER,
+                f"merge it by hand once you have read it: gh pr merge {pull.number} -R {facts.repo} --{method}",
+                step=Step.LAND,
+            )
+        )
     if pull.number in waiting(facts).pulls:
         found.append(
             Condition(

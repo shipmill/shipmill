@@ -142,7 +142,8 @@ class FakeGitHub:
     apps: dict[str, int] = field(default_factory=dict)  # App ids by slug
     merges: dict[int, str] = field(default_factory=dict)
     releases: list[tuple[str, str, str, bool]] = field(default_factory=list)
-    dispatched: list[tuple[str, str, str, dict[str, str]]] = field(default_factory=list)
+    dispatched: list[tuple[str, str, str | None, dict[str, str]]] = field(default_factory=list)
+    branch_moves: list[tuple[str, str]] = field(default_factory=list)  # each move_branch call: (branch, sha)
     closed: dict[int, str] = field(default_factory=dict)  # issues closed, with their comment
     closed_issues: dict[int, Issue] = field(default_factory=dict)
     now: dt.datetime = T0  # when a status written now is created
@@ -243,10 +244,13 @@ class FakeGitHub:
     def create_release(self, tag: str, title: str, notes: str, prerelease: bool) -> None:
         self.releases.append((tag, title, notes, prerelease))
 
-    def dispatch(self, workflow: str, ref: str, tag: str, inputs: Mapping[str, str] | None = None) -> str | None:
+    def dispatch(self, workflow: str, ref: str, tag: str | None, inputs: Mapping[str, str] | None = None) -> str | None:
         self.dispatched.append((workflow, ref, tag, dict(inputs or {})))
         self.runs.append((workflow, ref, WorkflowRun(len(self.runs) + 1, "queued", self.now)))
         return None if self.no_run_url else f"https://github.com/o/demo/actions/runs/{len(self.runs)}"
+
+    def move_branch(self, branch: str, sha: str) -> None:
+        self.branch_moves.append((branch, sha))
 
     def run_state(self, run: int) -> RunState:
         self.run_reads.append(run)

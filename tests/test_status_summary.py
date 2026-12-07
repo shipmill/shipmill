@@ -13,7 +13,19 @@ from shipmill import cli_command
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import _parser, _status, main
 from shipmill.errors import ReleaseError
-from shipmill.gate import LAST_RESULT, RECORD, TICK, LastResult, Launch, Running, TickRecord, save_launch
+from shipmill.gate import (
+    LAST_RESULT,
+    RECORD,
+    TICK,
+    Dead,
+    Deaths,
+    LastResult,
+    Launch,
+    Running,
+    TickRecord,
+    last_line,
+    save_launch,
+)
 from shipmill.gitrepo import Git
 from shipmill.item_status import Condition, Step, Who
 from shipmill.launchd import label
@@ -31,8 +43,9 @@ from shipmill.status_summary import (
     read_no_tick,
     resolve,
     split,
+    summarize,
 )
-from shipmill.walk import Landed
+from shipmill.walk import End, Landed
 from tests import test_app
 from tests.test_status_item import NONE, WRITES, Fake
 from tests.test_status_picture import REPO, facts, gate, host, repo_with_release
@@ -310,6 +323,8 @@ def test_s091_8_json_is_one_object(tmp_path: Path, capsys: pytest.CaptureFixture
         "running": None,
         "running_error": None,
         "dead": None,
+        "cause": None,
+        "pause": None,
         "result": None,
         "result_error": None,
         "landed": {"number": 8, "at": "2026-11-25T11:00:00+00:00"},
@@ -495,3 +510,132 @@ def test_s091_12_a_recorded_tick_reads_no_launchd_job(tmp_path: Path, capsys: py
     assert out.splitlines()[1].startswith(f"  gate             unread {TICK}: ")
     assert not any(c[0] == "launchctl" for c in fake.seen)
     assert GateState(True).fix is None
+
+
+DEAD = "4bd2a5fd-0000-4000-8000-000000000001"
+
+
+def died(shown: str, end: End = End.ERROR) -> Dead:
+    """A headless session that ended dead, its log's last line shown as the gate records it"""
+    return Dead(DEAD, Path("dead.log"), 2708, end is End.AUTH, shown, Deaths(1, NOW), end=end)
+
+
+def dead_gate(state: Path, dead: Dead) -> GateState:
+    """The summary's gate state after a SESSION_DEAD tick whose reason the gate wrote for dead"""
+    state.mkdir(exist_ok=True)
+    reason = f"{dead.summary()}; starting another for 1 finding(s); fix: {dead.fix}"
+    record = TickRecord(NOW - dt.timedelta(minutes=5), "SESSION_DEAD", reason, None, None)
+    (state / TICK).write_text(json.dumps(record.record()), encoding="utf-8")
+    return read_gate_state(state, True, None)
+
+
+def test_s091_14_a_dead_sessions_cause_ends_the_gate_line(tmp_path: Path) -> None:
+    """#1672: the cause the gate recorded for the dead session ends its line, and --json
+    carries it as cause next to dead; null when the gate recorded none"""
+    state = tmp_path / "state"
+    found = dead_gate(state, died("crashed: getpwuid(): uid not found: 501"))
+    assert found.text(NOW) == (
+        "SESSION_DEAD 5 min ago: session 4bd2a5fd ended dead; no session runs;"
+        " no session has ended with a result yet; no landed pull request in the last 10 commits;"
+        " cause: crashed: getpwuid(): uid not found: 501"
+    )
+    assert found.record()["dead"] == {"session": DEAD, "item": None}
+    assert found.record()["cause"] == "crashed: getpwuid(): uid not found: 501"
+    # an outside cause the log shows is the cause, before its last line
+    limited = dead_gate(state, died("You've hit your limit", End.LIMIT))
+    assert limited.text(NOW).endswith("; cause: its log shows a usage limit")
+    assert limited.record()["cause"] == "its log shows a usage limit"
+    # none recorded: an empty log, or an interactive session, which leaves no log
+    for dead in (died(""), Dead(DEAD, None, None, False, "", Deaths(1, NOW), state="failed")):
+        silent = dead_gate(state, dead)
+        assert "cause:" not in silent.text(NOW) and silent.record()["cause"] is None
+        assert silent.record()["dead"] == {"session": DEAD, "item": None}
+
+
+def test_s091_14_a_long_or_secret_cause_is_cut_and_redacted(tmp_path: Path) -> None:
+    """#1672: the gate keeps a log's last line on one line, cut at 200 characters; the summary
+    cuts it shorter, with an ellipsis, and never shows what looks like a secret"""
+    state = tmp_path / "state"
+    shown = last_line('first line\nit\'s "quoted" ' + "y" * 300)
+    long = dead_gate(state, died(shown))
+    text = long.text(NOW)
+    assert "\n" not in text
+    cause = text.partition("; cause: ")[2]
+    assert len(cause) == 80 and cause.endswith("…") and cause.startswith('it\'s "quoted" yyy')
+    assert long.record()["cause"] == shown  # --json carries it whole, as the gate recorded it
+    # a key the gate's cut at 200 characters leaves too short to look like one shows no start
+    key = "sk1" + "A9" * 30
+    cut = dead_gate(state, died(last_line("z" * 180 + " " + key)))
+    assert cut.record()["cause"] == "z" * 180 + " [redacted]…"
+    assert key[:8] not in cut.text(NOW)
+    secret = dead_gate(state, died("auth failed with token=not-a-real-value"))
+    assert secret.text(NOW).endswith("; cause: auth failed with token=[redacted]")
+    assert secret.record()["cause"] == "auth failed with token=[redacted]"
+
+
+def test_s091_14_a_cause_that_does_not_print_or_is_damaged(tmp_path: Path) -> None:
+    """#1672: a C1 control or a bidi override the gate's last line keeps, escaped in its
+    reason, reads as a space, never as itself; a quoted line that isn't a string literal is
+    tick.json's error, not a traceback"""
+    state = tmp_path / "state"
+    shown = last_line("boom \x9b31m \u202eevil")
+    found = dead_gate(state, died(shown))
+    assert found.text(NOW).endswith("; cause: boom 31m evil")
+    assert found.record()["cause"] == "boom 31m evil"
+    reason = f"session {DEAD} ended 9 s after its launch; its log's last line: '\\x'; fix: x"
+    record = TickRecord(NOW - dt.timedelta(minutes=5), "SESSION_DEAD", reason, None, None)
+    (state / TICK).write_text(json.dumps(record.record()), encoding="utf-8")
+    damaged = read_gate_state(state, True, None)
+    assert damaged.tick is None and damaged.cause is None and damaged.dead is None
+    assert damaged.tick_error is not None and "no quoted text" in damaged.tick_error
+
+
+PAUSED_AT = NOW - dt.timedelta(minutes=12)
+
+
+@pytest.mark.parametrize(
+    ("row", "said", "pause"),
+    [
+        (
+            Row(
+                "GATE_PAUSED",
+                "limit",
+                "until 2026-11-25 14:50 UTC, or once /usage shows room: a usage limit stopped session abc",
+                False,
+            ),
+            "by a usage limit until 2026-11-25 14:50 UTC, or once /usage shows room"
+            " (every gate on this host on this credential)",
+            {"cause": "limit", "until": "2026-11-25 14:50 UTC, or once /usage shows room"},
+        ),
+        (
+            Row("GATE_PAUSED", "auth", "until the token changes: its token was refused for session abc", False, "fix"),
+            "by a refused credential until the token changes (every gate on this host on this credential)",
+            {"cause": "auth", "until": "the token changes"},
+        ),
+        (
+            Row("GATE_PAUSED", "disk", "until 2.0 GiB free: no space left on device stopped session abc", False),
+            "by a full disk until 2.0 GiB free (every gate on this host)",
+            {"cause": "disk", "until": "2.0 GiB free"},
+        ),
+    ],
+)
+def test_s091_15_a_paused_gate_line_names_the_pauses_cause_and_end(row: Row, said: str, pause: dict[str, str]) -> None:
+    """#1672: a PAUSED tick's line names what paused the gate and when it lifts, from the
+    GATE_PAUSED row `shipmill queue` reads, and --json carries it as pause"""
+    tick = TickRecord(PAUSED_AT, "PAUSED", "paused", None, None)
+    found = facts(row)
+    summary = summarize(found, GateState(True, tick), holders(found))
+    assert summary.gate.text(NOW).startswith(f"PAUSED 12 min ago {said}: no session runs;")
+    assert summary.record(NOW)["gate"]["pause"] == pause  # type: ignore[index]
+
+
+def test_s091_15_no_pause_row_or_another_tick_adds_nothing() -> None:
+    row = Row("GATE_PAUSED", "auth", "until the token changes: its token was refused for session abc", False)
+    for tick, rows in (("PAUSED", ()), ("QUIET", (row,))):
+        found = facts(*rows)
+        state = GateState(True, TickRecord(PAUSED_AT, tick, "r", None, None))
+        summary = summarize(found, state, holders(found))
+        assert summary.gate.text(NOW).startswith(f"{tick} 12 min ago: no session runs;")
+        assert summary.record(NOW)["gate"]["pause"] is None  # type: ignore[index]
+    unconfigured = summarize(facts(row), GateState(False), holders(facts(row)))
+    assert unconfigured.record(NOW)["gate"] == {"configured": False}

@@ -45,7 +45,18 @@ is explained by a `Changes answers:` line in the body of a pull request merged b
 two tags, which also writes success; an unexplained one opens the incident at once (its
 hidden line holding `cause=compare`), rolls back as a failed health check does, writes a
 `failure` compare status, and keeps the deployment from promotion and from being a rollback's
-target. A compare incident reads healthy again only once another tag passes its check."""
+target. A compare incident reads healthy again only once another tag passes its check.
+
+A push environment (`deploy = "push"`, spec 125) deploys each push on its own: its current
+deployment is a commit, named `<ref>@<sha7>`, whose health is checked and recorded as a
+tagged one's, with no `version` compared and no bake. Nothing is promoted to it or caught up.
+Its incident names commits (`commit=` on the hidden line), one per environment and bad
+commit, and its rollback target is the newest earlier commit that reached success there with
+no failed last health status. A rollback moves shipmill's own branch `shipmill/rollback/<env>`
+to that commit and starts the environment's workflow on it with `environment=<env>` alone
+(D-143), under the same autonomy, hold, and started-once rules as a tag's. When GitHub refuses
+either write, the incident opens in state `failing` naming the refusal, and the run exits 2
+once every environment is reported."""
 
 import datetime as dt
 import http.client
@@ -56,7 +67,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Protocol
 
@@ -82,6 +93,8 @@ _EXCERPT_LIMIT = 300  # characters of a failing health body an incident quotes
 _POINTERS_SHOWN = 10  # differing JSON pointers a compare incident names per probe
 _POINTER_LIMIT = 120  # characters of one pointer it shows
 _SHA = re.compile(r"[0-9a-f]{40}")
+PUSH_RELEASE = "deploys on push: no release to promote or catch up"  # a push environment's deploy (spec 125)
+_PUSH_HINT = '; set deploy = "push" in [environments.{name}] if its workflow deploys on push'
 
 
 # -- health ----------------------------------------------------------------------------------
@@ -167,7 +180,9 @@ def shown_url(url: str) -> str:
     return f"{parts.scheme}://{host}{f':{parts.port}' if parts.port else ''}{parts.path}"
 
 
-def probe(http: Http, url: str, deployed: Version) -> Probe:
+def probe(http: Http, url: str, deployed: Version | None) -> Probe:
+    """Check the health URL; deployed None (a push environment's commit, spec 125) has no
+    release version for a JSON body's `version` to name, so that is not compared"""
     try:
         answer = http.get(url, HEALTH_TIMEOUT)
     except Unreachable as exc:
@@ -178,6 +193,8 @@ def probe(http: Http, url: str, deployed: Version) -> Probe:
     if answer.seconds > HEALTH_TIMEOUT:
         return Probe(False, f"answered in {answer.seconds:.1f} s, over {HEALTH_TIMEOUT:.0f} s", quoted)
     named = named_version(answer.body)
+    if deployed is None:
+        return Probe(True, f"HTTP {answer.status}", quoted)
     if named is not None and named not in (str(deployed), deployed.tag):
         return Probe(False, f"answers version {named}, but {deployed.tag} is deployed", quoted)
     return Probe(True, f"HTTP {answer.status}" + (f", version {named}" if named else ""), quoted)
@@ -262,8 +279,9 @@ def observe(github: GitHub, http: Http, env: Environment, tags: Sequence[Tag], n
             break
     else:
         return Observed(env, deployments, None, (), None, None, None, None, 0)
-    tag = tag_of(deployment, tags)
-    checked = probe(http, env.health, tag) if env.health and tag is not None else None
+    # a push environment's deployment is its commit, whatever its ref (spec 125): no release
+    tag = None if env.push else tag_of(deployment, tags)
+    checked = probe(http, env.health, tag) if env.health and (tag is not None or env.push) else None
     ours = [s for s in statuses if _ours(s)]
     failures = [s for s in ours if s.state is DeploymentState.FAILURE]
     bake_start: dt.datetime | None = succeeded[0].created_at
@@ -331,14 +349,12 @@ class Incident:
 
     @classmethod
     def read(cls, issue: Issue) -> Incident | None:
-        """None for an issue with the label that shipmill didn't open"""
+        """None for an issue with the label that shipmill didn't open, or one a push
+        environment's commit opened (read_incident reads both)"""
         found = _INCIDENT.search(issue.body)
         if found is None:
             return None
-        try:
-            state = IncidentState(found["state"])
-        except ValueError:
-            raise ReleaseError(f"incident #{issue.number} has an unknown state {found['state']!r}") from None
+        state = _incident_state(issue, found["state"])
         try:
             cause = Cause(found["cause"] or Cause.HEALTH)
         except ValueError:
@@ -355,10 +371,72 @@ class Incident:
         line = incident_line(self.env, self.tag, to, state, self.cause if cause is None else cause)
         return _INCIDENT.sub(lambda _: line, self.issue.body, count=1)
 
+    def healed(self) -> str:
+        """The issue's body marked healthy, its rollback's tag kept"""
+        return self.moved(IncidentState.HEALTHY, self.to)
 
-def incidents(policy: Policy, github: GitHub) -> list[Incident]:
-    """The incidents shipmill opened, open and closed, newest first"""
-    found = (Incident.read(i) for i in github.labelled_issues(policy.operate.incident_label))
+
+def _incident_state(issue: Issue, state: str) -> IncidentState:
+    try:
+        return IncidentState(state)
+    except ValueError:
+        raise ReleaseError(f"incident #{issue.number} has an unknown state {state!r}") from None
+
+
+_COMMIT_INCIDENT = re.compile(
+    r"<!-- shipmill:incident env=(?P<env>\S+) commit=(?P<commit>[0-9a-f]{40})"
+    r" to=(?P<to>[0-9a-f]{40}|-) state=(?P<state>\S+) -->"
+)
+
+
+def commit_incident_line(env: str, commit: str, to: str | None, state: IncidentState) -> str:
+    """A push environment's incident line (spec 125): it names commits, not tags"""
+    return f"<!-- shipmill:incident env={env} commit={commit} to={to or '-'} state={state} -->"
+
+
+@dataclass(frozen=True, slots=True)
+class CommitIncident:
+    """A push environment's incident (spec 125): the environment, its bad commit, and the
+    rollback's commit; it names no release, so the area record raises nothing from it"""
+
+    issue: Issue
+    env: str
+    commit: str
+    to: str | None
+    state: IncidentState
+
+    @classmethod
+    def read(cls, issue: Issue) -> CommitIncident | None:
+        found = _COMMIT_INCIDENT.search(issue.body)
+        if found is None:
+            return None
+        state = _incident_state(issue, found["state"])
+        to = None if found["to"] == "-" else found["to"]
+        return cls(issue, found["env"], found["commit"], to, state)
+
+    @property
+    def number(self) -> int:
+        return self.issue.number
+
+    def moved(self, state: IncidentState, to: str | None) -> str:
+        """The issue's body with its hidden line in the new state"""
+        line = commit_incident_line(self.env, self.commit, to, state)
+        return _COMMIT_INCIDENT.sub(lambda _: line, self.issue.body, count=1)
+
+    def healed(self) -> str:
+        """The issue's body marked healthy, its rollback's commit kept"""
+        return self.moved(IncidentState.HEALTHY, self.to)
+
+
+def read_incident(issue: Issue) -> Incident | CommitIncident | None:
+    """A tag's incident, or a push environment's commit incident (spec 125); None for an issue
+    with the label that shipmill didn't open"""
+    return Incident.read(issue) or CommitIncident.read(issue)
+
+
+def incidents(policy: Policy, github: GitHub) -> list[Incident | CommitIncident]:
+    """The incidents shipmill opened, a tag's and a commit's, open and closed, newest first"""
+    found = (read_incident(i) for i in github.labelled_issues(policy.operate.incident_label))
     return [i for i in found if i is not None]
 
 
@@ -427,12 +505,13 @@ def _approve_rollback_how(env: str, cause: str) -> tuple[str, ...]:
     return (how, "", "```", command, "```")
 
 
-def _dispatch(github: GitHub, dispatcher: GitHub, env: Environment, tag: Version) -> str | None:
-    """Start the environment's workflow on the tag through the dispatcher: the App's client
-    when operate.yml minted its token, so the run's triggering actor is the App (#2276),
-    else github itself, the workflow token's"""
+def _dispatch(github: GitHub, dispatcher: GitHub, env: Environment, ref: str, tag: str | None) -> str | None:
+    """Start the environment's workflow on the ref, with the tag (none for a push
+    environment's rollback, spec 125), through the dispatcher: the App's client when
+    operate.yml minted its token, so the run's triggering actor is the App (#2276), else
+    github itself, the workflow token's"""
     try:
-        return dispatcher.dispatch(env.workflow, tag.tag, tag.tag, env.inputs)
+        return dispatcher.dispatch(env.workflow, ref, tag, env.inputs)
     except ReleaseError as exc:
         if dispatcher is github:
             raise
@@ -472,7 +551,7 @@ def _rollback(
             return Rollback(to, IncidentState.ROLLED_BACK, f"rollback to {to.tag} started already ({started})")
         if dry_run:
             return Rollback(to, IncidentState.ROLLED_BACK, f"would roll back: start {env.workflow} with {to.tag}")
-        url = _dispatch(github, dispatcher, env, to)
+        url = _dispatch(github, dispatcher, env, to.tag, to.tag)
         run = f": {url}" if url else ""
         return Rollback(to, IncidentState.ROLLED_BACK, f"rolled back: started {env.workflow} with {to.tag}{run}")
     cause = policy.autonomy.cause(stage, hold)
@@ -482,30 +561,157 @@ def _rollback(
     return Rollback(to, IncidentState.FAILING, f"would roll back to {to.tag}, but {cause}")
 
 
-def incident_body(policy: Policy, seen: Observed, rollback: Rollback, now: dt.datetime) -> str:
-    assert seen.tag is not None and seen.probe is not None and seen.env.health is not None
+def rollback_branch(env: str) -> str:
+    """shipmill's own branch a push environment's rollback moves and deploys (D-143)"""
+    return f"shipmill/rollback/{env}"
+
+
+@dataclass(frozen=True, slots=True)
+class CommitRollback:
+    """What this run did about rolling a push environment back (spec 125)"""
+
+    to: str | None  # the target commit's sha
+    state: IncidentState
+    text: str  # a sentence for the incident and the summary
+    how: tuple[str, ...] = ()  # the approve lines, for a proposed rollback
+    refused: str = ""  # GitHub's refusal of the branch move or the dispatch, which ends the run in exit 2
+
+
+def _push_previous(github: GitHub, seen: Observed) -> str | None:
+    """The commit a push environment's rollback deploys: the newest deployment before the
+    current one, on another sha, that reached success there and whose last health check (if
+    shipmill wrote one) didn't fail"""
+    assert seen.current is not None
+    for deployment in seen.deployments:
+        if deployment.id >= seen.current.id or deployment.sha == seen.current.sha:
+            continue
+        statuses = sorted(github.deployment_statuses(deployment.id), key=lambda s: s.id)
+        if not any(s.state is DeploymentState.SUCCESS for s in statuses):
+            continue
+        ours = [s for s in statuses if _ours(s)]
+        if ours and ours[-1].state is DeploymentState.FAILURE:
+            continue
+        return deployment.sha
+    return None
+
+
+def _push_rolled_back(github: GitHub, seen: Observed, to: str) -> str | None:
+    """How a push environment's rollback to the commit shows it was started: a deployment of
+    it after the bad one, or a run of the workflow on the rollback branch since the checks
+    began failing (still queued, say)"""
+    assert seen.current is not None
+    newer = [d for d in seen.deployments if d.id > seen.current.id and d.sha == to]
+    if newer:
+        return f"deployment {newer[0].id}"
+    since = seen.failing_since or seen.current.created_at
+    branch = rollback_branch(seen.env.name)
+    runs = [r for r in github.workflow_runs(seen.env.workflow, branch) if r.created_at >= since]
+    return f"run {runs[0].id}, {runs[0].status}" if runs else None
+
+
+def _start_push_rollback(github: GitHub, dispatcher: GitHub, env: Environment, sha: str) -> str | None:
+    """Move the rollback branch to the commit and start the environment's workflow on it with
+    environment=<env> alone, both with the dispatcher's token (D-141); the run's URL when
+    GitHub tells it"""
+    branch = rollback_branch(env.name)
+    try:
+        dispatcher.move_branch(branch, sha)
+    except ReleaseError as exc:
+        if dispatcher is github:
+            fix = f"grant `contents: write` to the job that calls operate.yml in {OPERATE_CALLER}"
+        else:
+            fix = "give the App in [agents] app_id Contents: write on this repository"
+        raise ReleaseError(f"{exc}; if GitHub refused it (403): {fix}") from exc
+    return _dispatch(github, dispatcher, env, branch, None)
+
+
+def _push_rollback(
+    policy: Policy, github: GitHub, dispatcher: GitHub, seen: Observed, hold: Hold, dry_run: bool
+) -> CommitRollback:
+    """A push environment's rollback through its rollback branch (spec 125), under the
+    rollback autonomy and the hold, as a tag's; a refusal of either write is caught, so the
+    incident still opens and every environment is reported"""
+    to = _push_previous(github, seen)
+    if to is None:
+        return CommitRollback(None, IncidentState.FAILING, "no rollback: no earlier commit reached success here")
+    stage = Stage.rollback()
+    level = policy.autonomy.effective(stage, hold)
+    env = seen.env
+    branch = rollback_branch(env.name)
+    if level is Autonomy.ACT:
+        if (started := _push_rolled_back(github, seen, to)) is not None:
+            return CommitRollback(to, IncidentState.ROLLED_BACK, f"rollback to {to} started already ({started})")
+        if dry_run:
+            text = f"would roll back to {to}: move {branch} to it and start {env.workflow} on {branch}"
+            return CommitRollback(to, IncidentState.ROLLED_BACK, text)
+        try:
+            url = _start_push_rollback(github, dispatcher, env, to)
+        except ReleaseError as exc:
+            return CommitRollback(to, IncidentState.FAILING, f"rollback not started: {exc}", refused=str(exc))
+        run = f": {url}" if url else ""
+        text = f"rolled back to {to}: moved {branch} to it and started {env.workflow} on {branch}{run}"
+        return CommitRollback(to, IncidentState.ROLLED_BACK, text)
+    cause = policy.autonomy.cause(stage, hold)
+    if level is Autonomy.PROPOSE:
+        how = _approve_rollback_how(env.name, cause)
+        return CommitRollback(to, IncidentState.PROPOSED, f"would roll back to {to}, but {cause}", how)
+    return CommitRollback(to, IncidentState.FAILING, f"would roll back to {to}, but {cause}")
+
+
+def _incident_details(policy: Policy, seen: Observed, text: str, how: Sequence[str]) -> list[str]:
+    """An incident body's lines after its first sentence: the health check, the last check,
+    the body excerpt, the rollback, and what holds the lanes"""
+    assert seen.probe is not None and seen.env.health is not None
     env = seen.env.name
-    since = seen.failing_since or now
     lanes = ", ".join(str(lane) for lane in Lane if lane in policy.blocker_lanes)
     lines = [
-        incident_line(env, seen.tag, rollback.to, rollback.state),
-        f"**{env}** failed {seen.failed_checks} health checks in a row on **{seen.tag.tag}**, since"
-        f" {since:%Y-%m-%d %H:%M} UTC.",
         "",
         f"- Health check: `{shown_url(seen.env.health)}`",
         f"- Last check: {seen.probe.detail}",
     ]
     if seen.probe.excerpt:
         lines.append(f"- Body: `{seen.probe.excerpt}`")
-    lines += ["", f"**Rollback**: {rollback.text}."]
-    if rollback.how:
-        lines += ["", *rollback.how]
+    lines += ["", f"**Rollback**: {text}."]
+    if how:
+        lines += ["", *how]
     lines += [
         "",
         f"While this issue is open, the {lanes} lanes don't release: the `{policy.operate.incident_label}`"
         " label holds them like the blocker label. Close it once resolved, by hand or with a hotfix pull"
         f" request's \"Fixes #N\". shipmill comments here when {env} is healthy again, and doesn't roll back"
         " a second time if the rollback fails its checks too.",
+    ]
+    return lines
+
+
+def commit_incident_title(env: str, commit: str) -> str:
+    return f"Incident: {env} fails its health checks on {commit[:7]}"
+
+
+def commit_incident_body(policy: Policy, seen: Observed, rollback: CommitRollback, now: dt.datetime) -> str:
+    """A push environment's incident body (spec 125): the full bad sha and the ref it was
+    deployed from, then what a tag incident's body says"""
+    assert seen.current is not None
+    env = seen.env.name
+    since = seen.failing_since or now
+    lines = [
+        commit_incident_line(env, seen.current.sha, rollback.to, rollback.state),
+        f"**{env}** failed {seen.failed_checks} health checks in a row on commit {seen.current.sha} (deployed"
+        f" from {seen.current.ref}), since {since:%Y-%m-%d %H:%M} UTC.",
+        *_incident_details(policy, seen, rollback.text, rollback.how),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def incident_body(policy: Policy, seen: Observed, rollback: Rollback, now: dt.datetime) -> str:
+    assert seen.tag is not None
+    env = seen.env.name
+    since = seen.failing_since or now
+    lines = [
+        incident_line(env, seen.tag, rollback.to, rollback.state),
+        f"**{env}** failed {seen.failed_checks} health checks in a row on **{seen.tag.tag}**, since"
+        f" {since:%Y-%m-%d %H:%M} UTC.",
+        *_incident_details(policy, seen, rollback.text, rollback.how),
     ]
     return "\n".join(lines) + "\n"
 
@@ -524,14 +730,97 @@ def _compare_ended(seen: Observed, known: Sequence[Incident]) -> Incident | None
     return ended[0] if ended else None
 
 
-def _healthy_again(github: GitHub, seen: Observed, incident: Incident, detail: str, dry_run: bool) -> str:
+def running(seen: Observed) -> str:
+    """What the environment runs, as a report names it: its tag, or a push environment's
+    `<ref>@<sha7>` (spec 125)"""
+    if seen.current is not None and seen.env.push:
+        return f"{seen.current.ref}@{seen.current.sha[:7]}"
+    return seen.tag.tag if seen.tag else (seen.current.ref if seen.current else "-")
+
+
+def _healthy_again(
+    github: GitHub, seen: Observed, incident: Incident | CommitIncident, detail: str, dry_run: bool
+) -> str:
     """Comment that the environment is healthy again and mark the incident so"""
-    assert seen.tag is not None
     if not dry_run:
-        github.comment_issue(incident.number, f"{seen.env.name} is healthy again on {seen.tag.tag} ({detail}).")
-        healthy = incident.moved(IncidentState.HEALTHY, incident.to)
-        github.update_issue(incident.number, incident.issue.title, healthy)
+        github.comment_issue(incident.number, f"{seen.env.name} is healthy again on {running(seen)} ({detail}).")
+        github.update_issue(incident.number, incident.issue.title, incident.healed())
     return f"{'would ' if dry_run else ''}comment on incident #{incident.number}: healthy again"
+
+
+def _push_incident(
+    policy: Policy,
+    github: GitHub,
+    dispatcher: GitHub,
+    seen: Observed,
+    known: Sequence[CommitIncident],
+    hold: Hold,
+    now: dt.datetime,
+    dry_run: bool,
+) -> CommitRollback | str | None:
+    """Open, comment on, or roll back for a push environment's incident, by commit (spec 125),
+    as _incident does for a tag; what it did, or the rollback of an incident it opened or
+    commented on, whose refusal ends the run in exit 2 once every environment is reported"""
+    if seen.current is None or seen.env.health is None or seen.probe is None:
+        return None
+    env = seen.env.name
+    sha = seen.current.sha
+    since = seen.failing_since
+    mine = [
+        i
+        for i in known
+        if i.env == env
+        and sha in (i.commit, i.to)
+        and not (since is not None and i.issue.closed_at is not None and i.issue.closed_at < since)
+    ]
+    incident = mine[0] if mine else None
+    would = "would " if dry_run else ""
+    if seen.probe.healthy:
+        if incident is None or incident.issue.closed or incident.state is IncidentState.HEALTHY:
+            return None
+        return _healthy_again(github, seen, incident, seen.probe.detail, dry_run)
+    if seen.failed_checks < policy.operate.rollback_after:
+        return None
+    if incident is not None and incident.issue.closed:
+        return (
+            f"incident #{incident.number} for {incident.commit[:7]} was closed while it failed; shipmill opens"
+            " another only if it fails again after recovering"
+        )
+    if incident is None:
+        rollback = _push_rollback(policy, github, dispatcher, seen, hold, dry_run)
+        if dry_run:
+            return replace(rollback, text=f"would open an incident; {rollback.text}")
+        fix = f"grant `issues: write` to the job that calls operate.yml in {OPERATE_CALLER}"
+        try:
+            number = github.create_issue(
+                commit_incident_title(env, sha),
+                commit_incident_body(policy, seen, rollback, now),
+                (policy.operate.incident_label,),
+            )
+        except ReleaseError as exc:
+            raise ReleaseError(f"{exc}; if GitHub refused it (403): {fix}") from exc
+        return replace(rollback, text=f"opened incident #{number}; {rollback.text}")
+    if incident.commit == sha:
+        if incident.state is not IncidentState.HEALTHY:
+            return f"incident #{incident.number} open ({incident.state})"
+        rollback = _push_rollback(policy, github, dispatcher, seen, hold, dry_run)
+        if not dry_run:
+            text = [f"{env} fails its health checks again on {running(seen)} ({seen.probe.detail}).", ""]
+            text += [f"**Rollback**: {rollback.text}.", *(("", *rollback.how) if rollback.how else ())]
+            github.comment_issue(incident.number, "\n".join(text))
+            github.update_issue(incident.number, incident.issue.title, incident.moved(rollback.state, rollback.to))
+        return replace(rollback, text=f"{would}comment on incident #{incident.number}: failing again; {rollback.text}")
+    # the environment runs the rollback's commit, and that fails its checks too
+    if incident.state is IncidentState.STOPPED:
+        return f"incident #{incident.number}: the rollback to {sha} fails too; waiting for a person"
+    if not dry_run:
+        stop = (
+            f"{sha}, the rollback, fails its health checks too ({seen.probe.detail}). shipmill doesn't"
+            f" roll {env} back a second time: a second automatic guess is worse than waiting for a person."
+        )
+        github.comment_issue(incident.number, stop)
+        github.update_issue(incident.number, incident.issue.title, incident.moved(IncidentState.STOPPED, incident.to))
+    return f"{would}comment on incident #{incident.number}: the rollback to {sha} fails too; no second rollback"
 
 
 def _incident(
@@ -1056,6 +1345,15 @@ class Report:
     action: str
 
 
+class RollbackNotStarted(ReleaseError):
+    """GitHub refused a push environment's rollback branch move or dispatch (S-125-9): the run
+    reported every environment, which reports holds, and exits 2 naming the refusal"""
+
+    def __init__(self, message: str, reports: Sequence[Report]) -> None:
+        super().__init__(message)
+        self.reports = tuple(reports)
+
+
 @dataclass(frozen=True, slots=True)
 class Wanted:
     """A deploy this run would make: the tag, and why"""
@@ -1080,7 +1378,7 @@ def _health_text(seen: Observed, target: int, rollback_after: int, now: dt.datet
         return "no deployment"
     if not seen.env.health:
         return "no health URL"
-    if seen.tag is None or seen.probe is None:
+    if seen.probe is None:  # a tag environment's deployment is checked only when it names a release
         return "not checked"
     if not seen.probe.healthy:
         since = f", failing for {_minutes(now - seen.failing_since)} min" if seen.failing_since else ""
@@ -1133,6 +1431,8 @@ def _wanted(
     """The deploy this environment waits for, or why none; differing names the environments
     whose current deployment answers differently from its previous release (spec 084)"""
     env = seen.env
+    if env.push:
+        return PUSH_RELEASE
     if env.source is not None:
         source = observed[env.source]
         if source.current is None:
@@ -1161,13 +1461,21 @@ def _wanted(
     if seen.current is None:
         return f"no deployment yet; {newest.name} is the newest {env.lane} release"
     if seen.tag is None:
-        return f"deployment ref {seen.current.ref!r} names no release tag"
+        hint = _PUSH_HINT.format(name=env.name) if _branch(seen.current.ref, tags) else ""
+        return f"deployment ref {seen.current.ref!r} names no release tag{hint}"
     if seen.tag >= newest.version:
         return "up to date"
     if now - newest.date < MISSED_GRACE:
         return f"{newest.name} just landed; its deploy may still be starting"
     why = f"the newest {env.lane} release, which its deploy missed"
     return Wanted(newest.version, why, promote=False, since=newest.date)
+
+
+def _branch(ref: str, tags: Sequence[Tag]) -> bool:
+    """Whether a deployment's ref names a branch: not a sha, and no tag of the repository"""
+    if ref.startswith("refs/tags/") or _SHA.fullmatch(ref):
+        return False
+    return ref.removeprefix("refs/heads/") not in {t.name for t in tags}
 
 
 def _started(github: GitHub, env: Environment, tag: Version, since: dt.datetime) -> WorkflowRun | None:
@@ -1251,7 +1559,7 @@ def _act(
     would = "would " if dry_run else ""
     if level is Autonomy.ACT:
         if not dry_run:
-            _dispatch(github, dispatcher, env, wanted.tag)
+            _dispatch(github, dispatcher, env, wanted.tag.tag, wanted.tag.tag)
         return f"{would}dispatch {env.workflow} with {wanted.tag.tag} ({wanted.why})"
     cause = policy.autonomy.cause(stage, hold)
     if level is Autonomy.OBSERVE:
@@ -1301,15 +1609,27 @@ def operate(
     checked = any(seen.probe is not None for seen in observed.values())
     # without a health check, a compared environment's deployment success may end its compare incident
     unchecked = any(s.env.health is None and s.env.probes and s.current is not None for s in observed.values())
-    known = incidents(policy, github) if checked or failed or unchecked else []
+    found = incidents(policy, github) if checked or failed or unchecked else []
+    known = [i for i in found if isinstance(i, Incident)]
+    commits = [i for i in found if isinstance(i, CommitIncident)]
     reports = []
+    refused = []  # GitHub's refusals of a push environment's rollback, by environment (S-125-9)
     for name, seen in observed.items():
         target = _bake_target(seen.env, environments)
         actions = []
         status = _status(seen, target, rollback_after, now)
         # the incident before the status: if opening it fails, the next run still counts
         # this check, and tries again
-        incident = _incident(policy, github, starts, seen, tags, known, hold, now, dry_run)
+        if seen.env.push:
+            pushed = _push_incident(policy, github, starts, seen, commits, hold, now, dry_run)
+            if isinstance(pushed, CommitRollback):
+                if pushed.refused:
+                    refused.append(f"{name}: rollback not started: {pushed.refused}")
+                incident: str | None = pushed.text
+            else:
+                incident = pushed
+        else:
+            incident = _incident(policy, github, starts, seen, tags, known, hold, now, dry_run)
         if status is not None:
             assert seen.current is not None  # a status is only wanted for a current deployment
             if not dry_run:
@@ -1343,9 +1663,10 @@ def operate(
             actions.append(_act(policy, github, proposer or github, starts, seen.env, wanted, hold, dry_run))
         if not waits and (closed := _close_deployed(github, seen, dry_run)) is not None:
             actions.append(closed)
-        tag = seen.tag.tag if seen.tag else (seen.current.ref if seen.current else "-")
         health = _health_text(seen, target, rollback_after, now)
-        reports.append(Report(name, tag, health, "; ".join(actions)))
+        reports.append(Report(name, running(seen), health, "; ".join(actions)))
+    if refused:
+        raise RollbackNotStarted("; ".join(refused), reports)
     return reports
 
 
@@ -1357,6 +1678,8 @@ def approve(policy: Policy, github: GitHub, name: str, dry_run: bool, dispatcher
     if env is None:
         known = ", ".join(policy.environments) or "none"
         raise ReleaseError(f"no environment {name!r} in [environments]; known: {known}")
+    if env.push:
+        raise ReleaseError(f"{name} {PUSH_RELEASE}")
     hold = Hold.read(github)
     if hold.on:
         raise ReleaseError(f"{hold.reason}; close it to approve a deploy")
@@ -1380,7 +1703,7 @@ def approve(policy: Policy, github: GitHub, name: str, dry_run: bool, dispatcher
         )
     if dry_run:
         return f"would dispatch {env.workflow} with {tag.tag} to {name} and close #{issue.number}"
-    _dispatch(github, dispatcher or github, env, tag)
+    _dispatch(github, dispatcher or github, env, tag.tag, tag.tag)
     github.close_issue(issue.number, f"Approved: started `{env.workflow}` with {tag.tag} for {name}.")
     return f"dispatched {env.workflow} with {tag.tag} to {name}; closed #{issue.number}"
 
@@ -1396,10 +1719,12 @@ def approve_rollback(policy: Policy, github: GitHub, name: str, dry_run: bool, d
     hold = Hold.read(github)
     if hold.on:
         raise ReleaseError(f"{hold.reason}; close it to approve a rollback")
+    if env.push:
+        return _approve_push_rollback(policy, github, env, dry_run, dispatcher or github)
     proposed = [
         i
         for i in incidents(policy, github)
-        if i.env == name and not i.issue.closed and i.state is IncidentState.PROPOSED
+        if isinstance(i, Incident) and i.env == name and not i.issue.closed and i.state is IncidentState.PROPOSED
     ]
     if not proposed:
         raise ReleaseError(
@@ -1422,11 +1747,52 @@ def approve_rollback(policy: Policy, github: GitHub, name: str, dry_run: bool, d
         )
     if dry_run:
         return f"would dispatch {env.workflow} with {to.tag} to {name}, rolling back for incident #{incident.number}"
-    url = _dispatch(github, dispatcher or github, env, to)
+    url = _dispatch(github, dispatcher or github, env, to.tag, to.tag)
     run = f": {url}" if url else ""
     github.update_issue(incident.number, incident.issue.title, incident.moved(IncidentState.ROLLED_BACK, to))
     github.comment_issue(incident.number, f"Approved: rolled back, started `{env.workflow}` with {to.tag}{run}.")
     return f"dispatched {env.workflow} with {to.tag} to {name}; rolled back for incident #{incident.number}"
+
+
+def _approve_push_rollback(policy: Policy, github: GitHub, env: Environment, dry_run: bool, dispatcher: GitHub) -> str:
+    """Start the rollback a push environment's incident proposes, once (spec 125): move its
+    rollback branch to the incident's target commit and start its workflow there"""
+    name = env.name
+    proposed = [
+        i
+        for i in incidents(policy, github)
+        if isinstance(i, CommitIncident) and i.env == name and not i.issue.closed and i.state is IncidentState.PROPOSED
+    ]
+    if not proposed:
+        raise ReleaseError(
+            f"no open incident proposes a rollback of {name}; operate proposes one under propose or a hold"
+        )
+    incident = proposed[0]
+    assert incident.to is not None  # a proposed rollback names its commit
+    to = incident.to
+    deployments = github.deployments(name)
+    bad = [d for d in deployments if d.sha == incident.commit]
+    after = [d for d in deployments if d.sha == to and bad and d.id > bad[0].id]
+    if after:
+        raise ReleaseError(f"{to} was deployed to {name} after {incident.commit} already (deployment {after[0].id})")
+    branch = rollback_branch(name)
+    running = [r for r in github.workflow_runs(env.workflow, branch) if r.status != "completed"]
+    if running:
+        raise ReleaseError(f"{env.workflow} is running on {branch} already (run {running[0].id}, {running[0].status})")
+    if dry_run:
+        return (
+            f"would move {branch} to {to} and start {env.workflow} on it, rolling back {name} for incident"
+            f" #{incident.number}"
+        )
+    url = _start_push_rollback(github, dispatcher, env, to)
+    run = f": {url}" if url else ""
+    github.update_issue(incident.number, incident.issue.title, incident.moved(IncidentState.ROLLED_BACK, to))
+    github.comment_issue(
+        incident.number, f"Approved: rolled back, moved `{branch}` to {to} and started `{env.workflow}` on it{run}."
+    )
+    return (
+        f"moved {branch} to {to} and started {env.workflow} on it; rolled back {name} for incident #{incident.number}"
+    )
 
 
 def summary(reports: Sequence[Report], dry_run: bool) -> str:

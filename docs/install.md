@@ -279,6 +279,11 @@ $CR plan --lane stable --dry-run
   run, judged at the configured `[autonomy] land`. Under `land = "act"` it is a WARN when no
   check is required or none that is runs tests, a type check, a lint, or an import-boundary
   check; the row is never a FAIL, and its WARN leaves doctor's exit code as it is
+- With `[agents] mode = "headless"`, a `hooks` WARN when a pull-request workflow's test
+  command runs a program a headless gate session's `uv run` won't start (D-82), such as
+  `node --test` or `npm test`, so the hook refuses the session's `test_proof.py` call; it
+  names the line to add, such as `uv_run = ["node"]` under `[hooks]`. The WARN leaves
+  doctor's exit code as it is
 - The `shipmill@shipmill` plugin installs on this host, as `status` reads them: a WARN with
   the update when the user install is behind the latest release (read with `gh`), and a
   `PLUGIN_SHADOWING` WARN naming `plugin-clean` for the project- and local-scope installs;
@@ -549,7 +554,11 @@ modes](design/agent-modes.md) has the details.
    default 15): when the pre-check moved, when a gate-side change is due, or when 60 minutes
    passed since the last one. So a change is seen within `--check-every` minutes, and read as
    soon as `--every` minutes have passed since the last change check, at no more GraphQL
-   points than a tick every `--every` minutes. Between change checks a tick
+   points than a tick every `--every` minutes. The change check runs at most once in any
+   `--every` minutes save on a trusted person's comment while no session of the gate works,
+   which runs it on the next tick: an answer by an owner, member, or collaborator other than
+   the gate's own writer (the App, or your login under `identity = "host"`) is read within
+   `--check-every` minutes, at the cost of one more REST read. Between change checks a tick
    reads no hold from GitHub and decides from the one the last change check read; a launch
    always follows a change check, which reads the hold first. A job written before spec 103
    keeps its old interval and runs the change check at most every 15 minutes; it speeds up
@@ -765,10 +774,15 @@ to a path of your choosing; `~/.config/shipmill/anthropic-api-key` is a good one
 mkdir -p ~/.config/shipmill
 install -m 600 /dev/null ~/.config/shipmill/anthropic-api-key
 $EDITOR ~/.config/shipmill/anthropic-api-key # paste the key on one line
-shipmill launchd <owner/repo> --every 15 --anthropic-api-key ~/.config/shipmill/anthropic-api-key
+shipmill launchd <owner/repo> --every 15 --sandbox --anthropic-api-key ~/.config/shipmill/anthropic-api-key
 ```
 
-`--anthropic-api-key <path>` has no default, so only the gates you pass it to bill the
+`--sandbox --anthropic-api-key <path>` go together (D-144): only the sandbox keeps the key
+file from a session's Bash, whose allowlist (`git`, `gh`, `uv run`) can otherwise read it, so
+a gate without the sandbox refuses the key file. Its tick reports `CLAUDE_AUTH` with the fix
+`shipmill launchd <owner/repo> --sandbox --anthropic-api-key <path>` and starts no session,
+and `launchd` without `--sandbox` exits 2 before it writes the job. `--sandbox` is
+experimental (above). The key file has no default, so only the gates you pass it to bill the
 credit; it can't go with `--claude-token`. It is for headless gates only: a gate whose
 `[agents] mode` is `interactive` refuses it with `CLAUDE_AUTH`. `launchd` checks the file as
 the gate would and writes the flag and the resolved path into the job's arguments: the key

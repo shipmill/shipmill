@@ -5,6 +5,7 @@ import datetime as dt
 import importlib.util
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -73,7 +74,17 @@ from shipmill.downstream import (
     not_installed,
 )
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, VERIFY, Launch, for_mode, load_launch, sandbox_where, skills_dir, state_dir
+from shipmill.gate import (
+    HEADLESS_TOOLS,
+    RECORD,
+    VERIFY,
+    Launch,
+    for_mode,
+    load_launch,
+    sandbox_where,
+    skills_dir,
+    state_dir,
+)
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest
@@ -343,6 +354,7 @@ def doctor(
     if policy.agents is not None:
         checks.append(direction_check(root))
         checks.extend(hooks_checks(policy, Git(root), hooks, Path.home() if home is None else home))
+        checks.extend(runner_checks(root, policy))  # #2346: after the hooks block's uv-run line
         checks.extend(merge_checks(policy.agents, github))
         if rules is not None:  # spec 080, D-9: what gates a merge, only where agents merge
             checks.extend(merge_checks_rows(root, policy, repo, rules()))
@@ -507,7 +519,11 @@ def doctor(
     operate_caller = _operate_caller(root)
     for env in policy.environments.values():
         watched = env.source is not None or bool(env.health) or bool(env.probes)  # D-9: only these need operate
-        checks.append(_deploy(root / ".github" / "workflows" / env.workflow, env.name, operate_caller, watched))
+        deploy_file = root / ".github" / "workflows" / env.workflow
+        if env.push:  # spec 125: its workflow deploys each push, so it takes no tag
+            checks.append(_push_deploy(deploy_file, env.name, operate_caller, watched))
+        else:
+            checks.append(_deploy(deploy_file, env.name, operate_caller, watched))
     named = {env.workflow for env in policy.environments.values()}
     checks.extend(Check(status, deploy_runner.ROW, detail) for status, detail in deploy_runner.check(root, named))
     if policy.trends is not None:  # D-9: no trends line without [trends] (spec 078)
@@ -1704,6 +1720,94 @@ def hooks_checks(policy: Policy, git: Git, test: HookTester | None, home: Path) 
     return checks
 
 
+# What a headless gate session's `uv run` starts by itself (D-82), besides [hooks] uv_run, a .py
+# file, and the checkout's [project.scripts]: hooks/delivery.py's UV_RUN_PROGRAMS, which the
+# package can't import; a test keeps the two equal (#2346)
+UV_RUN_PROGRAMS = frozenset({"python", "python3", "pytest", "ruff", "mypy"})
+# The programs a headless session runs as a Bash call of their own, its allowlist's Bash rules: a
+# test_proof.py command led by one needs no [hooks] uv_run entry, but uv's own `uv run`
+_RUNS_ITSELF = frozenset(re.findall(r"Bash\((\S+) \*\)", HEADLESS_TOOLS))
+_UV_RUN = ("uv", "run")
+# A test runner merge_checks' table can't name, as it reads a program's arguments without options
+_OPTION_RUNNERS = frozenset({("node", "--test")})
+
+
+def _test_words(command: gating.Command) -> tuple[list[str], list[str]] | None:
+    """A command's words as its step writes them, and those of what it runs: the same, but for a
+    package manager's script, whose command reads `<part>: <a part of the script's command>`;
+    None when shlex can't split them"""
+    head, sep, inner = command.text.partition(": ")
+    if sep:
+        words = gating._words(head)
+        if words is not None and gating._script(gating._program(words)[0]) is not None:
+            runs = gating._words(inner)
+            return None if runs is None else (words, runs)
+    words = gating._words(command.text)
+    return None if words is None else (words, words)
+
+
+def _runs_tests(command: gating.Command, runs: list[str]) -> bool:
+    """Whether merge_checks reads the command as tests, or it runs a runner chosen by an option"""
+    if command.kind is gating.Kind.TESTS:
+        return True
+    rest = gating._program(runs)[0]
+    return any(tuple(rest[:1]) == (program,) and option in rest[1:] for program, option in _OPTION_RUNNERS)
+
+
+def _proof_program(words: list[str]) -> str | None:
+    """The program a session's `test_proof.py -- uv run <command>` asks uv run to start: the
+    command's own program, or the one after its `uv run`; None for a command the headless
+    allowlist runs as a call of its own (uvx, a uv command other than run)"""
+    rest = list(words)
+    while rest and gating._ASSIGNMENT.match(rest[0]):
+        rest = rest[1:]
+    if not rest:
+        return None
+    if tuple(rest[:2]) == _UV_RUN:
+        after = gating._past_options(rest[2:], gating.WRAPPERS[_UV_RUN])
+        return after[0] if after else None
+    return None if rest[0] in _RUNS_ITSELF else rest[0]
+
+
+def runner_checks(root: Path, policy: Policy) -> list[Check]:
+    """#2346: a WARN when the test command of a job that runs on pull requests, as merge_checks
+    reads the workflows, runs a program a headless gate session's uv run won't start (D-82), so
+    the hook refuses the session's test_proof.py call; it names the [hooks] uv_run line to add.
+    Only with [agents] in headless mode, the only sessions the rule holds (D-9); a checkout
+    whose workflows can't be read is a WARN naming the file"""
+    agents = policy.agents
+    if agents is None or agents.mode is not AgentsMode.HEADLESS:
+        return []
+    try:
+        found = gating.reporters(root)
+    except ReleaseError as exc:
+        return [Check("WARN", "hooks", f"uv-run can't read the test command: {exc}")]
+    listed = policy.hooks.uv_run
+    refused: dict[str, list[str]] = {}
+    for job in found:
+        for command in job.reading.commands:
+            split = _test_words(command)
+            if split is None or not _runs_tests(command, split[1]):
+                continue
+            program = _proof_program(split[0])
+            if program is None or program in UV_RUN_PROGRAMS or program in listed or program.endswith(".py"):
+                continue
+            shown = f"`{shlex.join(split[0])}` ({job})"
+            if shown not in refused.setdefault(program, []):
+                refused[program].append(shown)
+    if not refused:
+        return []
+    commands = ", ".join(shown for shows in refused.values() for shown in shows)
+    line = "uv_run = [" + ", ".join(f'"{name}"' for name in (*listed, *refused)) + "]"
+    first = next(iter(refused))
+    detail = (
+        f"uv-run: the test command {commands} runs {', '.join(refused)}, which a headless gate session's uv run"
+        f" won't start (D-82), so the hook refuses its test_proof.py -- uv run {first} ...: add {line} under"
+        f" [hooks] in {CONFIG_FILE}"
+    )
+    return [Check("WARN", "hooks", detail)]
+
+
 def _schedule(policy: Policy, caller: str, today: dt.date) -> Check:
     """Spec 015: a WARN naming each cron the policy's triggers need that the caller lacks,
     with the fix; an extra tick costs minutes, not releases, so it is never warned about (D-9)"""
@@ -1750,6 +1854,44 @@ def _deploy(path: Path, environment: str, caller: Path, operated: bool) -> Check
             " deploys the tag under the branch's ref, which names no release tag (the README's deploy workflow"
             " shows the guard)"
         )
+    return _deploy_row(text, caller, operated, passed, warned)
+
+
+def _push_deploy(path: Path, environment: str, caller: Path, operated: bool) -> Check:
+    """A push environment's workflow (spec 125): a job names the environment, without which
+    GitHub records no deployment (a FAIL); a WARN without a `push` trigger, which deploys each
+    push to the default branch, or without `workflow_dispatch` taking the `environment` input,
+    on which operate starts a rollback on shipmill/rollback/<env>. It takes no tag, so neither
+    the 'tag' input nor the ref guard is asked for"""
+    name = f"{path.name} ({environment})"
+    if not path.is_file():
+        return Check("FAIL", "environment", f"{name}: no .github/workflows/{path.name}")
+    text = path.read_text(encoding="utf-8")
+    if not _sets_environment(path, set()):
+        return Check(
+            "FAIL", "environment", f"{name} lacks a job with environment: (GitHub records a deployment only then)"
+        )
+    warned = []
+    if _on_push(text):
+        passed = [f"{name} deploys on push"]
+    else:
+        passed = [f"{name} has a job with environment:"]
+        warned.append('it has no push trigger, so a push to the default branch doesn\'t deploy it (deploy = "push")')
+    branch = f"shipmill/rollback/{environment}"  # D-143: the branch a push environment's rollback runs on
+    if _takes_input(text, "workflow_dispatch", "environment"):
+        passed.append(f"runs on workflow_dispatch with an 'environment' input for a rollback on {branch}")
+    else:
+        warned.append(
+            "it doesn't run on workflow_dispatch with an 'environment' input, so a rollback can't start: operate"
+            f" moves {branch} to the commit to redeploy and runs the workflow there with -f environment={environment}"
+        )
+    return _deploy_row(text, caller, operated, passed, warned)
+
+
+def _deploy_row(text: str, caller: Path, operated: bool, passed: list[str], warned: list[str]) -> Check:
+    """The environment row, once its contract holds: a WARN when an environment operate
+    watches (D-9) has a workflow that doesn't start the operate caller after the deploy, for a
+    first check right away (#84)"""
     starts = _starts(text, caller.name)
     if starts is True:
         passed.append(f"starts {caller.name} after the deploy")
@@ -1765,6 +1907,29 @@ def _deploy(path: Path, environment: str, caller: Path, operated: bool) -> Check
     if warned:
         return Check("WARN", "environment", f"{detail}, but {'; and '.join(warned)}")
     return Check("PASS", "environment", detail)
+
+
+def _on_push(text: str) -> bool:
+    """Whether a workflow runs on `push`: `on: push`, `on: [push, ...]`, or a `push` key (or
+    list item) directly under `on:`; a text check, not a YAML parse. The block runs to the first
+    line at column 0 that is neither a comment nor a list item (`on:\n- push` is valid YAML)"""
+    m = re.search(
+        r"""^["']?on["']?:[ \t]*(?P<inline>[^#\n]*)(?:#.*)?$(?P<body>(?:\n(?:[ \t#].*|-(?:[ \t].*)?|[ \t]*)$)*)""",
+        text,
+        re.M,
+    )
+    if m is None:
+        return False
+    if m["inline"].strip():
+        return re.search(r"(?<![\w-])push(?![\w-])", m["inline"]) is not None
+    keys = [line for line in m["body"].splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    if not keys:
+        return False
+    indent = len(keys[0]) - len(keys[0].lstrip())
+    return any(
+        len(line) - len(line.lstrip()) == indent and re.match(r"(?:-[ \t]*)?push(?::|[ \t]*$|[ \t]+#)", line.strip())
+        for line in keys
+    )
 
 
 # the guard a deploy workflow runs: a line that compares the run's ref (github.ref or
@@ -1946,7 +2111,8 @@ _LOCAL_OPERATE = re.compile(rf"^\s+uses:\s*\./\.github/workflows/{re.escape(OPER
 def _operate(policy: Policy, hold: Hold, root: Path, caller: Path) -> Check | None:
     """The operate caller (relative to root), only when an environment is promoted, has a
     health URL, or declares probes (D-9): it runs on a schedule, writes deployment statuses,
-    and starts deploy workflows"""
+    and starts deploy workflows; contents: write only where a push environment sets health,
+    whose rollback moves a branch (spec 125)"""
     used = [e.name for e in policy.environments.values() if e.source is not None or e.health or e.probes]
     if not used:
         return None
@@ -1965,6 +2131,9 @@ def _operate(policy: Policy, hold: Hold, root: Path, caller: Path) -> Check | No
         # the proposal issue a deploy under propose or the hold opens, and the incident a
         # failing environment with a health URL, or one whose probes answer differently, opens
         needed.append("issues")
+    if any(e.push and e.health for e in policy.environments.values()):
+        # spec 125, D-9: a push environment's rollback moves shipmill/rollback/<env>, a branch
+        needed.append("contents")
     missing = [f"{name}: write" for name in needed if not _job_grants(text, "operate.yml", name)]
     if missing:
         return Check("WARN", "operate", f"the job in {caller} that calls operate.yml lacks {', '.join(missing)}")

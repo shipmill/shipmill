@@ -32,11 +32,13 @@ This amends spec 089 (its table of ends, `handed.json`'s `ended`, and the host's
 `src/shipmill/status.py`, `src/shipmill/item_status.py` and
 `skills/github-ship-watch/scripts/watch_state.py`.
 
+Adds: `handed.json`, `denied.json`, `$XDG_STATE_HOME/shipmill/host/github_limit.json`, `host/disk.json`
+
 **The cause, read before `ok`.** Where spec 089 would record `ok` (the last `result` has
 `is_error: false`, and no limit or auth end), the tick reads the tool results in the log's tail
 first: each `tool_result` with `is_error: true` in a `user` event's `message.content`, its text
 the `content` string or the `text` of its items. It records the first cause it finds, in this
-order:
+order, with the `no_github` end below read between the first row and the second:
 
 | Cause found | End | Its hands | Effect |
 |---|---|---|---|
@@ -45,17 +47,21 @@ order:
 | a failed tool result reads a network failure: `Could not resolve host`, `Temporary failure in name resolution`, `Connection refused`, `Connection reset by peer`, `Network is unreachable`, `error connecting to`, `connection timed out`, or `TLS handshake timeout`, case ignored | `error` | as spec 089's `error` | spec 089's backoff |
 
 A session whose tool calls failed for any other reason keeps spec 089's rules and ends `ok`. A
-denied permission is no end (D-134, which keeps D-113's rule but for the case below): a headless
+denied permission is no end, save the case below (D-147, superseding D-134): a headless
 session meets one in most runs, at a tool call the gate's allowlist doesn't hold, and goes on;
 read as an end that drops its hand, nearly every ok session would be handed again on every tick
 and spec 061's saving would be gone. The session keeps the end spec 089 and this table give it,
 and the gate notifies, as below.
 
-**A session that never reached GitHub** (D-134, #2090). Before the table above, after spec 089's
-`limit` and `auth`, the tick reads the whole log, not only its tail: a session with at least one
-GitHub call (a Bash `tool_use` whose command runs `gh` or `shipmill gh`, through `uvx` too) and
-no GitHub call whose tool result succeeded, each refused or erroring, ends `no_github`. A
-session with no GitHub call keeps the end it had. `status`, `queue`, the tick, and `history`
+**A session that never reached GitHub** (D-147, #2090, #2252). After spec 089's `limit` and
+`auth` and the table's `github_limit` row, and before its `disk` and network rows, the tick
+reads the whole log, not only its tail: a session with at least one GitHub call (a Bash
+`tool_use` whose command runs `gh` or `shipmill gh`, through `uvx` too) and no GitHub call whose
+tool result succeeded, each refused or erroring, ends `no_github`, save one whose failed GitHub
+calls read GitHub's rate limit: for such a session the table's rate-limit read covers the
+failed results of its GitHub calls in the whole log, not only the tail, and one that reads the
+limit keeps ending `github_limit` and pauses the host as below, though every GitHub call failed.
+Every other such log ends `no_github`. A session with no GitHub call keeps the end it had. `status`, `queue`, the tick, and `history`
 name `no_github` as they name the other ends, and it reads as a dead end whose fix names the
 gate's allowlist, sandbox, or token.
 
@@ -106,7 +112,7 @@ naming the session, and for `disk` the fix naming the folder.
 
 ## Acceptance criteria
 
-- S-095-1: A headless session whose last `result` has `is_error: false` and that spec 089 reads neither `limit` nor `auth` ends `github_limit` when a failed tool result in its log's tail reads GitHub's rate limit, `disk` when one reads `No space left on device`, and `error` when one reads a network failure, in that order; a session whose failed tool results read none of these ends `ok`, and a denied permission, listed in `permission_denials` or read in a failed tool result, changes no end, save S-095-9's (D-134)
+- S-095-1: A headless session whose last `result` has `is_error: false` and that spec 089 reads neither `limit` nor `auth` ends `github_limit` when a failed tool result in its log's tail reads GitHub's rate limit or S-095-9 reads it `github_limit`, and otherwise, unless S-095-9 reads it `no_github`, `disk` when one reads `No space left on device` and `error` when one reads a network failure, in that order; a session whose failed tool results read none of these, and that S-095-9 doesn't read `no_github`, ends `ok`, and a denied permission, listed in `permission_denials` or read in a failed tool result, changes no end, save S-095-9's (D-147)
 - S-095-2: `handed.json` records `github_limit` and `disk` as `ended`, and `watch_state.py` reads them; a hand whose session ended one of them drops on the tick that records the end, is never marked idle, adds no death toward `DEAD_STREAK`, and adds no end to the item's run of `error` ends
 - S-095-3: A `github_limit` end writes `$XDG_STATE_HOME/shipmill/host/github_limit.json` holding the cause, the session, when, and `resets_at`, the latest reset of a `core` or `graphql` resource `gh api rate_limit` shows spent; a `disk` end writes `host/disk.json` holding the cause, the session, and when
 - S-095-4: While a host pause holds, a tick of any gate on the host starts no session, reads `PAUSED` naming the cause and its end, and counts no attempt against any item
@@ -114,7 +120,7 @@ naming the session, and for `disk` the fix naming the folder.
 - S-095-6: While a `disk` pause holds, each tick reads the free space of the file system holding the gate's checkout and the first tick at or above `DISK_FLOOR` (2 GiB) lifts it; PAUSED, and the `gate` check of `shipmill factory` and `shipmill status`, name the free space, the floor, and the folder
 - S-095-7: Once a headless session ended with a `result`, whatever its end, each tool it was denied is recorded in the gate's `denied.json` with its command's first line cut at 120 characters, the session, and when, and with `notify` on one notification naming the session, the tool, and that command is sent for a tool not yet recorded, with or without `app_id`; a later denial of a recorded tool sends none, a failed send is tried again next tick, and the session's end, its hand, and the tick's launch are as they would be without the denial
 - S-095-8: `shipmill status`, `shipmill status --item N`, and `watch_state.py` print `GATE_PAUSED` with `github_limit` or `disk` and its end while a host pause holds
-- S-095-9: A headless session that spec 089 reads neither `limit` nor `auth`, whose whole log holds at least one Bash `tool_use` running `gh` or `shipmill gh` (through `uvx` too) and no such call whose tool result succeeded, ends `no_github`, before the causes of S-095-1; a session with no GitHub call, or with one that succeeded anywhere in its log, keeps the end S-095-1 gives it; `handed.json` records `no_github`, and `shipmill status`, `shipmill queue`, the tick, and `shipmill history` name it as a dead end with its fix (D-134)
+- S-095-9: A headless session that spec 089 reads neither `limit` nor `auth` and whose log's tail holds no failed tool result reading GitHub's rate limit, whose whole log holds at least one Bash `tool_use` running `gh` or `shipmill gh` (through `uvx` too) and no such call whose tool result succeeded, is read after S-095-1's `github_limit` cause and before its `disk` and `error` causes: a session whose failed GitHub calls read GitHub's rate limit keeps ending `github_limit`, the failed results of its GitHub calls read in the whole log, not only the tail, and pauses the host as S-095-3 to S-095-5 say; every other such session ends `no_github`; a session with no GitHub call, or with one that succeeded anywhere in its log, keeps the end S-095-1 gives it; `handed.json` records `no_github`, and `shipmill status`, `shipmill queue`, the tick, and `shipmill history` name it as a dead end with its fix (D-147)
 
 ## Out of scope
 
@@ -129,7 +135,7 @@ naming the session, and for `disk` the fix naming the folder.
 - D-17
 - D-100
 - D-112
-- D-134 (supersedes D-113)
+- D-147 (supersedes D-134, which superseded D-113)
 
 ## Issues
 

@@ -67,8 +67,14 @@ names with the item's `blocks:` set (below), after `blocks:` is read:
   a loop whatever the text says
 
 A reference is `#N` (the item's repo), `owner/name#N`, or a GitHub issue or pull request URL,
-the shapes triage_state.py's `DEPENDENCY` reads; the item itself is never one. Each reference
-that is in `blocks:` prints one `warning:` line, nearest waiter first:
+the shapes triage_state.py's `DEPENDENCY` reads; the item itself is never one. In the step and
+the body, a mention that names the reference as what waits on the item, not as something the
+step needs first, counts for nothing (#2259): one on the body's `Part of #N` line (the
+references right after `Part of` or `Part of:`), one followed by `waits on` or `then takes ...
+up` (`#N waits on its answer`), and one inside a check, the text's `## Check` section up to
+the next heading of its level or above, or the hand-off's quoted check after `When it's done,
+this must hold:`. Any other mention of the same reference counts. Each reference that counts
+and is in `blocks:` prints one `warning:` line, nearest waiter first:
 
 - from the step or the body: `the step names <ref>` (or `the body names <ref>`), `, which waits
   on this item (<path>): if the step needs it first, neither can move`. A text that names an
@@ -198,8 +204,8 @@ repo, a waiter the search finds being outside it. `queue` carries no `warnings` 
 
 ## Acceptance criteria
 
-- S-104-1: on fixture facts where the item's newest trusted hand-off names an issue of its `blocks:` chain, `status --item` prints `warning:` naming that issue and the path from it to `this`, between `step:` and `blocks:`; where the step names nothing in the chain, or `blocks:` is unread, it prints no `warning:` line
-- S-104-2: a reference in the item's body that is in `blocks:` prints `warning: the body names ...` when the body's author is an OWNER, MEMBER, COLLABORATOR, or the `--bot-login`, and nothing when another author wrote it; the item's own open hold on a waiter prints `warning: this item waits on <ref>, which waits on it (...): neither can move`; a reference to the item itself never warns
+- S-104-1: on fixture facts where the item's newest trusted hand-off names an issue of its `blocks:` chain, outside a mention followed by `waits on` or `then takes ... up` and outside its quoted check, `status --item` prints `warning:` naming that issue and the path from it to `this`, between `step:` and `blocks:`; where the step names nothing in the chain, names it only in those mentions, or `blocks:` is unread, it prints no `warning:` line
+- S-104-2: a reference in the item's body that is in `blocks:`, named outside its `Part of` line, a mention followed by `waits on` or `then takes ... up`, and its `## Check` section, prints `warning: the body names ...` when the body's author is an OWNER, MEMBER, COLLABORATOR, or the `--bot-login`, and nothing when another author wrote it; the item's own open hold on a waiter prints `warning: this item waits on <ref>, which waits on it (...): neither can move`; a reference to the item itself never warns
 - S-104-3: for an issue with an open closing pull request, `pr:` prints its number, title, checks as `passing`, `failing: <names>`, `pending: <names>`, or `none`, and its mergeability from each `mergeStateStatus` value in the table, read from the item's one GraphQL read with no `gh pr view`; a closed or merged pull request prints none
 - S-104-4: `merge:` reads each row of the table on fixture facts: a draft, no `[agents]`, a `never` zone (with each zone and reason and `gh pr merge P -R owner/name --squash`, or `--merge` under `[agents] merge = "merge"`), `needs-decision` or an `ask` zone, land at `propose` or a hold, and land at `act` with no zone above `notify`
 - S-104-5: a pull request whose files fall under a REVIEW.md Protected area at `never` reads `merge: the maintainer only, by hand (protected: ...)`, followed by the resolved `maintainer` role's users, with the levels read at `origin/HEAD` even where the pull request edits `[decisions]`
@@ -214,7 +220,7 @@ repo, a waiter the search finds being outside it. `queue` carries no `warnings` 
 ## Out of scope
 
 - A `warning:` read from free text beyond references: a step that names another repo's deploy in words ("the other part's deploy") is not matched; the spec gate's rule that a person's step holds on its preconditions through `Depends on` lines (spec-gate.md, A step only a person can do) is what makes such a wait readable
-- Telling whether a text that names a waiter needs it first: the line says what to check
+- Telling whether a text that names a waiter needs it first, beyond the parent, waiter, and check mentions above: the line says what to check
 - Searching outside the product's repos, or reading a waiter's triage state: a counted hit reads `parked`, even one its own repo would still read NEW before triage
 - Changing `queue` beyond `title`: `warnings`, `pulls`, and the product's search stay `status --item`'s, since `queue` makes no read per item (S-094-10)
 - Merging, labelling, or posting the command anywhere: `--item` reads only

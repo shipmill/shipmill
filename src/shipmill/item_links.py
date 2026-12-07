@@ -7,7 +7,7 @@ Every read here only reads (S-088-12)."""
 import json
 import re
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
@@ -27,6 +27,16 @@ REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
 REFERENCE = re.compile(
     r"(?:(?:https://github\.com/)?(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)(?:#|/issues/|/pull/)|(?<![\w/])#)(?P<num>\d+)\b"
 )
+# #2259: the mentions of a waiter that don't say the step needs it first (needed()): the references
+# right after a body's `Part of`, one followed by `waits on` or `then takes ... up`, and a check's
+REFERENCE_SHAPE = r"(?:(?:https://github\.com/)?[\w.-]+/[\w.-]+(?:#|/issues/|/pull/)|(?<![\w/])#)\d+\b"
+PARENT_OF = re.compile(
+    rf"(?:^|[.!?]\s+)[\s>*_`-]*part of:?\s+(?:{REFERENCE_SHAPE}(?:,\s*|\s+and\s+|\s+))*$", re.IGNORECASE | re.MULTILINE
+)
+WAITS_ON_IT = re.compile(r"\s+(?:waits\s+on\b|then\s+takes\b[^.!?,;\n]*\bup\b)", re.IGNORECASE)
+CHECK_HEADING = re.compile(r"^##\s+check\s*$", re.IGNORECASE)
+CHECK_ENDS = re.compile(r"^#{1,2}\s")
+HANDOFF_CHECK = re.compile(r"^when it['’]s done, this must hold:$", re.IGNORECASE)  # comments.md's HANDOFF_DUE
 WAIT = re.compile(r"(?P<ref>[\w.-]+/[\w.-]+#\d+):(?P<state>\w+)")  # item_status.py's WAIT
 MENTIONS = re.compile(r"^(?:@[\w.-]+(?:/[\w.-]+)?[\s,]*)+")
 LIST_MARK = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
@@ -507,13 +517,57 @@ def trusted_body(node: dict[str, Any], item: ItemRef, bot_login: str | None) -> 
 def references(text: str, home: ItemRef) -> tuple[ItemRef, ...]:
     """S-104-1: the items a text names, in REFERENCE's shapes, a #N of home's repo, each once in
     the order named; home itself never"""
+    return _named(REFERENCE.finditer(text), home)
+
+
+def _named(mentions: Iterable[re.Match[str]], home: ItemRef) -> tuple[ItemRef, ...]:
+    """The items REFERENCE's mentions name, a #N of home's repo, each once in the order named;
+    home itself never"""
     found: dict[tuple[str, int], ItemRef] = {}
-    for m in REFERENCE.finditer(text):
+    for m in mentions:
         repo = home.repo if m["owner"] is None else f"{m['owner']}/{m['name']}"
         ref = ItemRef(repo, int(m["num"]))
         if ref.key != home.key:
             found.setdefault(ref.key, ref)
     return tuple(found.values())
+
+
+def checks(text: str) -> tuple[tuple[int, int], ...]:
+    """#2259: the spans of a text's checks, each from its first character to its end: a
+    `## Check` section up to the next heading of its level or above, and a hand-off's quoted
+    check, the `>` and blank lines after `When it's done, this must hold:`"""
+    spans: list[tuple[int, int]] = []
+    start: int | None = None
+    quoted = False
+    at = 0
+    for line in text.splitlines(keepends=True):
+        bare = line.strip()
+        if start is not None and (bool(bare) and not bare.startswith(">") if quoted else bool(CHECK_ENDS.match(bare))):
+            spans.append((start, at))
+            start = None
+        if start is None and CHECK_HEADING.match(bare):
+            start, quoted = at, False
+        elif start is None and HANDOFF_CHECK.match(bare):
+            start, quoted = at + len(line), True
+        at += len(line)
+    if start is not None:
+        spans.append((start, len(text)))
+    return tuple(spans)
+
+
+def needed(text: str, home: ItemRef, *, body: bool) -> tuple[ItemRef, ...]:
+    """S-104-1, S-104-2 (#2259): the items a text names as the step may need them first, in
+    references()'s shapes and order: a mention inside a check, one followed by `waits on` or
+    `then takes ... up`, and, in the item's body, one on its `Part of` line counts for nothing,
+    while any other mention of the same item counts"""
+    spans = checks(text)
+
+    def counts(m: re.Match[str]) -> bool:
+        if any(start <= m.start() < end for start, end in spans) or WAITS_ON_IT.match(text, m.end()):
+            return False
+        return not (body and PARENT_OF.search(text, text.rfind("\n", 0, m.start()) + 1, m.start()))
+
+    return _named((m for m in REFERENCE.finditer(text) if counts(m)), home)
 
 
 def path_to(start: ItemRef, item: ItemRef, blocks: Sequence[Waiter]) -> tuple[ItemRef, ...] | None:
@@ -542,13 +596,13 @@ def loops(
     item: ItemRef, blocks: Sequence[Waiter], step: Step | None, body: str | None, holds: Sequence[ItemRef]
 ) -> tuple[Loop, ...]:
     """S-104-1, S-104-2: each waiter of blocks: that the item's own holds, its step's hand-off,
-    or its trusted body names, once, by the first of those that names it, nearest waiter first
-    (blocks:'s order); the item itself never"""
+    or its trusted body names as needed first (needed()), once, by the first of those that names
+    it, nearest waiter first (blocks:'s order); the item itself never"""
     named: dict[tuple[str, int], Source] = {}
     for source, refs in (
         (Source.HOLD, tuple(holds)),
-        (Source.STEP, () if step is None else references(step.source, item)),
-        (Source.BODY, () if body is None else references(body, item)),
+        (Source.STEP, () if step is None else needed(step.source, item, body=False)),
+        (Source.BODY, () if body is None else needed(body, item, body=True)),
     ):
         for ref in refs:
             if ref.key != item.key:

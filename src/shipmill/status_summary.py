@@ -11,7 +11,7 @@ import datetime as dt
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 
@@ -19,23 +19,28 @@ from shipmill import queue, status
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
+    LAST_LINE_CUT,
     LAST_RESULT,
     RECORD,
     TICK,
     Action,
     LastResult,
+    LiveRecord,
     StateRunner,
     TickRecord,
+    dead_cause,
+    live_keys,
     load_last_result,
     load_launch,
     load_tick,
 )
 from shipmill.item_list import Listing
-from shipmill.item_status import Condition, Kind, PullDetail
+from shipmill.item_status import GATE_PAUSED, PAUSE_CAUSES, Condition, Kind, PullDetail
 from shipmill.item_status import Holder as ItemHolder
 from shipmill.land_window import LandWindow
+from shipmill.operate import excerpt
 from shipmill.queue import linked as linked
-from shipmill.status import CHECK_FAILURES, CLOSED_STATES, Facts, ago, first_line, gh_read, no_job_fix
+from shipmill.status import CHECK_FAILURES, CLOSED_STATES, Facts, Row, ago, first_line, gh_read, no_job_fix
 from shipmill.walk import HISTORY, LANDED, Landed, last_landed
 
 
@@ -64,6 +69,17 @@ LAUNCHES = frozenset({Action.LAUNCH.value, Action.SESSION_DEAD.value})  # gate.j
 SESSION_SHOWN = 8  # a session id's first characters on the text line
 # #1668: a SESSION_DEAD tick's reason opens with the dead session, as gate.py's Dead.summary writes it
 DEAD_NAMED = re.compile(r"session (\S+) ended ")
+CAUSE_SHOWN = 80  # #1672: a dead session's cause on the text line, its ellipsis included
+# #1672: the word last_line's cut ends, when it mixes letters and digits as a key does (operate's _OPAQUE)
+CUT_WORD = re.compile(r"(?<![\w+/=.-])(?=[\w+/=.-]*\d)(?=[\w+/=.-]*[A-Za-z])[\w+/=.-]+…$")
+CREDENTIAL_WIDE = "every gate on this host on this credential"
+# #1672: whom a GATE_PAUSED row's pause holds, by its subject (spec 089, D-100, spec 095, D-124)
+PAUSE_SCOPE = {
+    "limit": CREDENTIAL_WIDE,
+    "auth": CREDENTIAL_WIDE,
+    "github_limit": "every gate on this host on this GitHub bucket",
+    "disk": "every gate on this host",
+}
 
 
 # S-094-13: the finer holders of spec 094 count on the four lines; a person, another repo, or a
@@ -153,6 +169,53 @@ class Session:
         return {"session": self.session, "item": self.item}
 
 
+@dataclass(frozen=True, slots=True)
+class Pause:
+    """#1672: what pauses the gate and when it lifts, a GATE_PAUSED row's subject and the
+    `until <when>` that opens its detail, as `shipmill queue` reads them"""
+
+    cause: str
+    until: str
+
+    @classmethod
+    def of(cls, row: Row) -> Pause:
+        return cls(row.subject, row.detail.partition(": ")[0].removeprefix("until "))  # its time holds no ": "
+
+    def text(self) -> str:
+        scope = PAUSE_SCOPE.get(self.cause)
+        return (
+            f"by {PAUSE_CAUSES.get(self.cause, self.cause)} until {self.until}{'' if scope is None else f' ({scope})'}"
+        )
+
+    def record(self) -> dict[str, object]:
+        return {"cause": self.cause, "until": self.until}
+
+
+def session_shown(session: str, item: str | None) -> str:
+    """`session <id8> on <item>`, as the gate line names a session"""
+    return f"session {session[:SESSION_SHOWN]} on {item or 'item not recorded'}"
+
+
+def live_shown(live: LiveRecord) -> str:
+    """S-116-17: `<n> of <M> sessions: session <id8> on <item>, ...`, the newest first"""
+    named = ", ".join(session_shown(s.running.session, s.running.item) for s in live.sessions)
+    return f"{len(live.sessions)} of {live.cap} sessions: {named or 'no session runs'}"
+
+
+def redacted_cause(recorded: str) -> str:
+    """#1672: a dead session's recorded cause with what looks like a secret redacted. In a last
+    line the gate cut at LAST_LINE_CUT, a cut word of letters and digits is redacted too: a
+    key's start, too short there to look like one, would otherwise show"""
+    if len(recorded) == LAST_LINE_CUT:
+        recorded = CUT_WORD.sub("[redacted]…", recorded)
+    return excerpt(recorded)
+
+
+def shown_cause(cause: str) -> str:
+    """#1672: a dead session's cause on the text line, cut to CAUSE_SHOWN with an ellipsis"""
+    return cause if len(cause) <= CAUSE_SHOWN else cause[: CAUSE_SHOWN - 1] + "…"
+
+
 class NoTickReason(StrEnum):
     """S-091-10: why no tick is recorded, as this host's launchd shows it"""
 
@@ -206,6 +269,9 @@ class GateState:
     landed: Landed | None = None
     no_tick: NoTick | None = None  # S-091-10: read only when tick.json is absent
     dead: Session | None = None  # #1668: the session a SESSION_DEAD tick names, with its item when gate.json's
+    cause: str | None = None  # #1672: why dead died, as its tick recorded it, redacted; None: none recorded
+    pause: Pause | None = None  # #1672: what pauses a PAUSED tick's gate, from its GATE_PAUSED row
+    live: LiveRecord | None = None  # S-116-17: the live sessions tick.json names above max_sessions 1; None: none
 
     @property
     def fix(self) -> str | None:
@@ -222,15 +288,19 @@ class GateState:
             tick = f"no tick recorded{why}"
         else:
             tick = f"{self.tick.action} {ago(now - self.tick.at)} ago"
+            if self.pause is not None:
+                tick = f"{tick} {self.pause.text()}"
         if self.running_error is not None:
             running = f"unread {RECORD}: {self.running_error}"
+        elif self.live is not None:  # S-116-17: each live session, and how many of max_sessions run
+            running = live_shown(self.live)
         elif self.running is None:
             running = "no session runs"
         else:
-            running = f"session {self.running.session[:SESSION_SHOWN]} on {self.running.item or 'item not recorded'}"
+            running = session_shown(self.running.session, self.running.item)
         if self.dead is not None:  # #1668: the dead session by its own id, apart from the one started after it
             died = f"session {self.dead.session[:SESSION_SHOWN]} ended dead"
-            if self.running is not None:
+            if self.running is not None and self.live is None:
                 running = f"{died}, then the gate started {running}"
             else:
                 running = f"{died}{'' if self.dead.item is None else f' on {self.dead.item}'}; {running}"
@@ -247,7 +317,8 @@ class GateState:
             else f"last landed #{self.landed.number} {ago(now - self.landed.at)} ago"
         )
         lead = f"{tick}: {running}" if self.tick is not None else f"{tick}; {running}"
-        return f"{lead}; {result}; {landed}"
+        cause = "" if self.cause is None else f"; cause: {shown_cause(self.cause)}"  # last: it may hold "; "
+        return f"{lead}; {result}; {landed}{cause}"
 
     def record(self) -> dict[str, object]:
         if not self.configured:
@@ -262,10 +333,12 @@ class GateState:
             "running": None if self.running is None else self.running.record(),
             "running_error": self.running_error,
             "dead": None if self.dead is None else self.dead.record(),
+            "cause": self.cause,
+            "pause": None if self.pause is None else self.pause.record(),
             "result": None if self.result is None else self.result.record(),
             "result_error": self.result_error,
             "landed": None if self.landed is None else self.landed.record(),
-        }
+        } | live_keys(self.live)  # S-116-17: tick.json's live and max_sessions, only above max_sessions 1
 
 
 def read_gate_state(
@@ -275,7 +348,8 @@ def read_gate_state(
     that launched one), and last-result.json, each file's error its own part's (D-55); without
     tick.json, why there is none, from no_tick (S-091-10). A SESSION_DEAD tick's dead session
     is the one its reason names (#1668): gate.json's launch runs only when it is another, the
-    one the gate started after it"""
+    one the gate started after it. Its cause is the one the reason records (#1672), never
+    shown with what looks like a secret: the gate keeps the log's last line as it was written"""
     if not configured:
         return GateState(False)
     tick = tick_error = running = running_error = result = result_error = dead = None
@@ -283,12 +357,19 @@ def read_gate_state(
         tick = load_tick(state / TICK)
     except CHECK_FAILURES as exc:
         tick_error = first_line(exc)
-    named = None
+    named = cause = None
     if tick is not None and tick.action == Action.SESSION_DEAD.value:
         named = DEAD_NAMED.match(tick.reason)
         if named is None:  # never pair gate.json's session with a death nobody is named for
             tick_error = f"{Action.SESSION_DEAD.value} names no dead session in its reason: {tick.reason[:100]!r}"
             tick = None
+        else:
+            try:
+                recorded = dead_cause(tick.reason)
+            except CHECK_FAILURES as exc:  # a reason the gate didn't write: tick.json's error (D-55)
+                tick_error, tick, named = first_line(exc), None, None
+            else:
+                cause = None if recorded is None else redacted_cause(recorded)
     if tick is not None and tick.action in RUNS and tick.running is not None:
         running = Session(tick.running.session, tick.running.item)
     elif tick is not None and tick.action in LAUNCHES:
@@ -306,7 +387,10 @@ def read_gate_state(
     except CHECK_FAILURES as exc:
         result_error = first_line(exc)
     why = None if tick is not None or tick_error is not None or no_tick is None else no_tick()
-    return GateState(True, tick, tick_error, running, running_error, result, result_error, landed, why, dead)
+    live = None if tick is None else tick.live  # S-116-17: as the last tick left them
+    return GateState(
+        True, tick, tick_error, running, running_error, result, result_error, landed, why, dead, cause, live=live
+    )
 
 
 LANDED_QUERY = (
@@ -375,5 +459,10 @@ def summarize_labels(repo: str, listing: Listing, gate: GateState) -> Summary:
 
 
 def summarize(facts: Facts, gate: GateState, found: Split) -> Summary:
+    """The summary; a PAUSED tick's gate names its pause from the first GATE_PAUSED row, the
+    one `shipmill queue` and `status --item` read (#1672)"""
     issues = sum(1 for i in facts.issues if i.state not in CLOSED_STATES and not i.closed)
+    if gate.tick is not None and gate.tick.action == Action.PAUSED.value:
+        paused = next((r for r in facts.rows if r.state == GATE_PAUSED), None)
+        gate = gate if paused is None else replace(gate, pause=Pause.of(paused))
     return Summary(facts.repo, gate, issues, len(facts.pulls), found)

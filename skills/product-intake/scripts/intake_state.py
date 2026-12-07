@@ -195,7 +195,9 @@ too it prints the goal proposals' GOAL_PROPOSED rows alone, as a goal's own stat
 triggers; watch_state.py's --open-items and its --item read of a number pass it.
 A goal the direction records as met or dropped (its `state`, spec 106) reads no trigger, not
 even a request's. A goal whose `kind` is measure (spec 105, a standing measure) is planned only on request:
-it reads `requested in #N` alone, never a no-work or stalled PLAN_DUE or PLAN_WAITS. A goal
+it reads `requested in #N` alone, or `opportunity #<n> accepted` for an opportunity a trusted
+`accept G-<n>` accepted into it (#2324, the same request), never a no-work or stalled PLAN_DUE
+or PLAN_WAITS. A goal
 of kind goal, or with no kind (null, or absent from an older shipmill), reads every trigger.
 A goal with an open plan issue reads nothing, whatever its trigger; nor does a goal no
 trigger holds for. When the goal's newest plan was closed as completed with a trusted outcome
@@ -246,10 +248,13 @@ answer, read from its first non-blank line after the relay line (D-68):
                     reads it), or the Milestone names a title and a kept filed item or a
                     kept existing item of this repo isn't in it, or a kept existing item of
                     this repo, open or closed, has no parent, so it isn't yet the plan's
-                    sub-issue (D-114, "not linked: #n"); the note names them, then
-                    "another parent: #n" for a kept existing item whose parent is another
-                    issue (named, never holding the plan), then `dropped: <ids>` after a
-                    partial accept
+                    sub-issue (D-114, "not linked: #n"), or a kept item of this repo is
+                    still the sub-issue of a CLOSED issue of this repo labelled
+                    goal-proposal and opened by an OWNER, MEMBER, or COLLABORATOR or the
+                    --bot-login, so it moves under the plan (#2300, "move from #p: #n");
+                    the note names them, then "another parent: #n" for a kept existing item
+                    whose parent is any other issue (named, never holding the plan), then
+                    `dropped: <ids>` after a partial accept
   PLAN_FILED        accepted, and none holds, and a kept item's issue of this repo (a
                     filed item's, or an existing item here) is still open; the note names
                     "another parent: #n" and the dropped ids too
@@ -2501,15 +2506,35 @@ def existing_milestones(run: Runner, owner: str, name: str, numbers: list[int]) 
     return found
 
 
-def existing_parents(run: Runner, owner: str, name: str, numbers: list[int]) -> dict[int, tuple[str, int] | None]:
-    """The parent of each issue of this repo, as (owner/name in lower case, number), or None
-    with none, 50 to a query (D-114)"""
-    found: dict[int, tuple[str, int] | None] = {}
+PARENT_FIELDS = (
+    "number state author { __typename login } authorAssociation "
+    "labels(first: 100) { pageInfo { hasNextPage } nodes { name } } repository { nameWithOwner }"
+)
+
+
+def closed_proposal(parent: dict[str, Any], bot_login: str | None) -> bool:
+    """#2300: a parent read by existing_parents that is a CLOSED issue labelled goal-proposal,
+    opened by an OWNER, MEMBER, or COLLABORATOR or the --bot-login (D-16): its goal landed, so
+    an accepted plan's item still under it moves under the plan (refining D-114)"""
+    if parent.get("state") != "CLOSED" or not PLANS.trusted(parent, bot_login):
+        return False
+    found = parent.get("labels") or {}
+    if (found.get("pageInfo") or {}).get("hasNextPage"):
+        fail(f"bad input: issue #{parent.get('number')} has more than 100 labels, which intake_state.py does not page")
+    return GOAL_PROPOSAL_LABEL in {str(n.get("name")) for n in found.get("nodes") or []}
+
+
+def existing_parents(
+    run: Runner, owner: str, name: str, numbers: list[int], bot_login: str | None = None
+) -> dict[int, tuple[str, int, bool] | None]:
+    """The parent of each issue of this repo, as (owner/name in lower case, number, whether it
+    is a closed goal proposal of this repo by a trusted author, #2300), or None with none, 50 to
+    a query (D-114)"""
+    found: dict[int, tuple[str, int, bool] | None] = {}
+    here = f"{owner}/{name}".lower()
     for start in range(0, len(numbers), 50):
         chunk = numbers[start : start + 50]
-        parts = " ".join(
-            f"p{n}: issue(number: {n}) {{ parent {{ number repository {{ nameWithOwner }} }} }}" for n in chunk
-        )
+        parts = " ".join(f"p{n}: issue(number: {n}) {{ parent {{ {PARENT_FIELDS} }} }}" for n in chunk)
         query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
         data = repository(run, query, {"owner": owner, "name": name})
         for n in chunk:
@@ -2523,7 +2548,8 @@ def existing_parents(run: Runner, owner: str, name: str, numbers: list[int]) -> 
             repo = str((parent.get("repository") or {}).get("nameWithOwner") or "")
             if not repo or not isinstance(parent.get("number"), int):
                 fail(f"#{n} in {owner}/{name} has a parent with no repository or number")
-            found[n] = (repo.lower(), int(parent["number"]))
+            moved = repo.lower() == here and closed_proposal(parent, bot_login)
+            found[n] = (repo.lower(), int(parent["number"]), moved)
     return found
 
 
@@ -2603,11 +2629,17 @@ def gh_filing(
             titles = existing_milestones(run, owner, name, sorted(set(here)))
             outside += [n for n in sorted(set(here)) if titles[n] != plan.milestone]
         # D-114: each existing item of this repo becomes the plan's sub-issue, open or closed; one
-        # with another parent is named and holds nothing, as GitHub gives an issue one parent
-        parents = existing_parents(run, owner, name, sorted(set(here))) if here else {}
+        # with another parent is named and holds nothing, as GitHub gives an issue one parent;
+        # one still under its closed goal proposal is owed, moved under the plan (#2300)
+        parents = existing_parents(run, owner, name, sorted(set(here)), bot_login) if here else {}
         ours = (f"{owner}/{name}".lower(), int(issue["number"]))
         unlinked = [n for n, parent in parents.items() if parent is None]
-        elsewhere = [n for n, parent in parents.items() if parent is not None and parent != ours]
+        others = {n: parent for n, parent in parents.items() if parent is not None and parent[:2] != ours}
+        elsewhere = [n for n, parent in others.items() if not parent[2]]
+        moves: dict[int, list[int]] = {}
+        for n, parent in others.items():
+            if parent[2]:
+                moves.setdefault(parent[1], []).append(n)
         notes = []
         if unfiled:
             notes.append(f"not filed: {', '.join(unfiled)}")
@@ -2615,6 +2647,8 @@ def gh_filing(
             notes.append(f"not in milestone {plan.milestone}: {', '.join(f'#{n}' for n in sorted(set(outside)))}")
         if unlinked:
             notes.append(f"not linked: {', '.join(f'#{n}' for n in unlinked)}")
+        for proposal, moved in sorted(moves.items()):
+            notes.append(f"move from #{proposal}: {', '.join(f'#{n}' for n in moved)}")
         if unlabelled:
             notes.append(f"not labelled project: {', '.join(f'#{n}' for n in unlabelled)}")
         other = f"another parent: {', '.join(f'#{n}' for n in elsewhere)}" if elsewhere else ""
@@ -4026,6 +4060,16 @@ def accept_goal(issue: dict[str, Any], marker: str, bot_login: str | None, maint
     """S-106-22: the goal an accepted opportunity serves: the newest trusted reply whose first
     line is `accept G-<n>` or `accept new goal` (the App's relay naming a maintainer too, D-68),
     else the one goal its body's `Serves:` line names; None with neither"""
+    named = accept_named(issue, marker, bot_login, maintainers)
+    if named is not None:
+        return named
+    goals = serves(issue.get("body") or "")
+    return next(iter(goals)) if len(goals) == 1 else None
+
+
+def accept_named(issue: dict[str, Any], marker: str, bot_login: str | None, maintainers: frozenset[str]) -> str | None:
+    """The goal the newest trusted `accept G-<n>` or `accept new goal` reply names (NEW_GOAL for
+    the latter), None without one; a goal its `Serves:` line names alone is none (#2324)"""
     named: str | None = None
     for comment in (issue.get("comments") or {}).get("nodes") or []:
         answer = relayed_answer(comment, bot_login, marker, maintainers)
@@ -4037,10 +4081,7 @@ def accept_goal(issue: dict[str, Any], marker: str, bot_login: str | None, maint
             named = goal.group(1).upper()
         elif ACCEPT_NEW_GOAL.match(first):
             named = NEW_GOAL
-    if named is not None:
-        return named
-    goals = serves(issue.get("body") or "")
-    return next(iter(goals)) if len(goals) == 1 else None
+    return named
 
 
 STARTED_NOTE = "project started: hand it to triage's spec gate"
@@ -4064,9 +4105,11 @@ def opportunity_goals(
 ) -> list[Item]:
     """S-106-22, S-106-24: an ACCEPTED opportunity accepted from GOAL_ACCEPTS_FROM on reads by
     the goal it names: ACCEPTED_INTO `G-<n>` for a goal of kind goal still open (written or
-    planned); for `accept new goal`, GOAL_PROPOSAL_DUE until the App's open `goal-proposal`
-    issue is its sub-issue parent, then GOAL_PROPOSED; NEEDS_GOAL for no goal, or one that is a
-    measure, of no kind, met, dropped, or not listed. Any other opportunity reads as before.
+    planned), or for a standing measure a trusted `accept G-<n>` names, which counts as that
+    measure's plan request (#2324, D-152); for `accept new goal`, GOAL_PROPOSAL_DUE until the
+    App's open `goal-proposal` issue is its sub-issue parent, then GOAL_PROPOSED; NEEDS_GOAL for
+    no goal, a measure only its `Serves:` line names, or a goal of no kind, met, dropped, or not
+    listed. Any other opportunity reads as before.
     S-106-32: one that would read ACCEPTED_INTO but is a started head (heads, the started heads'
     numbers, called at most once and only for such an opportunity) reads ACCEPTED, noted
     STARTED_NOTE, until triage's newer verdict reads it HANDED_OFF"""
@@ -4079,6 +4122,7 @@ def opportunity_goals(
         and PLANS.login(i.get("author")).lower() == bot_login.lower()
     }
     open_goals = {g.id for g in goals if g.kind == "goal" and g.state is None}
+    measures = {g.id for g in goals if g.kind == "measure" and g.state is None}
     started: frozenset[int] | None = None  # read once, and only when an opportunity is into a goal
     rows = []
     for item in found:
@@ -4087,13 +4131,14 @@ def opportunity_goals(
         if item.state != "ACCEPTED" or read is None or issue is None or read.at is None or read.at < GOAL_ACCEPTS_FROM:
             rows.append(item)
             continue
-        goal = accept_goal(issue, marker, bot_login, maintainers)
+        named = accept_named(issue, marker, bot_login, maintainers)
+        goal = named if named is not None else accept_goal(issue, marker, bot_login, maintainers)
         if goal == NEW_GOAL:
             if read.parent in proposals:
                 item = replace(item, state="GOAL_PROPOSED", note=f"goal proposal #{read.parent} waits on your answer")
             else:
                 item = replace(item, state="GOAL_PROPOSAL_DUE", note="open its goal proposal")
-        elif goal in open_goals:
+        elif goal in open_goals or (goal in measures and goal == named):  # #2324: the accept requests its plan
             if started is None:
                 started = frozenset() if heads is None else heads()
             if item.number in started:  # S-106-32: its check issue filed, triage takes it up
@@ -4101,7 +4146,12 @@ def opportunity_goals(
             else:
                 item = replace(item, state="ACCEPTED_INTO", note=goal)
         else:
-            why = "names no goal" if goal is None else f"{goal} is no goal still open"
+            if goal is None:
+                why = "names no goal"
+            elif goal in measures:
+                why = f"{goal} is a measure no accept names"
+            else:
+                why = f"{goal} is no goal still open"
             item = replace(item, state="NEEDS_GOAL", note=f"{why}: answer `accept G-<n>` or `accept new goal`")
         rows.append(item)
     return rows
