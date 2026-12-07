@@ -2201,6 +2201,14 @@ def test_a_failed_release_run_whose_tag_landed_names_what_is_left(ws: ModuleType
     assert row.fix == "gh run rerun 60 --failed -R o/r"
 
 
+def test_the_skill_never_reruns_a_failed_release_run_whose_tag_landed() -> None:
+    """#2393: BOT_FAILED's repair reruns a transient failure, but a run whose land pushed its tag
+    is refused on a rerun, so the skill sends the agent to the row's fix instead"""
+    row = skill_text("github-ship-watch").split("| BOT_FAILED |", 1)[1].split(" | ", 1)[0]
+    assert "is on origin already" in row
+    assert "never rerun the run" in row
+
+
 def test_s011_5_a_missing_releases_fix_reruns_a_failed_publish_or_says_where_to_look(ws: ModuleType) -> None:
     tag = ws.Tag("v1.0.0", NOW - dt.timedelta(hours=2))
     asked: list[str] = []
