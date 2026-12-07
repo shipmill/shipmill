@@ -1778,7 +1778,10 @@ def parked_for_maintainer(facts: Facts, number: int) -> str | None:
     WITH_PERSON, #853), as `@login ...`, when one of them fills spec 036's maintainer role
     (S-094-4): a pull request labelled role:maintainer and assigned the maintainer, as
     github-pr-triage's `pr_gate.py --park` leaves one only the maintainer merges (#2341); None for
-    any other, read from the rows the facts carry"""
+    any other, a pull request of another role among them, which the row lists alike: read from the
+    rows and the open pull requests' labels the facts carry (D-153)"""
+    if not any(p.number == number and p.maintainer for p in facts.pulls):
+        return None
     mine = {f.key for f in facts.maintainer}
     for n, people in parked(facts.rows).people:
         if n == number and any(p.lower() in mine or p.lower().removeprefix("@") in mine for p in people.split(" ")):

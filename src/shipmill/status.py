@@ -277,6 +277,9 @@ DECISION_FIX = "answer the needs-decision question on each item named"
 # spec 040: under land = "propose", github-pr-triage labels a pull request that passes every
 # check with it, and a person merges; a repo without the label has no such pull request
 READY_LABEL = "shipmill-ready"
+# D-153: a person's pull request for the maintainer, as triage_state.py's item_roles reads its
+# labels case-blind, human counting as role:maintainer (spec 036)
+MAINTAINER_LABELS = frozenset({"human", f"role:{MAINTAINER}"})
 MERGE_FIX = f'merge each pull request named once you have read it, or set land = "act" in [autonomy] in {CONFIG_PATH}'
 AUTONOMY_ROW = "AUTONOMY"  # the --json line that carries the stages (S-040-10)
 
@@ -353,13 +356,15 @@ class Issue:
 @dataclass(frozen=True, slots=True)
 class Pull:
     """An open pull request; merge is GitHub's mergeStateStatus, base its base branch, ready
-    whether it is labelled shipmill-ready (spec 040)"""
+    whether it is labelled shipmill-ready (spec 040), maintainer whether it is labelled
+    role:maintainer or human, which counts as it (spec 036, D-153)"""
 
     number: int
     draft: bool
     merge: str
     base: str
     ready: bool = False
+    maintainer: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -651,7 +656,8 @@ def gh_read(cmd: list[str], run: StateRunner, what: str, pause: Callable[[float]
 
 
 def read_pulls(repo: str, run: StateRunner, pause: Callable[[float], None] = time.sleep) -> list[Pull]:
-    """The open pull requests, with their labels in the same read (spec 040's shipmill-ready)"""
+    """The open pull requests, with their labels in the same read (spec 040's shipmill-ready,
+    D-153's role:maintainer or human)"""
     fields = "number,isDraft,mergeStateStatus,baseRefName,labels"
     out = gh_read(["gh", "pr", "list", "-R", repo, "--json", fields, "-L", "1000"], run, "gh pr list", pause)
     found = json.loads(out)
@@ -662,6 +668,7 @@ def read_pulls(repo: str, run: StateRunner, pause: Callable[[float], None] = tim
             str(p["mergeStateStatus"]),
             str(p["baseRefName"]),
             any(str(name["name"]) == READY_LABEL for name in p["labels"]),
+            any(str(name["name"]).lower() in MAINTAINER_LABELS for name in p["labels"]),
         )
         for p in found
     ]

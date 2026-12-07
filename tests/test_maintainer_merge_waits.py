@@ -33,7 +33,7 @@ ROWS = [
     Row("GATE_IDLE", f"PRS_OPEN #{PARKED}", NOTHING, False),
     Row("GATE_IDLE", f"PRS_OPEN #{MOVABLE}", NOTHING, False),
 ]
-PULLS = [Pull(n, False, "CLEAN", "main") for n in (PARKED, MOVABLE)]
+PULLS = [Pull(PARKED, False, "CLEAN", "main", maintainer=True), Pull(MOVABLE, False, "CLEAN", "main")]
 ACT = AutonomyPolicy(land=Autonomy.ACT)
 MERGE = f"merge it by hand once you have read it: gh pr merge {PARKED} -R {REPO} --squash"
 REASON = "assigned to you: a person's pull request, parked for its merge: waits on @octocat"
@@ -67,7 +67,10 @@ def test_2313_a_pull_request_parked_for_someone_else_keeps_gate_idle() -> None:
 
 
 class ParkedFake(SummaryFake):
-    """SummaryFake's picture with the parked and the movable pull requests of #2313"""
+    """SummaryFake's picture with the parked and the movable pull requests of #2313, the parked
+    one labelled role:maintainer in the list read"""
+
+    labels: dict[int, list[dict[str, str]]] = {PARKED: [{"name": "role:maintainer"}]}
 
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
         if cmd[1].endswith("watch_state.py") and "--host" not in cmd:
@@ -81,7 +84,13 @@ class ParkedFake(SummaryFake):
             self.seen.append(cmd)
             if "statusCheckRollup" in cmd[cmd.index("--json") + 1]:
                 listed: list[dict[str, object]] = [
-                    {"number": p.number, "statusCheckRollup": [], "reviewDecision": "", "labels": []} for p in PULLS
+                    {
+                        "number": p.number,
+                        "statusCheckRollup": [],
+                        "reviewDecision": "",
+                        "labels": self.labels.get(p.number, []),
+                    }
+                    for p in PULLS
                 ]
             else:
                 listed = [
@@ -90,7 +99,7 @@ class ParkedFake(SummaryFake):
                         "isDraft": False,
                         "mergeStateStatus": "CLEAN",
                         "baseRefName": "main",
-                        "labels": [],
+                        "labels": self.labels.get(p.number, []),
                     }
                     for p in PULLS
                 ]
@@ -122,3 +131,20 @@ def test_2313_queue_status_item_and_summary_read_it_under_waits_on_you(
     found = json.loads(out)["split"]
     assert found["maintainer"]["pulls"] == [PARKED]
     assert found["attention"]["pulls"] == [MOVABLE]
+
+
+class OtherRoleFake(ParkedFake):
+    """ParkedFake with the parked pull request labelled another role, not role:maintainer"""
+
+    labels = {PARKED: [{"name": "role:security"}]}
+
+
+def test_2313_a_pull_request_of_another_role_assigned_to_you_keeps_gate_idle(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D-153 moves only a pull request labelled role:maintainer (or human, which counts as it):
+    one of another role keeps S-091-5's GATE_IDLE, though watch_state.py lists both as WITH_PERSON"""
+    root = configured(repo_with_release(tmp_path / "repo"))
+    assert main(["--repo", str(root), "queue", "--json"], state=OtherRoleFake(), login=host) == 0
+    queued = {i["number"]: i for i in json.loads(capsys.readouterr().out)["items"]}
+    assert (queued[PARKED]["holder"], queued[PARKED]["why"]) == ("attention", WROTE_NOTHING)
