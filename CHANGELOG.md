@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.257.0] - 2026-12-07
+
+### Changed
+
+- The direction gains G-23: every fact the gate starts work from has one source in code, read alike by the gate, the skills and status, by 2027-01-31; it is the goal of the state-model opportunity #2363 (#2365)
+
 ## [0.256.1] - 2026-12-07
 
 ### Fixed
@@ -4143,7 +4149,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.256.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.257.0...HEAD
+[0.257.0]: https://github.com/shipmill/shipmill/compare/v0.256.1...v0.257.0
 [0.256.1]: https://github.com/shipmill/shipmill/compare/v0.256.0...v0.256.1
 [0.256.0]: https://github.com/shipmill/shipmill/compare/v0.255.0...v0.256.0
 [0.255.0]: https://github.com/shipmill/shipmill/compare/v0.254.0...v0.255.0
