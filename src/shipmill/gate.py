@@ -105,7 +105,7 @@ from shipmill.github_budget import SHIMS as BUDGET_SHIMS
 from shipmill.github_budget import Bucket
 from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
-from shipmill.host_pause import HostSeams, bucket_held, host_paused, noted_host
+from shipmill.host_pause import HostPause, HostSeams, bucket_held, host_paused, noted_host
 from shipmill.label_reconcile import LABELS as STATE_LABELS
 from shipmill.label_reconcile import Labeller
 from shipmill.label_reconcile import Run as LabelsRun
@@ -422,6 +422,34 @@ def renewing(
     until = Until.at(now + span)
     renew_each(claims.hub(), last.claims.numbers, last.claims.holder, until, now, span / 2)
     save_launch(record, replace(last, claims=replace(last.claims, until=until.value)))
+
+
+def renewed_live(
+    claims: ClaimsOnce | None,
+    live: Sequence[Launch],
+    working: Collection[str],
+    minutes: Callable[[], int],
+    now: dt.datetime,
+    dry_run: bool,
+) -> tuple[Launch, ...]:
+    """S-116-15: S-102-9's renewal for each launch in gate.json's live whose session the tick
+    found still working, as renewing does for the newest: its claims renewed once their until is
+    less than half of claim_minutes away, and the new until on the launch returned. claim_minutes
+    is read only for a launch with claims, GitHub only when a renewal is due; a dry run renews
+    none"""
+    if claims is None or dry_run or not any(s.claims is not None and s.session in working for s in live):
+        return tuple(live)
+    lease = minutes()
+    span = dt.timedelta(minutes=lease)
+    renewed: list[Launch] = []
+    for launch in live:
+        held = launch.claims
+        if held is not None and launch.session in working and held.due(now, lease) and claims.ready():
+            until = Until.at(now + span)
+            renew_each(claims.hub(), held.numbers, held.holder, until, now, span / 2)
+            launch = replace(launch, claims=replace(held, until=until.value))
+        renewed.append(launch)
+    return tuple(renewed)
 
 
 def claims_of(claims: ClaimsOnce, own: Sequence[Holder], now: dt.datetime) -> Mapping[int, Claim]:
@@ -2185,11 +2213,13 @@ class LiveChecked:
     """Spec 116: gate.json's live launches, each checked on its own: live, those whose process
     still runs, a stalled one with when a tick first stopped it; held, the RUNNING or STALLED
     decision of the first of them, None when none runs; ended, each one whose process is gone
-    with its end as read from its own log"""
+    with its end as read from its own log; working, the sessions of those whose check read
+    RUNNING, whose claims S-102-9 renews (S-116-15)"""
 
     live: tuple[Launch, ...]
     held: Decision | None
     ended: tuple[tuple[Launch, End], ...]
+    working: tuple[str, ...] = ()
 
 
 def checked_live(
@@ -2208,6 +2238,7 @@ def checked_live(
     kept: list[Launch] = []
     held: Decision | None = None
     ended: list[tuple[Launch, End]] = []
+    runs: list[str] = []
     for launch in live:
         working = still_working(launch, state, started, now, stall)
         if working is None:
@@ -2216,9 +2247,11 @@ def checked_live(
         if working.action is Action.STALLED:
             working, first = stalled(working, launch, state, started, stop, now, dry_run)
             launch = launch if first is None else first
+        else:
+            runs.append(launch.session)
         kept.append(launch)
         held = working if held is None else held
-    return LiveChecked(tuple(kept), held, tuple(ended))
+    return LiveChecked(tuple(kept), held, tuple(ended), tuple(runs))
 
 
 def own_end(session: str, end: End, of: str) -> End | None:
@@ -4698,19 +4731,119 @@ def noted_pause(folder: Path, state: Path, last: Launch | None, dead: Dead | Non
     both ended would otherwise replace each other's record on every tick, and an auth one's
     notification with it (S-089-10). A dry run writes nothing and returns the pause it would
     write. None when nothing is written"""
-    if dead is None or dead.end not in CAUSES or last is None or last.credential is None:
+    return noted_end(folder, state, last, None if dead is None else dead.end, dry_run)
+
+
+def noted_end(folder: Path, state: Path, launch: Launch | None, end: End | None, dry_run: bool) -> Pause | None:
+    """noted_pause for one launch and its end, as read from its own log: the newest launch's, or
+    one of gate.json's live launches' (S-116-13)"""
+    if end not in CAUSES or launch is None or launch.credential is None:
         return None
-    found = load_pause(folder, last.credential)
-    if found is not None and found.session == last.session:
+    found = load_pause(folder, launch.credential)
+    if found is not None and found.session == launch.session:
         return None
-    if found is not None and found.holds and (found.cause is End.AUTH or dead.end is End.LIMIT):
+    if found is not None and found.holds and (found.cause is End.AUTH or end is End.LIMIT):
         return None
-    resets = session_resets(state, last.session) if dead.end is End.LIMIT else None
-    ended = log_written(session_log(state, last.session), last)
-    pause = Pause(dead.end, last.session, ended, resets)
+    resets = session_resets(state, launch.session) if end is End.LIMIT else None
+    ended = log_written(session_log(state, launch.session), launch)
+    pause = Pause(end, launch.session, ended, resets)
     if not dry_run:
-        save_pause(folder, last.credential, pause)
+        save_pause(folder, launch.credential, pause)
     return pause
+
+
+@dataclass(frozen=True, slots=True)
+class LiveNoted:
+    """S-116-13: the pauses the ends of gate.json's live launches wrote on the tick that recorded
+    them, which a dry run didn't write: each credential's (spec 089), and the host's or the
+    bucket's (spec 095, spec 114)"""
+
+    credentials: tuple[tuple[str, Pause], ...] = ()
+    host: HostPause | None = None
+
+    def credential(self, named: str) -> Pause | None:
+        """The pause a live launch's end wrote for the credential named, the last one written"""
+        found = [pause for credential, pause in self.credentials if credential == named]
+        return found[-1] if found else None
+
+
+def noted_live(
+    ended: Sequence[tuple[Launch, End]],
+    state: Path,
+    pauses: Path | None,
+    host_seams: HostSeams | None,
+    bucket: Bucket | None,
+    dry_run: bool,
+) -> LiveNoted:
+    """S-116-13: a limit or auth end of a live launch, not only the newest, writes its
+    credential's pause as noted_pause writes the newest's, and a github_limit or disk end writes
+    the host's or the bucket's pause as noted_host does, on the tick that records the end; the
+    launch then leaves live, so no later tick reads that end again"""
+    credentials: list[tuple[str, Pause]] = []
+    host: HostPause | None = None
+    for launch, end in ended:
+        if pauses is not None and launch.credential is not None:
+            pause = noted_end(pauses, state, launch, end, dry_run)
+            if pause is not None:
+                credentials.append((launch.credential, pause))
+        if host_seams is not None and bucket is not None:
+            died = log_written(session_log(state, launch.session), launch)
+            wrote = noted_host(host_seams, end, launch.session, died, dry_run, bucket)
+            host = wrote if host is None else host
+    return LiveNoted(tuple(credentials), host)
+
+
+def pause_step(
+    pauses: Path | None,
+    current: str | None,
+    host_seams: HostSeams | None,
+    bucket: Bucket | None,
+    state: Path,
+    checkout: Path,
+    last: Launch | None,
+    dead: Dead | None,
+    live: LiveNoted,
+    auth: Callable[[Token | None], ClaudeAuth] | None,
+    token: Token | None,
+    agents: AgentsConfig,
+    notifier: Notifier,
+    repo: str,
+    now: dt.datetime,
+    dry_run: bool,
+    usage: UsageProbe | None,
+) -> Decision | None:
+    """Spec 089: a limit or auth end pauses its credential, and a paused credential starts
+    nothing; spec 095: a github_limit or disk end pauses the host, and a paused host starts
+    nothing, as above. The newest launch's end is noted here, and the pauses the live launches'
+    ends wrote this tick (S-116-13) hold as its own do. The PAUSED decision, None when no pause
+    holds"""
+    if pauses is not None and current is not None:
+        noted = noted_pause(pauses, state, last, dead, dry_run)
+        mine = noted if last is not None and last.credential == current else None
+        mine = live.credential(current) if mine is None else mine
+        stopped_by = paused(pauses, current, mine, auth, token, agents, notifier, repo, now, dry_run, usage)
+        if stopped_by is not None:
+            return stopped_by
+    if host_seams is not None and bucket is not None:
+        died = None if last is None or dead is None else log_written(session_log(state, last.session), last)
+        ended_by = None if dead is None else dead.end
+        last_session = None if last is None else last.session
+        noted_by = noted_host(host_seams, ended_by, last_session, died or now, dry_run, bucket)
+        held_by = host_paused(host_seams, noted_by or live.host, checkout, now, dry_run, bucket)
+        if held_by is not None:
+            return Decision(Action.PAUSED, held_by.reason, ())
+    return None
+
+
+def naming_live(decision: Decision, running: LiveSessions | None, now: dt.datetime) -> Decision:
+    """S-116-14: a PAUSED tick under [agents] max_sessions names the live sessions it leaves
+    running, the gate's own and those it didn't launch, which the pause doesn't stop (Q-5); with
+    none live, or at max_sessions 1 (running None), its line is as before spec 116"""
+    if running is None or not running.count:
+        return decision
+    named = [f"session {o.session} on {o.named}, running {o.minutes(now)} min" for o in running.own]
+    named += [f"session {s}, not started by the gate" for s in running.others]
+    return replace(decision, reason=f"{decision.reason}; still running, left to end on their own: {'; '.join(named)}")
 
 
 def paused(
@@ -5998,7 +6131,11 @@ def decided(
     if host_seams is not None and bucket is not None:
         early = bucket_held(host_seams, bucket, now, dry_run)
         if early is not None:
-            return Decision(Action.PAUSED, early.reason, (), credential=kind), None, waiting
+            bucket_pause = Decision(Action.PAUSED, early.reason, (), credential=kind)
+            cap = sessions_cap(config())
+            if cap > 1:  # S-116-14: it names the live sessions, and stops none of them
+                bucket_pause = naming_live(bucket_pause, live_sessions(load_launches(record), sessions, started, cap), now)
+            return bucket_pause, None, waiting
     pre = None  # spec 103: the pre-check, the tick's first GitHub read
     if precheck is not None:
         forced = walk_now or sweep_now
@@ -6020,6 +6157,8 @@ def decided(
     live = checked_live(
         () if launches is None else launches.others, state, started, stop, now, lambda: config().stall_minutes, dry_run
     )
+    # S-116-13: a live launch's limit, auth, github_limit, or disk end writes its pause on the tick that records it
+    noted_by_live = noted_live(live.ended, state, pauses, host_seams, bucket, dry_run)
     if launches is not None and launches.others and not dry_run:
         ended_live(live, state, hub, lambda: dt.timedelta(hours=config().retry_hours), now)
         if live.live != launches.others:
@@ -6033,6 +6172,13 @@ def decided(
         """Spec 116: max_sessions, read only for a gate.json written above 1 (its live key), so a
         tick at 1 with a session running reads no config, as before it"""
         return 1 if launches is None or launches.live is None else sessions_cap(config())
+
+    # S-116-15: each live launch still working has its claims renewed as S-102-9 renews the newest's
+    renewed = renewed_live(hub, live.live, live.working, lease, now, dry_run)
+    if launches is not None and renewed != live.live:
+        save_launches(record, Launches(launches.newest, renewed))
+        live = replace(live, live=renewed)
+    current = None if pauses is None else credential_id(token)
 
     pending = busy(sessions, last, now)
     # spec 116: above max_sessions 1 a running session no longer holds the repo by itself; one
@@ -6093,24 +6239,30 @@ def decided(
     if isinstance(token, ApiKey) and not headless:  # S-100-8: the refreshed config turned interactive
         return replace(headless_only(token), detached=detached, dead=dead), None, waiting
     # spec 089: a limit or auth end pauses its credential, and a paused credential starts nothing,
-    # in either mode, before the App's check or any state read: it counts no attempt
-    current = None if pauses is None else credential_id(token)
-    if pauses is not None and current is not None:
-        noted = noted_pause(pauses, state, last, dead, dry_run)
-        mine = noted if last is not None and last.credential == current else None
-        stopped_by = paused(pauses, current, mine, auth, token, agents, notifier, repo, now, dry_run, usage)
-        if stopped_by is not None:
-            return replace(stopped_by, mode=agents.mode, detached=detached, dead=dead, credential=kind), None, waiting
-    # spec 095: a github_limit or disk end pauses the host, and a paused host starts nothing, as above
-    if host_seams is not None and bucket is not None:
-        died = None if last is None or dead is None else log_written(session_log(state, last.session), last)
-        ended_by = None if dead is None else dead.end
-        last_session = None if last is None else last.session
-        noted_by = noted_host(host_seams, ended_by, last_session, died or now, dry_run, bucket)
-        held_by = host_paused(host_seams, noted_by, git.root, now, dry_run, bucket)
-        if held_by is not None:
-            pause = Decision(Action.PAUSED, held_by.reason, ())
-            return replace(pause, mode=agents.mode, detached=detached, dead=dead, credential=kind), None, waiting
+    # in either mode, before the App's check or any state read: it counts no attempt; spec 095: a
+    # github_limit or disk end pauses the host, and a paused host starts nothing, as above
+    pause = pause_step(
+        pauses,
+        current,
+        host_seams,
+        bucket,
+        state,
+        git.root,
+        last,
+        dead,
+        noted_by_live,
+        auth,
+        token,
+        agents,
+        notifier,
+        repo,
+        now,
+        dry_run,
+        usage,
+    )
+    if pause is not None:  # S-116-14: under the cap, naming the live sessions it leaves running
+        pause = naming_live(pause, running_now, now)
+        return replace(pause, mode=agents.mode, detached=detached, dead=dead, credential=kind), None, waiting
     # the App first, in either mode: a failure reads no state and launches nothing (D-14), and
     # its bot's needs-decision questions read as questions (D-21, #206)
     try:
