@@ -7,6 +7,21 @@ bot.
 
 ## [Unreleased]
 
+## [0.248.0] - 2026-12-07
+
+### Added
+
+- `shipmill status --summary` now says why the gate stopped. A `SESSION_DEAD` gate line ends with `; cause: <cause>`: the outside cause the dead session's log shows, or else its log's last line, cut to 80 characters with an ellipsis and with anything that looks like a secret redacted. A `PAUSED` line names the pause's cause, its end and which gates it holds, for example `PAUSED 12 min ago by a usage limit until 2026-11-26 14:50 UTC, or once /usage shows room (every gate on this host on this credential)`. `--json` adds `gate.cause` and `gate.pause`, both null when there is nothing to say, and every existing key stays as it was (#1672)
+
+### Changed
+
+- Spec 103 (a gate acts on a change within minutes) is amended so that a comment by an owner, member, or collaborator other than the gate's writer, seen by the pre-check while no session of the gate works, runs the change check on that tick instead of waiting out the `--every` window; every other move keeps the window, one REST read tells who commented, and D-146 refines D-118 (S-103-25 to S-103-30) (#2209)
+- Spec 095 (outside failure ends) reads the `no_github` end after the `github_limit` cause and before `disk` and the network's `error`: a headless session whose every GitHub call failed and whose failed GitHub calls read GitHub's rate limit, anywhere in its log, ends `github_limit` and pauses the host, and every other all-failed log ends `no_github`; S-095-1 and S-095-9, and D-147 superseding D-134 (#2262)
+
+### Fixed
+
+- `status --item` no longer warns of a loop when the item's hand-off or body names a waiter only as its parent (`Part of #N`), as what waits on the item (`#N waits on its answer`, `#N then takes it up`), or in its check; any other mention of the waiter still warns (#2259)
+
 ## [0.247.0] - 2026-12-06
 
 ### Changed
@@ -4064,7 +4079,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.247.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.248.0...HEAD
+[0.248.0]: https://github.com/shipmill/shipmill/compare/v0.247.0...v0.248.0
 [0.247.0]: https://github.com/shipmill/shipmill/compare/v0.246.1...v0.247.0
 [0.246.1]: https://github.com/shipmill/shipmill/compare/v0.246.0...v0.246.1
 [0.246.0]: https://github.com/shipmill/shipmill/compare/v0.245.0...v0.246.0

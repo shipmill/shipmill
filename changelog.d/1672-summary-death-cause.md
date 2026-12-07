@@ -1,3 +1,0 @@
-### Added
-
-- `shipmill status --summary` now says why the gate stopped. A `SESSION_DEAD` gate line ends with `; cause: <cause>`: the outside cause the dead session's log shows, or else its log's last line, cut to 80 characters with an ellipsis and with anything that looks like a secret redacted. A `PAUSED` line names the pause's cause, its end and which gates it holds, for example `PAUSED 12 min ago by a usage limit until 2026-11-26 14:50 UTC, or once /usage shows room (every gate on this host on this credential)`. `--json` adds `gate.cause` and `gate.pause`, both null when there is nothing to say, and every existing key stays as it was (#1672)
