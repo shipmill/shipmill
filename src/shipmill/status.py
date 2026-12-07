@@ -31,7 +31,7 @@ from shipmill.catch_up import read_main as read_main
 from shipmill.claude_auth import FIX as AUTH_FIX
 from shipmill.claude_auth import MISSING_FIX
 from shipmill.claude_token import FIX_SHAPE as TOKEN_FIX
-from shipmill.claude_token import HOST, Credential, KeySource, TokenFs, inspect, job_source, shown
+from shipmill.claude_token import HOST, Credential, KeySource, TokenFs, shown
 from shipmill.claude_token import REJECTED as TOKEN_REJECTED
 from shipmill.config import CONFIG_PATH, Table, config_path, policy_branch, read
 from shipmill.errors import ReleaseError
@@ -42,6 +42,7 @@ from shipmill.gate import (
     StateRunner,
     TickRecord,
     for_mode,
+    job_credential,
     minutes_between,
     refused_suffix,
     skills_dir,
@@ -84,7 +85,8 @@ KEY_FIX = re.compile(
     rf"(?:{KEY_REJECTED_SHAPE}|create a Console API key and save it to .+"
     r"|chown \d+ .+, or save a new Console API key there|create .+, or drop --anthropic-api-key"
     r"|pass that file with --claude-token instead, or create a Console API key and save it to .+"
-    r'|set \[agents\] mode = "headless", or drop --anthropic-api-key)'
+    r'|set \[agents\] mode = "headless", or drop --anthropic-api-key'
+    r"|reinstall the job with shipmill launchd \S+ --sandbox --anthropic-api-key .+)"  # S-100-21
 )
 NEVER_EXITED = "(never exited)"  # launchctl's last exit code before a job's first run
 
@@ -946,7 +948,8 @@ def read_gate(
     last wake; with an app_id, the App check, with the key the job passes the gate
     (`--app-key`), else the App's default key, unless that key isn't on this host. With
     [agents], the credential file the gate would read: the job's --anthropic-api-key (spec
-    100), refused as the tick refuses it on an interactive gate, else its --claude-token, else
+    100), refused as the tick refuses it on an interactive gate or, unopened, on a job without
+    --sandbox (S-100-23), else its --claude-token, else
     the default token file (spec 035), read with fs as the gate's user, uid"""
     raw = _raw(root)
     agents = AgentsConfig.load(root) if "agents" in raw else None
@@ -985,7 +988,7 @@ def read_gate(
                 identity = app(agents.app_id, path)
             except ReleaseError as exc:  # the check's failure is the report's finding (S-009-4)
                 error = str(exc)
-    credential = None if agents is None else for_mode(inspect(job_source(job_args, home), fs, uid), agents.mode)
+    credential = None if agents is None else for_mode(job_credential(job_args, home, repo, fs, uid), agents.mode)
     return Gate(
         agents,
         mode_set,

@@ -1,0 +1,3 @@
+### Security
+
+- A gate takes a Console API key file only with `--sandbox` (D-144): `shipmill gate --anthropic-api-key <path>` without it reports `CLAUDE_AUTH` with the fix `shipmill launchd <owner/repo> --sandbox --anthropic-api-key <path>`, starts and stops no session, and never opens the file; `shipmill launchd` exits 2 before writing the job, and `shipmill doctor` and `shipmill status` show the refusal, since an unsandboxed session's Bash (`git diff --no-index`, `gh --body-file`, `uv run python`) could read the key. A gate already installed with the key and without `--sandbox` stops until it is reinstalled with it. Spec 100 is built (#2253)

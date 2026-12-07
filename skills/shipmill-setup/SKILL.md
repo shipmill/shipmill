@@ -1205,9 +1205,11 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    in the Claude Console themselves and save it with mode `600` to a path of their choosing,
    suggesting `~/.config/shipmill/anthropic-api-key` (`install -m 600 /dev/null <path>`, then
    paste it on one line). Never create the key, never read the file, and never ask for the
-   key in the chat. Then add `--anthropic-api-key <path>` to `launchd` for each gate that
-   should bill the credit (not with `--claude-token`); it writes the path, never the key, into
-   the job: the key never goes in the plist or the repo. Tell them the gate never falls back
+   key in the chat. Then add `--sandbox --anthropic-api-key <path>` to `launchd` for each gate
+   that should bill the credit (not with `--claude-token`); it writes the path, never the key,
+   into the job: the key never goes in the plist or the repo. The two flags go together: a gate
+   without the sandbox refuses the key file, since its sessions' Bash could read it (D-144), and
+   `launchd` without `--sandbox` exits 2. Say `--sandbox` is experimental, as above. Tell them the gate never falls back
    to the subscription (a refused key or a used-up credit stops its sessions) and that the
    Console's own billing settings decide whether use past the credit is charged. Then `$CR
    doctor`'s `claude auth` line should read `API key file <path> (--anthropic-api-key)`
@@ -1238,8 +1240,8 @@ AskUserQuestion, and run it only once the person agrees:
 2. **The job again.** Read the job's options from its plist, `plutil -p
    ~/Library/LaunchAgents/dev.shipmill.gate.<owner>.<repo>.plist`: `StartInterval` (seconds,
    so `--check-every` is it divided by 60), and in `ProgramArguments` the gate's `--every
-   <minutes>`, any `--app-key <path>`, `--claude-token <path>` or `--anthropic-api-key
-   <path>`, and each `--claude-arg=<flag>`. A job with no `--every` there predates spec 103:
+   <minutes>`, any `--app-key <path>`, `--claude-token <path>` or `--sandbox
+   --anthropic-api-key <path>`, any other `--sandbox`, and each `--claude-arg=<flag>`. A job with no `--every` there predates spec 103:
    its `StartInterval` divided by 60 is its `--every`, and leaving `--check-every` out gives
    the 5-minute pre-check. Then `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo>
    launchd <owner/repo> --every <minutes> --check-every <minutes>` with each of those kept,

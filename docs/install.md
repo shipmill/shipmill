@@ -765,10 +765,15 @@ to a path of your choosing; `~/.config/shipmill/anthropic-api-key` is a good one
 mkdir -p ~/.config/shipmill
 install -m 600 /dev/null ~/.config/shipmill/anthropic-api-key
 $EDITOR ~/.config/shipmill/anthropic-api-key # paste the key on one line
-shipmill launchd <owner/repo> --every 15 --anthropic-api-key ~/.config/shipmill/anthropic-api-key
+shipmill launchd <owner/repo> --every 15 --sandbox --anthropic-api-key ~/.config/shipmill/anthropic-api-key
 ```
 
-`--anthropic-api-key <path>` has no default, so only the gates you pass it to bill the
+`--sandbox --anthropic-api-key <path>` go together (D-144): only the sandbox keeps the key
+file from a session's Bash, whose allowlist (`git`, `gh`, `uv run`) can otherwise read it, so
+a gate without the sandbox refuses the key file. Its tick reports `CLAUDE_AUTH` with the fix
+`shipmill launchd <owner/repo> --sandbox --anthropic-api-key <path>` and starts no session,
+and `launchd` without `--sandbox` exits 2 before it writes the job. `--sandbox` is
+experimental (above). The key file has no default, so only the gates you pass it to bill the
 credit; it can't go with `--claude-token`. It is for headless gates only: a gate whose
 `[agents] mode` is `interactive` refuses it with `CLAUDE_AUTH`. `launchd` checks the file as
 the gate would and writes the flag and the resolved path into the job's arguments: the key
