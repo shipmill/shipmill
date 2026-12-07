@@ -30,6 +30,8 @@ from .test_app_token import FAKE_GH, MintApi, executable
 from .test_gate import write_config
 
 ORIGIN_ELSEWHERE = "https://github.com/romamo/elsewhere.git"
+# the origin lines a pull request's body carries outside a gate session (spec 119): a person by hand
+HAND = "Shipmill-Session: none\nShipmill-Origin: hand"
 
 
 @dataclass
@@ -188,13 +190,13 @@ def test_s012_2_gh_runs_with_exactly_its_arguments_and_origins_token(
     root = checkout(tmp_path, WITH_APP)
     default_branch(root)
     key_file(tmp_path)
-    args = ["pr", "create", "--title", "two words", "--body", "", "--", "--repo", "x/y", "--app-key", "k", "-h"]
+    args = ["pr", "create", "--title", "two words", "--body", HAND, "--", "--repo", "x/y", "--app-key", "k", "-h"]
     api = MintApi()
     runner = Runner()
     assert gh(root, ["--app-key", str(tmp_path / "app.pem"), *args], host, api, runner) == 7
     [(argv, env)] = runner.calls
     # past `--` nothing is read as a flag; the body ends with the agent marker (spec 050)
-    assert argv == [host.gh, *args[:5], MARKER, *args[6:]]
+    assert argv == [host.gh, *args[:5], f"{HAND}\n\n{MARKER}", *args[6:]]
     assert env["GH_TOKEN"] == "token-1"
     assert env["PATH"] == host.env()["PATH"]
     [(_, _, body)] = api.posts
