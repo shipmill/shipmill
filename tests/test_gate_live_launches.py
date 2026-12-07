@@ -45,10 +45,13 @@ from shipmill.walk import HANDED, End, Hand, Handed
 from .test_claims import FakeHub
 from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, bg
 from .test_gate_ended_hands import ENDS
-from .test_gate_headless import STARTED, Reads, checkout
+from .test_gate_headless import STARTED, Reads
 from .test_gate_walk import NOW, REPO
+from .test_sandbox_launch import checkout
 
-__all__ = ["checkout"]  # the fixture, imported for the tests below
+# the fixture, imported for the tests below: a clone with a commit, since a launch above
+# max_sessions 1 adds a worktree at it (S-116-10)
+__all__ = ["checkout"]
 
 NEWEST = uuid.UUID("11111111-1111-4111-8111-111111111111")
 OTHER = uuid.UUID("22222222-2222-4222-8222-222222222222")
@@ -265,9 +268,10 @@ def test_s116_3_above_1_a_launch_writes_live_and_its_worktree(checkout: Git) -> 
 
     assert decision.action is Action.LAUNCH
     data = raw(checkout)
-    assert data[LIVE] == [] and data["worktree"] == str(checkout.root.absolute())
+    tree = checkout.root.absolute() / ".claude" / "worktrees" / f"gate-{FRESH}"  # its own (S-116-10)
+    assert data[LIVE] == [] and data["worktree"] == str(tree)
     assert data["session"] == str(FRESH) and data["mode"] == "headless"  # today's object, at the top
-    assert claude.workspaces == [checkout.root]
+    assert claude.workspaces == [tree]
 
 
 def test_s116_3_live_holds_every_other_launch_each_with_its_worktree_and_reads_back(checkout: Git) -> None:

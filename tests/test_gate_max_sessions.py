@@ -28,12 +28,15 @@ from shipmill.walk import HANDED, Hand, Handed, item_key
 
 from .test_claims import FakeHub
 from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, bg, host
-from .test_gate_headless import STARTED, checkout
+from .test_gate_headless import STARTED
 from .test_gate_live_launches import MINUTE, NEWEST, OTHER, holder, launch, running, until
 from .test_gate_precheck import Forge, prechecker
 from .test_gate_walk import DECIDED, INCIDENT, NEEDS_PR, NOW, PRS, REPO, Source, cfg
+from .test_sandbox_launch import checkout
 
-__all__ = ["checkout"]  # the fixture, imported for the tests below
+# the fixture, imported for the tests below: a clone with a commit, since each launch above
+# max_sessions 1 adds a worktree at it (S-116-10)
+__all__ = ["checkout"]
 
 FIRST = uuid.UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 SECOND = uuid.UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")

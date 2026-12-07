@@ -206,7 +206,7 @@ from shipmill.walk import (
 )
 from shipmill.walk import span as tier_span
 from shipmill.walk import subjects as subjects_of
-from shipmill.worktrees import Judged, Sessions, Verdict, judge, prune
+from shipmill.worktrees import Judged, Sessions, Verdict, judge, parse_worktrees, prune
 
 RECORD = "gate.json"
 DENIED_RECORD = "denied.json"  # each tool a headless session was denied, notified once (spec 095)
@@ -1864,6 +1864,192 @@ def clear_drafts(root: Path) -> None:
             ) from exc
 
 
+SESSION_TREES = Path(".claude") / "worktrees"  # spec 116: under the gate's checkout, each session's worktree
+SESSION_TREE = "gate-"  # a session's worktree's name, before its session id
+
+
+def session_tree(root: Path, session: str) -> Path:
+    """Spec 116 (S-116-10): the worktree a session started above max_sessions 1 runs in,
+    `<gate checkout>/.claude/worktrees/gate-<session id>`"""
+    return root.absolute() / SESSION_TREES / f"{SESSION_TREE}{uuid.UUID(session)}"
+
+
+def tree_session(path: Path) -> str | None:
+    """The session id a worktree's path names as session_tree places it,
+    `<checkout>/.claude/worktrees/gate-<session id>`; None for any other path"""
+    if path.parent.name != SESSION_TREES.name or path.parent.parent.name != SESSION_TREES.parent.name:
+        return None
+    named = path.name.removeprefix(SESSION_TREE)
+    if named == path.name:
+        return None
+    try:
+        session = str(uuid.UUID(named))
+    except ValueError:
+        return None
+    return session if session == named else None
+
+
+def add_session_tree(git: Git, session: str) -> Path:
+    """S-116-10: the session's worktree, created detached at the commit the gate's checkout
+    holds, the one the tick's refresh checked out; the gate's checkout itself isn't touched"""
+    path = session_tree(git.root, session)
+    head = git.run("rev-parse", "--verify", "HEAD^{commit}").strip()
+    git.run("worktree", "add", "--detach", str(path), head)
+    return path
+
+
+def tree_kept(git: Git, path: Path, trees: Collection[Path], default: Callable[[], str]) -> str | None:
+    """S-116-12: why a session's worktree stays, None once it is proved clean and landed: no
+    worktree of trees lies inside it, `git status --porcelain` in it prints nothing, untracked
+    files included, and its HEAD is contained in a local branch or in origin/<default>, with
+    default() read only when no local branch holds it"""
+    inside = sorted(t for t in trees if path.resolve() in t.resolve().parents)
+    if inside:
+        return f"holds worktree {inside[0]}"
+    tree = Git(path)
+    changed = tree.run("status", "--porcelain", "--untracked-files=all").splitlines()
+    if changed:
+        return f"uncommitted changes ({len(changed)} {'path' if len(changed) == 1 else 'paths'})"
+    head = tree.run("rev-parse", "--verify", "HEAD^{commit}").strip()
+    if git.run("for-each-ref", "--count=1", "--contains", head, "refs/heads").strip():
+        return None
+    branch = default()  # inside a ref pattern only, never an argument git could read as an option (#889)
+    if git.run("for-each-ref", "--count=1", "--contains", head, f"refs/remotes/origin/{branch}").strip():
+        return None
+    return f"HEAD {head[:12]} is on no local branch and not in origin/{branch}"
+
+
+def worktree_paths(git: Git) -> list[Path]:
+    """Every worktree of the repository whose directory is there, as `git worktree list` names it"""
+    listed = parse_worktrees(git.run("worktree", "list", "--porcelain", "-z"))
+    return [w.path for w in listed if not w.prunable and w.path.is_dir()]
+
+
+@dataclass(frozen=True, slots=True)
+class TreeKept:
+    """S-116-12: a session's worktree the gate kept, and why"""
+
+    session: str
+    path: Path
+    why: str
+
+    def line(self) -> str:
+        return f"kept gate session {self.session[:8]}'s worktree {self.path}: {self.why}"
+
+
+@dataclass(frozen=True, slots=True)
+class TreesRun:
+    """What a removal of the gate's sessions' worktrees did: the worktrees removed, by session,
+    and those kept"""
+
+    removed: tuple[tuple[str, Path], ...] = ()
+    kept: tuple[TreeKept, ...] = ()
+
+    def lines(self) -> list[str]:
+        gone = [f"removed gate session {s[:8]}'s worktree {p}" for s, p in self.removed]
+        return [*gone, *(k.line() for k in self.kept)]
+
+
+def removed_trees(
+    git: Git, sessions: Collection[str] | None, running: Collection[str], default: Callable[[], str]
+) -> TreesRun:
+    """S-116-12: the worktrees of the gate's sessions under its checkout's .claude/worktrees,
+    those of sessions when given, else every one (the prune step's retry), save a running
+    session's: each removed with `git worktree remove`, never --force, once tree_kept proves it
+    clean and landed, else kept with why. A shipmill error on one keeps it with that error"""
+    paths = worktree_paths(git)
+    own = (git.root.absolute() / SESSION_TREES).resolve()
+    removed: list[tuple[str, Path]] = []
+    kept: list[TreeKept] = []
+    for path in paths:
+        session = tree_session(path)
+        if session is None or path.parent.resolve() != own or session in running:
+            continue
+        if sessions is not None and session not in sessions:
+            continue
+        try:
+            why = tree_kept(git, path, [p for p in paths if p != path], default)
+            if why is None:
+                git.run("worktree", "remove", str(path))
+        except ReleaseError as exc:
+            why = f"git refused: {error_line(exc)}"
+        if why is None:
+            removed.append((session, path))
+        else:
+            kept.append(TreeKept(session, path, why))
+    return TreesRun(tuple(removed), tuple(kept))
+
+
+def landing_once(git: Git) -> Callable[[], str]:
+    """git.landing_branch, read at most once, and only when asked"""
+    found: list[str] = []
+
+    def read() -> str:
+        if not found:
+            found.append(git.landing_branch())
+        return found[0]
+
+    return read
+
+
+def dropped_tree(git: Git, session: str) -> None:
+    """A launch's worktree whose session never started (its start failed, or another holder won
+    its claims): removed by the rule S-116-12 removes any by, and kept with one line otherwise.
+    A shipmill error is that line, so the launch's own outcome stands"""
+    try:
+        found = removed_trees(git, (session,), (), landing_once(git))
+    except ReleaseError as exc:
+        to_stderr(f"shipmill: session {session[:8]}'s worktree wasn't checked: {error_line(exc)}")
+        return
+    for line in found.lines():
+        to_stderr(f"shipmill: {line}")
+
+
+def running_launches(launches: Launches | None, started: StartTime, now: dt.datetime) -> set[str]:
+    """The sessions of gate.json whose process runs (D-17), and those launched at now, this
+    tick's, whose process has only just started"""
+    every = () if launches is None else (launches.newest, *launches.others)
+    return {
+        o.session
+        for o in every
+        if o.at == now
+        or (o.process is not None and o.process.started is not None and started(o.process.pid) == o.process.started)
+    }
+
+
+def trees_step(
+    git: Git,
+    before: Launches | None,
+    pruned: bool,
+    started: StartTime,
+    now: dt.datetime,
+    dry_run: bool,
+) -> TreesRun | None:
+    """S-116-12, after the tick's decision and its prune: the worktree of each session gate.json
+    named at the tick's start whose process is gone is removed as removed_trees removes one, and
+    on a tick whose prune ran (spec 045) every kept one is tried again; one line each. A dry run
+    removes nothing. As the prune (D-56), a shipmill error is one line and fails nothing; None
+    when nothing was tried"""
+    folder = git.root.absolute() / SESSION_TREES
+    if dry_run or not folder.is_dir():  # at max_sessions 1 there is none: nothing more is read
+        return None
+    try:
+        if not any(tree_session(p) is not None for p in folder.iterdir()):
+            return None
+        running = running_launches(load_launches(state_dir(git) / RECORD), started, now)
+        named = () if before is None else (before.newest, *before.others)
+        ended = {o.session for o in named if o.worktree is not None and o.session not in running}
+        if not pruned and not ended:
+            return None
+        found = removed_trees(git, None if pruned else ended, running, landing_once(git))
+    except ReleaseError as exc:
+        to_stderr(f"shipmill: the tick stands, but its sessions' worktrees weren't checked: {error_line(exc)}")
+        return None
+    for line in found.lines():
+        to_stderr(f"shipmill: {line}")
+    return found
+
+
 def log_written(log: Path, launch: Launch) -> dt.datetime:
     """A headless session's log's last write, its modification time; the launch itself when
     the log is gone, as the gate creates it when it starts the session"""
@@ -3191,10 +3377,13 @@ Granting = Callable[[SandboxConfig | None], Collection[GrantKind]]
 
 
 class Sandboxer(Protocol):
-    """The session's env, and the grant of its item (spec 087, Per item; None: none) -> its
+    """The session's env, the grant of its item (spec 087, Per item; None: none), and the
+    session's own worktree above max_sessions 1 (spec 116; None: the gate's checkout) -> its
     sandbox, read at the launch"""
 
-    def __call__(self, env: Mapping[str, str] | None, granting: Granting | None = None, /) -> Sandbox: ...
+    def __call__(
+        self, env: Mapping[str, str] | None, granting: Granting | None = None, tree: Path | None = None, /
+    ) -> Sandbox: ...
 
 
 def trusted_sandbox(git: Git, platform: str = sys.platform) -> SandboxConfig:
@@ -3218,12 +3407,14 @@ def trusted_sandbox(git: Git, platform: str = sys.platform) -> SandboxConfig:
     return opened
 
 
-def sandbox_where(git: Git, repo: str, home: Path, ledger: Path | None = None) -> Where:
+def sandbox_where(git: Git, repo: str, home: Path, ledger: Path | None = None, tree: Path | None = None) -> Where:
     """The host paths a sandboxed launch in git's checkout is built from: the checkout, its git
     common dir as git names it (a linked worktree's differs from the checkout's .git), the main
-    working tree, the state dir, and ledger, the host's GitHub ledger (S-114-3)"""
+    working tree, the state dir, and ledger, the host's GitHub ledger (S-114-3). tree, the
+    session's own worktree above max_sessions 1, takes the checkout's place (S-116-11): it
+    shares the checkout's common dir, so every other path stays"""
     common = Path(git.run("rev-parse", "--path-format=absolute", "--git-common-dir").strip()).resolve()
-    checkout = git.root.resolve()
+    checkout = (git.root if tree is None else tree).resolve()
     main = session_project(checkout, str(common))
     return Where(home, checkout, common, main, common / "shipmill", repo, ledger)
 
@@ -3253,10 +3444,11 @@ def sandbox_for(
     [agents.sandbox], once sandbox_preflight passes; ledger, the host's GitHub ledger, is
     writable (S-114-3); confines asks whether the host can confine at all. granting, given the
     declared [agents.sandbox.grant], names the kinds a trusted person granted the launch's item
-    (S-087-22), read after the preflight, so a host that can't confine reads no label"""
+    (S-087-22), read after the preflight, so a host that can't confine reads no label. tree,
+    the session's own worktree above max_sessions 1, is its checkout (S-116-11)"""
 
-    def build(env: Mapping[str, str] | None, granting: Granting | None = None, /) -> Sandbox:
-        where = sandbox_where(git, repo, home, ledger)
+    def build(env: Mapping[str, str] | None, granting: Granting | None = None, tree: Path | None = None, /) -> Sandbox:
+        where = sandbox_where(git, repo, home, ledger, tree)
         found = declared(git)
         sandbox_preflight(where, found, confines)
         key = None if env is None or not env.get(APP_KEY) else Path(env[APP_KEY])
@@ -5298,6 +5490,7 @@ def gate(
         return found
 
     try:
+        before = load_launches(tick.parent / RECORD)  # S-116-12: the sessions whose end the tick may record
         # S-087-14: read before the tick acts, beside its decision, never in it
         ended = unread_sandboxed(tick.parent, started)
         refusal = None if ended is None else sandbox_refused(session_log(tick.parent, ended.session), ended.session)
@@ -5391,6 +5584,7 @@ def gate(
         )
     hours = (lambda: 0) if prune_hours is None else prune_hours
     run, pruned = prune_step(state_dir(git) / PRUNE, hours, worktrees, now, dry_run)
+    trees_step(git, before, run.ran, started, now, dry_run)  # S-116-12: after the prune, which may free one
     caught = catch_up_step(git, catch_up, dry_run)
     # spec 123: on a sweep tick alone, every open item (S-123-8)
     sweeping = decision.walk is not None and decision.walk.sweep
@@ -5865,15 +6059,35 @@ def decided(
     first = [True]  # the tick's first launch, which stops the finished sessions and writes the snapshot
 
     def launch_one(one: Decision) -> tuple[Decision, str | None]:
+        """One session for one's item, as launch_in starts it; above max_sessions 1 in its own
+        worktree, created first and removed again when its session didn't start (S-116-10)"""
+        session_id = new_session() if headless else None
+        if session_id is None or cap == 1:
+            return launch_in(one, session_id, None)
+        tree = add_session_tree(git, str(session_id))
+        try:
+            made = launch_in(one, session_id, tree)
+        except ReleaseError:
+            dropped_tree(git, str(session_id))
+            raise
+        if made[1] is None:  # another holder won every claim: no session runs in it
+            dropped_tree(git, str(session_id))
+        return made
+
+    def launch_in(one: Decision, session_id: uuid.UUID | None, tree: Path | None) -> tuple[Decision, str | None]:
         """One session for one's item: its sandbox, its claims, then its start and records; the
         decision with the session it started, or QUIET and None when another holder won every
-        claim meanwhile (S-102-3)"""
+        claim meanwhile (S-102-3). session_id, a headless session's; tree, its own worktree
+        above max_sessions 1, else None: it starts in the gate's checkout"""
         env_one = env
+        workspace = git.root if tree is None else tree
         # spec 087: read at this launch, before any session is stopped, so a failure stops none;
         # the item's grant with it, from its labels as they stand, kept nowhere (S-087-25)
         grant: list[Grant] = []
         granting = None if grants is None else item_granting(one.work, grants, read.bot_login, grant)
-        confined = sandbox(env_one, granting) if headless and sandbox is not None else None
+        confined = None
+        if headless and sandbox is not None:  # S-116-11: its own worktree in the checkout's place
+            confined = sandbox(env_one, granting) if tree is None else sandbox(env_one, granting, tree)
         one = replace(one, sandbox_grant=grant[0].lines if grant else ())
         # S-005-22: no session runs (spec 116: beside a live one the drafts stay)
         if headless and first[0] and (running_now is None or not running_now.count):
@@ -5881,7 +6095,6 @@ def decided(
         # spec 102 (S-102-3, S-102-8): each subject claimed as the session it starts, before any
         # session is stopped or started; an interactive session's id is claude's, so its claims'
         # holder is an id of the gate's own, which gate.json keeps
-        session_id = new_session() if headless else None
         claimed_now: Claimed | None = None
         numbers = subjects_of(one.work[0]) if hub is not None and len(one.work) == 1 else None
         if hub is not None and numbers and hub.ready():
@@ -5927,7 +6140,7 @@ def decided(
             return one, launched
         log = session_log(state, str(session_id))
         handing = handed_now[0].handing(item, str(session_id), now, pulls, woke)
-        start = partial(claude.start, git.root, name, text, session_id, log, env_one, token, maintainer=host)
+        start = partial(claude.start, workspace, name, text, session_id, log, env_one, token, maintainer=host)
         if cap > 1:  # S-116-8: claimed, then recorded in handed.json, before its session starts
             kept_files = {f: (state / f).read_bytes() for f in (CURSOR, HANDED, LISTED) if (state / f).is_file()}
             settled(handing)
@@ -5939,8 +6152,8 @@ def decided(
         else:
             pid = start(sandbox=confined)
         process = Process(pid, started(pid))
-        # spec 116 (S-116-3): above max_sessions 1 the launch records the directory its session
-        # started in, and gate.json lists the launches still live beside it; at 1 neither is written
+        # spec 116 (S-116-3, S-116-10): above max_sessions 1 the launch records the worktree its
+        # session started in, and gate.json lists the launches still live beside it; at 1 neither is written
         started_one = Launch(
             item_key(item),
             str(session_id),
@@ -5952,7 +6165,7 @@ def decided(
             current,
             confined is not None,
             claimed_now,
-            git.root.absolute() if cap > 1 else None,
+            tree,
         )
         save_launches(record, Launches(started_one, kept_live(still, cap)))
         still.append(started_one)
