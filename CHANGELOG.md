@@ -7,6 +7,20 @@ bot.
 
 ## [Unreleased]
 
+## [0.263.0] - 2026-12-07
+
+### Fixed
+
+- A gate session's `watch_state.py --snapshot` line now names the gate's repo, `watch_state.py <owner/repo> --snapshot <path> <flags>`, so it runs as written instead of exiting 2 with `the following arguments are required: repo` (#2124)
+- A pull request parked for the maintainer's merge (labelled `role:maintainer` and assigned the maintainer, so the watch lists it as WITH_PERSON) reads under `waits on you` in `status --item`, `status --summary` and `queue`, with the merge as its clear, instead of `needs attention` because the gate once handed it to a session that wrote nothing on it (#2313)
+- github-pr-triage parks a pull request only the maintainer may merge (`pr_gate.py` exit 7, a `never` zone): `pr_gate.py --park` labels it `role:maintainer` and assigns the maintainer role's users through `shipmill gh`, so the watch lists it as WITH_PERSON and the gate stops handing it to sessions that can only leave it (#2341)
+
+### Changed
+
+- `base_red.py`, `intake_state.py` and `triage_state.py` start their independent `gh` reads together and take each answer where the serial run read it, so their output, exit code and a failed read's message stay the same: `base_red.py` reads the open items beside the head's checks, each failed job's run, a walked commit's two reads and each candidate's pull requests at once; `intake_state.py` starts each connection's next page as soon as its page is in hand and its thumbs queries together; `triage_state.py` starts the direction's history, an older tags page and the compare it leads to ahead (#2287)
+- Product intake reads an accepted opportunity whose `accept G-<n>` names a standing measure as that measure's plan request: it reads ACCEPTED_INTO the measure and the measure's plan takes it, where it read NEEDS_GOAL; a measure only the `Serves:` line names, and a measure nobody asked about, still get no plan (#2324)
+- Spec 131 and D-154 (superseding D-142): shipmill is to write and read no `holder:`, `step:` or `zone:` state labels, drop `shipmill labels` and the sweep's reconcile, deprecate `[agents] state_labels`, and have every gate skip tiers 4 and 6 by the list read (#2395)
+
 ## [0.262.0] - 2026-12-07
 
 ### Changed
@@ -4208,7 +4222,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.262.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.263.0...HEAD
+[0.263.0]: https://github.com/shipmill/shipmill/compare/v0.262.0...v0.263.0
 [0.262.0]: https://github.com/shipmill/shipmill/compare/v0.261.0...v0.262.0
 [0.261.0]: https://github.com/shipmill/shipmill/compare/v0.260.0...v0.261.0
 [0.260.0]: https://github.com/shipmill/shipmill/compare/v0.259.0...v0.260.0
