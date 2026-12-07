@@ -145,8 +145,17 @@ shipmill/shipmill#2372's; this spec changes neither.
 
 shipmill/shipmill sets neither `[agents] wip` (dropped in #2362) nor `[agents] questions`, so the
 gate here takes every candidate no item clause holds. A repo that keeps `wip` gets the `wip`
-clause: the gate hands no build row while its room is full, which covers #2312's case for as long
-as the key stays (W-7, shipmill/shipmill#2354, deprecates it).
+clause, for as long as the key stays (W-7, shipmill/shipmill#2354, deprecates it).
+
+The `wip` clause is the maintainer's answer to shipmill/shipmill#2312 (option 1, "Skip them"),
+built here rather than as a change of its own. While the room under `wip` is 0, the walk skips
+the rows that can only start under it, NEEDS_PR and UNBLOCKED of a build issue, and hands every
+other tier 6 row (NEW, DECIDED, REVISIT, the verify and close rows) and tier 3's pull requests as
+today, so the in-progress pull requests whose landing frees room are still handed. A row skipped
+for room is not handed, so it never turns GATE_IDLE. `status --item`, `status --summary` and
+`queue` read such an item as waiting for room under `wip`, naming the in-progress items whose
+landing frees it, never as `needs attention`. #2312's case is what S-130-9 and S-130-20 prove,
+and the build's pull request closes #2312 as well as its own build issue.
 
 ### Decision to record
 
@@ -188,7 +197,7 @@ approves this spec:
 - S-130-6: the `stack` clause holds a candidate whose only open blockers are stack bases when one base pull request, or the issue it closes, is labelled `needs-decision`; with neither, the walk hands it as `ISSUES UNBLOCKED` noted `stack on #P`, and the session's prompt carries `Stack on: #P (branch <head>)`
 - S-130-7: a candidate with an open blocker that is no stack base (no open pull request, a draft one, or another repo's issue) is held by `blocker`, never handed as a stack
 - S-130-8: the `claim` clause holds a candidate a live claim by another holder holds, and a claim keeps holding a subject that is no candidate as spec 102 says
-- S-130-9: with `[agents] wip = N` and N of the agents' issues in progress (IN_PROGRESS, AGENT_DRAFT, AGENT_DRAFT_HELD, or OFF_MILESTONE with an open pull request, never a person's item), the `wip` clause holds every candidate, an `expedite` one included; with fewer, a walk with room for several sessions hands at most N less those in progress, `expedite` first; without the key it never holds
+- S-130-9: with `[agents] wip = N` and N of the agents' issues in progress (IN_PROGRESS, AGENT_DRAFT, AGENT_DRAFT_HELD, or OFF_MILESTONE with an open pull request, never a person's item), the `wip` clause holds every NEEDS_PR and UNBLOCKED row of a build issue, an `expedite` one included, and the walk still hands a NEW row, a DECIDED row and tier 3's pull requests as before (#2312); with fewer, a walk with room for several sessions hands at most N less those in progress, `expedite` first; without the key it never holds
 - S-130-10: the `questions` clause holds as S-120-2 says, from the tier 4 read or, when the walk skipped tier 4, the list read's `needs-decision` labels, and S-120-3 to S-120-10 hold unchanged
 - S-130-11: `triage_state.py --json` gives each candidate a `start` record with `unheld` and `holds` (kind, on, state, until, vetoed, pr), and its states and notes are unchanged; `watch_state.py`'s tier 6 read carries it for every candidate, one read BLOCKED as a row that is no action
 - S-130-12: the walk hands no build row while a clause holds it and records no hand for it; a held subject's idle hand keeps its mark, and one due after `idle_days` drops
@@ -199,6 +208,7 @@ approves this spec:
 - S-130-17: with `[agents] state_labels = false`, a walk that reaches tier 4 reads the list, skips tiers 4 and 6 when no item is due, and writes `listed.json`, while the tick writes no state label and `queue` and `status --summary` read the repo's facts
 - S-130-18: `docs/install.md` says `state_labels` switches only the state labels' writes and `queue`'s and `status --summary`'s labels read
 - S-130-19: neither `skills/github-issue-triage/SKILL.md` nor `references/spec-gate.md` tells a session to run `triage_state.py --wip` to decide or to stack on a base its prompt doesn't name; both name the gate's start predicate and `status --item`'s `start`
+- S-130-20: an item the `wip` clause holds is never handed, never reads GATE_IDLE, and reads in `status --item`, `status --summary` and `queue` as waiting for room under `wip`, naming the in-progress items whose landing frees it, on the agent's line and never on `needs attention` (#2312)
 
 ## Out of scope
 
@@ -222,5 +232,7 @@ approves this spec:
 - D-148: the list read reads the bodies of issues labelled `text-wait`, the `blocker` clause's `line` source
 
 ## Issues
+
+The build's pull request also closes shipmill/shipmill#2312, whose answer the `wip` clause builds.
 
 ## Verification
