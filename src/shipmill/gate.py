@@ -920,16 +920,19 @@ class StateScripts:
 BARE_SCRIPTS = StateScripts()  # the scripts by file name alone, as a prompt named them before #2219
 
 
-def details_line(snapshot: Path | None, flags: Sequence[str] = (), scripts: StateScripts = BARE_SCRIPTS) -> str:
-    """Spec 103 (S-103-13): where the session reads the details, the gate's snapshot by its
-    absolute path followed by flags, the ones the snapshot was read with (StateRead.flags(),
+def details_line(
+    repo: str, snapshot: Path | None, flags: Sequence[str] = (), scripts: StateScripts = BARE_SCRIPTS
+) -> str:
+    """Spec 103 (S-103-13): where the session reads the details, watch_state.py with repo, the
+    gate's owner/repo and its required positional (#2124, S-103-24), then the gate's snapshot by
+    its absolute path followed by flags, the ones the snapshot was read with (StateRead.flags(),
     #1994), each quoted when a shell would split or glob it (a bot login's brackets), which
     watch_state.py reads again when the forge moved since; then UNTRUSTED. watch_state.py still
     compares the session's flags with the snapshot's (D-16). None, as in tests that don't
-    exercise it, names watch_state.py alone. scripts names watch_state.py (#2219)"""
+    exercise it, names watch_state.py and repo alone. scripts names watch_state.py (#2219)"""
     if snapshot is None:
-        return f"Run {shlex.join(scripts.watch())} for the details. {UNTRUSTED}"
-    named = shlex.join([*scripts.watch(), "--snapshot", str(snapshot.absolute()), *flags])
+        return f"Run {shlex.join([*scripts.watch(), repo])} for the details. {UNTRUSTED}"
+    named = shlex.join([*scripts.watch(), repo, "--snapshot", str(snapshot.absolute()), *flags])
     return f"Run {named} for the details: it reads the state again when it changed since the gate read it. {UNTRUSTED}"
 
 
@@ -1022,7 +1025,7 @@ def prompt(
     passed = f"\n\n{role_line(roles, scripts)}" if roles else ""
     return (
         f"{head}\n\nThe shipmill gate found this at {stamp} (from code):\n{found}{cut_line}\n\n"
-        f"{details_line(snapshot, flags, scripts)}{app}{passed}"
+        f"{details_line(repo, snapshot, flags, scripts)}{app}{passed}"
         f"\n\n{levels.line()}" + ("" if questions is None else f"\n\n{questions.prompt_line()}")
     )
 
