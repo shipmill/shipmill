@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.255.0] - 2026-12-07
+
+### Added
+
+- Docs: `docs/state-model.md` maps every dependency form, state and label shipmill reads or writes, where one fact is stored twice or lives only in skill prose, and proposes one source per fact and one place that decides whether an item may start, with a migration plan for the next version (#2337)
+
 ## [0.254.0] - 2026-12-07
 
 ### Added
@@ -4123,7 +4129,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.254.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.255.0...HEAD
+[0.255.0]: https://github.com/shipmill/shipmill/compare/v0.254.0...v0.255.0
 [0.254.0]: https://github.com/shipmill/shipmill/compare/v0.253.0...v0.254.0
 [0.253.0]: https://github.com/shipmill/shipmill/compare/v0.252.0...v0.253.0
 [0.252.0]: https://github.com/shipmill/shipmill/compare/v0.251.0...v0.252.0
