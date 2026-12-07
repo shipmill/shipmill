@@ -7,6 +7,26 @@ bot.
 
 ## [Unreleased]
 
+## [0.258.0] - 2026-12-07
+
+### Changed
+
+- shipmill's own repository drops `[agents] wip` and sets no `[agents] questions`: on 2026-12-07 the full `wip = 8` held eight ready issues for two days while the sessions the gate handed wrote nothing, so the gate now takes every item it can (#2336)
+- Spec 126: the `text-wait` label is written and removed only with the link change itself (`shipmill link`, `unlink`, `--migrate`), never by the sweep's reconcile; a hand edit of a body leaves it stale, a stated limit; D-149 supersedes D-148 (#2351)
+
+### Fixed
+
+- The gate's idle test now reads an item's `updatedAt` that the label reconcile's own write left (its `labels.json` `written` entry) as no change on the subject, as the due test already does (S-123-4), so a reconcile that rewrites an idle subject's labels no longer hands it again; a write by anyone else still does (#2349)
+- Spec 130 relies on D-149, which superseded the D-148 it named when spec 126 merged beside it, so `specs.py check` passes on `main` again (#2352)
+
+### Added
+
+- Spec 127: one table in `triage_state.py` gives each triage state its tier, place, holder, step, producing fact and writer, read by the walk, `status` and `watch_state.py` (#2350)
+- Spec 126: every issue-on-issue wait becomes GitHub's blocked-by relation where the forge allows it (`shipmill link --migrate`); a wait left only in a `Depends on` line keeps the line as its source and its issue carries the code-written `text-wait` label, so the list read reads only those bodies; the spec gate hold reads from the spec pull request's `Spec for #N` line; the `blocked` label is deprecated; `docs/state-model.md` corrected to match (#2351)
+- Spec 130: the gate's walk alone decides whether build work starts, from one start predicate in code with a clause per hold (blocker, spec gate hold, revert hold, veto window, stack, claim, `wip`, questions); `queue` and `status --item` name the clause that holds an issue, a stack starts only on a base that waits on no answer, and the list read runs whatever `[agents] state_labels` says; `docs/state-model.md` 3.2 corrected to match (#2352)
+- Spec 128: one registry in code defines every label shipmill reads or writes; setup, the writers, `shipmill doctor` and the docs' label tables take their labels from it, and a test checks every label name in the code, the skill scripts and the skills' prose against it (#2355)
+- Spec 129: `shipmill states` counts how often each triage state is read and handed across a host's or fleet's gates, from the gate's own journals, and `docs/state-model.md` gets the table with a verdict for every state no gate handed (#2356)
+
 ## [0.257.0] - 2026-12-07
 
 ### Changed
@@ -4149,7 +4169,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.257.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.258.0...HEAD
+[0.258.0]: https://github.com/shipmill/shipmill/compare/v0.257.0...v0.258.0
 [0.257.0]: https://github.com/shipmill/shipmill/compare/v0.256.1...v0.257.0
 [0.256.1]: https://github.com/shipmill/shipmill/compare/v0.256.0...v0.256.1
 [0.256.0]: https://github.com/shipmill/shipmill/compare/v0.255.0...v0.256.0
