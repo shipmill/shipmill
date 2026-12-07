@@ -38,6 +38,7 @@ from shipmill.errors import ReleaseError
 from shipmill.gate import (
     ERROR,
     Action,
+    LiveRunning,
     PruneRecord,
     StateRunner,
     TickRecord,
@@ -1600,16 +1601,34 @@ def _promotion(repo: str, r: Row) -> str:
     return f"{r.subject} {item(repo, int(proposal.group(1)), False)}" if proposal else f"{r.subject}: {r.detail}"
 
 
-def session_values(rows: Sequence[Row], gate: Gate | None) -> list[str]:
-    """The gate's sessions, counted: those `claude agents` lists, else the headless one the
-    gate's log says runs; or why the sessions weren't read"""
+def session_values(rows: Sequence[Row], gate: Gate | None, now: dt.datetime) -> list[str]:
+    """The gate's sessions, counted: those `claude agents` lists, and each live one tick.json
+    names above max_sessions 1 (S-116-17), else the headless one the gate's log says runs; or
+    why the sessions weren't read"""
     unknown = [f"not read: {r.detail}" for r in rows if r.state == "HOST_UNKNOWN"]
     gates = [r for r in rows if r.state == "AGENT_SESSION" and r.detail.startswith("gate ")]
     shown = [f"{r.detail.split(',')[0]} ({r.subject})" for r in gates]
-    running = None if gate is None else headless_running(gate)
-    if not gates and running is not None:
-        shown.append(f"gate log {running}")
+    tick = None if gate is None else gate.tick
+    if tick is not None and tick.live is not None:
+        shown += [live_session_shown(s, minutes_between(tick.at, now)) for s in tick.live.sessions]
+    else:
+        running = None if gate is None else headless_running(gate)
+        if not gates and running is not None:
+            shown.append(f"gate log {running}")
     return [*unknown, *([f"{len(shown)}: {'; '.join(shown)}"] if shown else [])]
+
+
+def live_session_shown(live: LiveRunning, since: int) -> str:
+    """S-116-17: a live gate session, `gate session <id8> on <item>, running <m> min, worktree
+    <path>`, its minutes aged by since, the minutes from its tick to now, as running_shown ages
+    them; a session that started in the gate's checkout names no worktree"""
+    found = live.running
+    parts = [f"gate session {found.session[:8]} on {found.item or 'item not recorded'}"]
+    if found.minutes is not None:
+        parts.append(f"running {found.minutes + since} min")
+    if live.worktree is not None:
+        parts.append(f"worktree {live.worktree}")
+    return ", ".join(parts)
 
 
 def issue_value(repo: str, issue: Issue) -> str:
@@ -1760,7 +1779,7 @@ def item_lines(facts: Facts) -> list[str]:
     drafts = sorted((p.number for p in facts.pulls if p.draft), reverse=True)
     ready = [f"{item(repo, n, True)}: gh pr ready {n} -R {repo} once it is ready" for n in drafts]
     lines += _group("drafts", ready)  # S-011-19
-    lines += _group("sessions", session_values(facts.rows, facts.gate))
+    lines += _group("sessions", session_values(facts.rows, facts.gate, facts.now))
     runs = of("RUNS_ACTIVE")
     # the run's link, before the "; " that starts what its jobs do (#1014)
     shown = ", ".join(f"{r.subject} {r.detail.partition('; ')[0].rsplit(', ', 1)[-1]}" for r in runs)
@@ -1916,11 +1935,12 @@ def gate_check(gate: Gate, repo: str, now: dt.datetime, command: str) -> Check:
     return Check("gate", ok, value, tuple(fixes), tuple(details), tuple(stuck), tuple(yours))
 
 
-def sessions_check(rows: Sequence[Row], gate: Gate | None) -> Check:
-    """The gate's live sessions, counted, or none; or why they weren't read. A gate job on
+def sessions_check(rows: Sequence[Row], gate: Gate | None, now: dt.datetime) -> Check:
+    """The gate's live sessions, counted, or none; or why they weren't read; above max_sessions
+    1 each with its item, minutes, and worktree, aged to now (S-116-17). A gate job on
     this host whose checkout is gone (#1155), this repo's or another's, is a problem that waits
     on you, with the row's fix: launchd stops it before the gate runs, so nothing else says it"""
-    values = session_values(rows, gate)
+    values = session_values(rows, gate, now)
     missing = [r for r in rows if r.state == CHECKOUT_MISSING and r.fix is not None]
     if missing:
         jobs = "gate job without its checkout" if len(missing) == 1 else "gate jobs without their checkout"
@@ -2021,7 +2041,7 @@ def host_checks(facts: Facts) -> list[Check]:
     def sessions() -> Check:
         if gate.sessions_error is not None:
             return failed_check("sessions", gate.sessions_error, command)
-        return sessions_check(facts.rows, gate)
+        return sessions_check(facts.rows, gate, facts.now)
 
     def shipmill() -> Check:
         cli_error = gate.cli_error if gate.shipmill_error is None else gate.shipmill_error

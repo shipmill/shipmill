@@ -25,9 +25,11 @@ from shipmill.gate import (
     TICK,
     Action,
     LastResult,
+    LiveRecord,
     StateRunner,
     TickRecord,
     dead_cause,
+    live_keys,
     load_last_result,
     load_launch,
     load_tick,
@@ -189,6 +191,17 @@ class Pause:
         return {"cause": self.cause, "until": self.until}
 
 
+def session_shown(session: str, item: str | None) -> str:
+    """`session <id8> on <item>`, as the gate line names a session"""
+    return f"session {session[:SESSION_SHOWN]} on {item or 'item not recorded'}"
+
+
+def live_shown(live: LiveRecord) -> str:
+    """S-116-17: `<n> of <M> sessions: session <id8> on <item>, ...`, the newest first"""
+    named = ", ".join(session_shown(s.running.session, s.running.item) for s in live.sessions)
+    return f"{len(live.sessions)} of {live.cap} sessions: {named or 'no session runs'}"
+
+
 def redacted_cause(recorded: str) -> str:
     """#1672: a dead session's recorded cause with what looks like a secret redacted. In a last
     line the gate cut at LAST_LINE_CUT, a cut word of letters and digits is redacted too: a
@@ -258,6 +271,7 @@ class GateState:
     dead: Session | None = None  # #1668: the session a SESSION_DEAD tick names, with its item when gate.json's
     cause: str | None = None  # #1672: why dead died, as its tick recorded it, redacted; None: none recorded
     pause: Pause | None = None  # #1672: what pauses a PAUSED tick's gate, from its GATE_PAUSED row
+    live: LiveRecord | None = None  # S-116-17: the live sessions tick.json names above max_sessions 1; None: none
 
     @property
     def fix(self) -> str | None:
@@ -278,13 +292,15 @@ class GateState:
                 tick = f"{tick} {self.pause.text()}"
         if self.running_error is not None:
             running = f"unread {RECORD}: {self.running_error}"
+        elif self.live is not None:  # S-116-17: each live session, and how many of max_sessions run
+            running = live_shown(self.live)
         elif self.running is None:
             running = "no session runs"
         else:
-            running = f"session {self.running.session[:SESSION_SHOWN]} on {self.running.item or 'item not recorded'}"
+            running = session_shown(self.running.session, self.running.item)
         if self.dead is not None:  # #1668: the dead session by its own id, apart from the one started after it
             died = f"session {self.dead.session[:SESSION_SHOWN]} ended dead"
-            if self.running is not None:
+            if self.running is not None and self.live is None:
                 running = f"{died}, then the gate started {running}"
             else:
                 running = f"{died}{'' if self.dead.item is None else f' on {self.dead.item}'}; {running}"
@@ -322,7 +338,7 @@ class GateState:
             "result": None if self.result is None else self.result.record(),
             "result_error": self.result_error,
             "landed": None if self.landed is None else self.landed.record(),
-        }
+        } | live_keys(self.live)  # S-116-17: tick.json's live and max_sessions, only above max_sessions 1
 
 
 def read_gate_state(
@@ -371,7 +387,10 @@ def read_gate_state(
     except CHECK_FAILURES as exc:
         result_error = first_line(exc)
     why = None if tick is not None or tick_error is not None or no_tick is None else no_tick()
-    return GateState(True, tick, tick_error, running, running_error, result, result_error, landed, why, dead, cause)
+    live = None if tick is None else tick.live  # S-116-17: as the last tick left them
+    return GateState(
+        True, tick, tick_error, running, running_error, result, result_error, landed, why, dead, cause, live=live
+    )
 
 
 LANDED_QUERY = (

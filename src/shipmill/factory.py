@@ -203,7 +203,7 @@ def checks(repo: str, host: Host, cli: str, checkout: Path, now: dt.datetime, co
 
     return [
         with_gate("gate", lambda g: gate_check(g, repo, now, command)),
-        guarded("sessions", command, lambda: sessions_check(host.rows("sessions"), gate)),
+        guarded("sessions", command, lambda: sessions_check(host.rows("sessions"), gate, now)),
         with_gate("github app", lambda g: github_app_check(g, repo, command)),
         guarded("shipmill", command, shipmill),
         guarded("checkout", command, lambda: checkout_check(host.main(), checkout)),
