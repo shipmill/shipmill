@@ -5707,7 +5707,7 @@ def gate(
 
 
 # S-116-18: a LAUNCH tick's ticks.jsonl key above max_sessions 1, each session it started with its item
-LAUNCHED = "launches"
+LAUNCHED = journal.LAUNCHES
 # spec 113: the decisions a tick reaches only once no session of the gate runs, so every session a
 # journalled LAUNCH started, save this tick's, has ended (S-113-3)
 SETTLED = frozenset(
@@ -5723,21 +5723,19 @@ SETTLED = frozenset(
 )
 
 
-def session_close(state: Path, tick: journal.TickLine) -> journal.SessionEnd:
+def session_close(state: Path, launch: journal.Launched) -> journal.SessionEnd:
     """Spec 113 (S-113-3): a journalled session's end, read once from its log: the log's last
     write is its end, and its last `result` event gives its subtype, cost, and duration. A
     session with no log, an interactive one's, ended at a time no one recorded. A field of a
     type Claude Code doesn't write fails, its fix reading the log"""
-    session = tick.session
-    if session is None:
-        raise ValueError("session_close needs a LAUNCH tick")
+    session = launch.session
     log = session_log(state, session)
     if not log.is_file():
-        return journal.SessionEnd(session, tick.item, tick.at, None, None, None, None)
+        return journal.SessionEnd(session, launch.item, launch.at, None, None, None, None)
     ended = dt.datetime.fromtimestamp(log.stat().st_mtime, tz=dt.UTC)
     events = log_events(log, session, tail_lines(log)) if is_stream_json(log) else []
     try:
-        return journal.result_end(session, tick.item, tick.at, ended, events)
+        return journal.result_end(session, launch.item, launch.at, ended, events)
     except ValueError as exc:
         raise ReleaseError(f"session {session}'s log {log} is malformed: {exc}", f"tail -n 20 {log}") from None
 
@@ -5778,17 +5776,19 @@ def history_step(
             "tier": None if decision is None else decision.tier,
             "findings": [] if decision is None else journal.noted(decision.work),
         }
+        own = {launched}
         if launches is not None and launches.live is not None and record.action == Action.LAUNCH.value:
             # S-116-18: above max_sessions 1, each session the tick started with its item, in launch order
-            line[LAUNCHED] = [
-                {"session": o.session, "item": o.item} for o in (*launches.others, launches.newest) if o.at == record.at
-            ]
+            this = [o for o in (*launches.others, launches.newest) if o.at == record.at]
+            line[LAUNCHED] = [{"session": o.session, "item": o.item} for o in this]
+            own |= {o.session for o in this}
         journal.append(ticks, line)
         if decision is not None and decision.action in SETTLED:
-            for tick in journal.unended(journal.load_ticks(ticks), journal.load_sessions(ends_path)):
-                # this tick's own session has only just started; a live one still runs (spec 116)
-                if tick.session != launched and tick.session not in running:
-                    journal.append(ends_path, session_close(state, tick).record())
+            for ending in journal.unended(journal.load_ticks(ticks), journal.load_sessions(ends_path)):
+                # the sessions this tick started have only just started; a live one still runs (spec 116);
+                # each session a tick started gets its end, not only its first (#2340)
+                if ending.session not in own and ending.session not in running:
+                    journal.append(ends_path, session_close(state, ending).record())
         journal.prune_journal(ticks, "at", ended)
         journal.prune_journal(ends_path, "launched", ended)
         named = {h.session for h in Handed.load(state / HANDED).hands.values()}
