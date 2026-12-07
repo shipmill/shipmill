@@ -210,7 +210,7 @@ def test_s100_3_no_start_argument_nor_its_settings_holds_8_characters_of_the_key
     runner = Launcher()
     settings = {"PATH": "/state/bin:/usr/bin", "GIT_AUTHOR_NAME": "shipmill[bot]"}  # spec 004's --settings env
     runner.claude().start(
-        tmp_path, "n", "the prompt", uuid.UUID(int=1), tmp_path / "s.log", settings, key, maintainer="amy"
+        tmp_path, "n", "the prompt", uuid.UUID(int=1), tmp_path / "s.log", settings, key, maintainer="amy", repo="o/a"
     )
     [(cmd, env)] = runner.spawned
     assert "--settings" in cmd and env[KEY_ENV] == KEY

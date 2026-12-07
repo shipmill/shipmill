@@ -76,6 +76,7 @@ class Seen(FakeClaude):
         token: Token | None = None,
         *,
         maintainer: str,
+        repo: str,
         sandbox: Sandbox | None = None,
     ) -> int:
         assert self.state is not None
@@ -84,7 +85,7 @@ class Seen(FakeClaude):
         refs = set() if self.hub is None else {r for r in self.hub.refs if self._held(r, session)}
         self.before.append((mine, refs))
         return FakeClaude.start(
-            self, workspace, name, text, session, log, env, token, maintainer=maintainer, sandbox=sandbox
+            self, workspace, name, text, session, log, env, token, maintainer=maintainer, repo=repo, sandbox=sandbox
         )
 
     def _held(self, ref: str, session: uuid.UUID) -> bool:
@@ -331,12 +332,13 @@ class FailsSecond(FakeClaude):
         token: Token | None = None,
         *,
         maintainer: str,
+        repo: str,
         sandbox: Sandbox | None = None,
     ) -> int:
         if self.started:
             raise ReleaseError("claude -p could not be started")
         return FakeClaude.start(
-            self, workspace, name, text, session, log, env, token, maintainer=maintainer, sandbox=sandbox
+            self, workspace, name, text, session, log, env, token, maintainer=maintainer, repo=repo, sandbox=sandbox
         )
 
 

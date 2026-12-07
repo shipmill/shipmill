@@ -140,11 +140,12 @@ class Where(FakeClaude):
         token: Token | None = None,
         *,
         maintainer: str,
+        repo: str,
         sandbox: Sandbox | None = None,
     ) -> int:
         self.workspaces.append(workspace)
         return FakeClaude.start(
-            self, workspace, name, text, session, log, env, token, maintainer=maintainer, sandbox=sandbox
+            self, workspace, name, text, session, log, env, token, maintainer=maintainer, repo=repo, sandbox=sandbox
         )
 
 

@@ -369,7 +369,8 @@ def test_s087_27_no_launch_opens_a_unix_socket_or_an_unsandboxed_command(
     args = ["--allowedTools", "Bash(docker *)", "--disallowedTools", "WebFetch"]
     claude = ClaudeCli(args, run=spawned.runner, spawn=spawned)
     confined = launch(where(tmp_path), WIDEST, None, (), kinds, platform)
-    claude.start(tmp_path / "demo", NAME, "x", SESSION, tmp_path / "s.log", None, maintainer=LOGIN, sandbox=confined)
+    log = tmp_path / "s.log"
+    claude.start(tmp_path / "demo", NAME, "x", SESSION, log, None, maintainer=LOGIN, repo="o/demo", sandbox=confined)
     [(cmd, _, _)] = spawned.commands
     settings = json.loads(cmd[cmd.index("--settings") + 1])
     assert not {"allowUnixSockets", "allowAllUnixSockets", "excludedCommands"} & set(keys_of(settings))

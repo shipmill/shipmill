@@ -894,10 +894,10 @@ the gate's own environment to choose another ceiling.
    has an `[agents]` section, in either mode; `setup_state.py <owner/repo> --fix` creates it
 
 2. **Know the allowlist.** A headless session may use `HEADLESS_TOOLS`, defined in
-   `src/shipmill/gate.py`:
+   `src/shipmill/gate.py`, with the read of its own repo's gate added at launch:
 
    ```
-   Read Read(~/.claude/plugins/cache/shipmill/**) Read(~/.local/share/shipmill/gates/**)
+   Read Read(~/.claude/plugins/cache/shipmill/**) Read(~/.local/share/shipmill/gates/<owner>/<repo>/**)
    Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite
    Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)
    ```
