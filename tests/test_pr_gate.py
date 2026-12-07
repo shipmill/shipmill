@@ -3447,6 +3447,36 @@ def test_2389_a_renumber_only_rebase_over_a_main_that_changed_a_citing_file_is_t
     assert gate.same_change(str(work), "origin/main", answered, head, ()) is same
 
 
+def both_citing(own: int, mains: int) -> str:
+    """src/app.py after the rebase: the PR's line citing D-own, and main's own line, written alike,
+    citing D-mains"""
+    return "v0 = 0\n" + CITING.replace("v5 = 5\n", f"v5 = 5\n# see D-{own}\n").replace(
+        "v9 = 9\n", f"v9 = 9\n# see D-{mains}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("app", "same"),
+    [
+        pytest.param(both_citing(3, 2), True, id="the PR's line renumbered"),
+        pytest.param(both_citing(3, 3), False, id="main's line renumbered too"),
+        pytest.param(both_citing(2, 3), False, id="main's line renumbered instead"),
+    ],
+)
+def test_2389_a_line_of_mains_written_as_the_prs_is_mains_by_its_place(tmp_path: Path, app: str, same: bool) -> None:
+    """#2389: main's own line citing the D-n main took reads exactly as the line the PR added citing
+    its claim; renumbering main's line changes main's code, whatever text the PR's line has"""
+    work = checkout(tmp_path, {LOG: DECISIONS_LOG, "src/app.py": CITING})
+    answered = branched(
+        tmp_path,
+        work,
+        {"src/app.py": CITING.replace("v5 = 5\n", "v5 = 5\n# see D-2\n"), LOG: DECISIONS_LOG + entry(2, "Digest")},
+        {LOG: THEIRS, "src/app.py": "v0 = 0\n" + CITING.replace("v9 = 9\n", "v9 = 9\n# see D-2\n")},
+    )
+    head = again(work, {"src/app.py": app, LOG: THEIRS + entry(3, "Digest")})
+    assert gate.same_change(str(work), "origin/main", answered, head, ()) is same
+
+
 # S-055-12 to S-055-15: an agent's code pull request needs a review record of its head
 
 NO_RECORD = (
