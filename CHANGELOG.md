@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.262.0] - 2026-12-07
+
+### Changed
+
+- Specs: spec 125 (a push deploy is watched and rolled back like a tagged one) is built, each criterion verified on `main` (#2274)
+
+### Fixed
+
+- `shipmill init --operate` writes `contents: write` on the operate job where a push environment (`deploy = "push"`) sets `health`, whose rollback moves `shipmill/rollback/<env>`, so `shipmill doctor`'s `operate` row no longer warns about the file init just wrote; every other config keeps `contents: read` (#2323)
+
 ## [0.261.0] - 2026-12-07
 
 ### Changed
@@ -4198,7 +4208,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.261.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.262.0...HEAD
+[0.262.0]: https://github.com/shipmill/shipmill/compare/v0.261.0...v0.262.0
 [0.261.0]: https://github.com/shipmill/shipmill/compare/v0.260.0...v0.261.0
 [0.260.0]: https://github.com/shipmill/shipmill/compare/v0.259.0...v0.260.0
 [0.259.0]: https://github.com/shipmill/shipmill/compare/v0.258.0...v0.259.0
