@@ -6133,8 +6133,16 @@ def decided(
         if early is not None:
             bucket_pause = Decision(Action.PAUSED, early.reason, (), credential=kind)
             cap = sessions_cap(config())
-            if cap > 1:  # S-116-14: it names the live sessions, and stops none of them
-                bucket_pause = naming_live(bucket_pause, live_sessions(load_launches(record), sessions, started, cap), now)
+            runs = live_sessions(load_launches(record), sessions, started, cap) if cap > 1 else None
+            if runs is not None and runs.own:  # S-116-14: it names the live sessions, and stops none of them
+                ahead = runs.own[0]
+                grew = minutes_between(log_written(session_log(state, ahead.session), ahead), now)
+                bucket_pause = replace(
+                    naming_live(bucket_pause, runs, now),
+                    running=Running(ahead.session, ahead.item, ahead.minutes(now), grew),
+                )
+            elif runs is not None:  # only sessions the gate didn't launch run
+                bucket_pause = naming_live(bucket_pause, runs, now)
             return bucket_pause, None, waiting
     pre = None  # spec 103: the pre-check, the tick's first GitHub read
     if precheck is not None:

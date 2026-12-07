@@ -257,7 +257,10 @@ def test_s116_14_a_live_session_still_running_once_the_newest_ended_is_named_too
     assert decision.reason.endswith(f"left to end on their own: session {OTHER} on NEW #900, running 20 min")
 
 
-def test_s116_14_a_paused_tick_under_the_cap_closes_no_running_sessions_journal(checkout: Git, host: Host) -> None:
+@pytest.mark.parametrize("kind", ["credential", "host", "bucket"])
+def test_s116_14_a_paused_tick_under_the_cap_closes_no_running_sessions_journal(
+    checkout: Git, host: Host, kind: str
+) -> None:
     """S-113-3 closes a journalled session only on a tick no session runs through: the PAUSED
     tick that leaves the live sessions running records neither one's end in sessions.jsonl"""
     two_live(checkout)
@@ -266,11 +269,11 @@ def test_s116_14_a_paused_tick_under_the_cap_closes_no_running_sessions_journal(
     state = state_dir(checkout)
     for session in (OTHER, NEWEST):
         history.append(state / history.TICKS, launch_line(str(session), NOW - 20 * MINUTE))
-    pause_of("credential", host)
+    pause_of(kind, host)
 
     decision = tick(checkout, agents(3), host, started=running(NEWEST, OTHER))
 
-    assert decision.action is Action.PAUSED
+    assert decision.action is Action.PAUSED and "left to end on their own" in decision.reason
     assert not (state / history.SESSIONS_JOURNAL).exists()  # both still run: no end recorded
 
 
