@@ -98,7 +98,7 @@ The spec is in #{spec PR} (`docs/specs/{NNN}-{slug}.md`), with its acceptance cr
 On hold: the build waits on {owner/repo}#{spec PR}, the spec PR.
 ```
 
-The hold sentence names the spec PR alone: `triage_state.py` holds the issue on every reference in a sentence that says "On hold", "blocked" or "waits on". Context such as the issue the spec is for goes in a sentence of its own, with no hold phrase, or the issue also holds on that issue, which can be its own parent. This hold stays a sentence alone: GitHub has no blocked-by relation on a pull request.
+The hold sentence names the spec PR alone: `triage_state.py` holds the issue on every reference in a sentence that says "On hold", "blocked" or "waits on". Context such as the issue the spec is for goes in a sentence of its own, with no hold phrase, or the issue also holds on that issue, which can be its own parent. This hold's source is the spec pull request's first body line, `Spec for #N`, which `shipmill spec open` writes: `triage_state.py` holds the triaged issue on that pull request with or without this sentence (GitHub has no blocked-by relation on a pull request), and reads SPEC_REFUSED once it closes unmerged until a triage comment posted after its close decides again. The sentence is for the reader (spec 126).
 
 A request an accepted opportunity covers is built under that opportunity: its spec is the opportunity's, so the request holds on the opportunity issue, which closes when the build does. Add the request to the opportunity's Evidence section too.
 
