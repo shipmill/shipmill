@@ -1291,3 +1291,11 @@ entry that supersedes it, never by editing an old one.
 - Why: A pull request only the maintainer may merge (D-34, D-99) read as needs attention once a gate session was handed it, though nothing was left for an agent (#2313). Zone contract-change, decided by `@romamo`'s answer on #2313 (option 1, A row the facts carry)
 - Applies to: src/shipmill/item_status.py, src/shipmill/queue.py, src/shipmill/status_summary.py, docs/specs/091-status-summary.md
 - Enforced by: tests of #2313's implementing pull request
+
+## D-154: A subagent never writes with git in the gate session's own checkout
+
+- Decided: 2026-12-07, in shipmill/shipmill#2345
+- Rule: In a headless session shipmill gate starts (SHIPMILL_GATE=1) of a repo with [agents], the delivery hook refuses a git switch, checkout, commit, cherry-pick, push, reset, rebase, merge, pull, revert, am, or restore whose working tree (its -C or --work-tree, else the call's cwd) is the session's own checkout, the CLAUDE_PROJECT_DIR the hook's environment gives, compared as resolved real paths, when the hook input carries an agent_id, that is when a subagent runs it; the refusal says to brief a fresh agent in its own worktree. The gate session itself (no agent_id), a subagent's writes in its own worktree, every git read, and a session shipmill gate didn't start are unchanged; with no CLAUDE_PROJECT_DIR the rule passes. Refusing the SendMessage that resumes an agent whose worktree is gone is left out, since the hook can't see that worktree
+- Why: A resumed implementer subagent whose worktree had been removed switched branches, cherry-picked, committed and pushed in the gate's own checkout and left it detached (#2345); the skills already say to brief a fresh agent, which an agent may not follow, and the gate's next tick needs its checkout detached and clean. Zone security, decided by `@romamo`'s answer on #2345 (option 1, Refuse it)
+- Applies to: hooks/delivery.py
+- Enforced by: tests/test_delivery_hooks.py (test_2345_*), with the implementing pull request

@@ -2680,6 +2680,7 @@ class GateCheckout:
 @pytest.fixture(scope="module")
 def checkout(tmp_path_factory: pytest.TempPathFactory) -> GateCheckout:
     gate = git_repo(tmp_path_factory.mktemp("gate") / "gate", AGENTS)
+    _git("add", "-A", cwd=gate)  # the config is committed, so the subagent's worktree holds it too
     _git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init", cwd=gate)
     worktree = gate / ".claude" / "worktrees" / f"agent-{AGENT_ID}"
     _git("worktree", "add", "-q", "-b", "fix/x", str(worktree), cwd=gate)
