@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.250.0] - 2026-12-07
+
+### Changed
+
+- shipmill's own repository turns `[agents] state_labels` back on, so its open issues and pull requests carry their state labels again and its gate reads their state from them in one list query (spec 123) (#2310)
+
 ## [0.249.0] - 2026-12-07
 
 ### Changed
@@ -4089,7 +4095,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.249.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.250.0...HEAD
+[0.250.0]: https://github.com/shipmill/shipmill/compare/v0.249.0...v0.250.0
 [0.249.0]: https://github.com/shipmill/shipmill/compare/v0.248.0...v0.249.0
 [0.248.0]: https://github.com/shipmill/shipmill/compare/v0.247.0...v0.248.0
 [0.247.0]: https://github.com/shipmill/shipmill/compare/v0.246.1...v0.247.0
