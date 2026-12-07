@@ -3475,6 +3475,16 @@ def test_s118_9_a_record_by_a_session_that_pushed_a_commit_reads_unreviewed(tmp_
     assert proc.stdout == MAIN_UNREVIEWED + pusher("abc2234") + "\n"
 
 
+def test_2344_a_record_by_the_session_that_resolved_a_rebase_conflict_reads_unreviewed(tmp_path: Path) -> None:
+    """D-150: a rebase keeps the commit's author's trailer; the resolved commit adds its
+    resolver's, and a review that session records reads UNREVIEWED"""
+    data = pr(
+        commits=(f"Change the app\n\n{AUTHORED}", f"Fix it\n\nShipmill-Session: fixer-3\nShipmill-Session: {WRITER}")
+    )
+    proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: [recorded("merge")]})
+    assert (proc.returncode, proc.stdout) == (9, MAIN_UNREVIEWED + pusher("abc2234") + "\n"), proc.stderr
+
+
 def test_s118_9_the_writer_is_compared_in_lowercase(tmp_path: Path) -> None:
     data = pr(commits=(f"Change the app\n\nShipmill-Session: {WRITER}",))
     proc = run_gate(
