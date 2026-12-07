@@ -228,7 +228,7 @@ approves this spec:
 - D-96: a stack lands in order
 - D-111: the gate writes nothing to GitHub to hold or free a candidate
 - D-138: a spec approved at notify holds its build issues for its veto window
-- D-142: the list read is labels, `updatedAt` and blocked-by relations. Refined by the `D-n` above, which runs it whatever `state_labels` says
+- D-154 (D-142 as D-154 restates it): the list read is labels, `updatedAt` and blocked-by relations, and runs whatever `state_labels` says
 - D-149: the list read reads the bodies of issues labelled `text-wait`, the `blocker` clause's `line` source (D-148 as D-149 restates it)
 
 ## Issues
