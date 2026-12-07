@@ -234,12 +234,13 @@ Three rules carry the model:
 
 | Fact | Source | Derived from it |
 |---|---|---|
-| F1 Wait, issue on issue, any repo | the native blocked-by relation (W4) | `holder:elsewhere`, W15 cycles, spec 086 impact, the list read's due test |
+| F1 Wait, issue on issue, where the forge allows the relation | the native blocked-by relation (W4) | `holder:elsewhere`, W15 cycles, spec 086 impact, the list read's due test |
+| F1 Wait, issue on issue, where the forge refuses the relation (`chains.py` prints `text only:`, as for a cross-owner link GitHub doesn't allow, or a forge without issue dependencies) | the issue body's `Depends on` line (W1), marked by the `text-wait` label, which code alone writes and the sweep's reconcile corrects; the list read reads the bodies of labelled issues only (spec 126) | as W4; a missing label delays the due test by at most `sweep_hours`, never starts work early |
+| F1 Wait, of an issue on its spec pull request (W10) | the spec pull request's first body line `Spec for #N`, written once by `shipmill spec open`, since GitHub has no relation from an issue to a pull request (spec 126) | the issue's BLOCKED and SPEC_REFUSED in TS; the list read, which reads no pull request body, doesn't see it, and the held issue is no build row; the hold sentence is display |
 | F1 Wait, of a pull request | its `Depends on` line (W2), since GitHub has no relation on a pull request | the change check (D-135) |
 | F1 Wait, of a stack | the pull request's base branch | the start rule (3.2) |
 | F1 Wait, of a parent | the sub-issue relation (W5), as hierarchy | the parent's BLOCKED |
 | F1 Wait, on the maintainer | the `needs-decision` label with its question comment (W9) | tier 4, the questions limit, `holder:maintainer`, `zone:` |
-| F1 Wait, on a forge with no relation | the `Depends on` line (W1), as today's `text only:` fallback | as W4 |
 | F2 State | the TS reading, with one table that maps each state to its tier, its place in the tier, holder, step kind and `status` bucket | tier kinds, holders, steps, buckets, state labels |
 | F3 Start | the walk's start predicate (3.2) | the gate's hand, `queue`'s and `status`'s "why", the session's prompt |
 | F4 Hand | the session's outcome, written on the item (3.3); `handed.json` keeps only `at`, `session` and `ended` | idle, wake, GATE_IDLE |
@@ -250,7 +251,7 @@ Three rules carry the model:
 The walk hands a build row (ISSUES NEEDS_PR or UNBLOCKED) only when all hold, in code, with one
 test per clause:
 
-- every W4 blocker, and every W1 line where the forge has no relation, is closed
+- every W4 blocker, and every W1 line of an issue labelled `text-wait`, is closed (spec 126)
 - no claim holds it (spec 102)
 - the questions limit isn't reached (spec 120), when the repo sets one
 - for a stack: the dependency's pull request is open, carries no `needs-decision`, and has no
@@ -284,21 +285,22 @@ The `updatedAt` idle heuristic stays only for a session that ended without writi
 
 | Entry | Fate | Note |
 |---|---|---|
-| W1 issue `Depends on` | derived, then display | written by `chains.py link` beside W4, read only where the forge has no relation |
+| W1 issue `Depends on` | derived where W4 records the wait; the source where the forge refuses the relation | written by `chains.py link` beside W4; every reader of W4 reads it too and counts a wait recorded both ways once; `shipmill link --migrate` carries a line with no relation into W4, and an issue left with a line no relation records carries `text-wait` (spec 126) |
 | W2 pull request `Depends on` | kept | the source for a pull request |
-| W3 hold sentence | derived | the sentence stays for the reader, its wait must be linked (W4); HOLD_UNLINKED becomes the only reading of an unlinked one |
+| W3 hold sentence | derived | the sentence stays for the reader, its wait must be linked (W4, or W1 where the forge refuses); one already recorded by a W1 line is carried with it; HOLD_UNLINKED stays the action for an unlinked one (spec 126) |
 | W4 native blocked-by | kept, the source | |
 | W5 sub-issue | kept | |
 | W6 `Part of #N` | kept | |
 | W7 stack | merged into the start predicate | `Stacked on #PR` stays as text |
 | W8 `upstream` label | kept as display | the wait is W4 |
 | W9 `needs-decision` | kept, the source | |
-| W10 spec gate hold | derived | linked as W4 to the spec pull request where the forge allows it; otherwise W3 as today |
+| W10 spec gate hold | kept on the spec pull request | GitHub has no relation from an issue to a pull request and `chains.py link` refuses one as the item waited on (S-017-9), so it can't be W4: its source is the spec pull request's first line `Spec for #N`, read by TS; the list read reads no pull request body, and needs none, since the held issue reads BLOCKED and is no build row; the hold sentence is display (spec 126) |
 | W11 veto window | kept | a time hold, not an item wait |
 | W12 revert hold | kept | |
 | W13 waits-on marker | merged into the session outcome | |
-| W14 `blocked` label | removed | a wait with no target; deprecated, then read as nothing |
-| W15 cycle | derived | from W4, W5 and W1 where the forge has no relation |
+| W14 `blocked` label | removed | a wait with no target; deprecated (spec 126: `doctor` warns), then read as nothing by its own decision (D-63, D-64) |
+| `text-wait` label | new, derived (spec 126) | marks an open issue with a W1 line no W4 records; written by `chains.py link` and `unlink`, `shipmill link --migrate`, and the sweep's reconcile, never by prose; tells the list read whose bodies to read |
+| W15 cycle | derived | from W4, W5 and W1 where the forge refuses the relation |
 | Triage states | kept, the source of F2 | |
 | Watch rows, tier kinds, holders, steps, `status --item` buckets, `queue` lines | derived from one table | `watch_state.py`'s `TIERS` reads its tiers from that table |
 | Intake, plan, goal and project states; upstream report states | kept | each is its own item kind's source; their tiers come from the same table |
@@ -316,7 +318,8 @@ The `updatedAt` idle heuristic stays only for a session that ended without writi
 ### 3.5 The directions #2337 asked to weigh
 
 - **Every wait as the native blocked-by relation (#2208, point 2).** Recommended for an issue
-  waiting on an issue, any repo: it is the one form the cheap list read carries, and
+  waiting on an issue where the forge allows the relation (spec 126 keeps the W1 line where it
+  refuses one): it is the one form the cheap list read carries, and
   `chains.py link` already writes it. Not for a pull request or a stack, which GitHub can't
   relate; those keep W2 and the base branch
 - **The gate alone decides what starts.** Recommended. `wip` goes: `questions` (spec 120)
@@ -346,10 +349,13 @@ Each is its own spec, accepted on its own. Earlier ones don't wait on later ones
    bucket from one table in TS; `walk.py`, `item_status.py` and `status.py` read it instead of
    their own, and `watch_state.py`'s `TIERS` keeps only which rows a `--tier` read prints, taken
    from it. Tier 6's `UNPLACED` states get a place. No public change
-3. **Every issue wait is native.** `shipmill link --migrate` (or the sweep) carries each W1 line
-   and each linked W3 hold of an open issue into W4, and W10 into W4 where the forge allows it;
-   spec 086's impact and the list read then see every wait. W1 stays as text; TS keeps reading
-   it on a forge without the relation. The `blocked` label (W14) is deprecated here (4.2)
+3. **Every issue wait is native.** Spec 126. `shipmill link --migrate`, a command run once per
+   repo, carries each W1 line of an open issue, and the W3 holds those lines record, into W4.
+   A W1 line no relation records stays the source, and its issue carries the `text-wait` label,
+   which code alone writes and the sweep's reconcile corrects; the list read stays labels,
+   `updatedAt` and W4 (D-142), and reads the bodies of labelled issues alone, so spec 086's
+   impact and the list read then see every issue-on-issue wait. W10's source is the spec pull
+   request's first line, read by TS. The `blocked` label (W14) is deprecated here (4.2)
 4. **The start predicate.** The walk's predicate as 3.2, the stack clause included; `queue` and
    `status` name the clause that holds an item; the skill prose that re-decides (the `wip`
    paragraph, "Ready to stack") points to the gate. Needs a new `D-n` refining D-58, D-87 and

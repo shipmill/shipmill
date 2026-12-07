@@ -1240,3 +1240,11 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/gate.py, src/shipmill/history.py, src/shipmill/history_chart.py, src/shipmill/status.py, src/shipmill/queue.py, skills/github-ship-watch/scripts/watch_state.py, docs/specs/095-gate-outside-failure-ends.md, handed.json, denied.json
 - Enforced by: tests of spec 095's S-095-1 and S-095-9, with the implementing pull request shipmill/shipmill#2252
 - Supersedes: D-134
+
+## D-148: The list read reads the bodies of issues labelled text-wait, and no other body
+
+- Decided: 2026-12-07, in shipmill/shipmill#2351
+- Rule: Refines D-142: the list read's page stays labels, updatedAt and blocked-by relations, with no issue or pull request body. When at least one listed issue carries the text-wait label, which code alone writes on an open issue whose body has a Depends on line no blocked-by relation records (chains.py link and unlink, shipmill link --migrate, and the sweep's reconcile, which corrects it and counts it in labels.json), the list read reads those issues' bodies and the items their lines name in one batched query per 100 items; with none it reads nothing more. A missing label delays an issue's due test by at most sweep_hours, since the sweep's full tier 6 read still reads the line, and never starts work early
+- Why: A wait the forge refuses as a relation (a cross-owner one) lives only in a Depends on line, which the list read couldn't see (#2351). Reading every body on every walk would grow the read the rate-limit incident of D-142 shrank; the maintainer decided on 2026-12-07 that a code-written label marks the few issues whose bodies must be read
+- Applies to: src/shipmill/item_list.py, src/shipmill/label_reconcile.py, src/shipmill/link.py, src/shipmill/doctor.py, skills/github-issue-triage/scripts/chains.py, docs/specs/126-native-waits.md, docs/specs/123-state-from-labels.md, text-wait, labels.json
+- Enforced by: tests of spec 126 (S-126-7 to S-126-11), with the implementing PR
