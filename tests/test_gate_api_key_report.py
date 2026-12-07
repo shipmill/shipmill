@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+import shipmill.gate
 from shipmill import status
 from shipmill.app import Identity
 from shipmill.claude_auth import ClaudeAuth
@@ -18,15 +19,15 @@ from shipmill.claude_token import KEY_FLAG, Credential, KeySource, Kind, TokenSo
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import doctor
 from shipmill.gate import HEADLESS_ONLY, HEADLESS_ONLY_FIX
-from shipmill.launchd import label
+from shipmill.launchd import SANDBOX_FLAG, label
 from tests.conftest import Repo
 from tests.test_agent_as_person import add_agents
-from tests.test_status_picture import checked, facts, lines
+from tests.test_status_picture import checked, facts, job, lines
 from tests.test_status_picture import gate as status_gate
 
 from .test_app import REPO
 from .test_gate import NOW
-from .test_gate_api_key import KEY, key_file, key_of, leaks
+from .test_gate_api_key import KEY, Untouched, key_file, key_of, leaks
 from .test_gate_auth import FakeAuth
 from .test_gate_token import SENTINEL as TOKEN
 from .test_gate_token import Unopened, token_file
@@ -72,7 +73,7 @@ def test_s100_17_status_reads_the_key_file_the_launchd_job_names(tmp_path: Path)
     home, root = tmp_path / "home", tmp_path / "repo"
     token_file(home)  # a valid token at the default path, which the key gate never reads
     path = key_file(home / ".config" / "shipmill")
-    gate_job(home, [KEY_FLAG, str(path), "--refresh"])
+    gate_job(home, ["--refresh", SANDBOX_FLAG, KEY_FLAG, str(path)])
     config(root, "headless")
     read = read_gate(root, home)
     assert read.credential is not None and read.credential.kind is Kind.API_KEY
@@ -97,7 +98,7 @@ def test_s100_17_status_prints_the_refusal_with_its_fix_on_the_next_line_never_t
 def test_s100_17_status_refuses_a_key_on_an_interactive_gate_as_the_tick_does(tmp_path: Path) -> None:
     home, root = tmp_path / "home", tmp_path / "repo"
     path = key_file(home / ".config" / "shipmill")
-    gate_job(home, [KEY_FLAG, str(path)])
+    gate_job(home, [SANDBOX_FLAG, KEY_FLAG, str(path)])
     config(root, "interactive")
     read = read_gate(root, home)
     assert read.credential is not None and read.credential.refused is not None
@@ -187,6 +188,53 @@ def test_s100_18_doctor_fails_a_key_on_an_interactive_gate(repo: Repo, tmp_path:
     assert auth.asked == 0 and leaks(rows[0][1]) == set()
 
 
+# S-100-23
+
+NEEDS_SANDBOX = "an API key file needs the sandbox: an unsandboxed session's Bash can read it"
+
+
+def reinstall(path: Path) -> str:
+    return f"reinstall the job with shipmill launchd {REPO} {SANDBOX_FLAG} {KEY_FLAG} {path}"
+
+
+def test_s100_23_status_prints_the_sandbox_refusal_for_a_job_naming_the_key_without_it(tmp_path: Path) -> None:
+    home, root = tmp_path / "home", tmp_path / "repo"
+    path = key_file(home / ".config" / "shipmill")
+    gate_job(home, ["--refresh", KEY_FLAG, str(path)])
+    config(root, "headless")
+    read = status.read_gate(REPO, root, home, "darwin", unloaded, no_app, os.getuid(), Untouched())
+    assert read.credential is not None and read.credential.kind is Kind.API_KEY
+    assert read.credential.token is None and read.credential.refused is not None
+    shown = checked(facts(gate=read))
+    at = shown.index(f"  claude auth    API key file ~/.config/shipmill/keys/console-key: {NEEDS_SANDBOX}")
+    assert shown[at + 1] == f"                 fix: {reinstall(path)}"
+    assert leaks("\n".join(shown + lines(facts(gate=read)))) == set()
+
+
+def test_s100_23_status_passes_the_ticks_sandbox_fix_on() -> None:
+    fix = reinstall(Path("/u/keys/console-key"))
+    line = f"CLAUDE_AUTH: Claude Code can't authenticate on this host ({NEEDS_SANDBOX}): no session starts; fix: {fix}"
+    found = status.report(facts(gate=status_gate(job=job(last=line))))
+    assert [r.fix for r in found.reasons if r.text == f"the gate: {line}"] == [fix]
+
+
+def test_s100_23_doctor_fails_a_job_naming_the_key_without_the_sandbox_never_opening_it(
+    repo: Repo, tmp_path: Path
+) -> None:
+    agents(repo, "headless")
+    home = tmp_path / "home"
+    path = key_file(tmp_path)
+    unsandboxed = ["uvx", "shipmill", "gate", REPO, "--refresh", KEY_FLAG, str(path)]
+    auth = FakeAuth([])
+    rows = auth_rows(repo, lambda: shipmill.gate.job_credential(unsandboxed, home, REPO, Untouched()), auth)
+    assert rows == [("FAIL", f"API key file {path} ({KEY_FLAG}): {NEEDS_SANDBOX}; fix: {reinstall(path)}")]
+    assert auth.asked == 0 and leaks(rows[0][1]) == set()
+    # the same job with --sandbox reads the key as the gate does
+    sandboxed = ["uvx", "shipmill", "gate", REPO, "--refresh", SANDBOX_FLAG, KEY_FLAG, str(path)]
+    found = shipmill.gate.job_credential(sandboxed, home, REPO)
+    assert found.refused is None and found.token is not None and found.token.value == KEY
+
+
 # S-100-19
 
 
@@ -215,3 +263,15 @@ def test_s100_19_the_setup_skill_has_the_person_create_and_save_the_key_themselv
     text = flat(SETUP)
     assert "Tell the person to create the key in the Claude Console themselves and save it" in text
     assert "Never create the key, never read the file, and never ask for the key in the chat" in text
+
+
+# S-100-24
+
+
+@pytest.mark.parametrize("path", [*DOCS, SETUP], ids=lambda p: p.name)
+def test_s100_24_the_docs_give_the_sandbox_beside_every_key_flag_they_show(path: Path) -> None:
+    text = flat(path)
+    shown = [found.start() for found in re.finditer(rf"{KEY_FLAG} [<~/]", text)]  # the flag with its path
+    assert shown, f"{path.name} shows no {KEY_FLAG} <path>"
+    assert [text[at - 40 : at + 60] for at in shown if not text[:at].endswith(f"{SANDBOX_FLAG} ")] == []
+    assert "a gate without the sandbox refuses the key file" in text.lower()

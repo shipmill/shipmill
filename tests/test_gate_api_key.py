@@ -36,10 +36,21 @@ from shipmill.claude_token import (
     read_key,
 )
 from shipmill.errors import ReleaseError
-from shipmill.gate import BG_WAIT_CEILING, HEADLESS_ONLY, RECORD, Action, ClaudeCli, gate, state_dir, tick_lines
+from shipmill.gate import (
+    BG_WAIT_CEILING,
+    HEADLESS_ONLY,
+    RECORD,
+    Action,
+    ClaudeCli,
+    Decision,
+    gate,
+    state_dir,
+    tick_lines,
+    tick_record,
+)
 from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
-from shipmill.launchd import build, cli_fix
+from shipmill.launchd import SANDBOX_FLAG, build, cli_fix
 from shipmill.walk import HANDED
 
 from .test_app import REPO
@@ -49,6 +60,7 @@ from .test_gate_headless import GATE_ENV, LOGIN, SESSION, Reads, checkout, headl
 from .test_gate_plugin import FakeRunner, markers_of, plugin_host
 from .test_gate_token import SENTINEL as TOKEN
 from .test_gate_token import Launcher, Unopened, stuck_session, tick, token_file
+from .test_sandbox_launch import sandboxer
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -108,8 +120,42 @@ class Recorded:
         return path.read_bytes()
 
 
+class Untouched:
+    """A file system whose every stat and read fails the test: the key file is never looked at"""
+
+    def stat(self, path: Path) -> os.stat_result:
+        raise AssertionError(f"{path} was looked at")
+
+    def read(self, path: Path) -> bytes:
+        raise AssertionError(f"{path} was opened for reading")
+
+
 def logged_in(method: str | None = KEY_METHOD) -> str:
     return json.dumps({"loggedIn": True} if method is None else {"loggedIn": True, "authMethod": method})
+
+
+def sandboxed(
+    git: Git, home: Path, claude: ClaudeCli, found: Credential
+) -> tuple[Decision, str | None, list[str], dict[str, object]]:
+    """One headless tick of a gate run with --sandbox, as S-100-1 and S-100-21 run it"""
+    decision, launched, waiting, pruned = gate(
+        git,
+        REPO,
+        headless,
+        claude,
+        Reads(),
+        NOW,
+        Hold,
+        FakeNotifier(),
+        NO_PRUNE,
+        login=lambda: LOGIN,
+        started=lambda pid: None,
+        new_session=lambda: SESSION,
+        sandbox=sandboxer(git, home),
+        credential=lambda: found,
+    )
+    lines_ = tick_lines(decision, launched, waiting, pruned, False)
+    return decision, launched, lines_, tick_record(decision, launched, waiting, pruned, False)
 
 
 # S-100-1
@@ -120,7 +166,7 @@ def test_s100_1_a_headless_session_gets_the_key_and_the_scrub_and_none_of_the_in
 ) -> None:
     runner = Launcher()
     found = key_of(key_file(tmp_path))
-    decision, _, _, record = tick(checkout, headless(), runner.claude(INHERITED), found)
+    decision, _, _, record = sandboxed(checkout, tmp_path / "home", runner.claude(INHERITED), found)
     assert decision.action is Action.LAUNCH and record["auth"] == "api-key"
     [(cmd, env)] = runner.spawned
     assert cmd[:2] == ["claude", "-p"]
@@ -307,14 +353,23 @@ def tools(folder: Path) -> str:
 def test_s100_9_launchd_writes_the_flag_and_the_resolved_path_never_the_key(tmp_path: Path) -> None:
     path = key_file(tmp_path)
     given = path.parent / ".." / path.parent.name / path.name
-    args = cli._parser().parse_args(["launchd", REPO, KEY_FLAG, str(given)])
+    args = cli._parser().parse_args(["launchd", REPO, SANDBOX_FLAG, KEY_FLAG, str(given)])
     resolved = cli._job_key(args.anthropic_api_key)  # checked as the gate reads it, then made absolute
     assert resolved == path.resolve() and resolved.is_absolute() and ".." not in resolved.parts
     assert KeySource.of(Path("~") / "key").path == Path.home().resolve() / "key"
     folder = tools(tmp_path / "bin")
-    plain = build(REPO, tmp_path / "gate", 15, "x", ["--model=x"], tmp_path, folder, lambda _: False)
+    plain = build(REPO, tmp_path / "gate", 15, "x", ["--model=x"], tmp_path, folder, lambda _: False, sandbox=True)
     made = build(
-        REPO, tmp_path / "gate", 15, "x", ["--model=x"], tmp_path, folder, lambda _: False, anthropic_api_key=resolved
+        REPO,
+        tmp_path / "gate",
+        15,
+        "x",
+        ["--model=x"],
+        tmp_path,
+        folder,
+        lambda _: False,
+        sandbox=True,
+        anthropic_api_key=resolved,
     )
     plist = plistlib.loads(made.document)
     program = plist["ProgramArguments"]
@@ -346,7 +401,7 @@ def test_s100_9_launchd_exits_2_before_the_plist_is_written_for_a_file_the_gate_
     tmp_path: Path, make: Callable[[Path], Path], said: str
 ) -> None:
     path = make(tmp_path / "files")
-    args = cli._parser().parse_args(["--repo", str(tmp_path), "launchd", REPO, KEY_FLAG, str(path)])
+    args = cli._parser().parse_args(["--repo", str(tmp_path), "launchd", REPO, SANDBOX_FLAG, KEY_FLAG, str(path)])
     before = sorted(tmp_path.rglob("*"))
     with pytest.raises(TokenRefused) as refused:  # a ReleaseError, exit 2; before the checkout is looked at
         cli._launchd(tmp_path, args)
@@ -535,6 +590,87 @@ def test_s100_11_the_preflight_passes_on_the_key_and_the_usage_probe_runs_in_its
     assert usage_probe(INHERITED, "/bin/claude", usage)(read_key(KeySource(path))) is True
     for env in envs + probed:
         assert env[KEY_ENV] == KEY and env[SCRUB] == "1" and not set(KEY_DROPPED) & set(env)
+
+
+# S-100-21
+
+
+def test_s100_21_an_unsandboxed_key_gate_exits_2_naming_the_sandbox_and_never_opens_the_key(
+    checkout: Git, tmp_path: Path
+) -> None:
+    home = tmp_path / "home"
+    path = key_file(tmp_path).resolve()
+    args = cli._parser().parse_args(["--repo", str(checkout.root), "gate", REPO, KEY_FLAG, str(path)])
+    found = cli._gate_credential(args, home, Untouched())  # neither stat'd nor opened
+    assert (found.kind, found.token) == (Kind.API_KEY, None) and found.refused is not None
+    claude = stuck_session(checkout)  # a session the waiting step would stop
+    decision, launched, lines_, record = tick(checkout, headless(), claude, found)
+    assert (decision.action, launched, claude.started, claude.launched, claude.stopped) == (
+        Action.CLAUDE_AUTH,
+        None,
+        [],
+        [],
+        [],
+    )
+    fix = f"reinstall the job with shipmill launchd {REPO} {SANDBOX_FLAG} {KEY_FLAG} {path}"
+    assert "an API key file needs the sandbox: an unsandboxed session's Bash can read it" in lines_[0]
+    assert lines_[0].endswith(f"; fix: {fix}")
+    assert record["auth"] == "api-key" and cli._gate_exit(decision) == 2
+    assert leaks("\n".join(lines_) + json.dumps(record) + repr(found)) == set()
+    # the same gate with --sandbox reads the key and starts `claude -p` on it, as S-100-1 says
+    args = cli._parser().parse_args(["--repo", str(checkout.root), "gate", REPO, SANDBOX_FLAG, KEY_FLAG, str(path)])
+    found = cli._gate_credential(args, home)
+    assert isinstance(found.token, ApiKey) and found.token.value == KEY
+    runner = Launcher()
+    decision, launched, _, record = sandboxed(checkout, home, runner.claude(INHERITED), found)
+    assert decision.action is Action.LAUNCH and record["auth"] == "api-key"
+    [(cmd, env)] = runner.spawned
+    assert cmd[:2] == ["claude", "-p"] and (env[KEY_ENV], env[SCRUB]) == (KEY, "1")
+    assert not set(KEY_DROPPED) & set(env)
+
+
+# S-100-22
+
+
+@pytest.mark.parametrize("mode", [0o600, 0o000])  # mode 000: a read would fail, and none is tried
+@pytest.mark.parametrize("printed", [False, True], ids=["install", "print"])
+def test_s100_22_launchd_refuses_the_key_without_the_sandbox_writing_no_plist(
+    tmp_path: Path, mode: int, printed: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = key_file(tmp_path / "files", mode=mode).resolve()
+    argv = ["--repo", str(tmp_path), "launchd", REPO, KEY_FLAG, str(path), *(["--print"] if printed else [])]
+    args = cli._parser().parse_args(argv)
+    before = sorted(tmp_path.rglob("*"))
+    with pytest.raises(ReleaseError) as refused:  # exit 2, before the key file or the checkout is read
+        cli._launchd(tmp_path, args)
+    said = str(refused.value)
+    assert f"{KEY_FLAG} needs {SANDBOX_FLAG}" in said and "can't be read" not in said
+    assert said.endswith(f"fix: run shipmill launchd {REPO} {SANDBOX_FLAG} {KEY_FLAG} {path}")
+    assert capsys.readouterr().out == "" and sorted(tmp_path.rglob("*")) == before
+
+
+def test_s100_22_launchd_with_the_sandbox_writes_both_flags_and_cli_fix_keeps_both(tmp_path: Path) -> None:
+    path = key_file(tmp_path)
+    args = cli._parser().parse_args(["launchd", REPO, SANDBOX_FLAG, KEY_FLAG, str(path)])
+    resolved = cli._job_key(args.anthropic_api_key)
+    folder = tools(tmp_path / "bin")
+    made = build(
+        REPO,
+        tmp_path / "gate",
+        15,
+        "x",
+        [],
+        tmp_path,
+        folder,
+        lambda _: False,
+        sandbox=args.sandbox,
+        anthropic_api_key=resolved,
+    )
+    plist = plistlib.loads(made.document)
+    program = plist["ProgramArguments"]
+    assert SANDBOX_FLAG in program and program[program.index(KEY_FLAG) + 1] == str(resolved)
+    fixed = cli_fix(plist, REPO)
+    assert SANDBOX_FLAG in fixed.split() and f"{KEY_FLAG} {resolved}" in fixed
 
 
 def test_2104_the_token_readers_words_are_unchanged_beside_the_key(tmp_path: Path) -> None:
