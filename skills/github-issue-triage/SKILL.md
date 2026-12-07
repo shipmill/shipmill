@@ -53,7 +53,7 @@ Run it with `uv run --no-project python <skill>/scripts/triage_state.py`. It rec
 
 When `.github/shipmill.toml` sets `[agents] app_id`, the App's needs-decision questions count only with `--bot-login '<slug>[bot]'`; without it, an App question the maintainer answered still reads NEEDS_DECISION, and with `--trusted-only` an issue the App opened reads UNTRUSTED. Pass it to every `triage_state.py` and `watch_state.py` run, quoted, since zsh globs the brackets otherwise. A gate session's prompt names the login; run by hand, `shipmill gate --dry-run` prints it (`would launch as <slug>[bot]`).
 
-A gate session's first read of the state is the `watch_state.py --snapshot <path> <flags>` line its prompt names (spec 103): run it as written, its flags included. It prints the rows the gate read when nothing moved since, and otherwise reads the state fresh by itself after a `snapshot not used: <why>` line, so it needs no fallback of yours. `triage_state.py` takes no `--snapshot`: every read before a close, a label, or a comment stays fresh.
+A gate session's first read of the state is the `watch_state.py <owner/repo> --snapshot <path> <flags>` line its prompt names (spec 103): run it as written, its flags included. It prints the rows the gate read when nothing moved since, and otherwise reads the state fresh by itself after a `snapshot not used: <why>` line, so it needs no fallback of yours. `triage_state.py` takes no `--snapshot`: every read before a close, a label, or a comment stays fresh.
 
 ## Workflow
 
