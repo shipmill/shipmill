@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.249.0] - 2026-12-07
+
+### Changed
+
+- `shipmill gate` takes up a maintainer's answer within `--check-every` minutes, not up to `--every`: when the pre-check sees the newest issue or pull request move inside the `--every` window and no session of the gate works, one REST read of the repo's newest comment tells who moved it, and a comment by an owner, member, or collaborator other than the gate's writer runs the change check on that tick; every other move keeps the window. `precheck.json` keeps the gate's `writer`, and one written before loads without it (D-146, S-103-25 to S-103-30) (#2209)
+
+### Security
+
+- A gate takes a Console API key file only with `--sandbox` (D-144): `shipmill gate --anthropic-api-key <path>` without it reports `CLAUDE_AUTH` with the fix `shipmill launchd <owner/repo> --sandbox --anthropic-api-key <path>`, starts and stops no session, and never opens the file; `shipmill launchd` exits 2 before writing the job, and `shipmill doctor` and `shipmill status` show the refusal, since an unsandboxed session's Bash (`git diff --no-index`, `gh --body-file`, `uv run python`) could read the key. A gate already installed with the key and without `--sandbox` stops until it is reinstalled with it. Spec 100 is built (#2253)
+
 ## [0.248.0] - 2026-12-07
 
 ### Added
@@ -4079,7 +4089,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.248.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.249.0...HEAD
+[0.249.0]: https://github.com/shipmill/shipmill/compare/v0.248.0...v0.249.0
 [0.248.0]: https://github.com/shipmill/shipmill/compare/v0.247.0...v0.248.0
 [0.247.0]: https://github.com/shipmill/shipmill/compare/v0.246.1...v0.247.0
 [0.246.1]: https://github.com/shipmill/shipmill/compare/v0.246.0...v0.246.1
