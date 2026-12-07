@@ -2609,6 +2609,11 @@ class DirectionHistory:
         self.read = False
         self.commit: tuple[dt.datetime, str] | None = None
 
+    def start(self, ahead: Ahead) -> None:
+        """#2287: start the history's one query on ``ahead``'s threads; newest reads it, through
+        a runner on ``ahead``, where the serial run read it"""
+        ahead.start_graphql(DIRECTION_HISTORY, {"owner": self.owner, "name": self.name})
+
     def newest(self) -> tuple[dt.datetime, str] | None:
         """The newest direction commit's time and oid, or None when no commit changed either path"""
         if not self.read:
@@ -2946,15 +2951,28 @@ class Revisits:
                 return files
             page += 1
 
-    def start(self, ahead: Ahead, issues: list[dict[str, Any]], marker: str, postponed: str) -> None:
+    def start(
+        self, ahead: Ahead, issues: list[dict[str, Any]], marker: str, postponed: str, bot_login: str | None = None
+    ) -> None:
         """Start, on ``ahead``'s threads, the compares postponed_state is likely to read (#1469):
         each postponed issue's whose newest triage comment has a readable ``Revisit on:`` line
         and is older than the newest stable tag, from the newest stable tag in hand before it.
-        Read without failing: an issue whose answer postponed_state would fail on, or whose base
-        tag needs older tags paged, starts none, and is read as before"""
+        #2287: an issue whose base tag needs older tags paged starts their first page, and its
+        compare once that page is in hand; and with ``direction``, a newest trusted triage
+        comment whose line names a direction path starts the direction's history. Read without
+        failing: an issue whose answer postponed_state would fail on starts none, and is read
+        as before"""
+        direction = self.direction
+        if (
+            direction is not None
+            and not direction.read
+            and any(self.names_direction(issue, marker, postponed, bot_login) for issue in issues)
+        ):
+            direction.start(ahead)
         stable = stable_in_hand(dig(self.tags, "nodes"), self.pattern)
         if stable is None:
             return
+        older: list[dt.datetime] = []  # the comments whose base tag is older than the tags in hand
         for issue in issues:
             labels = dig(issue, "labels", "nodes")
             if not isinstance(labels, list) or postponed not in {dig(n, "name") for n in labels}:
@@ -2975,6 +2993,59 @@ class Revisits:
             before = stable_in_hand([t for t in nodes if (tag_moment(t) or when) < when], self.pattern)
             if before is not None:
                 self.start_compare(ahead, before[1], stable[1], 1)
+            else:
+                older.append(when)
+        if older:
+            self.start_older(ahead, older, stable[1])
+
+    def names_direction(self, issue: Any, marker: str, postponed: str, bot_login: str | None) -> bool:
+        """Whether direction_changed reads the direction's history for a postponed issue: its
+        newest trusted triage comment's ``Revisit on:`` line names a direction path. Read
+        without failing: False on an answer of another shape"""
+        labels = dig(issue, "labels", "nodes")
+        if not isinstance(labels, list) or postponed not in {dig(n, "name") for n in labels}:
+            return False
+        comments = dig(issue, "comments", "nodes")
+        trusted = [
+            c
+            for c in (comments if isinstance(comments, list) else [])
+            if isinstance(dig(c, "body"), str)
+            and c["body"].lstrip().startswith(marker)
+            and isinstance(c.get("author"), (dict, type(None)))
+            and by_trusted(c, bot_login)
+        ]
+        recorded = revisit_line(trusted[-1]["body"]) if trusted else None
+        return recorded is not None and recorded[0] is not None and any(p in DIRECTION_PATHS for p in recorded[0])
+
+    def start_older(self, ahead: Ahead, older: list[dt.datetime], newest: str) -> None:
+        """Start the first page of older tags base reads when no stable tag in hand is before a
+        comment, and once it is in hand, the compare from each comment's base tag it holds"""
+        info = dig(self.tags, "pageInfo")
+        cursor = dig(info, "startCursor")
+        nodes = dig(self.tags, "nodes")
+        if dig(info, "hasPreviousPage") is not True or not isinstance(cursor, str) or not cursor:
+            return
+        if not isinstance(nodes, list) or cursor in self.seen:
+            return
+        held = list(nodes)  # the tags in hand now; base adds the page to them on the main thread
+
+        def compares(proc: subprocess.CompletedProcess[str]) -> None:
+            if proc.returncode != 0:
+                return
+            try:
+                answer = json.loads(proc.stdout)
+            except ValueError:
+                return
+            page = dig(answer, "data", "repository", "tags", "nodes")
+            if not isinstance(page, list):
+                return
+            for when in older:
+                before = stable_in_hand([t for t in page + held if (tag_moment(t) or when) < when], self.pattern)
+                if before is not None:
+                    self.start_compare(ahead, before[1], newest, 1)
+
+        variables: Variables = {"owner": self.owner, "name": self.name, "cursor": cursor, "size": self.sizes[TAGS_PAGE]}
+        ahead.start(graphql_cmd(TAGS_PAGE, variables), then=compares)
 
     def start_compare(self, ahead: Ahead, base: str, newest: str, page: int) -> None:
         """Start one page of a compare, and its next page once this one is full, as compare reads them"""
@@ -5050,10 +5121,13 @@ def main() -> int:
     declines = steered and not args.label
     if declines:  # declined_rows' one search, started early (#1469)
         ahead.start_graphql(DECLINED_QUERY, {"q": DECLINED_SEARCH.format(repo=args.repo)})
-    revisits = Revisits(owner, name, data["tags"], stable_pattern, execute=ahead, direction=direction)
+    # #2287: its older tags' pages too through ahead, which may have started them
+    revisits = Revisits(
+        owner, name, data["tags"], stable_pattern, run=ahead.graphql, execute=ahead, direction=direction
+    )
     # the issues whose readings print: every open one, or those a patched read reads again
     printed = [i for i in data["open"]["nodes"] if numbers is None or i["number"] in set(numbers)]
-    revisits.start(ahead, printed, args.marker, args.postponed_label)
+    revisits.start(ahead, printed, args.marker, args.postponed_label, args.bot_login)
     if any(isinstance(dig(issue, "body"), str) and build_spec(issue) for issue in data["open"]["nodes"]):
         # veto_windows' first call (fetch_decided_prs), made only when an open issue is a build issue
         ahead.start_graphql(DECIDED_PRS_PAGE, {"owner": owner, "name": name, "size": SIZES[DECIDED_PRS_PAGE]})

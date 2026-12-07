@@ -1,0 +1,3 @@
+### Changed
+
+- `base_red.py`, `intake_state.py` and `triage_state.py` start their independent `gh` reads together and take each answer where the serial run read it, so their output, exit code and a failed read's message stay the same: `base_red.py` reads the open items beside the head's checks, each failed job's run, a walked commit's two reads and each candidate's pull requests at once; `intake_state.py` starts each connection's next page as soon as its page is in hand and its thumbs queries together; `triage_state.py` starts the direction's history, an older tags page and the compare it leads to ahead (#2287)
