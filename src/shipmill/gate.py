@@ -40,7 +40,7 @@ from typing import Any, Protocol, runtime_checkable
 from shipmill import gh_call, item_list, land_window
 from shipmill import history as journal
 from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
-from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, app_id_of
+from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, WriteAs, app_id_of
 from shipmill.app import APP_KEY, BOT_IDS, HELPERS, AppCheck, Identity
 from shipmill.autonomy import AGENT_STAGES, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
 from shipmill.bundle import skills_dir as skills_dir
@@ -4293,8 +4293,11 @@ PRECHECK_FLOOR = dt.timedelta(minutes=60)  # the change check runs at least this
 EVERY_RANGE = (EVERY_MIN, EVERY_MAX)  # `shipmill gate --every`'s, as `shipmill launchd --every`'s
 _PRECHECK_SCRIPT = ("github-ship-watch", "scripts", "precheck.py")
 _PRECHECK_NAME = "shipmill_precheck"
-PRECHECK_KEYS = {"reads", "checked", "tried", "pending", "hold", "flight", "default"}
+PRECHECK_KEYS = {"reads", "checked", "tried", "pending", "hold", "flight", "default", "writer"}
+PRECHECK_BEFORE_WRITER = PRECHECK_KEYS - {"writer"}  # a precheck.json written before #2209 (S-103-28)
 PRECHECK_RUN_KEYS = {"moved", "requests", "not_modified", "due"}
+TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16: whose comment runs it at once
+ONE_WRITE = dt.timedelta(seconds=5)  # a comment and its item's updated_at stamped by one write (S-103-25)
 
 # (path, the ETag kept or None) -> (HTTP status, 0 for no answer; the answer's ETag or None; its body)
 PrecheckTransport = Callable[[str, str | None], tuple[int, str | None, str]]
@@ -4375,8 +4378,10 @@ class Prechecks:
     tick last set out to run it with its hold read (tried: --every spaces the hold read too, so
     a tick held, paused, or failed before the change check doesn't read the hold again on each
     tick), when a move no change check read yet was first seen (pending), the hold the last
-    hold read found, what was in flight at the last change check, and the default branch it
-    read. A cache of the forge (N-2): without it every read is a move and the change check runs"""
+    hold read found, what was in flight at the last change check, the default branch it
+    read, and the login the gate's sessions write as that it kept (writer, #2209; None under
+    identity = "none", and in a file written before #2209). A cache of the forge (N-2): without
+    it every read is a move and the change check runs"""
 
     reads: tuple[KeptRead, ...] = ()
     checked: dt.datetime | None = None
@@ -4385,6 +4390,7 @@ class Prechecks:
     hold: Hold = Hold()
     flight: InFlight | None = None
     default: str | None = None
+    writer: str | None = None
 
     @classmethod
     def load(cls, path: Path) -> Prechecks:
@@ -4392,7 +4398,7 @@ class Prechecks:
             return cls()
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or set(data) != PRECHECK_KEYS:
+            if not isinstance(data, dict) or set(data) not in (PRECHECK_KEYS, PRECHECK_BEFORE_WRITER):
                 raise ValueError(f"expected exactly {', '.join(sorted(PRECHECK_KEYS))}")
             reads = data["reads"]
             if not isinstance(reads, list):
@@ -4408,6 +4414,7 @@ class Prechecks:
             if not isinstance(hold, list):
                 raise ValueError("hold must be a list of issues")
             default = data["default"]
+            writer = data.get("writer")  # S-103-28: absent before #2209, read as null
             checked, tried, pending = (
                 None if data[k] is None else _moment(data[k], k) for k in ("checked", "tried", "pending")
             )
@@ -4419,6 +4426,7 @@ class Prechecks:
                 Hold(tuple(_text(issue, "hold") for issue in hold)),
                 _in_flight(data["flight"]),
                 None if default is None else _text(default, "default"),
+                None if writer is None else _text(writer, "writer"),
             )
         except ValueError as exc:  # json.JSONDecodeError is one
             raise malformed(path, exc) from None
@@ -4434,6 +4442,7 @@ class Prechecks:
                 "hold": list(self.hold.issues),
                 "flight": None if self.flight is None else self.flight.record(),
                 "default": self.default,
+                "writer": self.writer,
             },
         )
 
@@ -4473,17 +4482,68 @@ class PrecheckRun:
         return cls(tuple(_text(m, "precheck.moved") for m in moved), requests, not_modified, due)
 
 
-def read_prechecks(
-    repo: str, default: str, prechecker: Prechecker, kept: Sequence[KeptRead]
-) -> tuple[tuple[KeptRead, ...], tuple[str, ...], int]:
+@dataclass(frozen=True, slots=True)
+class NewestItem:
+    """The issue or pull request the pre-check's issues read found newest, when that read
+    moved with a 200 answer (#2209): its number and updated_at"""
+
+    number: int
+    updated: dt.datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PrecheckReads:
     """The pre-check's reads through precheck.py: what to keep, the paths that moved (a failed
-    read is one, S-103-3), and how many answered 304"""
+    read is one, S-103-3), how many answered 304, and the issues read's newest item when that
+    read moved with a 200 answer"""
+
+    reads: tuple[KeptRead, ...]
+    moved: tuple[str, ...]
+    not_modified: int
+    newest: NewestItem | None
+
+
+def github_time(value: str) -> dt.datetime | None:
+    """A REST answer's timestamp (`2026-10-27T11:00:00Z`) as an aware datetime; None for one
+    that doesn't read as that, which the attribution can't use, so the move keeps the window"""
+    try:
+        found = dt.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return found if found.tzinfo is not None else None
+
+
+def read_prechecks(repo: str, default: str, prechecker: Prechecker, kept: Sequence[KeptRead]) -> PrecheckReads:
+    """The pre-check's reads through precheck.py, as PrecheckReads holds them"""
     script = precheck_script()
     paths = script.paths(repo, default, prechecker.workflows())
     found = script.precheck(paths, [script.Kept(k.path, k.etag, k.digest) for k in kept], prechecker.transport)
     reads = tuple(KeptRead(r.kept.path, r.kept.etag, r.kept.digest) for r in found)
     moved = tuple(str(r.kept.path) for r in found if r.moved)
-    return reads, moved, sum(1 for r in found if r.not_modified)
+    issues = found[0]  # precheck.py's first read is the issues read
+    newest = None
+    if issues.moved and not issues.failed and issues.newest is not None:
+        updated = github_time(str(issues.newest.updated_at))
+        newest = None if updated is None else NewestItem(int(issues.newest.number), updated)
+    return PrecheckReads(reads, moved, sum(1 for r in found if r.not_modified), newest)
+
+
+def trusted_comment(repo: str, newest: NewestItem, writer: str, prechecker: Prechecker) -> bool:
+    """Spec 103, amended in #2209 (S-103-25, S-103-26): one attribution read, the repo's newest
+    issue comment, tells whether the issues read's move is a trusted person's comment: on that
+    newest item, no more than ONE_WRITE before its updated_at, by an OWNER, MEMBER, or
+    COLLABORATOR (D-16) whose login is not the gate's writer. A failed or unreadable read, or a
+    repo with no comment, can't tell, so the move keeps the window"""
+    comment = precheck_script().attribution(repo, prechecker.transport)
+    if comment is None or comment.number != newest.number:
+        return False
+    stamped = github_time(str(comment.updated_at))
+    return (
+        stamped is not None
+        and newest.updated - stamped <= ONE_WRITE
+        and comment.association in TRUSTED_ASSOCIATIONS
+        and comment.login != writer
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -4509,9 +4569,10 @@ class Prechecked:
         found.save(state, dry_run)
         return found
 
-    def checked(self, changes: Changes, now: dt.datetime, state: Path, dry_run: bool) -> None:
+    def checked(self, changes: Changes, now: dt.datetime, state: Path, dry_run: bool, writer: str | None) -> None:
         """S-103-8: the change check's reads went through: checked is the tick's start and
-        pending clears; what was in flight and the default branch it read are kept"""
+        pending clears; what was in flight and the default branch it read are kept, and the
+        login the gate's sessions write as (S-103-28)"""
         default = changes.known.get("default_branch")
         kept = replace(
             self.kept,
@@ -4519,6 +4580,7 @@ class Prechecked:
             pending=None,
             flight=self.kept.flight if changes.flight is None else InFlight.of(changes.flight, None),
             default=default if isinstance(default, str) else self.kept.default,
+            writer=writer,
         )
         replace(self, kept=kept).save(state, dry_run)
 
@@ -4545,6 +4607,15 @@ class Prechecked:
         if flight is not None:
             reason = f"{reason}; {flight.line(now)}"
         return Decision(Action.QUIET, reason, (), walk=walk, in_flight=flight, questions=questions)
+
+
+def writer_of(identity: Identity | None, agents: AgentsConfig, host: LoginReader) -> str | None:
+    """S-103-28: the login the gate's sessions write as: the App's with app_id (D-14), the
+    host's gh login under identity = "host", read at most once a tick, and None under
+    identity = "none", whose gate writes nothing to GitHub"""
+    if identity is not None:
+        return identity.login
+    return host() if agents.identity is WriteAs.HOST else None
 
 
 def gate_side(
@@ -4594,10 +4665,16 @@ def prechecked(
     floor, 60 minutes since checked) and checked is --every or more ago, or none; --walk and
     --sweep force it (forced). A session still working or waiting runs none either, as busy and
     still working would stop the tick before it, so the hold is read no more often than the
-    change check runs. pending keeps the first time a wanted change check didn't run"""
+    change check runs. pending keeps the first time a wanted change check didn't run.
+
+    Inside the --every window (D-146, spec 103 amended in #2209): a tick whose change check is
+    wanted and not due, whose issues read moved, with no session of this gate working and a
+    writer kept, makes one attribution read, counted in requests; a trusted person's comment
+    (trusted_comment) runs the change check on that tick, and every other move keeps the window"""
     kept = Prechecks.load(state / PRECHECK)
     default = kept.default if kept.default is not None else prechecker.branch()
-    reads, moved, not_modified = read_prechecks(repo, default, prechecker, kept.reads)
+    found_reads = read_prechecks(repo, default, prechecker, kept.reads)
+    reads, moved, not_modified = found_reads.reads, found_reads.moved, found_reads.not_modified
     last = load_launch(state / RECORD)
     checked = kept.checked
     floor = checked is None or now - checked >= PRECHECK_FLOOR
@@ -4612,9 +4689,14 @@ def prechecked(
     due = last_try is None or now - last_try >= prechecker.every.span
     working = busy(sessions, last, now) is not None or still_working(last, state, started, now) is not None
     runs = forced or (wanted and due and not working)
+    attributed = 0  # S-103-27: the attribution read, made at most once a tick
+    newest, writer = found_reads.newest, kept.writer
+    if not runs and wanted and not working and newest is not None and writer is not None:
+        attributed = 1
+        runs = trusted_comment(repo, newest, writer, prechecker)  # S-103-25, S-103-26
     pending = (kept.pending or now) if wanted or runs else None
     later = None if runs or pending is None or last_try is None else last_try + prechecker.every.span
-    run = PrecheckRun(moved, len(reads), not_modified, later)
+    run = PrecheckRun(moved, len(reads) + attributed, not_modified, later)
     found = replace(kept, reads=reads, pending=pending, default=default)
     return Prechecked(found, runs, wanted, run, prechecker.every, Cursor.load(state / CURSOR))
 
@@ -5347,7 +5429,7 @@ def decided(
     if seen is not None:  # spec 117: the items it read as updated, for the reconcile after the decision
         seen[:] = [ticked.changes]
     if pre is not None:  # S-103-8: the change check's reads went through
-        pre.checked(ticked.changes, now, state, dry_run)
+        pre.checked(ticked.changes, now, state, dry_run, writer_of(identity, agents, host_read))
     waits = waiting_rows(ticked, source, state / DECISIONS, repo) if headless else []
     if ticked.swept is not None and not dry_run:  # every read went through: the sweep stands, whatever the decision
         ticked.swept.save(state / SWEEP)
