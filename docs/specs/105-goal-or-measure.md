@@ -131,7 +131,9 @@ revised, never on one already answered.
 
 - a measure reads no `no-work` PLAN_DUE or PLAN_WAITS: its children are findings, incidents,
   and routine fixes, and it gets a plan only when the maintainer asks for one, so only the
-  `requested in #N` trigger holds for it
+  `requested in #N` trigger holds for it. A trusted `accept G-<n>` naming the measure on an
+  accepted opportunity is such a request too (spec 106, #2324, D-152): the measure reads
+  PLAN_DUE `opportunity #<n> accepted`, and its plan takes the opportunity
 - a goal and a goal of kind none read every trigger as today
 
 `skills/product-intake/SKILL.md` (Plan a goal) and `references/plan.md` give the Goal
@@ -148,7 +150,7 @@ section's lines for each kind, and `docs/flow.md` says a measure is planned only
 - S-105-7: `shipmill product held G-n --threshold T --source S` rewrites a goal of kind none or measure into the measure form keeping its statement, keeps its `  measure:` line, prints the line, and exits 2 on a goal of kind goal
 - S-105-8: `shipmill product add goals` and `shipmill product edit` refuse a malformed goal text with exit 2 and the message `product check` gives, writing nothing
 - S-105-9: `plans.py check` exits 0 on a plan for a goal with `Check:` and `By:` lines, for a measure with `Threshold:`, `Source:`, and `Measure:` lines, and for a goal of kind none with `Measure:` alone, and exits 2 naming the line for a missing line, a line of the other kind, or a line given twice
-- S-105-10: `intake_state.py --plans` reads no `no-work` PLAN_DUE or PLAN_WAITS for a goal of kind measure, reads `requested in #N` for it as before, and reads every trigger for a goal of kind goal or none as before
+- S-105-10: `intake_state.py --plans` reads no `no-work` PLAN_DUE or PLAN_WAITS for a goal of kind measure, reads `requested in #N` for it as before (and, since #2324, `opportunity #<n> accepted` for an `accept G-<n>` naming it, S-106-22), and reads every trigger for a goal of kind goal or none as before
 - S-105-11: `skills/product-intake/SKILL.md`, `skills/product-intake/references/plan.md`, and `docs/flow.md` give the two forms, the Goal section's lines for each kind, and that a measure is planned only on request
 
 ## Out of scope
