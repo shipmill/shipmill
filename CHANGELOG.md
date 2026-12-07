@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.259.0] - 2026-12-07
+
+### Added
+
+- A push environment (`deploy = "push"`) is rolled back after `[operate] rollback_after` failed checks: `shipmill operate` opens one incident per bad commit, its hidden line naming `commit=`, moves shipmill's own branch `shipmill/rollback/<env>` to the newest earlier commit that reached `success` there, and starts the environment's workflow on that branch with `environment=<env>` alone, under the rollback autonomy and the hold as for a tag, with `--approve-rollback <env>` for a proposed one; when GitHub refuses the branch move or the dispatch, the incident opens as `failing` and the run exits 2 once every environment is reported (#2317)
+- `shipmill doctor` reads a push environment's workflow by its own contract: it FAILs the `environment` row without a job setting `environment:`, WARNs without a `push` trigger or without `workflow_dispatch` taking an `environment` input, which a rollback on `shipmill/rollback/<env>` runs on, and asks for no `tag` input or ref guard; its `operate` row asks for `contents: write` only where a push environment sets `health`, and `operate.yml` mints the App's token with `contents: write` only then. `docs/release-lanes.md` documents `deploy = "push"`, its workflow, the rollback branch and its deployment branch rule `shipmill/rollback/*` (#2318)
+
+### Fixed
+
+- An answer that holds an item on other items now has its link written before the answer is relayed or the `needs-decision` label comes off, so a held pull request never reads `to land` in between, and a question naming a departure from a spec, a criterion, or a `D-n` is placed in `rule-departure`, with `unknown` kept for a decision no zone fits (#2388)
+
 ## [0.258.0] - 2026-12-07
 
 ### Changed
@@ -4169,7 +4180,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.258.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.259.0...HEAD
+[0.259.0]: https://github.com/shipmill/shipmill/compare/v0.258.0...v0.259.0
 [0.258.0]: https://github.com/shipmill/shipmill/compare/v0.257.0...v0.258.0
 [0.257.0]: https://github.com/shipmill/shipmill/compare/v0.256.1...v0.257.0
 [0.256.1]: https://github.com/shipmill/shipmill/compare/v0.256.0...v0.256.1

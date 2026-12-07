@@ -12,12 +12,23 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli_command
+from shipmill import area_record, cli_command
 from shipmill.autonomy import HOLD_LABEL
 from shipmill.cli import main
+from shipmill.decide import CleanReleases
 from shipmill.doctor import OPERATE_CALLER, doctor
 from shipmill.errors import ReleaseError
-from shipmill.github import PROPOSAL_LABEL, Deployment, DeploymentState, DeploymentStatus, GhCli, Issue, address
+from shipmill.github import (
+    PROPOSAL_LABEL,
+    AuthoredIssue,
+    Deployment,
+    DeploymentState,
+    DeploymentStatus,
+    GhCli,
+    Issue,
+    WorkflowRun,
+    address,
+)
 from shipmill.gitrepo import pull_numbers
 from shipmill.init import BOT_REF, BOT_REPO, init_operate, operate_caller_text
 from shipmill.operate import (
@@ -26,10 +37,12 @@ from shipmill.operate import (
     PROBE_BODY_LIMIT,
     STATUS_PREFIX,
     Cause,
+    CommitIncident,
     HttpResponse,
     Incident,
     IncidentState,
     Report,
+    RollbackNotStarted,
     Unreachable,
     approve,
     approve_rollback,
@@ -39,6 +52,7 @@ from shipmill.operate import (
     named_version,
     operate,
     probe,
+    read_incident,
     shown_url,
     summary,
     tag_of,
@@ -1766,7 +1780,7 @@ def test_approve_rollback_dispatches_with_the_apps_token_when_given(
 class RefusingDispatch(FakeGitHub):
     """GitHub refusing a dispatch, as for an App installed without Actions: write"""
 
-    def dispatch(self, workflow: str, ref: str, tag: str, inputs: Mapping[str, str] | None = None) -> str | None:
+    def dispatch(self, workflow: str, ref: str, tag: str | None, inputs: Mapping[str, str] | None = None) -> str | None:
         raise ReleaseError("gh workflow run failed: HTTP 403: Resource not accessible by integration")
 
 
@@ -1827,3 +1841,344 @@ def test_a_dispatch_the_workflow_token_is_refused_is_raised_as_it_is(setup: tupl
     with pytest.raises(ReleaseError) as raised:
         operate(repo.policy, repo.git, refusing, http, minutes(61), False)
     assert "Actions: write" not in str(raised.value)
+
+
+# -- a push environment's rollback and incident (spec 125, #2317) ----------------------------
+
+
+GOOD = "a1" * 20  # the commit production ran healthily before
+BAD = "b2" * 20  # the commit whose health checks fail
+BRANCH = "shipmill/rollback/production"
+PUSH_ENV = f"""
+[environments.production]
+deploy = "push"
+workflow = "deploy.yml"
+health = "{PRODUCTION}"
+"""
+PUSH_ROLLBACK = ("deploy.yml", BRANCH, None, {"environment": "production"})
+
+
+def push_configure(repo: Repo, autonomy: str = "", more: str = "") -> None:
+    repo.write(repo.policy_file, POLICY + PUSH_ENV + more + (f"\n[autonomy]\n{autonomy}" if autonomy else ""))
+
+
+def push_deploy(repo: Repo, sha: str, at: dt.datetime, *states: DeploymentState, ref: str = "main") -> int:
+    """A deployment of the commit to production, from ref; its id"""
+    number = repo.github.deploy("production", ref, at, *states)
+    deployments = repo.github.envs["production"]
+    repo.github.envs["production"] = [replace(d, sha=sha) if d.id == number else d for d in deployments]
+    return number
+
+
+@pytest.fixture
+def pushing(repo: Repo) -> tuple[Repo, FakeHttp]:
+    """production deploys each push: GOOD ran there healthily, then BAD, whose check answers 503"""
+    push_configure(repo)
+    push_deploy(repo, GOOD, T0 - dt.timedelta(days=1), S.IN_PROGRESS, S.SUCCESS)
+    push_deploy(repo, BAD, minutes(-2), S.IN_PROGRESS, S.SUCCESS)
+    http = FakeHttp()
+    http.answer(PRODUCTION, "<h1>Service Unavailable</h1>", status=503)
+    return repo, http
+
+
+def test_s125_4_the_rollback_moves_the_branch_to_the_last_good_commit_and_dispatches_it(repo: Repo) -> None:
+    push_configure(repo)
+    push_deploy(repo, GOOD, minutes(-600), S.IN_PROGRESS, S.SUCCESS)
+    failed = push_deploy(repo, "c3" * 20, minutes(-500), S.IN_PROGRESS, S.SUCCESS)
+    repo.github.create_deployment_status(failed, S.FAILURE, f"{STATUS_PREFIX}: HTTP 500")  # its last check failed
+    push_deploy(repo, "d4" * 20, minutes(-400), S.IN_PROGRESS, S.FAILURE)  # never reached success
+    push_deploy(repo, BAD, minutes(-300), S.IN_PROGRESS, S.SUCCESS)  # an earlier deploy of the bad commit
+    push_deploy(repo, BAD, minutes(-2), S.IN_PROGRESS, S.SUCCESS)
+    repo.github.status_writes.clear()
+    http = FakeHttp()
+    http.answer(PRODUCTION, "", status=503)
+    for at in (0, 10):
+        run(repo, http, minutes(at))
+    assert repo.github.branch_moves == [] and repo.github.dispatched == []
+    found = run(repo, http, minutes(20))["production"]
+    assert repo.github.branch_moves == [(BRANCH, GOOD)]
+    # the environment input alone: a push deploy's workflow takes no tag
+    assert repo.github.dispatched == [PUSH_ROLLBACK]
+    assert (
+        f"rolled back to {GOOD}: moved {BRANCH} to it and started deploy.yml on {BRANCH}:"
+        " https://github.com/o/demo/actions/runs/1"
+    ) in found.action
+
+
+def test_s125_5_a_run_on_the_rollback_branch_since_the_checks_failed_is_started_already(
+    pushing: tuple[Repo, FakeHttp],
+) -> None:
+    repo, http = pushing
+    run(repo, http, minutes(0))
+    run(repo, http, minutes(10))
+    repo.github.runs.append(("deploy.yml", BRANCH, WorkflowRun(7, "queued", minutes(5))))
+    found = run(repo, http, minutes(20))["production"]
+    assert repo.github.branch_moves == [] and repo.github.dispatched == []
+    assert f"rollback to {GOOD} started already (run 7, queued)" in found.action
+    assert "state=rolled-back" in incident(repo).body
+
+
+def test_s125_5_a_newer_deployment_of_the_target_commit_is_started_already(pushing: tuple[Repo, FakeHttp]) -> None:
+    repo, http = pushing
+    run(repo, http, minutes(0))
+    run(repo, http, minutes(10))
+    rolled = push_deploy(repo, GOOD, minutes(15), S.IN_PROGRESS, ref=BRANCH)  # not success yet
+    found = run(repo, http, minutes(20))["production"]
+    assert repo.github.branch_moves == [] and repo.github.dispatched == []
+    assert f"rollback to {GOOD} started already (deployment {rolled})" in found.action
+
+
+def test_s125_6_propose_names_the_commit_and_approve_rollback_starts_it_once(pushing: tuple[Repo, FakeHttp]) -> None:
+    repo, http = pushing
+    push_configure(repo, 'rollback = "propose"\n')
+    fail_three_times(repo, http)
+    assert repo.github.branch_moves == [] and repo.github.dispatched == []
+    issue = incident(repo)
+    assert f"would roll back to {GOOD}, but rollback autonomy is propose." in issue.body
+    assert "gh workflow run operate.yml -f approve-rollback=production -f dry-run=false" in issue.body
+    assert f"to={GOOD} state=proposed" in issue.body
+    assert approve_rollback(repo.policy, repo.github, "production", dry_run=True).startswith(f"would move {BRANCH}")
+    assert repo.github.branch_moves == [] and repo.github.dispatched == []
+    done = approve_rollback(repo.policy, repo.github, "production", dry_run=False)
+    assert done == (
+        f"moved {BRANCH} to {GOOD} and started deploy.yml on it; rolled back production for incident #{issue.number}"
+    )
+    assert repo.github.branch_moves == [(BRANCH, GOOD)] and repo.github.dispatched == [PUSH_ROLLBACK]
+    assert "state=rolled-back" in incident(repo).body
+    [comment] = repo.github.comments[issue.number]
+    assert comment.startswith(f"Approved: rolled back, moved `{BRANCH}` to {GOOD} and started `deploy.yml` on it")
+    with pytest.raises(ReleaseError, match="no open incident proposes a rollback of production"):
+        approve_rollback(repo.policy, repo.github, "production", dry_run=False)
+    run(repo, http, minutes(30))
+    assert repo.github.branch_moves == [(BRANCH, GOOD)] and repo.github.dispatched == [PUSH_ROLLBACK]
+
+
+def test_s125_6_a_hold_under_act_proposes_and_observe_only_says(pushing: tuple[Repo, FakeHttp]) -> None:
+    repo, http = pushing
+    repo.github.holds = ["#7 Investigating"]
+    fail_three_times(repo, http)
+    assert repo.github.branch_moves == [] and repo.github.dispatched == []
+    body = incident(repo).body
+    assert "state=proposed" in body and f"would roll back to {GOOD}, but held by {HOLD_LABEL} #7." in body
+    with pytest.raises(ReleaseError, match=f"held by {HOLD_LABEL} #7; close it to approve a rollback"):
+        approve_rollback(repo.policy, repo.github, "production", dry_run=False)
+    assert repo.github.branch_moves == [] and repo.github.dispatched == []
+
+
+def test_s125_6_observe_moves_and_dispatches_nothing(pushing: tuple[Repo, FakeHttp]) -> None:
+    repo, http = pushing
+    push_configure(repo, 'rollback = "observe"\n')
+    fail_three_times(repo, http)
+    assert repo.github.branch_moves == [] and repo.github.dispatched == []
+    body = incident(repo).body
+    assert "state=failing" in body and f"would roll back to {GOOD}, but rollback autonomy is observe." in body
+    assert "approve-rollback" not in body
+
+
+def test_s125_6_no_earlier_successful_commit_means_no_rollback(pushing: tuple[Repo, FakeHttp]) -> None:
+    repo, http = pushing
+    repo.github.envs["production"] = [d for d in repo.github.envs["production"] if d.sha == BAD]
+    found = fail_three_times(repo, http)["production"]
+    assert "no rollback: no earlier commit reached success here" in found.action
+    body = incident(repo).body
+    assert f"commit={BAD} to=- state=failing" in body
+    assert "no rollback: no earlier commit reached success here" in body
+    assert repo.github.branch_moves == [] and repo.github.dispatched == []
+
+
+def test_s125_7_one_incident_per_commit_names_the_sha_and_ref(pushing: tuple[Repo, FakeHttp]) -> None:
+    repo, http = pushing
+    push_configure(repo, 'rollback = "observe"\n')
+    found = fail_three_times(repo, http)["production"]
+    issue = incident(repo)
+    assert issue.title == f"Incident: production fails its health checks on {BAD[:7]}"
+    assert f"<!-- shipmill:incident env=production commit={BAD} to={GOOD} state=failing -->" in issue.body
+    assert (
+        f"**production** failed 3 health checks in a row on commit {BAD} (deployed from main), since"
+        " 2026-10-05 00:00 UTC."
+    ) in issue.body
+    assert f"- Health check: `{PRODUCTION}`" in issue.body and "- Last check: HTTP 503" in issue.body
+    assert "- Body: `<h1>Service Unavailable</h1>`" in issue.body
+    assert found.action.startswith(f"marked failure; opened incident #{issue.number}")
+    assert "incident" in repo.github.labels[issue.number]
+    assert f"incident #{issue.number} open (failing)" in run(repo, http, minutes(30))["production"].action
+    http.answer(PRODUCTION, "ok")
+    run(repo, http, minutes(40))  # healthy again on the bad commit
+    http.answer(PRODUCTION, "", status=503)
+    for at in (50, 60):
+        run(repo, http, minutes(at))
+    found = run(repo, http, minutes(70))["production"]
+    # failing again comments on the same incident rather than opening another
+    assert len(repo.github.issues) == 1
+    assert f"comment on incident #{issue.number}: failing again" in found.action
+    assert repo.github.comments[issue.number][-1].startswith(
+        f"production fails its health checks again on main@{BAD[:7]} (HTTP 503)."
+    )
+
+
+def test_s125_7_an_incident_line_reads_as_a_tag_or_a_commit_incident() -> None:
+    old = Issue(5, "t", "<!-- shipmill:incident env=production tag=v1.1.0 to=v1.0.0 state=failing -->")
+    tagged = read_incident(old)
+    assert isinstance(tagged, Incident) and tagged == Incident.read(old)
+    assert (tagged.tag, tagged.to, tagged.state) == (Version.of_tag("v1.1.0"), Version.of_tag("v1.0.0"), "failing")
+    line = Issue(6, "t", f"<!-- shipmill:incident env=production commit={BAD} to=- state=stopped -->")
+    assert read_incident(line) == CommitIncident(line, "production", BAD, None, IncidentState.STOPPED)
+    assert Incident.read(line) is None  # a tag incident's reader takes no commit line
+    with pytest.raises(ReleaseError, match="incident #7 has an unknown state 'gone'"):
+        read_incident(Issue(7, "t", f"<!-- shipmill:incident env=production commit={BAD} to=- state=gone -->"))
+
+
+@dataclass
+class Listed:
+    """The area record's reads: the incident issues, and no deployment"""
+
+    issues: list[AuthoredIssue]
+
+    def authored_issues(self, label: str) -> list[AuthoredIssue]:
+        return list(self.issues)
+
+    def deployments(self, environment: str) -> list[Deployment]:
+        return []
+
+    def deployment_statuses(self, deployment: int) -> list[DeploymentStatus]:
+        return []
+
+
+def test_s125_7_the_area_record_reads_a_commit_incident_and_raises_no_area(repo: Repo) -> None:
+    body = f"<!-- shipmill:incident env=production commit={BAD} to={GOOD} state=rolled-back -->\nfailing"
+    listed = [AuthoredIssue(Issue(9, f"Incident: production fails its health checks on {BAD[:7]}", body), True, "NONE")]
+    assert area_record.counted(listed) == []
+    record = area_record.read(repo.git, Listed(listed), "incident", CleanReleases())
+    assert record.areas == () and record.text() == area_record.NO_RECORD + "\n"
+
+
+def test_s125_8_healthy_on_the_rollbacks_commit_comments_once(pushing: tuple[Repo, FakeHttp]) -> None:
+    repo, http = pushing
+    fail_three_times(repo, http)
+    number = incident(repo).number
+    push_deploy(repo, GOOD, minutes(25), S.IN_PROGRESS, S.SUCCESS, ref=BRANCH)  # the rollback ran
+    http.answer(PRODUCTION, "ok")
+    found = run(repo, http, minutes(30))["production"]
+    assert repo.github.comments[number] == [f"production is healthy again on {BRANCH}@{GOOD[:7]} (HTTP 200)."]
+    assert f"commit={BAD} to={GOOD} state=healthy" in incident(repo).body
+    assert f"comment on incident #{number}: healthy again" in found.action
+    run(repo, http, minutes(40))
+    assert len(repo.github.comments[number]) == 1
+
+
+def test_s125_8_a_rollback_commit_that_fails_too_stops(pushing: tuple[Repo, FakeHttp]) -> None:
+    repo, http = pushing
+    fail_three_times(repo, http)
+    number = incident(repo).number
+    push_deploy(repo, GOOD, minutes(25), S.IN_PROGRESS, S.SUCCESS, ref=BRANCH)  # the rollback ran
+    for at in (30, 40):
+        assert "fails too" not in run(repo, http, minutes(at))["production"].action
+    found = run(repo, http, minutes(50))["production"]
+    [comment] = repo.github.comments[number]
+    assert comment.startswith(f"{GOOD}, the rollback, fails its health checks too (HTTP 503)")
+    assert "no second rollback" in found.action and "state=stopped" in incident(repo).body
+    found = run(repo, http, minutes(60))["production"]
+    assert "waiting for a person" in found.action
+    assert repo.github.branch_moves == [(BRANCH, GOOD)] and repo.github.dispatched == [PUSH_ROLLBACK]
+    assert len(repo.github.comments[number]) == 1 and len(repo.github.issues) == 1
+
+
+@dataclass
+class RefusingBranch(FakeGitHub):
+    """GitHub refusing the rollback branch's move, as a protection rule on shipmill/rollback/* does"""
+
+    def move_branch(self, branch: str, sha: str) -> None:
+        raise ReleaseError("gh api -X PATCH failed: gh: Protected branch update failed (HTTP 422)")
+
+
+STAGING_PUSH = f"""
+[environments.staging]
+deploy = "push"
+workflow = "deploy.yml"
+health = "{STAGING}"
+"""
+
+
+@pytest.mark.parametrize("refused", ["move", "dispatch"])
+def test_s125_9_a_refused_rollback_opens_the_incident_failing_and_exits_2(
+    pushing: tuple[Repo, FakeHttp], capsys: pytest.CaptureFixture[str], refused: str
+) -> None:
+    repo, http = pushing
+    push_configure(repo, more=STAGING_PUSH)
+    repo.github.deploy("staging", "main", minutes(-2), S.IN_PROGRESS, S.SUCCESS)
+    http.answer(STAGING, "ok")
+    kind = RefusingBranch if refused == "move" else RefusingDispatch
+    refusing = kind(envs=repo.github.envs, statuses=repo.github.statuses)
+    repo.github = refusing
+    run(repo, http, minutes(0))
+    run(repo, http, minutes(10))
+    refusing.now = minutes(20)
+    argv = ["--repo", str(repo.root), "operate", "--now", minutes(20).isoformat()]
+    with pytest.raises(RollbackNotStarted) as raised:
+        main(argv, refusing, http)
+    told = (
+        "gh api -X PATCH failed: gh: Protected branch update failed (HTTP 422)"
+        if refused == "move"
+        else "gh workflow run failed: HTTP 403: Resource not accessible by integration"
+    )
+    assert str(raised.value).startswith(f"production: rollback not started: {told}")
+    out = capsys.readouterr().out
+    assert "| production | main@b2b2b2b |" in out and "| staging | main@0000000 | healthy (HTTP 200) |" in out
+    body = incident(repo).body
+    assert f"commit={BAD} to={GOOD} state=failing" in body and f"rollback not started: {told}" in body
+    assert refusing.dispatched == []
+
+
+def test_s125_12_a_dry_run_names_the_target_and_writes_nothing(pushing: tuple[Repo, FakeHttp]) -> None:
+    repo, http = pushing
+    run(repo, http, minutes(0))
+    run(repo, http, minutes(10))
+    writes = list(repo.github.status_writes)
+    found = run(repo, http, minutes(20), dry_run=True)["production"]
+    assert (
+        f"would open an incident; would roll back to {GOOD}: move {BRANCH} to it and start deploy.yml on {BRANCH}"
+    ) in found.action
+    assert repo.github.status_writes == writes and repo.github.issues == {}
+    assert repo.github.branch_moves == [] and repo.github.dispatched == []
+
+
+def gh_logging(tmp_path: Path, patch_error: str) -> tuple[GhCli, Path]:
+    """A gh that records each call's arguments, and an api call's stdin; a PATCH fails with
+    patch_error when set"""
+    tmp_path.mkdir(exist_ok=True)
+    script = tmp_path / "gh"
+    log = tmp_path / "calls"
+    record = f'if [ "$1" = api ]; then echo "$* $(cat)" >> {log}; else echo "$*" >> {log}; fi\n'
+    fail = f'if [ "$3" = PATCH ]; then echo "{patch_error}" >&2; exit 1; fi\n' if patch_error else ""
+    script.write_text(f'#!/bin/sh\n{SH_DROP}{record}{fail}echo "{{}}"\n', encoding="utf-8")
+    script.chmod(0o755)
+    return GhCli(tmp_path, gh=str(script)), log
+
+
+def test_s125_4_move_branch_moves_by_force_and_creates_a_missing_branch(tmp_path: Path) -> None:
+    gh, log = gh_logging(tmp_path, "")
+    gh.move_branch(BRANCH, GOOD)
+    patch = (
+        f'api -X PATCH repos/{{owner}}/{{repo}}/git/refs/heads/{BRANCH} --input - {{"sha": "{GOOD}", "force": true}}'
+    )
+    assert log.read_text(encoding="utf-8").splitlines() == [patch]
+    missing, log = gh_logging(tmp_path / "missing", "gh: Reference does not exist (HTTP 422)")
+    missing.move_branch(BRANCH, GOOD)
+    create = (
+        f'api -X POST repos/{{owner}}/{{repo}}/git/refs --input - {{"ref": "refs/heads/{BRANCH}", "sha": "{GOOD}"}}'
+    )
+    assert log.read_text(encoding="utf-8").splitlines() == [patch, create]
+    refused, log = gh_logging(tmp_path / "refused", "gh: Protected branch update failed (HTTP 422)")
+    with pytest.raises(ReleaseError, match="Protected branch update failed"):
+        refused.move_branch(BRANCH, GOOD)
+    assert log.read_text(encoding="utf-8").splitlines() == [patch]  # nothing created
+
+
+def test_s125_4_a_dispatch_without_a_tag_passes_no_tag_input(tmp_path: Path) -> None:
+    gh, log = gh_logging(tmp_path, "")
+    gh.dispatch("deploy.yml", BRANCH, None, {"environment": "production"})
+    gh.dispatch("deploy.yml", "v1.0.0", "v1.0.0", {"environment": "production"})
+    assert log.read_text(encoding="utf-8").splitlines() == [
+        f"workflow run deploy.yml --ref {BRANCH} -f environment=production",
+        "workflow run deploy.yml --ref v1.0.0 -f tag=v1.0.0 -f environment=production",
+    ]
