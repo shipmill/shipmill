@@ -23,6 +23,7 @@ from .test_agent_marker_readers import QUESTION, SKILLS, issue, load
 from .test_agent_marker_readers import bot as gql_bot
 from .test_agent_marker_readers import comment as gql_comment
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH
+from .test_app_gh import HAND
 from .test_app_gh_merge import connected
 from .test_credit import (
     APP,
@@ -72,8 +73,8 @@ def written(repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], args
         [*ISSUE, "--decided-in", "9"],
         ["issue", "create", "-t", "t", "-b", "x", "--decided-in=9"],
         ["issue", "new", "--title", "t", "--body", "x", "--decided-in", "#9"],
-        ["pr", "create", "--title", "t", "--body", "x\n\nFixes #9"],
-        ["pr", "new", "-t", "t", "-b", "x\n\nFixes #9", "-B", "main"],
+        ["pr", "create", "--title", "t", "--body", f"x\n\nFixes #9\n\n{HAND}"],
+        ["pr", "new", "-t", "t", "-b", f"x\n\nFixes #9\n\n{HAND}", "-B", "main"],
     ],
 )
 def test_s051_10_a_create_written_as_a_person_keeps_the_marker_and_ends_with_the_line(
@@ -92,9 +93,9 @@ def test_s051_10_a_body_file_gets_the_line_too(
     repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
 ) -> None:
     path = tmp_path / "body.md"
-    path.write_text("From a file\n\nFixes #9\n", encoding="utf-8")
+    path.write_text(f"From a file\n\nFixes #9\n\n{HAND}\n", encoding="utf-8")
     body = written(repo, tmp_path, capsys, ["pr", "create", "--title", "t", flag, str(path)])
-    assert body == f"From a file\n\nFixes #9\n\n{LINE}\n\n{MARKER}"
+    assert body == f"From a file\n\nFixes #9\n\n{HAND}\n\n{LINE}\n\n{MARKER}"
 
 
 @pytest.mark.parametrize(
@@ -131,7 +132,11 @@ def test_s051_10_a_body_the_line_would_push_past_githubs_limit_exits_2() -> None
     ("args", "credit", "why"),
     [
         (ISSUE, FakeCredit(), "no --decided-in names the issue or pull request that decided it"),
-        (["pr", "create", "--body", "Fixes #9"], FakeCredit(issues={9: filed(9, Person("hubot", False))}), None),
+        (
+            ["pr", "create", "--body", f"Fixes #9\n\n{HAND}"],
+            FakeCredit(issues={9: filed(9, Person("hubot", False))}),
+            None,
+        ),
     ],
 )
 def test_s051_10_a_create_that_falls_back_to_the_app_is_marked_and_names_no_decision(
@@ -158,8 +163,8 @@ def test_s051_10_autonomous_mode_and_no_author_add_no_line(
     key = connected(repo, tmp_path, POLICY + WITH_APP + ("" if author is None else f'author = "{author}"\n'))
     store(tmp_path)
     runner = EnvRunner(capsys)
-    assert gh(repo, tmp_path, key, ["pr", "create", "--title", "t", "--body", "Fixes #9"], runner) == 0
-    assert body_of(runner.calls[0]) == f"Fixes #9\n\n{MARKER}"
+    assert gh(repo, tmp_path, key, ["pr", "create", "--title", "t", "--body", f"Fixes #9\n\n{HAND}"], runner) == 0
+    assert body_of(runner.calls[0]) == f"Fixes #9\n\n{HAND}\n\n{MARKER}"
 
 
 # -- S-051-11: a merge written as a person -----------------------------------------------------

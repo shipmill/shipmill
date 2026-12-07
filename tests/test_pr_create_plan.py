@@ -17,12 +17,15 @@ from shipmill.gitrepo import Git
 
 from .conftest import guarded_home
 from .test_app import REPO, FakeSigner, key_file
-from .test_app_gh import WITH_APP, Host, Runner, checkout, default_branch
+from .test_app_gh import HAND, WITH_APP, Host, Runner, checkout, default_branch
 from .test_app_token import FAKE_GH, MintApi, executable
-from .test_pr_gate import DIRECTION, PLAN
+from .test_pr_gate import DIRECTION
+from .test_pr_gate import PLAN as GATE_PLAN
 
 PRODUCT = {"docs/product.md": DIRECTION}
-NO_PLAN = "Fixes #7\n\nIt works.\n"
+# each body carries its origin lines, which a pull request opened outside a gate session needs (spec 119)
+PLAN = f"{GATE_PLAN}\n{HAND}\n"
+NO_PLAN = f"Fixes #7\n\nIt works.\n\n{HAND}\n"
 
 
 @pytest.fixture
@@ -115,12 +118,14 @@ def test_s055_17_a_plan_read_from_a_moved_goals_section_runs_gh(tmp_path: Path, 
 
 @pytest.mark.parametrize("line", ["Spec for #12", "- Spec for #12", f"Spec for {REPO}#12"])
 def test_s055_17_a_spec_body_needs_no_plan(tmp_path: Path, host: Host, line: str) -> None:
-    body = f"{line}\n\nThe spec.\n"
+    body = f"{line}\n\nThe spec.\n\n{HAND}\n"
     assert sent(connected(tmp_path), host, ["--body", body]) == f"{body}\n{MARKER}"
 
 
 def test_s055_17_a_spec_line_of_another_repo_is_no_spec_body(tmp_path: Path, host: Host) -> None:
-    assert "no `## Plan` section" in refused(connected(tmp_path), host, ["--body", "Spec for other/repo#12\n"])
+    assert "no `## Plan` section" in refused(
+        connected(tmp_path), host, ["--body", f"Spec for other/repo#12\n\n{HAND}\n"]
+    )
 
 
 def test_s055_17_a_repo_without_a_direction_on_its_default_branch_is_not_checked(tmp_path: Path, host: Host) -> None:
@@ -194,7 +199,7 @@ def test_s055_17_a_default_branch_that_cant_be_resolved_is_refused_naming_why(tm
 
 def test_s055_17_an_unresolved_default_branch_still_lets_a_spec_body_through(tmp_path: Path, host: Host) -> None:
     root = unset_head(tmp_path, tmp_path / "gone.git")
-    assert sent(root, host, [*R, "--body", "Spec for #12\n"]) == f"Spec for #12\n\n{MARKER}"
+    assert sent(root, host, [*R, "--body", f"Spec for #12\n\n{HAND}\n"]) == f"Spec for #12\n\n{HAND}\n\n{MARKER}"
 
 
 def test_s055_17_a_direction_the_gate_cant_read_is_refused(tmp_path: Path, host: Host) -> None:

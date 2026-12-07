@@ -40,6 +40,7 @@ from shipmill.leaks import PRIVATE_FILE
 
 from .conftest import POLICY, Repo, guarded_home
 from .test_app import APP_ID, REPO, FakeSigner
+from .test_app_gh import HAND
 from .test_app_gh_merge import CODE, FakeGate, FakeReads, Reader, connected, pinned_to
 from .test_app_token import FAKE_GH, MintApi, executable
 from .test_credit import (
@@ -259,7 +260,7 @@ def test_s051_7_pr_create_runs_as_the_decider_of_the_issues_its_body_closes(
     store(tmp_path)
     credit = FakeCredit(issues={9: filed(9), 11: None})  # #11 is a pull request: it closes nothing
     runner = EnvRunner(capsys)
-    args = ["pr", "create", "--title", "t", "--body", f"Fixes #9\ncloses #11\nfixes other/repo#12 ({REPO})"]
+    args = ["pr", "create", "--title", "t", "--body", f"Fixes #9\ncloses #11\nfixes other/repo#12 ({REPO})\n\n{HAND}"]
     assert gh(repo, tmp_path, key, args, runner, CreditReader(credit)) == 0
     as_person(runner, "filed #9")
     assert [r for r in credit.read if r.startswith("issue")] == ["issue 9", "issue 11"]
@@ -274,7 +275,7 @@ def test_s051_7_pr_create_takes_an_answerer_before_the_issues_author(
     answer = Comment(OCTO, "OWNER", "1", False)
     credit = FakeCredit(issues={9: filed(9, Person("hubot", False))}, comments={9: [question, answer]})
     runner = EnvRunner(capsys)
-    args = ["pr", "create", "--title", "t", "--body", "Resolves #9"]
+    args = ["pr", "create", "--title", "t", "--body", f"Resolves #9\n\n{HAND}"]
     assert gh(repo, tmp_path, key, args, runner, CreditReader(credit)) == 0
     as_person(runner, "answered the decision on #9")
 
@@ -704,12 +705,12 @@ def test_s051_9_a_merge_no_record_decided_goes_as_the_app_saying_so(
             "no trusted person decided #9",
         ),
         (
-            ["pr", "create", "--body", "No reference"],
+            ["pr", "create", "--body", f"No reference\n\n{HAND}"],
             FakeCredit(),
             "the pull request's body closes no issue of the repo",
         ),
         (
-            ["pr", "create", "--body", "Fixes #9"],
+            ["pr", "create", "--body", f"Fixes #9\n\n{HAND}"],
             FakeCredit(issues={9: filed(9, None)}),
             "no trusted person decided #9",
         ),

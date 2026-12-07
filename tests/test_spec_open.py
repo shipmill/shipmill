@@ -508,7 +508,9 @@ def test_s053_7_every_github_call_runs_as_the_app_with_the_marker(
     repo_files(root, spec_text())
     key = key_file(tmp_path)
     gh, fake, api = FakeGh(), FakeCheckout(), MintApi(expires_from=dt.datetime.now(dt.UTC))
-    assert cli(root, host, gh, fake, api, SHIPMILL_APP_KEY=str(key)) == 0
+    # in a gate session, whose pull request shipmill gh gives its origin lines (spec 119); outside
+    # one, spec open's --session (S-119-5) names them
+    assert cli(root, host, gh, fake, api, SHIPMILL_APP_KEY=str(key), SHIPMILL_GATE="1") == 0
     assert capsys.readouterr().out == f"https://github.com/{APP_REPO}/pull/{PULL}\n"
     (read, _), (pull, _), (comment, _) = gh.calls
     assert read == ["api", f"repos/{APP_REPO}/issues/7"]
