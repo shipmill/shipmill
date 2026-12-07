@@ -249,14 +249,22 @@ Three rules carry the model:
 ### 3.2 The start predicate
 
 The walk hands a build row (ISSUES NEEDS_PR or UNBLOCKED) only when all hold, in code, with one
-test per clause:
+test per clause (spec 130, `src/shipmill/start.py`). Every hold is a clause, so no hold is decided
+outside the predicate:
 
-- every W4 blocker, and every W1 line of an issue labelled `text-wait`, is closed (spec 126)
-- no claim holds it (spec 102)
-- the questions limit isn't reached (spec 120), when the repo sets one
-- for a stack: the dependency's pull request is open, carries no `needs-decision`, and has no
-  open question on the issue it fixes (`Part of #N` read as #1942 does)
-- room under `wip`, while a repo still sets it (3.4)
+- `blocker`: every W4 blocker, and every W1 line of an issue labelled `text-wait`, is closed (spec 126)
+- `spec`: its spec pull request (W10) is no longer open
+- `revert`: no revert of its merged pull request stands open (W12)
+- `veto`: no veto window of its spec's approval is open, and no veto of it is unanswered (W11)
+- `stack`: for a stack, the dependency's pull request is open, carries no `needs-decision`, and
+  has no open question on the issue it fixes (`Part of #N` read as #1942 does)
+- `claim`: no claim holds it (spec 102)
+- `wip`: room under `wip`, while a repo still sets it (3.4)
+- `questions`: the questions limit isn't reached (spec 120), when the repo sets one
+
+The list read that gives the `blocker` clause its waits, and the walk's due test, run whatever
+`[agents] state_labels` says; `state_labels` switches only the state labels' writes and the
+labels read of `queue` and `status --summary` (spec 130).
 
 A session handed a build row starts it. A session handed something else starts no build it
 judged itself (an implement verdict made in the same pass) when the prompt carries the
