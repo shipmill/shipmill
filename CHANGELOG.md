@@ -7,6 +7,14 @@ bot.
 
 ## [Unreleased]
 
+## [0.261.0] - 2026-12-07
+
+### Changed
+
+- `pr_gate.py` reads a green pull request behind its base only by commits that change documentation as READY, so it lands without a rebase and a new CI run; one code path among the base's new files, or a compare GitHub cuts at 300 files, keeps the `behind:` line (D-151) (#2342)
+- Where app-writes is on, the delivery hook refuses `git rebase --continue` while a rebase stopped with a change not yet committed, such as a resolved conflict, and names `git commit -C REBASE_HEAD --trailer "Shipmill-Session: <id>"` then `git rebase --continue` (`--skip` under the apply backend), so the session that resolved a conflict reads as a writer of the head and its own review record reads UNREVIEWED (D-150) (#2344)
+- The decisions log records four rules settled on 2026-12-07: a session that resolved a rebase conflict counts as a writer of that pull request (D-150, #2344), a green pull request behind only by non-code commits lands without a new CI run (D-151, #2342), an accept naming a standing measure is that measure's request for a plan (D-152, #2324), and a pull request parked for the maintainer's merge reads as waiting on him (D-153, #2313)
+
 ## [0.260.0] - 2026-12-07
 
 ### Fixed
@@ -4190,7 +4198,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.260.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.261.0...HEAD
+[0.261.0]: https://github.com/shipmill/shipmill/compare/v0.260.0...v0.261.0
 [0.260.0]: https://github.com/shipmill/shipmill/compare/v0.259.0...v0.260.0
 [0.259.0]: https://github.com/shipmill/shipmill/compare/v0.258.0...v0.259.0
 [0.258.0]: https://github.com/shipmill/shipmill/compare/v0.257.0...v0.258.0
