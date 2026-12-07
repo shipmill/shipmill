@@ -241,13 +241,18 @@ CREDIT_EXHAUSTED = re.compile(r"credit balance is too low", re.IGNORECASE)
 LOG_TAIL = 64 * 1024  # how much of a session's log the gate reads, from its end
 STREAM_HEAD = 256 * 1024  # how much of a session's log's start tells stream-json from text (S-048-17)
 
+# Reads alone, outside the working directories, that a headless session may make without a
+# prompt (#2221): the installed shipmill plugin's files and the gates' checkouts and their
+# worktrees, through the Read tool and the shell's reads alike (#2236's probe). Never an Edit or
+# Write rule; `~/` is the session's home, the gate's own, so no user's path is written in
+HEADLESS_READS = "Read(~/.claude/plugins/cache/shipmill/**) Read(~/.local/share/shipmill/gates/**)"
 # The tools a headless session may use without a prompt (spec 005): the file tools, skills and
 # subagents, peer messages, and gh, git, and uv. Not a sandbox: the trust filter is (D-16)
 # An allow list only: the deny rules on these tools' arguments (a plain gh write, a push to the
 # default branch, a rebase merge, a force push) live in hooks/delivery.py alone (spec 026), as
 # does what Bash(uv *)'s `uv run` may start, which the hook judges where GATE_SESSION is set (D-82)
 HEADLESS_TOOLS = (
-    "Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
+    f"Read {HEADLESS_READS} Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
     " Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)"
 )
 # Set to "1" in every headless session's --settings env; the delivery hook reads it from its own
