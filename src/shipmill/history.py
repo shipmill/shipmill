@@ -100,8 +100,19 @@ def _malformed(path: Path, number: int, why: str) -> ReleaseError:
 
 
 @dataclass(frozen=True, slots=True)
+class Launched:
+    """One session a LAUNCH tick started: its id, the item it was handed, and the tick's start"""
+
+    session: str
+    item: str | None
+    at: dt.datetime
+
+
+@dataclass(frozen=True, slots=True)
 class TickLine:
-    """One line of ticks.jsonl as history reads it"""
+    """One line of ticks.jsonl as history reads it. launches is the line's launches key (S-116-18),
+    each session a LAUNCH tick started above max_sessions 1 with its item, in launch order; None
+    for a line without it, written at max_sessions 1 or before the key was (#2340)"""
 
     at: dt.datetime
     ended: dt.datetime
@@ -111,6 +122,41 @@ class TickLine:
     item: str | None
     record: Mapping[str, object]
     numbers: tuple[int, ...] = ()  # what its findings name, each once (#1972)
+    launches: tuple[Launched, ...] | None = None
+
+    def started(self) -> tuple[Launched, ...]:
+        """Every session the tick launched, each once: its session first, then those its launches
+        names besides; none for a tick that launched none"""
+        first = () if self.session is None else (Launched(self.session, self.item, self.at),)
+        rest = tuple(o for o in self.launches or () if o.session != self.session)
+        return first + rest
+
+
+LAUNCHES = "launches"  # a LAUNCH tick's line above max_sessions 1 (S-116-18)
+LAUNCH_KEYS = frozenset({"session", "item"})
+
+
+def _launches(data: Mapping[str, object], at: dt.datetime) -> tuple[Launched, ...] | None:
+    """A line's launches key, strictly: a list of objects holding exactly a non-empty session,
+    each named once, and its item, a string or null; None without the key"""
+    if LAUNCHES not in data:
+        return None
+    listed = data[LAUNCHES]
+    if not isinstance(listed, list):
+        raise ValueError("launches must be a list")
+    found: list[Launched] = []
+    for entry in listed:
+        if not isinstance(entry, dict) or set(entry) != LAUNCH_KEYS:
+            raise ValueError("each launch must hold exactly session and item")
+        session, item = entry["session"], entry["item"]
+        if not isinstance(session, str) or not session:
+            raise ValueError("a launch's session must be a non-empty string")
+        if item is not None and not isinstance(item, str):
+            raise ValueError("a launch's item must be a string or null")
+        if any(o.session == session for o in found):
+            raise ValueError(f"launches names session {session} twice")
+        found.append(Launched(session, item, at))
+    return tuple(found)
 
 
 def load_ticks(path: Path) -> list[TickLine]:
@@ -129,8 +175,9 @@ def load_ticks(path: Path) -> list[TickLine]:
             action, reason = data["action"], data["reason"]
             if not isinstance(action, str) or not isinstance(reason, str):
                 raise ValueError("action and reason must be strings")
+            at = moment(data["at"], "at")
             line = TickLine(
-                moment(data["at"], "at"),
+                at,
                 moment(data["ended"], "ended"),
                 action,
                 reason,
@@ -138,6 +185,7 @@ def load_ticks(path: Path) -> list[TickLine]:
                 item,
                 data,
                 tuple(launched_numbers(data)),
+                _launches(data, at),
             )
         except ValueError as exc:
             raise _malformed(path, number, str(exc)) from None
@@ -223,15 +271,17 @@ def _session(data: Mapping[str, object]) -> SessionEnd:
     )
 
 
-def unended(ticks: Sequence[TickLine], ends: Mapping[str, SessionEnd]) -> list[TickLine]:
-    """The LAUNCH ticks whose session has no line in sessions.jsonl yet, each session once"""
+def unended(ticks: Sequence[TickLine], ends: Mapping[str, SessionEnd]) -> list[Launched]:
+    """Each session a LAUNCH tick started that has no line in sessions.jsonl yet, each once, every
+    one a tick's launches names included (#2340)"""
     seen: set[str] = set()
     found = []
     for tick in ticks:
-        if tick.session is None or tick.session in ends or tick.session in seen:
-            continue
-        seen.add(tick.session)
-        found.append(tick)
+        for launch in tick.started():
+            if launch.session in ends or launch.session in seen:
+                continue
+            seen.add(launch.session)
+            found.append(launch)
     return found
 
 
