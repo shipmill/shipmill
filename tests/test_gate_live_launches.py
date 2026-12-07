@@ -43,7 +43,7 @@ from shipmill.sandbox import Sandbox
 from shipmill.walk import HANDED, End, Hand, Handed
 
 from .test_claims import FakeHub
-from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier
+from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, bg
 from .test_gate_ended_hands import ENDS
 from .test_gate_headless import STARTED, Reads, checkout
 from .test_gate_walk import NOW, REPO
@@ -55,6 +55,11 @@ OTHER = uuid.UUID("22222222-2222-4222-8222-222222222222")
 FRESH = uuid.UUID("33333333-3333-4333-8333-333333333333")  # the session a launch here starts
 PIDS = {NEWEST: 5001, OTHER: 5002}
 MINUTE = dt.timedelta(minutes=1)
+
+
+def filled() -> FakeClaude:
+    """#2212: a session the gate didn't launch, which, with one live launch, fills max_sessions 2"""
+    return FakeClaude([bg("x", "busy", "working")])
 
 
 def agents(max_sessions: int = 1, stall_minutes: int = 30) -> AgentsConfig:
@@ -345,7 +350,7 @@ def test_s116_4_an_ended_live_launch_records_its_end_on_its_hands_releases_its_c
     logged(checkout, OTHER, *ENDS[end], at=NOW - 2 * MINUTE)
     logged(checkout, NEWEST, *ENDS[End.OK][:1], at=NOW - MINUTE)
 
-    decision, launched, _ = run(checkout, agents(max_sessions=2), started=running(NEWEST), hub=hub)
+    decision, launched, _ = run(checkout, agents(max_sessions=2), started=running(NEWEST), claude=filled(), hub=hub)
 
     assert (decision.action, launched) == (Action.RUNNING, None)  # the newest stays live and running
     assert decision.running is not None and decision.running.session == str(NEWEST)
@@ -372,7 +377,7 @@ def test_s116_4_a_live_launch_still_running_holds_the_tick_once_the_newest_ended
     save_launches(state / RECORD, Launches(newest, (other,)))
     logged(checkout, OTHER, *ENDS[End.OK][:1], at=NOW - MINUTE)
     logged(checkout, NEWEST, *ENDS[End.OK], at=NOW - 2 * MINUTE)
-    claude = FakeClaude()
+    claude = filled()
 
     decision, launched, _ = run(checkout, agents(max_sessions=2), started=running(OTHER), claude=claude)
 
@@ -390,7 +395,7 @@ def test_s116_4_a_dry_run_reads_each_launch_and_writes_nothing(checkout: Git) ->
     logged(checkout, OTHER, *ENDS[End.OK], at=NOW - 2 * MINUTE)
     logged(checkout, NEWEST, *ENDS[End.OK][:1], at=NOW - MINUTE)
 
-    decision, _, _ = run(checkout, agents(max_sessions=2), started=running(NEWEST), dry_run=True)
+    decision, _, _ = run(checkout, agents(max_sessions=2), started=running(NEWEST), claude=filled(), dry_run=True)
 
     assert decision.action is Action.RUNNING
     assert {name: (state / name).read_bytes() for name in (RECORD, HANDED)} == before
@@ -445,7 +450,7 @@ def test_s116_5_a_stalled_live_launch_whose_process_is_gone_next_tick_ends_error
     config = agents(max_sessions=2, stall_minutes=30)
 
     run(checkout, config, started=running(NEWEST, OTHER), stop=Stops())
-    run(checkout, config, started=running(NEWEST), stop=Stops())
+    run(checkout, config, started=running(NEWEST), claude=filled(), stop=Stops())
 
     assert Handed.load(state / HANDED).hands["ISSUES NEW #900"].ended is End.ERROR  # stopped: error (spec 048)
     found = load_launches(state / RECORD)

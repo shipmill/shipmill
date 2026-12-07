@@ -173,8 +173,10 @@ from shipmill.walk import (
     Handed,
     Landed,
     ListedMark,
+    Live,
     Marker,
     Pick,
+    Picked,
     Questions,
     Rows,
     Source,
@@ -723,6 +725,9 @@ class Decision:
     sandbox_grant: tuple[str, ...] = ()
     # the [agents] questions limit, when the tick's walk, or the last one, found it reached (spec 120)
     questions: Questions | None = None
+    # the items after the first a LAUNCH under [agents] max_sessions starts a session each for, in
+    # walk order (spec 116, S-116-8); (): one item
+    more: tuple[Picked, ...] = ()
 
 
 def refused_suffix(refusals: Iterable[Refusal]) -> str:
@@ -820,6 +825,7 @@ def walked_decision(found: Walked, sessions: Sequence[Session], retry: dt.timede
             subjects=found.cut,
             idle=found.idle,
             questions=limit,
+            more=found.more,
         )
     if found.taken is not None and found.claim is not None and found.subject is not None:  # S-102-4
         held = found.claim
@@ -2444,6 +2450,94 @@ def hand_end(state: Path, last: Launch | None, session: str) -> End | None:
     return session_end(state, last, session)
 
 
+def live_end(live: frozenset[str], ends: Callable[[str], End | None], session: str) -> End | None:
+    """Spec 116: a hand's session's end as ends reads it, save a live session's, which has none yet"""
+    return None if session in live else ends(session)
+
+
+def sessions_cap(agents: AgentsConfig) -> int:
+    """Spec 116: the most gate sessions at once, [agents] max_sessions in headless mode, where the
+    gate tracks each session by its own process (D-17); 1 in interactive mode (Q-3)"""
+    return agents.max_sessions if agents.mode is Mode.HEADLESS else 1
+
+
+@dataclass(frozen=True, slots=True)
+class LiveSessions:
+    """Spec 116 (S-116-6): the sessions that count toward [agents] max_sessions on a tick: own,
+    the gate's launches whose process runs, the newest first; others, the sessions `claude
+    agents` lists running for the repo that the gate didn't launch; cap, max_sessions as the
+    tick reads it"""
+
+    own: tuple[Launch, ...]
+    others: tuple[str, ...]
+    cap: int
+
+    @property
+    def count(self) -> int:
+        return len(self.own) + len(self.others)
+
+    @property
+    def room(self) -> int:
+        """How many more sessions the tick may start"""
+        return max(0, self.cap - self.count)
+
+    def line(self, now: dt.datetime) -> str:
+        """`<n> of <M> sessions running: session <id8> on <item>, running <m> min; ...`"""
+        named = [f"session {o.session[:8]} on {o.named}, running {o.minutes(now)} min" for o in self.own]
+        named += [f"session {s[:8]}, not started by the gate" for s in self.others]
+        return f"{self.count} of {self.cap} sessions running: {'; '.join(named)}"
+
+    def live(self) -> Live:
+        """The walk's view of the gate's own live sessions (S-116-7)"""
+        return Live(
+            {o.session: o.at for o in self.own},
+            {o.fingerprint: o.session for o in self.own},
+            {n: o.session for o in self.own if o.claims is not None for n in o.claims.numbers},
+        )
+
+
+def live_sessions(
+    launches: Launches | None,
+    sessions: Sequence[Session],
+    started: StartTime,
+    cap: int,
+) -> LiveSessions:
+    """Spec 116: the live sessions of a tick as LiveSessions counts them; a launch is live while a
+    process with its pid and recorded start time runs (D-17), a STALLED one too, until it is gone"""
+    launched = () if launches is None else (launches.newest, *launches.others)
+    own = tuple(
+        o
+        for o in launched
+        if o.process is not None and o.process.started is not None and started(o.process.pid) == o.process.started
+    )
+    ids = {o.session for o in launched}
+    others = tuple(s.id for s in sessions if s.running and s.id not in ids)
+    return LiveSessions(own, others, cap)
+
+
+def beside(decision: Decision, running: LiveSessions | None, now: dt.datetime) -> Decision:
+    """Spec 116: a tick under max_sessions that goes on beside live sessions names them after its
+    reason; with none live, the decision as it is"""
+    if running is None or not running.count:
+        return decision
+    return replace(decision, reason=f"{decision.reason}; {running.line(now)}")
+
+
+def sessions_held(
+    launches: Launches | None, agents: AgentsConfig, sessions: Sequence[Session], started: StartTime, one: bool
+) -> bool:
+    """Whether the sessions hold the repo from the change check and the walk, for a gate.json
+    written above max_sessions 1 (its live key): at max_sessions 1, the one session busy or
+    still_working finds (one), as before spec 116; above it, a session waiting on the user, or
+    max_sessions live ones (S-116-6)"""
+    cap = sessions_cap(agents)
+    if cap == 1:
+        return one
+    if any(s.blocked for s in sessions):
+        return True
+    return live_sessions(launches, sessions, started, cap).room == 0
+
+
 def counted(last: Launch) -> Deaths:
     """The run of dead sessions the last launch ends: one, or one more than before it"""
     before = last.deaths
@@ -3345,6 +3439,9 @@ def tick_walk(
     claimed: Callable[[], Mapping[int, Claim]] | None = None,
     questions: int | None = None,
     listing: Callable[[], item_list.Listing] | None = None,
+    live: Live | None = None,
+    room: int = 1,
+    one_each: bool = False,
 ) -> Ticked:
     """The change check, then the sweep when due, at repo's phase points and past a failed
     sweep's back-off (spec 112), then the walk (spec 046). A sweep whose read fails raises
@@ -3389,7 +3486,13 @@ def tick_walk(
     CURSOR_OVERLAP and the numbers its list read open when it read both and handed from neither,
     for listed.json, Ticked.unlisted that it handed an item of either, which deletes it, and the
     hands of a walk that skipped them keep their tier 4 and 6 subjects of open items and those
-    keyed by fingerprint (S-123-5)"""
+    keyed by fingerprint (S-123-5).
+    Spec 116: live, the gate's sessions still running on a tick under [agents] max_sessions, room
+    and one_each, are the walk's (S-116-7 to S-116-9); a live session's hands record no end, are
+    no change past retry_hours, and stay in handed.json whatever the walk keeps"""
+    alive = Live() if live is None else live
+    if ends is not None and alive.at:
+        ends = partial(live_end, frozenset(alive.at), ends)
     cursor = Cursor.load(state / CURSOR)
     recorded = (state / HANDED).is_file()
     handed = Handed.load(state / HANDED)
@@ -3446,7 +3549,7 @@ def tick_walk(
         or changes.signature != cursor.signature
         or bool(changes.updated)
         or changes.window  # spec 056: the land window opened, or its spacing passed, with a queue
-        or handed.expired(now, retry)
+        or alive.without(handed).expired(now, retry)  # spec 116: a live session's hand holds past it
         or unseen  # a capped one holds its item: its expiry is the change
         or dropped  # #1447: an ended session's question on a pull request
         or ended  # spec 089: a hand dropped on its session's end, its item handed again
@@ -3495,6 +3598,9 @@ def tick_walk(
         claimed,
         questions,
         pick,
+        room=room,
+        one_each=one_each,
+        live=alive,
     )
     decision = replace(
         walked_decision(found, sessions, retry, land),
@@ -3511,9 +3617,12 @@ def tick_walk(
     hands = found.handed.stopped(now, retry) if found.item is not None else found.handed.kept(now, retry)
     if found.item is None:  # spec 123: a skipped tier's hands stay as they are (S-123-5)
         hands = Handed({**{k: h for k, h in hands.hands.items() if k in found.kept}, **hands.found(found.rows).hands})
+    if alive.at:  # spec 116: a live session's hands mark its work taken until it ends
+        hands = alive.kept(found.handed, hands)
     # S-123-6: a walk that handed an item of tier 4 or 6 leaves the rows after it unhanded, so
     # the next walk reads both tiers again; one that read both and handed from neither records it
-    unlisted = found.listed is not None and found.item is not None and found.tier in LISTED_TIERS
+    handing = (found.tier, *(p.tier for p in found.more))
+    unlisted = found.listed is not None and found.item is not None and any(t in LISTED_TIERS for t in handing)
     read_both = found.listed is not None and all(t in found.tiers for t in LISTED_TIERS)
     listed = (
         ListedMark(now - CURSOR_OVERLAP, found.listed)
@@ -4775,20 +4884,26 @@ def gate_side(
     now: dt.datetime,
     queued: Callable[[dt.datetime], bool],
     repo: str,
+    live: Callable[[AgentsConfig], Live] | None = None,
 ) -> bool:
     """S-103-5: a change due on the gate's side, wanted without a pre-check move: no cursor.json,
     a hand past retry_hours not yet idle, an idle hand due after idle_days (S-092-5; one whose
     waits names an item waits on that item, whose close the pre-check sees, so none is read
     here), a dead last session whose hand is still held, a sweep due (at repo's phase point and
     past a failed sweep's back-off, spec 112), or a pull request queued for an open land window
-    (spec 056). The config is read only once cursor.json is found"""
+    (spec 056). The config is read only once cursor.json is found. live, the gate's live
+    sessions under [agents] max_sessions above 1 (spec 116): their hands past retry_hours, and
+    the newest launch while it runs, are none"""
     cursor = Cursor.load(state / CURSOR)
     if cursor is None or cursor.lapsed(now):  # S-102-7: a claim the last walk honoured lapsed
         return True
     agents = settings()
+    alive = Live() if live is None else live(agents)
     handed = Handed.load(state / HANDED)
-    if handed.expired(now, dt.timedelta(hours=agents.retry_hours)) or handed.due(now, agents.idle_days, {}):
+    held = alive.without(handed)
+    if held.expired(now, dt.timedelta(hours=agents.retry_hours)) or handed.due(now, agents.idle_days, {}):
         return True
+    last = None if last is not None and last.session in alive.at else last
     dead = ended_dead(last, state) or listed_dead(last, sessions, now)
     capped = dead is not None and dead.end not in CAUSED and dead.deaths.count >= DEAD_STREAK
     if dead is not None and not capped and any(h.session == dead.session for h in handed.hands.values()):
@@ -4824,19 +4939,29 @@ def prechecked(
     default = kept.default if kept.default is not None else prechecker.branch()
     found_reads = read_prechecks(repo, default, prechecker, kept.reads)
     reads, moved, not_modified = found_reads.reads, found_reads.moved, found_reads.not_modified
-    last = load_launch(state / RECORD)
+    launches = load_launches(state / RECORD)
+    last = None if launches is None else launches.newest
+
+    def alive(agents: AgentsConfig) -> Live:
+        """Spec 116: above max_sessions 1 the gate's live sessions' work is taken, no change on its side"""
+        if launches is None or launches.live is None or (cap := sessions_cap(agents)) == 1:
+            return Live()
+        return live_sessions(launches, sessions, started, cap).live()
+
     checked = kept.checked
     floor = checked is None or now - checked >= PRECHECK_FLOOR
     wanted = (
         bool(moved)
         or kept.pending is not None
         or floor
-        or gate_side(state, settings, last, sessions, now, prechecker.queued, repo)
+        or gate_side(state, settings, last, sessions, now, prechecker.queued, repo, alive)
     )
     tries = [t for t in (checked, kept.tried) if t is not None]
     last_try = max(tries) if tries else None
     due = last_try is None or now - last_try >= prechecker.every.span
     working = busy(sessions, last, now) is not None or still_working(last, state, started, now) is not None
+    if launches is not None and launches.live is not None:  # spec 116: a count, not one session
+        working = sessions_held(launches, settings(), sessions, started, working)
     runs = forced or (wanted and due and not working)
     attributed = 0  # S-103-27: the attribution read, made at most once a tick
     newest, writer = found_reads.newest, kept.writer
@@ -5456,8 +5581,15 @@ def decided(
         """[agents] claim_minutes, read only when the last launch holds claims (spec 102)"""
         return config().claim_minutes
 
+    def cap_now() -> int:
+        """Spec 116: max_sessions, read only for a gate.json written above 1 (its live key), so a
+        tick at 1 with a session running reads no config, as before it"""
+        return 1 if launches is None or launches.live is None else sessions_cap(config())
+
     pending = busy(sessions, last, now)
-    if pending is not None:
+    # spec 116: above max_sessions 1 a running session no longer holds the repo by itself; one
+    # waiting on the user still does
+    if pending is not None and (pending.action is Action.WAITING or cap_now() == 1):
         launched_it = pending.running is not None and last is not None and pending.running.session == last.session
         if pending.action is Action.RUNNING and launched_it:  # S-102-9: the gate's own session still works
             renewing(hub, last, record, lease, now, dry_run)
@@ -5467,12 +5599,26 @@ def decided(
         working, first_stop = stalled(working, last, state, started, stop, now, dry_run)
         if first_stop is not None:
             save_launch(record, first_stop)
-    if working is not None:
-        if working.action is Action.RUNNING:  # S-102-9
+    running_now: LiveSessions | None = None  # spec 116: the live sessions a tick under the cap goes on beside
+    if working is not None or live.held is not None or pending is not None:
+        cap = cap_now()
+        if cap == 1 and working is not None:
+            if working.action is Action.RUNNING:  # S-102-9
+                renewing(hub, last, record, lease, now, dry_run)
+            return replace(working, credential=kind), None, waiting
+        if cap == 1 and live.held is not None:  # a live launch kept from a larger max_sessions still runs
+            return replace(live.held, credential=kind), None, waiting
+        if working is not None and working.action is Action.RUNNING:  # S-102-9
             renewing(hub, last, record, lease, now, dry_run)
-        return replace(working, credential=kind), None, waiting
-    if live.held is not None:  # spec 116: a live launch still runs, so no session starts (#2212 counts them)
-        return replace(live.held, credential=kind), None, waiting
+        running_now = live_sessions(None if last is None else Launches(last, live.live), sessions, started, cap)
+        if running_now.room == 0:  # S-116-6: at the cap, RUNNING naming each, and no change check
+            base = working or live.held or pending
+            if base is None:
+                raise ValueError("a tick at max_sessions found no session running")
+            note = "" if base.action is Action.RUNNING else f"; {base.reason}"
+            return replace(base, reason=f"{running_now.line(now)}{note}", credential=kind), None, waiting
+        if working is not None:  # the newest runs on: its end, claims, and pauses are read once it ends
+            last = None
     # a dead session was no attempt: its findings aren't handled (#500)
     dead = ended_dead(last, state) or listed_dead(last, sessions, now)
     if dead is not None and token is not None:
@@ -5486,7 +5632,8 @@ def decided(
                 write(state / LAST_RESULT, ended.record())
     if pre is not None and not pre.runs:  # S-103-1, S-103-4: nothing else from GitHub
         # spec 120: nothing moved since the last walk, so the limit it found reached still holds
-        return replace(pre.quiet(now, result, Questions.load(state / QUESTIONS)), credential=kind), None, waiting
+        quiet = beside(pre.quiet(now, result, Questions.load(state / QUESTIONS)), running_now, now)
+        return replace(quiet, credential=kind), None, waiting
     detached = refresh(git, detach=True, clock=lambda: now) if refresh_checkout and not dry_run else None
     agents = config()
     if app_key_named and agents.app_id is None:  # read after the refresh, so a stale checkout can't stall it
@@ -5558,6 +5705,15 @@ def decided(
         release_each(hub.hub(), last.claims.numbers, last.claims.holder, now)
         last = replace(last, claims=None)
         save_launch(record, last)
+    # spec 116: the room max_sessions leaves beside the live sessions, and their work, taken
+    cap = sessions_cap(agents)
+    alive = Live() if running_now is None else running_now.live()
+    room = cap - (0 if running_now is None else running_now.count)
+    if running_now is not None and room < 1:  # the refreshed config lowered max_sessions
+        at_cap = Decision(Action.RUNNING, running_now.line(now), (), mode=agents.mode, detached=detached, dead=dead)
+        return replace(at_cap, credential=kind), None, waiting
+    # S-116-7: a claim held as `gate <id>` of a live session of the gate's own reads as handed
+    own = (*own, *(o.claims.holder for o in (() if running_now is None else running_now.own) if o.claims is not None))
     claimed = None if hub is None else partial(claims_of, hub, own, now)
     try:
         ticked = tick_walk(
@@ -5581,6 +5737,9 @@ def decided(
             claimed=claimed,
             questions=agents.questions,
             listing=source.listing if agents.state_labels and isinstance(source, Lister) else None,
+            live=alive,
+            room=room,
+            one_each=cap > 1,
         )
     except SweepError as exc:  # S-112-13, S-112-15: a dry run writes no sweep-failed.json
         if not dry_run:
@@ -5598,7 +5757,12 @@ def decided(
         (state / SWEEP_FAILED).unlink(missing_ok=True)  # S-112-15: a sweep that succeeds ends the back-off
     asked = ask(state / DECISIONS, repo, waits, agents, notifier, now, dry_run) if headless else ()
     decision = replace(
-        ticked.decision, mode=agents.mode, decisions=asked, detached=detached, dead=dead, credential=kind
+        beside(ticked.decision, running_now, now),
+        mode=agents.mode,
+        decisions=asked,
+        detached=detached,
+        dead=dead,
+        credential=kind,
     )
     if decision.action is Action.QUIET and ticked.changes.flight is not None:  # spec 048: from no other read
         flight = InFlight.of(ticked.changes.flight, result)
@@ -5649,109 +5813,208 @@ def decided(
     decision = self_tested(decision, hooks, headless)  # of the install the session loads
     if decision.action in (Action.PYPI_WAIT, Action.HOOKS_FAILED):
         return decision, None, waiting
-    decision = handed_off(decision, source, ticked.changes)
-    if decision.action is not Action.LAUNCH:  # S-061-13: no cursor.json or handed.json, so the next tick walks
-        return decision, None, waiting
-    decision = verified(decision, verify, agents, state / VERIFY, notifier, repo, now, headless)
-    decision = relaunching(decision)
-    # spec 087: read at this launch, before any session is stopped, so a failure stops none;
-    # the item's grant with it, from its labels as they stand, kept nowhere (S-087-25)
-    grant: list[Grant] = []
-    granting = None if grants is None else item_granting(decision.work, grants, read.bot_login, grant)
-    confined = sandbox(env, granting) if headless and sandbox is not None else None
-    decision = replace(decision, sandbox_grant=grant[0].lines if grant else ())
-    if headless:  # S-005-22: busy and still_working found no session of the gate running
-        clear_drafts(git.root)
-    # spec 102 (S-102-3, S-102-8): each subject claimed as the session it starts, before any
-    # session is stopped or started; an interactive session's id is claude's, so its claims'
-    # holder is an id of the gate's own, which gate.json keeps
-    session_id = new_session() if headless else None
-    claimed_now: Claimed | None = None
-    numbers = subjects_of(decision.work[0]) if hub is not None and len(decision.work) == 1 else None
-    if hub is not None and numbers and hub.ready():
-        holder = gate_holder(str(session_id if session_id is not None else new_session()))
-        until = Until.at(now + dt.timedelta(minutes=agents.claim_minutes))
-        won = claim_each(hub.hub(), hub.reads(), numbers, holder, until, now)
-        decision = claim_cut(decision, numbers, won)
-        if not won:  # QUIET, no cursor.json or handed.json: the next tick walks again
-            return decision, None, waiting
-        claimed_now = Claimed(holder, won, until.value)
-        env = {**(env or {}), HOLDER_ENV: str(holder)}
+    six: list[list[Finding]] = []  # spec 116: tier 6 read again once a tick, however many items it hands
+
+    def tier_six() -> list[Finding]:
+        if not six:
+            six.append(source.tier(6, ticked.changes))
+        return six[0]
+
+    # S-116-8: one session per item the walk held, in walk order, the first the decision's own
+    queue = [decision] + [
+        replace(
+            decision,
+            reason=f"{p.item.brief()} needs an agent (tier {p.tier})",
+            work=(p.item,),
+            tier=p.tier,
+            subjects=p.cut,
+            idle=p.idle,
+            more=(),
+        )
+        for p in (decision.more if headless else ())
+    ]
     # spec 103 (S-103-12): what the walk read, for the session's first read, before any session
     # is stopped or started; a dry run returned above and writes none
     snapshot = state.absolute() / SNAPSHOT
-    walked = decision.walk.tiers if decision.walk is not None else ()
-    kept = () if pre is None else tuple(r.record() for r in pre.kept.reads)
     flags = read.flags()  # the snapshot's, which its prompt line names (S-103-13)
-    save_snapshot(snapshot, now, flags, kept, walked, ticked.rows, ticked.sweep_rows)
-    for session in decision.stop:
-        claude.stop(session)
     name = f"{session_name(repo)} {now:%Y-%m-%d %H:%M}"
-    (item,) = decision.work
-    # built once the item is cut (spec 061); #2219: naming the scripts in the install the session loads
-    told = (decision.work, now, host, read.bot_login, read.roles, levels, decision.subjects, decision.idle)
     skills = None if decision.loaded is None or plugin is None else decision.loaded.skills(plugin.home)
     scripts = StateScripts.of(skills)
     questions_limit = decision.questions  # spec 120: the questions limit's prompt line
-    if headless:
-        gh = product_gh(git.root, decision.loaded)
-        text = headless_prompt(
-            agents.prompt, repo, *told, snapshot, flags, questions=questions_limit, scripts=scripts, product_gh=gh
-        )
-    else:
-        text = interactive_prompt(
-            agents.prompt, repo, *told, snapshot, flags, questions=questions_limit, scripts=scripts
-        )
     pulls = ticked.changes.pulls
-    woke = [n for n, _ in decision.idle]  # spec 092: their new hands record wake
-    # the run of dead sessions is this item's: another item starts its own (S-046-15)
-    deaths = None if dead is None or last is None or item_key(item) != last.fingerprint else dead.deaths
-    if dead is not None and dead.end in CAUSED and deaths is not None:  # S-089-6, S-095-2: no attempt counted
-        deaths = None if last is None else last.deaths
-    if session_id is None:
-        launched = claude.launch(git.root, name, text, env, token)
-        one = Launch(item_key(item), launched, now, None, deaths, item.brief(), credential=current, claims=claimed_now)
-        save_launch(record, one)
-        settled(ticked.handed.handing(item, launched, now, pulls, woke))
-        return decision, launched, waiting
-    log = session_log(state, str(session_id))
-    pid = claude.start(git.root, name, text, session_id, log, env, token, maintainer=host, sandbox=confined)
-    process = Process(pid, started(pid))
-    sandboxed = confined is not None
-    # spec 116 (S-116-3): above max_sessions 1 the launch records the directory its session
-    # started in, and gate.json lists the launches still live beside it; at 1 neither is written
-    cap = agents.max_sessions
-    started_one = Launch(
-        item_key(item),
-        str(session_id),
-        now,
-        process,
-        deaths,
-        item.brief(),
-        None,
-        current,
-        sandboxed,
-        claimed_now,
-        git.root.absolute() if cap > 1 else None,
-    )
-    save_launches(record, Launches(started_one, kept_live(live.live, cap)))
-    settled(ticked.handed.handing(item, str(session_id), now, pulls, woke))
-    return replace(decision, follow=f"tail -f {log}"), str(session_id), waiting
+    # spec 116 (S-116-3): gate.json lists, beside the newest launch, the gate's other live ones
+    still = list(live.live) if running_now is None else own_live(record, running_now)
+    handed_now = [ticked.handed]  # the hands as each launch of this tick leaves them
+    first = [True]  # the tick's first launch, which stops the finished sessions and writes the snapshot
+
+    def launch_one(one: Decision) -> tuple[Decision, str | None]:
+        """One session for one's item: its sandbox, its claims, then its start and records; the
+        decision with the session it started, or QUIET and None when another holder won every
+        claim meanwhile (S-102-3)"""
+        env_one = env
+        # spec 087: read at this launch, before any session is stopped, so a failure stops none;
+        # the item's grant with it, from its labels as they stand, kept nowhere (S-087-25)
+        grant: list[Grant] = []
+        granting = None if grants is None else item_granting(one.work, grants, read.bot_login, grant)
+        confined = sandbox(env_one, granting) if headless and sandbox is not None else None
+        one = replace(one, sandbox_grant=grant[0].lines if grant else ())
+        # S-005-22: no session runs (spec 116: beside a live one the drafts stay)
+        if headless and first[0] and (running_now is None or not running_now.count):
+            clear_drafts(git.root)
+        # spec 102 (S-102-3, S-102-8): each subject claimed as the session it starts, before any
+        # session is stopped or started; an interactive session's id is claude's, so its claims'
+        # holder is an id of the gate's own, which gate.json keeps
+        session_id = new_session() if headless else None
+        claimed_now: Claimed | None = None
+        numbers = subjects_of(one.work[0]) if hub is not None and len(one.work) == 1 else None
+        if hub is not None and numbers and hub.ready():
+            holder = gate_holder(str(session_id if session_id is not None else new_session()))
+            until = Until.at(now + dt.timedelta(minutes=agents.claim_minutes))
+            won = claim_each(hub.hub(), hub.reads(), numbers, holder, until, now)
+            one = claim_cut(one, numbers, won)
+            if not won:  # QUIET, no cursor.json or handed.json: the next tick walks again
+                return one, None
+            claimed_now = Claimed(holder, won, until.value)
+            env_one = {**(env_one or {}), HOLDER_ENV: str(holder)}
+        if first[0]:
+            first[0] = False
+            walked = decision.walk.tiers if decision.walk is not None else ()
+            kept = () if pre is None else tuple(r.record() for r in pre.kept.reads)
+            save_snapshot(snapshot, now, flags, kept, walked, ticked.rows, ticked.sweep_rows)
+            for session in decision.stop:
+                claude.stop(session)
+        (item,) = one.work
+        # built once the item is cut (spec 061); #2219: naming the scripts in the install the session loads
+        told = (one.work, now, host, read.bot_login, read.roles, levels, one.subjects, one.idle)
+        if headless:
+            gh = product_gh(git.root, one.loaded)
+            text = headless_prompt(
+                agents.prompt, repo, *told, snapshot, flags, questions=questions_limit, scripts=scripts, product_gh=gh
+            )
+        else:
+            text = interactive_prompt(
+                agents.prompt, repo, *told, snapshot, flags, questions=questions_limit, scripts=scripts
+            )
+        woke = [n for n, _ in one.idle]  # spec 092: their new hands record wake
+        # the run of dead sessions is this item's: another item starts its own (S-046-15)
+        deaths = None if dead is None or last is None or item_key(item) != last.fingerprint else dead.deaths
+        if dead is not None and dead.end in CAUSED and deaths is not None:  # S-089-6, S-095-2: no attempt counted
+            deaths = None if last is None else last.deaths
+        if session_id is None:
+            launched = claude.launch(git.root, name, text, env_one, token)
+            record_one = Launch(
+                item_key(item), launched, now, None, deaths, item.brief(), credential=current, claims=claimed_now
+            )
+            save_launch(record, record_one)
+            settled(handed_now[0].handing(item, launched, now, pulls, woke))
+            return one, launched
+        log = session_log(state, str(session_id))
+        handing = handed_now[0].handing(item, str(session_id), now, pulls, woke)
+        start = partial(claude.start, git.root, name, text, session_id, log, env_one, token, maintainer=host)
+        if cap > 1:  # S-116-8: claimed, then recorded in handed.json, before its session starts
+            kept_files = {f: (state / f).read_bytes() for f in (CURSOR, HANDED, LISTED) if (state / f).is_file()}
+            settled(handing)
+            try:
+                pid = start(sandbox=confined)
+            except ReleaseError:  # S-046-11: a launch that didn't start leaves no record, so the next tick walks
+                restored(state, kept_files)
+                raise
+        else:
+            pid = start(sandbox=confined)
+        process = Process(pid, started(pid))
+        # spec 116 (S-116-3): above max_sessions 1 the launch records the directory its session
+        # started in, and gate.json lists the launches still live beside it; at 1 neither is written
+        started_one = Launch(
+            item_key(item),
+            str(session_id),
+            now,
+            process,
+            deaths,
+            item.brief(),
+            None,
+            current,
+            confined is not None,
+            claimed_now,
+            git.root.absolute() if cap > 1 else None,
+        )
+        save_launches(record, Launches(started_one, kept_live(still, cap)))
+        still.append(started_one)
+        if cap == 1:
+            settled(handing)
+        handed_now[0] = handing
+        return replace(one, follow=f"tail -f {log}"), str(session_id)
+
+    results: list[tuple[Decision, str | None]] = []
+    checked_verify = False
+    for one in queue:
+        one = handed_off(one, source, ticked.changes, tier_six)
+        if one.action is not Action.LAUNCH:  # S-061-13: no cursor.json or handed.json, so the next tick walks
+            results.append((one, None))
+            continue
+        if not checked_verify:  # spec 064: once a tick, before its first session starts
+            checked_verify = True
+            one = relaunching(verified(one, verify, agents, state / VERIFY, notifier, repo, now, headless))
+        results.append(launch_one(one))
+    made, session = launches_made(results)
+    return made, session, waiting
 
 
 HANDOFF_DUE = f"{ISSUES} HANDOFF_DUE"
 
 
-def handed_off(decision: Decision, source: Source, changes: Changes) -> Decision:
+def launches_made(results: Sequence[tuple[Decision, str | None]]) -> tuple[Decision, str | None]:
+    """Spec 116 (S-116-8): a tick's launches as one decision: the first that started a session,
+    its line naming each other session the tick started and each item it didn't start one for;
+    with none started, the first item's decision. With one item, its decision as it is"""
+    if not results:
+        raise ValueError("a launch step needs at least one item")
+    at = next((i for i, r in enumerate(results) if r[1] is not None), 0)
+    decision, session = results[at]
+    notes = []
+    for i, (other, started_as) in enumerate(results):
+        if i == at:
+            continue
+        if started_as is None:
+            notes.append(other.reason)
+        else:
+            notes.append(f"also session {started_as[:8]} on {other.work[0].brief()} (tier {other.tier})")
+    return (decision if not notes else replace(decision, reason="; ".join([decision.reason, *notes]))), session
+
+
+def own_live(record: Path, running: LiveSessions) -> list[Launch]:
+    """Spec 116: the gate's launches still live beside a tick's launches, as gate.json holds them
+    now, after any renewal this tick wrote (S-102-9), the oldest first"""
+    ids = {o.session for o in running.own}
+    found = load_launches(record)
+    every = () if found is None else (*found.others, found.newest)
+    return [o for o in every if o.session in ids]
+
+
+def restored(state: Path, files: Mapping[str, bytes]) -> None:
+    """The tick's records as they were before a launch whose session didn't start: each file
+    put back, and one that didn't exist then removed (S-046-11)"""
+    for name in (CURSOR, HANDED, LISTED):
+        path = state / name
+        if name in files:
+            path.write_bytes(files[name])
+        else:
+            path.unlink(missing_ok=True)
+
+
+def handed_off(
+    decision: Decision, source: Source, changes: Changes, read: Callable[[], Sequence[Finding]] | None = None
+) -> Decision:
     """Spec 061: before a LAUNCH of an `ISSUES HANDOFF_DUE` item, after the preflights, tier 6
     is read again with the change check's data and the item cut to the subjects that still
     read HANDOFF_DUE (S-061-12). With none, the tick is QUIET and starts nothing; the caller
-    writes no cursor.json or handed.json, so the next tick walks again (S-061-13)"""
+    writes no cursor.json or handed.json, so the next tick walks again (S-061-13). read, the
+    tick's one read of tier 6 again, shared by its launches (spec 116); None reads source"""
     if decision.action is not Action.LAUNCH or len(decision.work) != 1 or decision.work[0].kind != HANDOFF_DUE:
         return decision
     (item,) = decision.work
     numbers = subjects_of(item) or ()
-    due = {n for row in source.tier(6, changes) if row.kind == HANDOFF_DUE for n in subjects_of(row) or ()}
+    rows = source.tier(6, changes) if read is None else read()
+    due = {n for row in rows if row.kind == HANDOFF_DUE for n in subjects_of(row) or ()}
     still = tuple(n for n in numbers if n in due)
     if not still:
         named = " ".join(f"#{n}" for n in numbers)
