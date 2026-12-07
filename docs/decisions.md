@@ -1258,3 +1258,27 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/item_list.py, src/shipmill/link.py, src/shipmill/doctor.py, src/shipmill/label_reconcile.py, skills/github-issue-triage/scripts/chains.py, docs/specs/126-native-waits.md, docs/specs/123-state-from-labels.md, text-wait
 - Enforced by: tests of spec 126 (S-126-7 to S-126-11), with the implementing PR
 - Supersedes: D-148
+
+## D-150: A session that resolved a rebase conflict counts as a writer of the head it pushed
+
+- Decided: 2026-12-07, in shipmill/shipmill#2344
+- Rule: Refines D-132, which stands otherwise: pr_gate.py counts as one of an agent's code pull request's writers the session that pushed the reviewed head when that head is not a clean rebase of the head before it (same_change false), so that session's own review record reads UNREVIEWED and another session reviews it; a clean rebase (same_change true) adds no writer, so a routine landing stays as fast
+- Why: A rebase keeps the commits' Shipmill-Session trailers, so the landing session that rewrote code to resolve a conflict read as independent, recorded the review of its own head and merged it (#2113 on 2026-12-07), the case spec 118's Out of scope left for a follow-up. Zone rule-departure, decided by `@romamo`'s answer on #2344 (option 1, No)
+- Applies to: skills/github-pr-triage/scripts/pr_gate.py, skills/github-pr-triage/references/landing.md, src/shipmill/review_record.py, hooks/delivery.py
+- Enforced by: tests/test_pr_gate*.py (test_2344_*), with the implementing pull request
+
+## D-151: A green pull request behind only by non-code commits lands without a new CI run
+
+- Decided: 2026-12-07, in shipmill/shipmill#2342
+- Rule: Refines D-119, which stands otherwise: pr_gate.py accepts a head that lacks its base's tip when every commit the base gained since the pull request's merge base touches only paths its docs-only rule reads as non-code; one code path among them keeps D-119's behind: line, rebase, and CI run
+- Why: Each docs-only merge on the default branch sent every green pull request behind it through its whole CI again (four reruns of about 75 minutes for one pull request on 2026-12-07); a documentation change can't turn a tested build red. Zone rule-departure, decided by `@romamo`'s answer on #2342 (option 1, Skip the rerun for docs-only moves)
+- Applies to: skills/github-pr-triage/scripts/pr_gate.py, skills/github-pr-triage/references/landing.md
+- Enforced by: tests/test_pr_gate*.py (test_2342_*), with the implementing pull request
+
+## D-152: An accept naming a standing measure is that measure's request for a plan
+
+- Decided: 2026-12-07, in shipmill/shipmill#2324
+- Rule: Amends spec 106's S-106-22 and S-106-24: an accepted opportunity whose accept names a standing measure (accept G-n, a goal of kind measure) counts as that measure's "requested in #N" of spec 105, so the measure's plan takes the opportunity, and intake_state.py no longer reads it NEEDS_GOAL. A measure still gets no plan nobody requested (S-105-10 stands)
+- Why: #2297 cut the direction to four standing measures and said the removed goals' work becomes projects under them, while S-106-24 read every accept naming a measure NEEDS_GOAL, so twelve accepted opportunities had no fitting answer. Zone scope, decided by `@romamo`'s own answer on #2324 (option 1, narrowed)
+- Applies to: skills/product-intake/SKILL.md, skills/product-intake/references/plan.md, skills/product-intake/scripts/intake_state.py, docs/specs/105-goal-or-measure.md, docs/specs/106-goal-plan-project-states.md
+- Enforced by: tests of the amended S-106-22 and S-106-24, with the implementing pull request
