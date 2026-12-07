@@ -348,7 +348,8 @@ def run_gate(
         # head lacks (default 0: every head contains the tip, #1944)
         "behind": behind or {},
         # GitHub's compare of a head with the base's tip, by `<head>...<tip>`: each file the base
-        # changed since their merge base, [path, old path or None] (default none, D-151)
+        # changed since their merge base, [path, old path or None, a spec's patch or None] (default
+        # none, D-151, #2406)
         "gained": gained or {},
     }
     data.write_text(json.dumps(fake), encoding="utf-8")
@@ -3892,10 +3893,12 @@ def test_s055_14_a_record_covers_no_head_with_one_more_file_named_as_the_log_aft
     "files",
     [
         ("README.md",),
-        ("docs/guide.md", "notes.txt", "docs/api.rst", "docs/page.mdx"),
+        ("docs/guide.md", "docs/notes.txt", "docs/api.rst", "docs/page.mdx"),
         ("docs/specs/030-decision-policy.md", "docs/decisions.md"),  # a spec pull request among them
         ("docs/diagram.svg",),  # under docs/
         ("sub/notes.md",),
+        ("changelog.d/1-x.md",),  # #2406: a changelog fragment
+        ("docs/tests/notes.md",),  # #2406: under docs/, whatever its folders
     ],
 )
 def test_s055_15_a_docs_only_pr_needs_no_record(tmp_path: Path, files: tuple[str, ...]) -> None:
@@ -3924,6 +3927,14 @@ def test_s055_15_a_renamed_files_old_path_is_a_file_it_touches(tmp_path: Path, o
         ("REVIEW.md",),
         ("docs/guide.md", "src/app.py"),
         ("docs/guide.md", "Makefile"),
+        # #2406: a .txt outside docs/ is code, as is a markdown file a test reads
+        ("requirements.txt",),
+        ("constraints.txt",),
+        ("CMakeLists.txt",),
+        ("LICENSE.txt",),
+        ("tests/fixtures/x.md",),
+        ("src/test/golden.md",),
+        ("pkg/fixture/answer.rst",),
     ],
 )
 def test_s055_15_the_agents_instructions_or_any_other_file_needs_a_record(
@@ -4815,7 +4826,14 @@ GAINED_COMPARE = f"repos/{{owner}}/{{repo}}/compare/{HEAD_SHA}...{BASE_SHA}"
 
 
 def test_2342_a_head_behind_only_by_a_docs_specs_commit_reads_ready(tmp_path: Path) -> None:
-    gained = {f"{HEAD_SHA}...{BASE_SHA}": [["docs/specs/120-a-spec.md", None], ["CHANGELOG.md", None]]}
+    gained = {
+        f"{HEAD_SHA}...{BASE_SHA}": [
+            ["docs/specs/120-a-spec.md", None, TO_APPROVED],
+            ["CHANGELOG.md", None, None],
+            ["docs/notes.txt", None, None],
+            ["changelog.d/1-x.md", None, None],
+        ]
+    }
     data = pr(body="Fixes #7", login="amy")
     proc = run_gate(tmp_path, None, {7: data}, behind={f"{BASE_SHA}...{HEAD_SHA}": 2}, gained=gained)
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
@@ -4825,14 +4843,20 @@ def test_2342_a_head_behind_only_by_a_docs_specs_commit_reads_ready(tmp_path: Pa
 @pytest.mark.parametrize(
     "files",
     [
-        pytest.param([["src/app.py", None]], id="code"),
-        pytest.param([["docs/specs/120-a-spec.md", None], ["src/app.py", None]], id="mixed"),
-        pytest.param([["docs/app.md", "src/app.py"]], id="renamed-out-of-code"),
-        pytest.param([["skills/x/SKILL.md", None]], id="instructions"),
-        pytest.param([[f"docs/n{i}.md", None] for i in range(300)], id="cut-at-300-files"),
+        pytest.param([["src/app.py", None, None]], id="code"),
+        pytest.param([["docs/specs/120-a-spec.md", None, TO_APPROVED], ["src/app.py", None, None]], id="mixed"),
+        pytest.param([["docs/app.md", "src/app.py", None]], id="renamed-out-of-code"),
+        pytest.param([["skills/x/SKILL.md", None, None]], id="instructions"),
+        pytest.param([[f"docs/n{i}.md", None, None] for i in range(300)], id="cut-at-300-files"),
         pytest.param([], id="no-files"),
         pytest.param(None, id="unreadable"),
-        pytest.param([["docs/a.md"]], id="not-a-pair"),
+        pytest.param([["docs/a.md"]], id="not-a-triple"),
+        pytest.param([["docs/a.md", None]], id="no-patch-read"),
+        # #2406: a .txt outside docs/, a test's markdown, and a spec the base set to built, as docs_only reads them
+        pytest.param([["requirements.txt", None, None]], id="requirements-txt"),
+        pytest.param([["tests/fixtures/x.md", None, None]], id="test-fixture-md"),
+        pytest.param([["docs/specs/120-a-spec.md", None, TO_BUILT]], id="spec-set-built"),
+        pytest.param([["docs/specs/120-a-spec.md", None, None]], id="spec-patch-unread"),
     ],
 )
 def test_2342_a_head_behind_by_code_or_an_unreadable_compare_reads_blocked(
