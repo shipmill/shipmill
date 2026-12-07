@@ -1911,9 +1911,12 @@ def _deploy_row(text: str, caller: Path, operated: bool, passed: list[str], warn
 
 def _on_push(text: str) -> bool:
     """Whether a workflow runs on `push`: `on: push`, `on: [push, ...]`, or a `push` key (or
-    list item) directly under `on:`; a text check, not a YAML parse"""
+    list item) directly under `on:`; a text check, not a YAML parse. The block runs to the first
+    line at column 0 that is neither a comment nor a list item (`on:\n- push` is valid YAML)"""
     m = re.search(
-        r"""^["']?on["']?:[ \t]*(?P<inline>[^#\n]*)(?:#.*)?$(?P<body>(?:\n(?:[ \t].*|[ \t]*)$)*)""", text, re.M
+        r"""^["']?on["']?:[ \t]*(?P<inline>[^#\n]*)(?:#.*)?$(?P<body>(?:\n(?:[ \t#].*|-(?:[ \t].*)?|[ \t]*)$)*)""",
+        text,
+        re.M,
     )
     if m is None:
         return False

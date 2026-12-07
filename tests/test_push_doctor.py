@@ -75,6 +75,8 @@ def test_s125_13_a_push_workflow_passes_without_a_tag_input_or_a_ref_guard(repo:
         "on: [push, workflow_dispatch]\n",
         "on:\n  - push\n  - workflow_dispatch\n",
         '"on":\n  push:\n  workflow_dispatch:\n',
+        "on:\n- push\n- workflow_dispatch\n",  # a block list at the key's own indent
+        "on:\n# deploys each push\n  push:\n  workflow_dispatch:\n",  # a comment at column 0 inside the block
     ],
 )
 def test_s125_13_the_push_trigger_reads_in_each_form(repo: Repo, on: str) -> None:
