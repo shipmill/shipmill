@@ -29,6 +29,7 @@ from shipmill.gate import (
     HEADLESS_TOOLS,
     MAINTAINER,
     RECORD,
+    SANDBOX_REFUSED,
     SESSIONS,
     Action,
     ClaudeCli,
@@ -56,6 +57,7 @@ from shipmill.gate import (
 )
 from shipmill.gitrepo import Git
 from shipmill.launchd import build
+from shipmill.sandbox import Sandbox
 from shipmill.worktrees import Judged
 
 from .test_app import APP_ID, BOT, REPO, FakeApi, FakeSigner, key_file
@@ -422,9 +424,43 @@ def test_s005_3_a_widened_allowlist_never_reads_the_prompt_as_a_tool(checkout: G
 
 def test_s005_3_the_allowlist_is_exactly_the_specs() -> None:
     assert HEADLESS_TOOLS == (
-        "Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
+        "Read Read(~/.claude/plugins/cache/shipmill/**) Read(~/.local/share/shipmill/gates/**)"
+        " Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
         " Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)"
     )
+
+
+# #2221: the read-only grant for the plugin install and the gates' worktrees
+
+PLUGIN_READ = "Read(~/.claude/plugins/cache/shipmill/**)"
+GATES_READ = "Read(~/.local/share/shipmill/gates/**)"
+
+
+def test_2221_the_allowlist_grants_reads_of_the_plugin_cache_and_the_gates_worktrees() -> None:
+    entries = HEADLESS_TOOLS.split(" ")
+    assert PLUGIN_READ in entries and GATES_READ in entries
+    # the form #2236's probe ran: the session's own home, never a user's path written in
+    assert "/Users/" not in HEADLESS_TOOLS and "/home/" not in HEADLESS_TOOLS
+
+
+def test_2221_the_grant_names_no_edit_or_write_rule_and_no_other_path() -> None:
+    entries = HEADLESS_TOOLS.split(" ")
+    scoped = [e for e in entries if "(" in e and not e.startswith("Bash(")]
+    assert scoped == [PLUGIN_READ, GATES_READ]
+    assert not any(e.startswith(("Edit(", "Write(")) for e in entries)
+    assert "--add-dir" not in HEADLESS_TOOLS and "acceptEdits" not in HEADLESS_TOOLS
+
+
+def test_2221_a_sandboxed_launch_keeps_the_reads_and_narrows_only_edit_and_write() -> None:
+    narrowed = Sandbox(env={}, settings={}, editable=(Path("/gate"),)).tools(HEADLESS_TOOLS)
+    entries = narrowed.split(" ")
+    assert PLUGIN_READ in entries and GATES_READ in entries
+    edits = [e for e in entries if e.startswith(("Edit", "Write"))]
+    assert edits == ["Edit(//gate/**)", "Write(//gate/**)"]
+
+
+def test_2221_the_refusals_still_hold() -> None:
+    assert "--permission-mode" in HEADLESS_REFUSED and "--add-dir" in SANDBOX_REFUSED
 
 
 def test_s005_3_each_launch_gets_a_new_session_id(checkout: Git) -> None:
