@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from shipmill import history
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.claims import Claim, ClaimNumber, take
@@ -50,6 +51,7 @@ from .test_gate_live_launches import (
 )
 from .test_gate_outside_ends import DISK_FULL, GH_LIMIT
 from .test_gate_walk import NOW, REPO
+from .test_history import launch_line
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -253,6 +255,23 @@ def test_s116_14_a_live_session_still_running_once_the_newest_ended_is_named_too
 
     assert decision.action is Action.PAUSED and not claude.started
     assert decision.reason.endswith(f"left to end on their own: session {OTHER} on NEW #900, running 20 min")
+
+
+def test_s116_14_a_paused_tick_under_the_cap_closes_no_running_sessions_journal(checkout: Git, host: Host) -> None:
+    """S-113-3 closes a journalled session only on a tick no session runs through: the PAUSED
+    tick that leaves the live sessions running records neither one's end in sessions.jsonl"""
+    two_live(checkout)
+    logged(checkout, OTHER, *WORKING, at=NOW - MINUTE)
+    logged(checkout, NEWEST, *WORKING, at=NOW - MINUTE)
+    state = state_dir(checkout)
+    for session in (OTHER, NEWEST):
+        history.append(state / history.TICKS, launch_line(str(session), NOW - 20 * MINUTE))
+    pause_of("credential", host)
+
+    decision = tick(checkout, agents(3), host, started=running(NEWEST, OTHER))
+
+    assert decision.action is Action.PAUSED
+    assert not (state / history.SESSIONS_JOURNAL).exists()  # both still run: no end recorded
 
 
 @pytest.mark.parametrize("kind", ["credential", "host"])
