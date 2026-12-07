@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.253.0] - 2026-12-07
+
+### Added
+
+- Above `[agents] max_sessions` 1, each gate session runs in its own worktree, `<gate checkout>/.claude/worktrees/gate-<session id>`, created detached at the commit the tick's refresh checked out, and a sandboxed session may write it in place of the gate's checkout; the tick that finds the session ended removes the worktree with `git worktree remove`, never `--force`, only when it is clean (untracked files count), holds no other worktree, and its `HEAD` is on a local branch or in `origin/<default>`, else keeps it and says why, each prune step tries it again, and `shipmill factory` lists it as `kept: gate session <id8>: <why>`; at the default of 1 nothing changes (#2214)
+
 ## [0.252.0] - 2026-12-07
 
 ### Added
@@ -4111,7 +4117,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.252.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.253.0...HEAD
+[0.253.0]: https://github.com/shipmill/shipmill/compare/v0.252.0...v0.253.0
 [0.252.0]: https://github.com/shipmill/shipmill/compare/v0.251.0...v0.252.0
 [0.251.0]: https://github.com/shipmill/shipmill/compare/v0.250.0...v0.251.0
 [0.250.0]: https://github.com/shipmill/shipmill/compare/v0.249.0...v0.250.0
