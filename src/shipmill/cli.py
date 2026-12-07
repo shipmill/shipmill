@@ -1552,7 +1552,9 @@ def _parser() -> argparse.ArgumentParser:
         "accept", help="accept an opportunity, labelled planned after the relay, and name the goal it serves"
     )
     q.add_argument("number", type=int, help="the opportunity")
-    q.add_argument("goal", metavar="G-n|new", help="the goal it serves, or `new` for a new goal")
+    q.add_argument(
+        "goal", metavar="G-n|new", help="the open goal or standing measure it serves, or `new` for a new goal"
+    )
     relay_args(q)
     q = opportunities.add_parser("decline", help="decline an opportunity: the relay, then the close (spec 108)")
     q.add_argument("number", type=int, help="the opportunity, not labelled planned")
@@ -4234,6 +4236,18 @@ def _open_goals(top: Path) -> frozenset[str]:
     )
 
 
+def _accept_goals(top: Path) -> frozenset[str]:
+    """The goals `opportunity accept` may name: S-107-7's open goals of kind goal, and the
+    standing measures the direction lists, whose accept is the measure's plan request (D-152,
+    #2404); a measure never ends, so one the direction no longer lists is gone"""
+    return frozenset(
+        str(item.id)
+        for item in product.read(top).goals
+        if isinstance(item.form, product.MeasureForm)
+        or (isinstance(item.form, product.GoalForm) and item.form.end is None)
+    )
+
+
 class _AnswerHub:
     """answer's GitHub calls, each one `shipmill gh`'s (`_gh`), gh's output read through the capture"""
 
@@ -4506,7 +4520,7 @@ def _opportunity(
     )
     hub = _MoveHub(top, repo, path, resolved, _intake_runner(None))
     try:
-        return moves.run_opportunity(request, hub, maintainers, lambda: _open_goals(top), print)
+        return moves.run_opportunity(request, hub, maintainers, lambda: _accept_goals(top), print)
     except moves.StepFailed as exc:
         print(f"shipmill: {exc}", file=sys.stderr)
         return exc.code
