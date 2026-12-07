@@ -283,7 +283,16 @@ unreviewed: the newest review of <sha7> on record refuses it on N confirmed find
 the line right after its marker is exactly `<!-- shipmill:findings confirmed=N rejected=N minor=N
 -->` (spec 075), else `  unreviewed: the newest review of <sha7> on record refuses it on findings
 no second reviewer checked; ...`; a merge, with or without that line, or a person's approval, lets
-it read READY.
+it read READY. A merge record counts only when another session than any the commits name wrote it
+(spec 118), checked in this order, the first that fails giving the line: its body names a writer,
+`<!-- shipmill:writer <id> -->` before its first blank line, else `  unreviewed: the review of
+<sha7> on record names no writer; ...`; the commits, read once a head from `repos/<o>/<r>/pulls/<n>/
+commits` (only for such a record), number fewer than 250, else `  unreviewed: #<n> has 250
+commits or more, ...`; no commit's message has the line `Shipmill-Session: <writer>` (in any
+case), else `  unreviewed: the review of <sha7> on record is by session <writer>, which pushed
+commit <c7> to it; ...`; and each commit of fewer than two parents names a session, else `
+unreviewed: commit <c7> names no session, ...`. A record that fails reads as none: a person's
+approval covering the head still lets it read READY.
 
 The land window (spec 056): when the base's .github/shipmill.toml has [land.window], the gate
 reads it with `shipmill --repo <checkout> window --json --ref <the base>`, run as `decide
@@ -327,6 +336,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import functools
 import importlib.util
 import json
 import os
@@ -3339,6 +3349,104 @@ REVIEW_UNVERIFIED = (
     "the newest review of {sha7} on record refuses it on findings no second reviewer checked; verify them "
     "(reviewer-brief.md, Verify a refusal), then record it again"
 )
+# spec 118: the session that wrote a merge record, and the sessions the pull request's commits name
+WRITER_LINE = re.compile(r"<!-- shipmill:writer ([A-Za-z0-9-]{1,64}) -->")
+SESSION_TRAILER = re.compile(r"shipmill-session:[ \t]*([A-Za-z0-9-]{1,64})", re.IGNORECASE)
+COMMITS_CAP = 250  # GitHub lists at most 250 commits of a pull request, so a list that long may be cut
+NO_WRITER = (
+    "the review of {sha7} on record names no writer; review it again, then record it with shipmill review record"
+)
+TOO_MANY_COMMITS = (
+    "#{number} has 250 commits or more, more than the gate reads, so no record shows its review is another "
+    "session's; a person's approval of {sha7} lands it"
+)
+WRITER_PUSHED = (
+    "the review of {sha7} on record is by session {writer}, which pushed commit {c7} to it; review it in another "
+    "session, then record it with shipmill review record"
+)
+NO_SESSION = (
+    "commit {c7} names no session, so no record shows its review is another session's; a person's approval of "
+    "{sha7} lands it"
+)
+
+
+@dataclass(frozen=True)
+class PullCommit:
+    """A commit of the pull request as `pulls/<n>/commits` lists it: its SHA, the sessions its
+    message names on `Shipmill-Session: <id>` lines of their own (lowercase), and its parents' count"""
+
+    sha: str
+    sessions: frozenset[str]
+    parents: int
+
+
+def writer_of(review: dict) -> str | None:
+    """S-118-11: the session a record names on a `<!-- shipmill:writer <id> -->` line before its
+    body's first blank line, in lowercase, else None"""
+    for line in str(review.get("body") or "").lstrip().split("\n"):
+        if not line.strip():
+            return None
+        found = WRITER_LINE.fullmatch(line.strip())
+        if found:
+            return found.group(1).lower()
+    return None
+
+
+def pull_commits(number: int, repo: str | None) -> tuple[PullCommit, ...]:
+    """The pull request's commits, oldest first, every page: one read; a gh failure exits 1, a
+    commit the gate can't read stops it"""
+    path = f"repos/{{owner}}/{{repo}}/pulls/{number}/commits?per_page=100"
+    jq = ".[] | {sha: .sha, message: .commit.message, parents: (.parents | length)}"
+    cmd, env = api(["--paginate", path, "--jq", jq], repo)
+    found = []
+    for line in gh(cmd, number, env).splitlines():
+        if not line.strip():
+            continue
+        commit = json.loads(line)
+        if (
+            not isinstance(commit, dict)
+            or not isinstance(commit.get("sha"), str)
+            or not isinstance(commit.get("message"), str)
+            or not isinstance(commit.get("parents"), int)
+        ):
+            raise GateError(f"a commit of #{number} is not {{sha, message, parents}}: {commit!r}")
+        named = (SESSION_TRAILER.fullmatch(text.strip()) for text in commit["message"].splitlines())
+        sessions = frozenset(match.group(1).lower() for match in named if match)
+        found.append(PullCommit(commit["sha"], sessions, commit["parents"]))
+    return tuple(found)
+
+
+def commits_once(
+    pushed: dict[tuple[int, str], tuple[PullCommit, ...]],
+    key: tuple[int, str],
+    read: Callable[[], tuple[PullCommit, ...]],
+) -> Callable[[], tuple[PullCommit, ...]]:
+    """S-118-15: read, for a pull request at a head (key), made the first time it is asked for
+    and kept in pushed, so a --wait reads each head's commits once"""
+
+    def once() -> tuple[PullCommit, ...]:
+        if key not in pushed:
+            pushed[key] = read()
+        return pushed[key]
+
+    return once
+
+
+def not_independent(writer: str | None, commits: Callable[[], tuple[PullCommit, ...]], number: int, sha7: str) -> str:
+    """S-118-9 to S-118-13: why a merge record isn't another session's review, the first check
+    that fails, in the spec's order, or "" when it passes; commits are read only past a writer"""
+    if writer is None:
+        return NO_WRITER.format(sha7=sha7)
+    listed = commits()
+    if len(listed) >= COMMITS_CAP:
+        return TOO_MANY_COMMITS.format(number=number, sha7=sha7)
+    for commit in listed:
+        if writer in commit.sessions:
+            return WRITER_PUSHED.format(sha7=sha7, writer=writer, c7=commit.sha[:7])
+    for commit in listed:
+        if commit.parents < 2 and not commit.sessions:
+            return NO_SESSION.format(c7=commit.sha[:7], sha7=sha7)
+    return ""
 
 
 def documentation(path: str) -> bool:
@@ -3421,11 +3529,21 @@ def confirmed_of(review: dict) -> int | None:
     return None if found is None else int(found.group(1))
 
 
-def unreviewed(data: dict, number: int, repo: str | None, bot_login: str | None, checkout: str, inside: bool) -> str:
+def unreviewed(
+    data: dict,
+    number: int,
+    repo: str | None,
+    bot_login: str | None,
+    checkout: str,
+    inside: bool,
+    commits: Callable[[], tuple[PullCommit, ...]],
+) -> str:
     """Why an agent's code pull request has no review record covering its judged head (spec 055),
     or "" when one does: the --bot-login's newest record covering it, else a trusted person's
     approval covering it. A record covers the head at its commit_id, or, in a checkout of the repo,
-    at a head whose own change is the same, as same_change reads it for the maintainer's answer"""
+    at a head whose own change is the same, as same_change reads it for the maintainer's answer. A
+    merge record counts only when another session than any its commits name wrote it (spec 118),
+    else it reads as none: a person's approval still lands it, and without one its line is why"""
     ts = triage_state()
     bot = bot_login.lower() if bot_login else None
     head = str(data["headRefOid"])
@@ -3445,6 +3563,7 @@ def unreviewed(data: dict, number: int, repo: str | None, bot_login: str | None,
     def specs() -> tuple[str, ...]:
         return added_specs(data, number, repo)
 
+    why = NO_REVIEW.format(sha7=head[:7])
     for commit, kind, review in reversed(records):
         if kind != "approved" and covers(commit):
             if kind == "refuse":
@@ -3452,10 +3571,13 @@ def unreviewed(data: dict, number: int, repo: str | None, bot_login: str | None,
                 if confirmed is None:
                     return REVIEW_UNVERIFIED.format(sha7=head[:7])
                 return REVIEW_REFUSED.format(sha7=head[:7], confirmed=confirmed)
-            return ""
+            why = not_independent(writer_of(review), commits, number, head[:7])
+            if not why:
+                return ""
+            break
     if any(kind == "approved" and covers(commit) for commit, kind, _ in records):
         return ""
-    return NO_REVIEW.format(sha7=head[:7])
+    return why
 
 
 def base_of(data: dict, checkout: str) -> str:
@@ -3618,6 +3740,7 @@ def main() -> int:
         # closing keywords (D-76, #987)
         edits: dict[tuple[int, str], tuple[str, ...]] = {}  # the approved specs each head changes (#1311)
         maintainers: dict[frozenset[str], Maintainers] = {}  # who a relayed answer may name (spec 055)
+        pushed: dict[tuple[int, str], tuple[PullCommit, ...]] = {}  # each head's commits, read once (S-118-15)
         while True:
             gates = []
             heads: dict[str, tuple[str, list[dict]]] = {}  # each base branch's head, read once a pass (D-75)
@@ -3713,7 +3836,9 @@ def main() -> int:
                     judged = replace(judged, base_red=red, base_repairs=repairs, base_pending=rerun)
                 # a review of the merging head (spec 055), before the window: QUEUED only takes READY's place
                 if judged.verdict == READY and agent and not docs_only(data, number, args.repo):
-                    why = unreviewed(data, number, args.repo, args.bot_login, bases.checkout, bases.inside)
+                    at_head = (number, str(data["headRefOid"]))
+                    commits = commits_once(pushed, at_head, functools.partial(pull_commits, number, args.repo))
+                    why = unreviewed(data, number, args.repo, args.bot_login, bases.checkout, bases.inside, commits)
                     judged = replace(judged, unreviewed=why)
                 # a head without its base branch's current tip is rebased first, so two PRs green on
                 # stale bases never land together (#1944); the tip is the one the base checks read

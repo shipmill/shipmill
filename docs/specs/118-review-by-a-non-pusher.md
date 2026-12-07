@@ -1,6 +1,6 @@
 # S-118: An agent's code pull request lands only on a review by a session that pushed none of its commits
 
-status: approved
+status: built
 serves: G-2
 
 ## Problem
@@ -168,14 +168,26 @@ runs a refused `git commit` without the trailer.
 
 ## Issues
 
-The build issues, filled in once they are filed: one `- owner/repo#N: S-118-1, S-118-2` per
-line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
-
 - shipmill/shipmill#2191: S-118-6, S-118-7, S-118-8
 - shipmill/shipmill#2192: S-118-1, S-118-2, S-118-3, S-118-4, S-118-5, S-118-16
 - shipmill/shipmill#2193: S-118-9, S-118-10, S-118-11, S-118-12, S-118-13, S-118-14, S-118-15, S-118-17
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+- S-118-1: read `session-trailer` in `hooks/delivery.py`, and in the session that built #2193, under the released 0.248.0 plugin with the App available, each `git commit` passed only with `--trailer "Shipmill-Session: <its id>"`; holds
+- S-118-2: read the rule's command split, which is S-026-8's shared reader, and `tests/test_session_trailer_hook.py` runs `--amend --no-edit`, `-F`, and every chain form; holds
+- S-118-3: read the hook's session-id check, `[A-Za-z0-9-]{1,64}`, run before any trailer is compared; holds
+- S-118-4: read the rule's guard, the app-writes reading of S-033-12, and that it matches `commit` alone among git's subcommands; holds
+- S-118-5: ran `shipmill review record 5 --head <sha> --verdict merge --body-file <file>` without `--writer` in the #2193 session: the hook refused it, exit 2, `Rule:` naming `review-writer` and `Instead:` adding `--writer <the session's id>`; holds
+- S-118-6: read `SessionId` in `src/shipmill/review_record.py` and the parser's required `--writer`, both checked before the first `gh` call; holds
+- S-118-7: read `_not_a_pusher`, run after the head check and before the post, its case-insensitive `Shipmill-Session` line and its 250-commit cap, for both verdicts; holds
+- S-118-8: read `record`'s body: the marker, the findings line when given, then the writer line, then the report; `pr_gate.py`'s `confirmed_of` still reads the second line; holds
+- S-118-9: read `not_independent` in `pr_gate.py`: a commit whose own `Shipmill-Session` line names the writer gives the spec's line with the commit's sha7; holds
+- S-118-10: the same function returns no line when every check passes, and `unreviewed` then reads the record as before; holds
+- S-118-11: read `writer_of`: it stops at the body's first blank line and reads only a whole `<!-- shipmill:writer <id> -->` line; holds
+- S-118-12: the fourth check skips a commit of two parents or more and names the first other commit with no session line; holds
+- S-118-13: the second check gives the line once the read lists 250 commits; holds
+- S-118-14: `unreviewed` keeps a failing merge record's line only when no trusted person's approval covers the head, and the checks run in the spec's order; holds
+- S-118-15: the commits are read only inside `not_independent`, past a writer, for the newest covering `merge` record of an agent's code pull request, through `commits_once`, kept per pull request and head for the run; holds
+- S-118-16: read `doctor.py`'s hooks block and its self-test commit case, run with `app_id`, the App, and a session id; holds
+- S-118-17: read the five skill files: the commit trailer, `review record --writer`, and the rule that a session which pushed a commit leaves its review record to another session; holds
