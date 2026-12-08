@@ -557,6 +557,7 @@ STAGES = [
 ]
 QUALITY = ["Rework cycles", "First-pass merge rate", "Review time", "Plan match"]  # spec 078
 DECIDED = ["Decided work credited", "Decided work written as the decider"]  # spec 109
+ORIGIN = ["Merges by origin"]  # spec 119
 BEFORE = ["Deploy frequency", "Lead time for changes", "Change failure rate", "Time to restore", "Issue to release"]
 
 
@@ -579,7 +580,15 @@ def staged(mx: ModuleType) -> Any:
 def test_s066_1_the_stages_follow_issue_to_release_in_the_json(mx: ModuleType) -> None:
     w = window(mx)
     found = json.loads(mx.render("o/r", 30, w, mx.measures(staged(mx), w), "json"))["measures"]
-    assert [m["measure"] for m in found] == [*BEFORE, *STAGES, "Human touch", "Agent share", *DECIDED, *QUALITY]
+    assert [m["measure"] for m in found] == [
+        *BEFORE,
+        *STAGES,
+        "Human touch",
+        "Agent share",
+        *DECIDED,
+        *ORIGIN,
+        *QUALITY,
+    ]
     for m in found[len(BEFORE) : len(BEFORE) + len(STAGES)]:
         assert m["unit"] == "hours", m["measure"]
         assert set(m) >= {"value", "p90", "count", "text"}, m["measure"]
@@ -729,7 +738,7 @@ def test_s078_1_the_quality_measures_follow_agent_share_over_its_agent_prs(mx: M
     w = window(mx)
     found = json.loads(mx.render("o/r", 30, w, mx.measures(data(mx, pulls=pulls), w), "json"))["measures"]
     names = [m["measure"] for m in found]
-    share = names.index("Agent share") + len(DECIDED)  # spec 109's two measures come between
+    share = names.index("Agent share") + len(DECIDED) + len(ORIGIN)  # spec 109's and 119's come between
     assert names[share + 1 :] == QUALITY
     quality = {m["measure"]: m for m in found[share + 1 :]}
     assert quality["Rework cycles"]["count"] == found[names.index("Agent share")]["agent_made"] == 2
@@ -1275,6 +1284,162 @@ def test_spec_109_reads_deciders_as_credit_and_triage_state_do(mx: ModuleType) -
     assert mx.NO_STATE == credit._NO_STATE
     assert mx.TRAILER_EMAIL.pattern == credit._TRAILER_EMAIL.pattern
     assert mx.AGENT_MARKER.pattern == agent_marker._LINE.pattern
+
+
+# -- spec 119: merges by origin ----------------------------------------------------------------------
+
+SESSION = "8c1f0e2a-3b4d-4e5f-9a6b-7c8d9e0f1a2b"
+GATE = f"Shipmill-Session: {SESSION}\nShipmill-Origin: gate"
+
+
+class OriginForge(FakeGitHub):
+    """PRs merged in the window, each with its merge commit's message (None: GitHub gives no
+    merge commit), and #20 merged before the window and #21 after it, whose messages must not
+    be read"""
+
+    MESSAGES: dict[int, str | None] = {
+        1: f"Fix a thing (#1)\n\nWhy it was broken\n\n{GATE}",  # gate
+        2: f"Fix (#2)\n\nCo-authored-by: amy <1+amy@users.noreply.github.com>\nShipmill-Session: {SESSION}\n"
+        "Shipmill-Origin: steered",  # steered, beside a credit trailer
+        3: "Fix (#3)\n\nShipmill-Session: none\nShipmill-Origin: hand\n",  # by hand, a trailing newline
+        4: "Fix (#4)",  # no trailer
+        5: f"Fix (#5)\n\n{GATE}\nShipmill-Origin: steered",  # two origins
+        6: "Fix (#6)\n\nShipmill-Session: none\nShipmill-Origin: unknown",  # spec 119's unknown
+        7: "Fix (#7)\n\nShipmill-Origin: robot",  # another value
+        8: f"Fix (#8)\n\n{GATE}\n\nCloses the gap",  # the trailers only above the last paragraph
+        9: f"Fix (#9)\n\nA note\n{GATE}",  # a last paragraph not all trailers
+        10: "Fix (#10)",  # the origin only in the PR's body
+        11: None,  # no merge commit
+        12: GATE,  # the message's only paragraph is its title, never trailers
+    }
+    BODIES = {10: GATE}
+    OUTSIDE = {20: day(40), 21: day(-1)}
+
+    def __init__(self, mx: ModuleType) -> None:
+        super().__init__(mx)
+        self.answers[mx.DECIDED] = self.decided
+
+    def pulls(self, v: dict[str, Any]) -> dict[str, Any]:
+        nodes = []
+        for n, message in [*self.MESSAGES.items(), *((n, GATE) for n in self.OUTSIDE)]:
+            node = pull(n, self.OUTSIDE.get(n, day(1)), body=self.BODIES.get(n, ""))
+            if message is None:
+                node["mergeCommit"] = None
+            nodes.append(node)
+        return ok({"pullRequests": page(nodes)})
+
+    def decided(self, v: dict[str, Any]) -> dict[str, Any]:
+        found = {}
+        for k in range(self.mx.BATCH):
+            message = self.MESSAGES[v[f"n{k}"]]  # a KeyError for #20 or #21: read outside the window
+            node = decided_node(merge=merge_commit(message=message or ""))
+            if message is None:
+                node["mergeCommit"] = None
+            found[f"p{k}"] = node
+        return ok(found)
+
+
+def origins(mx: ModuleType) -> tuple[Any, OriginForge]:
+    gh = OriginForge(mx)
+    return mx.fetch("o/r", window(mx), frozenset(), "incident", "release-blocker", run=gh, decided=True), gh
+
+
+def test_s119_10_merges_by_origin_follows_decided_work_written_as_the_decider(mx: ModuleType) -> None:
+    w = window(mx)
+    keys = {"merges", "gate", "steered", "hand", "unknown", "pulls"}
+    d, _ = origins(mx)
+    found = json.loads(mx.render("o/r", 30, w, mx.measures(d, w), "json"))["measures"]
+    names = [m["measure"] for m in found]
+    assert names[names.index("Decided work written as the decider") + 1] == "Merges by origin"
+    m = found[names.index("Merges by origin")]
+    assert set(m) >= keys | {"value", "unit", "text"}
+    assert (m["unit"], m["value"], m["text"]) == ("ratio", pytest.approx(1 / 12), "8% gate")
+    for empty in (data(mx), data(mx, pulls=[pull(1, day(40))])):  # no PR merged; only one before the window
+        measured = by_name(mx, empty)["Merges by origin"]
+        assert (measured.value, measured.text, measured.unit) == (None, "no data", "ratio")
+        assert measured.detail == "no PR merged in the window"
+        listed = json.loads(mx.render("o/r", 30, w, [measured], "json"))["measures"][0]
+        assert listed["value"] is None
+        assert {k: listed[k] for k in keys} == {
+            "merges": 0,
+            "gate": 0,
+            "steered": 0,
+            "hand": 0,
+            "unknown": 0,
+            "pulls": [],
+        }
+
+
+def test_s119_11_a_merge_counts_under_the_one_origin_trailer_of_its_message_or_unknown(mx: ModuleType) -> None:
+    d, _ = origins(mx)
+    m = by_name(mx, d)["Merges by origin"]
+    assert {p["number"]: p["origin"] for p in m.extra["pulls"]} == {
+        1: "gate",
+        2: "steered",
+        3: "hand",
+        4: "unknown",  # no trailer
+        5: "unknown",  # two
+        6: "unknown",  # the value unknown
+        7: "unknown",  # another value
+        8: "unknown",  # only above the last paragraph
+        9: "unknown",  # a last paragraph with a line that isn't a trailer
+        10: "unknown",  # only in the PR's body
+        11: "unknown",  # no merge commit
+        12: "unknown",  # the title alone
+    }
+    assert {k: m.extra[k] for k in ("merges", "gate", "steered", "hand", "unknown")} == {
+        "merges": 12,
+        "gate": 1,
+        "steered": 1,
+        "hand": 1,
+        "unknown": 9,
+    }
+    # git reads a trailer's key without case, and a value past its spaces
+    assert mx.trailers("Fix\n\nshipmill-origin:   hand  \r\nShipmill-Session: none") == [
+        ("shipmill-origin", "hand"),
+        ("shipmill-session", "none"),
+    ]
+
+
+def test_s119_12_pulls_lists_each_merge_by_number_and_the_detail_counts_each_origin(mx: ModuleType) -> None:
+    d, _ = origins(mx)
+    w = window(mx)
+    found = mx.measures(d, w)
+    m = next(x for x in json.loads(mx.render("o/r", 30, w, found, "json"))["measures"] if x["measure"] == ORIGIN[0])
+    pulls = m["pulls"]
+    assert [p["number"] for p in pulls] == list(range(1, 13))
+    assert all(set(p) == {"number", "sha", "origin", "session"} for p in pulls)
+    assert pulls[0] == {"number": 1, "sha": "m1", "origin": "gate", "session": SESSION}
+    assert pulls[2] == {"number": 3, "sha": "m3", "origin": "hand", "session": "none"}
+    assert pulls[3] == {"number": 4, "sha": "m4", "origin": "unknown", "session": None}  # no Session trailer
+    assert pulls[4]["session"] == SESSION  # one Session beside two origins
+    assert pulls[10] == {"number": 11, "sha": None, "origin": "unknown", "session": None}  # no merge commit
+    detail = "1 gate, 1 steered, 1 by hand, 9 unknown of 12 merges"
+    assert by_name(mx, d)["Merges by origin"].detail == detail
+    for form in ("table", "markdown"):
+        text = mx.render("o/r", 30, w, found, form)
+        assert detail in text, form
+        assert SESSION not in text and "pulls" not in text, form
+    shuffled = data(mx, pulls=[pull(9, day(1)), pull(2, day(2)), pull(5, day(1.5))])
+    assert [p["number"] for p in by_name(mx, shuffled)["Merges by origin"].extra["pulls"]] == [2, 5, 9]
+
+
+def test_s119_13_merge_messages_are_read_only_for_prs_merged_in_the_window_through_gh(mx: ModuleType) -> None:
+    _, gh = origins(mx)
+    batches = [[v[f"n{k}"] for k in range(mx.BATCH)] for name, v in gh.calls if name == "DECIDED"]
+    assert sorted({n for batch in batches for n in batch}) == list(range(1, 13))  # not #20 nor #21
+    # the merged-PR list reads each merge commit's oid alone; its message only DECIDED reads
+    assert "mergeCommit { oid }" in mx.PULLS
+    assert "message" in mx.DECIDED.split("mergeCommit", 1)[1].split("}", 1)[0]
+    source = SCRIPT.read_text()
+    assert source.count("subprocess.run(") == 0 and source.count("gh_call.run(") == 1  # gh_call.py runs gh
+    assert 'cmd = ["gh", "api", "graphql"' in source
+    for other in ("open(", "os.environ", "getenv", "urllib", "http.client", "socket", "pathlib", "read_text"):
+        assert other not in source, other
+    # trends.py's read, without the deciders, reads no merge message
+    quiet = OriginForge(mx)
+    mx.fetch("o/r", window(mx), frozenset(), "incident", "release-blocker", run=quiet)
+    assert "DECIDED" not in {name for name, _ in quiet.calls}
 
 
 # -- GitHub's secondary limit is waited out, its primary limit is not (spec 112) --------------
