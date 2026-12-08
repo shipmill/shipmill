@@ -1390,6 +1390,7 @@ def run_uvx(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 
 PRODUCT_SHOW = ("product", "show", "--json", "--local")  # the direction's read, after the CLI's command
 DIRECTION_TREE = ("docs/product.md", "docs/product")  # the direction and its moved sections' files
+DIRECTION_CONFIG = ".github/shipmill.toml"  # a component's [product] home, which its serves lines need (spec 071)
 
 
 def product_show(at: Path | None) -> list[str]:
@@ -1412,15 +1413,18 @@ def direction_at_origin(
     moved past, as retro.py's snapshot reads it, #1876) never reads an older direction, whose
     missing goal made a plan of it read PLAN_MALFORMED. None, and the working tree's direction
     read as before, where origin/HEAD names no commit (outside a git checkout, or a clone that
-    never set it) or its commit has no docs/product.md. A git failure past that exits 2"""
+    never set it) or its commit has no docs/product.md. The commit's .github/shipmill.toml comes
+    along, so a component's serves lines read beside the [product] home they need (spec 071).
+    A git failure past that exits 2"""
     head = git(checkout, "rev-parse", "--verify", "--quiet", "origin/HEAD^{commit}")
     commit = head.stdout.strip()
     if head.returncode != 0 or re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit) is None:
         return None
-    listed = git(checkout, "ls-tree", "-r", "-z", "--name-only", "--full-tree", commit, "--", *DIRECTION_TREE)
+    paths = (*DIRECTION_TREE, DIRECTION_CONFIG)
+    listed = git(checkout, "ls-tree", "-r", "-z", "--name-only", "--full-tree", commit, "--", *paths)
     if listed.returncode != 0:
         fail(f"git ls-tree in {checkout}: {listed.stderr.strip()}")
-    names = [n for n in listed.stdout.split("\0") if n.endswith(".md")]
+    names = [n for n in listed.stdout.split("\0") if n.endswith(".md") or n == DIRECTION_CONFIG]
     if DIRECTION_TREE[0] not in names:
         return None
     for name in names:

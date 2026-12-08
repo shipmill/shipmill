@@ -110,6 +110,22 @@ def test_2270_the_goals_are_the_default_branchs_not_the_working_trees(
     assert origin_goals(ist, checkout, tmp_path / "at") == {"G-3", "G-9"}
 
 
+def test_2270_a_components_serves_lines_read_at_origin_head(ist: ModuleType, tmp_path: Path) -> None:
+    """A component's goal carries a serves line (spec 071), which product show reads well only
+    beside the config naming its [product] home: the copy takes .github/shipmill.toml too"""
+    root = tmp_path / "component"
+    (root / "docs").mkdir(parents=True)
+    (root / ".github").mkdir()
+    (root / "docs" / "product.md").write_text(direction("- G-1: Ship\n  serves: G-4\n"), encoding="utf-8")
+    (root / ".github" / "shipmill.toml").write_text('[product]\nhome = "acme/product"\n', encoding="utf-8")
+    git(root, "init", "-q")
+    git(root, "add", ".")
+    git(root, "commit", "-q", "-m", "a component")
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    assert origin_goals(ist, root, tmp_path / "at") == {"G-1"}
+
+
 def test_2270_a_folder_without_origin_head_reads_its_working_tree(ist: ModuleType, tmp_path: Path) -> None:
     """Outside a git checkout, or in a clone that never set origin/HEAD, the direction is the
     working tree's, as before"""
