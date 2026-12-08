@@ -10,11 +10,12 @@ at the repo's phase points, and backs off after a failure (spec 112).
 
 import datetime as dt
 import enum
+import functools
 import hashlib
 import json
 import os
 import re
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -58,44 +59,76 @@ LAND_DUE = "LAND_DUE"  # spec 056: watch_state.py's head of the land window's qu
 # land-stage items: a walk takes them only when land isn't observe
 LANDING = frozenset({LAND_DUE, PRS_OPEN, AGENT_DRAFT})
 
-# The tiers a walk reads in order, each its kinds in the order a walk takes them: the state,
-# or ISSUES and its triage state. A kind no tier names is read in tier 6 (S-046-12)
-TIERS: dict[int, tuple[str, ...]] = {
-    1: ("INCIDENT_OPEN", "OPERATE_FAILED"),
-    2: (BASE_RED, "BOT_FAILED", "NOT_PUBLISHED", "WORK_BRANCH_STALE", "BOT_STALLED"),  # BASE_RED first (spec 079)
-    3: (LAND_DUE, PRS_OPEN, AGENT_DRAFT),
-    4: ("VETOED", f"{ISSUES} DECIDED"),
-    5: ("UPGRADE_PENDING", "UPSTREAM_DUE"),
-    6: tuple(
-        f"{ISSUES} {state}"
-        for state in (
-            "NEW",
-            "UNBLOCKED",
-            "SPEC_UNSPLIT",  # spec 053: watch_state.py's approved spec nobody split, triage's to split
-            "NEEDS_PR",
-            "SUSPECT_CLOSE",
-            "VERIFY_CLOSED",
-            "DONE_NOT_CLOSED",
-            "OFF_MILESTONE",
-            "VERIFY_DUE",
-            "CHECK_FAILED",
-            "STALE_HANDOFF",  # #1313: a person's item whose parent closed: close it or say why it waits
-            "ASSIGN_DUE",
-            "HANDOFF_DUE",
-            "NO_ASSIGNEE",
-            "UNFILLED",
-            "MALFORMED_DEPENDS",
-            "HOLD_UNLINKED",
-            "CYCLE",
-            "SPEC_REFUSED",
-            "RELAY_REFUSED",  # #1302: a relay out of its grammar with the label off, triage asks again
-            "REVISIT",
-        )
-    ),
-    # spec 110: a goal due for a direction proposal, right after the plans; spec 074: an
-    # accepted opportunity for the spec gate, then the requests handed to intake
-    7: ("DIRECTION_PENDING", "PLANS", "DIRECTION_DUE", "SPEC_DUE", "FEEDBACK_DUE"),
-}
+
+def issue_kinds(states: Iterable[Any], tier: int) -> tuple[str, ...]:
+    """S-127-4: the `ISSUES <state>` kinds of a tier, from triage_state.py's STATES: the rows
+    the tier hands in the ISSUES row, in their place order. A row whose tier, place, or row isn't
+    what the table allows, or two rows at one place, is refused"""
+    placed: dict[int, str] = {}
+    for r in states:
+        if not isinstance(r.name, str) or not (r.tier is None or isinstance(r.tier, int)):
+            raise ReleaseError(f"triage_state.py's STATES has a malformed row: {r!r}")
+        if r.tier != tier or r.row != ISSUES:
+            continue
+        if not isinstance(r.place, int) or r.place < 1 or r.place in placed:
+            raise ReleaseError(f"triage_state.py's STATES places {r.name} at {r.place!r} in tier {tier}")
+        placed[r.place] = r.name
+    return tuple(f"{ISSUES} {placed[p]}" for p in sorted(placed))
+
+
+def tier_6(states: Iterable[Any]) -> tuple[str, ...]:
+    """Tier 6's ISSUES kinds in place order, with SPEC_UNSPLIT (spec 053: watch_state.py's
+    approved spec nobody split, triage's to split, a watch kind and no triage state) kept in its
+    slot right after UNBLOCKED"""
+    kinds = issue_kinds(states, 6)
+    after = f"{ISSUES} UNBLOCKED"
+    if after not in kinds:
+        raise ReleaseError("triage_state.py's STATES places no UNBLOCKED in tier 6, SPEC_UNSPLIT's slot")
+    cut = kinds.index(after) + 1
+    return (*kinds[:cut], f"{ISSUES} SPEC_UNSPLIT", *kinds[cut:])
+
+
+def tiers_from(states: Iterable[Any]) -> dict[int, tuple[str, ...]]:
+    """The tiers a walk reads in order, each its kinds in the order a walk takes them: the
+    state, or ISSUES and its triage state, tiers 4's and 6's from the state table's rows. A
+    watch kind no tier names is read in tier 6 (S-046-12); every triage state a tier hands has
+    its place (S-127-4)"""
+    rows = list(states)
+    return {
+        1: ("INCIDENT_OPEN", "OPERATE_FAILED"),
+        2: (BASE_RED, "BOT_FAILED", "NOT_PUBLISHED", "WORK_BRANCH_STALE", "BOT_STALLED"),  # BASE_RED first (spec 079)
+        3: (LAND_DUE, PRS_OPEN, AGENT_DRAFT),
+        4: ("VETOED", *issue_kinds(rows, 4)),
+        5: ("UPGRADE_PENDING", "UPSTREAM_DUE"),
+        6: tier_6(rows),
+        # spec 110: a goal due for a direction proposal, right after the plans; spec 074: an
+        # accepted opportunity for the spec gate, then the requests handed to intake
+        7: ("DIRECTION_PENDING", "PLANS", "DIRECTION_DUE", "SPEC_DUE", "FEEDBACK_DUE"),
+    }
+
+
+class _Tiers(Mapping[int, tuple[str, ...]]):
+    """TIERS, built from the wheel's triage_state.py's STATES on first read (spec 127). The
+    table is loaded through decision_label's loader, which imports modules that import this
+    one, so it is read when a walk first asks, never at import"""
+
+    @functools.cached_property
+    def _built(self) -> dict[int, tuple[str, ...]]:
+        from shipmill.decision_label import _triage  # it imports modules that import this one
+
+        return tiers_from(_triage().STATES)
+
+    def __getitem__(self, tier: int) -> tuple[str, ...]:
+        return self._built[tier]
+
+    def __iter__(self) -> Iterator[int]:
+        return iter(self._built)
+
+    def __len__(self) -> int:
+        return len(self._built)
+
+
+TIERS: Mapping[int, tuple[str, ...]] = _Tiers()
 UNPLACED = 6  # the tier of a kind no tier names
 READ = (1, 2, 3, 4, 6)  # the tiers a walk reads from GitHub; 5 and 7 come from the sweep
 # the timed sections; D-69 (#921) retired UNANNOUNCED, so a sweep.json row of it is never an item

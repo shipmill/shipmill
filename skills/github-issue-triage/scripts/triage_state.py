@@ -1070,34 +1070,6 @@ DECISION_BY = re.compile(
 )
 RELAYED = "relayed"  # the end of a DECIDED note read from a relay, which tier 6 of the watch keeps
 CHECK = re.compile(r"^[ \t]*##[ \t]+Check[ \t]*$", re.MULTILINE)  # how a person's result is checked
-ACTION = {
-    "NEW",
-    "NEEDS_PR",
-    "UNBLOCKED",
-    "UNFILLED",
-    "MALFORMED_DEPENDS",
-    "HOLD_UNLINKED",
-    "CYCLE",
-    "SPEC_REFUSED",
-    "REVISIT",
-    "DONE_NOT_CLOSED",
-    "DECIDED",
-    "RELAY_REFUSED",  # #1302: a relay out of its grammar with the label off: a session asks again
-    "VETOED",
-    "SUSPECT_CLOSE",
-    "HANDOFF_DUE",
-    "VERIFY_DUE",
-    "CHECK_FAILED",
-    "NO_ASSIGNEE",
-    "ASSIGN_DUE",
-    "VERIFY_CLOSED",
-    "OFF_MILESTONE",
-    "STALE_HANDOFF",  # #1313: a person's item whose sub-issue parent closed: close it or say why it waits
-    "AGENT_DRAFT",  # D-67 (#914): the App's own draft, nothing open on it: a session resumes it
-    "DECLINE_RECHECK",  # spec 111: a closed Won't fix whose non-goal the direction no longer lists
-    "PARKED_DUE",  # spec 092: TRIAGED with nothing new for --parked-days: plan, postpone, or close
-    "OPPORTUNITY_CLOSED",  # #2054: a request grouped into an opportunity that closed: close it
-}
 # Spec 088: the bold words a triage comment the skills write starts with, past the marker
 # (references/comments.md), as a TRIAGED line's verdict; a word outside them names none, so no
 # comment text reaches a line (D-16). shipmill's status.TRIAGE_VERDICTS keeps the same set
@@ -4545,46 +4517,6 @@ def wip_room(
 
 # -- the patched read (spec 103, Part 3) ------------------------------------------------------
 
-# the rows each open issue's reading prints in, then by number, newest first
-ORDER = [
-    "SUSPECT_CLOSE",
-    "VERIFY_CLOSED",
-    "DONE_NOT_CLOSED",
-    "DECIDED",
-    "RELAY_REFUSED",
-    "VETOED",
-    "OFF_MILESTONE",
-    "VERIFY_DUE",
-    "CHECK_FAILED",
-    "ASSIGN_DUE",
-    "HANDOFF_DUE",
-    "STALE_HANDOFF",  # #1871: it had no place here, so a line of it failed the sort
-    "NO_ASSIGNEE",
-    "UNBLOCKED",
-    "UNFILLED",
-    "MALFORMED_DEPENDS",
-    "HOLD_UNLINKED",
-    "CYCLE",
-    "SPEC_REFUSED",
-    "REVISIT",
-    PARKED_DUE,
-    DECLINE_RECHECK,
-    OPPORTUNITY_CLOSED,
-    "NEW",
-    "NEEDS_PR",
-    "AGENT_DRAFT",
-    "IN_PROGRESS",
-    "AGENT_DRAFT_HELD",
-    "WITH_PERSON",
-    "BLOCKED",
-    "TRIAGED",
-    "POSTPONED",
-    "UPSTREAM_UNOWNED",
-    "UPSTREAM",
-    "NEEDS_DECISION",
-    "UNTRUSTED",
-]
-
 
 @dataclass(frozen=True)
 class StateRow:
@@ -4625,7 +4557,7 @@ def _row(
     return StateRow(name, tier, place, row, holder, step, refined, fact, writer)
 
 
-# Spec 127: every state, in the order its lines print (ORDER)
+# Spec 127: every state, in the order its lines print (ORDER reads it from here)
 STATES = (
     _row(
         "SUSPECT_CLOSE",
@@ -4841,6 +4773,10 @@ STATES = (
     ),
 )
 STATE_ROWS = {r.name: r for r in STATES}
+# S-127-3: read from STATES, never kept by hand. ACTION: the states a walk tier hands, which
+# make the script exit 1; ORDER: the order the lines print in, then by number, newest first
+ACTION = {r.name for r in STATES if r.tier is not None}
+ORDER = [r.name for r in STATES]
 
 
 def row_fields(state: str) -> dict[str, Any]:
