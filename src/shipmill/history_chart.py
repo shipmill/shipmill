@@ -546,9 +546,10 @@ def _view_a(gate: Gate, window: Window, top: float) -> tuple[list[str], float]:
         for piece in absent:
             x0, x1 = _x(piece.start, window), _x(piece.end, window)
             out.append(_rect(x0, y, x1 - x0, LANE, NO_DATA, _state_title(piece, window)))
-        for mark in found:
-            if mark.lane is lane:
-                out.extend(_bar(mark, window, y))
+        # longest first, so a shorter mark is never hidden whole under a longer one drawn after it,
+        # as the sessions one tick started, which share their start (#2361)
+        for mark in sorted((m for m in found if m.lane is lane), key=lambda m: m.start - m.end):
+            out.extend(_bar(mark, window, y))
     return out, top + len(Lane) * (LANE + GAP)
 
 

@@ -280,6 +280,15 @@ def test_s116_8_a_tick_that_launched_several_draws_and_counts_each_session_once(
     assert (old.sessions, old.cost_usd) == (1, 1.25)  # a line without launches reads as before
 
 
+def test_s116_8_each_session_bar_a_tick_started_shows_above_the_longer_ones() -> None:
+    # #2361: the sessions one tick started share their start, so a longer bar drawn last hid a shorter one whole
+    both = (history.Launched("s1", "ISSUES NEW o/r", at(0)), history.Launched("s2", "PRS_OPEN o/r", at(0)))
+    several = history.TickLine(at(0), at(5), "LAUNCH", "w", "s1", "ISSUES NEW o/r", {}, (), both)
+    ends = {"s1": ended("s1", 5, 30, 1.25), "s2": ended("s2", 5, 40, 0.5)}
+    drawn = [t for c, t in titled(chart.svg([gate([several], ends)], window(60), False)) if c == "session"]
+    assert [t.split(" session ")[1].split(" on ")[0] for t in drawn] == ["s2", "s1"]  # the shorter on top
+
+
 def test_s115_6_percents_round_to_a_whole_100() -> None:
     assert chart.percents({"a": 1, "b": 1, "c": 1}) == {"a": 34, "b": 33, "c": 33}
     assert chart.percents({"a": 0, "b": 0}) == {"a": 0, "b": 0}
