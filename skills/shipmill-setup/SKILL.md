@@ -713,6 +713,19 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    connected, run `$CR doctor` and read its `hooks` block: one line per rule, on or off,
    and a passing self-test
 
+   **Pull-request CI** (#2269, Q-3). Agents land a pull request only on CI that proves it:
+   `pr_gate.py` reads one with no checks as PENDING, and the App can't set a commit status,
+   so its first merge would be refused (`no checks: none ran on <sha7>`). In a repo with
+   `[agents]`, `$CR doctor`'s `ci` line FAILs when no workflow under `.github/workflows/`
+   runs on `pull_request`, `pull_request_target`, or `merge_group` (a `workflow_call`-only
+   workflow doesn't count). When it fails, name the missing step to the user: a workflow
+   that runs the repo's tests, type check, or lint on `pull_request`, on a self-hosted runner
+   for a private repository (`runs-on: [self-hosted, ...]`, step 3's runner question), never
+   a GitHub-hosted one there. Write it with them in the setup's PR when they agree, running
+   the checks the repo already uses; never write text into the repo's own docs for it
+   (D-42). The agent side isn't connected until that `ci` line passes: report
+   it as the step left, not as done
+
    Every time you set up the gate, ask two questions together, before writing the
    section: who should own the gate's GitHub App (step 3), and whether anyone watches
    this machine, which picks `mode` (step 4); the Product step's question below joins
