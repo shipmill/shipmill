@@ -218,4 +218,8 @@ readings change, each where today's copy disagreed with the walk:
 
 ## Issues
 
+- shipmill/shipmill#2430: S-127-1, S-127-2, S-127-12
+- shipmill/shipmill#2431: S-127-3, S-127-4, S-127-5, S-127-6
+- shipmill/shipmill#2432: S-127-7, S-127-8, S-127-9, S-127-10, S-127-11
+
 ## Verification
