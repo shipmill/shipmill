@@ -1,3 +1,0 @@
-### Changed
-
-- The gate's walk and the watch read triage states from `triage_state.py`'s one state table, `STATES` (spec 127), instead of hand-kept copies: `triage_state.py`'s `ACTION` and `ORDER`, `watch_state.py`'s `TRIAGE_ACTION`, `DECIDED_STATES` and `BY_PULL_REQUEST`, and the walk's tier 4 and tier 6 issue kinds, in the table's place order. PARKED_DUE, DECLINE_RECHECK and OPPORTUNITY_CLOSED, which no tier named, are now handed at their places in tier 6: DECLINE_RECHECK after VERIFY_CLOSED, OPPORTUNITY_CLOSED after DONE_NOT_CLOSED, and PARKED_DUE after REVISIT, no longer last by number. `--tier 4` and `--tier 6` print the same rows as before (#2431)

@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.265.0] - 2026-12-08
+
+### Changed
+
+- The gate's walk and the watch read triage states from `triage_state.py`'s one state table, `STATES` (spec 127), instead of hand-kept copies: `triage_state.py`'s `ACTION` and `ORDER`, `watch_state.py`'s `TRIAGE_ACTION`, `DECIDED_STATES` and `BY_PULL_REQUEST`, and the walk's tier 4 and tier 6 issue kinds, in the table's place order. PARKED_DUE, DECLINE_RECHECK and OPPORTUNITY_CLOSED, which no tier named, are now handed at their places in tier 6: DECLINE_RECHECK after VERIFY_CLOSED, OPPORTUNITY_CLOSED after DONE_NOT_CLOSED, and PARKED_DUE after REVISIT, no longer last by number. `--tier 4` and `--tier 6` print the same rows as before (#2431)
+- shipmill reads `triage_state.py`'s state table through one loader and refuses a row whose holder or step it doesn't know (spec 127). An open issue's `status` line and `status --item` bucket now come from its state's holder and step, with the same buckets as before; an issue reading AGENT_DRAFT is in the land stage, the gate's turn on it shown unless `[autonomy] land` is observe; and an issue reading UNTRUSTED names a condition the maintainer clears by triaging it in an interactive session, so `queue` lists it under waits on you (#2432)
+
 ## [0.264.0] - 2026-12-08
 
 ### Added
@@ -4235,7 +4242,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.264.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.265.0...HEAD
+[0.265.0]: https://github.com/shipmill/shipmill/compare/v0.264.0...v0.265.0
 [0.264.0]: https://github.com/shipmill/shipmill/compare/v0.263.1...v0.264.0
 [0.263.1]: https://github.com/shipmill/shipmill/compare/v0.263.0...v0.263.1
 [0.263.0]: https://github.com/shipmill/shipmill/compare/v0.262.0...v0.263.0
