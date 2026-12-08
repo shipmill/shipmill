@@ -207,3 +207,172 @@ def test_2344_an_input_with_no_session_id_refuses_continue_with_an_uncommitted_c
     result = bash("git rebase --continue", repo, keyed, session_id=None)
     refused(result, "session-trailer", "D-150")
     assert result.stderr.splitlines()[1].startswith(NO_SESSION)
+
+
+# --- #2405: git merge --continue and git cherry-pick --continue, by the same rule ------------------
+
+FINISH = f"git commit --no-edit --cleanup=strip {TRAILER}"  # git's prepared message, its author
+
+
+def stop(where: Path, op: str) -> Path:
+    """where stopped on f's conflict: a merge of main into topic, a cherry-pick of main's tip onto
+    topic, or a cherry-pick sequence of topic's two commits onto main"""
+    if op == "pick-seq":
+        git("switch", "-q", "main", cwd=where)
+        result = git("cherry-pick", "main..topic", cwd=where, check=False)
+    elif op == "rebase":
+        result = git("rebase", "main", cwd=where, check=False)
+    else:
+        result = git(op, "main", cwd=where, check=False)
+    assert result.returncode != 0 and "CONFLICT" in result.stdout, result.stdout + result.stderr
+    return where
+
+
+CONTINUE = {"merge": "git merge --continue", "cherry-pick": "git cherry-pick --continue"}
+CONTINUE |= {"pick-seq": CONTINUE["cherry-pick"], "rebase": "git rebase --continue"}
+OPS = ("merge", "cherry-pick", "pick-seq")
+
+
+@pytest.mark.parametrize(
+    ("op", "expected"),
+    [
+        ("merge", FINISH),
+        ("cherry-pick", FINISH),  # a single pick ends with its commit: there is nothing to continue
+        ("pick-seq", f"{FINISH}, then git cherry-pick --continue"),
+    ],
+)
+def test_2405_continue_with_a_resolved_uncommitted_conflict_is_refused(
+    tmp_path: Path, keyed: dict[str, str], op: str, expected: str
+) -> None:
+    repo = stop(history(tmp_path / "app"), op)
+    resolve(repo)
+    result = bash(CONTINUE[op], repo, keyed)
+    refused(result, "session-trailer", "D-150")
+    assert result.stderr.splitlines()[0] == f"shipmill hook session-trailer: {CONTINUE[op]}"
+    assert instead(result) == expected
+
+
+@pytest.mark.parametrize("op", OPS)
+def test_2405_continue_with_the_conflict_still_unresolved_is_refused(
+    tmp_path: Path, keyed: dict[str, str], op: str
+) -> None:
+    repo = stop(history(tmp_path / "app"), op)
+    refused(bash(CONTINUE[op], repo, keyed), "session-trailer", "D-150")
+
+
+def test_2405_the_named_commit_passes_and_names_the_session(tmp_path: Path, keyed: dict[str, str]) -> None:
+    """The command the refusal names finishes the merge, or the pick, with git's prepared message
+    and the picked commit's author, and the session on its trailer"""
+    finish = ("commit", "--no-edit", "--cleanup=strip", "--trailer", f"Shipmill-Session: {SESSION}")
+    merged = stop(history(tmp_path / "merge"), "merge")
+    resolve(merged)
+    allowed(bash(FINISH, merged, keyed))
+    git(*finish, cwd=merged)
+    allowed(bash(CONTINUE["merge"], merged, keyed))  # no merge left in progress
+    fmt = "%p|%(trailers:key=Shipmill-Session,valueonly,separator=%x2C)|%B"
+    parents, named, message = git("log", "-1", f"--format={fmt}", cwd=merged).stdout.split("|", 2)
+    assert (len(parents.split()), named, "#" in message) == (2, SESSION, False)
+
+    picked = stop(history(tmp_path / "seq"), "pick-seq")
+    resolve(picked)
+    allowed(bash(FINISH, picked, keyed))
+    git(*finish, cwd=picked)
+    allowed(bash(CONTINUE["pick-seq"], picked, keyed))
+    git("cherry-pick", "--continue", cwd=picked)
+    fmt = "%s|%(trailers:key=Shipmill-Session,valueonly,separator=%x2C)"
+    assert git("log", f"--format={fmt}", "-2", cwd=picked).stdout.splitlines() == [
+        f"Add g|{AUTHOR}",
+        f"Change f|{AUTHOR},{SESSION}",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("op", "command"),
+    [
+        ("merge", "git merge --abort"),
+        ("merge", "git status"),
+        ("merge", "git log --grep='merge --continue'"),
+        ("cherry-pick", "git cherry-pick --abort"),
+        ("cherry-pick", "git cherry-pick --skip"),
+        ("cherry-pick", "git log --grep=--continue"),
+        ("merge", "git cherry-pick --continue"),  # no cherry-pick stopped
+        ("cherry-pick", "git merge --continue"),  # no merge stopped
+    ],
+)
+def test_2405_abort_skip_and_other_commands_pass_while_stopped(
+    tmp_path: Path, keyed: dict[str, str], op: str, command: str
+) -> None:
+    repo = stop(history(tmp_path / "app"), op)
+    resolve(repo)
+    allowed(bash(command, repo, keyed))
+
+
+@pytest.mark.parametrize("op", OPS)
+def test_2405_a_clean_continue_passes(tmp_path: Path, keyed: dict[str, str], op: str) -> None:
+    repo = history(tmp_path / "app")
+    allowed(bash(CONTINUE[op], repo, keyed))  # nothing in progress
+    stop(repo, op)
+    git("checkout", "HEAD", "--", "f", cwd=repo)  # the conflict resolved to HEAD's side: nothing staged
+    allowed(bash(CONTINUE[op], repo, keyed))
+
+
+@pytest.mark.parametrize("op", OPS)
+def test_2405_where_app_writes_is_off_continue_passes(tmp_path: Path, keyed: dict[str, str], op: str) -> None:
+    agents = stop(history(tmp_path / "agents", "[agents]\nprs = true\n"), op)
+    resolve(agents)
+    allowed(bash(CONTINUE[op], agents, keyed))  # no app_id
+    repo = stop(history(tmp_path / "app"), op)
+    resolve(repo)
+    allowed(bash(CONTINUE[op], repo, {"HOME": str(tmp_path)}))  # app_id, no key
+    refused(bash(CONTINUE[op], repo, {APP_KEY: "k"}), "session-trailer", "D-150")
+
+
+@pytest.mark.parametrize("op", OPS)
+def test_2405_an_input_with_no_session_id_refuses_continue(tmp_path: Path, keyed: dict[str, str], op: str) -> None:
+    repo = stop(history(tmp_path / "app"), op)
+    resolve(repo)
+    result = bash(CONTINUE[op], repo, keyed, session_id=None)
+    refused(result, "session-trailer", "D-150")
+    assert result.stderr.splitlines()[1].startswith(NO_SESSION)
+
+
+@pytest.mark.parametrize("op", ["merge", "cherry-pick"])
+def test_2405_the_rule_reads_git_c_and_cd_forms(tmp_path: Path, keyed: dict[str, str], op: str) -> None:
+    repo = stop(history(tmp_path / "app"), op)
+    resolve(repo)
+    command = f"git -C {repo} {op} --continue"
+    result = bash(command, tmp_path, keyed)
+    refused(result, "session-trailer", "D-150")
+    assert instead(result) == f"git -C {repo} commit --no-edit --cleanup=strip {TRAILER}"
+    refused(bash(f"cd {repo} && git {op} --continue", tmp_path, keyed), "session-trailer", "D-150")
+
+
+@pytest.mark.parametrize("op", OPS)
+def test_2405_a_linked_worktree_keeps_its_own_state(tmp_path: Path, keyed: dict[str, str], op: str) -> None:
+    """MERGE_HEAD and CHERRY_PICK_HEAD live in the worktree's own git folder, not the common one"""
+    repo = history(tmp_path / "app")
+    git("switch", "-q", "--detach", cwd=repo)
+    linked = tmp_path / "linked"
+    git("worktree", "add", "-q", str(linked), "topic", cwd=repo)
+    stop(linked, op)
+    resolve(linked)
+    refused(bash(CONTINUE[op], linked, keyed), "session-trailer", "D-150")
+    allowed(bash(CONTINUE[op], repo, keyed))  # the main checkout has no merge or pick of its own
+
+
+@pytest.mark.parametrize("op", ["rebase", *OPS])
+def test_2405_a_git_dir_prefix_names_the_git_folder(tmp_path: Path, keyed: dict[str, str], op: str) -> None:
+    """GIT_DIR= on the command points git at the linked worktree's folder, which holds the stop;
+    the main checkout's own folder holds none"""
+    repo = history(tmp_path / "app")
+    git("switch", "-q", "--detach", cwd=repo)
+    linked = tmp_path / "linked"
+    git("worktree", "add", "-q", str(linked), "topic", cwd=repo)
+    stop(linked, op)
+    resolve(linked)
+    folder = git("rev-parse", "--absolute-git-dir", cwd=linked).stdout.strip()
+    command = f"GIT_DIR={folder} {CONTINUE[op]}"
+    result = bash(command, repo, keyed)
+    refused(result, "session-trailer", "D-150")
+    assert instead(result).startswith(f"GIT_DIR={folder} git commit ")
+    allowed(bash(CONTINUE[op], repo, keyed))  # without the prefix, the main checkout's folder
