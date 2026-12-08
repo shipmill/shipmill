@@ -1551,6 +1551,11 @@ def postponed_until(facts: Facts, paths: str | None) -> str:
     return f"{moved}, or {tagged}{', '.join(others)}" if others else moved
 
 
+def open_waits(note: str) -> list[re.Match[str]]:
+    """A BLOCKED note's items not closed or merged"""
+    return [w for w in WAIT.finditer(note) if w["state"].lower() not in ("closed", "merged", "not_planned")]
+
+
 def hold_conditions(facts: Facts, note: str, own: Holder | None = None) -> list[Condition]:
     """A BLOCKED note's items not closed or merged, each an event's to clear, held where own
     says, else elsewhere for another repo's item"""
@@ -1562,18 +1567,31 @@ def hold_conditions(facts: Facts, note: str, own: Holder | None = None) -> list[
             where=own
             or (None if w["ref"].rpartition("#")[0].casefold() == facts.repo.casefold() else Holder.ELSEWHERE),
         )
-        for w in WAIT.finditer(note)
-        if w["state"].lower() not in ("closed", "merged", "not_planned")
+        for w in open_waits(note)
     ]
+
+
+def blocked_check(facts: Facts, head: HeadState) -> Issue | None:
+    """A head's check issue when the facts hold it BLOCKED; None for one they don't hold, as
+    one of another repo"""
+    check = next((i for i in facts.issues if i.number == head.check), None)
+    return check if check is not None and check.state == "BLOCKED" else None
 
 
 def check_holds(facts: Facts, head: HeadState) -> list[Condition]:
     """#2188: the open items a head's check issue waits on, as the check's own BLOCKED note
     reads them; none for a check the facts don't hold, as one of another repo"""
-    check = next((i for i in facts.issues if i.number == head.check), None)
-    if check is None or check.state != "BLOCKED":
+    check = blocked_check(facts, head)
+    if check is None:
         return []
     return hold_conditions(facts, check.note, Holder.POSTPONED if check.note.startswith(CHILDREN) else None)
+
+
+def check_waits(facts: Facts, head: HeadState) -> tuple[str, ...]:
+    """#2188: the references of the open items a closing head's check waits on, the ones its
+    head_condition names; none for another head, a check that ran, or one the facts don't hold"""
+    check = None if head.state != "PROJECT_CLOSING" or head.checked else blocked_check(facts, head)
+    return () if check is None else tuple(w["ref"] for w in open_waits(check.note))
 
 
 def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
