@@ -37,6 +37,7 @@ from shipmill.config import CONFIG_PATH, Table, config_path, policy_branch, read
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     ERROR,
+    NO_GITHUB_FIX,
     Action,
     LiveRunning,
     PruneRecord,
@@ -210,6 +211,7 @@ OTHER_ROWS = frozenset(
         "GATE_IDLE",  # report-only: an item the gate hands no session until it changes
         "GATE_PAUSED",  # report-only: no session starts on the paused credential or host (S-089-13)
         "GATE_RETRY",  # report-only: an item in the gate's backoff, its time and count (S-089-13)
+        "GATE_NO_GITHUB",  # report-only: an item whose session never reached GitHub, with its fix (S-095-9)
         "LAND_QUEUED",  # report-only: a pull request queued for the land window, and why it waits
         "REQUESTER_REPORT",  # report-only: a requester's reply to a notice, a possible regression
         "UPSTREAM_UNTRUSTED",  # report-only: an outsider's upstream report, an interactive review's
@@ -1376,9 +1378,11 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
             or TOKEN_REJECTED.fullmatch(named)  # spec 035: a token's authentication failure
             or KEY_REJECTED.fullmatch(named)  # S-100-12: a key's
             or re.fullmatch(r"tail -n 20 \S+\.log|claude logs [\w-]+", named)
+            or NO_GITHUB_FIX.fullmatch(named)  # S-095-9: the gate's allowlist, sandbox, or token
         )
         fix = named if gates else _log_fix(job, repo)  # claude logs: an interactive session leaves no log
-        found.append(JobProblem(Verdict.STUCK, f"the gate: {last}", "sessions end dead", fix))
+        shown = "sessions never reach GitHub" if NO_GITHUB_FIX.fullmatch(named) else "sessions end dead"
+        found.append(JobProblem(Verdict.STUCK, f"the gate: {last}", shown, fix))
     elif last.startswith("HELD"):  # the HOLD row brings the verdict, its own line, and the fix
         held = [item(repo, int(n), False) for n in re.findall(r"#(\d+)", last.partition(": no session")[0])]
         found.append(JobProblem(None, "", f"held by {', '.join(held) or last}", None))

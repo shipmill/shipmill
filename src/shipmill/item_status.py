@@ -71,6 +71,7 @@ HANDED_AGAIN = re.compile(
     r"; waits for a change, or is handed again (?P<at>\d{4}-\d\d-\d\d \d\d:\d\d) UTC to name what it waits on$"
 )
 GATE_RETRY = "GATE_RETRY"  # spec 089: its row for an item whose session ended error, held by the backoff
+GATE_NO_GITHUB = "GATE_NO_GITHUB"  # S-095-9: its row for an item whose session never reached GitHub
 GATE_PAUSED = "GATE_PAUSED"  # spec 089: its row for the credential's pause, which holds every launch
 # what pauses the gate, by a GATE_PAUSED row's subject (spec 089, spec 095)
 PAUSE_CAUSES = {
@@ -1412,13 +1413,17 @@ def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) ->
     """S-088-9: the gate's work is the rows it starts a session on (their agent mark), and the
     open pull requests unless land is observe (gate.decide); an item it handed to a session that
     wrote nothing on it waits for a change (GATE_IDLE), or on the open item its hand waits on
-    (#1981); one whose session ended error waits for
+    (#1981); one whose session never reached GitHub waits on the maintainer's fix of the gate's
+    grants or token (GATE_NO_GITHUB, S-095-9); one whose session ended error waits for
     its backoff (GATE_RETRY), and while the sessions' credential is paused the gate takes up
     nothing (GATE_PAUSED), each said instead of "the gate takes it up on a coming tick" (S-089-13).
     A pull request parked for the maintainer's merge reads no GATE_IDLE: the maintainer's merge,
     its own condition, is what clears it, and the gate hands it to no session (#2313)"""
     if facts.gate.agents is None or any(r.state == "HOLD" for r in facts.rows):
         return []
+    never = next((r for r in facts.rows if r.state == GATE_NO_GITHUB and names(r, number)), None)
+    if never is not None:  # S-095-9: a dead end the maintainer clears, its fix the gate's grants or token
+        return [Condition(f"the gate's {never.detail}", Who.MAINTAINER, never.fix or "the gate's grants", held=True)]
     retry = [r for r in facts.rows if r.state == GATE_RETRY and names(r, number)]
     if retry:
         return [Condition(f"the gate hands it again {retry[0].detail}", Who.AGENT, "the backoff's end", held=True)]
