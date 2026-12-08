@@ -33,8 +33,10 @@ from shipmill.item_status import (
 )
 from shipmill.land_window import LandWindow
 from shipmill.launchd import label
-from shipmill.status import ISSUE_LINES, TRIAGE_VERDICTS, Facts, Issue, Pull, Row, parse_issues, report
+from shipmill.status import CLOSED_STATES, TRIAGE_VERDICTS, Facts, Issue, Pull, Row, parse_issues, report
 from shipmill.status_summary import Holder, split
+from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
+from shipmill.triage_states import states as table
 from tests import test_app
 from tests.test_status_picture import REPO, VERSION_JSON, facts, gate, host, repo_with_release
 
@@ -188,10 +190,14 @@ def test_s088_2_item_cant_be_combined_with_rows(tmp_path: Path) -> None:
         main(["--repo", str(root), "status", "--item", "4", "--rows"], state=Fake(), login=host)
 
 
+ISSUE_LINES = [(b, tuple(s for s in table() if s not in CLOSED_STATES and issue_bucket(s) == b)) for b in ISSUE_BUCKETS]
+
+
 @pytest.mark.parametrize(("label", "states"), ISSUE_LINES)
 def test_s088_3_an_issue_is_in_the_bucket_of_the_line_the_picture_lists_it_on(
     label: str, states: tuple[str, ...]
 ) -> None:
+    assert states
     for state in states:
         found = facts(issues=[Issue(4, state)])
         assert bucket(found, 4, Kind.ISSUE) == label
@@ -210,7 +216,7 @@ def test_s088_3_pull_requests_and_the_rest_read_their_bucket() -> None:
     assert bucket(facts(issues=[Issue(4, "UPSTREAM")]), 4, Kind.ISSUE) == "open"
 
 
-EVERY_STATE = sorted({s for _, states in ISSUE_LINES for s in states} | {"NEEDS_DECISION", "UPSTREAM"})
+EVERY_STATE = sorted({s for _, listed in ISSUE_LINES for s in listed} | {"NEEDS_DECISION", "UPSTREAM"})
 
 
 @pytest.mark.parametrize("state", EVERY_STATE)

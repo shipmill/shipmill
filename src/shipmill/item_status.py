@@ -40,7 +40,6 @@ from shipmill.land_window import LandWindow
 from shipmill.policy import Policy
 from shipmill.status import (
     CLOSED_STATES,
-    ISSUE_LINES,
     READY_LABEL,
     Facts,
     Issue,
@@ -54,6 +53,9 @@ from shipmill.status import (
     to_merge,
     waiting,
 )
+from shipmill.triage_states import Holder as Holder  # spec 127: the state table's types, read here as before
+from shipmill.triage_states import Step as Step
+from shipmill.triage_states import issue_bucket, stage_of
 from shipmill.version import PATTERN, TAG_PREFIX, Version
 
 NUMBER = re.compile(r"[1-9]\d*")
@@ -101,32 +103,6 @@ class Who(StrEnum):
         return {"maintainer": "the maintainer", "agent": "an agent", "person": "a person", "event": "an event"}[
             self.value
         ]
-
-
-class Step(StrEnum):
-    """Spec 117: the kind of step that clears a condition, read from the code that prints the
-    step and never from its text. A condition an event clears, or one the gate's record holds,
-    has none"""
-
-    DECIDE = "decide"  # the maintainer answers a question on the item or settles it
-    ACCEPT = "accept"  # the maintainer accepts, declines or edits a proposal
-    LAND = "land"  # a pull request moves to its merge, by the maintainer or a session
-    BUILD = "build"  # the work itself, by an agent
-    INTAKE = "intake"  # a product intake pass
-    TRIAGE = "triage"  # a triage pass, the spec gate's included
-    PERSON = "person"  # a person's step: an assignee's, the reporter's, a draft's author's
-
-
-class Holder(StrEnum):
-    """Who holds an open item, one of the summary's lines (spec 091, finer in spec 094)"""
-
-    MAINTAINER = "maintainer"
-    AGENT = "agent"
-    ATTENTION = "attention"
-    PEOPLE = "people"
-    ELSEWHERE = "elsewhere"
-    POSTPONED = "postponed"
-    NOBODY = "nobody"
 
 
 # S-117-2: the kind of the step a gate session takes on an item of each stage it works
@@ -1318,8 +1294,7 @@ def bucket(facts: Facts, number: int, kind: Kind) -> str:
     if kind is Kind.ISSUE:
         if any(o.issue == number for o in facts.upgrades):
             return "upgrade"
-        state = next(i.state for i in facts.issues if i.number == number)
-        return next((name for name, states in ISSUE_LINES if state in states), "open")
+        return issue_bucket(next(i.state for i in facts.issues if i.number == number))  # S-127-7
     merge = to_merge(facts)
     if number in to_land(facts.rows) and number not in merge:
         return "to land"
@@ -1723,6 +1698,15 @@ def read_state(facts: Facts, issue: Issue) -> list[Condition]:
                 step=Step.DECIDE,
             )
         ]
+    if state == "UNTRUSTED":  # S-127-10, D-16: only an interactive session takes it, so it waits on you
+        return [
+            Condition(
+                "opened by an author shipmill doesn't trust: no unattended session takes it (D-16)",
+                Who.MAINTAINER,
+                "triage it in an interactive session with github-issue-triage, or close it",
+                step=Step.TRIAGE,
+            )
+        ]
     if state == "TRIAGED":
         if issue.verdict is None:
             return [
@@ -2037,12 +2021,10 @@ def explain(
     shown = bucket(facts, ref.number, kind)
     if kind is Kind.PULL:
         stage: str | None = StageKind.LAND
-    elif shown == "to triage":
-        stage = StageKind.TRIAGE
-    elif shown in ("to build", "in progress"):
-        stage = StageKind.FIX
-    else:
+    elif issue is None or shown in ("needs decision", "upgrade"):  # its question or its upgrade holds it first
         stage = None
+    else:
+        stage = stage_of(issue.state)  # S-127-8: from its state's step, not from its bucket
     conditions = repo_conditions(facts, stage if shown in ("to triage", "to build", "to land") else None)
     if issue is not None:
         conditions += issue_conditions(facts, issue)

@@ -471,10 +471,10 @@ def test_s041_23_the_script_reads_hold_unlinked_for_an_issue_and_not_a_pull_requ
 
 
 def test_s041_23_the_watch_status_and_gate_count_it_as_a_triage_action(ws: ModuleType) -> None:
-    from shipmill import status, walk
+    from shipmill import triage_states, walk
 
     assert "HOLD_UNLINKED" in ws.TRIAGE_ACTION
-    assert any("HOLD_UNLINKED" in states for name, states in status.ISSUE_LINES if name == "to triage")
+    assert triage_states.issue_bucket("HOLD_UNLINKED") == "to triage"
     assert any("HOLD_UNLINKED" in str(states) for states in walk.TIERS.values())
 
 

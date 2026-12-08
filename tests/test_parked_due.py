@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.status import ISSUE_LINES
+from shipmill.triage_states import issue_bucket
 
 from .test_spec_unsplit import native, origin
 from .test_triage_state import SCRIPT, comment, first_page, open_issue, read_rows, run_script
@@ -156,7 +156,7 @@ def test_s092_13_parked_due_is_an_action_of_triage_the_watch_and_the_status_pict
     ts: ModuleType, ws: ModuleType
 ) -> None:
     assert "PARKED_DUE" in ts.ACTION and "PARKED_DUE" in ws.TRIAGE_ACTION
-    assert any("PARKED_DUE" in states for name, states in ISSUE_LINES if name == "to triage")
+    assert issue_bucket("PARKED_DUE") == "to triage"
 
 
 @pytest.mark.parametrize(
