@@ -8,6 +8,9 @@ the code that holds all of it is `src/shipmill/walk.py` (`TIERS`, `order`, `walk
 `src/shipmill/gate.py` (`decided`, `tick_walk`, `walked_decision`). When this page and the code
 disagree, the code wins: open an issue.
 
+The commands below are written as `shipmill <command>`, which needs `uv tool install shipmill`;
+without the install, run each as `uvx shipmill <command>`.
+
 No model runs during a tick. Every step below is a script reading GitHub and git; a model only
 runs inside the session the tick starts.
 
