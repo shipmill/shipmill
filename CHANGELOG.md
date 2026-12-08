@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.263.1] - 2026-12-08
+
+### Fixed
+
+- The delivery hook refuses `git merge --continue` and `git cherry-pick --continue`, as it does `git rebase --continue`, while one stopped with a resolution not yet committed with the session's `Shipmill-Session:` trailer where app-writes is on, so the session that resolved the conflict reads as a writer of the head (D-150); it names the `git commit --no-edit --cleanup=strip --trailer ...` to run first, and reads a `GIT_DIR=` prefix on the command when it locates the git folder (#2405)
+- The issue-triage, PR-triage, and ship-watch skills quote the gate's snapshot line as the prompt now names it, `watch_state.py <owner/repo> --snapshot <path> <flags>`, and spec 103's Verification names the repo in S-103-13 and the test that proves S-103-24 (#2415)
+
 ## [0.263.0] - 2026-12-07
 
 ### Fixed
@@ -4222,7 +4229,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.263.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.263.1...HEAD
+[0.263.1]: https://github.com/shipmill/shipmill/compare/v0.263.0...v0.263.1
 [0.263.0]: https://github.com/shipmill/shipmill/compare/v0.262.0...v0.263.0
 [0.262.0]: https://github.com/shipmill/shipmill/compare/v0.261.0...v0.262.0
 [0.261.0]: https://github.com/shipmill/shipmill/compare/v0.260.0...v0.261.0
