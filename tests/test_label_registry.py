@@ -120,6 +120,7 @@ def test_s128_10_the_registry_holds_every_name_on_main_before_the_build() -> Non
     assert REGISTRY.covering("role:maintainer") is REGISTRY.by_prefix("role:")
     assert REGISTRY.covering("holder:agent") is REGISTRY.by_prefix("holder:")
     assert REGISTRY.covering("Release-Blocker") is REGISTRY.by_key("gates", "blocker_label")
+    assert REGISTRY.covering("Role:Maintainer") is REGISTRY.by_prefix("role:")  # GitHub ignores case
 
 
 def test_lookups_refuse_what_no_record_holds() -> None:
@@ -187,6 +188,18 @@ def test_two_records_never_claim_one_name() -> None:
     )
     with pytest.raises(ValueError, match="two records"):
         Registry((label("same"), default))
+    group = Label(
+        Prefix("Role:"),
+        "A test label.",
+        Writer(frozenset({WriterKind.PERSON}), ()),
+        ("test",),
+        public=False,
+        color=Color("ededed"),
+        description=Description("A test label"),
+        wanted=Wanted.ALWAYS,
+    )
+    with pytest.raises(ValueError, match="two records"):
+        Registry((group, REGISTRY.by_prefix("role:")))
 
 
 def test_an_example_is_never_wanted() -> None:

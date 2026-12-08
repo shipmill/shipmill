@@ -70,7 +70,8 @@ class Prefix:
             raise ValueError(f"{self.value!r} is no label prefix: a name start ending with ':'")
 
     def covers(self, name: str) -> bool:
-        return name.startswith(self.value) and len(name) > len(self.value)
+        """Whether the name is one of the group's, compared as GitHub compares names: ignoring case"""
+        return name.lower().startswith(self.value.lower()) and len(name) > len(self.value)
 
     def __str__(self) -> str:
         return self.value
@@ -202,7 +203,7 @@ class Registry:
         seen: set[str] = set()
         for label in self.labels:
             if not isinstance(label.identity, LabelName):
-                claimed = str(label.identity)
+                claimed = str(label.identity).lower() if isinstance(label.identity, Prefix) else str(label.identity)
                 if claimed in seen:
                     raise ValueError(f"{claimed} has two records")
                 seen.add(claimed)
@@ -228,7 +229,7 @@ class Registry:
     def by_prefix(self, prefix: str) -> Label:
         """The record of a prefix (`role:`); KeyError when none"""
         for label in self.labels:
-            if isinstance(label.identity, Prefix) and label.identity.value == prefix:
+            if isinstance(label.identity, Prefix) and label.identity.value.lower() == prefix.lower():
                 return label
         raise KeyError(f"no label record has the prefix {prefix!r}")
 
