@@ -4,6 +4,7 @@ maintainer, so no session takes it up every tick"""
 
 from __future__ import annotations
 
+import datetime as dt
 import importlib.util
 import sys
 from pathlib import Path
@@ -12,13 +13,13 @@ from typing import Any
 
 import pytest
 
+from . import questions
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 BOT = "shipmill-o[bot]"
 CHECK = "## Problem\n\nIt breaks.\n\n## Check\n\n`tool run` prints ok on production"
 CLOSED_AT = "2026-12-07T10:00:00Z"
-DECIDED = (
-    "<!-- shipmill:decided zone=triage-verdict until=2026-12-01T10:00:00Z -->\n@amy Decided without waiting: close this"
-)
+DECIDED = questions.decided("triage-verdict", dt.datetime(2026, 12, 1, 10, 0, tzinfo=dt.UTC), "close this", to="amy")
 
 
 @pytest.fixture(scope="module")
@@ -44,7 +45,9 @@ def comment(body: str, by: str = "amy", association: str = "OWNER", at: str = "2
 
 def asked(ts: ModuleType) -> dict[str, Any]:
     """The bot's needs-decision question about the check, posted after the close"""
-    body = f"{ts.DECISION_MARKER}\nThe check needs production: leave it open, or close it unchecked?"
+    body = questions.question(
+        "The check needs production.", ("Leave it open", "Close it unchecked"), to="amy", zone="triage-verdict"
+    )
     return comment(body, by=BOT, association="NONE", at="2026-12-08T07:31:00Z")
 
 
