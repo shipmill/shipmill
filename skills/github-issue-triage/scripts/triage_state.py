@@ -129,8 +129,11 @@ For each open issue:
   SPEC_REFUSED    a pull request it waits on (such as its spec PR) closed without
                    merging, and no triage comment came after the hold: decide again
                    (revise the spec in a new PR, postpone, or won't fix). A newer
-                   triage comment is that decision, and the refused PR stops counting
-  UNBLOCKED        every upstream issue it waits on has closed, and every pull
+                   triage comment is that decision, and the refused PR stops counting;
+                   for its spec PR (first body line `Spec for #N`, which holds a triaged
+                   issue with or without a hold sentence, spec 126), one posted after
+                   the PR's close
+  UNBLOCKED       every upstream issue it waits on has closed, and every pull
                    request merged: resume it. One closed as not planned shows as
                    owner/repo#N:not_planned in the note: its work never landed, so
                    decide whether the issue still makes sense before resuming. A hold
@@ -556,7 +559,7 @@ OPEN_TIMELINE = (
           nodes {
             ... on CrossReferencedEvent {
               willCloseTarget isCrossRepository
-              source { ... on PullRequest { number state title body mergedAt """
+              source { ... on PullRequest { number state title body mergedAt closedAt """
     + PR_DRAFT
     + """ } }
             }
@@ -1823,11 +1826,13 @@ def linked_prs(issue: dict[str, Any]) -> list[tuple[int, str, bool]]:
     return sorted((n, s, w) for n, (s, w) in found.items())
 
 
-def spec_prs(issue: dict[str, Any], repo: tuple[str, str]) -> set[int]:
+def spec_prs(issue: dict[str, Any], repo: tuple[str, str]) -> dict[int, tuple[str, str | None]]:
     """#2248: the same-repo linked PRs that are the issue's spec, not its fix: the body's first
     line is `Spec for #N` naming the issue, as a plain #N or the repo's own owner/repo#N. A
-    `Spec for` line further down, or naming another issue, makes none"""
-    found: set[int] = set()
+    `Spec for` line further down, or naming another issue, makes none. Each with its state as
+    ref_state reads a PR's (OPEN, MERGED, CLOSED_UNMERGED) and when it closed (None while open
+    or unread): spec 126 holds the issue on it by that line, with or without a hold sentence"""
+    found: dict[int, tuple[str, str | None]] = {}
     for node in issue["timelineItems"]["nodes"]:
         if "source" not in node or node.get("isCrossRepository"):
             continue
@@ -1836,7 +1841,8 @@ def spec_prs(issue: dict[str, Any], repo: tuple[str, str]) -> set[int]:
         if named is None or int(named.group(2)) != issue["number"] or "number" not in pr:
             continue
         if named.group(1) is None or named.group(1).lower() == "/".join(repo).lower():
-            found.add(int(pr["number"]))
+            state = ref_state({**pr, "__typename": "PullRequest"})
+            found[int(pr["number"])] = (state, pr.get("closedAt"))
     return found
 
 
@@ -3218,7 +3224,11 @@ def classify_open(
     # work on the issue, open or merged
     undoing = {r for r, _ in standing.values()}
     prs = [p for p in linked_prs(issue) if p[0] not in undoing]
-    open_prs = [n for n, s, _ in prs if s == "OPEN"]
+    # Spec 126: a triaged issue's spec PR (`Spec for #N` first) holds it below, and is no work
+    # on it even when it also says "Part of #N", so an open one reads BLOCKED, not IN_PROGRESS
+    specs = spec_prs(issue, repo)
+    spec_held = specs if triage or human else {}
+    open_prs = [n for n, s, _ in prs if s == "OPEN" and n not in spec_held]
     merged = [n for n, s, whole in prs if s == "MERGED" and whole and n not in standing]
     note = " ".join(
         f"#{n}:{'reverted' if s == 'MERGED' and n in standing else s.lower()}" + ("" if whole else "(part)")
@@ -3277,6 +3287,16 @@ def classify_open(
             children.append(state)
         elif fold(ref) not in texts:
             marks[key] = "(native)"
+    # Spec 126 (S-126-13): the spec PR's `Spec for #N` line is the spec gate hold's source; a
+    # hold sentence naming the PR is display, spelling the same hold
+    spec_refs: set[Ref] = set()
+    for number, (state, closed) in spec_held.items():
+        key = texts.get(fold((*repo, number)), (*repo, number))
+        named.setdefault(key, -1)
+        states.setdefault(key, state)
+        if closed is not None:
+            closes.setdefault(key, closed)
+        spec_refs.add(key)
     comments = issue["comments"]["nodes"]
     verdict = max((i for i, c in enumerate(comments) if c["body"].lstrip().startswith(marker)), default=-1)
     # A refused PR named before the newest triage comment was decided again: it holds nothing.
@@ -3294,8 +3314,17 @@ def classify_open(
         and r in closes
         and timestamp(closes[r]) < decided
     }
+
+    def refused_holds(ref: Ref, i: int) -> bool:
+        """S-126-14: a refused spec PR holds (SPEC_REFUSED) until a triage comment after its
+        close decides again; any other refused PR, or one whose close wasn't read, holds while
+        the newest triage comment or a later one names it"""
+        if ref in spec_refs and ref in closes and verdict >= 0:
+            return timestamp(closes[ref]) > timestamp(comments[verdict]["createdAt"])
+        return i >= verdict
+
     waits = sorted(
-        r for r, i in named.items() if (states.get(r) != "CLOSED_UNMERGED" or i >= verdict) and r not in taken
+        r for r, i in named.items() if (states.get(r) != "CLOSED_UNMERGED" or refused_holds(r, i)) and r not in taken
     )
     shown = " ".join(f"{o}/{n}#{k}:{states.get((o, n, k), '?').lower()}{marks.get((o, n, k), '')}" for o, n, k in waits)
     if children:
@@ -3308,7 +3337,6 @@ def classify_open(
     # work to build (#1027). Its comments are dated against its closed holds' closes and those
     # PRs' merges. Its spec PR (`Spec for #N` first, #2248) is no such PR either, though it
     # says "Part of #N": until a build merges, it reads by its newest triage verdict
-    specs = spec_prs(issue, repo)
     built = [n for n, s, _ in prs if s == "MERGED" and n not in standing and n not in specs]
     own_work = checked and not human and not children and bool(built)
     own_ends = [

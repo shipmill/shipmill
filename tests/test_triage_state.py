@@ -687,6 +687,102 @@ def test_2248_a_spec_line_elsewhere_keeps_the_pr_the_issue_s_own_work(ts: Module
     assert found == ("VERIFY_DUE", "#21:merged(part): run its ## Check")
 
 
+FEATURED = ("2026-11-01T10:00:00Z", "Triage: **feature**. Serves: G-1. The spec comes first.")
+
+
+def spec_pr_item(*prs: dict[str, Any], comments: tuple[tuple[str, str], ...] = (FEATURED,)) -> dict[str, Any]:
+    """Issue #7 with ``comments`` and no hold sentence, cross-referenced by each of ``prs``"""
+    item = issue(*comments)
+    item["timelineItems"] = {
+        "nodes": [
+            {
+                "willCloseTarget": False,
+                "isCrossRepository": pr.get("cross", False),
+                "source": {k: v for k, v in pr.items() if k != "cross"},
+            }
+            for pr in prs
+        ]
+    }
+    return item
+
+
+def spec_pr(number: int, state: str, body: str = "Spec for #7", closed: str | None = None) -> dict[str, Any]:
+    return {"number": number, "state": state, "title": "Spec 099", "body": body, "closedAt": closed}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("Spec for #7", id="plain"),
+        pytest.param("Spec for o/r#7\n\nPart of #7", id="own-repo-and-part-of"),
+    ],
+)
+def test_s126_13_an_open_spec_pr_holds_its_triaged_issue_with_no_hold_sentence(ts: ModuleType, body: str) -> None:
+    found = ts.classify_open(spec_pr_item(spec_pr(21, "OPEN", body)), "Triage:", "postponed", {}, None, REPO, BOT)
+    assert found == ("BLOCKED", "o/r#21:open")
+
+
+def test_s126_13_every_open_spec_pr_of_the_issue_holds_it(ts: ModuleType) -> None:
+    item = spec_pr_item(spec_pr(21, "OPEN"), spec_pr(23, "OPEN"))
+    found = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)
+    assert found == ("BLOCKED", "o/r#21:open o/r#23:open")
+
+
+@pytest.mark.parametrize(
+    "pr",
+    [
+        pytest.param({**spec_pr(21, "OPEN"), "cross": True}, id="another-repo-s-pr"),
+        pytest.param(spec_pr(21, "OPEN", "Spec for #8"), id="names-another-issue"),
+        pytest.param(spec_pr(21, "OPEN", "Spec for other/repo#7"), id="names-another-repo-s-issue"),
+        pytest.param(spec_pr(21, "OPEN", "A change\n\nSpec for #7"), id="not-the-first-line"),
+    ],
+)
+def test_s126_13_a_pr_that_is_not_the_issue_s_spec_holds_nothing(ts: ModuleType, pr: dict[str, Any]) -> None:
+    found = ts.classify_open(spec_pr_item(pr), "Triage:", "postponed", {}, None, REPO, BOT)
+    assert found == ("TRIAGED", "")
+
+
+def test_s126_13_an_untriaged_issue_is_not_held_by_its_spec_pr(ts: ModuleType) -> None:
+    item = spec_pr_item(spec_pr(21, "OPEN"), comments=())
+    assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT) == ("NEW", "")
+
+
+def test_s126_13_a_hold_sentence_naming_the_spec_pr_spells_the_same_hold(ts: ModuleType) -> None:
+    said = ("2026-11-01T10:00:00Z", "Triage: **feature**. On hold: the build waits on #21, the spec PR.")
+    item = spec_pr_item(spec_pr(21, "OPEN"), comments=(said,))
+    assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT) == ("BLOCKED", "o/r#21:open")
+
+
+def test_s126_13_a_spec_pr_merged_after_the_newest_verdict_unblocks_the_build(ts: ModuleType) -> None:
+    item = spec_pr_item(spec_pr(21, "MERGED", closed="2026-11-02T10:00:00Z"))
+    found = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)
+    assert found == ("UNBLOCKED", "o/r#21:merged")
+    built = ("2026-11-03T10:00:00Z", "Triage: **implement**. The spec merged.")
+    redecided = spec_pr_item(spec_pr(21, "MERGED", closed="2026-11-02T10:00:00Z"), comments=(FEATURED, built))
+    assert ts.classify_open(redecided, "Triage:", "postponed", {}, None, REPO, BOT) == ("NEEDS_PR", "")
+
+
+def test_s126_14_a_spec_pr_closed_unmerged_reads_spec_refused_until_a_newer_verdict(ts: ModuleType) -> None:
+    refused = spec_pr(21, "CLOSED", closed="2026-11-02T10:00:00Z")
+    found = ts.classify_open(spec_pr_item(dict(refused)), "Triage:", "postponed", {}, None, REPO, BOT)
+    assert found == ("SPEC_REFUSED", "o/r#21:closed_unmerged")
+    # a note that is no triage comment decides nothing
+    noted = (FEATURED, ("2026-11-03T10:00:00Z", "The spec PR was closed: wrong layer"))
+    item = spec_pr_item(dict(refused), comments=noted)
+    assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)[0] == "SPEC_REFUSED"
+    # a triage comment after its close decides again: the issue reads by that verdict
+    redecided = (FEATURED, ("2026-11-03T10:00:00Z", "Triage: **implement**. Build it without a spec."))
+    item = spec_pr_item(dict(refused), comments=redecided)
+    assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT) == ("NEEDS_PR", "")
+
+
+def test_s126_14_a_verdict_naming_a_spec_pr_refused_before_it_decides_again(ts: ModuleType) -> None:
+    # the hold sentence is display: the newest verdict came after the close, so it holds nothing
+    said = ("2026-11-03T10:00:00Z", "Triage: **implement**. The spec PR #21 was refused; build it as is.")
+    item = spec_pr_item(spec_pr(21, "CLOSED", closed="2026-11-02T10:00:00Z"), comments=(FEATURED, said))
+    assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT) == ("NEEDS_PR", "")
+
+
 def test_416_github_s_link_still_links_and_a_mid_line_part_of_does_not(ts: ModuleType) -> None:
     # a cross-repo or full-URL closer reaches triage as GitHub's willCloseTarget; "part of #12"
     # quoted mid-line links nothing since #1678, as a mid-line closing keyword doesn't
