@@ -365,6 +365,8 @@ def doctor(
         checks.append(identity_check(policy.agents, repo, identity))
         if launchd_every is not None and (lease := claim_check(policy.agents, launchd_every)) is not None:
             checks.append(lease)
+        if (cap := sessions_check(policy.agents)) is not None:
+            checks.append(cap)
         if session_app is not None and policy.agents.app_id is not None and repo is not None:
             checks.extend(optional_permission_checks(session_app, policy.agents.app_id, repo))
         uses = None if credential is None else for_mode(credential(), policy.agents.mode)  # S-100-18
@@ -1330,6 +1332,23 @@ def claim_check(agents: AgentsConfig, every: int) -> Check | None:
         f"[agents] claim_minutes = {agents.claim_minutes} isn't more than the launchd job's --every {every}, so a"
         f" gate's claim can lapse between two ticks and another session take its issue; set claim_minutes in"
         f" {CONFIG_FILE} above {every}",
+    )
+
+
+SESSIONS = "sessions"
+
+
+def sessions_check(agents: AgentsConfig) -> Check | None:
+    """S-116-19: a WARN when [agents] mode is interactive and max_sessions is above 1, since the
+    gate reads it as 1 there (spec 116, Q-3); None (no row) at 1, absent, or in headless mode (D-9)"""
+    if agents.mode is AgentsMode.HEADLESS or agents.max_sessions == 1:
+        return None
+    return Check(
+        "WARN",
+        SESSIONS,
+        f'[agents] max_sessions = {agents.max_sessions} reads as 1 with mode = "{agents.mode}": the gate'
+        f' runs more than one session at a time only in headless mode; set mode = "headless" in'
+        f" {CONFIG_FILE}, or max_sessions = 1",
     )
 
 

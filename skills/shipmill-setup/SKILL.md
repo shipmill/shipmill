@@ -554,6 +554,15 @@ The claims are the repo's, not a gate's: two gates on one repo, or a gate and a 
 started by hand, share them, and a subject another holder claims is taken until its claim is
 released or lapses. `$CR claim --list` prints the live claims with their holders.
 
+A gate runs up to `[agents] max_sessions` sessions at once (spec 116; default 1, 1 to 8).
+It applies in headless mode only (`mode = "headless"`), where the gate tracks each session
+by its own process; in interactive mode the gate reads it as 1, and `shipmill doctor` warns
+naming the key. At 1 nothing changes. Above 1, a tick under the cap starts one session per
+untaken item, each in its own worktree, `.claude/worktrees/gate-<session id>`, so no session
+runs in the gate's checkout, and the gate removes each clean one on the tick that records
+its session's end. M sessions spend the account's usage together, so a usage limit then
+drains up to M times faster.
+
 Parked work wakes by itself (spec 092, D-111), by two `[agents]` keys, each an integer from
 0 to 90, one value per repo. `idle_days` (default 3, 0 never): an idle subject whose newest
 waits-on marker by the bot names an item wakes when that item changes, read in the change
