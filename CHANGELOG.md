@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.268.1] - 2026-12-08
+
+### Fixed
+
+- A workflow's `on:` written as a block sequence at the key's own column (`on:` then `- pull_request`), which GitHub runs, reads its events as the indented list does, so merge-checks and doctor's `ci` row no longer read it as running on nothing; the sequence still ends at the next top-level key (#2471)
+
 ## [0.268.0] - 2026-12-08
 
 ### Added
@@ -4282,7 +4288,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.268.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.268.1...HEAD
+[0.268.1]: https://github.com/shipmill/shipmill/compare/v0.268.0...v0.268.1
 [0.268.0]: https://github.com/shipmill/shipmill/compare/v0.267.1...v0.268.0
 [0.267.1]: https://github.com/shipmill/shipmill/compare/v0.267.0...v0.267.1
 [0.267.0]: https://github.com/shipmill/shipmill/compare/v0.266.2...v0.267.0
