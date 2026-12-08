@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.268.0] - 2026-12-08
+
+### Added
+
+- `shipmill doctor` FAILs a `ci` row in a repository whose `.github/shipmill.toml` has `[agents]` when no workflow under `.github/workflows/` runs on `pull_request`, `pull_request_target`, or `merge_group`, naming the fix: a pull-request CI workflow, on a self-hosted runner for a private repository; `shipmill-setup` names that step and doesn't count the agent side connected until it passes (#2269)
+
+### Fixed
+
+- `shipmill status --item` and `decision answer`'s state line read a spec pull request whose answer doesn't take every recommendation as the spec revised in the pull request and asked again, held by the agent (`to build`), as `pr_gate.py` judges it (D-49), not `to land` (#2271)
+
 ## [0.267.1] - 2026-12-08
 
 ### Fixed
@@ -4272,7 +4282,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.267.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.268.0...HEAD
+[0.268.0]: https://github.com/shipmill/shipmill/compare/v0.267.1...v0.268.0
 [0.267.1]: https://github.com/shipmill/shipmill/compare/v0.267.0...v0.267.1
 [0.267.0]: https://github.com/shipmill/shipmill/compare/v0.266.2...v0.267.0
 [0.266.2]: https://github.com/shipmill/shipmill/compare/v0.266.1...v0.266.2
