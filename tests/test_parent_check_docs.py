@@ -197,6 +197,16 @@ def test_2474_a_check_run_that_waits_states_its_holds_from_status_item() -> None
     assert "`shipmill status --item <n>`" in row
 
 
+def test_2474_a_check_run_that_waits_writes_status_items_logins_in_code_spans() -> None:
+    # #2474 review: `shipmill status --item` prints a person's hold bare ("waits on @amy"), and
+    # `--status` refuses a bare @login (D-61), so the template's copied condition puts each login
+    # in a code span rather than as status prints it
+    comments = section(doc(TRIAGE / "references" / "comments.md"), "## A parent's check")
+    template = comments.split("**A check run that waits**", 1)[1].split("```markdown\n", 1)[1].split("```", 1)[0]
+    [condition] = [line for line in template.splitlines() if line.startswith("- ")]
+    assert "a login in a code span" in condition
+
+
 def test_s042_10_the_spec_gate_asks_for_a_check_and_drops_fixes_feature() -> None:
     gate = doc(TRIAGE / "references" / "spec-gate.md")
     split = flat(gate.split("### Split it into build issues", 1)[1].split("### Dispatch the build", 1)[0])
