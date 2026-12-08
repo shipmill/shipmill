@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.271.0] - 2026-12-08
+
+### Added
+
+- `shipmill link --migrate [--dry-run]`: gives each strict `Depends on` line of the repo's open issues the blocked-by relation it lacks, through `chains.py link`, prints `linked:`, `text only:`, `skipped:` and `prose only:` lines and a summary, and sets `text-wait` on each issue from the lines no relation records (spec 126) (#2377)
+
 ## [0.270.0] - 2026-12-08
 
 ### Added
@@ -4312,7 +4318,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.270.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.271.0...HEAD
+[0.271.0]: https://github.com/shipmill/shipmill/compare/v0.270.0...v0.271.0
 [0.270.0]: https://github.com/shipmill/shipmill/compare/v0.269.1...v0.270.0
 [0.269.1]: https://github.com/shipmill/shipmill/compare/v0.269.0...v0.269.1
 [0.269.0]: https://github.com/shipmill/shipmill/compare/v0.268.1...v0.269.0
