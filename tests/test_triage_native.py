@@ -242,7 +242,16 @@ def test_s017_5_the_script_classifies_on_text_holds_and_notes_it_once(tmp_path: 
     proc = run_script(tmp_path, errors)
     assert proc.returncode == 0, proc.stderr
     assert [json.loads(line) for line in proc.stdout.splitlines()] == [
-        {"number": 7, "state": "BLOCKED", "title": "issue 7", "note": "other/lib#5:open"}
+        {
+            "number": 7,
+            "state": "BLOCKED",
+            "title": "issue 7",
+            "note": "other/lib#5:open",
+            "tier": None,  # spec 127: its state's row
+            "place": None,
+            "holder": "nobody",
+            "step": None,
+        }
     ]
     assert proc.stderr.splitlines() == ["note: native relations unavailable: Field 'blockedBy' doesn't exist"]
 
