@@ -8,11 +8,16 @@ head, and a body whose first line is the verdict's marker, then, after a second 
 `## Landing` section: the landing level and evidence `decide classify --pr` gives at the head (spec
 083). Spec 118: the writer's line, naming the session that records it, follows the marker and the
 findings line, and a session that pushed a commit to the pull request records no review of it.
-Every check runs before the write: the head's form, the writer's, the report's file, the App, the
+D-155: given `--test-proof`, the `test_proof.py --json` object the reviewer saved at the head, its
+`<!-- shipmill:test-proof <VERDICT> <kind> -->` line follows the writer's, and pr_gate.py lands an
+agent's `Kind: fix` pull request only on a record whose line reads `PROVEN fix`.
+Every check runs before the write: the head's form, the writer's, the test proof's file, the
+report's file, the App, the
 leak check of the report (spec 081), that the head is still the pull request's current one, that
 no commit names the writer, and the classify at it; a failure writes nothing.
 """
 
+import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -143,6 +148,100 @@ class SessionId:
         return self.value
 
 
+class ProofVerdict(StrEnum):
+    """test_proof.py's verdict (spec 076)"""
+
+    PROVEN = "PROVEN"
+    UNPROVEN = "UNPROVEN"
+    NO_TEST = "NO_TEST"
+    BASELINE_RED = "BASELINE_RED"
+
+
+class ProofKind(StrEnum):
+    """The change kind test_proof.py read"""
+
+    FIX = "fix"
+    REFACTOR = "refactor"
+
+
+# the verdicts test_proof.py gives for each kind
+_PROOF_VERDICTS = {
+    ProofKind.FIX: frozenset({ProofVerdict.PROVEN, ProofVerdict.UNPROVEN, ProofVerdict.NO_TEST}),
+    ProofKind.REFACTOR: frozenset({ProofVerdict.PROVEN, ProofVerdict.UNPROVEN, ProofVerdict.BASELINE_RED}),
+}
+_PROOF_KEYS = ("verdict", "kind", "first_commit", "test_files", "checks")
+_CHECK_KEYS = {"name": str, "ok": bool, "detail": str, "output": list}
+
+
+@dataclass(frozen=True, slots=True)
+class Proof:
+    """D-155: test_proof.py's verdict on the reviewed head, as its `--json` object gives it"""
+
+    verdict: ProofVerdict
+    kind: ProofKind
+
+    def __post_init__(self) -> None:
+        if self.verdict not in _PROOF_VERDICTS[self.kind]:
+            raise ReleaseError(f"test_proof.py gives no {self.verdict} for {self.kind}")
+
+    @classmethod
+    def read(cls, path: Path) -> Proof:
+        """--test-proof's file, `test_proof.py ... --json`'s output; anything else raises naming it"""
+        try:
+            return cls.parse(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ReleaseError(f"--test-proof {path} can't be read: {exc}; nothing was written") from None
+        except ReleaseError as exc:
+            raise ReleaseError(
+                f"--test-proof {path} is not test_proof.py --json's output: {exc}; nothing was written"
+            ) from None
+
+    @classmethod
+    def parse(cls, text: str) -> Proof:
+        try:
+            shown = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ReleaseError(f"it is not JSON ({exc})") from None
+        if not isinstance(shown, dict):
+            raise ReleaseError("it is not one JSON object")
+        missing = [key for key in _PROOF_KEYS if key not in shown]
+        if missing:
+            raise ReleaseError(f"it lacks {', '.join(missing)}")
+        kind = _member(ProofKind, "kind", shown["kind"])
+        proof = cls(_member(ProofVerdict, "verdict", shown["verdict"]), kind)
+        first = shown["first_commit"]
+        if kind is ProofKind.FIX and not (isinstance(first, str) and _SHA.fullmatch(first)):
+            raise ReleaseError(f"first_commit is a full commit SHA for fix; got {first!r}")
+        if kind is ProofKind.REFACTOR and first is not None:
+            raise ReleaseError(f"first_commit is null for refactor; got {first!r}")
+        files = shown["test_files"]
+        if not isinstance(files, list) or not all(isinstance(name, str) for name in files):
+            raise ReleaseError(f"test_files is a list of paths; got {files!r}")
+        checks = shown["checks"]
+        if not isinstance(checks, list) or not all(_is_check(check) for check in checks):
+            raise ReleaseError(f"each check is {{name, ok, detail, output}}; got {checks!r}")
+        if proof.verdict is ProofVerdict.PROVEN and not (checks and all(check["ok"] for check in checks)):
+            raise ReleaseError("it reads PROVEN with a check that failed or no check")
+        return proof
+
+    @property
+    def line(self) -> str:
+        """The header line pr_gate.py reads, after the writer's"""
+        return f"<!-- shipmill:test-proof {self.verdict} {self.kind} -->"
+
+
+def _member[E: StrEnum](enum: type[E], key: str, value: object) -> E:
+    """value as one of enum's members, named exactly; anything else raises naming them"""
+    names = [str(member) for member in enum]
+    if not isinstance(value, str) or value not in names:
+        raise ReleaseError(f"{key} {value!r} is not one of {', '.join(names)}")
+    return enum(value)
+
+
+def _is_check(check: object) -> bool:
+    return isinstance(check, dict) and all(isinstance(check.get(key), kind) for key, kind in _CHECK_KEYS.items())
+
+
 @dataclass(frozen=True, slots=True)
 class Commit:
     """A commit of the pull request: its SHA and its whole message"""
@@ -175,7 +274,7 @@ class Hub(Protocol):
 @dataclass(frozen=True, slots=True)
 class Request:
     """`review record`'s arguments: the pull request, --head, --verdict, --body-file, --writer, and
-    the optional --findings, each as its text or parsed"""
+    the optional --findings, each as its text or parsed, and the optional --test-proof file (D-155)"""
 
     number: int
     head: str
@@ -183,6 +282,7 @@ class Request:
     body_file: Path
     writer: SessionId | str
     findings: Findings | str | None = None
+    test_proof: Path | None = None
 
 
 def record(
@@ -200,7 +300,8 @@ def record(
     the head, read once the head is the current one, and the body ends with them under `##
     Landing`; it raises when classify fails, and then nothing is written. S-118-6 to S-118-8: the
     writer is checked with the arguments, the commits read once the head is current, and the
-    writer's line follows the marker and the findings line"""
+    writer's line follows the marker and the findings line. D-155: given a test proof, its file is
+    read and checked with the arguments, and its line follows the writer's"""
     if request.number < 1:
         raise ReleaseError(f"the pull request's number is 1 or more; got {request.number}")
     head = Head.parse(request.head)
@@ -208,6 +309,7 @@ def record(
     findings = Findings.parse(request.findings) if isinstance(request.findings, str) else request.findings
     if findings is not None:
         findings.check(request.verdict)
+    proof = None if request.test_proof is None else Proof.read(request.test_proof)
     report = _report(request.body_file)
     app()
     leaks(report)
@@ -220,6 +322,7 @@ def record(
     _not_a_pusher(request.number, writer, hub.commits(request.number))
     section = None if landing is None else landing_section(landing(head))
     lines = [request.verdict.marker, *([] if findings is None else [findings.line]), writer.line]
+    lines += [] if proof is None else [proof.line]
     body = "\n\n".join(part for part in ("\n".join(lines), report, section) if part)
     hub.post(request.number, head, body)
     return f"recorded {request.verdict} for #{request.number} at {head}"

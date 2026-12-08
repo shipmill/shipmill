@@ -306,8 +306,14 @@ commits` (only for such a record), number fewer than 250, else `  unreviewed: #<
 commits or more, ...`; no commit's message has the line `Shipmill-Session: <writer>` (in any
 case), else `  unreviewed: the review of <sha7> on record is by session <writer>, which pushed
 commit <c7> to it; ...`; and each commit of fewer than two parents names a session, else `
-unreviewed: commit <c7> names no session, ...`. A record that fails reads as none: a person's
-approval covering the head still lets it read READY.
+unreviewed: commit <c7> names no session, ...`. Past those checks (D-155), when a `## Plan`
+section of the PR's body has a `Kind:` line whose first word is fix (in any case, backticks
+aside), the record counts only when a line before its first blank line is exactly `<!--
+shipmill:test-proof PROVEN fix -->`, the line `shipmill review record --test-proof` writes from
+test_proof.py's --json, else `  unreviewed: the review of <sha7> on record carries no test proof of
+its Kind: fix plan; ...`; the line is read from that record alone, never from the PR's body or a
+comment, and a Kind: refactor plan or one with no Kind: line needs none. A record that fails reads
+as none: a person's approval covering the head still lets it read READY.
 
 The land window (spec 056): when the base's .github/shipmill.toml has [land.window], the gate
 reads it with `shipmill --repo <checkout> window --json --ref <the base>`, run as `decide
@@ -3513,6 +3519,38 @@ NO_SESSION = (
     "commit {c7} names no session, so no record shows its review is another session's; a person's approval of "
     "{sha7} lands it"
 )
+# D-155: the header line `shipmill review record --test-proof` writes for test_proof.py's PROVEN fix
+PROVEN_FIX = "<!-- shipmill:test-proof PROVEN fix -->"
+NO_PROOF = (
+    "the review of {sha7} on record carries no test proof of its Kind: fix plan; record test_proof.py's verdict "
+    "with shipmill review record --test-proof, or ask the maintainer"
+)
+_PLAN_KIND = re.compile(r"^\s*(?:[-*]\s+)?Kind:(.*)$")
+
+
+def plan_fixes(body: str) -> bool:
+    """D-155: whether a `## Plan` section of the body has a `Kind:` line whose first word is fix,
+    in any case and backticks aside, the line test_proof.py's kind comes from (spec 076)"""
+    for level, heading, lines in sections(body):
+        if level != 2 or heading != "Plan":
+            continue
+        for _, line in lines:
+            found = _PLAN_KIND.match(line)
+            words = found.group(1).replace("`", " ").split() if found else []
+            if words and words[0].lower() == "fix":
+                return True
+    return False
+
+
+def header_lines(review: dict) -> list[str]:
+    """A record's lines before its body's first blank line, stripped: the marker, the findings
+    line, and the writer's and the test proof's (S-118-11, D-155)"""
+    found = []
+    for line in str(review.get("body") or "").lstrip().split("\n"):
+        if not line.strip():
+            break
+        found.append(line.strip())
+    return found
 
 
 @dataclass(frozen=True)
@@ -3688,6 +3726,7 @@ def unreviewed(
     approval covering it. A record covers the head at its commit_id, or, in a checkout of the repo,
     at a head whose own change is the same, as same_change reads it for the maintainer's answer. A
     merge record counts only when another session than any its commits name wrote it (spec 118),
+    and, for a plan whose Kind: is fix, when its header carries test_proof.py's PROVEN fix (D-155),
     else it reads as none: a person's approval still lands it, and without one its line is why"""
     ts = triage_state()
     bot = bot_login.lower() if bot_login else None
@@ -3717,6 +3756,8 @@ def unreviewed(
                     return REVIEW_UNVERIFIED.format(sha7=head[:7])
                 return REVIEW_REFUSED.format(sha7=head[:7], confirmed=confirmed)
             why = not_independent(writer_of(review), commits, number, head[:7])
+            if not why and plan_fixes(str(data.get("body") or "")) and PROVEN_FIX not in header_lines(review):
+                why = NO_PROOF.format(sha7=head[:7])  # D-155, after spec 118's checks
             if not why:
                 return ""
             break

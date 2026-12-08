@@ -43,8 +43,10 @@ test "$(git rev-list --count origin/<default>.."$sha")" -gt 0
 Once the reviewer's head is the PR's head (its fixes pushed, as above), record the reviewer's verdict on it, with its report as the body, through the App:
 
 ```bash
-uvx shipmill==0.267.1 review record <n> --head <reviewed head> --verdict merge|refuse --writer <session id> --body-file <report>
+uvx shipmill==0.267.1 review record <n> --head <reviewed head> --verdict merge|refuse --writer <session id> --body-file <report> [--test-proof <proof.json>]
 ```
+
+When the PR's plan has a `Kind:` line, pass the reviewer's `test_proof.py --json` file of the reviewed head as `--test-proof`: it writes `<!-- shipmill:test-proof <VERDICT> <kind> -->` after the writer's line, and exits 2 writing nothing on a file that isn't `test_proof.py`'s JSON. `pr_gate.py` reads an agent's PR whose plan has `Kind: fix` UNREVIEWED, with `unreviewed: the review of <sha7> on record carries no test proof of its Kind: fix plan`, until the merge record covering its head carries `PROVEN fix` (D-155); a trusted person's approval of the head still lands it. A reviewer whose `test_proof.py` call the delivery hook refused (D-82) or that couldn't run brings no proof: ask the maintainer through the [needs-decision protocol](../../github-issue-triage/references/needs-decision.md) to add the program to `[hooks] uv_run` or to approve the head, and never record or report the proof as not run and land the PR.
 
 `--writer` is the recording session's id, the one the delivery hook's refusal names (spec 118), and every commit carries it as `--trailer "Shipmill-Session: <session id>"`. A session that pushed a commit to the PR, a reviewer's fix included, records no review of it: `review record` exits 2 writing nothing when a commit names its writer. Push the fix, leave the PR UNREVIEWED with its `unreviewed:` line, and another session reviews and records it; a MERGE AFTER SMALL FIX is recorded by the next session's review of the fixed head. `pr_gate.py` counts a merge record only when it names a writer, the PR has fewer than 250 commits, no commit names the writer, and every commit but a merge commit names a session; otherwise the `unreviewed:` line says which, and a trusted person's approval of the head still lands it.
 
