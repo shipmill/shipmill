@@ -348,7 +348,7 @@ def no_reads() -> dict[str, str]:
 _A, _B, _C = "a" * 40, "b" * 40, "c" * 40
 _LAPSED = "shipmill claim #12\\nholder: gate 1\\nuntil: 2026-12-01T10:00Z"
 _LOGGING_GH = f"""#!/bin/sh
-who="${{GH_TOKEN:-host}}"
+who="${{GH_TOKEN:-host}}${{GH_REPO:+ on $GH_REPO}}"
 case "$*" in
   *git/matching-refs*) echo "$who matching-refs" >> "$LOG"
     printf '%s\\n' '{{"ref":"refs/shipmill/claims/12","object":{{"sha":"{_A}"}}}}' ;;
@@ -365,7 +365,8 @@ esac
 
 def logging_gh(tmp_path: Path) -> tuple[str, Path]:
     """A PATH whose gh answers the claim calls (_LOGGING_GH) and logs each one with whose token
-    it went as, the read token's value or `host` without one; and the log"""
+    it went as, the read token's value or `host` without one, and `on <GH_REPO>` where set; and
+    the log"""
     folder = tmp_path / "logging-bin"
     folder.mkdir()
     log = tmp_path / "gh.log"
@@ -409,10 +410,10 @@ def test_2201_a_real_tick_reads_its_claims_as_its_reads_and_writes_them_as_shipm
     assert logged(log) == [
         "read-token matching-refs",
         "read-token messages",
-        "host commit",
-        "host repository-id",
-        "host update",
-        "host read-back",
+        f"host on {SLUG} commit",
+        f"host on {SLUG} repository-id",
+        f"host on {SLUG} update",
+        f"host on {SLUG} read-back",
     ]
 
 
