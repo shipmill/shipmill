@@ -89,3 +89,24 @@ def tier_6_readings(path: Path, flags: Sequence[str]) -> dict[str, object]:
     if not isinstance(data, dict) or data.get("flags") != list(flags):
         return {}
     return {key: data[key] for key in TIER_6_KEYS if key in data}
+
+
+def kept_links(path: Path) -> frozenset[int]:
+    """S-092-19: the repo's numbers that the open issues' kept tier 6 readings link (spec 103,
+    triage_state.py's links), the reverse index its patched read reads a dependent again by;
+    none from a file that is missing, isn't JSON, or holds a reading of another shape, as a
+    cache of the forge whose next read is in full (N-2)"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, UnicodeDecodeError, ValueError:  # a missing file too; json.JSONDecodeError is a ValueError
+        return frozenset()
+    readings = data.get(TIER_6_KEYS[0]) if isinstance(data, dict) else None
+    if not isinstance(readings, dict):
+        return frozenset()
+    found: set[int] = set()
+    for reading in readings.values():
+        links = reading.get("links") if isinstance(reading, dict) else None
+        if not isinstance(links, list) or not all(isinstance(n, int) and not isinstance(n, bool) for n in links):
+            return frozenset()
+        found.update(links)
+    return frozenset(found)

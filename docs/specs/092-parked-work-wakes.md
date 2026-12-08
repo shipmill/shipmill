@@ -121,6 +121,24 @@ first change check after the close, within 60 minutes, not on the next sweep (ev
 `sweep_hours`, default 6), and is handed from PRS_OPEN as any pull request is; an idle hand whose
 other repo's item changes is handed again as soon. The pre-check itself reads nothing more.
 
+### The change check reads what parked issues wait on
+
+Amended by #2457. An open issue parked on another issue of its repo (a `Depends on` line, the
+native blocked-by relation, a hold comment) has the same gap: closing that issue doesn't touch
+the parked issue's `updatedAt`, and the change check lists only open issues, so the tick read
+QUIET until the sweep. Tier 6's patched read (spec 103) already reads a dependent again when an
+item its kept reading links changed; what was missing is a walk to run it.
+
+The change check's one query also lists the repo's issues closed, or touched while closed, since
+the cursor (`issues(states: CLOSED, filterBy: {since})`, its number alone, a page of
+`CHANGE_PAGE`), so it adds no request but a page past that many. When it lists one, the gate
+reads the links of the open issues' kept tier 6 readings in `snapshot.json` (spec 103, Part 3,
+`triage_state.py`'s `links`), and a listed issue one of them links is a change: the walk runs,
+reads tier 6, and its patched read reads the parked issue again, UNBLOCKED once its holds closed.
+A listed issue no reading links is no change, and a `snapshot.json` that is missing, holds no
+tier 6 readings, or holds one of another shape links nothing, as a cache of the forge (N-2). A
+closed pull request needs no clause: it leaves the open pull requests the signature carries.
+
 ### An idle subject that names nothing to wait on is handed once to say what it waits on
 
 An idle hand is **due** when `idle_days` is not 0, it has no `waits` naming an open item (no
@@ -210,13 +228,16 @@ comment moves `updatedAt`, so the issue waits another `parked_days` at most befo
 - S-092-16: The files the Docs list names say what it says
 - S-092-17: The change check reads the items that open non-draft pull requests' `Depends on` lines name, in any repo, in the same GraphQL queries per 100 items as idle hands' `waits`, one query for both when the two together are 100 or fewer; it runs no such query when no idle hand has `waits` and no such pull request names an item; a fork's pull request, a line outside spec 041's strict shape, and an open pull request the change check's own query lists add no item to it
 - S-092-18: A change check where such an item (in another repo, or an issue of the gate's own repo closed by hand) was updated after the cursor's `at`, and nothing else new, walks and reads tier 3, and a pull request whose only open hold was that item, now closed, is in PRS_OPEN; with the item not updated since the cursor, or answered null, the tick reads QUIET
+- S-092-19: The change check's one query lists the repo's issues closed, or touched while closed, since the cursor, and none without a cursor; a change check that lists one that an open issue's kept tier 6 reading in `snapshot.json` links, and nothing else new, walks and reads tier 6
+- S-092-20: A change check that lists only closed issues no kept reading links, or runs with a `snapshot.json` missing, without tier 6 readings, or holding one of another shape, reads QUIET
 
 ## Out of scope
 
 - A ceiling on a subject that waits on an open item: it waits on that item, which moves by its
   own repo's work, and spec 086's chain impact shows what it holds back
 - A cross-repo `Depends on` line of an issue: triage reads it on any walk that reaches tier 6,
-  and at least once per sweep, as today
+  and at least once per sweep, as today; tier 6's links name only the repo's own items, so a
+  hold in another repo closing doesn't wake a parked issue either (#2457)
 - A parked pull request's hold comment without a `Depends on` line: since #1645 a hold is
   recorded only as a link, and a pull request's link is its `Depends on` line
 - Ages per tier: only tiers 3, 4, and 6 have subjects, and one value per repo is what the issue's
@@ -251,6 +272,7 @@ comment moves `updatedAt`, so the issue waits another `parked_days` at most befo
 - shipmill/shipmill#1658: S-092-11, S-092-12, S-092-13
 - shipmill/shipmill#1659: S-092-14, S-092-15, S-092-16
 - shipmill/shipmill#2244: S-092-17, S-092-18
+- shipmill/shipmill#2457: S-092-19, S-092-20
 
 ## Verification
 
@@ -276,3 +298,5 @@ file run on this branch and passing.
 - S-092-16: the setup skill and `docs/install.md` name both keys, their defaults, and 0; the watch skill and `watch_state.py`'s help the three endings; triage's skill, rubric, and `triage_state.py`'s help PARKED_DUE; `needs-decision.md` and the pr-triage skill what a session handed a due subject does; specs 061 and 089 the amendment line, in `tests/test_parked_reports.py`
 - S-092-17: the items open non-draft pull requests' strict `Depends on` lines name, in another repo and the gate's own, each once, with a draft's, a fork's, a malformed or fenced line's, an open pull request the change check lists, and a name no repo can have or a #0 left out; one `waited_items` read for an idle hand's `waits` and a pull request's item together, none with neither, and the gate's read of 100 items in one GraphQL query and of 101 in two, in `tests/test_gate_parked_holds.py` (#2244)
 - S-092-18: an item in another repo, and an issue of the gate's own repo, closed after the cursor walks, reads tier 3, and hands the pull request PRS_OPEN; one not updated since the cursor, or answered null, reads QUIET; and watch_state.py's tier 3 reading the pull request PRS_PARKED while its only hold is open and PRS_OPEN once it closed, in `tests/test_gate_parked_holds.py` (#2244)
+- S-092-19: the change check's query carrying the closed issues since `$since` and listing them, none without a cursor, in `tests/test_gate_walk.py`; an issue closed after the cursor that a kept BLOCKED reading links walks, reads tier 6, and hands the issue UNBLOCKED, in `tests/test_gate_parked_holds.py` (#2457)
+- S-092-20: a closed issue no reading links, none listed, a snapshot without readings or with a malformed one, and no snapshot each read QUIET, in `tests/test_gate_parked_holds.py` (#2457)
