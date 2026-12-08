@@ -1,3 +1,0 @@
-### Fixed
-
-- A headless gate session whose every `gh`, `shipmill gh`, or `uvx shipmill gh` call answered was refused or failed now ends `no_github` instead of `ok`: the gate reads it from the whole session log, records it in `handed.json`, and the tick, `shipmill history`, `shipmill status`, `shipmill queue`, and the watch's new `GATE_NO_GITHUB` row name it as a dead end whose fix is the gate's allowlist, `[agents.sandbox]`, or GitHub token. Such a session whose failed GitHub calls read GitHub's rate limit, in the log's tail or out of it and whatever its result says, ends `github_limit` and pauses the host. Spec 095 is built (#2090)

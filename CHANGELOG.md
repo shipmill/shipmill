@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.266.1] - 2026-12-08
+
+### Fixed
+
+- A headless gate session whose every `gh`, `shipmill gh`, or `uvx shipmill gh` call answered was refused or failed now ends `no_github` instead of `ok`: the gate reads it from the whole session log, records it in `handed.json`, and the tick, `shipmill history`, `shipmill status`, `shipmill queue`, and the watch's new `GATE_NO_GITHUB` row name it as a dead end whose fix is the gate's allowlist, `[agents.sandbox]`, or GitHub token. Such a session whose failed GitHub calls read GitHub's rate limit, in the log's tail or out of it and whatever its result says, ends `github_limit` and pauses the host. Spec 095 is built (#2090)
+
 ## [0.266.0] - 2026-12-08
 
 ### Changed
@@ -4248,7 +4254,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.266.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.266.1...HEAD
+[0.266.1]: https://github.com/shipmill/shipmill/compare/v0.266.0...v0.266.1
 [0.266.0]: https://github.com/shipmill/shipmill/compare/v0.265.0...v0.266.0
 [0.265.0]: https://github.com/shipmill/shipmill/compare/v0.264.0...v0.265.0
 [0.264.0]: https://github.com/shipmill/shipmill/compare/v0.263.1...v0.264.0
