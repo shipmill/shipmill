@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.266.0] - 2026-12-08
+
+### Changed
+
+- Specs: spec 127 (one state table gives each triage state its tier, place, holder, step, fact and writer) is built, each criterion verified on `main` (#2350)
+
 ## [0.265.0] - 2026-12-08
 
 ### Changed
@@ -4242,7 +4248,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.265.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.266.0...HEAD
+[0.266.0]: https://github.com/shipmill/shipmill/compare/v0.265.0...v0.266.0
 [0.265.0]: https://github.com/shipmill/shipmill/compare/v0.264.0...v0.265.0
 [0.264.0]: https://github.com/shipmill/shipmill/compare/v0.263.1...v0.264.0
 [0.263.1]: https://github.com/shipmill/shipmill/compare/v0.263.0...v0.263.1
