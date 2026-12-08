@@ -874,6 +874,12 @@ def _parser() -> argparse.ArgumentParser:
         metavar="SESSION",
         help="the recording session's id; a session that pushed a commit to the pull request can't record (spec 118)",
     )
+    q.add_argument(
+        "--test-proof",
+        type=Path,
+        metavar="FILE",
+        help="test_proof.py --json's output at the reviewed head, written as a header line pr_gate.py reads (D-155)",
+    )
     q = reviews.add_parser(
         "history",
         help="print the history of the files a pull request touches: reverts and open pull requests (spec 073)",
@@ -4817,7 +4823,13 @@ def _review_record(root: Path, args: argparse.Namespace, path: _GhPath, classify
     if repo is None:
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so review record has no pull request to review")
     request = review_record.Request(
-        args.number, args.head, review_record.Verdict(args.verdict), args.body_file, args.writer, args.findings
+        args.number,
+        args.head,
+        review_record.Verdict(args.verdict),
+        args.body_file,
+        args.writer,
+        args.findings,
+        args.test_proof,
     )
     vet = _through_vet(top, path)
 

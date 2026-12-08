@@ -3750,6 +3750,100 @@ def test_s118_15_commits_once_reads_a_head_once() -> None:
     assert len(reads) == 2
 
 
+# #2346, D-155: an agent's `Kind: fix` PR lands on a merge record carrying a PROVEN fix test proof
+
+FIX_PLAN = PLAN.replace("- Proof: tests/test_app.py\n", "- Proof: tests/test_app.py\n- Kind: fix\n")
+PROVEN_FIX = "<!-- shipmill:test-proof PROVEN fix -->"
+NO_PROOF = (
+    f"  unreviewed: the review of {HEAD_SHA[:7]} on record carries no test proof of its Kind: fix plan; record "
+    "test_proof.py's verdict with shipmill review record --test-proof, or ask the maintainer"
+)
+
+
+def proved(header: str, writer: str | None = WRITER) -> dict[str, Any]:
+    """The App's merge record whose header lines, after the marker and the writer's, end with header"""
+    named = "" if writer is None else f"\n<!-- shipmill:writer {writer} -->"
+    body = f"<!-- shipmill:review merge -->{named}\n{header}\n\nThe report.\n\n<!-- shipmill:agent -->"
+    return review(body, HEAD_SHA, BOT, "COMMENTED", "NONE", "Bot")
+
+
+@pytest.mark.parametrize(
+    ("records", "line"),
+    [
+        pytest.param([recorded("merge")], NO_PROOF, id="no proof line"),
+        pytest.param([proved(PROVEN_FIX)], None, id="PROVEN fix"),
+        pytest.param([proved(PROVEN_FIX + "\r")], None, id="a CRLF body"),
+        pytest.param([proved("<!-- shipmill:test-proof NO_TEST fix -->")], NO_PROOF, id="NO_TEST"),
+        pytest.param([proved("<!-- shipmill:test-proof UNPROVEN fix -->")], NO_PROOF, id="UNPROVEN"),
+        pytest.param([proved("<!-- shipmill:test-proof PROVEN refactor -->")], NO_PROOF, id="a refactor's proof"),
+        pytest.param([proved(f"{PROVEN_FIX} and more")], NO_PROOF, id="more on the line"),
+        pytest.param([proved(f"\n{PROVEN_FIX}")], NO_PROOF, id="after the first blank line"),
+        pytest.param([proved(PROVEN_FIX), recorded("merge")], NO_PROOF, id="the newest record has none"),
+        pytest.param([recorded("merge"), proved(PROVEN_FIX)], None, id="the newest record has it"),
+        pytest.param([recorded("merge"), APPROVED], None, id="a person's approval"),
+        pytest.param([APPROVED], None, id="a person's approval only"),
+        pytest.param([proved(PROVEN_FIX, writer=None)], NO_WRITER, id="spec 118's check comes first"),
+        pytest.param([recorded("refuse")], REFUSED_RECORD, id="a refuse record"),
+    ],
+)
+def test_2346_a_fix_plans_merge_record_needs_a_proven_fix_test_proof(
+    tmp_path: Path, records: list[dict[str, Any]], line: str | None
+) -> None:
+    proc = run_gate(tmp_path, None, {7: pr(body=FIX_PLAN)}, "--bot-login", BOT, reviews={7: records})
+    expected = MAIN_READY if line is None else MAIN_UNREVIEWED + line + "\n"
+    assert (proc.returncode, proc.stdout) == (9 if line else 0, expected), proc.stderr
+
+
+def test_2346_spec_118s_pusher_check_runs_before_the_proofs(tmp_path: Path) -> None:
+    data = pr(body=FIX_PLAN, commits=(f"Change the app\n\nShipmill-Session: {WRITER}",))
+    proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: [proved(PROVEN_FIX)]})
+    assert (proc.returncode, proc.stdout) == (9, MAIN_UNREVIEWED + pusher() + "\n"), proc.stderr
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["- Kind: fix", "* Kind: fix", "Kind:  fix (its test first)", "- Kind: Fix", "- Kind: `fix`"],
+)
+def test_2346_a_kind_fix_line_of_the_plan_is_read(tmp_path: Path, kind: str) -> None:
+    body = PLAN.replace("- Proof: tests/test_app.py\n", f"- Proof: tests/test_app.py\n{kind}\n")
+    proc = run_gate(tmp_path, None, {7: pr(body=body)}, "--bot-login", BOT, reviews={7: [recorded("merge")]})
+    assert (proc.returncode, proc.stdout) == (9, MAIN_UNREVIEWED + NO_PROOF + "\n"), proc.stderr
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(PLAN, id="no Kind: line"),
+        pytest.param(FIX_PLAN.replace("Kind: fix", "Kind: refactor"), id="Kind: refactor"),
+        pytest.param(FIX_PLAN.replace("- Kind: fix", "- Kind: fixture"), id="another word"),
+        pytest.param(PLAN + "\n- Kind: fix\n", id="Kind: fix outside the plan"),
+    ],
+)
+def test_2346_a_plan_without_kind_fix_reads_as_before(tmp_path: Path, body: str) -> None:
+    proc = run_gate(tmp_path, None, {7: pr(body=body)}, "--bot-login", BOT, reviews={7: [recorded("merge")]})
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+def test_2346_the_proof_counts_only_from_the_merge_records_header(tmp_path: Path) -> None:
+    """an agent may write the marker in the PR body or a person's review; neither is the record's"""
+    body = FIX_PLAN + f"\n{PROVEN_FIX}\n"
+    others = [recorded("merge"), review(body=PROVEN_FIX, state="COMMENTED")]
+    proc = run_gate(tmp_path, None, {7: pr(body=body)}, "--bot-login", BOT, reviews={7: others})
+    assert (proc.returncode, proc.stdout) == (9, MAIN_UNREVIEWED + NO_PROOF + "\n"), proc.stderr
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(pr(body=FIX_PLAN.replace("Fixes #7", "Fixes #7 by hand"), login="amy"), id="a person's"),
+        pytest.param(pr(body=FIX_PLAN, files=("docs/guide.md",)), id="docs-only"),
+    ],
+)
+def test_2346_a_pr_that_needs_no_record_needs_no_proof(tmp_path: Path, data: dict[str, Any]) -> None:
+    proc = run_gate(tmp_path, None, {7: data}, "--bot-login", BOT, reviews={7: []})
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
 def test_s055_14_without_bot_login_the_apps_record_is_no_record(tmp_path: Path) -> None:
     proc = run_gate(tmp_path, None, {7: pr()}, "--agent", reviews={7: [recorded("merge")]})
     assert (proc.returncode, proc.stdout) == (9, MAIN_UNREVIEWED + NO_RECORD + "\n"), proc.stderr
