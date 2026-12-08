@@ -407,28 +407,63 @@ def test_a_rate_limit_is_a_gh_failure_not_a_refusal(
     assert forge.writes() == []
 
 
+TIMEOUT = error("Something went wrong while executing your query. This may be the result of a timeout")
+NOT_FOUND = error("Could not resolve to a node with the global id of 'I_o/r#4'", "NOT_FOUND")
+INTERNAL = error("Internal server error", "INTERNAL")
+
+
 @pytest.mark.parametrize(
-    "failure",
+    ("on", "failure", "how"),
     [
-        error("Something went wrong while executing your query. This may be the result of a timeout"),
-        error("Could not resolve to a node with the global id of 'I_o/r#5'", "NOT_FOUND"),
-        error("Internal server error", "INTERNAL"),
+        ("read", TIMEOUT, "--blocked-by"),
+        ("read", NOT_FOUND, "--blocked-by"),
+        ("read", INTERNAL, "--blocked-by"),
+        ("write", TIMEOUT, "--blocked-by"),
+        ("write", INTERNAL, "--blocked-by"),
+        ("write", NOT_FOUND, "--child"),  # a sub-issue's write is as before (#2477)
     ],
 )
-@pytest.mark.parametrize("on", ["read", "write"])
 def test_a_transient_error_on_the_relation_is_a_gh_failure_not_a_refusal(
-    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str], failure: dict[str, Any], on: str
+    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str], failure: dict[str, Any], on: str, how: str
 ) -> None:
     # Only the forge refusing the relation goes text only; a timeout or an internal error
-    # exits 2 with nothing written, so a rerun adds both halves
+    # exits 2 with nothing written, so a rerun adds both halves. NOT_FOUND on a blocked-by
+    # write is the writing token not reading the other issue, a refusal (S-126-20)
     forge.add("o/r#5", "Body")
     forge.add("o/r#4")
     forge.relation_error = (on, failure)
     with pytest.raises(SystemExit) as exit_:
-        link(ch, forge, "o/r#5", "--blocked-by", "o/r#4")
+        link(ch, forge, "o/r#5", how, "o/r#4")
     assert exit_.value.code == 2
     assert failure["message"] in capsys.readouterr().err
-    assert forge.writes() == ([] if on == "read" else ["addBlockedBy"])
+    mutation = "addSubIssue" if how == "--child" else "addBlockedBy"
+    assert forge.writes() == ([] if on == "read" else [mutation])
+    assert forge.body("o/r#5") == "Body"
+
+
+def test_s126_20_not_found_on_the_blocked_by_write_goes_text_only(
+    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Both issues resolved, so NOT_FOUND on the write is the writing token not reading the
+    # other issue (#2477): the line holds it, with text-wait
+    forge.add("o/r#5", "Body")
+    forge.add("o/r#4")
+    forge.relation_error = ("write", NOT_FOUND)
+    assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
+    assert forge.body("o/r#5") == "Body\n\nDepends on o/r#4"
+    assert "text only: the writing token can't read o/r#4" in capsys.readouterr().out
+    assert forge.writes() == ["addBlockedBy", "PATCH", "+text-wait"]
+    assert forge.labelled("o/r#5") == {"text-wait"}
+
+    # --no-text has no line to fall back on: it exits 2 naming the unread issue
+    forge = Forge(ch)
+    forge.add("o/r#5", "Body")
+    forge.add("o/r#4")
+    forge.relation_error = ("write", NOT_FOUND)
+    with pytest.raises(SystemExit) as exit_:
+        link(ch, forge, "o/r#5", "--blocked-by", "o/r#4", "--no-text")
+    assert exit_.value.code == 2
+    assert "the writing token can't read o/r#4" in capsys.readouterr().err
     assert forge.body("o/r#5") == "Body"
 
 
@@ -962,6 +997,52 @@ def test_s038_29_product_child_writes_through_the_session_or_the_product_token_a
     assert capsys.readouterr().out.strip() == "already linked"
 
 
+@pytest.mark.parametrize(
+    ("issue", "blocker"),
+    [
+        ("acme/api#5", "acme/web#4"),  # a listed issue: its repo's token
+        ("acme/api#5", "acme/product#4"),  # a listed issue on the home's: its repo's token covers the home
+        ("acme/product#5", "acme/web#4"),  # a home issue on a listed blocker: the blocker's token (D-83)
+    ],
+)
+def test_s126_19_product_blocked_by_writes_through_the_product_token_and_reads_a_listed_repo_with_it(
+    ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str], issue: str, blocker: str
+) -> None:
+    n, m = forge.add(issue, "The work\n"), forge.add(blocker)
+    code, git = run_link(ch, forge, tmp_path, COORDINATOR, "acme/product", "--product", issue, "--blocked-by", blocker)
+    assert code == 0
+    assert (n, m) in forge.blocked and forge.body(issue) == f"The work\n\nDepends on {blocker}"
+    top = (tmp_path / "repo").resolve()
+    n_repo, m_repo = issue.partition("#")[0], blocker.partition("#")[0]
+    assert git.writes() == [written(top, n_repo, m_repo)] * 2  # the relation, the line: one token sees both
+    assert forge.writes() == ["addBlockedBy", "PATCH"]
+    # resolving N, resolving M, the cycle walk reading M, N's blocked-by relations: a listed
+    # repo's through the product token, never plain gh
+    reads = [through(top, n_repo), through(top, m_repo), through(top, m_repo), through(top, n_repo)]
+    listed = [r for r in reads if "--product" in r]
+    assert git.reads() == listed
+    assert len(forge.calls) - len(git.reads()) - len(git.writes()) == len(reads) - len(listed)
+    assert f"linked: {issue} is blocked by {blocker}" in capsys.readouterr().out
+
+    git.ran.clear()  # again: already linked, nothing written, the same reads
+    assert ch.main(["link", "--product", issue, "--blocked-by", blocker], run=forge, checkout=top, execute=git) == 0
+    assert git.writes() == [] and git.reads() == listed
+    assert capsys.readouterr().out.strip() == "already linked"
+
+
+def test_s126_21_a_component_s_refusal_names_the_coordinator_s_product_link(
+    ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    forge.add("acme/api#5")
+    forge.add("acme/web#4")
+    with pytest.raises(SystemExit) as exit_:
+        run_link(ch, forge, tmp_path, COMPONENT, "acme/api", "acme/api#5", "--blocked-by", "acme/web#4")
+    assert exit_.value.code == 2
+    err = capsys.readouterr().err
+    assert "D-47" in err and "the coordinator's" in err and "acme/product" in err and "--product" in err
+    assert forge.calls == []
+
+
 def test_s038_29_a_home_parent_of_another_owners_child_writes_through_the_session(
     ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1010,7 +1091,7 @@ def test_s038_29_a_shipmill_gh_exit_2_stops_the_link_with_no_plain_gh_fallback(
         (COORDINATOR, "acme/product", ["acme/api#3", "--child", "acme/sdk#7"], "acme/sdk#7 is in neither"),
         (COORDINATOR, "acme/product", ["other/api#3", "--child", "acme/web#7"], "other/api#3 is in neither"),
         (COORDINATOR, None, ["acme/product#3", "--child", "acme/web#7"], "acme/product#3 is in neither"),
-        (COORDINATOR, "acme/product", ["acme/api#3", "--blocked-by", "acme/web#7"], "never --blocked-by"),
+        (COORDINATOR, "acme/product", ["acme/api#3", "--blocked-by", "acme/sdk#7"], "acme/sdk#7 is in neither"),
     ],
 )
 @pytest.mark.parametrize("state", STATES)
