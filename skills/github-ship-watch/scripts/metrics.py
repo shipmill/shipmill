@@ -1741,7 +1741,7 @@ def decided_written(data: Data, window: Window) -> Measure:
 ORIGINS = ("gate", "steered", "hand")  # the Shipmill-Origin values a merge counts under; else unknown
 UNKNOWN = "unknown"
 TRAILER = re.compile(r"^([A-Za-z0-9][A-Za-z0-9-]*):[ \t]*(.*?)\s*$")  # a git trailer, `Token: value`
-PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n")
+PARAGRAPH_BREAK = re.compile(r"\n(?:[ \t]*\n)+")  # one blank line or more, as git splits paragraphs
 
 
 def trailers(message: str) -> list[tuple[str, str]]:

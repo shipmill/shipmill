@@ -1399,6 +1399,11 @@ def test_s119_11_a_merge_counts_under_the_one_origin_trailer_of_its_message_or_u
         ("shipmill-origin", "hand"),
         ("shipmill-session", "none"),
     ]
+    # however many blank lines stand above the trailer block, as git reads it
+    for blanks in (2, 3):
+        assert mx.trailers("Fix (#1)\n\nWhy" + "\n" * (blanks + 1) + "Shipmill-Origin: gate") == [
+            ("shipmill-origin", "gate")
+        ]
 
 
 def test_s119_12_pulls_lists_each_merge_by_number_and_the_detail_counts_each_origin(mx: ModuleType) -> None:
