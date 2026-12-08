@@ -5213,7 +5213,12 @@ def _status_item(
 
         def own_detail() -> item_status.PullDetail | None:  # the item's own, read once it is an open pull request
             listed = any(p.number == ref.number for p in pulls.result())
-            return item_status.read_pull_detail(slug, ref.number, run) if listed else None
+            if not listed:
+                return None
+            found = item_status.read_pull_detail(slug, ref.number, run)
+            # #2271: whether its answer sends a spec back for revision, as pr_gate.py reads it (D-49)
+            revise = item_status.read_spec_answer(slug, ref.number, login.result(), status.maintainer_of(resolved), run)
+            return dataclasses.replace(found, revise=revise)
 
         detail = pool.submit(own_detail)
         # S-117-14: --json names the item's state labels, so it reads the item's own labels too
