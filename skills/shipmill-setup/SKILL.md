@@ -362,7 +362,7 @@ or the tags are wrong; fix those, not the version.
    release commit in the run summary
 3. Run the checklist: `uv run --no-project python <skill>/scripts/setup_state.py <owner/repo>`.
    It reports releases, the `[agents]` section, where the plugin loads, and
-   the labels (`postponed`, `blocked`, `shipmill-hold`, the blocker label, and with an
+   the labels (`postponed`, `blocked`, `shipmill-hold`, `text-wait`, the blocker label, and with an
    `[agents]` section, in either mode, `needs-decision`, `role:maintainer` and
    `role:<name>` for each role `[agents.roles]` defines, a role's item (spec 036), `human`,
    the older label for a person's item in a chain (spec 017), `shipmill-upgrade-later`, a config upgrade's "not now",
