@@ -118,6 +118,7 @@ from shipmill.upgrades import offers, pending
 from shipmill.verify import Result, Verified
 from shipmill.verify import fix as verify_fix
 from shipmill.version import Part, Version
+from shipmill.workflows import SUFFIXES, WORKFLOWS_DIR, events
 
 CALLER = Path(".github") / "workflows" / "release.yml"
 DIRECTION_GUIDE = "https://github.com/shipmill/shipmill/blob/main/docs/direction.md"  # the direction, for people
@@ -355,6 +356,7 @@ def doctor(
         checks.append(direction_check(root))
         checks.extend(hooks_checks(policy, Git(root), hooks, Path.home() if home is None else home))
         checks.extend(runner_checks(root, policy))  # #2346: after the hooks block's uv-run line
+        checks.append(pr_ci_check(root))  # #2269
         checks.extend(merge_checks(policy.agents, github))
         if rules is not None:  # spec 080, D-9: what gates a merge, only where agents merge
             checks.extend(merge_checks_rows(root, policy, repo, rules()))
@@ -1786,6 +1788,36 @@ def _proof_program(words: list[str]) -> str | None:
         after = gating._past_options(rest[2:], gating.WRAPPERS[_UV_RUN])
         return after[0] if after else None
     return None if rest[0] in _RUNS_ITSELF else rest[0]
+
+
+def pr_ci_check(root: Path) -> Check:
+    """#2269, Q-3: a FAIL in a repo with [agents] (the caller's D-9) when no workflow under
+    .github/workflows/ runs on pull_request, pull_request_target, or merge_group, since the
+    merge gate reads a pull request with no checks as PENDING and agents can't land it; a
+    reusable-only workflow (workflow_call) doesn't count. It reads no visibility (the leaks
+    block's S-081-15 reads it only when needed), so its fix names a self-hosted runner for a
+    private repo either way"""
+    folder = root / WORKFLOWS_DIR
+    files = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix in SUFFIXES) if folder.is_dir() else []
+    running: list[str] = []
+    for path in files:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError as exc:
+            return Check(
+                "FAIL", "ci", f"{WORKFLOWS_DIR}/{path.name} is not UTF-8 ({exc}), so its triggers can't be read"
+            )
+        if found := sorted(events(text) & gating.PULL_REQUEST_EVENTS):
+            running.append(f"{path.name} ({', '.join(found)})")
+    if running:
+        return Check("PASS", "ci", f"pull-request CI: {', '.join(running)}")
+    detail = (
+        f"no workflow under {WORKFLOWS_DIR}/ runs on pull_request, pull_request_target, or merge_group, so an"
+        " agent's pull request gets no checks and its merge is refused (no checks: none ran on <sha7>):"
+        " add a workflow that runs the repo's tests, type check, or lint on pull_request, on a self-hosted"
+        " runner (runs-on: [self-hosted, ...]) if the repo is private"
+    )
+    return Check("FAIL", "ci", detail)
 
 
 def runner_checks(root: Path, policy: Policy) -> list[Check]:
