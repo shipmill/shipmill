@@ -4477,7 +4477,8 @@ def intake_after_fetch(item: int | str | None) -> bool:
     """#1975: whether an --item or --open-items (item None) read's intake read waits for the
     landing branch's fetch. Only a goal id's does: its goals' report runs retro.py, which checks
     the checkout against origin/HEAD; without the goal triggers (intake_goals) intake_state.py
-    reads nothing of git, so it starts beside the repo view and the fetch, not after them"""
+    fetches nothing, its direction read at origin/HEAD as the last fetch left it (#2270), so it
+    starts beside the repo view and the fetch, not after them"""
     return intake_goals(item) == ALL_GOALS
 
 

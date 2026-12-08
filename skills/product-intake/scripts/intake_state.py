@@ -139,8 +139,10 @@ verdict is opportunity (triage's hand-off), else null, and null for an ACCEPTED
 opportunity. The text output has none of them.
 
 With --plans (spec 028), the goals of the direction come next, read with
-`uvx shipmill==<version> product show --json --local` (one read a run, spec 111's too) in the current
-directory (--local: the repo's own goals, never a component's product home's, spec 071)
+`uvx shipmill==<version> product show --json --local` (one read a run, spec 111's too) of the current
+directory's checkout as its origin/HEAD has it, the working tree's without one (#2270: a working
+tree that lags the default branch reads no older direction)
+(--local: the repo's own goals, never a component's product home's, spec 071)
 (the version in the plugin's .claude-plugin/plugin.json, spec 031, run once more with
 `--refresh-package shipmill` when uv finds no such version, #597; --tool runs `uvx --from
 <tool> shipmill` instead), and a goal with no open plan issue (an issue labelled goal-plan whose body's
@@ -307,6 +309,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -1386,6 +1389,48 @@ def run_uvx(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 
 
 PRODUCT_SHOW = ("product", "show", "--json", "--local")  # the direction's read, after the CLI's command
+DIRECTION_TREE = ("docs/product.md", "docs/product")  # the direction and its moved sections' files
+
+
+def product_show(at: Path | None) -> list[str]:
+    """PRODUCT_SHOW's arguments: of the folder direction_at_origin copied the direction into,
+    or, given none, of the checkout in the current directory"""
+    return [*PRODUCT_SHOW, *([] if at is None else ["--repo", str(at)])]
+
+
+def run_git(checkout: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    cmd = ["git", "-C", str(checkout), *args]
+    return subprocess.run(cmd, capture_output=True, text=True, check=False, encoding="utf-8")
+
+
+def direction_at_origin(
+    checkout: Path, folder: Path, git: Callable[..., subprocess.CompletedProcess[str]] = run_git
+) -> Path | None:
+    """#2270: the direction as the default branch has it: docs/product.md and docs/product/**
+    at the checkout's origin/HEAD, copied into folder for `product show --repo` to read, so a
+    checkout whose working tree lags the default branch (a main copy another worktree's fetch
+    moved past, as retro.py's snapshot reads it, #1876) never reads an older direction, whose
+    missing goal made a plan of it read PLAN_MALFORMED. None, and the working tree's direction
+    read as before, where origin/HEAD names no commit (outside a git checkout, or a clone that
+    never set it) or its commit has no docs/product.md. A git failure past that exits 2"""
+    head = git(checkout, "rev-parse", "--verify", "--quiet", "origin/HEAD^{commit}")
+    commit = head.stdout.strip()
+    if head.returncode != 0 or re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit) is None:
+        return None
+    listed = git(checkout, "ls-tree", "-r", "-z", "--name-only", "--full-tree", commit, "--", *DIRECTION_TREE)
+    if listed.returncode != 0:
+        fail(f"git ls-tree in {checkout}: {listed.stderr.strip()}")
+    names = [n for n in listed.stdout.split("\0") if n.endswith(".md")]
+    if DIRECTION_TREE[0] not in names:
+        return None
+    for name in names:
+        shown = git(checkout, "show", f"{commit}:{name}")
+        if shown.returncode != 0:
+            fail(f"git show {commit}:{name} in {checkout}: {shown.stderr.strip()}")
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(shown.stdout, encoding="utf-8")
+    return folder
 
 
 def served(
@@ -1407,10 +1452,13 @@ def served(
 
 
 def uvx_direction(
-    tool: str | None, execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = run_uvx
+    tool: str | None,
+    execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = run_uvx,
+    at: Path | None = None,
 ) -> Callable[[], str]:
     """The direction of the checkout in the current directory, `shipmill product show --json
-    --local`'s output, run the first time it is called and never again in the run: --plans and
+    --local`'s output, of the folder at when given (direction_at_origin's, #2270), run the
+    first time it is called and never again in the run: --plans and
     --goals read its goals, and spec 111's recheck its goals and non-goals, from the one read.
     --local, so a component never reads its product home's here, and a home it can't read doesn't
     stop it (spec 071, #1417). A pinned shipmill uv finds no version of runs once more with its
@@ -1419,7 +1467,7 @@ def uvx_direction(
 
     def read() -> str:
         if not cache:
-            cmd = [*shipmill_command(tool), *PRODUCT_SHOW]
+            cmd = [*shipmill_command(tool), *product_show(at)]
             try:
                 proc: subprocess.CompletedProcess[str] = watch_module().pinned(cmd, execute)
             except FileNotFoundError:
@@ -4441,11 +4489,15 @@ def lists_goals(proc: subprocess.CompletedProcess[str]) -> bool:
 
 
 def start_reads(
-    args: argparse.Namespace, now: dt.datetime, pool: concurrent.futures.ThreadPoolExecutor
+    args: argparse.Namespace,
+    now: dt.datetime,
+    pool: concurrent.futures.ThreadPoolExecutor,
+    at: Path | None = None,
 ) -> tuple[Ahead, Callable[[list[str]], subprocess.CompletedProcess[str]]]:
     """#1979: the reads that take no other read's result start at once, beside each other, each
     only when the run reads it: fetch's open issues and opportunities, the direction's read with
-    --plans or --goals, the heads (as of now) with --projects or --goals, and the open plan
+    --plans or --goals (of the folder at, direction_at_origin's, when given, #2270), the heads
+    (as of now) with --projects or --goals, and the open plan
     issues with --plans or --projects; once the direction's run is done, and only when it lists
     a goal, accepted_reads' read and fetch_plans' open pull requests and plan issues. Each is
     read where the serial run read it, so a failed one stops the run as it did (Ahead, served).
@@ -4460,7 +4512,7 @@ def start_reads(
     if args.plans or args.goals:
         ws = watch_module()
         try:
-            cmd = [*ws.shipmill_cli(args.tool, ws.PLUGIN_JSON), *PRODUCT_SHOW]
+            cmd = [*ws.shipmill_cli(args.tool, ws.PLUGIN_JSON), *product_show(at)]
         except ws.Refused:
             cmd = []  # not started: uvx_direction refuses it where the serial run did
         show = pool.submit(run_uvx, cmd) if cmd else None
@@ -4556,9 +4608,12 @@ def main() -> int:
     product_gh = ProductGh(Path.cwd().resolve())
     product = product_of(args.repo, config, product_gh.home_config)
     now = dt.datetime.now(UTC)  # the heads' read starts ahead, so their `now` is the run's start
+    # #2270: the direction at origin/HEAD, copied into a folder removed when the run ends, a failed one's too
+    copied = tempfile.TemporaryDirectory(prefix="shipmill-intake-")
+    at = direction_at_origin(Path.cwd().resolve(), Path(copied.name))
     # #1979: the reads that take no other's result start now; the pool's workers are joined at
     # exit, a failed run's too, as concurrent.futures joins them
-    reads, execute = start_reads(args, now, concurrent.futures.ThreadPoolExecutor(max_workers=AHEAD_READS))
+    reads, execute = start_reads(args, now, concurrent.futures.ThreadPoolExecutor(max_workers=AHEAD_READS), at)
     intake = fetch(
         args.repo,
         label=args.label,
@@ -4577,7 +4632,7 @@ def main() -> int:
     direction: list[Goal] = []
     checked: set[str] = set()  # spec 106: goals whose finished plan's check holds
     readings: list[tuple[Goal, GoalReport]] = []  # spec 110: each goal's reading in spec 027's report
-    read_direction = uvx_direction(args.tool, execute)  # read at most once a run, and only when asked for
+    read_direction = uvx_direction(args.tool, execute, at)  # read at most once a run, and only when asked for
     triggers = not args.no_goal_triggers  # #1866: without them, spec 027's report is never read
     kept_heads: list[list[ProjectRow]] = []  # spec 106: the heads, read at most once a run
 
