@@ -7,6 +7,7 @@ import json
 import plistlib
 import re
 import subprocess
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -66,6 +67,7 @@ def triage_state() -> ModuleType:
     spec = importlib.util.spec_from_file_location("triage_state_088", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # its dataclasses look their module up by name
     spec.loader.exec_module(module)
     return module
 

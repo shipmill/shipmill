@@ -929,6 +929,7 @@ def test_the_issue_states_reported_are_the_ones_triage_state_acts_on(ws: ModuleT
     spec = importlib.util.spec_from_file_location("triage_state", ws.TRIAGE_STATE)
     assert spec is not None and spec.loader is not None
     triage_state = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = triage_state  # its dataclasses look their module up by name
     spec.loader.exec_module(triage_state)
     assert ws.TRIAGE_ACTION == triage_state.ACTION
 

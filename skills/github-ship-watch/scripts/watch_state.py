@@ -950,6 +950,7 @@ def triage_module() -> ModuleType:
         sys.stderr.write(f"error: can't load {TRIAGE_STATE}\n")
         raise SystemExit(2)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # its dataclasses look their module up by name (spec 127's STATES)
     spec.loader.exec_module(module)
     return module
 
