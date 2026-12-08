@@ -1956,15 +1956,22 @@ def deploy_workflows_310(text: str, where: str, ws: ModuleType) -> frozenset[str
     found: set[str] = set()
     for env in envs:
         body = tables[f"environments.{env.name}"]
-        value = ws.toml_string(body, "workflow")
-        if value is None:
-            if re.search(r"^\s*[\"']?workflow[\"']?\s*=", body, re.MULTILINE):
-                raise GateError(
-                    f"{where}: can't read environments.{env.name} workflow on Python 3.10: use 3.11+ or one string"
-                )
+        if re.search(r"^\s*[\"']?workflow[\"']?\s*=", body, re.MULTILINE) is None:
             continue
-        found.add(value)
+        value = _PLAIN_WORKFLOW.search(body)
+        if value is None:
+            raise GateError(
+                f"{where}: can't read environments.{env.name} workflow on Python 3.10: use 3.11+ or one string"
+            )
+        found.add(value["basic"] if value["basic"] is not None else value["literal"])
     return frozenset(found)
+
+
+# a workflow key that is one single-line string, unescaped, alone on its line but for a comment
+_PLAIN_WORKFLOW = re.compile(
+    r"^\s*[\"']?workflow[\"']?\s*=\s*(?:\"(?P<basic>[^\"\\\n]*)\"|'(?P<literal>[^'\n]*)')\s*(?:#[^\n]*)?$",
+    re.MULTILINE,
+)
 
 
 _ARRAY_TOKEN = re.compile(r"\"([^\"\\\n]*)\"|'([^'\n]*)'|(\])|#[^\n]*|[\s,]+|.")

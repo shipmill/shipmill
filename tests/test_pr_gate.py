@@ -1073,6 +1073,8 @@ def test_2198_python_310_reads_the_environments_deploy_workflows_as_tomllib_does
         "[environments.docs]\nworkflow = 5\n",
         '[environments.docs]\nworkflow = ["deploy.yml"]\n',
         '[environments.docs.extra]\nworkflow = "deploy.yml"\n',
+        '[environments.docs]\nworkflow = """deploy.yml"""\n',
+        '[environments.docs]\nworkflow = "dep\\u006coy.yml"\n',
     ]
     code = (
         "import importlib.util, json, sys\n"
@@ -1092,6 +1094,8 @@ def test_2198_python_310_reads_the_environments_deploy_workflows_as_tomllib_does
     assert json.loads(done.stdout) == [
         ["deploy.yml", "publish.yml"],
         ["deploy.yml"],
+        "refused",
+        "refused",
         "refused",
         "refused",
         "refused",
