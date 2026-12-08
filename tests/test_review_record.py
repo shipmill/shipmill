@@ -5,7 +5,7 @@ the App faked (MintApi, FakeSigner), and nothing reaches the network"""
 import datetime as dt
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -698,6 +698,132 @@ def test_s118_8_without_findings_the_writer_line_follows_the_marker(tmp_path: Pa
     review = {"state": "COMMENTED", "body": body, "user": {"login": "shipmill[bot]"}}
     assert gate.record_of(review, "shipmill[bot]", gate) == verdict.value
     assert gate.confirmed_of(review) is None
+
+
+# --- #2346, D-155: --test-proof writes test_proof.py's verdict among the header lines ----------------
+
+FIRST = "1234567890abcdef1234567890abcdef12345678"
+CHECK = {"name": "fails-before", "ok": True, "detail": "1234567 (tests/test_a.py): exits 1", "output": []}
+
+
+def proof(
+    tmp_path: Path, verdict: object = "PROVEN", kind: object = "fix", drop: tuple[str, ...] = (), **changed: object
+) -> Path:
+    """A file holding `test_proof.py --json`'s object, its keys as changed says, without drop's"""
+    shown: dict[str, object] = {
+        "verdict": verdict,
+        "kind": kind,
+        "first_commit": FIRST if kind == "fix" else None,
+        "test_files": ["tests/test_a.py"],
+        "checks": [] if verdict == "NO_TEST" else [{**CHECK, "ok": verdict != "UNPROVEN"}],
+    }
+    shown.update(changed)
+    path = tmp_path / "proof.json"
+    path.write_text(json.dumps({k: v for k, v in shown.items() if k not in drop}, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("verdict", "kind"),
+    [("PROVEN", "fix"), ("UNPROVEN", "fix"), ("NO_TEST", "fix"), ("PROVEN", "refactor"), ("BASELINE_RED", "refactor")],
+)
+def test_2346_the_test_proof_line_follows_the_writer_line(tmp_path: Path, verdict: str, kind: str) -> None:
+    hub = FakeHub()
+    request = Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), WRITER, test_proof=proof(tmp_path, verdict, kind))
+    record(request, hub, available, clean)
+    (_, _, body), *rest = hub.posts
+    line = f"<!-- shipmill:test-proof {verdict} {kind} -->"
+    assert rest == [] and body.splitlines()[:5] == [Verdict.MERGE.marker, WRITER_LINE, line, "", "Verdict: MERGE"]
+    review = {"state": "COMMENTED", "body": body, "user": {"login": "shipmill[bot]"}}
+    assert gate.record_of(review, "shipmill[bot]", gate) == "merge"
+    assert gate.writer_of(review) == WRITER
+
+
+def test_2346_with_findings_the_order_is_marker_findings_writer_proof(tmp_path: Path) -> None:
+    hub = FakeHub()
+    findings = "confirmed=0,rejected=2,minor=1"
+    record(
+        Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), WRITER, findings, proof(tmp_path)), hub, available, clean
+    )
+    assert hub.posts[0][2].splitlines()[:4] == [
+        Verdict.MERGE.marker,
+        Findings.parse(findings).line,
+        WRITER_LINE,
+        "<!-- shipmill:test-proof PROVEN fix -->",
+    ]
+
+
+def malformed(tmp_path: Path, text: str) -> Path:
+    path = tmp_path / "proof.json"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("make", "says"),
+    [
+        (lambda p: malformed(p, "test_proof: PROVEN (fix)\n"), "is not JSON"),
+        (lambda p: malformed(p, "[]"), "is not one JSON object"),
+        (lambda p: malformed(p, ""), "is not JSON"),
+        (lambda p: p / "none.json", "can't be read"),
+        (
+            lambda p: proof(p, verdict="PASSED"),
+            "verdict 'PASSED' is not one of PROVEN, UNPROVEN, NO_TEST, BASELINE_RED",
+        ),
+        (lambda p: proof(p, verdict="proven"), "verdict 'proven' is not one of"),
+        (lambda p: proof(p, kind="feature"), "kind 'feature' is not one of fix, refactor"),
+        (lambda p: proof(p, verdict="NO_TEST", kind="refactor"), "test_proof.py gives no NO_TEST for refactor"),
+        (lambda p: proof(p, verdict="BASELINE_RED", kind="fix"), "test_proof.py gives no BASELINE_RED for fix"),
+        (lambda p: proof(p, drop=("verdict",)), "lacks verdict"),
+        (lambda p: proof(p, drop=("kind",)), "lacks kind"),
+        (lambda p: proof(p, kind="refactor", drop=("first_commit",)), "lacks first_commit"),
+        (lambda p: proof(p, drop=("checks", "test_files")), "lacks test_files, checks"),
+        (lambda p: proof(p, verdict=["PROVEN"]), "verdict ['PROVEN'] is not one of"),
+        (lambda p: proof(p, first_commit="abc1234"), "first_commit is a full commit SHA"),
+        (lambda p: proof(p, kind="refactor", first_commit=FIRST), "first_commit is null for refactor"),
+        (lambda p: proof(p, test_files="tests/test_a.py"), "test_files is a list of paths"),
+        (lambda p: proof(p, checks=[{"name": "x"}]), "each check is {name, ok, detail, output}"),
+        (lambda p: proof(p, checks=[]), "PROVEN with a check that failed or no check"),
+        (lambda p: proof(p, checks=[{**CHECK, "ok": False}]), "PROVEN with a check that failed or no check"),
+    ],
+)
+def test_2346_a_test_proof_that_isnt_test_proof_json_writes_nothing(
+    tmp_path: Path, make: Callable[[Path], Path], says: str
+) -> None:
+    hub = FakeHub()
+    request = Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), WRITER, test_proof=make(tmp_path))
+    with pytest.raises(ReleaseError, match="--test-proof") as raised:
+        record(request, hub, available, clean)
+    assert says in str(raised.value) and str(raised.value).endswith("nothing was written"), str(raised.value)
+    assert (hub.reads, hub.posts) == ([], [])
+
+
+def test_2346_without_test_proof_the_body_is_as_before(tmp_path: Path) -> None:
+    hub = FakeHub()
+    record(Request(PULL, HEAD, Verdict.MERGE, report(tmp_path), WRITER), hub, available, clean)
+    assert "shipmill:test-proof" not in hub.posts[0][2]
+
+
+def test_2346_the_cli_posts_the_test_proof_line(tmp_path: Path, host: Host) -> None:
+    root = based(checkout(tmp_path, WITH_APP))
+    gh, api = FakeGh(), MintApi(expires_from=dt.datetime.now(dt.UTC))
+    file = proof(tmp_path)
+    assert cli(root, host, gh, api, "--test-proof", str(file), SHIPMILL_APP_KEY=str(key_file(tmp_path))) == 0
+    (_, _), (_, _), (post, _) = gh.calls
+    assert field_of(post, "body").splitlines()[:3] == [
+        "<!-- shipmill:review merge -->",
+        WRITER_LINE,
+        "<!-- shipmill:test-proof PROVEN fix -->",
+    ]
+
+
+def test_2346_the_cli_refuses_a_malformed_test_proof_before_any_gh_call(tmp_path: Path, host: Host) -> None:
+    root = based(checkout(tmp_path, WITH_APP))
+    gh, api = FakeGh(), MintApi(expires_from=dt.datetime.now(dt.UTC))
+    file = proof(tmp_path, verdict="PASSED")
+    with pytest.raises(ReleaseError, match="--test-proof .* verdict 'PASSED'"):
+        cli(root, host, gh, api, "--test-proof", str(file), SHIPMILL_APP_KEY=str(key_file(tmp_path)))
+    assert (gh.calls, api.posts) == ([], [])
 
 
 # --- S-055-18: the skills read the answer and record the reviewed head ------------------------------
