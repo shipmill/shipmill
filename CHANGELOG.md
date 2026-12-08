@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.267.1] - 2026-12-08
+
+### Fixed
+
+- A gate tick whose change check saw new work but whose launch stopped before a session started (`HOOKS_FAILED`, `PYPI_WAIT`, a Claude Code or GitHub auth failure, or a launch withdrawn or lost to another holder's claims) keeps that change pending in `precheck.json`, so the next tick runs the change check once `--every` is due and the ticks between read `change seen at <time>; the change check runs at <time>`, instead of staying QUIET with `no change since <old cursor>; pre-check unchanged` for up to 60 minutes (#2200)
+
 ## [0.267.0] - 2026-12-08
 
 ### Added
@@ -4266,7 +4272,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.267.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.267.1...HEAD
+[0.267.1]: https://github.com/shipmill/shipmill/compare/v0.267.0...v0.267.1
 [0.267.0]: https://github.com/shipmill/shipmill/compare/v0.266.2...v0.267.0
 [0.266.2]: https://github.com/shipmill/shipmill/compare/v0.266.1...v0.266.2
 [0.266.1]: https://github.com/shipmill/shipmill/compare/v0.266.0...v0.266.1
