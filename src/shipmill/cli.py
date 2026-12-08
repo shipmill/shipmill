@@ -366,6 +366,7 @@ from shipmill.claims import (
     ClaimNumber,
     ClaimsHub,
     Holder,
+    SplitHub,
     Until,
 )
 from shipmill.classify import (
@@ -2477,7 +2478,8 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         grants=Deferred(lambda: GhCli(root, env=reads.env())) if args.sandbox else None,
         # spec 117: the state labels of the items somebody changed, read as the tick reads
         labels=_tick_labels(root, args.slug, _gate_writes(through, args.app_key), reads.env, now),
-        # spec 102: the claim refs, written as `shipmill claim` writes them, with --app-key's key
+        # spec 102: the claim refs, read as the tick reads (#2201) and written as `shipmill claim`
+        # writes them, with --app-key's key
         claims=_gate_claims(root, args.slug, _gate_writes(through, args.app_key), args.dry_run, reads.env),
     )
     if args.json:
@@ -5728,16 +5730,20 @@ def _gate_claims(
     first use from the config as its refresh left it, as `shipmill claim` writes them: as the App
     where [agents] app_id is set, else the host's login where [agents] identity = "host" (D-14,
     D-54). A repo with neither has no writer of claims, so the factory gives None and the tick
-    reads and writes none, as before spec 102. A dry run, which writes none, reads them as the
-    tick's reads go (spec 093), minting no write token"""
+    reads and writes none, as before spec 102. The claims are read as the tick's reads go (spec
+    093); a real tick's writer is made at its first claim write (#2201), so a tick that writes
+    no claim, a dry run's included, mints no write token"""
 
     def made() -> ClaimsHub | None:
         identity = gh_identity_of(top)
         if identity.app_id is None and identity.identity is not WriteAs.HOST:
             return None
+        reader = GhCli(top, env=reads_env())
         if dry_run:
-            return GhCli(top, env=reads_env())
-        return _claims_gh(top, repo, True, environ=path.environ, home=path.home, hub=path.reach)
+            return reader
+        return SplitHub(
+            reader, lambda: _claims_gh(top, repo, True, environ=path.environ, home=path.home, hub=path.reach)
+        )
 
     return made
 

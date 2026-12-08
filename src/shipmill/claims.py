@@ -10,7 +10,7 @@ request endpoint, so a claim notifies nobody and leaves the issue's `updatedAt` 
 
 import datetime as dt
 import re
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -171,6 +171,44 @@ class ClaimsHub(Protocol):
     def matching_refs(self, prefix: str) -> list[RefTip]: ...
 
     def commit_messages(self, shas: Sequence[str]) -> dict[str, str]: ...
+
+
+class SplitHub:
+    """A gate tick's ClaimsHub (#2201): the claims read (matching refs and commit messages) goes
+    through reader, the tick's reads (spec 093), and the writes, with the read-back of a refused
+    updateRefs, through the writer write makes at the first write, once; a tick that writes no
+    claim makes none, so it mints no write token"""
+
+    __slots__ = ("_reader", "_write", "_writer")
+
+    def __init__(self, reader: ClaimsHub, write: Callable[[], ClaimsHub]) -> None:
+        self._reader = reader
+        self._write = write
+        self._writer: ClaimsHub | None = None
+
+    def _written(self) -> ClaimsHub:
+        if self._writer is None:
+            self._writer = self._write()
+        return self._writer
+
+    def create_commit(self, message: str, parents: Sequence[str]) -> str:
+        return self._written().create_commit(message, parents)
+
+    def create_ref(self, ref: str, sha: str) -> bool:
+        return self._written().create_ref(ref, sha)
+
+    def update_ref(self, ref: str, before: str, after: str) -> None:
+        self._written().update_ref(ref, before, after)
+
+    def ref_tip(self, ref: str) -> str:
+        """A failed move's read-back, through the writer whose move it reads (S-102-16)"""
+        return self._written().ref_tip(ref)
+
+    def matching_refs(self, prefix: str) -> list[RefTip]:
+        return self._reader.matching_refs(prefix)
+
+    def commit_messages(self, shas: Sequence[str]) -> dict[str, str]:
+        return self._reader.commit_messages(shas)
 
 
 def read_claims(hub: ClaimsHub) -> list[ClaimRead]:
