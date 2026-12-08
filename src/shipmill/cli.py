@@ -1020,14 +1020,26 @@ def _parser() -> argparse.ArgumentParser:
     ):
         p = sub.add_parser(verb, help=about)
         p.add_argument(
-            "item", metavar="REF", help="#N or owner/repo#N: the issue or pull request that waits, or the parent"
+            "item",
+            metavar="REF",
+            nargs="?" if verb == "link" else None,
+            help="#N or owner/repo#N: the issue or pull request that waits, or the parent",
         )
-        how = p.add_mutually_exclusive_group(required=True)
+        how = p.add_mutually_exclusive_group(required=verb != "link")  # link --migrate takes neither
         how.add_argument("--blocked-by", metavar="REF", help="the issue it waits on")
         how.add_argument("--child", metavar="REF", help="the issue under it as a sub-issue")
         if verb == "link":
             p.add_argument("--product", action="store_true", help="the coordinator's routing of a child (spec 038)")
             p.add_argument("--no-text", action="store_true", help="the native relation alone, no Depends on line")
+            p.add_argument(
+                "--migrate",
+                action="store_true",
+                help="give each open issue's strict Depends on lines their blocked-by relation, and set text-wait "
+                "(spec 126); takes no REF",
+            )
+            p.add_argument(
+                "--dry-run", action="store_true", help="with --migrate: print what it would write, write nothing"
+            )
 
     p = sub.add_parser("roles", help="print who receives each step an agent can't do, [agents.roles] (spec 036)")
     shown = p.add_mutually_exclusive_group()
@@ -1792,7 +1804,12 @@ def main(
         )
         reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         return _gh(root, passed, reach, env, user_home, gh_runner or run_gh, readers)
-    if args.command in ("spec", "revert", *_RELAYS) or (args.command == "review" and args.review_command == "record"):
+    migrating = args.command == "link" and _link_migrates(args)
+    if (
+        args.command in ("spec", "revert", *_RELAYS)
+        or (args.command == "review" and args.review_command == "record")
+        or migrating
+    ):
         readers = _GhReaders(
             merge_reader or _gh_reader,
             credit_reader or _credit_reader,
@@ -1805,6 +1822,8 @@ def main(
         )
         reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         through = _GhPath(reach, env, user_home, readers)
+        if migrating:
+            return _link_migrate(root, args, through, chains or link.run_chains)
         if args.command == "review":
 
             def classify(top: Path) -> tuple[Pulls, area_record.Reads, RulesReader | None]:
@@ -4704,6 +4723,73 @@ def _through_gh(top: Path, path: _GhPath, gh_args: list[str], *, composed_relay:
 
     code = _gh(top, gh_args, path.reach, path.environ, path.home, runner, path.readers, composed_relay=composed_relay)
     return code, "".join(said)
+
+
+def _link_migrates(args: argparse.Namespace) -> bool:
+    """Spec 126: whether `link` is `link --migrate`, which takes no REF, --blocked-by, --child,
+    --product, or --no-text; a link without it takes a REF and one of --blocked-by and --child,
+    and no --dry-run. A mix is refused before any read"""
+    given = [
+        flag
+        for flag, set_ in (
+            ("a REF", args.item is not None),
+            ("--blocked-by", args.blocked_by is not None),
+            ("--child", args.child is not None),
+            ("--product", args.product),
+            ("--no-text", args.no_text),
+        )
+        if set_
+    ]
+    if args.migrate:
+        if given:
+            raise ReleaseError(f"link --migrate reads every open issue and takes no {', '.join(given)}")
+        return True
+    if args.dry_run:
+        raise ReleaseError("--dry-run goes with link --migrate")
+    if args.item is None or (args.blocked_by is None and args.child is None):
+        raise ReleaseError("link takes a REF and one of --blocked-by and --child, or --migrate")
+    return False
+
+
+def _link_migrate(root: Path, args: argparse.Namespace, path: _GhPath, chains: link.ChainsRunner) -> int:
+    """Spec 126: `link --migrate [--dry-run]` in the checkout's repo, its reads and its label
+    writes through `shipmill gh`'s path, and each pair's link through chains.py from the checkout,
+    which writes through `shipmill gh` as `shipmill link` does (D-54)"""
+    git = Git(root)
+    if not git.ok("rev-parse", "--show-toplevel"):
+        raise ReleaseError(
+            f"link --migrate runs in the repo's checkout, and git can't read {root}: `git -C {root} status`"
+        )
+    top = Path(git.run("rev-parse", "--show-toplevel").strip())
+    repo = _origin_repo(top)
+    if repo is None:
+        raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so link --migrate has no issues to read")
+
+    def graphql(query: str, variables: link.Variables) -> dict[str, Any]:
+        argv = ["api", "graphql", "-f", f"query={query}"]
+        for key, value in variables.items():
+            argv += ["-F" if isinstance(value, int) else "-f", f"{key}={value}"]
+        code, out = _through_gh(top, path, argv)
+        try:
+            response = json.loads(out)
+        except json.JSONDecodeError:
+            response = None
+        if isinstance(response, dict) and (code == 0 or response.get("errors")):
+            return response
+        raise ReleaseError(f"gh api graphql exited {code}: {out.strip()[:200]}")
+
+    def labeller(issue: link.LinkRef, add: bool) -> None:
+        route = f"repos/{issue.repo}/issues/{issue.number}/labels"
+        if add:
+            argv = ["api", "--silent", "-X", "POST", route, "-f", f"labels[]={link.TEXT_WAIT}"]
+        else:
+            argv = ["api", "--silent", "-X", "DELETE", f"{route}/{link.TEXT_WAIT}"]
+        code, out = _through_gh(top, path, argv)
+        if code != 0:
+            raise ReleaseError(f"gh api -X {'POST' if add else 'DELETE'} {route} exited {code}: {out.strip()[:200]}")
+
+    hub = link.GhMigrateHub(repo, top, graphql, chains, labeller)
+    return link.migrate(hub, args.dry_run)
 
 
 # What `claim` reads and writes the claim refs through, given the checkout, its repo, and whether
