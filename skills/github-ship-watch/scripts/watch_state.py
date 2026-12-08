@@ -535,6 +535,11 @@ Agents (all reported, never an action by itself):
                   names for its fingerprint), detail `after <YYYY-MM-DD HH:MM> UTC: <n> error
                   ends in a row`. The gate hands it again by itself. Where GATE_IDLE is;
                   reported, never an agent's
+  GATE_NO_GITHUB  S-095-9: one row per hand in handed.json whose session ended no_github,
+                  every gh and shipmill gh call it made refused or failing: subject as
+                  GATE_RETRY's, detail `session <id> never reached GitHub: ...`, its fix the
+                  gate's allowlist, [agents.sandbox], or GitHub token, and the session's log.
+                  Where GATE_IDLE is; reported, never an agent's
   GATE_CHECKOUT_MISSING  on a Mac, one row per gate job on the host, this repo's or another's
                   (each dev.shipmill.gate.*.plist in ~/Library/LaunchAgents, no other plist),
                   whose WorkingDirectory is not a folder: launchd exits 78 before shipmill
@@ -954,6 +959,12 @@ AUTH_FIX = "claude auth login"  # shipmill's claude_auth.FIX
 TOKEN_FIX = re.compile(r"the token in (?P<path>.+) was not accepted; run claude setup-token and save it to (?P=path)")
 # shipmill's claude_token.key_rejected_fix: and when it uses an API key file (spec 100, S-100-12)
 KEY_FIX = re.compile(r"the key in (?P<path>.+) was not accepted; create a Console API key and save it to (?P=path)")
+# shipmill's gate.no_github_fix: a dead session's fix when it never reached GitHub (S-095-9)
+NO_GITHUB_WORDS = (
+    "allow gh and uvx shipmill gh in the gate's allowlist and [agents.sandbox], or fix the GitHub token"
+    " its sessions get; its calls are in "
+)
+NO_GITHUB_FIX = re.compile(re.escape(NO_GITHUB_WORDS) + r"\S+\.log")
 VERSION_TAG = re.compile(r"^v\d+\.\d+")  # skips moving major tags such as v0
 ACTION = {
     "BOT_FAILED",
@@ -5897,6 +5908,7 @@ def dead_rows(label: str, log: str | None, log_path: str | None) -> list[Row]:
         or TOKEN_FIX.fullmatch(named)
         or KEY_FIX.fullmatch(named)
         or re.fullmatch(r"tail -n 20 \S+\.log|claude logs [\w-]+", named)
+        or NO_GITHUB_FIX.fullmatch(named)
     ):
         fix = named
     elif log_path is not None:
@@ -5912,7 +5924,7 @@ HAND_KEYS = frozenset({"session", "at"})
 PULL_KEYS = frozenset({"head", "rollup"})
 SUBJECT_KEY = re.compile(r"[A-Z][A-Z_]*(?: [A-Z][A-Z_]*)? #\d+")
 # shipmill's walk.End: how a hand's session ended (spec 089, spec 095)
-ENDS = ("ok", "limit", "auth", "error", "github_limit", "disk")
+ENDS = ("ok", "limit", "auth", "error", "github_limit", "disk", "no_github")
 HAND_EXTRA = frozenset({"idle", "waits", "wake", "ended", "errors", "until"})  # walk.HAND_EXTRA; errors, until: backoff
 # shipmill's walk.WAITED: the item an idle hand waits on, `<owner/repo>#<N>` (spec 092)
 WAITED_ITEM = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+#[1-9]\d*")
@@ -6447,15 +6459,7 @@ def retry_rows(path: Path, record: Path, now: dt.datetime) -> list[Row]:
         raise Refused(f"error: {path}: not JSON: {exc}") from None
     if not isinstance(data, dict):
         raise Refused(f"error: {path}: expected a JSON object of hands, as shipmill gate writes it")
-    last: dict[str, object] = {}
-    if record.is_file():
-        try:
-            loaded = json.loads(record.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-            raise Refused(f"error: {record}: not JSON: {exc}") from None
-        if not isinstance(loaded, dict):  # shipmill's gate.load_launch refuses it too
-            raise Refused(f"error: {record}: expected a JSON object, as shipmill gate writes it")
-        last = loaded
+    last = launch_record(record)
     held = []
     for key, entry in data.items():
         idle_hand(path, key, entry)  # checked as the gate writes it
@@ -6467,6 +6471,44 @@ def retry_rows(path: Path, record: Path, now: dt.datetime) -> list[Row]:
     return [
         Row("GATE_RETRY", named, f"after {until:%Y-%m-%d %H:%M} UTC: {errors} error ends in a row")
         for until, named, errors in sorted(held)
+    ]
+
+
+def launch_record(record: Path) -> dict[str, object]:
+    """gate.json's last launch, {} without the file; one that isn't a JSON object is refused"""
+    if not record.is_file():
+        return {}
+    try:
+        loaded = json.loads(record.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise Refused(f"error: {record}: not JSON: {exc}") from None
+    if not isinstance(loaded, dict):  # shipmill's gate.load_launch refuses it too
+        raise Refused(f"error: {record}: expected a JSON object, as shipmill gate writes it")
+    return loaded
+
+
+def no_github_rows(path: Path, record: Path) -> list[Row]:
+    """S-095-9 (D-147): one GATE_NO_GITHUB row per hand in handed.json whose session ended
+    no_github, oldest first: the subject named as retry_rows names it, the detail naming the
+    session, and the fix shipmill's gate.no_github_fix gives, with the session's log in the
+    gate's state folder. Reported, never an agent's: the maintainer fixes the gate's grants
+    or token, and the gate hands the item again after retry_hours"""
+    last = launch_record(record)
+    found = []
+    for key, entry in hands_of(path).items():  # each checked as the gate writes it
+        if entry.get("ended") != "no_github":
+            continue
+        named = last.get("item") if last.get("fingerprint") == key and isinstance(last.get("item"), str) else key
+        found.append((moment_of(entry["at"]), str(named), entry["session"]))
+    log = path.parent / "sessions"  # shipmill's gate.session_log
+    return [
+        Row(
+            "GATE_NO_GITHUB",
+            named,
+            f"session {session} never reached GitHub: each of its gh calls was refused or failed",
+            f"{NO_GITHUB_WORDS}{log / f'{session}.log'}",
+        )
+        for _, named, session in sorted(found)
     ]
 
 
@@ -6495,8 +6537,9 @@ def gate_environ(plist: dict[str, object] | None, environ: Mapping[str, str]) ->
 
 def gate_wait_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
     """GATE_IDLE, with the ended hands whose subjects GitHub shows unchanged (#2085), then spec
-    089's GATE_PAUSED for the credential the gate's sessions use, spec 095's for the host, and
-    GATE_RETRY for its hands in backoff, from the gate's folder as gate_idle_rows finds it"""
+    089's GATE_PAUSED for the credential the gate's sessions use, spec 095's for the host,
+    GATE_RETRY for its hands in backoff, and GATE_NO_GITHUB for its hands whose session never
+    reached GitHub (S-095-9), from the gate's folder as gate_idle_rows finds it"""
     plist = gate_plist(repo)
     workdir = plist.get("WorkingDirectory") if plist else None
     folder = gate_folder(repo_dir, workdir if isinstance(workdir, str) else None, gate_home(repo, Path.home()))
@@ -6515,7 +6558,8 @@ def gate_wait_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
     hosted = host_paused_rows(pauses.parent.parent / HOST_PAUSES)  # spec 095: the host's, after the credential's
     reads = subject_reads(repo, ended_subjects(state / HANDED))  # #2085: no query without an ended hand
     idle = idle_rows(state / HANDED, now, idle_days(repo_dir), reads=reads)
-    return [*idle, *paused, *hosted, *retry_rows(state / HANDED, state / "gate.json", now)]
+    retry = retry_rows(state / HANDED, state / "gate.json", now)
+    return [*idle, *paused, *hosted, *retry, *no_github_rows(state / HANDED, state / "gate.json")]
 
 
 GATE_PREFIX = "dev.shipmill.gate."  # shipmill's launchd.LABEL_PREFIX: each gate job's label and plist name
@@ -8531,7 +8575,7 @@ def names_item(row: Row, number: int) -> bool:
     return any(int(n) == number for n in OWN_NUMBER.findall(f"{row.subject} {row.detail}"))
 
 
-GATE_WAITS = frozenset({"GATE_IDLE", "GATE_RETRY"})  # an item the gate holds, named in the row
+GATE_WAITS = frozenset({"GATE_IDLE", "GATE_RETRY", "GATE_NO_GITHUB"})  # an item the gate holds, named in the row
 
 
 def item_arg(text: str) -> int | str:

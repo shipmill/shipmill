@@ -480,7 +480,9 @@ class End(enum.StrEnum):
     D-100): ok, its last `result` has is_error false; limit, a usage limit stopped it; auth, its
     credential was refused; error, anything else. Spec 095 (D-112) reads an ok one's failed tool
     calls first: github_limit, GitHub's rate limit stopped them; disk, the disk was full. A denied
-    tool call is no end (D-113)"""
+    tool call is no end (D-113), save no_github: the log holds a GitHub call, each answered one
+    failed and none reading GitHub's rate limit, read after github_limit and before disk
+    (S-095-9, D-147)"""
 
     OK = "ok"
     LIMIT = "limit"
@@ -488,6 +490,7 @@ class End(enum.StrEnum):
     ERROR = "error"
     GITHUB_LIMIT = "github_limit"
     DISK = "disk"
+    NO_GITHUB = "no_github"
 
 
 # spec 089 (S-089-11): an item whose session ended error is handed again after these delays, one
@@ -659,7 +662,7 @@ class Handed:
     otherwise, and on every hand without idle); `"wake": "idle"` on a subject's hand when the
     gate handed it because its idle hand was due after [agents] idle_days (spec 092; absent
     otherwise, and kept when it turns idle); and `ended`, how its session ended (ok,
-    limit, auth, error, github_limit, or disk), once a tick found the session gone
+    limit, auth, error, github_limit, disk, or no_github), once a tick found the session gone
     (absent while it runs, spec 089, spec 095).
     It is a cache of the gate's own launches: deleted, every subject reads not taken and is
     handed once more"""
