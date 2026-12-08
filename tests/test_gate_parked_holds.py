@@ -166,3 +166,69 @@ def test_s092_18_tier_3_reads_a_pull_request_whose_only_hold_closed_as_prs_open(
     assert rows == {"PRS_PARKED": "WAITS_ON #4 (o/lib#12)"}
     rows = {r.state: r.detail for r in ws.intake(REPO, 0, "", prs, no_comments, BOT, hold_states=states("CLOSED"))}
     assert rows == {"PRS_OPEN": "#4"}
+
+
+# -- S-092-19, S-092-20: an open issue whose linked issue closed after the cursor wakes (#2457)
+
+BLOCKED_39 = {"number": 39, "state": "BLOCKED", "note": f"{REPO}#40:open", "links": [40], "updated": "x"}
+UNBLOCKED = Finding("ISSUES", REPO, "UNBLOCKED #39", True, (), "triage")
+
+
+@dataclass
+class Closing(Bodies):
+    """A state read whose change check lists these issues of the repo closed, or touched while
+    closed, since the cursor"""
+
+    closed: tuple[int, ...] = ()
+
+    def changes(self, since: dt.datetime | None) -> Changes:
+        self.reads.append("changes")
+        return Changes(self.signature, self.updated, self.asked, self.tag, closed=self.closed)
+
+
+def kept(git: Git, readings: Mapping[str, object] | None) -> None:
+    """snapshot.json with tier 6's kept readings by number, as triage_state.py --patch writes them"""
+    data: dict[str, object] = {"at": NOW.isoformat(), "flags": [], "rows": []}
+    if readings is not None:
+        data["triage"] = dict(readings)
+    (state_dir(git) / "snapshot.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_s092_19_an_issue_closed_after_the_cursor_that_a_kept_reading_links_walks_tier_6(checkout: Git) -> None:
+    source = Closing({6: []})
+    first(checkout, source)
+    kept(checkout, {"39": BLOCKED_39})
+    source.closed, source.tiers[6] = (40,), [UNBLOCKED]  # romamo/ydtb#40 closed at 07:40Z
+    decision = tick(checkout, source, LATER, cfg(sweep_hours=48))
+    assert decision.action is Action.LAUNCH
+    assert "tier 6" in source.reads
+    assert "ISSUES UNBLOCKED #39" in handed(checkout)
+
+
+@pytest.mark.parametrize(
+    ("closed", "readings"),
+    [
+        ((41,), {"39": BLOCKED_39}),  # no kept reading links #41
+        ((), {"39": BLOCKED_39}),  # #40 closed before the cursor: the change check lists none
+        ((40,), None),  # a snapshot without tier 6's readings
+        ((40,), {"39": {**BLOCKED_39, "links": "40"}}),  # a malformed reading: a cache, read as none (N-2)
+    ],
+    ids=["unlinked", "closed-before-the-cursor", "no-readings", "malformed"],
+)
+def test_s092_20_a_closed_issue_no_kept_reading_links_reads_quiet(
+    checkout: Git, closed: tuple[int, ...], readings: Mapping[str, object] | None
+) -> None:
+    source = Closing({6: []})
+    first(checkout, source)
+    kept(checkout, readings)
+    source.closed, source.tiers[6] = closed, [UNBLOCKED]
+    assert tick(checkout, source, LATER, cfg(sweep_hours=48)).action is Action.QUIET
+    assert source.reads == ["changes"]
+
+
+def test_s092_20_no_snapshot_reads_quiet(checkout: Git) -> None:
+    source = Closing({6: []})
+    first(checkout, source)
+    (state_dir(checkout) / "snapshot.json").unlink(missing_ok=True)
+    source.closed = (40,)
+    assert tick(checkout, source, LATER, cfg(sweep_hours=48)).action is Action.QUIET
