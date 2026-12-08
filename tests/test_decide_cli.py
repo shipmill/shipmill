@@ -138,6 +138,7 @@ def zones_of(found: dict[str, Any]) -> dict[str, str]:
 
 
 SPEC = "docs/specs/031-x.md"
+DRAFT_REASON = f"{SPEC} is a draft spec, which lands on the maintainer's approval (D-49)"
 
 
 def spec_text(status: str, *body: str) -> str:
@@ -415,7 +416,7 @@ def test_s030_8_a_spec_whose_status_line_becomes_approved_is_scope(
     )
     assert zones_of(run(repo, capsys, "classify", "--pr", "8", pulls=still)) == {}
     draft = FakePulls((FileChange(SPEC, "added", patch("x")),), {(HEAD, SPEC): spec_text("draft")})
-    assert zones_of(run(repo, capsys, "classify", "--pr", "8", pulls=draft)) == {}
+    assert zones_of(run(repo, capsys, "classify", "--pr", "8", pulls=draft)) == {"scope": "ask"}  # #2479
     old = "docs/specs/030-x.md"
     renamed = FakePulls(
         (FileChange(SPEC, "renamed", "", previous=old),),
@@ -424,7 +425,7 @@ def test_s030_8_a_spec_whose_status_line_becomes_approved_is_scope(
     assert zones_of(run(repo, capsys, "classify", "--pr", "8", pulls=renamed)) == {}
 
 
-def test_s030_8_a_body_line_reading_status_approved_in_a_draft_spec_is_not_scope(
+def test_s030_8_a_body_line_reading_status_approved_in_a_draft_spec_is_no_approval(
     repo: Repo, capsys: pytest.CaptureFixture[str]
 ) -> None:
     commit(repo)
@@ -433,7 +434,8 @@ def test_s030_8_a_body_line_reading_status_approved_in_a_draft_spec_is_not_scope
         (FileChange(SPEC, "modified", patch("```", "status: approved", "```", start=8)),),
         {(BASE, SPEC): spec_text("draft"), (HEAD, SPEC): body},
     )
-    assert zones_of(run(repo, capsys, "classify", "--pr", "8", pulls=pulls)) == {}
+    found = run(repo, capsys, "classify", "--pr", "8", pulls=pulls)
+    assert [z["reason"] for z in found["zones"]] == [DRAFT_REASON]  # a draft still (#2479), never approved
 
 
 def test_s030_8_a_header_going_from_draft_to_approved_is_scope_whatever_else_the_diff_removes(
@@ -613,6 +615,73 @@ def test_s067_6_direction_and_decision_policy_are_reported_beside_accepted_spec(
     found = run(repo, capsys, "classify", "--pr", "8", pulls=policy)
     assert zones_of(found) == {"decision-policy": "never", "accepted-spec": "notify"}
     assert found["level"] == "never"
+
+
+# -- #2479: a draft spec waits for the maintainer's approval ----------------------------------
+
+NOTIFY = POLICY + '\n[decisions]\naccepted-spec = "notify"\n'
+APPS_ISSUE = issue(login="shipmill-romamo", bot=True, association="NONE", body=f"x\n\n{MARKER}")
+
+
+def drafting(status: str, *issues: SpecIssue, file: FileChange | None = None, base: str | None = None) -> FakePulls:
+    """A pull request adding SPEC at status (changing it from base's status when base is given),
+    its body naming #12 as `shipmill spec open` writes it"""
+    texts = {(HEAD, SPEC): spec_text(status)} if status else {(HEAD, SPEC): "# S-031: X\n\n## Intent\n"}
+    if base is not None:
+        texts[(BASE, SPEC)] = spec_text(base)
+    change = file or FileChange(SPEC, "added" if base is None else "modified", patch("x"))
+    return FakePulls((change,), texts, body="Spec for #12\n\n## Plan\n", issues={i.number: i for i in issues})
+
+
+def test_2479_a_pull_request_adding_or_changing_a_draft_spec_is_scope(
+    repo: Repo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#2375's and #2381's shape: a draft spec for an issue the App filed, which is no accepted work"""
+    commit(repo, NOTIFY)
+    found = run(repo, capsys, "classify", "--pr", "8", pulls=drafting("draft", APPS_ISSUE))
+    assert zones_of(found) == {"scope": "ask"}
+    assert found["level"] == "ask"
+    why = "#12 was filed by shipmill-romamo, a bot"
+    assert found["zones"][0]["reason"] == f"{DRAFT_REASON}; its work is not accepted: {why}"
+    changed = run(repo, capsys, "classify", "--pr", "8", pulls=drafting("draft", APPS_ISSUE, base="draft"))
+    assert zones_of(changed) == {"scope": "ask"}
+    unread = run(repo, capsys, "classify", "--pr", "8", pulls=drafting("", APPS_ISSUE))
+    assert zones_of(unread) == {"scope": "ask"}
+    reason = f"{SPEC} is a spec with no status line, which lands on the maintainer's approval (D-49)"
+    assert unread["zones"][0]["reason"] == f"{reason}; its work is not accepted: {why}"
+
+
+def test_2479_a_draft_spec_of_accepted_work_is_accepted_spec_at_the_bases_level(
+    repo: Repo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    commit(repo, NOTIFY)
+    found = run(repo, capsys, "classify", "--pr", "8", pulls=drafting("draft", issue()))
+    assert zones_of(found) == {"accepted-spec": "notify"}
+    why = "#12 was filed by maintainer (OWNER)"
+    assert found["zones"][0]["reason"] == f"{DRAFT_REASON}, and its work is accepted: {why}"
+
+
+@pytest.mark.parametrize(
+    ("status", "base", "file"),
+    [
+        pytest.param("built", "approved", None, id="verify-the-whole-spec-sets-built"),
+        pytest.param("approved", "approved", None, id="the-split-fills-issues"),
+        pytest.param("stopped", "approved", None, id="a-project-stop"),
+        pytest.param("draft", "draft", FileChange("docs/specs/TEMPLATE.md", "modified", patch("x")), id="template"),
+        pytest.param("draft", None, FileChange("docs/specs/README.md", "added", patch("x")), id="not-a-spec-name"),
+        pytest.param("draft", "draft", FileChange(SPEC, "removed", patch(removed=("x",))), id="removed"),
+    ],
+)
+def test_2479_a_spec_already_approved_and_a_file_that_is_no_spec_are_no_zone(
+    repo: Repo, capsys: pytest.CaptureFixture[str], status: str, base: str | None, file: FileChange | None
+) -> None:
+    commit(repo, NOTIFY)
+    pulls = drafting(status, APPS_ISSUE, file=file, base=base)
+    if file is not None:
+        pulls.texts |= {(sha, file.path): text for (sha, _), text in pulls.texts.items()}
+    found = run(repo, capsys, "classify", "--pr", "8", pulls=pulls)
+    assert zones_of(found) == {}
+    assert pulls.issue_reads == []
 
 
 def test_s067_4_gh_reads_a_spec_for_issue_with_its_state_labels_author_and_body(tmp_path: Path) -> None:

@@ -14,11 +14,14 @@ from typing import Any
 
 import pytest
 
-from shipmill.classify import Base, RepoPath, classify_paths
+from shipmill.agent_marker import MARKER
+from shipmill.classify import Base, RepoPath, classify_change, classify_paths
 from shipmill.config import loads
+from shipmill.github import FileChange, SpecIssue
 from shipmill.policy import Policy
 from shipmill.review import parse as parse_review
 
+from . import test_decide_cli as decide_cli
 from .conftest import POLICY, copy_tree, no_auto_maintenance
 from .gh_fakes import ARGS
 
@@ -4550,6 +4553,48 @@ def test_s067_7_the_thread_is_read_once_for_the_decided_comment_and_the_answer(t
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY + NOTIFY_LINE + "\n"), proc.stderr
     calls = calls_of(tmp_path)
     assert (calls.count("graphql"), calls.count("thread")) == (1, 1)  # the spec's issue, and the thread once
+
+
+# #2479: a spec PR adding a draft spec, its zones as shipmill's own classify gives them
+
+
+def draft_spec_zones(config: str, filed: SpecIssue) -> list[dict[str, Any]]:
+    """classify's zones for #7 adding SPEC as a draft, its body `Spec for #12`, #12 filed as filed is"""
+    policy = Policy.parse(loads(config, "base"), "base")
+    texts = {(decide_cli.HEAD, SPEC): decide_cli.spec_text("draft")}
+    added = (FileChange(SPEC, "added", decide_cli.patch("x")),)
+    pulls = decide_cli.FakePulls(added, texts, body=SPEC_BODY, issues={12: filed})
+    zones: list[dict[str, Any]] = classify_change(Base(policy, {}, None), pulls, pulls.pull_change(7)).record()["zones"]
+    return zones
+
+
+def test_2479_an_unanswered_draft_spec_pr_needs_a_decision_and_the_answer_lands_it(
+    tmp_path: Path, agents: Path
+) -> None:
+    """#2375's shape: the App's feature issue, a draft spec, no question and no answer"""
+    apps = decide_cli.issue(login="shipmill-demo", bot=True, association="NONE", body=f"x\n\n{MARKER}")
+    [scope] = draft_spec_zones(POLICY + '\n[decisions]\naccepted-spec = "notify"\n', apps)
+    assert (scope["zone"], scope["level"]) == ("scope", "ask")
+    classify_as(tmp_path, {7: [scope]})
+    unanswered = spec_gate(tmp_path, agents, spec_pr(), thread())
+    assert unanswered.returncode == gate.NEEDS_DECISION == 5, unanswered.stdout + unanswered.stderr
+    assert unanswered.stdout.splitlines()[1:] == [f"  needs-decision: scope: {scope['reason']}"]
+    answered = spec_gate(tmp_path, agents, spec_pr(), thread(asked(), comment("1", at(12))))
+    assert (answered.returncode, answered.stdout) == (0, MAIN_READY), answered.stdout + answered.stderr
+
+
+def test_2479_a_draft_spec_of_accepted_work_at_notify_lands_on_the_apps_decided_comment(
+    tmp_path: Path, agents: Path
+) -> None:
+    [accepted] = draft_spec_zones(POLICY + '\n[decisions]\naccepted-spec = "notify"\n', decide_cli.issue())
+    assert (accepted["zone"], accepted["level"]) == ("accepted-spec", "notify")
+    classify_as(tmp_path, {7: [accepted]})
+    notify = f"  notify: accepted-spec: {accepted['reason']}"
+    undecided = spec_gate(tmp_path, agents, spec_pr(), thread())
+    assert undecided.returncode == 5, undecided.stdout + undecided.stderr
+    assert undecided.stdout.splitlines()[1:] == [NOT_DECIDED, notify]
+    landed = spec_gate(tmp_path, agents, spec_pr(), thread(decided_comment()))
+    assert (landed.returncode, landed.stdout) == (0, MAIN_READY + notify + "\n"), landed.stderr
 
 
 # #1309: a trusted veto of a decision taken at notify blocks the merge (D-48)
