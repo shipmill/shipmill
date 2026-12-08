@@ -1454,7 +1454,12 @@ def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) ->
         if names(r, number)
         and (r.agent or (r.state == "PRS_OPEN" and kind is Kind.PULL and land is not Autonomy.OBSERVE))
     ]
-    if not work or stage is None or _level(facts, stage).effective is not Autonomy.ACT:
+    level = None if stage is None else _level(facts, stage).effective
+    # S-127-8: an issue in the land stage (AGENT_DRAFT) is handed whenever land isn't observe, as the walk hands it
+    handed = level is Autonomy.ACT or (
+        kind is Kind.ISSUE and stage == StageKind.LAND and level is not None and level is not Autonomy.OBSERVE
+    )
+    if not work or stage is None or not handed:
         return []
     paused = next((r for r in facts.rows if r.state == GATE_PAUSED), None)
     if paused is not None:  # spec 089: the credential's pause holds every launch, spec 095: the host's

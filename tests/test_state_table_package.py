@@ -13,7 +13,7 @@ from shipmill.bundle import skills_dir
 from shipmill.errors import ReleaseError
 from shipmill.item_status import CHILDREN, Condition, Holder, Kind, PullDetail, Ref, Step, Who, bucket, explain
 from shipmill.queue import own_holder, queue
-from shipmill.status import CLOSED_STATES, Facts, Issue, Row, report
+from shipmill.status import CLOSED_STATES, Facts, Issue, Pull, Row, report
 from shipmill.triage_states import ISSUE_BUCKETS, bucket_of, issue_bucket, stage_of
 from tests.test_status_picture import REPO, facts
 
@@ -137,15 +137,22 @@ def test_s127_8_the_stage_is_the_states_step(state: str) -> None:
     assert stage_of(state) == (None if step is None else expected.get(step))
 
 
-def test_s127_8_an_agent_draft_issues_gate_condition_names_land_checked_against_land() -> None:
-    gated = plain("AGENT_DRAFT")
+@pytest.mark.parametrize(("land", "shown"), [(Autonomy.OBSERVE, False), (Autonomy.PROPOSE, True), (Autonomy.ACT, True)])
+def test_s127_8_an_agent_draft_issues_gate_condition_names_land_unless_land_is_observe(
+    land: Autonomy, shown: bool
+) -> None:
+    """The walk hands an AGENT_DRAFT issue whenever land isn't observe, whatever fix's level"""
+    gated = dataclasses.replace(plain("AGENT_DRAFT"), autonomy=AutonomyPolicy(land=land, fix=Autonomy.OBSERVE))
     turn = [c for c in conditions(gated) if c.reason.startswith("the gate takes it up")]
-    assert [(c.who, c.step) for c in turn] == [(Who.AGENT, Step.LAND)]
-    # the land level holds it back, not fix's
-    held = dataclasses.replace(gated, autonomy=AutonomyPolicy(land=Autonomy.PROPOSE))
-    assert not any(c.reason.startswith("the gate takes it up") for c in conditions(held))
-    fix_off = dataclasses.replace(gated, autonomy=AutonomyPolicy(land=Autonomy.ACT, fix=Autonomy.OBSERVE))
-    assert any(c.step is Step.LAND for c in conditions(fix_off))
+    assert [(c.who, c.step) for c in turn] == ([(Who.AGENT, Step.LAND)] if shown else [])
+
+
+def test_s127_8_a_pull_request_keeps_its_gate_condition_at_land_act_only() -> None:
+    pulls = facts(Row("PRS_OPEN", REPO, "#9", False), pulls=[Pull(9, False, "CLEAN", "main")])
+    for land, shown in ((Autonomy.PROPOSE, False), (Autonomy.ACT, True)):
+        found = dataclasses.replace(pulls, autonomy=AutonomyPolicy(land=land))
+        reasons = [c.reason for c in explain(found, Ref("9", 9, None), lambda _: NONE, None).conditions]
+        assert any(r.startswith("the gate takes it up") for r in reasons) is shown
 
 
 # -- S-127-9: the plain reading names the row's holder -----------------------------------------
