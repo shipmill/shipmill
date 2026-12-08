@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.267.0] - 2026-12-08
+
+### Added
+
+- `shipmill doctor` warns in a `sessions` row when `[agents] mode = "interactive"` sets `max_sessions` above 1, which the gate reads as 1 there, and the setup skill and the install guide describe `max_sessions`: default 1, 1 to 8, headless mode only, a worktree per session above 1, and a usage limit that drains up to M times faster (spec 116) (#2215)
+
 ## [0.266.2] - 2026-12-08
 
 ### Fixed
@@ -4260,7 +4266,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.266.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.267.0...HEAD
+[0.267.0]: https://github.com/shipmill/shipmill/compare/v0.266.2...v0.267.0
 [0.266.2]: https://github.com/shipmill/shipmill/compare/v0.266.1...v0.266.2
 [0.266.1]: https://github.com/shipmill/shipmill/compare/v0.266.0...v0.266.1
 [0.266.0]: https://github.com/shipmill/shipmill/compare/v0.265.0...v0.266.0
