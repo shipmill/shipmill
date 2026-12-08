@@ -168,6 +168,35 @@ def test_s042_13_leave_it_open_posts_the_check_waiting_comment() -> None:
     assert "nothing more" not in upstream and "nothing more" not in parent
 
 
+def test_2474_a_check_run_that_waits_states_its_holds_from_status_item() -> None:
+    # #2474: a check run that neither passed nor failed listed three closed holds as still open,
+    # read from the issue's prose; its status comment names a hold's state only as
+    # `shipmill status --item <n>` prints it in the same pass, or names none
+    comments = section(doc(TRIAGE / "references" / "comments.md"), "## A parent's check")
+    waits = comments.split("**A check run that waits**", 1)
+    assert len(waits) == 2, "comments.md has no template for a check run that waits"
+    rule = flat(waits[1].split("```markdown\n", 1)[0])
+    assert "`shipmill gh issue comment <n> --status --body-file <file>`" in rule
+    assert "only as `shipmill status --item <n>` prints it in the same pass" in rule
+    assert "or names no state at all" in rule
+    assert "never from the issue's prose" in rule and "an earlier comment" in rule
+    template = waits[1].split("```markdown\n", 1)[1].split("```", 1)[0]
+    # the status comment's marker is shipmill gh's: the template starts with no marker of its own,
+    # so it reads as no verified, check-failed, or check-waiting comment and changes no state
+    first = template.splitlines()[0]
+    assert not first.startswith("<!--")
+    for reader_marker in (VERIFIED, CHECK_FAILED, CHECK_WAITING):
+        assert reader_marker not in template
+    assert "`shipmill status --item {n}`" in template
+    # not in production yet stays no new comment; the status comment is the only write
+    assert "no comment and no close" in flat(comments)
+    # the rubric's VERIFY_DUE row points at it
+    rubric = section(doc(TRIAGE / "references" / "triage-rubric.md"), "## A parent's check")
+    [row] = [line for line in rubric.splitlines() if line.startswith("| VERIFY_DUE |")]
+    assert "[comments.md](comments.md), A check run that waits" in row
+    assert "`shipmill status --item <n>`" in row
+
+
 def test_s042_10_the_spec_gate_asks_for_a_check_and_drops_fixes_feature() -> None:
     gate = doc(TRIAGE / "references" / "spec-gate.md")
     split = flat(gate.split("### Split it into build issues", 1)[1].split("### Dispatch the build", 1)[0])
