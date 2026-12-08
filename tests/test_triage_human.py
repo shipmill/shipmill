@@ -401,6 +401,7 @@ def test_s017_17_the_script_prints_the_assignees_on_a_with_person_line_only(tmp_
     assert proc.returncode == 1, proc.stderr
     rows = {json.loads(out)["number"]: json.loads(out) for out in proc.stdout.splitlines()}
     assert rows[7]["assignees"] == ["ana", "bo"]
-    assert set(rows[8]) == {"number", "state", "title", "note"}  # every other line keeps its keys
+    # every other line keeps its keys, with its state's row (spec 127)
+    assert set(rows[8]) == {"number", "state", "title", "note", "tier", "place", "holder", "step"}
     found = {r.state: r.detail for r in ws.intake("o/r", proc.returncode, proc.stdout, [], no_comments)}
     assert found == {"ISSUES": "HANDOFF_DUE #8", "ISSUES_OPEN": "WITH_PERSON #7 (@ana @bo)"}
