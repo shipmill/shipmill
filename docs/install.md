@@ -375,6 +375,7 @@ modes](design/agent-modes.md) has the details.
    stall_minutes = 30 # stop a headless session whose log was silent this long (STALLED); 0..1440, 0: never
    # app_id = 123456  # sessions write as this GitHub App; unset: as your gh login
    # mode = "headless" # interactive (default): sessions ask you; headless: `claude -p`, they ask on GitHub
+   # max_sessions = 1  # the most gate sessions at once, 1..8; headless mode only, interactive reads it as 1
    # wip = 3          # at most 3 issues in progress at once (1..100); unset: no limit
    # projects = 2     # at most 2 projects active at once, set in the product's home; unset: no limit
 
@@ -414,6 +415,15 @@ modes](design/agent-modes.md) has the details.
    gates on one repo, or a gate and a session you start by hand, share them: an issue
    another holder claims is left alone until its claim is released or lapses. `$CR claim
    --list` prints the live claims with their holders.
+
+   `max_sessions` (default 1, 1 to 8) is the most gate sessions that run at once in the
+   repo (spec 116). It applies in headless mode only (`mode = "headless"`), where the gate
+   tracks each session by its own process; in interactive mode the gate reads it as 1, and
+   `doctor` warns naming the key. At 1 nothing changes. Above 1, a tick under the cap starts
+   one session per untaken item, each in its own worktree,
+   `.claude/worktrees/gate-<session id>`, so no session runs in the gate's checkout, and the
+   gate removes each clean one on the tick that records its session's end. M sessions spend the account's usage
+   together, so a usage limit then drains up to M times faster.
 
    With `state_labels = true`, shipmill puts each open issue's and pull request's state on
    the item as labels (spec 117), so GitHub's own lists can be filtered by it:
