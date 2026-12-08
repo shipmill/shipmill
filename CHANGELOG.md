@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.266.2] - 2026-12-08
+
+### Fixed
+
+- `status --item --json` and `queue --json` on a closing project head whose check issue waits on an open item, such as another repo's open issue, list that item's reference in the head's `waits_on`, each one when there are several, as its `why` names them, instead of `[]`; the list is empty again once they close, and every other item's `waits_on` reads as before (#2188)
+
 ## [0.266.1] - 2026-12-08
 
 ### Fixed
@@ -4254,7 +4260,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.266.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.266.2...HEAD
+[0.266.2]: https://github.com/shipmill/shipmill/compare/v0.266.1...v0.266.2
 [0.266.1]: https://github.com/shipmill/shipmill/compare/v0.266.0...v0.266.1
 [0.266.0]: https://github.com/shipmill/shipmill/compare/v0.265.0...v0.266.0
 [0.265.0]: https://github.com/shipmill/shipmill/compare/v0.264.0...v0.265.0
