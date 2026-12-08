@@ -36,7 +36,7 @@ from .test_claims import FakeHub
 from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, bg
 from .test_gate_ended_hands import ENDS
 from .test_gate_ends import INIT, OK
-from .test_gate_headless import Reads, checkout
+from .test_gate_headless import Reads
 from .test_gate_live_launches import (
     FRESH,
     MINUTE,
@@ -52,8 +52,11 @@ from .test_gate_live_launches import (
 from .test_gate_outside_ends import DISK_FULL, GH_LIMIT
 from .test_gate_walk import NOW, REPO
 from .test_history import launch_line
+from .test_sandbox_launch import checkout
 
-__all__ = ["checkout"]  # the fixture, imported for the tests below
+# the fixture, imported for the tests below: a clone with a commit, since a launch above
+# max_sessions 1 adds a worktree at it (S-116-10)
+__all__ = ["checkout"]
 
 RESET = dt.datetime(2026, 10, 27, 13, 0, tzinfo=dt.UTC)  # the rate probe's reset, an hour after NOW
 WORKING = ENDS[End.OK][:1]  # a log a running session wrote: its init alone
