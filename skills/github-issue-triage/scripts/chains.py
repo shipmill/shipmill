@@ -5,6 +5,7 @@ Usage:
   chains.py link <owner/repo#N> --blocked-by <owner/repo#M> [--no-text]
   chains.py link <owner/repo#P> --child <owner/repo#C> [--no-text]
   chains.py link --product <owner/repo#P> --child <owner/repo#C> [--no-text]
+  chains.py link --product <owner/repo#N> --blocked-by <owner/repo#M> [--no-text]
   chains.py unlink <owner/repo#N> --blocked-by <owner/repo#M>
   chains.py unlink <owner/repo#P> --child <owner/repo#C>
   chains.py show <owner/repo#N>... [--json] [--trusted-only] [--bot-login LOGIN]
@@ -39,10 +40,14 @@ link  writes a link in both forms triage_state.py reads:
       when M already waits on N through open pull requests' Depends on lines.
 
       When the forge refuses the native relation (no issue dependencies or sub-issues
-      there, a cross-owner link it doesn't allow, a child that has another parent), the
+      there, a token not allowed to write it, a child that has another parent), the
       line is still written and it prints "text only: <the error's first line>": the line
       holds the issue by itself. A refusal is a schema without the field or mutation, or
-      an UNPROCESSABLE or FORBIDDEN error; any other error fails the run.
+      an UNPROCESSABLE or FORBIDDEN error; any other error fails the run. A blocked-by
+      relation needs a token that writes N's repo and reads M, whatever their owners: a
+      NOT_FOUND on its write, both issues having resolved, is the writing token not reading
+      M (a private issue outside its repos), a refusal that prints "text only: the writing
+      token can't read <M>" (S-126-20, #2477). A NOT_FOUND on --child's write still fails.
 
       The text-wait label (spec 126) marks an issue with a Depends on line no blocked-by
       relation of it records. A --blocked-by link of an issue that prints "text only:" adds
@@ -93,15 +98,18 @@ link  writes a link in both forms triage_state.py reads:
 
       In a product (spec 038, D-47), the checkout's [product] table decides more, before any
       read or write. In a component ([product] home), a reference to another repo than the
-      checkout's origin exits 2: an item there waits only on items in the same repo.
+      checkout's origin exits 2: an item there waits only on items in the same repo, and its
+      message says a link across the product's repos is the coordinator's, with --product.
       --product is the coordinator's, in the home repo ([product] repos, with [agents]
-      app_id), and goes with --child alone. Its writes run through `shipmill gh --product
+      app_id), with --child or --blocked-by; for --blocked-by, N is P and M is C below
+      (S-126-19). Its writes run through `shipmill gh --product
       <P's repo>`, the token over the product's repos, when P is in a listed repo. When P is
       in the home repo (the checkout's origin), they run through `shipmill gh --product
       <C's repo>` when C is in a listed repo of the home's owner, whose token covers the home
       too and so sees both issues (#1032), else through the session's own `shipmill gh`,
       with no --product (C in the home, or of another owner). Each read of a listed repo
-      (resolving P or C, and whether C is already P's child) runs through `shipmill gh
+      (resolving P or C, and whether C is already P's child, or N already blocked by M) runs
+      through `shipmill gh
       --product <that repo>`, never plain gh, and a read of the home repo through plain gh
       (S-038-29). It exits 2 when the
       checkout has no [product] repos or a reference is in neither a listed repo nor the
@@ -285,8 +293,9 @@ LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}")
 TRANSIENT = frozenset({"RATE_LIMITED"})
 # The forge refusing the relation: a schema without the field or mutation (GitHub
 # Enterprise Server without issue dependencies or sub-issues), or the forge declining
-# this link (cross-owner, a child with another parent, a token not allowed to). Any other
-# error (a timeout, an internal error, a node not found) fails the run instead
+# this link (a child with another parent, a token not allowed to). Any other error (a
+# timeout, an internal error, a node not found) fails the run instead, save NOT_FOUND on a
+# blocked-by write after both issues resolved (native's unread, #2477)
 REFUSAL_TYPES = frozenset({"UNPROCESSABLE", "FORBIDDEN"})
 UNDEFINED = re.compile(r"doesn't exist on type|isn't a defined input type")
 PAGE = 100
@@ -683,7 +692,8 @@ def refuse_outside(product: Product | None, refs: Sequence[Ref], coordinated: bo
             fail(
                 f"{ref} is in another repo than this one ({own}), a component of {product.home} "
                 "([product] home): an item here waits only on items in the same repo (D-47); report work "
-                "for another repo in this repo, labelled upstream"
+                "for another repo in this repo, labelled upstream. A link across the product's repos is "
+                f"the coordinator's, from {product.home} with --product"
             )
 
 
@@ -722,13 +732,14 @@ def product_walker(product: Product, run: Runner, execute: Execute = capture) ->
 
 
 def product_writer(product: Product, parent: Ref, child: Ref) -> list[str]:
-    """The gh command --product's writes go through (S-038-29): `shipmill gh --product <the
-    parent's repo>`, the token over the product's repos, when the parent is in a listed repo.
-    For a parent in the home repo, which [product] repos never lists: `shipmill gh --product
-    <the child's repo>` when the child is in a listed repo of the home's owner, since that
-    token covers the home too (S-038-8, #1032) and so sees both issues, as addSubIssue needs;
-    else the session's own `shipmill gh`, with no --product (a child in the home, or of
-    another owner, whose token can't cover the home)"""
+    """The gh command --product's writes go through (S-038-29, S-126-19): `shipmill gh
+    --product <the parent's repo>`, the token over the product's repos, when the parent (or the
+    issue that waits, for --blocked-by) is in a listed repo. For a parent in the home repo,
+    which [product] repos never lists: `shipmill gh --product <the child's repo>` (or the
+    blocker's) when it is in a listed repo of the home's owner, since that token covers the home
+    too (S-038-8, #1032) and so sees both issues, as addSubIssue and addBlockedBy need; else the
+    session's own `shipmill gh`, with no --product (one in the home, or of another owner, whose
+    token can't cover the home)"""
     command = session_gh(product)
     if not product.is_origin(parent):
         return [*command, "--product", parent.repo]
@@ -796,13 +807,17 @@ def refusal(error: object) -> bool:
     return error.get("type") in REFUSAL_TYPES or UNDEFINED.search(str(error.get("message", ""))) is not None
 
 
-def native(run: Runner, query: str, variables: Variables) -> dict[str, Any]:
+def native(run: Runner, query: str, variables: Variables, unread: Ref | None = None) -> dict[str, Any]:
     """The node a relation query or mutation returns; Refused when the forge refuses it,
-    exit 2 on any other error"""
+    exit 2 on any other error. With unread, the issue a blocked-by write names after both
+    issues resolved through the reads, NOT_FOUND is the writing token not reading it (#2477):
+    Refused too"""
     response = run(query, variables)
     errors = errors_of(response)
     if errors and all(refusal(e) for e in errors):
         raise Refused(first_line(errors))
+    if unread is not None and errors and all(isinstance(e, dict) and e.get("type") == "NOT_FOUND" for e in errors):
+        raise Refused(f"the writing token can't read {unread}")
     if errors:
         fail(f"gh: {first_line(errors)}")
     data: dict[str, Any] = response.get("data") or {}
@@ -995,7 +1010,8 @@ def link(
             relation = f"{target} is blocked by {other}"
             mutation, variables = ADD_BLOCKED_BY, {"issue": issue.id, "blocking": upstream.id}
         if not have_native:
-            native(write, mutation, dict(variables))
+            # a sub-issue's NOT_FOUND stays a gh failure; a blocked-by one is a refusal (S-126-20)
+            native(write, mutation, dict(variables), unread=None if child else other)
             lines.append(f"linked: {relation}")
     except Refused as exc:
         if kept:
@@ -2004,7 +2020,7 @@ def main(
             "the coordinator's: read a listed repo and write a listed parent through `shipmill gh --product "
             "<that repo>`, a home-repo parent of a listed child of the home's owner through `shipmill gh "
             "--product <the child's repo>`, any other home-repo parent through the session's `shipmill gh` "
-            "(spec 038, --child only)"
+            "(spec 038); --blocked-by routes as --child, the issue that waits as the parent (spec 126)"
         ),
     )
     link_parser.add_argument(
@@ -2079,8 +2095,6 @@ def main(
     target = parse_ref(args.issue)
     other = parse_ref(args.child if args.child is not None else args.blocked_by)
     product_flag = getattr(args, "product", False)  # unlink takes no --product
-    if product_flag and args.child is None:
-        fail("--product routes a report to a child: use it with --child, never --blocked-by")
     here = checkout if checkout is not None else Path.cwd()
     product = product_of(here, execute)
     refuse_outside(product, (target, other), product_flag)
