@@ -421,13 +421,20 @@ For the N most recently closed issues (default 20):
                    --bot-login too (spec 042), with no such verified comment after its
                    last close: never SUSPECT_CLOSE. One a person closed by hand reads
                    as any issue does
+  NEEDS_DECISION   labelled needs-decision (#2455), such as a question about a check the
+  DECIDED          session couldn't run: read as an open issue's NEEDS_DECISION and DECIDED
+                   read, before VETOED and every other state here, so it reads nothing
+                   else, VERIFY_CLOSED included; its line carries "closed": true (with
+                   --json). With --trusted-only, one whose author an open issue's
+                   UNTRUSTED would name reads as if unlabelled
 
 For each closed issue labelled decided and updated in the last 14 days (a veto comment
 updates it), read in the first query and paged past 50:
   VETOED           it holds an unanswered trusted veto, as an open issue's VETOED reads it;
                    its line carries "closed": true (with --json). Such an issue reads
                    nothing else, SUSPECT_CLOSE and VERIFY_CLOSED included, and one without
-                   such a veto reports nothing here
+                   such a veto reports nothing here. A closed issue that reads
+                   NEEDS_DECISION or DECIDED above reads that, not VETOED
 
 When the current directory has docs/product.md (spec 111), for each closed issue found by one
 search per run, repo:<owner/repo> is:issue is:closed reason:"not planned" "it hits", of at
@@ -717,6 +724,9 @@ TAGS_AND_CLOSED = (
     closed: issues(states: CLOSED, first: $closed, orderBy: {field: UPDATED_AT, direction: DESC}) {
       nodes {
         number title stateReason body
+        """
+    + AUTHOR
+    + """
         labels(first: 100) { pageInfo { hasNextPage } nodes { name } }
         comments(last: 5) { nodes { """
     + COMMENT
@@ -4123,16 +4133,35 @@ def gated(
             asks = DECISION_LABEL in labels and waits_on_decision(comments, bot_login)
             return "UPSTREAM", upstream_note(home, asks)
         if DECISION_LABEL in labels:
-            asked = question(comments, bot_login)
-            if waits_on_decision(comments, bot_login):
-                return "NEEDS_DECISION", "waits on a reply" if asked is not None else "labelled, no question"
-            # it no longer waits, so it has a question and a reply after it: the newest reply
-            reply = next(c for c in reversed(comments) if replies(c, bot_login))
-            return "DECIDED", f"answered by @{reply[0]}"
+            return decision(comments, bot_login)
         who = vetoed(comments, bot_login, maintainers)
         if who is not None:
             return "VETOED", f"vetoed by @{who}"
     return None
+
+
+def decision(comments: list[tuple[str, str, str]], bot_login: str | None) -> tuple[str, str]:
+    """An item labelled needs-decision, open or closed (#2455): NEEDS_DECISION while its
+    question waits on a reply (or it has no question), else DECIDED, by the newest reply"""
+    asked = question(comments, bot_login)
+    if waits_on_decision(comments, bot_login):
+        return "NEEDS_DECISION", "waits on a reply" if asked is not None else "labelled, no question"
+    # it no longer waits, so it has a question and a reply after it: the newest reply
+    reply = next(c for c in reversed(comments) if replies(c, bot_login))
+    return "DECIDED", f"answered by @{reply[0]}"
+
+
+def closed_decision(issue: dict[str, Any], bot_login: str | None, trusted_only: bool) -> tuple[str, str] | None:
+    """#2455: a closed issue labelled needs-decision reads as an open one does (decision), so a
+    question about its check waits on the maintainer instead of reading VERIFY_CLOSED; None
+    without the label, or with trusted_only for an author gated reads as UNTRUSTED (D-16),
+    whose issue reads as classify_closed says"""
+    if DECISION_LABEL not in {n["name"] for n in issue["labels"]["nodes"]}:
+        return None
+    author, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
+    if trusted_only and not trusted(author, association, bot_login) and not workflow_upgrade(issue):
+        return None
+    return decision(comment_tuples(issue), bot_login)
 
 
 def verify_closed(issue: dict[str, Any], bot_login: str | None) -> tuple[str, str] | None:
@@ -4237,21 +4266,31 @@ def closed_rows(
     incident: str,
     bot_login: str | None,
     maintainers: Container[str] = frozenset(),
+    trusted_only: bool = False,
 ) -> list[dict[str, Any]]:
-    """The lines of closed issues: each closed issue labelled decided in the veto window reads
-    VETOED, marked "closed", or nothing (spec 030); VETOED, read right after DECIDED, comes
-    before any other state, so such an issue gets no second line. Then the ``closed`` most
-    recently updated closed issues as classify_closed reads them"""
+    """The lines of closed issues: each of the ``closed`` most recently updated closed issues
+    labelled needs-decision reads NEEDS_DECISION or DECIDED, marked "closed" (closed_decision,
+    #2455); then each closed issue labelled decided in the veto window reads VETOED, marked
+    "closed", or nothing (spec 030). Each comes before any other state, as on an open issue,
+    so such an issue gets no second line. Then the other ``closed`` most recently updated
+    closed issues as classify_closed reads them"""
     rows: list[dict[str, Any]] = []
-    vetoed_closed: set[int] = set()
-    for issue in data["vetoable"]["nodes"]:
-        verdict = closed_vetoed(issue, bot_login, maintainers)
+    read: set[int] = set()  # the closed issues that have their line already
+    recent = data["closed"]["nodes"][:closed]
+    for issue in recent:
+        verdict = closed_decision(issue, bot_login, trusted_only)
         if verdict is not None:
-            vetoed_closed.add(issue["number"])
+            read.add(issue["number"])
             row = {"number": issue["number"], "state": verdict[0], "title": issue["title"], "note": verdict[1]}
             rows.append({**row, "closed": True})
-    for issue in data["closed"]["nodes"][:closed]:
-        if issue["number"] in vetoed_closed:
+    for issue in data["vetoable"]["nodes"]:
+        verdict = None if issue["number"] in read else closed_vetoed(issue, bot_login, maintainers)
+        if verdict is not None:
+            read.add(issue["number"])
+            row = {"number": issue["number"], "state": verdict[0], "title": issue["title"], "note": verdict[1]}
+            rows.append({**row, "closed": True})
+    for issue in recent:
+        if issue["number"] in read:
             continue
         verdict = classify_closed(issue, hold, incident, bot_login)
         if verdict is not None:
@@ -5222,7 +5261,8 @@ def main() -> int:
             "(a person's item) STALE_HANDOFF (its parent closed, or a linked PR merged after its hand-off) "
             "NO_ASSIGNEE ASSIGN_DUE HANDOFF_DUE WITH_PERSON VERIFY_DUE; "
             "for a closed issue "
-            "SUSPECT_CLOSE VERIFY_CLOSED VETOED DECLINE_RECHECK; for a parent with a ## Check VERIFY_DUE CHECK_FAILED "
+            "SUSPECT_CLOSE VERIFY_CLOSED NEEDS_DECISION DECIDED VETOED DECLINE_RECHECK; "
+            "for a parent with a ## Check VERIFY_DUE CHECK_FAILED "
             "WITH_PERSON, closed VERIFY_CLOSED. The module docstring defines each."
         ),
     )
@@ -5532,9 +5572,12 @@ def main() -> int:
             kept[number] = {**row, "links": links, "due": due, "updated": issue.get("updatedAt")}
     if patch is not None:  # every open issue's reading, the kept ones' beside those read now
         rows = patch.rows(kept, sys.stderr.write)
-    rows += closed_rows(data, args.closed, args.hold_label, args.incident_label, args.bot_login, maintainers)
+    rows += closed_rows(
+        data, args.closed, args.hold_label, args.incident_label, args.bot_login, maintainers, args.trusted_only
+    )
     if ids is not None and declines:
-        # Spec 111: a closed issue VETOED reads nothing else, so it gets no second line
+        # Spec 111: a closed issue VETOED, NEEDS_DECISION, or DECIDED (#2455) reads nothing
+        # else, so it gets no second line
         vetoed_closed = {r["number"] for r in rows if r.get("closed")}
         declined = declined_rows(args.repo, args.marker, args.bot_login, ids, args.trusted_only, ahead.graphql)
         rows += [r for r in declined if r["number"] not in vetoed_closed]
