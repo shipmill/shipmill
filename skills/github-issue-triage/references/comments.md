@@ -498,7 +498,7 @@ The ## Check waits: `{the check}` returned {what came back}, and it must return 
 {Only when `shipmill status --item {n}` in this pass lists conditions that keep it open; otherwise leave this out:}
 Still open, as `shipmill status --item {n}` reads it now:
 
-- {each condition it lists, with who clears it, as it prints it}
+- {each condition it lists, with who clears it, as it prints it, but a login in a code span}
 ```
 
 ## Follow-ups
