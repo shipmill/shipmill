@@ -4287,7 +4287,7 @@ def tick_walk(
     Spec 123: with listing, the list read of a source that can list, whatever [agents]
     state_labels says (S-131-1), the walk reads tiers 4 and 6
     only when it names an item due since listed.json's at (Pick), always on a sweep tick, a
-    forced change check, or a lapsed claim; Ticked.listed is the walk's start less
+    forced change check, a lapsed claim, or a linked issue's close (S-092-19); Ticked.listed is the walk's start less
     CURSOR_OVERLAP and the numbers its list read open when it read both and handed from neither,
     for listed.json, Ticked.unlisted that it handed an item of either, which deletes it, and the
     hands of a walk that skipped them keep their tier 4 and 6 subjects of open items and those
@@ -4418,7 +4418,8 @@ def tick_walk(
     lapsed = cursor is not None and cursor.lapsed(now)
     pick = None
     if listing is not None:
-        always = sweeping or changes.forced or lapsed
+        # S-092-19: a wake by a linked issue's close reads tier 6, whatever the list read names due
+        always = sweeping or changes.forced or lapsed or freed
         pick = Pick(listing, load_listed(state / LISTED), always)
     found: Walked = walk(
         source,

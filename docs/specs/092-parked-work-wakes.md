@@ -134,7 +134,8 @@ the cursor (`issues(states: CLOSED, filterBy: {since})`, its number alone, a pag
 `CHANGE_PAGE`), so it adds no request but a page past that many. When it lists one, the gate
 reads the links of the open issues' kept tier 6 readings in `snapshot.json` (spec 103, Part 3,
 `triage_state.py`'s `links`), and a listed issue one of them links is a change: the walk runs,
-reads tier 6, and its patched read reads the parked issue again, UNBLOCKED once its holds closed.
+reads tier 6, whatever spec 123's list read names due, and its patched read reads the parked
+issue again, UNBLOCKED once its holds closed.
 A listed issue no reading links is no change, and a `snapshot.json` that is missing, holds no
 tier 6 readings, or holds one of another shape links nothing, as a cache of the forge (N-2). A
 closed pull request needs no clause: it leaves the open pull requests the signature carries.
@@ -228,7 +229,7 @@ comment moves `updatedAt`, so the issue waits another `parked_days` at most befo
 - S-092-16: The files the Docs list names say what it says
 - S-092-17: The change check reads the items that open non-draft pull requests' `Depends on` lines name, in any repo, in the same GraphQL queries per 100 items as idle hands' `waits`, one query for both when the two together are 100 or fewer; it runs no such query when no idle hand has `waits` and no such pull request names an item; a fork's pull request, a line outside spec 041's strict shape, and an open pull request the change check's own query lists add no item to it
 - S-092-18: A change check where such an item (in another repo, or an issue of the gate's own repo closed by hand) was updated after the cursor's `at`, and nothing else new, walks and reads tier 3, and a pull request whose only open hold was that item, now closed, is in PRS_OPEN; with the item not updated since the cursor, or answered null, the tick reads QUIET
-- S-092-19: The change check's one query lists the repo's issues closed, or touched while closed, since the cursor, and none without a cursor; a change check that lists one that an open issue's kept tier 6 reading in `snapshot.json` links, and nothing else new, walks and reads tier 6
+- S-092-19: The change check's one query lists the repo's issues closed, or touched while closed, since the cursor, and none without a cursor; a change check that lists one that an open issue's kept tier 6 reading in `snapshot.json` links, and nothing else new, walks and reads tier 6, with `[agents] state_labels` too
 - S-092-20: A change check that lists only closed issues no kept reading links, or runs with a `snapshot.json` missing, without tier 6 readings, or holding one of another shape, reads QUIET
 
 ## Out of scope
@@ -298,5 +299,5 @@ file run on this branch and passing.
 - S-092-16: the setup skill and `docs/install.md` name both keys, their defaults, and 0; the watch skill and `watch_state.py`'s help the three endings; triage's skill, rubric, and `triage_state.py`'s help PARKED_DUE; `needs-decision.md` and the pr-triage skill what a session handed a due subject does; specs 061 and 089 the amendment line, in `tests/test_parked_reports.py`
 - S-092-17: the items open non-draft pull requests' strict `Depends on` lines name, in another repo and the gate's own, each once, with a draft's, a fork's, a malformed or fenced line's, an open pull request the change check lists, and a name no repo can have or a #0 left out; one `waited_items` read for an idle hand's `waits` and a pull request's item together, none with neither, and the gate's read of 100 items in one GraphQL query and of 101 in two, in `tests/test_gate_parked_holds.py` (#2244)
 - S-092-18: an item in another repo, and an issue of the gate's own repo, closed after the cursor walks, reads tier 3, and hands the pull request PRS_OPEN; one not updated since the cursor, or answered null, reads QUIET; and watch_state.py's tier 3 reading the pull request PRS_PARKED while its only hold is open and PRS_OPEN once it closed, in `tests/test_gate_parked_holds.py` (#2244)
-- S-092-19: the change check's query carrying the closed issues since `$since` and listing them, none without a cursor, in `tests/test_gate_walk.py`; an issue closed after the cursor that a kept BLOCKED reading links walks, reads tier 6, and hands the issue UNBLOCKED, in `tests/test_gate_parked_holds.py` (#2457)
+- S-092-19: the change check's query carrying the closed issues since `$since` and listing them, none without a cursor, in `tests/test_gate_walk.py`; an issue closed after the cursor that a kept BLOCKED reading links walks, reads tier 6, and hands the issue UNBLOCKED, and under `state_labels` reads tier 6 though the list read names no item due, in `tests/test_gate_parked_holds.py` (#2457)
 - S-092-20: a closed issue no reading links, none listed, a snapshot without readings or with a malformed one, and no snapshot each read QUIET, in `tests/test_gate_parked_holds.py` (#2457)
