@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.270.0] - 2026-12-08
+
+### Added
+
+- `docs/gate-walk.md`: how one `shipmill gate` tick decides, step by step: the checks before the walk, the pre-check and the change check, the seven tiers and how each reads its rows, the order inside a tier, the decision and its line, the launch and what the session receives (#2480)
+
 ## [0.269.1] - 2026-12-08
 
 ### Fixed
@@ -4306,7 +4312,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.269.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.270.0...HEAD
+[0.270.0]: https://github.com/shipmill/shipmill/compare/v0.269.1...v0.270.0
 [0.269.1]: https://github.com/shipmill/shipmill/compare/v0.269.0...v0.269.1
 [0.269.0]: https://github.com/shipmill/shipmill/compare/v0.268.1...v0.269.0
 [0.268.1]: https://github.com/shipmill/shipmill/compare/v0.268.0...v0.268.1
