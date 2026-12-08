@@ -508,6 +508,8 @@ from shipmill.land import (
     prepare,
     work_branch,
 )
+from shipmill.land_job import LOCAL_LAND
+from shipmill.land_job import REFRESH as LOCAL_LAND_REFRESH
 from shipmill.landing import ENVIRONMENT as LAND_ENVIRONMENT
 from shipmill.landing import GhRules, RulesReader
 from shipmill.launchd import (
@@ -1109,7 +1111,8 @@ def _parser() -> argparse.ArgumentParser:
         "--land-as-app",
         action="store_true",
         help=f"set land-environment: {LAND_ENVIRONMENT} on {CALLER}'s land job, so land pushes the protected"
-        " branches as the App in [agents] app_id with the environment's SHIPMILL_LAND_KEY; needs app_id",
+        " branches as the App in [agents] app_id with the environment's SHIPMILL_LAND_KEY; needs app_id. A"
+        f" repository whose owner isn't shipmill gets the local land job, {LOCAL_LAND}, which its land job calls",
     )
     p.add_argument(
         "--runs-on",
@@ -2032,13 +2035,21 @@ def main(
                 if given:
                     raise ReleaseError(f"--caller writes only {CALLER}, from the existing policy; drop {flag}")
             origin = _known_origin(root) if args.land_as_app else None  # the owner the opt-in needs (#1967)
-            path = init_caller(root, args.ci, args.force, runs_on, land_as_app=args.land_as_app, repo=origin)
-            print(f"wrote {path.relative_to(root)}")
+            caller = init_caller(root, args.ci, args.force, runs_on, land_as_app=args.land_as_app, repo=origin)
+            for path in caller.written:
+                print(f"wrote {path.relative_to(root)}")
+            if caller.unused_local_land:  # S-121-6
+                print(f"left {LOCAL_LAND} as it is: {CALLER} no longer calls it, so it can be deleted")
             if args.land_as_app:
                 print(
                     f"next: create the {LAND_ENVIRONMENT} environment, limited to the default branch, with the App's"
                     f" private key as its SHIPMILL_LAND_KEY secret, then run `{cli_command()} doctor`"
                 )
+                if LOCAL_LAND in (p.relative_to(root) for p in caller.written):
+                    print(
+                        f"a later shipmill release may ask to refresh {LOCAL_LAND.name} with"
+                        f" `{cli_command()} {LOCAL_LAND_REFRESH}`"
+                    )
             else:
                 print(f"next: run `{cli_command()} doctor`")
             return 0
@@ -2063,7 +2074,6 @@ def main(
             fragments=not args.no_fragments,
             runs_on=runs_on,
             land_as_app=args.land_as_app,
-            repo=_known_origin(root) if args.land_as_app else None,
         )
         for path in initialized.written:
             print(f"wrote {path.relative_to(root)}")

@@ -10,6 +10,7 @@ from typing import Any, Protocol
 
 from shipmill import cli_command, gh_call
 from shipmill.errors import ReleaseError
+from shipmill.land_job import LOCAL_LAND, REFRESH
 
 ROW = "landing"
 ACTIONS_ID = 15368  # the GitHub Actions integration, the workflow token's App
@@ -164,8 +165,8 @@ def across_owners(owner: str) -> str:
     return (
         f"this repository's owner {owner} isn't {OWNER}, and GitHub passes secrets: inherit only to a reusable"
         f" workflow in the caller's own organization or enterprise, so {SECRET} can't reach {BOT_LAND} and land"
-        " would push nothing; landing as the App works only for repositories under the"
-        f" {OWNER} owner today"
+        f" would push nothing; a repository of another owner lands as the App through the local land job,"
+        f" {LOCAL_LAND}, which `{cli_command()} {REFRESH}` writes"
     )
 
 
@@ -234,6 +235,8 @@ class Landing:
     environment: str | None  # the release workflow's land-environment, the opt-in
     app_id: int | None
     bot_land: bool  # the opt-in is on a job that calls shipmill's own land.yml, not a local copy
+    # the land job calls the local land job: land_job.copy_check's (status, detail) (spec 121)
+    copy: tuple[str, str] | None = None
 
 
 def _fix(landing: Landing, who: Identity, ruleset: str | None) -> str:
@@ -247,6 +250,13 @@ def _fix(landing: Landing, who: Identity, ruleset: str | None) -> str:
         return (
             f"fix: add the App {who.app_id} to {ruleset}'s bypass list as an {INTEGRATION} actor with"
             f" bypass_mode {ALWAYS}"
+        )
+    if other_owner(landing.repo) is not None:  # S-121-9: the local land job is its way to the App
+        return (
+            "fix: land as the App: install an App, set [agents] app_id in .github/shipmill.toml, run"
+            f" `{cli_command()} {REFRESH}`, which writes the local land job {LOCAL_LAND} and the land job calling"
+            f" it, create the environment {ENVIRONMENT} limited to {landing.default_branch} with the App's private"
+            f" key as its secret {SECRET}, and add the App to the bypass list; {ruleset_cmd} prints the ruleset"
         )
     return (
         "fix: land as the App: install an App, set [agents] app_id in .github/shipmill.toml, create the environment"
@@ -274,21 +284,26 @@ def landing_checks(landing: Landing, reader: RulesReader | None) -> list[tuple[s
     if landing.environment is not None and landing.bot_land and owner is not None:
         detail = (
             f"the land job in .github/workflows/release.yml sets land-environment: {landing.environment} and calls"
-            f" {BOT_LAND}, but {across_owners(owner)}: drop land-environment and secrets: inherit from that job, so"
+            f" {BOT_LAND}, but {across_owners(owner)}: run that command, which also points the land job at the local"
+            " land job, or drop land-environment and secrets: inherit from that job, so"
             " land pushes with the workflow token"
         )
         return [("FAIL", detail)]
+    # S-121-7, S-121-8: the local land job's copy before the branch rules; a FAIL stops the row
+    head = [] if landing.copy is None else [landing.copy]
+    if landing.copy is not None and landing.copy[0] == "FAIL":
+        return head
     unread = "landing may be refused"
     if reader is None:
-        return [("WARN", f"can't read the branch rules and their bypass lists: gh isn't installed; {unread}")]
+        return [*head, ("WARN", f"can't read the branch rules and their bypass lists: gh isn't installed; {unread}")]
     if landing.repo is None:
-        return [("WARN", f"can't read the branch rules: this checkout's origin isn't a GitHub repo; {unread}")]
+        return [*head, ("WARN", f"can't read the branch rules: this checkout's origin isn't a GitHub repo; {unread}")]
     repo = landing.repo
     if landing.environment is not None and landing.app_id is not None:
         who = Identity(landing.app_id, f"the App {landing.app_id}", True)
     else:
         who = Identity(ACTIONS_ID, ACTIONS_BOT, False)
-    rows: list[tuple[str, str]] = []
+    rows: list[tuple[str, str]] = list(head)
     rulesets: dict[int, Mapping[str, Any]] = {}
 
     def ruleset(ruleset_id: int) -> Mapping[str, Any]:

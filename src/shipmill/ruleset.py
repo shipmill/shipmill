@@ -13,13 +13,13 @@ from shipmill.policy import Lane, Policy
 CALLER = Path(".github") / "workflows" / "release.yml"
 NAME = "shipmill: protected default branch"
 RELEASE_BRANCHES = "refs/heads/release/*"  # where a hotfix lane lands
-_BOT_WORKFLOWS = frozenset({"prepare.yml", "land.yml"})
+_BOT_WORKFLOWS = frozenset({"prepare.yml", "land.yml", "shipmill-land.yml"})  # and the local land job (S-121-11)
 _LOCAL_USES = re.compile(r"^\s+uses:\s*\./\.github/workflows/(?P<file>[\w.-]+\.ya?ml)\s*(?:#.*)?$", re.MULTILINE)
 
 
 def ci_workflow(root: Path) -> Path:
     """The CI workflow the release workflow calls on its release commit: its one local
-    `uses: ./.github/workflows/<file>` that isn't prepare.yml or land.yml"""
+    `uses: ./.github/workflows/<file>` that isn't prepare.yml, land.yml, or shipmill-land.yml"""
     caller = root / CALLER
     if not caller.is_file():
         raise ReleaseError(
