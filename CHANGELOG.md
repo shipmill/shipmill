@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.269.1] - 2026-12-08
+
+### Fixed
+
+- `pr_gate.py` carries an answer over a rebase that only renumbered the `D-n` the pull request claims when main also changed a file citing it: git's merge of the answered head may conflict only in the decisions log, and a file differing from it only where the pull request's own lines cite the moved id, written as the id it moved to, reads the same; a changed line beyond the id, a line citing another decision, or one of main's lines renumbered still asks again (#2389)
+
 ## [0.269.0] - 2026-12-08
 
 ### Changed
@@ -4300,7 +4306,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.269.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.269.1...HEAD
+[0.269.1]: https://github.com/shipmill/shipmill/compare/v0.269.0...v0.269.1
 [0.269.0]: https://github.com/shipmill/shipmill/compare/v0.268.1...v0.269.0
 [0.268.1]: https://github.com/shipmill/shipmill/compare/v0.268.0...v0.268.1
 [0.268.0]: https://github.com/shipmill/shipmill/compare/v0.267.1...v0.268.0
