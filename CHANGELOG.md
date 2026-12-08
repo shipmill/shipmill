@@ -7,6 +7,18 @@ bot.
 
 ## [Unreleased]
 
+## [0.269.0] - 2026-12-08
+
+### Changed
+
+- Spec 126 names its build issues: #2376, #2377, #2378, #2379, and #2380 (#2351)
+- `triage_state.py` holds a triaged feature issue on its spec pull request by that pull request's first body line, `Spec for #N`, with or without a hold sentence naming it: BLOCKED while it is open (no longer IN_PROGRESS when it also says "Part of #N"), and SPEC_REFUSED once it closes unmerged until a triage comment posted after its close decides again; the triage skill and `docs/flow.md` mark a hold with `shipmill link`, no longer the `blocked` label (S-126-13, S-126-14, S-126-17) (#2379)
+
+### Added
+
+- Spec 126: `chains.py link --blocked-by` (and so `shipmill link`) adds the `text-wait` label to an issue when it prints `text only:`, and removes it when the relation it adds leaves no `Depends on` line that no blocked-by relation records; `chains.py unlink` removes it when the line it takes off was the last such line, each in the same call through the same `shipmill gh`; `setup_state.py` checks the label, and `shipmill labels` and the gate's reconcile never touch it (#2376)
+- `shipmill doctor` lists the open issues labelled `text-wait`, each with the items its Depends on lines name that no blocked-by relation records, in an OK row (`text-wait: none` when none is), and warns on each open issue or pull request labelled `blocked`, the deprecated way to mark a hold, naming `shipmill link #N --blocked-by <owner/repo#M>` as the fix; both read in one GraphQL query (#2380)
+
 ## [0.268.1] - 2026-12-08
 
 ### Fixed
@@ -4288,7 +4300,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.268.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.269.0...HEAD
+[0.269.0]: https://github.com/shipmill/shipmill/compare/v0.268.1...v0.269.0
 [0.268.1]: https://github.com/shipmill/shipmill/compare/v0.268.0...v0.268.1
 [0.268.0]: https://github.com/shipmill/shipmill/compare/v0.267.1...v0.268.0
 [0.267.1]: https://github.com/shipmill/shipmill/compare/v0.267.0...v0.267.1
