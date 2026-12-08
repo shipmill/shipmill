@@ -232,3 +232,26 @@ def test_s092_20_no_snapshot_reads_quiet(checkout: Git) -> None:
     (state_dir(checkout) / "snapshot.json").unlink(missing_ok=True)
     source.closed = (40,)
     assert tick(checkout, source, LATER, cfg(sweep_hours=48)).action is Action.QUIET
+
+
+def test_s092_19_with_state_labels_the_wake_reads_tier_6_though_no_listed_item_is_due(checkout: Git) -> None:
+    # review of #2457: spec 123's list read names no item due when #39's hold is a Depends on
+    # line alone (no native blocked-by), and the walk would skip tier 6 and lose the wake
+    from shipmill.item_list import Listed, Listing
+    from shipmill.walk import LISTED, ListedMark, save_listed
+
+    @dataclass
+    class Listing39(Closing):
+        def listing(self) -> Listing:
+            self.reads.append("list")
+            return Listing({39: Listed(39, False, "parked", CURSOR_AT - dt.timedelta(hours=1), frozenset())})
+
+    source = Listing39({6: []})
+    tick(checkout, source, NOW, cfg(sweep_hours=48, state_labels=True))
+    source.reads.clear()
+    kept(checkout, {"39": BLOCKED_39})
+    save_listed(state_dir(checkout) / LISTED, ListedMark(CURSOR_AT, frozenset({39})))  # #39 listed, unchanged since
+    source.closed, source.tiers[6] = (40,), [UNBLOCKED]
+    decision = tick(checkout, source, LATER, cfg(sweep_hours=48, state_labels=True))
+    assert "tier 6" in source.reads
+    assert decision.action is Action.LAUNCH
