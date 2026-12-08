@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.264.0] - 2026-12-08
+
+### Added
+
+- `triage_state.py` holds one table of its states, `STATES` (spec 127): each state's walk tier and place, the watch row that hands it, its holder and step, whether its holder is refined, the fact on GitHub that produces it and who writes that fact. `triage_state.py --states` prints it with no repo and no GitHub read, with `--json` one object per state, and each `--json` issue line now carries its state's `tier`, `place`, `holder` and `step` (#2430)
+
 ## [0.263.1] - 2026-12-08
 
 ### Fixed
@@ -4229,7 +4235,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.263.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.264.0...HEAD
+[0.264.0]: https://github.com/shipmill/shipmill/compare/v0.263.1...v0.264.0
 [0.263.1]: https://github.com/shipmill/shipmill/compare/v0.263.0...v0.263.1
 [0.263.0]: https://github.com/shipmill/shipmill/compare/v0.262.0...v0.263.0
 [0.262.0]: https://github.com/shipmill/shipmill/compare/v0.261.0...v0.262.0
