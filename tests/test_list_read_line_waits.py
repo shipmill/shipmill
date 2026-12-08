@@ -3,6 +3,7 @@
 import datetime as dt
 import importlib.util
 import re
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -212,6 +213,7 @@ def triage_state() -> ModuleType:
     spec = importlib.util.spec_from_file_location("triage_state_for_list_read", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look their module up by name
     spec.loader.exec_module(module)
     return module
 
