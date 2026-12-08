@@ -11,7 +11,7 @@ import pytest
 from shipmill.cli import main
 from shipmill.doctor import CALLER, OPERATE_CALLER
 from shipmill.errors import ReleaseError
-from shipmill.init import RunsOn
+from shipmill.init import RunsOn, operate_caller_text
 
 from .conftest import Repo
 
@@ -160,15 +160,40 @@ def test_s015_4_the_cli_exits_2_naming_the_value(repo: Repo) -> None:
     assert not (repo.root / CALLER).exists() and not (repo.root / ".github" / "shipmill.toml").exists()
 
 
-def test_init_operate_refuses_a_runner_it_would_not_write(repo: Repo) -> None:
-    """operate.yml takes no runner input (out of scope for spec 015), so a valid --runs-on with
-    --operate is refused rather than ignored"""
-    policy = repo.read(repo.policy_file)
-    with pytest.raises(ReleaseError, match="--operate leaves .* alone and writes .*, which takes no runner") as exc:
-        main(["--repo", str(repo.root), "init", "--operate", "--runs-on", "self-hosted"])
-    assert "writes only" not in str(exc.value)  # --operate edits the policy's [autonomy] too (S-040-16)
-    assert not (repo.root / OPERATE_CALLER).exists()
-    assert repo.read(repo.policy_file) == policy
+def test_operate_job_runs_on_the_input() -> None:
+    """#2275: operate.yml takes the same runs-on input as prepare.yml and land.yml"""
+    text = (WORKFLOWS / "operate.yml").read_text(encoding="utf-8")
+    inputs = text.split("    inputs:\n", 1)[1].split("    secrets:\n", 1)[0]
+    assert (
+        "      runs-on:\n"
+        '        description: "The runner for the job: a label, or a JSON list of labels"\n'
+        "        type: string\n"
+        '        default: "ubuntu-latest"\n'
+    ) in inputs
+    found = _jobs(text)
+    assert list(found) == ["operate"]
+    assert re.findall(r"^    runs-on: (.+)$", found["operate"], re.MULTILINE) == [EXPRESSION]
+
+
+def test_init_operate_without_runs_on_writes_the_caller_it_wrote_before(repo: Repo) -> None:
+    assert main(["--repo", str(repo.root), "init", "--operate"]) == 0
+    written = (repo.root / OPERATE_CALLER).read_text(encoding="utf-8")
+    assert written == operate_caller_text()
+    assert "runs-on" not in written
+
+
+@pytest.mark.parametrize(
+    ("given", "line"),
+    [("self-hosted", "runs-on: self-hosted"), ('["self-hosted", "linux"]', """runs-on: '["self-hosted","linux"]'""")],
+)
+def test_init_operate_runs_on_passes_the_runner_to_operate(repo: Repo, given: str, line: str) -> None:
+    """#2275: the one line under the operate job's with:, and every other byte as without it"""
+    assert main(["--repo", str(repo.root), "init", "--operate", "--runs-on", given]) == 0
+    text = (repo.root / OPERATE_CALLER).read_text(encoding="utf-8")
+    with_ = _jobs(text)["operate"].split("    with:\n", 1)[1].split("    permissions:\n", 1)[0]
+    assert with_.endswith(f"      {line}\n")
+    assert text.replace(f"      {line}\n", "") == operate_caller_text()
+    assert text == operate_caller_text(runs_on=RunsOn.parse(given))
 
 
 def test_a_label_and_a_list_parse_to_their_labels() -> None:

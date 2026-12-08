@@ -29,7 +29,8 @@ BOT_REF = "v0"
 @dataclass(frozen=True, slots=True)
 class RunsOn:
     """The runner the release workflows' jobs run on (spec 015): one label, or a list of
-    labels that a runner must all carry, as prepare.yml's and land.yml's `runs-on` input takes"""
+    labels that a runner must all carry, as prepare.yml's, land.yml's, and operate.yml's
+    `runs-on` input takes"""
 
     labels: tuple[str, ...]
     listed: bool
@@ -329,11 +330,14 @@ _CONTENTS_READ = "contents: read # the config and the release tags"
 _CONTENTS_WRITE = "contents: write # moves shipmill/rollback/<env> for a push environment's rollback"
 
 
-def operate_caller_text(rollback_branch: bool = False) -> str:
+def operate_caller_text(rollback_branch: bool = False, runs_on: RunsOn | None = None) -> str:
     """The operate caller; rollback_branch: a push environment sets health, so its rollback
-    moves shipmill/rollback/<env> and the job needs contents: write (spec 125, D-9, D-143)"""
+    moves shipmill/rollback/<env> and the job needs contents: write (spec 125, D-9, D-143);
+    runs_on: the runner operate.yml's job runs on, which without it stays on its default,
+    ubuntu-latest (#2275)"""
     uses = f"{BOT_REPO}/.github/workflows"
     contents = _CONTENTS_WRITE if rollback_branch else _CONTENTS_READ
+    runner = "" if runs_on is None else f"\n      runs-on: {runs_on.yaml()}"
     return f"""name: Operate
 
 # shipmill: https://github.com/{BOT_REPO}. Every 10 minutes shipmill operate checks the
@@ -370,7 +374,7 @@ jobs:
     with:
       approve: ${{{{ inputs.approve || '' }}}}
       approve-rollback: ${{{{ inputs.approve-rollback || '' }}}}
-      dry-run: ${{{{ inputs.dry-run || false }}}}
+      dry-run: ${{{{ inputs.dry-run || false }}}}{runner}
     permissions:
       {contents}
       deployments: write # reads deployments and records health as their statuses
@@ -506,13 +510,14 @@ def _today() -> dt.date:
     return dt.datetime.now(dt.UTC).date()
 
 
-def init_operate(root: Path, force: bool) -> tuple[Path, ...]:
+def init_operate(root: Path, force: bool, runs_on: RunsOn | None = None) -> tuple[Path, ...]:
     """Write the operate caller, for a repository whose environments use from or health, and
     add to the policy's [autonomy] each operate stage it doesn't set, at its default: rollback,
     and deploy.<env> for each environment (S-040-16). A policy that isn't there or doesn't load
     refuses, and so does a caller already there without force, before anything is written; the
     rest of the policy stays byte for byte. The job gets contents: write only where a push
-    environment sets health, the grant doctor's operate row asks for (#2323)"""
+    environment sets health, the grant doctor's operate row asks for (#2323); runs_on: the
+    caller passes it as operate.yml's runner (#2275)"""
     config = config_path(root)
     policy = Policy.load(config)
     path = root / OPERATE_CALLER
@@ -521,7 +526,7 @@ def init_operate(root: Path, force: bool) -> tuple[Path, ...]:
     text = config.read_bytes().decode("utf-8")
     edited = _with_operate_autonomy(text, sorted(policy.environments))
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(operate_caller_text(policy.push_health), encoding="utf-8")
+    path.write_text(operate_caller_text(policy.push_health, runs_on), encoding="utf-8")
     if edited == text:
         return (path,)
     config.write_bytes(edited.encode("utf-8"))
