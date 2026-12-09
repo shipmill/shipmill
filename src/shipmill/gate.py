@@ -1746,8 +1746,7 @@ def as_source(found: Source | Sequence[Finding]) -> Source:
 
 def state_dir(git: Git) -> Path:
     """Shared by every worktree of the checkout, and never committed"""
-    common = Path(git.run("rev-parse", "--git-common-dir").strip())
-    return (common if common.is_absolute() else git.root / common) / "shipmill"
+    return git.common_dir() / "shipmill"
 
 
 LIVE = "live"  # gate.json's list of the launches besides the newest whose end isn't recorded (spec 116)
