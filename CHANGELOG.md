@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.273.0] - 2026-12-09
+
+### Added
+
+- A gate with `[agents] max_sessions` above 1 pauses for every live session: the `limit`, `auth`, `github_limit`, or `disk` end of any launch in `gate.json` writes its credential's, host's, or bucket's pause on the tick that records it; a tick under the cap decides PAUSED while a pause holds, naming the live sessions and stopping none; and each live session's claims are renewed while it works and released when it ends (#2213)
+
+### Changed
+
+- CI: the suite runs as 4 groups at once, `check` holding the first beside the lint and type check and `pytest-2` to `pytest-4` the rest, chosen by a new `pytest --shard N/M` option, with xdist's `worksteal` scheduling, and a newer push to a pull request cancels its older run (#2510)
+
 ## [0.272.0] - 2026-12-09
 
 ### Fixed
@@ -4337,7 +4347,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.272.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.273.0...HEAD
+[0.273.0]: https://github.com/shipmill/shipmill/compare/v0.272.0...v0.273.0
 [0.272.0]: https://github.com/shipmill/shipmill/compare/v0.271.1...v0.272.0
 [0.271.1]: https://github.com/shipmill/shipmill/compare/v0.271.0...v0.271.1
 [0.271.0]: https://github.com/shipmill/shipmill/compare/v0.270.0...v0.271.0
