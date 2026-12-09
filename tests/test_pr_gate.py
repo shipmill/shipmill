@@ -498,7 +498,10 @@ def test_2513_the_gate_in_process_reads_as_the_script_run_as_a_process(tmp_path:
         here.mkdir()
         work = checkout(here, {"docs/product.md": DIRECTION, "REVIEW.md": REVIEW}) if inside else None
         proc = run_gate(here, work, prs, *args, process=process)
-        runs.append((proc.returncode, proc.stdout, proc.stderr, gh_calls(here)))
+        calls = gh_calls(here)
+        if "--wait" in args:  # how many passes fit in its timeout is the clock's: each pass reads the same
+            calls = [call for at, call in enumerate(calls) if call not in calls[:at]]
+        runs.append((proc.returncode, proc.stdout, proc.stderr, calls))
     assert runs[0][0] == code, runs[0]
     assert runs[1] == runs[0]
 
