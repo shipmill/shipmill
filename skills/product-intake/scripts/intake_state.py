@@ -1391,6 +1391,7 @@ def run_uvx(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 PRODUCT_SHOW = ("product", "show", "--json", "--local")  # the direction's read, after the CLI's command
 DIRECTION_TREE = ("docs/product.md", "docs/product")  # the direction and its moved sections' files
 DIRECTION_CONFIG = ".github/shipmill.toml"  # a component's [product] home, which its serves lines need (spec 071)
+GIT_SYMLINK = "120000"  # the git mode of a symbolic link, whose blob is the link's target
 
 
 def product_show(at: Path | None) -> list[str]:
@@ -1421,19 +1422,26 @@ def direction_at_origin(
     if head.returncode != 0 or re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit) is None:
         return None
     paths = (*DIRECTION_TREE, DIRECTION_CONFIG)
-    listed = git(checkout, "ls-tree", "-r", "-z", "--name-only", "--full-tree", commit, "--", *paths)
+    listed = git(checkout, "ls-tree", "-r", "-z", "--full-tree", commit, "--", *paths)
     if listed.returncode != 0:
         fail(f"git ls-tree in {checkout}: {listed.stderr.strip()}")
-    names = [n for n in listed.stdout.split("\0") if n.endswith(".md") or n == DIRECTION_CONFIG]
-    if DIRECTION_TREE[0] not in names:
+    modes: dict[str, str] = {}  # each entry's "<mode> <type> <object>\t<name>", by name
+    for entry in filter(None, listed.stdout.split("\0")):
+        meta, _, name = entry.partition("\t")
+        if name.endswith(".md") or name == DIRECTION_CONFIG:
+            modes[name] = meta.split(" ", 1)[0]
+    if DIRECTION_TREE[0] not in modes:
         return None
-    for name in names:
+    for name, mode in modes.items():
         shown = git(checkout, "show", f"{commit}:{name}")
         if shown.returncode != 0:
             fail(f"git show {commit}:{name} in {checkout}: {shown.stderr.strip()}")
         path = folder / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(shown.stdout, encoding="utf-8")
+        if mode == GIT_SYMLINK:  # a link stays a link, which product show follows as in the checkout (spec 034)
+            path.symlink_to(shown.stdout)
+        else:
+            path.write_text(shown.stdout, encoding="utf-8")
     return folder
 
 
