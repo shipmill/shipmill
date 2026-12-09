@@ -8,9 +8,9 @@ result; a command that fails step 1 or 2 is not run:
 
 1. The allowlist: each of its parts (its simple commands, as the delivery hook splits them, and
    those inside its `$(...)` and backtick substitutions) matches an allow rule and no deny rule
-   of a headless session: HEADLESS_TOOLS, the gate's --claude-arg tool flags, and the settings
-   files' permissions, as Claude Code matches a Bash rule, past the wrappers it strips; a deny
-   rule wins, and a substitution that can't be read is denied
+   of a headless session: HEADLESS_TOOLS, HEADLESS_DENIED, the gate's --claude-arg tool flags,
+   and the settings files' permissions, as Claude Code matches a Bash rule, past the wrappers it
+   strips; a deny rule wins, and a substitution that can't be read is denied
 2. The delivery hook a gate session loads judges each part, with SHIPMILL_GATE=1 (D-82), in the
    directory a `cd` before it set
 3. The run: `$SHELL -c` in the worktree, in a headless session's environment, for at most 30
@@ -373,18 +373,25 @@ class Headless:
     """What a headless gate session gets: its tool flags and its process environment"""
 
     allowed: tuple[str, ...]  # HEADLESS_TOOLS and the --claude-arg allow rules
-    disallowed: tuple[str, ...]  # the --claude-arg deny rules
+    disallowed: tuple[str, ...]  # HEADLESS_DENIED and the --claude-arg deny rules
     env: Mapping[str, str]  # the session's process env, SHIPMILL_GATE=1 included
     home: Path  # whose ~/.claude/settings.json the session reads
 
     @classmethod
     def of(cls, claude_args: Sequence[str], environ: Mapping[str, str], home: Path) -> Headless:
-        """As ClaudeCli.start starts a session: HEADLESS_TOOLS, the gate's --claude-arg flags, and
-        headless_env with GATE_SESSION set, as its --settings env sets it for the session's tools"""
-        from shipmill.gate import GATE_SESSION, HEADLESS_TOOLS, headless_env  # the gate's tick runs the check
+        """As ClaudeCli.start starts a session: HEADLESS_TOOLS and HEADLESS_DENIED, the gate's
+        --claude-arg flags, and headless_env with GATE_SESSION set, as its --settings env sets it
+        for the session's tools"""
+        from shipmill.gate import (  # the gate's tick runs the check
+            GATE_SESSION,
+            HEADLESS_DENIED,
+            HEADLESS_TOOLS,
+            headless_env,
+        )
 
         allow, deny = flag_rules(claude_args)
-        return cls((*rules(HEADLESS_TOOLS), *allow), deny, {**headless_env(environ), GATE_SESSION: "1"}, home)
+        env = {**headless_env(environ), GATE_SESSION: "1"}
+        return cls((*rules(HEADLESS_TOOLS), *allow), (*rules(HEADLESS_DENIED), *deny), env, home)
 
     def allowlist(self, worktree: Path, checkout: Path) -> Allowlist:
         """The rules for a gate session: the flags', then the user's, the project's (tracked, so

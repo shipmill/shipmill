@@ -1143,7 +1143,9 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    the user:
    - **The allowlist** is `HEADLESS_TOOLS` in `src/shipmill/gate.py`: `Read Edit Write
      Glob Grep Skill Agent SendMessage ListAgents TodoWrite Bash(gh *) Bash(git *) Bash(uv
-     *) Bash(uvx *)`. A call outside it is denied, and the session posts a needs-decision
+     *) Bash(uvx *)`. Beside it, `HEADLESS_DENIED` is always denied, sandboxed or not
+     (D-162): `AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger
+     PushNotification Workflow`. A call outside the allowlist is denied, and the session posts a needs-decision
      comment naming the tool. To widen it, pass `--claude-arg=--allowedTools --claude-arg
      "Bash(npm *)"` (the `=` matters: `--claude-arg --allowedTools` is an argument error)
      to `gate`, and to `launchd` again so the job gets it. It is not a sandbox: `git`, `gh`,
