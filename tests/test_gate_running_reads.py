@@ -1,14 +1,17 @@
 """#2499 (D-157): at max_sessions 1 a tick whose gate session still runs decides RUNNING from
-gate.json and the process before the pre-check, so it mints no token and reads no pre-check and
-no hold; its claims are renewed when due (S-102-9), the one GitHub write; and the first tick
-after the session ended runs the change check. A fake forge counts the pre-check's reads, each
-behind the tick's TickReads as gh_precheck reads them, and a settle counts the token mints"""
+gate.json and the process before the pre-check, so it reads no pre-check and no hold, and mints
+no token unless a claim renewal is due (S-102-9), which reads the claims with the tick's read
+token before writing them; a stalled session still goes through the hold check; and the first
+tick after the session ended runs the change check. A fake forge counts the pre-check's reads,
+each behind the tick's TickReads as gh_precheck reads them, the claims hub is made behind the
+same TickReads as the CLI's _gate_claims makes it, and a settle counts the token mints"""
 
 import datetime as dt
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 
 from shipmill.agents import AgentsConfig
-from shipmill.claims import Claim, ClaimNumber, Holder, Until
+from shipmill.claims import Claim, ClaimNumber, ClaimsHub, Holder, Until
 from shipmill.gate import RECORD, Action, Claimed, Decision, Every, Launch, Prechecker, Process, gate, save_launch
 from shipmill.gate import state_dir as gate_state
 from shipmill.gitrepo import Git
@@ -26,6 +29,11 @@ from .test_gate_walk import NOW, ONE, REPO, Source
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
 MINE = Holder(f"gate {EARLIER}")
+STALLS = replace(headless(), stall_minutes=30)  # a log silent 30 minutes is STALLED (spec 048)
+
+
+def never(pid: int) -> bool:
+    raise AssertionError("a held repo's session is left to a person (D-15)")
 
 
 @dataclass
@@ -55,12 +63,17 @@ def tick(
     hub: FakeHub,
     running: bool,
     agents: AgentsConfig | None = None,
+    stop: Callable[[int], bool] | None = None,
 ) -> Decision:
     reads = mints.tick()
 
     def transport(path: str, etag: str | None) -> tuple[int, str | None, str]:
         reads.env()  # as gh_precheck does: the first read mints the tick's token
         return forge(path, etag)
+
+    def claims() -> ClaimsHub:
+        reads.env()  # as _gate_claims makes it, GhCli(top, env=reads_env()): the first read mints
+        return hub
 
     decision, _, _, _ = gate(
         git,
@@ -76,7 +89,8 @@ def tick(
         started=lambda pid: STARTED if running else None,
         new_session=lambda: ONE,
         precheck=Prechecker(transport, Every(15), lambda: (WORKFLOW,), lambda: "main"),
-        claims=lambda: hub,
+        claims=claims,
+        stop=stop,
     )
     return decision
 
@@ -108,7 +122,7 @@ def test_s103_31_a_running_tick_at_max_sessions_1_makes_no_github_request_and_mi
     assert (forge.requests, holds.calls, source.reads, hub.calls, mints.count) == ([], 0, [], [], 0)
 
 
-def test_s103_32_a_running_tick_with_a_claim_due_renews_it_alone(checkout: Git) -> None:
+def test_s103_32_a_running_tick_with_a_claim_due_mints_the_read_token_and_renews_it(checkout: Git) -> None:
     source, forge, holds, mints, hub = Source(), Forge(), Holds(), Mints(), FakeHub()
     started_at_now(checkout, source, forge, holds, hub)
     claimed(hub, 842, MINE, minutes=20)  # under half of claim_minutes (60) away
@@ -116,8 +130,33 @@ def test_s103_32_a_running_tick_with_a_claim_due_renews_it_alone(checkout: Git) 
     decision = tick(checkout, source, forge, at(5), holds, mints, hub, running=True)
     assert decision.action is Action.RUNNING
     assert tip(hub, 842)[0] == Claim(ClaimNumber(842), MINE, Until.at(at(65)))
-    assert "update" in hub.calls  # the renewal, the tick's one GitHub write
-    assert (forge.requests, holds.calls, source.reads, mints.count) == ([], 0, [], 0)
+    # the claims read with the tick's read token, minted once, before the renewal writes them
+    assert hub.calls[0] == "matching-refs" and "update" in hub.calls and mints.count == 1
+    assert (forge.requests, holds.calls, source.reads) == ([], 0, [])
+
+
+def test_a_held_repo_with_its_session_stalled_still_reads_held_and_stops_nothing(checkout: Git) -> None:
+    """D-157 leaves a stalled session to the hold check, as before it: D-15 leaves a held repo's
+    session to a person, so the tick reads HELD from the hold its last change check kept"""
+    source, forge, holds, hub = Source(), Forge(), Holds(["#9 freeze"]), FakeHub()
+    assert tick(checkout, source, forge, NOW, holds, Mints(), hub, running=False, agents=STALLS).action is Action.HELD
+    launched(checkout, 50)
+    decision = tick(checkout, source, forge, at(40), holds, Mints(), hub, running=True, agents=STALLS, stop=never)
+    assert decision.action is Action.HELD and decision.reason.startswith("held by shipmill-hold #9")
+
+
+def test_an_unheld_repo_with_its_session_stalled_stops_it_after_the_pre_check(checkout: Git) -> None:
+    source, forge, holds, hub, stopped = Source(), Forge(), Holds(), FakeHub(), list[int]()
+
+    def stop(pid: int) -> bool:
+        stopped.append(pid)
+        return True
+
+    started_at_now(checkout, source, forge, holds, hub)
+    launched(checkout, 50)
+    decision = tick(checkout, source, forge, at(40), holds, Mints(), hub, running=True, agents=STALLS, stop=stop)
+    assert (decision.action, stopped, holds.calls) == (Action.STALLED, [PID], 0)
+    assert forge.requests != []  # the pre-check ran, as before D-157
 
 
 def test_s103_31_a_held_repo_with_its_session_running_reads_running_and_no_hold(checkout: Git) -> None:

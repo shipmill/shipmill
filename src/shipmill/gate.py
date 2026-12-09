@@ -6377,34 +6377,28 @@ def alone_working(
     sessions: Sequence[Session],
     state: Path,
     started: StartTime,
-    stop: Stop | None,
     now: dt.datetime,
     config: Callable[[], AgentsConfig],
     dry_run: bool,
 ) -> Decision | None:
     """#2499 (D-157): at max_sessions 1 (gate.json without live, as cap_now reads it) a session
-    still running or still working decides RUNNING or STALLED (stopped as stalled() stops it)
-    before the pre-check, so the tick mints no token and reads no pre-check and no hold; the
-    gate's own running session's claims are renewed when due (S-102-9), the one GitHub write
-    such a tick makes. A hold stops the next launch, which follows a fresh hold read (D-15).
-    None when no session runs, when one waits on the user (the hold and busy decide it as
-    before), or above 1 (spec 116)"""
+    still running or still working decides RUNNING before the pre-check, so the tick reads no
+    pre-check and no hold; the gate's own running session's claims are renewed when due
+    (S-102-9), which reads them with the tick's read token, minted then, before writing them.
+    A hold stops the next launch, which follows a fresh hold read (D-15). A STALLED one is
+    returned unstopped: decided takes it through the pre-check and the hold check as before and
+    stops it only where no hold is on (D-15), reading the process once. None when no session
+    runs, when one waits on the user (the hold and busy decide it as before), or above 1 (spec
+    116)"""
     record = state / RECORD
     launches = load_launches(record)
     if launches is not None and launches.live is not None:
         return None
     last = None if launches is None else launches.newest
-    found = busy(sessions, last, now)
-    if found is not None and found.action is Action.WAITING:  # the hold still names it (D-15), as before
-        return None
-    found = found or still_working(last, state, started, now, lambda: config().stall_minutes)
-    if found is None or last is None:
-        return found
-    if found.action is Action.STALLED:
-        found, first_stop = stalled(found, last, state, started, stop, now, dry_run)
-        if first_stop is not None:
-            save_launch(record, first_stop)
-    elif found.action is Action.RUNNING and found.running is not None and found.running.session == last.session:
+    found = busy(sessions, last, now) or still_working(last, state, started, now, lambda: config().stall_minutes)
+    if found is None or found.action is not Action.RUNNING:  # WAITING (None) or STALLED: as before
+        return None if found is None or found.action is Action.WAITING else found
+    if last is not None and found.running is not None and found.running.session == last.session:
         renewing(hub, last, record, lambda: config().claim_minutes, now, dry_run)  # S-102-9
     return found
 
@@ -6498,9 +6492,10 @@ def decided(
             elif runs is not None:  # only sessions the gate didn't launch run
                 bucket_pause = naming_live(bucket_pause, runs, now)
             return bucket_pause, None, waiting
-    alone = alone_working(hub, sessions, state, started, stop, now, config, dry_run)
-    if alone is not None:  # #2499 (D-157): no token, pre-check, or hold read
+    alone = alone_working(hub, sessions, state, started, now, config, dry_run)
+    if alone is not None and alone.action is Action.RUNNING:  # #2499 (D-157): no pre-check or hold read
         return replace(alone, credential=kind), None, waiting
+    stall = alone  # #2499: STALLED, read once, goes through the hold check as before (D-15)
     pre = None  # spec 103: the pre-check, the tick's first GitHub read
     if precheck is not None:
         forced = tuple(flag for flag, on in ((WHY_WALK, walk_now), (WHY_SWEEP_NOW, sweep_now)) if on)
@@ -6554,7 +6549,7 @@ def decided(
         if pending.action is Action.RUNNING and launched_it:  # S-102-9: the gate's own session still works
             renewing(hub, last, record, lease, now, dry_run)
         return replace(pending, credential=kind), None, waiting
-    working = still_working(last, state, started, now, lambda: config().stall_minutes)
+    working = stall or still_working(last, state, started, now, lambda: config().stall_minutes)
     if working is not None and working.action is Action.STALLED and last is not None:
         working, first_stop = stalled(working, last, state, started, stop, now, dry_run)
         if first_stop is not None:

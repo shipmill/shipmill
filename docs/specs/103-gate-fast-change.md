@@ -73,7 +73,8 @@ reads every answer as a move and runs the change check, never missing one. A dry
 
 **When the change check runs.** The pre-check is the tick's first GitHub read: it runs after the
 Claude credential and the session list and `attend` (spec 003), before the hold check; at
-`max_sessions` 1 a session still running or working decides first and no pre-check runs
+`max_sessions` 1 a session still running or working, not stalled, decides first and no
+pre-check runs
 ([Part 1, amended in #2499](#part-1-amended-in-2499-a-tick-while-the-session-runs-reads-nothing)). The
 change check is **wanted** when the pre-check moved, `pending` is set, or a gate-side change is
 due (no `cursor.json`, a hand past `retry_hours` not yet marked idle, a dead last session, a
@@ -321,14 +322,15 @@ made. D-157 moves that check first, for `max_sessions` 1 alone:
 
 - With no `live` key in `gate.json`, right after `attend` and the bucket check (spec 114), the
   tick checks `busy()` and `still_working()`. A session still running, or a headless one still
-  working or stalled, decides RUNNING or STALLED (a stalled one is stopped as before) with no
-  token, no pre-check, and no hold read. The gate's own running session's claims are renewed
-  when their lease is less than half its span away (S-102-9), the one GitHub write such a tick
-  makes
+  working, decides RUNNING with no pre-check and no hold read, and mints no token unless a
+  renewal is due: the gate's own running session's claims are renewed when their lease is less
+  than half its span away (S-102-9), and that renewal reads the claims with the tick's read
+  token, minted for it, before writing them
 - A held repo whose session runs reads RUNNING, naming the session, where it read HELD naming
   it; a hold doesn't stop a running session (D-15), and the next launch follows a fresh hold read
-  as every launch does. A session waiting on the user goes on through the hold check and busy
-  as before
+  as every launch does. A session waiting on the user, or a headless one stalled, goes on
+  through the pre-check, the hold check, busy, and the stall's stop as before, so a held repo's
+  stalled session still reads HELD and is left to a person (D-15)
 - The first tick that finds the last launch's session ended, with no change check since its
   launch (`checked` at or before the launch's `at`), wants the change check, as a dead last
   session does; it runs once `--every` allows
@@ -396,7 +398,7 @@ Part 1, amended in #2209:
 Part 1, amended in #2499:
 
 - S-103-31: at `max_sessions` 1, a tick whose gate session still runs decides RUNNING with no pre-check read, no hold read, no change check, no claims read, and no token minted, though the pre-check would have moved; a held repo's such tick reads RUNNING naming the session and reads no hold
-- S-103-32: such a tick whose session's claims are less than half `claim_minutes` from their until renews them to the tick's start plus `claim_minutes`, and makes no other GitHub request and mints no read token
+- S-103-32: such a tick whose session's claims are less than half `claim_minutes` from their until renews them to the tick's start plus `claim_minutes`, reading the claims before writing them with the tick's read token, minted once for it, and makes no pre-check, hold, or change-check request
 - S-103-33: the first tick that finds that session ended runs the change check though every pre-check answer is 304, reading the hold first; the tick after it, with nothing else wanted, runs none
 
 ## Out of scope
