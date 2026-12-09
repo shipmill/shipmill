@@ -720,14 +720,22 @@ triage_state.py --label needs-decision --label decided, less a DECIDED read from
 tier 6 runs triage_state.py on every open issue, and gives its DECIDED read from a relay with
 the label off, then fetches the landing branch and gives SPEC_UNSPLIT (spec 053), read on
 every tier 6 read, not on a sweep: a spec merging or an issue changing is a change the gate's
-check sees; tiers 5 and 7 run their sections whole. No --tier or --sweep read builds spec
+check sees; tiers 5 and 7 read as --sweep does, below. No --tier or --sweep read builds spec
 027's goal report (D-165, superseding D-125): with --trusted-only, tiers 4 and 6 read the plan
 issues with intake_state.py --no-goal-triggers, and tiers 5 and 7 and the sweep run it with
 --plans --projects --no-goal-triggers, so no gate tick runs retro.py gather --goals or takes
 its lock, and their PLANS row has no goal's PLAN_DUE; the full report alone reads the goals
-whole. --sweep prints the timed sections' rows, read whole: BOT_STALLED, UPGRADE_PENDING,
-UPSTREAM_DUE, DIRECTION_PENDING, PLANS, SPEC_DUE, and
-FEEDBACK_DUE (FEEDBACK_DUE only under intake = "propose"). --known FILE (with --tier)
+whole. --sweep prints the timed sections' rows: BOT_STALLED, UPGRADE_PENDING, UPSTREAM_DUE,
+DIRECTION_PENDING, PLANS, SPEC_DUE, and FEEDBACK_DUE (FEEDBACK_DUE only under intake =
+"propose"), the same rows the full report gives in those states, from their own reads alone
+(SWEPT_READS, #2494): the repo view and the landing branch's fetch, then the release
+workflow's last runs and shipmill plan, the open shipmill-upgrade issues (their comments and
+declined pull requests as upgrade_rows reads them, and with --trusted-only one GraphQL read
+of their openers), upstream_state.py with [product] repos, the direction's state with
+[agents], and intake_state.py without the goal triggers. No triage, pull request, tag or
+PyPI, milestone, incident, hold, or work-branch read: the change check the gate's sweep
+forces is their floor (D-58). Tiers 5 and 7 read the same way.
+--known FILE (with --tier)
 holds what the gate's change check read already: GitHub's default branch, whether a hold is
 open, the open pull requests, the open incidents, and the newest workflow runs, so tiers 1
 and 3 make no gh read of them again, and base_read or not; a workflow none of those runs
@@ -7457,6 +7465,18 @@ SWEPT = (
     "SPEC_DUE",
     "FEEDBACK_DUE",
 )
+# #2494: the one read each swept state comes from, which --sweep (swept_rows, SWEEP_READERS) runs
+# and nothing else: no triage, pull request, tag or PyPI, milestone, incident, or hold read (D-58).
+# A state added to SWEPT needs its read here (tests/test_sweep_reads.py)
+SWEPT_READS: dict[str, str] = {
+    "BOT_STALLED": "release",  # the release workflow's runs, and shipmill plan's due release
+    "UPGRADE_PENDING": "upgrades",  # the open shipmill-upgrade issues
+    "UPSTREAM_DUE": "upstream",  # upstream_state.py, only with [product] repos
+    "DIRECTION_PENDING": "direction",  # the direction's state, only with [agents]
+    "PLANS": "intake",  # intake_state.py, without the goal triggers (D-165)
+    "SPEC_DUE": "intake",
+    "FEEDBACK_DUE": "intake",
+}
 # S-127-3: triage_state.py's states tier 4's ISSUES row hands, from STATES (VETOED has its own
 # row); tier 6's ISSUES row hands every other one it lists
 DECIDED_STATES = frozenset(r.name for r in TRIAGE.STATES if r.tier == 4 and r.row == ISSUE_ROW)
@@ -8159,9 +8179,10 @@ def trends_rows(repo: str, repo_dir: Path, execute: Spawn = spawn) -> list[Row]:
 
 
 def tier_rows(tier: int, args: argparse.Namespace, repo_dir: Path, known: Known | None, now: dt.datetime) -> list[Row]:
-    """One tier's rows (spec 046); tiers 5 and 7 are the sweep's sections, read whole"""
+    """One tier's rows (spec 046); tiers 5 and 7 are the sweep's sections, read by its own reads
+    (swept_rows, #2494)"""
     if tier in (5, 7):
-        return [r for r in report_rows(args, repo_dir, now, host=False) if r.state in TIERS[tier]]
+        return [r for r in swept_rows(args, repo_dir, now) if r.state in TIERS[tier]]
     policy = policy_file(repo_dir, args.config)
     text = None if policy is None else (repo_dir / policy).read_text(encoding="utf-8")
     if tier == 1:
@@ -8636,6 +8657,146 @@ def report_read(
     return merged_waits(rows)
 
 
+# -- the sweep's own reads (#2494) -------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Sweep:
+    """What every read of a sweep shares: the flags, the checkout, the time, the config (its
+    path and text, None without one), and the landing branch, fetched once"""
+
+    args: argparse.Namespace
+    repo_dir: Path
+    now: dt.datetime
+    policy: Path | None
+    text: str | None
+    branch: str
+
+    @property
+    def table(self) -> dict[str, str] | None:
+        return None if self.policy is None or self.text is None else agents_table(self.text, self.policy)
+
+
+def swept_release(sweep: Sweep) -> list[Row]:
+    """BOT_STALLED: the release workflow's last runs beside shipmill plan's due release, as the
+    full report reads them; no work branch, milestone, tag, or PyPI read"""
+    bot = bot_workflow(sweep.repo_dir, sweep.args.config)
+    if bot is None or sweep.policy is None:
+        return []
+    workflow, shipmill = bot
+    args = sweep.args
+    due = bot_plan(args.repo, sweep.repo_dir, sweep.policy, sweep.branch, args.tool, workflow)[0] if shipmill else None
+    runs = fetch_runs(args.repo, workflow)
+    return bot_rows(runs, due, sweep.now, dt.timedelta(minutes=args.grace), workflow, args.repo)
+
+
+def upgrade_untrusted(
+    repo: str, numbers: Sequence[int], bot_login: str | None, read: Callable[[list[str]], str] = run
+) -> frozenset[int]:
+    """#2494: the upgrade issues among numbers whose opener --trusted-only doesn't trust, by
+    triage_state.py's own rule (an OWNER, MEMBER, or COLLABORATOR, the --bot-login, or the
+    release workflow's upgrade issue, D-30), from one GraphQL read of their openers, so the
+    sweep makes no triage read to learn it. No query without a number"""
+    if not numbers:
+        return frozenset()
+    owner, _, name = repo.partition("/")
+    fields = "authorAssociation author { __typename login } body labels(first: 100) { nodes { name } }"
+    parts = " ".join(f"n{n}: issue(number: {n}) {{ {fields} }}" for n in sorted(set(numbers)))
+    query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
+    cmd = ["gh", "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}"]
+    data = json.loads(read(cmd))
+    found = set()
+    for n in sorted(set(numbers)):
+        issue = data["data"]["repository"][f"n{n}"]
+        if issue is None:
+            raise Refused(f"error: {repo}#{n} is no issue")
+        author, association = TRIAGE.login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
+        if not TRIAGE.trusted(author, association, bot_login) and not TRIAGE.workflow_upgrade(issue):
+            found.add(n)
+    return frozenset(found)
+
+
+def swept_upgrades(sweep: Sweep) -> list[Row]:
+    """UPGRADE_PENDING: the open shipmill-upgrade issues, as the full report reads them; with
+    --trusted-only, one an untrusted author opened is left out (upgrade_untrusted). No hold is
+    read: the gate walks only without one (D-15)"""
+    if sweep.policy is None or sweep.text is None:
+        return []
+    args = sweep.args
+    level = config(sweep.text, sweep.policy, args.incident_label).upgrade
+    rows = upgrade_rows(
+        fetch_issues(args.repo, "--label", UPGRADE_LABEL),
+        level,
+        False,
+        lambda n: pr_comments(args.repo, n),
+        lambda name: declined_prs(args.repo, name),
+        args.repo,
+        args.bot_login,
+    ).rows
+    if not args.trusted_only:
+        return rows
+    untrusted = upgrade_untrusted(args.repo, [int(r.subject[1:]) for r in rows], args.bot_login)
+    return [r for r in rows if int(r.subject[1:]) not in untrusted]
+
+
+def swept_upstream(sweep: Sweep) -> list[Row]:
+    """UPSTREAM_DUE: upstream_state.py, only in a home repo with [product] repos (spec 038)"""
+    return coordinator_rows(sweep.text, sweep.policy, sweep.args.repo, sweep.repo_dir, sweep.args.bot_login)
+
+
+def swept_direction(sweep: Sweep) -> list[Row]:
+    """DIRECTION_PENDING: the direction's state, only with [agents] (spec 034)"""
+    args = sweep.args
+    return direction_state(sweep.table, args.repo, sweep.repo_dir, sweep.branch, args.tool, args.bot_login).rows
+
+
+def swept_intake(sweep: Sweep) -> list[Row]:
+    """PLANS, SPEC_DUE and FEEDBACK_DUE: one intake_state.py run, with --plans --projects but no
+    goal trigger in a checkout with docs/product.md (report_goals, D-165), so a plan and an
+    accepted opportunity read as the full report reads them, PLANS with no goal's PLAN_DUE; none
+    while PyPI doesn't serve the plans' pinned shipmill, as the full report gives none then"""
+    args = sweep.args
+    planned = (sweep.repo_dir / DIRECTION).is_file()
+    wip = plan_wip(sweep.table, POLICY) if planned else None
+    roles = args.role if planned else ()
+    goals = report_goals(False)
+    cmd = intake_command(args.repo, planned, args.tool, args.bot_login, wip, roles, goals=goals, config=args.config)
+    try:
+        lines = intake_result(spawn(cmd, sweep.repo_dir), planned, args.tool)
+    except PypiWait:
+        return []
+    plans = plans_rows(lines, args.repo, args.bot_login, args.trusted_only).rows if planned else []
+    found = feedback_rows(lines, args.repo, sweep.now, args.bot_login, args.trusted_only)
+    return plans + [r for r in found.rows if not r.report_only]  # FEEDBACK_DUE under intake = "observe"
+
+
+SWEEP_READERS: dict[str, Callable[[Sweep], list[Row]]] = {
+    "release": swept_release,
+    "upgrades": swept_upgrades,
+    "upstream": swept_upstream,
+    "direction": swept_direction,
+    "intake": swept_intake,
+}
+
+
+def swept_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> list[Row]:
+    """--sweep's rows (#2494): the rows of SWEPT, each from its read in SWEPT_READS, run once
+    each, and no other read; the same rows the full report gives in those states (D-58)"""
+    missing = sorted(s for s in SWEPT if SWEPT_READS.get(s) not in SWEEP_READERS)
+    if missing:
+        raise ValueError(f"no sweep read gives {', '.join(missing)}: add it to SWEPT_READS")
+    view = json.loads(run(["gh", "repo", "view", args.repo, "--json", "defaultBranchRef"]))
+    policy = policy_file(repo_dir, args.config)
+    text = None if policy is None else (repo_dir / policy).read_text(encoding="utf-8")
+    branch = landing_branch(text, POLICY, view["defaultBranchRef"]["name"])
+    fetch_landing(repo_dir, branch, args.fetched)
+    sweep = Sweep(args, repo_dir, now, policy, text, branch)
+    rows: list[Row] = []
+    for name in dict.fromkeys(SWEPT_READS[s] for s in SWEPT):  # each read once, in SWEPT's order
+        rows += SWEEP_READERS[name](sweep)
+    return [r for r in rows if r.state in SWEPT]
+
+
 # -- one item's rows (#1469) -----------------------------------------------------------------
 
 # the rows `shipmill status --item` reads whole, whatever they name (its item_status.py): the
@@ -8985,7 +9146,7 @@ def main() -> int:
             return 1 if found.action else 0
         sys.stderr.write(f"snapshot not used: {found}\n")
     if args.sweep:
-        rows = [r for r in report_rows(args, repo_dir, now, host=False) if r.state in SWEPT]
+        rows = swept_rows(args, repo_dir, now)
     elif args.tier is not None:
         known = None if args.known is None else read_known(args.known)
         rows = tier_rows(args.tier, args, repo_dir, known, now)
