@@ -528,15 +528,18 @@ class _Locked:
 def start_preflight(folder: Path, pause: PreflightPause) -> bool:
     """The first gate a preflight refuses writes its pause and journals its start (S-115-9);
     a pause of the cause and key that already holds is kept, written by the gate that found it
-    first. A github_auth pause counts its refusal as GitHub's last ask. True when this one was
-    written"""
+    first. A github_auth pause counts its refusal as GitHub's last ask. A hooks_failed pause's
+    fix names its record's removal too, since a fix that needs no new plugin, such as installing
+    uv, lifts nothing by itself. True when this one was written"""
     problem = pause.problem[:PROBLEM_SHOWN]
-    pause = replace(pause, problem=problem, checked=pause.at if pause.cause is Preflight.GITHUB else None)
+    path = preflight_path(folder, pause.cause, pause.key)
+    fix = f"{pause.fix}, then rm {path}" if pause.cause is Preflight.HOOKS else pause.fix
+    pause = replace(pause, problem=problem, fix=fix, checked=pause.at if pause.cause is Preflight.GITHUB else None)
     with _Locked(folder):
         found = load_preflight(folder, pause.cause, pause.key)
         if found is not None and found.holds:
             return False
-        write(preflight_path(folder, pause.cause, pause.key), pause.record())
+        write(path, pause.record())
         journal_line(folder, PauseLine(pause.at, "start", pause.cause.value, pause.bucket, f"{problem} ({pause.repo})"))
     return True
 

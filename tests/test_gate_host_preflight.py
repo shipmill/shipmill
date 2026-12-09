@@ -158,7 +158,7 @@ def test_after_one_gates_hooks_failed_another_gate_pauses_without_walking_until_
     assert paused.reason.startswith("hooks_failed: the PreToolUse hook of shipmill@shipmill 0.32.2")
     assert "found by the gate of romamo/demo" in paused.reason
     assert "until the installed shipmill@shipmill is no longer 0.32.2" in paused.reason
-    assert paused.reason.endswith(f"; fix: {FAILING.fix}")
+    assert paused.reason.endswith(f"; fix: {FAILING.fix}, then rm {host / 'hooks_failed.json'}")
     assert not second.reads.walked and second.started == 0  # no walk, no hold read, no session
     assert not (state_dir(second.git) / CURSOR).exists()
     assert first.tick(minutes(11), plugin=plugin, hooks=untested).action is Action.PAUSED  # its own next tick too
@@ -188,6 +188,18 @@ def test_status_and_doctor_name_the_host_pause_and_what_lifts_it(tmp_path: Path,
     row = host_pause_check(agents, "romamo/other", None, claude_folder, tmp_path)
     assert row.status == "WARN" and row.detail == paused.reason
     assert not (host / "hooks_failed.json").read_text(encoding="utf-8").count('"lifted"')  # doctor lifts nothing
+
+
+def test_a_hooks_pause_whose_fix_needs_no_new_plugin_names_the_record_to_remove(tmp_path: Path, host: Path) -> None:
+    first = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
+    second = Gate(checkout_of(tmp_path, "other", "romamo/other"), "romamo/other", host)
+    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"), tmp_path / "markers")
+    no_uv = HookTest("uv isn't on PATH, and the hooks run with it", "install uv on the PATH a session gets")
+    assert first.tick(NOW, plugin=plugin, hooks=lambda: no_uv).action is Action.HOOKS_FAILED
+    # uv installed, the plugin unchanged: the pause still holds, so its fix names the record to remove
+    paused = second.tick(minutes(10), plugin=plugin, hooks=lambda: PASSING)
+    assert paused.action is Action.PAUSED
+    assert paused.reason.endswith(f"; fix: {no_uv.fix}, then rm {host / 'hooks_failed.json'}")
 
 
 def test_a_self_test_failure_naming_the_gates_own_checkout_pauses_no_other_gate(tmp_path: Path, host: Path) -> None:

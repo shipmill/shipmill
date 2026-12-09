@@ -226,7 +226,7 @@ lifts it, so one gate pays one walk and the others none:
 
 | Refusal | Record | Lifts when |
 |---|---|---|
-| `HOOKS_FAILED` of a user- or managed-scope install | `hooks_failed.json`, with the plugin's version | the version a session would load differs (a local `claude plugin list --json`); the next launch tests the hooks again |
+| `HOOKS_FAILED` of a user- or managed-scope install | `hooks_failed.json`, with the plugin's version | the version a session would load differs (a local `claude plugin list --json`), or its record is removed, as its fix names for a cause no new plugin clears; the next launch tests the hooks again |
 | `CLAUDE_AUTH` | `claude_auth/<credential>.json`, named as spec 089's pauses are, never the token | `claude auth status` passes, asked by each tick |
 | `GITHUB_AUTH` from an outage (a 5xx, a timeout, GitHub unreachable) | `github_auth/<bucket>.json` (spec 114's bucket) | GitHub answers the App check (`GET /app` first), or `gh api repos/<repo>` for the host's login, asked at most once every 5 minutes across the host |
 
