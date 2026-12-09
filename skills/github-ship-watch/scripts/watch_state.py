@@ -949,7 +949,7 @@ GATE_CHECKOUT = Path("tmp/shipmill-gate")  # where shipmill-setup put the gate's
 # outside the repo, so a cleanup of the repo's tmp/ no longer deletes it
 GATES = Path(".local/share/shipmill/gates")
 # the gate log's decision lines: QUIET, LAUNCH, RUNNING, WAITING, UNCHANGED, HELD,
-# PYPI_WAIT, HOOKS_FAILED, CLAUDE_AUTH, SESSION_DEAD, or an error
+# HOOKS_FAILED, CLAUDE_AUTH, SESSION_DEAD, or an error (PYPI_WAIT too, from a release before D-164)
 GATE_DECISION = re.compile(r"^(?:[A-Z][A-Z_]*|error): ")
 # shipmill's spec 113: the UTC time `shipmill gate` starts each of its text lines with
 GATE_STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 ")
@@ -6814,7 +6814,7 @@ def shown_answer(stdout: str) -> str:
 
 class NoAnswer(Exception):
     """A shipmill on PATH that never answered --version: it timed out or couldn't start. A row,
-    never a stop: the gate reads this script every tick, and only PyPI holds a session (D-50)"""
+    never a stop: the gate reads this script every tick, and no plugin check holds a session (D-164)"""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)

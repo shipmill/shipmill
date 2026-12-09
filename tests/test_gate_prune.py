@@ -66,7 +66,7 @@ KEYS = {
     "mode",
     "decisions",  # "plugin", the daily plugin update, went with plugin_update (S-031-21)
     "loaded",
-    "pypi",  # spec 031's PyPI answer for the version sessions load
+    "switched",  # D-164: the tick's re-exec on the plugin's version, in place of spec 031's PyPI answer
     "detached",
     "hooks",
     "auth",  # spec 035's kind: token-file or login

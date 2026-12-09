@@ -121,9 +121,8 @@ from shipmill.plugin import (
     CLI_RECORD,
     Loaded,
     PluginHost,
-    PyPI,
+    Switch,
     loaded,
-    pypi,
     save_cli,
     session_project,
 )
@@ -731,7 +730,6 @@ class Action(enum.Enum):
     STALLED = "STALLED"  # a headless session's log was silent for stall_minutes: the gate stops it (spec 048)
     WAITING = "WAITING"  # a session waits on the user
     UNCHANGED = "UNCHANGED"  # the same findings already got a session
-    PYPI_WAIT = "PYPI_WAIT"  # PyPI answers 404 for the plugin version a session would load (S-031-24)
     HOOKS_FAILED = "HOOKS_FAILED"  # headless: the delivery hooks' self-test failed (spec 026, S-026-16)
     CLAUDE_AUTH = "CLAUDE_AUTH"  # Claude Code can't authenticate on this host: no session starts (#500)
     GITHUB_AUTH = "GITHUB_AUTH"  # the identity sessions write as can't reach the repo: no session starts (spec 048)
@@ -782,7 +780,7 @@ class Decision:
     decisions: tuple[Asked, ...] = ()  # what the tick did for each item waiting on a decision (spec 005)
     asks_as: str | None = None  # a headless launch without an App: the login its questions post as
     loaded: Loaded | None = None  # the plugin a session would load, read before a launch (spec 031); None: not read
-    pypi: PyPI | None = None  # PyPI's answer for that plugin's version (S-031-24); None: not asked
+    switched: Switch | None = None  # the tick's re-exec on the plugin's version (D-164); None: none was due
     detached: Detached | None = None  # the branch --refresh detached the gate's worktree from (#247)
     hooks: HookTest | None = None  # the delivery hooks' self-test before a launch (spec 026); None: none ran
     auth: ClaudeAuth | None = None  # the Claude Code login preflight before a launch (#500); None: none ran
@@ -4333,7 +4331,9 @@ PATCH_DRIFTED = "patch_drift"  # spec 103: written only by a tick whose tier 6 r
 # S-116-16: written only for a gate.json written above max_sessions 1 (its live key), both or neither
 MAX_SESSIONS = "max_sessions"
 LIVE_KEYS = {LIVE, MAX_SESSIONS}
-TICK_ACTIONS = frozenset({a.value for a in Action} | {ERROR})
+# PYPI_WAIT: no tick decides it since D-164, but a tick.json a release before it wrote still reads
+TICK_ACTIONS = frozenset({a.value for a in Action} | {ERROR, "PYPI_WAIT"})
+SWITCHED_KEY = "switched"  # tick.json's re-exec on the plugin's version (D-164), only on a tick that had one
 # #2484: whether the tick swept, and the seconds of its phases, written by every real tick that
 # reached its decision; its prune and catch-up, both or neither, once they ran after it
 SWEPT_KEY, PHASES_KEY, PRUNE_KEY, CATCH_UP_KEY = "sweep", "phases", "prune", "catch_up"
@@ -4445,6 +4445,7 @@ class TickRecord:
     sweep: SweepMark | None = None
     phases: journal.Phases | None = None
     after: After | None = None
+    switched: Switch | None = None  # D-164: the tick's re-exec on the plugin's version, or its failure
 
     def __post_init__(self) -> None:
         if self.action not in TICK_ACTIONS:
@@ -4477,6 +4478,8 @@ class TickRecord:
             found[PHASES_KEY] = self.phases.record()
         if self.after is not None:
             found |= self.after.record()
+        if self.switched is not None:
+            found[SWITCHED_KEY] = self.switched.record()
         return found | live_keys(self.live)
 
 
@@ -4664,13 +4667,14 @@ def load_tick(path: Path) -> TickRecord | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        optional = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT, PATCH_DRIFTED, *LIVE_KEYS}
+        optional = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT, PATCH_DRIFTED, SWITCHED_KEY, *LIVE_KEYS}
         optional |= {SWEPT_KEY, PHASES_KEY, *AFTER_KEYS}  # #2484: absent in one written before it
         if not isinstance(data, dict) or set(data) - optional != TICK_KEYS:
             raise ValueError(
                 f"expected exactly {', '.join(sorted(TICK_KEYS))}, {READS_AS}, {REFUSED} with a refusal,"
                 f" {PRECHECKED} after a pre-check, {SANDBOX_REFUSALS} with a sandbox refusal,"
                 f" {SANDBOX_GRANT} with a sandbox grant, {PATCH_DRIFTED} after a patch drift,"
+                f" {SWITCHED_KEY} after a re-exec on the plugin's version,"
                 f" {LIVE} with {MAX_SESSIONS} above max_sessions 1, {SWEPT_KEY} and {PHASES_KEY},"
                 f" and {PRUNE_KEY} with {CATCH_UP_KEY} once they ran"
             )
@@ -4707,6 +4711,7 @@ def load_tick(path: Path) -> TickRecord | None:
             SweepMark.of(data[SWEPT_KEY]) if SWEPT_KEY in data else None,
             journal.Phases.of(data[PHASES_KEY]) if PHASES_KEY in data else None,
             after,
+            Switch.of(data[SWITCHED_KEY]) if SWITCHED_KEY in data else None,  # D-164: absent with no re-exec
         )
     except ValueError as exc:  # json.JSONDecodeError is one
         raise malformed(path, exc) from None
@@ -4739,6 +4744,7 @@ def record_tick(
     live: LiveRecord | None = None,
     sweep: SweepMark | None = None,
     phases: journal.Phases | None = None,
+    switched: Switch | None = None,
 ) -> TickRecord:
     """Spec 048: write this tick's tick.json after previous, the one load_tick read when the
     tick started. A failing tick after a failing one keeps its since and counts one more; one
@@ -4747,7 +4753,8 @@ def record_tick(
     refused grant (S-087-23); precheck, what the tick's pre-check did (S-103-11); patch_drift,
     the issues its tier 6 reconciliation found patched wrong (S-103-21); live, the gate's live
     sessions above max_sessions 1 (S-116-16); sweep and phases, whether it swept and the seconds
-    of the phases it ran so far (#2484)"""
+    of the phases it ran so far (#2484); switched, the tick's re-exec on the plugin's version or why
+    it didn't happen (D-164)"""
     run = None
     if fails:
         before = None if previous is None else previous.failing
@@ -4769,6 +4776,7 @@ def record_tick(
         live,
         sweep,
         phases,
+        switched=switched,
     )
     save_tick(path, record)
     return record
@@ -4805,22 +4813,14 @@ def checked(
 def plugin_read(decision: Decision, git: Git, plugin: PluginHost | None) -> Decision:
     """Spec 031, D-44: a LAUNCH reads the plugin a session would load and reports, never pauses
     on, what lags the latest release (plugin.loaded); it sends no notification (D-161). The one
-    hold is PyPI answering 404 for the version sessions load (S-031-24): the tick is PYPI_WAIT,
-    stopping no session and starting none, and the next tick asks again; any other answer is
-    reported and the LAUNCH stands. plugin None reads nothing"""
+    hold it had, PyPI answering 404, is gone: nothing it finds holds the session, and it reads no
+    PyPI (D-164: the tick already runs on the version sessions load, which PyPI serves, D-50).
+    plugin None reads nothing"""
     if plugin is None or decision.action is not Action.LAUNCH:
         return decision
     common = git.run("rev-parse", "--path-format=absolute", "--git-common-dir")
     found = loaded(git.root, session_project(git.root, common), plugin.run, plugin.cli, plugin.bound())
-    decision = replace(decision, loaded=found)
-    if found.install is None:
-        return decision
-    answer = pypi(found.install.version, plugin.fetch)
-    if not answer.waits:
-        return replace(decision, pypi=answer)
-    return replace(
-        decision, action=Action.PYPI_WAIT, reason=answer.reason(), stop=(), identity=None, asks_as=None, pypi=answer
-    )
+    return replace(decision, loaded=found)
 
 
 def self_tested(decision: Decision, hooks: Callable[[], HookTest] | None, headless: bool) -> Decision:
@@ -5915,6 +5915,7 @@ def gate(
     labels: Labeller | None = None,
     claims: Callable[[], ClaimsHub | None] | None = None,
     timer: Callable[[], float] = time.monotonic,
+    switched: Switch | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -5958,16 +5959,19 @@ def gate(
     mode it read and each item it recorded.
 
     plugin reads the plugin (`claude plugin ...`, and `gh api` for the marketplace's latest
-    release, spec 031), PyPI, and the config's requires, and knows the gate's own CLI; None, as
+    release, spec 031) and the config's requires, and knows the gate's own CLI; None, as
     in tests that don't exercise it, reads no plugin. A real tick with it records the gate's CLI
     version (cli.json in the state directory) for doctor and status. The gate changes no
     install; the config drops [agents] plugin_update, a refused key (S-052-3).
     A LAUNCH, dry run or not, reads the install a session in the checkout would
     load and reports each install that lags, an install keyed on its linked worktree, its own
     lagging CLI, and an unmet requires, each with its fix, and starts the session (spec 031,
-    D-44, plugin_read); only PyPI answering 404 for the version sessions load makes it
-    PYPI_WAIT. A failed read is reported and the session starts, and so does a checkout no
-    install applies to. The decision carries what it found.
+    D-44, plugin_read); no launch reads PyPI (D-164). A failed read is reported and the session
+    starts, and so does a checkout no install applies to. The decision carries what it found.
+
+    switched is the tick's re-exec on the plugin's version, or why it didn't happen (D-164,
+    plugin.switch, which the CLI runs before the tick reads GitHub); the decision, tick.json,
+    and the tick's journal line carry it. None: no re-exec was due.
 
     hooks runs the delivery hooks' self-test (spec 026); None, as in tests that don't exercise
     it, runs none. A LAUNCH still standing after the plugin read, dry run or not, runs it once:
@@ -6216,12 +6220,13 @@ def gate(
                 reads_as,
                 pre,
                 phases=timing.phases(),
+                switched=switched,
             )
             history_step(state_dir(git), failed, clock(), None, None)  # S-113-1: an ERROR tick is journalled too
         raise
     found = read[0] if read else ()
     reads_as = None if reads is None else reads.reads_as
-    decision = replace(decision, refused=found, reads_as=reads_as, sandbox_refused=refusal)
+    decision = replace(decision, refused=found, reads_as=reads_as, sandbox_refused=refusal, switched=switched)
     if ran:  # S-103-11: --json's walk carries what the pre-check did
         decision = replace(decision, walk=replace(decision.walk or WalkRun(False, (), False), precheck=ran[0]))
     recorded: TickRecord | None = None  # a dry run records none
@@ -6254,6 +6259,7 @@ def gate(
             decision.live,
             SweepMark.of_walk(decision.walk),  # #2484
             timing.phases(),
+            switched,
         )
     hours = (lambda: 0) if prune_hours is None else prune_hours
     with timing.timed("prune"):
@@ -6293,7 +6299,6 @@ SETTLED = frozenset(
         Action.SESSION_DEAD,
         Action.PAUSED,
         Action.LAUNCH,
-        Action.PYPI_WAIT,
         Action.HOOKS_FAILED,
     }
 )
@@ -6855,7 +6860,7 @@ def decided(
     with timing.timed("preflights"):
         decision = plugin_read(decision, git, plugin)
         decision = self_tested(decision, hooks, headless)  # of the install the session loads
-    if decision.action in (Action.PYPI_WAIT, Action.HOOKS_FAILED):
+    if decision.action is Action.HOOKS_FAILED:
         unsettled()  # #2200
         return decision, None, waiting
     six: list[list[Finding]] = []  # spec 116: tier 6 read again once a tick, however many items it hands
@@ -7131,7 +7136,8 @@ def tick_record(
     remove; identity the App bot a launch writes as, or null for the host's gh login (and on a
     tick that launches nothing); auth, token-file or login (spec 035), preflight the Claude
     Code login preflight's verdict (#500), null when none ran, and in_flight what a QUIET tick
-    says is in flight (S-048-25), null on any other decision; catch_up what the default
+    says is in flight (S-048-25), null on any other decision; switched the tick's re-exec on the
+    plugin's version or why it didn't happen (D-164), null when none was due; catch_up what the default
     branch's catch-up did (#886), null when it is off; reads_as whose budget the tick's reads drew
     on, as tick.json records it (spec 093), null when it read nothing. The CLI adds refused, the
     checkout's refused keys (S-052-11); tick.json's refused is the tick's own (S-052-10).
@@ -7151,7 +7157,7 @@ def tick_record(
         "mode": None if decision.mode is None else decision.mode.value,
         "decisions": [a.record() for a in decision.decisions],
         "loaded": None if decision.loaded is None else decision.loaded.record(),
-        "pypi": None if decision.pypi is None else decision.pypi.record(),
+        SWITCHED_KEY: None if decision.switched is None else decision.switched.record(),  # D-164
         "detached": None if decision.detached is None else decision.detached.record(),
         "hooks": None if decision.hooks is None else decision.hooks.record(),
         "auth": decision.credential.value,  # token-file or login (spec 035), api-key (spec 100)
@@ -7201,6 +7207,8 @@ def tick_lines(
     boxed = "" if decision.sandbox_refused is None else f"; {decision.sandbox_refused.line()}"  # S-087-14
     boxed += "".join(f"; {part}" for part in decision.sandbox_grant)  # S-087-22 to S-087-24
     lines = [f"{decision.action.value}: {decision.reason}{who}{refused_suffix(decision.refused)}{boxed}{swept}{tail}"]
+    if decision.switched is not None:  # D-164: the version the tick runs on, and the one it started as
+        lines.append(f"  {decision.switched.line()}")
     lines.extend(f"  {line}" for line in decision.denied)  # S-095-7
     # a launch that didn't start names the dead session; SESSION_DEAD's reason does, and QUIET has no work for one
     if decision.dead is not None and decision.action not in (Action.SESSION_DEAD, Action.QUIET):
@@ -7212,8 +7220,6 @@ def tick_lines(
     lines += [f"  {w.line(dry_run)}" for w in waiting]
     if decision.loaded is not None:
         lines += [f"  {line}" for line in decision.loaded.lines()]
-    if decision.pypi is not None:
-        lines += [f"  {line}" for line in decision.pypi.lines()]
     if decision.github is not None:  # D-77: an optional permission the App's installation lacks
         lines += [f"  warning: {notice}" for notice in decision.github.notices]
     if decision.hooks is not None and not decision.hooks.ok and decision.action is not Action.HOOKS_FAILED:

@@ -566,7 +566,19 @@ from shipmill.operate import (
 )
 from shipmill.permission_notice import Seams, api_reads
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
-from shipmill.plugin import CLI_RECORD, GateCli, PluginHost, Runner, load_cli
+from shipmill.plugin import (
+    CLI_RECORD,
+    SWITCHED,
+    Exec,
+    GateCli,
+    PluginHost,
+    Runner,
+    Switch,
+    load_cli,
+    plugin_version,
+    session_project,
+    switch,
+)
 from shipmill.policy import Lane, Policy
 from shipmill.pr_plan import hold_plan
 from shipmill.product import DIRECTION, GitRef, GoalEnd, Horizon, Inherited, ItemId, Measure, Section, Serves
@@ -1761,12 +1773,15 @@ def main(
     read_runner: _ReadRun | None = None,
     job_loaded: Callable[[str], bool] | None = None,
     claims: _ClaimsOf | None = None,
+    execute: Exec | None = None,
 ) -> int:
-    """github stands in for gh, http for the health checks, sessions for `claude agents`, api
-    for GitHub's REST API, signer for openssl, stdin for git's credential request, state for
-    watch_state.py (and doctor's AGENT_AS_PERSON read), environ for this process's env, home
-    for the user's home, gh_runner for running `shipmill gh`'s gh, library for the library's
-    repository `downstream start` and `collect` write checks on, downstream_reader for
+    """execute stands in for the exec that replaces a gate tick with the plugin's version, and
+    claude also for the plugin read and the uvx probe before it (D-164); github stands in for
+    gh, http for the health checks, sessions for `claude agents`, api for GitHub's REST API,
+    signer for openssl, stdin for git's credential request, state for watch_state.py (and
+    doctor's AGENT_AS_PERSON read), environ for this process's env, home for the user's home,
+    gh_runner for running `shipmill gh`'s gh, library for the library's repository
+    `downstream start` and `collect` write checks on, downstream_reader for
     what doctor reads of the secrets and the downstream workflows, pulls for the pull
     request `decide classify --pr` reads, merge_reader for the pull request a `shipmill
     gh` merge reads, credit_reader for what its credit reads (spec 049), login for the
@@ -2141,7 +2156,11 @@ def main(
         )
         # spec 117: the tick's state labels are written as `shipmill gh` writes
         through = _GhPath(_GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb()), env, user_home, readers)
-        return _gate(root, args, github or GhCli(root), sessions or ClaudeSessions(root), through)
+        # D-164: the tick runs on the plugin's version, re-executing before it reads GitHub
+        switched = _gate_switch(root, list(argv), env, execute or _execute, claude or run_command)
+        if environ is None:  # read once: the sessions this tick starts don't inherit the marker
+            os.environ.pop(SWITCHED, None)
+        return _gate(root, args, github or GhCli(root), sessions or ClaudeSessions(root), through, switched)
     if args.command == "launchd":
         return _launchd(root, args)
     if args.command == "worktrees":
@@ -2379,7 +2398,35 @@ def _gate_cli(root: Path, repo: str, home: Path) -> GateCli | None:
     return None if version is None else gate_cli(version, read_job(repo, home), repo)
 
 
-def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessions, through: _GhPath) -> int:
+def _execute(argv: list[str], env: dict[str, str]) -> None:
+    """D-164: replace this process with argv under env, its output flushed first"""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execvpe(argv[0], argv, env)
+
+
+def _gate_switch(root: Path, argv: list[str], env: Mapping[str, str], execute: Exec, run: Runner) -> Switch | None:
+    """D-164 (#2497): before the tick reads GitHub, re-execute as `uvx shipmill==<plugin
+    version>` with the same arguments when the install a session in the checkout loads is
+    another version than this one; plugin.switch says when it doesn't. run runs `claude plugin
+    list --json` and the `uvx shipmill==<version> --version` probe, in the checkout"""
+    git = Git(root)
+
+    def target() -> Version | None:
+        common = git.run("rev-parse", "--path-format=absolute", "--git-common-dir")
+        return plugin_version(root, session_project(root, common), run)
+
+    return switch(argv, dict(env), requires.running(), target, lambda cmd: run(cmd, root), execute)
+
+
+def _gate(
+    root: Path,
+    args: argparse.Namespace,
+    github: GitHub,
+    sessions: Sessions,
+    through: _GhPath,
+    switched: Switch | None = None,
+) -> int:
     if args.sandbox:  # #2082: once per invocation, which is one tick
         print(SANDBOX_EXPERIMENTAL, file=sys.stderr)
     git = Git(root)
@@ -2474,7 +2521,6 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         plugin=PluginHost(
             run_command,
             gate_cli(requires.running(), read_job(args.slug, Path.home()), args.slug),
-            _pypi_status,
             lambda: requires.check(read_config(config_path(root))),
         ),
         hooks=_hook_test(root, os.environ, Path.home()),
@@ -2508,6 +2554,7 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         # spec 102: the claim refs, read as the tick reads (#2201) and written as `shipmill claim`
         # writes them, with --app-key's key
         claims=_gate_claims(root, args.slug, _gate_writes(through, args.app_key), args.dry_run, reads.env),
+        switched=switched,  # D-164
     )
     if args.json:
         refusals = refused.records(_refused_or_none(root))  # S-052-11
@@ -2547,8 +2594,8 @@ def _gate_credential(args: argparse.Namespace, home: Path, fs: TokenFs = TOKEN_F
 def _gate_exit(decision: Decision) -> int:
     """Spec 048, Q-1: a failing tick exits 2 after printing its decision: CLAUDE_AUTH, the
     login's (#500) as well as a token file's (spec 035), GITHUB_AUTH, as the App check's
-    failure did before it (D-14), and HOOKS_FAILED; every other tick, PYPI_WAIT and STALLED
-    included, exits 0. A tick a ReleaseError ends exits 2 in run"""
+    failure did before it (D-14), and HOOKS_FAILED; every other tick, STALLED included, exits 0.
+    A tick a ReleaseError ends exits 2 in run"""
     return 2 if failing(decision) else 0
 
 

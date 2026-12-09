@@ -26,7 +26,9 @@ from shipmill.version import Version
 TOOLS = ("claude", "gh", "git", "uvx")
 BASE_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
 # where the job's uvx gets shipmill: the latest release on PyPI, which uvx looks up on each run
-# (spec 031); a job written before it runs the floating major tag, which can lag a release
+# (spec 031); a job written before it runs the floating major tag, which can lag a release. It
+# only starts the tick: one whose version differs from the plugin's re-executes as `uvx
+# shipmill==<plugin version>` before it reads GitHub (D-164), since a plist can't name that version
 DEFAULT_TOOL = "shipmill@latest"
 OLD_TOOL = "git+https://github.com/shipmill/shipmill@v0"
 FLOATING = (OLD_TOOL, "git+https://github.com/romamo/shipmill@v0")  # the @v0 sources, the pre-org URL too

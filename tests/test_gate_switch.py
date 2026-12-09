@@ -1,0 +1,208 @@
+"""#2497, D-164: the gate runs on the version of the plugin a session in its checkout loads. A
+tick that starts on another version re-executes once as `uvx shipmill==<plugin version>`,
+before it reads GitHub, and the re-executed tick records it in tick.json and its journal line;
+an environment marker stops a second re-exec, and a re-exec that can't run is reported while
+the tick runs on its own version. No launch reads PyPI (tests/test_gate_plugin.py)"""
+
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+
+from shipmill import history as journal
+from shipmill.autonomy import Hold
+from shipmill.cli import main
+from shipmill.errors import ReleaseError
+from shipmill.gate import TICK, Action, gate, load_tick, save_tick, state_dir, tick_lines, tick_record
+from shipmill.gitrepo import Git
+from shipmill.plugin import SWITCHED, Switch, switch
+from shipmill.requires import running
+from shipmill.version import Version
+
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host
+
+__all__ = ["checkout"]  # the fixture, imported for the tests below
+
+REPO = "romamo/demo"
+RUNNING = running()
+OTHER = Version.parse("0.1.0") if Version.parse("0.1.0") != RUNNING else Version.parse("0.2.0")
+ARGV = ["--repo", "/g", "gate", REPO, "--refresh"]
+
+
+class Execed(Exception):
+    """The fake exec's stand-in for a process replaced: nothing after it runs"""
+
+    def __init__(self, argv: list[str], env: dict[str, str]) -> None:
+        super().__init__(argv)
+        self.argv, self.env = argv, env
+
+
+def execute(argv: list[str], env: dict[str, str]) -> None:
+    raise Execed(argv, env)
+
+
+@dataclass
+class Host:
+    """`claude plugin list --json` naming the user install at plugin, and `uvx
+    shipmill==<version> --version` printing said (None: uv fails); every command it ran"""
+
+    plugin: str | None = str(OTHER)
+    said: str | None = None
+    calls: list[list[str]] = field(default_factory=list)
+
+    def __call__(self, cmd: Sequence[str], cwd: Path) -> str:
+        self.calls.append(list(cmd))
+        if list(cmd[:3]) == ["claude", "plugin", "list"]:
+            listed = (
+                [] if self.plugin is None else [{"id": "shipmill@shipmill", "scope": "user", "version": self.plugin}]
+            )
+            return json.dumps(listed)
+        if cmd[0] == "uvx" and cmd[2:] == ["--version"]:
+            if self.said is None:
+                raise ReleaseError(f"uvx {cmd[1]} failed: error: no version of shipmill==... in the index")
+            return self.said
+        raise AssertionError(f"unexpected command {cmd}")
+
+
+def test_2497_a_gate_on_another_version_re_executes_once_as_the_plugins() -> None:
+    host = Host(said=f"shipmill {OTHER}\n")
+    with pytest.raises(Execed) as done:
+        switch(ARGV, {"PATH": "/bin"}, RUNNING, lambda: OTHER, lambda cmd: host(cmd, Path(".")), execute)
+    assert done.value.argv == ["uvx", f"shipmill=={OTHER}", *ARGV]  # the same arguments
+    assert done.value.env == {"PATH": "/bin", SWITCHED: str(RUNNING)}
+    assert host.calls == [["uvx", f"shipmill=={OTHER}", "--version"]]  # the probe, then the exec
+
+
+def test_2497_the_re_executed_tick_doesnt_re_execute_again() -> None:
+    """The marker names where it came from; even a plugin read naming a third version is not read"""
+
+    def unread() -> Version:
+        raise AssertionError("the re-executed tick reads no plugin version")
+
+    def no_probe(cmd: list[str]) -> str:
+        raise AssertionError("the re-executed tick runs no probe")
+
+    found = switch(ARGV, {SWITCHED: str(OTHER)}, RUNNING, unread, no_probe, execute)
+    assert found == Switch(OTHER, RUNNING)
+    assert found.line() == f"plugin version: the gate re-executed from {OTHER} to {RUNNING}, the plugin's"
+    with pytest.raises(ReleaseError, match=SWITCHED):
+        switch(ARGV, {SWITCHED: "latest"}, RUNNING, unread, no_probe, execute)
+
+
+@pytest.mark.parametrize("plugin", [RUNNING, None])
+def test_2497_the_same_version_or_no_install_runs_as_it_is(plugin: Version | None) -> None:
+    def no_probe(cmd: list[str]) -> str:
+        raise AssertionError("no probe")
+
+    assert switch(ARGV, {}, RUNNING, lambda: plugin, no_probe, execute) is None
+
+
+def test_2497_a_failed_plugin_read_runs_as_it_is() -> None:
+    def failed() -> Version:
+        raise ReleaseError("claude plugin list failed: boom")
+
+    assert switch(ARGV, {}, RUNNING, failed, lambda cmd: "", execute) is None
+
+
+@pytest.mark.parametrize(
+    ("said", "error"),
+    [
+        (None, "uvx shipmill=={v} failed: error: no version of shipmill==... in the index"),
+        ("shipmill 9.9.9\n", "uvx shipmill=={v} --version printed 'shipmill 9.9.9', not shipmill {v}"),
+    ],
+)
+def test_2497_a_re_exec_that_cant_run_is_reported_and_the_tick_runs_on_its_own(said: str | None, error: str) -> None:
+    host = Host(said=said)
+    found = switch(ARGV, {}, RUNNING, lambda: OTHER, lambda cmd: host(cmd, Path(".")), execute)
+    assert found == Switch(RUNNING, OTHER, error.format(v=OTHER))
+    assert found is not None and found.line().startswith(
+        f"plugin version: the gate couldn't re-execute from {RUNNING} to {OTHER}, the plugin's; this tick runs on"
+    )
+
+
+def test_2497_an_exec_that_fails_is_reported_and_the_tick_runs_on_its_own() -> None:
+    def broken(argv: list[str], env: dict[str, str]) -> None:
+        raise FileNotFoundError(2, "No such file or directory", "uvx")
+
+    found = switch(ARGV, {}, RUNNING, lambda: OTHER, lambda cmd: f"shipmill {OTHER}", broken)
+    assert found is not None and found.error is not None and found.error.startswith(f"exec uvx shipmill=={OTHER}: ")
+
+
+def test_2497_the_cli_re_executes_before_the_tick_reads_github(checkout: Git) -> None:
+    """main reads the plugin, probes uvx, and execs, with nothing read of GitHub before"""
+    host = Host(said=f"shipmill {OTHER}\n")
+    argv = ["--repo", str(checkout.root), "gate", REPO]
+
+    class NoGitHub:
+        def __getattr__(self, name: str) -> object:
+            raise AssertionError(f"the tick read GitHub ({name}) before its re-exec")
+
+    with pytest.raises(Execed) as done:
+        main(argv, github=NoGitHub(), environ={"PATH": "/bin"}, claude=host, execute=execute)  # type: ignore[arg-type]
+    assert done.value.argv == ["uvx", f"shipmill=={OTHER}", *argv]
+    assert done.value.env[SWITCHED] == str(RUNNING)
+    assert [c[:3] for c in host.calls] == [["claude", "plugin", "list"], ["uvx", f"shipmill=={OTHER}", "--version"]]
+    assert not (state_dir(checkout) / TICK).exists()  # the old process wrote nothing
+
+
+@pytest.mark.parametrize("switched", [Switch(OTHER, RUNNING), Switch(RUNNING, OTHER, "uvx failed")])
+def test_2497_the_tick_records_the_switch_in_tick_json_and_its_journal(checkout: Git, switched: Switch) -> None:
+    decision, launched, waiting, pruned = gate(
+        checkout,
+        REPO,
+        lambda: cfg(),
+        FakeClaude(),
+        lambda _: [ISSUES],
+        NOW,
+        Hold,
+        NO_PRUNE,
+        login=host,
+        clock=lambda: NOW,  # the journal keeps 30 days back from its clock
+        switched=switched,
+    )
+    assert decision.switched == switched
+    written = json.loads((state_dir(checkout) / TICK).read_text(encoding="utf-8"))
+    assert written["switched"] == {"from": str(switched.source), "to": str(switched.target), "error": switched.error}
+    loaded = load_tick(state_dir(checkout) / TICK)
+    assert loaded is not None and loaded.switched == switched  # it reads back
+    [line] = journal.load_ticks(state_dir(checkout) / journal.TICKS)
+    assert line.record["switched"] == written["switched"]  # the tick's journal line carries it
+    assert f"  {switched.line()}" in tick_lines(decision, launched, waiting, pruned, dry_run=False)
+    assert tick_record(decision, launched, waiting, pruned, dry_run=False)["switched"] == written["switched"]
+
+
+def test_2497_a_tick_with_no_switch_writes_no_key_and_an_old_pypi_wait_tick_still_reads(checkout: Git) -> None:
+    gate(checkout, REPO, lambda: cfg(), FakeClaude(), lambda _: [ISSUES], NOW, Hold, NO_PRUNE, login=host)
+    path = state_dir(checkout) / TICK
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert "switched" not in written  # a release before D-164 reads it as before
+    written["action"] = "PYPI_WAIT"  # the last tick of a release before D-164
+    path.write_text(json.dumps(written), encoding="utf-8")
+    old = load_tick(path)
+    assert old is not None and old.action == "PYPI_WAIT"
+    save_tick(path, old)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"from": "0.1.0", "to": "0.2.0"},
+        {"from": "0.1.0", "to": "x", "error": None},
+        {"from": "0.1.0", "to": "0.2.0", "error": ""},
+        ["0.1.0", "0.2.0"],
+    ],
+)
+def test_2497_a_malformed_switched_fails_the_tick_json(checkout: Git, value: object) -> None:
+    gate(checkout, REPO, lambda: cfg(), FakeClaude(), lambda _: [ISSUES], NOW, Hold, NO_PRUNE, login=host)
+    path = state_dir(checkout) / TICK
+    written = json.loads(path.read_text(encoding="utf-8"))
+    written["switched"] = value
+    path.write_text(json.dumps(written), encoding="utf-8")
+    with pytest.raises(ReleaseError, match="malformed"):
+        load_tick(path)
+
+
+def test_2497_the_launch_action_set_has_no_pypi_wait() -> None:
+    assert "PYPI_WAIT" not in {a.value for a in Action}

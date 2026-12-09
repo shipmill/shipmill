@@ -4,8 +4,11 @@ On every launch the gate reads the install a session in its checkout would load 
 and reports, never pauses on, each install that lags the latest release (the marketplace
 entry's ref), an install keyed on its linked worktree that no session loads, its own CLI when
 it lags, and a config whose `requires` the version sessions load doesn't meet, each with its
-fix. The one hold is PyPI answering 404 for the version sessions load (pypi()). The gate never
-changes an install: the config refuses `[agents] plugin_update` (S-031-22).
+fix. None of them holds a session, and no launch reads PyPI (D-164): a tick whose own version
+differs from the one sessions load re-executes on it first (switch()), and the marketplace ref
+moves only once PyPI serves the version (D-50), so uvx finds it. doctor still asks PyPI
+(pypi()). The gate never changes an install: the config refuses `[agents] plugin_update`
+(S-031-22).
 """
 
 import enum
@@ -459,12 +462,109 @@ def load_cli(path: Path) -> Version | None:
 @dataclass(frozen=True, slots=True)
 class PluginHost:
     """What the gate reads the plugin with: the commands (`claude plugin`, the marketplace's `gh
-    api` read), its own CLI, PyPI, and the config's requires; home, the folder Claude Code
-    keeps its cache under, where an install the listing names no installPath for has its files
-    (#2219)"""
+    api` read), its own CLI, and the config's requires; home, the folder Claude Code keeps its
+    cache under, where an install the listing names no installPath for has its files (#2219).
+    No launch reads PyPI (D-164, #2497)"""
 
     run: Runner
     cli: GateCli
-    fetch: Fetch
     bound: Callable[[], Requires | None]
     home: Path = field(default_factory=Path.home)
+
+
+# --- The gate runs on the plugin's version (D-164, #2497) -------------------------------------
+
+# The environment marker of a re-executed gate: the version it re-executed from. A gate that
+# starts with it set never re-executes again, so a release that reads another plugin version
+# can't loop
+SWITCHED = "SHIPMILL_GATE_SWITCHED"
+SWITCH_KEYS = {"from", "to", "error"}  # tick.json's switched, as Switch.record writes it
+
+Exec = Callable[[list[str], dict[str, str]], None]  # replaces the process with argv and env; never returns
+
+
+@dataclass(frozen=True, slots=True)
+class Switch:
+    """A tick's switch to the plugin's version: the version the gate started as (source), the
+    one a session in its checkout loads (target), and why the re-exec didn't happen, the tick
+    then running on source (error); with no error, the tick runs on target"""
+
+    source: Version
+    target: Version
+    error: str | None = None
+
+    def line(self) -> str:
+        if self.error is not None:
+            return (
+                f"plugin version: the gate couldn't re-execute from {self.source} to {self.target}, the plugin's;"
+                f" this tick runs on {self.source}: {self.error}"
+            )
+        return f"plugin version: the gate re-executed from {self.source} to {self.target}, the plugin's"
+
+    def record(self) -> dict[str, object]:
+        return {"from": str(self.source), "to": str(self.target), "error": self.error}
+
+    @classmethod
+    def of(cls, value: object) -> Switch:
+        """tick.json's switched, as record writes it; ValueError otherwise"""
+        if not isinstance(value, dict) or set(value) != SWITCH_KEYS:
+            raise ValueError(f"switched: expected exactly {', '.join(sorted(SWITCH_KEYS))}")
+        source, target, error = value["from"], value["to"], value["error"]
+        if not isinstance(source, str) or not isinstance(target, str):
+            raise ValueError("switched.from and switched.to must be versions")
+        if error is not None and (not isinstance(error, str) or not error):
+            raise ValueError("switched.error must be a non-empty string or null")
+        try:
+            return cls(Version.parse(source), Version.parse(target), error)
+        except ReleaseError as exc:
+            raise ValueError(f"switched: {exc}") from None
+
+
+def plugin_version(checkout: Path, project: Path, run: Runner) -> Version | None:
+    """The version of the install a session in the checkout (Claude Code's project `project`)
+    loads, read with `claude plugin list --json` alone: no GitHub read; None when none applies.
+    A failed read raises ReleaseError"""
+    found = effective(listed_installs(run(["claude", "plugin", "list", "--json"], checkout)), project)
+    return None if found is None else found.version
+
+
+def switch(
+    argv: list[str],
+    env: dict[str, str],
+    source: Version,
+    target: Callable[[], Version | None],
+    probe: Callable[[list[str]], str],
+    execute: Exec,
+) -> Switch | None:
+    """#2497: run the gate on the plugin's version. A gate started with SWITCHED set came from
+    that version and reads as switched, never re-executing again. Otherwise, when the version a
+    session in the checkout loads (target; None, or a ReleaseError reading it, keeps the gate as
+    it is, the tick reporting the read as before) differs from source, the running one, it asks
+    `uvx shipmill==<target> --version` first, so a release uvx can't install (the index
+    unreachable, a version it won't resolve) is reported and the tick runs on source; then it
+    replaces the process with `uvx shipmill==<target>` and argv, with SWITCHED naming source.
+    probe runs a command and returns its stdout, raising ReleaseError when it fails"""
+    came = env.get(SWITCHED)
+    if came is not None:
+        try:
+            return Switch(Version.parse(came), source)
+        except ReleaseError as exc:
+            raise ReleaseError(f"{SWITCHED}={came!r} names no version: {exc}") from None
+    try:
+        wanted = target()
+    except ReleaseError, OSError:  # the plugin read reports it, as a failed plugin read does today
+        return None
+    if wanted is None or wanted == source:
+        return None
+    pinned = f"shipmill=={wanted}"
+    try:
+        said = probe(["uvx", pinned, "--version"]).strip()
+    except (ReleaseError, OSError) as exc:
+        return Switch(source, wanted, str(exc).splitlines()[0] if str(exc) else type(exc).__name__)
+    if said != f"shipmill {wanted}":
+        return Switch(source, wanted, f"uvx {pinned} --version printed {said[:200]!r}, not shipmill {wanted}")
+    try:
+        execute(["uvx", pinned, *argv], {**env, SWITCHED: str(source)})
+    except OSError as exc:
+        return Switch(source, wanted, f"exec uvx {pinned}: {exc}")
+    raise ReleaseError(f"the re-exec as uvx {pinned} returned")  # execute never returns
