@@ -88,6 +88,8 @@ from shipmill.gate import (
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest
+from shipmill.item_links import ItemRef, strict_refs
+from shipmill.label_waits import BLOCKED, TEXT_WAIT
 from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
 from shipmill.landing import ROW as LANDING
 from shipmill.landing import Branch, Landing, RulesReader, land_environment, landing_checks, opts_in_to_bot_land
@@ -118,6 +120,7 @@ from shipmill.upgrades import offers, pending
 from shipmill.verify import Result, Verified
 from shipmill.verify import fix as verify_fix
 from shipmill.version import Part, Version
+from shipmill.workflows import SUFFIXES, WORKFLOWS_DIR, events
 
 CALLER = Path(".github") / "workflows" / "release.yml"
 DIRECTION_GUIDE = "https://github.com/shipmill/shipmill/blob/main/docs/direction.md"  # the direction, for people
@@ -355,6 +358,7 @@ def doctor(
         checks.append(direction_check(root))
         checks.extend(hooks_checks(policy, Git(root), hooks, Path.home() if home is None else home))
         checks.extend(runner_checks(root, policy))  # #2346: after the hooks block's uv-run line
+        checks.append(pr_ci_check(root))  # #2269
         checks.extend(merge_checks(policy.agents, github))
         if rules is not None:  # spec 080, D-9: what gates a merge, only where agents merge
             checks.extend(merge_checks_rows(root, policy, repo, rules()))
@@ -392,6 +396,8 @@ def doctor(
     else:  # S-082-10, D-9: a release-only repo gets the row, as a PASS
         checks.append(identity_check(None, repo, identity))
     checks.extend(decisions_checks(policy, raw, github))
+    if policy.agents is not None:  # D-9: the labels the agents' readers read (spec 126)
+        checks.extend(label_wait_checks(github))
     if (veto := veto_lanes_check(policy)) is not None:
         checks.append(veto)
     autonomy, hold = _autonomy(policy, github, root / CALLER)
@@ -755,6 +761,40 @@ def verify_checks(commands: tuple[str, ...], path: Path) -> list[Check]:
         else Check("FAIL", VERIFY_ROW, f"{e.command}: {e.result}: {e.detail}; {verify_fix(e)}")
         for e in found.entries
     ]
+
+
+def label_wait_checks(github: GitHub | None) -> list[Check]:
+    """Spec 126, in one read: the open issues labelled text-wait, each with the items its
+    unrecorded Depends on lines name, in one PASS row, never a warning, as such a line is the
+    wait's source where the forge refuses the relation (S-126-15); and a WARN per open item
+    labelled blocked, the deprecated reading (D-63), naming the fix (S-126-16). None (no gh)
+    checks none, as the hold row already says gh isn't installed; a failed read is a WARN"""
+    if github is None:
+        return []
+    try:
+        found = github.label_waits()
+    except ReleaseError as exc:
+        return [Check("WARN", TEXT_WAIT, f"can't read the issues labelled {TEXT_WAIT} or {BLOCKED}: {exc}")]
+    home = ItemRef(found.repo, 1)
+    shown = []
+    for wait in sorted(found.waits, key=lambda w: w.number):
+        named = [ref.shown(home) for ref in strict_refs(wait.body, found.repo) if ref.key not in wait.recorded]
+        shown.append(f"#{wait.number} on {', '.join(named)}" if named else f"#{wait.number} names no item")
+    if len(found.waits) < found.waits_total:
+        shown.append(f"{found.waits_total - len(found.waits)} more not read")
+    checks = [Check("PASS", TEXT_WAIT, "; ".join(shown) if shown else "none")]
+    link = f"{cli_command()} link"
+    held = [("issue", n) for n in found.blocked_issues] + [("pull request", n) for n in found.blocked_pulls]
+    for kind, number in sorted(held, key=lambda h: h[1]):
+        detail = (
+            f"{kind} #{number} carries the {BLOCKED} label, a deprecated way to mark a hold (D-63, spec 126):"
+            f" link the wait with `{link} #{number} --blocked-by <owner/repo#M>`, then remove the label"
+        )
+        checks.append(Check("WARN", BLOCKED, detail))
+    if len(held) < found.blocked_total:
+        more = found.blocked_total - len(held)
+        checks.append(Check("WARN", BLOCKED, f"{more} more open items carry the {BLOCKED} label, not read"))
+    return checks
 
 
 def _decided_label(github: GitHub | None, app: bool) -> Check:
@@ -1788,6 +1828,36 @@ def _proof_program(words: list[str]) -> str | None:
     return None if rest[0] in _RUNS_ITSELF else rest[0]
 
 
+def pr_ci_check(root: Path) -> Check:
+    """#2269, Q-3: a FAIL in a repo with [agents] (the caller's D-9) when no workflow under
+    .github/workflows/ runs on pull_request, pull_request_target, or merge_group, since the
+    merge gate reads a pull request with no checks as PENDING and agents can't land it; a
+    reusable-only workflow (workflow_call) doesn't count. It reads no visibility (the leaks
+    block's S-081-15 reads it only when needed), so its fix names a self-hosted runner for a
+    private repo either way"""
+    folder = root / WORKFLOWS_DIR
+    files = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix in SUFFIXES) if folder.is_dir() else []
+    running: list[str] = []
+    for path in files:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError as exc:
+            return Check(
+                "FAIL", "ci", f"{WORKFLOWS_DIR}/{path.name} is not UTF-8 ({exc}), so its triggers can't be read"
+            )
+        if found := sorted(events(text) & gating.PULL_REQUEST_EVENTS):
+            running.append(f"{path.name} ({', '.join(found)})")
+    if running:
+        return Check("PASS", "ci", f"pull-request CI: {', '.join(running)}")
+    detail = (
+        f"no workflow under {WORKFLOWS_DIR}/ runs on pull_request, pull_request_target, or merge_group, so an"
+        " agent's pull request gets no checks and its merge is refused (no checks: none ran on <sha7>):"
+        " add a workflow that runs the repo's tests, type check, or lint on pull_request, on a self-hosted"
+        " runner (runs-on: [self-hosted, ...]) if the repo is private"
+    )
+    return Check("FAIL", "ci", detail)
+
+
 def runner_checks(root: Path, policy: Policy) -> list[Check]:
     """#2346: a WARN when the test command of a job that runs on pull requests, as merge_checks
     reads the workflows, runs a program a headless gate session's uv run won't start (D-82), so
@@ -2150,7 +2220,7 @@ def _operate(policy: Policy, hold: Hold, root: Path, caller: Path) -> Check | No
         # the proposal issue a deploy under propose or the hold opens, and the incident a
         # failing environment with a health URL, or one whose probes answer differently, opens
         needed.append("issues")
-    if any(e.push and e.health for e in policy.environments.values()):
+    if policy.push_health:
         # spec 125, D-9: a push environment's rollback moves shipmill/rollback/<env>, a branch
         needed.append("contents")
     missing = [f"{name}: write" for name in needed if not _job_grants(text, "operate.yml", name)]

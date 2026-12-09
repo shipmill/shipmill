@@ -31,8 +31,11 @@ from shipmill.github import (
     WorkflowRun,
 )
 from shipmill.gitrepo import Git
+from shipmill.label_waits import LabelWaits
 from shipmill.leaks import PRIVATE_FILE
 from shipmill.policy import Policy
+
+from .shards import Shard
 
 POLICY = """\
 name = "demo"
@@ -166,6 +169,8 @@ class FakeGitHub:
     no_run_url: bool = False  # dispatch names no run, as a gh too old to print its URL
     repo_labels: set[str] = field(default_factory=set)  # the repository's labels, as label_names reads them
     label_reads: int = 0  # label_names calls
+    waits: LabelWaits = field(default_factory=lambda: LabelWaits("o/demo"))  # label_waits' answer (spec 126)
+    waits_reads: int = 0  # label_waits calls
     shipped: list[ShippedPull] = field(default_factory=list)  # merged pull requests shipped_pulls reads
     shipped_reads: list[dt.datetime] = field(default_factory=list)  # the since of each shipped_pulls call
     shipped_error: str = ""  # when set, reading the shipped pull requests fails with it
@@ -303,6 +308,10 @@ class FakeGitHub:
     def label_names(self) -> frozenset[str]:
         self.label_reads += 1
         return frozenset(self.repo_labels)
+
+    def label_waits(self) -> LabelWaits:
+        self.waits_reads += 1
+        return self.waits
 
     def merge_methods(self) -> MergeMethods:
         if self.allowed_error:
@@ -528,3 +537,27 @@ def repos(tmp_path_factory: pytest.TempPathFactory, repo_template: Path) -> Repo
 @pytest.fixture
 def repo(tmp_path: Path, repos: Repos) -> Repo:
     return repos.fresh(tmp_path)
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--shard",
+        default=None,
+        metavar="N/M",
+        help="run only group N of the suite split into M (CI runs each group as its own job, #2510)",
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    text = config.getoption("--shard")
+    if text is None:
+        return
+    try:
+        shard = Shard.parse(text)
+    except ValueError as exc:
+        raise pytest.UsageError(f"--shard: {exc}") from None
+    kept = [item for item in items if shard.holds(item.nodeid)]
+    dropped = [item for item in items if not shard.holds(item.nodeid)]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+    items[:] = kept

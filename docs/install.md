@@ -279,6 +279,12 @@ $CR plan --lane stable --dry-run
   run, judged at the configured `[autonomy] land`. Under `land = "act"` it is a WARN when no
   check is required or none that is runs tests, a type check, a lint, or an import-boundary
   check; the row is never a FAIL, and its WARN leaves doctor's exit code as it is
+- With an `[agents]` section, a workflow under `.github/workflows/` that runs on
+  `pull_request`, `pull_request_target`, or `merge_group` (#2269): without one, the `ci` row
+  FAILs, since an agent's pull request then gets no checks and its merge is refused
+  (`no checks: none ran on <sha7>`). A `workflow_call`-only workflow doesn't count. Its fix
+  asks for a workflow running the repo's tests, type check, or lint on `pull_request`, on a
+  self-hosted runner for a private repository
 - With `[agents] mode = "headless"`, a `hooks` WARN when a pull-request workflow's test
   command runs a program a headless gate session's `uv run` won't start (D-82), such as
   `node --test` or `npm test`, so the hook refuses the session's `test_proof.py` call; it
@@ -303,7 +309,7 @@ fix the bump lists or the tags, not the version.
    ```
 
 3. Create the labels the skills and gates read (`postponed`, `blocked`, `shipmill-hold`,
-   the blocker label, and with an `[agents]` section `needs-decision`, `role:maintainer`
+   `text-wait`, the blocker label, and with an `[agents]` section `needs-decision`, `role:maintainer`
    and a `role:<name>` label for each role `[agents.roles]` defines, a role's item, and
    `human`, the older label for one). The setup checklist reports what's missing, and `--fix` creates
    it:
@@ -561,8 +567,14 @@ modes](design/agent-modes.md) has the details.
    workflows' runs, and the repo's newest Actions runs) that GitHub answers 304 when nothing
    moved, kept in the state directory's `precheck.json`. The change check, the GraphQL query
    that decides whether to walk, runs at most once in any `--every` minutes (5 to 1440,
-   default 15): when the pre-check moved, when a gate-side change is due, or when 60 minutes
-   passed since the last one. So a change is seen within `--check-every` minutes, and read as
+   default 15): when the pre-check moved, or when a gate-side change is due. Elapsed time alone
+   runs it only through the sweep, every `[agents] sweep_hours` (default 6), save while the last
+   change check found a pull request or an idle hand waiting on another repo's item, whose
+   close no pre-check read sees: then it also runs 60 minutes after the last one. What the
+   pre-check can't see, such as an outside App's check run on a pull request, is read on the
+   next change check, up to `sweep_hours` later; if your pull requests wait on such checks,
+   lower `sweep_hours`, or ask for a pre-check read of them (one more conditional REST read in
+   `precheck.py`). So a change is seen within `--check-every` minutes, and read as
    soon as `--every` minutes have passed since the last change check, at no more GraphQL
    points than a tick every `--every` minutes. The change check runs at most once in any
    `--every` minutes save on a trusted person's comment while no session of the gate works,

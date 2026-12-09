@@ -54,6 +54,13 @@ allowlist runs as a call of its own: gh, git, uv, or uvx, as written (S-076-11).
 limit: `uv run python -c`, the allowlist's `Bash(uvx *)`, and `uv tool run`, the long form of
 uvx, still start any program, so it narrows the routing around a denied command without closing
 it.
+
+The gate-checkout rule (D-155, #2345) applies in the same gate sessions: a git write (switch,
+checkout, commit, cherry-pick, push, reset, rebase, merge, pull, revert, am, restore) from a
+subagent, a hook input with an agent_id, is refused when its working tree (--work-tree, else -C,
+else the cwd) is the session's own checkout, CLAUDE_PROJECT_DIR in the hook's environment,
+compared as resolved real paths. The subagent's own worktree, with its own .git file, passes,
+as does every call of the gate session itself; with no CLAUDE_PROJECT_DIR the rule passes.
 """
 
 from __future__ import annotations
@@ -140,6 +147,7 @@ class HookInput:
     tool_input: Mapping[str, object]
     cwd: Path
     session_id: object = None  # as the input gives it, any type; spec 118's rules read it
+    agent_id: str | None = None  # set when a subagent makes the call (D-155)
 
     def text(self, key: str) -> str:
         value = self.tool_input.get(key)
@@ -170,7 +178,10 @@ def parse_input(text: str) -> HookInput:
     if cwd is not None and (not isinstance(cwd, str) or not os.path.isabs(cwd)):
         raise BadInput("the input's cwd is not an absolute path")
     where = Path(cwd) if cwd else Path.cwd()
-    return HookInput(data["hook_event_name"], data["tool_name"], tool_input, where, data.get("session_id"))
+    agent = data.get("agent_id")
+    if agent is not None and (not isinstance(agent, str) or not agent):
+        raise BadInput("the input's agent_id is not a non-empty string")
+    return HookInput(data["hook_event_name"], data["tool_name"], tool_input, where, data.get("session_id"), agent)
 
 
 # --- The config ------------------------------------------------------------------------------
@@ -766,6 +777,7 @@ class Context:
     env: Mapping[str, str] = field(default_factory=lambda: os.environ)  # the hook's own environment (spec 033)
     timed: TimedRunner | None = None  # for the leak check, which has a timeout (spec 081); None: runner's
     session: object = None  # the hook input's session_id as given, read by session_id() (spec 118)
+    agent: str | None = None  # the hook input's agent_id: a subagent's call (D-155)
 
 
 APP_KEY = "SHIPMILL_APP_KEY"  # the gate sets it on every session it starts (spec 033)
@@ -1746,6 +1758,59 @@ def _resolution_check(cmd: Simple, config: Config, ctx: Context) -> str | None:
     return commit
 
 
+# --- D-155: a subagent never writes with git in the gate session's own checkout ----------------
+
+# git's subcommands that move HEAD, change the working tree or index, make commits, or push
+CHECKOUT_WRITES = frozenset(
+    {"switch", "checkout", "commit", "cherry-pick", "push", "reset", "rebase", "merge", "pull", "revert", "am"}
+    | {"restore"}
+)
+PROJECT_DIR = "CLAUDE_PROJECT_DIR"  # the session's own checkout, which Claude Code gives each hook
+
+
+def is_checkout_write(cmd: Simple) -> bool:
+    call = git_call(cmd)
+    return call is not None and cmd.words[call.sub] in CHECKOUT_WRITES
+
+
+def _work_tree(cmd: Simple, call: GitCall) -> Path:
+    """The working tree a git call writes in: its last --work-tree, else where it runs (its -C)"""
+    found = call.where
+    words = cmd.words[: call.sub]
+    for i, word in enumerate(words):
+        if word == "--work-tree" and i + 1 < len(words):
+            given = words[i + 1]
+        elif word.startswith("--work-tree="):
+            given = word.partition("=")[2]
+        else:
+            continue
+        found = Path(os.path.normpath(os.path.join(call.where, os.path.expanduser(given))))
+    return found
+
+
+def _checkout_of(path: Path) -> Path:
+    """path's checkout, its nearest folder with a .git, as a resolved real path; path itself without one"""
+    real = Path(os.path.realpath(path))
+    return repo_root(real) or real
+
+
+def _gate_checkout_check(cmd: Simple, config: Config, ctx: Context) -> str | None:
+    """D-155: in a gate session, a subagent's git write whose working tree is the session's own
+    checkout, CLAUDE_PROJECT_DIR, compared as resolved real paths; a subagent's own worktree,
+    a folder with its own .git file, is another checkout and passes"""
+    project = ctx.env.get(PROJECT_DIR, "")
+    call = git_call(cmd)
+    if ctx.agent is None or call is None or not os.path.isabs(project):
+        return None
+    gate = _checkout_of(Path(project))
+    if _checkout_of(_work_tree(cmd, call)) != gate:
+        return None
+    return (
+        f"leave the gate checkout {gate} as it is and stop here: report back, so the session that started"
+        " you briefs a fresh agent to do this work in its own worktree"
+    )
+
+
 # A session shipmill gate starts headless carries this in its --settings env (D-82); read from
 # the hook's own environment only, never from a command's NAME=value words
 GATE_SESSION = "SHIPMILL_GATE"
@@ -1966,6 +2031,15 @@ def _uv_run_check(cmd: Simple, config: Config, ctx: Context) -> str | None:
 
 # In order: a refusal names the first rule that refuses, and its Instead line takes every rule's fix
 RULES = (
+    # first: its fix is another agent, not another command, so no later rule's fix applies
+    Rule(
+        "gate-checkout",
+        "a subagent writes with git only in its own worktree, never in the gate session's own checkout",
+        "D-155",
+        is_checkout_write,
+        _gate_checkout_check,
+        gate=True,
+    ),
     Rule(
         "rebase-merge",
         "land with a squash, or a merge commit for a stack's base; never rebase-merge",
@@ -2560,7 +2634,8 @@ def main(
         hook = parse_input(stdin.read())
         if hook.event != EVENTS[argv[0]]:
             raise BadInput(f"`{argv[0]}` reads a {EVENTS[argv[0]]} input, got {hook.event}")
-        ctx = Context(runner, Configs(read_config), plugin, os.environ if env is None else env, timed, hook.session_id)
+        environ = os.environ if env is None else env
+        ctx = Context(runner, Configs(read_config), plugin, environ, timed, hook.session_id, hook.agent_id)
         if argv[0] == "post":
             return post(hook, stderr, ctx)
         return pre(hook, stderr, ctx)
