@@ -15,12 +15,14 @@ import hashlib
 import json
 import os
 import re
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
+from shipmill import triage_states
 from shipmill.claims import Claim
 from shipmill.errors import ReleaseError
 from shipmill.findings import ISSUES, PRS_OPEN, Finding, fingerprint, waiting_items
@@ -1730,6 +1732,155 @@ class Questions:
 
     def save(self, path: Path) -> None:
         write(path, self.record())
+
+
+# -- the open issues a walk can't take (#2486) ---------------------------------------------------
+
+NOT_TAKEN = "not_taken"  # tick.json's, `shipmill gate --json`'s, and a walk's ticks.jsonl line's key
+NOT_TAKEN_NAMED = 5  # the issues on the maintainer a decision line names before it counts the rest
+NOT_TAKEN_JOURNAL = 50  # the not-taken issues a ticks.jsonl line keeps, so a walk's line stays near 2 KB
+NOT_TAKEN_ISSUE = frozenset({"number", "state", "holder", "step"})
+NOT_TAKEN_KEYS = frozenset({"at", "count", "issues"})
+
+
+@dataclass(frozen=True, slots=True)
+class Waits:
+    """#2486: one open issue a walk can't take: its number, its triage state, one the state
+    table places in no tier, so no tier's read prints a row the walk may hand, the holder
+    triage_state.py's one rule gives it (#2485, S-094-4), and its state's step"""
+
+    number: int
+    state: str
+    holder: triage_states.Holder
+    step: triage_states.Step | None
+
+    def record(self) -> dict[str, object]:
+        step = None if self.step is None else str(self.step)
+        return {"number": self.number, "state": self.state, "holder": str(self.holder), "step": step}
+
+    @classmethod
+    def of(cls, data: object) -> Waits:
+        """One issue as record writes it; ValueError on any other shape"""
+        if not isinstance(data, dict) or set(data) != NOT_TAKEN_ISSUE:
+            raise ValueError(f"each issue holds exactly {', '.join(sorted(NOT_TAKEN_ISSUE))}")
+        number, state, holder, step = data["number"], data["state"], data["holder"], data["step"]
+        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+            raise ValueError("an issue's number must be a positive whole number")
+        if not isinstance(state, str) or not waiting_state(state):
+            raise ValueError(f"#{number}'s state must be one of the state table's with no tier, got {state!r}")
+        if not isinstance(holder, str) or (step is not None and not isinstance(step, str)):
+            raise ValueError(f"#{number}'s holder must be a string and its step a string or null")
+        return cls(number, state, triage_states.Holder(holder), None if step is None else triage_states.Step(step))
+
+
+def waiting_state(state: str) -> bool:
+    """A state of the table that places it in no tier: no tier's read prints a row of it"""
+    found = triage_states.states().get(state)
+    return found is not None and found.tier is None
+
+
+def ago(span: dt.timedelta) -> str:
+    """How long ago, as a decision line says it: `15 min`, `3 h`, `2 d`"""
+    minutes = max(0, int(span.total_seconds() // 60))
+    if minutes < 120:
+        return f"{minutes} min"
+    hours = minutes // 60
+    return f"{hours} h" if hours < 48 else f"{hours // 24} d"
+
+
+@dataclass(frozen=True, slots=True)
+class NotTaken:
+    """#2486: the open issues a walk can't take, from the newest tier 6 read's readings
+    (snapshot.json, spec 103 Part 3), each with its state, holder, and step, by number, and at,
+    when that read was made. A report: no walk reads it, so it never decides a hand (D-154)"""
+
+    at: dt.datetime
+    issues: tuple[Waits, ...]
+
+    def record(self) -> dict[str, object]:
+        """tick.json's and `--json`'s not_taken: every issue, count saying how many"""
+        return {"at": self.at.isoformat(), "count": len(self.issues), "issues": [w.record() for w in self.issues]}
+
+    def journal(self) -> dict[str, object]:
+        """A walk's ticks.jsonl line's not_taken: record with the first NOT_TAKEN_JOURNAL issues
+        alone, count saying how many there are, so a line stays bounded"""
+        shown = self.issues[:NOT_TAKEN_JOURNAL]
+        return {"at": self.at.isoformat(), "count": len(self.issues), "issues": [w.record() for w in shown]}
+
+    def line(self, now: dt.datetime) -> str | None:
+        """What a decision line ends with: `waiting: 2 on you (#12, #15), 1 blocked`, the issues
+        the maintainer holds named, up to NOT_TAKEN_NAMED, and the rest counted by state; with
+        `, read <age> ago` after `waiting` when the read is older than the tick (now). None
+        when no issue waits"""
+        if not self.issues:
+            return None
+        yours = [w.number for w in self.issues if w.holder is triage_states.Holder.MAINTAINER]
+        parts = []
+        if yours:
+            named = ", ".join(f"#{n}" for n in yours[:NOT_TAKEN_NAMED])
+            more = f", and {len(yours) - NOT_TAKEN_NAMED} more" if len(yours) > NOT_TAKEN_NAMED else ""
+            parts.append(f"{len(yours)} on you ({named}{more})")
+        rest = Counter(w.state for w in self.issues if w.holder is not triage_states.Holder.MAINTAINER)
+        parts += [f"{count} {state.lower().replace('_', ' ')}" for state, count in sorted(rest.items())]
+        read = "" if self.at >= now else f", read {ago(now - self.at)} ago"
+        return f"waiting{read}: {', '.join(parts)}"
+
+    @classmethod
+    def of(cls, data: object) -> NotTaken:
+        """tick.json's not_taken, as record writes it with every issue; ValueError otherwise"""
+        if not isinstance(data, dict) or set(data) != NOT_TAKEN_KEYS:
+            raise ValueError(f"{NOT_TAKEN}: expected exactly {', '.join(sorted(NOT_TAKEN_KEYS))}")
+        issues = data["issues"]
+        if not isinstance(issues, list) or data["count"] != len(issues):
+            raise ValueError(f"{NOT_TAKEN}: issues must be a list of count issues")
+        try:
+            return cls(moment(data["at"], f"{NOT_TAKEN}.at"), tuple(Waits.of(w) for w in issues))
+        except ValueError as exc:  # an unknown holder or step is one
+            raise ValueError(f"{NOT_TAKEN}: {exc}") from None
+
+
+def role_values(flags: Sequence[str]) -> list[str]:
+    """The values of the --role flags in a state read's flags, in their order"""
+    return [flags[i + 1] for i, flag in enumerate(flags[:-1]) if flag == "--role"]
+
+
+def not_taken(path: Path) -> NotTaken | None:
+    """#2486: the open issues a walk can't take, read from the tier 6 readings snapshot.json at
+    path keeps (spec 103, Part 3) as of their read: each reading whose state has no tier, with
+    the holder triage_state.py's held_by gives it under the --role flags the readings were read
+    with (#2485), and its state's step. It reads the file alone, never GitHub, so a tick whose
+    walk skipped tiers 4 and 6 (D-154) or ran none reports the list of the newest read. None
+    when the file keeps no readings or not as triage_state.py writes them: like the rest of the
+    snapshot it is a cache, which the next tier 6 read writes whole (N-2)"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:  # a missing file too; a JSON or UTF-8 error is a ValueError
+        return None
+    if not isinstance(data, dict):
+        return None
+    flags, readings = data.get("flags"), data.get("triage")
+    if not isinstance(flags, list) or not all(isinstance(f, str) for f in flags) or not isinstance(readings, dict):
+        return None
+    script = triage_states.script()
+    found = []
+    try:
+        at = moment(data.get("read"), "read")
+        values = role_values(flags)
+        roles = script.parse_roles(values) if values else None
+        for key, row in readings.items():
+            if not isinstance(row, dict) or not isinstance(row.get("state"), str) or str(row.get("number")) != key:
+                return None
+            if any(not isinstance(row.get(k, []), list) for k in ("assignees", "teams")):
+                return None
+            state = triage_states.states().get(row["state"])
+            if state is None:
+                return None
+            if state.tier is None:
+                holder = triage_states.Holder(script.held_by(row, roles))  # #2485's one rule
+                found.append(Waits(row["number"], state.name, holder, state.step))
+    except ValueError:
+        return None
+    return NotTaken(at, tuple(sorted(found, key=lambda w: w.number)))
 
 
 @dataclass(frozen=True, slots=True)

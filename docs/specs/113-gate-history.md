@@ -27,8 +27,16 @@ holds, plus
   and the numbers its subject names; never a row's detail, which anyone who edits an issue
   controls
 
+A tick whose walk read a tier (#2486) adds `rows`, every row the walk read in the same
+`{"kind", "numbers"}` form, and `not_taken`, the open issues the walk can't take: `{"at", "count",
+"issues"}`, `at` the time of the tier 6 read the list comes from and each issue `{"number",
+"state", "holder", "step"}`, the first 50 of `count`. A tick that walked nothing leaves both out,
+`not_taken` too, which `tick.json` carries in full on any tick whose `snapshot.json` keeps tier
+6's readings.
+
 A tick a shipmill error ends appends its ERROR record the same way, with no session and no
-findings. A dry run appends nothing. `tick.json` keeps its shape.
+findings. A dry run appends nothing. `tick.json` keeps its shape, save the optional
+`not_taken` (#2486).
 
 ### The session's end
 

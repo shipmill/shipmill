@@ -159,6 +159,7 @@ from shipmill.walk import (
     LISTED,
     LISTED_TIERS,
     LOGIN,
+    NOT_TAKEN,
     QUESTIONS,
     SWEEP,
     SWEEP_FAILED,
@@ -175,6 +176,7 @@ from shipmill.walk import (
     ListedMark,
     Live,
     Marker,
+    NotTaken,
     Pick,
     Picked,
     Questions,
@@ -193,6 +195,7 @@ from shipmill.walk import (
     item_key,
     load_listed,
     malformed,
+    not_taken,
     queued,
     save_listed,
     sweep_due,
@@ -785,6 +788,10 @@ class Decision:
     more: tuple[Picked, ...] = ()
     # the gate's live sessions, for a gate.json written above max_sessions 1 (spec 116, S-116-16); None: no live key
     live: LiveRecord | None = None
+    # #2486: every row the tick's walk read, which its ticks.jsonl line keeps by kind and numbers; (): it walked none
+    rows: tuple[Finding, ...] = ()
+    # #2486: the open issues a walk can't take, from the newest tier 6 read snapshot.json keeps; None: it keeps none
+    not_taken: NotTaken | None = None
 
 
 def refused_suffix(refusals: Iterable[Refusal]) -> str:
@@ -4241,6 +4248,7 @@ class TickRecord:
     sandbox_grant: tuple[str, ...] = ()
     patch_drift: tuple[int, ...] = ()
     live: LiveRecord | None = None
+    not_taken: NotTaken | None = None  # #2486: written only when snapshot.json keeps tier 6's readings
 
     def __post_init__(self) -> None:
         if self.action not in TICK_ACTIONS:
@@ -4267,6 +4275,8 @@ class TickRecord:
             found[SANDBOX_GRANT] = list(self.sandbox_grant)
         if self.patch_drift:
             found[PATCH_DRIFTED] = list(self.patch_drift)
+        if self.not_taken is not None:
+            found[NOT_TAKEN] = self.not_taken.record()
         return found | live_keys(self.live)
 
 
@@ -4454,13 +4464,22 @@ def load_tick(path: Path) -> TickRecord | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        optional = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT, PATCH_DRIFTED, *LIVE_KEYS}
+        optional = {
+            REFUSED,
+            READS_AS,
+            PRECHECKED,
+            SANDBOX_REFUSALS,
+            SANDBOX_GRANT,
+            PATCH_DRIFTED,
+            NOT_TAKEN,
+            *LIVE_KEYS,
+        }
         if not isinstance(data, dict) or set(data) - optional != TICK_KEYS:
             raise ValueError(
                 f"expected exactly {', '.join(sorted(TICK_KEYS))}, {READS_AS}, {REFUSED} with a refusal,"
                 f" {PRECHECKED} after a pre-check, {SANDBOX_REFUSALS} with a sandbox refusal,"
                 f" {SANDBOX_GRANT} with a sandbox grant, {PATCH_DRIFTED} after a patch drift,"
-                f" and {LIVE} with {MAX_SESSIONS} above max_sessions 1"
+                f" {NOT_TAKEN} with tier 6's readings, and {LIVE} with {MAX_SESSIONS} above max_sessions 1"
             )
         if len(LIVE_KEYS & set(data)) == 1:
             raise ValueError(f"{LIVE} and {MAX_SESSIONS} go together")
@@ -4489,6 +4508,7 @@ def load_tick(path: Path) -> TickRecord | None:
             _sandbox_grant(data[SANDBOX_GRANT]) if SANDBOX_GRANT in data else (),
             tuple(drift),  # spec 103: absent unless the tick's tier 6 read found a patch drift
             _live(data[LIVE], data[MAX_SESSIONS]) if LIVE in data else None,  # S-116-16: absent at max_sessions 1
+            NotTaken.of(data[NOT_TAKEN]) if NOT_TAKEN in data else None,  # #2486: absent without tier 6's readings
         )
     except ValueError as exc:  # json.JSONDecodeError is one
         raise malformed(path, exc) from None
@@ -4519,6 +4539,7 @@ def record_tick(
     sandbox_grant: tuple[str, ...] = (),
     patch_drift: tuple[int, ...] = (),
     live: LiveRecord | None = None,
+    not_taken: NotTaken | None = None,
 ) -> TickRecord:
     """Spec 048: write this tick's tick.json after previous, the one load_tick read when the
     tick started. A failing tick after a failing one keeps its since and counts one more; one
@@ -4526,7 +4547,7 @@ def record_tick(
     is recorded and never makes a tick fail (S-052-10), nor does a sandbox's (S-087-14), nor a
     refused grant (S-087-23); precheck, what the tick's pre-check did (S-103-11); patch_drift,
     the issues its tier 6 reconciliation found patched wrong (S-103-21); live, the gate's live
-    sessions above max_sessions 1 (S-116-16)"""
+    sessions above max_sessions 1 (S-116-16); not_taken, the open issues a walk can't take (#2486)"""
     run = None
     if fails:
         before = None if previous is None else previous.failing
@@ -4546,6 +4567,7 @@ def record_tick(
         sandbox_grant,
         patch_drift,
         live,
+        not_taken,
     )
     save_tick(path, record)
     return record
@@ -5931,6 +5953,7 @@ def gate(
         )
         # S-116-16: above max_sessions 1, every live session as the tick leaves gate.json
         decision = with_live(decision, live_record(state_dir(git), started, now, lambda: sessions_cap(config())))
+        decision = with_not_taken(decision, not_taken(state_dir(git) / SNAPSHOT), now)  # #2486
     except ReleaseError as exc:
         if not dry_run:  # S-093-11: the reads it made before it failed, as the App or the host
             found = read[0] if read else ()
@@ -5974,6 +5997,7 @@ def gate(
             decision.sandbox_grant,
             drift,
             decision.live,
+            decision.not_taken,
         )
         decision = replace(
             decision, history_error=history_step(state_dir(git), recorded, clock(), decision, launched, started)
@@ -6024,6 +6048,22 @@ def session_close(state: Path, launch: journal.Launched) -> journal.SessionEnd:
         raise ReleaseError(f"session {session}'s log {log} is malformed: {exc}", f"tail -n 20 {log}") from None
 
 
+WAITS_SHOWN = frozenset({Action.QUIET, Action.UNCHANGED})  # #2486: the lines that end with what waits
+
+
+def with_not_taken(decision: Decision, found: NotTaken | None, now: dt.datetime) -> Decision:
+    """#2486: the decision with the open issues a walk can't take, as the newest tier 6 read
+    snapshot.json keeps left them (found; None: it keeps none), which tick.json and `--json`
+    carry; a QUIET or UNCHANGED line ends with their summary, `waiting: 2 on you (#12), 1
+    blocked`, read <age> ago when the read is older than the tick. Read from the state folder
+    alone, on any tick, it decides nothing (D-154)"""
+    if found is None:
+        return decision
+    shown = found.line(now) if decision.action in WAITS_SHOWN else None
+    reason = decision.reason if shown is None else f"{decision.reason}; {shown}"
+    return replace(decision, reason=reason, not_taken=found)
+
+
 def history_step(
     state: Path,
     record: TickRecord,
@@ -6053,13 +6093,18 @@ def history_step(
             if launches is None or launches.live is None or started is None
             else {o.session for o in live_sessions(launches, (), started, 1).own}
         )
-        line = record.record() | {
+        # #2486: tick.json's not_taken goes in the line of a tick that walked alone, its first issues (journal())
+        line = {k: v for k, v in record.record().items() if k != NOT_TAKEN} | {
             "ended": ended.isoformat(),
             "session": launched,
             "item": item,
             "tier": None if decision is None else decision.tier,
             "findings": [] if decision is None else journal.noted(decision.work),
         }
+        if decision is not None and decision.walk is not None and decision.walk.tiers:
+            line["rows"] = journal.noted(decision.rows)  # every row the walk read, kind and numbers
+            if decision.not_taken is not None:
+                line[NOT_TAKEN] = decision.not_taken.journal()
         own = {launched}
         if launches is not None and launches.live is not None and record.action == Action.LAUNCH.value:
             # S-116-18: above max_sessions 1, each session the tick started with its item, in launch order
@@ -6413,6 +6458,7 @@ def decided(
         detached=detached,
         dead=dead,
         credential=kind,
+        rows=ticked.rows,  # #2486: for the tick's ticks.jsonl line
     )
     if decision.action is Action.QUIET and ticked.changes.flight is not None:  # spec 048: from no other read
         flight = InFlight.of(ticked.changes.flight, result)
@@ -6754,6 +6800,8 @@ def tick_record(
     }
     if decision.questions is not None:
         record["questions"] = decision.questions.record()
+    if decision.not_taken is not None:  # #2486: only when snapshot.json keeps tier 6's readings, as tick.json
+        record[NOT_TAKEN] = decision.not_taken.record()
     return record | live_keys(decision.live)  # S-116-16: only above max_sessions 1, as tick.json
 
 
