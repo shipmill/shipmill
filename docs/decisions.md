@@ -1301,3 +1301,12 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/walk.py, src/shipmill/gate.py, src/shipmill/item_list.py, src/shipmill/queue.py, src/shipmill/status_summary.py, src/shipmill/cli.py, src/shipmill/agents.py, src/shipmill/deprecations.py, src/shipmill/state_labels.py, src/shipmill/label_reconcile.py, docs/specs/117-item-state-labels.md, docs/specs/123-state-from-labels.md, docs/specs/131-remove-state-labels.md, docs/install.md, docs/state-model.md, [agents] state_labels, listed.json, labels.json
 - Enforced by: tests of spec 131 (test_s131_*), with the implementing PR
 - Supersedes: D-142
+
+## D-155: An agent's fix pull request lands only on a recorded PROVEN test proof
+
+- Decided: 2026-12-08, in shipmill/shipmill#2346
+- Rule: Refines spec 055's review record and S-076-13, which stand otherwise: shipmill review record takes --test-proof <file>, the JSON test_proof.py --json printed at the reviewed head, and writes <!-- shipmill:test-proof <VERDICT> <kind> --> among the record's header lines; pr_gate.py reads an agent's code pull request whose ## Plan has Kind: fix as UNREVIEWED while the merge record covering the judged head carries no <!-- shipmill:test-proof PROVEN fix --> line, a trusted person's approval of the head still landing it as today. A proof the session can't run (the uv-run hook refused its command, D-82) is a needs-decision question for the maintainer, never a 'not run' line in the report. Kind: refactor, a plan with no Kind: line, and a person's pull request read as before. Zone contract-change, decided at notify on #2346
+- Why: In a gated repo the uv-run hook refused test_proof.py 9 times in one week, and each time the reviewer wrote that the proof was not run and merged anyway; the brief's prose didn't stop it, so the gate checks it
+- Applies to: skills/github-pr-triage/scripts/pr_gate.py, src/shipmill/review_record.py, skills/github-pr-triage/references/reviewer-brief.md, skills/github-pr-triage/references/landing.md
+- Enforced by: pr_gate.py and shipmill review record, with their tests
+- Zone: contract-change (notify, veto until 2026-12-09T10:50:00Z)
