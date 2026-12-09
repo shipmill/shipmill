@@ -1,3 +1,0 @@
-### Added
-
-- `metrics.py` measures Merges by origin right after Decided work written as the decider: the share of the pull requests merged in the window whose merge commit message carries one `Shipmill-Origin: gate` trailer in its trailer block, with the detail `<gate> gate, <steered> steered, <hand> by hand, <unknown> unknown of <merges> merges`; anything else counts `unknown`, the pull request's body never read. `--json` adds the counts and a `pulls` list of each merge's number, sha, origin, and `Shipmill-Session` value, read from the merge commit messages the decider read already fetches, so no extra GitHub call (#2204)

@@ -7,6 +7,19 @@ bot.
 
 ## [Unreleased]
 
+## [0.272.0] - 2026-12-09
+
+### Fixed
+
+- A failed deploy run that `land` dispatched for an `[environments.<name>]` table no longer reads as a red default branch: `pr_gate.py` holds no merge on it and `base_red.py` neither counts nor re-runs it, as for a lane's release workflow; the same workflow on a push, a pull request, or a schedule still reads red (#2198)
+- `shipmill status --item` on a held project head with an open, non-draft pull request that closes it names that pull request and what holds its merge (checks, mergeability, a question, land at propose) in place of the slot, overdue-plan, or held-label hold, from the read `--item` already makes; with only a draft, only a `Part of` pull request, or none open, the hold reads as before, and `queue` and the summary are unchanged (#2309)
+- In a headless gate session, the delivery hook refuses a subagent's git write (switch, checkout, commit, cherry-pick, push, reset, rebase, merge, pull, revert, am, restore) in the gate session's own checkout, and tells it to leave that checkout alone so a fresh agent does the work in its own worktree; the gate session itself, a subagent's own worktree, and git reads are unchanged (D-155) (#2345)
+- The Operate section of `docs/release-lanes.md` no longer tells you to change `contents: read` to `contents: write` by hand: `init --operate` writes `contents: write` itself where a push environment sets `health`; doctor and init now read that condition from one place (#2410)
+
+### Added
+
+- `metrics.py` measures Merges by origin right after Decided work written as the decider: the share of the pull requests merged in the window whose merge commit message carries one `Shipmill-Origin: gate` trailer in its trailer block, with the detail `<gate> gate, <steered> steered, <hand> by hand, <unknown> unknown of <merges> merges`; anything else counts `unknown`, the pull request's body never read. `--json` adds the counts and a `pulls` list of each merge's number, sha, origin, and `Shipmill-Session` value, read from the merge commit messages the decider read already fetches, so no extra GitHub call (#2204)
+
 ## [0.271.1] - 2026-12-09
 
 ### Fixed
@@ -4324,7 +4337,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.271.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.272.0...HEAD
+[0.272.0]: https://github.com/shipmill/shipmill/compare/v0.271.1...v0.272.0
 [0.271.1]: https://github.com/shipmill/shipmill/compare/v0.271.0...v0.271.1
 [0.271.0]: https://github.com/shipmill/shipmill/compare/v0.270.0...v0.271.0
 [0.270.0]: https://github.com/shipmill/shipmill/compare/v0.269.1...v0.270.0
