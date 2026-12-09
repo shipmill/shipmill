@@ -108,12 +108,15 @@ an item GitHub answers null for (gone, or a repo the token can't read) is no cha
 The gate records no hand for it: the pull request's body is the fact, read again on every change
 check.
 
-The read rides the change check, which runs as D-118 says: when the pre-check moved, a gate-side
-change is due, or 60 minutes passed since the last one. A close in another repo moves no pre-check
-of the gate's repo, so a parked pull request whose cross-repo hold closes leaves PRS_PARKED on the
+The read rides the change check, which runs as D-118 and D-156 say: when the pre-check moved, or
+a gate-side change is due, the sweep among them (amended in #2483). A close in another repo moves
+no pre-check of the gate's repo, so a change check that finds an open pull request's `Depends on`
+line or an idle hand's `waits` naming another repo's item records it (`outside` in
+`precheck.json`, spec 103), and while it is recorded the change check also runs 60 minutes after
+the last one. So a parked pull request whose cross-repo hold closes leaves PRS_PARKED on the
 first change check after the close, within 60 minutes, not on the next sweep (every
-`sweep_hours`, default 6), and is handed from PRS_OPEN as any pull request is. The pre-check
-itself reads nothing more.
+`sweep_hours`, default 6), and is handed from PRS_OPEN as any pull request is; an idle hand whose
+other repo's item changes is handed again as soon. The pre-check itself reads nothing more.
 
 ### An idle subject that names nothing to wait on is handed once to say what it waits on
 
