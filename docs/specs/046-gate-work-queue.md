@@ -152,7 +152,9 @@ A headless tick (spec 005) records and notifies the items waiting on a decision
 (`needs-decision.json`, S-005-12) from tier 4's read. When a walk stops above tier 4, the tick
 still runs tier 4's read if the change check shows an updated item labelled `needs-decision`;
 otherwise it keeps `needs-decision.json` as it is and sends the reminders due from it
-(`remind_hours`) without reading.
+(`remind_hours`) without reading. **Replaced by D-158 (#2487) as to the notification:** the
+tick records the waiting items and sends no notification or reminder, as S-005-12 and S-046-17
+now say; the reads are unchanged.
 
 ### Output
 
@@ -227,8 +229,9 @@ without `--tier` or `--sweep`, every section, and is not changed by this spec.
 - S-046-16: with `--trusted-only`, an untrusted author's issue and a pull request whose head is
   not in the repo are never items, and an item waiting on a reply is never one
 - S-046-17: a headless walk that stops above tier 4 runs tier 4's read when the change check
-  shows an updated `needs-decision` item, and otherwise sends the reminders due from
-  `needs-decision.json` without reading
+  shows an updated `needs-decision` item, and otherwise takes the waiting items from
+  `needs-decision.json` without reading. Its reminders part (sending the reminders due from
+  `needs-decision.json`) is replaced by D-158 (#2487): no reminder is sent
 - S-046-18: `shipmill gate --json` prints `walk` and `item`, and the decision line names how
   far the walk went
 - S-046-19: `shipmill gate --dry-run` writes no `cursor.json`, `sweep.json`, or `handed.json`,

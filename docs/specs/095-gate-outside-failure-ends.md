@@ -51,7 +51,7 @@ denied permission is no end, save the case below (D-147, superseding D-134): a h
 session meets one in most runs, at a tool call the gate's allowlist doesn't hold, and goes on;
 read as an end that drops its hand, nearly every ok session would be handed again on every tick
 and spec 061's saving would be gone. The session keeps the end spec 089 and this table give it,
-and the gate notifies, as below.
+and the gate records the denial, as below (it notified until D-158, #2487).
 
 **A session that never reached GitHub** (D-147, #2090, #2252). After spec 089's `limit` and
 `auth` and the table's `github_limit` row, and before its `disk` and network rows, the tick
@@ -91,7 +91,9 @@ again.
   the `gate` check of `shipmill factory` and `shipmill status` name the free space, the floor,
   and the folder to free
 
-**One notification per denied tool.** Once a headless session ended with a `result`, whatever
+**One notification per denied tool.** Replaced by D-158 (#2487) as to the notification: the
+gate records each denied tool once and prints `recorded denied: ...` for it, and sends no
+notification. Once a headless session ended with a `result`, whatever
 its end, the tick reads the tools it was denied: each `permission_denials` entry of the last
 `result`, its `tool_name` and its `tool_input`'s `command` (or the input's other first string
 value), else each failed tool result that reads `Permission for this tool use was denied` or
@@ -118,7 +120,7 @@ naming the session, and for `disk` the fix naming the folder.
 - S-095-4: While a host pause holds, a tick of any gate on the host starts no session, reads `PAUSED` naming the cause and its end, and counts no attempt against any item
 - S-095-5: While a `github_limit` pause holds, each tick runs `gh api rate_limit` and the first tick whose `core` and `graphql` both show some remaining lifts it; when the probe fails or can't be read, it lifts at `resets_at`, or one hour after the end without one
 - S-095-6: While a `disk` pause holds, each tick reads the free space of the file system holding the gate's checkout and the first tick at or above `DISK_FLOOR` (2 GiB) lifts it; PAUSED, and the `gate` check of `shipmill factory` and `shipmill status`, name the free space, the floor, and the folder
-- S-095-7: Once a headless session ended with a `result`, whatever its end, each tool it was denied is recorded in the gate's `denied.json` with its command's first line cut at 120 characters, the session, and when, and with `notify` on one notification naming the session, the tool, and that command is sent for a tool not yet recorded, with or without `app_id`; a later denial of a recorded tool sends none, a failed send is tried again next tick, and the session's end, its hand, and the tick's launch are as they would be without the denial
+- S-095-7: Once a headless session ended with a `result`, whatever its end, each tool it was denied and not yet recorded is recorded once in the gate's `denied.json` with its command's first line cut at 120 characters, the session, and when, and the tick prints `recorded denied: session <id> was denied <tool> (<command>): ...` for it; a later denial of a recorded tool is neither recorded again nor printed, and the session's end, its hand, and the tick's launch are as they would be without the denial. Its notification part (one notification per tool not yet recorded with `notify` on, with or without `app_id`, a failed send tried again next tick) is replaced by D-158 (#2487): no notification is sent and `notified` stays null
 - S-095-8: `shipmill status`, `shipmill status --item N`, and `watch_state.py` print `GATE_PAUSED` with `github_limit` or `disk` and its end while a host pause holds
 - S-095-9: A headless session that spec 089 reads neither `limit` nor `auth` and whose log's tail holds no failed tool result reading GitHub's rate limit, whose whole log holds at least one Bash `tool_use` running `gh` or `shipmill gh` (through `uvx` too) and no such call whose tool result succeeded, is read after S-095-1's `github_limit` cause and before its `disk` and `error` causes: a session whose failed GitHub calls read GitHub's rate limit keeps ending `github_limit`, the failed results of its GitHub calls read in the whole log, not only the tail, and pauses the host as S-095-3 to S-095-5 say; every other such session ends `no_github`; a session with no GitHub call, or with one that succeeded anywhere in its log, keeps the end S-095-1 gives it; `handed.json` records `no_github`, and `shipmill status`, `shipmill queue`, the tick, and `shipmill history` name it as a dead end with its fix (D-147)
 
@@ -152,6 +154,6 @@ Checked on the build's pull request beside the tests `specs.py coverage --spec 0
 - S-095-4: PAUSED on every tick of a gate that never launched, and no attempt counted past `DEAD_STREAK` github_limit ends, in `tests/test_gate_outside_ends.py`
 - S-095-5: the probe holding the pause until it shows room, and an unread probe lifting it at its reset or an hour after the end, in `tests/test_gate_outside_ends.py`
 - S-095-6: a disk pause holding below 2 GiB and lifting at it, its PAUSED naming the free space, the floor, and the folder, and `shipmill status` reading it as waiting on you with its fix, in `tests/test_gate_outside_ends.py`
-- S-095-7: one notification per denied tool naming the session, the tool, and the command, from an ok session and from a dead one, a tool-result denial named by its `tool_use`, the command's first line cut at 120 characters, a recorded tool sending none, a failed send retried, notify off recording without a send, and the session's end and the tick's launch unchanged, in `tests/test_gate_outside_ends.py`
+- S-095-7: as amended by D-158 (#2487), each denied tool recorded once with a `recorded denied` line naming the session, the tool, and the command, from an ok session and from a dead one, a tool-result denial named by its `tool_use`, the command's first line cut at 120 characters, a recorded tool neither recorded again nor printed, and the session's end and the tick's launch unchanged, in `tests/test_gate_outside_ends.py`; before it, the notification, its retry, and notify off were checked by tests #2487 removed
 - S-095-8: `watch_state.py`'s GATE_PAUSED rows for github_limit and disk, a lifted one giving none, and `shipmill status` and `--item` naming the host's pause, in `tests/test_gate_outside_ends.py`
 - S-095-9: a session whose every gh, shipmill gh, or uvx shipmill gh call (`--from` too, gh by its path, behind `env` or `timeout`) was refused or failed ending no_github, out of the log's tail too and before S-095-1's disk and error causes, whatever its result says; one whose failed GitHub results read GitHub's rate limit, in the tail or out of it and with a failed result too, ending github_limit and pausing the host; one GitHub call that succeeded anywhere, a GitHub call with no result, no GitHub call (gh quoted in another command or in a heredoc's body included), and spec 089's limit and auth keeping their ends; the tick reading SESSION_DEAD with the dead end's fix and `history` showing it; `shipmill status` keeping that fix; and `watch_state.py`'s GATE_NO_GITHUB row naming the item, which `status --item` and `queue` hold as needs attention, in `tests/test_gate_outside_ends.py`

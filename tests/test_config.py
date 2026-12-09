@@ -405,7 +405,8 @@ def agents(text: str) -> AgentsConfig:
 
 def test_s003_1_the_wait_keys_default_and_read_what_is_given() -> None:
     omitted = agents("")
-    assert (omitted.notify, omitted.remind_hours, omitted.max_wait_minutes) == (True, 4, 15)
+    # D-158: notify and remind_hours are deprecated, None when unset so doctor warns only when set
+    assert (omitted.notify, omitted.remind_hours, omitted.max_wait_minutes) == (None, None, 15)
     given = agents("notify = false\nremind_hours = 1\nmax_wait_minutes = 10080\n")
     assert (given.notify, given.remind_hours, given.max_wait_minutes) == (False, 1, 10080)
     edges = agents("notify = true\nremind_hours = 168\nmax_wait_minutes = 0\n")

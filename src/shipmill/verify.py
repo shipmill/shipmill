@@ -692,7 +692,7 @@ def check(
         ]
 
 
-# --- When the gate checks (S-064-6 to S-064-8) ---------------------------------------------------
+# --- When the gate checks (S-064-6, S-064-7) -----------------------------------------------------
 
 
 def fingerprint(
@@ -732,8 +732,9 @@ Planner = Callable[[tuple[str, ...]], Planned]  # the list -> its fingerprint an
 
 @dataclass(frozen=True, slots=True)
 class Verified:
-    """verify.json: the last check's fingerprint, its time, and its entries, and the
-    fingerprint a failing result last sent its notification for (None: none sent)"""
+    """verify.json: the last check's fingerprint, its time, and its entries. notified is the
+    fingerprint a failing result last sent its notification for before D-158 removed the
+    notifier; it is kept for the file's shape, None on every result written since"""
 
     fingerprint: str
     at: dt.datetime
@@ -749,10 +750,6 @@ class Verified:
         old, since installing a program into a folder already on PATH changes no input"""
         return current != self.fingerprint or (bool(self.failing) and now - self.at >= retry)
 
-    def owes(self, notify: bool) -> bool:
-        """Whether a failing result still owes its one notification for its fingerprint"""
-        return notify and bool(self.failing) and self.notified != self.fingerprint
-
     def line(self) -> str:
         """The tick's `; verify: ...` suffix, without its `; verify: `"""
         failing = self.failing
@@ -760,14 +757,6 @@ class Verified:
             return f"{len(self.entries)} commands pass"
         first = failing[0]
         return f"{len(failing)} of {len(self.entries)} commands fail: {first.command} ({first.result})"
-
-    def message(self) -> str:
-        """The desktop notification's body: the count and the first failing command"""
-        first = self.failing[0]
-        return (
-            f"{len(self.failing)} of {len(self.entries)} [agents] verify commands fail from a headless"
-            f" session: {first.command} ({first.result}); shipmill doctor names the fix"
-        )
 
     def record(self) -> dict[str, object]:
         return {

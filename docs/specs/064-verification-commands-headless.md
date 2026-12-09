@@ -104,7 +104,8 @@ It writes `verify.json` (the fingerprint, the time, and the entries), and the ti
 line ends with `; verify: <k> of <n> commands fail: <first failing command> (<result>)` or
 `; verify: <n> commands pass`. With `[agents] notify = true`, a result with a failing command
 sends one desktop notification, once per fingerprint, naming the count and the first failing
-command. The session starts whatever the result (D-64): an unavailable verification command
+command; **replaced by D-158 (#2487):** no notification is sent, `verify.json` keeps its
+`notified` key as `null` for the file's shape, and S-064-8 is dropped. The session starts whatever the result (D-64): an unavailable verification command
 costs only that check, never every agent. An interactive tick, a dry run, or an empty list
 runs no check.
 
@@ -148,7 +149,7 @@ tells three failures apart, so a question names the right cause and the right fi
 - S-064-5: The commands run in the list's order in the one worktree, a `denied` or `refused by hook` command is not run, and the worktree is removed when the check ends, a failing or erroring check included
 - S-064-6: A real headless LAUNCH tick with a non-empty list and no `verify.json` result for the fingerprint runs the check before it starts the session, writes `verify.json`, ends its decision line with the `; verify: ...` suffix, and starts the session whatever the result
 - S-064-7: A tick doesn't check again while `verify.json` holds a passing result for the fingerprint; it checks again when the list, the tool flags, a settings file, the PATH, or the plugin's version changes, and when a failing result is `retry_hours` old; an interactive tick, a dry run, and an empty list run no check
-- S-064-8: With `notify = true`, a failing result sends one desktop notification per fingerprint, and a tick that finds the same failing fingerprint sends none
+- S-064-8: dropped in #2487, see D-158: with `notify = true`, a failing result sends one desktop notification per fingerprint, and a tick that finds the same failing fingerprint sends none
 - S-064-9: `shipmill doctor` prints one `verify command` row per command: PASS for `ok`, FAIL with the result, detail, and the fix its result calls for (never an allowlist change for `not found`), WARN `not checked yet` when `verify.json` has no result for the current list, and no row with an empty list
 - S-064-10: `needs-decision.md`'s "A denied tool call is a decision" tells a denial, a hook refusal, and a not-found (exit 127) apart, gives each its fix, and says a not-found's question never proposes widening the allowlist
 
@@ -187,8 +188,8 @@ tells three failures apart, so a question names the right cause and the right fi
 - S-064-3: ran tests/test_verify.py's S-064-3 test: `uv run env` through the delivery hook with `SHIPMILL_GATE=1` is `refused by hook` naming `uv-run`, and the shell never runs, holds
 - S-064-4: read `worktree` and `judge`, and ran tests/test_verify.py's S-064-4 tests: the run is in `.claude/worktrees/shipmill-verify-<hex>` at `origin/<default>` through `$SHELL -c` with the gate's PATH; exits 0, 127, and another, and a run past the limit, read `ok`, `not found` naming the program, `failed` with the code and last stderr line, and `timed out`, with 30 minutes by default, holds
 - S-064-5: ran tests/test_verify.py's S-064-5 tests: the commands run in order in one worktree, a setup command's files reach the next, denied and refused commands don't run, and the worktree is removed after a failing and an erroring check, holds
-- S-064-6: ran tests/test_gate_verify.py's S-064-6 tests: a headless LAUNCH tick checks before the session, writes `verify.json`, ends its decision line with `; verify: ...`, starts the session on a failing or erroring check, and fails on a malformed `verify.json`, holds
+- S-064-6: ran tests/test_gate_verify.py's S-064-6 tests: a headless LAUNCH tick checks before the session, writes `verify.json`, ends its decision line with `; verify: ...`, starts the session on a failing or erroring check, and fails on a malformed `verify.json` (its round trip moved here from S-064-8 in #2487), holds
 - S-064-7: ran tests/test_gate_verify.py's S-064-7 tests: a passing result isn't checked again until the fingerprint changes, each input changes it, a failing result is checked again `retry_hours` later, and an interactive tick, a dry run, and an empty list check nothing, holds
-- S-064-8: ran tests/test_gate_verify.py's S-064-8 tests: a failing result notifies once per fingerprint, a failed send stays owed, and a pass or `notify = false` sends nothing, holds
+- S-064-8: dropped in #2487; before it, ran tests/test_gate_verify.py's S-064-8 tests: a failing result notified once per fingerprint, a failed send stayed owed, and a pass or `notify = false` sent nothing; tests/test_gate_verify.py's test_2487 tests now show a failing result recorded with no notification
 - S-064-9: ran `shipmill doctor` on this repo's config with `verify = ["uv run pytest --version"]` added and no `verify.json`: one `WARN verify command: uv run pytest --version: not checked yet` row; tests/test_doctor_verify.py covers the PASS row with its time, a FAIL per result with its fix (`not found` naming the PATH, never an allow rule), an older list's result read as not checked, a malformed `verify.json` as one FAIL naming the file, and no row without a list, holds
 - S-064-10: read `needs-decision.md`'s "A denied tool call is a decision", which tells a denial, a hook refusal, and a not-found (exit 127) apart with each its fix and says a not-found never proposes widening the allowlist, and ran tests/test_needs_decision.py's S-064-10 test, holds

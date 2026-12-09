@@ -369,6 +369,9 @@ def doctor(
         if leaks is not None:
             checks.extend(leaks_checks(root, leaks))
         checks.extend(deprecation_checks(policy, "credit") or [credit_check(policy.agents)])
+        checks.extend(deprecation_checks(policy, deprecations.WAITING_ROW))  # D-158: notify, remind_hours
+        if (idle := headless_wait_check(policy.agents, raw)) is not None:  # #2487
+            checks.append(idle)
         checks.append(author_check(policy.agents, Path.home() if home is None else home))
         checks.append(identity_check(policy.agents, repo, identity))
         if launchd_every is not None and (lease := claim_check(policy.agents, launchd_every)) is not None:
@@ -1483,6 +1486,21 @@ def deprecation_checks(policy: Policy, row: str) -> list[Check]:
     """S-047-11: a WARN for each entry of the deprecations catalogue the config relies on whose
     row is row, with the catalogue's text; never a FAIL, as the config still loads (D-63)"""
     return [Check("WARN", row, detail) for detail in deprecations.warnings(policy, row)]
+
+
+def headless_wait_check(agents: AgentsConfig, raw: Mapping[str, Any]) -> Check | None:
+    """#2487: a WARN when a headless [agents] sets max_wait_minutes, which stops only an
+    interactive session waiting on you, and a headless session never waits; None when the
+    mode is interactive or the key is unset, as the key keeps working there (D-15)"""
+    section = raw.get("agents")
+    if agents.mode is not AgentsMode.HEADLESS or not isinstance(section, Mapping) or "max_wait_minutes" not in section:
+        return None
+    return Check(
+        "WARN",
+        deprecations.WAITING_ROW,
+        '[agents] max_wait_minutes does nothing under mode = "headless": it stops only an interactive session'
+        " that waits on you, and a headless session never waits; delete max_wait_minutes",
+    )
 
 
 CLAIMS = "claims"

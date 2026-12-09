@@ -1,6 +1,6 @@
-"""Spec 064: the gate checks [agents] verify on a real headless LAUNCH (S-064-6 to S-064-8). The
+"""Spec 064: the gate checks [agents] verify on a real headless LAUNCH (S-064-6, S-064-7). The
 check itself is tests/test_verify.py's; here a planner stands in for it, so no worktree, hook,
-or session starts, and a notifier records each notification"""
+or session starts. A failing result sends no notification (D-158)"""
 
 import datetime as dt
 import json
@@ -21,7 +21,7 @@ from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
 from shipmill.verify import Entry, Headless, Planned, Result, Verified, fingerprint, plan, plugin_root
 
-from .test_gate import NO_PRUNE, NOW, FakeClaude, FakeNotifier
+from .test_gate import NO_PRUNE, NOW, FakeClaude
 from .test_gate_headless import SESSION, Reads, login, same
 
 COMMANDS = ("pnpm install --frozen-lockfile", "pnpm test")
@@ -40,8 +40,8 @@ def checkout(tmp_path: Path) -> Git:
     return repo
 
 
-def config(verify: Sequence[str] = COMMANDS, mode: Mode = Mode.HEADLESS, notify: bool = True) -> AgentsConfig:
-    return AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=mode, notify=notify, verify=tuple(verify))
+def config(verify: Sequence[str] = COMMANDS, mode: Mode = Mode.HEADLESS) -> AgentsConfig:
+    return AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=mode, verify=tuple(verify))
 
 
 @dataclass
@@ -75,7 +75,6 @@ def tick(
     git: Git,
     agents: AgentsConfig,
     planner: Planner,
-    notifier: FakeNotifier | None = None,
     now: dt.datetime = NOW,
     dry_run: bool = False,
 ) -> Tick:
@@ -98,7 +97,6 @@ def tick(
         Reads(),
         now,
         Hold,
-        notifier or FakeNotifier(),
         NO_PRUNE,
         dry_run=dry_run,
         login=login,
@@ -139,7 +137,7 @@ def test_s064_6_a_headless_launch_checks_before_the_session_and_records_it(check
             {"command": "pnpm install --frozen-lockfile", "result": "ok", "detail": ""},
             {"command": "pnpm test", "result": "not found", "detail": "pnpm is not on the gate's PATH: /usr/bin"},
         ],
-        "notified": planner.fp,  # notify defaults to true: S-064-8
+        "notified": None,  # kept for the file's shape: no notification goes out (D-158)
     }
 
 
@@ -295,56 +293,32 @@ def test_s064_7_the_plugin_version_is_the_install_a_session_loads(checkout: Git,
         plugin_root(checkout.root, run, tmp_path)
 
 
-# --- S-064-8 ------------------------------------------------------------------------------------
+# --- #2487, D-158: S-064-8 dropped -------------------------------------------------------------
 
 
-def test_s064_8_a_failing_result_notifies_once_per_fingerprint(checkout: Git) -> None:
-    notifier = FakeNotifier()
+def test_2487_a_failing_result_is_recorded_and_sends_no_notification(checkout: Git) -> None:
+    """D-158 drops S-064-8's notification: the failing result is recorded, checked again
+    after retry_hours, and no tick line speaks of a notification"""
     planner = Planner(FakeClaude(), entries=list(FAIL))
-    decision, launched = tick(checkout, config(), planner, notifier)
-    assert notifier.sent == [
-        (
-            "shipmill romamo/demo",
-            "1 of 2 [agents] verify commands fail from a headless session: pnpm test (not found);"
-            " shipmill doctor names the fix",
-        )
-    ]
-    assert "  verify: notified" in tick_lines(decision, launched, (), (), dry_run=False)
-    tick(checkout, config(), planner, notifier, now=later(25))  # retry_hours: checked again, still failing
-    assert planner.ran == 2 and len(notifier.sent) == 1  # the same failing fingerprint sends none
-    planner.fp = "c" * 64
-    tick(checkout, config(), planner, notifier, now=later(50))
-    assert len(notifier.sent) == 2
-
-
-def test_s064_8_without_notify_or_with_a_pass_nothing_is_sent(checkout: Git) -> None:
-    notifier = FakeNotifier()
-    tick(checkout, config(notify=False), Planner(FakeClaude(), entries=list(FAIL)), notifier)
-    tick(checkout, config(), Planner(FakeClaude(), fp="d" * 64), notifier, now=later(25))
-    assert notifier.sent == []
-
-
-def test_s064_8_a_failed_send_leaves_the_notification_owed(checkout: Git) -> None:
-    notifier = FakeNotifier(fail="osascript exited 1")
-    planner = Planner(FakeClaude(), entries=list(FAIL))
-    decision, launched = tick(checkout, config(), planner, notifier)
-    assert "  verify: notify failed: osascript exited 1" in tick_lines(decision, launched, (), (), dry_run=False)
+    decision, launched = tick(checkout, config(), planner)
+    lines = tick_lines(decision, launched, (), (), dry_run=False)
+    assert not [line for line in lines if "notified" in line or "notify failed" in line]
     written = Verified.load(verify_json(checkout))
     assert written is not None and written.notified is None and launched == str(SESSION)
+    tick(checkout, config(), planner, now=later(25))  # retry_hours: checked again, still failing
+    assert planner.ran == 2
 
 
-def test_s064_8_an_owed_notification_is_sent_without_checking_again(checkout: Git) -> None:
-    notifier = FakeNotifier()
+def test_2487_a_result_not_yet_retry_hours_old_is_not_checked_again(checkout: Git) -> None:
     planner = Planner(FakeClaude(), entries=list(FAIL))
-    # the failing result isn't retry_hours old, but a failed send left its notification owed
     Verified(planner.fp, NOW - dt.timedelta(hours=1), tuple(FAIL), None).save(verify_json(checkout))
-    decision, _ = tick(checkout, config(), planner, notifier)
-    assert planner.ran == 0 and len(notifier.sent) == 1 and decision.verify is None
-    written = Verified.load(verify_json(checkout))
-    assert written is not None and written.notified == planner.fp
+    before = verify_json(checkout).read_text(encoding="utf-8")
+    decision, _ = tick(checkout, config(), planner)
+    assert planner.ran == 0 and decision.verify is None
+    assert verify_json(checkout).read_text(encoding="utf-8") == before
 
 
-def test_s064_8_verify_json_round_trips(tmp_path: Path) -> None:
+def test_s064_6_verify_json_round_trips_and_a_malformed_one_fails(tmp_path: Path) -> None:
     path = tmp_path / VERIFY
     result = Verified("e" * 64, NOW, tuple(FAIL), None)
     result.save(path)

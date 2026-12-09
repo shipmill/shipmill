@@ -32,7 +32,7 @@ from shipmill.errors import ReleaseError
 from shipmill.gate import RECORD, Action, Finding, Session, gate, state_dir
 from shipmill.gitrepo import Git
 
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, bg, host, write_config
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host, write_config
 
 
 @pytest.fixture
@@ -143,7 +143,6 @@ def test_s004_2_app_key_without_app_id_exits_2_and_starts_nothing(checkout: Git,
             lambda _: findings,
             NOW,
             Hold,
-            FakeNotifier(),
             NO_PRUNE,
             app_key_named=True,
         )
@@ -197,7 +196,6 @@ def test_s004_2_app_key_is_checked_against_the_refreshed_config(tmp_path: Path) 
         lambda _: [ISSUES],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         refresh_checkout=True,
         app=check,
@@ -257,9 +255,7 @@ def test_s004_3_a_bad_key_launches_and_stops_nothing(checkout: Git, tmp_path: Pa
     with pytest.raises(ReleaseError, match=str(key)):
         check(APP_ID)
     # spec 048: the gate names it as GITHUB_AUTH, naming the key's path and never its bytes
-    decision, *_ = gate(
-        checkout, REPO, app_cfg, claude, lambda _: [ISSUES], NOW, Hold, FakeNotifier(), NO_PRUNE, app=check
-    )
+    decision, *_ = gate(checkout, REPO, app_cfg, claude, lambda _: [ISSUES], NOW, Hold, NO_PRUNE, app=check)
     assert decision.action is Action.GITHUB_AUTH and str(key) in decision.reason
     assert "not a real key" not in decision.reason
     assert (claude.launched, claude.stopped) == ([], [])
@@ -311,7 +307,6 @@ def test_s004_4_694_a_check_10_minutes_into_the_tick_signs_with_the_calls_time(c
         lambda _: [ISSUES],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         dry_run=True,
         app=check,
@@ -357,9 +352,7 @@ def test_s004_4_a_missing_openssl_is_named(checkout: Git, tmp_path: Path) -> Non
     claude = FakeClaude([bg("old", "idle", "done")])
     check = app_check(REPO, key_file(tmp_path), tmp_path, Openssl(missing), FakeApi())
     # spec 048: the gate names it as GITHUB_AUTH
-    decision, *_ = gate(
-        checkout, REPO, app_cfg, claude, lambda _: [ISSUES], NOW, Hold, FakeNotifier(), NO_PRUNE, app=check
-    )
+    decision, *_ = gate(checkout, REPO, app_cfg, claude, lambda _: [ISSUES], NOW, Hold, NO_PRUNE, app=check)
     assert decision.action is Action.GITHUB_AUTH and f"{missing} not found" in decision.reason
     assert (claude.launched, claude.stopped) == ([], [])
 
@@ -373,9 +366,7 @@ def test_s004_5_an_app_not_installed_on_the_repo_is_named(checkout: Git, tmp_pat
     with pytest.raises(ReleaseError, match=f"^app demo-agent is not installed on {REPO}$"):
         check(APP_ID)
     # spec 048: the gate names it as GITHUB_AUTH, with its fix
-    decision, *_ = gate(
-        checkout, REPO, app_cfg, claude, lambda _: [ISSUES], NOW, Hold, FakeNotifier(), NO_PRUNE, app=check
-    )
+    decision, *_ = gate(checkout, REPO, app_cfg, claude, lambda _: [ISSUES], NOW, Hold, NO_PRUNE, app=check)
     assert decision.action is Action.GITHUB_AUTH
     assert decision.reason.startswith(f"app demo-agent is not installed on {REPO}: no session starts; fix: ")
     assert (claude.launched, claude.stopped) == ([], [])
@@ -392,9 +383,7 @@ def test_s004_5_each_missing_permission_is_named_with_its_access(checkout: Git, 
         f"app demo-agent on {REPO} lacks these permissions: Contents: write, Workflows: write, Commit statuses: read"
     )
     assert str(raised.value).startswith(f"{lacking};")
-    decision, *_ = gate(
-        checkout, REPO, app_cfg, claude, lambda _: [ISSUES], NOW, Hold, FakeNotifier(), NO_PRUNE, app=check
-    )
+    decision, *_ = gate(checkout, REPO, app_cfg, claude, lambda _: [ISSUES], NOW, Hold, NO_PRUNE, app=check)
     assert (decision.action, decision.reason.startswith(f"{lacking}: no session starts; fix: ")) == (
         Action.GITHUB_AUTH,
         True,
@@ -444,9 +433,7 @@ def test_with_app_id_set_a_tick_that_reads_no_state_checks_nothing(checkout: Git
         raise AssertionError("only a tick that reads the state checks the App")
 
     busy = FakeClaude([bg("a", "busy", "working")])
-    decision, _, _, _ = gate(
-        checkout, REPO, app_cfg, busy, lambda _: [ISSUES], NOW, Hold, FakeNotifier(), NO_PRUNE, app=unchecked
-    )
+    decision, _, _, _ = gate(checkout, REPO, app_cfg, busy, lambda _: [ISSUES], NOW, Hold, NO_PRUNE, app=unchecked)
     assert decision.action is Action.RUNNING
 
 
@@ -463,7 +450,6 @@ def test_with_app_id_unset_the_app_is_never_checked(checkout: Git) -> None:
         lambda _: [ISSUES],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         app=unchecked,
         login=host,

@@ -51,7 +51,7 @@ from shipmill.sandbox import (
 )
 
 from .test_app import APP_ID, REPO
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, bg
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate_headless import (
     LOGIN,
     NAME,
@@ -121,7 +121,6 @@ def tick(
         Reads(),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=login,
         started=same(STARTED),

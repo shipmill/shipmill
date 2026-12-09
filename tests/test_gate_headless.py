@@ -59,7 +59,7 @@ from shipmill.launchd import build
 from shipmill.worktrees import Judged
 
 from .test_app import APP_ID, BOT, REPO, FakeApi, FakeSigner, key_file
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, bg
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate_app import Prepared, gh_path
 
 NAME = f"shipmill {REPO} {NOW:%Y-%m-%d %H:%M}"
@@ -158,7 +158,6 @@ def tick(
         reads,
         now,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         dry_run=dry_run,
         login=who,
@@ -438,7 +437,6 @@ def test_s005_3_each_launch_gets_a_new_session_id(checkout: Git) -> None:
             Reads(),
             at,
             Hold,
-            FakeNotifier(),
             NO_PRUNE,
             login=login,
             started=same(None),  # the first ended before the second tick

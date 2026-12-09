@@ -44,7 +44,8 @@ The maintainer decided on #477 to remove the drift instead of pausing on it:
    itself, not a drift, so it is no reason to stop
 4. **Report, don't pause.** `doctor`, `status`, and the tick report each install that lags,
    the gate's own CLI when it lags, and a config whose `requires` the plugin doesn't meet,
-   each with its fix, plus one desktop notification per release. Only a plugin version
+   each with its fix (the desktop notification per release that went with it is replaced by
+   D-158, #2487). Only a plugin version
    PyPI doesn't serve yet holds a session, for the minutes until it does
 
 This supersedes D-35's "starts no session" and D-23's updates (D-43, amended by D-44).
@@ -244,7 +245,9 @@ In `doctor` each of these is a WARN, and so is a version sessions load that PyPI
 serve. `[agents] notify = true` (the default) sends one desktop notification per
 release on the host, when a release first finds an install that lags: the first gate to
 create the marker `~/.cache/shipmill/plugin/<version>.notified` (exclusive create) sends
-it, naming each lagging install and its fix, so five gates send one.
+it, naming each lagging install and its fix, so five gates send one. **Replaced by D-158
+(#2487):** the gate sends no desktop notification and writes no marker; the tick's line,
+`doctor`, and `status` report the lag, and S-031-20 is dropped.
 
 ### The person's CLI on PATH (#583)
 
@@ -345,7 +348,7 @@ It follows the path D-32 set for `[roadmap]`:
 - S-031-17: When the gate's own CLI version is older than the latest, `doctor`, `status`, and the tick report it with `uv tool upgrade shipmill` for a tool install, and with `shipmill launchd <repo>` for a launchd job whose tool is the `@v0` git source
 - S-031-18: `shipmill launchd <repo>` writes a job running shipmill from `shipmill@latest` unless `--tool` names another source
 - S-031-19: When the config's `requires` isn't met by the version sessions load, `doctor` WARNs and the tick reports the bound, the version, and the fix, and the session still starts
-- S-031-20: With `[agents] notify = true`, the first tick on a host to find an install lagging a new release sends one desktop notification naming each lagging install and its fix and creates `~/.cache/shipmill/plugin/<version>.notified`; a tick of any gate on the host that finds the marker sends none; with `notify = false` none is sent and no marker is written
+- S-031-20: dropped in #2487, see D-158: with `[agents] notify = true`, the first tick on a host to find an install lagging a new release sends one desktop notification naming each lagging install and its fix and creates `~/.cache/shipmill/plugin/<version>.notified`; a tick of any gate on the host that finds the marker sends none; with `notify = false` none is sent and no marker is written
 - S-031-21: In the minor release that ships this spec, `[agents] plugin_update = true` changes no install and runs no `claude plugin update`, `doctor` WARNs naming the key, spec 031, and that the next minor release refuses it, and `shipmill upgrade` no longer lists `plugin-update`; the same release removes the update path (`daily_update`, `check`, `plugin-check.json`), drops `shipmill gate --json`'s `plugin` key, and has `upgrade --propose` close an open `plugin-update` upgrade issue as `withdrawn`
 - S-031-22: dropped in #859, see S-052-3, S-052-5 (the config loads and reads as without the key): in the minor release after the one that ships S-031-21, a config whose `[agents]` sets `plugin_update` exits 2 naming the key and spec 031
 - S-031-23: `docs/install.md`, `docs/release-lanes.md`, `skills/shipmill-setup/SKILL.md`, and `skills/github-ship-watch/SKILL.md` describe the pinned CLI, the marketplace serving releases, gate sessions loading the installed plugin, `requires`, and the `plugin_update` deprecation, and none describes a gate paused on a stale plugin
@@ -412,7 +415,7 @@ Checked on main at v0.60.0 plus #553's pull request, on 2026-10-21.
 - S-031-17: `doctor.plugin_checks` and the tick add the gate's lagging CLI with `GateCli.line`; `launchd.py`'s fix rewrites a job on `@v0` or any source but `shipmill@latest` and kickstarts one on it, held
 - S-031-18: `src/shipmill/launchd.py` sets `DEFAULT_TOOL = "shipmill@latest"`, used unless `--tool` names another, held
 - S-031-19: `doctor.plugin_checks` WARNs `requires` with the bound, the version sessions load, and the fix, and the tick reports it and launches, held
-- S-031-20: `plugin.py` creates `~/.cache/shipmill/plugin/<version>.notified` with an exclusive create before it notifies, only under `notify`, held
+- S-031-20: dropped in #2487; before it, `plugin.py` created `~/.cache/shipmill/plugin/<version>.notified` with an exclusive create before it notified, only under `notify`; `test_2487_a_lagging_install_is_reported_and_no_notification_or_marker_follows` now shows neither the notification nor the marker
 - S-031-21: shipped in 0.60.0 (CHANGELOG): no `daily_update`, `check`, or `plugin-check.json` left in `src/` (grep), `upgrade` lists no `plugin-update`, and `WITHDRAWN` closes its open issue; the doctor WARN and the accepted key it describes were that release's, replaced by S-031-22's refusal, held for 0.60.0
 - S-031-22: dropped in #859; before it, `shipmill plan` on a config with `[agents] plugin_update = false` exits 2 with `shipmill: [agents] plugin_update was removed (spec 031); delete it`, and `shipmill doctor` FAILs the policy with that line; `true` and a non-bool are refused the same way, held
 - S-031-23: the four docs carry the pinned command, the marketplace serving release tags, gate sessions loading the installed plugin, `requires`, and `plugin_update` removed, and none matches a gate paused on a stale plugin, held
