@@ -10,7 +10,8 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Any, NoReturn
@@ -409,12 +410,27 @@ def run_gate(
     out, err = io.StringIO(), io.StringIO()
     execute = in_process(json.loads(text), tmp_path / "gh-calls", env, cwd)
     try:
-        code = gate.main(argv, execute=execute, cwd=str(cwd), out=out, err=err)
+        with environ(env):  # the gate's own subprocesses (git) get env, as the process does
+            code = gate.main(argv, execute=execute, cwd=str(cwd), out=out, err=err)
     except SystemExit as exited:  # a failed gh read exits 1 with its message, argparse 2 (#2513)
         code = exited.code if isinstance(exited.code, int) else 1 if exited.code is not None else 0
         if isinstance(exited.code, str):
             err.write(exited.code + "\n")
     return subprocess.CompletedProcess([str(SCRIPT), *argv], code, out.getvalue(), err.getvalue())
+
+
+@contextmanager
+def environ(env: dict[str, str]) -> Iterator[None]:
+    """os.environ as env for the block, restored exactly however the block ends (SystemExit too):
+    within one xdist worker the tests run serially, and each worker is its own process (#2513)"""
+    saved = dict(os.environ)
+    os.environ.clear()
+    os.environ.update(env)
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
 
 
 class GhExit(Exception):
@@ -1475,6 +1491,22 @@ def test_a_named_checkout_that_is_not_one_stops_the_gate(tmp_path: Path) -> None
     folder.mkdir()
     proc = run_gate(tmp_path, folder, {7: pr()})
     assert proc.returncode == 2
+    assert "is not a git checkout" in proc.stderr
+
+
+@pytest.mark.parametrize("process", [False, True])
+def test_2513_in_process_gate_does_not_read_a_repo_above_tmp_path(tmp_path: Path, process: bool) -> None:
+    """The in-process gate's own git calls get the env the gate run as a process gets, with
+    GIT_CEILING_DIRECTORIES, so a checkout enclosing the test's folders is not read as one"""
+    enclosing = tmp_path / "enclosing"
+    enclosing.mkdir()
+    git(enclosing, "init", "-q")
+    inner = enclosing / "inner"
+    inner.mkdir()
+    folder = inner / "plain"
+    folder.mkdir()
+    proc = run_gate(inner, folder, {7: pr()}, process=process)
+    assert proc.returncode == 2, proc.stdout + proc.stderr
     assert "is not a git checkout" in proc.stderr
 
 
