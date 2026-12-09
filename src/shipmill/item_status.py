@@ -1573,16 +1573,40 @@ CHECK_WAITS = re.compile(r"project #(?P<head>[1-9]\d*): check waits on its work(
 CHECK_DUE = re.compile(r"project #(?P<head>[1-9]\d*): check #(?P<check>[1-9]\d*) due\b.*")
 
 
-def issue_conditions(facts: Facts, issue: Issue) -> list[Condition]:
+def landing_conditions(facts: Facts, ready: Sequence[OpenPull], window: LandWindow | None) -> list[Condition]:
+    """#2309: the open, non-draft pull requests that close the item, as its own read gives them,
+    each read as an issue's open pull request is, then, for one of this repo, what holds its
+    merge (pull_conditions), from the state that read gave: no read of its own"""
+    home = ItemRef(facts.repo, 0)
+    found = []
+    for p in ready:
+        shown = p.ref.shown(home)
+        own = p.ref.repo.casefold() == facts.repo.casefold()
+        more = f"; {facts.command} status --item {p.ref.number} says what holds it" if own else ""
+        where = None if own else Holder.ELSEWHERE  # S-094-4: a wait on another repo's item
+        found.append(Condition(f"its pull request {shown} is open", Who.EVENT, f"{shown} merging{more}", where=where))
+        if own:
+            pull = Pull(p.ref.number, p.draft, p.merge_state, p.base)
+            detail = PullDetail(tuple(Check(name, state) for name, state in p.checks), "", p.labels)
+            found += [replace(c, reason=f"{shown}: {c.reason}") for c in pull_conditions(facts, pull, detail, window)]
+    return found
+
+
+def issue_conditions(
+    facts: Facts, issue: Issue, ready: Sequence[OpenPull] = (), window: LandWindow | None = None
+) -> list[Condition]:
     """S-088-6, S-088-8: the issue's triage_state.py state and its note; S-106-25: a project
-    head's state first, a goal proposal's, and an open plan's answer date (#2100)"""
+    head's state first, a goal proposal's, and an open plan's answer date (#2100); #2309: a held
+    head with a ready pull request that closes it (ready, from the item's own read) reads that
+    pull request in place of its hold"""
     product = projects(facts)
     head = product.heads.get(issue.number)
     found = None if head is None else head_condition(facts, head, product)
     if found is not None:
         # a held head's note, and a done project's (its closing state says so), add nothing
         held = issue.state == "BLOCKED" and any(r.fullmatch(issue.note) for r in (HELD_PROJECT, CHECK_DUE))
-        return [found, *([] if held else state_conditions(facts, issue))]
+        landing = landing_conditions(facts, ready, window) if head is not None and head.state == "PROJECT_HELD" else []
+        return [*(landing or [found]), *([] if held else state_conditions(facts, issue))]
     proposal = goal_states(facts)[1].get(issue.number)
     if proposal is not None:
         return [goal_condition(facts, proposal)]
@@ -2145,8 +2169,9 @@ def explain(
     else:
         stage = stage_of(issue.state)  # S-127-8: from its state's step, not from its bucket
     conditions = repo_conditions(facts, stage if shown in ("to triage", "to build", "to land") else None)
-    if issue is not None:
-        conditions += issue_conditions(facts, issue)
+    if issue is not None:  # #2309: the ready pull requests that close it, from the item's own read
+        ready = () if reach is None else tuple(p for p in reach.read.pulls if not p.draft)
+        conditions += issue_conditions(facts, issue, ready, window)
     merge = None
     own = None
     if pull is not None and detail is not None:
