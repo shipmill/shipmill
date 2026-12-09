@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.274.1] - 2026-12-09
+
+### Fixed
+
+- The projects run test dates its fake heads a day before the real clock, so it no longer reads them idle once its fixture date is 14 days old (#2518)
+
 ## [0.274.0] - 2026-12-09
 
 ### Changed
@@ -4353,7 +4359,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.274.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.274.1...HEAD
+[0.274.1]: https://github.com/shipmill/shipmill/compare/v0.274.0...v0.274.1
 [0.274.0]: https://github.com/shipmill/shipmill/compare/v0.273.0...v0.274.0
 [0.273.0]: https://github.com/shipmill/shipmill/compare/v0.272.0...v0.273.0
 [0.272.0]: https://github.com/shipmill/shipmill/compare/v0.271.1...v0.272.0
