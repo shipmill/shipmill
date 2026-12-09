@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.271.1] - 2026-12-09
+
+### Fixed
+
+- A `shipmill gate` tick reads the claim refs with its read token, within the read budget, and mints the App's write token for claims only when it creates, renews, takes over, or releases a claim, so a tick that writes no claim mints none (#2201)
+
 ## [0.271.0] - 2026-12-08
 
 ### Added
@@ -4318,7 +4324,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.271.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.271.1...HEAD
+[0.271.1]: https://github.com/shipmill/shipmill/compare/v0.271.0...v0.271.1
 [0.271.0]: https://github.com/shipmill/shipmill/compare/v0.270.0...v0.271.0
 [0.270.0]: https://github.com/shipmill/shipmill/compare/v0.269.1...v0.270.0
 [0.269.1]: https://github.com/shipmill/shipmill/compare/v0.269.0...v0.269.1
