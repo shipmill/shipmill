@@ -1870,6 +1870,9 @@ def not_taken(path: Path) -> NotTaken | None:
         for key, row in readings.items():
             if not isinstance(row, dict) or not isinstance(row.get("state"), str) or str(row.get("number")) != key:
                 return None
+            number = row["number"]  # a whole number, as tick.json's Waits.of reads it back
+            if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+                return None
             if any(not isinstance(row.get(k, []), list) for k in ("assignees", "teams")):
                 return None
             state = triage_states.states().get(row["state"])

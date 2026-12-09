@@ -100,6 +100,14 @@ def test_a_malformed_snapshot_is_no_list_and_fails_nothing(checkout: Git) -> Non
     assert decision.action is Action.QUIET and "waiting" not in decision.reason
 
 
+def test_a_reading_whose_number_is_no_whole_number_is_no_list(checkout: Git) -> None:
+    # a number tick.json can't read back would fail every later tick; mixed with ints, the sort fails this one
+    keep(checkout, readings(reading(3, "BLOCKED"), {**reading(12, "NEEDS_DECISION"), "number": "12"}), NOW)
+    decision = tick(checkout, Source({3: [PRS]}), agents=OBSERVING, roles=resolve)
+    assert decision.action is Action.QUIET and "waiting" not in decision.reason
+    tick(checkout, Source({3: [PRS]}), LATER, agents=OBSERVING, roles=resolve)  # reads tick.json back
+
+
 def test_a_walk_that_skips_tiers_4_and_6_reports_the_kept_list_with_its_age(checkout: Git) -> None:
     agents = cfg(land=Autonomy.OBSERVE, state_labels=True)
     source = Listed4({3: [PRS]}, listed=listing(item(7)))
