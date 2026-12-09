@@ -567,8 +567,14 @@ modes](design/agent-modes.md) has the details.
    workflows' runs, and the repo's newest Actions runs) that GitHub answers 304 when nothing
    moved, kept in the state directory's `precheck.json`. The change check, the GraphQL query
    that decides whether to walk, runs at most once in any `--every` minutes (5 to 1440,
-   default 15): when the pre-check moved, when a gate-side change is due, or when 60 minutes
-   passed since the last one. So a change is seen within `--check-every` minutes, and read as
+   default 15): when the pre-check moved, or when a gate-side change is due. Elapsed time alone
+   runs it only through the sweep, every `[agents] sweep_hours` (default 6), save while the last
+   change check found a pull request or an idle hand waiting on another repo's item, whose
+   close no pre-check read sees: then it also runs 60 minutes after the last one. What the
+   pre-check can't see, such as an outside App's check run on a pull request, is read on the
+   next change check, up to `sweep_hours` later; if your pull requests wait on such checks,
+   lower `sweep_hours`, or ask for a pre-check read of them (one more conditional REST read in
+   `precheck.py`). So a change is seen within `--check-every` minutes, and read as
    soon as `--every` minutes have passed since the last change check, at no more GraphQL
    points than a tick every `--every` minutes. The change check runs at most once in any
    `--every` minutes save on a trusted person's comment while no session of the gate works,

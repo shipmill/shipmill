@@ -48,8 +48,16 @@ So a tick that the pre-check ends at step 8 never reaches the pauses of step 9 o
 
 ## 2. The change check
 
-**How often.** The change check runs at most once every `--every` minutes (default 15), and at
-least once an hour, unless forced (spec 103). A move the pre-check sees inside that window waits
+**How often.** The change check runs at most once every `--every` minutes (default 15), unless
+forced (spec 103), and only for a pre-check move or a gate-side change: elapsed time alone runs
+it only through the sweep, every `[agents] sweep_hours` (default 6), the floor (D-156). One
+exception keeps an hourly floor: while the last change check found an open pull request's
+`Depends on` line or an idle hand's `waits` naming another repo's item (`outside` in
+`precheck.json`), it also runs 60 minutes after the last one, since that item's close moves no
+pre-check read (D-135). What the pre-check can't see, such as an outside App's check run on a
+pull request, waits for the next change check, up to `sweep_hours`; a repo that relies on such
+checks lowers `sweep_hours`, or asks for its own pre-check read, one more conditional REST read
+in `precheck.py`'s `paths()`. A move the pre-check sees inside that window waits
 for it: the tick ends `QUIET` with `change seen at HH:MM; the change check runs at HH:MM
 (--every N)`. So a change can wait up to `--every` minutes before any walk sees it. One move
 skips the wait: when the issues read moved, no session of the gate works, and the newest issue

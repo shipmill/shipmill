@@ -3821,6 +3821,14 @@ def held_items(changes: Changes, repo: str) -> list[Waited]:
     return sorted(found, key=lambda w: (w.repo, w.number))
 
 
+def waits_outside(ticked: Ticked, repo: str) -> bool:
+    """#2483: the change check found an open pull request's Depends on line (held_items) or an
+    idle hand's waits naming an item of another repo than repo, whose close moves no pre-check
+    read of repo, so the change check keeps its 60-minute floor (D-135)"""
+    items = (*held_items(ticked.changes, repo), *ticked.handed.waiting())
+    return any(w.repo.lower() != repo.lower() for w in items)
+
+
 def tick_walk(
     source: Source,
     state: Path,
@@ -5097,12 +5105,15 @@ def denied_step(
 
 # -- the pre-check (spec 103, Part 1) -----------------------------------------------------------
 
-PRECHECK_FLOOR = dt.timedelta(minutes=60)  # the change check runs at least this often, for what the pre-check can't see
+# #2483: the change check runs at least this often only while the last one found a wait on
+# another repo's item, whose close no pre-check read sees (D-135); every other gate's floor is the sweep
+OUTSIDE_FLOOR = dt.timedelta(minutes=60)
 EVERY_RANGE = (EVERY_MIN, EVERY_MAX)  # `shipmill gate --every`'s, as `shipmill launchd --every`'s
 _PRECHECK_SCRIPT = ("github-ship-watch", "scripts", "precheck.py")
 _PRECHECK_NAME = "shipmill_precheck"
-PRECHECK_KEYS = {"reads", "checked", "tried", "pending", "hold", "flight", "default", "writer"}
-PRECHECK_BEFORE_WRITER = PRECHECK_KEYS - {"writer"}  # a precheck.json written before #2209 (S-103-28)
+PRECHECK_KEYS = {"reads", "checked", "tried", "pending", "hold", "flight", "default", "writer", "outside"}
+# keys a precheck.json may lack: written before #2209 (writer, S-103-28) or before #2483 (outside)
+PRECHECK_LATER = frozenset({"writer", "outside"})
 PRECHECK_RUN_KEYS = {"moved", "requests", "not_modified", "due"}
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16: whose comment runs it at once
 ONE_WRITE = dt.timedelta(seconds=5)  # a comment and its item's updated_at stamped by one write (S-103-25)
@@ -5188,8 +5199,11 @@ class Prechecks:
     tick), when a move no change check read yet was first seen (pending), the hold the last
     hold read found, what was in flight at the last change check, the default branch it
     read, and the login the gate's sessions write as that it kept (writer, #2209; None under
-    identity = "none", and in a file written before #2209). A cache of the forge (N-2): without
-    it every read is a move and the change check runs"""
+    identity = "none", and in a file written before #2209), and whether the last change check
+    found an open pull request's Depends on line or an idle hand's waits naming another repo's
+    item (outside, #2483: true in a file written before it, so the 60-minute floor holds until a
+    change check records it). A cache of the forge (N-2): without it every read is a move and
+    the change check runs"""
 
     reads: tuple[KeptRead, ...] = ()
     checked: dt.datetime | None = None
@@ -5199,6 +5213,7 @@ class Prechecks:
     flight: InFlight | None = None
     default: str | None = None
     writer: str | None = None
+    outside: bool = True
 
     @classmethod
     def load(cls, path: Path) -> Prechecks:
@@ -5206,8 +5221,11 @@ class Prechecks:
             return cls()
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or set(data) not in (PRECHECK_KEYS, PRECHECK_BEFORE_WRITER):
+            if not isinstance(data, dict) or set(data) - PRECHECK_LATER != PRECHECK_KEYS - PRECHECK_LATER:
                 raise ValueError(f"expected exactly {', '.join(sorted(PRECHECK_KEYS))}")
+            outside = data.get("outside", True)  # #2483: absent before it, read as a wait outside
+            if not isinstance(outside, bool):
+                raise ValueError("outside must be true or false")
             reads = data["reads"]
             if not isinstance(reads, list):
                 raise ValueError("reads must be a list")
@@ -5235,6 +5253,7 @@ class Prechecks:
                 _in_flight(data["flight"]),
                 None if default is None else _text(default, "default"),
                 None if writer is None else _text(writer, "writer"),
+                outside,
             )
         except ValueError as exc:  # json.JSONDecodeError is one
             raise malformed(path, exc) from None
@@ -5251,6 +5270,7 @@ class Prechecks:
                 "flight": None if self.flight is None else self.flight.record(),
                 "default": self.default,
                 "writer": self.writer,
+                "outside": self.outside,
             },
         )
 
@@ -5377,10 +5397,13 @@ class Prechecked:
         found.save(state, dry_run)
         return found
 
-    def checked(self, changes: Changes, now: dt.datetime, state: Path, dry_run: bool, writer: str | None) -> Prechecked:
+    def checked(
+        self, changes: Changes, now: dt.datetime, state: Path, dry_run: bool, writer: str | None, outside: bool
+    ) -> Prechecked:
         """S-103-8: the change check's reads went through: checked is the tick's start and
-        pending clears; what was in flight and the default branch it read are kept, and the
-        login the gate's sessions write as (S-103-28). The pre-check as it kept it"""
+        pending clears; what was in flight and the default branch it read are kept, the login
+        the gate's sessions write as (S-103-28), and whether it found a wait on another repo's
+        item (outside, #2483). The pre-check as it kept it"""
         default = changes.known.get("default_branch")
         kept = replace(
             self.kept,
@@ -5389,6 +5412,7 @@ class Prechecked:
             flight=self.kept.flight if changes.flight is None else InFlight.of(changes.flight, None),
             default=default if isinstance(default, str) else self.kept.default,
             writer=writer,
+            outside=outside,
         )
         found = replace(self, kept=kept)
         found.save(state, dry_run)
@@ -5484,8 +5508,10 @@ def prechecked(
     forced: bool,
 ) -> Prechecked:
     """Spec 103: the pre-check, the tick's first GitHub read, and whether the change check
-    runs: when it is wanted (a move, a pending one, a change due on the gate's side, or the
-    floor, 60 minutes since checked) and checked is --every or more ago, or none; --walk and
+    runs: when it is wanted (a move, a pending one, a change due on the gate's side, the sweep
+    among them, or no checked yet; and 60 minutes since checked while the last change check
+    found a wait on another repo's item, outside, #2483) and checked is --every or more ago, or
+    none; --walk and
     --sweep force it (forced). A session still working or waiting runs none either, as busy and
     still working would stop the tick before it, so the hold is read no more often than the
     change check runs. pending keeps the first time a wanted change check didn't run.
@@ -5508,7 +5534,7 @@ def prechecked(
         return live_sessions(launches, sessions, started, cap).live()
 
     checked = kept.checked
-    floor = checked is None or now - checked >= PRECHECK_FLOOR
+    floor = checked is None or (kept.outside and now - checked >= OUTSIDE_FLOOR)
     wanted = (
         bool(moved)
         or kept.pending is not None
@@ -6366,7 +6392,8 @@ def decided(
         seen[:] = [ticked.changes]
     after_check = None  # the pre-check as the change check kept it
     if pre is not None:  # S-103-8: the change check's reads went through
-        after_check = pre.checked(ticked.changes, now, state, dry_run, writer_of(identity, agents, host_read))
+        writer = writer_of(identity, agents, host_read)
+        after_check = pre.checked(ticked.changes, now, state, dry_run, writer, waits_outside(ticked, repo))
 
     def unsettled() -> None:
         """#2200: the tick returns without settling its walk, so the change it read stays pending"""

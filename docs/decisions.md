@@ -1309,3 +1309,11 @@ entry that supersedes it, never by editing an old one.
 - Why: A resumed implementer subagent whose worktree had been removed switched branches, cherry-picked, committed and pushed in the gate's own checkout and left it detached (#2345); the skills already say to brief a fresh agent, which an agent may not follow, and the gate's next tick needs its checkout detached and clean. Zone security, decided by `@romamo`'s answer on #2345 (option 1, Refuse it)
 - Applies to: hooks/delivery.py
 - Enforced by: tests/test_delivery_hooks.py (test_2345_*), with the implementing pull request
+
+## D-156: The sweep is the change check's floor, save while the last one found a wait on another repo's item
+
+- Decided: 2026-12-09, in shipmill/shipmill#2483
+- Rule: Supersedes D-118's clause that the change check runs when 60 minutes passed since the last one, which stands otherwise: a shipmill gate tick wants the change check only when the pre-check moved, a move is pending, a gate-side change is due (the sweep, every [agents] sweep_hours, among them), or no change check ran yet. The one exception keeps D-135's wake within 60 minutes: a change check that finds an open pull request's strict Depends on line or an idle hand's waits naming an item of another repo records it as outside in precheck.json, and while outside is true the change check is also wanted once 60 minutes passed since the last one. A precheck.json written before this reads outside as true until the next change check records it. What the pre-check can't see, such as an outside App's check run, is read on the next change check, up to sweep_hours later; a pre-check read for it is a change of its own
+- Why: On a small repo the 60-minute floor ran 96 change checks in 5 days and none found a change, and across 29 gates 17% of ticks ran a change check no pre-check move asked for (#2483). Zone rule-departure, decided by `@romamo`'s answer on #2483 (option 1, Keep the hour for those gates only)
+- Applies to: src/shipmill/gate.py, docs/specs/103-gate-fast-change.md, docs/specs/092-parked-work-wakes.md, docs/gate-walk.md, docs/install.md, precheck.json
+- Enforced by: tests/test_gate_precheck.py (S-103-1, S-103-5, S-103-8 as amended in #2483)
