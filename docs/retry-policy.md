@@ -27,20 +27,25 @@ the code disagree, the code wins and the page is the bug: open an issue.
   default without a field), a GraphQL query, `git fetch`, `git ls-remote`
 - **conditional write**: lands only if the state it read still holds, so its outcome can be
   read back. A claim's compare-and-swap (spec 102): `create_ref` that GitHub refuses with 422
-  when the ref exists, and `updateRefs` from the tip it read
+  when the ref exists, and `updateRefs` from the tip it read; a `git push` without force: a
+  new tag, which origin refuses once the tag exists, or a branch, which only fast-forwards
 - **plain write**: anything else that changes GitHub: a comment, a label, a pull request, a
-  merge, a release, a push
+  merge, a release
+
+A write runs again only after a failure that proves it did not land: GitHub's secondary-limit
+refusal of a one-request write, or a read of the ref that shows it unchanged. After any other
+failure it may have landed, and it never runs again.
 
 **What each pair does**
 
 | Class | Kind | Retries and waits | Longest wait | When they run out |
 |---|---|---|---|---|
 | transient network, 5xx | read | 1 rerun after 5 s (`GH_PAUSE`) | 5 s | the command's stderr ends `transient GitHub API error: rerun` (`GH_RERUN`) |
-| transient network, 5xx | conditional write | none: never run twice | 0 | a failed move (`updateRefs`) reads the ref back: its new commit there is written, another writer's is taken, the old tip is the command's error naming the ref (`claims._move`); a failed `create_ref` is the command's error |
+| transient network, 5xx | conditional write | a claim's write: none. A release's push (`land.py`): the tag's push runs again after 2, 5, then 10 s (`_TAG_RETRY_WAITS`), each time only once `git ls-remote` shows no tag on origin; the sync commit's push to the default branch runs up to 5 times (`_SYNC_ATTEMPTS`), each rebuilt on a fresh fetch, until the branch's rules refuse it; a sync that landed is not pushed again, since its section on the fetched branch stops the rebuild (`Changelog.release`) | 10 s for a tag | a failed move (`updateRefs`) reads the ref back: its new commit there is written, another writer's is taken, the old tip is the command's error naming the ref (`claims._move`); a failed `create_ref` is the command's error; a tag found on origin at the release commit counts as pushed, one at another commit is the release's error, and so is a fourth failed tag push or a fifth failed sync push |
 | transient network, 5xx | plain write | none: never run twice | 0 | the command's error is gh's |
 | rate limit (GitHub's headers) | read | a single-page `gh api` read waits as `Retry-After` says, or until `X-RateLimit-Reset` once `X-RateLimit-Remaining` is 0, and runs once more; a GraphQL query, a `--paginate` read, or a list or view gets no wait here | 60 s (`GH_LIMIT_WAIT`) | a longer wait or a second refusal ends stderr with `rate limited: resets in <n> s` (`GH_LIMITED`) |
-| rate limit (secondary) | read | runs again after 60 s, then 120 s (`SECONDARY_WAITS`) | 180 s in all | gh's error; the bucket's ledger is read again |
-| rate limit (secondary) | conditional or plain write | a write of one request (`gh api` without `--paginate`) runs again after 60 s, then 120 s; any other write runs once, since it may be several requests | 180 s in all | gh's error; the bucket's ledger is read again |
+| rate limit (secondary) | read | under the budget, runs again after 60 s, then 120 s (`github_budget.SECONDARY_WAITS`), 180 s in all; a `metrics.py` or `retro.py` read runs again after 60, 120, then 240 s (`metrics.SECONDARY_WAITS`, S-112-10), 420 s in all | 240 s | gh's error; under the budget, the bucket's ledger is read again |
+| rate limit (secondary) | conditional or plain write | a write of one request (`gh api` without `--paginate`) runs again after 60 s, then 120 s, since the refusal proves GitHub did not perform it; any other write runs once, since it may be several requests and some may have gone through | 180 s in all | gh's error; the bucket's ledger is read again |
 | rate limit (budget reserve) | every kind | a reset at most 5 min away (`WAIT_MAX`) is waited out, plus 0 to 5 s for a write (`WRITE_SPREAD`) or 5 to 15 s for a read (`READ_SPREAD`), then the ledger is read again | 5 min and the spread | exit 75 (`REFUSED_EXIT`) with `GitHub's <resource> budget of <bucket> is at its <priority> reserve until <time>`; gh never runs |
 | refused auth | every kind | none | 0 | the command's error; a session's end maps to `auth` (below) |
 | client 4xx | every kind | none | 0 | the command's error; a claim's 422 reads as taken |
@@ -86,15 +91,22 @@ again; a network failure the session retried on its way to an ok result will rea
 One implementation runs gh for shipmill's own code: `gh_call.py`
 (`skills/github-ship-watch/scripts/gh_call.py`, which the package loads as
 `shipmill.gh_call`), under the budget's entry point, `shipmill.github_budget.call`. A path that
-retries on its own joins them rather than adding a second mechanism.
+retries on its own joins them rather than adding a second mechanism. Two paths predate this
+page and keep their own: `land.py`'s pushes, which are git's, not gh's, and never land twice
+(the tag's runs again only once `git ls-remote` shows no tag on origin; the sync's is rebuilt
+on a fresh fetch, and a sync that landed leaves a CHANGELOG section that stops the rebuild
+with the release's error); and `metrics.py`'s secondary-limit waits
+for the reports' reads (S-112-10), which are reads and so safe to run again.
 
 | Rule | Built in | Covers |
 |---|---|---|
-| a transient read's one rerun after 5 s; a 4xx and a write never run twice | `gh_call.py` `run`, `transient` (S-011-11) | the gate's and the package's GitHub reads, every skill script |
+| a transient read's one rerun after 5 s; a 4xx and a write never run again by `gh_call.py` | `gh_call.py` `run`, `transient` (S-011-11) | the gate's and the package's GitHub reads, every skill script |
 | `--include` on a single-page `gh api` read, the rate-limit wait up to 60 s, and its one rerun | `gh_call.py` `includes`, `limit_wait` (S-011-21, S-011-22) | the same |
 | no second wait after the budget waited | `gh_call.py` `GH_BUDGET_WAITED` (S-011-23) | the same |
 | the reserve, its wait up to 5 min and exit 75, the secondary limit's 60 s and 120 s, one write at a time | `github_budget.py` `admit`, `_attempts`, `write_turn` (spec 114) | a session's gh helper, `shipmill gh`, a tick's gh shim, the reports |
 | a conditional write read back, never run twice | `claims.py` `take`, `_move` (spec 102) | `shipmill claim`, the gate's claims |
+| a release's tag push run again after 2, 5, then 10 s, each only once origin shows no tag; a sync commit's push run up to 5 times, each from a fresh fetch | `land.py` `_push_tag`, `_TAG_RETRY_WAITS`, `_sync_main`, `_SYNC_ATTEMPTS` | `shipmill land` |
+| a report read's secondary-limit waits of 60, 120, then 240 s | `metrics.py` `patient`, `SECONDARY_WAITS` (S-112-10, S-011-23) | `metrics.py` and `retro.py` reads (`retro.gh_output`, `retro`'s GraphQL runner) |
 | how a session's end is read | `gate.py` `session_end`, `outside_end`, `github_end` (spec 089, spec 095, D-147) | every headless session |
 | the credential's pause and how it lifts | `claude_pause.py` (spec 089) | `limit`, `auth` |
 | the host's pause and how it lifts | `host_pause.py` (spec 095, spec 114) | `github_limit`, `disk` |
@@ -107,4 +119,4 @@ retries on its own joins them rather than adding a second mechanism.
 | `shipmill gh`, the agents' path, and bare `gh` in a session | the budget's waits only: a transient read fails at once, and a failed write doesn't say it may have gone through | #2490 |
 | the tick's `git fetch` and `git ls-remote` | run once: one network failure ends the tick `ERROR` | #2491 |
 | `uvx` when the package index can't be reached | uv's own retries, then the gate never starts; shipmill has no say | #2491 |
-| a session's network failure | read as `error`, a dead session, even when the session retried and ended ok | #2493 |
+| a session's network failure, and Claude's account 403 | a network failure is read as `error`, a dead session, even when the session retried and ended ok; Claude's API 403 for an account refusal reads `error`, not `auth`, so nothing pauses and the next session meets the same 403 | #2493 |
