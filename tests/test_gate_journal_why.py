@@ -94,6 +94,14 @@ def test_s113_1_a_quiet_tick_names_no_why_and_times_only_its_pre_check(checkout:
     assert line["phases"] == {"precheck": 1.0, "prune": 1.0}
 
 
+def test_s113_1_a_catch_up_turned_off_is_no_phase_that_ran(checkout: Git) -> None:
+    source, forge = Source(), Forge()
+    first(checkout, source, forge)
+    tick(checkout, source, forge, at(5), timer=Timer(), catch_up=lambda: False)
+    line = last_line(checkout)
+    assert line["catch_up"] is None and "catch_up" not in line["phases"]
+
+
 def test_s113_1_the_first_tick_and_a_forced_one_name_their_reasons(checkout: Git) -> None:
     source, forge = Source(), Forge()
     tick(checkout, source, forge, TICKED)

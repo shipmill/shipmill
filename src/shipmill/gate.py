@@ -6231,6 +6231,8 @@ def gate(
     if catch_up is not None:  # #2484: timed only where the gate reads [agents] catch_up
         with timing.timed("catch_up"):
             caught = catch_up_step(git, catch_up, dry_run)
+        if caught is None:  # [agents] catch_up false: no phase that ran
+            timing.drop("catch_up")
     # spec 123: on a sweep tick alone, every open item (S-123-8)
     sweeping = decision.walk is not None and decision.walk.sweep
     labelled = labels_step(state_dir(git) / STATE_LABELS, sweeping, labels, lambda: config().state_labels, now, dry_run)
