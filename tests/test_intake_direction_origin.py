@@ -11,6 +11,7 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -142,6 +143,75 @@ def test_2270_a_symlinked_moved_section_reads_at_origin_head(ist: ModuleType, tm
     git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
     git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     assert origin_goals(ist, root, tmp_path / "at") == {"G-1"}
+
+
+def mktree(where: Path, *entries: str) -> str:
+    """git mktree of entries, each "<mode> <type> <object>\t<name>": a tree built without a
+    checkout, so it may hold what a working tree can't (a folder named ..)"""
+    cmd = ["git", "-C", str(where), "mktree"]
+    lines = "".join(f"{e}\n" for e in entries)
+    return subprocess.run(cmd, input=lines, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def blob(where: Path, scratch: Path, text: str) -> str:
+    scratch.write_text(text, encoding="utf-8")
+    return git(where, "hash-object", "-w", str(scratch))
+
+
+def case_insensitive(where: Path) -> bool:
+    (where / "case-probe").write_text("", encoding="utf-8")
+    return (where / "CASE-PROBE").exists()
+
+
+def origin_head_with(tmp_path: Path, link: str, file: str, outside: Path) -> Path:
+    """A checkout whose origin/HEAD, never checked out, holds docs/product/<link> as a symlink
+    to outside and a regular file docs/product/<file> beside it"""
+    root = tmp_path / "escape"
+    root.mkdir()
+    git(root, "init", "-q")
+    scratch = tmp_path / "blob"
+    product = blob(root, scratch, direction("- G-1: Ship it\n"))
+    target = blob(root, scratch, str(outside))
+    *folders, name = file.split("/")
+    entry = f"100644 blob {blob(root, scratch, '## Goals')}\t{name}"
+    for folder in reversed(folders):
+        entry = f"040000 tree {mktree(root, entry)}\t{folder}"
+    section = mktree(root, f"120000 blob {target}\t{link}", entry)
+    docs = mktree(root, f"100644 blob {product}\tproduct.md", f"040000 tree {section}\tproduct")
+    commit = git(root, "commit-tree", "-m", "an escaping link", mktree(root, f"040000 tree {docs}\tdocs"))
+    git(root, "update-ref", "refs/remotes/origin/HEAD", commit)
+    return root
+
+
+@pytest.mark.parametrize(
+    ("link", "file", "escapes"),
+    [("l.md", "x/../l.md/y.md", lambda at: True), ("X.md", "x.md/y.md", case_insensitive)],
+    ids=["a folder named .. on any file system", "a folder whose name differs from the link's in case alone"],
+)
+def test_2270_a_file_under_a_linked_folder_is_never_written_outside_the_copy(
+    ist: ModuleType,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    link: str,
+    file: str,
+    escapes: Callable[[Path], bool],
+) -> None:
+    """A link the copy made never takes a later file out of the copy's folder: a tree with a
+    link docs/product/<link> to a folder outside and a file docs/product/<file> that reaches
+    the link exits 2 naming the file, and nothing is written outside. A tree entry named ..
+    reaches it on any file system; a name differing in case alone on a case-insensitive one
+    (macOS's default), where on a case-sensitive one the two never meet and the copy reads"""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    root = origin_head_with(tmp_path, link, file, outside)
+    if escapes(tmp_path):
+        with pytest.raises(SystemExit) as exited:
+            ist.direction_at_origin(root, tmp_path / "at")
+        assert exited.value.code == 2
+        assert f"docs/product/{file}" in capsys.readouterr().err
+    else:
+        assert ist.direction_at_origin(root, tmp_path / "at") == tmp_path / "at"
+    assert list(outside.iterdir()) == []
 
 
 def test_2270_a_folder_without_origin_head_reads_its_working_tree(ist: ModuleType, tmp_path: Path) -> None:
