@@ -126,6 +126,24 @@ def test_2270_a_components_serves_lines_read_at_origin_head(ist: ModuleType, tmp
     assert origin_goals(ist, root, tmp_path / "at") == {"G-1"}
 
 
+def test_2270_a_symlinked_moved_section_reads_at_origin_head(ist: ModuleType, tmp_path: Path) -> None:
+    """A moved section's file under docs/product/ may be a symlink to another file there, which
+    product show follows in the working tree and at a ref (spec 034): the copy keeps it a
+    symlink, not a file holding the link's target"""
+    root = tmp_path / "linked"
+    (root / "docs" / "product").mkdir(parents=True)
+    moved = direction("See [Goals](product/goals.md).\n")
+    (root / "docs" / "product.md").write_text(moved, encoding="utf-8")
+    (root / "docs" / "product" / "real.md").write_text("## Goals\n\n- G-1: Ship it\n", encoding="utf-8")
+    (root / "docs" / "product" / "goals.md").symlink_to("real.md")
+    git(root, "init", "-q")
+    git(root, "add", ".")
+    git(root, "commit", "-q", "-m", "a moved, linked section")
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    assert origin_goals(ist, root, tmp_path / "at") == {"G-1"}
+
+
 def test_2270_a_folder_without_origin_head_reads_its_working_tree(ist: ModuleType, tmp_path: Path) -> None:
     """Outside a git checkout, or in a clone that never set origin/HEAD, the direction is the
     working tree's, as before"""
