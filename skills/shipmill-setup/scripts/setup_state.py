@@ -129,7 +129,9 @@ Plugin (spec 033: the config's [agents] plugin, "host" by default, says where it
   [agents] plugin other than "host" or "repo", or not a string, exits 2
 
 Labels (the triage skills and shipmill read them):
-  LABELS_MISSING   some of postponed, blocked, shipmill-hold, the config's
+  LABELS_MISSING   some of postponed, blocked, shipmill-hold, text-wait (an
+                   issue's Depends on line no blocked-by relation records, spec
+                   126), the config's
                    blocker_label (default release-blocker), and, with an [agents]
                    section in either mode, needs-decision, role:maintainer and
                    role:<name> for each role [agents.roles] defines (a role's item,
@@ -241,6 +243,8 @@ LABELS = {
     "postponed": ("c5def5", "Triage decided not now; revisited after the next stable release"),
     "blocked": ("fbca04", "Waits on another issue, here or upstream"),
     "shipmill-hold": ("000000", "While open, no lane releases except a hotfix started by hand"),
+    # spec 126: chains.py link and unlink write it, with or without [agents]
+    "text-wait": ("c2e0c6", "A Depends on line no blocked-by relation records (written by shipmill)"),
 }
 BLOCKER = ("b60205", "Holds the release lanes the policy names until closed")
 # Wanted only with [agents] mode = "headless" (spec 005): a session's question waits under it
@@ -1270,7 +1274,7 @@ def labels_row(missing: list[str], wanted: dict[str, tuple[str, str]]) -> Row:
         if label in wanted
     )
     extra += "".join(f" {label}," for label, value in wanted.items() if value == QUEUED_LABEL)
-    return Row("LABELS_OK", f"postponed, blocked, shipmill-hold,{extra} and the blocker label exist")
+    return Row("LABELS_OK", f"postponed, blocked, shipmill-hold, text-wait,{extra} and the blocker label exist")
 
 
 def create_labels(

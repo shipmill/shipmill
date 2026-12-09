@@ -31,7 +31,7 @@ def test_s103_22_the_docs_say_what_spec_103s_docs_list_and_the_read_say() -> Non
     assert "Each tick first runs `scripts/precheck.py`" in watch
     assert "`--tier 6 --patch <snapshot.json>` is the walk's tier 6 read" in watch
     assert "`tier 6 patch drift: #<N> <patched> != <read>`" in watch
-    assert "the prompt names `watch_state.py --snapshot <path> <flags>`" in watch
+    assert "the prompt names `watch_state.py <owner/repo> --snapshot <path> <flags>`" in watch
     assert "Run that line as written, its flags included" in watch
     assert "under 15 minutes old, read with this run's flags" in watch
     assert "`read from the gate's snapshot of <at> (tiers <span>)`" in watch
@@ -40,7 +40,7 @@ def test_s103_22_the_docs_say_what_spec_103s_docs_list_and_the_read_say() -> Non
     # the skills that tell a gate session to read the state first: run the line as written
     for skill in ("github-issue-triage", "github-pr-triage"):
         text = folded("skills", skill, "SKILL.md")
-        assert "`watch_state.py --snapshot <path> <flags>` line its prompt names (spec 103)" in text, skill
+        assert "`watch_state.py <owner/repo> --snapshot <path> <flags>` line its prompt names (spec 103)" in text, skill
         assert "run it as written, its flags included" in text, skill
         assert "reads the state fresh by itself after a `snapshot not used: <why>` line" in text, skill
     assert "`triage_state.py` takes no `--snapshot`" in folded("skills", "github-issue-triage", "SKILL.md")

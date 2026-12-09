@@ -136,7 +136,7 @@ reads the section and checks that each zero-hand row has a verdict naming an exi
 - D-100
 - D-107
 - D-122
-- D-142
+- D-154
 
 ## Issues
 

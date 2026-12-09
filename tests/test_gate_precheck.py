@@ -55,8 +55,10 @@ from shipmill.walk import (
 )
 
 from .test_gate import HOST, NO_PRUNE, FakeClaude, FakeNotifier, bg, checkout, host
+from .test_gate_plugin import FakePyPI, FakeRunner, plugin_host
 from .test_gate_probe import Probe
 from .test_gate_walk import INCIDENT, NOW, ONE, REPO, Source, cfg, dead_launch
+from .test_hooks_selftest import BROKEN, PASSED, FakeSelfTest
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -527,6 +529,41 @@ def test_s103_8_a_failed_change_check_changes_neither(checkout: Git) -> None:
 
 def test_s103_8_a_dry_run_writes_no_precheck_json(checkout: Git) -> None:
     tick(checkout, Source(), Forge(), NOW, dry_run=True)
+    assert not (state_dir(checkout) / PRECHECK).exists()
+
+
+def stopped_by(stop: str, git: Git, passing: bool) -> dict[str, Any]:
+    """#2200: a preflight that stops the tick's LAUNCH after its walk, or lets it start"""
+    if stop == "HOOKS_FAILED":
+        return {"agents": cfg(Mode.HEADLESS), "hooks": FakeSelfTest(PASSED if passing else BROKEN)}
+    runner = FakeRunner(git.root, version=None, user="0.32.2")
+    pypi = FakePyPI(status=200 if passing else 404)
+    return {"plugin": plugin_host(runner, git.root.parent / "markers", pypi=pypi)}
+
+
+@pytest.mark.parametrize("stop", ["HOOKS_FAILED", "PYPI_WAIT"])
+def test_2200_a_walk_whose_launch_a_preflight_stopped_leaves_the_change_pending(checkout: Git, stop: str) -> None:
+    source, forge = Source(), Forge()
+    first(checkout, source, forge)
+    forge.updated(at(14))
+    source.tiers[1] = [INCIDENT]
+    source.signature = "s2"
+    held = tick(checkout, source, forge, at(15), **stopped_by(stop, checkout, passing=False))
+    assert held.action is Action[stop] and source.reads[0] == "changes"
+    assert (kept(checkout)["checked"], kept(checkout)["pending"]) == (at(15).isoformat(), at(15).isoformat())
+    source.reads.clear()
+    between = tick(checkout, source, forge, at(20), **stopped_by(stop, checkout, passing=False))  # every answer 304
+    line = "change seen at 12:15; the change check runs at 12:30 (--every 15)"
+    assert (between.action, between.reason, source.reads) == (Action.QUIET, line, [])
+    again = tick(checkout, source, forge, at(30), **stopped_by(stop, checkout, passing=True))
+    assert again.action is Action.LAUNCH and source.reads[0] == "changes"
+    assert (kept(checkout)["checked"], kept(checkout)["pending"]) == (at(30).isoformat(), None)
+
+
+def test_2200_a_dry_run_whose_launch_a_preflight_stopped_writes_no_precheck_json(checkout: Git) -> None:
+    source = Source({1: [INCIDENT]})
+    held = tick(checkout, source, Forge(), NOW, dry_run=True, **stopped_by("HOOKS_FAILED", checkout, passing=False))
+    assert held.action is Action.HOOKS_FAILED
     assert not (state_dir(checkout) / PRECHECK).exists()
 
 

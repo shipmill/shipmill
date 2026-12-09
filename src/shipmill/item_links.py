@@ -15,6 +15,7 @@ from typing import Any, Protocol
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner, last_line, skills_dir
 from shipmill.status import gh_read
+from shipmill.triage_states import issue_bucket
 
 HANDOFF_MARKER = "<!-- shipmill:handoff -->"  # triage_state.py's HANDOFF_MARKER
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # triage_state.py's TRUSTED (D-16)
@@ -46,7 +47,6 @@ CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # C0, DEL, and C1: a comment's es
 PROJECT_WORK = re.compile(r"project #(?P<head>[1-9]\d*): check waits on its work\b")
 PROJECT_DUE = re.compile(r"project #[1-9]\d*: check #(?P<check>[1-9]\d*) due\b")
 WAITING_STATES = frozenset({"BLOCKED", "CYCLE"})  # chains.py show's open issue held by an open item
-CHAIN_BUCKET = {"BLOCKED": "parked", "CYCLE": "to triage"}  # the picture's line for each (ISSUE_LINES)
 
 # S-104-8: a strict Depends on line outside a fence (spec 041), triage_state.py's DEPENDS,
 # STRICT_REF, STRICT_DEPENDS, and FENCE (tests/test_status_item_product.py keeps them equal)
@@ -699,7 +699,7 @@ def waiters(
             _, state, on, title = holds[ref.key]
             local = ref.repo.casefold() == item.repo.casefold()
             shown = local_bucket(ref.number) if local else None
-            found.append(Waiter(ref, shown or CHAIN_BUCKET[state], on, title))
+            found.append(Waiter(ref, shown or issue_bucket(state), on, title))  # S-127-7: the picture's line
         level = nearest
     return tuple(found)
 
