@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.277.0] - 2026-12-09
+
+### Added
+
+- The list read (spec 123) now reads the waits of issues labelled `text-wait`: their bodies and the items their strict `Depends on` lines name that no blocked-by relation records, in one query per 100 of each and only when such an issue is listed, giving each a `Blocker` with source `line`, so the walk's due test wakes an issue when its text-only blocker closes as it does for a relation; an unfilled `{Bk}` or malformed line waits on an unknown item that never reads closed (S-126-10, S-126-11, S-126-12) (#2378)
+
+### Fixed
+
+- A parent's check run that neither passes nor fails no longer lists closed holds as still open: github-issue-triage's comments give it a status-comment template, edited with `--status` so it changes no state, that names a hold's state only as `shipmill status --item <n>` prints it in the same pass, never from the issue's prose or an earlier comment, and the rubric's VERIFY_DUE row points at it (#2474)
+
 ## [0.276.0] - 2026-12-09
 
 ### Changed
@@ -4388,7 +4398,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.276.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.277.0...HEAD
+[0.277.0]: https://github.com/shipmill/shipmill/compare/v0.276.0...v0.277.0
 [0.276.0]: https://github.com/shipmill/shipmill/compare/v0.275.1...v0.276.0
 [0.275.1]: https://github.com/shipmill/shipmill/compare/v0.275.0...v0.275.1
 [0.275.0]: https://github.com/shipmill/shipmill/compare/v0.274.1...v0.275.0
