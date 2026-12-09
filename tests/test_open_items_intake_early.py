@@ -1,6 +1,6 @@
 """#1975: `status --summary` and `queue` read watch_state.py --open-items, whose intake read
 (intake_state.py, the longest of its sections) waited for the repo view and the landing branch's
-fetch. Without the goal triggers (#1866) intake_state.py reads nothing of git, so it starts
+fetch. Without the goal triggers (#1866) intake_state.py fetches nothing, so it starts
 beside them; only a goal id's --item read, whose goals' report runs retro.py against
 origin/HEAD, still waits for the fetch. The rows are the same: the command is unchanged"""
 
@@ -33,7 +33,8 @@ def test_1975_open_items_and_a_number_start_the_intake_read_before_the_fetch(ws:
 
 
 def test_1975_intake_state_reads_git_only_through_the_goals_report() -> None:
-    """The early start holds while intake_state.py itself runs no git: its one read of the
-    checkout's git is retro.py's, behind the goal triggers"""
+    """The early start holds while intake_state.py itself fetches nothing: its own git reads are
+    direction_at_origin's (#2270), of origin/HEAD as the checkout's last fetch left it, through
+    run_git alone; retro.py's goals' report, behind the goal triggers, reads it after the fetch"""
     text = INTAKE_STATE.read_text(encoding="utf-8")
-    assert '"git"' not in text and "'git'" not in text
+    assert text.count('"git"') == 1 and "'git'" not in text and '"fetch"' not in text
