@@ -14,11 +14,12 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request cancels its older run; a push to main and a release's call never
-# cancel, since each has its own group (#2510)
+# A newer push to a pull request cancels its older run; a reopened pull request waits for its
+# head's run instead, which a cancel would leave as a cancelled check on that head; a push to main
+# and a release's call never cancel, since each has its own group (#2510)
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
 
 jobs:
   # The suite runs as 4 groups at once (`--shard N/M`, tests/shards.py, #2510): `check`, the
