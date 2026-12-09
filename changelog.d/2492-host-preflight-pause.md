@@ -1,0 +1,3 @@
+### Changed
+
+- The gate's launch preflights pause the host for a cause that isn't the repo's: the first gate a `HOOKS_FAILED`, `CLAUDE_AUTH`, or `GITHUB_AUTH` outage refuses writes one record under `$XDG_STATE_HOME/shipmill/host/`, and every gate's tick reads it before any GitHub read and ends `PAUSED`, naming the pause and what lifts it (a changed plugin version, `claude auth status` passing, GitHub answering, asked at most once every 5 minutes across the host), instead of walking 100-150 s to be refused again; `shipmill status` names it and `shipmill doctor` gets a `host pause` row (D-157) (#2492)

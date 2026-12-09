@@ -105,7 +105,18 @@ from shipmill.github_budget import SHIMS as BUDGET_SHIMS
 from shipmill.github_budget import Bucket
 from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
-from shipmill.host_pause import HostPause, HostSeams, bucket_held, host_paused, noted_host
+from shipmill.host_pause import (
+    HostPause,
+    HostSeams,
+    Preflight,
+    PreflightPause,
+    PreflightReads,
+    bucket_held,
+    host_paused,
+    noted_host,
+    preflight_held,
+    start_preflight,
+)
 from shipmill.label_reconcile import LABELS as STATE_LABELS
 from shipmill.label_reconcile import Labeller
 from shipmill.label_reconcile import Run as LabelsRun
@@ -120,6 +131,8 @@ from shipmill.plugin import (
     Loaded,
     PluginHost,
     PyPI,
+    effective,
+    listed_installs,
     loaded,
     notify_lags,
     pypi,
@@ -4842,6 +4855,109 @@ def pause_step(
     return None
 
 
+def plugin_version(git: Git, plugin: PluginHost | None) -> Callable[[], str | None]:
+    """#2492: the version of the install a session in the checkout would load, read on the host
+    alone (`claude plugin list --json`, no GitHub); None without a plugin reader, with no install
+    applying, or when the read fails, which lifts a hooks_failed pause so the next launch tests
+    the hooks again"""
+
+    def read() -> str | None:
+        if plugin is None:
+            return None
+        try:
+            common = git.run("rev-parse", "--path-format=absolute", "--git-common-dir")
+            installs = listed_installs(plugin.run(["claude", "plugin", "list", "--json"], git.root))
+            found = effective(installs, session_project(git.root, common))
+        except ReleaseError:
+            return None
+        return None if found is None else str(found.version)
+
+    return read
+
+
+def auth_passes(auth: Callable[[Token | None], ClaudeAuth] | None, token: Token | None) -> Callable[[], bool] | None:
+    """#2492: whether `claude auth status` passes with the gate's credential, which lifts its
+    claude_auth pause; None without a preflight, and the pause holds"""
+    if auth is None:
+        return None
+    ask = auth
+    return lambda: ask(token).ok
+
+
+def github_answers(
+    app_id: int | None, app: AppCheck | None, github: GitHubPreflight | None, repo: str
+) -> Callable[[], bool] | None:
+    """#2492: whether GitHub answers a github_auth pause's ask: with app_id the App check, whose
+    first read is GET /app, else the host login's read of the repo. An outage (a 5xx, a timeout,
+    GitHub unreachable) is no answer; anything else, a refusal included, is, and the launch's
+    own preflight then reads it. None without a check to ask with, and the pause holds"""
+    if app_id is None:
+        if github is None:
+            return None
+        host = github
+        return lambda: not host(None).outage
+    if app is None:
+        return None
+    check, named = app, app_id
+
+    def ask() -> bool:
+        try:
+            check(named)
+        except ReleaseError as exc:
+            return not GitHubAuth.app_failed(exc, named, repo).outage
+        return True
+
+    return ask
+
+
+def host_preflight(
+    decision: Decision,
+    host_seams: HostSeams | None,
+    git: Git,
+    repo: str,
+    token: Token | None,
+    bucket: Bucket | None,
+    now: dt.datetime,
+    dry_run: bool,
+) -> bool:
+    """#2492 (D-157): a launch a preflight refused for a cause of the host pauses it, the first
+    gate to find it writing the record (start_preflight): CLAUDE_AUTH for the credential, named
+    by its hash; GITHUB_AUTH from an outage for the gate's bucket; HOOKS_FAILED with the version
+    of the user- or managed-scope install whose self-test failed. A refusal of the gate's own
+    stays its own: a GITHUB_AUTH refusal (a 401, 403 or 404), a self-test failure that names the
+    gate's checkout (its settings or config), a project- or local-scope install's, one with no
+    install read, and a skipped or unread test. A dry run writes nothing. True when a pause was
+    written"""
+    if host_seams is None or dry_run:
+        return False
+    pause = None
+    if decision.action is Action.CLAUDE_AUTH and decision.auth is not None and decision.auth.problem is not None:
+        found = decision.auth
+        pause = PreflightPause(Preflight.CLAUDE, credential_id(token), now, repo, found.problem or "", found.fix)
+    elif decision.action is Action.GITHUB_AUTH and decision.github is not None and decision.github.outage:
+        failed = decision.github
+        if bucket is not None and failed.problem is not None and failed.fix is not None:
+            pause = PreflightPause(Preflight.GITHUB, bucket.name, now, repo, failed.problem, failed.fix)
+    elif decision.action is Action.HOOKS_FAILED and decision.hooks is not None and decision.hooks.failed:
+        version = hooks_version(decision, git)
+        tested = decision.hooks
+        if version is not None and tested.problem is not None and tested.fix is not None:
+            pause = PreflightPause(Preflight.HOOKS, None, now, repo, tested.problem, tested.fix, version)
+    return pause is not None and start_preflight(host_seams.folder, pause)
+
+
+def hooks_version(decision: Decision, git: Git) -> str | None:
+    """#2492: the version of the install whose failed self-test is the host's, not the gate's:
+    the install a session loads at user or managed scope, the failure naming neither the gate's
+    checkout nor its project; None when the failure is the gate's own"""
+    found = decision.loaded
+    if found is None or found.error is not None or found.install is None or found.install.scope.keyed:
+        return None
+    problem = "" if decision.hooks is None else decision.hooks.problem or ""
+    own = {str(git.root), str(git.root.resolve()), str(found.project)}
+    return None if any(path in problem for path in own) else str(found.install.version)
+
+
 def naming_live(decision: Decision, running: LiveSessions | None, now: dt.datetime) -> Decision:
     """S-116-14: a PAUSED tick under [agents] max_sessions names the live sessions it leaves
     running, the gate's own and those it didn't launch, which the pause doesn't stop (Q-5); with
@@ -5828,7 +5944,10 @@ def gate(
     host_seams, the host's pause (spec 095, HostSeams), is read after the credential's: a github_limit
     or disk end writes it, and while it holds the tick reads PAUSED; None, as in tests that don't
     exercise it, reads none. After the decision, the last session that ended with a result sends
-    one notification per tool it was denied, whatever its end (denied_step)
+    one notification per tool it was denied, whatever its end (denied_step). With it, a launch a
+    preflight refused for a cause of the host (HOOKS_FAILED, CLAUDE_AUTH, a GITHUB_AUTH outage)
+    writes a pause of the host (host_preflight), and every tick reads those pauses right after
+    the bucket's, before any GitHub read, ending PAUSED while one holds (#2492, D-157)
 
     reads is the tick's reads (spec 093, TickReads), settled at its first GitHub read by the
     findings and hold the CLI builds with it; the decision, tick.json, and an ERROR tick's
@@ -6164,6 +6283,14 @@ def decided(
     bucket = None if host_seams is None else Bucket.of_gate(config().app_id, repo)
     if host_seams is not None and bucket is not None:
         early = bucket_held(host_seams, bucket, now, dry_run)
+        if early is None:  # #2492 (D-157): a preflight's pause of the host, read before any GitHub read too
+            reads = PreflightReads(
+                plugin_version(git, plugin),
+                auth_passes(auth, token),
+                github_answers(config().app_id, app, github, repo),
+            )
+            headless_now = config().mode is Mode.HEADLESS
+            early = preflight_held(host_seams.folder, credential_id(token), bucket, reads, now, dry_run, headless_now)
         if early is not None:
             bucket_pause = Decision(Action.PAUSED, early.reason, (), credential=kind)
             cap = sessions_cap(config())
@@ -6323,6 +6450,7 @@ def decided(
             credential=kind,
             github=failed,
         )
+        host_preflight(refusal, host_seams, git, repo, token, bucket, now, dry_run)  # #2492: an outage pauses the host
         return refusal, None, waiting
     host_read = once(login)
     resolved = () if roles is None else roles(agents.roles, host_read)
@@ -6441,6 +6569,7 @@ def decided(
 
     decision = preflight(decision, auth, token, state / AUTH, repo, agents, notifier, now, dry_run)
     decision = reached(decision, github, identity)
+    host_preflight(decision, host_seams, git, repo, token, bucket, now, dry_run)  # #2492 (D-157)
     if decision.action is not Action.LAUNCH:
         if decision.action in (Action.QUIET, Action.UNCHANGED, Action.SESSION_DEAD):
             settled(ticked.handed)
@@ -6463,6 +6592,7 @@ def decided(
         env = app_env(identity)
     decision = plugin_read(decision, git, plugin, agents.notify, notifier, dry_run)
     decision = self_tested(decision, hooks, headless)  # of the install the session loads
+    host_preflight(decision, host_seams, git, repo, token, bucket, now, dry_run)  # #2492 (D-157)
     if decision.action in (Action.PYPI_WAIT, Action.HOOKS_FAILED):
         unsettled()  # #2200
         return decision, None, waiting

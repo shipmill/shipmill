@@ -34,7 +34,7 @@ the action shown, printed first on the decision line and in `--json`'s `action`.
 | # | Step | Action when it holds |
 |---|---|---|
 | 1 | the Claude token file is refused, or an API key is set under interactive mode (S-100-8) | `CLAUDE_AUTH` |
-| 2 | the gate's GitHub budget is paused (spec 114) | `PAUSED` |
+| 2 | the gate's GitHub budget is paused (spec 114), then a preflight paused the host (D-157): `hooks_failed` (headless gates), `claude_auth` on the gate's credential, `github_auth` on its bucket | `PAUSED` |
 | 3 | the pre-check (spec 103), the tick's first GitHub read: it decides whether the change check runs | none by itself |
 | 4 | an open issue labelled `shipmill-hold` holds the repo (D-15); without a change check, from the hold the pre-check kept | `HELD` |
 | 5 | a session waits on the user (`claude attach <id>`), or, with `[agents] max_sessions` 1, a session still runs | `WAITING`, `RUNNING` |
@@ -218,6 +218,23 @@ already claimed is cut, and when another holder won every claim the tick ends `Q
 tick ends `QUIET` (S-061-12). Only then does the session start. A tick whose launch stops
 before any session starts (a preflight, a withdrawn item, claims lost) writes no cursor, so its
 change stays pending and the next change check, once `--every` is due, walks again (#2200).
+
+**A preflight's cause of the host pauses the host (D-157).** The first gate a preflight refuses
+for a cause that isn't its repo's writes one record in `$XDG_STATE_HOME/shipmill/host/`, and
+every tick of every gate reads it at step 2, before any GitHub read, ending `PAUSED` with what
+lifts it, so one gate pays one walk and the others none:
+
+| Refusal | Record | Lifts when |
+|---|---|---|
+| `HOOKS_FAILED` of a user- or managed-scope install | `hooks_failed.json`, with the plugin's version | the version a session would load differs (a local `claude plugin list --json`); the next launch tests the hooks again |
+| `CLAUDE_AUTH` | `claude_auth/<credential>.json`, named as spec 089's pauses are, never the token | `claude auth status` passes, asked by each tick |
+| `GITHUB_AUTH` from an outage (a 5xx, a timeout, GitHub unreachable) | `github_auth/<bucket>.json` (spec 114's bucket) | GitHub answers the App check (`GET /app` first), or `gh api repos/<repo>` for the host's login, asked at most once every 5 minutes across the host |
+
+A refusal of the gate's own stays its own and pauses nothing: a `GITHUB_AUTH` 401, 403 or 404,
+and a self-test failure that names the gate's checkout or comes from a project- or local-scope
+install. Each start and lift goes to `host/pauses.jsonl` (spec 115); a record shipmill doesn't
+write fails the tick, naming it. `shipmill status` names the pause, and `shipmill doctor`'s
+`host pause` row names each record holding the gate with what lifts it.
 
 **What the session receives.** The prompt is the `[agents] prompt` template, then the item by
 state and subject only, never its detail (#114), with its tier and its fix line, such as
