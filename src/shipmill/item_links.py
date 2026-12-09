@@ -14,6 +14,17 @@ from typing import Any, Protocol
 
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner, last_line, skills_dir
+
+# S-104-1: a reference a text names, triage_state.py's DEPENDENCY: owner/name#N, an issue or
+# pull request URL (its https://github.com/ optional), or a #N of the text's own repo; S-104-8: a
+# strict Depends on line outside a fence (spec 041), triage_state.py's DEPENDS, STRICT_REF,
+# STRICT_DEPENDS, and FENCE (tests/test_status_item_product.py keeps them equal). The list read
+# reads them too (spec 126), and can't import this module, which imports the gate
+from shipmill.item_list import DEPENDS as DEPENDS
+from shipmill.item_list import FENCE as FENCE
+from shipmill.item_list import REFERENCE as REFERENCE
+from shipmill.item_list import STRICT_DEPENDS as STRICT_DEPENDS
+from shipmill.item_list import STRICT_REF as STRICT_REF
 from shipmill.status import gh_read
 from shipmill.triage_states import issue_bucket
 
@@ -23,11 +34,6 @@ STEP_LIMIT = 200  # a step longer than this is cut, with an ellipsis
 TITLE_LIMIT = 80  # S-104-7: a waiter's title longer than this is cut, with an ellipsis
 CLOSING_LIMIT = 50  # the closing references read per pull request
 REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
-# S-104-1: a reference a text names, triage_state.py's DEPENDENCY: owner/name#N, an issue or
-# pull request URL (its https://github.com/ optional), or a #N of the text's own repo
-REFERENCE = re.compile(
-    r"(?:(?:https://github\.com/)?(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)(?:#|/issues/|/pull/)|(?<![\w/])#)(?P<num>\d+)\b"
-)
 # #2259: the mentions of a waiter that don't say the step needs it first (needed()): the references
 # right after a body's `Part of`, one followed by `waits on` or `then takes ... up`, and a check's
 REFERENCE_SHAPE = r"(?:(?:https://github\.com/)?[\w.-]+/[\w.-]+(?:#|/issues/|/pull/)|(?<![\w/])#)\d+\b"
@@ -48,14 +54,6 @@ PROJECT_WORK = re.compile(r"project #(?P<head>[1-9]\d*): check waits on its work
 PROJECT_DUE = re.compile(r"project #[1-9]\d*: check #(?P<check>[1-9]\d*) due\b")
 WAITING_STATES = frozenset({"BLOCKED", "CYCLE"})  # chains.py show's open issue held by an open item
 
-# S-104-8: a strict Depends on line outside a fence (spec 041), triage_state.py's DEPENDS,
-# STRICT_REF, STRICT_DEPENDS, and FENCE (tests/test_status_item_product.py keeps them equal)
-DEPENDS = re.compile(r"^[ \t]*(?:[-*][ \t]+)?depends on\b:?(?P<refs>.*)$", re.IGNORECASE | re.MULTILINE)
-STRICT_REF = r"(?:https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+|(?:[\w.-]+/[\w.-]+)?#(?:\d+|\{[^{}\s]*\}))"
-STRICT_DEPENDS = re.compile(
-    rf"[ \t]*(?P<refs>{STRICT_REF}(?:(?:[ \t]|,|\band\b)+{STRICT_REF})*)(?:(?:[ \t]+\(|[ \t]*;|[ \t]+—[ \t]).*)?[ \t]*"
-)
-FENCE = re.compile(r"^[ \t]*(?:```|~~~)")
 # S-104-9: the product's search: at most SEARCH_LIMIT requests per command, each query naming
 # items in at most QUERY_TERMS terms (GitHub's five OR operators) of at most QUERY_TEXT
 # characters, one page of PAGE_SIZE hits per request
