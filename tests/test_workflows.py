@@ -1,6 +1,10 @@
 import re
 from pathlib import Path
 
+import pytest
+
+from shipmill.workflows import events
+
 PREPARE = Path(__file__).parent.parent / ".github" / "workflows" / "prepare.yml"
 
 
@@ -40,3 +44,24 @@ def test_prepare_takes_the_callers_grant() -> None:
     release = (PREPARE.parent / "release.yml").read_text()
     caller = release[release.index("\n  prepare:\n") : release.index("\n  ci:\n")]
     assert "      actions: read\n" in caller
+
+
+@pytest.mark.parametrize(
+    "on",
+    [
+        "on: [pull_request, push]",
+        "on:\n  - pull_request\n  - push",
+        "on:\n- pull_request\n- push",
+        "on:\n- 'pull_request'  # reviews\n\n# and pushes\n- \"push\"",
+        '"on":\n- pull_request\n- push',
+        "on:\n  pull_request:\n    types: [opened]\n  push:",
+    ],
+)
+def test_on_reads_the_same_events_in_every_form(on: str) -> None:
+    # A block sequence at the parent key's column is YAML GitHub runs, and read as no events (#2471)
+    assert events(f"{on}\njobs:\n  a:\n    steps: []\n") == {"pull_request", "push"}
+
+
+def test_a_column_0_on_sequence_ends_at_the_next_top_level_key() -> None:
+    text = "on:\n- pull_request\nenv:\n- not_an_event\njobs:\n  a:\n    steps: []\n"
+    assert events(text) == {"pull_request"}
