@@ -3402,6 +3402,81 @@ def test_1265_an_id_not_moved_keeps_its_spelling() -> None:
     assert gate.log_change(read, "base", "answered", LOG, {}) == gate.log_change(read, "base", "head", LOG, {})
 
 
+# #2389: a claimed D-n renumbered by a rebase over a main that also changed a file citing it
+CITING = "".join(f"v{n} = {n}\n" for n in range(1, 10))  # src/app.py on main: v1 = 1 to v9 = 9
+MAINS_CITING = CITING.replace("v9 = 9\n", "v9 = 9  # D-2\n")  # main's own D-2, cited on main
+
+
+def cited(number: int, app: str = CITING, line: str = "v5 = 5  # D-{n}\n") -> dict[str, str]:
+    """The PR's files claiming D-number: the log's entry, a source comment, and a fragment citing it"""
+    return {
+        "src/app.py": app.replace("v5 = 5\n", line.format(n=number)),
+        FRAGMENT: f"### Added\n\n- A release digest, by D-{number} (#12)\n",
+    }
+
+
+@pytest.mark.parametrize(
+    ("head_files", "same"),
+    [
+        pytest.param(cited(3, "v0 = 0\n" + MAINS_CITING), True, id="renumbered"),
+        pytest.param(cited(3, "v0 = 0\n" + MAINS_CITING, "v5 = 51  # D-{n}\n"), False, id="a changed line"),
+        pytest.param(cited(3, "v0 = 0\n" + MAINS_CITING, "v5 = 5  # D-1\n"), False, id="another citation"),
+        pytest.param(
+            cited(3, "v0 = 0\n" + MAINS_CITING.replace("# D-2", "# D-3")), False, id="main's citation renumbered too"
+        ),
+        pytest.param(
+            {**cited(3, "v0 = 0\n" + MAINS_CITING), "src/more.py": "# D-3\n"}, False, id="a new file citing it"
+        ),
+    ],
+)
+def test_2389_a_renumber_only_rebase_over_a_main_that_changed_a_citing_file_is_the_same_change(
+    tmp_path: Path, head_files: dict[str, str], same: bool
+) -> None:
+    """#2285: answered while claiming D-2, cited from a source comment and a fragment; main takes
+    D-2 and adds a line on top of the source file, and the rebase renumbers the claim to D-3. Only
+    the id moved and git's merge moved the rest, so the change is the one answered; any other line
+    differing from git's merge with the id renumbered still differs"""
+    work = checkout(tmp_path, {LOG: DECISIONS_LOG, "src/app.py": CITING})
+    answered = branched(
+        tmp_path,
+        work,
+        {**cited(2), LOG: DECISIONS_LOG + entry(2, "Digest")},
+        {LOG: THEIRS, "src/app.py": "v0 = 0\n" + MAINS_CITING},
+    )
+    head = again(work, {**head_files, LOG: THEIRS + entry(3, "Digest")})
+    assert gate.same_change(str(work), "origin/main", answered, head, ()) is same
+
+
+def both_citing(own: int, mains: int) -> str:
+    """src/app.py after the rebase: the PR's line citing D-own, and main's own line, written alike,
+    citing D-mains"""
+    return "v0 = 0\n" + CITING.replace("v5 = 5\n", f"v5 = 5\n# see D-{own}\n").replace(
+        "v9 = 9\n", f"v9 = 9\n# see D-{mains}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("app", "same"),
+    [
+        pytest.param(both_citing(3, 2), True, id="the PR's line renumbered"),
+        pytest.param(both_citing(3, 3), False, id="main's line renumbered too"),
+        pytest.param(both_citing(2, 3), False, id="main's line renumbered instead"),
+    ],
+)
+def test_2389_a_line_of_mains_written_as_the_prs_is_mains_by_its_place(tmp_path: Path, app: str, same: bool) -> None:
+    """#2389: main's own line citing the D-n main took reads exactly as the line the PR added citing
+    its claim; renumbering main's line changes main's code, whatever text the PR's line has"""
+    work = checkout(tmp_path, {LOG: DECISIONS_LOG, "src/app.py": CITING})
+    answered = branched(
+        tmp_path,
+        work,
+        {"src/app.py": CITING.replace("v5 = 5\n", "v5 = 5\n# see D-2\n"), LOG: DECISIONS_LOG + entry(2, "Digest")},
+        {LOG: THEIRS, "src/app.py": "v0 = 0\n" + CITING.replace("v9 = 9\n", "v9 = 9\n# see D-2\n")},
+    )
+    head = again(work, {"src/app.py": app, LOG: THEIRS + entry(3, "Digest")})
+    assert gate.same_change(str(work), "origin/main", answered, head, ()) is same
+
+
 # S-055-12 to S-055-15: an agent's code pull request needs a review record of its head
 
 NO_RECORD = (
