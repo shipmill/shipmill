@@ -350,7 +350,7 @@ def component_part(hold: str) -> dict[str, Any]:
     home's spec PR, by a hold sentence or a Depends on line"""
     if hold == "comment":
         item = waiting("", [])
-        item["comments"]["nodes"].append(comment(f"On hold until {HOME}#11 merges."))
+        item["comments"]["nodes"].append(said(f"On hold until {HOME}#11 merges."))
         return item
     return waiting(f"Depends on {HOME}#11\n", [])
 
