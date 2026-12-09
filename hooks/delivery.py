@@ -2328,6 +2328,8 @@ def leaks_instead(said: Sequence[str], shown: str, cmd: Simple) -> str:
 
 START_TIMEOUT = 0.9  # seconds `shipmill --version` may take; past them the notice says nothing
 PATH_VERSION = re.compile(r"^shipmill (\S+)$")  # what `shipmill --version` prints (S-031-25)
+# what the notice says nothing on: no start, a timeout, and a ValueError (PluginError, bad UTF-8)
+START_FAILURES = (OSError, subprocess.SubprocessError, ValueError)
 
 
 def version_said(program: str, timeout: float) -> tuple[int, str]:
@@ -2364,7 +2366,7 @@ def start(stdout: TextIO, plugin: Path, env: Mapping[str, str]) -> int:
     try:
         version = shipmill(plugin)[1].removeprefix("shipmill==")
         code, out = version_said(found, START_TIMEOUT)
-    except (OSError, subprocess.SubprocessError, ValueError):  # PluginError is a ValueError, as is bad UTF-8
+    except START_FAILURES:  # a tuple name, so the hook stays Python 3.11 under ruff's 3.14 formatter
         return 0
     said = PATH_VERSION.match(out.strip())
     if code != 0 or said is None or said.group(1) == version:

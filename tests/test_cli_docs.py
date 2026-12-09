@@ -246,7 +246,7 @@ def test_install_md_defines_cr_as_the_plugins_release_and_the_tool_install_after
     assert "Don't `uv tool install`" not in install and "alias shipmill=" not in install
 
 
-def test_2498_the_readme_and_install_md_lead_with_the_plugins_release_and_drop_the_git_form() -> None:
+def test_s031_30_as_d159_amends_it_the_readme_and_install_md_lead_with_the_plugins_release() -> None:
     """#2498 (D-159, superseding S-031-30): the CLI runs as `uvx shipmill==<plugin version>
     <command>` with no global install; `uv tool install shipmill` is for use without the plugin,
     where doctor and status still report a shipmill on PATH that differs from the plugin; never
