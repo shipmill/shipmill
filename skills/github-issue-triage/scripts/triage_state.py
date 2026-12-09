@@ -7,6 +7,11 @@ Usage: triage_state.py <owner/repo> [--marker "Triage:"] [--postponed-label post
                        [--bot-login LOGIN] [--trusted-only] [--home OWNER/NAME]
                        [--role NAME=FILLER[,FILLER...] ...] [--label LABEL ...]
                        [--patch FILE]
+       triage_state.py --states [--json]
+
+--states prints the state table, STATES (spec 127): one line per state, or with --json one
+object per state with every column, with no repo and no GitHub read. Each --json issue line
+carries its state's tier, place, holder and step from that table.
 
 For each open issue:
   NEW              no comment starts with the triage marker; or it has the postponed
@@ -124,8 +129,11 @@ For each open issue:
   SPEC_REFUSED    a pull request it waits on (such as its spec PR) closed without
                    merging, and no triage comment came after the hold: decide again
                    (revise the spec in a new PR, postpone, or won't fix). A newer
-                   triage comment is that decision, and the refused PR stops counting
-  UNBLOCKED        every upstream issue it waits on has closed, and every pull
+                   triage comment is that decision, and the refused PR stops counting;
+                   for its spec PR (first body line `Spec for #N`, which holds a triaged
+                   issue with or without a hold sentence, spec 126), one posted after
+                   the PR's close
+  UNBLOCKED       every upstream issue it waits on has closed, and every pull
                    request merged: resume it. One closed as not planned shows as
                    owner/repo#N:not_planned in the note: its work never landed, so
                    decide whether the issue still makes sense before resuming. A hold
@@ -537,6 +545,7 @@ import sys
 import threading
 from collections.abc import Callable, Container, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
 from types import ModuleType
@@ -550,7 +559,7 @@ OPEN_TIMELINE = (
           nodes {
             ... on CrossReferencedEvent {
               willCloseTarget isCrossRepository
-              source { ... on PullRequest { number state title body mergedAt """
+              source { ... on PullRequest { number state title body mergedAt closedAt """
     + PR_DRAFT
     + """ } }
             }
@@ -1064,34 +1073,6 @@ DECISION_BY = re.compile(
 )
 RELAYED = "relayed"  # the end of a DECIDED note read from a relay, which tier 6 of the watch keeps
 CHECK = re.compile(r"^[ \t]*##[ \t]+Check[ \t]*$", re.MULTILINE)  # how a person's result is checked
-ACTION = {
-    "NEW",
-    "NEEDS_PR",
-    "UNBLOCKED",
-    "UNFILLED",
-    "MALFORMED_DEPENDS",
-    "HOLD_UNLINKED",
-    "CYCLE",
-    "SPEC_REFUSED",
-    "REVISIT",
-    "DONE_NOT_CLOSED",
-    "DECIDED",
-    "RELAY_REFUSED",  # #1302: a relay out of its grammar with the label off: a session asks again
-    "VETOED",
-    "SUSPECT_CLOSE",
-    "HANDOFF_DUE",
-    "VERIFY_DUE",
-    "CHECK_FAILED",
-    "NO_ASSIGNEE",
-    "ASSIGN_DUE",
-    "VERIFY_CLOSED",
-    "OFF_MILESTONE",
-    "STALE_HANDOFF",  # #1313: a person's item whose sub-issue parent closed: close it or say why it waits
-    "AGENT_DRAFT",  # D-67 (#914): the App's own draft, nothing open on it: a session resumes it
-    "DECLINE_RECHECK",  # spec 111: a closed Won't fix whose non-goal the direction no longer lists
-    "PARKED_DUE",  # spec 092: TRIAGED with nothing new for --parked-days: plan, postpone, or close
-    "OPPORTUNITY_CLOSED",  # #2054: a request grouped into an opportunity that closed: close it
-}
 # Spec 088: the bold words a triage comment the skills write starts with, past the marker
 # (references/comments.md), as a TRIAGED line's verdict; a word outside them names none, so no
 # comment text reaches a line (D-16). shipmill's status.TRIAGE_VERDICTS keeps the same set
@@ -1845,11 +1826,13 @@ def linked_prs(issue: dict[str, Any]) -> list[tuple[int, str, bool]]:
     return sorted((n, s, w) for n, (s, w) in found.items())
 
 
-def spec_prs(issue: dict[str, Any], repo: tuple[str, str]) -> set[int]:
+def spec_prs(issue: dict[str, Any], repo: tuple[str, str]) -> dict[int, tuple[str, str | None]]:
     """#2248: the same-repo linked PRs that are the issue's spec, not its fix: the body's first
     line is `Spec for #N` naming the issue, as a plain #N or the repo's own owner/repo#N. A
-    `Spec for` line further down, or naming another issue, makes none"""
-    found: set[int] = set()
+    `Spec for` line further down, or naming another issue, makes none. Each with its state as
+    ref_state reads a PR's (OPEN, MERGED, CLOSED_UNMERGED) and when it closed (None while open
+    or unread): spec 126 holds the issue on it by that line, with or without a hold sentence"""
+    found: dict[int, tuple[str, str | None]] = {}
     for node in issue["timelineItems"]["nodes"]:
         if "source" not in node or node.get("isCrossRepository"):
             continue
@@ -1858,7 +1841,8 @@ def spec_prs(issue: dict[str, Any], repo: tuple[str, str]) -> set[int]:
         if named is None or int(named.group(2)) != issue["number"] or "number" not in pr:
             continue
         if named.group(1) is None or named.group(1).lower() == "/".join(repo).lower():
-            found.add(int(pr["number"]))
+            state = ref_state({**pr, "__typename": "PullRequest"})
+            found[int(pr["number"])] = (state, pr.get("closedAt"))
     return found
 
 
@@ -2609,6 +2593,11 @@ class DirectionHistory:
         self.read = False
         self.commit: tuple[dt.datetime, str] | None = None
 
+    def start(self, ahead: Ahead) -> None:
+        """#2287: start the history's one query on ``ahead``'s threads; newest reads it, through
+        a runner on ``ahead``, where the serial run read it"""
+        ahead.start_graphql(DIRECTION_HISTORY, {"owner": self.owner, "name": self.name})
+
     def newest(self) -> tuple[dt.datetime, str] | None:
         """The newest direction commit's time and oid, or None when no commit changed either path"""
         if not self.read:
@@ -2946,15 +2935,28 @@ class Revisits:
                 return files
             page += 1
 
-    def start(self, ahead: Ahead, issues: list[dict[str, Any]], marker: str, postponed: str) -> None:
+    def start(
+        self, ahead: Ahead, issues: list[dict[str, Any]], marker: str, postponed: str, bot_login: str | None = None
+    ) -> None:
         """Start, on ``ahead``'s threads, the compares postponed_state is likely to read (#1469):
         each postponed issue's whose newest triage comment has a readable ``Revisit on:`` line
         and is older than the newest stable tag, from the newest stable tag in hand before it.
-        Read without failing: an issue whose answer postponed_state would fail on, or whose base
-        tag needs older tags paged, starts none, and is read as before"""
+        #2287: an issue whose base tag needs older tags paged starts their first page, and its
+        compare once that page is in hand; and with ``direction``, a newest trusted triage
+        comment whose line names a direction path starts the direction's history. Read without
+        failing: an issue whose answer postponed_state would fail on starts none, and is read
+        as before"""
+        direction = self.direction
+        if (
+            direction is not None
+            and not direction.read
+            and any(self.names_direction(issue, marker, postponed, bot_login) for issue in issues)
+        ):
+            direction.start(ahead)
         stable = stable_in_hand(dig(self.tags, "nodes"), self.pattern)
         if stable is None:
             return
+        older: list[dt.datetime] = []  # the comments whose base tag is older than the tags in hand
         for issue in issues:
             labels = dig(issue, "labels", "nodes")
             if not isinstance(labels, list) or postponed not in {dig(n, "name") for n in labels}:
@@ -2975,6 +2977,59 @@ class Revisits:
             before = stable_in_hand([t for t in nodes if (tag_moment(t) or when) < when], self.pattern)
             if before is not None:
                 self.start_compare(ahead, before[1], stable[1], 1)
+            else:
+                older.append(when)
+        if older:
+            self.start_older(ahead, older, stable[1])
+
+    def names_direction(self, issue: Any, marker: str, postponed: str, bot_login: str | None) -> bool:
+        """Whether direction_changed reads the direction's history for a postponed issue: its
+        newest trusted triage comment's ``Revisit on:`` line names a direction path. Read
+        without failing: False on an answer of another shape"""
+        labels = dig(issue, "labels", "nodes")
+        if not isinstance(labels, list) or postponed not in {dig(n, "name") for n in labels}:
+            return False
+        comments = dig(issue, "comments", "nodes")
+        trusted = [
+            c
+            for c in (comments if isinstance(comments, list) else [])
+            if isinstance(dig(c, "body"), str)
+            and c["body"].lstrip().startswith(marker)
+            and isinstance(c.get("author"), (dict, type(None)))
+            and by_trusted(c, bot_login)
+        ]
+        recorded = revisit_line(trusted[-1]["body"]) if trusted else None
+        return recorded is not None and recorded[0] is not None and any(p in DIRECTION_PATHS for p in recorded[0])
+
+    def start_older(self, ahead: Ahead, older: list[dt.datetime], newest: str) -> None:
+        """Start the first page of older tags base reads when no stable tag in hand is before a
+        comment, and once it is in hand, the compare from each comment's base tag it holds"""
+        info = dig(self.tags, "pageInfo")
+        cursor = dig(info, "startCursor")
+        nodes = dig(self.tags, "nodes")
+        if dig(info, "hasPreviousPage") is not True or not isinstance(cursor, str) or not cursor:
+            return
+        if not isinstance(nodes, list) or cursor in self.seen:
+            return
+        held = list(nodes)  # the tags in hand now; base adds the page to them on the main thread
+
+        def compares(proc: subprocess.CompletedProcess[str]) -> None:
+            if proc.returncode != 0:
+                return
+            try:
+                answer = json.loads(proc.stdout)
+            except ValueError:
+                return
+            page = dig(answer, "data", "repository", "tags", "nodes")
+            if not isinstance(page, list):
+                return
+            for when in older:
+                before = stable_in_hand([t for t in page + held if (tag_moment(t) or when) < when], self.pattern)
+                if before is not None:
+                    self.start_compare(ahead, before[1], newest, 1)
+
+        variables: Variables = {"owner": self.owner, "name": self.name, "cursor": cursor, "size": self.sizes[TAGS_PAGE]}
+        ahead.start(graphql_cmd(TAGS_PAGE, variables), then=compares)
 
     def start_compare(self, ahead: Ahead, base: str, newest: str, page: int) -> None:
         """Start one page of a compare, and its next page once this one is full, as compare reads them"""
@@ -3169,7 +3224,11 @@ def classify_open(
     # work on the issue, open or merged
     undoing = {r for r, _ in standing.values()}
     prs = [p for p in linked_prs(issue) if p[0] not in undoing]
-    open_prs = [n for n, s, _ in prs if s == "OPEN"]
+    # Spec 126: a triaged issue's spec PR (`Spec for #N` first) holds it below, and is no work
+    # on it even when it also says "Part of #N", so an open one reads BLOCKED, not IN_PROGRESS
+    specs = spec_prs(issue, repo)
+    spec_held = specs if triage or human else {}
+    open_prs = [n for n, s, _ in prs if s == "OPEN" and n not in spec_held]
     merged = [n for n, s, whole in prs if s == "MERGED" and whole and n not in standing]
     note = " ".join(
         f"#{n}:{'reverted' if s == 'MERGED' and n in standing else s.lower()}" + ("" if whole else "(part)")
@@ -3228,6 +3287,16 @@ def classify_open(
             children.append(state)
         elif fold(ref) not in texts:
             marks[key] = "(native)"
+    # Spec 126 (S-126-13): the spec PR's `Spec for #N` line is the spec gate hold's source; a
+    # hold sentence naming the PR is display, spelling the same hold
+    spec_refs: set[Ref] = set()
+    for number, (state, closed) in spec_held.items():
+        key = texts.get(fold((*repo, number)), (*repo, number))
+        named.setdefault(key, -1)
+        states.setdefault(key, state)
+        if closed is not None:
+            closes.setdefault(key, closed)
+        spec_refs.add(key)
     comments = issue["comments"]["nodes"]
     verdict = max((i for i, c in enumerate(comments) if c["body"].lstrip().startswith(marker)), default=-1)
     # A refused PR named before the newest triage comment was decided again: it holds nothing.
@@ -3245,8 +3314,17 @@ def classify_open(
         and r in closes
         and timestamp(closes[r]) < decided
     }
+
+    def refused_holds(ref: Ref, i: int) -> bool:
+        """S-126-14: a refused spec PR holds (SPEC_REFUSED) until a triage comment after its
+        close decides again; any other refused PR, or one whose close wasn't read, holds while
+        the newest triage comment or a later one names it"""
+        if ref in spec_refs and ref in closes and verdict >= 0:
+            return timestamp(closes[ref]) > timestamp(comments[verdict]["createdAt"])
+        return i >= verdict
+
     waits = sorted(
-        r for r, i in named.items() if (states.get(r) != "CLOSED_UNMERGED" or i >= verdict) and r not in taken
+        r for r, i in named.items() if (states.get(r) != "CLOSED_UNMERGED" or refused_holds(r, i)) and r not in taken
     )
     shown = " ".join(f"{o}/{n}#{k}:{states.get((o, n, k), '?').lower()}{marks.get((o, n, k), '')}" for o, n, k in waits)
     if children:
@@ -3259,7 +3337,6 @@ def classify_open(
     # work to build (#1027). Its comments are dated against its closed holds' closes and those
     # PRs' merges. Its spec PR (`Spec for #N` first, #2248) is no such PR either, though it
     # says "Part of #N": until a build merges, it reads by its newest triage verdict
-    specs = spec_prs(issue, repo)
     built = [n for n, s, _ in prs if s == "MERGED" and n not in standing and n not in specs]
     own_work = checked and not human and not children and bool(built)
     own_ends = [
@@ -4468,45 +4545,293 @@ def wip_room(
 
 # -- the patched read (spec 103, Part 3) ------------------------------------------------------
 
-# the rows each open issue's reading prints in, then by number, newest first
-ORDER = [
-    "SUSPECT_CLOSE",
-    "VERIFY_CLOSED",
-    "DONE_NOT_CLOSED",
-    "DECIDED",
-    "RELAY_REFUSED",
-    "VETOED",
-    "OFF_MILESTONE",
-    "VERIFY_DUE",
-    "CHECK_FAILED",
-    "ASSIGN_DUE",
-    "HANDOFF_DUE",
-    "STALE_HANDOFF",  # #1871: it had no place here, so a line of it failed the sort
-    "NO_ASSIGNEE",
-    "UNBLOCKED",
-    "UNFILLED",
-    "MALFORMED_DEPENDS",
-    "HOLD_UNLINKED",
-    "CYCLE",
-    "SPEC_REFUSED",
-    "REVISIT",
-    PARKED_DUE,
-    DECLINE_RECHECK,
-    OPPORTUNITY_CLOSED,
-    "NEW",
-    "NEEDS_PR",
-    "AGENT_DRAFT",
-    "IN_PROGRESS",
-    "AGENT_DRAFT_HELD",
-    "WITH_PERSON",
-    "BLOCKED",
-    "TRIAGED",
-    "POSTPONED",
-    "UPSTREAM_UNOWNED",
-    "UPSTREAM",
-    "NEEDS_DECISION",
-    "UNTRUSTED",
-]
+
+@dataclass(frozen=True)
+class StateRow:
+    """Spec 127: one state this script reads, open or closed, and what reads from it. tier is
+    the walk tier that hands it and place its place among that tier's triage states, the hand
+    order (None for a state the gate never hands); row the watch row that hands it; holder a
+    Holder value of shipmill's item_status.py, who takes its next step when nothing else holds
+    the item, and step a Step value, the kind of that step; refined whether its note or verdict
+    may change the holder; fact the fact on GitHub that produces it and writer who writes that
+    fact (session, person, event, or clock). A state is read from facts, never stored and moved:
+    fact and writer are its transitions"""
+
+    name: str
+    tier: int | None
+    place: int | None
+    row: str | None
+    holder: str
+    step: str | None
+    refined: bool
+    fact: str
+    writer: str
+
+
+ISSUES_ROW = "ISSUES"  # watch_state.py's row of the issue states it hands
+
+
+def _row(
+    name: str,
+    tier: int | None,
+    place: int | None,
+    row: str | None,
+    holder: str,
+    step: str | None,
+    fact: str,
+    writer: str,
+    refined: bool = False,
+) -> StateRow:
+    return StateRow(name, tier, place, row, holder, step, refined, fact, writer)
+
+
+# Spec 127: every state, in the order its lines print (ORDER reads it from here)
+STATES = (
+    _row(
+        "SUSPECT_CLOSE",
+        6,
+        4,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "closed as completed with no merged closer, or a closer naming it only mid-line",
+        "person",
+    ),
+    _row(
+        "VERIFY_CLOSED", 6, 5, ISSUES_ROW, "agent", "triage", "a person's item closed, its `## Check` not run", "person"
+    ),
+    _row(
+        "DONE_NOT_CLOSED",
+        6,
+        7,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a merged pull request that fixes it, the issue still open",
+        "event",
+    ),
+    _row(
+        "DECIDED",
+        4,
+        1,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a trusted answer, or a relay, to its needs-decision question",
+        "person",
+    ),
+    _row(
+        "RELAY_REFUSED",
+        6,
+        21,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a relay out of its grammar with the label off",
+        "session",
+    ),
+    _row("VETOED", 4, None, "VETOED", "agent", "triage", "a trusted veto of a decision taken at notify", "person"),
+    _row(
+        "OFF_MILESTONE", 6, 9, ISSUES_ROW, "agent", "triage", "a build issue outside its feature's milestone", "person"
+    ),
+    _row(
+        "VERIFY_DUE",
+        6,
+        10,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "done reported on a person's item, or a parent with a `## Check` whose children closed",
+        "person",
+    ),
+    _row("CHECK_FAILED", 6, 11, ISSUES_ROW, "agent", "triage", "a failed `## Check` on a parent", "person"),
+    _row(
+        "ASSIGN_DUE", 6, 13, ISSUES_ROW, "agent", "triage", "a `role:` item not assigned to its role's users", "session"
+    ),
+    _row(
+        "HANDOFF_DUE",
+        6,
+        14,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a person's item whose waits closed, with no hand-off yet",
+        "event",
+    ),
+    _row(
+        "STALE_HANDOFF",
+        6,
+        12,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a person's item whose parent closed or whose pull requests merged after the hand-off",
+        "event",
+    ),
+    _row("NO_ASSIGNEE", 6, 15, ISSUES_ROW, "agent", "triage", "a person's item with no assignee and no role", "person"),
+    _row("UNBLOCKED", 6, 2, ISSUES_ROW, "agent", "build", "an implement verdict whose every wait closed", "event"),
+    _row(
+        "UNFILLED", 6, 16, ISSUES_ROW, "agent", "triage", "a `Depends on` line with an unfilled placeholder", "session"
+    ),
+    _row(
+        "MALFORMED_DEPENDS",
+        6,
+        17,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a `Depends on` line outside the strict shape",
+        "person",
+    ),
+    _row(
+        "HOLD_UNLINKED", 6, 18, ISSUES_ROW, "agent", "triage", "an agent's hold comment that no link records", "session"
+    ),
+    _row("CYCLE", 6, 19, ISSUES_ROW, "agent", "triage", "a cycle of the repo's open waits with no breaker", "person"),
+    _row(
+        "SPEC_REFUSED",
+        6,
+        20,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a feature verdict whose spec pull request closed unmerged",
+        "person",
+    ),
+    _row(
+        "REVISIT",
+        6,
+        22,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a postponed issue whose revisit paths, direction or release changed",
+        "event",
+    ),
+    _row(
+        PARKED_DUE, 6, 23, ISSUES_ROW, "agent", "triage", "triaged with nothing new for `[agents] parked_days`", "clock"
+    ),
+    _row(
+        DECLINE_RECHECK,
+        6,
+        6,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a closed won't fix whose non-goal the direction no longer lists",
+        "person",
+    ),
+    _row(
+        OPPORTUNITY_CLOSED,
+        6,
+        8,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a request grouped into an opportunity that closed",
+        "person",
+    ),
+    _row("NEW", 6, 1, ISSUES_ROW, "agent", "triage", "an open issue with no triage verdict", "person"),
+    _row("NEEDS_PR", 6, 3, ISSUES_ROW, "agent", "build", "an implement verdict with no linked pull request", "session"),
+    _row(
+        "AGENT_DRAFT",
+        3,
+        None,
+        "AGENT_DRAFT",
+        "agent",
+        "land",
+        "the App's own draft that closes it, nothing it waits on open",
+        "session",
+    ),
+    _row("IN_PROGRESS", None, None, None, "nobody", "build", "an open pull request that closes it", "session"),
+    _row(
+        "AGENT_DRAFT_HELD",
+        None,
+        None,
+        None,
+        "nobody",
+        "build",
+        "the App's own draft that closes it, with a wait still open",
+        "session",
+    ),
+    _row(
+        "WITH_PERSON",
+        None,
+        None,
+        None,
+        "people",
+        "person",
+        "a person's item handed off, or its check waiting on a person",
+        "session",
+        refined=True,
+    ),
+    _row(
+        "BLOCKED",
+        None,
+        None,
+        None,
+        "nobody",
+        None,
+        "an open wait: a `Depends on`, a hold, sub-issues, a veto window, a held project",
+        "session",
+        refined=True,
+    ),
+    _row("TRIAGED", None, None, None, "nobody", None, "a triage verdict with nothing pending", "session", refined=True),
+    _row("POSTPONED", None, None, None, "postponed", None, "a postponed verdict or label", "session"),
+    _row(
+        "UPSTREAM_UNOWNED",
+        None,
+        None,
+        None,
+        "maintainer",
+        "decide",
+        "an upstream report nobody linked or took",
+        "person",
+    ),
+    _row("UPSTREAM", None, None, None, "elsewhere", None, "an upstream report linked to the owning repo", "session"),
+    _row("NEEDS_DECISION", None, None, None, "maintainer", "decide", "the needs-decision label", "session"),
+    _row(
+        "UNTRUSTED",
+        None,
+        None,
+        None,
+        "maintainer",
+        "triage",
+        "an issue opened by an author D-16 doesn't trust",
+        "person",
+    ),
+)
+STATE_ROWS = {r.name: r for r in STATES}
+# S-127-3: read from STATES, never kept by hand. ACTION: the states a walk tier hands, which
+# make the script exit 1; ORDER: the order the lines print in, then by number, newest first
+ACTION = {r.name for r in STATES if r.tier is not None}
+ORDER = [r.name for r in STATES]
+
+
+def row_fields(state: str) -> dict[str, Any]:
+    """Spec 127: the tier, place, holder and step of a state's row, for its --json issue line"""
+    found = STATE_ROWS[state]
+    return {"tier": found.tier, "place": found.place, "holder": found.holder, "step": found.step}
+
+
+def print_states(as_json: bool) -> None:
+    """triage_state.py --states: every row of STATES, one line each, or one JSON object each
+    with every column; no repo, no GitHub read"""
+    if as_json:
+        for r in STATES:
+            print(json.dumps(asdict(r), sort_keys=True))
+        return
+
+    def cell(value: object) -> str:
+        return "-" if value is None else "yes" if value is True else "no" if value is False else str(value)
+
+    widths = (18, 4, 5, 11, 10, 7, 7, 7)
+    header = ("STATE", "TIER", "PLACE", "ROW", "HOLDER", "STEP", "REFINED", "WRITER")
+    print(" ".join(h.ljust(w) for h, w in zip(header, widths, strict=True)) + " FACT")
+    for r in STATES:
+        cells = (r.name, r.tier, r.place, r.row, r.holder, r.step, r.refined, r.writer)
+        print(" ".join(cell(c).ljust(w) for c, w in zip(cells, widths, strict=True)) + " " + r.fact)
+
+
 TRIAGE_KEY = "triage"  # snapshot.json's tier 6 reading of each open issue, by number
 INPUTS_KEY = "inputs"  # a digest of the repo-wide inputs those readings read
 RECONCILED_KEY = "reconciled"  # when tier 6 was last read in full
@@ -4929,7 +5254,7 @@ def main() -> int:
             "WITH_PERSON, closed VERIFY_CLOSED. The module docstring defines each."
         ),
     )
-    parser.add_argument("repo", help="owner/name")
+    parser.add_argument("repo", nargs="?", help="owner/name; none with --states")
     parser.add_argument("--marker", default="Triage:", help="prefix of a triage comment")
     parser.add_argument("--postponed-label", default="postponed")
     parser.add_argument(
@@ -4992,7 +5317,23 @@ def main() -> int:
             " readings it keeps, keep the rest, and write them back; with --json, never with --label or --wip"
         ),
     )
+    parser.add_argument(
+        "--states",
+        action="store_true",
+        help=(
+            "print the state table (spec 127): each state's tier, place, watch row, holder, step, whether its"
+            " holder is refined, the fact that produces it and who writes it; with --json one object per state."
+            " Takes no repo and reads nothing of GitHub"
+        ),
+    )
     args = parser.parse_args()
+    if args.states:
+        if args.repo is not None:
+            parser.error("--states takes no repo")
+        print_states(args.json)
+        return 0
+    if args.repo is None:
+        parser.error("the repo owner/name is required, except with --states")
     if args.patch is not None and (not args.json or args.label or args.wip is not None):
         parser.error("--patch goes with --json, and without --label and --wip")
     roles: Roles | None = None
@@ -5050,10 +5391,13 @@ def main() -> int:
     declines = steered and not args.label
     if declines:  # declined_rows' one search, started early (#1469)
         ahead.start_graphql(DECLINED_QUERY, {"q": DECLINED_SEARCH.format(repo=args.repo)})
-    revisits = Revisits(owner, name, data["tags"], stable_pattern, execute=ahead, direction=direction)
+    # #2287: its older tags' pages too through ahead, which may have started them
+    revisits = Revisits(
+        owner, name, data["tags"], stable_pattern, run=ahead.graphql, execute=ahead, direction=direction
+    )
     # the issues whose readings print: every open one, or those a patched read reads again
     printed = [i for i in data["open"]["nodes"] if numbers is None or i["number"] in set(numbers)]
-    revisits.start(ahead, printed, args.marker, args.postponed_label)
+    revisits.start(ahead, printed, args.marker, args.postponed_label, args.bot_login)
     if any(isinstance(dig(issue, "body"), str) and build_spec(issue) for issue in data["open"]["nodes"]):
         # veto_windows' first call (fetch_decided_prs), made only when an open issue is a build issue
         ahead.start_graphql(DECIDED_PRS_PAGE, {"owner": owner, "name": name, "size": SIZES[DECIDED_PRS_PAGE]})
@@ -5225,8 +5569,8 @@ def main() -> int:
 
     rows.sort(key=lambda r: (ORDER.index(r["state"]), -r["number"]))
     for r in rows:
-        if args.json:
-            print(json.dumps(r, sort_keys=True))
+        if args.json:  # spec 127: with its state's tier, place, holder and step
+            print(json.dumps({**r, **row_fields(r["state"])}, sort_keys=True))
         else:
             print(f"#{r['number']:<5} {r['state']:<16} {r['title'][:70]}" + (f"  [{r['note']}]" if r["note"] else ""))
     if args.wip is not None:

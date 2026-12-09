@@ -142,7 +142,16 @@ def test_s038_13_a_repo_whose_only_open_issue_reads_upstream_exits_0(tmp_path: P
     proc = run_triage(tmp_path, [report()], "--home", HOME)
     assert proc.returncode == 0, proc.stderr
     assert [json.loads(line) for line in proc.stdout.splitlines()] == [
-        {"number": 5, "state": "UPSTREAM", "title": "issue 5", "note": f"routed by {HOME}"}
+        {
+            "number": 5,
+            "state": "UPSTREAM",
+            "title": "issue 5",
+            "note": f"routed by {HOME}",
+            "tier": None,  # spec 127: its state's row
+            "place": None,
+            "holder": "elsewhere",
+            "step": None,
+        }
     ]
     # the same issue without the label reads NEW, an action
     assert run_triage(tmp_path, [report(labels=())]).returncode == 1
@@ -383,7 +392,18 @@ def test_773_the_script_prints_the_coordinator_note_with_home(tmp_path: Path) ->
     proc = run_triage(tmp_path, [component_part("comment")], "--home", HOME)
     assert proc.returncode == 0, proc.stderr  # BLOCKED is no action, as before
     rows = [json.loads(line) for line in proc.stdout.splitlines()]
-    assert rows == [{"number": 7, "state": "BLOCKED", "title": "issue 7", "note": f"{HOME}#11:unknown | {COORDINATOR}"}]
+    assert rows == [
+        {
+            "number": 7,
+            "state": "BLOCKED",
+            "title": "issue 7",
+            "note": f"{HOME}#11:unknown | {COORDINATOR}",
+            "tier": None,  # spec 127: its state's row
+            "place": None,
+            "holder": "nobody",
+            "step": None,
+        }
+    ]
     assert "needs-decision" not in proc.stdout
     plain = run_triage(tmp_path, [component_part("comment")])
     assert plain.returncode == 0, plain.stderr

@@ -33,6 +33,8 @@ def ch() -> ModuleType:
 # 050), classed with the writes as the mutations are
 EDIT = "rest mutation: PATCH repos/<owner>/<repo>/issues/<n>"
 COMMENT = "rest mutation: POST repos/<owner>/<repo>/issues/<n>/comments"
+# spec 126: the text-wait label's write, REST's POST or DELETE on the issue's labels
+LABEL = "rest mutation: POST or DELETE repos/<owner>/<repo>/issues/<n>/labels"
 
 
 def edited(variables: dict[str, Any]) -> str:
@@ -63,14 +65,26 @@ class Forge:
         self.page = 100
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.comments: list[tuple[str, str]] = []  # (ref, body) unlink posted
+        self.carried: dict[str, set[str]] = {}  # issue id: its label names
 
-    def add(self, ref: str, body: str = "", kind: str = "Issue", state: str = "OPEN") -> str:
+    def add(
+        self, ref: str, body: str = "", kind: str = "Issue", state: str = "OPEN", labels: tuple[str, ...] = ()
+    ) -> str:
         repo, _, number = ref.partition("#")
         owner, _, name = repo.partition("/")
         node_id = f"I_{ref}"
         found = {"id": node_id, "body": body, "type": kind, "ref": ref, "state": state}
         self.issues[(owner.lower(), name.lower(), int(number))] = found
+        self.carried[node_id] = set(labels)
         return node_id
+
+    def write_label(self, ref: Any, name: str, add: bool) -> None:
+        """chains.py's Label: the text-wait label set through REST"""
+        response = self(LABEL, {"ref": (ref.owner, ref.name, ref.number), "name": name, "add": add})
+        assert not response.get("errors"), response
+
+    def labelled(self, ref: str) -> set[str]:
+        return self.carried[f"I_{ref}"]
 
     def related(self, node_id: str, states: bool = True) -> dict[str, Any]:
         found = next(i for i in self.issues.values() if i["id"] == node_id)
@@ -133,7 +147,11 @@ class Forge:
         mutations |= {self.ch.REMOVE_BLOCKED_BY: "removeBlockedBy", self.ch.REMOVE_SUB_ISSUE: "removeSubIssue"}
         mutations[EDIT] = "PATCH"
         mutations[COMMENT] = "comment"
-        return [mutations[q] for q, _ in self.calls if q in mutations]
+        return [
+            ("+" if v["add"] else "-") + v["name"] if q == LABEL else mutations[q]
+            for q, v in self.calls
+            if q in mutations or q == LABEL
+        ]
 
     def edit(self, ref: Any, body: str) -> None:
         """chains.py's Edit: the body set through REST"""
@@ -156,28 +174,43 @@ class Forge:
             if found is None:
                 missing = f"Could not resolve to an issue or pull request with the number of {variables['number']}."
                 return {"data": {"repository": {"issueOrPullRequest": None}}, "errors": [error(missing, "NOT_FOUND")]}
-            node = {"__typename": found["type"], "id": found["id"], "body": found["body"]}
+            node: dict[str, Any] = {"__typename": found["type"], "id": found["id"], "body": found["body"]}
+            if found["type"] == "Issue":
+                node["labels"] = {"nodes": [{"name": n} for n in sorted(self.carried[found["id"]])]}
             return {"data": {"repository": {"issueOrPullRequest": node}}}
         if query == EDIT:
             owner, name, number = variables["ref"]
             self.issues[(owner.lower(), name.lower(), number)]["body"] = edited(variables)
             return {"data": {}}
-        reads = (ch.BLOCKED_BY, ch.PARENT)
+        if query == LABEL:
+            owner, name, number = variables["ref"]
+            held = self.carried[self.issues[(owner.lower(), name.lower(), number)]["id"]]
+            if variables["add"]:
+                held.add(variables["name"])
+            elif variables["name"] in held:
+                held.remove(variables["name"])
+            else:  # GitHub's DELETE of a label the issue doesn't carry
+                return {"errors": [error("Label does not exist", "NOT_FOUND")]}
+            return {"data": {}}
+        reads = (ch.BLOCKED_BY, ch.BLOCKERS, ch.PARENT)
         writes = (ch.ADD_BLOCKED_BY, ch.ADD_SUB_ISSUE, ch.REMOVE_BLOCKED_BY, ch.REMOVE_SUB_ISSUE)
         if self.relation_error and query in {"read": reads, "write": writes}[self.relation_error[0]]:
             return {"data": None, "errors": [self.relation_error[1]]}
         if query in reads and self.refuse_read:
             # GitHub's shape for a field its schema doesn't have
-            field = "blockedBy" if query == ch.BLOCKED_BY else "parent"
+            field = "parent" if query == ch.PARENT else "blockedBy"
             undefined = {"code": "undefinedField", "typeName": "Issue", "fieldName": field}
             return {"errors": [{**error(self.refuse_read), "extensions": undefined}]}
-        if query == ch.BLOCKED_BY:
+        if query in (ch.BLOCKED_BY, ch.BLOCKERS):
             ids = sorted(b for a, b in self.blocked if a == variables["id"])
             start = int(variables.get("cursor") or 0)
             end = start + self.page
             more = end < len(ids)
             info = {"hasNextPage": more, "endCursor": str(end) if more else None}
-            nodes = [{"id": i} for i in ids[start:end]]
+            if query == ch.BLOCKED_BY:
+                nodes = [{"id": i} for i in ids[start:end]]
+            else:
+                nodes = [self.related(i, states=False) for i in ids[start:end]]
             return {"data": {"node": {"blockedBy": {"pageInfo": info, "nodes": nodes}}}}
         if query == ch.PARENT:
             parent = self.parents.get(str(variables["id"]))
@@ -205,7 +238,7 @@ def forge(ch: ModuleType) -> Forge:
 
 
 def link(ch: ModuleType, forge: Forge, *argv: str) -> int:
-    result: int = ch.main(["link", *argv], run=forge, write=forge, edit=forge.edit)
+    result: int = ch.main(["link", *argv], run=forge, write=forge, edit=forge.edit, label=forge.write_label)
     return result
 
 
@@ -308,7 +341,7 @@ def test_s017_8_a_forge_without_the_relation_still_gets_the_text_line(
     forge.add("o/r#5", "Body\n")
     forge.add("o/r#4")
     assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
-    assert forge.writes() == ["PATCH"]
+    assert forge.writes() == ["PATCH", "+text-wait"]  # spec 126: the line is the wait's only record
     assert forge.body("o/r#5") == "Body\n\nDepends on o/r#4"
     out = capsys.readouterr().out
     assert "text only: Field 'blockedBy' doesn't exist on type 'Issue'\n" in out + "\n"
@@ -526,6 +559,17 @@ def gh_call(cmd: list[str]) -> tuple[str, dict[str, Any]]:
         _, owner, name, kind, number = cmd[3].split("/")
         assert kind == "issues" and cmd[4] == "-F" and cmd[5].startswith("body=@") and len(cmd) == 6, cmd
         return EDIT, {"ref": (owner, name, int(number)), "file": cmd[5].removeprefix("body=@")}
+    if cmd[:4] in (["api", "--silent", "-X", "POST"], ["api", "--silent", "-X", "DELETE"]):
+        add = cmd[3] == "POST"
+        _, owner, name, kind, number, labels, *rest = cmd[4].split("/")
+        assert kind == "issues" and labels == "labels", cmd
+        if add:
+            assert rest == [] and cmd[5] == "-f" and cmd[6].startswith("labels[]=") and len(cmd) == 7, cmd
+            label = cmd[6].removeprefix("labels[]=")
+        else:
+            assert len(rest) == 1 and len(cmd) == 5, cmd
+            label = rest[0]
+        return LABEL, {"ref": (owner, name, int(number)), "name": label, "add": add}
     assert cmd[:3] == ["api", "graphql", "-f"] and cmd[3].startswith("query="), cmd
     query, variables = cmd[3].removeprefix("query="), {}
     for flag, pair in zip(cmd[4::2], cmd[5::2], strict=True):

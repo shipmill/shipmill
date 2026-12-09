@@ -1,6 +1,6 @@
 # S-095: A session that ended ok after an outside failure records that failure, not idle
 
-status: approved
+status: built
 serves: G-1
 
 ## Problem
@@ -154,3 +154,4 @@ Checked on the build's pull request beside the tests `specs.py coverage --spec 0
 - S-095-6: a disk pause holding below 2 GiB and lifting at it, its PAUSED naming the free space, the floor, and the folder, and `shipmill status` reading it as waiting on you with its fix, in `tests/test_gate_outside_ends.py`
 - S-095-7: one notification per denied tool naming the session, the tool, and the command, from an ok session and from a dead one, a tool-result denial named by its `tool_use`, the command's first line cut at 120 characters, a recorded tool sending none, a failed send retried, notify off recording without a send, and the session's end and the tick's launch unchanged, in `tests/test_gate_outside_ends.py`
 - S-095-8: `watch_state.py`'s GATE_PAUSED rows for github_limit and disk, a lifted one giving none, and `shipmill status` and `--item` naming the host's pause, in `tests/test_gate_outside_ends.py`
+- S-095-9: a session whose every gh, shipmill gh, or uvx shipmill gh call (`--from` too, gh by its path, behind `env` or `timeout`) was refused or failed ending no_github, out of the log's tail too and before S-095-1's disk and error causes, whatever its result says; one whose failed GitHub results read GitHub's rate limit, in the tail or out of it and with a failed result too, ending github_limit and pausing the host; one GitHub call that succeeded anywhere, a GitHub call with no result, no GitHub call (gh quoted in another command or in a heredoc's body included), and spec 089's limit and auth keeping their ends; the tick reading SESSION_DEAD with the dead end's fix and `history` showing it; `shipmill status` keeping that fix; and `watch_state.py`'s GATE_NO_GITHUB row naming the item, which `status --item` and `queue` hold as needs attention, in `tests/test_gate_outside_ends.py`

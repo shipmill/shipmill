@@ -37,6 +37,7 @@ from shipmill.config import CONFIG_PATH, Table, config_path, policy_branch, read
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     ERROR,
+    NO_GITHUB_FIX,
     Action,
     LiveRunning,
     PruneRecord,
@@ -64,6 +65,7 @@ from shipmill.plugin import GateCli, publish_fix
 from shipmill.policy import Policy
 from shipmill.refused import Refusal
 from shipmill.roles import ResolvedRole, arguments
+from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
 from shipmill.upgrades import Offer, Proposals, offers, pending
 from shipmill.version import Version
 
@@ -209,6 +211,7 @@ OTHER_ROWS = frozenset(
         "GATE_IDLE",  # report-only: an item the gate hands no session until it changes
         "GATE_PAUSED",  # report-only: no session starts on the paused credential or host (S-089-13)
         "GATE_RETRY",  # report-only: an item in the gate's backoff, its time and count (S-089-13)
+        "GATE_NO_GITHUB",  # report-only: an item whose session never reached GitHub, with its fix (S-095-9)
         "LAND_QUEUED",  # report-only: a pull request queued for the land window, and why it waits
         "REQUESTER_REPORT",  # report-only: a requester's reply to a notice, a possible regression
         "UPSTREAM_UNTRUSTED",  # report-only: an outsider's upstream report, an interactive review's
@@ -217,39 +220,8 @@ OTHER_ROWS = frozenset(
 # the release rows the repo line names in place of "release ok" (S-009-17)
 RELEASE_PROBLEMS = ("BOT_FAILED", "BOT_STALLED", "BOT_PLAN_FAILED", "WORK_BRANCH_STALE", "NOT_PUBLISHED")
 
-# triage_state.py's issue states by the line they're listed on (S-009-18)
-ISSUE_LINES = (
-    (
-        "to triage",
-        # a person's item's hand-off, check, and missing assignee are a session's to do (spec 017)
-        (
-            "NEW",
-            "DECIDED",
-            "RELAY_REFUSED",  # #1302: a relay out of its grammar with the label off, asked again
-            "VETOED",  # spec 030: a trusted veto of a decision taken at notify, open or closed
-            "REVISIT",
-            "SPEC_REFUSED",
-            "UNFILLED",
-            "MALFORMED_DEPENDS",  # spec 041: a Depends on line outside the strict shape
-            "HOLD_UNLINKED",  # spec 041 (#1645): an agent's hold comment that no link records
-            "CYCLE",  # spec 041: on a cycle of the repo's open issues, ask which link is wrong
-            "DONE_NOT_CLOSED",
-            "STALE_HANDOFF",  # #1313: a person's item whose parent closed: close it or say why it waits
-            "HANDOFF_DUE",
-            "VERIFY_DUE",
-            "CHECK_FAILED",  # spec 042: a parent's ## Check failed, file the fix as a child
-            "NO_ASSIGNEE",
-            "ASSIGN_DUE",  # spec 036: assign a person's item to its roles' users
-            "OFF_MILESTONE",  # spec 022: a build issue outside its feature's milestone
-            "PARKED_DUE",  # spec 092: triaged with nothing new for [agents] parked_days, decided again
-            "OPPORTUNITY_CLOSED",  # #2054: a request grouped into an opportunity that closed, to close
-        ),
-    ),
-    ("to build", ("NEEDS_PR", "UNBLOCKED")),
-    # D-67 (#914): the App's own drafts, a session's to resume once nothing on them is open
-    ("in progress", ("IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD")),
-    ("parked", ("BLOCKED", "POSTPONED", "TRIAGED", "WITH_PERSON")),  # WITH_PERSON: with its assignees
-)
+# S-009-18, S-127-7: the line each open issue is listed on comes from its state's holder and
+# step in triage_state.py's STATES (triage_states.issue_bucket), printed in ISSUE_BUCKETS' order
 # read for recently closed issues, not open ones: a close to check, each state on its line
 # with what checking it takes (a person's item closed by hand: its ## Check, spec 017)
 # spec 111: a closed won't fix whose non-goal the direction no longer lists, to triage again
@@ -1406,9 +1378,11 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
             or TOKEN_REJECTED.fullmatch(named)  # spec 035: a token's authentication failure
             or KEY_REJECTED.fullmatch(named)  # S-100-12: a key's
             or re.fullmatch(r"tail -n 20 \S+\.log|claude logs [\w-]+", named)
+            or NO_GITHUB_FIX.fullmatch(named)  # S-095-9: the gate's allowlist, sandbox, or token
         )
         fix = named if gates else _log_fix(job, repo)  # claude logs: an interactive session leaves no log
-        found.append(JobProblem(Verdict.STUCK, f"the gate: {last}", "sessions end dead", fix))
+        shown = "sessions never reach GitHub" if NO_GITHUB_FIX.fullmatch(named) else "sessions end dead"
+        found.append(JobProblem(Verdict.STUCK, f"the gate: {last}", shown, fix))
     elif last.startswith("HELD"):  # the HOLD row brings the verdict, its own line, and the fix
         held = [item(repo, int(n), False) for n in re.findall(r"#(\d+)", last.partition(": no session")[0])]
         found.append(JobProblem(None, "", f"held by {', '.join(held) or last}", None))
@@ -1764,9 +1738,13 @@ def item_lines(facts: Facts) -> list[str]:
         lines += _fixed(name, [(item(repo, n, False), r.fix) for r, n in listed])
     # an upgrade's issue is github-ship-watch's, listed on its upgrade line, never as triage's work
     owned = {o.issue for o in facts.upgrades if o.issue is not None}
-    for name, states in ISSUE_LINES:
+    for name in ISSUE_BUCKETS:  # S-127-7: by the state table's holder and step; a closed one is on its own line
         found = sorted(
-            (i for i in facts.issues if i.state in states and i.number not in owned),
+            (
+                i
+                for i in facts.issues
+                if i.state not in CLOSED_STATES and issue_bucket(i.state) == name and i.number not in owned
+            ),
             key=lambda i: i.number,
             reverse=True,
         )

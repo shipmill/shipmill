@@ -19,9 +19,9 @@ temporary directory each let a later stop end. What it can't read exits 1, never
 Stdlib only and Python 3.11+ (tomllib), since the plugin can't import the installed shipmill.
 The hooks catch an agent's mistake: a command shlex can't split, and `bash -c`, `eval`,
 `$(...)`, and here-documents, pass; the trust filter (D-16) is the control against hostile
-text. No command but a `git push`, or a `git rebase --continue` while a rebase stopped, and no
-edit but of the direction or a REVIEW.md, may start a process, and each call reads a repo's
-config, and its pyproject.toml, at most once. A `gh api graphql` call's `-F query=@file`, `-F
+text. No command but a `git push`, or a rebase's, merge's, or cherry-pick's `--continue` while
+one stopped, and no edit but of the direction or a REVIEW.md, may start a process, and each
+call reads a repo's config, and its pyproject.toml, at most once. A `gh api graphql` call's `-F query=@file`, `-F
 <variable>=@file`, and --input file are read too, to tell a merge mutation's mergeMethod
 (#1373); one the hook can't read, such as stdin, is refused.
 
@@ -38,10 +38,12 @@ session-trailer and review-writer (spec 118, D-132) are on exactly where app-wri
 same reading: a git commit needs --trailer "Shipmill-Session: <id>", and shipmill review record
 --writer <id>, the id the hook input's session_id gives; an input with no session id refuses
 both. A rebase, cherry-pick, revert, or merge isn't git commit and is never refused by them,
-but for D-150: where they are on, `git rebase --continue` while a rebase stopped (a rebase-merge
-or rebase-apply folder in the git folder, a linked worktree's too) and the index differs from
-HEAD, such as a resolved conflict, is refused until that change is committed with the session's
-trailer, so its writer shows; --abort, --skip, and a rebase that stopped on nothing pass.
+but for D-150: where they are on, `git rebase --continue`, `git merge --continue`, or `git
+cherry-pick --continue` while one stopped (a rebase-merge or rebase-apply folder, a MERGE_HEAD,
+or a CHERRY_PICK_HEAD in the git folder: a linked worktree's own, or the one --git-dir or a
+GIT_DIR= assignment names) and the index differs from HEAD, such as a resolved conflict, is
+refused until that change is committed with the session's trailer, so its writer shows; --abort,
+--skip, and a stop with nothing staged pass (#2405).
 
 The uv-run rule (D-82) applies only in a session shipmill gate started headless, whose
 --settings env sets SHIPMILL_GATE=1, read from the hook's own environment alone: there `uv run`
@@ -1627,23 +1629,46 @@ def _writer_check(cmd: Simple, config: Config, ctx: Context) -> Simple | None:
     return replace(cmd, words=tuple(words))
 
 
-# --- D-150: a rebase's conflict resolution is committed as the session's own ---------------------
+# --- D-150: a conflict resolution is committed as the session's own ------------------------------
 
 REBASE_DIRS = ("rebase-merge", "rebase-apply")  # git's state folder of a stopped rebase, by backend
+# What git leaves in the git folder while each operation whose --continue commits a hand
+# resolution has stopped (#2405); a linked worktree's own folder holds its own
+STOPPED = {"rebase": REBASE_DIRS, "merge": ("MERGE_HEAD",), "cherry-pick": ("CHERRY_PICK_HEAD",)}
+SEQUENCER = "sequencer"  # a cherry-pick of several commits, with more to pick after this one
 GITDIR_PREFIX = "gitdir:"
+GIT_DIR_VARIABLE = "GIT_DIR"
+
+
+def _git_dir_option(options: Sequence[str]) -> str | None:
+    """The --git-dir git's options before the subcommand give; None when they give none"""
+    for i, word in enumerate(options):
+        if word == "--git-dir" and i + 1 < len(options):
+            return options[i + 1]
+        if word.startswith("--git-dir="):
+            return word.partition("=")[2]
+    return None
+
+
+def _git_dir_assigned(cmd: Simple) -> str | None:
+    """The last non-empty GIT_DIR= assignment before the command, as the shell passes it"""
+    given = [value for name, _, value in (a.partition("=") for a in cmd.assignments) if name == GIT_DIR_VARIABLE]
+    return given[-1] if given and given[-1] else None
+
+
+def _given_git_dir(cmd: Simple, call: GitCall) -> str | None:
+    """The git folder the command names: its --git-dir, which git reads over the environment,
+    else its GIT_DIR= assignment; None when it names none"""
+    option = _git_dir_option(cmd.words[: call.sub])
+    return option if option is not None else _git_dir_assigned(cmd)
 
 
 def _git_dir(cmd: Simple, call: GitCall) -> Path | None:
-    """The git folder the call works in, read from the files alone: its --git-dir, else the
-    nearest .git folder, or the folder a linked worktree's .git file names; None when unknown"""
-    words = cmd.words[: call.sub]
-    for i, word in enumerate(words):
-        if word == "--git-dir" and i + 1 < len(words):
-            given = words[i + 1]
-        elif word.startswith("--git-dir="):
-            given = word.partition("=")[2]
-        else:
-            continue
+    """The git folder the call works in, read from the files alone: its --git-dir or GIT_DIR=,
+    else the nearest .git folder, or the folder a linked worktree's .git file names; None when
+    unknown"""
+    given = _given_git_dir(cmd, call)
+    if given is not None:
         return Path(os.path.normpath(os.path.join(call.where, os.path.expanduser(given))))
     root = repo_root(call.where)
     if root is None:
@@ -1660,25 +1685,39 @@ def _git_dir(cmd: Simple, call: GitCall) -> Path | None:
     return Path(os.path.normpath(os.path.join(root, line.removeprefix(GITDIR_PREFIX).strip())))
 
 
-def stopped_rebase(cmd: Simple) -> str | None:
-    """REBASE_DIRS' entry of the rebase stopped where a `git rebase --continue` runs; None for
-    another command, or no rebase in progress. A stat or two, and no process"""
+@dataclass(frozen=True)
+class Stop:
+    folder: Path  # the git folder that holds the state
+    state: str  # STOPPED's entry found there
+
+
+def stopped(cmd: Simple) -> Stop | None:
+    """The stop a `git rebase --continue`, `git merge --continue`, or `git cherry-pick --continue`
+    goes on from, where it runs; None for another command, or none of its kind in progress. A
+    stat or two, and no process"""
     call = git_call(cmd)
-    if call is None or cmd.words[call.sub] != "rebase" or "--continue" not in cmd.words[call.sub + 1 :]:
+    if call is None or "--continue" not in cmd.words[call.sub + 1 :]:
         return None
-    folder = _git_dir(cmd, call)
+    states = STOPPED.get(cmd.words[call.sub], ())
+    folder = _git_dir(cmd, call) if states else None
     if folder is None:
         return None
-    return next((name for name in REBASE_DIRS if (folder / name).is_dir()), None)
+    state = next((name for name in states if (folder / name).exists()), None)
+    return None if state is None else Stop(folder, state)
 
 
 def _uncommitted(cmd: Simple, ctx: Context) -> bool:
     """The index differs from HEAD, or git can't say: a resolution, or a conflict, not yet
-    committed. Run with the command's own git options, so -C, -c, and --git-dir read alike"""
+    committed. Run with the command's own git options, so -C, -c, --git-dir, and a GIT_DIR=
+    assignment read alike"""
     call = git_call(cmd)
     assert call is not None
+    options = cmd.words[1 : call.sub]
+    assigned = None if _git_dir_option(options) is not None else _git_dir_assigned(cmd)
+    if assigned is not None:
+        options = (*options, f"--git-dir={assigned}")
     try:
-        result = ctx.runner(("git", *cmd.words[1 : call.sub], "diff", "--cached", "--quiet", "HEAD"), cmd.cwd)
+        result = ctx.runner(("git", *options, "diff", "--cached", "--quiet", "HEAD"), cmd.cwd)
     except OSError:
         return True
     return result.returncode != 0
@@ -1692,23 +1731,31 @@ def _resolution_no_session(cmd: Simple, config: Config, ctx: Context) -> str | N
 
 
 def _resolution_check(cmd: Simple, config: Config, ctx: Context) -> str | None:
-    """D-150: `git rebase --continue` while the rebase stopped with a change the index holds and
-    HEAD doesn't, such as a resolved conflict; instead, commit it with the original commit's
-    message and author and the session's trailer, then resume: --continue on the merge backend,
-    --skip on the apply backend, whose --continue finds nothing left to apply. A rebase that
-    stopped with nothing staged, or never stopped, passes"""
-    backend = stopped_rebase(cmd)
+    """D-150: `git rebase --continue`, `git merge --continue`, or `git cherry-pick --continue`
+    while it stopped with a change the index holds and HEAD doesn't, such as a resolved conflict
+    (#2405); instead, commit it with the session's trailer, then resume. A rebase commits with
+    the original commit's message and author and resumes with --continue on the merge backend,
+    --skip on the apply backend, whose --continue finds nothing left to apply. A merge or a
+    cherry-pick commits with git's prepared message (the picked commit's author), which ends
+    it, and a cherry-pick of several commits resumes with --continue. A stop with nothing
+    staged, or none in progress, passes"""
+    stop = stopped(cmd)
     session = session_id(ctx.session)
-    if backend is None or session is None or not app_writes_on(config, ctx) or not _uncommitted(cmd, ctx):
+    if stop is None or session is None or not app_writes_on(config, ctx) or not _uncommitted(cmd, ctx):
         return None
     call = git_call(cmd)
     assert call is not None
     head = [*map(shlex.quote, cmd.assignments), *map(shlex.quote, cmd.words[: call.sub])]
     trailer = f'--trailer "{TRAILER_KEY}: {session}"'
-    commit = " ".join([*head, "commit", "-C", "REBASE_HEAD", trailer])
-    skip = replace(cmd, words=(*cmd.words[: call.sub], "rebase", "--skip"))
-    resume = cmd.text() if backend == "rebase-merge" else skip.text()
-    return f"{commit}, then {resume}"
+    if stop.state in REBASE_DIRS:
+        commit = " ".join([*head, "commit", "-C", "REBASE_HEAD", trailer])
+        skip = replace(cmd, words=(*cmd.words[: call.sub], "rebase", "--skip"))
+        resume = cmd.text() if stop.state == "rebase-merge" else skip.text()
+        return f"{commit}, then {resume}"
+    commit = " ".join([*head, "commit", "--no-edit", "--cleanup=strip", trailer])
+    if stop.state == "CHERRY_PICK_HEAD" and (stop.folder / SEQUENCER).is_dir():
+        return f"{commit}, then {cmd.text()}"
+    return commit
 
 
 # --- D-155: a subagent never writes with git in the gate session's own checkout ----------------
@@ -2053,20 +2100,22 @@ RULES = (
         is_review_record,
         _writer_check,
     ),
-    # D-150: guarded only while a rebase stopped, so a --continue with none in progress reads no config
+    # D-150: guarded only while a rebase, merge, or cherry-pick stopped, so a --continue with none in
+    # progress reads no config
     Rule(
         "session-trailer",
         NO_SESSION,
         "D-150",
-        lambda cmd: stopped_rebase(cmd) is not None,
+        lambda cmd: stopped(cmd) is not None,
         _resolution_no_session,
     ),
     Rule(
         "session-trailer",
-        "with app-writes on, a rebase stopped on a conflict goes on only once the resolution is committed as the"
-        f' session\'s own: --trailer "{TRAILER_KEY}: <id>", so pr_gate.py reads that session as a writer of the head',
+        "with app-writes on, a rebase, merge, or cherry-pick stopped on a conflict goes on only once the resolution"
+        f' is committed as the session\'s own: --trailer "{TRAILER_KEY}: <id>", so pr_gate.py reads that session as'
+        " a writer of the head",
         "D-150",
-        lambda cmd: stopped_rebase(cmd) is not None,
+        lambda cmd: stopped(cmd) is not None,
         _resolution_check,
     ),
     Rule(
