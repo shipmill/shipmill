@@ -136,7 +136,12 @@ def test_s048_7_a_real_tick_writes_tick_json_and_a_dry_run_none(checkout: Git) -
     tick(checkout, hold=on_hold, dry_run=True)
     assert not (state_dir(checkout) / TICK).exists()
     decision = tick(checkout, hold=on_hold)
-    assert written(checkout) == {
+    found = written(checkout)
+    # #2484: whether it swept, the phases it timed on the real clock, and what ran after the decision
+    phases = found.pop("phases")
+    assert found.pop("sweep") is False and isinstance(phases, dict) and set(phases) == {"prune"}
+    assert (found.pop("prune"), found.pop("catch_up")) == ({"ran": True, "error": None}, None)
+    assert found == {
         "at": NOW.isoformat(),
         "action": "HELD",
         "reason": decision.reason,

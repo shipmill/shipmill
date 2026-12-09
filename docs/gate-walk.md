@@ -228,10 +228,14 @@ the role line, and the questions limit line come when they apply, and a headless
 prompt ends with the headless paragraph. The session runs that skill and reads the rest
 itself.
 
-After the decision, whatever it is, a real tick writes `tick.json` and the history journal,
-then prunes landed worktrees when due (every `[agents] prune_hours`, default 6), fast-forwards
-the default branch under `[agents] catch_up`, and, when the change check ran, sets state labels
-under `[agents] state_labels`: on the updated items, or on every open item on a sweep tick.
+After the decision, whatever it is, a real tick writes `tick.json`, then prunes landed
+worktrees when due (every `[agents] prune_hours`, default 6), fast-forwards the default branch
+under `[agents] catch_up`, and, when the change check ran, sets state labels under `[agents]
+state_labels`: on the updated items, or on every open item on a sweep tick. It then writes
+`tick.json` again with its prune, its catch-up, and the seconds of each phase it ran, and
+appends that record to the history journal, `ticks.jsonl` (spec 113, #2484). The record says
+why the change check ran (`precheck.why`, which the decision line ends with as `; checked:
+<why>`) and whether the tick swept (`sweep`).
 
 ## 8. Seeing it
 
@@ -240,6 +244,7 @@ under `[agents] state_labels`: on the updated items, or on every open item on a 
 | `shipmill gate owner/name --dry-run --walk` | the decision a tick would make now; starts, stops, and writes nothing |
 | `... --json` | the decision with `walk` (the tiers read, sweep, pre-check), `in_flight`, `decisions` (each `needs-decision` item and how long it waited), and `work` (the item) |
 | `.git/shipmill/snapshot.json` in the gate's git store | what the last **launching** walk read, written before its session starts: the rows with `state`, `agent`, `detail`, and `fix`, the sweep's rows, the pre-check's reads, and tier 6's readings. A tick that launches nothing and a dry run don't write it |
+| `shipmill history --since 1d` | each tick from the journal, with why its change check ran and how each session it started ended (spec 113) |
 | `shipmill queue owner/name` | every open issue and pull request, who holds it, why, and what clears it (spec 094) |
 | `shipmill status --item N` | one item's bucket, every condition that holds it, and who clears it |
 
