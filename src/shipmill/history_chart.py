@@ -18,7 +18,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from xml.sax.saxutils import escape, quoteattr
 
-from shipmill.history import PauseSpan, SessionEnd, TickLine
+from shipmill.history import Launched, PauseSpan, SessionEnd, TickLine
 
 CHART_SPAN = dt.timedelta(days=2)  # up to this, lanes (A) or rows (B); over it, the heatmap (C)
 ERRORS = ("ERROR", "SESSION_DEAD")  # a tick that reads error (S-115-4)
@@ -161,10 +161,15 @@ def _offset_name(here: dt.datetime) -> str:
 # -- the marks ---------------------------------------------------------------------------------
 
 
-def _session_title(window: Window, tick: TickLine, start: dt.datetime, end: dt.datetime, why: str) -> str:
-    named = tick.item or "an item"
-    numbers = " ".join(f"#{n}" for n in tick.numbers)
-    return f"{window.range(start, end)} session {tick.session} on {named}{f' {numbers}' if numbers else ''}: {why}"
+def _session_title(
+    window: Window, tick: TickLine, launch: Launched, start: dt.datetime, end: dt.datetime, why: str
+) -> str:
+    """The tooltip of one session the tick started; the numbers its findings name go with the
+    tick's own session, the item it read them for"""
+    named = launch.item or "an item"
+    own = launch.session == tick.session
+    numbers = " ".join(f"#{n}" for n in tick.numbers) if own else ""
+    return f"{window.range(start, end)} session {launch.session} on {named}{f' {numbers}' if numbers else ''}: {why}"
 
 
 def _ended(end: SessionEnd) -> str:
@@ -209,18 +214,17 @@ def marks(gate: Gate, window: Window) -> list[Mark]:
             found.append(
                 Mark(Lane.PAUSE, tick.at, until, State.PAUSED, f"{window.range(tick.at, until)} paused: {tick.reason}")
             )
-        if tick.session is None:
-            continue
-        start = tick.ended  # the session starts as its LAUNCH tick ends, after the tick's read
-        end = gate.ends.get(tick.session)
-        if end is None:
-            until, why = max(newest, start), "still running or its end not read yet"
-        elif end.ended is None:
-            until, why = start, "its end is unknown: it left no log"
-        else:
-            until, why = max(end.ended, start), _ended(end)
-        title = _session_title(window, tick, start, until, why)
-        found.append(Mark(Lane.SESSION, start, until, State.SESSION, title, tick.item))
+        for launch in tick.started():  # each session the tick started, its launches key's too (#2361)
+            start = tick.ended  # the session starts as its LAUNCH tick ends, after the tick's read
+            end = gate.ends.get(launch.session)
+            if end is None:
+                until, why = max(newest, start), "still running or its end not read yet"
+            elif end.ended is None:
+                until, why = start, "its end is unknown: it left no log"
+            else:
+                until, why = max(end.ended, start), _ended(end)
+            title = _session_title(window, tick, launch, start, until, why)
+            found.append(Mark(Lane.SESSION, start, until, State.SESSION, title, launch.item))
     return [_clip(m, window) for m in found if m.end >= window.since and m.start <= window.now]
 
 
@@ -383,7 +387,7 @@ def totals(gate: Gate, window: Window) -> Totals:
     covered = [p for p in pieces if p.state is not Uncovered.NO_DATA]
     for piece in covered:
         seconds[piece.state.value] += (piece.end - piece.start).total_seconds()
-    launched = {t.session for t in gate.ticks if t.session is not None and window.since <= t.at <= window.now}
+    launched = {o.session for t in gate.ticks if window.since <= t.at <= window.now for o in t.started()}
     cost = sum(e.cost_usd for s in launched if (e := gate.ends.get(s)) is not None and e.cost_usd is not None)
     span = (covered[0].start, covered[-1].end) if covered else None
     partial = span is not None and span != (window.since, window.now)
@@ -542,9 +546,10 @@ def _view_a(gate: Gate, window: Window, top: float) -> tuple[list[str], float]:
         for piece in absent:
             x0, x1 = _x(piece.start, window), _x(piece.end, window)
             out.append(_rect(x0, y, x1 - x0, LANE, NO_DATA, _state_title(piece, window)))
-        for mark in found:
-            if mark.lane is lane:
-                out.extend(_bar(mark, window, y))
+        # longest first, so a shorter mark is never hidden whole under a longer one drawn after it,
+        # as the sessions one tick started, which share their start (#2361)
+        for mark in sorted((m for m in found if m.lane is lane), key=lambda m: m.start - m.end):
+            out.extend(_bar(mark, window, y))
     return out, top + len(Lane) * (LANE + GAP)
 
 
