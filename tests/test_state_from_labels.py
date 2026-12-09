@@ -46,7 +46,7 @@ from shipmill.walk import (
 )
 
 from .test_gate import FakeClaude
-from .test_gate_walk import INCIDENT, LATER, NEEDS_PR, NOW, PLANS, WAITING, Source, cfg, tick
+from .test_gate_walk import INCIDENT, LATER, NEEDS_PR, NOW, SPEC_DUE, WAITING, Source, cfg, tick
 from .test_gate_walk import checkout as checkout
 from .test_state_labels_gate import Labels
 from .test_status_picture import REPO as PICTURE_REPO
@@ -226,9 +226,9 @@ def test_s123_3_with_no_item_due_the_walk_reads_neither_tier_4_nor_6() -> None:
 
 def test_s123_3_the_walk_still_hands_an_item_of_a_later_tier() -> None:
     source = Listed4({}, listed=listing(item(7, "holder:agent")))
-    swept = Swept(NOW, (PLANS,), None)
+    swept = Swept(NOW, (SPEC_DUE,), None)  # D-156: PLANS is no gate row, SPEC_DUE a tier 7 one
     found = walk(source, Changes("sig"), swept, Handed(), NOW, RETRY, True, pick=pick_of(source))
-    assert found.item == PLANS and found.tier == 7
+    assert found.item == SPEC_DUE and found.tier == 7
     assert "tier 4" not in source.reads and "tier 6" not in source.reads
 
 
