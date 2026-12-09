@@ -5708,9 +5708,10 @@ def prechecked(
 ) -> Prechecked:
     """Spec 103: the pre-check, the tick's first GitHub read, and whether the change check
     runs: when it is wanted (a move, a pending one, a change due on the gate's side, the sweep
-    among them, or no checked yet; and 60 minutes since checked while the last change check
-    found a wait on another repo's item, outside, #2483) and checked is --every or more ago, or
-    none; --walk and
+    among them, the last launch's session ended at max_sessions 1 with no change check since
+    its launch, #2499, or no checked yet; and 60 minutes since checked while the last change
+    check found a wait on another repo's item, outside, #2483) and checked is --every or more
+    ago, or none; --walk and
     --sweep force it (forced, the flags given). A session still working or waiting runs none either, as busy and
     still working would stop the tick before it, so the hold is read no more often than the
     change check runs. pending keeps the first time a wanted change check didn't run.
@@ -5746,6 +5747,8 @@ def prechecked(
         return side[0]
 
     checked = kept.checked
+    working = busy(sessions, last, now) is not None or still_working(last, state, started, now) is not None
+    alone = launches is None or launches.live is None  # max_sessions 1, as decided reads it
     reasons = [WHY_MOVED] if moved else []
     if kept.pending is not None:
         reasons.append(WHY_PENDING)
@@ -5753,11 +5756,14 @@ def prechecked(
         reasons.append(WHY_NEVER_CHECKED if exists else WHY_NO_PRECHECK)
     elif kept.outside and now - checked >= OUTSIDE_FLOOR:
         reasons.append(WHY_OUTSIDE)
+    # #2499: at max_sessions 1 the tick that finds the last launch's session ended (no change
+    # check since its launch, whose tick set checked) wants the change check, as a dead one does
+    if alone and last is not None and not working and (checked is None or checked <= last.at):
+        reasons.append(WHY_SESSION)
     wanted = bool(reasons) or gate_reason() is not None
     tries = [t for t in (checked, kept.tried) if t is not None]
     last_try = max(tries) if tries else None
     due = last_try is None or now - last_try >= prechecker.every.span
-    working = busy(sessions, last, now) is not None or still_working(last, state, started, now) is not None
     if launches is not None and launches.live is not None:  # spec 116: a count, not one session
         working = sessions_held(launches, settings(), sessions, started, working)
     runs = bool(forced) or (wanted and due and not working)
@@ -5774,7 +5780,7 @@ def prechecked(
     if runs:  # #2484: every reason that held, the gate side's read now if a cheaper one wanted it
         named = gate_reason()
         comment = () if commented is None else (f"comment #{commented}",)
-        why = (*reasons, *(() if named is None else (named,)), *comment, *forced)
+        why = (*reasons, *(() if named is None or named in reasons else (named,)), *comment, *forced)
     run = PrecheckRun(moved, len(reads) + attributed, not_modified, later, why)
     found = replace(kept, reads=reads, pending=pending, default=default)
     return Prechecked(found, runs, wanted, run, prechecker.every, Cursor.load(state / CURSOR))
@@ -6366,6 +6372,43 @@ def catch_up_step(git: Git, enabled: Callable[[], bool] | None, dry_run: bool) -
         return CatchUp(None, error=error_line(exc))
 
 
+def alone_working(
+    hub: ClaimsOnce | None,
+    sessions: Sequence[Session],
+    state: Path,
+    started: StartTime,
+    stop: Stop | None,
+    now: dt.datetime,
+    config: Callable[[], AgentsConfig],
+    dry_run: bool,
+) -> Decision | None:
+    """#2499 (D-157): at max_sessions 1 (gate.json without live, as cap_now reads it) a session
+    still running or still working decides RUNNING or STALLED (stopped as stalled() stops it)
+    before the pre-check, so the tick mints no token and reads no pre-check and no hold; the
+    gate's own running session's claims are renewed when due (S-102-9), the one GitHub write
+    such a tick makes. A hold stops the next launch, which follows a fresh hold read (D-15).
+    None when no session runs, when one waits on the user (the hold and busy decide it as
+    before), or above 1 (spec 116)"""
+    record = state / RECORD
+    launches = load_launches(record)
+    if launches is not None and launches.live is not None:
+        return None
+    last = None if launches is None else launches.newest
+    found = busy(sessions, last, now)
+    if found is not None and found.action is Action.WAITING:  # the hold still names it (D-15), as before
+        return None
+    found = found or still_working(last, state, started, now, lambda: config().stall_minutes)
+    if found is None or last is None:
+        return found
+    if found.action is Action.STALLED:
+        found, first_stop = stalled(found, last, state, started, stop, now, dry_run)
+        if first_stop is not None:
+            save_launch(record, first_stop)
+    elif found.action is Action.RUNNING and found.running is not None and found.running.session == last.session:
+        renewing(hub, last, record, lambda: config().claim_minutes, now, dry_run)  # S-102-9
+    return found
+
+
 def decided(
     git: Git,
     repo: str,
@@ -6455,6 +6498,9 @@ def decided(
             elif runs is not None:  # only sessions the gate didn't launch run
                 bucket_pause = naming_live(bucket_pause, runs, now)
             return bucket_pause, None, waiting
+    alone = alone_working(hub, sessions, state, started, stop, now, config, dry_run)
+    if alone is not None:  # #2499 (D-157): no token, pre-check, or hold read
+        return replace(alone, credential=kind), None, waiting
     pre = None  # spec 103: the pre-check, the tick's first GitHub read
     if precheck is not None:
         forced = tuple(flag for flag, on in ((WHY_WALK, walk_now), (WHY_SWEEP_NOW, sweep_now)) if on)

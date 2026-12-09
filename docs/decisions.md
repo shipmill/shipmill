@@ -1317,3 +1317,11 @@ entry that supersedes it, never by editing an old one.
 - Why: On a small repo the 60-minute floor ran 96 change checks in 5 days and none found a change, and across 29 gates 17% of ticks ran a change check no pre-check move asked for (#2483). Zone rule-departure, decided by `@romamo`'s answer on #2483 (option 1, Keep the hour for those gates only)
 - Applies to: src/shipmill/gate.py, docs/specs/103-gate-fast-change.md, docs/specs/092-parked-work-wakes.md, docs/gate-walk.md, docs/install.md, precheck.json
 - Enforced by: tests/test_gate_precheck.py (S-103-1, S-103-5, S-103-8 as amended in #2483)
+
+## D-157: At max_sessions 1 a tick whose session runs decides before the pre-check and reads nothing from GitHub
+
+- Decided: 2026-12-09, in shipmill/shipmill#2499
+- Rule: Supersedes D-118's order for a tick at [agents] max_sessions 1 (a gate.json with no live key), which stands otherwise: right after attend and the bucket check, the tick loads gate.json and checks the session list and the last launch's process; a session still running, or a headless one still working or stalled, decides RUNNING or STALLED (a stalled one stopped as before) with no read token minted, no pre-check, and no hold read. Its one GitHub call is S-102-9's renewal of the gate's session's claims when their lease is less than half its span away. A held repo whose session runs reads RUNNING, naming the session; D-15 holds, since a hold stops no running session and every launch still follows a fresh hold read. A session waiting on the user goes through the hold check as before. The first tick that finds the last launch's session ended, with no change check since its launch, wants the change check, as a dead last session does. Above max_sessions 1 (spec 116) nothing changes
+- Why: Across 29 gates in 5 days, 584 RUNNING ticks averaged 9.7 s and made 3,373 pre-check requests for a decision the local process check had already made (#2499)
+- Applies to: src/shipmill/gate.py, docs/specs/103-gate-fast-change.md, docs/gate-walk.md, gate.json, precheck.json
+- Enforced by: tests/test_gate_running_reads.py (S-103-31 to S-103-33)
