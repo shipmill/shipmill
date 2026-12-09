@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.278.0] - 2026-12-09
+
+### Added
+
+- Gate history: `tick.json` and `ticks.jsonl` say why a tick's change check ran (`precheck.why`, which the decision line ends with as `; checked: <why>`), whether it swept (`sweep`), the seconds of each phase that ran (`phases`), and its `prune` and `catch_up`; a session's `sessions.jsonl` line counts its `seconds` from its own start, not its LAUNCH tick's, and says how it ended as the gate reads it (`end`, `stopped` for one stopped as stalled) and its result's `is_error`, which `shipmill history` and its chart name; lines written before read as before (#2484)
+
 ## [0.277.0] - 2026-12-09
 
 ### Added
@@ -4398,7 +4404,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.277.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.278.0...HEAD
+[0.278.0]: https://github.com/shipmill/shipmill/compare/v0.277.0...v0.278.0
 [0.277.0]: https://github.com/shipmill/shipmill/compare/v0.276.0...v0.277.0
 [0.276.0]: https://github.com/shipmill/shipmill/compare/v0.275.1...v0.276.0
 [0.275.1]: https://github.com/shipmill/shipmill/compare/v0.275.0...v0.275.1
