@@ -229,6 +229,13 @@ class Policy:
         return self.operate.incident_label
 
     @property
+    def push_health(self) -> bool:
+        """Whether a push environment sets health: its rollback moves shipmill/rollback/<env>,
+        a branch, so operate's job needs contents: write there and only there (spec 125, D-9,
+        D-143)"""
+        return any(e.push and e.health for e in self.environments.values())
+
+    @property
     def _changelog(self) -> ChangelogConfig:
         if self.changelog_config is None:
             raise ReleaseError(releases_off("[changelog]"))
