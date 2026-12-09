@@ -1560,13 +1560,6 @@ WAIT = re.compile(r"(?P<ref>[\w.-]+/[\w.-]+#\d+):(?P<state>\w+)")
 WINDOW = re.compile(r"veto window of (?P<pr>#\d+) until (?P<until>\S+)")
 
 
-def assigned_to_maintainer(facts: Facts, issue: Issue) -> bool:
-    """S-094-4: one of the issue's assignees or teams fills spec 036's maintainer role, compared
-    case-blind as the role's logins and teams are"""
-    mine = {f.key for f in facts.maintainer}
-    return any(who.lower() in mine for who in (*issue.assignees, *issue.teams))
-
-
 HELD_PROJECT = re.compile(r"project #(?P<head>[1-9]\d*) held")
 # S-106-29: triage_state.py's notes on a started project's check issue and head
 CHECK_WAITS = re.compile(r"project #(?P<head>[1-9]\d*): check waits on its work(?: \((?P<progress>[^)]*)\))?")
@@ -1772,7 +1765,7 @@ def read_state(facts: Facts, issue: Issue) -> list[Condition]:
         return [Condition("postponed", Who.EVENT, postponed_until(facts, paths), where=Holder.POSTPONED)]
     if state == "WITH_PERSON":
         people = " ".join([*(f"@{p}" for p in issue.assignees), *issue.teams])
-        if assigned_to_maintainer(facts, issue):  # S-094-4: it waits on them, whoever else it waits on
+        if issue.holder is Holder.MAINTAINER:  # S-094-4, as triage_state.py read it (#2485): it waits on them
             return [
                 Condition(
                     f"assigned to you: a person's item: waits on {people}",

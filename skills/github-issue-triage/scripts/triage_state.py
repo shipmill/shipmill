@@ -11,7 +11,9 @@ Usage: triage_state.py <owner/repo> [--marker "Triage:"] [--postponed-label post
 
 --states prints the state table, STATES (spec 127): one line per state, or with --json one
 object per state with every column, with no repo and no GitHub read. Each --json issue line
-carries its state's tier, place, holder and step from that table.
+carries its state's tier, place, holder and step from that table, save that a WITH_PERSON
+line assigned to one of the --role maintainer= fillers (its assignees or teams) is held by
+maintainer, not people (S-094-4, computed here alone, #2485).
 
 For each open issue:
   NEW              no comment starts with the triage marker; or it has the postponed
@@ -4813,6 +4815,20 @@ def row_fields(state: str) -> dict[str, Any]:
     return {"tier": found.tier, "place": found.place, "holder": found.holder, "step": found.step}
 
 
+def held_by(row: Mapping[str, Any], roles: Roles | None) -> str:
+    """#2485, S-094-4, computed here alone: an issue line's holder is its state's, save a line
+    held by people (WITH_PERSON) whose assignees or teams include one of the --role maintainer=
+    fillers, a login or a team compared case-blind, which is held by the maintainer. Without
+    --role flags no maintainer is resolved, so it stays people"""
+    found = str(STATE_ROWS[row["state"]].holder)
+    if found != "people" or roles is None:
+        return found
+    users, teams = roles[MAINTAINER]
+    mine = {name.lower() for name in (*users, *teams)}
+    waits = [*row.get("assignees", []), *row.get("teams", [])]
+    return MAINTAINER if any(str(name).lower() in mine for name in waits) else found
+
+
 def print_states(as_json: bool) -> None:
     """triage_state.py --states: every row of STATES, one line each, or one JSON object each
     with every column; no repo, no GitHub read"""
@@ -5569,8 +5585,8 @@ def main() -> int:
 
     rows.sort(key=lambda r: (ORDER.index(r["state"]), -r["number"]))
     for r in rows:
-        if args.json:  # spec 127: with its state's tier, place, holder and step
-            print(json.dumps({**r, **row_fields(r["state"])}, sort_keys=True))
+        if args.json:  # spec 127: with its state's tier, place, holder and step; #2485: S-094-4's holder
+            print(json.dumps({**r, **row_fields(r["state"]), "holder": held_by(r, roles)}, sort_keys=True))
         else:
             print(f"#{r['number']:<5} {r['state']:<16} {r['title'][:70]}" + (f"  [{r['note']}]" if r["note"] else ""))
     if args.wip is not None:
