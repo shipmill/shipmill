@@ -1199,6 +1199,7 @@ entry that supersedes it, never by editing an old one.
 - Why: On 2026-12-06 the App installation writing for the shipmill org ran out of its hourly requests, spent mostly by the tier reads of every walk and spec 117's reconcile on every changed tick (#2208); the list read costs 3 GraphQL points on shipmill/shipmill. Reading the pick from updatedAt instead of the labels alone means a writer that leaves a label stale costs one more read, never a missed item. Accepted by `@romamo` as expedite on #2208, with queue and status --summary on the same list
 - Applies to: src/shipmill/item_list.py, src/shipmill/walk.py, src/shipmill/gate.py, src/shipmill/label_reconcile.py, src/shipmill/queue.py, src/shipmill/status_summary.py, src/shipmill/cli.py, docs/specs/123-state-from-labels.md, docs/specs/117-item-state-labels.md, [agents] state_labels, listed.json, labels.json
 - Enforced by: tests of spec 123 (test_s123_*), with the implementing PR
+- Superseded by: D-154
 
 ## D-143: A push environment is rolled back through shipmill's own rollback branch
 
@@ -1291,3 +1292,12 @@ entry that supersedes it, never by editing an old one.
 - Why: A pull request only the maintainer may merge (D-34, D-99) read as needs attention once a gate session was handed it, though nothing was left for an agent (#2313). Zone contract-change, decided by `@romamo`'s answer on #2313 (option 1, A row the facts carry)
 - Applies to: src/shipmill/item_status.py, src/shipmill/queue.py, src/shipmill/status_summary.py, docs/specs/091-status-summary.md
 - Enforced by: tests of #2313's implementing pull request
+
+## D-154: shipmill writes and reads no state labels, and every walk reads the comment tiers only when its list read shows an item due
+
+- Decided: 2026-12-07, in shipmill/shipmill#2395
+- Rule: Restates D-142 without the state labels (spec 131): in every repo, whatever [agents] state_labels says, a walk that reaches tier 4 reads one list query of the open issues and pull requests with their labels, updatedAt, and blocked-by relations, and reads tiers 4 and 6 only when an item is due: written on since the last walk that read them (listed.json's at), an issue whose blocker closed since then, an item listed.json holds open that the list no longer names, a tier 4 or 6 hand the walk would hand again or re-mark, a sweep tick, a forced change, a lapsed claim, or no listed.json. listed.json, like known.json, is a cache of what the gate read and decides no hand. No tick, move, or command writes, reconciles, or reads a holder:, step:, or zone: label; shipmill labels, the sweep's reconcile, and labels.json are gone, and queue and status --summary read the repo's facts. [agents] state_labels is deprecated under D-63 and read by nothing. D-149's text-wait label is unchanged
+- Why: On 2026-12-07 `@romamo` decided the state labels are not needed for display, since he doesn't read item state on GitHub (#2395). They cost a reconcile of 34 to about 70 REST writes on each sweep here, a label write in each move, and readings that lagged their items by up to sweep_hours (13 answered items placed on the maintainer on 2026-12-07), while the tier skip they gated reads only updatedAt, blocked-by relations, needs-decision, and listed.json; tied to the setting, turning it off would bring back the tier 4 and 6 reads on every walk (G-15)
+- Applies to: src/shipmill/walk.py, src/shipmill/gate.py, src/shipmill/item_list.py, src/shipmill/queue.py, src/shipmill/status_summary.py, src/shipmill/cli.py, src/shipmill/agents.py, src/shipmill/deprecations.py, src/shipmill/state_labels.py, src/shipmill/label_reconcile.py, docs/specs/117-item-state-labels.md, docs/specs/123-state-from-labels.md, docs/specs/131-remove-state-labels.md, docs/install.md, docs/state-model.md, [agents] state_labels, listed.json, labels.json
+- Enforced by: tests of spec 131 (test_s131_*), with the implementing PR
+- Supersedes: D-142

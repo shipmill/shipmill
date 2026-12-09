@@ -95,6 +95,16 @@ above; the plan check stays. Each zone by its level, read from that branch, neve
   comment before it merges
 - act: nothing
 
+--park (#2341): a PR the run reads MAINTAINER_ONLY is parked for the maintainer's hand merge, the
+`never` step of needs-decision.md in code: one `gh pr view N --json labels,assignees` read, then,
+for what it lacks, `shipmill --repo <checkout> gh pr edit N --add-label role:maintainer
+--add-assignee <login>...`, run as `decide classify` is, the logins the maintainer role's users
+`shipmill roles --json` resolves (read once a run, only for such a PR). A PR labelled role:maintainer
+(or human) with one of those users assigned is left as it is. Its `  parked: ...` line says which;
+watch_state.py then lists it in PRS_PARKED as WITH_PERSON (#853), not PRS_OPEN, so the gate hands it
+to no session. A role naming no user, a read or a write that fails, exits 2. Without --park nothing
+is written.
+
 The spec of accepted work (spec 067): classify's `accepted-spec` zone at notify, a level read from
 that branch, never the PR, lifts no ask on its own. The --bot-login's newest decided comment on the
 PR (its first line `<!-- shipmill:decided zone=<id> until=<time> -->`, read from the PR's thread as
@@ -488,6 +498,7 @@ class Gate:
     carried: str = ""  # the answer carried over a rebase that only brought main's changes (S-055-20, D-108)
     behind: str = ""  # why an otherwise READY head lacks its base branch's current tip (#1944)
     questions: tuple[str, ...] = ()  # the issues it names that wait on their question: only it lifts them (#1942)
+    parked: str = ""  # --park: how a MAINTAINER_ONLY PR was parked for the maintainer's hand merge (#2341)
 
     @property
     def verdict(self) -> int:
@@ -1464,6 +1475,104 @@ def labels_of(number: int, repo: str | None) -> tuple[str, ...]:
     if not isinstance(found, list) or not all(isinstance(e, dict) and isinstance(e.get("name"), str) for e in found):
         raise GateError(f"gh pr view {number} --json labels printed no labels list: {str(data)[:200]}")
     return tuple(e["name"] for e in found)
+
+
+MAINTAINER_LABEL = "role:maintainer"  # a person's item, the maintainer role's (spec 036)
+LEGACY_LABEL = "human"  # the label before roles, which reads as role:maintainer (spec 036)
+
+
+class Parker:
+    """--park (#2341): a MAINTAINER_ONLY PR is labelled role:maintainer and assigned the maintainer
+    role's users through `shipmill gh`, so watch_state.py parks it as WITH_PERSON (#853) and the gate
+    hands it to no session while it waits on the maintainer's hand merge. The users come from `shipmill
+    --repo <checkout> roles --json`, run as `decide classify` is, once a run and only for such a PR; a
+    role naming no user, a read or a write that fails, stops the gate with exit 2"""
+
+    def __init__(self, checkout: str, repo: str | None, tool: str | None) -> None:
+        self.checkout = checkout
+        self.repo = repo
+        self.tool = tool
+        self.users: tuple[str, ...] | None = None
+
+    def cli(self) -> list[str]:
+        ws = watch_state()
+        try:
+            cli: list[str] = ws.shipmill_cli(self.tool)
+        except ws.Refused as refused:
+            raise GateError(str(refused).removeprefix("error: ")) from None
+        return cli
+
+    def shipmill(self, args: list[str], what: str) -> str:
+        cmd = [*self.cli(), "--repo", self.checkout, *args]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True)
+        except FileNotFoundError:
+            raise GateError(
+                f"{cmd[0]} is not on PATH: --park {what} with `shipmill`; install uv, https://docs.astral.sh/uv/"
+            ) from None
+        if proc.returncode != 0:
+            why = proc.stderr.strip() or proc.stdout.strip()
+            raise GateError(f"`{' '.join(cmd)}` failed (exit {proc.returncode}): {why}")
+        return proc.stdout
+
+    def maintainers(self) -> tuple[str, ...]:
+        """The maintainer role's users, as `shipmill roles --json` resolves them, read once"""
+        if self.users is None:
+            self.users = parse_maintainers(self.shipmill(["roles", "--json"], "reads the maintainer"))
+        return self.users
+
+    def park(self, number: int) -> str:
+        """The PR's parked: line, after adding what it lacks: the label, and the maintainer's users
+        when none of them is assigned; a PR carrying both is left as it is"""
+        cmd = ["gh", "pr", "view", str(number), "--json", "labels,assignees"]
+        if self.repo:
+            cmd += ["-R", self.repo]
+        data = json.loads(gh(cmd, number))
+        labels = data.get("labels") if isinstance(data, dict) else None
+        assignees = data.get("assignees") if isinstance(data, dict) else None
+        if not isinstance(labels, list) or not all(
+            isinstance(e, dict) and isinstance(e.get("name"), str) for e in labels
+        ):
+            raise GateError(f"gh pr view {number} --json labels,assignees printed no labels list: {str(data)[:200]}")
+        if not isinstance(assignees, list) or not all(
+            isinstance(e, dict) and isinstance(e.get("login"), str) for e in assignees
+        ):
+            raise GateError(f"gh pr view {number} --json labels,assignees printed no assignees list: {str(data)[:200]}")
+        names = {str(e["name"]).lower() for e in labels}
+        assigned = {str(e["login"]).lower() for e in assignees}
+        users = self.maintainers()
+        edit: list[str] = []
+        if not names & {MAINTAINER_LABEL, LEGACY_LABEL}:
+            edit += ["--add-label", MAINTAINER_LABEL]
+        if not assigned & {u.lower() for u in users}:
+            edit += [a for user in users for a in ("--add-assignee", user)]
+        logins = " ".join(f"`@{u}`" for u in users)
+        if not edit:
+            return f"left as it is: labelled {MAINTAINER_LABEL} and assigned {logins}; it waits on their hand merge"
+        target = ["-R", self.repo] if self.repo else []
+        self.shipmill(["gh", "pr", "edit", str(number), *target, *edit], f"parks #{number}")
+        return f"labelled {MAINTAINER_LABEL} and assigned {logins}; it waits on their hand merge (#2341)"
+
+
+def parse_maintainers(text: str) -> tuple[str, ...]:
+    """The maintainer role's users from `shipmill roles --json`; a role naming none (teams alone,
+    which can't be assigned), or anything the gate can't read, stops it"""
+    what = "`shipmill roles --json`"
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise GateError(f"{what} printed no JSON: {exc}") from None
+    roles = data.get("roles") if isinstance(data, dict) else None
+    role = roles.get("maintainer") if isinstance(roles, dict) else None
+    users = role.get("users") if isinstance(role, dict) else None
+    if not isinstance(users, list) or not all(isinstance(u, str) and u for u in users):
+        raise GateError(f"{what} printed no maintainer users list")
+    if not users:
+        raise GateError(
+            f"{what} names no maintainer user to assign (a team can't be assigned): list a login in "
+            "[agents.roles] maintainer, then run the gate again"
+        )
+    return tuple(users)
 
 
 def parse_zones(text: str, number: int) -> tuple[Zone, ...]:
@@ -2879,7 +2988,9 @@ def same_change(checkout: str, base_ref: str, answered: str, head: str, specs: t
     rebase (D-49) is format, matched by its title as same-approval matches it: the one id mapping
     old to new is applied to the answered side's log and other files, so an entry that differs
     only in its id, and the lines citing it, read the same, while a changed entry, a second new
-    one, or a line citing another decision differs. A head the checkout can't read isn't"""
+    one, or a line citing another decision differs; when main changed a file citing it too, git's
+    merge reads the same once the lines the PR added citing it are renumbered (#2389). A head the
+    checkout can't read isn't"""
     if not has_commit(checkout, answered) or not has_commit(checkout, head):
         return False
     if not all(same_approval(checkout, base_ref, spec, answered, head) for spec in specs):
@@ -2897,27 +3008,103 @@ def same_change(checkout: str, base_ref: str, answered: str, head: str, specs: t
         own_change(checkout, base_ref, answered, leaving), own_change(checkout, base_ref, head, leaving), moved
     ):
         return True
-    return own_merge(checkout, head_base, answered, head, leaving)
+    return own_merge(checkout, head_base, answered, head, leaving, moved)
 
 
-def own_merge(checkout: str, head_base: str, answered: str, head: str, leaving: tuple[str, ...]) -> bool:
+def own_merge(
+    checkout: str,
+    head_base: str,
+    answered: str,
+    head: str,
+    leaving: tuple[str, ...],
+    moved: dict[int, int] | None = None,
+) -> bool:
     """Whether the judged head is what git itself makes of the answered head on the judged head's
     base (#2074): `git merge-tree --write-tree` merges the answered head into head_base, the judged
     head's merge-base with the base, without a conflict, and the tree it writes has every file as
     the judged head has it, the files named aside, which same_change reads its own way. So a
     rebase or a merge of the base that git did on its own keeps the same own change, whatever
     main changed in the pull request's files since, and a line, a file, or a place in a file that
-    differs from git's merge doesn't. A conflict, which someone resolved (S-055-20's case), a git
-    that can't write the tree (before 2.38), or any other failure reads as a difference. The
-    names that differ are read as bytes, as git wrote them: quiet() strips white space, and a file
-    named as one of the files named after a space would pass for it"""
-    merged = quiet(checkout, "merge-tree", "--write-tree", "--no-messages", head_base, answered)
-    if not merged:
-        return False
-    cmd = ["git", "-C", checkout, "diff", "--no-renames", "--name-only", "-z", merged.split("\n")[0], head]
-    differing = subprocess.run(cmd, capture_output=True)
+    differs from git's merge doesn't. With moved, the D-n ids the rebase moved (D-49), two
+    things more read the same (#2389), since main took the id the PR claimed: a conflict only in
+    the files named, the decisions log both appended an entry to, and a file that differs from
+    git's merge only where a line the answered head's own change put there cites a moved id,
+    written there as the id it moved to (only_renumbered). Any other
+    conflict, which someone resolved (S-055-20's case), a git that can't write the tree (before
+    2.38), or any other failure reads as a difference. The names are read as bytes, as git wrote
+    them: quiet() strips white space, and a file named as one of the files named after a space
+    would pass for it"""
+    moved = moved or {}
     aside = {path.encode() for path in leaving}
-    return differing.returncode == 0 and all(path in aside for path in differing.stdout.split(b"\0") if path)
+    cmd = ["git", "-C", checkout, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z"]
+    merging = subprocess.run([*cmd, head_base, answered], capture_output=True)
+    tree, *conflicted = merging.stdout.split(b"\0")
+    # a conflict only in the files same_change reads its own way, over a claim main took
+    spared = merging.returncode == 1 and bool(moved) and all(path in aside for path in conflicted if path)
+    if not tree or not (merging.returncode == 0 or spared):
+        return False
+    cmd = ["git", "-C", checkout, "diff", "--no-renames", "--name-only", "-z", tree.decode(), head]
+    differing = subprocess.run(cmd, capture_output=True)
+    if differing.returncode != 0:
+        return False
+    left = [path for path in differing.stdout.split(b"\0") if path and path not in aside]
+    if not left:
+        return True
+    if not moved:
+        return False
+    return all(only_renumbered(checkout, head_base, tree.decode(), head, path, moved) for path in left)
+
+
+# a hunk's first line removed and its lines removed, its first line added and its lines added
+Hunk = tuple[int, list[str], int, list[str]]
+HUNK_HEADER = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+def hunks(checkout: str, old: str, new: str, path: bytes, lines_only: bool) -> list[Hunk] | None:
+    """The hunks of a text file's change from old to new, without context; None when git fails
+    or for a binary file, and, lines_only, for a file added, removed, or whose mode or newline at
+    its end changed, which no line pair shows"""
+    proc = subprocess.run(["git", "-C", checkout, *LINE_DIFF, old, new, "--", os.fsdecode(path)], capture_output=True)
+    if proc.returncode != 0:
+        return None
+    found: list[Hunk] = []
+    for raw in proc.stdout.split(b"\n"):
+        line = raw.decode(errors="surrogateescape")
+        if line.startswith(("Binary files ", "GIT binary patch")):
+            return None
+        if lines_only and line.startswith(("\\", *(mode.decode() for mode in MODE_LINES))):
+            return None
+        if line.startswith("@@ "):
+            header = HUNK_HEADER.match(line)
+            if header is None:
+                return None
+            found.append((int(header.group(1)), [], int(header.group(2)), []))
+        elif found and line.startswith("-"):
+            found[-1][1].append(line[1:])
+        elif found and line.startswith("+"):
+            found[-1][3].append(line[1:])
+    return found
+
+
+def only_renumbered(checkout: str, head_base: str, merged: str, head: str, path: bytes, moved: dict[int, int]) -> bool:
+    """Whether a file of the judged head differs from git's merge of the answered head (merged,
+    a tree) only by the moved D-n ids (#2389): each hunk of git diff between them removes lines
+    and adds as many, each the removed line with a moved id written as the id it moved to, and
+    every line removed is, by its place in merged, one git's merge put there over head_base: the
+    answered head's own. So a line of main's, such as one citing the D-n main took, renumbered,
+    even one written as a line of the PR's, a changed line beyond the id, a line citing another
+    decision, or a line more or fewer still differs"""
+    change = hunks(checkout, merged, head, path, lines_only=True)
+    own = hunks(checkout, head_base, merged, path, lines_only=False)
+    if not change or own is None:
+        return False
+    own_places = {start + i for _, _, start, added in own for i in range(len(added))}
+    for start, removed, _, added in change:
+        if len(removed) != len(added) or not {start + i for i in range(len(removed))} <= own_places:
+            return False
+        if any(renumbered(old, moved) != new or old == new for old, new in zip(removed, added, strict=True)):
+            return False
+    return True
 
 
 CARRIED = "answer carried over from {sha7}: only main's changes since"  # S-055-20, D-108
@@ -3694,6 +3881,7 @@ def render(gate: Gate) -> str:
     lines += [f"  refused: {reason}" for reason in gate.refused]
     lines += [f"  spec: {reason}" for reason in (*gate.spec, *gate.spec_asks)]
     lines += [f"  maintainer-only: {reason}" for reason in gate.never]
+    lines += [f"  parked: {gate.parked}"] if gate.parked else []
     lines += [f"  needs-decision: {reason}" for reason in (*gate.asks, *gate.questions)]
     lines += [f"  files: {line}" for line in gate.files]
     lines += [f"  accepted: {gate.carried}"] if gate.carried else []
@@ -3759,6 +3947,12 @@ def main() -> int:
         "--tool",
         help="with [agents] on the base: where uvx gets shipmill for `decide classify` (default: "
         "shipmill==<the plugin.json version>)",
+    )
+    parser.add_argument(
+        "--park",
+        action="store_true",
+        help="label each MAINTAINER_ONLY PR role:maintainer and assign the maintainer through shipmill gh, "
+        "so the gate stops handing it (#2341); a land-stage write: pass it at land act or propose",
     )
     args = parser.parse_args()
     if args.maintainer_accepted:
@@ -3896,6 +4090,11 @@ def main() -> int:
                 gates.append(judged)
             worst = max((g.verdict for g in gates), key=RANK.index)
             if not args.wait or not polls(gates) or time.monotonic() >= deadline:
+                if args.park:  # the maintainer's hand merge: parked as WITH_PERSON, so no session is handed it (#2341)
+                    parker = Parker(bases.checkout, args.repo, args.tool)
+                    gates = [
+                        replace(g, parked=parker.park(g.number)) if g.verdict == MAINTAINER_ONLY else g for g in gates
+                    ]
                 print("\n".join(render(g) for g in gates))
                 return worst
             time.sleep(args.interval)

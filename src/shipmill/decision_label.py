@@ -22,42 +22,28 @@ question, as a comment, an issue, a pull request, or a review, without a zone li
 zone id among its marker lines at the top (`hold_zone`).
 """
 
-import functools
-import importlib.util
 import json
 import re
-import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 
-from shipmill import cli_command
+from shipmill import cli_command, triage_states
 from shipmill.app_gh import DECISION_LABEL, GhCapture, LabelEdit, posted_comment, written_body
-from shipmill.bundle import skills_dir
 from shipmill.decide import ReleaseZone, zones
 from shipmill.errors import ReleaseError
 from shipmill.pr_plan import _gate as _pr_gate
 
 QUESTION_MARKER = "<!-- shipmill:needs-decision -->"  # triage_state.py's DECISION_MARKER
 WITHDRAWN_MARKER = "<!-- shipmill:withdrawn -->"  # the first line of a comment taking a question back
-_TRIAGE = ("github-issue-triage", "scripts", "triage_state.py")
-_NAME = "shipmill_triage_state"
 # every page of an item's comments, one JSON line each: (login, author association, body)
 COMMENTS_JQ = '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // "")] | @json'
 Comment = tuple[str, str, str]  # (login, author association, body), as triage_state.py reads a comment
 
 
-@functools.cache
 def _triage() -> ModuleType:
-    """The wheel's triage_state.py, loaded once"""
-    script = skills_dir().joinpath(*_TRIAGE)
-    found = importlib.util.spec_from_file_location(_NAME, script)
-    if found is None or found.loader is None:
-        raise ReleaseError(f"can't load {script}")
-    module = importlib.util.module_from_spec(found)
-    sys.modules[_NAME] = module  # its dataclasses look their module up by name
-    found.loader.exec_module(module)
-    return module
+    """The wheel's triage_state.py, through the package's one loader of it (S-127-11)"""
+    return triage_states.script()
 
 
 def read_comments(

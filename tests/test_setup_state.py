@@ -154,9 +154,9 @@ def test_malformed_settings_fail(ss: ModuleType, tmp_path: Path, text: str) -> N
 
 
 def test_the_blocker_label_follows_the_policy(ss: ModuleType, tmp_path: Path) -> None:
-    assert set(ss.wanted_labels(tmp_path)) == {"postponed", "blocked", "shipmill-hold", "release-blocker"}
+    assert set(ss.wanted_labels(tmp_path)) == {"postponed", "blocked", "shipmill-hold", "text-wait", "release-blocker"}
     write(tmp_path, ".github/shipmill.toml", '[gates]\nblocker_label = "hold"\n')
-    assert set(ss.wanted_labels(tmp_path)) == {"postponed", "blocked", "shipmill-hold", "hold"}
+    assert set(ss.wanted_labels(tmp_path)) == {"postponed", "blocked", "shipmill-hold", "text-wait", "hold"}
 
 
 def test_a_local_copy_of_shipmills_workflows_counts(ss: ModuleType, tmp_path: Path) -> None:
@@ -263,7 +263,8 @@ NO_APP = (
     " and GitHub won't notify you of their mentions; run shipmill-setup's step 3 (app-create)"
 )
 ROLE_LABELS = {"role:maintainer"}  # spec 036: wanted wherever needs-decision is
-BASE_LABELS = {"postponed", "blocked", "shipmill-hold", "release-blocker"}
+BASE_LABELS = {"postponed", "blocked", "shipmill-hold", "text-wait", "release-blocker"}  # text-wait: spec 126
+BASE_DETAIL = "postponed, blocked, shipmill-hold, text-wait, and the blocker label exist"
 # D-21, spec 017, spec 014's "not now", spec 038's report for another repo, spec 030's notify
 # decision, spec 034's question for a missing direction, spec 068's opportunity and its accept,
 # spec 070's classes of service
@@ -290,8 +291,8 @@ def test_s005_16_headless_wants_the_needs_decision_label(ss: ModuleType, tmp_pat
     row = ss.labels_row(["needs-decision"], wanted)
     assert (row.state, row.detail) == ("LABELS_MISSING", "needs-decision")
     assert ss.labels_row([], wanted).detail == (
-        "postponed, blocked, shipmill-hold, needs-decision, human, shipmill-upgrade-later, upstream, decided,"
-        " shipmill-direction, opportunity, planned, expedite, fixed-date, and the blocker label exist"
+        "postponed, blocked, shipmill-hold, text-wait, needs-decision, human, shipmill-upgrade-later, upstream,"
+        " decided, shipmill-direction, opportunity, planned, expedite, fixed-date, and the blocker label exist"
     )
 
 
@@ -310,8 +311,8 @@ def test_d21_interactive_wants_the_needs_decision_label_too(ss: ModuleType, tmp_
     app = {"shipmill-permission"} if "app_id" in text else set()  # spec 060: only with app_id
     assert set(wanted) == BASE_LABELS | AGENT_LABELS | ROLE_LABELS | app
     assert ss.labels_row([], wanted).detail == (
-        "postponed, blocked, shipmill-hold, needs-decision, human, shipmill-upgrade-later, upstream, decided,"
-        " shipmill-direction, opportunity, planned, expedite, fixed-date,"
+        "postponed, blocked, shipmill-hold, text-wait, needs-decision, human, shipmill-upgrade-later, upstream,"
+        " decided, shipmill-direction, opportunity, planned, expedite, fixed-date,"
         f"{' shipmill-permission,' if app else ''} and the blocker label exist"
     )
 
@@ -400,7 +401,7 @@ def test_s005_16_no_agents_doesnt_want_the_label(ss: ModuleType, tmp_path: Path,
     write(tmp_path, ".github/shipmill.toml", text)
     wanted = ss.wanted_labels(tmp_path)
     assert set(wanted) == BASE_LABELS
-    assert ss.labels_row([], wanted).detail == "postponed, blocked, shipmill-hold, and the blocker label exist"
+    assert ss.labels_row([], wanted).detail == BASE_DETAIL
     assert ss.agents_row(tmp_path).state == "AGENTS_MISSING"
 
 
@@ -583,7 +584,7 @@ def test_s030_20_decided_isnt_wanted_without_agents(ss: ModuleType, tmp_path: Pa
     write(tmp_path, ".github/shipmill.toml", text)
     wanted = ss.wanted_labels(tmp_path)
     assert "decided" not in wanted
-    assert ss.labels_row([], wanted).detail == "postponed, blocked, shipmill-hold, and the blocker label exist"
+    assert ss.labels_row([], wanted).detail == BASE_DETAIL
 
 
 # the plugin's pinned CLI (spec 031): the version in .claude-plugin/plugin.json

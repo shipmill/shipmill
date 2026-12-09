@@ -2190,6 +2190,115 @@ def test_s030_11_maintainer_only_ranks_above_needs_decision_and_below_refused(tm
     ]
 
 
+# #2341: --park labels a MAINTAINER_ONLY PR role:maintainer and assigns the maintainer, so
+# watch_state.py parks it as WITH_PERSON and the gate stops handing it to sessions
+
+FAKE_PARK_UVX = """#!{python}
+import json, os, sys
+here = os.path.dirname(os.path.abspath(sys.argv[0]))
+with open(os.path.join(here, "uvx-calls"), "a") as calls:
+    calls.write(json.dumps(sys.argv[1:]) + "\\n")
+args = sys.argv[1:]
+if "classify" in args:
+    zones = json.loads(open(os.path.join(here, "zones.json")).read())
+    print(json.dumps({{"level": None, "zones": zones[args[args.index("--pr") + 1]], "candidates": []}}))
+elif "roles" in args:
+    print(open(os.path.join(here, "roles.json")).read())
+elif args[3:6] == ["gh", "pr", "edit"]:
+    sys.exit(open(os.path.join(here, "edit-exit")).read().strip() or 0)
+else:
+    sys.exit("unexpected uvx call: " + " ".join(args))
+"""
+
+
+def park_as(tmp_path: Path, zones: dict[int, list[dict[str, str]]], users: list[str], edit: str = "") -> Path:
+    """A uvx whose classify prints zones, whose `roles --json` names users as the maintainer's, and
+    whose `gh pr edit` exits with edit's message (empty: 0); its calls are recorded"""
+    record = classify_as(tmp_path, zones)
+    fakes = record.parent
+    (fakes / "uvx").write_text(FAKE_PARK_UVX.format(python=sys.executable), encoding="utf-8")
+    roles = {"roles": {"maintainer": {"users": users, "teams": [], "fallback": False}}, "refused": []}
+    (fakes / "roles.json").write_text(json.dumps(roles), encoding="utf-8")
+    (fakes / "edit-exit").write_text(edit, encoding="utf-8")
+    return record
+
+
+def parked_pr(labels: tuple[str, ...] = (), assignees: tuple[str, ...] = ()) -> dict[str, Any]:
+    found = pr(files=("docs/product.md",), labels=labels)
+    found["assignees"] = [{"login": login} for login in assignees]
+    return found
+
+
+def test_2341_park_labels_and_assigns_a_maintainer_only_pr(tmp_path: Path, agents: Path) -> None:
+    record = park_as(tmp_path, {7: [DIRECTION_ZONE]}, ["romamo"])
+    git(agents, "remote", "set-url", "origin", "git@github.com:demo/app.git")  # so -R names this checkout's repo
+    proc = run_gate(tmp_path, agents, {7: parked_pr()}, "--bot-login", BOT, "--park", "-R", "demo/app")
+    assert proc.returncode == gate.MAINTAINER_ONLY == 7, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[1:] == [
+        f"  maintainer-only: direction: {DIRECTION_ZONE['reason']}",
+        "  parked: labelled role:maintainer and assigned `@romamo`; it waits on their hand merge (#2341)",
+    ]
+    _, roles, edit = uvx_calls(record)
+    assert roles == [f"shipmill=={PLUGIN_VERSION}", "--repo", str(agents), "roles", "--json"]
+    assert edit == [
+        f"shipmill=={PLUGIN_VERSION}", "--repo", str(agents), "gh", "pr", "edit", "7", "-R", "demo/app",
+        "--add-label", "role:maintainer", "--add-assignee", "romamo",
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("labels", "assignees", "edit"),
+    [
+        (("Role:Maintainer",), ("someone",), ["--add-assignee", "romamo"]),
+        (("bug",), ("RomaMo",), ["--add-label", "role:maintainer"]),
+    ],
+)
+def test_2341_park_adds_only_what_the_pr_lacks(
+    tmp_path: Path, agents: Path, labels: tuple[str, ...], assignees: tuple[str, ...], edit: list[str]
+) -> None:
+    record = park_as(tmp_path, {7: [DIRECTION_ZONE]}, ["romamo"])
+    pull = parked_pr(labels, assignees)
+    proc = run_gate(tmp_path, agents, {7: pull}, "--bot-login", BOT, "--park")
+    assert proc.returncode == 7, proc.stdout + proc.stderr
+    assert uvx_calls(record)[-1][3:] == ["gh", "pr", "edit", "7", *edit]
+
+
+@pytest.mark.parametrize("label", ["role:maintainer", "human"])
+def test_2341_park_leaves_a_pr_carrying_both_as_it_is(tmp_path: Path, agents: Path, label: str) -> None:
+    record = park_as(tmp_path, {7: [DIRECTION_ZONE]}, ["romamo"])
+    proc = run_gate(tmp_path, agents, {7: parked_pr((label,), ("romamo",))}, "--bot-login", BOT, "--park")
+    assert proc.returncode == 7, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[-1] == (
+        "  parked: left as it is: labelled role:maintainer and assigned `@romamo`; it waits on their hand merge"
+    )
+    assert [c[3] for c in uvx_calls(record)] == ["decide", "roles"]  # no edit
+
+
+def test_2341_park_writes_nothing_for_another_verdict_or_without_the_flag(tmp_path: Path, agents: Path) -> None:
+    record = park_as(tmp_path, {7: [DIRECTION_ZONE], 8: [PROTECTED_ZONE]}, ["romamo"])
+    asked = run_gate(tmp_path, agents, {8: parked_pr()}, "--bot-login", BOT, "--park")
+    assert asked.returncode == 5, asked.stdout + asked.stderr
+    plain = run_gate(tmp_path, agents, {7: parked_pr()}, "--bot-login", BOT)
+    assert plain.returncode == 7 and "parked:" not in plain.stdout
+    assert [c[3] for c in uvx_calls(record)] == ["decide", "decide"]
+
+
+@pytest.mark.parametrize(
+    ("users", "edit", "said"),
+    [
+        ([], "", "names no maintainer user to assign"),
+        (["romamo"], "shipmill gh: the App isn't available here", "the App isn't available here"),
+    ],
+)
+def test_2341_park_stops_when_it_cant_park(
+    tmp_path: Path, agents: Path, users: list[str], edit: str, said: str
+) -> None:
+    park_as(tmp_path, {7: [DIRECTION_ZONE]}, users, edit)
+    proc = run_gate(tmp_path, agents, {7: parked_pr()}, "--bot-login", BOT, "--park")
+    assert (proc.returncode, proc.stdout) == (2, ""), proc.stderr
+    assert said in proc.stderr
+
+
 def test_s030_12_an_ask_zone_needs_a_decision_until_the_maintainer_accepts(tmp_path: Path, agents: Path) -> None:
     classify_as(tmp_path, {7: [PROTECTED_ZONE]})
     proc = run_gate(tmp_path, agents, {7: pr(files=("src/land.py",))}, "--bot-login", BOT)
@@ -3291,6 +3400,81 @@ def test_1265_an_id_not_moved_keeps_its_spelling() -> None:
         return texts.get((commit, path))
 
     assert gate.log_change(read, "base", "answered", LOG, {}) == gate.log_change(read, "base", "head", LOG, {})
+
+
+# #2389: a claimed D-n renumbered by a rebase over a main that also changed a file citing it
+CITING = "".join(f"v{n} = {n}\n" for n in range(1, 10))  # src/app.py on main: v1 = 1 to v9 = 9
+MAINS_CITING = CITING.replace("v9 = 9\n", "v9 = 9  # D-2\n")  # main's own D-2, cited on main
+
+
+def cited(number: int, app: str = CITING, line: str = "v5 = 5  # D-{n}\n") -> dict[str, str]:
+    """The PR's files claiming D-number: the log's entry, a source comment, and a fragment citing it"""
+    return {
+        "src/app.py": app.replace("v5 = 5\n", line.format(n=number)),
+        FRAGMENT: f"### Added\n\n- A release digest, by D-{number} (#12)\n",
+    }
+
+
+@pytest.mark.parametrize(
+    ("head_files", "same"),
+    [
+        pytest.param(cited(3, "v0 = 0\n" + MAINS_CITING), True, id="renumbered"),
+        pytest.param(cited(3, "v0 = 0\n" + MAINS_CITING, "v5 = 51  # D-{n}\n"), False, id="a changed line"),
+        pytest.param(cited(3, "v0 = 0\n" + MAINS_CITING, "v5 = 5  # D-1\n"), False, id="another citation"),
+        pytest.param(
+            cited(3, "v0 = 0\n" + MAINS_CITING.replace("# D-2", "# D-3")), False, id="main's citation renumbered too"
+        ),
+        pytest.param(
+            {**cited(3, "v0 = 0\n" + MAINS_CITING), "src/more.py": "# D-3\n"}, False, id="a new file citing it"
+        ),
+    ],
+)
+def test_2389_a_renumber_only_rebase_over_a_main_that_changed_a_citing_file_is_the_same_change(
+    tmp_path: Path, head_files: dict[str, str], same: bool
+) -> None:
+    """#2285: answered while claiming D-2, cited from a source comment and a fragment; main takes
+    D-2 and adds a line on top of the source file, and the rebase renumbers the claim to D-3. Only
+    the id moved and git's merge moved the rest, so the change is the one answered; any other line
+    differing from git's merge with the id renumbered still differs"""
+    work = checkout(tmp_path, {LOG: DECISIONS_LOG, "src/app.py": CITING})
+    answered = branched(
+        tmp_path,
+        work,
+        {**cited(2), LOG: DECISIONS_LOG + entry(2, "Digest")},
+        {LOG: THEIRS, "src/app.py": "v0 = 0\n" + MAINS_CITING},
+    )
+    head = again(work, {**head_files, LOG: THEIRS + entry(3, "Digest")})
+    assert gate.same_change(str(work), "origin/main", answered, head, ()) is same
+
+
+def both_citing(own: int, mains: int) -> str:
+    """src/app.py after the rebase: the PR's line citing D-own, and main's own line, written alike,
+    citing D-mains"""
+    return "v0 = 0\n" + CITING.replace("v5 = 5\n", f"v5 = 5\n# see D-{own}\n").replace(
+        "v9 = 9\n", f"v9 = 9\n# see D-{mains}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("app", "same"),
+    [
+        pytest.param(both_citing(3, 2), True, id="the PR's line renumbered"),
+        pytest.param(both_citing(3, 3), False, id="main's line renumbered too"),
+        pytest.param(both_citing(2, 3), False, id="main's line renumbered instead"),
+    ],
+)
+def test_2389_a_line_of_mains_written_as_the_prs_is_mains_by_its_place(tmp_path: Path, app: str, same: bool) -> None:
+    """#2389: main's own line citing the D-n main took reads exactly as the line the PR added citing
+    its claim; renumbering main's line changes main's code, whatever text the PR's line has"""
+    work = checkout(tmp_path, {LOG: DECISIONS_LOG, "src/app.py": CITING})
+    answered = branched(
+        tmp_path,
+        work,
+        {"src/app.py": CITING.replace("v5 = 5\n", "v5 = 5\n# see D-2\n"), LOG: DECISIONS_LOG + entry(2, "Digest")},
+        {LOG: THEIRS, "src/app.py": "v0 = 0\n" + CITING.replace("v9 = 9\n", "v9 = 9\n# see D-2\n")},
+    )
+    head = again(work, {"src/app.py": app, LOG: THEIRS + entry(3, "Digest")})
+    assert gate.same_change(str(work), "origin/main", answered, head, ()) is same
 
 
 # S-055-12 to S-055-15: an agent's code pull request needs a review record of its head

@@ -203,9 +203,15 @@ The `blocked` label (W14) is deprecated as a reading, as D-63 deprecates one:
 - D-63: the `blocked` label is a deprecated reading: it keeps its reading while `doctor` warns
 - D-64: refusing it is its own decision, no sooner than 14 days after the deprecating release
 - D-87: the state directory decides no hand, so a `line` blocker read into `listed.json` decides none by itself
-- D-142: the list read stays labels, `updatedAt` and blocked-by relations; the bodies of issues labelled `text-wait`, read only when one exists, refine it, as D-149 records (the maintainer's decisions of 2026-12-07)
+- D-154 (D-142 as D-154 restates it): the list read stays labels, `updatedAt` and blocked-by relations; the bodies of issues labelled `text-wait`, read only when one exists, refine it, as D-149 records (the maintainer's decisions of 2026-12-07)
 - D-149: the list read reads the bodies of issues labelled `text-wait`, and no other body; the label is written only with the link change, and no sweep corrects it (supersedes D-148)
 
 ## Issues
+
+- shipmill/shipmill#2376: S-126-8, S-126-9, S-126-18
+- shipmill/shipmill#2377: S-126-1, S-126-2, S-126-3, S-126-4, S-126-5, S-126-6, S-126-7
+- shipmill/shipmill#2378: S-126-10, S-126-11, S-126-12
+- shipmill/shipmill#2379: S-126-13, S-126-14, S-126-17
+- shipmill/shipmill#2380: S-126-15, S-126-16
 
 ## Verification

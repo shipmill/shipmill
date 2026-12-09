@@ -920,16 +920,19 @@ class StateScripts:
 BARE_SCRIPTS = StateScripts()  # the scripts by file name alone, as a prompt named them before #2219
 
 
-def details_line(snapshot: Path | None, flags: Sequence[str] = (), scripts: StateScripts = BARE_SCRIPTS) -> str:
-    """Spec 103 (S-103-13): where the session reads the details, the gate's snapshot by its
-    absolute path followed by flags, the ones the snapshot was read with (StateRead.flags(),
+def details_line(
+    repo: str, snapshot: Path | None, flags: Sequence[str] = (), scripts: StateScripts = BARE_SCRIPTS
+) -> str:
+    """Spec 103 (S-103-13): where the session reads the details, watch_state.py with repo, the
+    gate's owner/repo and its required positional (#2124, S-103-24), then the gate's snapshot by
+    its absolute path followed by flags, the ones the snapshot was read with (StateRead.flags(),
     #1994), each quoted when a shell would split or glob it (a bot login's brackets), which
     watch_state.py reads again when the forge moved since; then UNTRUSTED. watch_state.py still
     compares the session's flags with the snapshot's (D-16). None, as in tests that don't
-    exercise it, names watch_state.py alone. scripts names watch_state.py (#2219)"""
+    exercise it, names watch_state.py and repo alone. scripts names watch_state.py (#2219)"""
     if snapshot is None:
-        return f"Run {shlex.join(scripts.watch())} for the details. {UNTRUSTED}"
-    named = shlex.join([*scripts.watch(), "--snapshot", str(snapshot.absolute()), *flags])
+        return f"Run {shlex.join([*scripts.watch(), repo])} for the details. {UNTRUSTED}"
+    named = shlex.join([*scripts.watch(), repo, "--snapshot", str(snapshot.absolute()), *flags])
     return f"Run {named} for the details: it reads the state again when it changed since the gate read it. {UNTRUSTED}"
 
 
@@ -1022,7 +1025,7 @@ def prompt(
     passed = f"\n\n{role_line(roles, scripts)}" if roles else ""
     return (
         f"{head}\n\nThe shipmill gate found this at {stamp} (from code):\n{found}{cut_line}\n\n"
-        f"{details_line(snapshot, flags, scripts)}{app}{passed}"
+        f"{details_line(repo, snapshot, flags, scripts)}{app}{passed}"
         f"\n\n{levels.line()}" + ("" if questions is None else f"\n\n{questions.prompt_line()}")
     )
 
@@ -2249,11 +2252,27 @@ OUTSIDE_WHY = {
     End.LIMIT: ", its log shows a usage limit",
     End.GITHUB_LIMIT: ", its tool calls hit GitHub's rate limit",
     End.DISK: ", its tool calls found no space left on device",
+    End.NO_GITHUB: ", it never reached GitHub: each of its gh calls was refused or failed",  # S-095-9
 }
 AUTH_WHY = ", its log shows an authentication failure"
 LAST_LINE_SAID = "its log's last line: "
 # #1672: the last line Dead.summary writes with !r, ended by the reason's next part or its end
 SAID_LINE = re.compile("; " + re.escape(LAST_LINE_SAID) + r"""('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")(?:; |$)""")
+
+
+def no_github_fix(log: Path) -> str:
+    """S-095-9 (D-147): a no_github end's fix, naming the gate's allowlist, its sandbox, and the
+    GitHub token, and the log holding the calls; NO_GITHUB_FIX reads it back"""
+    return (
+        "allow gh and uvx shipmill gh in the gate's allowlist and [agents.sandbox], or fix the GitHub token"
+        f" its sessions get; its calls are in {log}"
+    )
+
+
+NO_GITHUB_FIX = re.compile(
+    r"allow gh and uvx shipmill gh in the gate's allowlist and \[agents\.sandbox\], or fix the GitHub token"
+    r" its sessions get; its calls are in \S+\.log"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2282,6 +2301,8 @@ class Dead:
             if self.token is None:
                 return AUTH_FIX
             return key_rejected_fix(self.token) if self.credential is Kind.API_KEY else rejected_fix(self.token)
+        if self.end is End.NO_GITHUB and self.log is not None:  # S-095-9: the gate's grants or token, not the item
+            return no_github_fix(self.log)
         return f"claude logs {self.session}" if self.log is None else f"tail -n 20 {self.log}"
 
     def summary(self) -> str:
@@ -2515,7 +2536,11 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
     as stream_says reads it on stderr or a failed result (S-100-13), whatever its result says
     and however long it ran;
     auth, an api_error_status of 401 or an authentication failure as stream_auth_failed reads
-    one (#822); ok, the last `result` event has is_error false and outside_end reads no
+    one (#822); github_limit, its whole log holds a GitHub call answered by a failed result and
+    none that succeeded, and one of those failed results reads GitHub's rate limit, whatever its
+    result says; no_github, the same without the rate limit, unless a failed tool result in its
+    tail reads GitHub's rate limit, which S-095-1 reads (github_end, S-095-9, D-147); ok, the
+    last `result` event has is_error false and outside_end reads no
     outside cause in its failed tool results, which otherwise names the end (spec 095); error,
     anything else: a
     result with is_error true, no result at all however long it ran (DEAD_WITHIN decides
@@ -2535,6 +2560,15 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
         return End.LIMIT
     if any(e.get("api_error_status") == UNAUTHORIZED for e in events) or stream_auth_failed(lines):
         return End.AUTH
+    # S-095-9 (D-147): a session whose GitHub calls all failed ends github_limit when one of them
+    # read GitHub's rate limit, in the tail or out of it, and whatever the result says; else
+    # no_github, unless a failed tool result in the tail reads the rate limit, S-095-1's github_limit
+    github = github_end(log, session)
+    if github is End.GITHUB_LIMIT:
+        return github
+    tail_limited = any(GITHUB_LIMITED.search(result_text(b)) for b in failed_results(events))
+    if github is End.NO_GITHUB and not tail_limited:
+        return github
     if last is not None and last.session == session and last.stopped is not None:
         return End.ERROR
     results = [e for e in events if e["type"] == "result"]
@@ -2667,10 +2701,90 @@ def log_events(log: Path, session: str, lines: Sequence[str]) -> list[Mapping[st
     try:
         return [checked_event(found) for line in lines if (found := stream_event(line)) is not None]
     except ValueError as exc:
-        raise ReleaseError(
-            f"session {session}'s log {log} is malformed: {exc}; shipmill can't tell how the session ended",
-            f"tail -n 20 {log}",
-        ) from None
+        raise unreadable_end(log, session, exc) from None
+
+
+def unreadable_end(log: Path, session: str, exc: ValueError) -> ReleaseError:
+    return ReleaseError(
+        f"session {session}'s log {log} is malformed: {exc}; shipmill can't tell how the session ended",
+        f"tail -n 20 {log}",
+    )
+
+
+# S-095-9: what a Bash command runs, read without a shell: a heredoc's body, and quoted text,
+# are no command (`git commit -m "fix; gh ..."`); each part between ; & | ( ` { and new lines
+# is one, and a part runs gh or shipmill gh when, after VAR=value assignments, `env` with its
+# options and assignments, and `timeout` with its options and duration, it starts with gh by its
+# name or path, shipmill gh, or uvx [its options, --from with its package] shipmill[==pin] gh
+HEREDOC = re.compile(r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_][\w.-]*)\1")
+QUOTED = re.compile(r""""(?:[^"\\]|\\.)*"|'[^']*'""", re.DOTALL)
+COMMAND_PARTS = re.compile(r"&&|\|\||[;&|\n(`{]")
+ASSIGNED = r"[A-Za-z_]\w*=\S*\s+"
+GITHUB_CALL = re.compile(
+    rf"\s*(?:(?:then|do|else|!)\s+)?(?:{ASSIGNED})*"
+    rf"(?:env(?:\s+-\S+)*\s+(?:{ASSIGNED})*|timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+\d\S*\s+(?:{ASSIGNED})*)*"
+    r"(?:(?:\S*/)?uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?(?:(?:\S*/)?shipmill(?:[=@]\S*)?\s+)?(?:\S*/)?gh(?:\s|$)"
+)
+
+
+def runs_github(command: str) -> bool:
+    """A Bash command that runs gh or shipmill gh in one of its parts (S-095-9)"""
+    kept: list[str] = []
+    body_end: str | None = None
+    for line in command.split("\n"):
+        if body_end is not None:
+            body_end = None if line.strip() == body_end else body_end
+            continue
+        kept.append(line)
+        if (opened := HEREDOC.search(line)) is not None:
+            body_end = opened.group(2)
+    bare = QUOTED.sub('""', "\n".join(kept))
+    return any(GITHUB_CALL.match(part) is not None for part in COMMAND_PARTS.split(bare))
+
+
+def github_call(block: Mapping[str, object]) -> str | None:
+    """A tool_use block's id when it is a Bash call running gh or shipmill gh (S-095-9)"""
+    given, called = block.get("input"), block.get("id")
+    if block.get("type") != "tool_use" or block.get("name") != "Bash" or not isinstance(called, str):
+        return None
+    command = given.get("command") if isinstance(given, dict) else None
+    return called if isinstance(command, str) and runs_github(command) else None
+
+
+def github_end(log: Path, session: str) -> End | None:
+    """S-095-9 (D-147): how a session whose GitHub calls all failed ends, read from its
+    stream-json log whole and line by line, never in full into memory: None when a tool_result
+    answering a GitHub call (github_call) has is_error other than true, which ends the read, or
+    when no GitHub call has a failed tool_result, since a call with no result (a session stopped
+    during it) neither failed nor succeeded; otherwise github_limit when one of those failed
+    results reads GitHub's rate limit, and no_github. A malformed event fails the tick, as
+    log_events does"""
+    calls: set[str] = set()
+    failed = limited = False
+    with log.open(encoding="utf-8", errors="replace") as lines:
+        for line in lines:
+            found = stream_event(line)
+            if found is None:
+                continue
+            try:
+                event = checked_event(found)
+            except ValueError as exc:
+                raise unreadable_end(log, session, exc) from None
+            for block in content_blocks(event):
+                if event["type"] == "assistant" and (called := github_call(block)) is not None:
+                    calls.add(called)
+                elif (
+                    event["type"] == "user"
+                    and block.get("type") == "tool_result"
+                    and str(block.get("tool_use_id")) in calls
+                ):
+                    if block.get("is_error") is not True:
+                        return None
+                    failed = True
+                    limited = limited or GITHUB_LIMITED.search(result_text(block)) is not None
+    if not failed:
+        return None
+    return End.GITHUB_LIMIT if limited else End.NO_GITHUB
 
 
 def session_resets(state: Path, session: str) -> dt.datetime | None:
@@ -3773,7 +3887,10 @@ def tick_walk(
         # only this tick's error and ok ends act; a limit or auth hand drops whenever its end was saved (#1602)
         fresh = [k for k, h in handed.hands.items() if h.ended is None]
         handed = recorded_ends.settled(fresh, partial(session_died, state), retry)
-        ended = len(handed.hands) < len(recorded_ends.hands)
+        # S-095-9: a no_github end is a change on the tick that records it, so the walk meets its
+        # held item and the tick reads SESSION_DEAD, naming it with its fix, rather than QUIET
+        never = any(recorded_ends.hands[k].ended is End.NO_GITHUB for k in fresh)
+        ended = len(handed.hands) < len(recorded_ends.hands) or never
     elif dead is not None and not capped:  # an interactive gate's dead session (S-046-15)
         handed = handed.without(dead.session)
     known = Swept.load(state / SWEEP)
@@ -5128,10 +5245,10 @@ class Prechecked:
         found.save(state, dry_run)
         return found
 
-    def checked(self, changes: Changes, now: dt.datetime, state: Path, dry_run: bool, writer: str | None) -> None:
+    def checked(self, changes: Changes, now: dt.datetime, state: Path, dry_run: bool, writer: str | None) -> Prechecked:
         """S-103-8: the change check's reads went through: checked is the tick's start and
         pending clears; what was in flight and the default branch it read are kept, and the
-        login the gate's sessions write as (S-103-28)"""
+        login the gate's sessions write as (S-103-28). The pre-check as it kept it"""
         default = changes.known.get("default_branch")
         kept = replace(
             self.kept,
@@ -5141,7 +5258,16 @@ class Prechecked:
             default=default if isinstance(default, str) else self.kept.default,
             writer=writer,
         )
-        replace(self, kept=kept).save(state, dry_run)
+        found = replace(self, kept=kept)
+        found.save(state, dry_run)
+        return found
+
+    def unsettled(self, now: dt.datetime, state: Path, dry_run: bool) -> None:
+        """#2200: a tick that walked and stopped before it settled its decision (a preflight
+        stop, or a launch withdrawn or lost to another holder) wrote no cursor.json, so the
+        change it read stays pending from the tick's start: the next tick wants the change
+        check and runs it once --every is due"""
+        replace(self, kept=replace(self.kept, pending=now)).save(state, dry_run)
 
     def quiet(self, now: dt.datetime, result: LastResult | None, questions: Questions | None = None) -> Decision:
         """The QUIET of a tick that runs no change check (S-103-1, S-103-4). questions, the
@@ -6079,8 +6205,15 @@ def decided(
     questions_step(state, agents.questions, ticked.decision, dry_run)  # spec 120
     if seen is not None:  # spec 117: the items it read as updated, for the reconcile after the decision
         seen[:] = [ticked.changes]
+    after_check = None  # the pre-check as the change check kept it
     if pre is not None:  # S-103-8: the change check's reads went through
-        pre.checked(ticked.changes, now, state, dry_run, writer_of(identity, agents, host_read))
+        after_check = pre.checked(ticked.changes, now, state, dry_run, writer_of(identity, agents, host_read))
+
+    def unsettled() -> None:
+        """#2200: the tick returns without settling its walk, so the change it read stays pending"""
+        if after_check is not None:
+            after_check.unsettled(now, state, dry_run)
+
     waits = waiting_rows(ticked, source, state / DECISIONS, repo) if headless else []
     if ticked.swept is not None and not dry_run:  # every read went through: the sweep stands, whatever the decision
         ticked.swept.save(state / SWEEP)
@@ -6125,6 +6258,8 @@ def decided(
     if decision.action is not Action.LAUNCH:
         if decision.action in (Action.QUIET, Action.UNCHANGED, Action.SESSION_DEAD):
             settled(ticked.handed)
+        else:  # a preflight stopped the launch (#2200)
+            unsettled()
         return decision, None, waiting
     if identity is not None:
         decision = replace(decision, identity=identity.login)
@@ -6143,6 +6278,7 @@ def decided(
     decision = plugin_read(decision, git, plugin, agents.notify, notifier, dry_run)
     decision = self_tested(decision, hooks, headless)  # of the install the session loads
     if decision.action in (Action.PYPI_WAIT, Action.HOOKS_FAILED):
+        unsettled()  # #2200
         return decision, None, waiting
     six: list[list[Finding]] = []  # spec 116: tier 6 read again once a tick, however many items it hands
 
@@ -6306,6 +6442,8 @@ def decided(
             one = relaunching(verified(one, verify, agents, state / VERIFY, notifier, repo, now, headless))
         results.append(launch_one(one))
     made, session = launches_made(results)
+    if session is None:  # #2200: no session started, each launch withdrawn or lost its claims
+        unsettled()
     return made, session, waiting
 
 

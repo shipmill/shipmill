@@ -535,6 +535,11 @@ Agents (all reported, never an action by itself):
                   names for its fingerprint), detail `after <YYYY-MM-DD HH:MM> UTC: <n> error
                   ends in a row`. The gate hands it again by itself. Where GATE_IDLE is;
                   reported, never an agent's
+  GATE_NO_GITHUB  S-095-9: one row per hand in handed.json whose session ended no_github,
+                  every gh and shipmill gh call it made refused or failing: subject as
+                  GATE_RETRY's, detail `session <id> never reached GitHub: ...`, its fix the
+                  gate's allowlist, [agents.sandbox], or GitHub token, and the session's log.
+                  Where GATE_IDLE is; reported, never an agent's
   GATE_CHECKOUT_MISSING  on a Mac, one row per gate job on the host, this repo's or another's
                   (each dev.shipmill.gate.*.plist in ~/Library/LaunchAgents, no other plist),
                   whose WorkingDirectory is not a folder: launchd exits 78 before shipmill
@@ -888,40 +893,8 @@ TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 # triage_state.py's person's item under a closed parent (#1313), and what clears it
 STALE_HANDOFF = "STALE_HANDOFF"
 STALE_FIX = "close it or say why it still waits on the maintainer"
-# triage_state.py's ACTION: the issue states that make it exit 1
-TRIAGE_ACTION = {
-    "NEW",
-    "NEEDS_PR",
-    "UNBLOCKED",
-    "UNFILLED",
-    "MALFORMED_DEPENDS",  # spec 041: a Depends on line outside the strict shape
-    "HOLD_UNLINKED",  # spec 041 (#1645): an agent's hold comment that no link records
-    "CYCLE",  # spec 041: on a cycle of the repo's open issues, ask which link is wrong
-    "SPEC_REFUSED",
-    "REVISIT",
-    "DONE_NOT_CLOSED",
-    "DECIDED",
-    "RELAY_REFUSED",  # #1302: a relay out of its grammar with the label off, triage asks again (tier 6)
-    "VETOED",
-    "SUSPECT_CLOSE",
-    "HANDOFF_DUE",
-    "VERIFY_DUE",
-    "CHECK_FAILED",  # spec 042: a parent's ## Check failed, file the fix as a child
-    "NO_ASSIGNEE",
-    "ASSIGN_DUE",  # spec 036: assign a person's item to its roles' users
-    "VERIFY_CLOSED",
-    "OFF_MILESTONE",
-    STALE_HANDOFF,  # #1313: a person's item whose parent closed, an ISSUES row of its own with its fix
-    "AGENT_DRAFT",  # D-67 (#914): this script's AGENT_DRAFT row hands the draft itself, so it is in ISSUES_OPEN
-    "DECLINE_RECHECK",  # spec 111: a closed Won't fix whose non-goal is gone, an issue triage owes (tier 6)
-    "PARKED_DUE",  # spec 092: TRIAGED with nothing new for [agents] parked_days, back to triage (tier 6)
-    "OPPORTUNITY_CLOSED",  # #2054: a request grouped into an opportunity that closed, triage closes it (tier 6)
-}
 VETOED = "VETOED"  # triage_state.py's state and this script's row for an unanswered veto (spec 030)
 BASE_RED = "BASE_RED"  # spec 079: the default branch read anything but GREEN by base_red.py
-# triage's action states this script hands by another row, never in ISSUES: VETOED its own, and
-# AGENT_DRAFT the pull request's own AGENT_DRAFT row (D-67, #914), the issue listed in ISSUES_OPEN
-BY_PULL_REQUEST = frozenset({VETOED, "AGENT_DRAFT"})
 POLICY = Path(".github/shipmill.toml")
 # a GitHub login, as a WITH_PERSON line's assignees name them: the row shows nothing else (D-16)
 LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?$")
@@ -950,11 +923,19 @@ def triage_module() -> ModuleType:
         sys.stderr.write(f"error: can't load {TRIAGE_STATE}\n")
         raise SystemExit(2)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # its dataclasses look their module up by name (spec 127's STATES)
     spec.loader.exec_module(module)
     return module
 
 
 TRIAGE = triage_module()
+# S-127-3: read from triage_state.py's STATES, never kept by hand. TRIAGE_ACTION: its ACTION,
+# the issue states a walk tier hands, which make it exit 1; BY_PULL_REQUEST: the action states
+# this script hands by a row other than ISSUES (VETOED its own, and AGENT_DRAFT the pull
+# request's own row, D-67, #914, the issue listed in ISSUES_OPEN)
+ISSUE_ROW: str = TRIAGE.ISSUES_ROW
+TRIAGE_ACTION = frozenset(r.name for r in TRIAGE.STATES if r.tier is not None)
+BY_PULL_REQUEST = frozenset(r.name for r in TRIAGE.STATES if r.tier is not None and r.row != ISSUE_ROW)
 GATE_SESSION = "shipmill "  # shipmill gate names its sessions "shipmill <owner/repo> ..."
 LAUNCH_AGENTS = Path.home() / "Library" / "LaunchAgents"
 SHIPMILL_REPO = "shipmill/shipmill"  # where shipmill releases
@@ -978,6 +959,12 @@ AUTH_FIX = "claude auth login"  # shipmill's claude_auth.FIX
 TOKEN_FIX = re.compile(r"the token in (?P<path>.+) was not accepted; run claude setup-token and save it to (?P=path)")
 # shipmill's claude_token.key_rejected_fix: and when it uses an API key file (spec 100, S-100-12)
 KEY_FIX = re.compile(r"the key in (?P<path>.+) was not accepted; create a Console API key and save it to (?P=path)")
+# shipmill's gate.no_github_fix: a dead session's fix when it never reached GitHub (S-095-9)
+NO_GITHUB_WORDS = (
+    "allow gh and uvx shipmill gh in the gate's allowlist and [agents.sandbox], or fix the GitHub token"
+    " its sessions get; its calls are in "
+)
+NO_GITHUB_FIX = re.compile(re.escape(NO_GITHUB_WORDS) + r"\S+\.log")
 VERSION_TAG = re.compile(r"^v\d+\.\d+")  # skips moving major tags such as v0
 ACTION = {
     "BOT_FAILED",
@@ -5921,6 +5908,7 @@ def dead_rows(label: str, log: str | None, log_path: str | None) -> list[Row]:
         or TOKEN_FIX.fullmatch(named)
         or KEY_FIX.fullmatch(named)
         or re.fullmatch(r"tail -n 20 \S+\.log|claude logs [\w-]+", named)
+        or NO_GITHUB_FIX.fullmatch(named)
     ):
         fix = named
     elif log_path is not None:
@@ -5936,7 +5924,7 @@ HAND_KEYS = frozenset({"session", "at"})
 PULL_KEYS = frozenset({"head", "rollup"})
 SUBJECT_KEY = re.compile(r"[A-Z][A-Z_]*(?: [A-Z][A-Z_]*)? #\d+")
 # shipmill's walk.End: how a hand's session ended (spec 089, spec 095)
-ENDS = ("ok", "limit", "auth", "error", "github_limit", "disk")
+ENDS = ("ok", "limit", "auth", "error", "github_limit", "disk", "no_github")
 HAND_EXTRA = frozenset({"idle", "waits", "wake", "ended", "errors", "until"})  # walk.HAND_EXTRA; errors, until: backoff
 # shipmill's walk.WAITED: the item an idle hand waits on, `<owner/repo>#<N>` (spec 092)
 WAITED_ITEM = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+#[1-9]\d*")
@@ -6471,15 +6459,7 @@ def retry_rows(path: Path, record: Path, now: dt.datetime) -> list[Row]:
         raise Refused(f"error: {path}: not JSON: {exc}") from None
     if not isinstance(data, dict):
         raise Refused(f"error: {path}: expected a JSON object of hands, as shipmill gate writes it")
-    last: dict[str, object] = {}
-    if record.is_file():
-        try:
-            loaded = json.loads(record.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-            raise Refused(f"error: {record}: not JSON: {exc}") from None
-        if not isinstance(loaded, dict):  # shipmill's gate.load_launch refuses it too
-            raise Refused(f"error: {record}: expected a JSON object, as shipmill gate writes it")
-        last = loaded
+    last = launch_record(record)
     held = []
     for key, entry in data.items():
         idle_hand(path, key, entry)  # checked as the gate writes it
@@ -6491,6 +6471,44 @@ def retry_rows(path: Path, record: Path, now: dt.datetime) -> list[Row]:
     return [
         Row("GATE_RETRY", named, f"after {until:%Y-%m-%d %H:%M} UTC: {errors} error ends in a row")
         for until, named, errors in sorted(held)
+    ]
+
+
+def launch_record(record: Path) -> dict[str, object]:
+    """gate.json's last launch, {} without the file; one that isn't a JSON object is refused"""
+    if not record.is_file():
+        return {}
+    try:
+        loaded = json.loads(record.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise Refused(f"error: {record}: not JSON: {exc}") from None
+    if not isinstance(loaded, dict):  # shipmill's gate.load_launch refuses it too
+        raise Refused(f"error: {record}: expected a JSON object, as shipmill gate writes it")
+    return loaded
+
+
+def no_github_rows(path: Path, record: Path) -> list[Row]:
+    """S-095-9 (D-147): one GATE_NO_GITHUB row per hand in handed.json whose session ended
+    no_github, oldest first: the subject named as retry_rows names it, the detail naming the
+    session, and the fix shipmill's gate.no_github_fix gives, with the session's log in the
+    gate's state folder. Reported, never an agent's: the maintainer fixes the gate's grants
+    or token, and the gate hands the item again after retry_hours"""
+    last = launch_record(record)
+    found = []
+    for key, entry in hands_of(path).items():  # each checked as the gate writes it
+        if entry.get("ended") != "no_github":
+            continue
+        named = last.get("item") if last.get("fingerprint") == key and isinstance(last.get("item"), str) else key
+        found.append((moment_of(entry["at"]), str(named), entry["session"]))
+    log = path.parent / "sessions"  # shipmill's gate.session_log
+    return [
+        Row(
+            "GATE_NO_GITHUB",
+            named,
+            f"session {session} never reached GitHub: each of its gh calls was refused or failed",
+            f"{NO_GITHUB_WORDS}{log / f'{session}.log'}",
+        )
+        for _, named, session in sorted(found)
     ]
 
 
@@ -6519,8 +6537,9 @@ def gate_environ(plist: dict[str, object] | None, environ: Mapping[str, str]) ->
 
 def gate_wait_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
     """GATE_IDLE, with the ended hands whose subjects GitHub shows unchanged (#2085), then spec
-    089's GATE_PAUSED for the credential the gate's sessions use, spec 095's for the host, and
-    GATE_RETRY for its hands in backoff, from the gate's folder as gate_idle_rows finds it"""
+    089's GATE_PAUSED for the credential the gate's sessions use, spec 095's for the host,
+    GATE_RETRY for its hands in backoff, and GATE_NO_GITHUB for its hands whose session never
+    reached GitHub (S-095-9), from the gate's folder as gate_idle_rows finds it"""
     plist = gate_plist(repo)
     workdir = plist.get("WorkingDirectory") if plist else None
     folder = gate_folder(repo_dir, workdir if isinstance(workdir, str) else None, gate_home(repo, Path.home()))
@@ -6539,7 +6558,8 @@ def gate_wait_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
     hosted = host_paused_rows(pauses.parent.parent / HOST_PAUSES)  # spec 095: the host's, after the credential's
     reads = subject_reads(repo, ended_subjects(state / HANDED))  # #2085: no query without an ended hand
     idle = idle_rows(state / HANDED, now, idle_days(repo_dir), reads=reads)
-    return [*idle, *paused, *hosted, *retry_rows(state / HANDED, state / "gate.json", now)]
+    retry = retry_rows(state / HANDED, state / "gate.json", now)
+    return [*idle, *paused, *hosted, *retry, *no_github_rows(state / HANDED, state / "gate.json")]
 
 
 GATE_PREFIX = "dev.shipmill.gate."  # shipmill's launchd.LABEL_PREFIX: each gate job's label and plist name
@@ -7363,8 +7383,9 @@ def base_red_rows(
 
 # shipmill gate walks the tiers in order and stops at the first item no session has taken. A
 # --tier read prints only its tier's rows, and NEEDS_DECISION in tiers 3 and 4, which the
-# gate's headless notifications read; its ISSUES rows are one per triage state, tier 4's
-# DECIDED and tier 6's every other. Tiers 5 and 7 and BOT_STALLED are the sweep's: the gate
+# gate's headless notifications read. TIERS names watch rows only (S-127-6): its ISSUES rows
+# are one per triage state, tier 4's those triage_state.py's STATES places in tier 4
+# (DECIDED_STATES) and tier 6's every other. Tiers 5 and 7 and BOT_STALLED are the sweep's: the gate
 # reads them from its last --sweep. D-69 (#921) retired tier 8, UNANNOUNCED
 TIERS: dict[int, tuple[str, ...]] = {
     1: ("INCIDENT_OPEN", "OPERATE_FAILED"),
@@ -7389,7 +7410,9 @@ SWEPT = (
     "SPEC_DUE",
     "FEEDBACK_DUE",
 )
-DECIDED_STATES = frozenset({"DECIDED"})  # triage_state.py's states in tier 4; VETOED has its own row
+# S-127-3: triage_state.py's states tier 4's ISSUES row hands, from STATES (VETOED has its own
+# row); tier 6's ISSUES row hands every other one it lists
+DECIDED_STATES = frozenset(r.name for r in TRIAGE.STATES if r.tier == 4 and r.row == ISSUE_ROW)
 ASKED = (TRIAGE.DECISION_LABEL, TRIAGE.DECIDED_LABEL)  # tier 4's items; tier 3 reads these pull requests' comments
 COMMENTS_LAST = 100  # comments a batched read takes of each item; one with more is read whole
 COMMENTS_CHUNK = 50  # items one batched comment query reads, so a long list never asks too much of one query
@@ -8552,7 +8575,7 @@ def names_item(row: Row, number: int) -> bool:
     return any(int(n) == number for n in OWN_NUMBER.findall(f"{row.subject} {row.detail}"))
 
 
-GATE_WAITS = frozenset({"GATE_IDLE", "GATE_RETRY"})  # an item the gate holds, named in the row
+GATE_WAITS = frozenset({"GATE_IDLE", "GATE_RETRY", "GATE_NO_GITHUB"})  # an item the gate holds, named in the row
 
 
 def item_arg(text: str) -> int | str:

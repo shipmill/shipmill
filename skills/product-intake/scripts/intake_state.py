@@ -195,7 +195,9 @@ too it prints the goal proposals' GOAL_PROPOSED rows alone, as a goal's own stat
 triggers; watch_state.py's --open-items and its --item read of a number pass it.
 A goal the direction records as met or dropped (its `state`, spec 106) reads no trigger, not
 even a request's. A goal whose `kind` is measure (spec 105, a standing measure) is planned only on request:
-it reads `requested in #N` alone, never a no-work or stalled PLAN_DUE or PLAN_WAITS. A goal
+it reads `requested in #N` alone, or `opportunity #<n> accepted` for an opportunity a trusted
+`accept G-<n>` accepted into it (#2324, the same request), never a no-work or stalled PLAN_DUE
+or PLAN_WAITS. A goal
 of kind goal, or with no kind (null, or absent from an older shipmill), reads every trigger.
 A goal with an open plan issue reads nothing, whatever its trigger; nor does a goal no
 trigger holds for. When the goal's newest plan was closed as completed with a trusted outcome
@@ -295,6 +297,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import contextvars
 import datetime as dt
 import importlib.util
@@ -304,6 +307,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -718,23 +722,63 @@ class Ahead:
     for the same read, in the order the serial reads ask, takes its result and reads it as
     gh_graphql does, in the main thread, so a failed read stops the run where and as it did: its
     stderr written then, exit 2, and an exception the run raised raised there unchanged. Any
-    other read runs then, as gh_graphql runs it. Only the main thread starts or takes a read; an
-    accepted plan's filing read, never started ahead here, may run from filings_ahead's worker"""
+    other read runs then, as gh_graphql runs it. Only the main thread takes a read; an accepted
+    plan's filing read, never started ahead here, may run from filings_ahead's worker. #2287: a
+    paged read started with its connection's key starts its next page on the worker once its
+    page says there is one, as paged asks for it, so the pages of two connections run beside
+    each other"""
 
     def __init__(self, pool: concurrent.futures.ThreadPoolExecutor) -> None:
         self.pool = pool
+        self.lock = threading.Lock()
         self.started: dict[tuple[str, str], concurrent.futures.Future[subprocess.CompletedProcess[str]]] = {}
 
     @staticmethod
     def key(query: str, variables: Variables) -> tuple[str, str]:
         return query, json.dumps(variables, sort_keys=True)
 
-    def ahead(self, query: str, variables: Variables) -> None:
-        self.started[self.key(query, variables)] = self.pool.submit(run_gh, graphql_command(query, variables))
+    def ahead(self, query: str, variables: Variables, pages: str | None = None) -> None:
+        """Start a read unless it is started; with pages, the connection paged reads, each next page too"""
+        key = self.key(query, variables)
+        with self.lock:
+            if key not in self.started:
+                self.started[key] = self.pool.submit(self.read, query, variables, pages)
+
+    def read(self, query: str, variables: Variables, pages: str | None) -> subprocess.CompletedProcess[str]:
+        """gh's run of a read started ahead, on a worker, and its next page's start"""
+        proc = run_gh(graphql_command(query, variables))
+        cursor = None if pages is None else next_cursor(proc, pages)
+        if cursor is not None and cursor != variables.get("cursor"):
+            # a pool shut down as the run ended refuses the start: no page is asked for then
+            with contextlib.suppress(RuntimeError):
+                self.ahead(query, {**variables, "cursor": cursor}, pages)
+        return proc
 
     def __call__(self, query: str, variables: Variables) -> dict[str, Any]:
-        future = self.started.pop(self.key(query, variables), None)
+        with self.lock:
+            future = self.started.pop(self.key(query, variables), None)
         return gh_graphql(query, variables) if future is None else graphql_answer(future.result())
+
+
+def next_cursor(proc: subprocess.CompletedProcess[str], key: str) -> str | None:
+    """The cursor paged reads the next page of a connection by, read without failing: None for
+    a failed run, an answer paged would stop on, or a last page"""
+    if proc.returncode != 0:
+        return None
+    try:
+        answer = json.loads(proc.stdout)
+    except ValueError:
+        return None
+    if not isinstance(answer, dict) or answer.get("errors"):
+        return None
+    data = answer.get("data") if isinstance(answer, dict) else None
+    repository = data.get("repository") if isinstance(data, dict) else None
+    connection = repository.get(key) if isinstance(repository, dict) else None
+    info = connection.get("pageInfo") if isinstance(connection, dict) else None
+    if not isinstance(info, dict) or info.get("hasNextPage") is not True:
+        return None
+    cursor = info.get("endCursor")
+    return cursor if isinstance(cursor, str) and cursor else None
 
 
 def gh_graphql_unreadable(query: str, variables: Variables) -> dict[str, Any]:
@@ -1121,14 +1165,23 @@ def fetch(
     return Intake(autonomy, opportunities, feedback, thumbs, opened, opps)
 
 
+def thumbs_query(numbers: list[int]) -> str:
+    """One member_thumbs query, for at most 50 numbers"""
+    parts = " ".join(f"m{n}: issueOrPullRequest(number: {n}) {{ {MEMBER_THUMBS} }}" for n in numbers)
+    return f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
+
+
 def member_thumbs(run: Runner, owner: str, name: str, numbers: list[int]) -> dict[int, int]:
     """Thumbs-up counts of members fetch didn't see (closed issues), 50 to a query; a number
-    that is a pull request or doesn't exist counts 0"""
+    that is a pull request or doesn't exist counts 0. #2287: through Ahead, the queries start
+    beside each other and are read in their order"""
     found: dict[int, int] = {}
-    for start in range(0, len(numbers), 50):
-        chunk = numbers[start : start + 50]
-        parts = " ".join(f"m{n}: issueOrPullRequest(number: {n}) {{ {MEMBER_THUMBS} }}" for n in chunk)
-        query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
+    chunks = [numbers[start : start + 50] for start in range(0, len(numbers), 50)]
+    queries = [thumbs_query(chunk) for chunk in chunks]
+    if isinstance(run, Ahead):
+        for query in queries:
+            run.ahead(query, {"owner": owner, "name": name})
+    for chunk, query in zip(chunks, queries, strict=True):
         data = repository(run, query, {"owner": owner, "name": name})
         for n in chunk:
             node = data.get(f"m{n}") or {}
@@ -4058,6 +4111,16 @@ def accept_goal(issue: dict[str, Any], marker: str, bot_login: str | None, maint
     """S-106-22: the goal an accepted opportunity serves: the newest trusted reply whose first
     line is `accept G-<n>` or `accept new goal` (the App's relay naming a maintainer too, D-68),
     else the one goal its body's `Serves:` line names; None with neither"""
+    named = accept_named(issue, marker, bot_login, maintainers)
+    if named is not None:
+        return named
+    goals = serves(issue.get("body") or "")
+    return next(iter(goals)) if len(goals) == 1 else None
+
+
+def accept_named(issue: dict[str, Any], marker: str, bot_login: str | None, maintainers: frozenset[str]) -> str | None:
+    """The goal the newest trusted `accept G-<n>` or `accept new goal` reply names (NEW_GOAL for
+    the latter), None without one; a goal its `Serves:` line names alone is none (#2324)"""
     named: str | None = None
     for comment in (issue.get("comments") or {}).get("nodes") or []:
         answer = relayed_answer(comment, bot_login, marker, maintainers)
@@ -4069,10 +4132,7 @@ def accept_goal(issue: dict[str, Any], marker: str, bot_login: str | None, maint
             named = goal.group(1).upper()
         elif ACCEPT_NEW_GOAL.match(first):
             named = NEW_GOAL
-    if named is not None:
-        return named
-    goals = serves(issue.get("body") or "")
-    return next(iter(goals)) if len(goals) == 1 else None
+    return named
 
 
 STARTED_NOTE = "project started: hand it to triage's spec gate"
@@ -4096,9 +4156,11 @@ def opportunity_goals(
 ) -> list[Item]:
     """S-106-22, S-106-24: an ACCEPTED opportunity accepted from GOAL_ACCEPTS_FROM on reads by
     the goal it names: ACCEPTED_INTO `G-<n>` for a goal of kind goal still open (written or
-    planned); for `accept new goal`, GOAL_PROPOSAL_DUE until the App's open `goal-proposal`
-    issue is its sub-issue parent, then GOAL_PROPOSED; NEEDS_GOAL for no goal, or one that is a
-    measure, of no kind, met, dropped, or not listed. Any other opportunity reads as before.
+    planned), or for a standing measure a trusted `accept G-<n>` names, which counts as that
+    measure's plan request (#2324, D-152); for `accept new goal`, GOAL_PROPOSAL_DUE until the
+    App's open `goal-proposal` issue is its sub-issue parent, then GOAL_PROPOSED; NEEDS_GOAL for
+    no goal, a measure only its `Serves:` line names, or a goal of no kind, met, dropped, or not
+    listed. Any other opportunity reads as before.
     S-106-32: one that would read ACCEPTED_INTO but is a started head (heads, the started heads'
     numbers, called at most once and only for such an opportunity) reads ACCEPTED, noted
     STARTED_NOTE, until triage's newer verdict reads it HANDED_OFF"""
@@ -4111,6 +4173,7 @@ def opportunity_goals(
         and PLANS.login(i.get("author")).lower() == bot_login.lower()
     }
     open_goals = {g.id for g in goals if g.kind == "goal" and g.state is None}
+    measures = {g.id for g in goals if g.kind == "measure" and g.state is None}
     started: frozenset[int] | None = None  # read once, and only when an opportunity is into a goal
     rows = []
     for item in found:
@@ -4119,13 +4182,14 @@ def opportunity_goals(
         if item.state != "ACCEPTED" or read is None or issue is None or read.at is None or read.at < GOAL_ACCEPTS_FROM:
             rows.append(item)
             continue
-        goal = accept_goal(issue, marker, bot_login, maintainers)
+        named = accept_named(issue, marker, bot_login, maintainers)
+        goal = named if named is not None else accept_goal(issue, marker, bot_login, maintainers)
         if goal == NEW_GOAL:
             if read.parent in proposals:
                 item = replace(item, state="GOAL_PROPOSED", note=f"goal proposal #{read.parent} waits on your answer")
             else:
                 item = replace(item, state="GOAL_PROPOSAL_DUE", note="open its goal proposal")
-        elif goal in open_goals:
+        elif goal in open_goals or (goal in measures and goal == named):  # #2324: the accept requests its plan
             if started is None:
                 started = frozenset() if heads is None else heads()
             if item.number in started:  # S-106-32: its check issue filed, triage takes it up
@@ -4133,7 +4197,12 @@ def opportunity_goals(
             else:
                 item = replace(item, state="ACCEPTED_INTO", note=goal)
         else:
-            why = "names no goal" if goal is None else f"{goal} is no goal still open"
+            if goal is None:
+                why = "names no goal"
+            elif goal in measures:
+                why = f"{goal} is a measure no accept names"
+            else:
+                why = f"{goal} is no goal still open"
             item = replace(item, state="NEEDS_GOAL", note=f"{why}: answer `accept G-<n>` or `accept new goal`")
         rows.append(item)
     return rows
@@ -4384,8 +4453,8 @@ def start_reads(
     owner, name = split_repo(args.repo)
     base: Variables = {"owner": owner, "name": name}
     reads = Ahead(pool)
-    reads.ahead(OPEN_ISSUES, base)
-    reads.ahead(OPPORTUNITIES, {**base, "label": args.label})
+    reads.ahead(OPEN_ISSUES, base, "issues")  # #2287: each with its next pages
+    reads.ahead(OPPORTUNITIES, {**base, "label": args.label}, "issues")
     show: concurrent.futures.Future[subprocess.CompletedProcess[str]] | None = None
     cmd: list[str] = []
     if args.plans or args.goals:
@@ -4397,13 +4466,13 @@ def start_reads(
         show = pool.submit(run_uvx, cmd) if cmd else None
     if args.projects or args.goals:
         for _, query, variables in head_reads(owner, name, now):
-            reads.ahead(query, variables)
+            reads.ahead(query, variables, "issues")
     if args.plans or args.projects:
-        reads.ahead(OPEN_PLAN_ISSUES, {**base, "label": PLAN_LABEL})
+        reads.ahead(OPEN_PLAN_ISSUES, {**base, "label": PLAN_LABEL}, "issues")
     if show is not None and show.exception() is None and lists_goals(show.result()):
-        reads.ahead(ACCEPTED_OPPORTUNITIES, {**base, "label": args.accepted_label})
-        reads.ahead(PULLS, base)
-        reads.ahead(PLAN_ISSUES, {**base, "label": PLAN_LABEL})
+        reads.ahead(ACCEPTED_OPPORTUNITIES, {**base, "label": args.accepted_label}, "issues")
+        reads.ahead(PULLS, base, "pullRequests")
+        reads.ahead(PLAN_ISSUES, {**base, "label": PLAN_LABEL}, "issues")
     return reads, run_uvx if show is None else served(cmd, show)
 
 
