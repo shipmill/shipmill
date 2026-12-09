@@ -581,15 +581,16 @@ def direction_check(root: Path) -> Check:
 
 GOALS_ROW = "goals"
 GOALS_MOVED = (
-    "the gate no longer opens Direction proposals or plans for stalled goals (D-161):"
-    " github-ship-watch's weekly retro opens each due proposal and hands each goal's plan to product intake,"
-    " so schedule it (`/schedule` a weekly routine running /shipmill:github-ship-watch's Weekly retro)"
+    "the gate no longer opens Direction proposals or proposes goals' plans (D-161):"
+    " github-ship-watch's weekly retro opens each due proposal and has product intake propose each due goal's"
+    " plan, so schedule it (`/schedule` a weekly routine running /shipmill:github-ship-watch's Weekly retro);"
+    " the gate still takes up the plans' replies"
 )
 
 
 def goals_checks(root: Path) -> list[Check]:
     """D-161 (#2488): a well-formed direction with goals gets a line saying where their
-    Direction proposals and plans moved, the weekly retro; none without goals or with a
+    Direction proposals and plan proposals moved, the weekly retro; none without goals or with a
     direction the direction line already fails"""
     try:
         goals = read_product(root).goals

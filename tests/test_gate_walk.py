@@ -77,8 +77,7 @@ DECIDED = Finding("ISSUES", REPO, "DECIDED #4", True, (), "triage")
 NEW = Finding("ISSUES", REPO, "NEW #5 #6", True, (), "triage")
 NEEDS_PR = Finding("ISSUES", REPO, "NEEDS_PR #7", True, (), "triage")
 STALLED = Finding("BOT_STALLED", "release.yml", "due and not running", True, (), "gh workflow run")
-PLANS = Finding("PLANS", REPO, "PLAN_DUE G-1", True, (), "intake")  # no gate row since D-161
-SPEC_DUE = Finding("SPEC_DUE", REPO, "ACCEPTED #12", True, (), "triage")
+PLANS = Finding("PLANS", REPO, "PLAN_DUE G-1", True, (), "intake")
 WAITING = Finding("NEEDS_DECISION", REPO, "#8", False, (), "answer")
 UPDATED = "2026-10-27T12:10:00Z"  # an updated issue's updatedAt, as the change check reads it (S-117-16)
 ONE = uuid.UUID("11111111-1111-4111-8111-111111111111")
@@ -538,13 +537,13 @@ def test_s046_6_tiers_1_and_3_get_the_change_checks_data(checkout: Git) -> None:
 
 def test_s046_8_a_sweep_runs_when_due_and_its_rows_serve_tiers_2_5_and_7(checkout: Git) -> None:
     upgrade = Finding("UPGRADE_PENDING", "#11", "x: ask", True, (), "watch")
-    source = Source(swept=[STALLED, upgrade, SPEC_DUE])
+    source = Source(swept=[STALLED, upgrade, PLANS])
     first = tick(checkout, source, agents=cfg(sweep_hours=6))
     assert first.walk is not None and first.walk.sweep and first.work == (STALLED,)
     stored = Swept.load(state_dir(checkout) / SWEEP)
-    assert stored is not None and stored.at == NOW and set(stored.rows) == {STALLED, upgrade, SPEC_DUE}
+    assert stored is not None and stored.at == NOW and set(stored.rows) == {STALLED, upgrade, PLANS}
     # between sweeps the tiers read the stored rows: each handed item gives way to the next
-    for expected in (upgrade, SPEC_DUE):
+    for expected in (upgrade, PLANS):
         source.reads.clear()
         source.signature = expected.state  # a change, so the tick walks
         decision = tick(checkout, source, NOW + dt.timedelta(hours=1), agents=cfg(sweep_hours=6))

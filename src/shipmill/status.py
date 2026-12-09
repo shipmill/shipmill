@@ -193,7 +193,7 @@ PLACED = {
 # on a state the watch prints that is in neither this nor PLACED
 OTHER_ROWS = frozenset(
     {
-        "PLANS",  # an action: a goal's plan needs a product-intake session, the weekly retro's (D-161)
+        "PLANS",  # an action: a goal's plan needs a product-intake session (PLAN_DUE the weekly retro's, D-161)
         "AGENT_DRAFT",  # an action: a session marks the App's drafts ready and lands them
         "BASE_RED",  # an action: the default branch reads red, with its repair or question
         "DIRECTION_MISSING",  # an action: the direction's answer is the maintainer's (D-34)

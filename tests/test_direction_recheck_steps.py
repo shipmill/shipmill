@@ -92,16 +92,14 @@ def test_s111_12_intakes_rows_are_actions_of_the_plans_row(ws: ModuleType, ist: 
     assert ws.feedback_rows(intake_rows(ist), REPO, NOW, BOT).rows == []
 
 
-def test_s111_12_the_plans_row_is_the_full_reports_since_d156(ws: ModuleType, ist: ModuleType) -> None:
-    """D-156 (#2488): the PLANS row that carries them is in no tier and no sweep; the weekly
-    retro's full report runs product intake on it, and a row an older sweep stored is never handed"""
-    assert "PLANS" not in ws.TIERS[7] and ws.TIERS[7] == gate_walk.TIERS[7] and "PLANS" not in gate_walk.SWEPT
+def test_s111_12_the_gate_hands_them_in_tier_7(ws: ModuleType, ist: ModuleType) -> None:
+    assert "PLANS" in ws.TIERS[7] and ws.TIERS[7] == gate_walk.TIERS[7] and "PLANS" in gate_walk.SWEPT
     printed = "\n".join(json.dumps(r.json(), sort_keys=True) for r in ws.plans_rows(intake_rows(ist), REPO, BOT).rows)
     (plans,) = parse_findings(printed)
-    assert plans.kind == "PLANS" and plans.agent  # still an agent's action in the full report
+    assert plans.kind == "PLANS" and gate_walk.tier_of(plans) == 7
     swept = gate_walk.Swept(NOW, (plans,), None)
     found = gate_walk.walk(gate_walk.Rows(()), gate_walk.Changes("sig"), swept, gate_walk.Handed(), NOW, RETRY, False)
-    assert found.item is None
+    assert (found.item, found.tier) == (plans, 7)
 
 
 def test_s111_12_an_outsiders_opportunity_starts_no_session(ws: ModuleType, ist: ModuleType) -> None:

@@ -233,10 +233,12 @@ PLANS row; under "watch" the session runs product intake on them, and `shipmill 
 starts a session for PLANS as it does for ISSUES. With `--trusted-only`, a plan opened by
 anyone but the `--bot-login` is UNTRUSTED and starts no session (D-16).
 
-Amended by D-161 (#2488): `shipmill gate` no longer hands PLANS. The row is the full
-report's alone, out of tier 7 and the sweep, so no gate tick builds spec 027's report for the
-`stalled` trigger; github-ship-watch's weekly retro runs the full report and runs product
-intake on the row.
+Amended by D-161 (#2488): no gate tick builds spec 027's report. The sweep runs
+`intake_state.py` with `--no-goal-triggers`, so the PLANS row `shipmill gate` hands from tier 7
+carries the plan issues' rows (PLAN_ANSWERED, PLAN_ACCEPTED, PLAN_MALFORMED, and the rest)
+and no goal's PLAN_DUE, whose `no-work` and `stalled` triggers read the report;
+github-ship-watch's weekly retro runs the full report and runs product intake on its PLANS
+row, which carries the PLAN_DUE rows.
 
 ## Acceptance criteria
 
@@ -252,7 +254,7 @@ intake on the row.
 - S-028-10: An accept older than the body's last edit reads PLAN_OPEN with the note `edited after accept`
 - S-028-11: An accepted plan reads PLAN_ACCEPTED while a `feature` or `fix` item has no issue whose body's first line is its plan-item marker, or while its Milestone names a title and an item of this repository isn't in that milestone, and PLAN_FILED once neither holds
 - S-028-12: An open plan whose body `plans.py check` refuses reads PLAN_MALFORMED naming the line, and a plan closed as not planned reads PLAN_DECLINED with the reason
-- S-028-13: `watch_state.py` lists PLAN_DUE, PLAN_ANSWERED, PLAN_ACCEPTED, and PLAN_MALFORMED in a PLANS row as an action, `shipmill gate` starts a session for it, and with `--trusted-only` a plan issue not opened by the `--bot-login` starts none (amended by D-161, #2488: the row is the full report's alone and the gate's walk reads it in no tier and no sweep; a session given the row, the weekly retro's, runs product intake on it)
+- S-028-13: `watch_state.py` lists PLAN_DUE, PLAN_ANSWERED, PLAN_ACCEPTED, and PLAN_MALFORMED in a PLANS row as an action, `shipmill gate` starts a session for it, and with `--trusted-only` a plan issue not opened by the `--bot-login` starts none (amended by D-161, #2488: a `--tier` or `--sweep` read's PLANS row lists no PLAN_DUE, read without the goal triggers, and the gate still starts a session for it in tier 7; PLAN_DUE is in the full report's row alone, which the weekly retro runs product intake on)
 - S-028-14: `intake_state.py` never reads an issue labelled `goal-plan` as feedback, and `triage_state.py` reads a plan issue with intake's `Triage: **plan**` comment as TRIAGED
 - S-028-15: product-intake's skill files each `feature` and `fix` item of an accepted plan in Work order with the plan-item marker and `Serves: G-n`, links it as a sub-issue of the plan, turns each `(after W-k)` into a `Depends on` line and GitHub's relation, and dispatches no implementer and writes no spec
 - S-028-16: The spec gate's Where features come from lists a feature item of an accepted plan as chosen work, and still requires its own spec to merge with `status: approved` before its build
@@ -311,7 +313,7 @@ intake on the row.
 - S-028-10: tests/test_intake_plans.py (test_s028_10_*): an accept older than the body's last edit reads PLAN_OPEN `edited after accept`; passes
 - S-028-11: tests/test_intake_plans.py (test_s028_11_*): PLAN_ACCEPTED until every `feature` and `fix` item carries its marker and every item of this repo is in the named milestone, then PLAN_FILED; passes
 - S-028-12: tests/test_intake_plans.py (test_s028_12_*): a refused body reads PLAN_MALFORMED naming the line, a broken marker is still a plan, and a plan closed as not planned reads PLAN_DECLINED with the reason; passes
-- S-028-13: tests/test_watch_plans.py (test_s028_13_*): the PLANS row lists each action state, `shipmill gate` starts a session for it, and with `--trusted-only` a plan not opened by the `--bot-login` starts none; passes. Amended for #2488 (D-161): `test_s028_13_the_gate_walks_no_plans_row` reads PLANS in no tier and no `SWEPT` set; passes
+- S-028-13: tests/test_watch_plans.py (test_s028_13_*): the PLANS row lists each action state, `shipmill gate` starts a session for it, and with `--trusted-only` a plan not opened by the `--bot-login` starts none; passes. Amended for #2488 (D-161): `test_s028_13_the_sweeps_plans_row_carries_no_plan_due` reads PLANS still in tier 7 and both `SWEPT` sets, the sweep's intake run with `--no-goal-triggers`, and its PLANS row giving PLAN_ANSWERED and PLAN_ACCEPTED and no PLAN_DUE; passes
 - S-028-14: tests/test_watch_plans.py (test_s028_14_*): `intake_state.py` never reads a `goal-plan` issue as feedback, and `triage_state.py` reads a plan with intake's comment as TRIAGED; passes
 - S-028-15: tests/test_plan_skill.py and tests/test_chains.py (test_s028_15_*), and product-intake's SKILL.md step 6 read: each `feature` and `fix` item filed in Work order with the plan-item marker and `Serves: G-n`, linked with `chains.py link --child --no-text`, each `(after W-k)` a `Depends on` line and `--blocked-by` relation, and no implementer or spec; passes
 - S-028-16: tests/test_plan_skill.py (test_s028_16_*), and spec-gate.md's Where features come from read: a feature item of an accepted plan is chosen work that still needs its own spec merged with `status: approved`; passes

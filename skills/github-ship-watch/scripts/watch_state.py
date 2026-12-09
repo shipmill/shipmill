@@ -283,8 +283,10 @@ Intake (github-issue-triage's triage_state.py):
                   The autonomy line may carry the product's "projects" (S-106-28); the session
                   runs product intake. With --trusted-only, an open plan issue the
                   --bot-login didn't open is in none of these and in UNTRUSTED, and in no
-                  other row (D-16). In the full report alone (D-161): no --tier or --sweep
-                  read prints it, so the gate hands none; the weekly retro takes it up
+                  other row (D-16). A --tier or --sweep read runs intake without the goal
+                  triggers (D-161), so its PLANS row has no PLAN_DUE and no GOAL_OVERDUE,
+                  which read spec 027's goal report: the gate hands the rest in tier 7, and
+                  the weekly retro's full report hands a goal's PLAN_DUE
   PLAN_OPEN       from the same run (#1680): the plan issues intake_state.py reads
                   PLAN_OPEN, as #N, each waiting on the maintainer's answer, as fleet.py
                   queue lists them: one the --bot-login opened, or an OWNER, MEMBER, or
@@ -704,8 +706,8 @@ row and no report-only row, save tier 3's PRS_PARKED (S-061-11), on which no ses
 The gate walks seven tiers in order and stops at the first item no
 session has taken: 1 INCIDENT_OPEN, OPERATE_FAILED; 2 BASE_RED, BOT_FAILED, NOT_PUBLISHED,
 WORK_BRANCH_STALE, BOT_STALLED; 3 LAND_DUE, PRS_OPEN; 4 VETOED and triage's DECIDED; 5 UPGRADE_PENDING,
-UPSTREAM_DUE; 6 triage's other action states and SPEC_UNSPLIT; 7 DIRECTION_PENDING, SPEC_DUE,
-FEEDBACK_DUE (D-69 retired tier 8, UNANNOUNCED; D-161 took PLANS and DIRECTION_DUE out of the
+UPSTREAM_DUE; 6 triage's other action states and SPEC_UNSPLIT; 7 DIRECTION_PENDING, PLANS,
+SPEC_DUE, FEEDBACK_DUE (D-69 retired tier 8, UNANNOUNCED; D-161 took DIRECTION_DUE out of the
 gate, to the weekly retro). --tier N prints that
 tier's rows, and NEEDS_DECISION in tiers 3 and 4, where the gate's headless notifications
 read it; its ISSUES rows are one per triage state, `STATE #N ...`. Tier 2 reads BASE_RED
@@ -722,8 +724,9 @@ check sees; tiers 5 and 7 run their sections whole. No --tier or --sweep read bu
 027's goal report (D-161, superseding D-125): with --trusted-only, tiers 4 and 6 read the plan
 issues with intake_state.py --no-goal-triggers, and tiers 5 and 7 and the sweep run it with
 --plans --projects --no-goal-triggers, so no gate tick runs retro.py gather --goals or takes
-its lock; the full report alone reads the goals whole. --sweep prints the timed sections'
-rows, read whole: BOT_STALLED, UPGRADE_PENDING, UPSTREAM_DUE, DIRECTION_PENDING, SPEC_DUE, and
+its lock, and their PLANS row has no goal's PLAN_DUE; the full report alone reads the goals
+whole. --sweep prints the timed sections' rows, read whole: BOT_STALLED, UPGRADE_PENDING,
+UPSTREAM_DUE, DIRECTION_PENDING, PLANS, SPEC_DUE, and
 FEEDBACK_DUE (FEEDBACK_DUE only under intake = "propose"). --known FILE (with --tier)
 holds what the gate's change check read already: GitHub's default branch, whether a hold is
 open, the open pull requests, the open incidents, and the newest workflow runs, so tiers 1
@@ -7405,15 +7408,17 @@ TIERS: dict[int, tuple[str, ...]] = {
     4: (VETOED, "ISSUES", "NEEDS_DECISION"),
     5: ("UPGRADE_PENDING", "UPSTREAM_DUE"),
     6: ("ISSUES",),
-    # SPEC_DUE and FEEDBACK_DUE: accepted opportunities and handed-over requests (spec 074).
-    # D-161 (#2488): PLANS and DIRECTION_DUE are no gate rows; the weekly retro takes them up
-    7: ("DIRECTION_PENDING", "SPEC_DUE", "FEEDBACK_DUE"),
+    # PLANS: read without the goal report, so no goal's PLAN_DUE (D-161); SPEC_DUE and
+    # FEEDBACK_DUE: accepted opportunities and handed-over requests (spec 074). D-161 (#2488):
+    # DIRECTION_DUE is no gate row; the weekly retro takes it up
+    7: ("DIRECTION_PENDING", "PLANS", "SPEC_DUE", "FEEDBACK_DUE"),
 }
 SWEPT = (
     "BOT_STALLED",
     "UPGRADE_PENDING",
     "UPSTREAM_DUE",
     "DIRECTION_PENDING",
+    "PLANS",
     "SPEC_DUE",
     "FEEDBACK_DUE",
 )
