@@ -222,6 +222,9 @@ def test_a_hooks_pause_holds_no_interactive_gate(tmp_path: Path, host: Path) -> 
     assert first.tick(NOW, plugin=plugin, hooks=lambda: FAILING).action is Action.HOOKS_FAILED
     # S-026-16: an interactive tick reports a failed self-test and launches, so the host's pause holds it not
     assert second.tick(minutes(10), plugin=plugin, hooks=lambda: FAILING).action is Action.LAUNCH
+    interactive = AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=Mode.INTERACTIVE)
+    row = host_pause_check(interactive, "romamo/other", None, host.parent / "claude", tmp_path)
+    assert row.status == "PASS"  # doctor reads the pauses as the tick does
 
 
 def test_a_malformed_pause_record_fails_the_tick_loudly(tmp_path: Path, host: Path) -> None:

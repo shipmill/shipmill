@@ -626,10 +626,13 @@ def github_held(
     return None
 
 
-def preflight_pauses(folder: Path, credential: str | None, bucket: Bucket | None) -> list[PreflightPause]:
-    """The preflight pauses that hold a gate on credential and bucket, as doctor names them;
-    reads the records, never writes one"""
-    found = [load_preflight(folder, Preflight.HOOKS)]
+def preflight_pauses(
+    folder: Path, credential: str | None, bucket: Bucket | None, headless: bool = True
+) -> list[PreflightPause]:
+    """The preflight pauses that hold a gate on credential and bucket, as doctor names them,
+    hooks_failed for a headless gate alone, as preflight_held reads it; reads the records,
+    never writes one"""
+    found = [load_preflight(folder, Preflight.HOOKS) if headless else None]
     if credential is not None:
         found.append(load_preflight(folder, Preflight.CLAUDE, credential))
     if bucket is not None:
