@@ -1416,7 +1416,7 @@ def direction_at_origin(
     read as before, where origin/HEAD names no commit (outside a git checkout, or a clone that
     never set it) or its commit has no docs/product.md. The commit's .github/shipmill.toml comes
     along, so a component's serves lines read beside the [product] home they need (spec 071).
-    A git failure past that exits 2"""
+    A git failure past that exits 2, as does an entry the copy can't write inside folder"""
     head = git(checkout, "rev-parse", "--verify", "--quiet", "origin/HEAD^{commit}")
     commit = head.stdout.strip()
     if head.returncode != 0 or re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit) is None:
@@ -1436,13 +1436,37 @@ def direction_at_origin(
         shown = git(checkout, "show", f"{commit}:{name}")
         if shown.returncode != 0:
             fail(f"git show {commit}:{name} in {checkout}: {shown.stderr.strip()}")
-        path = folder / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if mode == GIT_SYMLINK:  # a link stays a link, which product show follows as in the checkout (spec 034)
-            path.symlink_to(shown.stdout)
-        else:
-            path.write_text(shown.stdout, encoding="utf-8")
+        path = copy_target(folder, name, commit)
+        try:
+            if mode == GIT_SYMLINK:  # a link stays a link, which product show follows as in the checkout (spec 034)
+                path.symlink_to(shown.stdout)
+            else:
+                path.write_text(shown.stdout, encoding="utf-8")
+        except OSError as error:  # a name clash, or a platform that makes no links
+            fail(f"can't copy {name} at {commit} into {folder}: {error}")
     return folder
+
+
+def copy_target(folder: Path, name: str, commit: str) -> Path:
+    """folder / name, its parent folders made, for direction_at_origin's copy of the entry
+    name: exits 2 where a folder on its way or the path itself is a link (one the copy made
+    for an earlier entry), or its parent resolves outside folder (a tree entry named ..), so a
+    link at origin/HEAD never takes a write outside the copy"""
+    path = folder / name
+    escape = f"{name} at {commit} reaches outside {folder}"
+    *parents, _ = Path(name).parts
+    for depth in range(1, len(parents) + 1):
+        if folder.joinpath(*parents[:depth]).is_symlink():
+            fail(f"{escape}: {'/'.join(parents[:depth])} is a link")
+    if path.is_symlink():
+        fail(f"{escape}: it is a link already")
+    if not path.parent.resolve().is_relative_to(folder.resolve()):  # before mkdir makes a folder there
+        fail(escape)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as error:  # a folder's name a file holds
+        fail(f"can't copy {name} at {commit} into {folder}: {error}")
+    return path
 
 
 def served(
