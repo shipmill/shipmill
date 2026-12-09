@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.275.0] - 2026-12-09
+
+### Changed
+
+- `shipmill gate` no longer runs the change check every 60 minutes on a quiet repo: it runs only for a pre-check move, a pending one, or a gate-side change, and the sweep (`[agents] sweep_hours`) is the floor; a gate whose last change check found a pull request or an idle hand waiting on another repo's item keeps the 60-minute check while it waits, recorded as `outside` in `precheck.json` (D-156) (#2483)
+- `triage_state.py --json` gives a WITH_PERSON issue assigned to the resolved maintainer (the `--role maintainer=` logins or teams) the holder `maintainer`, not `people` (S-094-4), and `queue` and `status` read that field instead of deciding the holder themselves, so they agree with the gate's reading on every open issue (#2485)
+
 ## [0.274.1] - 2026-12-09
 
 ### Fixed
@@ -4359,7 +4366,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.274.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.275.0...HEAD
+[0.275.0]: https://github.com/shipmill/shipmill/compare/v0.274.1...v0.275.0
 [0.274.1]: https://github.com/shipmill/shipmill/compare/v0.274.0...v0.274.1
 [0.274.0]: https://github.com/shipmill/shipmill/compare/v0.273.0...v0.274.0
 [0.273.0]: https://github.com/shipmill/shipmill/compare/v0.272.0...v0.273.0
