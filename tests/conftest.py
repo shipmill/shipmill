@@ -35,6 +35,8 @@ from shipmill.label_waits import LabelWaits
 from shipmill.leaks import PRIVATE_FILE
 from shipmill.policy import Policy
 
+from .shards import Shard
+
 POLICY = """\
 name = "demo"
 mode = "release"
@@ -535,3 +537,27 @@ def repos(tmp_path_factory: pytest.TempPathFactory, repo_template: Path) -> Repo
 @pytest.fixture
 def repo(tmp_path: Path, repos: Repos) -> Repo:
     return repos.fresh(tmp_path)
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--shard",
+        default=None,
+        metavar="N/M",
+        help="run only group N of the suite split into M (CI runs each group as its own job, #2510)",
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    text = config.getoption("--shard")
+    if text is None:
+        return
+    try:
+        shard = Shard.parse(text)
+    except ValueError as exc:
+        raise pytest.UsageError(f"--shard: {exc}") from None
+    kept = [item for item in items if shard.holds(item.nodeid)]
+    dropped = [item for item in items if not shard.holds(item.nodeid)]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+    items[:] = kept
