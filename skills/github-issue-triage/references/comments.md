@@ -466,7 +466,7 @@ The ## Check of #{parent} fails in production: `{the check}` returned {what came
 {What the fix is, as far as the session could tell, with the place in the code}
 ```
 
-**The change hasn't reached production yet** (the deploy run for the merge is still going, or the version served predates the merge): no comment and no close. The parent reads the same on the next read.
+**The change hasn't reached production yet** (the deploy run for the merge is still going, or the version served predates the merge): no comment and no close. The parent reads the same on the next read. To say why the check waits, edit the parent's status comment as [A check run that waits](#a-parents-check) below says; it posts nothing new and changes no state.
 
 A check the session can't run (a production log, a dashboard, a host it can't reach, a command outside a headless session's allowlist, or one that would write to production): a question through the [needs-decision protocol](needs-decision.md), in its format, with its marker, its zone line under the marker when the config has `[agents]` (`triage-verdict`, the zone of closing an issue as done), and the `needs-decision` label. Say what the check is and why it can't run here, and give the two options, the recommended one first: leave it open when nothing else shows the result, close it unchecked when other evidence does (then it comes first, with the `(recommended)` mark and why):
 
@@ -488,6 +488,17 @@ On "leave it open", post the check-waiting comment, through `--body-file`, on th
 ```markdown
 <!-- shipmill:check-waiting -->
 `@{login}` answered "leave it open": they run the ## Check (`{the check}`) and close this by hand.
+```
+
+**A check run that waits** (#2474): a run on VERIFY_DUE that neither passes nor fails, such as one whose change hasn't reached production yet, writes no new comment. When it says why the check waits, it edits the parent's [status comment](#status-comment), `shipmill gh issue comment <n> --status --body-file <file>`; shipmill gh writes the status marker, which no reader reads, so the parent's state stays what it was. The comment names a hold's state only as `shipmill status --item <n>` prints it in the same pass (the item's sub-issues, `Depends on` and blocked-by targets as GitHub reports them, a hold it doesn't list being no longer open), or names no state at all: never from the issue's prose, its `## Check` text, or an earlier comment, which go stale as holds close:
+
+```markdown
+The ## Check waits: `{the check}` returned {what came back}, and it must return {what the ## Check asks}. {Why it waits, such as "the deploy run for #{PR} is still going"}.
+
+{Only when `shipmill status --item {n}` in this pass lists conditions that keep it open; otherwise leave this out:}
+Still open, as `shipmill status --item {n}` reads it now:
+
+- {each condition it lists, with who clears it, as it prints it, but a login in a code span}
 ```
 
 ## Follow-ups
