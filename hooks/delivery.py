@@ -16,6 +16,15 @@ a line starting with one of ADDRESSES) while the transcript holds no successful 
 needs-decision label exits 2, once per session: stop_hook_active and a refusal record in the
 temporary directory each let a later stop end. What it can't read exits 1, never 2.
 
+One rule of `pre` runs in every repo, with or without a config, and outside any repo (D-159,
+#2498): bare-shipmill refuses a command whose program is shipmill, by name or a path ending in
+/shipmill, which runs whatever release is on PATH, with the same words after `uvx
+shipmill==<version>`, the plugin's own. It comes last, so an earlier rule's refusal keeps its
+name and its Instead line is pinned too. `delivery.py start` is the SessionStart hook: when a
+shipmill on PATH answers `shipmill --version` with another version than the plugin's, it
+prints both and the command to run on stdout; it installs nothing, reads no network, runs that
+one command with a timeout under a second, and always exits 0.
+
 Stdlib only and Python 3.11+ (tomllib), since the plugin can't import the installed shipmill.
 The hooks catch an agent's mistake: a command shlex can't split, and `bash -c`, `eval`,
 `$(...)`, and here-documents, pass; the trust filter (D-16) is the control against hostile
@@ -71,6 +80,8 @@ import json
 import os
 import re
 import shlex
+import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -2158,31 +2169,57 @@ class Refusal:
         ]
 
 
+# The bare-shipmill rule (#2498, D-159): a command whose program is shipmill, by name or a path
+# ending in /shipmill, runs whatever release is on PATH, so it is refused in every repo, with or
+# without a config, and outside any repo, with the same words after `uvx shipmill==<version>`,
+# the plugin's own. `uvx shipmill==...`, `uvx --from <spec> shipmill` and `uv run shipmill`
+# (shipmill's own checkout) name their release and pass. It comes last in the rule order: a
+# refusal names the first rule that refuses, and its Instead line takes this rule's fix too
+BARE = "bare-shipmill"
+BARE_TEXT = (
+    "a session runs shipmill at the plugin's version, uvx shipmill==<version>, never a bare shipmill from PATH,"
+    " in every repo"
+)
+BARE_SOURCE = "D-159"
+
+
+def is_bare(cmd: Simple) -> bool:
+    return cmd.program == "shipmill"
+
+
+def pinned(cmd: Simple, ctx: Context) -> Simple:
+    """cmd's words after shipmill, run as `uvx shipmill==<version>`, the plugin's own (spec 031)"""
+    return replace(cmd, words=(*shipmill(ctx.plugin), *cmd.words[1:]))
+
+
 def judge(cmd: Simple, ctx: Context) -> Refusal | None:
     rules = [rule for rule in RULES if rule.guards(cmd) and (not rule.gate or gate_session(ctx.env))]
-    if not rules:
+    bare = is_bare(cmd)
+    if not rules and not bare:
         return None
-    git = git_call(cmd)
-    root = repo_root(git.where if git is not None else cmd.cwd)
-    config = None if root is None else ctx.configs.at(root)
-    if config is None:
-        return None
-    if isinstance(config, Broken):
-        fix = f"fix {CONFIG}, then run: {cmd.text()}"
-        return Refusal("config", cmd.text(), config.message, str(CONFIG), fix)
-    first: Rule | None = None
+    first: tuple[str, str, str] | None = None  # the first refusing rule's name, Rule line, and source
     instead: Simple | str = cmd
-    for rule in rules:
-        if isinstance(instead, str):  # no command is left for a later rule to fix
-            break
-        fixed = rule.check(instead, config, ctx)
-        if fixed is not None:
-            first = first or rule
-            instead = fixed
+    if rules:
+        git = git_call(cmd)
+        root = repo_root(git.where if git is not None else cmd.cwd)
+        config = None if root is None else ctx.configs.at(root)
+        if isinstance(config, Broken):
+            fix = f"fix {CONFIG}, then run: {(pinned(cmd, ctx) if bare else cmd).text()}"
+            return Refusal("config", cmd.text(), config.message, str(CONFIG), fix)
+        for rule in rules:
+            if config is None or isinstance(instead, str):  # no config, or no command left to fix
+                break
+            fixed = rule.check(instead, config, ctx)
+            if fixed is not None:
+                first = first or (rule.name, rule.text, rule.source)
+                instead = fixed
+    if isinstance(instead, Simple) and is_bare(instead):
+        first = first or (BARE, BARE_TEXT, BARE_SOURCE)
+        instead = pinned(instead, ctx)
     if first is None:
         return None
     text = instead if isinstance(instead, str) else instead.text()
-    return Refusal(first.name, cmd.text(), first.text, first.source, text)
+    return Refusal(first[0], cmd.text(), first[1], first[2], text)
 
 
 # --- The leaks rule (spec 081, D-94) ---------------------------------------------------------
@@ -2285,6 +2322,59 @@ def leaks_instead(said: Sequence[str], shown: str, cmd: Simple) -> str:
     errors = [line.removeprefix(LEAKS_ERROR) for line in said if line.startswith(LEAKS_ERROR)]
     why = errors[0] if errors else f"`{shown}` exited 2"
     return f"the leak check couldn't read the push ({why}); fix what stops it, then run: {cmd.text()}"
+
+
+# --- The SessionStart notice (#2498) ---------------------------------------------------------
+
+START_TIMEOUT = 0.9  # seconds `shipmill --version` may take; past them the notice says nothing
+PATH_VERSION = re.compile(r"^shipmill (\S+)$")  # what `shipmill --version` prints (S-031-25)
+
+
+def version_said(program: str, timeout: float) -> tuple[int, str]:
+    """`program --version`'s exit code and stdout, run in its own process group, which is killed
+    whole past timeout seconds (subprocess.TimeoutExpired), so a wrapper script's children
+    holding its stdout can't keep a session start waiting"""
+    with subprocess.Popen(
+        [program, "--version"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        cwd=tempfile.gettempdir(),
+        start_new_session=True,
+    ) as proc:
+        try:
+            out, _ = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            raise
+    return proc.returncode, out
+
+
+def start(stdout: TextIO, plugin: Path, env: Mapping[str, str]) -> int:
+    """A session start on a host whose PATH holds a shipmill of another version than the
+    plugin's prints both and the command to run instead; with no shipmill on PATH, the same
+    version, or anything it can't read (no plugin version, a shipmill that fails, prints
+    something else, or takes over START_TIMEOUT), it says nothing. It installs nothing, reads
+    no network, starts one process at most, and always exits 0, so a start never waits on it"""
+    found = shutil.which("shipmill", path=env.get("PATH", ""))
+    if found is None:
+        return 0
+    try:
+        version = shipmill(plugin)[1].removeprefix("shipmill==")
+        code, out = version_said(found, START_TIMEOUT)
+    except (OSError, subprocess.SubprocessError, ValueError):  # PluginError is a ValueError, as is bad UTF-8
+        return 0
+    said = PATH_VERSION.match(out.strip())
+    if code != 0 or said is None or said.group(1) == version:
+        return 0
+    stdout.write(
+        f"shipmill: the shipmill on PATH ({found}) is {said.group(1)}, while this session's plugin pins"
+        f" {version}; in this session run the CLI as `uvx shipmill=={version} <command>`, never a bare shipmill"
+        " (the delivery hook refuses one)\n"
+    )
+    return 0
 
 
 # --- The modes -------------------------------------------------------------------------------
@@ -2612,16 +2702,23 @@ def main(
     env: Mapping[str, str] | None = None,
     temp: Path | None = None,
     timed: TimedRunner | None = None,
+    stdout: TextIO | None = None,
 ) -> int:
     """env is the hook's own environment, os.environ unless a test passes one (spec 033); temp
     is where the Stop hook keeps its refusal records, the system's temporary directory unless a
     test passes one (spec 062); timed runs the leak check with its timeout (spec 081), run_timed
-    unless a test passes one, or runner when a test passes only that, so it sees every process"""
+    unless a test passes one, or runner when a test passes only that, so it sees every process;
+    stdout is where the SessionStart notice goes, sys.stdout unless a test passes one (#2498)"""
     if timed is None and runner is run:
         timed = run_timed
-    if len(argv) != 1 or argv[0] not in (*EVENTS, "stop"):
-        stderr.write("usage: delivery.py pre|post|stop, with Claude Code's hook input on stdin (specs 026, 062)\n")
+    if len(argv) != 1 or argv[0] not in (*EVENTS, "stop", "start"):
+        stderr.write(
+            "usage: delivery.py pre|post|stop|start, with Claude Code's hook input on stdin (specs 026, 062)\n"
+        )
         return 1
+    if argv[0] == "start":  # the input isn't read: the notice is the host's, whatever the session
+        environ = os.environ if env is None else env
+        return start(sys.stdout if stdout is None else stdout, plugin, environ)
     if argv[0] == "stop":  # exits 0, 1, or its own refusal's 2; never 2 for what it can't read
         try:
             ctx = Context(runner, Configs(read_config), plugin, os.environ if env is None else env)

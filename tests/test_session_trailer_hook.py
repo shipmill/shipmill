@@ -251,7 +251,7 @@ def test_s118_4_rebase_cherry_pick_revert_and_merge_pass_under_every_config(
 # --- S-118-5 -------------------------------------------------------------------------------------
 
 FORMS = [
-    f"shipmill {RECORD}",
+    f"uvx --from ./shipmill shipmill {RECORD}",
     f"uvx {PINNED} {RECORD}",
     f"uvx shipmill==0.1.0 {RECORD}",
     f"uvx --from git+https://github.com/shipmill/shipmill@v0 shipmill {RECORD}",
@@ -275,7 +275,7 @@ def test_s118_5_a_writer_naming_another_id_is_refused_and_replaced(box: Sandbox,
     assert words == shlex.split(command.replace("--writer other-1", f"--writer {SESSION}"))
     command = f"shipmill review record 5 --writer={SESSION} --writer=other-1 --head {SHA}"
     words = refused(bash(command, box.app, keyed), "review-writer", "D-132")
-    assert words == ["shipmill", "review", "record", "5", "--writer", SESSION, "--head", SHA]
+    assert words == ["uvx", PINNED, "review", "record", "5", "--writer", SESSION, "--head", SHA]  # pinned, D-159
 
 
 def test_s118_5_where_app_writes_is_off_review_record_passes(
@@ -285,7 +285,7 @@ def test_s118_5_where_app_writes_is_off_review_record_passes(
         allowed(bash(command, box.agents, keyed))
         allowed(bash(command, box.app, {"HOME": str(tmp_path)}))
         allowed(bash(command, box.release, keyed))
-    allowed(bash("shipmill review history 5", box.app, keyed))  # another subcommand
+    allowed(bash(f"uvx {PINNED} review history 5", box.app, keyed))  # another subcommand
 
 
 def test_s118_5_an_input_with_no_session_id_refuses_review_record(box: Sandbox, keyed: dict[str, str]) -> None:
