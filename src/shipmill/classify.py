@@ -16,8 +16,9 @@ request's (--pr) by its files and their patches too, read through gh:
 - protected: a path a REVIEW.md Protected areas glob on the base covers, as pr_gate.py matches
 - scope: a docs/specs/*.md whose header's status line reads approved at the head and not at
   the merge base, both read whole; or a docs/specs/NNN-<slug>.md, added or changed, whose
-  status line reads draft, or no status, at the head (#2479): a built, stopped, or still
-  approved spec, and TEMPLATE.md, are none
+  status line reads draft, or no status, at the head, or built or stopped while it read neither
+  approved, built, nor stopped at the merge base (#2479): a built, stopped, or still approved
+  spec past its approval at the base, and TEMPLATE.md, are none
 - accepted-spec (spec 067): in scope's place, when the spec's work is accepted: every issue a
   `Spec for #N` line of the pull request's body names is an open issue of its repo, and either
   labelled opportunity and planned, or filed by an OWNER, MEMBER, or COLLABORATOR, not a bot,
@@ -606,24 +607,30 @@ def _is_spec(path: str) -> bool:
 def _spec_hold(pulls: Pulls, change: PullChange, file: FileChange) -> str | None:
     """Why the spec waits for the maintainer's approval, or None: its header status line reads
     approved at the head and not at the merge base; or, for a spec named NNN-<slug>.md, it reads
-    no settled status at the head (draft, or none), so a draft spec pull request asks (#2479)
-    while a build, a split, or a stop of a spec already approved doesn't. Both sides are read
-    whole, since a diff's hunks needn't show the header"""
+    draft or no status at the head, or built or stopped while the merge base had it neither
+    approved, built, nor stopped, so a draft spec pull request asks (#2479), as does a new spec
+    written straight as built or stopped, while a build, a split, or a stop of a spec already
+    approved doesn't. Both sides are read whole, since a diff's hunks needn't show the header"""
     status = _spec_status(pulls.text_at(change.head, file.path))
     if status == APPROVED:
-        return f"{file.path}'s status line becomes approved" if _new_approval(pulls, change, file) else None
-    if status in SETTLED or _SPEC_NAME.fullmatch(PurePosixPath(file.path).name) is None:
+        return f"{file.path}'s status line becomes approved" if _base_status(pulls, change, file) != APPROVED else None
+    if _SPEC_NAME.fullmatch(PurePosixPath(file.path).name) is None:
         return None
-    spec = "a spec with no status line" if status is None else f"a {status} spec"
+    if status in SETTLED:  # built or stopped: none only for a spec already past its approval at the base
+        if _base_status(pulls, change, file) in (APPROVED, *SETTLED):
+            return None
+        spec = f"a {status} spec never approved at the merge base"
+    else:
+        spec = "a spec with no status line" if status is None else f"a {status} spec"
     return f"{file.path} is {spec}, which lands on the maintainer's approval (D-49)"
 
 
-def _new_approval(pulls: Pulls, change: PullChange, file: FileChange) -> bool:
-    """The spec, approved at the head, doesn't read approved at the merge base"""
+def _base_status(pulls: Pulls, change: PullChange, file: FileChange) -> str | None:
+    """The spec's header status at the merge base, read whole; None for a file the base lacks"""
     if file.status in ("added", "copied"):  # no such file at the base
-        return True
+        return None
     before = file.previous if file.status == "renamed" and file.previous is not None else file.path
-    return _spec_status(pulls.text_at(change.base, before)) != APPROVED
+    return _spec_status(pulls.text_at(change.base, before))
 
 
 @dataclass(frozen=True, slots=True)

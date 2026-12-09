@@ -684,6 +684,27 @@ def test_2479_a_spec_already_approved_and_a_file_that_is_no_spec_are_no_zone(
     assert pulls.issue_reads == []
 
 
+@pytest.mark.parametrize(
+    ("status", "base"),
+    [
+        pytest.param("stopped", None, id="a-new-spec-written-as-stopped"),
+        pytest.param("built", None, id="a-new-spec-written-as-built"),
+        pytest.param("built", "draft", id="a-draft-flipped-to-built"),
+        pytest.param("stopped", "draft", id="a-draft-flipped-to-stopped"),
+    ],
+)
+def test_2479_a_built_or_stopped_spec_never_approved_at_the_base_is_scope(
+    repo: Repo, capsys: pytest.CaptureFixture[str], status: str, base: str | None
+) -> None:
+    """A spec pull request can't skip the approval by writing a settled status"""
+    commit(repo, NOTIFY)
+    found = run(repo, capsys, "classify", "--pr", "8", pulls=drafting(status, APPS_ISSUE, base=base))
+    assert zones_of(found) == {"scope": "ask"}
+    spec = f"a {status} spec never approved at the merge base"
+    reason = f"{SPEC} is {spec}, which lands on the maintainer's approval (D-49)"
+    assert found["zones"][0]["reason"] == f"{reason}; its work is not accepted: #12 was filed by shipmill-romamo, a bot"
+
+
 def test_s067_4_gh_reads_a_spec_for_issue_with_its_state_labels_author_and_body(tmp_path: Path) -> None:
     """GhCli.spec_issue, against a gh that answers from a script"""
     found = {
