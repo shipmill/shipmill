@@ -173,7 +173,7 @@ def _session_title(
 
 
 def _ended(end: SessionEnd) -> str:
-    parts = [end.subtype or "no result"]
+    parts = [end.how()]  # #2484: the gate's reading of its end, a line written before it its subtype
     if end.seconds is not None:
         parts.append(f"{end.seconds // 60} min")
     parts.append("cost unknown" if end.cost_usd is None else f"${end.cost_usd:.2f}")
