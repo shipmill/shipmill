@@ -62,11 +62,14 @@ SURVEY_KEYS = {
     ("land.window", "bypass_labels"): None,
 }
 EXAMPLES = ("rollout:high", "full-ci")
+# Landed on main after the survey: spec 126's build created and writes text-wait and leaves it
+# to spec 128's build to add to the registry (docs/specs/126-native-waits.md)
+LATER_NAMES = ("text-wait",)
 
 
 def survey_records() -> list[Label]:
     return [
-        *(REGISTRY.by_name(name) for name in SURVEY_NAMES),
+        *(REGISTRY.by_name(name) for name in SURVEY_NAMES + LATER_NAMES),
         *(REGISTRY.by_prefix(prefix) for prefix in SURVEY_PREFIXES),
         *(REGISTRY.by_key(section, key) for section, key in SURVEY_KEYS),
         *(REGISTRY.by_name(name) for name in EXAMPLES),
@@ -114,7 +117,7 @@ def test_s128_1_where_writers_disagree_the_spec_picks_the_description() -> None:
 
 
 def test_s128_10_the_registry_holds_every_name_on_main_before_the_build() -> None:
-    missing = [name for name in SURVEY_NAMES if REGISTRY.covering(name) is None]
+    missing = [name for name in SURVEY_NAMES + LATER_NAMES if REGISTRY.covering(name) is None]
     missing += [prefix for prefix in SURVEY_PREFIXES if REGISTRY.covering(prefix + "x") is None]
     assert missing == []
     assert REGISTRY.covering("role:maintainer") is REGISTRY.by_prefix("role:")

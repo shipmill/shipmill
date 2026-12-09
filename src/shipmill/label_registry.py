@@ -282,6 +282,16 @@ REGISTRY = Registry(
             wanted=Wanted.ALWAYS,
         ),
         Label(
+            LabelName("text-wait"),
+            "An open issue with a Depends on line no blocked-by relation records (spec 126).",
+            _writer([C], "chains.py link and unlink", "link.py (shipmill link --migrate)"),
+            ("label_waits.py", "doctor.py", "link.py", "chains.py"),
+            public=True,
+            color=Color("c2e0c6"),
+            description=Description(f"A Depends on line no blocked-by relation records ({WRITTEN})"),
+            wanted=Wanted.ALWAYS,
+        ),
+        Label(
             LabelName("shipmill-hold"),
             "While an issue carrying it is open, no lane releases except a hotfix started by hand.",
             _writer([P]),
