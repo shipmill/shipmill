@@ -7,6 +7,22 @@ bot.
 
 ## [Unreleased]
 
+## [0.276.0] - 2026-12-09
+
+### Changed
+
+- Spec 116, a gate running more than one session at a time, is built: each criterion is checked on the code and named in its Verification section (#1520)
+
+### Fixed
+
+- `intake_state.py` reads the direction as the default branch has it, at the checkout's origin/HEAD, and the working tree's only without one. A main checkout whose working tree lagged the default branch read an older `docs/product.md`, so a goal plan of a goal added since (G-9 to G-12) read PLAN_MALFORMED, dropped out of the watch's PLAN_STATE row, and `shipmill status --item` read it as waiting on the maintainer's answer with no date, before and after their accept (#2270)
+- `shipmill history --chart` draws a session bar for every session a LAUNCH tick started above `[agents] max_sessions` 1, each from its own end, and counts each session and its cost once, where it drew and counted only the tick's first (#2361)
+- The setup skill's gate section says the sweep is the change check's floor, with the 60-minute check only while the last change check found a wait on another repo's item, as D-156 decided, instead of the 60-minute floor #2520 removed (#2533)
+
+### Security
+
+- `watch_state.py` reads an outsider's hold sentence on the App's draft pull request as no hold: a comment naming an open item keeps the draft AGENT_DRAFT_HELD only when an OWNER, MEMBER, or COLLABORATOR or the `--bot-login` wrote it (D-16), so an outsider can no longer stop the gate from resuming the draft (#2534)
+
 ## [0.275.1] - 2026-12-09
 
 ### Fixed
@@ -4372,7 +4388,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.275.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.276.0...HEAD
+[0.276.0]: https://github.com/shipmill/shipmill/compare/v0.275.1...v0.276.0
 [0.275.1]: https://github.com/shipmill/shipmill/compare/v0.275.0...v0.275.1
 [0.275.0]: https://github.com/shipmill/shipmill/compare/v0.274.1...v0.275.0
 [0.274.1]: https://github.com/shipmill/shipmill/compare/v0.274.0...v0.274.1
