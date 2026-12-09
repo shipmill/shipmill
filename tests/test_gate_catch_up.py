@@ -225,7 +225,7 @@ def test_886_a_failed_catch_up_prints_one_line_and_leaves_the_tick_as_it_was(rep
     assert repo.main() == before
     catch = failed[0].catch_up
     assert catch is not None and catch.error is not None
-    assert catch.error.startswith("git fetch -q origin refs/heads/main:refs/heads/main failed: ")
+    assert catch.error.startswith("git update-ref -m shipmill catch-up refs/heads/main ")  # #2502: no fetch
     assert dataclasses.replace(failed[0], catch_up=None) == clean[0]
     assert lines(failed) == [*lines(clean), f"  catch-up failed: {catch.error}"]
     assert record(failed) == {"branch": None, "behind": 0, "how": None, "error": catch.error}

@@ -233,6 +233,13 @@ then prunes landed worktrees when due (every `[agents] prune_hours`, default 6),
 the default branch under `[agents] catch_up`, and, when the change check ran, sets state labels
 under `[agents] state_labels`: on the updated items, or on every open item on a sweep tick.
 
+A tick fetches `origin/<default>` at most once (D-157): the refresh, the walk's
+`watch_state.py` runs (`--fetched <branch>`), the sweep's config reads, the prune, and the
+catch-up share that fetch, and `origin`'s default branch is asked with `git ls-remote` once.
+When the pre-check's head read matches the local `origin/<default>` and its release read
+didn't move, nothing fetches it; with no pre-check this tick (a paused bucket) the first of
+them fetches as before.
+
 ## 8. Seeing it
 
 | Command | Shows |

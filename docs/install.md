@@ -542,9 +542,10 @@ modes](design/agent-modes.md) has the details.
    `$CR worktrees --prune --dry-run` lists what a prune would remove anytime
 
    After the prune each tick catches your checkout's default branch up to `origin`'s, by
-   fast-forward only (D-66): `git fetch origin main:main` when no worktree has it checked
-   out, and `git pull --ff-only` in your checkout when it has it checked out, its tree is
-   clean, and the branch is only behind. It prints `catch-up: main 3 commits → origin/main`,
+   fast-forward only (D-66), from `origin/main` as the tick has it (D-157: fetched at most
+   once a tick, and not at all when the pre-check saw `main`'s head unmoved): `git update-ref`
+   when no worktree has it checked out, and `git merge --ff-only` in your checkout when it
+   has it checked out, its tree is clean, and the branch is only behind. It prints `catch-up: main 3 commits → origin/main`,
    a dry run `would catch up: ...`, and a failure `catch-up failed: <error>`, which never
    fails the tick. A dirty tree, a default branch checked out in another worktree, or one
    ahead or diverged is left as it is, and `shipmill status` keeps naming the fix; `catch_up = false` turns it off

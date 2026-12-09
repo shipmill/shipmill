@@ -2,10 +2,11 @@
 
 `shipmill status` reads where the branch releases land on stands against GitHub's (read_main,
 S-011-16) and only reports it (D-55). Each `shipmill gate` tick, unless [agents] catch_up =
-false, catches that branch up by fast-forward only, where that can't lose work: with
-`git fetch origin <b>:<b>` when no worktree has it checked out, and with `git pull --ff-only`
-in the repo's main checkout when that checkout has it checked out, has a clean tree, and the
-branch is only behind. Anything else changes nothing and stays reported by `shipmill status`.
+false, catches that branch up by fast-forward only, where that can't lose work, from origin/<b> as the
+tick fetched it once, or found it current (D-157): with `git update-ref` when no worktree has it
+checked out, and with `git merge --ff-only` in the repo's main checkout when that checkout has
+it checked out, has a clean tree, and the branch is only behind. Anything else changes nothing
+and stays reported by `shipmill status`.
 It never switches, stashes, resets, or rebases a checkout, and never forces a ref.
 """
 
@@ -46,8 +47,9 @@ def read_main(git: Git, branch: str) -> Main:
 class How(enum.StrEnum):
     """How a catch-up moves the branch"""
 
-    FETCH = "fetch"  # checked out nowhere: `git fetch origin <b>:<b>` moves the ref alone
-    PULL = "pull"  # checked out in the main checkout, clean: `git -C <checkout> pull --ff-only`
+    # the values stay what tick.json has recorded since #886
+    FETCH = "fetch"  # checked out nowhere: `git update-ref` moves the ref alone
+    PULL = "pull"  # checked out in the main checkout, clean: `git -C <checkout> merge --ff-only`
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,12 +80,14 @@ class CatchUp:
 
 def catch_up(git: Git, dry_run: bool) -> CatchUp:
     """D-66 from the gate's checkout git, a worktree of the repo, so it shares the branch refs
-    with the main checkout. Fetches origin's landing branch first, so a tick that refreshed
-    nothing (held, busy) compares against GitHub's; a dry run fetches that remote-tracking ref
-    too, as the prune's judge does, and moves no branch. A git failure raises ReleaseError"""
+    with the main checkout. origin's landing branch is current first (Git.track), so a tick
+    that refreshed nothing (held, busy) compares against GitHub's: fetched once a tick, shared
+    with the walk, and not at all when the pre-check found it current (D-157); a dry run
+    fetches that remote-tracking ref too, as the prune's judge does, and moves no branch. The
+    branch moves from that ref, with no fetch of its own. A git failure raises ReleaseError"""
     branch = git.landing_branch()
-    head = f"{HEADS}{branch}"  # the branch reaches git only inside a refspec, never as an option
-    git.run("fetch", "-q", REMOTE, f"+{head}:refs/remotes/{REMOTE}/{branch}")
+    head = f"{HEADS}{branch}"  # the branch reaches git only inside a refspec or a full ref, never as an option
+    git.track(branch)
     main = read_main(git, branch)
     if main.local is None or main.ahead or not main.behind:
         return CatchUp(branch, main.behind)
@@ -97,8 +101,8 @@ def catch_up(git: Git, dry_run: bool) -> CatchUp:
     else:  # dirty, or checked out in a linked worktree: shipmill status keeps reporting it
         return CatchUp(branch, main.behind)
     if not dry_run:
-        if how is How.FETCH:  # no leading +: git refuses a non-fast-forward
-            git.run("fetch", "-q", REMOTE, f"{head}:{head}")
-        else:  # --no-rebase: a pull.rebase setting never turns it into a rebase
-            checkout.run("pull", "-q", "--ff-only", "--no-rebase", REMOTE, head)
+        if how is How.FETCH:  # only from the local sha read_main saw, so a branch that moved since stays
+            git.run("update-ref", "-m", "shipmill catch-up", head, main.remote, main.local)
+        else:  # --ff-only: git refuses anything but a fast-forward, and never rebases
+            checkout.run("merge", "-q", "--ff-only", f"refs/remotes/{REMOTE}/{branch}")
     return CatchUp(branch, main.behind, how)

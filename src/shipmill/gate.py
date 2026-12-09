@@ -1466,6 +1466,9 @@ class StateRead:
     trusted_only: bool = False
     bot_login: str | None = None
     roles: tuple[ResolvedRole, ...] = ()
+    # D-157: the landing branch the tick has current in origin/<branch>, which watch_state.py then
+    # fetches no more; never one of flags(), which the snapshot and a session's prompt name
+    fetched: str | None = None
 
     def flags(self) -> list[str]:
         trusted = ["--trusted-only"] if self.trusted_only else []
@@ -1510,6 +1513,7 @@ def watch_command(
         *([] if item is None else ["--item", str(item)]),
         *(["--open-items"] if open_items else []),
         *read.flags(),
+        *([] if read.fetched is None else ["--fetched", read.fetched]),
     ]
 
 
@@ -3465,7 +3469,7 @@ def refresh(
     default = git.landing_branch()
     branch = require_dedicated(git, default, detach)
     tracking = f"refs/remotes/origin/{default}"
-    git.run("fetch", "-q", "origin", f"+refs/heads/{default}:{tracking}")
+    git.track(default)  # once a tick, shared with the catch-up and the walk (D-157)
     files = in_the_way(git, tracking)
     if files:
         shown = ", ".join(files[:3]) + (f" and {len(files) - 3} more" if len(files) > 3 else "")
@@ -3541,10 +3545,8 @@ def head_config(git: Git) -> Mapping[str, Any]:
     branch the gate's refresh moves to), fetched first and read from git at that ref, never
     from the working tree, which a session may have left on another branch"""
     branch = git.landing_branch()
-    ref = f"refs/remotes/origin/{branch}"
-    git.run("fetch", "-q", "origin", f"+refs/heads/{branch}:{ref}")  # the branch only inside a refspec (#889)
     where = f"{CONFIG_PATH} at origin/{branch}"
-    text = git.show(ref, CONFIG_PATH.as_posix())
+    text = git.config_at(branch)  # fetched and read once a tick (D-157); the branch only inside a refspec (#889)
     if text is None:
         raise ReleaseError(f"no {where} to propose config upgrades from")
     return loads(text, where)
@@ -3605,10 +3607,8 @@ def trusted_sandbox(git: Git, platform: str = sys.platform) -> SandboxConfig:
     is dropped, so the session runs narrower (D-64), and so are local_ports and the tunnels off
     macOS (S-087-26); the tick names both from its own read of the config"""
     branch = git.default_branch()
-    ref = f"refs/remotes/origin/{branch}"
-    git.run("fetch", "-q", "origin", f"+refs/heads/{branch}:{ref}")  # the branch only inside a refspec (#889)
     where = f"{CONFIG_PATH} at origin/{branch}"
-    text = git.show(ref, CONFIG_PATH.as_posix())
+    text = git.config_at(branch)  # fetched and read once a tick (D-157); the branch only inside a refspec (#889)
     if text is None:
         return SandboxConfig()
     agents = loads(text, where).get("agents")
@@ -5329,6 +5329,7 @@ class PrecheckReads:
     moved: tuple[str, ...]
     not_modified: int
     newest: NewestItem | None
+    head: str | None = None  # the head read's digest, None when it or the release read failed or moved (D-157)
 
 
 def github_time(value: str) -> dt.datetime | None:
@@ -5353,7 +5354,18 @@ def read_prechecks(repo: str, default: str, prechecker: Prechecker, kept: Sequen
     if issues.moved and not issues.failed and issues.newest is not None:
         updated = github_time(str(issues.newest.updated_at))
         newest = None if updated is None else NewestItem(int(issues.newest.number), updated)
-    return PrecheckReads(reads, moved, sum(1 for r in found if r.not_modified), newest)
+    return PrecheckReads(reads, moved, sum(1 for r in found if r.not_modified), newest, current_head(found))
+
+
+def current_head(found: Sequence[Any]) -> str | None:
+    """D-157: the head read's digest, when it answered and the release read neither failed nor
+    moved, so the tags a fetch brings didn't move either; else None, and the tick fetches"""
+    by_path = {str(r.kept.path): r for r in found}
+    head = next((r for p, r in by_path.items() if "/git/ref/heads/" in p), None)
+    release = next((r for p, r in by_path.items() if p.endswith("/releases/latest")), None)
+    if head is None or release is None or head.failed or release.failed or release.moved:
+        return None
+    return None if head.kept.digest is None else str(head.kept.digest)
 
 
 def trusted_comment(repo: str, newest: NewestItem, writer: str, prechecker: Prechecker) -> bool:
@@ -5385,6 +5397,22 @@ class Prechecked:
     run: PrecheckRun
     every: Every
     cursor: Cursor | None
+    head: str | None = None  # the digest of kept.default's head, when the tick may trust it (D-157)
+
+    def settle(self, git: Git) -> bool:
+        """D-157: origin/<default> marked current on git when the head read's digest is its
+        sha's, so the tick fetches it no more, and whether it was; anything else leaves it to
+        Git.track"""
+        branch = self.kept.default
+        if self.head is None or branch is None:
+            return False
+        ref = f"refs/remotes/origin/{branch}"
+        if not git.ok("rev-parse", "--verify", "-q", f"{ref}^{{commit}}"):
+            return False
+        if precheck_script().head_digest(git.sha(ref)) != self.head:
+            return False
+        git.settled(branch)
+        return True
 
     def save(self, state: Path, dry_run: bool) -> None:
         if not dry_run:  # S-103-8: a dry run writes no precheck.json
@@ -5557,7 +5585,7 @@ def prechecked(
     later = None if runs or pending is None or last_try is None else last_try + prechecker.every.span
     run = PrecheckRun(moved, len(reads) + attributed, not_modified, later)
     found = replace(kept, reads=reads, pending=pending, default=default)
-    return Prechecked(found, runs, wanted, run, prechecker.every, Cursor.load(state / CURSOR))
+    return Prechecked(found, runs, wanted, run, prechecker.every, Cursor.load(state / CURSOR), found_reads.head)
 
 
 @dataclass(frozen=True, slots=True)
@@ -6083,6 +6111,16 @@ def history_step(
     return None
 
 
+def shared_landing(git: Git, current: bool) -> str | None:
+    """D-157: the landing branch whose origin/<branch> the tick has current, which the walk's
+    watch_state.py runs then fetch no more (--fetched): the refresh fetched it, or the pre-check
+    found the default branch current (current), when the landing branch is read here, with no
+    fetch; None otherwise, and watch_state.py fetches as before"""
+    if current and git.landing_tracked() is None:
+        git.landing_branch()
+    return git.landing_tracked()
+
+
 def catch_up_step(git: Git, enabled: Callable[[], bool] | None, dry_run: bool) -> CatchUp | None:
     """#886, D-66, after the tick's decision and its prune: the local default branch caught up
     by fast-forward (shipmill.catch_up.catch_up) when enabled() reads [agents] catch_up true; None when
@@ -6179,10 +6217,12 @@ def decided(
                 bucket_pause = naming_live(bucket_pause, runs, now)
             return bucket_pause, None, waiting
     pre = None  # spec 103: the pre-check, the tick's first GitHub read
+    head_current = False  # D-157: whether the pre-check found origin/<default> current
     if precheck is not None:
         forced = walk_now or sweep_now
         pre = prechecked(precheck.prechecker, repo, state, precheck.settings, sessions, started, now, forced)
         precheck.ran[:] = [pre.run]
+        head_current = pre.settle(git)  # a head that didn't move is fetched by neither the walk nor the catch-up
     if pre is None or pre.runs:
         on_hold = hold()
         pre = None if pre is None else pre.holding(on_hold, now, state, dry_run)  # S-103-7: read, then kept
@@ -6326,7 +6366,12 @@ def decided(
         return refusal, None, waiting
     host_read = once(login)
     resolved = () if roles is None else roles(agents.roles, host_read)
-    read = StateRead(trusted_only=headless, bot_login=None if identity is None else identity.login, roles=resolved)
+    read = StateRead(
+        trusted_only=headless,
+        bot_login=None if identity is None else identity.login,
+        roles=resolved,
+        fetched=shared_landing(git, head_current),  # D-157: the refresh's fetch, or the pre-check's current head
+    )
     retry = dt.timedelta(hours=agents.retry_hours)
     levels = Levels(agents.autonomy, on_hold)
     # retry_hours holds the item again; a limit or auth end is no attempt, its pause the wait (S-089-6),

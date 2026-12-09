@@ -46,6 +46,12 @@ class Git:
         self._identity = ("-c", f"user.name={name}", "-c", f"user.email={email}") if name else ()
         self.env: dict[str, str] = {}  # extra environment for git, such as GIT_COMMITTER_DATE
         self._common: Path | None = None  # common_dir's answer, read once per instance (#2512)
+        # #2502: one instance is one gate tick's git, so origin's default branch, the landing
+        # branch, and each origin/<branch> fetch are read once per instance, never again
+        self._default: str | None = None
+        self._landing: str | None = None
+        self._tracked: set[str] = set()
+        self._configs: dict[str, str | None] = {}
 
     def common_dir(self) -> Path:
         """The checkout's git common dir, shared by its worktrees: `git rev-parse
@@ -144,24 +150,60 @@ class Git:
         return sorted(found, key=lambda t: t.date)
 
     def default_branch(self) -> str:
-        """origin's default branch, as `git ls-remote --symref origin HEAD` names it"""
-        head = self.run("ls-remote", "--symref", REMOTE, "HEAD")
-        found = re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", head, re.MULTILINE)
-        if found is None:
-            raise ReleaseError(f"origin of {self.root} names no default branch")
-        return found.group(1)
+        """origin's default branch, as `git ls-remote --symref origin HEAD` names it; asked once
+        per instance (#2502)"""
+        if self._default is None:
+            head = self.run("ls-remote", "--symref", REMOTE, "HEAD")
+            found = re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", head, re.MULTILINE)
+            if found is None:
+                raise ReleaseError(f"origin of {self.root} names no default branch")
+            self._default = found.group(1)
+        return self._default
+
+    def track(self, branch: str) -> None:
+        """origin's branch fetched into refs/remotes/origin/<branch>, past a rewrite, with the
+        tags, as watch_state.py fetches it; at most once per instance, and not at all once
+        settled marked it current (#2502, D-157). The branch reaches git only inside a
+        refs/heads/ refspec, never as an option (#889)"""
+        if branch in self._tracked:
+            return
+        self.run("fetch", "-q", "--force", "--tags", REMOTE, f"+refs/heads/{branch}:refs/remotes/{REMOTE}/{branch}")
+        self._tracked.add(branch)
+
+    def settled(self, branch: str) -> None:
+        """Mark refs/remotes/origin/<branch> current, as the gate's pre-check found it (D-157):
+        track fetches it no more for this instance"""
+        self._tracked.add(branch)
+
+    def tracked(self, branch: str) -> bool:
+        """Whether this instance fetched origin's branch, or found it current"""
+        return branch in self._tracked
 
     def landing_branch(self) -> str:
         """The branch releases land on, which the landing checks compare against: the `branch`
         the config at origin's default branch sets, else that default branch (#694). origin's
-        default branch is fetched first and its config read at the trusted ref, never from the
-        working tree, which a session may have left on a pull request's branch (D-16, D-48, #697)"""
-        trusted = self.default_branch()
-        ref = f"refs/remotes/{REMOTE}/{trusted}"
-        self.run("fetch", "-q", REMOTE, f"+refs/heads/{trusted}:{ref}")
-        text = self.show(ref, CONFIG_PATH.as_posix())
-        named = None if text is None else branch_in(text, f"{CONFIG_PATH} at {REMOTE}/{trusted}")
-        return trusted if named is None else named
+        default branch is fetched first (track) and its config read at the trusted ref, never
+        from the working tree, which a session may have left on a pull request's branch (D-16,
+        D-48, #697); read once per instance (#2502)"""
+        if self._landing is None:
+            trusted = self.default_branch()
+            text = self.config_at(trusted)
+            named = None if text is None else branch_in(text, f"{CONFIG_PATH} at {REMOTE}/{trusted}")
+            self._landing = trusted if named is None else named
+        return self._landing
+
+    def config_at(self, branch: str) -> str | None:
+        """The config's text at origin's branch, current first (track), read from git at that
+        ref, never from the working tree (D-16); None without one. Read once per instance and
+        branch (#2502)"""
+        if branch not in self._configs:
+            self.track(branch)
+            self._configs[branch] = self.show(f"refs/remotes/{REMOTE}/{branch}", CONFIG_PATH.as_posix())
+        return self._configs[branch]
+
+    def landing_tracked(self) -> str | None:
+        """The landing branch when this instance read it and has origin's copy current, else None"""
+        return self._landing if self._landing is not None and self._landing in self._tracked else None
 
     def remote_branch(self, branch: str) -> str | None:
         out = self.run("ls-remote", "--heads", REMOTE, f"refs/heads/{branch}").split()
