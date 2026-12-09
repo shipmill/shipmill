@@ -291,4 +291,4 @@ A merge the App makes is authored by its bot, so your contribution graph doesn't
 - Scope is read narrowly: "triage" never merges, and "merge" never tags, unless you say so
 - A change that departs from a spec, breaks existing users, or belongs to a held PR stops and asks you, whatever the scope
 - When another session works the same repo, the skills message it first, and your word in the current session wins
-- Mark a held issue with a comment line like `On hold: <why>, decided in owner/repo#N`, or the `blocked` label, so the script can report BLOCKED and later UNBLOCKED
+- Mark a held issue with `shipmill link #N --blocked-by owner/repo#M`, and a comment line like `On hold: <why>, decided in owner/repo#M` for the reader, so the script can report BLOCKED and later UNBLOCKED. A feature issue's hold on its spec PR is that PR's first body line, `Spec for #N`, which `shipmill spec open` writes

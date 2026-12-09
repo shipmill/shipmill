@@ -5378,10 +5378,10 @@ class Prechecked:
         found.save(state, dry_run)
         return found
 
-    def checked(self, changes: Changes, now: dt.datetime, state: Path, dry_run: bool, writer: str | None) -> None:
+    def checked(self, changes: Changes, now: dt.datetime, state: Path, dry_run: bool, writer: str | None) -> Prechecked:
         """S-103-8: the change check's reads went through: checked is the tick's start and
         pending clears; what was in flight and the default branch it read are kept, and the
-        login the gate's sessions write as (S-103-28)"""
+        login the gate's sessions write as (S-103-28). The pre-check as it kept it"""
         default = changes.known.get("default_branch")
         kept = replace(
             self.kept,
@@ -5391,7 +5391,16 @@ class Prechecked:
             default=default if isinstance(default, str) else self.kept.default,
             writer=writer,
         )
-        replace(self, kept=kept).save(state, dry_run)
+        found = replace(self, kept=kept)
+        found.save(state, dry_run)
+        return found
+
+    def unsettled(self, now: dt.datetime, state: Path, dry_run: bool) -> None:
+        """#2200: a tick that walked and stopped before it settled its decision (a preflight
+        stop, or a launch withdrawn or lost to another holder) wrote no cursor.json, so the
+        change it read stays pending from the tick's start: the next tick wants the change
+        check and runs it once --every is due"""
+        replace(self, kept=replace(self.kept, pending=now)).save(state, dry_run)
 
     def quiet(self, now: dt.datetime, result: LastResult | None, questions: Questions | None = None) -> Decision:
         """The QUIET of a tick that runs no change check (S-103-1, S-103-4). questions, the
@@ -6356,8 +6365,15 @@ def decided(
     questions_step(state, agents.questions, ticked.decision, dry_run)  # spec 120
     if seen is not None:  # spec 117: the items it read as updated, for the reconcile after the decision
         seen[:] = [ticked.changes]
+    after_check = None  # the pre-check as the change check kept it
     if pre is not None:  # S-103-8: the change check's reads went through
-        pre.checked(ticked.changes, now, state, dry_run, writer_of(identity, agents, host_read))
+        after_check = pre.checked(ticked.changes, now, state, dry_run, writer_of(identity, agents, host_read))
+
+    def unsettled() -> None:
+        """#2200: the tick returns without settling its walk, so the change it read stays pending"""
+        if after_check is not None:
+            after_check.unsettled(now, state, dry_run)
+
     waits = waiting_rows(ticked, source, state / DECISIONS, repo) if headless else []
     if ticked.swept is not None and not dry_run:  # every read went through: the sweep stands, whatever the decision
         ticked.swept.save(state / SWEEP)
@@ -6402,6 +6418,8 @@ def decided(
     if decision.action is not Action.LAUNCH:
         if decision.action in (Action.QUIET, Action.UNCHANGED, Action.SESSION_DEAD):
             settled(ticked.handed)
+        else:  # a preflight stopped the launch (#2200)
+            unsettled()
         return decision, None, waiting
     if identity is not None:
         decision = replace(decision, identity=identity.login)
@@ -6420,6 +6438,7 @@ def decided(
     decision = plugin_read(decision, git, plugin, agents.notify, notifier, dry_run)
     decision = self_tested(decision, hooks, headless)  # of the install the session loads
     if decision.action in (Action.PYPI_WAIT, Action.HOOKS_FAILED):
+        unsettled()  # #2200
         return decision, None, waiting
     six: list[list[Finding]] = []  # spec 116: tier 6 read again once a tick, however many items it hands
 
@@ -6583,6 +6602,8 @@ def decided(
             one = relaunching(verified(one, verify, agents, state / VERIFY, notifier, repo, now, headless))
         results.append(launch_one(one))
     made, session = launches_made(results)
+    if session is None:  # #2200: no session started, each launch withdrawn or lost its claims
+        unsettled()
     return made, session, waiting
 
 

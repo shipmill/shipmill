@@ -13,6 +13,7 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.agents import Login
 from shipmill.app import default_key
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.classify import DEFAULT_REF
@@ -21,6 +22,7 @@ from shipmill.config import Table
 from shipmill.errors import ReleaseError
 from shipmill.gate import skills_dir
 from shipmill.item_status import (
+    REVISE,
     VERDICT_WAITS,
     Kind,
     PullDetail,
@@ -30,9 +32,11 @@ from shipmill.item_status import (
     explain,
     parse_pull_detail,
     parse_ref,
+    spec_answer_departs,
 )
 from shipmill.land_window import LandWindow
 from shipmill.launchd import label
+from shipmill.moves import state_line
 from shipmill.status import CLOSED_STATES, TRIAGE_VERDICTS, Facts, Issue, Pull, Row, parse_issues, report
 from shipmill.status_summary import Holder, split
 from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
@@ -52,6 +56,33 @@ AUTHORED: dict[str, object] = {
     "authorAssociation": "OWNER",
     "author": {"__typename": "User", "login": "o"},
 }
+# #2271: a spec pull request's needs-decision question, as the spec gate asks it
+SPEC_QUESTION = (
+    "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone accepted-spec -->\n<!-- shipmill:agent -->\n"
+    "Decision needed: approve spec 140?\n\n"
+    "1. Approve it as written (recommended): every point takes its recommendation\n"
+    "2. Change it: name the points to change\n"
+)
+SPEC_FILE = "docs/specs/140-answer-state.md"
+
+
+def wrote(body: str, login: str = "octocat", typename: str = "User", association: str = "OWNER") -> dict[str, object]:
+    return {
+        "body": body,
+        "createdAt": "2026-12-06T08:46:00Z",
+        "authorAssociation": association,
+        "author": {"__typename": typename, "login": login},
+    }
+
+
+def spec_thread(*comments: dict[str, object], files: list[str] | None = None) -> dict[str, object]:
+    """#2271: the pull request's files and comments, as read_spec_answer reads them; a spec
+    pull request, adding SPEC_FILE, unless files names others"""
+    paths = [SPEC_FILE] if files is None else files
+    return {
+        "files": {"nodes": [{"path": p, "changeType": "ADDED"} for p in paths]},
+        "comments": {"nodes": list(comments), "pageInfo": {"hasPreviousPage": False}},
+    }
 
 
 def why(found: Facts, number: int, detail: PullDetail = NONE, window: LandWindow | None = None) -> list[str]:
@@ -78,16 +109,25 @@ class Fake:
     """The picture's reads, with one open issue #4 (TRIAGED as an opportunity) and one open
     pull request #9 whose check fails; every command it is given is kept"""
 
-    def __init__(self, item: dict[str, object] | None = None, chain: list[dict[str, object]] | None = None) -> None:
+    def __init__(
+        self,
+        item: dict[str, object] | None = None,
+        chain: list[dict[str, object]] | None = None,
+        answer: dict[str, object] | None = None,
+    ) -> None:
         self.seen: list[list[str]] = []
         given = item if item is not None else {"__typename": "Issue", "comments": {"nodes": []}, **NO_PULLS}
         self.item = AUTHORED | given
         self.chain = chain if chain is not None else []
+        self.answer = answer if answer is not None else spec_thread(files=[])  # #2271: #9's files and comments
 
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
         self.seen.append(cmd)
         if cmd[1].endswith("chains.py"):  # #1473: the walk of what waits on the item
             return subprocess.CompletedProcess(cmd, 0, json.dumps({"rows": self.chain}), "")
+        if cmd[:3] == ["gh", "api", "graphql"] and "pullRequest(number" in cmd[4]:  # #2271: the answer's read
+            data = {"data": {"repository": {"pullRequest": self.answer}}}
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(data), "")
         if cmd[:3] == ["gh", "api", "graphql"] and "issueOrPullRequest" in cmd[4]:  # #1473: the item's own read
             data = {"data": {"repository": {"issueOrPullRequest": self.item}}}
             return subprocess.CompletedProcess(cmd, 0, json.dumps(data), "")
@@ -951,3 +991,61 @@ def test_s088_16_the_new_reads_run_beside_triage_state(tmp_path: Path, capsys: p
     root = repo_with_release(tmp_path / "repo")
     assert main(["--repo", str(root), "status", "--item", "4"], state=Slow(), login=host) == 0
     assert started.is_set() and walked.is_set()
+
+
+# #2271: an answer that narrows or departs from a spec pull request's recommendation (D-49)
+DEPARTS = "1, but narrow point (a) to the CLI"
+BOT = "shipmill-app[bot]"
+
+
+def relay(answer: str) -> dict[str, object]:
+    body = f"Decision by `@octocat`\n<!-- shipmill:agent -->\n\nAnswered in the session: {answer}\n"
+    return wrote(body, login="shipmill-app", typename="Bot", association="NONE")
+
+
+def departs(*comments: dict[str, object], files: list[str] | None = None) -> bool:
+    text = json.dumps({"data": {"repository": {"pullRequest": spec_thread(*comments, files=files)}}})
+    return spec_answer_departs(text, 9, BOT, (Login("octocat"),))
+
+
+def test_2271_a_spec_answer_reads_as_pr_gate_reads_it() -> None:
+    asked = wrote(SPEC_QUESTION, login="o")
+    assert departs(asked, relay(f"own: {DEPARTS}"))  # the relay's own words take no option
+    assert departs(asked, wrote(DEPARTS))  # nor does a person's reply that narrows it
+    assert not departs(asked, relay("1"))  # every recommendation taken
+    assert not departs(asked, wrote("1"))
+    assert not departs(asked)  # no answer yet: the question holds it
+    assert not departs(asked, relay(f"own: {DEPARTS}"), asked)  # asked again, not answered yet
+    assert not departs(asked, relay(f"own: {DEPARTS}"), files=["src/shipmill/cli.py"])  # no spec pull request
+    edited = {"nodes": [{"path": SPEC_FILE, "changeType": "MODIFIED"}]}
+    thread = {**spec_thread(asked, wrote(DEPARTS)), "files": edited}
+    text = json.dumps({"data": {"repository": {"pullRequest": thread}}})
+    assert not spec_answer_departs(text, 9, BOT, (Login("octocat"),))  # a spec edited, not added: pr_gate.py's rule
+    with pytest.raises(ReleaseError, match="#9"):
+        spec_answer_departs('{"data": {"repository": {"pullRequest": {}}}}', 9, BOT, ())
+
+
+def test_2271_a_spec_to_revise_is_the_agents_not_to_land() -> None:
+    pulls = facts(Row("PRS_OPEN", REPO, "#9", False), pulls=[Pull(9, False, "CLEAN", "main")])
+    revise = dataclasses.replace(NONE, revise=True)
+    found = explain(pulls, Ref("9", 9, None), lambda _: revise, None)
+    assert found.bucket == "to build" and found.conditions[0] == REVISE
+    assert REVISE.record()["holder"] == "agent" and REVISE.record()["step_kind"] == "build"
+    assert not any("land is propose" in c.reason for c in found.conditions)
+    assert explain(pulls, Ref("9", 9, None), lambda _: NONE, None).bucket == "to land"
+    asked = dataclasses.replace(pulls, rows=[Row("NEEDS_DECISION", REPO, "#9", False), *pulls.rows])
+    held = explain(asked, Ref("9", 9, None), lambda _: revise, None)
+    assert held.bucket == "needs decision" and REVISE not in held.conditions  # a question holds it first
+
+
+@pytest.mark.parametrize(("reply", "shown", "revised"), [(DEPARTS, "to build", True), ("1", "to land", False)])
+def test_2271_status_item_and_decision_answers_line_read_the_revise_step(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], reply: str, shown: str, revised: bool
+) -> None:
+    root = repo_with_release(tmp_path / "repo")
+    fake = Fake(answer=spec_thread(wrote(SPEC_QUESTION, login="o"), wrote(reply)))
+    assert main(["--repo", str(root), "status", "--item", "9"], state=fake, login=host) == 0
+    out = capsys.readouterr().out
+    assert (f"  why:  {REVISE.reason}\n" in out) is revised
+    # S-108-13: decision answer prints status --item's text as this one line
+    assert state_line(out).startswith(f"state: {shown}; ")

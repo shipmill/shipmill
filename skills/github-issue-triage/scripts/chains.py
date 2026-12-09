@@ -41,6 +41,16 @@ link  writes a link in both forms triage_state.py reads:
       holds the issue by itself. A refusal is a schema without the field or mutation, or
       an UNPROCESSABLE or FORBIDDEN error; any other error fails the run.
 
+      The text-wait label (spec 126) marks an issue with a Depends on line no blocked-by
+      relation of it records. A --blocked-by link of an issue that prints "text only:" adds
+      it ("added label text-wait to <N>") unless the issue carries it; one that adds the
+      relation, with or without --no-text, removes it ("removed label text-wait from <N>")
+      when the issue carries it and no line is left that no relation records: a malformed
+      line, a {Bk} placeholder, a pull request, or an issue with no relation. The label is
+      written in the same call, after the line, through the writes' gh command, REST's
+      POST or DELETE on repos/<owner>/<repo>/issues/<n>/labels, which takes a label the
+      repo lacks too. --child, and a pull request as N, never touch it.
+
       --no-text writes the relation alone and never edits the body, for an issue whose
       body must stay as it is (an accepted plan, spec 028): it prints "linked: ..." or
       "already linked", and a refusal exits 2 with the error, there being no line to fall
@@ -67,7 +77,7 @@ link  writes a link in both forms triage_state.py reads:
       named, before any write), a link that closes a cycle, or any other gh failure,
       including a rate limit, a timeout, or an internal error.
 
-      Its writes (the relation and the body edit) run through `shipmill gh` with the same
+      Its writes (the relation, the body edit, and the label) run through `shipmill gh` with the same
       arguments, as `uvx shipmill==<version> gh`, the version in the plugin's
       .claude-plugin/plugin.json, when the checkout it runs from (the current folder's) has
       an [agents] section in .github/shipmill.toml (spec 012, D-14, #526, spec 031, spec
@@ -101,7 +111,9 @@ unlink removes both forms link writes (spec 041, #1645): the native relation whe
       naming others keeps them in their spelling with its note, the rest byte for byte. A
       malformed line naming M exits 2 before any write. On a pull request, the line alone.
       With neither form there it prints "not linked" and writes nothing. Its writes go
-      through link's gh command, and it exits 2 where link does, save the cycle check.
+      through link's gh command, and it exits 2 where link does, save the cycle check. With
+      --blocked-by on an issue that carries text-wait, a line it takes off that leaves no
+      line no relation records removes the label in the same call (spec 126).
 
 show prints the chain an issue belongs to, one row per item, each once (by owner/repo#N,
       whatever case it is spelled in), so a cycle ends where it closes:
@@ -217,6 +229,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
+from urllib.parse import quote
 
 # What a "Depends on" line is and the issues it names, and the holds GitHub records, as
 # triage_state.py reads them
@@ -225,6 +238,7 @@ from triage_state import (
     DEPENDENCY,
     DEPENDS,
     MAINTAINER,
+    PLACEHOLDER,
     PROJECT_HELD_LABEL,
     PROJECT_LABEL,
     STRICT_REF,
@@ -258,6 +272,8 @@ Execute = Callable[[list[str]], subprocess.CompletedProcess[str]]
 Edit = Callable[["Ref", str], None]
 # Posts a comment on an issue or pull request; any failure exits 2
 Comment = Callable[["Ref", str], None]
+# Adds (True) or removes (False) a label on an issue; any failure exits 2
+Label = Callable[["Ref", str, bool], None]
 
 REFERENCE = re.compile(r"^(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)#(?P<num>[1-9]\d*)$")
 # a user's login, as a URL path segment; an Enterprise Managed User's is handle_shortcode
@@ -291,6 +307,20 @@ BLOCKED_BY = """
 query($id: ID!, $size: Int!, $cursor: String) {
   node(id: $id) {
     ... on Issue { blockedBy(first: $size, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id } } }
+  }
+}
+"""
+# Spec 126: the label on an open issue with a Depends on line no blocked-by relation of it records,
+# and the read of every blocker of an issue that tells whether one is left
+TEXT_WAIT = "text-wait"
+BLOCKERS = """
+query($id: ID!, $size: Int!, $cursor: String) {
+  node(id: $id) {
+    ... on Issue {
+      blockedBy(first: $size, after: $cursor) {
+        pageInfo { hasNextPage endCursor } nodes { number repository { nameWithOwner } }
+      }
+    }
   }
 }
 """
@@ -417,6 +447,7 @@ class Issue:
     body: str
     pull: bool = False
     plan: bool = False  # a goal's plan (#2100): its body stays as accepted
+    labels: frozenset[str] = frozenset()  # an issue's label names, as resolve read them
 
 
 class Refused(Exception):
@@ -516,6 +547,26 @@ def gh_commenter(gh: Sequence[str], execute: Execute = capture) -> Comment:
             fail(f"commenting on {ref} failed")
 
     return post
+
+
+def gh_labeler(gh: Sequence[str], execute: Execute = capture) -> Label:
+    """The text-wait label's write through the gh command gh names (spec 126, D-54): REST's
+    `gh api -X POST repos/<owner>/<repo>/issues/<n>/labels -f labels[]=<name>`, which takes a
+    label the repo lacks too, or `gh api -X DELETE .../labels/<name>`. A failure, a `shipmill
+    gh` exit 2 among them, prints gh's message and exits 2"""
+
+    def label(ref: Ref, name: str, add: bool) -> None:
+        endpoint = f"repos/{ref.owner}/{ref.name}/issues/{ref.number}/labels"
+        if add:
+            cmd = [*gh, "api", "--silent", "-X", "POST", endpoint, "-f", f"labels[]={name}"]
+        else:
+            cmd = [*gh, "api", "--silent", "-X", "DELETE", f"{endpoint}/{quote(name, safe='')}"]
+        proc = execute(cmd)
+        if proc.returncode != 0:
+            sys.stderr.write(proc.stderr or f"error: {' '.join(cmd)} exited {proc.returncode}\n")
+            fail(f"{'adding' if add else 'removing'} the label {name} on {ref} failed")
+
+    return label
 
 
 def writer(checkout: Path) -> list[str]:
@@ -720,7 +771,9 @@ def resolve(run: Runner, ref: Ref, pull: bool = False) -> Issue:
     if kind != "Issue" and not (pull and kind == "PullRequest"):
         fail(f"{ref} is a pull request, not an issue")
     body = str(node["body"] or "")
-    return Issue(ref, str(node["id"]), body, kind == "PullRequest", kind == "Issue" and goal_plan(node, body))
+    labels = frozenset(str(n.get("name")) for n in ((node.get("labels") or {}).get("nodes") or []))
+    plan = kind == "Issue" and goal_plan(node, body)
+    return Issue(ref, str(node["id"]), body, kind == "PullRequest", plan, labels)
 
 
 def goal_plan(node: dict[str, Any], body: str) -> bool:
@@ -781,6 +834,82 @@ def is_child(run: Runner, parent: Issue, child: Issue) -> bool:
     return (node["parent"] or {}).get("id") == parent.id
 
 
+def blocker_keys(run: Runner, issue: Issue) -> set[tuple[str, str, int]]:
+    """Every issue the forge records issue as blocked by, each as Ref.key; Refused when the
+    forge has no blockedBy"""
+    seen: set[str] = set()
+    found: set[tuple[str, str, int]] = set()
+    variables: Variables = {"id": issue.id, "size": PAGE}
+    while True:
+        node = native(run, BLOCKERS, variables).get("node") or {}
+        if "blockedBy" not in node:
+            raise Refused(f"{issue.ref} has no blockedBy")
+        page = node["blockedBy"]
+        for n in page["nodes"]:
+            owner, _, name = str(n["repository"]["nameWithOwner"]).partition("/")
+            found.add((owner.lower(), name.lower(), int(n["number"])))
+        cursor = page["pageInfo"]["endCursor"] if page["pageInfo"]["hasNextPage"] else None
+        if cursor is None:
+            return found
+        if cursor in seen:
+            fail(f"GitHub reported more blockedBy issues of {issue.ref}, but the page cursor did not advance")
+        seen.add(cursor)
+        variables = {**variables, "cursor": cursor}
+
+
+def unrecorded(body: str, home: Ref, recorded: set[tuple[str, str, int]]) -> list[str]:
+    """Spec 126: each Depends on line of a body in home's repo whose wait no blocked-by relation
+    of the issue records (recorded, each blocker's Ref.key): a malformed line, and a line naming
+    a {Bk} placeholder, a pull request's URL, or an issue recorded doesn't hold. A plain #M is
+    home's repo's; a pull request a plain #M names is in no blocked-by relation, so it counts"""
+    found: list[str] = []
+    for _, line, refs, malformed in depends_lines(body):
+        if malformed or PLACEHOLDER.search(refs) is not None:
+            found.append(line)
+            continue
+        for m in DEPENDENCY.finditer(refs):  # as dependency_refs reads a line
+            owner, name = (m["owner"], m["name"]) if m["owner"] is not None else (home.owner, home.name)
+            if "/pull/" in m.group(0) or (owner.lower(), name.lower(), int(m["num"])) not in recorded:
+                found.append(line)
+                break
+    return found
+
+
+def no_label(ref: Ref, name: str, add: bool) -> None:
+    """The label writer of a caller that gave write and edit but no label: refused when the call
+    would change one, so no write is silently left out"""
+    raise ValueError(f"main takes label with write and edit: {'adding' if add else 'removing'} {name} on {ref}")
+
+
+def drop_text_wait(
+    run: Runner,
+    issue: Issue,
+    body: str,
+    label: Label,
+    lines: list[str],
+    added: Ref | None = None,
+    removed: Ref | None = None,
+) -> None:
+    """S-126-8: take text-wait off issue when it carries it and body, its body after the call's
+    edit, has no Depends on line left that no blocked-by relation records, the relation the call
+    added (added) counted and the one it removed (removed) not. The relations are read only when
+    the label is there; a forge without them records none"""
+    if TEXT_WAIT not in issue.labels:
+        return
+    try:
+        recorded = blocker_keys(run, issue)
+    except Refused:
+        recorded = set()
+    if added is not None:
+        recorded.add(added.key)
+    if removed is not None:
+        recorded.discard(removed.key)
+    if unrecorded(body, issue.ref, recorded):
+        return
+    label(issue.ref, TEXT_WAIT, False)
+    lines.append(f"removed label {TEXT_WAIT} from {issue.ref}")
+
+
 def names(body: str, home: Ref, target: Ref) -> bool:
     """Whether a "Depends on" line of a body in home's repo holds on target as
     dependency_refs reads it: owner/repo#M, its URL, or a plain #M when target is in the
@@ -815,14 +944,19 @@ def link(
     text: bool = True,
     run_other: Runner | None = None,
     read_for: Callable[[Ref], Runner] | None = None,
+    label: Label | None = None,
 ) -> int:
     """Reads of target's repo go through run, those of other's (resolving it, and whether the
     child has its parent) through run_other, run when None; the walk of what other waits on
     reads each item through read_for(its ref), run for each when None; the relation's mutation
-    through write, and the body edit through edit. Without text (--no-text), only the
-    relation: no body edit, and a refusal exits 2. A link that would close a cycle exits 2
-    before any write. A pull request that waits (--blocked-by, spec 041) has no native
-    relation: its Depends on line, in its body, is the link"""
+    through write, the body edit through edit, and the text-wait label through label. Without
+    text (--no-text), only the relation: no body edit, and a refusal exits 2. A link that would
+    close a cycle exits 2 before any write. A pull request that waits (--blocked-by, spec 041)
+    has no native relation: its Depends on line, in its body, is the link.
+
+    S-126-8: an issue linked --blocked-by gets text-wait when the call prints "text only:", and
+    loses it when the relation the call adds leaves no Depends on line that none records"""
+    labeller: Label = label if label is not None else no_label
     if target.same(other):
         fail(f"{target} can't be linked to itself")
     read_other = run if run_other is None else run_other
@@ -867,18 +1001,28 @@ def link(
         if not text:
             fail(f"the forge refused the relation and --no-text writes no Depends on line: {exc}")
         have_native, refused = False, str(exc)
+    added = None if child or not lines else other  # the blocked-by relation this call wrote
     if not text:
+        if added is not None:
+            drop_text_wait(run, issue, issue.body, labeller, lines, added=added)
         print("\n".join(lines) if lines else "already linked")
         if kept:
             print(f"{target} is a goal plan: its body kept as accepted (spec 028), no Depends on line")
         return 0
     have_text = names(issue.body, target, other)
+    body = issue.body
     if not have_text:
         line = f"Depends on {other}"
-        edit(target, appended(issue.body, line))
+        body = appended(issue.body, line)
+        edit(target, body)
         lines.append(f"added to {target}: {line}")
     if refused is not None:
         lines.append(f"text only: {refused}")
+        if not child and TEXT_WAIT not in issue.labels:
+            labeller(target, TEXT_WAIT, True)
+            lines.append(f"added label {TEXT_WAIT} to {target}")
+    if added is not None:
+        drop_text_wait(run, issue, body, labeller, lines, added=added)
     if have_native and have_text:
         lines.append("already linked")
     print("\n".join(lines))
@@ -943,13 +1087,17 @@ def unlink(
     edit: Edit,
     comment: Comment,
     run_other: Runner | None = None,
+    label: Label | None = None,
 ) -> int:
     """Removes the link link writes, both forms of it (spec 041): the native relation (GraphQL
     removeBlockedBy, or removeSubIssue for --child) when the forge records it, and other from
     each Depends on line of target's body that holds on it. A pull request's link is its line
     alone. Then it posts the agent's comment that takes the hold up (UNLINKED_NOTE), so an older
     hold comment is no longer its newest word and triage reads no HOLD_UNLINKED for it (#1645).
-    Idempotent: with neither form there it prints "not linked" and writes nothing"""
+    Idempotent: with neither form there it prints "not linked" and writes nothing.
+
+    S-126-8: an issue unlinked --blocked-by loses text-wait, through label, when a line taken off
+    leaves no Depends on line that no blocked-by relation records"""
     if target.same(other):
         fail(f"{target} can't be linked to itself")
     read_other = run if run_other is None else run_other
@@ -957,6 +1105,7 @@ def unlink(
     body, changed = without(issue.body, target, other)  # a malformed line exits 2 before any write
     lines: list[str] = []
     refused: str | None = None
+    unlinked = False
     if not issue.pull:
         try:
             if child:
@@ -970,11 +1119,15 @@ def unlink(
             if have_native:
                 native(write, mutation, dict(variables))
                 lines.append(f"unlinked: {relation}")
+                unlinked = True
         except Refused as exc:
             refused = str(exc)
     if changed:
         edit(target, body)
         lines += [f"removed from {target}: {line}" for line in changed]
+        if not issue.pull and not child:
+            gone = other if unlinked else None  # the blocked-by relation this call removed
+            drop_text_wait(run, issue, body, label if label is not None else no_label, lines, removed=gone)
     removed = bool(lines)  # the relation or a line went: only then is there a hold to take up
     if refused is not None:
         lines.append(f"text only: {refused}")
@@ -1797,12 +1950,14 @@ def main(
     edit: Edit | None = None,
     now: dt.datetime | None = None,
     comment: Comment | None = None,
+    label: Label | None = None,
 ) -> int:
     """write is link's runner for the relation's mutation and edit its body edit, given
-    together, with unlink's comment too; None for both reads the checkout for the gh command they go through (see writer
-    and product_writer). checkout is the folder whose config link reads, the current one when
-    None; execute runs git (its origin) and the writes' gh. now is the moment show's idle_days
-    count to, the clock's when None"""
+    together, with unlink's comment and the text-wait label's write (label) too; None for both
+    reads the checkout for the gh command they go through (see writer and product_writer).
+    checkout is the folder whose config link reads, the current one when None; execute runs git
+    (its origin) and the writes' gh. now is the moment show's idle_days count to, the clock's
+    when None"""
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     link_parser = commands.add_parser("link", help="write a link as a native relation and a Depends on line")
@@ -1912,11 +2067,11 @@ def main(
     if write is None or edit is None:  # neither, as the check above has it
         command = product_writer(product, target, other) if product_flag and product is not None else writer(here)
         write, edit = gh_runner(command, execute), gh_editor(command, execute)
-        comment = gh_commenter(command, execute)
+        comment, label = gh_commenter(command, execute), gh_labeler(command, execute)
     if args.command == "unlink":
         if comment is None:
             raise ValueError("main takes unlink's comment with write and edit")
-        return unlink(run, target, other, args.child is not None, write, edit, comment)
+        return unlink(run, target, other, args.child is not None, write, edit, comment, label=label)
     return link(
         run,
         target,
@@ -1927,6 +2082,7 @@ def main(
         text=not args.no_text,
         run_other=run_other,
         read_for=read_for,
+        label=label,
     )
 
 

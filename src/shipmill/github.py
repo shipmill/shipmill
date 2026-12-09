@@ -32,6 +32,9 @@ from shipmill.credit import (
     issue_of,
 )
 from shipmill.errors import ReleaseError
+from shipmill.label_waits import QUERY as LABEL_WAITS_QUERY
+from shipmill.label_waits import LabelWaits
+from shipmill.label_waits import parse as parse_label_waits
 
 PROPOSAL_LABEL = "shipmill-proposal"  # on every issue proposing a release or a deploy
 UPGRADE_LABEL = "shipmill-upgrade"  # on every issue proposing a config upgrade (spec 014)
@@ -757,6 +760,11 @@ class GitHub(Protocol):
         """The names of the repository's labels (the first 1000), in one read"""
         ...
 
+    def label_waits(self) -> LabelWaits:
+        """The open issues labelled text-wait with their bodies and relations, and the open
+        items labelled blocked (spec 126), in one GraphQL query"""
+        ...
+
     def merge_methods(self) -> MergeMethods:
         """The merge methods the repo's settings allow (spec 072), in one read"""
         ...
@@ -1107,6 +1115,9 @@ class GhCli:
         return frozenset(
             str(label["name"]) for label in json.loads(self._gh("label", "list", "--json", "name", "--limit", "1000"))
         )
+
+    def label_waits(self) -> LabelWaits:
+        return parse_label_waits(self.graphql(LABEL_WAITS_QUERY))
 
     def _create_labels(self, labels: Sequence[str]) -> None:
         """Create each label the repository lacks, as `gh issue create --label` won't. One

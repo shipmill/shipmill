@@ -2663,3 +2663,147 @@ def test_s062_the_pre_and_post_hooks_still_read_their_own_events(box: Sandbox) -
     result = hook(stop_fixture("stop-refused.json", box.agents), "pre")
     assert result.returncode == 1 and "tool_name" in result.stderr
     assert hook("{}", "nope").stderr.startswith("usage: delivery.py pre|post|stop")
+
+
+# --- #2345, D-155: a subagent never writes with git in the gate session's own checkout -------
+
+AGENT_ID = "a1f2784d50afe931a"
+GATE_RULE = ("gate-checkout", "D-155")
+
+
+@dataclass(frozen=True)
+class GateCheckout:
+    gate: Path  # the gate session's own checkout, its CLAUDE_PROJECT_DIR
+    worktree: Path  # a subagent's own linked worktree, as Claude Code's isolation makes one
+
+
+@pytest.fixture(scope="module")
+def checkout(tmp_path_factory: pytest.TempPathFactory) -> GateCheckout:
+    gate = git_repo(tmp_path_factory.mktemp("gate") / "gate", AGENTS)
+    _git("add", "-A", cwd=gate)  # the config is committed, so the subagent's worktree holds it too
+    _git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init", cwd=gate)
+    worktree = gate / ".claude" / "worktrees" / f"agent-{AGENT_ID}"
+    _git("worktree", "add", "-q", "-b", "fix/x", str(worktree), cwd=gate)
+    return GateCheckout(gate, worktree)
+
+
+def subagent(command: str, cwd: Path, agent: object = AGENT_ID) -> dict[str, Any]:
+    """A Bash input as Claude Code sends it for a subagent's call: with its agent_id"""
+    data = fixture("bash-read.json", cwd, command)
+    return {**data, "agent_id": agent, "agent_type": "general-purpose"}
+
+
+def project_env(project: Path, gate: bool = True) -> dict[str, str]:
+    """The hook's environment in a session whose project dir is project; a gate's with gate"""
+    return {**(gate_env() if gate else AVAILABLE), "CLAUDE_PROJECT_DIR": str(project)}
+
+
+GATE_WRITES = [
+    "git commit -m x",
+    "git -C {gate} commit -m x",
+    "git -c user.name=x -C {gate} switch -c fix/2345",
+    "git -C {gate} -c user.name=x switch --detach HEAD",
+    "git checkout -b fix/2345",
+    "git checkout -B fix/2345 origin/main",
+    "git -C {gate} checkout main",
+    "git -C {gate} cherry-pick abc123",
+    "git -C {gate} push -u origin fix/2345",
+    "git -C {gate} reset --hard origin/main",
+    "git -C {gate} rebase origin/main",
+    "git -C {gate}/src commit -m x",
+    "git --work-tree={gate} commit -m x",
+    "cd {gate} && git commit -m x",
+    "git status && git -C {gate} switch -c fix/2345",
+]
+
+
+@pytest.mark.parametrize("command", GATE_WRITES)
+def test_2345_a_subagents_git_write_in_the_gate_checkout_is_refused(checkout: GateCheckout, command: str) -> None:
+    """The issue's case: a subagent, whatever its cwd, writes in the gate's own checkout"""
+    text = command.format(gate=checkout.gate)
+    # a command naming the gate's checkout writes there from anywhere; a bare one only from there
+    for cwd in (checkout.gate, checkout.worktree) if "{gate}" in command else (checkout.gate,):
+        instead = " ".join(refused(hook(subagent(text, cwd), env=project_env(checkout.gate)), *GATE_RULE))
+        assert "fresh agent" in instead and "worktree" in instead
+
+
+@pytest.mark.parametrize("command", GATE_WRITES)
+def test_2345_the_gate_session_itself_passes(checkout: GateCheckout, command: str) -> None:
+    """No agent_id: the gate session's own call, which the rule leaves alone"""
+    data = fixture("bash-read.json", checkout.gate, command.format(gate=checkout.gate))
+    assert "agent_id" not in data
+    allowed(hook(data, env=project_env(checkout.gate)))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git commit -m x",
+        "git -C {worktree} commit -m x",
+        "git switch -c fix/2345",
+        "git checkout -b fix/2345",
+        "git cherry-pick abc123",
+        "git reset --hard origin/main",
+        "git rebase origin/main",
+        "git push -u origin fix/2345",
+    ],
+)
+def test_2345_a_subagents_write_in_its_own_worktree_passes(checkout: GateCheckout, command: str) -> None:
+    text = command.format(worktree=checkout.worktree)
+    allowed(hook(subagent(text, checkout.worktree), env=project_env(checkout.gate)))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -C {gate} status",
+        "git -C {gate} log --oneline -5",
+        "git -C {gate} diff",
+        "git -C {gate} rev-parse HEAD",
+        "git -C {gate} branch --show-current",
+        "git -C {gate} fetch origin",
+        "git -C {gate} worktree list",
+    ],
+)
+def test_2345_a_subagents_git_read_in_the_gate_checkout_passes(checkout: GateCheckout, command: str) -> None:
+    text = command.format(gate=checkout.gate)
+    for cwd in (checkout.gate, checkout.worktree):
+        allowed(hook(subagent(text, cwd), env=project_env(checkout.gate)))
+
+
+def test_2345_the_checkouts_are_compared_as_resolved_paths(checkout: GateCheckout, tmp_path: Path) -> None:
+    """macOS's /var is /private/var: a project dir given through a symlink is the same checkout"""
+    link = tmp_path / "link"
+    link.symlink_to(checkout.gate)
+    refused(hook(subagent(f"git -C {checkout.gate} commit -m x", checkout.worktree), env=project_env(link)), *GATE_RULE)
+    refused(hook(subagent(f"git -C {link} commit -m x", checkout.worktree), env=project_env(checkout.gate)), *GATE_RULE)
+
+
+def test_2345_only_a_session_shipmill_gate_started_is_judged(checkout: GateCheckout) -> None:
+    """A session a person started (no SHIPMILL_GATE), or one whose environment names no project
+    dir, is unchanged"""
+    data = subagent(f"git -C {checkout.gate} commit -m x", checkout.worktree)
+    allowed(hook(data, env=project_env(checkout.gate, gate=False)))
+    allowed(hook(data, env=gate_env()))
+
+
+def test_2345_the_rule_applies_only_in_a_repo_with_agents(tmp_path: Path) -> None:
+    for config in (None, RELEASE_ONLY):
+        root = git_repo(tmp_path / f"repo-{config is None}", config)
+        allowed(hook(subagent("git commit -m x", root), env=project_env(root)))
+
+
+def test_2345_the_refusal_reads_as_the_rule(checkout: GateCheckout) -> None:
+    command = f"git -C {checkout.gate} switch -c fix/2345"
+    result = hook(subagent(command, checkout.worktree), env=project_env(checkout.gate))
+    lines = result.stderr.splitlines()
+    assert lines[0] == f"shipmill hook gate-checkout: {command}"
+    assert lines[1].startswith("Rule: a subagent writes with git only in its own worktree")
+    assert lines[1].endswith("(D-155)")
+    assert str(checkout.gate) in lines[2]
+
+
+@pytest.mark.parametrize("agent", [7, "", ["a"]])
+def test_2345_an_agent_id_that_isnt_a_non_empty_string_exits_1(checkout: GateCheckout, agent: object) -> None:
+    result = hook(subagent("git status", checkout.gate, agent), env=project_env(checkout.gate))
+    assert result.returncode == 1 and "agent_id" in result.stderr
