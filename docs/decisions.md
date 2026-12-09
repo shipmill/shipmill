@@ -1055,6 +1055,7 @@ entry that supersedes it, never by editing an old one.
 - Why: Every tick that read tier 4 or 6 built the report only to learn which plan issues are untrusted: minutes per read (a tier 6 read took 207 s, the report 353 s of a 361 s intake run, on 2026-12-02), and one GitHub 502 inside it failed the whole tick (#2021). A report a few hours old serves tier 7's PLANS and DIRECTION_DUE as well as a fresh one, and the week it reads changes slowly. Zone rule-departure, accepted by `@romamo` in chat on 2026-12-02 (relayed by Claude Code)
 - Applies to: skills/github-ship-watch/scripts/watch_state.py, skills/product-intake/scripts/intake_state.py, src/shipmill/gate.py, docs/specs/028-plan-from-goals.md, docs/specs/110-watch-goal-status.md
 - Enforced by: tests/test_goal_report_sweep.py (#2021)
+- Superseded by: D-161
 
 ## D-126: Setting [agents.sandbox] local_ports to false follows [decisions] security
 
@@ -1317,3 +1318,12 @@ entry that supersedes it, never by editing an old one.
 - Why: On a small repo the 60-minute floor ran 96 change checks in 5 days and none found a change, and across 29 gates 17% of ticks ran a change check no pre-check move asked for (#2483). Zone rule-departure, decided by `@romamo`'s answer on #2483 (option 1, Keep the hour for those gates only)
 - Applies to: src/shipmill/gate.py, docs/specs/103-gate-fast-change.md, docs/specs/092-parked-work-wakes.md, docs/gate-walk.md, docs/install.md, precheck.json
 - Enforced by: tests/test_gate_precheck.py (S-103-1, S-103-5, S-103-8 as amended in #2483)
+
+## D-161: The gate builds no goal report; the weekly retro opens the Direction proposals and plans stalled goals
+
+- Decided: 2026-12-09, in shipmill/shipmill#2488
+- Rule: Supersedes D-125, and D-58's tier 7 rows PLANS and DIRECTION_DUE. No gate tick builds spec 027's goal report: the sweep, and tiers 5 and 7, run intake_state.py with --plans --projects --no-goal-triggers, so none runs retro.py gather --goals, takes its report.lock, or keeps goal-report.json, and no read passes --stale-report. PLANS and DIRECTION_DUE leave tier 7 and SWEPT in watch_state.py and walk.py, so the gate hands neither; tier 7 is DIRECTION_PENDING, SPEC_DUE, FEEDBACK_DUE, and DIRECTION_PENDING, which reads a reply and not the report, stays. The full report (shipmill status, status --summary's GOALS line, shipmill goals report, and the watch's pass) still reads the goals whole and prints PLANS, GOALS, and DIRECTION_DUE. github-ship-watch's weekly retro, which gathers the report already, runs that full report and opens each DIRECTION_DUE goal's Direction proposal and runs product intake on the PLANS row, a stalled goal's plan among it; no new scheduler or command option. Amends S-110-8, S-028-13's and S-028-19's gate trigger
+- Why: On one host from 2026-11-28 to 12-08 a product home's gather took 4 to 17 min under the host-wide report.lock, other gates read a stale report 21 times, 35 of 56 sweep failures since October came from inside intake_state.py --plans, and 24 of 29 Direction proposals the App opened had no reply. Which goal gets a proposal or a plan is the product level's, not the inner loop's. Zone contract-change, decided by `@romamo`'s answer on #2488 (option 1, the weekly retro)
+- Applies to: skills/github-ship-watch/scripts/watch_state.py, skills/github-ship-watch/SKILL.md, skills/product-intake/scripts/intake_state.py, skills/product-intake/SKILL.md, src/shipmill/walk.py, src/shipmill/gate.py, src/shipmill/doctor.py, docs/specs/028-plan-from-goals.md, docs/specs/110-watch-goal-status.md, docs/gate-walk.md, sweep.json, goal-report.json
+- Enforced by: tests/test_goal_report_sweep.py (test_2488_*), tests/test_watch_goal_report.py (test_s110_8_*), tests/test_doctor_direction.py (test_2488_*)
+- Supersedes: D-125

@@ -489,8 +489,10 @@ def test_s046_7_no_tier_prints_a_host_or_report_only_row(ws: ModuleType) -> None
     assert printed - ws.ACTION == {"PRS_OPEN", "PRS_PARKED"}
     assert not printed & {"AGENT_SESSION", "HOST_UNKNOWN", "SHIPMILL_VERSION", "LOOP", "BOT_OK", "ISSUES_OPEN"}
     assert set(ws.SWEPT) <= ws.AGENT
-    # every state that needs an agent has its tier, so the gate's walk reads it (S-046-12)
-    assert printed >= ws.AGENT
+    # every state that needs an agent has its tier, so the gate's walk reads it (S-046-12), save
+    # PLANS and DIRECTION_DUE, the full report's, which the weekly retro's session takes up (D-161)
+    assert printed >= ws.AGENT - {"PLANS", "DIRECTION_DUE"}
+    assert not printed & {"PLANS", "DIRECTION_DUE"}
 
 
 @pytest.mark.parametrize(

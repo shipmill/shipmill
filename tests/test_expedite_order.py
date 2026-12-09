@@ -272,7 +272,7 @@ def test_s070_4_an_expedite_row_comes_before_every_standard_row_of_its_tier() ->
     unblocked = issues("UNBLOCKED #2")
     new_fast, needs_fast = issues("NEW #101", expedite=True), issues("NEEDS_PR #102", expedite=True)
     new_slow = issues("NEW #6")
-    plans = Finding("PLANS", "o/r", "PLAN_DUE G-1", True, (), "intake", True)  # tier 7 keeps its order
+    plans = Finding("SPEC_DUE", "o/r", "ACCEPTED #12", True, (), "triage", True)  # tier 7 keeps its order
     direction = Finding("DIRECTION_PENDING", "docs/product.md", "open", True)
     shuffled = [plans, new_slow, slow_pr, needs_fast, direction, unblocked, land, new_fast, fast_pr, stalled, incident]
     assert order(shuffled) == [

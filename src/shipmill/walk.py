@@ -101,9 +101,9 @@ def tiers_from(states: Iterable[Any]) -> dict[int, tuple[str, ...]]:
         4: ("VETOED", *issue_kinds(rows, 4)),
         5: ("UPGRADE_PENDING", "UPSTREAM_DUE"),
         6: tier_6(rows),
-        # spec 110: a goal due for a direction proposal, right after the plans; spec 074: an
-        # accepted opportunity for the spec gate, then the requests handed to intake
-        7: ("DIRECTION_PENDING", "PLANS", "DIRECTION_DUE", "SPEC_DUE", "FEEDBACK_DUE"),
+        # spec 074: an accepted opportunity for the spec gate, then the requests handed to
+        # intake. D-161 (#2488): PLANS and DIRECTION_DUE are the weekly retro's, no gate's
+        7: ("DIRECTION_PENDING", "SPEC_DUE", "FEEDBACK_DUE"),
     }
 
 
@@ -131,15 +131,14 @@ class _Tiers(Mapping[int, tuple[str, ...]]):
 TIERS: Mapping[int, tuple[str, ...]] = _Tiers()
 UNPLACED = 6  # the tier of a kind no tier names
 READ = (1, 2, 3, 4, 6)  # the tiers a walk reads from GitHub; 5 and 7 come from the sweep
-# the timed sections; D-69 (#921) retired UNANNOUNCED, so a sweep.json row of it is never an item
+# the timed sections; D-69 (#921) retired UNANNOUNCED and D-161 (#2488) PLANS and
+# DIRECTION_DUE, so a sweep.json row of one of them, from an older sweep, is never an item
 SWEPT = frozenset(
     {
         "BOT_STALLED",
         "UPGRADE_PENDING",
         "UPSTREAM_DUE",
         "DIRECTION_PENDING",
-        "PLANS",
-        "DIRECTION_DUE",  # spec 110
         "SPEC_DUE",
         "FEEDBACK_DUE",
     }

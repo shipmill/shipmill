@@ -100,6 +100,7 @@ from shipmill.plugin import pypi as ask_pypi
 from shipmill.policy import BumpFrom, Lane, Mode, Policy, VersionFiles
 from shipmill.product import DIRECTION
 from shipmill.product import check as check_product
+from shipmill.product import read as read_product
 from shipmill.requires import FILE as CONFIG_FILE
 from shipmill.requires import Requires
 from shipmill.requires import check as check_requires
@@ -356,6 +357,7 @@ def doctor(
     raw = read_config(found)
     if policy.agents is not None:
         checks.append(direction_check(root))
+        checks.extend(goals_checks(root))
         checks.extend(hooks_checks(policy, Git(root), hooks, Path.home() if home is None else home))
         checks.extend(runner_checks(root, policy))  # #2346: after the hooks block's uv-run line
         checks.append(pr_ci_check(root))  # #2269
@@ -575,6 +577,28 @@ def direction_check(root: Path) -> Check:
         )
         return Check("FAIL", "direction", detail)
     return Check("PASS", "direction", f"{DIRECTION} is well formed")
+
+
+GOALS_ROW = "goals"
+GOALS_MOVED = (
+    "the gate no longer opens Direction proposals or plans for stalled goals (D-161):"
+    " github-ship-watch's weekly retro opens each due proposal and hands each goal's plan to product intake,"
+    " so schedule it (`/schedule` a weekly routine running /shipmill:github-ship-watch's Weekly retro)"
+)
+
+
+def goals_checks(root: Path) -> list[Check]:
+    """D-161 (#2488): a well-formed direction with goals gets a line saying where their
+    Direction proposals and plans moved, the weekly retro; none without goals or with a
+    direction the direction line already fails"""
+    try:
+        goals = read_product(root).goals
+    except ReleaseError, OSError:  # the direction line names the fix
+        return []
+    if not goals:
+        return []
+    listed = "1 goal" if len(goals) == 1 else f"{len(goals)} goals"
+    return [Check("PASS", GOALS_ROW, f"{listed}; {GOALS_MOVED}")]
 
 
 def decisions_checks(policy: Policy, raw: Mapping[str, Any], github: GitHub | None) -> list[Check]:

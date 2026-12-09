@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from shipmill import walk as gate_walk
 from shipmill.gate import Action, decide, parse_findings
 
 from .test_intake_plans import Fake, issue, plan
@@ -107,6 +108,14 @@ def test_s028_13_shipmill_gate_starts_a_session_for_plans(ws: ModuleType) -> Non
     findings = parse_findings(json.dumps(row.json(), sort_keys=True))
     decision = decide(findings, [], None, NOW, dt.timedelta(hours=6))
     assert decision.action is Action.LAUNCH and [f.state for f in decision.work] == ["PLANS"]
+
+
+def test_s028_13_the_gate_walks_no_plans_row(ws: ModuleType) -> None:
+    """Amended by D-161 (#2488): the PLANS row is the full report's, which the weekly retro runs;
+    no tier and no sweep of the gate's walk reads it"""
+    for tiers in (ws.TIERS, gate_walk.TIERS):
+        assert all("PLANS" not in kinds for kinds in tiers.values())
+    assert "PLANS" not in ws.SWEPT and "PLANS" not in gate_walk.SWEPT
 
 
 def test_s028_13_trusted_only_starts_none_for_a_plan_the_bot_login_did_not_open(ws: ModuleType) -> None:
