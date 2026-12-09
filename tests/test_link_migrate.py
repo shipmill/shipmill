@@ -18,7 +18,7 @@ import pytest
 from shipmill import link as linking
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.link import Found, LinkRef, OpenIssue
+from shipmill.link import Comment, Found, LinkRef, OpenIssue
 
 from .conftest import guarded_home
 from .test_app import FakeSigner
@@ -30,6 +30,11 @@ from .test_chains import ch as ch  # noqa: F401  (the fixture)
 TEXT_WAIT = "text-wait"
 REFUSED = "Issues must belong to the same owner"
 HOME = ("o", "r")
+BOT = "shipmill-o[bot]"
+
+
+def by_owner(body: str) -> Comment:
+    return Comment("amy", "OWNER", body)
 
 
 @dataclass
@@ -39,7 +44,7 @@ class Repo:
 
     ch: ModuleType
     forge: Forge
-    comments: dict[int, tuple[str, ...]] = field(default_factory=dict)
+    comments: dict[int, tuple[Comment, ...]] = field(default_factory=dict)
     linked: list[tuple[str, str]] = field(default_factory=list)
     broken_label: bool = False
 
@@ -227,7 +232,7 @@ def test_s126_4_a_hold_sentence_no_line_or_relation_records_is_prose_only(
     forge.add("o/r#14", state="CLOSED")
     forge.add("o/r#15", kind="PullRequest")
     said = ("On hold: waits on #12.", "Still waiting on #13. It waits on #14 too.", "Blocked by #15.")
-    repo = Repo(ch, forge, comments={5: said})
+    repo = Repo(ch, forge, comments={5: tuple(map(by_owner, said))})
     assert linking.migrate(repo, dry_run=False) == 0
     assert out_lines(capsys) == [
         "linked: o/r#5 is blocked by o/r#13",  # the W3 hold a line records: carried with its line
@@ -236,6 +241,38 @@ def test_s126_4_a_hold_sentence_no_line_or_relation_records_is_prose_only(
     ]
     assert repo.linked == [("o/r#5", "o/r#13")]
     assert forge.writes() == ["addBlockedBy"]  # nothing for #12, the closed #14, or the pull request
+
+
+def test_s126_4_only_a_trusted_authors_hold_sentence_is_prose_only(
+    ch: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#2531: a hold sentence counts as triage_state.py counts it, only from an OWNER, MEMBER, or
+    COLLABORATOR or the --bot-login (D-16); an author or association that can't be read counts
+    as untrusted"""
+    forge = Forge(ch)
+    forge.add("o/r#5")
+    for n in range(12, 20):
+        forge.add(f"o/r#{n}")
+    said = (
+        Comment("mallory", "NONE", "On hold: waits on #12."),
+        Comment("mallory", "CONTRIBUTOR", "On hold: waits on #13."),
+        Comment("ghost", "NONE", "On hold: waits on #14."),
+        Comment("amy", "OWNER", "On hold: waits on #15."),
+        Comment("bea", "MEMBER", "On hold: waits on #16."),
+        Comment("cy", "COLLABORATOR", "On hold: waits on #17."),
+        Comment(BOT, "CONTRIBUTOR", "On hold: waits on #18."),
+        Comment("shipmill-o", "NONE", "On hold: waits on #19."),  # not the --bot-login's spelling
+    )
+    repo = Repo(ch, forge, comments={5: said})
+    assert linking.migrate(repo, dry_run=True, bot_login=BOT) == 0
+    assert out_lines(capsys) == [
+        *(f"prose only: o/r#5 on o/r#{n}" for n in (15, 16, 17, 18)),
+        "would migrate: 0 linked, 0 text only, 0 skipped, 4 prose only, 0 text-wait",
+    ]
+    # without a --bot-login, the App's own sentence counts no more than any outsider's
+    assert linking.migrate(repo, dry_run=True) == 0
+    assert out_lines(capsys)[-1] == "would migrate: 0 linked, 0 text only, 0 skipped, 3 prose only, 0 text-wait"
+    assert forge.writes() == []
 
 
 # -- S-126-5
@@ -388,12 +425,18 @@ class Graphql:
         self.calls.append((query, dict(variables)))
         if query == linking.OPEN_ISSUES:
             if "cursor" not in variables:
-                first = node(5, "Depends on #4", page([{"body": "a"}], "c1"), ["X/Y#9"])
+                bot: dict[str, Any] = {"__typename": "Bot", "login": "shipmill-o"}
+                said = [{"body": "a", "author": bot, "authorAssociation": "NONE"}]
+                first = node(5, "Depends on #4", page(said, "c1"), ["X/Y#9"])
                 return {"data": {"repository": {"issues": page([first], "p1")}}}
             return {"data": {"repository": {"issues": page([node(6, "", page([], None))], None)}}}
         if query == linking.COMMENTS:
             assert variables["number"] == 5 and variables["cursor"] == "c1"
-            return {"data": {"repository": {"issue": {"comments": page([{"body": "b"}], None)}}}}
+            more: list[dict[str, Any]] = [
+                {"body": "b", "author": {"__typename": "User", "login": "amy"}, "authorAssociation": "MEMBER"},
+                {"body": "c", "author": None, "authorAssociation": None},  # a deleted account's
+            ]
+            return {"data": {"repository": {"issue": {"comments": page(more, None)}}}}
         assert query == linking.kinds_query(3)
         data = {
             "r0": {"issueOrPullRequest": {"__typename": "Issue", "state": "OPEN"}},
@@ -407,9 +450,12 @@ def test_the_hub_reads_every_open_issue_its_comments_and_what_the_lines_name(tmp
     graphql = Graphql()
     hub = linking.GhMigrateHub("o/r", tmp_path, graphql, no_chains, no_label)
     first, second = hub.open_issues()
+    said = (Comment(BOT, "NONE", "a"), Comment("amy", "MEMBER", "b"), Comment("ghost", "NONE", "c"))
     assert first == OpenIssue(
-        LinkRef("o/r", 5), "Depends on #4", frozenset({TEXT_WAIT}), frozenset({("x/y", 9)}), frozenset(), ("a", "b")
+        LinkRef("o/r", 5), "Depends on #4", frozenset({TEXT_WAIT}), frozenset({("x/y", 9)}), frozenset(), said
     )
+    assert "author { __typename login } authorAssociation" in linking.OPEN_ISSUES
+    assert "author { __typename login } authorAssociation" in linking.COMMENTS
     assert second.ref == LinkRef("o/r", 6) and second.comments == ()
     kinds = hub.kinds([LinkRef("o/r", 4), LinkRef("o/r", 7), LinkRef("O/R", 4), LinkRef("o/r", 404)])
     assert kinds == {("o/r", 4): Found.OPEN_ISSUE, ("o/r", 7): Found.PULL_REQUEST, ("o/r", 404): Found.UNREADABLE}
