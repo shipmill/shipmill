@@ -279,6 +279,12 @@ $CR plan --lane stable --dry-run
   run, judged at the configured `[autonomy] land`. Under `land = "act"` it is a WARN when no
   check is required or none that is runs tests, a type check, a lint, or an import-boundary
   check; the row is never a FAIL, and its WARN leaves doctor's exit code as it is
+- With an `[agents]` section, a workflow under `.github/workflows/` that runs on
+  `pull_request`, `pull_request_target`, or `merge_group` (#2269): without one, the `ci` row
+  FAILs, since an agent's pull request then gets no checks and its merge is refused
+  (`no checks: none ran on <sha7>`). A `workflow_call`-only workflow doesn't count. Its fix
+  asks for a workflow running the repo's tests, type check, or lint on `pull_request`, on a
+  self-hosted runner for a private repository
 - With `[agents] mode = "headless"`, a `hooks` WARN when a pull-request workflow's test
   command runs a program a headless gate session's `uv run` won't start (D-82), such as
   `node --test` or `npm test`, so the hook refuses the session's `test_proof.py` call; it
@@ -303,7 +309,7 @@ fix the bump lists or the tags, not the version.
    ```
 
 3. Create the labels the skills and gates read (`postponed`, `blocked`, `shipmill-hold`,
-   the blocker label, and with an `[agents]` section `needs-decision`, `role:maintainer`
+   `text-wait`, the blocker label, and with an `[agents]` section `needs-decision`, `role:maintainer`
    and a `role:<name>` label for each role `[agents.roles]` defines, a role's item, and
    `human`, the older label for one). The setup checklist reports what's missing, and `--fix` creates
    it:
@@ -375,6 +381,7 @@ modes](design/agent-modes.md) has the details.
    stall_minutes = 30 # stop a headless session whose log was silent this long (STALLED); 0..1440, 0: never
    # app_id = 123456  # sessions write as this GitHub App; unset: as your gh login
    # mode = "headless" # interactive (default): sessions ask you; headless: `claude -p`, they ask on GitHub
+   # max_sessions = 1  # the most gate sessions at once, 1..8; headless mode only, interactive reads it as 1
    # wip = 3          # at most 3 issues in progress at once (1..100); unset: no limit
    # projects = 2     # at most 2 projects active at once, set in the product's home; unset: no limit
 
@@ -414,6 +421,15 @@ modes](design/agent-modes.md) has the details.
    gates on one repo, or a gate and a session you start by hand, share them: an issue
    another holder claims is left alone until its claim is released or lapses. `$CR claim
    --list` prints the live claims with their holders.
+
+   `max_sessions` (default 1, 1 to 8) is the most gate sessions that run at once in the
+   repo (spec 116). It applies in headless mode only (`mode = "headless"`), where the gate
+   tracks each session by its own process; in interactive mode the gate reads it as 1, and
+   `doctor` warns naming the key. At 1 nothing changes. Above 1, a tick under the cap starts
+   one session per untaken item, each in its own worktree,
+   `.claude/worktrees/gate-<session id>`, so no session runs in the gate's checkout, and the
+   gate removes each clean one on the tick that records its session's end. M sessions spend the account's usage
+   together, so a usage limit then drains up to M times faster.
 
    With `state_labels = true`, shipmill puts each open issue's and pull request's state on
    the item as labels (spec 117), so GitHub's own lists can be filtered by it:

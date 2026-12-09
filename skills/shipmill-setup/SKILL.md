@@ -13,7 +13,7 @@ passed, and a breaking change waits for the maintainer's hand start.
 Run the tool with:
 
 ```bash
-CR="uvx shipmill==0.266.1"
+CR="uvx shipmill==0.271.0"
 ```
 
 the release this plugin pins, from PyPI (spec 031), in every session, a headless gate's
@@ -362,7 +362,7 @@ or the tags are wrong; fix those, not the version.
    release commit in the run summary
 3. Run the checklist: `uv run --no-project python <skill>/scripts/setup_state.py <owner/repo>`.
    It reports releases, the `[agents]` section, where the plugin loads, and
-   the labels (`postponed`, `blocked`, `shipmill-hold`, the blocker label, and with an
+   the labels (`postponed`, `blocked`, `shipmill-hold`, `text-wait`, the blocker label, and with an
    `[agents]` section, in either mode, `needs-decision`, `role:maintainer` and
    `role:<name>` for each role `[agents.roles]` defines, a role's item (spec 036), `human`,
    the older label for a person's item in a chain (spec 017), `shipmill-upgrade-later`, a config upgrade's "not now",
@@ -554,6 +554,15 @@ The claims are the repo's, not a gate's: two gates on one repo, or a gate and a 
 started by hand, share them, and a subject another holder claims is taken until its claim is
 released or lapses. `$CR claim --list` prints the live claims with their holders.
 
+A gate runs up to `[agents] max_sessions` sessions at once (spec 116; default 1, 1 to 8).
+It applies in headless mode only (`mode = "headless"`), where the gate tracks each session
+by its own process; in interactive mode the gate reads it as 1, and `shipmill doctor` warns
+naming the key. At 1 nothing changes. Above 1, a tick under the cap starts one session per
+untaken item, each in its own worktree, `.claude/worktrees/gate-<session id>`, so no session
+runs in the gate's checkout, and the gate removes each clean one on the tick that records
+its session's end. M sessions spend the account's usage together, so a usage limit then
+drains up to M times faster.
+
 Parked work wakes by itself (spec 092, D-111), by two `[agents]` keys, each an integer from
 0 to 90, one value per repo. `idle_days` (default 3, 0 never): an idle subject whose newest
 waits-on marker by the bot names an item wakes when that item changes, read in the change
@@ -703,6 +712,19 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    false` switches off the default-branch rule. Before you report the agent side
    connected, run `$CR doctor` and read its `hooks` block: one line per rule, on or off,
    and a passing self-test
+
+   **Pull-request CI** (#2269, Q-3). Agents land a pull request only on CI that proves it:
+   `pr_gate.py` reads one with no checks as PENDING, and the App can't set a commit status,
+   so its first merge would be refused (`no checks: none ran on <sha7>`). In a repo with
+   `[agents]`, `$CR doctor`'s `ci` line FAILs when no workflow under `.github/workflows/`
+   runs on `pull_request`, `pull_request_target`, or `merge_group` (a `workflow_call`-only
+   workflow doesn't count). When it fails, name the missing step to the user: a workflow
+   that runs the repo's tests, type check, or lint on `pull_request`, on a self-hosted runner
+   for a private repository (`runs-on: [self-hosted, ...]`, step 3's runner question), never
+   a GitHub-hosted one there. Write it with them in the setup's PR when they agree, running
+   the checks the repo already uses; never write text into the repo's own docs for it
+   (D-42). The agent side isn't connected until that `ci` line passes: report
+   it as the step left, not as done
 
    Every time you set up the gate, ask two questions together, before writing the
    section: who should own the gate's GitHub App (step 3), and whether anyone watches

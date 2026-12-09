@@ -208,4 +208,10 @@ The `blocked` label (W14) is deprecated as a reading, as D-63 deprecates one:
 
 ## Issues
 
+- shipmill/shipmill#2376: S-126-8, S-126-9, S-126-18
+- shipmill/shipmill#2377: S-126-1, S-126-2, S-126-3, S-126-4, S-126-5, S-126-6, S-126-7
+- shipmill/shipmill#2378: S-126-10, S-126-11, S-126-12
+- shipmill/shipmill#2379: S-126-13, S-126-14, S-126-17
+- shipmill/shipmill#2380: S-126-15, S-126-16
+
 ## Verification

@@ -232,11 +232,16 @@ def items(
 
     holds, buckets = local_links(facts) if held is None else held
     dates = item_status.answer_dates(facts)  # S-094-17: read once, from the rows the facts carry
+    # read only where explain read it already: an issue's conditions read the project heads
+    heads = item_status.projects(facts).heads if any(n in issues for n in conditions) else {}
     found = {}
     for n in sorted(conditions):
         holder, via = lines[n]
         issue = issues.get(n)
         decided = deciding(n)
+        head = heads.get(n)
+        # #2188: a closing head waits on what its check waits on, the items its why names
+        checks = () if issue is None or head is None else item_status.check_waits(facts, head)
         found[n] = Item(
             n,
             kinds[n],
@@ -248,7 +253,11 @@ def items(
             decided.step,
             tuple(
                 dict.fromkeys(
-                    (*(pull_waits.get(n, ()) if issue is None else waits_on(facts.repo, issue)), *idle.get(n, ()))
+                    (
+                        *(pull_waits.get(n, ()) if issue is None else waits_on(facts.repo, issue)),
+                        *checks,
+                        *idle.get(n, ()),
+                    )
                 )
             ),
             conditions[n],
