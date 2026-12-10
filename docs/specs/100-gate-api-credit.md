@@ -38,7 +38,8 @@ without `--anthropic-api-key` behaves exactly as those specs say.
   host-wide file would switch every gate on the host at once, the problem this spec solves.
   A gate without the flag reads the Claude token or the login as spec 035 says
 - **launchd.** `shipmill launchd install --anthropic-api-key <path>` writes the flag and the
-  resolved path (never the key) into the job's program arguments, as `--claude-token` does
+  path made absolute, a symlink in it kept (#2560), never the key, into the job's program
+  arguments, as `--claude-token` does
   (`src/shipmill/launchd.py`), checks the file as the gate would before it writes the plist,
   and `cli_fix` keeps the flag when it rewrites a job. The plist never holds the key or an
   `ANTHROPIC_API_KEY` key
