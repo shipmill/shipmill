@@ -204,9 +204,10 @@ def plugin_checks(
     local-scope installs on the host as one PLUGIN_SHADOWING row, are each a WARN with its fix
     (spec 039); the versions row, which names the install a session loads, passes. The gate's own CLI behind the latest
     release is a WARN with its fix (S-031-17), and so is a config whose requires the version
-    sessions load doesn't meet (S-031-19). None of them holds the gate. The one that does
-    (S-031-24, D-44): pypi asks PyPI for the version sessions load, and a 404 is a WARN with
-    the publish fix (#569); None asks nothing. A failed read is a WARN, never a crash"""
+    sessions load doesn't meet (S-031-19). None of them holds the gate, nor does PyPI (D-164):
+    pypi asks PyPI for the version sessions load, and a 404 is a WARN with the publish fix
+    (#569), as the gate can't re-execute on that version then; None asks nothing. A failed read
+    is a WARN, never a crash"""
     try:
         rows = read()
     except ReleaseError as exc:
@@ -243,12 +244,13 @@ def plugin_checks(
 
 
 def pypi_check(answer: PyPI) -> Check:
-    """#569, spec 031's "Report, don't pause": a 404 holds the gate's sessions, a WARN with
-    the publish fix; no answer, or another, is a WARN, as the tick starts the session then"""
+    """#569, spec 031's "Report, don't pause": a 404 is a WARN with the publish fix, as the gate
+    can't re-execute on the version sessions load until PyPI serves it and runs on its own
+    (D-164); no answer, or another, is a WARN, as the tick starts the session then"""
     if answer.waits:
         detail = (
-            f"plugin {answer.version} waits for PyPI: {answer.url} answers 404, so the gate starts no session"
-            f" until it serves it; fix: {publish_fix(answer.version)}"
+            f"plugin {answer.version} isn't on PyPI: {answer.url} answers 404, so the gate can't re-execute on it"
+            f" and runs on its own version until PyPI serves it; fix: {publish_fix(answer.version)}"
         )
         return Check("WARN", "pypi", detail)
     if answer.status == 200:

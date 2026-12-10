@@ -1,9 +1,9 @@
 """The gate and the shipmill@shipmill plugin its sessions load.
 
 Spec 031, D-44: the gate reports, never pauses on, an install that lags the latest release, an
-install keyed on its linked worktree, its own lagging CLI, and an unmet `requires`; the one hold
-is PyPI answering 404 for the version sessions load. It changes no install (S-031-21), and the
-config refuses [agents] plugin_update (S-031-22)"""
+install keyed on its linked worktree, its own lagging CLI, and an unmet `requires`; D-164: no
+launch reads PyPI, and the tick re-executes on the plugin's version (tests/test_gate_switch.py).
+It changes no install (S-031-21), and the config refuses [agents] plugin_update (S-031-22)"""
 
 import json
 import subprocess
@@ -34,14 +34,12 @@ from shipmill.plugin import (
 )
 from shipmill.requires import Requires, running
 from shipmill.version import Version
-from shipmill.walk import HANDED
 from shipmill.worktrees import Judged
 
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host
 
 Tick = tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]
 READS = {("claude", "plugin", "list"), ("gh", "api", "-H")}  # the only commands the gate runs on the plugin
-PYPI_URL = "https://pypi.org/pypi/shipmill/{}/json"
 
 
 def marketplace(ref: str) -> str:
@@ -88,31 +86,15 @@ class FakeRunner:
         return {tuple(cmd[:3]) for cmd, _ in self.calls}
 
 
-@dataclass
-class FakePyPI:
-    """PyPI's JSON API: the status it answers, or no answer at all"""
-
-    status: int = 200
-    down: str | None = None
-    asked: list[str] = field(default_factory=list)
-
-    def __call__(self, url: str) -> int:
-        self.asked.append(url)
-        if self.down is not None:
-            raise ReleaseError(self.down)
-        return self.status
-
-
 def plugin_host(
     runner: FakeRunner,
     cli: str = "0.32.2",
-    pypi: FakePyPI | None = None,
     bound: Requires | None = None,
     fix: str = "uv tool upgrade shipmill",
     home: Path | None = None,
 ) -> PluginHost:
-    host = PluginHost(runner, GateCli(Version.parse(cli), fix), pypi or FakePyPI(), lambda: bound)
-    return host if home is None else PluginHost(host.run, host.cli, host.fetch, host.bound, home)
+    host = PluginHost(runner, GateCli(Version.parse(cli), fix), lambda: bound)
+    return host if home is None else PluginHost(host.run, host.cli, host.bound, home)
 
 
 @pytest.fixture
@@ -166,7 +148,6 @@ def test_a_keyed_installs_fix_is_plugin_clean_even_with_one_nested(scope: str) -
 
 def test_a_tick_that_launches_nothing_checks_nothing(checkout: Git) -> None:
     runner = FakeRunner(checkout.root)
-    pypi = FakePyPI()
     decision, _, _, _ = gate(
         checkout,
         "romamo/demo",
@@ -177,9 +158,9 @@ def test_a_tick_that_launches_nothing_checks_nothing(checkout: Git) -> None:
         Hold,
         NO_PRUNE,
         login=host,
-        plugin=plugin_host(runner, pypi=pypi),
+        plugin=plugin_host(runner),
     )
-    assert decision.action is Action.QUIET and runner.calls == [] and pypi.asked == []
+    assert decision.action is Action.QUIET and runner.calls == []
 
 
 # -- S-031-21: the gate's update path is gone; S-031-22 refuses [agents] plugin_update ----------
@@ -339,7 +320,7 @@ def test_597_the_tick_reports_a_current_gate_on_v0_with_its_rewrite_and_the_sess
     runner = FakeRunner(checkout.root, version=None, user="0.32.2")
     fix = "uvx shipmill@latest --repo /g launchd o/r"
     cli = GateCli(Version.parse("0.32.2"), fix, "git+https://github.com/shipmill/shipmill@v0")
-    plugin = PluginHost(runner, cli, FakePyPI(), lambda: None)
+    plugin = PluginHost(runner, cli, lambda: None)
     decision, launched, _, _ = report_tick(checkout, plugin, agents())
     assert (decision.action, launched) == (Action.LAUNCH, "s1")
     lines = tick_lines(decision, launched, (), (), dry_run=False)
@@ -400,54 +381,15 @@ def test_2487_a_lagging_install_is_reported_and_no_notification_or_marker_follow
 
 
 @pytest.mark.parametrize("mode", [Mode.INTERACTIVE, Mode.HEADLESS])
-def test_s031_24_a_version_pypi_doesnt_serve_yet_holds_the_tick_and_the_next_retries(checkout: Git, mode: Mode) -> None:
+def test_2497_no_launch_reads_pypi(checkout: Git, mode: Mode) -> None:
+    """D-164: PYPI_WAIT is gone: the plugin host has no PyPI read, a launch runs only the plugin
+    reads, and the tick's record carries no PyPI answer"""
+    assert not hasattr(Action, "PYPI_WAIT") and "fetch" not in PluginHost.__dataclass_fields__
     runner = FakeRunner(checkout.root, version=None, user="0.32.2")
-    pypi = FakePyPI(status=404)
-    claude = FakeClaude([bg("old", "idle", "done")])
-    decision, launched, _, _ = report_tick(checkout, plugin_host(runner, pypi=pypi), agents(mode=mode), claude)
-    assert pypi.asked == [PYPI_URL.format("0.32.2")]
-    assert (decision.action, launched) == (Action.PYPI_WAIT, None)
-    assert claude.launched == [] and claude.started == [] and claude.stopped == []
-    assert decision.reason.startswith("plugin 0.32.2 waits for PyPI")
-    assert tick_lines(decision, launched, (), (), dry_run=False)[0].startswith(
-        "PYPI_WAIT: plugin 0.32.2 waits for PyPI"
-    )
-    assert not (state_dir(checkout) / "gate.json").exists()  # no launch recorded: the next tick tries again
-    pypi.status = 200  # publish uploaded it
-    decision, launched, _, _ = report_tick(checkout, plugin_host(runner, pypi=pypi), agents(mode=mode), claude)
-    assert decision.action is Action.LAUNCH and launched is not None and len(pypi.asked) == 2
-
-
-@pytest.mark.parametrize(
-    ("pypi", "line"),
-    [
-        (
-            FakePyPI(status=503),
-            f"  plugin 0.32.2: PyPI answered 503 for {PYPI_URL.format('0.32.2')}; the session starts anyway",
-        ),
-        (FakePyPI(down="timed out"), "  plugin 0.32.2: PyPI didn't answer (timed out); the session starts anyway"),
-    ],
-)
-def test_s031_24_any_other_pypi_answer_is_reported_and_the_session_starts(
-    checkout: Git, pypi: FakePyPI, line: str
-) -> None:
-    runner = FakeRunner(checkout.root, version=None, user="0.32.2")
-    decision, launched, _, _ = report_tick(checkout, plugin_host(runner, pypi=pypi), agents())
-    assert (decision.action, launched) == (Action.LAUNCH, "s1")
-    assert line in tick_lines(decision, launched, (), (), dry_run=False)
-
-
-def test_s031_24_a_served_version_says_nothing_and_no_install_asks_nothing(checkout: Git) -> None:
-    pypi = FakePyPI()
-    runner = FakeRunner(checkout.root, version=None, user="0.32.2")
-    decision, launched, _, _ = report_tick(checkout, plugin_host(runner, pypi=pypi), agents())
-    assert plugin_lines(decision, launched) == [] and len(pypi.asked) == 1
-    none = FakePyPI(status=404)
-    (state_dir(checkout) / "gate.json").unlink()
-    (state_dir(checkout) / HANDED).unlink()  # spec 046: the item was handed
-    bare = FakeRunner(checkout.root, version=None, user=None)
-    decision, _, _, _ = report_tick(checkout, plugin_host(bare, pypi=none), agents())
-    assert decision.action is Action.LAUNCH and none.asked == []  # no version sessions load: nothing to wait for
+    decision, launched, _, _ = report_tick(checkout, plugin_host(runner), agents(mode=mode))
+    assert decision.action is Action.LAUNCH and launched is not None
+    assert runner.ran == READS and plugin_lines(decision, launched) == []
+    assert "pypi" not in tick_record(decision, launched, (), (), dry_run=False)
 
 
 def test_s031_24_the_gates_claude_commands_carry_no_plugin_dir(tmp_path: Path) -> None:

@@ -33,7 +33,7 @@ from shipmill.snapshot import SNAPSHOT
 from shipmill.version import Version
 
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude
-from .test_gate_plugin import FakePyPI, marketplace
+from .test_gate_plugin import marketplace
 
 REPO = "romamo/demo"
 LOGIN = "amy"
@@ -76,7 +76,7 @@ class Listing:
 
 def host(listing: Listing, home: Path) -> PluginHost:
     cli = GateCli(Version.parse(VERSION), "uv tool upgrade shipmill")
-    return PluginHost(listing, cli, FakePyPI(), lambda: None, home=home)
+    return PluginHost(listing, cli, lambda: None, home=home)
 
 
 @pytest.fixture

@@ -60,7 +60,6 @@ from shipmill.walk import (
 from .test_gate import HOST, NO_PRUNE, FakeClaude, bg, checkout, host
 from .test_gate_parked_holds import BEFORE, HEAD, SHA, Bodies
 from .test_gate_parked_holds import pr as parked_pr
-from .test_gate_plugin import FakePyPI, FakeRunner, plugin_host
 from .test_gate_probe import Probe
 from .test_gate_walk import INCIDENT, NOW, ONE, REPO, Source, cfg, dead_launch
 from .test_hooks_selftest import BROKEN, PASSED, FakeSelfTest
@@ -607,15 +606,13 @@ def test_s103_8_a_dry_run_writes_no_precheck_json(checkout: Git) -> None:
 
 
 def stopped_by(stop: str, git: Git, passing: bool) -> dict[str, Any]:
-    """#2200: a preflight that stops the tick's LAUNCH after its walk, or lets it start"""
-    if stop == "HOOKS_FAILED":
-        return {"agents": cfg(Mode.HEADLESS), "hooks": FakeSelfTest(PASSED if passing else BROKEN)}
-    runner = FakeRunner(git.root, version=None, user="0.32.2")
-    pypi = FakePyPI(status=200 if passing else 404)
-    return {"plugin": plugin_host(runner, pypi=pypi)}
+    """#2200: a preflight that stops the tick's LAUNCH after its walk, or lets it start; D-164
+    took PYPI_WAIT out of the preflights"""
+    assert stop == "HOOKS_FAILED"
+    return {"agents": cfg(Mode.HEADLESS), "hooks": FakeSelfTest(PASSED if passing else BROKEN)}
 
 
-@pytest.mark.parametrize("stop", ["HOOKS_FAILED", "PYPI_WAIT"])
+@pytest.mark.parametrize("stop", ["HOOKS_FAILED"])
 def test_2200_a_walk_whose_launch_a_preflight_stopped_leaves_the_change_pending(checkout: Git, stop: str) -> None:
     source, forge = Source(), Forge()
     first(checkout, source, forge)

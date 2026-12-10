@@ -513,10 +513,28 @@ modes](design/agent-modes.md) has the details.
    fix, for the user install when it lags, each project- or local-scope install that
    applies, at any version, with `plugin-clean` as its fix, an install keyed on the gate's
    linked worktree, the gate's own CLI when it lags, and a config whose `requires` the
-   version sessions load doesn't meet; the session starts all the same. The one hold is PyPI: while it answers 404 for the version
-   sessions load (the release tag moves a few minutes before the package is uploaded), the
-   tick prints `plugin <version> waits for PyPI` and the next tick tries again. A failed
-   read is printed and the session starts. `status`, `doctor`, and the setup checklist
+   version sessions load doesn't meet; the session starts all the same. None of it holds a
+   session, and no launch reads PyPI. A failed read is printed and the session starts.
+
+   The gate runs on the version sessions load (D-164). Its launchd job starts `uvx --from
+   shipmill@latest shipmill`, which a plist can't pin to the plugin's version, so a tick whose
+   own version differs from the install a session in its checkout loads re-executes itself
+   once, before its first GitHub read, as `uvx shipmill==<plugin version>` with the same
+   arguments (about a quarter of a second while uv has that release cached). The tick prints
+   `plugin version: the gate re-executed from <old> to <new>, the plugin's`, and `tick.json`
+   and the tick's journal line record it under `switched`; the re-executed process carries
+   `SHIPMILL_GATE_SWITCHED`, so it never re-executes again. When `uvx` can't run that
+   release (the index unreachable, a version it won't resolve) the tick says so and runs on
+   its own version. It never re-executes into a release below 0.286.0, the first whose
+   `tick.json` read ignores a key it doesn't know: for an older plugin the tick runs on its
+   own version and records why under `switched` in its journal line and `gate --json`, not in `tick.json`, which the older plugin would refuse; update the plugin to move the gate onto
+   its version. From 0.286.0 on, a `tick.json` key a release doesn't know is ignored, while a
+   known key's malformed value still fails the tick. The marketplace's ref moves only once PyPI serves a release (D-50), so
+   `uvx` finds the version an updated plugin names. So gate, sessions, the plugin's scripts and
+   its hooks run one version per machine, and one switch remains: keep the marketplace's
+   `autoUpdate` on, and every gate and session moves to a release together, or leave it off
+   and update by hand with `claude plugin marketplace update shipmill && claude plugin update
+   shipmill@shipmill --scope user`. `status`, `doctor`, and the setup checklist
    report the user install when it is behind and the keyed installs as one
    `PLUGIN_SHADOWING` row ([One install, at user scope](#one-install-at-user-scope)), and
    name the install a session loads.
@@ -995,9 +1013,11 @@ the gate's own environment to choose another ceiling.
    (`item`, `since`, `waited_hours`). `mode` is null on a HELD,
    WAITING, or RUNNING tick, which reads no config. `loaded` is the install a launch's
    session would load (spec 031: `project`, `scope`, `folder`, `version`, `latest`, `lags`,
-   `shadowing` (spec 039), `unloaded`, `cli`, `requires`, and `error`), and `pypi` PyPI's answer for its version
-   (`version`, `status`, `error`), each null on a tick that reached no launch. Releases up
-   to 0.59.1 also gave `plugin`, the daily update of `plugin_update = true`, which is gone
+   `shadowing` (spec 039), `unloaded`, `cli`, `requires`, and `error`), null on a tick that
+   reached no launch, and `switched` the tick's re-exec on the plugin's version (`from`,
+   `to`, and `error`, D-164), null when none was due. Releases before D-164 gave `pypi`,
+   PyPI's answer for that version, in its place; releases up to 0.59.1 also gave `plugin`,
+   the daily update of `plugin_update = true`, which is gone
 
 ### Keep private names and secrets off GitHub
 

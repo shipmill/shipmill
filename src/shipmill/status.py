@@ -61,7 +61,7 @@ from shipmill.planner import (
     MilestoneWaiting,
     Planner,
 )
-from shipmill.plugin import GateCli, publish_fix
+from shipmill.plugin import GateCli
 from shipmill.policy import Policy
 from shipmill.refused import Refusal
 from shipmill.roles import ResolvedRole, arguments
@@ -78,7 +78,6 @@ STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 ")
 UV_CAUSE = re.compile(r"^\s+Caused by: (.*)$")  # the chain uv prints under its `error:` line
 # #848: uv couldn't reach the index: its fetch failed on DNS or on the connection itself
 UV_OFFLINE = re.compile(r"^(?:dns error\b|client error \(Connect\)$)")
-PYPI_WAIT = re.compile(r"^PYPI_WAIT: plugin (\d+\.\d+\.\d+\S*) waits for PyPI\b")  # gate.Action.PYPI_WAIT's line
 # spec 100: the fixes the gate writes after "; fix: " for an API key file, as claude_token
 # writes them: KEY_REJECTED a key's authentication failure (key_rejected_fix: the preflight's,
 # a dead session's, an auth pause's), and KEY_FIX every CLAUDE_AUTH fix a key file brings
@@ -1364,10 +1363,6 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
     elif last.startswith("HOOKS_FAILED"):  # spec 026: no headless session starts until the hooks' self-test passes
         fix = last.partition("until the self-test passes: ")[2] or _log_fix(job, repo)
         found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", "paused: the hooks' self-test failed", fix))
-    elif waits := PYPI_WAIT.match(last):  # #569: no session starts until PyPI serves the version sessions load
-        version = waits.group(1)
-        shown = f"paused: plugin {version} waits for PyPI"
-        found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, publish_fix(Version.parse(version))))
     elif last.startswith("CLAUDE_AUTH"):  # #500: no session starts until Claude Code can authenticate
         shown = "paused: Claude Code can't authenticate"
         named = last.rpartition("; fix: ")[2]  # spec 035, spec 100: a token or key file's fix names the file
