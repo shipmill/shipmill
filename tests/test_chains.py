@@ -1158,7 +1158,61 @@ def test_s126_8_unlink_reads_a_home_issue_s_private_listed_blocker_through_its_p
     assert ch.main(argv, run=hidden, checkout=top, execute=git, **writers) == 0
     assert forge.labelled("acme/product#5") == set()
     assert "removed label text-wait from acme/product#5" in capsys.readouterr().out
-    assert forge.writes() == ["PATCH", "-text-wait", "comment"]
+    assert forge.writes() == ["PATCH", "comment", "-text-wait"]
+
+
+def test_s126_8_unlink_posts_its_comment_before_a_failed_blocker_token_read(
+    ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # #2605: a blocker-token read that fails after the unlink's writes exits 2, and a rerun
+    # finds nothing left to unlink, so the comment that takes the hold up is posted first
+    body = "The work\n\nDepends on acme/web#4\nDepends on acme/product#3\n"
+    forge.add("acme/product#5", body, labels=("text-wait",))
+    forge.add("acme/web#4")
+    forge.add("acme/product#3")
+    git = Checkout(forge, "acme/product", code=2)
+    top = checkout(tmp_path / "repo", COORDINATOR)
+    argv = ["unlink", "acme/product#5", "--blocked-by", "acme/product#3"]
+    writers = {"write": forge, "edit": forge.edit, "comment": forge.comment, "label": forge.write_label}
+    with pytest.raises(SystemExit) as exit_:
+        ch.main(argv, run=forge, checkout=top, execute=git, **writers)
+    assert exit_.value.code == 2
+    assert forge.writes() == ["PATCH", "comment"]
+    assert forge.labelled("acme/product#5") == {"text-wait"}  # the label stays: the safe side
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize(
+    ("config", "origin", "argv"),
+    [
+        (COMPONENT, "acme/api", ["acme/api#5", "--blocked-by", "acme/api#3"]),
+        (None, "acme/api", ["acme/api#5", "--blocked-by", "acme/api#3"]),
+        (COORDINATOR, "acme/product", ["acme/api#5", "--blocked-by", "acme/api#3"]),
+        (COORDINATOR, "acme/product", ["acme/product#5", "--child", "acme/product#3"]),
+    ],
+    ids=["component", "no-product", "not-home", "child"],
+)
+def test_s126_8_unlink_reads_through_no_product_token_outside_a_home_blocked_by(
+    ch: ModuleType,
+    forge: Forge,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    config: str | None,
+    origin: str,
+    argv: list[str],
+) -> None:
+    # #2605: only a home issue's --blocked-by unlink in a [product] checkout reads a listed
+    # blocker through its product token; a line left unrecorded reads through plain gh elsewhere
+    target, other = argv[0], argv[2]
+    forge.add(target, f"Depends on acme/web#4\nDepends on {other}\n", labels=("text-wait",))
+    forge.add("acme/web#4")
+    forge.add(other)
+    git = Checkout(forge, origin)
+    top = checkout(tmp_path / "repo", config)
+    writers = {"write": forge, "edit": forge.edit, "comment": forge.comment, "label": forge.write_label}
+    assert ch.main(["unlink", *argv], run=forge, checkout=top, execute=git, **writers) == 0
+    assert git.reads() == []
+    capsys.readouterr()
 
 
 def test_s126_19_a_listed_issue_is_never_linked_as_blocked_by_a_home_one(
