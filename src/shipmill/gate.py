@@ -3144,6 +3144,17 @@ def ended_with_result(
     return LastResult(last.session, last.named, now)
 
 
+def unrecorded_end(
+    last: Launch | None, result: LastResult | None, state: Path, sessions: Sequence[Session], now: dt.datetime
+) -> bool:
+    """#2492 (D-161): whether the last launch ended with a result last-result.json doesn't hold
+    yet, so a tick at max_sessions 1 records its end before it reads a hooks_failed or
+    claude_auth host pause (spec 048)"""
+    if last is None or (result is not None and result.session == last.session):
+        return False
+    return ended_with_result(last, state, sessions, now) is not None
+
+
 FIRST_WORDS = 4  # how many words of a refused command the tick names (S-087-14)
 SANDBOX_REFUSED_KEYS = {"session", "count", "command", "target", "fix"}
 
@@ -6809,7 +6820,8 @@ def decided(
 
     def preflight_paused(folder: Path) -> HostHeld | None:
         """#2492 (D-161): the host's hooks_failed or claude_auth pause that holds this gate, read
-        after its running sessions' decision, which renews their claims (S-102-9, S-116-15)"""
+        after its running sessions' decision, which renews their claims (S-102-9, S-116-15), and
+        after a STALLED session is stopped and the last launch's end is recorded (spec 048)"""
         reads = PreflightReads(plugin_version(git, plugin), auth_passes(auth, token))
         return preflight_held(folder, credential_id(token), reads, now, dry_run, config().mode is Mode.HEADLESS)
 
@@ -6824,8 +6836,11 @@ def decided(
             if alone is not None and alone.action is Action.RUNNING:
                 return replace(alone, credential=kind), None, waiting
             recorded = load_launches(record)
+            newest = None if recorded is None else recorded.newest
             if recorded is not None and recorded.live is not None:  # spec 116: read once the live sessions decide
                 preflight_later = host_seams.folder
+            elif alone is not None or unrecorded_end(newest, result, state, sessions, now):
+                preflight_later = host_seams.folder  # max_sessions 1: read once a STALLED one stops, or its end is
             else:  # max_sessions 1: alone_working decided the running session's tick above (D-157)
                 early = preflight_paused(host_seams.folder)
         if early is not None:
@@ -6927,11 +6942,6 @@ def decided(
             return replace(base, reason=f"{running_now.line(now)}{note}", credential=kind), None, waiting
         if working is not None:  # the newest runs on: its end, claims, and pauses are read once it ends
             last = None
-    if preflight_later is not None:  # #2492 (D-161): under the cap, the live sessions' claims renewed above
-        host_held = preflight_paused(preflight_later)
-        if host_held is not None:  # S-116-14: PAUSED instead of a launch, naming the live sessions it leaves running
-            paused = naming_live(Decision(Action.PAUSED, host_held.reason, ()), running_now, now)
-            return replace(paused, credential=kind), None, waiting
     # a dead session was no attempt: its findings aren't handled (#500)
     dead = ended_dead(last, state) or listed_dead(last, sessions, now)
     if dead is not None and token is not None:
@@ -6943,6 +6953,13 @@ def decided(
             result = ended
             if not dry_run:
                 write(state / LAST_RESULT, ended.record())
+    # #2492 (D-161): read once the live sessions' claims are renewed, a STALLED session stopped,
+    # and the last launch's end recorded
+    if preflight_later is not None:
+        host_held = preflight_paused(preflight_later)
+        if host_held is not None:  # S-116-14: PAUSED instead of a launch, naming the live sessions it leaves running
+            paused = naming_live(Decision(Action.PAUSED, host_held.reason, ()), running_now, now)
+            return replace(paused, dead=dead, credential=kind), None, waiting
     if pre is not None and not pre.runs:  # S-103-1, S-103-4: nothing else from GitHub
         # spec 120: nothing moved since the last walk, so the limit it found reached still holds
         quiet = beside(pre.quiet(now, result, Questions.load(state / QUESTIONS)), running_now, now)
