@@ -24,26 +24,29 @@ from shipmill.claude_pause import LOGIN, credential_id
 from shipmill.claude_token import Credential, Token, TokenSource
 from shipmill.doctor import host_pause_check
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, Claimed, Decision, StateRead, gate, state_dir
+from shipmill.gate import LAST_RESULT, Action, Claimed, Decision, StateRead, gate, load_last_result, state_dir
 from shipmill.github_auth import host_reach
 from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
 from shipmill.host_pause import HostSeams, Preflight, PreflightPause, start_preflight
 from shipmill.status import HOST_PREFLIGHT
-from shipmill.walk import CURSOR
+from shipmill.walk import CURSOR, End
 
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_claims import FakeHub
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, checkout
 from .test_gate_app import Prepared, gh_path
-from .test_gate_claims import claimed, tip
+from .test_gate_claims import EARLIER, claimed, tip
+from .test_gate_ended_hands import ENDS
+from .test_gate_ended_hands import logged as ended_log
 from .test_gate_github_auth import ReachApi
+from .test_gate_headless import PID
 from .test_gate_live_launches import FRESH, MINUTE, NEWEST, OTHER, Stops, holder, launch, logged, running, until
 from .test_gate_live_pauses import WORKING, two_live
 from .test_gate_plugin import FakeRunner, plugin_host
 from .test_gate_precheck import Forge, Holds
 from .test_gate_precheck import at as precheck_at
-from .test_gate_running_reads import MINE, Mints, launched, started_at_now
+from .test_gate_running_reads import MINE, STALLS, Mints, launched, started_at_now
 from .test_gate_running_reads import tick as running_tick
 from .test_gate_walk import NOW as LIVE_NOW
 from .test_gate_walk import REPO as LIVE_REPO
@@ -274,6 +277,22 @@ class Unlisted(FakeRunner):
         return super().__call__(cmd, cwd)
 
 
+def preflight_paused(git: Git, tmp_path: Path, host: Path, cause: str) -> dict[str, Any]:
+    """Another gate's hooks_failed or claude_auth pause that holds this gate, started at NOW,
+    and the seams a tick of this gate reads it with"""
+    seams: dict[str, Any] = {"host_seams": HostSeams(host, lambda bucket: None)}
+    if cause == "hooks_failed":
+        seams["plugin"] = plugin_host(FakeRunner(git.root, version=None, user="0.32.2"), tmp_path / "markers")
+        pause = PreflightPause(Preflight.HOOKS, None, NOW, "romamo/other", FAILING.problem or "", "fix", "0.32.2")
+    else:
+        found = token_at(tmp_path / "token")
+        seams["credential"] = lambda: found
+        seams["auth"] = lambda token: ClaudeAuth("claude auth status says not logged in", token=token.path)
+        pause = PreflightPause(Preflight.CLAUDE, credential_id(found.token), NOW, "romamo/other", "logged out", "fix")
+    assert start_preflight(host, pause)
+    return seams
+
+
 @pytest.mark.parametrize("cause", ["hooks_failed", "claude_auth"])
 def test_s102_9_a_running_session_at_max_sessions_1_renews_its_claims_under_a_hosts_pause(
     checkout: Git, tmp_path: Path, host: Path, cause: str
@@ -284,21 +303,50 @@ def test_s102_9_a_running_session_at_max_sessions_1_renews_its_claims_under_a_ho
     started_at_now(checkout, source, forge, holds, hub)
     claimed(hub, 842, MINE, minutes=20)  # under half of claim_minutes (60) away
     launched(checkout, 20)
-    seams: dict[str, Any] = {"host_seams": HostSeams(host, lambda bucket: None)}
-    if cause == "hooks_failed":
-        seams["plugin"] = plugin_host(FakeRunner(checkout.root, version=None, user="0.32.2"), tmp_path / "markers")
-        pause = PreflightPause(Preflight.HOOKS, None, NOW, "romamo/other", FAILING.problem or "", "fix", "0.32.2")
-    else:
-        found = token_at(tmp_path / "token")
-        seams["credential"] = lambda: found
-        seams["auth"] = lambda token: ClaudeAuth("claude auth status says not logged in", token=token.path)
-        pause = PreflightPause(Preflight.CLAUDE, credential_id(found.token), NOW, "romamo/other", "logged out", "fix")
-    assert start_preflight(host, pause)
+    seams = preflight_paused(checkout, tmp_path, host, cause)
 
     decision = running_tick(checkout, source, forge, precheck_at(5), holds, mints, hub, running=True, **seams)
     assert decision.action is Action.RUNNING
     assert tip(hub, 842)[0] == Claim(ClaimNumber(842), MINE, Until.at(precheck_at(65)))
     assert (forge.requests, holds.calls, source.reads) == ([], 0, [])
+
+
+@pytest.mark.parametrize("cause", ["hooks_failed", "claude_auth"])
+def test_a_stalled_session_at_max_sessions_1_is_stopped_under_a_hosts_pause(
+    checkout: Git, tmp_path: Path, host: Path, cause: str
+) -> None:
+    """A hooks_failed or claude_auth pause is read after a STALLED session is stopped (S-048-19),
+    so the pause leaves no silent session running for as long as it holds"""
+    source, forge, holds, hub, stopped = Source(), Forge(), Holds(), FakeHub(), list[int]()
+
+    def stop(pid: int) -> bool:
+        stopped.append(pid)
+        return True
+
+    started_at_now(checkout, source, forge, holds, hub)
+    launched(checkout, 50)
+    seams = preflight_paused(checkout, tmp_path, host, cause)
+    decision = running_tick(
+        checkout, source, forge, precheck_at(40), holds, Mints(), hub, running=True, agents=STALLS, stop=stop, **seams
+    )
+    assert (decision.action, stopped) == (Action.STALLED, [PID])
+
+
+@pytest.mark.parametrize("cause", ["hooks_failed", "claude_auth"])
+def test_a_finished_sessions_end_at_max_sessions_1_is_recorded_under_a_hosts_pause(
+    checkout: Git, tmp_path: Path, host: Path, cause: str
+) -> None:
+    """A hooks_failed or claude_auth pause is read after a session's end with a result is
+    recorded (spec 048), then ends the tick PAUSED, launching nothing"""
+    source, forge, holds, hub = Source(), Forge(), Holds(), FakeHub()
+    started_at_now(checkout, source, forge, holds, hub)
+    launched(checkout, 50)
+    ended_log(checkout, str(EARLIER), *ENDS[End.OK], at=precheck_at(12))
+    seams = preflight_paused(checkout, tmp_path, host, cause)
+    decision = running_tick(checkout, source, forge, precheck_at(20), holds, Mints(), hub, running=False, **seams)
+    assert decision.action is Action.PAUSED and decision.reason.startswith(f"{cause}: ")
+    result = load_last_result(state_dir(checkout) / LAST_RESULT)
+    assert result is not None and result.session == str(EARLIER)
 
 
 def live_tick(git: Git, host: Path, max_sessions: int, hub: FakeHub, **seams: Any) -> Decision:
