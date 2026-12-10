@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.283.0] - 2026-12-10
+
+### Changed
+
+- `shipmill gate` hands an open pull request again without waiting `retry_hours` on the first walk after every item its `Depends on` lines name merged or closed after its hand, or after a push to it finished its checks once its session ended `ok`; while that push's checks run, the `UNCHANGED` line adds `(or once the checks on <sha7> finish)`, and a hand with neither keeps `retry_hours` and the idle rules as before (#2579)
+
+### Added
+
+- `shipmill history --waits` prints, per gate, how long each ready item waited for its session (count, nearest-rank p50 and p90, max, count by the read that gave the ready time, then one line per wait) and the sessions running at once (the peak and the time at each count), with `--json` and `--fleet` forms; `--until WHEN` ends the window of every `history` form, and `--until` or `--waits` with `--chart` is refused (#2582)
+
 ## [0.282.0] - 2026-12-10
 
 ### Added
@@ -4467,7 +4477,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.282.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.283.0...HEAD
+[0.283.0]: https://github.com/shipmill/shipmill/compare/v0.282.0...v0.283.0
 [0.282.0]: https://github.com/shipmill/shipmill/compare/v0.281.1...v0.282.0
 [0.281.1]: https://github.com/shipmill/shipmill/compare/v0.281.0...v0.281.1
 [0.281.0]: https://github.com/shipmill/shipmill/compare/v0.280.0...v0.281.0
