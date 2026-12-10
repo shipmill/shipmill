@@ -7,6 +7,26 @@ bot.
 
 ## [Unreleased]
 
+## [0.279.0] - 2026-12-10
+
+### Added
+
+- Spec 136: the gate journals how long each ready item waited for its session, and `shipmill history --waits` reports the waits and the sessions running at once per gate over any window (#2038)
+- Spec 134: a session that leaves its subject unmoved ends with an outcome marker in its status comment (`waits-on owner/repo#N`, `held <clause>`, or `nothing`), written by `shipmill gh ... comment --status --outcome`; the gate wakes the hand from it (the item changing, the start predicate clause clearing, or a change then `idle_days`), `handed.json` drops `idle` and `waits`, `outcomes.json` caches the markers read, and an unparsable one is a `shipmill doctor` FAIL (#2353)
+- `shipmill.label_registry` holds one record for every label shipmill reads or writes, from spec 128's survey of main, with each record's meaning, writer, readers, whether `docs/install.md` names it, color, description, former descriptions, when a repository wants it, and whether it is deprecated, plus `rollout:high` and `full-ci` as examples of a repository's own labels; lookups go by name, prefix and config key. Nothing reads it yet, so no label on GitHub changes (#2439)
+
+### Fixed
+
+- `intake_state.py` keeps a symlinked file under `docs/product/` a symlink when it copies the direction from origin/HEAD, so a moved section kept as a link reads there as it does in the checkout instead of malformed; a file whose path reaches such a link, or leaves the copy's folder, exits 2 naming it instead of being written outside the copy (#2270)
+- `shipmill decide classify --pr` reads a pull request that adds or changes a draft spec under `docs/specs/` as `scope`, or `accepted-spec` for accepted work, so `pr_gate.py` holds it until the maintainer's answer (or, at `notify`, the App's decided comment) instead of reading it READY; a spec built or stopped with no approval at the merge base reads `scope` too, while one already approved, built, or stopped there, and `TEMPLATE.md`, stay out of it (#2479)
+- A gate tick reuses its App read token while it has at least 30 minutes left, minting anew only then or when GitHub refuses it, so a quiet tick no longer spends most of its time minting and the pre-check's `If-None-Match` reads answer 304 again; the pre-check's reads run concurrently (#2482)
+
+### Changed
+
+- At `[agents] max_sessions` 1, a `shipmill gate` tick whose session still runs decides `RUNNING` before the pre-check: it reads no pre-check and no hold, and mints the tick's read token only when the session's claims are due for renewal, to read them before renewing; a held repo whose session runs now reads `RUNNING` (a stalled one still reads `HELD`), and the first tick after the session ends runs the change check (D-157, S-103-31 to S-103-33) (#2499)
+- A `shipmill gate` tick fetches the default branch at most once, shared by the refresh, the walk's `watch_state.py` runs (new `--fetched <branch>`), the sweep's config reads, the prune, and the catch-up, and not at all when the pre-check saw its head unmoved; `origin`'s default branch is asked with `git ls-remote` once a tick, and the catch-up fast-forwards from `origin/<branch>` with `git update-ref` or `git merge --ff-only` instead of a fetch or a pull (D-158) (#2502)
+- github-pr-triage's `pr_gate.py` takes its arguments, a runner for its gh and `uvx shipmill` calls, its checkout, and its output streams as `main(argv, execute=..., cwd=..., out=..., err=...)`, so its tests run the gate in-process with a stand-in gh instead of starting the script and a Python gh per call; run from the command line it reads and prints as before (#2513)
+
 ## [0.278.1] - 2026-12-09
 
 ### Fixed
@@ -4410,7 +4430,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.278.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.279.0...HEAD
+[0.279.0]: https://github.com/shipmill/shipmill/compare/v0.278.1...v0.279.0
 [0.278.1]: https://github.com/shipmill/shipmill/compare/v0.278.0...v0.278.1
 [0.278.0]: https://github.com/shipmill/shipmill/compare/v0.277.0...v0.278.0
 [0.277.0]: https://github.com/shipmill/shipmill/compare/v0.276.0...v0.277.0
