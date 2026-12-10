@@ -9,22 +9,28 @@ session log not written for RETENTION is deleted, save the ones gate.json or han
 the seconds of each phase that ran (PhaseClock), and its prune and catch-up; a LAUNCH tick's
 line keeps when each session it started began (starts), so a session's seconds are its own run,
 and a session's line says how it ended as the gate reads it (end) and its result's is_error.
-Lines written before #2484, without these, read as before."""
+Lines written before #2484, without these, read as before.
+
+Spec 136: a LAUNCH tick's line also keeps waits, when each subject it handed (or each item it
+handed without subjects) became ready, which read gave that time, and the whole seconds from
+then to its session's start. A line without waits reads as one with none."""
 
 import datetime as dt
+import enum
 import json
 import os
 import re
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from shipmill.errors import ReleaseError
 from shipmill.findings import ISSUES, Finding
 from shipmill.github_budget import HOST, Bucket
-from shipmill.walk import End
+from shipmill.item_list import Listed
+from shipmill.walk import End, Pull
 
 TICKS = "ticks.jsonl"  # one line per real tick (S-113-1)
 SESSIONS_JOURNAL = "sessions.jsonl"  # one line per ended session (S-113-3)
@@ -54,6 +60,8 @@ PHASES = (  # #2484: a tick's phases, in the order a tick runs them
     "prune",
     "catch_up",
 )
+WAITS = "waits"  # spec 136: a LAUNCH tick's line, when each subject it handed became ready
+WAIT_KEYS = frozenset({"session", "subject", "ready", "from", "seconds"})
 NUMBER = re.compile(r"#([1-9]\d*)")
 ONLY_NUMBERS = re.compile(r"#[1-9]\d*(?: #[1-9]\d*)*")  # a detail that is only `#N` tokens, as PRS_OPEN's (#1972)
 SINCE_SPAN = re.compile(r"([1-9]\d*)([hd])")
@@ -188,6 +196,148 @@ class Launched:
     start: dt.datetime | None = None
 
 
+class WaitFrom(enum.StrEnum):
+    """Spec 136: which of the tick's reads gave a subject's ready time: its updatedAt, its closed
+    blockers' newest closedAt, the last write of the log of the session its replaced hand went
+    to, the time that hand fell due by the clock, or, with none of them, when the gate first saw
+    the move its change check read"""
+
+    UPDATED = "updated"
+    BLOCKER = "blocker"
+    SESSION_END = "session_end"
+    DUE = "due"
+    SEEN = "seen"
+
+
+def _aware(at: dt.datetime, what: str) -> None:
+    if at.tzinfo is None:
+        raise ValueError(f"{what} must carry its offset")
+
+
+@dataclass(frozen=True, slots=True)
+class Ready:
+    """Spec 136: when a subject a session was handed became ready (subject None: an item handed
+    without subjects), and which read gave that time"""
+
+    session: str
+    subject: int | None
+    at: dt.datetime
+    source: WaitFrom
+
+    def __post_init__(self) -> None:
+        if not self.session:
+            raise ValueError("a ready time names its session")
+        if self.subject is not None and (isinstance(self.subject, bool) or self.subject < 1):
+            raise ValueError(f"a subject is an issue or pull request number, got {self.subject!r}")
+        _aware(self.at, "a ready time")
+
+    def wait(self, start: dt.datetime) -> Wait:
+        """S-136-6: the wait to start, the session's start, in whole seconds; a ready time after
+        it reads as the start, so no wait is negative"""
+        _aware(start, "a session's start")
+        ready = min(self.at, start)
+        return Wait(self.session, self.subject, ready, self.source, (start - ready) // dt.timedelta(seconds=1))
+
+
+@dataclass(frozen=True, slots=True)
+class Wait:
+    """Spec 136: one object of a LAUNCH tick's waits: the session, the subject (None: an item
+    without subjects), when it became ready, which read gave that, and the whole seconds from
+    then to the session's start"""
+
+    session: str
+    subject: int | None
+    ready: dt.datetime
+    source: WaitFrom
+    seconds: int
+
+    def __post_init__(self) -> None:
+        Ready(self.session, self.subject, self.ready, self.source)  # the same checks
+        if isinstance(self.seconds, bool) or not isinstance(self.seconds, int) or self.seconds < 0:
+            raise ValueError(f"a wait's seconds must be a whole number, 0 or more, got {self.seconds!r}")
+
+    def record(self) -> dict[str, object]:
+        return {
+            "session": self.session,
+            "subject": self.subject,
+            "ready": self.ready.isoformat(),
+            "from": self.source.value,
+            "seconds": self.seconds,
+        }
+
+
+def latest(session: str, subject: int | None, found: Sequence[tuple[WaitFrom, dt.datetime | None]]) -> Ready | None:
+    """The latest of the times found, with the read that gave it, the first named on a tie;
+    None when no read gave one"""
+    given = [(at, source) for source, at in found if at is not None]
+    if not given:
+        return None
+    at, source = max(given, key=lambda g: g[0])  # max keeps the first of equal times
+    return Ready(session, subject, at, source)
+
+
+def subject_ready(
+    session: str,
+    number: int,
+    pull: Pull | None,
+    listed: Listed | None,
+    log_end: dt.datetime | None,
+    due: dt.datetime | None,
+    seen: dt.datetime,
+) -> Ready:
+    """S-136-2 to S-136-5: a subject's ready time from the tick's reads. A pull request the change
+    check read (pull) is ready at the latest of its updatedAt, log_end (the last write of the log
+    of the session its replaced hand went to, None without one), and due (when that hand fell
+    due by the clock, None when it didn't); an issue the list read gave (listed) at the latest of
+    its updatedAt, its closed blockers' newest closedAt, log_end, and due. A subject neither read
+    gives a time for is ready at seen, precheck.json's pending as the tick found it, or its at"""
+    blocker: dt.datetime | None = None
+    if pull is not None:
+        updated = pull.updated
+    elif listed is not None:
+        updated = listed.updated
+        blocker = max((b.closed_at for b in listed.blockers if b.closed and b.closed_at is not None), default=None)
+    else:
+        return Ready(session, number, seen, WaitFrom.SEEN)
+    found = latest(
+        session,
+        number,
+        (
+            (WaitFrom.UPDATED, updated),
+            (WaitFrom.BLOCKER, blocker),
+            (WaitFrom.SESSION_END, log_end),
+            (WaitFrom.DUE, due),
+        ),
+    )
+    if found is None:  # an updatedAt is always read: never here
+        raise ValueError(f"#{number} has no ready time")
+    return found
+
+
+def _waits(data: Mapping[str, object], started: Iterable[str]) -> tuple[Wait, ...]:
+    """S-136-7: a line's waits, strictly: a list of objects holding exactly session, subject,
+    ready, from, and seconds, each of a session the line started; none without the key"""
+    if WAITS not in data:
+        return ()
+    listed = data[WAITS]
+    if not isinstance(listed, list):
+        raise ValueError("waits must be a list")
+    sessions = set(started)
+    found = []
+    for entry in listed:
+        if not isinstance(entry, dict) or set(entry) != WAIT_KEYS:
+            raise ValueError(f"each wait must hold exactly {', '.join(sorted(WAIT_KEYS))}")
+        session, subject, source, seconds = entry["session"], entry["subject"], entry["from"], entry["seconds"]
+        if not isinstance(session, str) or session not in sessions:
+            raise ValueError(f"a wait names session {session!r}, which the line didn't start")
+        if subject is not None and (isinstance(subject, bool) or not isinstance(subject, int)):
+            raise ValueError("a wait's subject must be a number or null")
+        if not isinstance(source, str) or source not in {w.value for w in WaitFrom}:
+            raise ValueError(f"a wait's from must be one of {', '.join(WaitFrom)}, got {source!r}")
+        found.append(Wait(session, subject, moment(entry["ready"], "a wait's ready"), WaitFrom(source), seconds))
+    return tuple(found)
+
+
 @dataclass(frozen=True, slots=True)
 class TickLine:
     """One line of ticks.jsonl as history reads it. launches is the line's launches key (S-116-18),
@@ -205,6 +355,7 @@ class TickLine:
     launches: tuple[Launched, ...] | None = None
     starts: Mapping[str, dt.datetime] | None = None  # #2484: when each session it started began
     why: tuple[str, ...] = ()  # #2484: why its change check ran; (): it ran none, or the line predates the key
+    waits: tuple[Wait, ...] = ()  # spec 136: a LAUNCH tick's waits; (): none, or the line predates the key
 
     def started(self) -> tuple[Launched, ...]:
         """Every session the tick launched, each once: its session first, then those its launches
@@ -293,6 +444,7 @@ def load_ticks(path: Path) -> list[TickLine]:
                 _starts(data),
                 _why(data),
             )
+            line = replace(line, waits=_waits(data, (o.session for o in line.started())))
         except ValueError as exc:
             raise _malformed(path, number, str(exc)) from None
         found.append(line)
