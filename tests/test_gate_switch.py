@@ -15,7 +15,28 @@ from shipmill import history as journal
 from shipmill.autonomy import Hold
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.gate import TICK, Action, gate, load_tick, save_tick, state_dir, tick_lines, tick_record
+from shipmill.gate import (
+    AFTER_KEYS,
+    LIVE_KEYS,
+    PATCH_DRIFTED,
+    PHASES_KEY,
+    PRECHECKED,
+    READS_AS,
+    REFUSED,
+    SANDBOX_GRANT,
+    SANDBOX_REFUSALS,
+    SWEPT_KEY,
+    SWITCHED_KEY,
+    TICK,
+    TICK_KEYS,
+    Action,
+    gate,
+    load_tick,
+    save_tick,
+    state_dir,
+    tick_lines,
+    tick_record,
+)
 from shipmill.gitrepo import Git
 from shipmill.plugin import SWITCHED, Switch, switch
 from shipmill.requires import running
@@ -222,6 +243,41 @@ def test_2497_a_malformed_switched_fails_the_tick_json(checkout: Git, value: obj
     path.write_text(json.dumps(written), encoding="utf-8")
     with pytest.raises(ReleaseError, match="malformed"):
         load_tick(path)
+
+
+def test_2497_a_switch_refused_for_the_floor_leaves_switched_out_of_tick_json(checkout: Git) -> None:
+    """A plugin below the floor reads tick.json with its strict load_tick (status, or a later
+    tick on that version): the tick keeps switched out of tick.json, so the key set main's
+    load_tick accepts still holds, while its journal line and --json carry the refusal"""
+
+    def no_probe(cmd: list[str]) -> str:
+        raise AssertionError("a plugin below the floor gets no probe")
+
+    refused = switch(ARGV, {}, RUNNING, lambda: Version.parse("0.284.0"), no_probe, execute)
+    assert refused is not None and refused.error is not None
+    decision, launched, waiting, pruned = gate(
+        checkout,
+        REPO,
+        lambda: cfg(),
+        FakeClaude(),
+        lambda _: [ISSUES],
+        NOW,
+        Hold,
+        FakeNotifier(),
+        NO_PRUNE,
+        login=host,
+        clock=lambda: NOW,
+        switched=refused,
+    )
+    written = json.loads((state_dir(checkout) / TICK).read_text(encoding="utf-8"))
+    assert SWITCHED_KEY not in written
+    # load_tick's key check on main before D-161, which refuses any key it doesn't know
+    known = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT, PATCH_DRIFTED, *LIVE_KEYS}
+    known |= {SWEPT_KEY, PHASES_KEY, *AFTER_KEYS}
+    assert set(written) - known == TICK_KEYS
+    [line] = journal.load_ticks(state_dir(checkout) / journal.TICKS)
+    assert line.record[SWITCHED_KEY] == refused.record()  # the journal line keeps the refusal
+    assert tick_record(decision, launched, waiting, pruned, dry_run=False)[SWITCHED_KEY] == refused.record()
 
 
 def test_2497_tick_json_with_a_key_this_release_doesnt_know_still_reads(checkout: Git) -> None:
