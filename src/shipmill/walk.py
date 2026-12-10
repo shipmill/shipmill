@@ -1759,18 +1759,23 @@ class Waits:
         return {"number": self.number, "state": self.state, "holder": str(self.holder), "step": step}
 
     @classmethod
-    def of(cls, data: object) -> Waits:
-        """One issue as record writes it; ValueError on any other shape"""
+    def of(cls, data: object) -> Waits | None:
+        """One issue as record writes it; ValueError on any other shape. None for one whose
+        state, holder, or step this shipmill no longer reads as a not-taken issue's (a state
+        renamed or given a tier since, a holder or step value changed): the list is a report no
+        walk reads back, so a tick.json written before an upgrade never fails every later tick"""
         if not isinstance(data, dict) or set(data) != NOT_TAKEN_ISSUE:
             raise ValueError(f"each issue holds exactly {', '.join(sorted(NOT_TAKEN_ISSUE))}")
         number, state, holder, step = data["number"], data["state"], data["holder"], data["step"]
         if isinstance(number, bool) or not isinstance(number, int) or number < 1:
             raise ValueError("an issue's number must be a positive whole number")
-        if not isinstance(state, str) or not waiting_state(state):
-            raise ValueError(f"#{number}'s state must be one of the state table's with no tier, got {state!r}")
-        if not isinstance(holder, str) or (step is not None and not isinstance(step, str)):
-            raise ValueError(f"#{number}'s holder must be a string and its step a string or null")
-        return cls(number, state, triage_states.Holder(holder), None if step is None else triage_states.Step(step))
+        if not all(isinstance(v, str) for v in (state, holder)) or (step is not None and not isinstance(step, str)):
+            raise ValueError(f"#{number}'s state and holder must be strings and its step a string or null")
+        holders = {h.value: h for h in triage_states.Holder}
+        steps = {s.value: s for s in triage_states.Step}
+        if not waiting_state(state) or holder not in holders or (step is not None and step not in steps):
+            return None
+        return cls(number, state, holders[holder], None if step is None else steps[step])
 
 
 def waiting_state(state: str) -> bool:
@@ -1827,15 +1832,17 @@ class NotTaken:
 
     @classmethod
     def of(cls, data: object) -> NotTaken:
-        """tick.json's not_taken, as record writes it with every issue; ValueError otherwise"""
+        """tick.json's not_taken, as record writes it with every issue, less those Waits.of no
+        longer reads; ValueError on any other shape"""
         if not isinstance(data, dict) or set(data) != NOT_TAKEN_KEYS:
             raise ValueError(f"{NOT_TAKEN}: expected exactly {', '.join(sorted(NOT_TAKEN_KEYS))}")
         issues = data["issues"]
         if not isinstance(issues, list) or data["count"] != len(issues):
             raise ValueError(f"{NOT_TAKEN}: issues must be a list of count issues")
         try:
-            return cls(moment(data["at"], f"{NOT_TAKEN}.at"), tuple(Waits.of(w) for w in issues))
-        except ValueError as exc:  # an unknown holder or step is one
+            read = [Waits.of(w) for w in issues]
+            return cls(moment(data["at"], f"{NOT_TAKEN}.at"), tuple(w for w in read if w is not None))
+        except ValueError as exc:
             raise ValueError(f"{NOT_TAKEN}: {exc}") from None
 
 
