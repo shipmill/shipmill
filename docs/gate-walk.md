@@ -287,6 +287,18 @@ missing or isn't UTF-8 TOML exits 2; it never falls back to the checkout's. A dr
 | `shipmill history --since 1d` | each tick from the journal, with why its change check ran and how each session it started ended (spec 113) |
 | `shipmill queue owner/name` | every open issue and pull request, who holds it, why, and what clears it (spec 094) |
 | `shipmill status --item N` | one item's bucket, every condition that holds it, and who clears it |
+| `shipmill factory --only gate --json` | the gate check alone, read from the launchd job, its log, and tick.json, with nothing read from GitHub (#2592); `--only` takes any one factory check: `gate`, `sessions`, `github app`, `shipmill`, `checkout`, `worktrees`, or `prune` |
+
+The `gate` entry of `shipmill factory --json` carries `state` beside `check`, `ok`, `value`,
+and `fixes`, which stay as they were. It is present only when the check read a launchd job
+(the config has `[agents]`, the host is a Mac, and nothing failed to read), and no other
+check's entry has it. Its values:
+
+- `missing`: no launchd job for the repo on this Mac
+- `off`: the job is installed but not loaded; `ok` is still `false`, with the `launchctl bootstrap` fix
+- `stalled`: a loaded job whose first problem is a STALLED tick, or a job launchd hasn't run for over two intervals
+- `failing`: a loaded job whose first problem is any other (a failing tick, a non-zero exit, a failed tick line, the UNCHANGED cooldown, dead sessions, a pause that waits on you)
+- `on`: a loaded job with no such problem (OK, RUNNING, QUIET, offline, HELD)
 
 A dry-run walk answers "what does the gate take now". It doesn't answer "why not this one"
 for an item in a waiting state, since that item was never a row: read it with `queue` or
