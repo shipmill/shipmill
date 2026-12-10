@@ -11,7 +11,7 @@ line, naming the identity and the repo, with the table's last fix. A 5xx from Gi
 check, the mint, or the repo read, reads GitHub as unavailable, with waiting as its fix (#981),
 and so does a 403 or 429 there whose body says a rate limit was exceeded (#1034).
 
-#2492 (D-166): a verdict says whether it is an outage, GitHub's own failure on every repo: a 5xx,
+#2492 (D-167): a verdict says whether it is an outage, GitHub's own failure on every repo: a 5xx,
 a timeout, or GitHub unreachable. An outage pauses the gate's bucket on the host; a refusal (a
 401, 403 or 404) stays the gate's own.
 """

@@ -1062,6 +1062,84 @@ def test_s126_19_a_home_issue_already_blocked_by_a_private_listed_one_reads_alre
     assert capsys.readouterr().out.strip() == "already linked"
 
 
+@pytest.mark.parametrize(
+    ("issue", "blocker", "unread"),
+    [
+        # a listed issue: it resolved through the token that writes, so the blocker is the unread one
+        ("acme/api#5", "acme/web#4", "acme/web#4"),
+        # a home issue on a listed blocker: the blocker resolved through the writing token, so it is the issue
+        ("acme/product#5", "acme/web#4", "acme/product#5"),
+        # a home issue on a home blocker: both resolved through plain gh, so either may be it
+        ("acme/product#5", "acme/product#4", "acme/product#4 or acme/product#5"),
+    ],
+)
+def test_s126_20_not_found_names_the_issue_the_writing_token_can_t_read(
+    ch: ModuleType,
+    forge: Forge,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    issue: str,
+    blocker: str,
+    unread: str,
+) -> None:
+    # #2595: the message names the issue the writing token failed on when a read through that
+    # token resolved the other one, and both when neither went through it
+    forge.add(issue, "The work\n")
+    forge.add(blocker)
+    forge.relation_error = ("write", NOT_FOUND)
+    code, _ = run_link(ch, forge, tmp_path, COORDINATOR, "acme/product", "--product", issue, "--blocked-by", blocker)
+    assert code == 0
+    out = capsys.readouterr().out
+    assert f"text only: the writing token can't read {unread}\n" in out
+    assert forge.body(issue) == f"The work\n\nDepends on {blocker}"
+
+
+def test_s126_20_not_found_without_the_product_names_both_issues(
+    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # #2595: the reads went through plain gh, not the writing token, so it can't tell which
+    forge.add("o/r#5", "Body")
+    forge.add("o/r#4")
+    forge.relation_error = ("write", NOT_FOUND)
+    assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
+    assert "text only: the writing token can't read o/r#4 or o/r#5\n" in capsys.readouterr().out
+
+
+class Hidden:
+    """Plain gh in front of the fake forge, for a session token that can't read repo's private
+    issues: the list of an issue's blockers leaves out each one there, as GitHub does"""
+
+    def __init__(self, forge: Forge, repo: str) -> None:
+        self.forge, self.repo = forge, repo.lower()
+
+    def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        response = self.forge(query, variables)
+        if query != self.forge.ch.BLOCKERS:
+            return response
+        page = response["data"]["node"]["blockedBy"]
+        page["nodes"] = [n for n in page["nodes"] if str(n["repository"]["nameWithOwner"]).lower() != self.repo]
+        return response
+
+
+def test_s126_8_a_home_issue_s_private_listed_blocker_reads_through_its_product_token(
+    ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # #2595: the relations that decide whether text-wait comes off read a listed blocker through
+    # its product token, as link reads whether the issue is already blocked by it; plain gh can't
+    # see a private one, and the label stayed
+    body = "The work\n\nDepends on acme/web#4\n"
+    n = forge.add("acme/product#5", body, labels=("text-wait",))
+    forge.blocked.add((n, forge.add("acme/web#4")))
+    forge.add("acme/product#3")
+    git = Checkout(forge, "acme/product")
+    top = checkout(tmp_path / "repo", COORDINATOR)
+    argv = ["link", "--product", "acme/product#5", "--blocked-by", "acme/product#3"]
+    assert ch.main(argv, run=Hidden(forge, "acme/web"), checkout=top, execute=git) == 0
+    assert forge.labelled("acme/product#5") == set()
+    assert "removed label text-wait from acme/product#5" in capsys.readouterr().out
+    assert forge.writes() == ["addBlockedBy", "PATCH", "-text-wait"]
+
+
 def test_s126_19_a_listed_issue_is_never_linked_as_blocked_by_a_home_one(
     ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

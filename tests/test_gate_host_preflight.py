@@ -1,4 +1,4 @@
-"""#2492 (D-166): a launch preflight that refuses for a cause of the host pauses the host, so one
+"""#2492 (D-167): a launch preflight that refuses for a cause of the host pauses the host, so one
 gate wastes one walk on it and the others none. The first gate HOOKS_FAILED, CLAUDE_AUTH, or a
 GITHUB_AUTH outage refuses writes a pause record beside spec 095's; every tick of every gate
 reads it before any GitHub read and ends PAUSED, naming it and what lifts it. A refusal of the

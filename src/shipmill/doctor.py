@@ -1060,7 +1060,7 @@ def key_check(found: Credential, pauses: Path | None, record: Path | None) -> Ch
 def host_pause_check(
     agents: AgentsConfig, repo: str | None, token: Token | None, pauses: Path | None, home: Path
 ) -> Check:
-    """#2492 (D-166): the host's preflight pauses that hold this gate, each with what lifts it
+    """#2492 (D-167): the host's preflight pauses that hold this gate, each with what lifts it
     and its fix, a WARN, since the gate starts no session and reads no GitHub while one holds;
     a PASS naming none. A record shipmill doesn't write is a FAIL naming it and its fix. Reads
     the records, never writes or lifts one"""

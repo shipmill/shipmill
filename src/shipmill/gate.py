@@ -3145,7 +3145,7 @@ def ended_with_result(
 def unrecorded_end(
     last: Launch | None, result: LastResult | None, state: Path, sessions: Sequence[Session], now: dt.datetime
 ) -> bool:
-    """#2492 (D-166): whether the last launch ended with a result last-result.json doesn't hold
+    """#2492 (D-167): whether the last launch ended with a result last-result.json doesn't hold
     yet, so a tick at max_sessions 1 records its end before it reads a hooks_failed or
     claude_auth host pause (spec 048)"""
     if last is None or (result is not None and result.session == last.session):
@@ -5139,7 +5139,7 @@ def host_preflight(
     now: dt.datetime,
     dry_run: bool,
 ) -> bool:
-    """#2492 (D-166): a launch a preflight refused for a cause of the host pauses it, the first
+    """#2492 (D-167): a launch a preflight refused for a cause of the host pauses it, the first
     gate to find it writing the record (start_preflight): CLAUDE_AUTH for the credential, named
     by its hash; GITHUB_AUTH from an outage for the gate's bucket; HOOKS_FAILED with the version
     of the user- or managed-scope install whose self-test failed. A refusal of the gate's own
@@ -6230,7 +6230,7 @@ def gate(
     result was denied, whatever its end, is recorded once in denied.json (denied_step). With it,
     a launch a preflight refused for a cause of the host (HOOKS_FAILED, CLAUDE_AUTH, a GITHUB_AUTH outage)
     writes a pause of the host (host_preflight), and every tick reads those pauses right after
-    the bucket's, before any GitHub read, ending PAUSED while one holds (#2492, D-166); above
+    the bucket's, before any GitHub read, ending PAUSED while one holds (#2492, D-167); above
     max_sessions 1 its hooks_failed and claude_auth pauses are read after the live sessions decide
 
     reads is the tick's reads (spec 093, TickReads), settled at its first GitHub read by the
@@ -6682,7 +6682,7 @@ def decided(
     alone_read = False
 
     def preflight_paused(folder: Path) -> HostHeld | None:
-        """#2492 (D-166): the host's hooks_failed or claude_auth pause that holds this gate, read
+        """#2492 (D-167): the host's hooks_failed or claude_auth pause that holds this gate, read
         after its running sessions' decision, which renews their claims (S-102-9, S-116-15), and
         after a STALLED session is stopped and the last launch's end is recorded (spec 048)"""
         reads = PreflightReads(plugin_version(git, plugin), auth_passes(auth, token))
@@ -6691,7 +6691,7 @@ def decided(
     preflight_later: Path | None = None  # above max_sessions 1: the host's folder, read after the live sessions
     if host_seams is not None and bucket is not None:
         early = bucket_held(host_seams, bucket, now, dry_run)
-        if early is None:  # #2492 (D-166): GitHub's outage on the bucket, read before any GitHub read too
+        if early is None:  # #2492 (D-167): GitHub's outage on the bucket, read before any GitHub read too
             answers = github_answers(config().app_id, app, github, repo)
             early = github_held(host_seams.folder, bucket, answers, now, dry_run)
         if early is None:  # #2499: a running session renews its claims whatever Claude Code's pause (S-102-9)
@@ -6816,7 +6816,7 @@ def decided(
             result = ended
             if not dry_run:
                 write(state / LAST_RESULT, ended.record())
-    # #2492 (D-166): read once the live sessions' claims are renewed, a STALLED session stopped,
+    # #2492 (D-167): read once the live sessions' claims are renewed, a STALLED session stopped,
     # and the last launch's end recorded
     if preflight_later is not None:
         host_held = preflight_paused(preflight_later)
@@ -7010,7 +7010,7 @@ def decided(
     with timing.timed("preflights") if decision.action is Action.LAUNCH else contextlib.nullcontext():
         decision = preflight(decision, auth, token, state / AUTH, now, dry_run)
         decision = reached(decision, github, identity)
-    host_preflight(decision, host_seams, git, repo, token, bucket, now, dry_run)  # #2492 (D-166)
+    host_preflight(decision, host_seams, git, repo, token, bucket, now, dry_run)  # #2492 (D-167)
     if decision.action is not Action.LAUNCH:
         if decision.action in (Action.QUIET, Action.UNCHANGED, Action.SESSION_DEAD):
             settled(ticked.handed)
@@ -7035,7 +7035,7 @@ def decided(
     with timing.timed("preflights"):
         decision = plugin_read(decision, git, plugin)
         decision = self_tested(decision, hooks, headless)  # of the install the session loads
-    host_preflight(decision, host_seams, git, repo, token, bucket, now, dry_run)  # #2492 (D-166)
+    host_preflight(decision, host_seams, git, repo, token, bucket, now, dry_run)  # #2492 (D-167)
     if decision.action is Action.HOOKS_FAILED:
         unsettled()  # #2200
         return decision, None, waiting
