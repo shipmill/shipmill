@@ -29,6 +29,7 @@ from shipmill.claude_token import (
     REJECTED_SHAPE,
     SCRUB,
     Credential,
+    KeySource,
     Kind,
     Token,
     TokenSource,
@@ -414,6 +415,34 @@ def test_s035_10_launchd_writes_the_flag_and_path_never_the_token(tmp_path: Path
     assert leaks(made.document.decode()) == set()
     # a job rewritten by the latest shipmill keeps its token file's path (#570)
     assert f"--claude-token {resolved}" in cli_fix(plist, REPO)
+
+
+def test_2560_launchd_names_a_symlinked_token_and_keys_by_the_link_not_its_target(tmp_path: Path) -> None:
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    for name in ("claude", "gh", "git", "uvx"):
+        (folder / name).write_text("#!/bin/sh\n", encoding="utf-8")
+        (folder / name).chmod(0o755)
+    account = token_file(tmp_path / "accounts" / "one").parent  # a maintainer switches accounts by repointing links
+    home = tmp_path / "home"
+    home.mkdir()
+    links = {name: home / name for name in ("claude-token", "app.pem", "api-key")}
+    for name, link in links.items():
+        link.symlink_to(account / name)
+    argv = ["launchd", REPO, "--app-key", str(links["app.pem"]), "--claude-token", str(links["claude-token"])]
+    args = cli._parser().parse_args(argv)
+    key = cli._job_app_key(args.app_key)  # as _launchd makes them absolute
+    token = TokenSource.of(args.claude_token, tmp_path).path
+    assert (key, token) == (links["app.pem"], links["claude-token"])
+    assert KeySource.of(links["api-key"]).path == links["api-key"]
+    # still absolute, as launchd needs: a relative path is taken from the current directory
+    assert KeySource.of(Path("rel") / "key").path == Path.cwd() / "rel" / "key"
+    made = build(
+        REPO, tmp_path / "gate", 15, "x", [], tmp_path, str(folder), lambda _: False, app_key=key, claude_token=token
+    )
+    program = plistlib.loads(made.document)["ProgramArguments"]
+    assert program[program.index("--app-key") + 1] == str(links["app.pem"])
+    assert program[program.index("--claude-token") + 1] == str(links["claude-token"])
 
 
 # S-035-11
