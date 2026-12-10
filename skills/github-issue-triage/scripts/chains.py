@@ -700,7 +700,7 @@ def refuse_outside(product: Product | None, refs: Sequence[Ref], coordinated: bo
 
 
 def refuse_home_blocker(product: Product, target: Ref, other: Ref) -> None:
-    """D-60, kept by D-162: --product links a listed issue as blocked by another listed one, and
+    """D-60, kept by D-163: --product links a listed issue as blocked by another listed one, and
     a home issue as blocked by any, but never a listed issue as blocked by a home-repo item;
     exits 2 before any read"""
     if not product.is_origin(target) and product.is_origin(other):
