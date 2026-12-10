@@ -257,6 +257,14 @@ When the pre-check's head read matches the local `origin/<default>` and its rele
 didn't move, nothing fetches it; with no pre-check this tick (a paused bucket) the first of
 them fetches as before.
 
+A tick reads `.github/shipmill.toml` once, from git at that `origin/<branch>` (#2502), and
+writes the text to `config.toml` in its state directory. The walk's `watch_state.py` runs read
+that file (`--config <file>`) in place of the checkout's, and hand it on to `intake_state.py
+--config`, whose copy of the direction then takes it instead of the config at `origin/HEAD`.
+Like `--fetched`, `--config` is never one of the flags a session's prompt names: a session's
+own `watch_state.py` run reads the checkout's config as before. A `--config` file that is
+missing or isn't UTF-8 TOML exits 2; it never falls back to the checkout's.
+
 ## 8. Seeing it
 
 | Command | Shows |

@@ -1406,7 +1406,10 @@ def run_git(checkout: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def direction_at_origin(
-    checkout: Path, folder: Path, git: Callable[..., subprocess.CompletedProcess[str]] = run_git
+    checkout: Path,
+    folder: Path,
+    git: Callable[..., subprocess.CompletedProcess[str]] = run_git,
+    config: Path | None = None,
 ) -> Path | None:
     """#2270: the direction as the default branch has it: docs/product.md and docs/product/**
     at the checkout's origin/HEAD, copied into folder for `product show --repo` to read, so a
@@ -1415,13 +1418,15 @@ def direction_at_origin(
     missing goal made a plan of it read PLAN_MALFORMED. None, and the working tree's direction
     read as before, where origin/HEAD names no commit (outside a git checkout, or a clone that
     never set it) or its commit has no docs/product.md. The commit's .github/shipmill.toml comes
-    along, so a component's serves lines read beside the [product] home they need (spec 071).
-    A git failure past that exits 2, as does an entry the copy can't write inside folder"""
+    along, so a component's serves lines read beside the [product] home they need (spec 071);
+    with config, --config's file (the config shipmill gate's tick read once, #2502), that file
+    comes along instead, and git reads no config. A git failure past that exits 2, as does an
+    entry the copy can't write inside folder"""
     head = git(checkout, "rev-parse", "--verify", "--quiet", "origin/HEAD^{commit}")
     commit = head.stdout.strip()
     if head.returncode != 0 or re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit) is None:
         return None
-    paths = (*DIRECTION_TREE, DIRECTION_CONFIG)
+    paths = DIRECTION_TREE if config is not None else (*DIRECTION_TREE, DIRECTION_CONFIG)
     listed = git(checkout, "ls-tree", "-r", "-z", "--full-tree", commit, "--", *paths)
     if listed.returncode != 0:
         fail(f"git ls-tree in {checkout}: {listed.stderr.strip()}")
@@ -1444,6 +1449,13 @@ def direction_at_origin(
                 path.write_text(shown.stdout, encoding="utf-8")
         except OSError as error:  # a name clash, or a platform that makes no links
             fail(f"can't copy {name} at {commit} into {folder}: {error}")
+    if config is not None:  # #2502: the gate's read, never git's again
+        try:
+            copy_target(folder, DIRECTION_CONFIG, commit).write_text(
+                config.read_text(encoding="utf-8"), encoding="utf-8"
+            )
+        except (OSError, UnicodeDecodeError) as error:
+            fail(f"can't copy --config {config} into {folder}: {error}")
     return folder
 
 
@@ -4693,7 +4705,8 @@ def main() -> int:
     now = dt.datetime.now(UTC)  # the heads' read starts ahead, so their `now` is the run's start
     # #2270: the direction at origin/HEAD, copied into a folder removed when the run ends, a failed one's too
     copied = tempfile.TemporaryDirectory(prefix="shipmill-intake-")
-    at = direction_at_origin(Path.cwd().resolve(), Path(copied.name))
+    # #2502: with --config (shipmill gate's tick's read, through watch_state.py), git reads no config
+    at = direction_at_origin(Path.cwd().resolve(), Path(copied.name), config=args.config)
     # #1979: the reads that take no other's result start now; the pool's workers are joined at
     # exit, a failed run's too, as concurrent.futures joins them
     reads, execute = start_reads(args, now, concurrent.futures.ThreadPoolExecutor(max_workers=AHEAD_READS), at)

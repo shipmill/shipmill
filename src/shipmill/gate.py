@@ -225,6 +225,7 @@ SANDBOX_READ = "sandbox-read.json"  # the last sandboxed session whose log a tic
 PRECHECK = "precheck.json"  # the pre-check's reads, when the change check last ran, and what it kept (spec 103)
 GOAL_REPORT = "goal-report.json"  # the sweep's last good goal report, watch_state.py's GOAL_REPORT_KEPT (D-125)
 METRICS = "metrics"  # the metrics windows the sweep's goal report caches, retro.py's CACHE_DIR (spec 112)
+CONFIG_COPY = "config.toml"  # #2502: the config the tick read at its landing branch, for watch_state.py --config
 ERROR = "ERROR"  # tick.json's action for a tick a ReleaseError ended (S-048-9)
 DRY_RUN_FIX = "shipmill gate --dry-run"  # an error's fix when it names none: the same tick, printing it again
 # an interactive session `claude agents` lists done this soon after its launch ran no work
@@ -1501,6 +1502,9 @@ class StateRead:
     # D-158: the landing branch the tick has current in origin/<branch>, which watch_state.py then
     # fetches no more; never one of flags(), which the snapshot and a session's prompt name
     fetched: str | None = None
+    # #2502: the config the tick read at that branch, written to its state directory, which
+    # watch_state.py then reads instead of the checkout's; never one of flags() either
+    config: Path | None = None
 
     def flags(self) -> list[str]:
         trusted = ["--trusted-only"] if self.trusted_only else []
@@ -1546,6 +1550,7 @@ def watch_command(
         *(["--open-items"] if open_items else []),
         *read.flags(),
         *([] if read.fetched is None else ["--fetched", read.fetched]),
+        *([] if read.config is None else ["--config", str(read.config)]),
     ]
 
 
@@ -3640,6 +3645,7 @@ STATE_FILES = (
     SWEEP_FAILED,
     GOAL_REPORT,
     METRICS,
+    CONFIG_COPY,  # #2502
     journal.TICKS,
     journal.SESSIONS_JOURNAL,
     CLI_RECORD,
@@ -6416,6 +6422,23 @@ def shared_landing(git: Git, current: bool) -> str | None:
     return git.landing_tracked()
 
 
+def config_copy(git: Git, state: Path, fetched: str | None) -> Path | None:
+    """#2502: the config at origin/<fetched>, the landing branch the tick has current, as the
+    tick read it once from git (Git.config_at, no fetch of its own), written to CONFIG_COPY in
+    the state directory for the walk's watch_state.py runs to read (--config) instead of the
+    checkout's; None, and watch_state.py reads the checkout's as before, with no such branch
+    or no config at it"""
+    if fetched is None:
+        return None
+    text = git.config_at(fetched)
+    if text is None:
+        return None
+    path = state.absolute() / CONFIG_COPY
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def catch_up_step(git: Git, enabled: Callable[[], bool] | None, dry_run: bool) -> CatchUp | None:
     """#886, D-66, after the tick's decision and its prune: the local default branch caught up
     by fast-forward (shipmill.catch_up.catch_up) when enabled() reads [agents] catch_up true; None when
@@ -6705,11 +6728,13 @@ def decided(
         return refusal, None, waiting
     host_read = once(login)
     resolved = () if roles is None else roles(agents.roles, host_read)
+    fetched = shared_landing(git, head_current)  # D-158: the refresh's fetch, or the pre-check's current head
     read = StateRead(
         trusted_only=headless,
         bot_login=None if identity is None else identity.login,
         roles=resolved,
-        fetched=shared_landing(git, head_current),  # D-158: the refresh's fetch, or the pre-check's current head
+        fetched=fetched,
+        config=config_copy(git, state, fetched),  # #2502: the config read once, at that branch
     )
     retry = dt.timedelta(hours=agents.retry_hours)
     levels = Levels(agents.autonomy, on_hold)
