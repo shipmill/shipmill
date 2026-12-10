@@ -72,6 +72,13 @@ window's length in days:
   written as the     to a decider and whose message has a Co-authored-by trailer for an
   decider            App's bot ("[bot]@users.noreply.github.com"). Both carry, in --json only,
                      a "people" list counting the PRs each decider login decided
+  Merges by origin   PRs merged in the window whose merge commit says the gate made them /
+                     all merged PRs (spec 119). A merge's origin is the one Shipmill-Origin
+                     trailer (gate, steered, or hand) in its merge commit message's last
+                     paragraph, when that paragraph isn't the message's first and its every
+                     line is a trailer; anything else, the PR's body never read, is unknown.
+                     --json adds a "pulls" list, each merge with its sha, origin and
+                     Shipmill-Session trailer
 
 The agent quality measures (spec 078), over the PRs Agent share counts as an agent's. A
 verdict is a review whose body's first line is a review record (`<!-- shipmill:review merge
@@ -700,8 +707,8 @@ def fetch(
     decided: bool = False,
 ) -> Data:
     """What the measures read; decided adds spec 109's records of each PR merged in the
-    window, which only Decided work credited and written as the decider read (trends.py
-    leaves them out)"""
+    window, which only Decided work credited and written as the decider and Merges by origin
+    (its merge commit's message) read (trends.py leaves them out)"""
     owner, _, name = repo.partition("/")
     if not owner or not name or "/" in name:
         fail(f"repo must be owner/name, got {repo!r}")
@@ -1729,6 +1736,75 @@ def decided_written(data: Data, window: Window) -> Measure:
     return decided_measure("Decided work written as the decider", data, window, "written_as_decider")
 
 
+# -- spec 119: merges by origin --------------------------------------------------------------------
+
+ORIGINS = ("gate", "steered", "hand")  # the Shipmill-Origin values a merge counts under; else unknown
+UNKNOWN = "unknown"
+TRAILER = re.compile(r"^([A-Za-z0-9][A-Za-z0-9-]*):[ \t]*(.*?)\s*$")  # a git trailer, `Token: value`
+PARAGRAPH_BREAK = re.compile(r"\n(?:[ \t]*\n)+")  # one blank line or more, as git splits paragraphs
+
+
+def trailers(message: str) -> list[tuple[str, str]]:
+    """The trailer block of a commit message as git reads it: its last paragraph, when that
+    isn't the first (git's title) and every line of it is `Token: value`; keys lowercased"""
+    paragraphs = [p for p in PARAGRAPH_BREAK.split(message.replace("\r\n", "\n").strip()) if p.strip()]
+    if len(paragraphs) < 2:
+        return []
+    found = []
+    for line in paragraphs[-1].split("\n"):
+        matched = TRAILER.match(line)
+        if matched is None:
+            return []
+        found.append((matched[1].lower(), matched[2]))
+    return found
+
+
+def single(block: Sequence[tuple[str, str]], key: str) -> str | None:
+    """The value of the one trailer named key (lowercase); None for none or several"""
+    values = [value for name, value in block if name == key]
+    return values[0] if len(values) == 1 else None
+
+
+@dataclass(frozen=True)
+class Origin:
+    """A PR merged in the window, read from its merge commit's message alone (spec 119)"""
+
+    number: int
+    sha: str | None
+    origin: str  # one of ORIGINS, or UNKNOWN
+    session: str | None
+
+
+def origin_of(data: Data, pr: Node) -> Origin:
+    """The PR's merge origin: DECIDED's merge commit message, read only for the PRs merged in
+    the window; no merge commit, or no message read, is unknown"""
+    sha = (pr.get("mergeCommit") or {}).get("oid")
+    decision = data.decisions.get(pr["number"])
+    merge = None if decision is None else decision.merge
+    block = trailers(merge["message"] or "") if sha is not None and merge is not None else []
+    origin = single(block, "shipmill-origin")
+    return Origin(pr["number"], sha, origin if origin in ORIGINS else UNKNOWN, single(block, "shipmill-session"))
+
+
+def merges_by_origin(data: Data, window: Window) -> Measure:
+    name = "Merges by origin"
+    found = sorted((origin_of(data, pr) for pr in merged_in(data, window)), key=lambda o: o.number)
+    counts = {key: sum(o.origin == key for o in found) for key in (*ORIGINS, UNKNOWN)}
+    extra: dict[str, Any] = {
+        "merges": len(found),
+        **counts,
+        "pulls": [{"number": o.number, "sha": o.sha, "origin": o.origin, "session": o.session} for o in found],
+    }
+    if not found:
+        return Measure(name, None, NO_DATA, "no PR merged in the window", "ratio", extra)
+    rate = counts["gate"] / len(found)
+    detail = (
+        f"{counts['gate']} gate, {counts['steered']} steered, {counts['hand']} by hand,"
+        f" {counts[UNKNOWN]} unknown of {len(found)} merges"
+    )
+    return Measure(name, rate, f"{rate:.0%} gate", detail, "ratio", extra)
+
+
 def measures(data: Data, window: Window) -> list[Measure]:
     return [
         f(data, window)
@@ -1748,6 +1824,7 @@ def measures(data: Data, window: Window) -> list[Measure]:
             agent_share,
             decided_credited,
             decided_written,
+            merges_by_origin,
             rework_cycles,
             first_pass_merge_rate,
             review_time,

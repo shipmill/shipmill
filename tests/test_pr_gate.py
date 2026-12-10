@@ -1017,10 +1017,99 @@ def test_1485_python_310_reads_the_lanes_release_workflows_as_tomllib_does() -> 
     ]
 
 
+# #2198: land dispatches each [environments.<name>] deploy workflow on the release tag, so GitHub
+# records its run on the base's head though it deploys the tag: its failure is not the head's
+
+DEPLOY_CONFIG = (
+    '[lanes.stable]\ndispatch = ["publish.yml"]\n'
+    '[environments.github-pages]\nlane = "stable"\nworkflow = "deploy.yml"\nhealth = "https://example.com/h"\n'
+)
+
+
+def gate_on_deploy_base(tmp_path: Path, run: dict[str, Any]) -> subprocess.CompletedProcess[str]:
+    """The gate on a PR into main, whose config names an environment's deploy workflow"""
+    work = checkout(tmp_path, {".github/shipmill.toml": DEPLOY_CONFIG})
+    base = {"check_runs": [base_run("failure")], "runs": {str(run["id"]): run}}
+    return run_gate(tmp_path, work, {7: pr(body="Fixes #7", login="amy")}, base=base)
+
+
+def test_2198_a_failed_dispatched_deploy_run_on_the_base_is_not_red(tmp_path: Path) -> None:
+    proc = gate_on_deploy_base(tmp_path, workflow_run(900, workflow="deploy.yml"))
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, MAIN_READY, "")
+
+
+@pytest.mark.parametrize("event", ["push", "pull_request", "schedule"])
+def test_2198_the_deploy_workflow_on_another_event_stays_red(tmp_path: Path, event: str) -> None:
+    proc = gate_on_deploy_base(tmp_path, workflow_run(900, event, "deploy.yml"))
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[1:] == [RED]
+
+
+def test_2198_the_environments_deploy_workflows_join_the_lanes_release_workflows() -> None:
+    config = DEPLOY_CONFIG + '[environments.prod]\nfrom = "github-pages"\nworkflow = "promote.yml"\n'
+    assert gate.release_workflows(config, "cfg") == {"publish.yml", "deploy.yml", "promote.yml"}
+    assert gate.release_workflows('[environments.docs]\nworkflow = "deploy.yml"\n', "cfg") == {"deploy.yml"}
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        pytest.param('environments = "deploy.yml"\n', id="environments not a table"),
+        pytest.param('[environments]\ndocs = "deploy.yml"\n', id="an environment not a table"),
+        pytest.param("[environments.docs]\nworkflow = 5\n", id="a workflow not a string"),
+        pytest.param('[environments.docs]\nworkflow = ["deploy.yml"]\n', id="a workflow array"),
+    ],
+)
+def test_2198_a_malformed_environments_table_stops_the_gate(config: str) -> None:
+    with pytest.raises(gate.GateError, match="environments"):
+        gate.release_workflows(config, "cfg")
+
+
+def test_2198_python_310_reads_the_environments_deploy_workflows_as_tomllib_does() -> None:
+    """Without tomllib, plain [environments.<name>] tables are read, and a form it can't read stops the gate"""
+    uv = shutil.which("uv")
+    assert uv is not None
+    configs = [
+        DEPLOY_CONFIG,
+        "[environments.docs]\nworkflow = 'deploy.yml'  # Pages\n[environments.prod]\nfrom = \"docs\"\n",
+        'environments.docs.workflow = "deploy.yml"\n',
+        "[environments.docs]\nworkflow = 5\n",
+        '[environments.docs]\nworkflow = ["deploy.yml"]\n',
+        '[environments.docs.extra]\nworkflow = "deploy.yml"\n',
+        '[environments.docs]\nworkflow = """deploy.yml"""\n',
+        '[environments.docs]\nworkflow = "dep\\u006coy.yml"\n',
+    ]
+    code = (
+        "import importlib.util, json, sys\n"
+        "spec = importlib.util.spec_from_file_location('pr_gate', sys.argv[1])\n"
+        "pg = importlib.util.module_from_spec(spec); sys.modules['pr_gate'] = pg; spec.loader.exec_module(pg)\n"
+        "assert pg.watch_state().tomllib is None, 'tomllib on 3.10'\n"
+        "def read(text):\n"
+        "    try:\n"
+        "        return sorted(pg.release_workflows(text, 'cfg'))\n"
+        "    except pg.GateError:\n"
+        "        return 'refused'\n"
+        "print(json.dumps([read(t) for t in json.loads(sys.argv[2])]))\n"
+    )
+    command = [uv, "run", "--no-project", "--python", "3.10", "python", "-c", code, str(SCRIPT), json.dumps(configs)]
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [
+        ["deploy.yml", "publish.yml"],
+        ["deploy.yml"],
+        "refused",
+        "refused",
+        "refused",
+        "refused",
+        "refused",
+        "refused",
+    ]
+
+
 # spec 079: the App's revert of the merge that turned the base red waits for a person below act
 
 REVERT_BODY = f"Reverts #5\nRepairs: {RUN_URL}\n"
-RED_BASE = {"check_runs": [base_run("failure")]}
+RED_BASE = {"check_runs": [base_run("failure")], "runs": {"900": workflow_run(900, "push", "ci.yml")}}
 MAIN_BLOCKED = MAIN_READY.replace("READY", "BLOCKED")
 
 

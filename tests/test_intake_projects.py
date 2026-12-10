@@ -354,11 +354,20 @@ PROJECT_UVX = FAKE_UVX.replace(
 )
 
 
+def recent(data: dict[str, Any]) -> dict[str, Any]:
+    """The data with FRESH a day before the real clock: the run reads its own `now`, so a tree
+    dated FRESH would read PROJECT_IDLE once IDLE_DAYS passed after it"""
+    day_ago = (dt.datetime.now(dt.UTC) - dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    moved: dict[str, Any] = json.loads(json.dumps(data).replace(FRESH, day_ago))
+    return moved
+
+
 class Projects(Checkout):
     """spec 101's checkout, its fake gh and uvx also answering the projects queries"""
 
     def __init__(self, root: Path, config: str | None, heads: dict[str, Any], uvx: dict[str, Any] | None = None):
-        super().__init__(root, config, {"heads": {}, **(uvx or {})})
+        heads = recent(heads)
+        super().__init__(root, config, recent({"heads": {}, **(uvx or {})}))
         gh = json.loads((self.bin / "gh.json").read_text())
         (self.bin / "gh.json").write_text(json.dumps({**gh, "heads": heads}))
         for name, body in (("gh", PROJECT_GH), ("uvx", PROJECT_UVX)):

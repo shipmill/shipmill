@@ -2220,7 +2220,7 @@ def _operate(policy: Policy, hold: Hold, root: Path, caller: Path) -> Check | No
         # the proposal issue a deploy under propose or the hold opens, and the incident a
         # failing environment with a health URL, or one whose probes answer differently, opens
         needed.append("issues")
-    if any(e.push and e.health for e in policy.environments.values()):
+    if policy.push_health:
         # spec 125, D-9: a push environment's rollback moves shipmill/rollback/<env>, a branch
         needed.append("contents")
     missing = [f"{name}: write" for name in needed if not _job_grants(text, "operate.yml", name)]

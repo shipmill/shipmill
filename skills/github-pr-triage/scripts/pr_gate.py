@@ -1823,10 +1823,11 @@ RELEASE_KEYS = ("dispatch", "after_publish")  # a lane's workflows shipmill disp
 
 
 def not_released(entries: list[dict], config: str | None, read: Callable[[list[str]], str]) -> list[dict]:
-    """The head's checks but each failed job of a lane's release workflow dispatched (#1485):
-    shipmill dispatches it on the branch for a tag, so GitHub records its run on the head though
-    the run tests the tag; github-ship-watch's release rows report its failure. A failed job's
-    workflow run is read, once, only when the config's lanes name a release workflow"""
+    """The head's checks but each failed job of a lane's release workflow or an environment's
+    deploy workflow dispatched (#1485, #2198): shipmill dispatches it on the branch for a tag, so
+    GitHub records its run on the head though the run tests or deploys the tag; github-ship-watch
+    reports its failure. A failed job's workflow run is read, once, only when the config names
+    such a workflow"""
     failed = {run for e in entries if is_red(e) and (run := run_of(e)) is not None}
     workflows = release_workflows(config, CONFIG) if config is not None and failed else frozenset()
     if not workflows:
@@ -1858,9 +1859,9 @@ def run_of(entry: dict) -> int | None:
 
 
 def dispatched_release(run: dict, workflows: frozenset[str]) -> bool:
-    """Whether a workflow run is one of the lanes' release workflows, started by workflow_dispatch:
-    its path is .github/workflows/<the file a lane names>. The same workflow on a push, a pull
-    request, or a schedule tests the head, and so does a dispatched workflow no lane names"""
+    """Whether a workflow run is one of release_workflows, started by workflow_dispatch: its path
+    is .github/workflows/<the file a lane or an environment names>. The same workflow on a push,
+    a pull request, or a schedule tests the head, and so does a dispatched workflow none names"""
     path = run.get("path")
     if run.get("event") != "workflow_dispatch" or not isinstance(path, str):
         return False
@@ -1868,16 +1869,23 @@ def dispatched_release(run: dict, workflows: frozenset[str]) -> bool:
 
 
 def release_workflows(text: str, where: str) -> frozenset[str]:
-    """The workflow files the config's lanes name in dispatch or after_publish (#1485). Read with
-    tomllib on 3.11+; on 3.10, plain [lanes.<name>] tables with each key one array of strings,
-    and any other form stops the gate rather than being misread"""
+    """The workflow files the config's lanes name in dispatch or after_publish (#1485), and each
+    [environments.<name>] table's deploy workflow, which land dispatches on the tag too (#2198).
+    Read with tomllib on 3.11+; on 3.10, plain [lanes.<name>] tables with each key one array of
+    strings and plain [environments.<name>] tables with workflow one string, and any other form
+    stops the gate rather than being misread"""
     ws = watch_state()
     if ws.tomllib is None:
-        return release_workflows_310(text, where, ws)
+        return release_workflows_310(text, where, ws) | deploy_workflows_310(text, where, ws)
     try:
         raw = ws.tomllib.loads(text)
     except ws.tomllib.TOMLDecodeError as exc:
         raise GateError(f"{where}: {exc}") from None
+    return lane_workflows(raw, where) | deploy_workflows(raw, where, ws)
+
+
+def lane_workflows(raw: dict, where: str) -> frozenset[str]:
+    """The workflow files the parsed config's lanes name in dispatch or after_publish"""
     lanes = raw.get("lanes", {})
     if not isinstance(lanes, dict):
         raise GateError(f"{where}: lanes is not a table")
@@ -1916,6 +1924,54 @@ def release_workflows_310(text: str, where: str, ws: ModuleType) -> frozenset[st
                 continue
             found.update(array_strings(body[opened.end() :], unreadable))
     return frozenset(found)
+
+
+def deploy_workflows(raw: dict, where: str, ws: ModuleType) -> frozenset[str]:
+    """The workflow file each [environments.<name>] table of the parsed config names (#2198),
+    its tables read as watch_state.py reads them: a form it refuses stops the gate"""
+    try:
+        envs = ws.environments_toml(raw, Path(where))
+    except ws.Refused as refused:
+        raise GateError(str(refused).removeprefix("error: ")) from None
+    tables = raw.get("environments", {})
+    found: set[str] = set()
+    for env in envs:
+        value = tables[env.name].get("workflow")
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise GateError(f"{where}: environments.{env.name} workflow is not a workflow file: {value!r}")
+        found.add(value)
+    return frozenset(found)
+
+
+def deploy_workflows_310(text: str, where: str, ws: ModuleType) -> frozenset[str]:
+    """deploy_workflows on Python 3.10, without tomllib: plain [environments.<name>] tables, as
+    watch_state.py reads them, with workflow one string"""
+    try:
+        envs = ws.environments_310(text, Path(where))
+    except ws.Refused as refused:
+        raise GateError(str(refused).removeprefix("error: ")) from None
+    tables = ws.toml_tables(text)
+    found: set[str] = set()
+    for env in envs:
+        body = tables[f"environments.{env.name}"]
+        if re.search(r"^\s*[\"']?workflow[\"']?\s*=", body, re.MULTILINE) is None:
+            continue
+        value = _PLAIN_WORKFLOW.search(body)
+        if value is None:
+            raise GateError(
+                f"{where}: can't read environments.{env.name} workflow on Python 3.10: use 3.11+ or one string"
+            )
+        found.add(value["basic"] if value["basic"] is not None else value["literal"])
+    return frozenset(found)
+
+
+# a workflow key that is one single-line string, unescaped, alone on its line but for a comment
+_PLAIN_WORKFLOW = re.compile(
+    r"^\s*[\"']?workflow[\"']?\s*=\s*(?:\"(?P<basic>[^\"\\\n]*)\"|'(?P<literal>[^'\n]*)')\s*(?:#[^\n]*)?$",
+    re.MULTILINE,
+)
 
 
 _ARRAY_TOKEN = re.compile(r"\"([^\"\\\n]*)\"|'([^'\n]*)'|(\])|#[^\n]*|[\s,]+|.")

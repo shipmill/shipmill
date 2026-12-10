@@ -21,6 +21,7 @@ from shipmill.queue import Item, items, own_holder
 from shipmill.status import Facts, Issue, Pull, Row, parse_issues
 from shipmill.status_summary import Holder as SummaryHolder
 from shipmill.status_summary import split
+from shipmill.triage_states import script
 from tests.test_status_item import NONE, OPEN, WRITES
 from tests.test_status_picture import REPO, facts, host, repo_with_release
 from tests.test_status_summary import SummaryFake, configured
@@ -29,6 +30,7 @@ from tests.test_triage_off_milestone import SCRIPT as TRIAGE_STATE
 from tests.test_triage_state import first_page, open_issue
 
 OTHER = "other/lib"
+TS = script()  # the wheel's triage_state.py, whose held_by computes S-094-4 (#2485)
 
 
 def records(found: Facts) -> dict[int, Item]:
@@ -143,7 +145,10 @@ MAINTAINER = (Login("octocat"), Team.parse("@acme/core"))
 def test_s094_4_an_item_assigned_to_the_maintainer_waits_on_them(
     assignees: tuple[str, ...], teams: tuple[str, ...], holder: Holder
 ) -> None:
-    issue = Issue(5, "WITH_PERSON", assignees=assignees, teams=teams)
+    # #2485: triage_state.py reads S-094-4 into the line's holder; held_by is its rule
+    line = {"state": "WITH_PERSON", "assignees": list(assignees), "teams": list(teams)}
+    read = TS.held_by(line, {"maintainer": (("octocat",), ("@acme/core",))})
+    issue = Issue(5, "WITH_PERSON", assignees=assignees, teams=teams, holder=Holder(read))
     got = records(facts(issues=[issue], maintainer=MAINTAINER))[5]
     assert got.holder is holder
     assert got.why.startswith("assigned to you: ") is (holder is Holder.MAINTAINER)
@@ -161,6 +166,10 @@ class PersonFake(SummaryFake):
                 {"number": 2, "state": "WITH_PERSON", "note": "with @octocat", "assignees": ["octocat"]},
                 {"number": 3, "state": "WITH_PERSON", "note": "with @amy", "assignees": ["amy"]},
             ]
+            # #2485: each line's holder as the script reads it from the --role flags status passes
+            given = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "--role"]
+            roles = TS.parse_roles(given) if given else None
+            lines = [{**line, "holder": TS.held_by(line, roles)} for line in lines]
             return subprocess.CompletedProcess(cmd, 0, "".join(json.dumps(line) + "\n" for line in lines), "")
         if cmd[:2] == ["gh", "api"] and cmd[2] in ("repos/acme/web/issues/2", "repos/acme/web/issues/3"):
             self.seen.append(cmd)
@@ -460,7 +469,10 @@ def test_s094_13_the_summary_keeps_its_four_lines_and_folds_the_finer_holders() 
 
 
 def test_s094_13_the_summary_counts_the_maintainers_assigned_item_as_waiting_on_you() -> None:
-    issues = [Issue(1, "WITH_PERSON", assignees=("octocat",)), Issue(2, "WITH_PERSON", assignees=("amy",))]
+    issues = [
+        Issue(1, "WITH_PERSON", assignees=("octocat",), holder=Holder.MAINTAINER),  # as triage_state.py reads it
+        Issue(2, "WITH_PERSON", assignees=("amy",), holder=Holder.PEOPLE),
+    ]
     found = facts(issues=issues, maintainer=MAINTAINER)
     assert split(found, lambda _: NONE, None).issues == {SummaryHolder.MAINTAINER: (1,), SummaryHolder.NOBODY: (2,)}
 
