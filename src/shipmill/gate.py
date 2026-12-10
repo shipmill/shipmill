@@ -1411,12 +1411,22 @@ def headless_env(environ: Mapping[str, str]) -> dict[str, str]:
     return {**environ, BG_WAIT_CEILING: environ.get(BG_WAIT_CEILING, "0")}
 
 
-def run_command(cmd: list[str], cwd: Path, env: Mapping[str, str] | None = None) -> str:
+def run_command(cmd: list[str], cwd: Path, env: Mapping[str, str] | None = None, timeout: float | None = None) -> str:
     """Run cmd in the gate's own environment, or in env when given (an interactive launch with a
-    token, spec 035); its stdout, or ReleaseError naming the first words"""
-    proc = subprocess.run(
-        cmd, cwd=cwd, capture_output=True, text=True, check=False, env=None if env is None else dict(env)
-    )
+    token, spec 035); its stdout, or ReleaseError naming the first words, also when it runs past
+    timeout seconds (None waits for it)"""
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=None if env is None else dict(env),
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        raise ReleaseError(f"{' '.join(cmd[:3])} didn't answer in {timeout:g} s") from None
     if proc.returncode != 0:
         raise ReleaseError(f"{' '.join(cmd[:3])} failed: {(proc.stderr or proc.stdout).strip()[:500]}")
     return proc.stdout
@@ -4720,7 +4730,7 @@ def load_tick(path: Path) -> TickRecord | None:
 
 def save_tick(path: Path, record: TickRecord) -> None:
     """Written to a temporary file and moved into place, so a reader never sees half of one. A
-    switch refused for the floor stays out of it (D-161): the older plugin's strict load_tick, in
+    switch refused for the floor stays out of it (D-164): the older plugin's strict load_tick, in
     its status or a later tick on it, would refuse the key; the journal line and --json keep it"""
     path.parent.mkdir(parents=True, exist_ok=True)
     found = record.record()

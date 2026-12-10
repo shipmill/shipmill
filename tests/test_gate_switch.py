@@ -35,6 +35,7 @@ from shipmill.gate import (
     Action,
     gate,
     load_tick,
+    run_command,
     save_tick,
     state_dir,
     tick_lines,
@@ -268,7 +269,6 @@ def test_2497_a_switch_refused_for_the_floor_leaves_switched_out_of_tick_json(ch
         lambda _: [ISSUES],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=host,
         clock=lambda: NOW,
@@ -276,7 +276,7 @@ def test_2497_a_switch_refused_for_the_floor_leaves_switched_out_of_tick_json(ch
     )
     written = json.loads((state_dir(checkout) / TICK).read_text(encoding="utf-8"))
     assert SWITCHED_KEY not in written
-    # load_tick's key check on main before D-161, which refuses any key it doesn't know
+    # load_tick's key check on main before D-164, which refuses any key it doesn't know
     known = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT, PATCH_DRIFTED, *LIVE_KEYS}
     known |= {SWEPT_KEY, PHASES_KEY, *AFTER_KEYS}
     assert set(written) - known == TICK_KEYS
@@ -332,3 +332,14 @@ def test_2497_switch_floor_is_the_release_that_ships_this_change() -> None:
         f"SWITCH_FLOOR is {SWITCH_FLOOR}, but #2497 ships in {ships_in}: move the floor and the"
         " changelog fragment's version to it"
     )
+
+
+def test_2497_a_probe_that_hangs_past_its_timeout_is_reported_and_the_tick_runs_on_its_own(tmp_path: Path) -> None:
+    """The switch's read and probe run every tick through run_command with a timeout (the gate's
+    is cli.SWITCH_TIMEOUT): a uvx that never answers fails the probe like a uvx that exits 1"""
+    uvx = tmp_path / "uvx"
+    uvx.write_text("#!/bin/sh\nexec sleep 30\n", encoding="utf-8")
+    uvx.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
+    found = switch(ARGV, {}, RUNNING, lambda: OTHER, lambda cmd: run_command(cmd, tmp_path, env, timeout=0.5), execute)
+    assert found == Switch(RUNNING, OTHER, f"uvx shipmill=={OTHER} --version didn't answer in 0.5 s")

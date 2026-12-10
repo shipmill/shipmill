@@ -2157,7 +2157,7 @@ def main(
         # spec 117: the tick's state labels are written as `shipmill gh` writes
         through = _GhPath(_GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb()), env, user_home, readers)
         # D-164: the tick runs on the plugin's version, re-executing before it reads GitHub
-        switched = _gate_switch(root, list(argv), env, execute or _execute, claude or run_command)
+        switched = _gate_switch(root, list(argv), env, execute or _execute, claude or _switch_run)
         if environ is None:  # read once: the sessions this tick starts don't inherit the marker
             os.environ.pop(SWITCHED, None)
         return _gate(root, args, github or GhCli(root), sessions or ClaudeSessions(root), through, switched)
@@ -2403,6 +2403,16 @@ def _execute(argv: list[str], env: dict[str, str]) -> None:
     sys.stdout.flush()
     sys.stderr.flush()
     os.execvpe(argv[0], argv, env)
+
+
+# seconds the switch's `claude plugin list --json` read and its `uvx shipmill==<v> --version`
+# probe each get, uvx's first install of a release included; past it the tick runs on its own
+SWITCH_TIMEOUT = 120.0
+
+
+def _switch_run(cmd: list[str], cwd: Path) -> str:
+    """run_command with SWITCH_TIMEOUT: a hung read or probe fails like any other (#2497)"""
+    return run_command(cmd, cwd, timeout=SWITCH_TIMEOUT)
 
 
 def _gate_switch(root: Path, argv: list[str], env: Mapping[str, str], execute: Exec, run: Runner) -> Switch | None:
