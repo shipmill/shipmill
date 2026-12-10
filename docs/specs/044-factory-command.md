@@ -72,20 +72,6 @@ finds a problem or fails to run. `--json` prints one JSON object, `{"checks": [{
 "ok", "value", "fixes"}]}`, in the same order. Off a Mac the launchd checks read `can't
 check here: no launchd`, which is no problem.
 
-Added by #2592: `--only <check>` runs one check alone, by its label (`gate`, `sessions`,
-`github app`, `shipmill`, `checkout`, `worktrees`, `prune`; any other exits 2), reading only
-what that check needs: `shipmill factory --only gate --json` reads the launchd job, its log,
-tick.json, and sweep.json, and nothing of GitHub (no App check, no fetch, no
-`watch_state.py`). The `gate` entry of `--json` also carries `state`, one of `on`, `off`,
-`missing`, `failing`, `stalled`, whenever the check read a launchd job's facts (`[agents]`
-set, on a Mac, no read error); no other entry has it, and `ok`, `value`, and `fixes` are as
-before, an unloaded job's included. `missing`: no launchd job for the repo on this Mac;
-`off`: the job is installed but not loaded; for a loaded job the first of its problems that
-brings a verdict decides, in the gate line's order: `stalled` for a STALLED tick or a job
-launchd hasn't run for over two intervals, `failing` for any other (a failing tick, a
-non-zero exit, a failed tick line, the UNCHANGED cooldown, dead sessions, a pause that
-waits on you); `on` when none does (OK, RUNNING, QUIET, offline, HELD).
-
 ### Docs
 
 - `skills/github-ship-watch/SKILL.md`: the `WORKTREE_STALE` row and its paragraph move to a
