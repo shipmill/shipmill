@@ -130,9 +130,7 @@ before this spec has no `--every` in the gate's arguments and its old `StartInte
 runs the pre-check on its old interval and the change check at most every 15 minutes: never
 more points than before, and no faster until `shipmill launchd` writes it again.
 `cli_fix` (`src/shipmill/launchd.py`) keeps a job's `--every` and `--check-every` when it
-writes the job again; a job with no `--every` it writes at the 5-minute `--check-every`
-default, its old `StartInterval` as its `--every`
-([Part 1, amended in #2482](#part-1-amended-in-2482-old-jobs-at-5-minutes-and-the-renewals-token)).
+writes the job again.
 
 **What it records.** `tick.json` (spec 048) and `shipmill gate --json`'s `walk` gain
 `"precheck": {"moved": [<read>, ...], "requests": <n>, "not_modified": <n>, "due": <time> |
@@ -339,23 +337,14 @@ made. D-157 moves that check first, for `max_sessions` 1 alone:
   session does; it runs once `--every` allows
 - Above `max_sessions` 1 (spec 116) nothing changes
 
-### Part 1, amended in #2482: old jobs at 5 minutes, and the renewal's token
+### Part 1, amended in #2482: the renewal's token
 
-Once a tick reuses its cached read token (#2539, spec 093 as amended there), a 5-minute tick
-costs no mint, so the jobs written before this spec move to 5 minutes too:
-
-- `cli_fix` writes a job with no `--every` in its gate's arguments at the 5-minute
-  `--check-every` default, with its old `StartInterval` as its `--every` when that isn't 15, so
-  its change check still runs no more often than its gate ran. Such a job on `shipmill@latest`
-  is written again too, not kicked, since a kickstart keeps its interval.
-  `skills/github-ship-watch/scripts/watch_state.py`'s `relaunch_fix` writes it the same way
-- `shipmill doctor`, `shipmill status`, and `shipmill factory` report such a job that runs
-  slower than every 5 minutes, though its CLI is current, with `cli_fix`'s fix: `the gate's
-  launchd job predates spec 103 and runs every <N> minutes; write it again to run the pre-check
-  every 5: <fix>`. shipmill still rewrites no job by itself (Out of scope)
-- S-102-9's renewal on a running tick (the amendment in #2499) reads the claims with the tick's
-  read token as every tick's read takes it: the cached one while it has 30 minutes left, so it
-  mints none, else one minted anew (D-159, superseding D-157 on that point)
+Once a tick reuses its cached read token (#2539, spec 093 as amended there), S-102-9's renewal
+on a running tick (the amendment in #2499) reads the claims with the tick's read token as every
+tick's read takes it: the cached one while it has 30 minutes left, so it mints none, else one
+minted anew (D-159, superseding D-157 on that point). A job written before this spec keeps its
+interval as S-103-10 says: the gate's run interval stays the user's choice (the maintainer's
+answer on #2559).
 
 ### Docs
 
@@ -379,7 +368,7 @@ Part 1, the pre-check:
 - S-103-7: a tick that runs no change check reads no hold from GitHub and decides HELD from the hold `precheck.json` keeps when it names an open `shipmill-hold` issue; a tick that runs the change check reads the hold first and keeps it, and no LAUNCH follows a tick that read no hold
 - S-103-8: a change check whose reads went through sets `checked` to the tick's start, clears `pending`, and records `outside` (amended in #2483); a failed read changes neither; a dry run writes no `precheck.json`; a deleted `precheck.json` makes the next tick run the change check; a `precheck.json` with no `outside` key loads with `outside` true and no malformed error
 - S-103-9: `shipmill gate --every` and `shipmill launchd --every` refuse a value outside 5 to 1440; `shipmill launchd --check-every` refuses one outside 1 to `--every`; the job's `StartInterval` is `--check-every` times 60 and its gate arguments carry `--every <N>`; with neither flag the job runs every 5 minutes with `--every 15`
-- S-103-10: `cli_fix` writes a job again with its `--every` and `--check-every`, and a job with no `--every` in its gate's arguments, on any source `shipmill@latest` included, at the 5-minute `--check-every` default with its old `StartInterval` as its `--every` (amended in #2482)
+- S-103-10: `cli_fix` writes a job again with its `--every` and `--check-every`, and a job with no `--every` in its gate's arguments keeps its `StartInterval`
 - S-103-11: `tick.json` and `shipmill gate --json` record `precheck` with the reads that moved, the requests made, how many answered 304, and when a pending change check runs; `--walk` and `--sweep` run the change check whatever `checked` says; a tick that runs no change check runs no `/usage` probe (spec 089) and no host pause check (spec 095)
 
 Part 2, the session's snapshot:
@@ -421,10 +410,6 @@ Part 1, amended in #2499:
 - S-103-31: at `max_sessions` 1, a tick whose gate session still runs decides RUNNING with no pre-check read, no hold read, no change check, no claims read, and no token minted, though the pre-check would have moved; a held repo's such tick reads RUNNING naming the session and reads no hold
 - S-103-32: such a tick whose session's claims are less than half `claim_minutes` from their until renews them to the tick's start plus `claim_minutes`, reading the claims before writing them with the tick's read token, the cached one while it has 30 minutes left, minting none, else one minted once for it (amended in #2482, D-159), and makes no pre-check, hold, or change-check request
 - S-103-33: the first tick that finds that session ended runs the change check though every pre-check answer is 304, reading the hold first; the tick after it, with nothing else wanted, runs none
-
-Part 1, amended in #2482:
-
-- S-103-34: `gate_cli` of a current CLI whose launchd job has no `--every` in its gate's arguments and a `StartInterval` over 5 minutes owes its rewrite, and its line reads `the gate's launchd job predates spec 103 and runs every <N> minutes; write it again to run the pre-check every 5: <fix>` with `cli_fix`'s fix; one at 5 minutes, or one whose gate has `--every`, owes none for it
 
 ## Out of scope
 
@@ -496,7 +481,6 @@ Part 1, amended in #2482:
 - shipmill/shipmill#2124: S-103-13, S-103-24
 - shipmill/shipmill#2209: S-103-25, S-103-26, S-103-27, S-103-28, S-103-29, S-103-30
 - shipmill/shipmill#2499: S-103-31, S-103-32, S-103-33
-- shipmill/shipmill#2482: S-103-34
 
 ## Verification
 
@@ -514,7 +498,7 @@ Checked against the default branch at 77e7c309 (v0.227.0) plus #1952's docs, bey
 - S-103-7: read `decide()`: the hold (`gh issue list`) is read only when the change check runs, then kept by `Prechecked.holding`; otherwise `held()` reads the kept hold, and a LAUNCH only follows the change check's path, holds
 - S-103-8: read `Prechecked.checked` (sets `checked`, clears `pending`, only after the change check's reads went through), `Prechecked.save` (nothing on a dry run), and `Prechecks.load` (a missing file reads as no `checked`, so the change check is wanted), holds
 - S-103-9: ran `shipmill gate --every 4` (exit 2, `--every must be 5..1440 minutes, got 4`), `shipmill launchd --every 1441` (exit 2, `--every must be 5..1440 minutes, got 1441`), and `shipmill launchd --every 15 --check-every 16` (exit 2, `--check-every must be 1..15 minutes (--every)`); read `build()` in `src/shipmill/launchd.py`: `StartInterval` is `--check-every` times 60, the gate's arguments carry `--every`, and the defaults are 5 and 15, holds
-- S-103-10: read `cli_fix()` in `src/shipmill/launchd.py`: a job with `--every` is written again with it and `--check-every` from its `StartInterval`; one without keeps its `StartInterval` as both, holds (before #2482, which writes one without at the 5-minute `--check-every` default with its `StartInterval` as `--every`, on `shipmill@latest` too)
+- S-103-10: read `cli_fix()` in `src/shipmill/launchd.py`: a job with `--every` is written again with it and `--check-every` from its `StartInterval`; one without keeps its `StartInterval` as both, holds
 - S-103-11: read `decide()`'s caller: `walk.precheck` carries `moved`, `requests`, `not_modified`, and `due` into `tick.json` and `--json`; `--walk` and `--sweep` pass `forced`; the `/usage` probe and the host pause check sit after the early QUIET return, holds
 - S-103-12: read the launch path in `src/shipmill/gate.py`: `save_snapshot` writes `snapshot.json` with `at`, `flags`, `precheck`, `tiers`, and `rows` (the walk's tier rows, then the sweep's) before the session starts, and not on a dry run, holds
 - S-103-13: read `details_line()`: `Run watch_state.py <owner/repo> --snapshot <absolute path> <flags> for the details`, joined with `shlex.join`, and no flags when the read carries none; the old line appears only in the snapshot-less test path, holds

@@ -265,32 +265,24 @@ class GateCli:
     """S-031-17: the gate's own shipmill and how to bring it to the latest release. floating
     is the source of a launchd job on the floating `@v0` git tag, which never lags but is a
     git tag, not the release PyPI serves (#597; when it moves depends on the repo's
-    after_publish, D-50); None for any other install. slow is the minutes a launchd job written
-    before spec 103 runs every, when longer than 5 (S-103-34); None for any other install"""
+    after_publish, D-50); None for any other install"""
 
     version: Version
     fix: str
     floating: str | None = None
-    slow: int | None = None
 
     def lags(self, latest: Version) -> bool:
         return self.version < latest
 
     def owes(self, latest: Version) -> bool:
-        """Whether doctor, status, and the tick report it: a CLI that lags, a job on @v0, or a
-        job written before spec 103 that runs slower than 5 minutes"""
-        return self.lags(latest) or self.floating is not None or self.slow is not None
+        """Whether doctor, status, and the tick report it: a CLI that lags, or a job on @v0"""
+        return self.lags(latest) or self.floating is not None
 
     def line(self, latest: Version) -> str:
         if self.floating is not None and not self.lags(latest):
             return (
                 f"the gate's launchd job runs shipmill from {self.floating}, a git tag rather than the release"
                 f" PyPI serves; move it to shipmill@latest: {self.fix}"
-            )
-        if self.slow is not None and not self.lags(latest):
-            return (
-                f"the gate's launchd job predates spec 103 and runs every {self.slow} minutes;"
-                f" write it again to run the pre-check every 5: {self.fix}"
             )
         return f"the gate's CLI, shipmill {self.version}, lags the latest release {latest}: {self.fix}"
 
