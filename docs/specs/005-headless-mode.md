@@ -12,6 +12,12 @@ say. What stands is the record: `needs-decision.json` (its `notified` stays `nul
 file's shape), its drop, malformed, and dry-run rules, the `no app_id` launch line, and
 `--json`'s `decisions` list, now `{"item", "since", "waited_hours"}`.
 
+**S-005-3's deny list is amended by D-162 (#2496).** A headless session is started with
+`--disallowedTools HEADLESS_DENIED`, one argument from one constant in `src/shipmill/gate.py`
+(`AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification
+Workflow`), not `--disallowedTools AskUserQuestion` alone, as The headless launch and S-005-3
+now say.
+
 In mode 1 (`docs/design/agent-modes.md`), a session `shipmill gate` starts with
 `claude --bg` asks the user through AskUserQuestion, or stops on a permission prompt, and
 waits. Until someone answers, the gate starts nothing else for that repo: every tick reads
@@ -49,7 +55,8 @@ The probe for shipmill/shipmill#160 (13 runs on 2.1.291) showed that can't work:
 - `dontAsk` denies a Bash call outside the allowlist without a prompt, and the session goes
   on, as expected
 - `--disallowedTools AskUserQuestion` removes the tool: it isn't in the tool list and
-  ToolSearch can't find it
+  ToolSearch can't find it (the launch now denies the whole `HEADLESS_DENIED` list this
+  way, D-162)
 - `state` in `claude agents --json` doesn't track pending prompts. A run whose last reply
   delivers results reached `done` (6 of 6); a run whose last reply asks the user for
   something read `blocked` and stayed there (4 of 4) with no prompt pending, including
@@ -99,6 +106,10 @@ claude -p --permission-prompts none --allowedTools <ALLOWED> --disallowedTools A
 
 `<uuid>` is a new random UUID per launch. The tool lists come before `--session-id`, so
 the prompt is never read as a tool name.
+**Amended by D-162 (#2496):** `--disallowedTools` takes `HEADLESS_DENIED`, one argument from
+the constant of that name in `src/shipmill/gate.py`, `AskUserQuestion CronCreate CronDelete
+ScheduleWakeup RemoteTrigger PushNotification Workflow`, in place of `AskUserQuestion` alone,
+so a headless session has none of the tools that could outlive it or reach outside it.
 Spec 048 changed this command: it adds `--output-format stream-json --verbose` after
 `--permission-prompts none`, so the session's log grows with each message, not only at its end.
 `<ALLOWED>` is one argument, a fixed constant `HEADLESS_TOOLS` in `src/shipmill/gate.py`:
@@ -350,6 +361,7 @@ an empty list when nothing waits or the tick didn't read the state.
 - S-005-1: `AgentsConfig` reads `mode` as `"interactive"` when `[agents]` omits it and as the given value when it is `"interactive"` or `"headless"`, and refuses any other value or a non-string with exit 2 naming the key
 - S-005-2: with `mode = "interactive"`, the gate's `claude --bg` command line and prompt are the ones it builds without this spec, and it calls `watch_state.py` without `--trusted-only` or `--bot-login` (amended by D-21, #206: the prompt ends with the `Gate session:` paragraph naming `@<login>`, so an interactive launch reads the login too; with `app_id` set, the gate checks the App before it reads the state, a failure exiting 2 with no state read (D-14), and calls `watch_state.py` with `--bot-login <slug>[bot]`, still without `--trusted-only`)
 - S-005-3: on LAUNCH with `mode = "headless"`, the gate runs `claude -p` (never `--bg`) with `--permission-prompts none`, `--allowedTools` with exactly `HEADLESS_TOOLS` as one argument, `--disallowedTools AskUserQuestion`, and `--session-id` with a new UUID, the tool lists before `--session-id`, and the prompt as the last argument
+  - Amended by D-162 (#2496): `--disallowedTools` takes exactly `HEADLESS_DENIED` as one argument (`AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow`), in place of `AskUserQuestion` alone, on every headless launch, sandboxed or not
 - S-005-4: `docs/design/agent-modes.md`, What Claude Code provides, names the Claude Code version on which a real `claude -p` started with S-005-3's flags, detached as Tracking a headless session says, met a denied Bash call, had no AskUserQuestion, outlived the process that started it, and exited on its own; the build issue that delivers this merges before any other headless code
 - S-005-5: with `mode = "headless"`, a `--claude-arg` of `--permission-mode`, `--permission-prompts`, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--bg`, `--background`, or `--session-id` (alone or as `--flag=value`) exits 2 naming the flag, and stops and launches no session
 - S-005-6: the headless prompt ends with the headless paragraph naming `@<login>` from `gh api user -q .login` and `references/needs-decision.md`; a failing login read exits 2 and launches nothing
@@ -417,7 +429,7 @@ read the same five rows as before, exit 0.
 
 - S-005-1: `test_s005_1_mode_defaults_to_interactive_and_reads_what_is_given`, `test_s005_1_a_bad_mode_exits_2_naming_the_key`, `test_s005_1_mode_loads_from_the_config_file`, passing
 - S-005-2: `test_s005_2_interactive_launches_as_it_did_before`, `test_s005_2_interactive_reads_the_state_without_the_trust_filter`, `test_s005_2_interactive_with_an_app_reads_the_state_with_its_bot_login`, `test_d21_interactive_passes_bot_login_with_an_app_and_not_without`, `test_s005_2_interactive_takes_the_flags_headless_refuses`, passing
-- S-005-3: `test_s005_3_headless_runs_claude_p_with_the_allowlist`, `test_s005_3_a_widened_allowlist_never_reads_the_prompt_as_a_tool`, `test_s005_3_the_allowlist_is_exactly_the_specs`, `test_s005_3_each_launch_gets_a_new_session_id`, `test_s005_3_with_an_app_the_settings_env_goes_before_the_name`, passing
+- S-005-3: `test_s005_3_headless_runs_claude_p_with_the_allowlist`, `test_s005_3_a_widened_allowlist_never_reads_the_prompt_as_a_tool`, `test_s005_3_the_allowlist_is_exactly_the_specs`, `test_s005_3_each_launch_gets_a_new_session_id`, `test_s005_3_with_an_app_the_settings_env_goes_before_the_name`, passing; as amended by D-162 (#2496), `test_2496_the_deny_list_is_exactly_the_agreed_tools`, and `test_2496_a_sandboxed_launch_carries_the_same_deny_list` in `tests/test_sandbox_launch.py`, passing
 - S-005-4: the probe on Claude Code 2.1.291 (#160), recorded in agent-modes.md's What Claude Code provides; `test_s005_4_the_design_doc_records_the_print_probe`, passing
 - S-005-5: `test_s005_5_the_refused_flags_are_the_specs`, `test_s005_5_a_refused_claude_arg_exits_2_and_stops_and_starts_nothing`, `test_s005_5_a_refused_claude_arg_stops_no_waiting_session_either`, passing
 - S-005-6: `test_s005_6_the_headless_prompt_ends_with_the_paragraph_naming_the_login`, `test_s005_6_the_login_is_read_with_gh_api_user`, `test_s005_6_a_login_that_isnt_one_exits_2`, `test_s005_6_no_gh_exits_2`, `test_s005_6_a_failing_login_read_exits_2_and_launches_nothing`, passing
