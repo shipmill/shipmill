@@ -112,7 +112,7 @@ With `mode = "headless"` (spec 005, D-17) the steps change in four places:
   nothing), appends a paragraph to the prompt that sends a decision for `@<login>` to
   github-issue-triage's `references/needs-decision.md`, and starts `claude -p
   --permission-prompts none --allowedTools "<HEADLESS_TOOLS>" --disallowedTools
-  AskUserQuestion --session-id <uuid> [--settings <env>] -n <name> [--claude-arg flags]
+  "<HEADLESS_DENIED>" --session-id <uuid> [--settings <env>] -n <name> [--claude-arg flags]
   -- <prompt>` in a new process session (`--` ends the options, so a `--claude-arg`
   `--allowedTools` list that widens the allowlist never reads the prompt as a tool), stdin from `/dev/null`, output appended to
   `sessions/<uuid>.log` in the state directory. It doesn't wait for it, and records the
@@ -148,6 +148,19 @@ shipmill --repo <checkout> launchd <owner/repo> --every 15 --claude-arg=--allowe
 `--claude-arg --allowedTools` with a space is an argument error. A scheduled job keeps the
 flags it was installed with, so run `shipmill launchd` again with the new ones. The gate
 passes the extra `--allowedTools` list after its own, before the `--` that ends the options.
+
+**The deny list (D-162).** `HEADLESS_DENIED`, beside `HEADLESS_TOOLS` in
+`src/shipmill/gate.py`, is the `--disallowedTools` argument, the same with `--sandbox` and
+in `shipmill verify`'s check:
+
+```
+AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow
+```
+
+A session starts with the user's whole scope, so it could otherwise call them: nobody
+answers a question in a headless session, and the rest schedule, wake, trigger, notify, or
+start work that outlives the session (#2496). A name the host's Claude Code doesn't ship
+matches no tool. `SendMessage` and `ListAgents` stay allowed.
 
 **Trust (D-16).** An unattended session reads issue text with the whole workspace in
 reach, so a headless gate calls `watch_state.py` with `--trusted-only`. It works only on

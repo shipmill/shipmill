@@ -19,6 +19,7 @@ from shipmill.cli import _parser
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     GATE_SESSION,
+    HEADLESS_DENIED,
     HEADLESS_TOOLS,
     MAINTAINER,
     RECORD,
@@ -531,6 +532,13 @@ def test_s087_7_edit_and_write_are_narrowed_to_the_write_scope_and_the_memory_fo
     assert allowed.endswith(" Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)")
 
 
+def test_2496_a_sandboxed_launch_carries_the_same_deny_list(checkout: Git, home: Path) -> None:
+    cmd, _ = sandboxed_launch(checkout, home)
+    assert cmd.count("--disallowedTools") == 1
+    assert cmd[cmd.index("--disallowedTools") + 1] == HEADLESS_DENIED
+    assert cmd.index("--disallowedTools") < cmd.index("--session-id")
+
+
 # S-087-8
 
 
@@ -650,8 +658,8 @@ def test_s087_19_without_sandbox_a_headless_launch_is_the_one_before_this_spec(c
         "--allowedTools",
         "Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
         " Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)",
-        "--disallowedTools",
-        "AskUserQuestion",
+        "--disallowedTools",  # #2496: the deny list
+        "AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow",
         "--session-id",
         str(SESSION),
         "--settings",

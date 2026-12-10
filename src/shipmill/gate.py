@@ -255,6 +255,12 @@ HEADLESS_TOOLS = (
     "Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
     " Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)"
 )
+# The --disallowedTools argument of every headless session, sandboxed or not (#2496): the tools
+# an unattended session must never call, which a user scope's allow rules could otherwise grant.
+# AskUserQuestion waits on nobody (spec 005); the rest outlive the session or reach outside it
+# (a cron, a wakeup, a remote trigger, a push notification, a workflow). A name a Claude Code
+# build doesn't ship matches no tool. SendMessage and ListAgents stay allowed (#2496's answer)
+HEADLESS_DENIED = "AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow"
 # Set to "1" in every headless session's --settings env; the delivery hook reads it from its own
 # environment to tell a gate session from a person's (D-82)
 GATE_SESSION = "SHIPMILL_GATE"
@@ -1524,7 +1530,8 @@ class ClaudeCli:
         maintainer: str,
         sandbox: Sandbox | None = None,
     ) -> int:
-        """`claude -p` (spec 005): no prompt can block it and AskUserQuestion is gone; the tool
+        """`claude -p` (spec 005): no prompt can block it and HEADLESS_DENIED's tools, AskUserQuestion
+        among them, are gone (#2496); the tool
         lists come before --session-id, and `--` ends the options before the prompt, so a
         --claude-arg tool list that widens the allowlist never reads the prompt as a tool name.
         Its output is stream-json (S-048-17), so its log grows with each message it sends or
@@ -1551,7 +1558,7 @@ class ClaudeCli:
             for path in dict.fromkeys((token.path, token.path.resolve())):
                 carried = deny_file(carried, path)
         settings = ["--settings", json.dumps(carried)]
-        tools = ["--allowedTools", allowed, "--disallowedTools", "AskUserQuestion"]
+        tools = ["--allowedTools", allowed, "--disallowedTools", HEADLESS_DENIED]
         stream = ["--output-format", "stream-json", "--verbose"]
         head = ["claude", "-p", "--permission-prompts", "none", *stream, *tools, "--session-id", str(session)]
         cmd = [*head, *settings, "-n", name, *self.args, "--", text]

@@ -950,6 +950,13 @@ the gate's own environment to choose another ceiling.
    Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)
    ```
 
+   Beside it, `HEADLESS_DENIED` is always denied, with `--sandbox` too (D-162): the tools an
+   unattended session must never call, even when your user settings allow them:
+
+   ```
+   AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow
+   ```
+
    Any other call is denied without a prompt, and the session posts a `needs-decision`
    comment naming the tool and the command it tried. It is not a sandbox: `git`, `gh`, and
    `uv run` can run code. To widen it, say for a repo whose checks run `npm test`, pass the
