@@ -249,29 +249,27 @@ def cli_fix(job: dict[str, object] | None, repo: str) -> str:
     shipmill@latest, keeping its checkout, intervals, App key, Claude token file or Console API
     key file (S-100-9), and Claude Code flags (#570). S-103-10: a job whose gate has --every
     keeps it and its StartInterval as --check-every; a job written before spec 103, with no
-    --every, keeps its StartInterval as both, so its pre-check runs no more often than its gate
-    ran"""
+    --every, keeps its StartInterval as its --every, so its change check runs no more often than
+    its gate ran, and is written at the 5-minute --check-every default (amended in #2482). Such a
+    job on shipmill@latest is written again too, since a kickstart would keep its interval"""
     if job is None:
         return UPGRADE
     args = job_arguments(job)
-    if job_tool(job) == DEFAULT_TOOL:
+    if job_tool(job) == DEFAULT_TOOL and EVERY_FLAG in args[:-1]:
         return shlex.join(["launchctl", "kickstart", f"gui/{os.getuid()}/{label(repo)}"])
     checkout = job.get("WorkingDirectory")
     if not isinstance(checkout, str):
         raise ReleaseError(f"the launchd job for {repo} has no WorkingDirectory")
     command = ["uvx", DEFAULT_TOOL, "--repo", checkout, "launchd", repo]
-    interval = job.get("StartInterval")
-    minutes = interval // 60 if isinstance(interval, int) and not isinstance(interval, bool) else None
+    minutes = start_minutes(job)
     if EVERY_FLAG in args[:-1]:
         every = args[args.index(EVERY_FLAG) + 1]
         if every != str(DEFAULT_EVERY):
             command += [EVERY_FLAG, every]
         if minutes is not None and minutes != DEFAULT_CHECK_EVERY:
             command += ["--check-every", str(minutes)]
-    elif minutes is not None:
-        if minutes != DEFAULT_EVERY:
-            command += [EVERY_FLAG, str(minutes)]
-        command += ["--check-every", str(minutes)]
+    elif minutes is not None and minutes != DEFAULT_EVERY:
+        command += [EVERY_FLAG, str(minutes)]
     if "--app-key" in args[:-1]:
         command += ["--app-key", args[args.index("--app-key") + 1]]
     if "--claude-token" in args[:-1]:
@@ -292,7 +290,24 @@ def floating(job: dict[str, object] | None) -> str | None:
     return tool if tool in FLOATING else None
 
 
+def start_minutes(job: dict[str, object]) -> int | None:
+    """The job's StartInterval in whole minutes; None without one"""
+    interval = job.get("StartInterval")
+    return interval // 60 if isinstance(interval, int) and not isinstance(interval, bool) else None
+
+
+def slow(job: dict[str, object] | None) -> int | None:
+    """S-103-34: the minutes a job written before spec 103 (no --every in its gate's arguments)
+    runs every, when that is longer than the 5-minute --check-every default; None for any other
+    job, or none"""
+    if job is None or EVERY_FLAG in job_arguments(job)[:-1]:
+        return None
+    minutes = start_minutes(job)
+    return minutes if minutes is not None and minutes > DEFAULT_CHECK_EVERY else None
+
+
 def gate_cli(version: Version, job: dict[str, object] | None, repo: str) -> GateCli:
     """S-031-17: the gate's CLI at version, run by job (None: a tool install), with cli_fix's
-    fix; a job on @v0 owes that rewrite whether or not its CLI lags (#597)"""
-    return GateCli(version, cli_fix(job, repo), floating(job))
+    fix; a job on @v0 owes that rewrite whether or not its CLI lags (#597), and so does a job
+    written before spec 103 that runs slower than 5 minutes (S-103-34)"""
+    return GateCli(version, cli_fix(job, repo), floating(job), slow(job))

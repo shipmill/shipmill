@@ -601,7 +601,9 @@ modes](design/agent-modes.md) has the details.
    reads no hold from GitHub and decides from the one the last change check read; a launch
    always follows a change check, which reads the hold first. A job written before spec 103
    keeps its old interval and runs the change check at most every 15 minutes; it speeds up
-   once you run the `launchd` command above again, which writes it over
+   once you run the `launchd` command above again, which writes it over. `$CR doctor` and
+   `$CR status` name such a job slower than 5 minutes with the command that writes it at 5
+   minutes, its old interval kept as `--every` (#2482)
 
    `$CR factory` checks this machine's side, one line per check: the launchd job and its
    log, the gate's sessions, the App, the shipmill installs, the checkout, and the

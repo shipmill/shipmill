@@ -1333,3 +1333,11 @@ entry that supersedes it, never by editing an old one.
 - Why: Every tick fetched the default branch in the catch-up, though the pre-check had read its head by REST, and on one host about 98% of 11,600 ticks in 5 days found it unmoved; a sweep tick fetched it four times, asked `ls-remote` twice, and read the config three times, about 5 s (#2502, G-15). A tag pushed with no release while the head stays put waits for the next fetch
 - Applies to: src/shipmill/gitrepo.py, src/shipmill/catch_up.py, src/shipmill/gate.py, skills/github-ship-watch/scripts/watch_state.py, skills/github-ship-watch/scripts/precheck.py, docs/gate-walk.md, docs/install.md, [agents] catch_up
 - Enforced by: tests/test_gate_fetch_once.py (test_2502_*)
+
+## D-159: A running tick's claim renewal reads with the cached read token
+
+- Decided: 2026-12-10, in shipmill/shipmill#2482
+- Rule: Supersedes D-157's clause on the renewal's token, which stands otherwise: at max_sessions 1 a tick whose session runs reads GitHub only for S-102-9's renewal of the gate's session's claims, and that renewal reads the claims with the tick's read token as every tick's read takes it (spec 093 as amended in #2482): the cached one while it has at least 30 minutes left, so a renewal mints none, else one minted anew, and one minted anew at once when GitHub refuses the cached one. A tick with no renewal due mints no token and reads no cached one
+- Why: D-157 minted a new token for the renewal because reusing one across ticks was ruled out by #1980; #2539 made every tick reuse its cached read token with a 30-minute margin, which covers #1980, and the maintainer's answer on #2525 expected the renewal to follow it once #2482 landed
+- Applies to: src/shipmill/gate.py, docs/specs/103-gate-fast-change.md, docs/gate-walk.md
+- Enforced by: tests/test_gate_running_reads.py (S-103-32)

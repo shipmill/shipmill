@@ -6608,7 +6608,8 @@ def relaunch_fix(repo: str, job: dict[str, object], args: list[str]) -> str:
     """The job written again from a checkout a person clones, as shipmill's launchd.cli_fix
     writes it: its intervals, App key, Claude token file, and Claude Code flags kept. Spec 103:
     a job whose gate has --every keeps it and its StartInterval as --check-every; one written
-    before, with no --every, keeps its StartInterval as both"""
+    before, with no --every, keeps its StartInterval as its --every and runs every 5 minutes
+    (amended in #2482)"""
     command = [*shipmill_cli(), "--repo", SOME_CHECKOUT, "launchd", repo]
     interval = job.get("StartInterval")
     minutes = interval // 60 if isinstance(interval, int) and not isinstance(interval, bool) else None
@@ -6618,10 +6619,8 @@ def relaunch_fix(repo: str, job: dict[str, object], args: list[str]) -> str:
             command += ["--every", every]
         if minutes is not None and minutes != DEFAULT_CHECK_EVERY:
             command += ["--check-every", str(minutes)]
-    elif minutes is not None:
-        if minutes != DEFAULT_EVERY:
-            command += ["--every", str(minutes)]
-        command += ["--check-every", str(minutes)]
+    elif minutes is not None and minutes != DEFAULT_EVERY:
+        command += ["--every", str(minutes)]
     for option in ("--app-key", "--claude-token"):
         if option in args[:-1]:
             command += [option, args[args.index(option) + 1]]
