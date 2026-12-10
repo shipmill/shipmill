@@ -111,7 +111,12 @@ whether or not anything changed. `--sweep` does the same and forces a sweep.
 `UPSTREAM_DUE`, `DIRECTION_PENDING`, `PLANS`, `SPEC_DUE`, `FEEDBACK_DUE`. It
 runs every `[agents] sweep_hours` (default 6) at the repo's phase points and backs off after a
 failure (spec 112). Its rows are kept in `sweep.json`, and every walk in between reads tiers 5
-and 7 (and tier 2's `BOT_STALLED`) from that file, not from GitHub. The sweep builds no goal
+and 7 (and tier 2's `BOT_STALLED`) from that file, not from GitHub. A sweep runs only the reads
+those rows come from, listed in `watch_state.py`'s `SWEPT_READS` beside `SWEPT` (#2494): the
+release workflow's runs and plan, the open `shipmill-upgrade` issues, the upstream reports, the
+direction's state, and product intake's run, which gives `PLANS`, `SPEC_DUE` and
+`FEEDBACK_DUE`; it reads no triage, pull request, tag or PyPI, milestone, incident, or hold,
+since the change check it forces covers those. The sweep builds no goal
 report (D-165): its intake read runs without the goal triggers, so its `PLANS` row carries the
 steps that take up a reply (an answered plan, an accepted plan's items, a project's start or
 stop) and no goal's `PLAN_DUE`, and `DIRECTION_DUE` is no gate row; github-ship-watch's weekly
