@@ -9,12 +9,14 @@ import json
 from typing import Any
 
 from shipmill.autonomy import Autonomy
-from shipmill.gate import Action, state_dir, tick_record
+from shipmill.gate import TICK, Action, load_tick, state_dir, tick_lines, tick_record
 from shipmill.gitrepo import Git
 from shipmill.roles import resolve
 from shipmill.walk import LISTED, ListedMark, save_listed
 
 from .test_gate import HOST
+from .test_gate_precheck import Forge, at, first
+from .test_gate_precheck import tick as precheck_tick
 from .test_gate_walk import LATER, NOW, PRS, Source, cfg, tick
 from .test_gate_walk import checkout as checkout
 from .test_state_from_labels import T0, Listed4, item, listing
@@ -83,6 +85,37 @@ def test_a_quiet_tick_names_the_issues_waiting_on_the_maintainer(checkout: Git) 
     listed = {"at": (NOW + dt.timedelta(minutes=1)).isoformat(), "count": 4, "issues": LISTED_ISSUES}
     assert tick_json(checkout)["not_taken"] == listed
     assert tick_record(decision, None, (), (), False)["not_taken"] == listed
+
+
+def test_a_not_taken_entry_a_later_shipmill_no_longer_reads_never_fails_tick_json(checkout: Git) -> None:
+    # an upgrade that renames a state, gives one a tier, or changes a holder or step value must not
+    # make every later tick fail on tick.json: nothing reads not_taken back to decide anything
+    keep(checkout, WAITING, NOW)
+    tick(checkout, Source({3: [PRS]}), agents=OBSERVING, roles=resolve)
+    path = state_dir(checkout) / TICK
+    data = tick_json(checkout)
+    data["not_taken"]["issues"] += [
+        {"number": 30, "state": "RENAMED_SINCE", "holder": "maintainer", "step": "decide"},
+        {"number": 31, "state": "NEEDS_PR", "holder": "nobody", "step": None},  # a state with a tier now
+        {"number": 32, "state": "BLOCKED", "holder": "someone_new", "step": None},
+        {"number": 33, "state": "WITH_PERSON", "holder": "people", "step": "a_new_step"},
+    ]
+    data["not_taken"]["count"] = 8
+    path.write_text(json.dumps(data), encoding="utf-8")
+    loaded = load_tick(path)
+    assert loaded is not None and loaded.not_taken is not None
+    assert [w.number for w in loaded.not_taken.issues] == [12, 15, 20, 21]  # those it still reads
+    tick(checkout, Source({3: [PRS]}), LATER, agents=OBSERVING, roles=resolve)  # and the next tick runs
+
+
+def test_the_printed_line_ends_with_the_waiting_list_then_why_it_checked(checkout: Git) -> None:
+    source, forge = Source({3: [PRS]}), Forge()
+    first(checkout, source, forge)
+    keep(checkout, WAITING, at(15))
+    forge.head = "h2"  # the pre-check reads a move: the change check runs, and the line says why
+    decision = precheck_tick(checkout, source, forge, at(15), agents=OBSERVING, roles=resolve)
+    assert decision.action is Action.QUIET
+    assert f"; waiting: {SUMMARY}; checked: moved" in tick_lines(decision, None, (), (), False)[0]
 
 
 def test_a_tick_without_kept_readings_says_nothing_more(checkout: Git) -> None:
