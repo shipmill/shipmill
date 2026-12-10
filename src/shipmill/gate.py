@@ -1474,7 +1474,10 @@ class ClaudeCli:
             carried = {"env": {**(env or {}), **sandbox.env, **gate_env}, **sandbox.settings}
             allowed = sandbox.tools(HEADLESS_TOOLS)
         if isinstance(token, ApiKey):
-            carried = deny_file(carried, token.path)
+            # the path as named, which a launchd job keeps a link (#2560), then the file it
+            # resolves to, last, so neither name reads the key (S-100-20)
+            for path in dict.fromkeys((token.path, token.path.resolve())):
+                carried = deny_file(carried, path)
         settings = ["--settings", json.dumps(carried)]
         tools = ["--allowedTools", allowed, "--disallowedTools", "AskUserQuestion"]
         stream = ["--output-format", "stream-json", "--verbose"]
