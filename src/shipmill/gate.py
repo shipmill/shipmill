@@ -197,6 +197,7 @@ from shipmill.walk import (
     item_key,
     load_listed,
     malformed,
+    pushed,
     queued,
     save_listed,
     subject_key,
@@ -996,9 +997,13 @@ def walked_decision(found: Walked, sessions: Sequence[Session], retry: dt.timede
         return Decision(Action.UNCHANGED, f"{reason}; {read}", (found.taken,), questions=limit)
     if found.taken is not None and found.hand is not None:
         again = found.hand.retried(retry).isoformat(timespec="minutes")
+        # S-137-11: after the time, so status's parse of the word after `retried after` still reads it
+        sooner = "" if found.checks is None else f" (or once the checks on {found.checks} finish)"
         first = f"{found.taken.brief()} (tier {tier_of(found.taken)})"
         reason = f"every item was handed; the first, {first}, went to session {found.hand.session}"
-        return Decision(Action.UNCHANGED, f"{reason}; retried after {again}; {read}", (found.taken,), questions=limit)
+        return Decision(
+            Action.UNCHANGED, f"{reason}; retried after {again}{sooner}; {read}", (found.taken,), questions=limit
+        )
     waiting = () if lands(land) else unlanded(found.rows)
     landing = (
         f"; {len(waiting)} pull request(s) wait to land, landing off ([autonomy] land = observe)" if waiting else ""
@@ -3956,6 +3961,35 @@ def held_items(changes: Changes, repo: str) -> list[Waited]:
     return sorted(found, key=lambda w: (w.repo, w.number))
 
 
+def cleared_pulls(changes: Changes, repo: str, read: Mapping[Waited, WaitedItem]) -> dict[int, dt.datetime]:
+    """Spec 137 (S-137-7, S-137-8): for each open non-draft pull request, none from a fork
+    (D-16), whose strict Depends on lines name at least one item and every one of them closed or
+    merged, as the change check's one waited_items read answered, the latest closedAt among
+    them. A pull request naming an open pull request the change check lists, an item it read no
+    answer for, or a name it doesn't read (held_items leaves it out) names no close"""
+    from shipmill.item_links import strict_refs  # here: item_links imports this module
+
+    prs = changes.known.get("prs", [])
+    if not isinstance(prs, list):
+        raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
+    found: dict[int, dt.datetime] = {}
+    for p in prs:
+        if p["isDraft"] or p["isCrossRepository"]:
+            continue
+        closes: list[dt.datetime] = []
+        refs = strict_refs(str(p["body"]), repo)
+        for ref in refs:
+            named = ref.number > 0 and re.fullmatch(WAITED_REPO, ref.repo) is not None
+            seen = read.get(Waited(ref.repo, ref.number)) if named else None
+            if seen is None or not seen.closed or seen.closed_at is None:
+                break
+            closes.append(seen.closed_at)
+        else:
+            if closes:
+                found[int(p["number"])] = max(closes)
+    return found
+
+
 def waits_outside(ticked: Ticked, repo: str) -> bool:
     """#2483: the change check found an open pull request's Depends on line (held_items) or an
     idle hand's waits naming an item of another repo than repo, whose close moves no pre-check
@@ -4020,7 +4054,10 @@ def tick_walk(
     once: the walk hands its subject, and the new hand records wake, never due (S-092-5, S-092-7).
     The items open pull requests' Depends on lines name (held_items) are read with those idle
     hands wait on, in one waited_items read, and one updated after the cursor is a change, so
-    the walk reads tier 3 again (S-092-17, S-092-18).
+    the walk reads tier 3 again (S-092-17, S-092-18). From that same read, each open pull
+    request whose lines name only closed items gives the walk its latest close (cleared_pulls),
+    which ends a hand older than it (spec 137); a hand whose ok end this tick records, on a
+    pull request whose new head's checks finished, is a change once (S-137-10).
     Spec 102: the walk takes a subject another holder's live claim holds, as claimed reads them
     (None: no claims), and the cursor records the earliest until of those claims, claims_until;
     a tick at or after it is a change (S-102-7).
@@ -4055,6 +4092,7 @@ def tick_walk(
     if not recorded and last is not None and now - last.at < retry:
         handed = Handed({**handed.hands, last.fingerprint: Hand(last.session, last.at)})
     ended = False  # spec 089: a hand whose session ended limit or auth drops, a change
+    fresh: list[str] = []  # the hands whose session's end this tick records
     if ends is not None:
         if dead is not None:  # the run gate.json held before this end, which the hands carry on (S-089-11)
             handed = handed.carrying(dead.session, dead.deaths.count - 1)
@@ -4088,6 +4126,15 @@ def tick_walk(
     moved = cursor is not None and any((seen := waited.get(h)) is not None and seen.updated > cursor.at for h in holds)
     stirred = handed.stirred(waited)
     handed = handed.unmarked(stirred)
+    # spec 137: the latest close of the items each open pull request's lines name, all closed, from that read
+    cleared = cleared_pulls(changes, repo, waited)
+    # S-137-10: a hand whose ok end this tick records, on a pull request a push to which finished its
+    # checks while its session ran, is a change once, as the checks' own change was read before it ended
+    reviewed = any(
+        k.startswith(f"{PRS_OPEN} #") and pushed(h, changes.pulls.get(int(k.rsplit("#", 1)[1])))
+        for k, h in handed.hands.items()
+        if k in fresh
+    )
     failed = SweepFailed.load(state / SWEEP_FAILED)
     due, backoff = sweep_due(known, failed, now, sweep_hours, repo)
     sweeping = sweep_now or due  # S-112-15: --sweep sweeps whatever sweep-failed.json says
@@ -4105,6 +4152,7 @@ def tick_walk(
         or ended  # spec 089: a hand dropped on its session's end, its item handed again
         or bool(stirred)  # spec 092: an item an idle subject waits on changed
         or moved  # S-092-18: an item an open pull request's Depends on line names changed
+        or reviewed  # S-137-10: a pushed pull request's session ended ok with its checks finished
         or handed.due(now, idle_days, waited)  # S-092-5: an idle subject handed once after idle_days
         or (cursor is not None and cursor.lapsed(now))  # S-102-7: a claim the last walk honoured lapsed
     )
@@ -4151,6 +4199,7 @@ def tick_walk(
         room=room,
         one_each=one_each,
         live=alive,
+        cleared=cleared,
     )
     decision = replace(
         walked_decision(found, sessions, retry, land),
