@@ -3,13 +3,14 @@
 `shipmill gate` runs once per tick (launchd, every few minutes) and starts at most one new
 session per free slot. This page explains, in one place, how a tick decides what that session
 works on and why it leaves every other open item alone. The rule itself is spread over spec 046
-and the specs that amend it (061, 070, 086, 089, 092, 102, 103, 112, 114, 116, 120, 123, 127);
+and the specs that amend it (061, 070, 086, 089, 092, 102, 103, 112, 114, 116, 120, 123, 127, 137);
 the code that holds all of it is `src/shipmill/walk.py` (`TIERS`, `order`, `walk`) and
 `src/shipmill/gate.py` (`decided`, `tick_walk`, `walked_decision`). When this page and the code
 disagree, the code wins: open an issue.
 
-The commands below are written as `shipmill <command>`, which needs `uv tool install shipmill`;
-without the install, run each as `uvx shipmill <command>`.
+The commands below are written as `shipmill <command>`: run each as `uvx shipmill==<plugin version>
+<command>`, the plugin's own release, as the [README](../README.md#running-the-cli) says; a
+`shipmill` from `uv tool install shipmill` is for use without the plugin.
 
 No model runs during a tick. Every step below is a script reading GitHub and git; a model only
 runs inside the session the tick starts.
@@ -46,6 +47,19 @@ the action shown, printed first on the decision line and in `--json`'s `action`.
 
 So a tick that the pre-check ends at step 8 never reaches the pauses of step 9 or the App check.
 
+With `[agents] max_sessions` 1 (a `gate.json` with no `live` key), a session that still runs,
+or a headless one still working, decides `RUNNING` right after step 2, before the pre-check
+(#2499, D-157): such a tick reads no pre-check and no hold, and its only GitHub calls are the
+renewal of the gate's session's claims once their lease is less than half its span away (spec
+102), which mints the tick's read token and reads the claims with it before writing them,
+besides the worktree prune that follows any tick's decision on its own schedule (spec 045); a
+tick with no renewal due mints nothing. A held repo whose session runs so reads `RUNNING`,
+naming the session; the hold stops the next launch, which always follows a fresh hold read
+(D-15). A session waiting on the user, or a headless one stalled, still goes through steps 3 to
+5, so a held repo's stalled session reads `HELD` and is not stopped. The first tick that finds
+the session ended wants the change check, as a dead session does. Above `max_sessions` 1 (spec
+116) the order is as the table shows.
+
 ## 2. The change check
 
 **How often.** The change check runs at most once every `--every` minutes (default 15), unless
@@ -80,7 +94,10 @@ check on that tick (S-103-25, S-103-26).
 - an item an idle hand waits on was updated after the hand, or an idle hand is due after
   `idle_days` (spec 092)
 - an item an open pull request's `Depends on` line names was updated after the cursor
-  (S-092-18)
+  (S-092-18); a pull request whose waited items all closed after its hand is then handed on
+  that walk, within `retry_hours` or past them (spec 137)
+- for a headless gate, a session ended `ok` on a pull request whose new head's checks
+  finished, read on the tick that records the end; that walk hands it for review (spec 137)
 - a claim lapsed (spec 102)
 
 With no change and no sweep due the tick ends `QUIET`: `no change since <cursor>`, or `no
@@ -95,7 +112,7 @@ whether or not anything changed. `--sweep` does the same and forces a sweep.
 runs every `[agents] sweep_hours` (default 6) at the repo's phase points and backs off after a
 failure (spec 112). Its rows are kept in `sweep.json`, and every walk in between reads tiers 5
 and 7 (and tier 2's `BOT_STALLED`) from that file, not from GitHub. The sweep builds no goal
-report (D-161): its intake read runs without the goal triggers, so its `PLANS` row carries the
+report (D-165): its intake read runs without the goal triggers, so its `PLANS` row carries the
 steps that take up a reply (an answered plan, an accepted plan's items, a project's start or
 stop) and no goal's `PLAN_DUE`, and `DIRECTION_DUE` is no gate row; github-ship-watch's weekly
 retro runs the full report and takes up `DIRECTION_DUE` and a goal's `PLAN_DUE`.
@@ -185,7 +202,7 @@ are in `walk()` in `walk.py`.
 |---|---|---|
 | not an agent's | the row reads `agent: false`, such as `NEEDS_DECISION` | spec 046 |
 | landing is off | a land-stage row (`LAND_DUE`, `PRS_OPEN`, `AGENT_DRAFT`) while `[autonomy] land = "observe"` | S-040-9, spec 056 |
-| handed recently | its fingerprint, or for tiers 3, 4, and 6 each `<kind> #N` subject, was handed to a session within `[agents] retry_hours` (default 24); `handed.json` holds the hands | spec 046, spec 061 |
+| handed recently | its fingerprint, or for tiers 3, 4, and 6 each `<kind> #N` subject, was handed to a session within `[agents] retry_hours` (default 24); `handed.json` holds the hands. A `PRS_OPEN` subject's hand ends sooner, and past `retry_hours` is not read idle, on either of two ends: every item its strict `Depends on` lines name merged or closed, the latest after the hand; or its session ended `ok` and a new head's checks finished (`SUCCESS`, `FAILURE`, `ERROR`). While that head's checks run, the `UNCHANGED` line adds `(or once the checks on <sha7> finish)` | spec 046, spec 061, spec 137 |
 | a live session holds it | a session of the gate still running was handed it, or holds its claim | S-116-7 |
 | idle | the session it was handed to ended without writing anything on it, and nothing changed since. It waits for a change, or for `[agents] idle_days` (default 3) to pass once. A `waits-on` marker by the bot names what it waits for | spec 092 |
 | claimed elsewhere | a live claim by another holder (a person, another session) holds it, until the claim lapses | spec 102 |
@@ -214,8 +231,11 @@ The walk stops as soon as it holds as many untaken items as there is room for se
 | `SESSION_DEAD` | the last session ended dead: a launch after it reads `SESSION_DEAD` while a session starts and records the run; after `DEAD_STREAK` (3) dead sessions in a row, nothing starts until `retry_hours` pass. Ends of `limit`, `auth`, `github_limit`, or `disk` never count toward the streak: they pause instead | names the run, and when it is retried |
 
 A `LAUNCH` then passes, in this order, Claude Code's authentication (`CLAUDE_AUTH`), the
-writer's access to the repo (`GITHUB_AUTH`), the plugin and PyPI read (`PYPI_WAIT`), and the
-delivery hooks' self-test (`HOOKS_FAILED`). After them come `[agents] verify`, the sandbox
+writer's access to the repo (`GITHUB_AUTH`), the plugin read, which reports and never holds,
+and the delivery hooks' self-test (`HOOKS_FAILED`). No launch reads PyPI: the tick already runs
+on the version sessions load (D-164), having re-executed as `uvx shipmill==<plugin version>`
+before its first GitHub read when it started on another, never into a release below 0.286.0,
+the first that ignores a `tick.json` key it doesn't know. After them come `[agents] verify`, the sandbox
 under `--sandbox`, and the claims: each subject is claimed as `gate <session id>`, a subject
 already claimed is cut, and when another holder won every claim the tick ends `QUIET`. A
 `HANDOFF_DUE` item is read again first and cut to the subjects still due; with none left the
@@ -232,10 +252,30 @@ the role line, and the questions limit line come when they apply, and a headless
 prompt ends with the headless paragraph. The session runs that skill and reads the rest
 itself.
 
-After the decision, whatever it is, a real tick writes `tick.json` and the history journal,
-then prunes landed worktrees when due (every `[agents] prune_hours`, default 6), fast-forwards
-the default branch under `[agents] catch_up`, and, when the change check ran, sets state labels
-under `[agents] state_labels`: on the updated items, or on every open item on a sweep tick.
+After the decision, whatever it is, a real tick writes `tick.json`, then prunes landed
+worktrees when due (every `[agents] prune_hours`, default 6), fast-forwards the default branch
+under `[agents] catch_up`, and, when the change check ran, sets state labels under `[agents]
+state_labels`: on the updated items, or on every open item on a sweep tick. It then writes
+`tick.json` again with its prune, its catch-up, and the seconds of each phase it ran, and
+appends that record to the history journal, `ticks.jsonl` (spec 113, #2484). The record says
+why the change check ran (`precheck.why`, which the decision line ends with as `; checked:
+<why>`) and whether the tick swept (`sweep`).
+
+A tick fetches `origin/<default>` at most once (D-158): the refresh, the walk's
+`watch_state.py` runs (`--fetched <branch>`), the sweep's config reads, the prune, and the
+catch-up share that fetch, and `origin`'s default branch is asked with `git ls-remote` once.
+When the pre-check's head read matches the local `origin/<default>` and its release read
+didn't move, nothing fetches it; with no pre-check this tick (a paused bucket) the first of
+them fetches as before.
+
+A tick reads `.github/shipmill.toml` once, from git at that `origin/<branch>` (#2502), and
+writes the text to `config.toml` in its state directory. The walk's `watch_state.py` runs read
+that file (`--config <file>`) in place of the checkout's, and hand it on to `intake_state.py
+--config`, whose copy of the direction then takes it instead of the config at `origin/HEAD`.
+Like `--fetched`, `--config` is never one of the flags a session's prompt names: a session's
+own `watch_state.py` run reads the checkout's config as before. A `--config` file that is
+missing or isn't UTF-8 TOML exits 2; it never falls back to the checkout's. A dry run writes no
+`config.toml`, so its walk reads the checkout's config.
 
 ## 8. Seeing it
 
@@ -244,6 +284,7 @@ under `[agents] state_labels`: on the updated items, or on every open item on a 
 | `shipmill gate owner/name --dry-run --walk` | the decision a tick would make now; starts, stops, and writes nothing |
 | `... --json` | the decision with `walk` (the tiers read, sweep, pre-check), `in_flight`, `decisions` (each `needs-decision` item and how long it waited), and `work` (the item) |
 | `.git/shipmill/snapshot.json` in the gate's git store | what the last **launching** walk read, written before its session starts: the rows with `state`, `agent`, `detail`, and `fix`, the sweep's rows, the pre-check's reads, and tier 6's readings. A tick that launches nothing and a dry run don't write it |
+| `shipmill history --since 1d` | each tick from the journal, with why its change check ran and how each session it started ended (spec 113) |
 | `shipmill queue owner/name` | every open issue and pull request, who holds it, why, and what clears it (spec 094) |
 | `shipmill status --item N` | one item's bucket, every condition that holds it, and who clears it |
 

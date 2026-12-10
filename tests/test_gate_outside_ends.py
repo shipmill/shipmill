@@ -1,6 +1,7 @@
 """Spec 095: a session that ended ok after an outside failure records that failure, not idle:
 GitHub's rate limit (github_limit) and a full disk (disk) pause the host, a network failure
-ends error (D-112), and a denied permission ends nothing and notifies once per tool (D-113)"""
+ends error (D-112), and a denied permission ends nothing and is recorded once per tool (D-113,
+D-161)"""
 
 import dataclasses
 import datetime as dt
@@ -47,11 +48,10 @@ from shipmill.queue import items
 from shipmill.status import Pull, Row, Verdict, report
 from shipmill.walk import HANDED, End, Hand, Handed, Head
 
-from .test_gate import FakeClaude, FakeNotifier, checkout
+from .test_gate import FakeClaude, checkout
 from .test_gate_ends import INIT, LIMITED, OK, REFUSED, SAID, SESSION, launch, logged
 from .test_gate_pause import SESSION as LAUNCHED
 from .test_gate_walk import INCIDENT, NOW, Source, cfg, handed, tick
-from .test_gate_walk import REPO as GATE_REPO
 from .test_status_item import NONE, whos
 from .test_status_picture import REPO, facts, gate, job
 from .test_watch_gate_idle import ws
@@ -195,7 +195,7 @@ class HostGate:
 
     def __init__(self, git: Git, folder: Path, **keys: Any) -> None:
         self.git, self.folder = git, folder
-        self.claude, self.notifier = FakeClaude(), FakeNotifier()
+        self.claude = FakeClaude()
         self.agents = cfg(Mode.HEADLESS, **keys)
         self.rate: Rate | None = Rate(False, dt.datetime.fromtimestamp(RESET, tz=dt.UTC))
         self.free = DISK_FLOOR * 10
@@ -209,7 +209,7 @@ class HostGate:
     def tick(self, now: dt.datetime, signature: str = "sig") -> Decision:
         seams = HostSeams(self.folder, self.probe, lambda _: self.free)
         source = Source({1: [INCIDENT]}, signature=signature)
-        return tick(self.git, source, now, self.agents, self.claude, self.notifier, host_seams=seams)
+        return tick(self.git, source, now, self.agents, self.claude, host_seams=seams)
 
     def ended(self, *events: object) -> None:
         """The launched session's log: these events, written a minute after NOW"""
@@ -389,43 +389,35 @@ def test_s095_6_shipmill_status_names_the_disk_pause_with_its_fix() -> None:
     assert report(facts(gate=gate(job=job(last=limit)))).verdict is not Verdict.WAITS  # it lifts by itself
 
 
-# -- S-095-7: one notification per denied tool
+# -- S-095-7, as amended by D-161 (#2487): each denied tool recorded once, no notification
 
 
-def test_s095_7_a_denied_tool_notifies_once_and_the_session_keeps_its_end(checkout: Git, folder: Path) -> None:
-    gate = HostGate(checkout, folder, notify=True)
+def test_s095_7_a_denied_tool_is_recorded_once_and_the_session_keeps_its_end(checkout: Git, folder: Path) -> None:
+    gate = HostGate(checkout, folder)
     gate.tick(NOW)
     gate.ended(INIT, DENIALS)
     decision = gate.tick(NOW + dt.timedelta(minutes=10))
     assert decision.dead is None and len(gate.claude.started) == 1  # ended ok: the tick is as without it
-    assert gate.notifier.sent == [
-        (
-            f"shipmill {GATE_REPO}",
-            f"session {LAUNCHED} was denied Bash (rm -rf tmp): allow it in the gate's allowlist or "
-            "[agents.sandbox], or leave it denied",
-        ),
-        (
-            f"shipmill {GATE_REPO}",
-            f"session {LAUNCHED} was denied WebFetch (https://example.com): allow it in the gate's "
-            "allowlist or [agents.sandbox], or leave it denied",
-        ),
-    ]
-    assert decision.denied[0].startswith("notified: session")
+    assert decision.denied == (
+        f"recorded denied: session {LAUNCHED} was denied Bash (rm -rf tmp): allow it in the gate's allowlist or "
+        "[agents.sandbox], or leave it denied",
+        f"recorded denied: session {LAUNCHED} was denied WebFetch (https://example.com): allow it in the gate's "
+        "allowlist or [agents.sandbox], or leave it denied",
+    )
     record = json.loads((state_dir(checkout) / DENIED_RECORD).read_text())
     assert set(record) == {"Bash", "WebFetch"}
     assert record["Bash"] == {
         "command": "rm -rf tmp",
         "session": LAUNCHED,
         "at": (NOW + dt.timedelta(minutes=10)).isoformat(),
-        "notified": (NOW + dt.timedelta(minutes=10)).isoformat(),
+        "notified": None,
     }
     gate.ended(INIT, used("Bash", "git push"), DENIED, OK)  # a later denial of a recorded tool
     assert gate.tick(NOW + dt.timedelta(minutes=20)).denied == ()
-    assert len(gate.notifier.sent) == 2
 
 
 def test_s095_7_a_denial_read_from_a_tool_result_names_its_tool_use(checkout: Git, folder: Path) -> None:
-    gate = HostGate(checkout, folder, notify=True)
+    gate = HostGate(checkout, folder)
     gate.tick(NOW)
     gate.ended(
         INIT,
@@ -433,22 +425,21 @@ def test_s095_7_a_denial_read_from_a_tool_result_names_its_tool_use(checkout: Gi
         failed("Permission for this tool use was denied", "u9"),
         OK,
     )
-    gate.tick(NOW + dt.timedelta(minutes=10))
-    assert [body for _, body in gate.notifier.sent] == [
-        f"session {LAUNCHED} was denied Bash (uvx shipmill gh pr merge 3): allow it in the gate's allowlist or "
-        "[agents.sandbox], or leave it denied"
-    ]
+    assert gate.tick(NOW + dt.timedelta(minutes=10)).denied == (
+        f"recorded denied: session {LAUNCHED} was denied Bash (uvx shipmill gh pr merge 3): allow it in the gate's "
+        "allowlist or [agents.sandbox], or leave it denied",
+    )
 
 
-def test_s095_7_a_dead_session_that_was_denied_a_tool_notifies_too(checkout: Git, folder: Path) -> None:
-    gate = HostGate(checkout, folder, notify=True)
+def test_s095_7_a_dead_session_that_was_denied_a_tool_is_recorded_too(checkout: Git, folder: Path) -> None:
+    gate = HostGate(checkout, folder)
     gate.tick(NOW)
     gate.ended(INIT, {**DENIALS, "subtype": "error_during_execution", "is_error": True})
     decision = gate.tick(NOW + dt.timedelta(minutes=10))
     assert decision.dead is not None and decision.dead.end is End.ERROR
-    assert [body.split(":")[0] for _, body in gate.notifier.sent] == [
-        f"session {LAUNCHED} was denied Bash (rm -rf tmp)",
-        f"session {LAUNCHED} was denied WebFetch (https",
+    assert [line.split(":")[1] for line in decision.denied] == [
+        f" session {LAUNCHED} was denied Bash (rm -rf tmp)",
+        f" session {LAUNCHED} was denied WebFetch (https",
     ]
 
 
@@ -466,24 +457,17 @@ def test_s095_7_a_denied_command_shows_its_first_line_cut_at_120_characters(give
     assert input_command(given) == shown
 
 
-def test_s095_7_a_failed_send_is_tried_again_next_tick_and_notify_off_sends_none(checkout: Git, folder: Path) -> None:
-    gate = HostGate(checkout, folder, notify=True)
+def test_2487_a_tool_recorded_before_d158_is_not_recorded_again(checkout: Git, folder: Path) -> None:
+    gate = HostGate(checkout, folder)
     gate.tick(NOW)
+    path = state_dir(checkout) / DENIED_RECORD
+    earlier = {"command": "ls", "session": "s0", "at": NOW.isoformat(), "notified": NOW.isoformat()}
+    path.write_text(json.dumps({"Bash": earlier}), encoding="utf-8")  # the file's shape is unchanged
     gate.ended(INIT, DENIALS)
-    gate.notifier.fail = "no notifier"
-    failed_tick = gate.tick(NOW + dt.timedelta(minutes=10))
-    assert failed_tick.denied == (
-        "notify failed for denied Bash: no notifier",
-        "notify failed for denied WebFetch: no notifier",
-    )
-    gate.notifier.fail = None
-    gate.ended(INIT, DENIALS)
-    assert len(gate.tick(NOW + dt.timedelta(minutes=20)).denied) == 2 and len(gate.notifier.sent) == 2
-    quiet = HostGate(checkout, folder, notify=False)  # notify off: recorded, nothing sent
-    (state_dir(checkout) / DENIED_RECORD).unlink()
-    quiet.ended(INIT, DENIALS)
-    assert quiet.tick(NOW + dt.timedelta(minutes=30)).denied == () and not quiet.notifier.sent
-    assert set(json.loads((state_dir(checkout) / DENIED_RECORD).read_text())) == {"Bash", "WebFetch"}
+    decision = gate.tick(NOW + dt.timedelta(minutes=10))
+    assert [line.split(" was denied ")[1].split(" ")[0] for line in decision.denied] == ["WebFetch"]
+    record = json.loads(path.read_text())
+    assert record["Bash"] == earlier and record["WebFetch"]["notified"] is None
 
 
 # -- S-095-8: status and the watch print GATE_PAUSED for the host's pause

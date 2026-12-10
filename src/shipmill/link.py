@@ -19,7 +19,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol
 
-from shipmill import triage_states
+from shipmill import label_registry, triage_states
 from shipmill.bundle import skills_dir
 from shipmill.errors import ReleaseError
 
@@ -101,7 +101,7 @@ def run_link(request: LinkRequest, root: Path, runner: ChainsRunner = run_chains
 
 # -- spec 126: `shipmill link --migrate` --------------------------------------------------------
 
-TEXT_WAIT = "text-wait"  # chains.py's TEXT_WAIT
+TEXT_WAIT = label_registry.TEXT_WAIT  # chains.py's TEXT_WAIT
 ISSUES_PAGE = 50  # open issues per page, each with up to LINKS of each connection below
 LINKS = 100
 KINDS_CHUNK = 100  # items named by lines and hold sentences, read in one query each

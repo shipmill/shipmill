@@ -1,6 +1,6 @@
 """Spec 110: the watch reads intake_state.py's `goal-report` lines into the full report's GOALS
 row and the DIRECTION_DUE action, deduplicated by a trusted `Direction:` issue, in the full
-report alone since D-161 (#2488): the gate's walk places it in no tier, while PLANS stays in
+report alone since D-165 (#2488): the gate's walk places it in no tier, while PLANS stays in
 tier 7; without gh or the network"""
 
 import datetime as dt
@@ -286,7 +286,7 @@ def test_s110_7_an_unreadable_search_line_stops_the_watch(ws: ModuleType, ist: M
         ws.direction_due_rows(spec_lines(ist), REPO, BOT, read=lambda cmd: '{"title": 3}\n')
 
 
-# -- S-110-8, amended by D-161 (#2488): DIRECTION_DUE is no gate row, PLANS stays one -----------
+# -- S-110-8, amended by D-165 (#2488): DIRECTION_DUE is no gate row, PLANS stays one -----------
 
 
 def test_s110_8_direction_due_is_in_no_tier_and_not_swept_while_plans_stays(ws: ModuleType) -> None:

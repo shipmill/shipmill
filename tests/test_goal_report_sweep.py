@@ -1,5 +1,5 @@
 """#2021, D-125: the gate's tier 4 and 6 reads never build the goal report, and intake_state.py's
---stale-report reads the last good report, stale, when its gather fails. #2488, D-161: the sweep
+--stale-report reads the last good report, stale, when its gather fails. #2488, D-165: the sweep
 builds no goal report either, so no gate read passes --stale-report"""
 
 import argparse
@@ -73,7 +73,7 @@ def flags(ws: ModuleType, **kwargs: Any) -> list[str]:
 
 
 def test_2488_a_sweep_reads_no_goal_trigger(ws: ModuleType) -> None:
-    """D-161: a read without the host's rows (the sweep, tiers 5 and 7) runs intake_state.py
+    """D-165: a read without the host's rows (the sweep, tiers 5 and 7) runs intake_state.py
     with --no-goal-triggers and without --goals, so retro.py gather --goals never runs and its
     report.lock is never taken; only the full report reads the goals whole"""
     swept = flags(ws, goals=ws.report_goals(False))
@@ -86,7 +86,7 @@ def test_2488_a_sweep_reads_no_goal_trigger(ws: ModuleType) -> None:
 def test_2488_no_watch_read_passes_stale_report(ws: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
     for goals in (ws.ALL_GOALS, ws.GOAL_PROPOSALS, ws.NO_GOALS):
         assert "--stale-report" not in flags(ws, goals=goals)
-    assert not hasattr(ws, "GOAL_REPORT_KEPT")  # no sweep keeps a goal report (D-161)
+    assert not hasattr(ws, "GOAL_REPORT_KEPT")  # no sweep keeps a goal report (D-165)
     asked: list[list[str]] = []
     ws.intake_run("o/r", Path("."), True, None, BOT, None, recorder(asked, f"noise\n{STALE}\n"))
     assert capsys.readouterr().err == ""
@@ -182,7 +182,7 @@ def test_2021_stale_report_goes_with_plans_and_the_goal_triggers(extra: list[str
 
 
 def test_2488_the_gate_passes_on_no_stale_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """D-161: no sweep reads a kept goal report, so the gate's log carries no stale line"""
+    """D-165: no sweep reads a kept goal report, so the gate's log carries no stale line"""
 
     def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         assert "--sweep" in cmd

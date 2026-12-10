@@ -24,7 +24,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from shipmill import cli_command
+from shipmill import cli_command, label_registry
 from shipmill.agents import MAINTAINER
 from shipmill.app import (
     OPTIONAL_PERMISSIONS,
@@ -48,8 +48,8 @@ from shipmill.config import CONFIG_PATH, loads
 from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
 
-LABEL = "shipmill-permission"  # the label the gate finds the item by
-ROLE_LABEL = f"role:{MAINTAINER}"  # a person's item, the maintainer role's (spec 036)
+LABEL = label_registry.PERMISSION  # the label the gate finds the item by
+ROLE_LABEL = label_registry.ROLE + MAINTAINER  # a person's item, the maintainer role's (spec 036)
 VERIFIED = "<!-- shipmill:verified -->"  # the check's comment, first line (spec 017)
 PAGE = 100  # GitHub's largest page
 

@@ -13,12 +13,14 @@ from shipmill.autonomy import HOLD_LABEL
 from shipmill.config import CONFIG_PATH, config_path
 from shipmill.errors import ReleaseError
 from shipmill.github import (
+    LABELLED_LIMIT,
     Deployment,
     DeploymentState,
     DeploymentStatus,
     Forbidden,
     Issue,
     IssueClose,
+    LabelledItems,
     MergedPull,
     MergeMethods,
     Milestone,
@@ -26,6 +28,7 @@ from shipmill.github import (
     OpenMilestone,
     Outcome,
     PullRequest,
+    RepoLabel,
     RunState,
     ShippedPull,
     WorkflowRun,
@@ -169,6 +172,11 @@ class FakeGitHub:
     no_run_url: bool = False  # dispatch names no run, as a gh too old to print its URL
     repo_labels: set[str] = field(default_factory=set)  # the repository's labels, as label_names reads them
     label_reads: int = 0  # label_names calls
+    label_descriptions: dict[str, str] = field(default_factory=dict)  # repo_labels' descriptions, '' when absent
+    described_reads: int = 0  # described_labels calls (spec 128)
+    described_error: str = ""  # when set, described_labels fails with it, as gh would
+    labelled: dict[str, tuple[int, ...]] = field(default_factory=dict)  # open items by label, as open_labelled reads
+    labelled_reads: list[str] = field(default_factory=list)  # the label of each open_labelled call
     waits: LabelWaits = field(default_factory=lambda: LabelWaits("o/demo"))  # label_waits' answer (spec 126)
     waits_reads: int = 0  # label_waits calls
     shipped: list[ShippedPull] = field(default_factory=list)  # merged pull requests shipped_pulls reads
@@ -312,6 +320,17 @@ class FakeGitHub:
     def label_waits(self) -> LabelWaits:
         self.waits_reads += 1
         return self.waits
+
+    def described_labels(self) -> tuple[RepoLabel, ...]:
+        self.described_reads += 1
+        if self.described_error:
+            raise ReleaseError(f"gh api --paginate repos/o/demo/labels failed: {self.described_error}")
+        return tuple(RepoLabel(name, self.label_descriptions.get(name, "")) for name in sorted(self.repo_labels))
+
+    def open_labelled(self, label: str) -> LabelledItems:
+        self.labelled_reads.append(label)
+        numbers = sorted(self.labelled.get(label, ()))
+        return LabelledItems(tuple(numbers[:LABELLED_LIMIT]), len(numbers))
 
     def merge_methods(self) -> MergeMethods:
         if self.allowed_error:

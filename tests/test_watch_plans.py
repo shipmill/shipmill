@@ -111,7 +111,7 @@ def test_s028_13_shipmill_gate_starts_a_session_for_plans(ws: ModuleType) -> Non
 
 
 def test_s028_13_the_sweeps_plans_row_carries_no_plan_due(ws: ModuleType) -> None:
-    """Amended by D-161 (#2488): PLANS stays in tier 7 and the sweep, which runs intake without
+    """Amended by D-165 (#2488): PLANS stays in tier 7 and the sweep, which runs intake without
     the goal triggers, so its row takes up the plans' replies and carries no goal's PLAN_DUE,
     which the weekly retro's full report hands"""
     assert "PLANS" in ws.TIERS[7] and ws.TIERS[7] == gate_walk.TIERS[7]

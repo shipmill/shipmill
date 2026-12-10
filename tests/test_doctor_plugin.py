@@ -189,8 +189,8 @@ def answers(status: int | None) -> Fetch:
             Check(
                 "WARN",
                 "pypi",
-                "plugin 0.32.1 waits for PyPI: https://pypi.org/pypi/shipmill/0.32.1/json answers 404, so the gate"
-                f" starts no session until it serves it; fix: {PUBLISH}",
+                "plugin 0.32.1 isn't on PyPI: https://pypi.org/pypi/shipmill/0.32.1/json answers 404, so the gate"
+                f" can't re-execute on it and runs on its own version until PyPI serves it; fix: {PUBLISH}",
             ),
         ),
         (200, Check("PASS", "pypi", "PyPI serves shipmill 0.32.1, the version sessions load")),

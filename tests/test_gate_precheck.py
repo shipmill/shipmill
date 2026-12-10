@@ -57,10 +57,9 @@ from shipmill.walk import (
     item_key,
 )
 
-from .test_gate import HOST, NO_PRUNE, FakeClaude, FakeNotifier, bg, checkout, host
+from .test_gate import HOST, NO_PRUNE, FakeClaude, bg, checkout, host
 from .test_gate_parked_holds import BEFORE, HEAD, SHA, Bodies
 from .test_gate_parked_holds import pr as parked_pr
-from .test_gate_plugin import FakePyPI, FakeRunner, plugin_host
 from .test_gate_probe import Probe
 from .test_gate_walk import INCIDENT, NOW, ONE, REPO, Source, cfg, dead_launch
 from .test_hooks_selftest import BROKEN, PASSED, FakeSelfTest
@@ -173,7 +172,6 @@ def tick(
         lambda _: source,
         now,
         holds or Holds(),
-        FakeNotifier(),
         NO_PRUNE,
         login=host,
         started=lambda pid: None,
@@ -212,7 +210,7 @@ def test_s103_1_an_unchanged_pre_check_reads_nothing_else_and_is_quiet(checkout:
     cursor = (NOW - CURSOR_OVERLAP).isoformat(timespec="minutes")
     assert (decision.action, decision.reason) == (Action.QUIET, f"no change since {cursor}; pre-check unchanged")
     assert source.reads == [] and holds.calls == 1  # no GraphQL: no change check, no tier, no hold read
-    assert forge.requests == paths()  # no REST request but the pre-check's reads
+    assert sorted(forge.requests) == sorted(paths())  # no REST request but the pre-check's, read at once (#2482)
     assert decision.walk is not None and decision.walk.precheck is not None
     assert (decision.walk.precheck.requests, decision.walk.precheck.not_modified) == (5, 5)
 
@@ -399,7 +397,7 @@ def test_s103_5_a_quiet_gate_runs_no_change_check_on_elapsed_time_alone(checkout
     assert kept(checkout)["outside"] is False  # the change check found no wait on another repo's item
     decision = tick(checkout, source, forge, at(120), holds)
     assert (decision.action, decision.reason.endswith("pre-check unchanged")) == (Action.QUIET, True)
-    assert source.reads == [] and holds.calls == 1 and forge.requests == paths()
+    assert source.reads == [] and holds.calls == 1 and sorted(forge.requests) == sorted(paths())  # read at once
 
 
 def test_s103_5_after_two_quiet_hours_a_sweep_due_still_runs_the_change_check(checkout: Git) -> None:
@@ -501,7 +499,7 @@ def simulate(git: Git, updates: list[dt.datetime], cadence: int | None) -> tuple
         if done:
             forge.updated(max(done))
         if cadence is None:
-            gate(git, REPO, cfg, FakeClaude(), lambda _: source, now, holds, FakeNotifier(), NO_PRUNE, login=host)
+            gate(git, REPO, cfg, FakeClaude(), lambda _: source, now, holds, NO_PRUNE, login=host)
         else:
             tick(git, source, forge, now, holds)
     return len(source.reads) + holds.calls, source.checks
@@ -608,15 +606,13 @@ def test_s103_8_a_dry_run_writes_no_precheck_json(checkout: Git) -> None:
 
 
 def stopped_by(stop: str, git: Git, passing: bool) -> dict[str, Any]:
-    """#2200: a preflight that stops the tick's LAUNCH after its walk, or lets it start"""
-    if stop == "HOOKS_FAILED":
-        return {"agents": cfg(Mode.HEADLESS), "hooks": FakeSelfTest(PASSED if passing else BROKEN)}
-    runner = FakeRunner(git.root, version=None, user="0.32.2")
-    pypi = FakePyPI(status=200 if passing else 404)
-    return {"plugin": plugin_host(runner, git.root.parent / "markers", pypi=pypi)}
+    """#2200: a preflight that stops the tick's LAUNCH after its walk, or lets it start; D-164
+    took PYPI_WAIT out of the preflights"""
+    assert stop == "HOOKS_FAILED"
+    return {"agents": cfg(Mode.HEADLESS), "hooks": FakeSelfTest(PASSED if passing else BROKEN)}
 
 
-@pytest.mark.parametrize("stop", ["HOOKS_FAILED", "PYPI_WAIT"])
+@pytest.mark.parametrize("stop", ["HOOKS_FAILED"])
 def test_2200_a_walk_whose_launch_a_preflight_stopped_leaves_the_change_pending(checkout: Git, stop: str) -> None:
     source, forge = Source(), Forge()
     first(checkout, source, forge)
@@ -815,7 +811,8 @@ def test_s103_27_the_attribution_read_is_one_rest_request_counted_in_requests(ch
     first_as_host(checkout, source, forge)
     answered(forge, 3)
     decision = tick(checkout, source, forge, at(3), agents=AS_HOST)
-    assert forge.requests == [*paths(), ATTRIBUTION]  # one REST read, unconditional, after the pre-check's
+    *prechecks, last = forge.requests  # the pre-check's reads run at once (#2482), in any order
+    assert (sorted(prechecks), last) == (sorted(paths()), ATTRIBUTION)  # one REST read, unconditional, after them
     assert decision.walk is not None and decision.walk.precheck is not None
     assert decision.walk.precheck.requests == 6
     assert decision.walk.precheck.moved == (paths()[0],)  # not a move of its own

@@ -18,7 +18,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from xml.sax.saxutils import escape, quoteattr
 
-from shipmill.history import Launched, PauseSpan, SessionEnd, TickLine
+from shipmill.history import Launched, PauseSpan, SessionEnd, TickLine, uncovered
 
 CHART_SPAN = dt.timedelta(days=2)  # up to this, lanes (A) or rows (B); over it, the heatmap (C)
 ERRORS = ("ERROR", "SESSION_DEAD")  # a tick that reads error (S-115-4)
@@ -58,7 +58,6 @@ LEGEND = {
 BUSY = (State.READING, State.SESSION, State.ERROR)  # what the heatmap's share counts (S-115-8)
 STOPPED = "stopped"  # view B's class for a gate whose job isn't loaded (S-115-7)
 NO_DATA = "nodata"  # the class of a span no journal covers (S-115-12)
-NO_DATA_GAP = dt.timedelta(hours=1)  # a gap between ticks over this reads no data (S-115-12)
 QUICK = dt.timedelta(seconds=60)  # a no-op tick shorter than this is drawn faint in view B (S-115-14)
 FAINT = "faint"
 
@@ -173,7 +172,7 @@ def _session_title(
 
 
 def _ended(end: SessionEnd) -> str:
-    parts = [end.subtype or "no result"]
+    parts = [end.how()]  # #2484: the gate's reading of its end, a line written before it its subtype
     if end.seconds is not None:
         parts.append(f"{end.seconds // 60} min")
     parts.append("cost unknown" if end.cost_usd is None else f"${end.cost_usd:.2f}")
@@ -260,20 +259,9 @@ Span = tuple[dt.datetime, dt.datetime]
 
 
 def missing(gate: Gate, window: Window) -> list[Span]:
-    """S-115-12: the spans of the window no journal covers: before the gate's first journalled
-    tick (the whole window without one), and each gap over NO_DATA_GAP between one tick's end
-    and the next tick's start; clipped to the window"""
-    ticks = sorted(gate.ticks, key=lambda t: t.at)
-    if not ticks:
-        return [(window.since, window.now)]
-    found: list[Span] = [(window.since, ticks[0].at)]
-    reached = ticks[0].ended
-    for tick in ticks[1:]:
-        if tick.at - reached > NO_DATA_GAP:
-            found.append((reached, tick.at))
-        reached = max(reached, tick.ended)
-    clipped = [(max(s, window.since), min(e, window.now)) for s, e in found]
-    return [(s, e) for s, e in clipped if s < e]
+    """S-115-12: the spans of the window no journal covers, as history.uncovered reads them, the
+    rule spec 136's sessions at once count by too"""
+    return uncovered(gate.ticks, window.since, window.now)
 
 
 @dataclass(frozen=True, slots=True)
