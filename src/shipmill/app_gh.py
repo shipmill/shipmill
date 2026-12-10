@@ -32,6 +32,7 @@ from shipmill.config import CONFIG_PATH, read_unchecked
 from shipmill.credit import DECISION_BY, first_line
 from shipmill.errors import ReleaseError
 from shipmill.github import MergeMethods
+from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
 
 GhRunner = Callable[[Sequence[str], Mapping[str, str]], int]  # argv and env in, gh's exit code out
@@ -1327,7 +1328,7 @@ def body_edit(args: Sequence[str], read: BodyRead) -> BodyEdit | None:
 
 # -- #1312: the needs-decision label moves only as the protocol says -------------------------------
 
-DECISION_LABEL = "needs-decision"
+DECISION_LABEL = NEEDS_DECISION
 _LABEL_KINDS = {"issue": "issue", "pr": "pull request"}
 
 

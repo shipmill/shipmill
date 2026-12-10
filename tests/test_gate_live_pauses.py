@@ -33,7 +33,7 @@ from shipmill.host_pause import DISK_FLOOR, HostPause, HostSeams, Rate, load_hos
 from shipmill.walk import End
 
 from .test_claims import FakeHub
-from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, bg
+from .test_gate import NO_PRUNE, FakeClaude, bg
 from .test_gate_ended_hands import ENDS
 from .test_gate_ends import INIT, OK
 from .test_gate_headless import Reads
@@ -116,7 +116,6 @@ def tick(
         Reads(),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         dry_run=dry_run,
         login=lambda: "amy",

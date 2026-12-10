@@ -1,4 +1,4 @@
-"""#2492 (D-161): a launch preflight that refuses for a cause of the host pauses the host, so one
+"""#2492 (D-166): a launch preflight that refuses for a cause of the host pauses the host, so one
 gate wastes one walk on it and the others none. The first gate HOOKS_FAILED, CLAUDE_AUTH, or a
 GITHUB_AUTH outage refuses writes a pause record beside spec 095's; every tick of every gate
 reads it before any GitHub read and ends PAUSED, naming it and what lifts it. A refusal of the
@@ -34,7 +34,7 @@ from shipmill.walk import CURSOR, End
 
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_claims import FakeHub
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, checkout
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, checkout
 from .test_gate_app import Prepared, gh_path
 from .test_gate_claims import EARLIER, claimed, tip
 from .test_gate_ended_hands import ENDS
@@ -125,7 +125,6 @@ class Gate:
             self.reads,
             now,
             self.reads.hold,
-            FakeNotifier(),
             NO_PRUNE,
             login=lambda: "amy",
             started=lambda pid: "Tue Oct  6 10:09:01 2026",
@@ -160,7 +159,7 @@ def test_after_one_gates_hooks_failed_another_gate_pauses_without_walking_until_
     first = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
     second = Gate(checkout_of(tmp_path, "other", "romamo/other"), "romamo/other", host)
     runner = FakeRunner(first.git.root, version=None, user="0.32.2")  # the user install every gate loads
-    plugin = plugin_host(runner, tmp_path / "markers")
+    plugin = plugin_host(runner)
 
     refused = first.tick(NOW, plugin=plugin, hooks=lambda: FAILING)
     assert refused.action is Action.HOOKS_FAILED and first.reads.walked
@@ -191,7 +190,7 @@ def test_after_one_gates_hooks_failed_another_gate_pauses_without_walking_until_
 def test_status_and_doctor_name_the_host_pause_and_what_lifts_it(tmp_path: Path, host: Path) -> None:
     first = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
     second = Gate(checkout_of(tmp_path, "other", "romamo/other"), "romamo/other", host)
-    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"), tmp_path / "markers")
+    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"))
     agents = AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=Mode.HEADLESS)
     claude_folder = host.parent / "claude"  # spec 089's folder, beside the host's
     assert host_pause_check(agents, "romamo/other", None, claude_folder, tmp_path).status == "PASS"
@@ -210,7 +209,7 @@ def test_status_and_doctor_name_the_host_pause_and_what_lifts_it(tmp_path: Path,
 def test_a_hooks_pause_whose_fix_needs_no_new_plugin_names_the_record_to_remove(tmp_path: Path, host: Path) -> None:
     first = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
     second = Gate(checkout_of(tmp_path, "other", "romamo/other"), "romamo/other", host)
-    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"), tmp_path / "markers")
+    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"))
     no_uv = HookTest("uv isn't on PATH, and the hooks run with it", "install uv on the PATH a session gets")
     assert first.tick(NOW, plugin=plugin, hooks=lambda: no_uv).action is Action.HOOKS_FAILED
     # uv installed, the plugin unchanged: the pause still holds, so its fix names the record to remove
@@ -222,7 +221,7 @@ def test_a_hooks_pause_whose_fix_needs_no_new_plugin_names_the_record_to_remove(
 def test_a_self_test_failure_naming_the_gates_own_checkout_pauses_no_other_gate(tmp_path: Path, host: Path) -> None:
     first = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
     second = Gate(checkout_of(tmp_path, "other", "romamo/other"), "romamo/other", host)
-    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"), tmp_path / "markers")
+    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"))
     settings = first.git.root / ".claude" / "settings.json"
     own = HookTest(
         f"{settings} sets disableAllHooks, so a session runs no hook", f"remove disableAllHooks from {settings}"
@@ -235,7 +234,7 @@ def test_a_self_test_failure_naming_the_gates_own_checkout_pauses_no_other_gate(
 def test_a_hooks_pause_holds_no_interactive_gate(tmp_path: Path, host: Path) -> None:
     first = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
     second = Gate(checkout_of(tmp_path, "other", "romamo/other"), "romamo/other", host, Mode.INTERACTIVE)
-    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"), tmp_path / "markers")
+    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"))
     assert first.tick(NOW, plugin=plugin, hooks=lambda: FAILING).action is Action.HOOKS_FAILED
     # S-026-16: an interactive tick reports a failed self-test and launches, so the host's pause holds it not
     assert second.tick(minutes(10), plugin=plugin, hooks=lambda: FAILING).action is Action.LAUNCH
@@ -253,7 +252,7 @@ def test_a_gate_on_a_project_install_neither_is_held_by_nor_lifts_the_hosts_hook
     first = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
     second = Gate(checkout_of(tmp_path, "other", "romamo/other"), "romamo/other", host)
     runner = FakeRunner(first.git.root, version=None, user="0.32.2")
-    plugin = plugin_host(runner, tmp_path / "markers")
+    plugin = plugin_host(runner)
     assert first.tick(NOW, plugin=plugin, hooks=lambda: FAILING).action is Action.HOOKS_FAILED
 
     runner.installs[("project", second.git.root.resolve())] = "0.40.0"  # the install its sessions load
@@ -262,7 +261,7 @@ def test_a_gate_on_a_project_install_neither_is_held_by_nor_lifts_the_hosts_hook
     assert first.tick(minutes(11), plugin=plugin, hooks=lambda: FAILING).action is Action.PAUSED
 
     third = Gate(checkout_of(tmp_path, "third", "romamo/third"), "romamo/third", host)
-    third.tick(minutes(12), plugin=plugin_host(Unlisted(third.git.root), tmp_path / "m3"), hooks=lambda: PASSING)
+    third.tick(minutes(12), plugin=plugin_host(Unlisted(third.git.root)), hooks=lambda: PASSING)
     assert '"lifted"' not in (host / "hooks_failed.json").read_text(encoding="utf-8")
     assert pause_lines(host) == [("start", "hooks_failed")]
 
@@ -282,7 +281,7 @@ def preflight_paused(git: Git, tmp_path: Path, host: Path, cause: str) -> dict[s
     and the seams a tick of this gate reads it with"""
     seams: dict[str, Any] = {"host_seams": HostSeams(host, lambda bucket: None)}
     if cause == "hooks_failed":
-        seams["plugin"] = plugin_host(FakeRunner(git.root, version=None, user="0.32.2"), tmp_path / "markers")
+        seams["plugin"] = plugin_host(FakeRunner(git.root, version=None, user="0.32.2"))
         pause = PreflightPause(Preflight.HOOKS, None, NOW, "romamo/other", FAILING.problem or "", "fix", "0.32.2")
     else:
         found = token_at(tmp_path / "token")
@@ -362,7 +361,6 @@ def live_tick(git: Git, host: Path, max_sessions: int, hub: FakeHub, **seams: An
         Reads(),
         LIVE_NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=lambda: "amy",
         started=running(NEWEST, OTHER),
@@ -397,7 +395,7 @@ def test_s116_15_live_sessions_renew_their_claims_under_a_hosts_preflight_pause(
     logged(git, NEWEST, *WORKING, at=LIVE_NOW - MINUTE)
     seams: dict[str, Any] = {}
     if cause == "hooks_failed":
-        seams["plugin"] = plugin_host(FakeRunner(git.root, version=None, user="0.32.2"), tmp_path / "markers")
+        seams["plugin"] = plugin_host(FakeRunner(git.root, version=None, user="0.32.2"))
         pause = PreflightPause(Preflight.HOOKS, None, LIVE_NOW, "romamo/other", FAILING.problem or "", "fix", "0.32.2")
     else:
         pause = PreflightPause(Preflight.CLAUDE, LOGIN, LIVE_NOW, "romamo/other", "logged out", "fix")
@@ -534,6 +532,6 @@ def test_the_host_logins_repo_read_is_an_outage_on_a_5xx_or_a_timeout_alone(
 
 def test_a_dry_run_writes_no_pause(tmp_path: Path, host: Path) -> None:
     first = Gate(checkout_of(tmp_path, "demo", "romamo/demo"), "romamo/demo", host)
-    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"), tmp_path / "markers")
+    plugin = plugin_host(FakeRunner(first.git.root, version=None, user="0.32.2"))
     assert first.tick(NOW, plugin=plugin, hooks=lambda: FAILING, dry_run=True).action is Action.HOOKS_FAILED
     assert not host.exists()

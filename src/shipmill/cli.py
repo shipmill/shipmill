@@ -42,13 +42,12 @@
                   bucket and each condition that keeps it open, with who clears it (spec 088),
                   and a goal id (G-3) a goal's state, who holds it, and what moves it (spec 106);
                   --summary says in a few lines whether the gate works and who holds the open
-                  work: you, the agent, needs attention, or nobody (spec 091); with [agents]
-                  state_labels = true it reads the state labels, --full the repo's facts (spec 123)
+                  work: you, the agent, needs attention, or nobody (spec 091), from the repo's
+                  facts (--full parses and changes nothing, spec 131)
   queue           read-only: who holds each open issue and pull request, why, and what clears
                   it, from one read of the repo's facts; --json for one object with a record
                   per item, --fleet for every gate job on this host, one repo at a time (spec 094);
-                  with [agents] state_labels = true it reads the state labels from one list
-                  query, and --full the repo's facts (spec 123)
+                  --full parses and changes nothing (spec 131)
   labels          set each open issue's and pull request's state labels from the record queue
                   builds: holder:<holder>, step:<kind> for the kind of its next step, and
                   zone:<id> for an open question; it writes only where they differ, as gh does,
@@ -211,7 +210,6 @@ from shipmill import (
     gh_call,
     history_chart,
     item_links,
-    item_list,
     item_status,
     land_window,
     link,
@@ -502,7 +500,6 @@ from shipmill.hooks import HookTest, run_hook, self_test
 from shipmill.host_pause import HostSeams, host_dir, rate_probe
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
 from shipmill.label_reconcile import Labeller
-from shipmill.label_reconcile import error_line as labels_error
 from shipmill.land import (
     ActionsRun,
     AppPush,
@@ -557,7 +554,6 @@ from shipmill.leaks import (
 )
 from shipmill.lineedit import LineText
 from shipmill.merge_gate import GateRun, Queued, hold_gate, label_args, run_gate, unlabel_args
-from shipmill.notify import Desktop
 from shipmill.operate import (
     Http,
     RollbackNotStarted,
@@ -570,7 +566,19 @@ from shipmill.operate import (
 )
 from shipmill.permission_notice import Seams, api_reads
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
-from shipmill.plugin import CLI_RECORD, MARKERS, GateCli, PluginHost, Runner, load_cli
+from shipmill.plugin import (
+    CLI_RECORD,
+    SWITCHED,
+    Exec,
+    GateCli,
+    PluginHost,
+    Runner,
+    Switch,
+    load_cli,
+    plugin_version,
+    session_project,
+    switch,
+)
 from shipmill.policy import Lane, Policy
 from shipmill.pr_plan import hold_plan
 from shipmill.product import DIRECTION, GitRef, GoalEnd, Horizon, Inherited, ItemId, Measure, Section, Serves
@@ -936,7 +944,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--full",
         action="store_true",
-        help="with --summary and [agents] state_labels = true: read the repo's facts, not the state labels (spec 123)",
+        help="with --summary: read the repo's facts, as without it; kept so a script that passes it works (spec 131)",
     )
 
     p = sub.add_parser(
@@ -952,7 +960,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--full",
         action="store_true",
-        help="with [agents] state_labels = true: read the repo's facts, not the state labels (spec 123)",
+        help="read the repo's facts, as without it; kept so a script that passes it works (spec 131)",
     )
 
     p = sub.add_parser(
@@ -1765,12 +1773,15 @@ def main(
     read_runner: _ReadRun | None = None,
     job_loaded: Callable[[str], bool] | None = None,
     claims: _ClaimsOf | None = None,
+    execute: Exec | None = None,
 ) -> int:
-    """github stands in for gh, http for the health checks, sessions for `claude agents`, api
-    for GitHub's REST API, signer for openssl, stdin for git's credential request, state for
-    watch_state.py (and doctor's AGENT_AS_PERSON read), environ for this process's env, home
-    for the user's home, gh_runner for running `shipmill gh`'s gh, library for the library's
-    repository `downstream start` and `collect` write checks on, downstream_reader for
+    """execute stands in for the exec that replaces a gate tick with the plugin's version, and
+    claude also for the plugin read and the uvx probe before it (D-164); github stands in for
+    gh, http for the health checks, sessions for `claude agents`, api for GitHub's REST API,
+    signer for openssl, stdin for git's credential request, state for watch_state.py (and
+    doctor's AGENT_AS_PERSON read), environ for this process's env, home for the user's home,
+    gh_runner for running `shipmill gh`'s gh, library for the library's repository
+    `downstream start` and `collect` write checks on, downstream_reader for
     what doctor reads of the secrets and the downstream workflows, pulls for the pull
     request `decide classify --pr` reads, merge_reader for the pull request a `shipmill
     gh` merge reads, credit_reader for what its credit reads (spec 049), login for the
@@ -1863,7 +1874,7 @@ def main(
             if code != 0 or args.dry_run:
                 return code
             closed = args.command == "opportunity" and args.move == "decline"
-            return _say_state(root, args.number, closed, item_state or _status_item_read, through)
+            return _say_state(root, args.number, closed, item_state or _status_item_read)
         return _spec_open(root, args, through, spec_checkout)
     if args.command == "leaks":  # reads no config: the private file and what is checked alone (spec 081)
         if args.leaks == "check":
@@ -2145,7 +2156,11 @@ def main(
         )
         # spec 117: the tick's state labels are written as `shipmill gh` writes
         through = _GhPath(_GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb()), env, user_home, readers)
-        return _gate(root, args, github or GhCli(root), sessions or ClaudeSessions(root), through)
+        # D-164: the tick runs on the plugin's version, re-executing before it reads GitHub
+        switched = _gate_switch(root, list(argv), env, execute or _execute, claude or _switch_run)
+        if environ is None:  # read once: the sessions this tick starts don't inherit the marker
+            os.environ.pop(SWITCHED, None)
+        return _gate(root, args, github or GhCli(root), sessions or ClaudeSessions(root), through, switched)
     if args.command == "launchd":
         return _launchd(root, args)
     if args.command == "worktrees":
@@ -2383,7 +2398,45 @@ def _gate_cli(root: Path, repo: str, home: Path) -> GateCli | None:
     return None if version is None else gate_cli(version, read_job(repo, home), repo)
 
 
-def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessions, through: _GhPath) -> int:
+def _execute(argv: list[str], env: dict[str, str]) -> None:
+    """D-164: replace this process with argv under env, its output flushed first"""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execvpe(argv[0], argv, env)
+
+
+# seconds the switch's `claude plugin list --json` read and its `uvx shipmill==<v> --version`
+# probe each get, uvx's first install of a release included; past it the tick runs on its own
+SWITCH_TIMEOUT = 120.0
+
+
+def _switch_run(cmd: list[str], cwd: Path) -> str:
+    """run_command with SWITCH_TIMEOUT: a hung read or probe fails like any other (#2497)"""
+    return run_command(cmd, cwd, timeout=SWITCH_TIMEOUT)
+
+
+def _gate_switch(root: Path, argv: list[str], env: Mapping[str, str], execute: Exec, run: Runner) -> Switch | None:
+    """D-164 (#2497): before the tick reads GitHub, re-execute as `uvx shipmill==<plugin
+    version>` with the same arguments when the install a session in the checkout loads is
+    another version than this one; plugin.switch says when it doesn't. run runs `claude plugin
+    list --json` and the `uvx shipmill==<version> --version` probe, in the checkout"""
+    git = Git(root)
+
+    def target() -> Version | None:
+        common = git.run("rev-parse", "--path-format=absolute", "--git-common-dir")
+        return plugin_version(root, session_project(root, common), run)
+
+    return switch(argv, dict(env), requires.running(), target, lambda cmd: run(cmd, root), execute)
+
+
+def _gate(
+    root: Path,
+    args: argparse.Namespace,
+    github: GitHub,
+    sessions: Sessions,
+    through: _GhPath,
+    switched: Switch | None = None,
+) -> int:
     if args.sandbox:  # #2082: once per invocation, which is one tick
         print(SANDBOX_EXPERIMENTAL, file=sys.stderr)
     git = Git(root)
@@ -2460,7 +2513,6 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         tick_state(args.slug, root, state_dir(git), now, reads),
         now,
         tick_hold(root, reads),
-        Desktop.detect(),
         pruner(git, github, sessions),
         args.refresh,
         args.dry_run,
@@ -2479,8 +2531,6 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         plugin=PluginHost(
             run_command,
             gate_cli(requires.running(), read_job(args.slug, Path.home()), args.slug),
-            _pypi_status,
-            Path.home() / MARKERS,
             lambda: requires.check(read_config(config_path(root))),
         ),
         hooks=_hook_test(root, os.environ, Path.home()),
@@ -2514,6 +2564,7 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         # spec 102: the claim refs, read as the tick reads (#2201) and written as `shipmill claim`
         # writes them, with --app-key's key
         claims=_gate_claims(root, args.slug, _gate_writes(through, args.app_key), args.dry_run, reads.env),
+        switched=switched,  # D-164
     )
     if args.json:
         refusals = refused.records(_refused_or_none(root))  # S-052-11
@@ -2553,8 +2604,8 @@ def _gate_credential(args: argparse.Namespace, home: Path, fs: TokenFs = TOKEN_F
 def _gate_exit(decision: Decision) -> int:
     """Spec 048, Q-1: a failing tick exits 2 after printing its decision: CLAUDE_AUTH, the
     login's (#500) as well as a token file's (spec 035), GITHUB_AUTH, as the App check's
-    failure did before it (D-14), and HOOKS_FAILED; every other tick, PYPI_WAIT and STALLED
-    included, exits 0. A tick a ReleaseError ends exits 2 in run"""
+    failure did before it (D-14), and HOOKS_FAILED; every other tick, STALLED included, exits 0.
+    A tick a ReleaseError ends exits 2 in run"""
     return 2 if failing(decision) else 0
 
 
@@ -4511,36 +4562,31 @@ class _CheckHub(_MoveHub):
             )
 
 
-# S-108-13: `status --item <n>` run for the item a move wrote on, in its checkout; the last
-# argument asks for its --json form (S-117-19)
-type _ItemState = Callable[[Path, int, bool], subprocess.CompletedProcess[str]]
+# S-108-13: `status --item <n>` run for the item a move wrote on, in its checkout, in its text
+# form (S-131-6)
+type _ItemState = Callable[[Path, int], subprocess.CompletedProcess[str]]
 STATE_TIMEOUT = 180  # seconds a move waits for status --item, its writes already done
 
 
-def _status_item_read(root: Path, number: int, as_json: bool) -> subprocess.CompletedProcess[str]:
-    form = ["--json"] if as_json else []
-    cmd = [sys.executable, "-m", "shipmill", "--repo", str(root), "status", "--item", str(number), *form]
+def _status_item_read(root: Path, number: int) -> subprocess.CompletedProcess[str]:
+    cmd = [sys.executable, "-m", "shipmill", "--repo", str(root), "status", "--item", str(number)]
     try:
         return subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=root, timeout=STATE_TIMEOUT)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(cmd, 1, "", f"no answer in {STATE_TIMEOUT} seconds\n")
 
 
-def _say_state(root: Path, number: int, closed: bool, item_state: _ItemState, path: _GhPath) -> int:
+def _say_state(root: Path, number: int, closed: bool, item_state: _ItemState) -> int:
     """S-108-13: after a move's URL, the item's state line as `status --item` reads it; a closed
     item (a decline) is no item `status --item` explains, so its line says it closed. A read that
     fails exits with its code: the move is written, its URL printed above.
 
-    Spec 117 (S-117-19): with [agents] state_labels = true the read is `status --item N --json`,
-    once: the same line from that record, and the item's state labels set to its `labels` with
-    no second read of the repo's facts. A closed item gets none, and a label write that fails is
-    one line on stderr and leaves the exit code as it was (S-117-20)"""
+    Spec 131 (S-131-6): the read is `status --item N` in its text form, whatever [agents]
+    state_labels says, and the move writes no label after it"""
     if closed:
         print("state: closed as not planned")
         return 0
-    top = Path(Git(root).run("rev-parse", "--show-toplevel").strip())
-    labelled = gh_identity_of(top).state_labels
-    proc = item_state(root, number, labelled)
+    proc = item_state(root, number)
     if proc.returncode != 0:
         said = proc.stderr.strip().splitlines()
         reason = said[-1] if said else "no message"
@@ -4550,33 +4596,12 @@ def _say_state(root: Path, number: int, closed: bool, item_state: _ItemState, pa
         )
         return proc.returncode
     try:
-        found = moves.placed(proc.stdout) if labelled else None
-        line = moves.state_line(proc.stdout) if found is None else found.line
+        line = moves.state_line(proc.stdout)
     except ReleaseError as exc:
         print(f"shipmill: the move is written, but status --item {number} printed no state: {exc}", file=sys.stderr)
         return 2
     print(line)
-    if found is not None:
-        try:
-            _label_item(top, number, found, path)
-        except ReleaseError as exc:
-            print(
-                f"shipmill: the move is written, but #{number}'s state labels aren't: {labels_error(exc)}",
-                file=sys.stderr,
-            )
     return 0
-
-
-def _label_item(top: Path, number: int, found: moves.Placed, path: _GhPath) -> None:
-    """S-117-19: the item's state labels set to the ones its record names, from its own labels
-    read and nothing else of the repo, through `shipmill gh`'s path"""
-    repo = _origin_repo(top)
-    if repo is None:
-        raise ReleaseError(f"{top}'s origin isn't a GitHub repo")
-    hub = _LabelsHub(top, repo, path, None)
-    kind = item_status.Kind.PULL if found.pull else item_status.Kind.ISSUE
-    item = state_labels.Open(number, kind, hub.item_labels(number))
-    state_labels.apply(state_labels.item_plan(repo, item, found.labels, hub), hub)
 
 
 def _read_text(flag: str, path: Path) -> str:
@@ -5139,9 +5164,8 @@ def _status(
             return None
 
     if args.summary:  # spec 091: the gate's state and who holds the open work, in a few lines
-        labelled = gh_identity_of(top).state_labels and not args.full  # S-123-10
-        return _status_summary(
-            top, slug, args.json, run, resolved, autonomy, environments, home, platform, when, bot_login, labelled
+        return _status_summary(  # S-131-7: the repo's facts, with --full or without it
+            top, slug, args.json, run, resolved, autonomy, environments, home, platform, when, bot_login
         )
     if isinstance(ref, item_status.GoalRef):  # S-106-25: a goal's state, from the watch's rows alone
         return _status_goal(
@@ -5323,7 +5347,8 @@ def _status_item(
             return dataclasses.replace(found, revise=revise)
 
         detail = pool.submit(own_detail)
-        # S-117-14: --json names the item's state labels, so it reads the item's own labels too
+        # S-131-8: --json names its question's zone, read only under the needs-decision label,
+        # so it reads the item's own labels too
         labelled = pool.submit(_item_labels, slug, ref.number, run) if as_json else None
         bot = login.result()
         parked = 0 if gate.agents is None else gate.agents.parked_days  # S-092-15: as the watch reads them
@@ -5381,17 +5406,15 @@ def _status_item(
         why = item_status.explain(facts, ref, read_detail, window, reach, merge_read)
         # S-094-8: the record the summary gives the item, built by the same code
         record = queue_mod.items(facts, read_detail, window, [ref.number])[ref.number] if as_json else None
-        shown: tuple[str, ...] = ()
-        if record is not None and labelled is not None:
-            # S-117-14: the labels function's answer for the item, its zone read only under a question
-            asked = DECISION_LABEL in labelled.result()
-            shown = state_labels.labels(record, _question_zone(slug, ref.number, bot, run) if asked else None)
+        zone: str | None = None
+        if record is not None and labelled is not None and DECISION_LABEL in labelled.result():
+            zone = _question_zone(slug, ref.number, bot, run)  # S-131-8, S-117-5: no comment read without the label
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
     if record is None:
         sys.stdout.write(why.text())
     else:  # S-094-9: the schema first
-        placed = {"schema": queue_mod.SCHEMA, **why.record(), **record.placing(), "labels": list(shown)}
+        placed = {"schema": queue_mod.SCHEMA, **why.record(), **record.placing(), "zone": zone}
         sys.stdout.write(json.dumps(placed) + "\n")
     return 0
 
@@ -5434,28 +5457,20 @@ def _status_summary(
     platform: str,
     when: dt.datetime,
     bot_login: Callable[[int, Path], str | None],
-    labelled: bool = False,
 ) -> int:
     """Spec 091: the summary of the checkout's repo, as text or one JSON object: the open items'
     readings, the default branch's last landed pull request beside them, then the gate's state
     files, each failing on its own part (D-55). Without a tick, the gate's launchd job says
     why (S-091-10); none of the host's other checks is read: they are shipmill factory's, and
     watch_state.py reads only the sections the open items' rows come from (#1855): its lines
-    are those items' placings and the gate's state files. labelled ([agents] state_labels =
-    true, no --full): the open items' holders come from their state labels in one list read,
-    and no watch_state.py runs (S-123-10)"""
+    are those items' placings and the gate's state files. It reads the repo's facts in every
+    repo, whatever [agents] state_labels says (S-131-7)"""
 
     def no_tick() -> status_summary.NoTick:  # S-091-10: read only when no tick is recorded
         return status_summary.read_no_tick(slug, home, platform, run, os.getuid(), cli_command())
 
     with ThreadPoolExecutor(max_workers=1) as side:
         landed = side.submit(status_summary.read_landed, slug, run)
-        if labelled:
-            listing = _list_open(slug, run)
-            state = status_summary.read_gate_state(state_dir(Git(top)), True, landed.result(), no_tick)
-            summary = status_summary.summarize_labels(slug, listing, state)
-            sys.stdout.write(json.dumps(summary.record(when)) + "\n" if as_json else summary.text(when))
-            return 0
         read = _read_open(
             top, slug, run, resolved, autonomy, environments, home, platform, when, bot_login, open_items=True
         )
@@ -5468,26 +5483,6 @@ def _status_summary(
 
 
 NO_DETAIL = item_status.PullDetail((), "", ())
-
-
-def _list_open(slug: str, run: StateRunner) -> item_list.Listing:
-    """S-123-9, S-123-10: the open items with their labels and blockers, one paged GraphQL read
-    through run"""
-
-    def graphql(query: str, variables: Mapping[str, str]) -> dict[str, Any]:
-        fields = [arg for key, value in variables.items() for arg in ("-f", f"{key}={value}")]
-        out = status.gh_read(
-            ["gh", "api", "graphql", "-f", f"query={query}", *fields], run, "gh api graphql (the open items' list)"
-        )
-        try:
-            found = json.loads(out)
-        except json.JSONDecodeError:
-            raise ReleaseError(f"gh api graphql printed {out[:200]!r}, not JSON") from None
-        if not isinstance(found, dict):
-            raise ReleaseError(f"gh api graphql printed {out[:200]!r}, not an object")
-        return found
-
-    return item_list.read(slug, graphql)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -5596,10 +5591,7 @@ def _queue_command(
 
     def read(top: Path, slug: str, settle: bool = False) -> queue_mod.Queue:
         through = reads(top, slug) if settle and reads is not None else run  # S-112-17
-        identity = gh_identity_of(top)  # S-123-9: each repo by its own config
-        labelled = identity.state_labels
-        if labelled and not args.full:
-            return queue_mod.from_labels(slug, _list_open(slug, through), identity.questions)
+        # S-131-7: the repo's facts, with --full or without it, whatever [agents] state_labels says
         resolved = roles.resolve(roles.configured(top), login, gate_maintainer)
         autonomy, environments = status.read_autonomy(top)
         # #1921: the open items' rows alone, as status --summary reads them (#1855): each record is
@@ -5607,8 +5599,7 @@ def _queue_command(
         found = _read_open(
             top, slug, through, resolved, autonomy, environments, home, platform, when, bot_login, open_items=True
         )
-        full = queue_mod.queue(found.facts, found.detail, found.window)
-        return dataclasses.replace(full, read=queue_mod.FULL_READ) if labelled else full
+        return queue_mod.queue(found.facts, found.detail, found.window)
 
     if args.fleet:
         if args.slug is not None:  # S-094-12: before any read
@@ -5643,8 +5634,8 @@ def _question_zone(repo: str, number: int, bot: str | None, run: StateRunner) ->
 
 
 def _item_labels(repo: str, number: int, run: StateRunner) -> frozenset[str]:
-    """S-117-14: one item's label names, from its own labels read"""
-    cmd = ["gh", "api", "--paginate", f"repos/{repo}/issues/{number}/labels", "--jq", state_labels.LABELS_JQ]
+    """S-131-8: one item's label names, from its own labels read"""
+    cmd = ["gh", "api", "--paginate", f"repos/{repo}/issues/{number}/labels", "--jq", ".[].name"]
     out = status.gh_read(cmd, run, f"gh api for #{number}'s labels")
     return frozenset(line for line in out.splitlines() if line)
 
@@ -5681,7 +5672,7 @@ class _LabelsHub:
         return frozenset(line for line in out.splitlines() if line)
 
     def item_labels(self, number: int) -> frozenset[str]:
-        """S-117-19: one item's label names, from its own labels read"""
+        """One item's label names, from its own labels read"""
         route = f"repos/{self._repo}/issues/{number}/labels?per_page=100"
         out = self._read(["api", "--paginate", route, "--jq", state_labels.LABELS_JQ], f"gh api for #{number}'s labels")
         return frozenset(line for line in out.splitlines() if line)

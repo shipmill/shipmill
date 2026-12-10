@@ -62,7 +62,7 @@ from shipmill.walk import (
     window_change,
 )
 
-from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, checkout, host
+from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_headless import PID, STARTED, log_of
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
@@ -144,7 +144,6 @@ def tick(
     now: dt.datetime = NOW,
     agents: AgentsConfig | None = None,
     claude: FakeClaude | None = None,
-    notifier: FakeNotifier | None = None,
     **flags: Any,
 ) -> Decision:
     decision, _, _, _ = gate(
@@ -155,7 +154,6 @@ def tick(
         lambda _: source,
         now,
         Hold,
-        notifier or FakeNotifier(),
         NO_PRUNE,
         login=host,
         started=lambda pid: None,
@@ -668,19 +666,18 @@ def test_s046_16_untrusted_and_waiting_items_are_never_items(checkout: Git) -> N
 
 
 def test_s046_17_a_walk_above_tier_4_reads_it_only_for_an_updated_needs_decision_item(checkout: Git) -> None:
-    notifier = FakeNotifier()
     source = Source({1: [INCIDENT], 4: [WAITING]}, asked=True)
-    first = tick(checkout, source, agents=cfg(Mode.HEADLESS), notifier=notifier)
+    first = tick(checkout, source, agents=cfg(Mode.HEADLESS))
     assert "tier 4" in source.reads and [a.item for a in first.decisions] == [8]
-    assert notifier.sent and (state_dir(checkout) / DECISIONS).is_file()
-    # no updated needs-decision item: the reminders come from needs-decision.json, read from nowhere
+    assert (state_dir(checkout) / DECISIONS).is_file()
+    # no updated needs-decision item: the waiting items come from needs-decision.json, read from nowhere
     source.asked, source.signature = False, "next"
     source.tiers[2] = [BOT_FAILED]  # the walk stops at tier 2, above tier 4
     source.reads.clear()
-    later = NOW + dt.timedelta(hours=5)  # past remind_hours
-    decision = tick(checkout, source, later, agents=cfg(Mode.HEADLESS), notifier=notifier)
+    later = NOW + dt.timedelta(hours=5)
+    decision = tick(checkout, source, later, agents=cfg(Mode.HEADLESS))
     assert "tier 4" not in source.reads
-    assert [(a.item, a.notified) for a in decision.decisions] == [(8, True)] and len(notifier.sent) == 2
+    assert [(a.item, a.waited_hours) for a in decision.decisions] == [(8, 5)]
 
 
 def test_s046_18_json_prints_walk_and_item_and_the_line_names_how_far(checkout: Git) -> None:

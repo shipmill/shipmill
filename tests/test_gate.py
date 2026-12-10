@@ -41,7 +41,6 @@ from shipmill.gate import (
     tick_lines,
 )
 from shipmill.gitrepo import Git
-from shipmill.notify import NotifyFailed
 from shipmill.policy import Policy
 from shipmill.sandbox import Sandbox
 from shipmill.worktrees import Judged
@@ -134,19 +133,6 @@ class FakeClaude:
 
     def stop(self, session: str) -> None:
         self.stopped.append(session)
-
-
-@dataclass
-class FakeNotifier:
-    """Records each notification instead of sending it; fail makes every send fail"""
-
-    sent: list[tuple[str, str]] = field(default_factory=list)
-    fail: str | None = None
-
-    def send(self, title: str, body: str) -> None:
-        if self.fail is not None:
-            raise NotifyFailed(self.fail)
-        self.sent.append((title, body))
 
 
 @pytest.fixture
@@ -449,7 +435,6 @@ def test_a_launch_is_recorded_and_not_repeated(checkout: Git) -> None:
         lambda _: [ISSUES],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=host,
     )
@@ -468,7 +453,6 @@ def test_a_launch_is_recorded_and_not_repeated(checkout: Git) -> None:
         lambda _: [ISSUES],
         later,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=host,
     )
@@ -481,7 +465,7 @@ def test_a_busy_session_skips_the_state_read(checkout: Git) -> None:
 
     claude = FakeClaude([bg("a", "busy", "working")])
     decision, _, _, _ = gate(
-        checkout, "romamo/demo", lambda: cfg("/triage {repo}"), claude, unread, NOW, Hold, FakeNotifier(), NO_PRUNE
+        checkout, "romamo/demo", lambda: cfg("/triage {repo}"), claude, unread, NOW, Hold, NO_PRUNE
     )
     assert decision.action is Action.RUNNING
 
@@ -496,7 +480,6 @@ def test_a_dry_run_launches_nothing(checkout: Git) -> None:
         lambda _: [ISSUES],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         dry_run=True,
         login=host,
@@ -507,9 +490,7 @@ def test_a_dry_run_launches_nothing(checkout: Git) -> None:
 
 def test_a_checkout_of_another_repo_is_refused(checkout: Git) -> None:
     with pytest.raises(ReleaseError, match="not romamo/other"):
-        gate(
-            checkout, "romamo/other", lambda: cfg("/t"), FakeClaude(), lambda _: [], NOW, Hold, FakeNotifier(), NO_PRUNE
-        )
+        gate(checkout, "romamo/other", lambda: cfg("/t"), FakeClaude(), lambda _: [], NOW, Hold, NO_PRUNE)
 
 
 def test_a_malformed_record_fails(checkout: Git) -> None:
@@ -525,7 +506,6 @@ def test_a_malformed_record_fails(checkout: Git) -> None:
             lambda _: [ISSUES],
             NOW,
             Hold,
-            FakeNotifier(),
             NO_PRUNE,
         )
 
@@ -547,7 +527,6 @@ def tick_config(checkout: Git, text: str, rows: list[Finding]) -> tuple[Action, 
         lambda _: rows,
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=host,
     )
@@ -904,7 +883,6 @@ def test_a_working_session_reads_no_config(checkout: Git) -> None:
         lambda _: [],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         refresh_checkout=True,
     )
@@ -922,7 +900,6 @@ def test_a_blocked_session_reads_the_config_without_moving_the_checkout(checkout
         lambda _: [],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         refresh_checkout=True,
     )
@@ -938,18 +915,14 @@ def test_a_hold_starts_nothing(checkout: Git) -> None:
         raise AssertionError("a hold should stop before the state read")
 
     claude = FakeClaude([bg("old", "idle", "done")])
-    decision, launched, _, _ = gate(
-        checkout, "romamo/demo", lambda: cfg(), claude, unread, NOW, on_hold, FakeNotifier(), NO_PRUNE
-    )
+    decision, launched, _, _ = gate(checkout, "romamo/demo", lambda: cfg(), claude, unread, NOW, on_hold, NO_PRUNE)
     assert (decision.action, launched, claude.launched, claude.stopped) == (Action.HELD, None, [], [])
     assert decision.reason == "held by shipmill-hold #50: no session starts"
 
 
 def test_a_hold_names_the_sessions_still_open(checkout: Git) -> None:
     claude = FakeClaude([bg("a", "busy", "working"), bg("b", "idle", "blocked"), bg("c", "idle", "done")])
-    decision, _, _, _ = gate(
-        checkout, "romamo/demo", lambda: cfg(), claude, lambda _: [ISSUES], NOW, on_hold, FakeNotifier(), NO_PRUNE
-    )
+    decision, _, _, _ = gate(checkout, "romamo/demo", lambda: cfg(), claude, lambda _: [ISSUES], NOW, on_hold, NO_PRUNE)
     assert decision.action is Action.HELD
     assert decision.reason.endswith("still open: claude stop a, claude stop b")
 
@@ -959,7 +932,7 @@ def test_a_hold_launches_nothing_for_an_operate_failure_or_an_incident(checkout:
     rows = [OPERATE_FAILED, incident, *REPORT_ONLY, OPEN_PRS]
     claude = FakeClaude()
     decision, launched, _, _ = gate(
-        checkout, "romamo/demo", lambda: cfg(land=ACT), claude, lambda _: rows, NOW, on_hold, FakeNotifier(), NO_PRUNE
+        checkout, "romamo/demo", lambda: cfg(land=ACT), claude, lambda _: rows, NOW, on_hold, NO_PRUNE
     )
     assert (decision.action, decision.work, launched, claude.launched) == (Action.HELD, (), None, [])
     decision, _, _, _ = gate(
@@ -970,7 +943,6 @@ def test_a_hold_launches_nothing_for_an_operate_failure_or_an_incident(checkout:
         lambda _: rows,
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         dry_run=True,
         login=host,

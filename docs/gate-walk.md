@@ -35,7 +35,7 @@ the action shown, printed first on the decision line and in `--json`'s `action`.
 | # | Step | Action when it holds |
 |---|---|---|
 | 1 | the Claude token file is refused, or an API key is set under interactive mode (S-100-8) | `CLAUDE_AUTH` |
-| 2 | the gate's GitHub budget is paused (spec 114), then a preflight paused the host (D-161): `github_auth` on its bucket, then, at `max_sessions` 1 unless the gate's session runs, stalled, or ended with a result not yet recorded, `hooks_failed` (headless gates) and `claude_auth` on the gate's credential (otherwise, and above 1, read after step 7 and the last launch's end is recorded) | `PAUSED` |
+| 2 | the gate's GitHub budget is paused (spec 114), then a preflight paused the host (D-166): `github_auth` on its bucket, then, at `max_sessions` 1 unless the gate's session runs, stalled, or ended with a result not yet recorded, `hooks_failed` (headless gates) and `claude_auth` on the gate's credential (otherwise, and above 1, read after step 7 and the last launch's end is recorded) | `PAUSED` |
 | 3 | the pre-check (spec 103), the tick's first GitHub read: it decides whether the change check runs | none by itself |
 | 4 | an open issue labelled `shipmill-hold` holds the repo (D-15); without a change check, from the hold the pre-check kept | `HELD` |
 | 5 | a session waits on the user (`claude attach <id>`), or, with `[agents] max_sessions` 1, a session still runs | `WAITING`, `RUNNING` |
@@ -227,8 +227,11 @@ The walk stops as soon as it holds as many untaken items as there is room for se
 | `SESSION_DEAD` | the last session ended dead: a launch after it reads `SESSION_DEAD` while a session starts and records the run; after `DEAD_STREAK` (3) dead sessions in a row, nothing starts until `retry_hours` pass. Ends of `limit`, `auth`, `github_limit`, or `disk` never count toward the streak: they pause instead | names the run, and when it is retried |
 
 A `LAUNCH` then passes, in this order, Claude Code's authentication (`CLAUDE_AUTH`), the
-writer's access to the repo (`GITHUB_AUTH`), the plugin and PyPI read (`PYPI_WAIT`), and the
-delivery hooks' self-test (`HOOKS_FAILED`). After them come `[agents] verify`, the sandbox
+writer's access to the repo (`GITHUB_AUTH`), the plugin read, which reports and never holds,
+and the delivery hooks' self-test (`HOOKS_FAILED`). No launch reads PyPI: the tick already runs
+on the version sessions load (D-164), having re-executed as `uvx shipmill==<plugin version>`
+before its first GitHub read when it started on another, never into a release below 0.286.0,
+the first that ignores a `tick.json` key it doesn't know. After them come `[agents] verify`, the sandbox
 under `--sandbox`, and the claims: each subject is claimed as `gate <session id>`, a subject
 already claimed is cut, and when another holder won every claim the tick ends `QUIET`. A
 `HANDOFF_DUE` item is read again first and cut to the subjects still due; with none left the
@@ -236,7 +239,7 @@ tick ends `QUIET` (S-061-12). Only then does the session start. A tick whose lau
 before any session starts (a preflight, a withdrawn item, claims lost) writes no cursor, so its
 change stays pending and the next change check, once `--every` is due, walks again (#2200).
 
-**A preflight's cause of the host pauses the host (D-161).** The first gate a preflight refuses
+**A preflight's cause of the host pauses the host (D-166).** The first gate a preflight refuses
 for a cause that isn't its repo's writes one record in `$XDG_STATE_HOME/shipmill/host/`, and
 every tick of every gate reads it at step 2 (above `max_sessions` 1, or at 1 with a session to
 stop or an end to record, `hooks_failed` and `claude_auth` after step 7), ending `PAUSED` with what

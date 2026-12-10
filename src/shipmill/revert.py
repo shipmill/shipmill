@@ -36,13 +36,13 @@ from shipmill.classify import policy_at
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import REMOTE, Git
+from shipmill.label_registry import REVERT, look
 from shipmill.spec_open import Leaks
 
 _SCRIPT = ("github-pr-triage", "scripts", "base_red.py")
 _NAME = "shipmill_base_red"
-LABEL = "revert"
-LABEL_COLOR = "b60205"
-LABEL_DESCRIPTION = "Backs out merges that turned the default branch red (spec 079)"
+LABEL = REVERT
+LABEL_COLOR, LABEL_DESCRIPTION = look(LABEL)  # spec 128: the registry's
 LIMIT = 100  # the newest first-parent commits a reverted merge commit is looked for in
 QUALITY_BAR = "quality bar"
 MARKER = "<!-- shipmill:reverted #{pull} by #{revert} -->"  # triage_state.py's REVERTED_MARKER

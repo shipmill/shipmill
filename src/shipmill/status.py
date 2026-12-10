@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from shipmill import gh_call
+from shipmill import gh_call, label_registry
 from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.agent_as_person import Flagged
 from shipmill.agents import MAINTAINER, AgentsConfig, Filler, Mode, app_id_of
@@ -61,7 +61,7 @@ from shipmill.planner import (
     MilestoneWaiting,
     Planner,
 )
-from shipmill.plugin import GateCli, publish_fix
+from shipmill.plugin import GateCli
 from shipmill.policy import Policy
 from shipmill.refused import Refusal
 from shipmill.roles import ResolvedRole, arguments
@@ -78,7 +78,6 @@ STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 ")
 UV_CAUSE = re.compile(r"^\s+Caused by: (.*)$")  # the chain uv prints under its `error:` line
 # #848: uv couldn't reach the index: its fetch failed on DNS or on the connection itself
 UV_OFFLINE = re.compile(r"^(?:dns error\b|client error \(Connect\)$)")
-PYPI_WAIT = re.compile(r"^PYPI_WAIT: plugin (\d+\.\d+\.\d+\S*) waits for PyPI\b")  # gate.Action.PYPI_WAIT's line
 # #2492: a PAUSED line of a preflight's pause of the host, as host_pause.PreflightPause.reason writes it
 HOST_PREFLIGHT = re.compile(r"^PAUSED: (hooks_failed|claude_auth|github_auth): .*? reads GitHub until (.*)$")
 # spec 100: the fixes the gate writes after "; fix: " for an API key file, as claude_token
@@ -250,10 +249,10 @@ TEAM = re.compile(r"@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-
 DECISION_FIX = "answer the needs-decision question on each item named"
 # spec 040: under land = "propose", github-pr-triage labels a pull request that passes every
 # check with it, and a person merges; a repo without the label has no such pull request
-READY_LABEL = "shipmill-ready"
+READY_LABEL = label_registry.READY
 # D-153: a person's pull request for the maintainer, as triage_state.py's item_roles reads its
 # labels case-blind, human counting as role:maintainer (spec 036)
-MAINTAINER_LABELS = frozenset({"human", f"role:{MAINTAINER}"})
+MAINTAINER_LABELS = frozenset({label_registry.HUMAN, label_registry.ROLE + MAINTAINER})
 MERGE_FIX = f'merge each pull request named once you have read it, or set land = "act" in [autonomy] in {CONFIG_PATH}'
 AUTONOMY_ROW = "AUTONOMY"  # the --json line that carries the stages (S-040-10)
 
@@ -1366,10 +1365,6 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
     elif last.startswith("HOOKS_FAILED"):  # spec 026: no headless session starts until the hooks' self-test passes
         fix = last.partition("until the self-test passes: ")[2] or _log_fix(job, repo)
         found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", "paused: the hooks' self-test failed", fix))
-    elif waits := PYPI_WAIT.match(last):  # #569: no session starts until PyPI serves the version sessions load
-        version = waits.group(1)
-        shown = f"paused: plugin {version} waits for PyPI"
-        found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, publish_fix(Version.parse(version))))
     elif last.startswith("CLAUDE_AUTH"):  # #500: no session starts until Claude Code can authenticate
         shown = "paused: Claude Code can't authenticate"
         named = last.rpartition("; fix: ")[2]  # spec 035, spec 100: a token or key file's fix names the file

@@ -34,7 +34,7 @@ from shipmill.sandbox import MACOS, Domain, GrantKind, SandboxConfig, SandboxPat
 from shipmill.sandbox_grant import Deferred, Grant, LabelEvent, granted
 
 from .test_app import REPO
-from .test_gate import NO_PRUNE, NOW, FakeNotifier
+from .test_gate import NO_PRUNE, NOW
 from .test_gate_headless import SESSION, STARTED, Reads, Spawned, headless, interactive, login, same
 from .test_sandbox_launch import checkout, home, sandboxer
 
@@ -108,7 +108,6 @@ def launch_tick(
         Reads(rows=[item]),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=login,
         started=same(STARTED),

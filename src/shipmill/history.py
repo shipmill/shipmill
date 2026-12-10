@@ -41,7 +41,7 @@ SESSIONS_JOURNAL = "sessions.jsonl"  # one line per ended session (S-113-3)
 PAUSES = "pauses.jsonl"  # the host's pauses, a start and a lift line each, in the host folder (S-115-9)
 PAUSE_KEYS = ("at", "event", "cause", "bucket", "reason")
 PAUSE_EVENTS = ("start", "lift")
-# spec 095's, then a preflight's (#2492, D-161)
+# spec 095's, then a preflight's (#2492, D-166)
 PAUSE_CAUSES = ("github_limit", "disk", "hooks_failed", "claude_auth", "github_auth")
 BUCKETED = ("github_limit", "github_auth")  # the causes whose pause names its bucket
 APP_BUCKET = re.compile(r"app-[1-9]\d*-(.+)")  # an App bucket's owner (S-114-1)

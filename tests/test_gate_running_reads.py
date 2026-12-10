@@ -20,7 +20,7 @@ from shipmill.tick_read import Reader, ReadsAs, TickReads
 from shipmill.walk import End
 
 from .test_claims import FakeHub
-from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, checkout, host
+from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_claims import EARLIER, claimed, headless, replace_claims, tip, until
 from .test_gate_ended_hands import ENDS, logged
 from .test_gate_headless import PID, STARTED
@@ -85,7 +85,6 @@ def tick(
         lambda _: source,
         now,
         holds,
-        FakeNotifier(),
         NO_PRUNE,
         login=host,
         started=lambda pid: STARTED if running else None,

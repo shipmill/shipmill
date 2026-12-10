@@ -13,7 +13,7 @@ passed, and a breaking change waits for the maintainer's hand start.
 Run the tool with:
 
 ```bash
-CR="uvx shipmill==0.284.0"
+CR="uvx shipmill==0.286.0"
 ```
 
 the release this plugin pins, from PyPI (spec 031), in every session, a headless gate's
@@ -686,9 +686,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    retry_hours = 24   # unchanged findings start a new session after this
    idle_days = 3      # an idle subject naming nothing to wait on is handed once more after this; 0..90, 0: never
    parked_days = 7    # an issue triaged with nothing new goes back to triage after this; 0..90, 0: never
-   notify = true      # a desktop notification when a session waits on you
-   remind_hours = 4   # repeat it while the session still waits
-   max_wait_minutes = 15 # stop a session that waited this long; 0: never
+   max_wait_minutes = 15 # interactive only: stop a session that waited this long; 0: never
    app_id = 123456    # replace with the App ID step 3 prints; sessions write as its bot
    mode = "interactive" # step 4's answer: sessions ask you; "headless": they ask on GitHub
    # wip = 3          # at most 3 issues in progress at once (1..100); unset: no limit
@@ -736,10 +734,14 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    that round, and so does step 3's identity question when the checklist reads
    `IDENTITY_UNCHOSEN`. Write both answers into `[agents]`: `app_id`
    and `mode = "interactive"` or `mode = "headless"`, never left to the default (D-20).
-   A session that waits on a question holds the repo, so by default the gate stops it
-   after 15 minutes. Ask whether the user answers questions sooner or later than that; set
-   `max_wait_minutes` (0..10080) to match, or 0 to never stop one. `app_id` is a
-   placeholder until step 3 replaces it; never merge `123456` itself
+   In interactive mode a session that waits on a question holds the repo, so by default
+   the gate stops it after 15 minutes. Ask whether the user answers questions sooner or
+   later than that; set `max_wait_minutes` (0..10080) to match, or 0 to never stop one. A
+   headless section writes none of `max_wait_minutes`, `notify`, and `remind_hours`: a
+   headless session never waits on the user, so `doctor` warns that `max_wait_minutes`
+   does nothing there, and `notify` and `remind_hours` are deprecated everywhere, as the gate
+   sends no desktop notification (D-161); in a config that has them, delete them. `app_id`
+   is a placeholder until step 3 replaces it; never merge `123456` itself
 
    **Authoring (spec 051).** A merge the App makes is authored by its bot, so the
    maintainer's contribution graph loses the changes they decided to land. `[agents]
@@ -1141,7 +1143,9 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    the user:
    - **The allowlist** is `HEADLESS_TOOLS` in `src/shipmill/gate.py`: `Read Edit Write
      Glob Grep Skill Agent SendMessage ListAgents TodoWrite Bash(gh *) Bash(git *) Bash(uv
-     *) Bash(uvx *)`. A call outside it is denied, and the session posts a needs-decision
+     *) Bash(uvx *)`. Beside it, `HEADLESS_DENIED` is always denied, sandboxed or not
+     (D-162): `AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger
+     PushNotification Workflow`. A call outside the allowlist is denied, and the session posts a needs-decision
      comment naming the tool. To widen it, pass `--claude-arg=--allowedTools --claude-arg
      "Bash(npm *)"` (the `=` matters: `--claude-arg --allowedTools` is an argument error)
      to `gate`, and to `launchd` again so the job gets it. It is not a sandbox: `git`, `gh`,
@@ -1168,15 +1172,13 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      proposed rule for a recurring finding, spec 077); it
      reads `LABELS_MISSING` until then. Without `[agents]` none is wanted
    - **Notifications:** with `app_id`, the question is `<slug>[bot]`'s, so its mention
-     notifies the user on GitHub and the gate sends no desktop notification. Without it,
-     the comment is the user's own and GitHub doesn't notify anyone of their own mention:
-     `setup_state.py` reads `AGENTS_NO_APP` (an action, D-98; with `identity = "host"`
-     it reads `AGENTS_OK` naming the host's login), a launch prints `no app_id:
-     needs-decision comments post as <login>, so GitHub won't notify you`, and with
-     `notify = true` the gate sends a desktop notification, `#<n> waits on your decision:
-     <url>`, at once and every `remind_hours` while the item waits. Either way it records
-     waiting items in `shipmill/needs-decision.json`, and `gate --json` reports `mode` (null
-     on a HELD, WAITING, RUNNING, or STALLED tick) and `decisions`
+     notifies the user on GitHub. Without it, the comment is the user's own and GitHub
+     doesn't notify anyone of their own mention: `setup_state.py` reads `AGENTS_NO_APP` (an
+     action, D-98; with `identity = "host"` it reads `AGENTS_OK` naming the host's login),
+     and a launch prints `no app_id: needs-decision comments post as <login>, so GitHub
+     won't notify you`. The gate sends no desktop notification (D-161). Either way it
+     records waiting items in `shipmill/needs-decision.json`, and `gate --json` reports
+     `mode` (null on a HELD, WAITING, RUNNING, or STALLED tick) and `decisions`
    - **A silent session** (spec 048): a headless session whose log hasn't grown for
      `[agents] stall_minutes` (30 by default, 0..1440; 0 never) is hung. The tick reads
      `STALLED`, sends SIGTERM to the session's process group while its start time still
@@ -1248,8 +1250,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    doctor`'s `claude auth` line should read `API key file <path> (--anthropic-api-key)`
 8. **Hand over.** Tell the user how to see a session (`claude agents`, `claude attach
    <id>`), that a session waiting on a question holds the repo until they answer, that
-   such a session sends a desktop notification at once and every `remind_hours` while it
-   waits (`osascript` on macOS, `notify-send` elsewhere), that `max_wait_minutes` (15 by
+   the gate sends no notification for it (`claude agents` and `shipmill/waiting.json` show
+   it, D-161), that `max_wait_minutes` (15 by
    default; 0 never stops) stops it with `claude stop` so the repo moves again (`claude attach <id>` still
    shows its question), that with an App a session's work is `<slug>[bot]`'s, which they
    can approve and github-ship-watch's metrics count as a bot, that an open `shipmill-hold` issue stops every launch as well as

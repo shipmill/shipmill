@@ -21,11 +21,11 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
+from shipmill import label_registry
 from shipmill.claims import Claim
 from shipmill.errors import ReleaseError
 from shipmill.findings import ISSUES, PRS_OPEN, Finding, fingerprint, waiting_items
 from shipmill.item_list import Listing
-from shipmill.label_reconcile import is_state
 from shipmill.land_window import LandWindow
 from shipmill.permission_notice import Notice
 from shipmill.upgrades import Proposals
@@ -46,8 +46,8 @@ RUNS = 10  # the newest runs of each watched workflow the change check reads
 LANDED = 10  # the default branch's newest commits whose merged pull requests the change check reads (spec 048)
 SEQUENTIAL = 2  # at most this many watched workflows are read one after the other
 # #853: a person's item, as triage_state.py's HUMAN_LABEL and ROLE_PREFIX read it (spec 017, spec 036)
-HUMAN_LABEL = "human"
-ROLE_PREFIX = "role:"
+HUMAN_LABEL = label_registry.HUMAN
+ROLE_PREFIX = label_registry.ROLE
 LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?")  # watch_state.py's LOGIN
 # #914: a pull request's author as GraphQL prints it, an Enterprise Managed User's login with its
 # _shortcode too (octocat_acme); never a "/", so only a Bot's reads as app/<slug>
@@ -144,7 +144,7 @@ SWEPT = frozenset(
         "FEEDBACK_DUE",
     }
 )
-DECISION_LABEL = "needs-decision"  # github-issue-triage's needs-decision.md
+DECISION_LABEL = label_registry.NEEDS_DECISION  # github-issue-triage's needs-decision.md
 WAITING_TIER = 4  # the tier whose read holds the items waiting on a decision
 # spec 120: the build work a gate at its [agents] questions limit starts none of (S-120-2)
 BUILD = frozenset({f"{ISSUES} NEEDS_PR", f"{ISSUES} UNBLOCKED"})
@@ -1050,12 +1050,6 @@ def label_names(node: Mapping[str, Any]) -> list[str]:
     return sorted(str(label["name"]) for label in node["labels"]["nodes"])
 
 
-def signed_labels(node: Mapping[str, Any]) -> list[str]:
-    """S-117-22: a pull request's labels as the signature reads them, the state labels left
-    out: shipmill writes those from the state the walk decides on, so one is no change of it"""
-    return [name for name in label_names(node) if not is_state(name)]
-
-
 def assignee_logins(node: Mapping[str, Any]) -> list[str]:
     found = node["assignees"]["nodes"]
     if not all(isinstance(a, dict) and isinstance(a.get("login"), str) and LOGIN.fullmatch(a["login"]) for a in found):
@@ -1177,7 +1171,7 @@ def changes_of(
         "head": default["target"]["oid"],
         "tag": tag,
         "pulls": [
-            [p["number"], p["headRefOid"], p["isDraft"], rollup(p), signed_labels(p), p["isCrossRepository"]]
+            [p["number"], p["headRefOid"], p["isDraft"], rollup(p), label_names(p), p["isCrossRepository"]]
             for p in pulls
         ],
         "incidents": [i["number"] for i in incidents],
@@ -1560,14 +1554,12 @@ def save_listed(path: Path, mark: ListedMark) -> None:
 
 @dataclass(frozen=True, slots=True)
 class Pick:
-    """Spec 123: what a walk with [agents] state_labels = true decides tiers 4 and 6 by. read:
-    the list read, made once when the walk reaches tier 4; listed: listed.json; written: each
-    item's updatedAt the reconcile's own last write left (labels.json); always: a sweep tick,
-    a forced change check, or a lapsed claim, on which the walk reads both tiers"""
+    """Spec 123, in every repo (S-131-1): what a walk decides tiers 4 and 6 by. read: the list
+    read, made once when the walk reaches tier 4; listed: listed.json; always: a sweep tick, a
+    forced change check, or a lapsed claim, on which the walk reads both tiers"""
 
     read: Callable[[], Listing]
     listed: ListedMark | None
-    written: Mapping[int, dt.datetime] = field(default_factory=dict)
     always: bool = False
 
 
@@ -1615,10 +1607,10 @@ def due_items(
     idle_days: int,
     waited: Mapping[Waited, WaitedItem],
 ) -> tuple[int, ...]:
-    """S-123-4: the items that make a walk read tiers 4 and 6, ascending: every open one without
-    listed.json or when pick.always; else each written on at or after listed.json's at, save
-    one whose updatedAt is the reconcile's own write; each listed.json read open that the list
-    no longer names, as it closed; each issue a blocker of which closed at or after at; and
+    """S-131-2: the items that make a walk read tiers 4 and 6, ascending: every open one without
+    listed.json or when pick.always; else each written on at or after listed.json's at,
+    whatever a labels.json holds; each listed.json read open that the list no longer names, as
+    it closed; each issue a blocker of which closed at or after at; and
     each whose tier 4 or 6 subject's hand the walk would hand again or re-mark:
     past retry and not idle, idle and due after idle_days, or idle and waiting on an item the
     change check didn't read or read as updated after the hand"""
@@ -1626,9 +1618,7 @@ def due_items(
         return tuple(sorted(listing.items))
     at = pick.listed.at
     found = set(pick.listed.open - listing.items.keys()) | {
-        n
-        for n, item in listing.items.items()
-        if (item.updated >= at and pick.written.get(n) != item.updated) or item.freed(at)
+        n for n, item in listing.items.items() if item.updated >= at or item.freed(at)
     }
     for number, hand in listed_hands(listing, handed).values():
         if not hand.idle:
@@ -1837,18 +1827,16 @@ def idle(
     number: int,
     pulls: Mapping[int, Pull],
     issues: Mapping[int, dt.datetime],
-    written: Mapping[int, dt.datetime],
 ) -> bool:
-    """Nothing changed on a subject since its hand (spec 061): its updatedAt earlier than the
-    hand's at less CURSOR_OVERLAP, or the one the label reconcile's own last write left
-    (written, labels.json's entries, as S-123-4 reads them; #2349), and an open pull request's
-    head and rollup the hand's. One whose updatedAt the gate couldn't read reads changed: one
-    more session, never a missed one"""
+    """Nothing changed on a subject since its hand (spec 061): its raw updatedAt earlier than
+    the hand's at less CURSOR_OVERLAP (S-131-2), and an open pull request's head and rollup the
+    hand's. One whose updatedAt the gate couldn't read reads changed: one more session, never a
+    missed one"""
     pull = pulls.get(number)
     if pull is not None:
-        return hand.head == pull.head and untouched(hand, pull.updated, written.get(number))
+        return hand.head == pull.head and untouched(hand, pull.updated)
     updated = issues.get(number)
-    return updated is not None and untouched(hand, updated, written.get(number))
+    return updated is not None and untouched(hand, updated)
 
 
 def woken(hand: Hand, marker: Marker | None) -> bool:
@@ -1891,10 +1879,10 @@ def released(hand: Hand, number: int, pulls: Mapping[int, Pull], cleared: Mappin
     return (closed is not None and closed > hand.at) or pushed(hand, pulls.get(number))
 
 
-def untouched(hand: Hand, updated: dt.datetime, own: dt.datetime | None = None) -> bool:
-    """A subject's updatedAt earlier than its hand's at less CURSOR_OVERLAP, or own, the one the
-    label reconcile's own write left: nobody else wrote on it since the hand"""
-    return updated == own or updated < hand.at - CURSOR_OVERLAP
+def untouched(hand: Hand, updated: dt.datetime) -> bool:
+    """A subject's updatedAt earlier than its hand's at less CURSOR_OVERLAP: nobody wrote on it
+    since the hand"""
+    return updated < hand.at - CURSOR_OVERLAP
 
 
 def walk(
@@ -1989,7 +1977,6 @@ def walk(
     skipped: frozenset[str] = frozenset()
     opened: frozenset[int] | None = None  # the numbers the list read open, once read
     waited = dict(waited_read or {})
-    written = {} if pick is None else pick.written  # #2349: the reconcile's own writes, no change
     rows: list[Finding] = []
     taken: tuple[Finding, Hand | None, str | None, Claim | None] | None = None
     marked: dict[str, Waited | None] = {}
@@ -2130,7 +2117,7 @@ def walk(
                 elif (
                     given.ended in (None, End.OK)
                     and given.session != dead
-                    and idle(given, n, changes.pulls, issues, written)
+                    and idle(given, n, changes.pulls, issues)
                     and not woken(given, woke.get(n))
                 ):
                     waits = None if (marker := woke.get(n)) is None else marker.item

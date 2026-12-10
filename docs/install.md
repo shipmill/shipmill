@@ -401,9 +401,7 @@ modes](design/agent-modes.md) has the details.
    idle_days = 3      # an idle subject naming nothing to wait on is handed once more after this; 0..90, 0: never
    parked_days = 7    # an issue triaged with nothing new goes back to triage after this; 0..90, 0: never
    catch_up = true    # each tick fast-forwards your checkout's default branch when that can't lose work
-   notify = true      # a desktop notification when a session waits on you
-   remind_hours = 4   # repeat it while the session still waits
-   max_wait_minutes = 15 # stop a session that waited this long; 0: never
+   max_wait_minutes = 15 # interactive only: stop a session that waited this long; 0: never
    stall_minutes = 30 # stop a headless session whose log was silent this long (STALLED); 0..1440, 0: never
    # app_id = 123456  # sessions write as this GitHub App; unset: as your gh login
    # mode = "headless" # interactive (default): sessions ask you; headless: `claude -p`, they ask on GitHub
@@ -515,12 +513,28 @@ modes](design/agent-modes.md) has the details.
    fix, for the user install when it lags, each project- or local-scope install that
    applies, at any version, with `plugin-clean` as its fix, an install keyed on the gate's
    linked worktree, the gate's own CLI when it lags, and a config whose `requires` the
-   version sessions load doesn't meet; the session starts all the same. With `notify =
-   true` the first gate on the host to find a lagging install sends one desktop
-   notification per release. The one hold is PyPI: while it answers 404 for the version
-   sessions load (the release tag moves a few minutes before the package is uploaded), the
-   tick prints `plugin <version> waits for PyPI` and the next tick tries again. A failed
-   read is printed and the session starts. `status`, `doctor`, and the setup checklist
+   version sessions load doesn't meet; the session starts all the same. None of it holds a
+   session, and no launch reads PyPI. A failed read is printed and the session starts.
+
+   The gate runs on the version sessions load (D-164). Its launchd job starts `uvx --from
+   shipmill@latest shipmill`, which a plist can't pin to the plugin's version, so a tick whose
+   own version differs from the install a session in its checkout loads re-executes itself
+   once, before its first GitHub read, as `uvx shipmill==<plugin version>` with the same
+   arguments (about a quarter of a second while uv has that release cached). The tick prints
+   `plugin version: the gate re-executed from <old> to <new>, the plugin's`, and `tick.json`
+   and the tick's journal line record it under `switched`; the re-executed process carries
+   `SHIPMILL_GATE_SWITCHED`, so it never re-executes again. When `uvx` can't run that
+   release (the index unreachable, a version it won't resolve) the tick says so and runs on
+   its own version. It never re-executes into a release below 0.286.0, the first whose
+   `tick.json` read ignores a key it doesn't know: for an older plugin the tick runs on its
+   own version and records why under `switched` in its journal line and `gate --json`, not in `tick.json`, which the older plugin would refuse; update the plugin to move the gate onto
+   its version. From 0.286.0 on, a `tick.json` key a release doesn't know is ignored, while a
+   known key's malformed value still fails the tick. The marketplace's ref moves only once PyPI serves a release (D-50), so
+   `uvx` finds the version an updated plugin names. So gate, sessions, the plugin's scripts and
+   its hooks run one version per machine, and one switch remains: keep the marketplace's
+   `autoUpdate` on, and every gate and session moves to a release together, or leave it off
+   and update by hand with `claude plugin marketplace update shipmill && claude plugin update
+   shipmill@shipmill --scope user`. `status`, `doctor`, and the setup checklist
    report the user install when it is behind and the keyed installs as one
    `PLUGIN_SHADOWING` row ([One install, at user scope](#one-install-at-user-scope)), and
    name the install a session loads.
@@ -928,7 +942,8 @@ posts the question on GitHub as the protocol below, then waits for your answer i
 session (D-21); the gate starts nothing else for the repo until you answer or
 `max_wait_minutes` stops it, and the item then waits on GitHub. With `mode = "headless"` in `[agents]`, merged like the rest
 of the section, each launch runs `claude -p` instead: no permission prompts, no
-AskUserQuestion, and a fixed list of tools. It can't wait on you, so it ends, and a
+AskUserQuestion, and a fixed list of tools. It can't wait on you, so `max_wait_minutes`
+does nothing there (`doctor` warns while a headless config sets it), it ends, and a
 decision for you becomes a comment on the issue or pull request plus the `needs-decision`
 label ([the protocol](../skills/github-issue-triage/references/needs-decision.md)). The
 comment's first line is `<!-- shipmill:needs-decision -->`, it mentions your `gh` login,
@@ -951,6 +966,13 @@ the gate's own environment to choose another ceiling.
    ```
    Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite
    Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)
+   ```
+
+   Beside it, `HEADLESS_DENIED` is always denied, with `--sandbox` too (D-162): the tools an
+   unattended session must never call, even when your user settings allow them:
+
+   ```
+   AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow
    ```
 
    Any other call is denied without a prompt, and the session posts a `needs-decision`
@@ -978,22 +1000,24 @@ the gate's own environment to choose another ceiling.
 
 4. **Choose how you hear about a question.**
    - **With `app_id`** (recommended): the comment comes from `<slug>[bot]`, so its mention
-     notifies you on GitHub like any other. The gate sends no desktop notification
+     notifies you on GitHub like any other
    - **Without it:** the comment is your own, and GitHub doesn't notify you of your own
      mention. The checklist reads `AGENTS_NO_APP` (an action, D-19), and each launch
      prints `no app_id: needs-decision comments post as <login>, so GitHub won't notify
-     you`. With `notify = true` the gate sends a desktop notification instead, `#<n>
-     waits on your decision: <url>`, at once and every `remind_hours` while the item
-     waits, and prints `notified #<n> (waiting <N>h)`
+     you`
 
-   Either way a tick that reads the state records the waiting items in
+   The gate sends no desktop notification either way (D-161); `[agents] notify` and
+   `remind_hours` are deprecated, read by nothing, and `doctor` warns while a config sets
+   them: delete them. A tick that reads the state records the waiting items in
    `shipmill/needs-decision.json`, and `gate --json` reports `mode` and a `decisions` list
-   (`item`, `since`, `waited_hours`, `notified`, `error`). `mode` is null on a HELD,
+   (`item`, `since`, `waited_hours`). `mode` is null on a HELD,
    WAITING, or RUNNING tick, which reads no config. `loaded` is the install a launch's
    session would load (spec 031: `project`, `scope`, `folder`, `version`, `latest`, `lags`,
-   `shadowing` (spec 039), `unloaded`, `cli`, `requires`, and `error`), and `pypi` PyPI's answer for its version
-   (`version`, `status`, `error`), each null on a tick that reached no launch. Releases up
-   to 0.59.1 also gave `plugin`, the daily update of `plugin_update = true`, which is gone
+   `shadowing` (spec 039), `unloaded`, `cli`, `requires`, and `error`), null on a tick that
+   reached no launch, and `switched` the tick's re-exec on the plugin's version (`from`,
+   `to`, and `error`, D-164), null when none was due. Releases before D-164 gave `pypi`,
+   PyPI's answer for that version, in its place; releases up to 0.59.1 also gave `plugin`,
+   the daily update of `plugin_update = true`, which is gone
 
 ### Keep private names and secrets off GitHub
 

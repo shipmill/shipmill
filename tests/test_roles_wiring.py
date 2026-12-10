@@ -31,7 +31,7 @@ from shipmill.gitrepo import Git
 from shipmill.roles import resolve
 from shipmill.status import TEAM, Issue, parse_issues, read_issues, report
 
-from .test_gate import DAY, ISSUES, NO_PRUNE, NOW, QUIET_ROWS, FakeClaude, FakeNotifier, bg
+from .test_gate import DAY, ISSUES, NO_PRUNE, NOW, QUIET_ROWS, FakeClaude, bg
 from .test_gate import checkout as checkout  # the fixture
 from .test_status_picture import URL, Fake, facts, lines, repo_with_release
 from .test_triage_human import handoff, person, run_script
@@ -115,7 +115,6 @@ def tick(
         findings,
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=login,
         roles=resolve,
