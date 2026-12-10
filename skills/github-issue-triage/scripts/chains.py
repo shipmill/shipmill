@@ -736,6 +736,17 @@ def product_read_command(product: Product, ref: Ref) -> list[str] | None:
     return None if product.is_origin(ref) else [*session_gh(product), "--product", ref.repo]
 
 
+def listed_blocker_reader(product: Product, walk: Callable[[Ref], Runner]) -> Callable[[Ref], Runner | None]:
+    """The runner drop_text_wait reads a home issue's blocker through: a listed blocker of the
+    home's owner through its repo's token (walk), which sees a private one plain gh can't
+    (D-163, #2595); any other through plain gh, as None says"""
+
+    def own_token(ref: Ref) -> Runner | None:
+        return walk(ref) if product.is_listed(ref) and product.same_owner(ref) else None
+
+    return own_token
+
+
 def product_walker(product: Product, run: Runner, execute: Execute = capture) -> Callable[[Ref], Runner]:
     """The runner --product's cycle walk reads each item through: a listed repo's through
     `shipmill gh --product <that repo>`, one runner per repo, as product_reader; any other's
@@ -1155,6 +1166,7 @@ def unlink(
     comment: Comment,
     run_other: Runner | None = None,
     label: Label | None = None,
+    blocker_reader: Callable[[Ref], Runner | None] | None = None,
 ) -> int:
     """Removes the link link writes, both forms of it (spec 041): the native relation (GraphQL
     removeBlockedBy, or removeSubIssue for --child) when the forge records it, and other from
@@ -1164,7 +1176,8 @@ def unlink(
     Idempotent: with neither form there it prints "not linked" and writes nothing.
 
     S-126-8: an issue unlinked --blocked-by loses text-wait, through label, when a line taken off
-    leaves no Depends on line that no blocked-by relation records"""
+    leaves no Depends on line that no blocked-by relation records, read as link reads them:
+    blocker_reader gives a home issue's listed blocker its own token (#2603)"""
     if target.same(other):
         fail(f"{target} can't be linked to itself")
     read_other = run if run_other is None else run_other
@@ -1195,7 +1208,15 @@ def unlink(
         lines += [f"removed from {target}: {line}" for line in changed]
         if not issue.pull and not child:
             gone = other if unlinked else None  # the blocked-by relation this call removed
-            drop_text_wait(run, issue, body, label if label is not None else no_label, lines, removed=gone)
+            drop_text_wait(
+                run,
+                issue,
+                body,
+                label if label is not None else no_label,
+                lines,
+                removed=gone,
+                blocker_reader=blocker_reader,
+            )
     removed = bool(lines)  # the relation or a line went: only then is there a hold to take up
     if refused is not None:
         lines.append(f"text only: {refused}")
@@ -2164,13 +2185,10 @@ def main(
             # as --child reads through the child's (S-126-19, #2477)
             run_relation = run_other
         if args.blocked_by is not None and product.is_origin(target):
-            walk, coordinated = read_for, product
-
-            def own_token(ref: Ref) -> Runner | None:
-                # a listed blocker of the home's owner, read through its repo's token (D-163, #2595)
-                return walk(ref) if coordinated.is_listed(ref) and coordinated.same_owner(ref) else None
-
-            blocker_reader = own_token
+            blocker_reader = listed_blocker_reader(product, read_for)
+    elif args.command == "unlink" and args.blocked_by is not None and product is not None and product.is_origin(target):
+        # unlink takes no --product, but what decides text-wait reads as link reads it (#2603)
+        blocker_reader = listed_blocker_reader(product, product_walker(product, run, execute))
     if write is None or edit is None:  # neither, as the check above has it
         command = product_writer(product, target, other) if product_flag and product is not None else writer(here)
         write, edit = gh_runner(command, execute), gh_editor(command, execute)
@@ -2180,7 +2198,9 @@ def main(
     if args.command == "unlink":
         if comment is None:
             raise ValueError("main takes unlink's comment with write and edit")
-        return unlink(run, target, other, args.child is not None, write, edit, comment, label=label)
+        return unlink(
+            run, target, other, args.child is not None, write, edit, comment, label=label, blocker_reader=blocker_reader
+        )
     return link(
         run,
         target,
