@@ -13,7 +13,9 @@ Lines written before #2484, without these, read as before.
 
 Spec 136: a LAUNCH tick's line also keeps waits, when each subject it handed (or each item it
 handed without subjects) became ready, which read gave that time, and the whole seconds from
-then to its session's start. A line without waits reads as one with none."""
+then to its session's start. A line without waits reads as one with none. `shipmill history
+--waits` reports them per gate, with the sessions running at once over the same window, and
+`--until` ends the window of every form."""
 
 import datetime as dt
 import enum
@@ -21,9 +23,11 @@ import json
 import os
 import re
 import time
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from itertools import pairwise
 from pathlib import Path
 
 from shipmill.errors import ReleaseError
@@ -761,9 +765,9 @@ def local(when: dt.datetime) -> str:
     return when.astimezone().strftime("%H:%M")
 
 
-def since_of(text: str, now: dt.datetime) -> dt.datetime:
-    """--since: `today` (the local midnight), `<N>h` or `<N>d` back from now, a date
-    (YYYY-MM-DD, its local midnight), or an ISO time with its offset"""
+def since_of(text: str, now: dt.datetime, flag: str = "--since") -> dt.datetime:
+    """--since, or --until in the same forms (S-136-10): `today` (the local midnight), `<N>h` or
+    `<N>d` back from now, a date (YYYY-MM-DD, its local midnight), or an ISO time with its offset"""
     here = now.astimezone()
     if text == "today":
         return here.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -779,7 +783,7 @@ def since_of(text: str, now: dt.datetime) -> dt.datetime:
         found = None
     if found is None or found.tzinfo is None:
         raise ReleaseError(
-            f"--since {text!r} is not a time: use today, <N>h, <N>d, YYYY-MM-DD, or an ISO time with its offset"
+            f"{flag} {text!r} is not a time: use today, <N>h, <N>d, YYYY-MM-DD, or an ISO time with its offset"
         )
     return found
 
@@ -809,22 +813,32 @@ class Entry:
         return f"{span} {self.tick.action} {item}: session {self.tick.session}, {end}{checked}"
 
 
-def history(ticks: Sequence[TickLine], ends: Mapping[str, SessionEnd], since: dt.datetime) -> list[Entry]:
-    """The ticks that started at since or later, in time order, each LAUNCH with its session's end"""
-    found = [t for t in ticks if t.at >= since]
+def _within(at: dt.datetime, since: dt.datetime, until: dt.datetime | None) -> bool:
+    """at falls at since or later and, with until, before it (S-136-10)"""
+    return at >= since and (until is None or at < until)
+
+
+def history(
+    ticks: Sequence[TickLine], ends: Mapping[str, SessionEnd], since: dt.datetime, until: dt.datetime | None = None
+) -> list[Entry]:
+    """The ticks that started at since or later, and before until when given, in time order, each
+    LAUNCH with its session's end"""
+    found = [t for t in ticks if _within(t.at, since, until)]
     found.sort(key=lambda t: t.at)
     return [Entry(t, None if t.session is None else ends.get(t.session)) for t in found]
 
 
-def read(state: Path, since: dt.datetime) -> list[Entry]:
+def read(state: Path, since: dt.datetime, until: dt.datetime | None = None) -> list[Entry]:
     """The history of the gate whose state folder is state"""
-    return history(load_ticks(state / TICKS), load_sessions(state / SESSIONS_JOURNAL), since)
+    return history(load_ticks(state / TICKS), load_sessions(state / SESSIONS_JOURNAL), since, until)
 
 
-def held_pauses(lines: Sequence[PauseLine], owner: str | None, since: dt.datetime) -> list[PauseLine]:
-    """The journalled pause lines from since on that hold a gate whose repo's owner is owner
-    (S-115-10, S-115-11), in time order"""
-    return sorted((p for p in lines if p.at >= since and p.holds(owner)), key=lambda p: p.at)
+def held_pauses(
+    lines: Sequence[PauseLine], owner: str | None, since: dt.datetime, until: dt.datetime | None = None
+) -> list[PauseLine]:
+    """The journalled pause lines from since on, and before until when given, that hold a gate
+    whose repo's owner is owner (S-115-10, S-115-11), in time order"""
+    return sorted((p for p in lines if _within(p.at, since, until) and p.holds(owner)), key=lambda p: p.at)
 
 
 def text(entries: Sequence[Entry], repo: str | None = None, pauses: Sequence[PauseLine] = ()) -> str:
@@ -836,3 +850,180 @@ def text(entries: Sequence[Entry], repo: str | None = None, pauses: Sequence[Pau
     timed = [(e.tick.at, e.line()) for e in entries] + [(p.at, p.line()) for p in pauses]
     timed.sort(key=lambda t: t[0])
     return "".join(f"{lead}{line}\n" for _, line in timed)
+
+
+# -- shipmill history --waits (spec 136) ---------------------------------------------------------
+
+NO_DATA_GAP = dt.timedelta(hours=1)  # a gap between ticks over this reads no data (S-115-12)
+NO_WAIT = "no wait recorded in that window"
+Span = tuple[dt.datetime, dt.datetime]
+
+
+def uncovered(ticks: Sequence[TickLine], since: dt.datetime, until: dt.datetime) -> list[Span]:
+    """S-115-12: the spans of since to until no journal covers: before the gate's first journalled
+    tick (the whole window without one), and each gap over NO_DATA_GAP between one tick's end and
+    the next tick's start; clipped to the window"""
+    ordered = sorted(ticks, key=lambda t: t.at)
+    if not ordered:
+        return [(since, until)] if since < until else []
+    found: list[Span] = [(since, ordered[0].at)]
+    reached = ordered[0].ended
+    for tick in ordered[1:]:
+        if tick.at - reached > NO_DATA_GAP:
+            found.append((reached, tick.at))
+        reached = max(reached, tick.ended)
+    clipped = [(max(s, since), min(e, until)) for s, e in found]
+    return [(s, e) for s, e in clipped if s < e]
+
+
+def minutes(seconds: int) -> str:
+    """A wait as `3 min 5 s`"""
+    return f"{seconds // 60} min {seconds % 60} s"
+
+
+def hours(seconds: int) -> str:
+    """A time at a count of sessions as `3 h 10 min`"""
+    return f"{seconds // 3600} h {seconds % 3600 // 60} min"
+
+
+def nearest_rank(ordered: Sequence[int], percent: int) -> int:
+    """S-136-8: the percent-th of the waits sorted ascending, the one at rank ceil(p × n / 100)"""
+    if not ordered:
+        raise ValueError("a percentile needs a wait")
+    if not 0 < percent <= 100:
+        raise ValueError(f"a percentile is above 0 and at most 100, got {percent}")
+    return ordered[-(-percent * len(ordered) // 100) - 1]
+
+
+@dataclass(frozen=True, slots=True)
+class TimedWait:
+    """One wait of the window: its LAUNCH tick's start, the journal's wait, and the item its
+    session was handed (None: the line named none)"""
+
+    at: dt.datetime
+    wait: Wait
+    item: str | None
+
+    def record(self) -> dict[str, object]:
+        return self.wait.record() | {"at": self.at.isoformat()}
+
+    def line(self) -> str:
+        """`  12-01 09:20 #12 waited 3 min 5 s (updated), session 1a2b3c4d`, in local time"""
+        subject = self.wait.subject
+        what = f"#{subject}" if subject is not None else (self.item or "an item")
+        when = self.at.astimezone().strftime("%m-%d %H:%M")
+        said = f"waited {minutes(self.wait.seconds)} ({self.wait.source}), session {self.wait.session[:8]}"
+        return f"  {when} {what} {said}"
+
+
+@dataclass(frozen=True, slots=True)
+class AtOnce:
+    """S-136-9: the most sessions running at once, and the whole seconds the gate ran each count
+    of them, from 0 up to the peak"""
+
+    peak: int
+    seconds: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        if len(self.seconds) != self.peak + 1 or any(s < 0 for s in self.seconds):
+            raise ValueError("at once keeps the seconds of each count from 0 to its peak, each 0 or more")
+
+    def record(self) -> dict[str, object]:
+        return {"peak": self.peak, "seconds": {str(n): s for n, s in enumerate(self.seconds)}}
+
+    def text(self) -> str:
+        """`sessions at once: peak 2, 2 for 3 h 10 min, 1 for 40 h 5 min, 0 for 124 h 45 min`"""
+        counts = ", ".join(f"{n} for {hours(self.seconds[n])}" for n in range(self.peak, -1, -1))
+        return f"sessions at once: peak {self.peak}, {counts}"
+
+
+def session_spans(ticks: Sequence[TickLine], ends: Mapping[str, SessionEnd]) -> list[Span]:
+    """S-136-9: each session's run: from sessions.jsonl's launched to its ended, one with a null
+    ended left out; a session a LAUNCH tick started that sessions.jsonl doesn't end yet from that
+    tick's ended to the newest journalled tick's ended"""
+    found = [(e.launched, e.ended) for e in ends.values() if e.ended is not None]
+    newest = max((t.ended for t in ticks), default=None)
+    seen: set[str] = set()
+    for tick in ticks:
+        for launch in tick.started():
+            if launch.session in ends or launch.session in seen or newest is None:
+                continue
+            seen.add(launch.session)
+            found.append((tick.ended, newest))
+    return [(s, e) for s, e in found if s < e]
+
+
+def at_once(spans: Sequence[Span], since: dt.datetime, until: dt.datetime, gaps: Sequence[Span]) -> AtOnce:
+    """S-136-9: the sessions running at once over since to until, each span clipped to the window,
+    the gaps (no data, S-115-12) counted in no count"""
+    delta: Counter[dt.datetime] = Counter()
+    for start, end in spans:
+        s, e = max(start, since), min(end, until)
+        if s < e:
+            delta[s] += 1
+            delta[e] -= 1
+    points = sorted({since, until, *delta, *(p for gap in gaps for p in gap)})
+    spent: dict[int, dt.timedelta] = {}
+    running = 0
+    for a, b in pairwise(points):
+        running += delta[a]
+        if a < since or b > until or any(gs <= a and b <= ge for gs, ge in gaps):
+            continue
+        spent[running] = spent.get(running, dt.timedelta()) + (b - a)
+    peak = max((n for n, s in spent.items() if s > dt.timedelta()), default=0)
+    whole = dt.timedelta(seconds=1)
+    return AtOnce(peak, tuple(spent.get(n, dt.timedelta()) // whole for n in range(peak + 1)))
+
+
+@dataclass(frozen=True, slots=True)
+class WaitReport:
+    """S-136-8, S-136-9: a gate's waits whose LAUNCH tick started in the window, in time order,
+    and its sessions at once over that window"""
+
+    waits: tuple[TimedWait, ...]
+    at_once: AtOnce
+
+    def summary(self) -> dict[str, object]:
+        """The count, the nearest-rank p50 and p90 and the max in seconds (null with no wait), and
+        the count by from, every from named"""
+        ordered = sorted(w.wait.seconds for w in self.waits)
+        by = Counter(w.wait.source for w in self.waits)
+        return {
+            "count": len(ordered),
+            "p50": nearest_rank(ordered, 50) if ordered else None,
+            "p90": nearest_rank(ordered, 90) if ordered else None,
+            "max": ordered[-1] if ordered else None,
+            "from": {source.value: by[source] for source in WaitFrom},
+        }
+
+    def record(self) -> dict[str, object]:
+        return {"waits": [w.record() for w in self.waits], "summary": self.summary(), "at_once": self.at_once.record()}
+
+    def text(self, repo: str | None = None) -> str:
+        """The summary line, starting with repo when given, then one indented line per wait"""
+        lead = "" if repo is None else f"{repo}: "
+        if not self.waits:
+            return f"{lead}{NO_WAIT}; {self.at_once.text()}\n"
+        ordered = sorted(w.wait.seconds for w in self.waits)
+        n = len(ordered)
+        by = Counter(w.wait.source for w in self.waits)
+        named = ", ".join(f"{source} {by[source]}" for source in WaitFrom if by[source])
+        said = (
+            f"{n} wait{'' if n == 1 else 's'}, p50 {minutes(nearest_rank(ordered, 50))},"
+            f" p90 {minutes(nearest_rank(ordered, 90))}, max {minutes(ordered[-1])} ({named})"
+        )
+        return f"{lead}{said}; {self.at_once.text()}\n" + "".join(f"{w.line()}\n" for w in self.waits)
+
+
+def waits_report(
+    ticks: Sequence[TickLine], ends: Mapping[str, SessionEnd], since: dt.datetime, until: dt.datetime
+) -> WaitReport:
+    """S-136-8, S-136-9: the waits of the LAUNCH ticks that started at since or later and before
+    until, in time order (a tick's in launch order), and the sessions at once over that window
+    and the journalled span"""
+    found: list[TimedWait] = []
+    for tick in sorted((t for t in ticks if _within(t.at, since, until)), key=lambda t: t.at):
+        items = {o.session: o.item for o in tick.started()}
+        found.extend(TimedWait(tick.at, w, items.get(w.session)) for w in tick.waits)
+    spans = session_spans(ticks, ends)
+    return WaitReport(tuple(found), at_once(spans, since, until, uncovered(ticks, since, until)))
