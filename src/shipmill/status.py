@@ -78,6 +78,8 @@ STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 ")
 UV_CAUSE = re.compile(r"^\s+Caused by: (.*)$")  # the chain uv prints under its `error:` line
 # #848: uv couldn't reach the index: its fetch failed on DNS or on the connection itself
 UV_OFFLINE = re.compile(r"^(?:dns error\b|client error \(Connect\)$)")
+# #2492: a PAUSED line of a preflight's pause of the host, as host_pause.PreflightPause.reason writes it
+HOST_PREFLIGHT = re.compile(r"^PAUSED: (hooks_failed|claude_auth|github_auth): .*? reads GitHub until (.*)$")
 # spec 100: the fixes the gate writes after "; fix: " for an API key file, as claude_token
 # writes them: KEY_REJECTED a key's authentication failure (key_rejected_fix: the preflight's,
 # a dead session's, an auth pause's), and KEY_FIX every CLAUDE_AUTH fix a key file brings
@@ -1405,6 +1407,11 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
         found.append(
             JobProblem(Verdict.WAITS, f"the gate: {last}", "paused: the disk is full", named or _log_fix(job, repo))
         )
+    elif shown_preflight := HOST_PREFLIGHT.match(last):  # #2492: a preflight's pause of the host
+        lifts = shown_preflight.group(2).rpartition("; fix: ")[0] or shown_preflight.group(2)
+        named = last.rpartition("; fix: ")[2]  # the gate writes its fix last
+        shown = f"paused on this host by {shown_preflight.group(1)} until {lifts}"
+        found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, named or _log_fix(job, repo)))
     elif last.startswith("SESSION_DEAD"):  # #500: the gate's sessions end right after they start
         named = last.rpartition("; fix: ")[2]  # the gate writes its fix last, after the log's line
         gates = (

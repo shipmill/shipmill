@@ -9,6 +9,7 @@ same TickReads as the CLI's _gate_claims makes it, and a settle counts the token
 import datetime as dt
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 from shipmill.agents import AgentsConfig
 from shipmill.claims import Claim, ClaimNumber, ClaimsHub, Holder, Until
@@ -64,6 +65,7 @@ def tick(
     running: bool,
     agents: AgentsConfig | None = None,
     stop: Callable[[int], bool] | None = None,
+    **seams: Any,
 ) -> Decision:
     reads = mints.tick()
 
@@ -90,6 +92,7 @@ def tick(
         precheck=Prechecker(transport, Every(15), lambda: (WORKFLOW,), lambda: "main"),
         claims=claims,
         stop=stop,
+        **seams,
     )
     return decision
 
