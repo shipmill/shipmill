@@ -1845,7 +1845,7 @@ def woken(hand: Hand, marker: Marker | None) -> bool:
     return marker is not None and marker.read is not None and marker.read.updated > hand.at
 
 
-FINISHED =frozenset({"SUCCESS", "FAILURE", "ERROR"})  # spec 137: a head's rollup once its checks ended
+FINISHED = frozenset({"SUCCESS", "FAILURE", "ERROR"})  # spec 137: a head's rollup once its checks ended
 
 
 def pushed(hand: Hand, pull: Pull | None) -> bool:
