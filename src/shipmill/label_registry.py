@@ -778,3 +778,9 @@ def color(name: str) -> str:
 def look(name: str) -> tuple[str, str]:
     """The label's (color, description), as a writer creates it in a repository that lacks it"""
     return color(name), description(name)
+
+
+if __name__ == "__main__":  # `python -m shipmill.label_registry docs` (spec 128, S-128-9)
+    from shipmill.label_docs import main
+
+    raise SystemExit(main())
