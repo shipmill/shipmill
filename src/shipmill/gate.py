@@ -1460,8 +1460,9 @@ class ClaudeCli:
         carries its sandbox and permissions and its env gains the uv cache and gh config
         folders, and the allowlist's Edit and Write are narrowed to the write scope; nothing is
         written to a settings file. A token or a key file (specs 035, 100) goes into the
-        process env alone, never an argument; a key file's path is denied to the session,
-        sandboxed or not, after every read entry and grant (S-100-20)"""
+        process env alone, never an argument; its file's path, never its value, is denied to
+        the session, sandboxed or not, after every read entry and grant, wherever it lives
+        (S-087-3, S-100-20)"""
         # every headless session's hooks read it as a gate session: its uv run starts only
         # Python and the project's tools (D-82), and its Stop hook reads whom its final message
         # may not ask without a request on GitHub (spec 062)
@@ -1473,9 +1474,10 @@ class ClaudeCli:
         else:
             carried = {"env": {**(env or {}), **sandbox.env, **gate_env}, **sandbox.settings}
             allowed = sandbox.tools(HEADLESS_TOOLS)
-        if isinstance(token, ApiKey):
+        if token is not None:
             # the path as named, which a launchd job keeps a link (#2560), then the file it
-            # resolves to, last, so neither name reads the key (S-100-20)
+            # resolves to, last, so neither name reads the token or key, even one outside
+            # ~/.config/shipmill (S-087-3, S-100-20, #2572)
             for path in dict.fromkeys((token.path, token.path.resolve())):
                 carried = deny_file(carried, path)
         settings = ["--settings", json.dumps(carried)]
