@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from shipmill import gh_call
+from shipmill import gh_call, label_registry
 from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.agent_as_person import Flagged
 from shipmill.agents import MAINTAINER, AgentsConfig, Filler, Mode, app_id_of
@@ -248,10 +248,10 @@ TEAM = re.compile(r"@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-
 DECISION_FIX = "answer the needs-decision question on each item named"
 # spec 040: under land = "propose", github-pr-triage labels a pull request that passes every
 # check with it, and a person merges; a repo without the label has no such pull request
-READY_LABEL = "shipmill-ready"
+READY_LABEL = label_registry.READY
 # D-153: a person's pull request for the maintainer, as triage_state.py's item_roles reads its
 # labels case-blind, human counting as role:maintainer (spec 036)
-MAINTAINER_LABELS = frozenset({"human", f"role:{MAINTAINER}"})
+MAINTAINER_LABELS = frozenset({label_registry.HUMAN, label_registry.ROLE + MAINTAINER})
 MERGE_FIX = f'merge each pull request named once you have read it, or set land = "act" in [autonomy] in {CONFIG_PATH}'
 AUTONOMY_ROW = "AUTONOMY"  # the --json line that carries the stages (S-040-10)
 

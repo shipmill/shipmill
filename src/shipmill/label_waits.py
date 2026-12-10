@@ -11,9 +11,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from shipmill.errors import ReleaseError
+from shipmill.label_registry import BLOCKED as BLOCKED  # W14, deprecated as a reading (D-63, spec 126)
+from shipmill.label_registry import TEXT_WAIT as TEXT_WAIT  # an open issue whose Depends on line no relation records
 
-TEXT_WAIT = "text-wait"  # an open issue whose Depends on line no relation records (spec 126)
-BLOCKED = "blocked"  # W14, deprecated as a reading (D-63, spec 126)
 READ = 100  # items read of each kind, one page; past it doctor names the count it didn't read
 RELATIONS = 100  # an issue's blocked-by relations read
 

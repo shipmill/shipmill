@@ -32,15 +32,31 @@ from shipmill.credit import (
     issue_of,
 )
 from shipmill.errors import ReleaseError
+from shipmill.label_registry import (
+    EXPEDITE,
+    FIXED_DATE,
+    OPPORTUNITY,
+    PLANNED,
+    PROPOSAL,
+    REGISTRY,
+    UPGRADE,
+    UPGRADE_LATER,
+)
+from shipmill.label_registry import description as label_description
 from shipmill.label_waits import QUERY as LABEL_WAITS_QUERY
 from shipmill.label_waits import LabelWaits
 from shipmill.label_waits import parse as parse_label_waits
 
-PROPOSAL_LABEL = "shipmill-proposal"  # on every issue proposing a release or a deploy
-UPGRADE_LABEL = "shipmill-upgrade"  # on every issue proposing a config upgrade (spec 014)
+# The labels' names are the registry's (spec 128)
+PROPOSAL_LABEL = PROPOSAL  # on every issue proposing a release or a deploy
+UPGRADE_LABEL = UPGRADE  # on every issue proposing a config upgrade (spec 014)
 # on an upgrade issue whose maintainer answered "not now": asked again only once a newer
 # shipmill release changes the upgrade (S-014-14)
-UPGRADE_LATER_LABEL = "shipmill-upgrade-later"
+UPGRADE_LATER_LABEL = UPGRADE_LATER
+OPPORTUNITY_LABEL = OPPORTUNITY
+PLANNED_LABEL = PLANNED  # an accepted opportunity carries both (D-10)
+EXPEDITE_LABEL = EXPEDITE
+FIXED_DATE_LABEL = FIXED_DATE
 OPEN_LIMIT = 100  # open issues read per label: proposals are one per lane and per environment
 PULL_LIMIT = 1000  # open pull requests read at once; gh's own default is 30
 MERGED_PER_BRANCH = 20  # merged pull requests read per head branch name, the newest
@@ -97,10 +113,6 @@ _SHIPPED_QUERY = (
 # what expedite_outcomes reads (spec 070): the issues labelled expedite, open and recently
 # closed, each with its labels, its newest label events, its sub-issues, and the closer of each
 # close; a list, an issue's labels, or its sub-issues longer than read is refused
-OPPORTUNITY_LABEL = "opportunity"
-PLANNED_LABEL = "planned"  # an accepted opportunity carries both (D-10)
-EXPEDITE_LABEL = "expedite"
-FIXED_DATE_LABEL = "fixed-date"
 EXPEDITE_READ = 100  # expedite issues read per state
 LABELS_READ = 100
 LABEL_EVENTS_READ = 100  # an issue's newest labeled events, as watch_state.py's LABELED_LAST
@@ -120,13 +132,6 @@ _EXPEDITE_QUERY = (
     "{ nodes { ... on LabeledEvent { label { name } actor { __typename login } } } } "
     f"subIssues(first: {SUB_ISSUES_READ}) {{ totalCount nodes {{ ...closing }} }} }}"
 )
-_LABEL_DESCRIPTIONS = {
-    PROPOSAL_LABEL: "Opened by shipmill: a release or deploy waiting for a person",
-    UPGRADE_LABEL: "Opened by shipmill: a config upgrade waiting for the maintainer's decision",
-    # spec 060's item, as setup_state.py describes both labels
-    "shipmill-permission": "A permission the App's owner grants and accepts on its installation",
-    "role:maintainer": "A step for the maintainer role: its people do it",
-}
 # GitHub's limits, in characters: an issue's body or a comment, and a release's notes (#499)
 BODY_LIMIT = AGENT_BODY_LIMIT
 NOTES_LIMIT = 125_000
@@ -880,6 +885,15 @@ def labelled_command(label: str) -> tuple[str, ...]:
     return ("issue", "list", "--label", label, "--state", "all", "--json", fields, "--limit", "100")
 
 
+def created_description(label: str) -> str:
+    """The description a label github.py creates gets: its registry record's (spec 128). The one
+    name no record holds is a configured `[operate] incident_label`, which takes the incident
+    record's"""
+    if REGISTRY.covering(label) is None:
+        return REGISTRY.by_key("operate", "incident_label").description.value
+    return label_description(label)
+
+
 def parse_labelled(text: str) -> list[Issue]:
     """labelled_command's output, newest first"""
     found = json.loads(text)
@@ -1127,7 +1141,7 @@ class GhCli:
         have = self.label_names()
         for label in labels:
             if label not in have:
-                described = _LABEL_DESCRIPTIONS.get(label, "Opened by shipmill; holds releases while open")
+                described = created_description(label)
                 proc = self._run("label", "create", label, "--description", described)
                 if proc.returncode != 0 and "already exists" not in proc.stderr:
                     raise ReleaseError(f"gh label create {label} failed: {proc.stderr.strip()}")
