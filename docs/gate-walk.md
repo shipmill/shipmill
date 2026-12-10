@@ -46,6 +46,19 @@ the action shown, printed first on the decision line and in `--json`'s `action`.
 
 So a tick that the pre-check ends at step 8 never reaches the pauses of step 9 or the App check.
 
+With `[agents] max_sessions` 1 (a `gate.json` with no `live` key), a session that still runs,
+or a headless one still working, decides `RUNNING` right after step 2, before the pre-check
+(#2499, D-157): such a tick reads no pre-check and no hold, and its only GitHub calls are the
+renewal of the gate's session's claims once their lease is less than half its span away (spec
+102), which mints the tick's read token and reads the claims with it before writing them,
+besides the worktree prune that follows any tick's decision on its own schedule (spec 045); a
+tick with no renewal due mints nothing. A held repo whose session runs so reads `RUNNING`,
+naming the session; the hold stops the next launch, which always follows a fresh hold read
+(D-15). A session waiting on the user, or a headless one stalled, still goes through steps 3 to
+5, so a held repo's stalled session reads `HELD` and is not stopped. The first tick that finds
+the session ended wants the change check, as a dead session does. Above `max_sessions` 1 (spec
+116) the order is as the table shows.
+
 ## 2. The change check
 
 **How often.** The change check runs at most once every `--every` minutes (default 15), unless
@@ -233,11 +246,22 @@ the role line, and the questions limit line come when they apply, and a headless
 prompt ends with the headless paragraph. The session runs that skill and reads the rest
 itself.
 
-After the decision, whatever it is, a real tick writes `tick.json` and the history journal
-(`ticks.jsonl`, whose line of a tick that walked keeps the rows it read and the not-taken list),
-then prunes landed worktrees when due (every `[agents] prune_hours`, default 6), fast-forwards
-the default branch under `[agents] catch_up`, and, when the change check ran, sets state labels
-under `[agents] state_labels`: on the updated items, or on every open item on a sweep tick.
+After the decision, whatever it is, a real tick writes `tick.json`, then prunes landed
+worktrees when due (every `[agents] prune_hours`, default 6), fast-forwards the default branch
+under `[agents] catch_up`, and, when the change check ran, sets state labels under `[agents]
+state_labels`: on the updated items, or on every open item on a sweep tick. It then writes
+`tick.json` again with its prune, its catch-up, and the seconds of each phase it ran, and
+appends that record to the history journal, `ticks.jsonl` (spec 113, #2484), whose line of a
+tick that walked also keeps the rows it read and the not-taken list (#2486). The record says
+why the change check ran (`precheck.why`, which the decision line ends with as `; checked:
+<why>`) and whether the tick swept (`sweep`).
+
+A tick fetches `origin/<default>` at most once (D-158): the refresh, the walk's
+`watch_state.py` runs (`--fetched <branch>`), the sweep's config reads, the prune, and the
+catch-up share that fetch, and `origin`'s default branch is asked with `git ls-remote` once.
+When the pre-check's head read matches the local `origin/<default>` and its release read
+didn't move, nothing fetches it; with no pre-check this tick (a paused bucket) the first of
+them fetches as before.
 
 ## 8. Seeing it
 
@@ -247,6 +271,7 @@ under `[agents] state_labels`: on the updated items, or on every open item on a 
 | `... --json` | the decision with `walk` (the tiers read, sweep, pre-check), `in_flight`, `decisions` (each `needs-decision` item and how long it waited), `work` (the item), and `not_taken` (the open issues the walk can't take, with state, holder, and step, as of the tier 6 read at `at`) |
 | `.git/shipmill/ticks.jsonl` | one line per real tick; a tick that walked adds the rows it read (`rows`, kind and numbers) and `not_taken`, its first 50 issues |
 | `.git/shipmill/snapshot.json` in the gate's git store | what the last **launching** walk read, written before its session starts: the rows with `state`, `agent`, `detail`, and `fix`, the sweep's rows, the pre-check's reads, and tier 6's readings. A tick that launches nothing and a dry run don't write it |
+| `shipmill history --since 1d` | each tick from the journal, with why its change check ran and how each session it started ended (spec 113) |
 | `shipmill queue owner/name` | every open issue and pull request, who holds it, why, and what clears it (spec 094) |
 | `shipmill status --item N` | one item's bucket, every condition that holds it, and who clears it |
 

@@ -345,6 +345,28 @@ def test_1005_a_hold_sentence_naming_the_draft_itself_holds_nothing(ws: ModuleTy
     assert [(r.state, r.detail) for r in resumed] == [("AGENT_DRAFT", "#20")]
 
 
+def test_2534_only_a_trusted_hold_sentence_holds_an_app_draft(ws: ModuleType) -> None:
+    """D-16 (#2534): an outsider's "On hold: waits on #12" with #12 open leaves the App's draft
+    AGENT_DRAFT, so the gate resumes it; an OWNER, MEMBER, or COLLABORATOR's or the --bot-login's
+    holds it. An author or association that can't be read counts as untrusted"""
+    draft = pr(20, draft=True, author=APP)
+    hold = "On hold: waits on #12."
+
+    def states(refs: set[tuple[str, str, int]]) -> dict[tuple[str, str, int], str]:
+        return {r: "OPEN" for r in refs}
+
+    def read(login: str, association: str) -> list[tuple[str, str]]:
+        said = [(login, association, hold)]
+        rows = ws.intake("o/r", 0, "", [draft], lambda n: said, BOT, hold_states=states)
+        return [(r.state, r.detail) for r in rows]
+
+    for login, association in (("mallory", "NONE"), ("mallory", "CONTRIBUTOR"), ("ghost", ""), ("", "OWNERS")):
+        assert read(login, association) == [("AGENT_DRAFT", "#20")], (login, association)
+    for login, association in (("amy", "OWNER"), ("amy", "MEMBER"), ("amy", "COLLABORATOR"), (BOT, "CONTRIBUTOR")):
+        assert read(login, association) == [("AGENT_DRAFT_HELD", "#20 (o/r#12)")], (login, association)
+    assert read("shipmill-app", "NONE") == [("AGENT_DRAFT", "#20")]  # not the --bot-login's spelling
+
+
 def test_914_without_bot_login_every_draft_is_its_authors(ws: ModuleType) -> None:
     def unread(number: int) -> list[tuple[str, str, str]]:
         raise AssertionError(f"#{number}'s comments were read")
