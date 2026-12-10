@@ -7,8 +7,10 @@ to S-093-13). No test reaches the network: GitHub is TickApi, and gh a stand-in"
 import datetime as dt
 import json
 import os
+import stat
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,7 +19,7 @@ import pytest
 
 from shipmill import cli
 from shipmill.agents import AgentsConfig, Mode
-from shipmill.app import TICK_CACHE, ProductToken, save_product_token
+from shipmill.app import TICK_CACHE, ProductToken, load_product_token, save_product_token
 from shipmill.autonomy import Hold
 from shipmill.claude_token import Credential
 from shipmill.cli import _gate_exit
@@ -28,12 +30,18 @@ from shipmill.gate import (
     Action,
     ClaudeCli,
     Decision,
+    Every,
     Finding,
+    KeptRead,
+    Prechecker,
+    PrecheckReads,
     StateRead,
     TickRecord,
     gate,
+    gh_precheck,
     host_login,
     load_tick,
+    read_prechecks,
     run_command,
     run_state,
     save_tick,
@@ -418,6 +426,128 @@ def test_s093_6_a_ticks_reads_run_with_a_fresh_token_though_the_cached_one_has_2
     assert [env["GH_TOKEN"] for _, env in gh.seen + run.seen if env is not None] == ["token-1"] * 6
     assert all(env is not None for _, env in gh.seen + run.seen)
     assert reads.reads_as == AS_APP
+
+
+# -- #2482: the tick reuses its read token, so the pre-check's ETags answer 304 ---------------
+
+# gh as precheck.py runs it (`gh api -i [-H If-None-Match: E] PATH`), with GitHub's ETag varying
+# by token: an ETag answers 304 only with the token that got it. It logs [token, ETag, path] to
+# GH_LOG, and answers 401 to a token GH_REFUSED lists
+STAND_IN_GH = """
+import json, os, sys
+args = sys.argv[1:]
+etag = args[args.index("-H") + 1].split(": ", 1)[1] if "-H" in args else None
+path, token = args[-1], os.environ.get("GH_TOKEN", "")
+with open(os.environ["GH_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps([token, etag, path]) + "\\n")
+if token in os.environ.get("GH_REFUSED", "").split():
+    sys.stdout.write('HTTP/2.0 401 Unauthorized\\n\\n{"message": "Bad credentials"}')
+    sys.exit(1)
+tag = '"' + token + '"'
+if etag == tag:
+    sys.stdout.write("HTTP/2.0 304 Not Modified\\netag: " + tag + "\\n\\n")
+    sys.exit(1)
+if "/issues?" in path:
+    body = []
+elif "/git/ref/heads/" in path:
+    body = {"object": {"sha": "abc"}}
+elif path.endswith("releases/latest"):
+    body = {"tag_name": "v1"}
+else:
+    body = {"total_count": 0, "workflow_runs": []}
+sys.stdout.write("HTTP/2.0 200 OK\\netag: " + tag + "\\n\\n" + json.dumps(body))
+"""
+
+
+def stand_in_gh(tmp_path: Path, refused: str = "") -> tuple[dict[str, str], Path]:
+    """The environment a tick's reads run gh in, the stand-in first on PATH, and its log"""
+    tools = tmp_path / "tools"
+    tools.mkdir(exist_ok=True)
+    gh = tools / "gh"
+    gh.write_text(f"#!{sys.executable}\n{STAND_IN_GH}", encoding="utf-8")
+    gh.chmod(0o755)
+    log = tmp_path / "gh.log"
+    path = os.pathsep.join([str(tools), "/usr/bin", "/bin"])
+    return {"PATH": path, "GH_LOG": str(log), "GH_REFUSED": refused}, log
+
+
+def logged(log: Path) -> list[list[str | None]]:
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+
+def precheck_at(
+    git: Git, environ: Mapping[str, str], at: dt.datetime, api: TickApi, kept: Sequence[KeptRead] = ()
+) -> tuple[PrecheckReads, TickReads]:
+    """One tick's pre-check at `at`, its reads settled as the CLI settles a tick's (spec 093)"""
+    key = key_file(git.root.parent)
+    settled = settle(git.root, REPO, state_dir(git), key, git.root.parent, lambda: at, FakeSigner(), api, True)
+    reads = TickReads(settled, environ)
+    prechecker = Prechecker(gh_precheck(git.root, reads), Every(15), lambda: (), lambda: "main")
+    return read_prechecks(REPO, "main", prechecker, kept), reads
+
+
+def test_2482_a_second_tick_within_the_hour_mints_nothing_and_sends_the_stored_etag_with_the_same_token(
+    tmp_path: Path,
+) -> None:
+    git = app_checkout(tmp_path / "demo")
+    environ, log = stand_in_gh(tmp_path)
+    first = TickApi(now=NOW)
+    found, _ = precheck_at(git, environ, NOW, first)
+    assert first.minted() == [["demo"]]  # one mint, though the reads run at once
+    assert [r.etag for r in found.reads] == ['"token-1"'] * 4
+    log.unlink()
+    again = TickApi(now=LATER, answer={"token": "token-2"})
+    second, reads = precheck_at(git, environ, LATER, again, found.reads)
+    assert again.posts == [] and reads.reads_as == AS_APP
+    assert (second.not_modified, second.moved) == (4, ())
+    assert [(token, etag) for token, etag, _ in logged(log)] == [("token-1", '"token-1"')] * 4
+    cache = state_dir(git) / TICK_CACHE
+    assert stat.S_IMODE(cache.stat().st_mode) == 0o600  # a credential: not world readable
+
+
+def test_2482_a_tick_reuses_a_cached_token_past_its_margin_and_mints_within_it(tmp_path: Path) -> None:
+    """The margin keeps #1980 covered: a tick never starts on a token that may expire under it"""
+    git = app_checkout(tmp_path / "demo")
+    key = key_file(tmp_path)
+    cache = state_dir(git) / TICK_CACHE
+    for left, minted in ((35, []), (25, [["demo"]])):
+        save_product_token(cache, ProductToken("cached", NOW + dt.timedelta(minutes=left), (REPO,), APP_ID))
+        api = TickApi(now=NOW, answer={"token": "fresh"})
+        reads = TickReads(settle(git.root, REPO, state_dir(git), key, tmp_path, lambda: NOW, FakeSigner(), api, True))
+        env = reads.env()
+        assert env is not None and api.minted() == minted, left
+        assert env["GH_TOKEN"] == ("cached" if not minted else "fresh"), left
+
+
+def test_2482_a_refused_cached_token_mints_anew_and_the_read_is_answered(tmp_path: Path) -> None:
+    git = app_checkout(tmp_path / "demo")
+    environ, _ = stand_in_gh(tmp_path)
+    found, _ = precheck_at(git, environ, NOW, TickApi(now=NOW))
+    revoked, log = stand_in_gh(tmp_path, refused="token-1")
+    log.unlink()
+    again = TickApi(now=LATER, answer={"token": "token-2"})
+    second, reads = precheck_at(git, revoked, LATER, again, found.reads)
+    assert again.minted() == [["demo"]] and reads.reads_as == AS_APP  # one mint, though every read was refused
+    assert [r.etag for r in second.reads] == ['"token-2"'] * 4 and second.moved == ()  # a 200, the same digest
+    tokens = [token for token, _, _ in logged(log)]
+    assert "token-1" in tokens and tokens.count("token-2") == 4  # refused, then each read again with the new one
+    env = reads.env()
+    assert env is not None and env["GH_TOKEN"] == "token-2"  # the rest of the tick reads with it
+    cached = load_product_token(state_dir(git) / TICK_CACHE)
+    assert cached is not None and cached.value == "token-2"
+
+
+def test_2482_the_prechecks_reads_run_concurrently(tmp_path: Path) -> None:
+    """Each read waits for all four to start: read one after another, the first never returns"""
+    started = threading.Barrier(4, timeout=5)
+
+    def transport(path: str, etag: str | None) -> tuple[int, str | None, str]:
+        started.wait()
+        return 0, None, "no answer"
+
+    prechecker = Prechecker(transport, Every(15), lambda: (), lambda: "main")
+    found = read_prechecks(REPO, "main", prechecker, ())
+    assert len(found.moved) == 4  # each failed read is a move, as before (S-103-3)
 
 
 # -- S-093-11 --------------------------------------------------------------------------------

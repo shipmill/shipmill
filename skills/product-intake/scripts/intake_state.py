@@ -4154,21 +4154,44 @@ GOAL_ACCEPTS_FROM = dt.datetime(2026, 11, 27, tzinfo=UTC)
 ACCEPT_GOAL = re.compile(r"^accept[ \t]+(G-[1-9][0-9]*)[ \t]*\.?$", re.IGNORECASE)
 ACCEPT_NEW_GOAL = re.compile(r"^accept[ \t]+new[ \t]+goal[ \t]*\.?$", re.IGNORECASE)
 NEW_GOAL = "new goal"
-ACCEPTED_OPPORTUNITIES = """
+# #2554: state labels (spec 117) add several label events per state change, so an issue's label
+# events are read GitHub's most at a time, at no extra request (#1459), and paged back only for
+# an issue whose window holds no accept-label event
+LABEL_EVENTS = "pageInfo { hasPreviousPage startCursor } nodes { ... on LabeledEvent { createdAt label { name } } }"
+ACCEPTED_OPPORTUNITIES = (
+    """
 query($owner: String!, $name: String!, $label: String!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     issues(labels: [$label], states: OPEN, first: 50, after: $cursor, orderBy: {field: CREATED_AT, direction: ASC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
         number parent { number }
-        timelineItems(itemTypes: [LABELED_EVENT], last: 10) {
-          nodes { ... on LabeledEvent { createdAt label { name } } }
-        }
+        timelineItems(itemTypes: [LABELED_EVENT], last: """
+    + str(PAGE)
+    + ") { "
+    + LABEL_EVENTS
+    + """ }
       }
     }
   }
 }
 """
+)
+OLDER_LABELS = (
+    """
+query($owner: String!, $name: String!, $number: Int!, $cursor: String!) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      timelineItems(itemTypes: [LABELED_EVENT], last: """
+    + str(PAGE)
+    + ", before: $cursor) { "
+    + LABEL_EVENTS
+    + """ }
+    }
+  }
+}
+"""
+)
 
 
 @dataclass(frozen=True)
@@ -4185,10 +4208,34 @@ def accepted_reads(repo: str, label: str, run: Runner) -> dict[int, Accepted]:
     nodes, _ = paged(run, ACCEPTED_OPPORTUNITIES, {"owner": owner, "name": name, "label": label}, "issues")
     found: dict[int, Accepted] = {}
     for node in nodes:
-        events = (node.get("timelineItems") or {}).get("nodes") or []
-        times = [timestamp(e["createdAt"]) for e in events if (e.get("label") or {}).get("name") == label]
-        found[int(node["number"])] = Accepted(max(times) if times else None, (node.get("parent") or {}).get("number"))
+        at = accepted_at(run, owner, name, int(node["number"]), node.get("timelineItems") or {}, label)
+        found[int(node["number"])] = Accepted(at, (node.get("parent") or {}).get("number"))
     return found
+
+
+def accepted_at(
+    run: Runner, owner: str, name: str, number: int, window: dict[str, Any], label: str
+) -> dt.datetime | None:
+    """#2554: when the label was last added: the newest of its events in the window, else in the
+    older pages, read back only while none holds one; None when the issue has no such event"""
+    seen: set[str] = set()
+    while True:
+        events = window.get("nodes") or []
+        times = [timestamp(e["createdAt"]) for e in events if (e.get("label") or {}).get("name") == label]
+        if times:
+            return max(times)
+        info = window.get("pageInfo") or {}
+        if not info.get("hasPreviousPage"):
+            return None
+        cursor = info.get("startCursor")
+        if not cursor or cursor in seen:
+            fail(f"GitHub reported more label events on #{number}, but the page cursor did not advance")
+        seen.add(cursor)
+        variables: Variables = {"owner": owner, "name": name, "number": number, "cursor": cursor}
+        page = (repository(run, OLDER_LABELS, variables).get("issue") or {}).get("timelineItems")
+        if page is None:
+            fail(f"issue #{number} vanished while paging its label events")
+        window = page
 
 
 def accept_goal(issue: dict[str, Any], marker: str, bot_login: str | None, maintainers: frozenset[str]) -> str | None:

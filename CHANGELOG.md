@@ -7,6 +7,44 @@ bot.
 
 ## [Unreleased]
 
+## [0.278.1] - 2026-12-09
+
+### Fixed
+
+- product-intake reads when an opportunity was accepted from its newest 100 label events, and pages an issue's older ones back when none of those is the accept label, so state-label churn no longer hides the accept and passes an opportunity to the spec gate as plain ACCEPTED instead of by its goal (#2554)
+
+## [0.278.0] - 2026-12-09
+
+### Added
+
+- Gate history: `tick.json` and `ticks.jsonl` say why a tick's change check ran (`precheck.why`, which the decision line ends with as `; checked: <why>`), whether it swept (`sweep`), the seconds of each phase that ran (`phases`), and its `prune` and `catch_up`; a session's `sessions.jsonl` line counts its `seconds` from its own start, not its LAUNCH tick's, and says how it ended as the gate reads it (`end`, `stopped` for one stopped as stalled) and its result's `is_error`, which `shipmill history` and its chart name; lines written before read as before (#2484)
+
+## [0.277.0] - 2026-12-09
+
+### Added
+
+- The list read (spec 123) now reads the waits of issues labelled `text-wait`: their bodies and the items their strict `Depends on` lines name that no blocked-by relation records, in one query per 100 of each and only when such an issue is listed, giving each a `Blocker` with source `line`, so the walk's due test wakes an issue when its text-only blocker closes as it does for a relation; an unfilled `{Bk}` or malformed line waits on an unknown item that never reads closed (S-126-10, S-126-11, S-126-12) (#2378)
+
+### Fixed
+
+- A parent's check run that neither passes nor fails no longer lists closed holds as still open: github-issue-triage's comments give it a status-comment template, edited with `--status` so it changes no state, that names a hold's state only as `shipmill status --item <n>` prints it in the same pass, never from the issue's prose or an earlier comment, and the rubric's VERIFY_DUE row points at it (#2474)
+
+## [0.276.0] - 2026-12-09
+
+### Changed
+
+- Spec 116, a gate running more than one session at a time, is built: each criterion is checked on the code and named in its Verification section (#1520)
+
+### Fixed
+
+- `intake_state.py` reads the direction as the default branch has it, at the checkout's origin/HEAD, and the working tree's only without one. A main checkout whose working tree lagged the default branch read an older `docs/product.md`, so a goal plan of a goal added since (G-9 to G-12) read PLAN_MALFORMED, dropped out of the watch's PLAN_STATE row, and `shipmill status --item` read it as waiting on the maintainer's answer with no date, before and after their accept (#2270)
+- `shipmill history --chart` draws a session bar for every session a LAUNCH tick started above `[agents] max_sessions` 1, each from its own end, and counts each session and its cost once, where it drew and counted only the tick's first (#2361)
+- The setup skill's gate section says the sweep is the change check's floor, with the 60-minute check only while the last change check found a wait on another repo's item, as D-156 decided, instead of the 60-minute floor #2520 removed (#2533)
+
+### Security
+
+- `watch_state.py` reads an outsider's hold sentence on the App's draft pull request as no hold: a comment naming an open item keeps the draft AGENT_DRAFT_HELD only when an OWNER, MEMBER, or COLLABORATOR or the `--bot-login` wrote it (D-16), so an outsider can no longer stop the gate from resuming the draft (#2534)
+
 ## [0.275.1] - 2026-12-09
 
 ### Fixed
@@ -4372,7 +4410,11 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.275.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.278.1...HEAD
+[0.278.1]: https://github.com/shipmill/shipmill/compare/v0.278.0...v0.278.1
+[0.278.0]: https://github.com/shipmill/shipmill/compare/v0.277.0...v0.278.0
+[0.277.0]: https://github.com/shipmill/shipmill/compare/v0.276.0...v0.277.0
+[0.276.0]: https://github.com/shipmill/shipmill/compare/v0.275.1...v0.276.0
 [0.275.1]: https://github.com/shipmill/shipmill/compare/v0.275.0...v0.275.1
 [0.275.0]: https://github.com/shipmill/shipmill/compare/v0.274.1...v0.275.0
 [0.274.1]: https://github.com/shipmill/shipmill/compare/v0.274.0...v0.274.1
