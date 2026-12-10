@@ -2341,13 +2341,21 @@ def _report_work_branch(prepared: Prepared, work: str, workflow_ref: str, step_s
 
 
 def _hook_test(root: Path, environ: Mapping[str, str], home: Path) -> Callable[[], HookTest]:
-    """Spec 026's self-test for a session in root, looking programs up on environ's PATH"""
+    """Spec 026's self-test for a session in root, looking programs up on environ's PATH; its
+    `claude plugin list --json` read runs with SWITCH_TIMEOUT, so a hung one is an unread test
+    and never holds the tick (#2594)"""
     path = environ.get("PATH", "")
 
     def which(name: str) -> str | None:
         return shutil.which(name, path=path)
 
-    return lambda: self_test(root, run_command, run_hook, which, home, environ)
+    return partial(self_test, root, _switch_run, run_hook, which, home, environ)
+
+
+def _session_plugin(root: Path, home: Path) -> Callable[[], tuple[Path, str]]:
+    """Spec 064: the install a session in root loads, for the check of [agents] verify; its
+    `claude plugin list --json` read runs with SWITCH_TIMEOUT (#2594)"""
+    return partial(verifying.plugin_root, root, _switch_run, home)
 
 
 def _verify(
@@ -2362,7 +2370,7 @@ def _verify(
     --claude-arg flags and environment, origin's default branch, and the plugin a session loads;
     with sandbox (`--sandbox`, S-087-16), in the sandbox a session gets"""
     session = verifying.Headless.of(claude_args, environ, home)
-    plugin = partial(verifying.plugin_root, root, run_command, home)
+    plugin = _session_plugin(root, home)
     confine = None if sandbox is None else partial(sandbox, None)
 
     def planned(commands: tuple[str, ...]) -> verifying.Planned:
@@ -2406,13 +2414,25 @@ def _execute(argv: list[str], env: dict[str, str]) -> None:
 
 
 # seconds the switch's `claude plugin list --json` read and its `uvx shipmill==<v> --version`
-# probe each get, uvx's first install of a release included; past it the tick runs on its own
+# probe each get, uvx's first install of a release included; past it the tick runs on its own.
+# The launch's plugin reads get it too (#2594)
 SWITCH_TIMEOUT = 120.0
 
 
 def _switch_run(cmd: list[str], cwd: Path) -> str:
     """run_command with SWITCH_TIMEOUT: a hung read or probe fails like any other (#2497)"""
     return run_command(cmd, cwd, timeout=SWITCH_TIMEOUT)
+
+
+def _plugin_host(root: Path, slug: str, home: Path) -> PluginHost:
+    """Spec 031: what the launch reads the plugin with. Its `claude plugin list --json` and
+    marketplace reads run with SWITCH_TIMEOUT, so a hung one is the launch's failed plugin read,
+    reported with what timed out, and never holds the tick (#2594)"""
+    return PluginHost(
+        _switch_run,
+        gate_cli(requires.running(), read_job(slug, home), slug),
+        lambda: requires.check(read_config(config_path(root))),
+    )
 
 
 def _gate_switch(root: Path, argv: list[str], env: Mapping[str, str], execute: Exec, run: Runner) -> Switch | None:
@@ -2528,11 +2548,7 @@ def _gate(
         args.app_key is not None,
         session_env,
         lambda: host_login(root),
-        plugin=PluginHost(
-            run_command,
-            gate_cli(requires.running(), read_job(args.slug, Path.home()), args.slug),
-            lambda: requires.check(read_config(config_path(root))),
-        ),
+        plugin=_plugin_host(root, args.slug, Path.home()),
         hooks=_hook_test(root, os.environ, Path.home()),
         auth=_claude_auth(os.environ),
         roles=roles.resolve,
