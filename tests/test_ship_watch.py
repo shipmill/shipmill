@@ -2155,6 +2155,61 @@ def test_s011_4_a_failed_runs_fix_reruns_the_run_its_detail_links(ws: ModuleType
         ws.rerun_fix("o/r", "run-5")  # a URL that names no run is refused, never guessed
 
 
+def test_a_failed_release_run_whose_tag_landed_names_what_is_left(ws: ModuleType) -> None:
+    """#2393: land pushed v0.259.0 and then failed on its publish run, so a rerun of the
+    release run is refused (`v0.259.0 exists on origin already`): the fix names what is left,
+    from the tags and publish rows the report already read, never a rerun of the release run"""
+    failed = run(ws, "completed", "failure", 60)
+    runs = [failed, run(ws, "completed", "success", 300)]
+    landed = ws.Tag("v0.259.0", NOW - dt.timedelta(minutes=30))
+    tags = [landed, ws.Tag("v0.258.0", NOW - dt.timedelta(minutes=400))]
+    publish = "gh run rerun 777 --failed -R o/r"
+    missing = ws.Row("NOT_PUBLISHED", "v0.259.0", "shipmill 0.259.0 missing from PyPI", publish)
+    after = "gh run view 60 --log-failed -R o/r"
+
+    [row] = ws.bot_rows(runs, None, NOW, GRACE, "release.yml", "o/r", tags=tags, publish={"v0.259.0": missing})
+    assert (row.state, row.subject, row.detail) == (
+        "BOT_FAILED",
+        "release.yml",
+        "failure: https://github.com/o/r/actions/runs/60",
+    )
+    assert row.fix == (
+        f"v0.259.0 is on origin already, so land refuses a rerun of run 60: {publish}, then start what"
+        f" land's error leaves (the lane's after_publish workflows), named in {after}"
+    )
+
+    listed = ws.Row("PUBLISHED", "v0.259.0", "shipmill 0.259.0 on PyPI")
+    [row] = ws.bot_rows(runs, None, NOW, GRACE, "release.yml", "o/r", tags=tags, publish={"v0.259.0": listed})
+    assert row.fix == (
+        "v0.259.0 is on origin already, so land refuses a rerun of run 60: it is published, then start what"
+        f" land's error leaves (the lane's after_publish workflows), named in {after}"
+    )
+
+    [row] = ws.bot_rows(runs, None, NOW, GRACE, "release.yml", "o/r", tags=tags, publish={})
+    assert row.fix == (
+        "v0.259.0 is on origin already, so land refuses a rerun of run 60: rerun its failed publish run, found"
+        f" with gh run list -R o/r --branch v0.259.0, then start what land's error leaves (the lane's"
+        f" after_publish workflows), named in {after}"
+    )
+
+    # a run that failed before its tag reached origin keeps the rerun
+    older = [ws.Tag("v0.258.0", NOW - dt.timedelta(minutes=400))]
+    [row] = ws.bot_rows(runs, None, NOW, GRACE, "release.yml", "o/r", tags=older, publish={})
+    assert row.fix == "gh run rerun 60 --failed -R o/r"
+    # a tag created after a newer run started is that run's, not the failed one's
+    newer = [ws.Run("in_progress", "", NOW - dt.timedelta(minutes=40), "https://github.com/o/r/actions/runs/40"), *runs]
+    [row] = ws.bot_rows(newer, None, NOW, GRACE, "release.yml", "o/r", tags=tags, publish={"v0.259.0": missing})
+    assert row.fix == "gh run rerun 60 --failed -R o/r"
+
+
+def test_the_skill_never_reruns_a_failed_release_run_whose_tag_landed() -> None:
+    """#2393: BOT_FAILED's repair reruns a transient failure, but a run whose land pushed its tag
+    is refused on a rerun, so the skill sends the agent to the row's fix instead"""
+    row = skill_text("github-ship-watch").split("| BOT_FAILED |", 1)[1].split(" | ", 1)[0]
+    assert "is on origin already" in row
+    assert "never rerun the run" in row
+
+
 def test_s011_5_a_missing_releases_fix_reruns_a_failed_publish_or_says_where_to_look(ws: ModuleType) -> None:
     tag = ws.Tag("v1.0.0", NOW - dt.timedelta(hours=2))
     asked: list[str] = []

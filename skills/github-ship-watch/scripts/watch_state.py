@@ -1514,14 +1514,60 @@ def failed_run(runs: list[Run]) -> Run | None:
     return finished[0] if finished and finished[0].conclusion not in {"success", "skipped"} else None
 
 
+def landed_tag(failed: Run, runs: list[Run], tags: Sequence[Tag]) -> Tag | None:
+    """The version tag the failed run's land pushed: the oldest of tags created at or after the
+    run started and before any newer run of the workflow started; None when its release never
+    reached origin. tags are the local refs the report already fetched (D-118)"""
+    newer = [r.created for r in runs if r.created > failed.created]
+    end = min(newer) if newer else None
+    found = [t for t in tags if t.created >= failed.created and (end is None or t.created < end)]
+    return min(found, key=lambda t: t.created) if found else None
+
+
+def landed_fix(repo: str, url: str, tag: str, publish: Row | None) -> str:
+    """BOT_FAILED's fix for a release run whose land pushed tag and then failed (#2393): land
+    refuses a rerun once the tag is on origin, so the fix names what is left, the tag's publish
+    (its NOT_PUBLISHED fix when the report built one) and what land's error leaves unstarted"""
+    found = RUN_ID.search(url)
+    if found is None:
+        raise Refused(f"error: {url!r} is not a workflow run's URL")
+    run_id = found.group(1)
+    if publish is not None and publish.state == "NOT_PUBLISHED" and publish.fix is not None:
+        step = publish.fix
+    elif publish is not None and publish.state == "PUBLISHED":
+        step = "it is published"
+    else:
+        step = f"rerun its failed publish run, found with gh run list -R {repo} --branch {tag}"
+    return (
+        f"{tag} is on origin already, so land refuses a rerun of run {run_id}: {step}, then start what land's"
+        f" error leaves (the lane's after_publish workflows), named in gh run view {run_id} --log-failed -R {repo}"
+    )
+
+
 def bot_rows(
-    runs: list[Run], due: Due | None, now: dt.datetime, grace: dt.timedelta, name: str, repo: str
+    runs: list[Run],
+    due: Due | None,
+    now: dt.datetime,
+    grace: dt.timedelta,
+    name: str,
+    repo: str,
+    *,
+    tags: Sequence[Tag] = (),
+    publish: Mapping[str, Row] | None = None,
 ) -> list[Row]:
-    """Classify the bot from its recent runs, newest first, and a planned due release"""
+    """Classify the bot from its recent runs, newest first, and a planned due release; tags are
+    the version tags and publish the report's publish rows by tag, both already read, so a
+    failed run whose tag landed gets the landed fix, never a rerun land refuses (#2393)"""
     rows = []
     failed = failed_run(runs)
     if failed is not None:
-        rows.append(Row("BOT_FAILED", name, f"{failed.conclusion}: {failed.url}", rerun_fix(repo, failed.url)))
+        landed = landed_tag(failed, runs, tags)
+        fix = (
+            rerun_fix(repo, failed.url)
+            if landed is None
+            else landed_fix(repo, failed.url, landed.name, (publish or {}).get(landed.name))
+        )
+        rows.append(Row("BOT_FAILED", name, f"{failed.conclusion}: {failed.url}", fix))
     if due is not None:
         active = any(r.status in ACTIVE for r in runs)
         recent = bool(runs) and now - runs[0].created < grace
@@ -7660,30 +7706,38 @@ def lane_rows(
     NOT_PUBLISHED for the newest tag alone"""
     grace = dt.timedelta(minutes=args.grace)
     rows = tier_base_rows(args, repo_dir, text, known)
+    # the newest tag's publish before the bot: a failed release run whose tag landed takes its
+    # fix from it (#2393), with no read of its own
+    tags = fetched_tags(args.repo, repo_dir, text, known)
+    package = package_name(repo_dir)
+    project = pypi_json(package) if tags and package is not None else None
+    published: list[Row] = []
+    if project is not None and package is not None:
+        newest = tags[0]
+        published.append(
+            publish_row(
+                newest,
+                package,
+                on_pypi(f"{package}/{newest.name[1:]}"),
+                now,
+                grace,
+                first_upload(project, package),
+                repo=args.repo,
+                runs_on=lambda name: fetch_tag_runs(args.repo, name),
+            )
+        )
     bot = bot_workflow(repo_dir)
     if bot is not None and text is not None:
         workflow, shipmill = bot
         branches = work_branches(repo_dir) if shipmill else {}
         runs = known_runs(known, workflow, args.repo)
-        rows += [r for r in bot_rows(runs, None, now, grace, workflow, args.repo) if r.state == "BOT_FAILED"]
+        found = bot_rows(
+            runs, None, now, grace, workflow, args.repo, tags=tags, publish={r.subject: r for r in published}
+        )
+        rows += [r for r in found if r.state == "BOT_FAILED"]
         owners = fetch_unfinished(args.repo, workflow) if branches else []
         rows += work_branch_rows(branches, owners, workflow, args.repo)
-    tags = fetched_tags(args.repo, repo_dir, text, known)
-    package = package_name(repo_dir)
-    project = pypi_json(package) if tags and package is not None else None
-    if project is not None and package is not None:
-        newest = tags[0]
-        row = publish_row(
-            newest,
-            package,
-            on_pypi(f"{package}/{newest.name[1:]}"),
-            now,
-            grace,
-            first_upload(project, package),
-            repo=args.repo,
-            runs_on=lambda name: fetch_tag_runs(args.repo, name),
-        )
-        rows += [row] if row.state == "NOT_PUBLISHED" else []
+    rows += [r for r in published if r.state == "NOT_PUBLISHED"]
     return rows
 
 
@@ -8409,6 +8463,27 @@ def report_read(
     fetch_landing(repo_dir, branch)
     intake_read = pool.submit(intake_started)
 
+    # the releases before the bot: a failed release run whose tag landed takes its fix from
+    # them (#2393), with no read of its own
+    tags = version_tags(repo_dir)
+    package = package_name(repo_dir)
+    project = pypi_json(package) if package is not None else None
+    registered = project is not None
+    first = first_upload(project, package) if package is not None and project is not None else None
+    releases = [
+        publish_row(
+            tag,
+            package if registered else None,
+            on_pypi(f"{package}/{tag.name[1:]}") if registered else None,
+            now,
+            grace,
+            first,
+            repo=args.repo,
+            runs_on=lambda name: fetch_tag_runs(args.repo, name),
+        )
+        for tag in tags[: args.releases]
+    ]
+
     rows: list[Row] = settings_rows(args.repo, view["deleteBranchOnMerge"])
     bot = bot_workflow(repo_dir)
     if policy is None:
@@ -8422,7 +8497,9 @@ def report_read(
         # the branches before the runs: a run that ends between the two reads deleted its branch
         branches = work_branches(repo_dir) if shipmill else {}
         runs = fetch_runs(args.repo, workflow)
-        rows += bot_rows(runs, due, now, grace, workflow, args.repo)
+        rows += bot_rows(
+            runs, due, now, grace, workflow, args.repo, tags=tags, publish={r.subject: r for r in releases}
+        )
         # an older run can still own the branch behind newer finished ones, so the owners
         # are asked by status; only with a branch, so a normal pass makes no extra call
         owners = fetch_unfinished(args.repo, workflow) if branches else []
@@ -8435,24 +8512,8 @@ def report_read(
         revert = "observe" if config_text is None else config(config_text, policy, args.incident_label).revert
         rows += base_red_rows(args.repo, repo_dir, view["defaultBranchRef"]["name"], args.bot_login, revert)
 
-    tags = version_tags(repo_dir)
-    package = package_name(repo_dir)
-    project = pypi_json(package) if package is not None else None
-    registered = project is not None
-    first = first_upload(project, package) if package is not None and project is not None else None
     asked: dict[int, None] = {}  # the issues a pre-release fixed, whose requester may have answered a notice
-    for i, tag in enumerate(tags[: args.releases]):
-        listed = on_pypi(f"{package}/{tag.name[1:]}") if registered else None
-        row = publish_row(
-            tag,
-            package if registered else None,
-            listed,
-            now,
-            grace,
-            first,
-            repo=args.repo,
-            runs_on=lambda name: fetch_tag_runs(args.repo, name),
-        )
+    for i, (tag, row) in enumerate(zip(tags[: args.releases], releases, strict=True)):
         rows.append(row)
         if row.state in {"PUBLISHED", "NO_REGISTRY"} and i + 1 < len(tags) and pre_release(tag.name):
             asked.update((n, None) for n in fixed_issues(args.repo, repo_dir, tags[i + 1].name, tag.name))
