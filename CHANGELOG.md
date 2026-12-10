@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.289.1] - 2026-12-10
+
+### Fixed
+
+- The gate never reads a pull request that conflicts with the default branch as idle: it hands it to a session again once `[agents] retry_hours` pass after its hand, whatever happened on it, instead of waiting `idle_days`; `status --item` names that hand and its time, and github-pr-triage's session rebases a conflicting pull request or writes on it why it can't (D-168) (#2590)
+
 ## [0.289.0] - 2026-12-10
 
 ### Changed
@@ -4545,7 +4551,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.289.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.289.1...HEAD
+[0.289.1]: https://github.com/shipmill/shipmill/compare/v0.289.0...v0.289.1
 [0.289.0]: https://github.com/shipmill/shipmill/compare/v0.288.0...v0.289.0
 [0.288.0]: https://github.com/shipmill/shipmill/compare/v0.287.0...v0.288.0
 [0.287.0]: https://github.com/shipmill/shipmill/compare/v0.286.0...v0.287.0
