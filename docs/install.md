@@ -308,11 +308,27 @@ fix the bump lists or the tags, not the version.
    gh workflow run release.yml -f dry-run=true
    ```
 
-3. Create the labels the skills and gates read (`postponed`, `blocked`, `shipmill-hold`,
-   `text-wait`, the blocker label, and with an `[agents]` section `needs-decision`, `role:maintainer`
-   and a `role:<name>` label for each role `[agents.roles]` defines, a role's item, and
-   `human`, the older label for one). The setup checklist reports what's missing, and `--fix` creates
-   it:
+3. Create the labels the skills and gates read. These are the ones you'll meet, each with the
+   config that wants it and its description; `role:` stands for `role:maintainer` and
+   a `role:<name>` label for each role `[agents.roles]` defines, a role's item, and `human` is the
+   older label for one:
+
+   <!-- shipmill:labels setup -->
+
+   - `blocked`, always: Waits on another issue, here or upstream
+   - `postponed`, always: Triage decided not now; revisited after the next stable release
+   - `release-blocker` (`[gates] blocker_label`), always: Holds the release lanes the policy names until closed
+   - `shipmill-hold`, always: While open, no lane releases except a hotfix started by hand
+   - `text-wait`, always: A Depends on line no blocked-by relation records (written by shipmill)
+   - `human`, with [agents]: A person's item: its assignees do it, and a shipmill session hands it off
+   - `needs-decision`, with [agents]: A shipmill session asked a question here; waits for a reply
+   - `role:`, with [agents]: A step for the {name} role: its people do it
+   - `shipmill-permission`, with [agents] app_id: A permission the App's owner grants and accepts on its installation
+
+   <!-- shipmill:labels end -->
+
+   The setup checklist reports each label the config wants that the repo lacks, these and the
+   others the skills read, and `--fix` creates them:
 
    ```bash
    uv run --no-project python <skills>/shipmill-setup/scripts/setup_state.py <owner/repo> --fix
