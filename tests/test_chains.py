@@ -1001,7 +1001,6 @@ def test_s038_29_product_child_writes_through_the_session_or_the_product_token_a
     ("issue", "blocker"),
     [
         ("acme/api#5", "acme/web#4"),  # a listed issue: its repo's token
-        ("acme/api#5", "acme/product#4"),  # a listed issue on the home's: its repo's token covers the home
         ("acme/product#5", "acme/web#4"),  # a home issue on a listed blocker: the blocker's token (D-83)
     ],
 )
@@ -1016,9 +1015,11 @@ def test_s126_19_product_blocked_by_writes_through_the_product_token_and_reads_a
     n_repo, m_repo = issue.partition("#")[0], blocker.partition("#")[0]
     assert git.writes() == [written(top, n_repo, m_repo)] * 2  # the relation, the line: one token sees both
     assert forge.writes() == ["addBlockedBy", "PATCH"]
-    # resolving N, resolving M, the cycle walk reading M, N's blocked-by relations: a listed
-    # repo's through the product token, never plain gh
-    reads = [through(top, n_repo), through(top, m_repo), through(top, m_repo), through(top, n_repo)]
+    # resolving N, resolving M, the cycle walk reading M, a listed repo's through the product
+    # token, never plain gh; N's blocked-by relations through the token that writes them, which
+    # sees both issues (the blocker's, for a home issue)
+    relation = through(top, m_repo if n_repo == "acme/product" else n_repo)
+    reads = [through(top, n_repo), through(top, m_repo), through(top, m_repo), relation]
     listed = [r for r in reads if "--product" in r]
     assert git.reads() == listed
     assert len(forge.calls) - len(git.reads()) - len(git.writes()) == len(reads) - len(listed)
@@ -1028,6 +1029,61 @@ def test_s126_19_product_blocked_by_writes_through_the_product_token_and_reads_a
     assert ch.main(["link", "--product", issue, "--blocked-by", blocker], run=forge, checkout=top, execute=git) == 0
     assert git.writes() == [] and git.reads() == listed
     assert capsys.readouterr().out.strip() == "already linked"
+
+
+class Unread:
+    """Plain gh in front of the fake forge, for a session token that can't read repo's private
+    issues: a blocked-by relation's read leaves out each blocker there, as GitHub does"""
+
+    def __init__(self, forge: Forge, repo: str) -> None:
+        self.forge, self.repo = forge, repo.lower()
+
+    def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        response = self.forge(query, variables)
+        if query != self.forge.ch.BLOCKED_BY:
+            return response
+        page = response["data"]["node"]["blockedBy"]
+        page["nodes"] = [n for n in page["nodes"] if not str(n["id"]).lower().startswith(f"i_{self.repo}#")]
+        return response
+
+
+def test_s126_19_a_home_issue_already_blocked_by_a_private_listed_one_reads_already_linked(
+    ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The relation read goes through the blocker's product token, as --child's does, not plain
+    # gh, which can't see a private blocker: a rerun adds no second addBlockedBy
+    n, m = forge.add("acme/product#5", "The work\n\nDepends on acme/web#4"), forge.add("acme/web#4")
+    forge.blocked.add((n, m))
+    git = Checkout(forge, "acme/product")
+    top = checkout(tmp_path / "repo", COORDINATOR)
+    argv = ["link", "--product", "acme/product#5", "--blocked-by", "acme/web#4"]
+    assert ch.main(argv, run=Unread(forge, "acme/web"), checkout=top, execute=git) == 0
+    assert git.writes() == [] and forge.writes() == []
+    assert capsys.readouterr().out.strip() == "already linked"
+
+
+def test_s126_19_a_listed_issue_is_never_linked_as_blocked_by_a_home_one(
+    ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # D-60: no component issue waits on a home-repo item; refused before any read
+    forge.add("acme/api#5")
+    forge.add("acme/product#4")
+    with pytest.raises(SystemExit) as exit_:
+        run_link(
+            ch,
+            forge,
+            tmp_path,
+            COORDINATOR,
+            "acme/product",
+            "--product",
+            "acme/api#5",
+            "--blocked-by",
+            "acme/product#4",
+        )
+    assert exit_.value.code == 2
+    err = capsys.readouterr().err
+    assert "D-60" in err and "acme/api#5" in err and "acme/product#4" in err
+    assert forge.calls == []
 
 
 def test_s126_21_a_component_s_refusal_names_the_coordinator_s_product_link(
