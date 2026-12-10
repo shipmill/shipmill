@@ -1829,6 +1829,7 @@ class Walked:
     kept: frozenset[str] = frozenset()  # spec 123: the hands of the tiers a walk skipped, kept as they are
     listed: frozenset[int] | None = None  # spec 123: the numbers its list read open, when it read one
     more: tuple[Picked, ...] = ()  # spec 116: the items after the first, when the walk had room for more
+    checks: str | None = None  # S-137-11: the new head (sha7) whose checks the first taken subject waits on
 
 
 def idle(
@@ -1857,6 +1858,39 @@ def woken(hand: Hand, marker: Marker | None) -> bool:
     return marker is not None and marker.read is not None and marker.read.updated > hand.at
 
 
+FINISHED = frozenset({"SUCCESS", "FAILURE", "ERROR"})  # spec 137: a head's rollup once its checks ended
+
+
+def pushed(hand: Hand, pull: Pull | None) -> bool:
+    """S-137-10: the hand's session ended ok and the change check reads a head other than the
+    hand's whose check rollup finished; a session still running, or one that ended any other
+    way, never"""
+    return (
+        hand.ended is End.OK
+        and pull is not None
+        and hand.head is not None
+        and pull.head.sha != hand.head.sha
+        and pull.head.rollup in FINISHED
+    )
+
+
+def checking(hand: Hand, pull: Pull | None) -> str | None:
+    """S-137-11: the first seven hex digits of the new head a hand whose session ended ok waits
+    on while its checks run (a rollup of PENDING, EXPECTED, or none); None otherwise"""
+    if hand.ended is not End.OK or pull is None or hand.head is None or pull.head.sha == hand.head.sha:
+        return None
+    return None if pull.head.rollup in FINISHED else pull.head.sha[:7]
+
+
+def released(hand: Hand, number: int, pulls: Mapping[int, Pull], cleared: Mapping[int, dt.datetime]) -> bool:
+    """Spec 137: a PRS_OPEN subject's hand stops holding it, within retry_hours or past them,
+    when every item its strict Depends on lines name closed with the latest close after the
+    hand's at (cleared, S-137-7, S-137-8), or when a push to it finished its checks after its
+    session ended ok (S-137-10)"""
+    closed = cleared.get(number)
+    return (closed is not None and closed > hand.at) or pushed(hand, pulls.get(number))
+
+
 def untouched(hand: Hand, updated: dt.datetime, own: dt.datetime | None = None) -> bool:
     """A subject's updatedAt earlier than its hand's at less CURSOR_OVERLAP, or own, the one the
     label reconcile's own write left: nobody else wrote on it since the hand"""
@@ -1881,6 +1915,7 @@ def walk(
     room: int = 1,
     one_each: bool = False,
     live: Live | None = None,
+    cleared: Mapping[int, dt.datetime] | None = None,
 ) -> Walked:
     """Read the tiers in order and stop at the first item not handed within retry: tiers 1, 3,
     4, and 6 from their own read, tier 2 from its read and the sweep's BOT_STALLED, 5 and 7
@@ -1923,7 +1958,12 @@ def walk(
     the cut item keeps every untaken subject (spec 061). live, the gate's live sessions: a
     subject or an item one of them was handed, or a subject one of their claims holds, is
     taken in whichever tier names it, whatever retry_hours says, never idle, and no change
-    (S-116-7). A subject an earlier item of the same walk holds is met and skipped"""
+    (S-116-7). A subject an earlier item of the same walk holds is met and skipped.
+    Spec 137: a PRS_OPEN subject's hand that released reads ends, by cleared (each open pull
+    request's latest close of the items its strict lines name, when every one closed) or by a
+    push whose checks finished after its session ended ok, holds it neither within retry nor
+    as idle: it is handed as a changed subject is. One that waits on a new head's checks names
+    that head in Walked.checks when it is the first taken"""
     if room < 1:
         raise ValueError(f"room must be at least 1, got {room}")
     alive = Live() if live is None else live
@@ -1959,6 +1999,8 @@ def walk(
     asked: tuple[int, ...] | None = None  # spec 120: the waiting items, once the limit is reached
     back: set[int] = set()  # and the issues of the build rows held back for it
     freed: set[str] = set()  # and the held subjects whose idle hand was due, by key: their hands drop
+    ended_waits = dict(cleared or {})  # spec 137: each pull request's latest close of what it waited on
+    checks: dict[str, str] = {}  # S-137-11: the held subjects waiting on a new head's checks, by key
 
     def limit() -> Questions | None:
         return None if questions is None or asked is None else Questions(questions, asked, tuple(sorted(back)))
@@ -2076,10 +2118,14 @@ def walk(
                     continue
                 given = handed.hands.get(key)
                 days: int | None = None  # spec 092: a due idle hand's whole days
-                if given is None:
+                # spec 137: a pull request's hand ends when what it waited on closed, or a push finished its checks
+                ends = given is not None and item.state == PRS_OPEN and released(given, n, changes.pulls, ended_waits)
+                if given is None or ends:
                     pass
                 elif given.within(now, retry):
                     first = first or (key, given, None)
+                    if item.state == PRS_OPEN and (sha := checking(given, changes.pulls.get(n))) is not None:
+                        checks[key] = sha
                     continue
                 elif (
                     given.ended in (None, End.OK)
@@ -2137,6 +2183,7 @@ def walk(
         limit(),
         skipped,
         opened,
+        checks=None if taken_key is None else checks.get(taken_key),
     )
 
 
