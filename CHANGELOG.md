@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.289.2] - 2026-12-10
+
+### Fixed
+
+- `shipmill unlink` posts the comment that takes the hold up before it reads whether `text-wait` comes off, so a failed read of a listed blocker through its product token no longer leaves the unlink without its comment (#2605)
+
 ## [0.289.1] - 2026-12-10
 
 ### Fixed
@@ -4551,7 +4557,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.289.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.289.2...HEAD
+[0.289.2]: https://github.com/shipmill/shipmill/compare/v0.289.1...v0.289.2
 [0.289.1]: https://github.com/shipmill/shipmill/compare/v0.289.0...v0.289.1
 [0.289.0]: https://github.com/shipmill/shipmill/compare/v0.288.0...v0.289.0
 [0.288.0]: https://github.com/shipmill/shipmill/compare/v0.287.0...v0.288.0
