@@ -65,7 +65,7 @@ from shipmill.plugin import GateCli, publish_fix
 from shipmill.policy import Policy
 from shipmill.refused import Refusal
 from shipmill.roles import ResolvedRole, arguments
-from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
+from shipmill.triage_states import HOLDERS, ISSUE_BUCKETS, Holder, issue_bucket
 from shipmill.upgrades import Offer, Proposals, offers, pending
 from shipmill.version import Version
 
@@ -323,6 +323,9 @@ class Issue:
     # S-092-15: the day a TRIAGED issue goes back to triage under [agents] parked_days, None
     # when it never does (parked_days 0, a proposal, a request handed to intake)
     parked: dt.date | None = None
+    # #2485: its line's holder, S-094-4's included, which triage_state.py alone computes; None
+    # on a line without one
+    holder: Holder | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -485,10 +488,22 @@ def parse_issues(text: str) -> list[Issue]:
             raise ReleaseError(f"triage_state.py printed a title that isn't a string: {r!r}")
         number, state, note, closed = int(r["number"]), str(r["state"]), str(r["note"]), r.get("closed") is True
         parked = parked_of(r)
+        holder = holder_of(r)
         issues.append(
-            Issue(number, state, note, people, closed, teams, verdict, parent, proposal, grouped, title, parked)
+            Issue(number, state, note, people, closed, teams, verdict, parent, proposal, grouped, title, parked, holder)
         )
     return issues
+
+
+def holder_of(raw: Mapping[str, Any]) -> Holder | None:
+    """#2485: a line's "holder", the one triage_state.py computes (S-094-4's included); absent
+    reads None, and a value no Holder names is malformed"""
+    found = raw.get("holder")
+    if found is None:
+        return None
+    if not isinstance(found, str) or found not in HOLDERS:
+        raise ReleaseError(f"triage_state.py printed a holder it doesn't write: {raw!r}")
+    return Holder(found)
 
 
 PARKED_DATE = re.compile(r"\d{4}-\d\d-\d\d")  # S-092-15: a TRIAGED line's "parked", the day it goes back

@@ -613,15 +613,17 @@ def test_s053_8_the_feature_issue_reads_blocked_until_the_spec_pull_request_merg
     hub = FakeHub()
     open_spec(only_file(tmp_path), REPO, request(), FakeCheckout(), hub, available, NO_LEAKS)
     posted = marked(hub.writes[1][2])  # as shipmill gh posts it
+    # as the App writes it: a hold sentence counts from the --bot-login (#2478)
+    app = {"author": {"__typename": "Bot", "login": "shipmill-app"}, "authorAssociation": "NONE"}
     item = {
         "number": 7,
         "body": "Add a dry run.",
         "labels": {"nodes": []},
-        "comments": {"nodes": [{"createdAt": "2026-11-02T10:00:00Z", "body": posted}]},
+        "comments": {"nodes": [{"createdAt": "2026-11-02T10:00:00Z", "body": posted, **app}]},
         "timelineItems": {"nodes": []},
     }
     ref = ("o", "r", PULL)
     assert ts.upstream_refs(item, ("o", "r")) == [ref]  # the spec pull request alone, never #7 itself
     for state, expected in (("OPEN", "BLOCKED"), ("MERGED", "UNBLOCKED")):
-        verdict = ts.classify_open(item, "Triage:", "postponed", {ref: state}, None, ("o", "r"))
+        verdict = ts.classify_open(item, "Triage:", "postponed", {ref: state}, None, ("o", "r"), "shipmill-app[bot]")
         assert verdict == (expected, f"o/r#{PULL}:{state.lower()}")

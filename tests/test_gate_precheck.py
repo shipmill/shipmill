@@ -1,6 +1,7 @@
 """Spec 103, Part 1: a gate tick first runs a cheap pre-check, conditional REST reads each
 reduced to a digest, and runs the GraphQL change check only on a move, a change due on the
-gate's side, or the 60-minute floor, at most once every --every minutes. A fake forge answers
+gate's side (the sweep the floor), or, while the last change check found a wait on another
+repo's item, 60 minutes after it (#2483), at most once every --every minutes. A fake forge answers
 the pre-check's reads with ETags and counts them; the fake source of test_gate_walk logs the
 change check and every tier read, each a GraphQL request or a watch_state.py run"""
 
@@ -51,10 +52,14 @@ from shipmill.walk import (
     Handed,
     SweepFailed,
     Swept,
+    Waited,
+    WaitedItem,
     item_key,
 )
 
 from .test_gate import HOST, NO_PRUNE, FakeClaude, FakeNotifier, bg, checkout, host
+from .test_gate_parked_holds import BEFORE, HEAD, SHA, Bodies
+from .test_gate_parked_holds import pr as parked_pr
 from .test_gate_plugin import FakePyPI, FakeRunner, plugin_host
 from .test_gate_probe import Probe
 from .test_gate_walk import INCIDENT, NOW, ONE, REPO, Source, cfg, dead_launch
@@ -207,7 +212,7 @@ def test_s103_1_an_unchanged_pre_check_reads_nothing_else_and_is_quiet(checkout:
     cursor = (NOW - CURSOR_OVERLAP).isoformat(timespec="minutes")
     assert (decision.action, decision.reason) == (Action.QUIET, f"no change since {cursor}; pre-check unchanged")
     assert source.reads == [] and holds.calls == 1  # no GraphQL: no change check, no tier, no hold read
-    assert forge.requests == paths()  # no REST request but the pre-check's reads
+    assert sorted(forge.requests) == sorted(paths())  # no REST request but the pre-check's, read at once (#2482)
     assert decision.walk is not None and decision.walk.precheck is not None
     assert (decision.walk.precheck.requests, decision.walk.precheck.not_modified) == (5, 5)
 
@@ -386,12 +391,82 @@ def test_s112_14_a_sweep_backing_off_is_wanted_only_once_the_back_off_passed(
     assert ("changes" in source.reads) is wanted
 
 
-def test_s103_5_with_nothing_wanted_for_60_minutes_the_change_check_runs_anyway(checkout: Git) -> None:
+def test_s103_5_a_quiet_gate_runs_no_change_check_on_elapsed_time_alone(checkout: Git) -> None:
+    """#2483: no 60-minute floor; two hours after the last change check, with the pre-check
+    unchanged and nothing due on the gate's side, the tick makes no GraphQL request"""
+    source, forge, holds = Source(), Forge(), Holds()
+    first(checkout, source, forge, holds)
+    assert kept(checkout)["outside"] is False  # the change check found no wait on another repo's item
+    decision = tick(checkout, source, forge, at(120), holds)
+    assert (decision.action, decision.reason.endswith("pre-check unchanged")) == (Action.QUIET, True)
+    assert source.reads == [] and holds.calls == 1 and sorted(forge.requests) == sorted(paths())  # read at once
+
+
+def test_s103_5_after_two_quiet_hours_a_sweep_due_still_runs_the_change_check(checkout: Git) -> None:
     source, forge = Source(), Forge()
     first(checkout, source, forge)
-    assert tick(checkout, source, forge, at(59)).reason.endswith("pre-check unchanged")
-    tick(checkout, source, forge, at(60))
+    sweep_due(checkout)  # the sweep is the floor (#2483)
+    tick(checkout, source, forge, at(120), agents=cfg(Mode.HEADLESS))
     assert "changes" in source.reads
+
+
+def outside_hold(git: Git) -> Bodies:
+    """An open pull request whose Depends on line names another repo's item (S-092-17)"""
+    return Bodies(prs=[parked_pr(4, "Depends on o/lib#12")])
+
+
+def outside_wait(git: Git) -> Bodies:
+    """An idle hand waiting on another repo's item (S-092-2), as a walk keeps it"""
+    waits = Waited("o/r", 5)
+    Handed({"PRS_OPEN #3": Hand("s0", BEFORE, HEAD, idle=True, waits=waits)}).save(state_dir(git) / HANDED)
+    source = Bodies({3: [Finding("PRS_OPEN", REPO, "#3", False, ((3, SHA),), "land")]}, prs=[parked_pr(3)])
+    source.named[3] = waits
+    source.items[waits] = WaitedItem(BEFORE, False)
+    return source
+
+
+def own_hold(git: Git) -> Bodies:
+    """A Depends on line naming the gate's own repo's item, whose close the pre-check sees"""
+    return Bodies(prs=[parked_pr(4, "Depends on #40")])
+
+
+OUTSIDE_WAITS: dict[str, Callable[[Git], Bodies]] = {
+    "a pull request's Depends on line": outside_hold,
+    "an idle hand's waits": outside_wait,
+}
+
+
+@pytest.mark.parametrize("wait", list(OUTSIDE_WAITS))
+def test_s103_5_a_wait_on_another_repos_item_keeps_the_60_minute_floor(checkout: Git, wait: str) -> None:
+    """#2483, D-135: while the last change check found a wait on another repo's item, it runs
+    60 minutes after the last one with the pre-check unchanged"""
+    source, forge = OUTSIDE_WAITS[wait](checkout), Forge()
+    first(checkout, source, forge)
+    assert kept(checkout)["outside"] is True
+    assert tick(checkout, source, forge, at(59)).reason.endswith("pre-check unchanged")
+    assert source.reads == []
+    tick(checkout, source, forge, at(60))
+    assert source.reads[0] == "changes"
+
+
+def test_s103_5_a_wait_on_the_gates_own_repo_drops_the_floor(checkout: Git) -> None:
+    source, forge = own_hold(checkout), Forge()
+    first(checkout, source, forge)
+    assert kept(checkout)["outside"] is False
+    assert tick(checkout, source, forge, at(120)).reason.endswith("pre-check unchanged")
+    assert source.reads == []
+
+
+def test_s103_8_a_precheck_json_without_outside_keeps_the_floor_until_a_change_check(checkout: Git) -> None:
+    """#2483: a precheck.json written before it loads with no malformed error and keeps the
+    60-minute floor once, until the change check records outside"""
+    source, forge = Source(), Forge()
+    first(checkout, source, forge)
+    old = kept(checkout)
+    del old["outside"]  # as a gate before #2483 wrote it
+    (state_dir(checkout) / PRECHECK).write_text(json.dumps(old))
+    tick(checkout, source, forge, at(60))
+    assert source.reads[0] == "changes" and kept(checkout)["outside"] is False
 
 
 # -- GraphQL over an hour
@@ -740,7 +815,8 @@ def test_s103_27_the_attribution_read_is_one_rest_request_counted_in_requests(ch
     first_as_host(checkout, source, forge)
     answered(forge, 3)
     decision = tick(checkout, source, forge, at(3), agents=AS_HOST)
-    assert forge.requests == [*paths(), ATTRIBUTION]  # one REST read, unconditional, after the pre-check's
+    *prechecks, last = forge.requests  # the pre-check's reads run at once (#2482), in any order
+    assert (sorted(prechecks), last) == (sorted(paths()), ATTRIBUTION)  # one REST read, unconditional, after them
     assert decision.walk is not None and decision.walk.precheck is not None
     assert decision.walk.precheck.requests == 6
     assert decision.walk.precheck.moved == (paths()[0],)  # not a move of its own
@@ -789,8 +865,10 @@ def test_s103_28_a_change_check_keeps_the_writer_the_sessions_write_as(checkout:
     source, forge = Source(), Forge()
     tick(checkout, source, forge, NOW, agents=cfg(app_id=7), app=lambda app_id: APP)
     assert kept(checkout)["writer"] == "demo-agent[bot]"  # the App's login with app_id
+    forge.head = "h2"  # a move runs each change check: no 60-minute floor (#2483)
     tick(checkout, source, forge, at(60), agents=AS_HOST)
     assert kept(checkout)["writer"] == HOST  # the host's gh login under identity = "host"
+    forge.head = "h3"
     tick(checkout, source, forge, at(120), agents=cfg(identity=WriteAs.NONE))
     assert kept(checkout)["writer"] is None  # null under identity = "none"
 
