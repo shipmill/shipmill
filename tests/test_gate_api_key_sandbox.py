@@ -1,6 +1,7 @@
 """S-100-20: a key gate's sessions can't read the Console API key file. Its path joins every
 session's sandbox.filesystem.denyRead and permissions.deny, sandboxed or not, wherever the file
-lives and whatever [agents.sandbox] read or a sandbox:read grant opens. Never the real claude:
+lives and whatever [agents.sandbox] read or a sandbox:read grant opens; S-087-3 holds a
+subscription token file (spec 035) to the same rule (#2572). Never the real claude:
 the spawner is a fake, and only the --settings JSON it was handed is read"""
 
 import json
@@ -12,6 +13,7 @@ import pytest
 from shipmill.autonomy import Hold
 from shipmill.claude_token import (
     DEFAULT,
+    ApiKey,
     Credential,
     KeySource,
     Token,
@@ -28,7 +30,7 @@ from .test_app import REPO
 from .test_gate import NO_PRUNE, NOW, FakeNotifier
 from .test_gate_api_key import KEY, key_file
 from .test_gate_headless import LOGIN, NAME, SESSION, STARTED, Reads, Spawned, checkout, headless, login, same
-from .test_gate_token import SENTINEL, token_file
+from .test_gate_token import SENTINEL, pieces
 from .test_sandbox_launch import sandboxer
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
@@ -183,15 +185,86 @@ def test_s100_20_a_key_file_named_through_a_link_has_the_link_denied_too(
     assert_key_denied(settings, path.resolve())
 
 
-def test_s100_20_a_gate_without_a_key_file_keeps_its_settings_as_they_were(checkout: Git, tmp_path: Path) -> None:
+def test_s100_20_a_gate_without_a_credential_file_keeps_its_settings_as_they_were(
+    checkout: Git, tmp_path: Path
+) -> None:
     home = tmp_path / "home"
-    saved = token_file(home)
-    token = read_token(TokenSource.of(None, home))  # a subscription token file, never a key
-    assert token is not None and token.value == SENTINEL and token.path == saved == home / DEFAULT
-    for credential in (None, token):
-        _, plain = started(tmp_path, credential)
-        assert set(plain) == {"env"}
-        sandbox = sandboxer(checkout, home)
-        _, boxed = started(tmp_path, credential, sandbox)
-        expected = {"env": boxed["env"], **sandbox(None).settings}
-        assert json.dumps(boxed) == json.dumps(expected)
+    _, plain = started(tmp_path, None)
+    assert set(plain) == {"env"}
+    sandbox = sandboxer(checkout, home)
+    _, boxed = started(tmp_path, None, sandbox)
+    expected = {"env": boxed["env"], **sandbox(None).settings}
+    assert json.dumps(boxed) == json.dumps(expected)
+
+
+# S-087-3: the Claude token file (spec 035) is a path of "What a session can't read", wherever
+# --claude-token names it and wherever ~/.config/shipmill/claude-token links to (#2572)
+
+
+def outside(tmp_path: Path) -> Path:
+    """A subscription token file outside ~/.config/shipmill"""
+    path = tmp_path / "elsewhere" / "claude-token"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(SENTINEL + "\n", encoding="utf-8")
+    path.chmod(0o600)
+    return path
+
+
+def linked(tmp_path: Path, home: Path) -> tuple[Path, Path]:
+    """~/.config/shipmill/claude-token as a link to a token file outside the folder: the link, its target"""
+    target = outside(tmp_path)
+    link = home / DEFAULT
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(target)
+    return link, target
+
+
+def assert_no_token_value(settings: dict[str, object]) -> None:
+    text = json.dumps(settings)
+    assert not any(piece in text for piece in pieces(SENTINEL))  # its path only, never its value
+
+
+@pytest.mark.parametrize("boxed", [False, True])
+def test_s087_3_a_token_named_outside_the_folder_is_denied(checkout: Git, tmp_path: Path, boxed: bool) -> None:
+    home = tmp_path / "home"
+    path = outside(tmp_path)
+    token = read_token(TokenSource.of(path, home))
+    assert token is not None and not isinstance(token, ApiKey) and token.path == path
+    _, settings = started(tmp_path, token, sandboxer(checkout, home) if boxed else None)
+    assert_key_denied(settings, path)
+    assert_no_token_value(settings)
+
+
+@pytest.mark.parametrize("boxed", [False, True])
+def test_s087_3_a_token_linked_out_of_the_folder_has_the_link_and_its_target_denied(
+    checkout: Git, tmp_path: Path, boxed: bool
+) -> None:
+    home = tmp_path / "home"
+    link, target = linked(tmp_path, home)
+    token = read_token(TokenSource.of(None, home))
+    assert token is not None and token.path == link
+    _, settings = started(tmp_path, token, sandboxer(checkout, home) if boxed else None)
+    assert_key_denied(settings, link)
+    assert_key_denied(settings, target.resolve())
+    assert_no_token_value(settings)
+
+
+@pytest.mark.parametrize("read", ["the target", "its folder", "the link's folder"])
+def test_s087_3_a_sandbox_read_entry_never_takes_the_token_out(checkout: Git, tmp_path: Path, read: str) -> None:
+    home = tmp_path / "home"
+    link, target = linked(tmp_path, home)
+    entry = {"the target": target, "its folder": target.parent, "the link's folder": link.parent}[read]
+    token = read_token(TokenSource.of(None, home))
+    _, settings = started(tmp_path, token, sandboxer(checkout, home, SandboxConfig(read=(SandboxPath(str(entry)),))))
+    assert_key_denied(settings, link)
+    assert_key_denied(settings, target.resolve())
+
+
+def test_s087_3_a_trusted_sandbox_read_grant_never_takes_the_token_out(checkout: Git, tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    link, target = linked(tmp_path, home)
+    config = SandboxConfig(grant=SandboxConfig(read=(SandboxPath(str(target.parent)),)))
+    token = read_token(TokenSource.of(None, home))
+    _, settings = started(tmp_path, token, sandboxer(checkout, home, config), {GrantKind.READ})
+    assert_key_denied(settings, link)
+    assert_key_denied(settings, target.resolve())
