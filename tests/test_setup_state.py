@@ -518,7 +518,7 @@ def test_s056_13_labels_missing_names_the_queued_label(ss: ModuleType, tmp_path:
 def test_s056_13_no_queued_label_is_wanted_without_land_window(ss: ModuleType, tmp_path: Path, text: str) -> None:
     write(tmp_path, ".github/shipmill.toml", text)
     wanted = ss.wanted_labels(tmp_path)
-    assert "land-queued" not in wanted and ss.QUEUED_LABEL not in wanted.values()
+    assert "land-queued" not in wanted and ss.QUEUED_STYLE not in wanted.values()
 
 
 @pytest.mark.parametrize(
@@ -558,7 +558,7 @@ def test_s079_1_labels_missing_names_revert_once_the_key_isnt_observe(
     ws = ss.watch_module()
     reader = SimpleNamespace(tomllib=None, autonomy_string_310=ws.autonomy_string_310, Refused=ws.Refused)
     wanted = ss.wanted_labels(tmp_path, reader if on_310 else ws)
-    assert wanted["revert"] == ("b60205", "Backs out the merge that turned the default branch red")
+    assert wanted["revert"] == ("b60205", "Backs out merges that turned the default branch red (spec 079)")
     row = ss.labels_row(["revert"], wanted)
     assert (row.state, row.detail) == ("LABELS_MISSING", "revert")
     assert " revert, and the blocker label exist" in ss.labels_row([], wanted).detail

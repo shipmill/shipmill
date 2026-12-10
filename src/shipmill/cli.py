@@ -60,7 +60,10 @@
                   host's pause journal; --since today|<N>h|<N>d|DATE|TIME (default today), --json
                   for one object, --fleet for every gate job on this host (spec 113);
                   --chart FILE writes the same journals as an SVG of the gate's load: lanes up to
-                  2 days, a row per gate with --fleet, a heatmap beyond (spec 115)
+                  2 days, a row per gate with --fleet, a heatmap beyond (spec 115); --until WHEN
+                  ends the window (default now), and --waits prints each ready item's wait for
+                  its session (count, p50, p90, max, by source, one line each) and the sessions
+                  running at once (peak, time at each count) instead (spec 136)
   factory         read-only: this host's machinery for the repo, one line per check (gate,
                   sessions, github app, shipmill, checkout, worktrees), each run on its own;
                   --json for one JSON object (spec 044)
@@ -390,6 +393,7 @@ from shipmill.claude_token import (
     Token,
     TokenFs,
     TokenSource,
+    absolute,
     inspect,
     read_key,
     read_token,
@@ -972,6 +976,16 @@ def _parser() -> argparse.ArgumentParser:
         default="today",
         metavar="WHEN",
         help="today (the default), <N>h, <N>d, YYYY-MM-DD, or an ISO time with its offset",
+    )
+    p.add_argument(
+        "--until",
+        metavar="WHEN",
+        help="end the window before this time, in --since's forms (default now; spec 136)",
+    )
+    p.add_argument(
+        "--waits",
+        action="store_true",
+        help="print each ready item's wait for its session and the sessions running at once, per gate (spec 136)",
     )
     p.add_argument("--json", action="store_true", help="print one JSON object")
     p.add_argument("--fleet", action="store_true", help="read every gate job's journal on this host, by its checkout")
@@ -5879,15 +5893,32 @@ def _history(
     --fleet, every gate job's on this host, in plist order, each from its job's WorkingDirectory.
     It reads no GitHub and writes nothing. Spec 115: --chart FILE writes the same journals as an
     SVG instead, asking launchd with --fleet whether each job is loaded; every form reads the
-    host's pause journal beside them, the pauses that hold the gate (S-115-10, S-115-11)"""
+    host's pause journal beside them, the pauses that hold the gate (S-115-10, S-115-11). Spec
+    136: --until ends the window of the tick lines and of --waits, which prints each gate's waits
+    and sessions at once instead"""
+    if args.chart is not None:
+        for flag, given in (("--until", args.until is not None), ("--waits", args.waits)):
+            if given:
+                raise ReleaseError(f"--chart draws up to now and takes no {flag}: pass --chart without it")
     since = history_mod.since_of(args.since, now)
+    until = now if args.until is None else history_mod.since_of(args.until, now, "--until")
+    if args.until is not None and until <= since:
+        raise ReleaseError(f"--until {until.isoformat()} is not after --since {since.isoformat()}")
     if args.chart is not None and args.json:
         raise ReleaseError("--chart writes an SVG and --json prints JSON: pass one of them")
+    window = {"since": since.isoformat(), "until": until.isoformat()}
     paused = history_mod.load_pauses(host_dir(environ, home) / history_mod.PAUSES)
     if not args.fleet:
         git = Git(root)
         if not git.ok("rev-parse", "--show-toplevel"):
             raise ReleaseError(f"{root} is not a git checkout; run history in the gate's checkout, or pass --repo PATH")
+        if args.waits:
+            report = _waits_report(state_dir(git), since, until)
+            if args.json:
+                print(json.dumps(window | report.record()))
+            else:
+                sys.stdout.write(report.text())
+            return 0
         origin = _origin_repo(git.root) if git.ok("remote", "get-url", "origin") else None
         owner = None if origin is None else origin.partition("/")[0]  # None: only disk and host pauses hold it
         if args.chart is not None:
@@ -5897,8 +5928,8 @@ def _history(
             spans = _held_spans(paused, owner)
             gate = history_chart.Gate(git.root.name, ticks, ends, pauses=spans)
             return _chart(args.chart, [gate], since, now, fleet=False)
-        entries = history_mod.read(state_dir(git), since)
-        held = history_mod.held_pauses(paused, owner, since)
+        entries = history_mod.read(state_dir(git), since, until)
+        held = history_mod.held_pauses(paused, owner, since, until)
         if args.json:
             record = {"since": since.isoformat(), "ticks": [e.record() for e in entries]}
             print(json.dumps(record | {"pauses": [p.record() for p in held]}))
@@ -5915,14 +5946,19 @@ def _history(
             raise ReleaseError(f"the launchd job for {repo} has no WorkingDirectory")
         state = state_dir(Git(Path(checkout)))
         owner = repo.partition("/")[0]
+        if args.waits:
+            report = _waits_report(state, since, until)
+            repos.append({"repo": repo} | report.record())
+            out.append(report.text(repo))
+            continue
         if args.chart is not None:
             ticks = history_mod.load_ticks(state / history_mod.TICKS)
             ends = history_mod.load_sessions(state / history_mod.SESSIONS_JOURNAL)
             spans = _held_spans(paused, owner)
             gates.append(history_chart.Gate(repo, ticks, ends, job_loaded(repo), spans))
             continue
-        entries = history_mod.read(state, since)
-        held = history_mod.held_pauses(paused, owner, since)
+        entries = history_mod.read(state, since, until)
+        held = history_mod.held_pauses(paused, owner, since, until)
         repos.append({"repo": repo, "ticks": [e.record() for e in entries], "pauses": [p.record() for p in held]})
         out.append(history_mod.text(entries, repo, held))
     if args.chart is not None:
@@ -5930,10 +5966,17 @@ def _history(
             raise ReleaseError("--fleet found no gate job on this host to chart")
         return _chart(args.chart, gates, since, now, fleet=True)
     if args.json:
-        print(json.dumps({"since": since.isoformat(), "repos": repos}))
+        print(json.dumps((window if args.waits else {"since": since.isoformat()}) | {"repos": repos}))
     else:
         sys.stdout.write("".join(out))
     return 0
+
+
+def _waits_report(state: Path, since: dt.datetime, until: dt.datetime) -> history_mod.WaitReport:
+    """S-136-8, S-136-9: the waits and sessions at once of the gate whose state folder is state"""
+    ticks = history_mod.load_ticks(state / history_mod.TICKS)
+    ends = history_mod.load_sessions(state / history_mod.SESSIONS_JOURNAL)
+    return history_mod.waits_report(ticks, ends, since, until)
 
 
 def _held_spans(lines: Sequence[history_mod.PauseLine], owner: str | None) -> list[history_mod.PauseSpan]:
@@ -6825,6 +6868,11 @@ def _job_key(given: Path | None) -> Path | None:
     return source.path
 
 
+def _job_app_key(given: Path | None) -> Path | None:
+    """The App key --app-key names, made absolute for the job's arguments, a symlink kept (#2560)"""
+    return None if given is None else absolute(given)
+
+
 def _launchd(root: Path, args: argparse.Namespace) -> int:
     home = Path.home()
     if args.remove:
@@ -6840,7 +6888,7 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         print(SANDBOX_EXPERIMENTAL, file=sys.stderr)
     git = Git(root)
     check_checkout(git, args.slug)
-    key: Path | None = None if args.app_key is None else args.app_key.expanduser().resolve()
+    key = _job_app_key(args.app_key)
     token: Path | None = None if args.claude_token is None else TokenSource.of(args.claude_token, home).path
     path = os.environ.get("PATH", "")
     job = build(

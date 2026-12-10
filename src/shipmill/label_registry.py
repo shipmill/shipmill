@@ -258,6 +258,7 @@ def _writer(kinds: Iterable[WriterKind], *by: str) -> Writer:
 
 C, S, P = WriterKind.CODE, WriterKind.SESSION, WriterKind.PERSON
 WRITTEN = "written by shipmill"  # the state labels' descriptions end with it (S-117-9)
+ROLE = Prefix("role:")  # a role's labels, one per role a config's [agents.roles] defines and role:maintainer
 
 REGISTRY = Registry(
     (
@@ -351,7 +352,7 @@ REGISTRY = Registry(
             wanted=Wanted.AGENTS,
         ),
         Label(
-            Prefix("role:"),
+            ROLE,
             "A step for a role's people, role:maintainer or a role [agents.roles] defines.",
             _writer([S, C], "github-issue-triage", "permission_notice.py (role:maintainer)"),
             ("walk.py", "handoff_close.py", "chains.py", "triage_state.py", "intake_state.py"),
@@ -686,3 +687,9 @@ REGISTRY = Registry(
         ),
     )
 )
+
+
+if __name__ == "__main__":  # `python -m shipmill.label_registry docs` (spec 128, S-128-9)
+    from shipmill.label_docs import main
+
+    raise SystemExit(main())

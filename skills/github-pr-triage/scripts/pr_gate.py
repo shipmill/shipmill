@@ -373,7 +373,7 @@ GREEN = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 READY, FAILED, PENDING, BLOCKED, NEEDS_DECISION, REFUSED, MAINTAINER_ONLY, DRAFT = 0, 1, 3, 4, 5, 6, 7, 8
 UNREVIEWED = 9  # an agent's code PR no review record covers (spec 055)
 QUEUED = 10  # a held PR outside the land window or inside its spacing (spec 056)
-LABELS = {
+VERDICT_NAMES = {
     READY: "READY",
     FAILED: "FAILED",
     PENDING: "PENDING",
@@ -3947,7 +3947,7 @@ def render(gate: Gate) -> str:
     failed = [c for c in gate.checks if c.done and c.conclusion not in GREEN]
     pending = [c for c in gate.checks if not c.done]
     lines = [
-        f"#{gate.number} {LABELS[gate.verdict]} state={gate.state} mergeable={gate.mergeable} base={gate.base} "
+        f"#{gate.number} {VERDICT_NAMES[gate.verdict]} state={gate.state} mergeable={gate.mergeable} base={gate.base} "
         f"head={gate.head} checks={len(gate.checks)} green={green} pending={len(pending)} failed={len(failed)}"
     ]
     lines += [f"  failed: {c.name} ({c.conclusion})" for c in failed]

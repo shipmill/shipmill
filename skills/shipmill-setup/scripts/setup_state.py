@@ -239,6 +239,8 @@ SESSION_BEHIND = re.compile(r"; (a session loads [^;]*, older than v[^;]+)")
 MARKETPLACE = {"source": {"source": "github", "repo": "shipmill/shipmill"}, "autoUpdate": True}
 # Where release.yml calls shipmill from: the repo, and its path before it moved to the org
 SHIPMILL_REPOS = ("shipmill/shipmill/", "romamo/shipmill/")
+# The labels setup creates, each name's (color, description) a *_STYLE: a checked copy of
+# shipmill.label_registry, which tests/test_label_registry_skills.py holds them to (spec 128)
 LABELS = {
     "postponed": ("c5def5", "Triage decided not now; revisited after the next stable release"),
     "blocked": ("fbca04", "Waits on another issue, here or upstream"),
@@ -249,10 +251,10 @@ LABELS = {
 BLOCKER = ("b60205", "Holds the release lanes the policy names until closed")
 # Wanted only with [agents] mode = "headless" (spec 005): a session's question waits under it
 NEEDS_DECISION = "needs-decision"
-NEEDS_DECISION_LABEL = ("d876e3", "A shipmill session asked a question here; waits for a reply")
+NEEDS_DECISION_STYLE = ("d876e3", "A shipmill session asked a question here; waits for a reply")
 # Wanted wherever needs-decision is (spec 017): a person's item, which its assignees do
 HUMAN = "human"
-HUMAN_LABEL = ("0e8a16", "A person's item: its assignees do it, and a shipmill session hands it off")
+HUMAN_STYLE = ("0e8a16", "A person's item: its assignees do it, and a shipmill session hands it off")
 # Wanted wherever needs-decision is (spec 036): a role's item, role:maintainer and role:<name> for
 # each role [agents.roles] defines; a name as shipmill's, so the label fits GitHub's 50 characters
 ROLE = "role:"
@@ -262,42 +264,42 @@ MAINTAINER = "maintainer"
 UPGRADE_LATER = "shipmill-upgrade-later"
 # Wanted once [autonomy] revert isn't observe (spec 079): the revert pull request `shipmill revert open` opens
 REVERT = "revert"
-REVERT_LABEL = ("b60205", "Backs out the merge that turned the default branch red")
+REVERT_STYLE = ("b60205", "Backs out merges that turned the default branch red (spec 079)")  # revert.py's (spec 128)
 REVERT_LEVELS = ("observe", "propose", "act")
-UPGRADE_LATER_LABEL = ("ededed", "A config upgrade the maintainer put off until shipmill changes it")
+UPGRADE_LATER_STYLE = ("ededed", "A config upgrade the maintainer put off until shipmill changes it")
 # Wanted wherever needs-decision is (spec 038): a report of a fault another repo owns, which waits outside
 UPSTREAM = "upstream"
-UPSTREAM_LABEL = ("5319e7", "A report for another repo: the product's coordinator or the maintainer routes it")
+UPSTREAM_STYLE = ("5319e7", "A report for another repo: the product's coordinator or the maintainer routes it")
 # Wanted wherever needs-decision is (spec 030): an agent's notify decision, which the maintainer may veto
 DECIDED = "decided"
-DECIDED_LABEL = ("bfd4f2", "A shipmill session decided here without waiting; the maintainer may veto it")
+DECIDED_STYLE = ("bfd4f2", "A shipmill session decided here without waiting; the maintainer may veto it")
 # Wanted wherever needs-decision is (spec 034): shipmill's question for the product's direction
 DIRECTION = "shipmill-direction"
-DIRECTION_LABEL = ("1d76db", "shipmill's question for the product's direction")
+DIRECTION_STYLE = ("1d76db", "shipmill's question for the product's direction")
 # Wanted wherever needs-decision is (spec 070): the classes of service a person adds to an
 # accepted opportunity; a build issue never carries one
 EXPEDITE = "expedite"
-EXPEDITE_LABEL = ("b60205", "Class of service: the maintainer chose to expedite this accepted outcome")
+EXPEDITE_STYLE = ("b60205", "Class of service: the maintainer chose to expedite this accepted outcome")
 FIXED_DATE = "fixed-date"
-FIXED_DATE_LABEL = ("fbca04", "Class of service: this accepted outcome is due by its milestone's due date")
+FIXED_DATE_STYLE = ("fbca04", "Class of service: this accepted outcome is due by its milestone's due date")
 # Wanted wherever needs-decision is (spec 068): product intake's opportunity, and the label the
 # maintainer accepts it with
 OPPORTUNITY = "opportunity"
-OPPORTUNITY_LABEL = ("0e8a16", "A user outcome waiting for the maintainer to accept or decline")
+OPPORTUNITY_STYLE = ("0e8a16", "A user outcome waiting for the maintainer to accept or decline")
 PLANNED = "planned"
-PLANNED_LABEL = ("1d76db", "Accepted opportunity, goes through the spec gate")
+PLANNED_STYLE = ("1d76db", "Accepted opportunity, goes through the spec gate")
 # Wanted wherever needs-decision is (spec 077): the weekly retro's proposed rule for a finding
 # that recurred, which the maintainer accepts or declines
 RULE_PROPOSAL = "rule-proposal"
-RULE_PROPOSAL_LABEL = ("c5def5", "A rule or check the weekly retro proposes for a recurring review finding")
+RULE_PROPOSAL_STYLE = ("c5def5", "A rule or check the weekly retro proposes for a recurring review finding")
 # Wanted with [agents] app_id (spec 060): the App's owner's item for a permission a release
 # added, which the gate finds its issue by
 PERMISSION = "shipmill-permission"
-PERMISSION_LABEL = ("d93f0b", "A permission the App's owner grants and accepts on its installation")
+PERMISSION_STYLE = ("d93f0b", "A permission the App's owner grants and accepts on its installation")
 # Wanted with [land.window] (spec 056): a held pull request waiting for the land window, named
 # by the section's queued_label
 QUEUED_DEFAULT = "land-queued"
-QUEUED_LABEL = ("fef2c0", "A held pull request queued for the land window; it merges once the window allows")
+QUEUED_STYLE = ("fef2c0", "A held pull request queued for the land window; it merges once the window allows")
 # D-98 (superseding D-19): the gate runs without an App, but setup isn't done until one is
 # connected, unless [agents] identity records the owner's choice of "host" or "none"
 NO_APP = (
@@ -1094,27 +1096,27 @@ def wanted_labels(repo_dir: Path, ws: ModuleType | None = None) -> dict[str, tup
     wanted[blocker or "release-blocker"] = BLOCKER
     section = agents_section(repo_dir)
     if section is not None:  # every gate session asks this way, in either mode (D-21)
-        wanted[NEEDS_DECISION] = NEEDS_DECISION_LABEL
+        wanted[NEEDS_DECISION] = NEEDS_DECISION_STYLE
         wanted.update(role_labels(repo_dir, ws or watch_module()))  # a role's item (spec 036)
-        wanted[HUMAN] = HUMAN_LABEL  # a person's item in a chain (spec 017)
-        wanted[UPGRADE_LATER] = UPGRADE_LATER_LABEL  # a config upgrade's "not now" (spec 014)
-        wanted[UPSTREAM] = UPSTREAM_LABEL  # a report for another repo (spec 038)
-        wanted[DECIDED] = DECIDED_LABEL  # a notify decision, open to a veto (spec 030)
-        wanted[DIRECTION] = DIRECTION_LABEL  # the question for a missing direction (spec 034)
-        wanted[OPPORTUNITY] = OPPORTUNITY_LABEL  # product intake's opportunity (spec 068)
-        wanted[PLANNED] = PLANNED_LABEL  # the maintainer's accept of an opportunity (spec 068)
-        wanted[EXPEDITE] = EXPEDITE_LABEL  # an accepted opportunity's classes of service (spec 070)
-        wanted[FIXED_DATE] = FIXED_DATE_LABEL
-        wanted[RULE_PROPOSAL] = RULE_PROPOSAL_LABEL  # the retro's proposed rule (spec 077)
+        wanted[HUMAN] = HUMAN_STYLE  # a person's item in a chain (spec 017)
+        wanted[UPGRADE_LATER] = UPGRADE_LATER_STYLE  # a config upgrade's "not now" (spec 014)
+        wanted[UPSTREAM] = UPSTREAM_STYLE  # a report for another repo (spec 038)
+        wanted[DECIDED] = DECIDED_STYLE  # a notify decision, open to a veto (spec 030)
+        wanted[DIRECTION] = DIRECTION_STYLE  # the question for a missing direction (spec 034)
+        wanted[OPPORTUNITY] = OPPORTUNITY_STYLE  # product intake's opportunity (spec 068)
+        wanted[PLANNED] = PLANNED_STYLE  # the maintainer's accept of an opportunity (spec 068)
+        wanted[EXPEDITE] = EXPEDITE_STYLE  # an accepted opportunity's classes of service (spec 070)
+        wanted[FIXED_DATE] = FIXED_DATE_STYLE
+        wanted[RULE_PROPOSAL] = RULE_PROPOSAL_STYLE  # the retro's proposed rule (spec 077)
         if sets_app_id(section):  # the App's owner's item for a permission to grant (spec 060)
-            wanted[PERMISSION] = PERMISSION_LABEL
+            wanted[PERMISSION] = PERMISSION_STYLE
     mentions_land = config is not None and "land" in config.read_text(encoding="utf-8")
     queued = queued_label(repo_dir, ws) if mentions_land else None
     if queued is not None:  # the land window's queue (spec 056), with or without [agents]
-        wanted[queued] = QUEUED_LABEL
+        wanted[queued] = QUEUED_STYLE
     mentions_revert = config is not None and "revert" in config.read_text(encoding="utf-8")
     if mentions_revert and revert_level(repo_dir, ws) != "observe":  # the revert pull request's (spec 079)
-        wanted[REVERT] = REVERT_LABEL
+        wanted[REVERT] = REVERT_STYLE
     return wanted
 
 
@@ -1273,7 +1275,7 @@ def labels_row(missing: list[str], wanted: dict[str, tuple[str, str]]) -> Row:
         )
         if label in wanted
     )
-    extra += "".join(f" {label}," for label, value in wanted.items() if value == QUEUED_LABEL)
+    extra += "".join(f" {label}," for label, value in wanted.items() if value == QUEUED_STYLE)
     return Row("LABELS_OK", f"postponed, blocked, shipmill-hold, text-wait,{extra} and the blocker label exist")
 
 
