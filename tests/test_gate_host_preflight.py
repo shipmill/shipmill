@@ -18,13 +18,13 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import Answer, app_check
 from shipmill.autonomy import Hold
-from shipmill.claims import Claim, ClaimNumber, Until
+from shipmill.claims import Claim, ClaimNumber, Until, take
 from shipmill.claude_auth import ClaudeAuth
-from shipmill.claude_pause import credential_id
+from shipmill.claude_pause import LOGIN, credential_id
 from shipmill.claude_token import Credential, Token, TokenSource
 from shipmill.doctor import host_pause_check
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, Decision, StateRead, gate, state_dir
+from shipmill.gate import Action, Claimed, Decision, StateRead, gate, state_dir
 from shipmill.github_auth import host_reach
 from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
@@ -38,11 +38,15 @@ from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, checkout
 from .test_gate_app import Prepared, gh_path
 from .test_gate_claims import claimed, tip
 from .test_gate_github_auth import ReachApi
+from .test_gate_live_launches import FRESH, MINUTE, NEWEST, OTHER, Stops, holder, launch, logged, running, until
+from .test_gate_live_pauses import WORKING, two_live
 from .test_gate_plugin import FakeRunner, plugin_host
 from .test_gate_precheck import Forge, Holds
 from .test_gate_precheck import at as precheck_at
 from .test_gate_running_reads import MINE, Mints, launched, started_at_now
 from .test_gate_running_reads import tick as running_tick
+from .test_gate_walk import NOW as LIVE_NOW
+from .test_gate_walk import REPO as LIVE_REPO
 from .test_gate_walk import Source
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
@@ -295,6 +299,76 @@ def test_s102_9_a_running_session_at_max_sessions_1_renews_its_claims_under_a_ho
     assert decision.action is Action.RUNNING
     assert tip(hub, 842)[0] == Claim(ClaimNumber(842), MINE, Until.at(precheck_at(65)))
     assert (forge.requests, holds.calls, source.reads) == ([], 0, [])
+
+
+def live_tick(git: Git, host: Path, max_sessions: int, hub: FakeHub, **seams: Any) -> Decision:
+    """A tick of a gate whose gate.json holds two live launches, both still working (spec 116)"""
+    agents = AgentsConfig(
+        prompt="/t", prs=False, retry_hours=24, mode=Mode.HEADLESS, max_sessions=max_sessions, claim_minutes=60
+    )
+    decision, _, _, _ = gate(
+        git,
+        LIVE_REPO,
+        lambda: agents,
+        FakeClaude(),
+        Reads(),
+        LIVE_NOW,
+        Hold,
+        FakeNotifier(),
+        NO_PRUNE,
+        login=lambda: "amy",
+        started=running(NEWEST, OTHER),
+        new_session=lambda: FRESH,
+        stop=Stops(),
+        claims=lambda: hub,
+        pauses=host.parent / "claude",
+        host_seams=HostSeams(host, lambda bucket: None),
+        **seams,
+    )
+    return decision
+
+
+@pytest.mark.parametrize("max_sessions", [2, 3])
+@pytest.mark.parametrize("cause", ["hooks_failed", "claude_auth"])
+def test_s116_15_live_sessions_renew_their_claims_under_a_hosts_preflight_pause(
+    tmp_path: Path, host: Path, cause: str, max_sessions: int
+) -> None:
+    """Above max_sessions 1 a hooks_failed or claude_auth pause is read after the running
+    sessions' decision, as spec 089's pause is: each live session's claims are renewed (S-116-15),
+    at the cap the tick reads RUNNING (S-116-14), and under it PAUSED naming them, launching nothing"""
+    git = checkout_of(tmp_path, "demo", LIVE_REPO)
+    hub = FakeHub()
+    for number, session in ((842, NEWEST), (900, OTHER)):
+        take(hub, Claim(ClaimNumber(number), holder(session), until(20)))
+    two_live(
+        git,
+        newest=launch(NEWEST, "NEW #842", claims=Claimed(holder(NEWEST), (842,), until(20).value)),
+        other=launch(OTHER, "NEW #900", claims=Claimed(holder(OTHER), (900,), until(20).value)),
+    )
+    logged(git, OTHER, *WORKING, at=LIVE_NOW - MINUTE)
+    logged(git, NEWEST, *WORKING, at=LIVE_NOW - MINUTE)
+    seams: dict[str, Any] = {}
+    if cause == "hooks_failed":
+        seams["plugin"] = plugin_host(FakeRunner(git.root, version=None, user="0.32.2"), tmp_path / "markers")
+        pause = PreflightPause(Preflight.HOOKS, None, LIVE_NOW, "romamo/other", FAILING.problem or "", "fix", "0.32.2")
+    else:
+        pause = PreflightPause(Preflight.CLAUDE, LOGIN, LIVE_NOW, "romamo/other", "logged out", "fix")
+    assert start_preflight(host, pause)
+
+    decision = live_tick(git, host, max_sessions, hub, **seams)
+
+    for number, session in ((842, NEWEST), (900, OTHER)):
+        tip_now = Claim.parse(hub.commits[hub.refs[f"refs/shipmill/claims/{number}"]].message)
+        assert tip_now == Claim(ClaimNumber(number), holder(session), until(60))  # renewed (S-116-15)
+    if max_sessions == 2:  # at the cap: RUNNING, as under spec 089's pause
+        assert decision.action is Action.RUNNING
+        assert decision.reason.startswith("2 of 2 sessions running: ")
+    else:  # under it: PAUSED instead of a launch, naming the live sessions it leaves running
+        assert decision.action is Action.PAUSED and decision.reason.startswith(f"{cause}: ")
+        assert decision.reason.endswith(
+            f"; still running, left to end on their own: session {NEWEST} on NEW #842, running 20 min; "
+            f"session {OTHER} on NEW #900, running 20 min"
+        )
 
 
 def test_a_malformed_pause_record_fails_the_tick_loudly(tmp_path: Path, host: Path) -> None:
