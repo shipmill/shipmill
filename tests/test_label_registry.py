@@ -334,6 +334,14 @@ def names_in_code(path: str, text: str) -> list[Named]:
                 and isinstance(value, ast.Constant)
                 and isinstance(value.value, str)
             ]
+            found += [  # `"--add-label=stale"`, the flag and its value in one item
+                Named(path, item.lineno, name)
+                for item in items
+                if isinstance(item, ast.Constant)
+                and isinstance(item.value, str)
+                and item.value.partition("=")[0] in FLAGS
+                for name in split(item.value.partition("=")[2])
+            ]
         if isinstance(each, ast.JoinedStr):
             skipped.update(id(part) for part in each.values)
             string = "".join(str(part.value) if isinstance(part, ast.Constant) else "{}" for part in each.values)
@@ -436,6 +444,7 @@ def test_s128_5_the_scan_reads_each_kind_of_name(found: list[Named]) -> None:
         ("x.py", 'WAITING_LABEL = "waiting"\n', "x.py:1: 'waiting'"),
         ("x.py", 'A = "stale"\nSKIP_LABELS = frozenset({A, "bug"})\n', "x.py:1: 'stale'"),
         ("x.py", 'run(["gh", "issue", "edit", "5",\n     "--add-label", "stale"])\n', "x.py:2: 'stale'"),
+        ("x.py", 'run(["gh", "pr", "edit", "5", "--add-label=stale"])\n', "x.py:1: 'stale'"),
         ("x.py", 'CMD = f"gh issue edit {n} --remove-label frozen"\n', "x.py:1: 'frozen'"),
         ("x.py", 'CMD = "gh pr edit 5 --label=later,needs-decision"\n', "x.py:1: 'later'"),
         ("x.py", 'Q = "is:open -label:wontfix"\n', "x.py:1: 'wontfix'"),
