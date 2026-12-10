@@ -4177,7 +4177,7 @@ query($owner: String!, $name: String!, $label: String!, $cursor: String) {
 }
 """
 )
-OLDER_LABELS = (
+OLDER_LABEL_EVENTS = (
     """
 query($owner: String!, $name: String!, $number: Int!, $cursor: String!) {
   repository(owner: $owner, name: $name) {
@@ -4232,7 +4232,7 @@ def accepted_at(
             fail(f"GitHub reported more label events on #{number}, but the page cursor did not advance")
         seen.add(cursor)
         variables: Variables = {"owner": owner, "name": name, "number": number, "cursor": cursor}
-        page = (repository(run, OLDER_LABELS, variables).get("issue") or {}).get("timelineItems")
+        page = (repository(run, OLDER_LABEL_EVENTS, variables).get("issue") or {}).get("timelineItems")
         if page is None:
             fail(f"issue #{number} vanished while paging its label events")
         window = page
