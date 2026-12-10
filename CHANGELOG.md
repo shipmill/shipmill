@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.289.0] - 2026-12-10
+
+### Changed
+
+- The gate's launch preflights pause the host for a cause that isn't the repo's: the first gate a `HOOKS_FAILED`, `CLAUDE_AUTH`, or `GITHUB_AUTH` outage refuses writes one record under `$XDG_STATE_HOME/shipmill/host/`, and every gate's tick reads it before any GitHub read and ends `PAUSED`, naming the pause and what lifts it (a changed plugin version, `claude auth status` passing, GitHub answering, asked at most once every 5 minutes across the host), instead of walking 100-150 s to be refused again; `shipmill status` names it and `shipmill doctor` gets a `host pause` row (D-167) (#2492)
+
+### Fixed
+
+- `shipmill unlink --blocked-by` reads a home issue's private listed blocker through its product token, as `link` does, so `text-wait` comes off once every line left is recorded; spec 126 says either issue of a link can be the one the writing token can't read (#2603)
+
 ## [0.288.0] - 2026-12-10
 
 ### Changed
@@ -4535,7 +4545,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.288.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.289.0...HEAD
+[0.289.0]: https://github.com/shipmill/shipmill/compare/v0.288.0...v0.289.0
 [0.288.0]: https://github.com/shipmill/shipmill/compare/v0.287.0...v0.288.0
 [0.287.0]: https://github.com/shipmill/shipmill/compare/v0.286.0...v0.287.0
 [0.286.0]: https://github.com/shipmill/shipmill/compare/v0.285.0...v0.286.0
