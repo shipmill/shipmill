@@ -826,7 +826,8 @@ and `launchd` without `--sandbox` exits 2 before it writes the job. `--sandbox` 
 experimental (above). The key file has no default, so only the gates you pass it to bill the
 credit; it can't go with `--claude-token`. It is for headless gates only: a gate whose
 `[agents] mode` is `interactive` refuses it with `CLAUDE_AUTH`. `launchd` checks the file as
-the gate would and writes the flag and the resolved path into the job's arguments: the key
+the gate would and writes the flag and the path, made absolute with a symlink in it kept, into the job's
+arguments: the key
 never goes in the plist or the repo, and no message, log, or state file shows it. The file
 gets the token file's checks (yours, mode `600` or `400`, one line, no whitespace) and must
 start with `sk-ant-api`.
