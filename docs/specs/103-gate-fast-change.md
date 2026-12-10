@@ -72,10 +72,15 @@ reads every answer as a move and runs the change check, never missing one. A dry
 `precheck.json`.
 
 **When the change check runs.** The pre-check is the tick's first GitHub read: it runs after the
-Claude credential and the session list and `attend` (spec 003), before the hold check. The
+Claude credential and the session list and `attend` (spec 003), before the hold check; at
+`max_sessions` 1 a session still running or working, not stalled, decides first and no
+pre-check runs
+([Part 1, amended in #2499](#part-1-amended-in-2499-a-tick-while-the-session-runs-reads-nothing)). The
 change check is **wanted** when the pre-check moved, `pending` is set, or a gate-side change is
 due (no `cursor.json`, a hand past `retry_hours` not yet marked idle, a dead last session, a
-sweep due, a pull request queued for the land window, spec 056), or there is no `checked` yet.
+sweep due, a pull request queued for the land window, spec 056; at `max_sessions` 1, the last
+launch's session ended with no change check since its launch, amended in #2499), or there is no
+`checked` yet.
 The sweep, every `sweep_hours` (default 6), is the floor (amended in #2483, D-156): what the
 pre-check can't see (an outside App's check run, a run that finished behind 10 newer ones, a
 reaction) is read on the next change check another move runs, or on the sweep's. One gate
@@ -308,6 +313,29 @@ command line, and `watch_state.py --snapshot` are unchanged. The tests go in
 minutes save on a trusted person's comment while no session of the gate works, which runs it on
 the next tick.
 
+### Part 1, amended in #2499: a tick while the session runs reads nothing
+
+At `[agents] max_sessions` 1, a gate's tick ran the pre-check, minting the tick's read token,
+before it loaded `gate.json` and found its session still running: 584 RUNNING ticks across 29
+gates in 5 days made 3,373 pre-check requests for a decision the local process check had already
+made. D-157 moves that check first, for `max_sessions` 1 alone:
+
+- With no `live` key in `gate.json`, right after `attend` and the bucket check (spec 114), the
+  tick checks `busy()` and `still_working()`. A session still running, or a headless one still
+  working, decides RUNNING with no pre-check and no hold read, and mints no token unless a
+  renewal is due: the gate's own running session's claims are renewed when their lease is less
+  than half its span away (S-102-9), and that renewal reads the claims with the tick's read
+  token, minted for it, before writing them
+- A held repo whose session runs reads RUNNING, naming the session, where it read HELD naming
+  it; a hold doesn't stop a running session (D-15), and the next launch follows a fresh hold read
+  as every launch does. A session waiting on the user, or a headless one stalled, goes on
+  through the pre-check, the hold check, busy, and the stall's stop as before, so a held repo's
+  stalled session still reads HELD and is left to a person (D-15)
+- The first tick that finds the last launch's session ended, with no change check since its
+  launch (`checked` at or before the launch's `at`), wants the change check, as a dead last
+  session does; it runs once `--every` allows
+- Above `max_sessions` 1 (spec 116) nothing changes
+
 ### Docs
 
 - `skills/shipmill-setup/SKILL.md`, The gate, and `docs/install.md`: the pre-check every
@@ -367,6 +395,12 @@ Part 1, amended in #2209:
 - S-103-29: on S-103-6's fake transport, 60 simulated minutes of ticks every 5 and every 1 minutes with `--every 15` make no more GraphQL requests than S-103-6 allows when every comment is by the writer or an untrusted author, or every move is other than a comment; with a trusted person's comment at minute 7 and no session working, the change check runs on the first tick at or after minute 7, and the hour's GraphQL requests exceed that run's without the comment by at most one change check's; with such a comment on every tick, the change check runs at most once a tick
 - S-103-30: `skills/shipmill-setup/SKILL.md`, `docs/install.md`, and `skills/github-ship-watch/SKILL.md` say the change check runs at most once in any `--every` minutes save on a trusted person's comment while no session of the gate works, which runs it on the next tick
 
+Part 1, amended in #2499:
+
+- S-103-31: at `max_sessions` 1, a tick whose gate session still runs decides RUNNING with no pre-check read, no hold read, no change check, no claims read, and no token minted, though the pre-check would have moved; a held repo's such tick reads RUNNING naming the session and reads no hold
+- S-103-32: such a tick whose session's claims are less than half `claim_minutes` from their until renews them to the tick's start plus `claim_minutes`, reading the claims before writing them with the tick's read token, minted once for it, and makes no pre-check, hold, or change-check request
+- S-103-33: the first tick that finds that session ended runs the change check though every pre-check answer is 304, reading the hold first; the tick after it, with nothing else wanted, runs none
+
 ## Out of scope
 
 - Webhooks instead of polling: they need a public receiver, a host decision per maintainer
@@ -420,6 +454,10 @@ Part 1, amended in #2209:
   minutes
 - D-156: the amendment in #2483 (added with it): the sweep is the floor for every other gate,
   superseding D-118's 60-minute clause there
+- D-157: the amendment in #2499 (added with it): at `max_sessions` 1 a running session decides
+  before the pre-check and the hold read, superseding D-118's order there
+- D-15 and spec 102: in the amendment in #2499 a hold still stops every launch, and the running
+  session's claims are still renewed
 
 ## Issues
 
@@ -430,6 +468,7 @@ Part 1, amended in #2209:
 - shipmill/shipmill#1994: S-103-23
 - shipmill/shipmill#2124: S-103-13, S-103-24
 - shipmill/shipmill#2209: S-103-25, S-103-26, S-103-27, S-103-28, S-103-29, S-103-30
+- shipmill/shipmill#2499: S-103-31, S-103-32, S-103-33
 
 ## Verification
 

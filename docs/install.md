@@ -739,7 +739,9 @@ or reuses a token through `shipmill app-token`, cached in `shipmill/app-token.js
 never falls back to your login. With `app_id` set, the gate's own reads go as the App with a
 read-only token too (the hold check, the change check, and each tier and sweep of the state),
 so they draw on the App's rate limit, not yours; without one, as your `gh` login. That token is
-cached apart in `shipmill/app-token-tick.json` (mode `0600`) and never reaches a session. When
+cached apart in `shipmill/app-token-tick.json` (mode `0600`) and never reaches a session; a
+tick reuses it while it has at least 30 minutes left, and mints a new one sooner only when
+GitHub refuses it, so the pre-check's conditional reads answer 304 when nothing moved. When
 it can't be minted, the tick reads as your login, and its line ends `; reads as host: <why>`;
 `tick.json` and `shipmill gate --json` record `reads_as` either way (spec 093). The read
 commands you run yourself in the checkout read as the App with that same read-only token
