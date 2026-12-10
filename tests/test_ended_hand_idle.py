@@ -44,11 +44,13 @@ HANDS = {
 }
 
 
-def node(updated: dt.datetime, head: str | None = None, rollup: str | None = None) -> dict[str, object]:
+def node(
+    updated: dt.datetime, head: str | None = None, rollup: str | None = None, mergeable: str = "MERGEABLE"
+) -> dict[str, object]:
     found: dict[str, object] = {"updatedAt": updated.isoformat().replace("+00:00", "Z")}
     if head is not None:
         commits = [{"commit": {"statusCheckRollup": None if rollup is None else {"state": rollup}}}]
-        found |= {"headRefOid": head, "commits": {"nodes": commits}}
+        found |= {"headRefOid": head, "mergeable": mergeable, "commits": {"nodes": commits}}
     return found
 
 
@@ -197,3 +199,58 @@ def test_2085_the_full_report_lists_the_ended_hands_with_unchanged_subjects(tmp_
     host.handed({k: h.record() for k, h in HANDS.items()})
     for flags in ([], ["--no-host"]):
         assert [r["subject"] for r in idle(rows(host.watch(*flags)))] == IDLE, flags
+
+
+# -- #2608 (D-168): a pull request that conflicts with its base prints no GATE_IDLE row
+
+# an ended hand of #41 (#2085's early reading), an old walk's idle mark on pull request #43,
+# and an idle issue #44, which has no mergeable state
+CONFLICT_HANDS = {
+    "PRS_OPEN #41": HANDS["PRS_OPEN #41"],
+    "PRS_OPEN #43": Hand(SESSION, AT, Head(SHA, "SUCCESS"), idle=True),
+    "ISSUES NEEDS_PR #44": Hand(SESSION, AT, idle=True),
+}
+
+
+def merge_answer(state: str) -> dict[str, object]:
+    pulls = {f"h{n}": node(BEFORE, SHA, "SUCCESS", state) for n in (41, 43)}
+    return {"data": {"repository": pulls}}
+
+
+@pytest.mark.parametrize(
+    ("state", "listed"),
+    [
+        ("CONFLICTING", ["ISSUES NEEDS_PR #44"]),
+        ("MERGEABLE", ["ISSUES NEEDS_PR #44", "PRS_OPEN #41", "PRS_OPEN #43"]),
+        ("UNKNOWN", ["ISSUES NEEDS_PR #44", "PRS_OPEN #41", "PRS_OPEN #43"]),  # not computed yet: no conflict
+    ],
+)
+def test_2608_a_conflicting_pull_request_prints_no_gate_idle_row(
+    ws: ModuleType, tmp_path: Path, state: str, listed: list[str]
+) -> None:
+    path = tmp_path / HANDED
+    Handed(CONFLICT_HANDS).save(path)
+    assert ws.read_subjects(path) == [41, 43]  # the issue's idle hand is never read
+    seen: list[list[str]] = []
+
+    def read(cmd: list[str]) -> str:
+        seen.append(cmd)
+        return json.dumps(merge_answer(state))
+
+    reads = ws.subject_reads(REPO, ws.read_subjects(path), read)
+    assert len(seen) == 1 and "mergeable" in seen[0][4]  # the same one query reads it
+    assert sorted(r.subject for r in ws.idle_rows(path, NOW, reads=reads)) == listed
+
+
+def test_2608_the_full_report_prints_no_gate_idle_row_for_a_conflicting_pull_request(tmp_path: Path) -> None:
+    host = Host(tmp_path)
+    conflicts = FAKE_GH.replace(
+        'if args[:2] == ["repo", "view"]:',
+        'if args[:2] == ["api", "graphql"] and any("issueOrPullRequest(" in a for a in args):\n'
+        f"    print(json.dumps({merge_answer('CONFLICTING')!r}))\n"
+        'elif args[:2] == ["repo", "view"]:',
+    )
+    (tmp_path / "fakes" / "gh").write_text(conflicts.replace("{python}", sys.executable), encoding="utf-8")
+    host.handed({k: h.record() for k, h in CONFLICT_HANDS.items()})
+    for flags in ([], ["--no-host"]):
+        assert [r["subject"] for r in idle(rows(host.watch(*flags)))] == ["ISSUES NEEDS_PR #44"], flags

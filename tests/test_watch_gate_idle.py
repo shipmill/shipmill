@@ -59,6 +59,8 @@ elif args[:2] == ["api", "graphql"] and any("search(" in a for a in args):  # tr
     print(json.dumps({"data": {"search": {"nodes": []}}}))
 elif args[:2] == ["api", "graphql"] and any("issues(" in a for a in args):  # intake_state.py (spec 074)
     print(json.dumps({"data": {"repository": {"hasDiscussionsEnabled": False, "issues": {**page, "nodes": []}}}}))
+elif args[:2] == ["api", "graphql"] and any("issueOrPullRequest(" in a for a in args):  # handed subjects (#2608)
+    print(json.dumps({"data": {"repository": {}}}))
 elif args[:1] == ["api"] and "marketplace.json" in " ".join(args):
     source = {"source": "github", "repo": "shipmill/shipmill", "ref": "v0.137.0"}
     print(json.dumps({"plugins": [{"name": "shipmill", "source": source}]}))
