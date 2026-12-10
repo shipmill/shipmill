@@ -1206,23 +1206,25 @@ def unlink(
     if changed:
         edit(target, body)
         lines += [f"removed from {target}: {line}" for line in changed]
-        if not issue.pull and not child:
-            gone = other if unlinked else None  # the blocked-by relation this call removed
-            drop_text_wait(
-                run,
-                issue,
-                body,
-                label if label is not None else no_label,
-                lines,
-                removed=gone,
-                blocker_reader=blocker_reader,
-            )
     removed = bool(lines)  # the relation or a line went: only then is there a hold to take up
+    if removed:
+        # before the text-wait reads: one that fails exits 2, and a rerun finds nothing left to
+        # unlink, so the comment would never come (#2605)
+        comment(target, UNLINKED_NOTE.format(other=other))
+    if changed and not issue.pull and not child:
+        gone = other if unlinked else None  # the blocked-by relation this call removed
+        drop_text_wait(
+            run,
+            issue,
+            body,
+            label if label is not None else no_label,
+            lines,
+            removed=gone,
+            blocker_reader=blocker_reader,
+        )
     if refused is not None:
         lines.append(f"text only: {refused}")
-    if removed:
-        comment(target, UNLINKED_NOTE.format(other=other))
-    else:
+    if not removed:
         lines.append("not linked")
     print("\n".join(lines))
     return 0
