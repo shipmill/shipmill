@@ -312,6 +312,8 @@ The retro writes only the proposal issues, a rule proposal's question and its on
 
 The weekly metrics post is an option the user schedules, never a default: `/schedule` a weekly routine that runs `metrics.py <repo> --markdown` and posts the table as one comment on the tracking issue the user names (`gh issue comment <n> --body-file <file>`). Posting is the routine's only write.
 
+The gate's own numbers come from its journals on the host, not from GitHub: `shipmill history --waits [--since WHEN] [--until WHEN] [--json] [--fleet]` prints, per gate, how long each ready item waited from the change that made it ready to the session that took it (the count, nearest-rank p50 and p90, the max, and the count by the read that gave the ready time, then one line per wait), and the sessions running at once (the peak, and the time at each count down to 0) (spec 136). `--until` ends the window in `--since`'s forms and defaults to now, so `--since 7d`, or `--since <day> --until <day 7 days on>`, reads one week of the last 30 the journals keep. The p90 wait and the peak of sessions at once are the numbers G-1's plan check reads: a p90 under 5 minutes, and a peak of 2 or more in a repo, for 7 days in a row. It reads and writes nothing else; report the numbers, never act on them.
+
 ## Trends
 
 `scripts/trends.py <owner/repo> --repo-dir <dir> [--until TIME] [--json]` compares each configured series' newest bucket with its own recent past, so CI health or review speed sliding shows before something is stuck (spec 078). It reads GitHub through gh and the checkout's config, changes nothing, and no model reads or judges anything. It runs only for a config with a `[trends]` section; without it nothing is read and nothing is reported:
