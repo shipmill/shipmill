@@ -164,4 +164,7 @@ reads.
 
 ## Issues
 
+- shipmill/shipmill#2581: S-136-1, S-136-2, S-136-3, S-136-4, S-136-5, S-136-6, S-136-7
+- shipmill/shipmill#2582: S-136-8, S-136-9, S-136-10, S-136-11, S-136-12
+
 ## Verification
