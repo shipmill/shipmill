@@ -33,6 +33,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -5329,12 +5330,21 @@ def precheck_script() -> ModuleType:
 
 
 def gh_precheck(workspace: Path, reads: TickReads) -> PrecheckTransport:
-    """precheck.py's `gh api -i` in the checkout, in the environment reads gives each read (S-093-1)"""
+    """precheck.py's `gh api -i` in the checkout, in the environment reads gives each read
+    (S-093-1). A read GitHub refuses (401) is run once more when reads moved on from its token
+    (#2482: the cached read token was refused and reads minted anew), so a refused token fails
+    neither the pre-check nor the ticks after it; its kept ETag then answers 200"""
+
+    def once(path: str, etag: str | None, env: Mapping[str, str] | None) -> tuple[int, str | None, str]:
+        read: PrecheckTransport = precheck_script().gh_transport(str(workspace), None if env is None else dict(env))
+        return read(path, etag)
 
     def transport(path: str, etag: str | None) -> tuple[int, str | None, str]:
         env = reads.env()
-        read: PrecheckTransport = precheck_script().gh_transport(str(workspace), None if env is None else dict(env))
-        return read(path, etag)
+        found = once(path, etag, env)
+        if found[0] == UNAUTHORIZED and reads.refused(env):
+            return once(path, etag, reads.env())
+        return found
 
     return transport
 
@@ -5536,10 +5546,17 @@ def github_time(value: str) -> dt.datetime | None:
 
 
 def read_prechecks(repo: str, default: str, prechecker: Prechecker, kept: Sequence[KeptRead]) -> PrecheckReads:
-    """The pre-check's reads through precheck.py, as PrecheckReads holds them"""
+    """The pre-check's reads through precheck.py, as PrecheckReads holds them, read concurrently
+    (#2482, as watched_runs reads), each against the entry kept for its path, in precheck.py's order"""
     script = precheck_script()
     paths = script.paths(repo, default, prechecker.workflows())
-    found = script.precheck(paths, [script.Kept(k.path, k.etag, k.digest) for k in kept], prechecker.transport)
+    by_path = {k.path: script.Kept(k.path, k.etag, k.digest) for k in kept}
+
+    def read(path: str) -> Any:
+        return script.read_one(path, by_path.get(path), prechecker.transport)
+
+    with ThreadPoolExecutor(max_workers=len(paths)) as pool:
+        found = list(pool.map(read, paths))
     reads = tuple(KeptRead(r.kept.path, r.kept.etag, r.kept.digest) for r in found)
     moved = tuple(str(r.kept.path) for r in found if r.moved)
     issues = found[0]  # precheck.py's first read is the issues read
