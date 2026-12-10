@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.284.0] - 2026-12-10
+
+### Changed
+
+- The plugin's delivery hook refuses a bare `shipmill` in every repo, with or without a config, and gives the line to run instead, `uvx shipmill==<plugin version>` with the same arguments; a new SessionStart hook says when the `shipmill` on PATH is another version than the plugin's; the README, `docs/install.md`, and `docs/gate-walk.md` run the CLI as `uvx shipmill==<plugin version> <command>` with no global install, keeping `uv tool install shipmill` for use without the plugin (D-160) (#2498)
+
 ## [0.283.0] - 2026-12-10
 
 ### Changed
@@ -4477,7 +4483,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.283.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.284.0...HEAD
+[0.284.0]: https://github.com/shipmill/shipmill/compare/v0.283.0...v0.284.0
 [0.283.0]: https://github.com/shipmill/shipmill/compare/v0.282.0...v0.283.0
 [0.282.0]: https://github.com/shipmill/shipmill/compare/v0.281.1...v0.282.0
 [0.281.1]: https://github.com/shipmill/shipmill/compare/v0.281.0...v0.281.1
