@@ -27,7 +27,8 @@ __all__ = ["checkout"]  # the fixture, imported for the tests below
 
 REPO = "romamo/demo"
 RUNNING = running()
-OTHER = Version.parse("0.1.0") if Version.parse("0.1.0") != RUNNING else Version.parse("0.2.0")
+# a plugin version at or above the re-exec's floor (the first release that reads tick.json leniently)
+OTHER = Version.parse("99.0.0") if Version.parse("99.0.0") != RUNNING else Version.parse("99.0.1")
 ARGV = ["--repo", "/g", "gate", REPO, "--refresh"]
 
 
@@ -122,6 +123,25 @@ def test_2497_a_re_exec_that_cant_run_is_reported_and_the_tick_runs_on_its_own(s
     )
 
 
+@pytest.mark.parametrize("plugin", ["0.277.0", "0.284.0"])
+def test_2497_the_gate_never_re_executes_into_a_release_below_the_floor(plugin: str) -> None:
+    """Every release up to 0.285.0 refuses a tick.json key it doesn't know, switched included
+    (0.277.x and older sweep and phases too): a re-exec into one would fail every tick after the
+    first that wrote switched, so the tick stays on its own version and says why"""
+    below = Version.parse(plugin)
+
+    def no_probe(cmd: list[str]) -> str:
+        raise AssertionError("a plugin below the floor gets no probe")
+
+    def no_exec(argv: list[str], env: dict[str, str]) -> None:
+        raise AssertionError("a plugin below the floor gets no re-exec")
+
+    found = switch(ARGV, {}, RUNNING, lambda: below, no_probe, no_exec)
+    assert found is not None and (found.source, found.target) == (RUNNING, below)
+    assert found.error is not None and "0.286.0" in found.error and "reads tick.json" in found.error
+    assert found.line().startswith(f"plugin version: the gate couldn't re-execute from {RUNNING} to {below}")
+
+
 def test_2497_an_exec_that_fails_is_reported_and_the_tick_runs_on_its_own() -> None:
     def broken(argv: list[str], env: dict[str, str]) -> None:
         raise FileNotFoundError(2, "No such file or directory", "uvx")
@@ -200,6 +220,26 @@ def test_2497_a_malformed_switched_fails_the_tick_json(checkout: Git, value: obj
     written = json.loads(path.read_text(encoding="utf-8"))
     written["switched"] = value
     path.write_text(json.dumps(written), encoding="utf-8")
+    with pytest.raises(ReleaseError, match="malformed"):
+        load_tick(path)
+
+
+def test_2497_tick_json_with_a_key_this_release_doesnt_know_still_reads(checkout: Git) -> None:
+    """The gate may run on an older release than the one that wrote tick.json (D-161): from the
+    floor on, a key load_tick doesn't know is ignored, while a known key's malformed value and a
+    missing required key still fail"""
+    gate(
+        checkout, REPO, lambda: cfg(), FakeClaude(), lambda _: [ISSUES], NOW, Hold, FakeNotifier(), NO_PRUNE, login=host
+    )
+    path = state_dir(checkout) / TICK
+    written = json.loads(path.read_text(encoding="utf-8"))
+    known = load_tick(path)
+    path.write_text(json.dumps({**written, "from_a_newer_release": {"any": [1, "shape"]}}), encoding="utf-8")
+    assert load_tick(path) == known
+    path.write_text(json.dumps({**written, "from_a_newer_release": 1, "action": 7}), encoding="utf-8")
+    with pytest.raises(ReleaseError, match="malformed"):
+        load_tick(path)
+    path.write_text(json.dumps({k: v for k, v in written.items() if k != "reason"} | {"x": 1}), encoding="utf-8")
     with pytest.raises(ReleaseError, match="malformed"):
         load_tick(path)
 
