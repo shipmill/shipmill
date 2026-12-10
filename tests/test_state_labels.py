@@ -1,5 +1,5 @@
-"""Spec 117: an open item's state labels, `shipmill labels`, which sets them behind
-`[agents] state_labels`, and `status --item --json`'s `labels`"""
+"""Spec 117: an open item's state labels and `shipmill labels`, which sets them behind
+`[agents] state_labels`"""
 
 import json
 import re
@@ -418,25 +418,6 @@ def test_s117_7_a_failed_write_exits_2_naming_the_item_and_keeps_what_is_written
     assert added(gh, 4) == WANTED[4] and len(gh.writes) == 2
     err = capsys.readouterr().err
     assert "labelling #9" in err and "the next run finishes the rest" in err
-
-
-def test_s117_14_status_item_json_carries_the_functions_labels(
-    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = checkout(tmp_path)
-    carried, comments = {4: ["needs-decision", "opportunity"]}, {4: [asked("scope")]}
-    assert run(root, host, Reads(carried, comments), Gh(), "--dry-run", "--json") == 0
-    planned = {i["number"]: i["labels"] for i in json.loads(capsys.readouterr().out)["items"]}
-    for number in (4, 9):
-        reads = Reads(carried, comments)
-        assert main(["--repo", str(root), "status", "--item", str(number), "--json"], state=reads, login=login) == 0
-        found = json.loads(capsys.readouterr().out)
-        assert found["labels"] == planned[number]
-        assert found["schema"] == 1 and found["step"] is None
-    assert planned[4] == [*WANTED[4], "zone:scope"]
-    reads = Reads(carried, comments)
-    assert main(["--repo", str(root), "status", "--item", "9"], state=reads, login=login) == 0
-    assert "holder:" not in capsys.readouterr().out and not any(r.endswith("/labels") for r in reads.routes())
 
 
 def test_s117_15_the_install_guide_names_the_key_the_groups_and_whose_they_are() -> None:

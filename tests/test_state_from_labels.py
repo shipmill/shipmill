@@ -4,7 +4,6 @@ of labels, updatedAt and blocked-by relations; the labels are reconciled once pe
 import datetime as dt
 import json
 import re
-import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,17 +12,13 @@ from typing import Any
 import pytest
 
 from shipmill import item_list
-from shipmill.cli import _parser, _status, main
+from shipmill.cli import _parser, _status
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
 from shipmill.gitrepo import Git
 from shipmill.item_list import Blocker, Listed, Listing
-from shipmill.item_status import Holder, Kind, Step
 from shipmill.label_reconcile import LABELS, Record, Run, save, step
-from shipmill.queue import LABELS_CLEARS, from_labels
-from shipmill.status_summary import GateState, summarize_labels
-from shipmill.status_summary import Holder as LineHolder
 from shipmill.walk import (
     CURSOR_OVERLAP,
     HANDED,
@@ -49,10 +44,8 @@ from .test_gate import FakeClaude
 from .test_gate_walk import INCIDENT, LATER, NEEDS_PR, NOW, PLANS, WAITING, Source, cfg, tick
 from .test_gate_walk import checkout as checkout
 from .test_state_labels_gate import Labels
-from .test_status_picture import REPO as PICTURE_REPO
 from .test_status_picture import host, repo_with_release
-from .test_status_summary import NOW as SUMMARY_NOW
-from .test_status_summary import SummaryFake, configured, run_summary
+from .test_status_summary import SummaryFake, configured
 
 T0 = NOW - dt.timedelta(hours=2)  # listed.json's at in the walk tests
 BEFORE = T0 - dt.timedelta(hours=1)
@@ -556,134 +549,13 @@ def test_2349_the_reconciles_own_write_leaves_an_idle_hand_idle_and_another_writ
     assert other.item == NEEDS_PR, "a write by anyone else wakes it"
 
 
-# -- queue and status --summary
-
-
-LISTED_ITEMS = listing(
-    item(4, "holder:agent", "step:build", blockers=(Blocker(REPO, 2, True, T0), Blocker(REPO, 3, False, None))),
-    item(5, "holder:maintainer", "step:decide", "zone:scope", "needs-decision"),
-    item(6, "bug"),
-    item(9, "holder:agent", "step:land", pull=True),
-    item(10, "holder:someone"),
-)
-
-
-def test_s123_9_queue_places_each_item_on_its_labels_holder_and_lists_the_unlabelled_apart() -> None:
-    found = from_labels(REPO, LISTED_ITEMS)
-    assert (found.issues, found.pulls) == (4, 1)
-    by = {i.number: i for i in found.items}
-    assert set(by) == {4, 5, 9} and found.unlabelled == (6, 10)
-    assert (by[4].holder, by[4].step, by[4].kind, by[4].waits_on) == (
-        Holder.AGENT,
-        Step.BUILD,
-        Kind.ISSUE,
-        (f"{REPO}#3",),
-    )
-    assert by[5].why == "labelled holder:maintainer step:decide zone:scope" and by[5].clears == LABELS_CLEARS
-    assert by[9].kind is Kind.PULL and by[9].conditions == ()
-    record = found.record()
-    assert record["schema"] == 1 and record["read"] == "labels" and record["unlabelled"] == [6, 10]
-    text = found.text()
-    assert "  not labelled yet: #6, #10 (shipmill labels places them)" in text.splitlines()
-    assert f"#4 issue: labelled holder:agent step:build (clears: {LABELS_CLEARS})" in text
-
-
-def test_s123_10_status_summary_folds_the_holder_labels_and_prints_the_unlabelled() -> None:
-    summary = summarize_labels(REPO, LISTED_ITEMS, GateState(False))
-    assert summary.split.issues[LineHolder.AGENT] == (4,) and summary.split.pulls[LineHolder.AGENT] == (9,)
-    assert summary.split.issues[LineHolder.MAINTAINER] == (5,) and summary.split.unlabelled == ((6, 10), ())
-    record = json.loads(json.dumps(summary.record(NOW)))
-    assert record["split"]["unlabelled"] == {"issues": [6, 10], "pulls": []}
-    assert record["totals"] == {"issues": 4, "pulls": 1}
-    lines = summary.text(NOW).splitlines()
-    assert lines[-1].split() == ["not", "labelled", "2", "issues"]
-
-
-# -- the commands
-
-
-class ListFake(SummaryFake):
-    """SummaryFake's reads, plus the open items' list: issue #4 an agent holds, #5 unlabelled,
-    and pull request #9 the maintainer holds"""
-
-    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        if cmd[:3] == ["gh", "api", "graphql"] and "issues(states: OPEN" in cmd[4]:
-            self.seen.append(cmd)
-            issues = [node(4, labels=("holder:agent", "step:build"), **blocked()), node(5, **blocked())]
-            answer = page(issues, [node(9, labels=("holder:maintainer", "step:land"))])
-            return subprocess.CompletedProcess(cmd, 0, json.dumps(answer), "")
-        return super().__call__(cmd)
-
-
-def labelled(root: Path) -> Path:
-    config = root / ".github" / "shipmill.toml"
-    config.write_text(config.read_text(encoding="utf-8").replace("[agents]\n", "[agents]\nstate_labels = true\n"))
-    return root
-
-
-def state_reads(fake: SummaryFake) -> list[str]:
-    return [Path(c[1]).name for c in fake.seen if len(c) > 1 and c[1].endswith(".py")]
-
-
-def test_s123_9_queue_reads_the_list_and_not_the_repos_facts(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = labelled(configured(repo_with_release(tmp_path / "repo")))
-    fake = ListFake()
-    code = main(["--repo", str(root), "queue", "--json"], state=fake, login=host)
-    found = json.loads(capsys.readouterr().out)
-    assert code == 0 and state_reads(fake) == []  # no watch_state.py, no triage_state.py
-    assert found["schema"] == 1 and found["read"] == "labels" and found["unlabelled"] == [5]
-    assert found["split"]["agent"] == {"issues": [4], "pulls": []}
-    assert found["split"]["maintainer"] == {"issues": [], "pulls": [9]}
-    assert [i["step_kind"] for i in found["items"]] == ["build", "land"]
-
-
-def test_s123_9_queue_from_the_labels_keeps_the_questions_limit(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = labelled(configured(repo_with_release(tmp_path / "repo")))
-    config = root / ".github" / "shipmill.toml"
-    config.write_text(config.read_text(encoding="utf-8").replace("[agents]\n", "[agents]\nquestions = 1\n"))
-    code = main(["--repo", str(root), "queue", "--json"], state=ListFake(), login=host)
-    found = json.loads(capsys.readouterr().out)
-    assert code == 0 and found["read"] == "labels"
-    assert found["questions"] == {"limit": 1, "waiting": 0, "free": 0}  # S-120-10, counted from the labels
-    labels = from_labels(REPO, LISTED_ITEMS, 1)
-    assert labels.questions is not None and labels.questions.waiting == 1  # #5 carries needs-decision
-    assert "  questions: 1 waits on your answer" in labels.text()
-
-
-def test_s123_9_queue_full_reads_the_facts_and_says_so(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root = labelled(configured(repo_with_release(tmp_path / "repo")))
-    fake = ListFake()
-    code = main(["--repo", str(root), "queue", "--full", "--json"], state=fake, login=host)
-    found = json.loads(capsys.readouterr().out)
-    assert code == 0 and "watch_state.py" in state_reads(fake) and found["read"] == "full"
-    assert "unlabelled" not in found
-    plain = configured(repo_with_release(tmp_path / "plain"))  # without the key: as before, no read key
-    main(["--repo", str(plain), "queue", "--json"], state=ListFake(), login=host)
-    assert "read" not in json.loads(capsys.readouterr().out)
-
-
-def test_s123_10_status_summary_reads_the_list_and_not_watch_state(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = labelled(configured(repo_with_release(tmp_path / "repo")))
-    code, out, fake = run_summary(root, capsys, fake=ListFake(), now=SUMMARY_NOW)
-    assert code == 0 and state_reads(fake) == []
-    lines = out.splitlines()
-    assert lines[0] == f"{PICTURE_REPO}: 2 open issues, 1 pull request"
-    assert lines[-1].split() == ["not", "labelled", "1", "issue"]
-    assert "last landed #8" in out  # the default branch's last landed pull request is read beside it
-    code, out, fake = run_summary(root, capsys, "--full", fake=ListFake(), now=SUMMARY_NOW)
-    assert code == 0 and "watch_state.py" in state_reads(fake) and "not labelled" not in out
+# -- status --full
 
 
 def test_s123_10_full_goes_with_summary(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root = labelled(configured(repo_with_release(tmp_path / "repo")))
+    root = configured(repo_with_release(tmp_path / "repo"))
     with pytest.raises(ReleaseError, match="--full goes with --summary"):
-        _status(root, _parser().parse_args(["--repo", str(root), "status", "--full"]), ListFake(), None, None, host)  # type: ignore[arg-type]
+        _status(root, _parser().parse_args(["--repo", str(root), "status", "--full"]), SummaryFake(), None, None, host)  # type: ignore[arg-type]
 
 
 def test_s123_11_install_md_says_what_state_labels_switches() -> None:

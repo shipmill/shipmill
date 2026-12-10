@@ -1,5 +1,5 @@
 """Spec 117: a gate tick sets the state labels after its decision, on a sweep tick since spec
-123, and the moves that read `status --item` set their item's"""
+123; the moves set none since spec 131 (tests/test_read_facts.py)"""
 
 import datetime as dt
 import json
@@ -11,22 +11,19 @@ from typing import Any
 
 import pytest
 
-from shipmill import label_reconcile, state_labels
-from shipmill.cli import _RELAYS, _gate_writes, _GhHub, _GhPath, _GhReaders, _tick_labels
+from shipmill import label_reconcile
+from shipmill.cli import _gate_writes, _GhHub, _GhPath, _GhReaders, _tick_labels
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, Decision, failing, state_dir
 from shipmill.github_budget import PRIORITY_ENV
 from shipmill.gitrepo import Git
 from shipmill.label_reconcile import LABELS, Record, Run, load, save
-from shipmill.moves import placed
 from shipmill.walk import CONNECTIONS, Changes, change_query
 
 from .test_app_gh import Host
-from .test_app_gh import checkout as move_checkout
 from .test_gate import FakeClaude
 from .test_gate_walk import INCIDENT, NOW, Source, cfg, changed, graphql_answer, pull, tick
 from .test_gate_walk import checkout as checkout
-from .test_moves import URL, FakeGh, ItemState, cli
 from .test_moves import host as host
 from .test_state_labels import WANTED, Gh, Reads
 from .test_state_labels import checkout as labels_checkout
@@ -178,158 +175,6 @@ def test_s117_17_a_gates_app_key_is_the_key_its_label_writes_use(tmp_path: Path)
     path = _GhPath(_GhHub(unused, unused, unused), {"PATH": "/bin"}, tmp_path, readers)  # type: ignore[arg-type]
     assert _gate_writes(path, None) is path
     assert _gate_writes(path, tmp_path / "app.pem").environ["SHIPMILL_APP_KEY"] == str(tmp_path / "app.pem")
-
-
-# -- the moves
-
-
-def item_json(labels: Sequence[str], kind: str = "issue") -> str:
-    record = {
-        "schema": 1,
-        "repo": MOVED,
-        "number": 7,
-        "kind": kind,
-        "url": f"https://github.com/{MOVED}/issues/7",
-        "bucket": "active",
-        "conditions": [{"reason": "2 of 3 parts open", "who": "agents", "clears": "the parts land"}],
-        "holder": "agent",
-        "labels": list(labels),
-    }
-    return json.dumps(record) + "\n"
-
-
-@dataclass
-class LabelGh(FakeGh):
-    """FakeGh, plus the item's own labels read, the repo's labels, and the label writes"""
-
-    carried: tuple[str, ...] = ()
-    known: tuple[str, ...] = ()
-    fail_write: bool = False
-
-    def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
-        args = list(argv[1:])
-        if args[:2] == ["api", "--paginate"] and args[2] == f"repos/{MOVED}/issues/7/labels?per_page=100":
-            self.calls.append(args)
-            return 0, "".join(f"{name}\n" for name in self.carried)
-        if args[:2] == ["api", "--paginate"] and args[2] == f"repos/{MOVED}/labels?per_page=100":
-            self.calls.append(args)
-            return 0, "".join(f"{name}\n" for name in self.known)
-        if args[:3] == ["api", "--silent", "-X"]:
-            self.calls.append(args)
-            return (1, "HTTP 502\n") if self.fail_write else (0, "")
-        return super().__call__(argv, env)
-
-    @property
-    def label_calls(self) -> list[list[str]]:
-        return [c for c in self.calls if c[:3] == ["api", "--silent", "-X"]]
-
-
-KEY_ON = '[agents]\nprompt = "/t"\nidentity = "host"\nstate_labels = true\n'
-KEY_OFF = '[agents]\nprompt = "/t"\nidentity = "host"\n'
-GOALS = (
-    "# Demo\n\n## Mission\n\nShip widgets.\n\n## Users\n\n- U-1: Buyers\n\n## Goals\n\n"
-    "- G-6: Buyers can track a widget. Check: `track` names its van. By: 2026-12-31\n\n"
-    "## Non-goals\n\n- N-1: Vans\n\n## Quality bar\n\n- Q-1: Tests pass\n"
-)
-
-
-def test_s117_19_the_four_moves_share_the_one_state_read() -> None:
-    # decision answer, goal-plan answer, project, and opportunity: every relay ends in the same read
-    assert set(_RELAYS) == {"decision", "goal-plan", "project", "opportunity"}
-
-
-@pytest.mark.parametrize(
-    ("entity", "labels", "args"),
-    [("project", ("project",), ("focus",)), ("opportunity", ("opportunity",), ("accept", "7", "G-6"))],
-)
-def test_s117_19_with_the_key_a_move_reads_the_json_form_once_and_sets_the_items_labels(
-    tmp_path: Path,
-    host: Host,
-    capsys: pytest.CaptureFixture[str],
-    entity: str,
-    labels: tuple[str, ...],
-    args: tuple[str, ...],
-) -> None:
-    root = move_checkout(tmp_path, KEY_ON)
-    (root / "docs").mkdir(exist_ok=True)
-    (root / "docs" / "product.md").write_text(GOALS, encoding="utf-8")
-    after = ItemState(out=item_json(["holder:agent", "step:build"]))
-    gh = LabelGh(labels=labels, carried=("project", "holder:maintainer", "step:build"), known=("holder:maintainer",))
-    assert cli(root, host, gh, *args, after=after, entity=entity) == 0
-    assert capsys.readouterr().out.splitlines() == [URL, "state: active; 2 of 3 parts open"]
-    assert (after.asked, after.forms) == ([7], [True])  # `status --item 7 --json`, once
-    route = f"repos/{MOVED}/issues/7/labels"
-    assert gh.label_calls == [
-        ["api", "--silent", "-X", "POST", f"repos/{MOVED}/labels", *created("holder:agent")],
-        ["api", "--silent", "-X", "POST", route, "-f", "labels[]=holder:agent"],
-        ["api", "--silent", "-X", "DELETE", f"{route}/holder%3Amaintainer"],
-    ]
-
-
-def created(name: str) -> list[str]:
-    color = state_labels.COLORS[state_labels.group(name)]
-    return ["-f", f"name={name}", "-f", f"description={state_labels.description(name)}", "-f", f"color={color}"]
-
-
-def test_s117_19_without_the_key_a_move_reads_the_text_form_and_writes_no_label(
-    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = move_checkout(tmp_path, KEY_OFF)
-    after, gh = ItemState(), LabelGh()
-    assert cli(root, host, gh, "focus", after=after) == 0
-    assert capsys.readouterr().out.splitlines() == [URL, "state: active; 2 of 3 parts open"]
-    assert (after.asked, after.forms) == ([7], [False])
-    assert not any(state_labels.is_state(part.removeprefix("labels[]=")) for call in gh.calls for part in call)
-    assert not any(call[2].endswith("/issues/7/labels?per_page=100") for call in gh.calls if len(call) > 2)
-
-
-def test_s117_19_a_closed_item_gets_no_labels(tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]) -> None:
-    root = move_checkout(tmp_path, KEY_ON)
-    (root / "docs").mkdir(exist_ok=True)
-    (root / "docs" / "product.md").write_text(GOALS, encoding="utf-8")
-    after, gh = ItemState(), LabelGh(labels=("opportunity",))
-    assert cli(root, host, gh, "decline", "7", "--reason", "no", after=after, entity="opportunity") == 0
-    assert capsys.readouterr().out.splitlines() == [URL, "state: closed as not planned"]
-    assert after.asked == [] and gh.label_calls == []
-
-
-def test_s117_19_an_item_whose_labels_match_gets_no_write(tmp_path: Path, host: Host) -> None:
-    root = move_checkout(tmp_path, KEY_ON)
-    gh = LabelGh(carried=("project", "holder:agent"))
-    assert cli(root, host, gh, "focus", after=ItemState(out=item_json(["holder:agent"]))) == 0
-    assert gh.label_calls == []
-
-
-def test_s117_19_the_json_record_is_read_strictly() -> None:
-    found = placed(item_json(["holder:agent"], kind="pull"))
-    assert (found.line, found.pull, found.labels) == ("state: active; 2 of 3 parts open", True, ("holder:agent",))
-    bare = json.dumps({"bucket": "done", "kind": "issue", "conditions": [], "labels": []})
-    assert placed(bare).line == "state: done"
-    for out in ("nothing\n", "[]\n", json.dumps({"bucket": "closed", "kind": "issue", "conditions": []})):
-        with pytest.raises(ReleaseError, match="status --item --json printed no"):
-            placed(out)
-
-
-def test_s117_19_a_label_outside_the_three_groups_is_refused_before_any_write(
-    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = move_checkout(tmp_path, KEY_ON)
-    gh = LabelGh()
-    assert cli(root, host, gh, "focus", after=ItemState(out=item_json(["holder:agent", "focus"]))) == 0
-    assert gh.label_calls == []
-    assert "the move is written, but #7's state labels aren't: 'focus' is no state label" in capsys.readouterr().err
-
-
-def test_s117_20_a_label_write_that_fails_is_one_stderr_line_and_the_moves_exit_code_stays(
-    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = move_checkout(tmp_path, KEY_ON)
-    gh = LabelGh(known=("holder:agent",), fail_write=True)
-    assert cli(root, host, gh, "focus", after=ItemState(out=item_json(["holder:agent"]))) == 0
-    said = capsys.readouterr()
-    assert said.out.splitlines() == [URL, "state: active; 2 of 3 parts open"]
-    lines = [line for line in said.err.splitlines() if "state labels" in line]
-    assert len(lines) == 1 and lines[0].startswith("shipmill: the move is written, but #7's state labels aren't: ")
 
 
 # -- the record

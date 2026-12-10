@@ -260,13 +260,13 @@ decides on, so the walk a gate's own write starts can be dropped in one place
 - S-117-11: `shipmill labels --clear` removes every state label from every open issue and pull request and adds none
 - S-117-12: `shipmill labels` writes with the environment `shipmill gh` writes with, and exits 2 before any write where `shipmill gh` refuses a write
 - S-117-13: `shipmill labels` reads the repo's facts once, the open items' labels in one paged read, and comments only of items labelled `needs-decision`; a failed read exits 2 and runs no command that writes
-- S-117-14: `status --item N --json` carries `labels`, equal to the function's for N with its zone
+- S-117-14: dropped in #2395, see S-131-8 (`status --item N --json` carries `zone` and no `labels`)
 - S-117-15: `docs/install.md` names `state_labels`, the `holder:`, `step:`, and `zone:` groups, and that shipmill writes them
 - S-117-16: dropped in #2208, see S-123-8 (a tick reconciles the state labels on a sweep tick alone, over every open item)
 - S-117-17: a reconcile that fails leaves the tick's decision and exit code unchanged, prints one stderr line, and writes its error to `labels.json`; its reads run at the `report` priority
 - S-117-18: dropped in #2208, see S-123-4 and S-123-8 (`labels.json`'s `written` holds the sweep reconcile's writes, which the list read leaves out of an item's being due)
-- S-117-19: with `state_labels = true`, `decision answer`, `goal-plan answer`, `project`, and `opportunity` read `status --item N --json` once, print the state line `state: <bucket>; <why>` from it, and set the open item's state labels to its `labels`; without the key they read the text form and write no label, and a closed item gets none
-- S-117-20: a label write that fails after a move prints one stderr line saying the move is written, and the move's exit code is unchanged
+- S-117-19: dropped in #2395, see S-131-6 (the four moves read `status --item N` in its text form and write no label)
+- S-117-20: dropped in #2395, see S-131-6 (a move writes no label, so none fails after it)
 - S-117-21: dropped in #2208, see S-123-8 (the sweep reconcile sets every open item)
 - S-117-22: the change check's signature is the same with and without a `holder:`, `step:`, or `zone:` label on a pull request, and differs with any other label added
 
@@ -318,12 +318,12 @@ line, naming the criteria that issue delivers. Each criterion belongs to exactly
 - S-117-11: `test_s117_11_*` (tests/test_state_labels.py) clears every state label of every open item and adds none, holds
 - S-117-12: `test_s117_12_*` (tests/test_state_labels.py) reads the environment each write runs with, and the exit 2 with no write where `shipmill gh` refuses one; no label was written to GitHub by hand: the first real writes come with the pull request that sets the key in this repository, holds
 - S-117-13: `test_s117_13_*` (tests/test_state_labels.py) counts one read of the facts, one of the open items' labels, and comments only under a question, and a failed read's exit 2 with no write, holds
-- S-117-14: `test_s117_14_*` (tests/test_state_labels.py) reads `labels` in `status --item N --json` and compares it with the function's; on shipmill/shipmill on 2026-12-04 `status --item 2151 --json` carried `"step_kind": "land"` and `"labels": ["holder:agent", "step:land"]`, holds
+- S-117-14: dropped in #2395; before it, checked by `test_s117_14_*` (tests/test_state_labels.py), holds
 - S-117-15: `test_s117_15_*` (tests/test_state_labels.py) reads `docs/install.md` for the key, the three groups, and whose the labels are, holds
 - S-117-16: dropped in #2208; before it, checked by `test_s117_16_*` (tests/test_state_labels_gate.py), holds
 - S-117-17: `test_s117_17_*` (tests/test_state_labels_gate.py) fails the reconcile and compares the decision with a tick without it, reads the one stderr line and `labels.json`'s error, and reads `SHIPMILL_GH_PRIORITY=report` in the environment of every read; a gate runs it only from the release that carries it, so no tick ran it against GitHub yet, holds
 - S-117-18: dropped in #2208; before it, checked by `test_s117_18_*` (tests/test_state_labels_gate.py), holds
-- S-117-19: `test_s117_19_*` (tests/test_state_labels_gate.py) runs `project focus` and `opportunity accept` with the key and reads the one `--json` read, the state line, and the label calls, runs a move without the key and a decline, and reads the JSON record strictly; the move's reader gave `state: parked; waits on shipmill/shipmill#2150 (open)` and those two labels from that real record, the line the text form gives; that `--json` read took 4 min 58 s there against the text form's 20 s, since `status --item --json` reads the full report's rows for an item that links, which is past the 180 s a move waits, so on a repo that size a move on such an item prints its failed-read line and sets no label until that read is made cheaper (a follow-up, to settle before the key is set there), holds
-- S-117-20: `test_s117_20_*` (tests/test_state_labels_gate.py) fails the label write after a move and reads exit 0, the state line, and the one stderr line, holds
+- S-117-19: dropped in #2395; before it, checked by `test_s117_19_*` (tests/test_state_labels_gate.py), holds
+- S-117-20: dropped in #2395; before it, checked by `test_s117_20_*` (tests/test_state_labels_gate.py), holds
 - S-117-21: dropped in #2208; before it, checked by `test_s117_21_*` (tests/test_state_labels_gate.py), holds
 - S-117-22: `test_s117_22_*` (tests/test_state_labels_gate.py) signs a pull request with and without a `holder:`, `step:`, or `zone:` label and with another label added, holds
