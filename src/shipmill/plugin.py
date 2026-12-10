@@ -479,6 +479,10 @@ class PluginHost:
 # can't loop
 SWITCHED = "SHIPMILL_GATE_SWITCHED"
 SWITCH_KEYS = {"from", "to", "error"}  # tick.json's switched, as Switch.record writes it
+# The oldest release the gate re-executes into: the first whose load_tick ignores a tick.json key
+# it doesn't know. Every release before it refuses one (switched, and sweep and phases up to
+# 0.277.x), so a re-exec into it would fail every tick after the first that wrote such a key
+SWITCH_FLOOR = Version(0, 286, 0)
 
 Exec = Callable[[list[str], dict[str, str]], None]  # replaces the process with argv and env; never returns
 
@@ -543,7 +547,8 @@ def switch(
     `uvx shipmill==<target> --version` first, so a release uvx can't install (the index
     unreachable, a version it won't resolve) is reported and the tick runs on source; then it
     replaces the process with `uvx shipmill==<target>` and argv, with SWITCHED naming source.
-    probe runs a command and returns its stdout, raising ReleaseError when it fails"""
+    A target below SWITCH_FLOOR gets no probe and no re-exec: the tick runs on source and says
+    why. probe runs a command and returns its stdout, raising ReleaseError when it fails"""
     came = env.get(SWITCHED)
     if came is not None:
         try:
@@ -556,6 +561,13 @@ def switch(
         return None
     if wanted is None or wanted == source:
         return None
+    if wanted < SWITCH_FLOOR:
+        return Switch(
+            source,
+            wanted,
+            f"{wanted} is below {SWITCH_FLOOR}, the first release that reads tick.json leniently,"
+            " so it could refuse the tick.json this one writes",
+        )
     pinned = f"shipmill=={wanted}"
     try:
         said = probe(["uvx", pinned, "--version"]).strip()

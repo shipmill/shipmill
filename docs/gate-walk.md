@@ -230,7 +230,8 @@ A `LAUNCH` then passes, in this order, Claude Code's authentication (`CLAUDE_AUT
 writer's access to the repo (`GITHUB_AUTH`), the plugin read, which reports and never holds,
 and the delivery hooks' self-test (`HOOKS_FAILED`). No launch reads PyPI: the tick already runs
 on the version sessions load (D-164), having re-executed as `uvx shipmill==<plugin version>`
-before its first GitHub read when it started on another. After them come `[agents] verify`, the sandbox
+before its first GitHub read when it started on another, never into a release below 0.286.0,
+the first that ignores a `tick.json` key it doesn't know. After them come `[agents] verify`, the sandbox
 under `--sandbox`, and the claims: each subject is claimed as `gate <session id>`, a subject
 already claimed is cut, and when another holder won every claim the tick ends `QUIET`. A
 `HANDOFF_DUE` item is read again first and cut to the subjects still due; with none left the

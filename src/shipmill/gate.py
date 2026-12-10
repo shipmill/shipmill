@@ -4662,26 +4662,18 @@ def _sandbox_grant(value: object) -> tuple[str, ...]:
 
 def load_tick(path: Path) -> TickRecord | None:
     """tick.json; None before a real tick wrote one. A malformed file fails, as the gate's other
-    state files do, and stays for a person to read"""
+    state files do, and stays for a person to read. A key it doesn't know is ignored: the gate
+    may run on an older release than the one that wrote the file (D-164), while a known key's
+    malformed value or a missing required key still fails"""
     if not path.is_file():
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        optional = {
-            REFUSED,
-            READS_AS,
-            PRECHECKED,
-            SANDBOX_REFUSALS,
-            SANDBOX_GRANT,
-            PATCH_DRIFTED,
-            SWITCHED_KEY,
-            *LIVE_KEYS,
-        }
-        optional |= {SWEPT_KEY, PHASES_KEY, *AFTER_KEYS}  # #2484: absent in one written before it
-        if not isinstance(data, dict) or set(data) - optional != TICK_KEYS:
+        # D-164: a key this release doesn't know, from a newer one, is ignored
+        if not isinstance(data, dict) or not set(data) >= TICK_KEYS:
             raise ValueError(
-                f"expected exactly {', '.join(sorted(TICK_KEYS))}, {READS_AS}, {REFUSED} with a refusal,"
-                f" {PRECHECKED} after a pre-check, {SANDBOX_REFUSALS} with a sandbox refusal,"
+                f"expected an object with {', '.join(sorted(TICK_KEYS))}, and {READS_AS}, {REFUSED} with a"
+                f" refusal, {PRECHECKED} after a pre-check, {SANDBOX_REFUSALS} with a sandbox refusal,"
                 f" {SANDBOX_GRANT} with a sandbox grant, {PATCH_DRIFTED} after a patch drift,"
                 f" {SWITCHED_KEY} after a re-exec on the plugin's version,"
                 f" {LIVE} with {MAX_SESSIONS} above max_sessions 1, {SWEPT_KEY} and {PHASES_KEY},"

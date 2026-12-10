@@ -225,12 +225,10 @@ def test_2497_a_malformed_switched_fails_the_tick_json(checkout: Git, value: obj
 
 
 def test_2497_tick_json_with_a_key_this_release_doesnt_know_still_reads(checkout: Git) -> None:
-    """The gate may run on an older release than the one that wrote tick.json (D-161): from the
+    """The gate may run on an older release than the one that wrote tick.json (D-164): from the
     floor on, a key load_tick doesn't know is ignored, while a known key's malformed value and a
     missing required key still fail"""
-    gate(
-        checkout, REPO, lambda: cfg(), FakeClaude(), lambda _: [ISSUES], NOW, Hold, FakeNotifier(), NO_PRUNE, login=host
-    )
+    gate(checkout, REPO, lambda: cfg(), FakeClaude(), lambda _: [ISSUES], NOW, Hold, NO_PRUNE, login=host)
     path = state_dir(checkout) / TICK
     written = json.loads(path.read_text(encoding="utf-8"))
     known = load_tick(path)
