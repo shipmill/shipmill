@@ -210,7 +210,7 @@ The `blocked` label (W14) is deprecated as a reading, as D-63 deprecates one:
 - S-126-16: `shipmill doctor` warns on an open item labelled `blocked`, naming the item and `shipmill link`, and stays silent when none is; `triage_state.py` still reads the label as BLOCKED
 - S-126-17: neither `skills/github-issue-triage/SKILL.md` nor `docs/flow.md` offers the `blocked` label as a way to mark a hold, and `references/comments.md`'s Feature note names the spec pull request's `Spec for #N` line as the spec gate hold's source
 - S-126-18: `setup_state.py` reports LABELS_MISSING naming `text-wait` when the repo lacks it, as it names the other labels it reads
-- S-126-19: `chains.py link --product <N> --blocked-by <M>` reads a listed repo's issue through `shipmill gh --product <that repo>` and writes the relation and the line through `shipmill gh --product <N's repo>` for N in a listed repo, and through `shipmill gh --product <M's repo>` for N in the home and M in a listed repo of the home's owner
+- S-126-19: `chains.py link --product <N> --blocked-by <M>` reads a listed repo's issue through `shipmill gh --product <that repo>` and writes the relation and the line through `shipmill gh --product <N's repo>` for N in a listed repo, and through `shipmill gh --product <M's repo>` for N in the home and M in a listed repo of the home's owner, reading whether N is already blocked by M through that same token; for N in a listed repo and M in the home it exits 2 before any read, naming D-60
 - S-126-20: `chains.py link --blocked-by`, when the relation's write answers NOT_FOUND after both issues resolved, writes the `Depends on` line and `text-wait`, prints `text only: the writing token can't read <M>`, and exits 0; with `--no-text` it exits 2 naming it, and a NOT_FOUND on `--child`'s write still exits 2 with nothing written
 - S-126-21: in a component, `chains.py link` with a reference to another repo exits 2 before any read, naming D-47 and that the link across the product's repos is the coordinator's, from the home with `--product`
 
@@ -228,13 +228,13 @@ The `blocked` label (W14) is deprecated as a reading, as D-63 deprecates one:
 
 - D-5: this spec merges before its build
 - D-54: the migration's and `chains.py`'s writes, the label's included, run through `shipmill gh` as the App; without the App they stop before their first write
-- D-60: no component item waits on a home-repo item, so no migrated pair crosses from a component to its home
+- D-60: no component item waits on a home-repo item, so no migrated pair crosses from a component to its home, and `--product` never links a listed issue as blocked by a home one (kept by D-160)
 - D-63: the `blocked` label is a deprecated reading: it keeps its reading while `doctor` warns
 - D-64: refusing it is its own decision, no sooner than 14 days after the deprecating release
 - D-87: the state directory decides no hand, so a `line` blocker read into `listed.json` decides none by itself
 - D-154 (D-142 as D-154 restates it): the list read stays labels, `updatedAt` and blocked-by relations; the bodies of issues labelled `text-wait`, read only when one exists, refine it, as D-149 records (the maintainer's decisions of 2026-12-07)
 - D-149: the list read reads the bodies of issues labelled `text-wait`, and no other body; the label is written only with the link change, and no sweep corrects it (supersedes D-148)
-- D-160: the coordinator links blocked-by across the product's repos with `--product`, and a blocked-by relation is limited by the writing token's reach, not by the owners (refines D-47 and D-83; replaces D-148's reasoning)
+- D-160: the coordinator links blocked-by across the product's repos with `--product`, and a blocked-by relation is limited by the writing token's reach, not by the owners (refines D-47 and D-83, keeps D-60; replaces D-148's reasoning)
 
 ## Issues
 

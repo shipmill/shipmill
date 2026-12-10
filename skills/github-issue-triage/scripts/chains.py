@@ -102,7 +102,8 @@ link  writes a link in both forms triage_state.py reads:
       message says a link across the product's repos is the coordinator's, with --product.
       --product is the coordinator's, in the home repo ([product] repos, with [agents]
       app_id), with --child or --blocked-by; for --blocked-by, N is P and M is C below
-      (S-126-19). Its writes run through `shipmill gh --product
+      (S-126-19), and N in a listed repo with M in the home exits 2 before any read, since no
+      component issue waits on a home-repo item (D-60). Its writes run through `shipmill gh --product
       <P's repo>`, the token over the product's repos, when P is in a listed repo. When P is
       in the home repo (the checkout's origin), they run through `shipmill gh --product
       <C's repo>` when C is in a listed repo of the home's owner, whose token covers the home
@@ -111,7 +112,8 @@ link  writes a link in both forms triage_state.py reads:
       (resolving P or C, and whether C is already P's child, or N already blocked by M) runs
       through `shipmill gh
       --product <that repo>`, never plain gh, and a read of the home repo through plain gh
-      (S-038-29). It exits 2 when the
+      (S-038-29), save whether a home N is already blocked by M, which reads through the
+      token the relation is written with when that is M's, so a private M is seen. It exits 2 when the
       checkout has no [product] repos or a reference is in neither a listed repo nor the
       home repo. Without a [product] table, link is as above.
 
@@ -697,6 +699,18 @@ def refuse_outside(product: Product | None, refs: Sequence[Ref], coordinated: bo
             )
 
 
+def refuse_home_blocker(product: Product, target: Ref, other: Ref) -> None:
+    """D-60, kept by D-160: --product links a listed issue as blocked by another listed one, and
+    a home issue as blocked by any, but never a listed issue as blocked by a home-repo item;
+    exits 2 before any read"""
+    if not product.is_origin(target) and product.is_origin(other):
+        fail(
+            f"{target} is in a listed repo of the product and {other} in its home repo: no component "
+            "issue waits on a home-repo item (D-60); file the component's part once the home item is "
+            "done, or link the home issue as blocked by the component's"
+        )
+
+
 def session_gh(product: Product) -> list[str]:
     """The coordinator's own `shipmill gh`, the session's token over the home repo"""
     command = writer(product.top)
@@ -963,9 +977,11 @@ def link(
     run_other: Runner | None = None,
     read_for: Callable[[Ref], Runner] | None = None,
     label: Label | None = None,
+    run_relation: Runner | None = None,
 ) -> int:
     """Reads of target's repo go through run, those of other's (resolving it, and whether the
-    child has its parent) through run_other, run when None; the walk of what other waits on
+    child has its parent) through run_other, run when None; whether target is already blocked
+    by other through run_relation, run when None; the walk of what other waits on
     reads each item through read_for(its ref), run for each when None; the relation's mutation
     through write, the body edit through edit, and the text-wait label through label. Without
     text (--no-text), only the relation: no body edit, and a refusal exits 2. A link that would
@@ -1006,7 +1022,7 @@ def link(
             relation = f"{other} is a sub-issue of {target}"
             mutation, variables = ADD_SUB_ISSUE, {"issue": issue.id, "sub": upstream.id}
         else:
-            have_native = blocked_by(run, issue, upstream)
+            have_native = blocked_by(run if run_relation is None else run_relation, issue, upstream)
             relation = f"{target} is blocked by {other}"
             mutation, variables = ADD_BLOCKED_BY, {"issue": issue.id, "blocking": upstream.id}
         if not have_native:
@@ -2098,7 +2114,10 @@ def main(
     here = checkout if checkout is not None else Path.cwd()
     product = product_of(here, execute)
     refuse_outside(product, (target, other), product_flag)
+    if product_flag and product is not None and args.blocked_by is not None:
+        refuse_home_blocker(product, target, other)
     run_other: Runner | None = None
+    run_relation: Runner | None = None
     read_for: Callable[[Ref], Runner] | None = None
     if (write is None) != (edit is None):
         raise ValueError("main takes write and edit together, or neither")
@@ -2106,6 +2125,12 @@ def main(
         read_for = product_walker(product, run, execute)
         run_other = product_reader(product, other, run, execute)
         run = product_reader(product, target, run, execute)
+        home_on_listed = product.is_origin(target) and product.is_listed(other) and product.same_owner(other)
+        if args.blocked_by is not None and home_on_listed:
+            # a home issue on a listed blocker of the home's owner: its relations read through
+            # the blocker's token, which writes them and sees a private blocker plain gh can't,
+            # as --child reads through the child's (S-126-19, #2477)
+            run_relation = run_other
     if write is None or edit is None:  # neither, as the check above has it
         command = product_writer(product, target, other) if product_flag and product is not None else writer(here)
         write, edit = gh_runner(command, execute), gh_editor(command, execute)
@@ -2125,6 +2150,7 @@ def main(
         run_other=run_other,
         read_for=read_for,
         label=label,
+        run_relation=run_relation,
     )
 
 
