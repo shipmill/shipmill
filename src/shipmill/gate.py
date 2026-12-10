@@ -109,6 +109,7 @@ from shipmill.github_budget import Bucket
 from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
 from shipmill.host_pause import (
+    HostHeld,
     HostPause,
     HostSeams,
     Preflight,
@@ -6351,7 +6352,8 @@ def gate(
     one notification per tool it was denied, whatever its end (denied_step). With it, a launch a
     preflight refused for a cause of the host (HOOKS_FAILED, CLAUDE_AUTH, a GITHUB_AUTH outage)
     writes a pause of the host (host_preflight), and every tick reads those pauses right after
-    the bucket's, before any GitHub read, ending PAUSED while one holds (#2492, D-161)
+    the bucket's, before any GitHub read, ending PAUSED while one holds (#2492, D-161); above
+    max_sessions 1 its hooks_failed and claude_auth pauses are read after the live sessions decide
 
     reads is the tick's reads (spec 093, TickReads), settled at its first GitHub read by the
     findings and hold the CLI builds with it; the decision, tick.json, and an ERROR tick's
@@ -6804,6 +6806,14 @@ def decided(
     bucket = None if host_seams is None else Bucket.of_gate(config().app_id, repo)
     alone: Decision | None = None
     alone_read = False
+
+    def preflight_paused(folder: Path) -> HostHeld | None:
+        """#2492 (D-161): the host's hooks_failed or claude_auth pause that holds this gate, read
+        after its running sessions' decision, which renews their claims (S-102-9, S-116-15)"""
+        reads = PreflightReads(plugin_version(git, plugin), auth_passes(auth, token))
+        return preflight_held(folder, credential_id(token), reads, now, dry_run, config().mode is Mode.HEADLESS)
+
+    preflight_later: Path | None = None  # above max_sessions 1: the host's folder, read after the live sessions
     if host_seams is not None and bucket is not None:
         early = bucket_held(host_seams, bucket, now, dry_run)
         if early is None:  # #2492 (D-161): GitHub's outage on the bucket, read before any GitHub read too
@@ -6813,9 +6823,11 @@ def decided(
             alone, alone_read = alone_working(hub, sessions, state, started, now, config, dry_run), True
             if alone is not None and alone.action is Action.RUNNING:
                 return replace(alone, credential=kind), None, waiting
-            reads = PreflightReads(plugin_version(git, plugin), auth_passes(auth, token))
-            headless_now = config().mode is Mode.HEADLESS
-            early = preflight_held(host_seams.folder, credential_id(token), reads, now, dry_run, headless_now)
+            recorded = load_launches(record)
+            if recorded is not None and recorded.live is not None:  # spec 116: read once the live sessions decide
+                preflight_later = host_seams.folder
+            else:  # max_sessions 1: alone_working decided the running session's tick above (D-157)
+                early = preflight_paused(host_seams.folder)
         if early is not None:
             bucket_pause = Decision(Action.PAUSED, early.reason, (), credential=kind)
             cap = sessions_cap(config())
@@ -6915,6 +6927,11 @@ def decided(
             return replace(base, reason=f"{running_now.line(now)}{note}", credential=kind), None, waiting
         if working is not None:  # the newest runs on: its end, claims, and pauses are read once it ends
             last = None
+    if preflight_later is not None:  # #2492 (D-161): under the cap, the live sessions' claims renewed above
+        host_held = preflight_paused(preflight_later)
+        if host_held is not None:  # S-116-14: PAUSED instead of a launch, naming the live sessions it leaves running
+            paused = naming_live(Decision(Action.PAUSED, host_held.reason, ()), running_now, now)
+            return replace(paused, credential=kind), None, waiting
     # a dead session was no attempt: its findings aren't handled (#500)
     dead = ended_dead(last, state) or listed_dead(last, sessions, now)
     if dead is not None and token is not None:
