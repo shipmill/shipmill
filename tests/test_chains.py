@@ -451,7 +451,7 @@ def test_s126_20_not_found_on_the_blocked_by_write_goes_text_only(
     forge.relation_error = ("write", NOT_FOUND)
     assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
     assert forge.body("o/r#5") == "Body\n\nDepends on o/r#4"
-    assert "text only: the writing token can't read o/r#4" in capsys.readouterr().out
+    assert "text only: the writing token can't read o/r#4 or o/r#5\n" in capsys.readouterr().out
     assert forge.writes() == ["addBlockedBy", "PATCH", "+text-wait"]
     assert forge.labelled("o/r#5") == {"text-wait"}
 
@@ -463,7 +463,7 @@ def test_s126_20_not_found_on_the_blocked_by_write_goes_text_only(
     with pytest.raises(SystemExit) as exit_:
         link(ch, forge, "o/r#5", "--blocked-by", "o/r#4", "--no-text")
     assert exit_.value.code == 2
-    assert "the writing token can't read o/r#4" in capsys.readouterr().err
+    assert "the writing token can't read o/r#4 or o/r#5\n" in capsys.readouterr().err
     assert forge.body("o/r#5") == "Body"
 
 
@@ -1138,6 +1138,27 @@ def test_s126_8_a_home_issue_s_private_listed_blocker_reads_through_its_product_
     assert forge.labelled("acme/product#5") == set()
     assert "removed label text-wait from acme/product#5" in capsys.readouterr().out
     assert forge.writes() == ["addBlockedBy", "PATCH", "-text-wait"]
+
+
+def test_s126_8_unlink_reads_a_home_issue_s_private_listed_blocker_through_its_product_token(
+    ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # #2603: unlink takes no --product, but the relations left that decide whether text-wait
+    # comes off read a listed blocker through its product token, as link reads them; plain gh
+    # can't see a private one, and the label stayed after the unlink
+    body = "The work\n\nDepends on acme/web#4\nDepends on acme/product#3\n"
+    n = forge.add("acme/product#5", body, labels=("text-wait",))
+    forge.blocked.add((n, forge.add("acme/web#4")))
+    forge.add("acme/product#3")
+    git = Checkout(forge, "acme/product")
+    top = checkout(tmp_path / "repo", COORDINATOR)
+    argv = ["unlink", "acme/product#5", "--blocked-by", "acme/product#3"]
+    hidden = Hidden(forge, "acme/web")
+    writers = {"write": forge, "edit": forge.edit, "comment": forge.comment, "label": forge.write_label}
+    assert ch.main(argv, run=hidden, checkout=top, execute=git, **writers) == 0
+    assert forge.labelled("acme/product#5") == set()
+    assert "removed label text-wait from acme/product#5" in capsys.readouterr().out
+    assert forge.writes() == ["PATCH", "-text-wait", "comment"]
 
 
 def test_s126_19_a_listed_issue_is_never_linked_as_blocked_by_a_home_one(
