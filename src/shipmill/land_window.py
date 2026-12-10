@@ -9,12 +9,13 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from shipmill import label_registry
 from shipmill.config import Table
 from shipmill.errors import ReleaseError
 from shipmill.schedule import weekdays
 
 SECTION = "[land.window]"
-DEFAULT_QUEUED_LABEL = "land-queued"
+DEFAULT_QUEUED_LABEL = label_registry.QUEUED
 _ENTRY = re.compile(r"(?:(?P<days>\S+)\s+)?(?P<start>\d\d:\d\d)-(?P<end>\d\d:\d\d)")
 _DAY = 24 * 60  # minutes
 # how far ahead `opens` and `closes` look: a week holds every entry's days, and one more day

@@ -12,14 +12,14 @@ import re
 from collections.abc import Mapping
 from pathlib import Path
 
-from shipmill import cli_command
+from shipmill import cli_command, label_registry
 from shipmill.app_gh import GhCapture, IssueClose, issue_close
 from shipmill.errors import ReleaseError
 
 __all__ = ["hold_close", "issue_close"]
 
-HUMAN_LABEL = "human"  # triage_state.py's HUMAN_LABEL: counts as role:maintainer
-ROLE_PREFIX = "role:"  # triage_state.py's ROLE_PREFIX
+HUMAN_LABEL = label_registry.HUMAN  # triage_state.py's HUMAN_LABEL: counts as role:maintainer
+ROLE_PREFIX = label_registry.ROLE  # triage_state.py's ROLE_PREFIX
 # every page of the open sub-issues, one JSON line each: (its URL, its label names)
 _JQ = '.[] | select(.state == "open") | [.html_url, [.labels[].name]] | @json'
 _ISSUE_URL = re.compile(r"https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/issues/([1-9][0-9]*)")

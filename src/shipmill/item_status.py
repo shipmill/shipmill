@@ -13,6 +13,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from shipmill import label_registry
 from shipmill.agents import Filler, Login
 from shipmill.autonomy import HOLD_LABEL, Autonomy, Source, StageKind, StageLevel
 from shipmill.classify import DEFAULT_REF, Detected
@@ -2028,7 +2029,7 @@ def pull_conditions(facts: Facts, pull: Pull, detail: PullDetail, window: LandWi
     return found
 
 
-DECISION_LABEL = "needs-decision"  # github-issue-triage's needs-decision.md, as the merge hold reads it
+DECISION_LABEL = label_registry.NEEDS_DECISION  # github-issue-triage's needs-decision.md, as the merge hold reads it
 
 
 @dataclass(frozen=True, slots=True)

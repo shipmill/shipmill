@@ -11,7 +11,7 @@ from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from shipmill import environments, land_window, requires
+from shipmill import environments, label_registry, land_window, requires
 from shipmill import refused as catalogue
 from shipmill.agents import AgentsConfig, ProductConfig
 from shipmill.autonomy import AutonomyPolicy
@@ -371,7 +371,7 @@ class Policy:
             changelog_config=changelog,
             bump_config=bump,
             lanes=lanes,
-            blocker_label=gates.string("blocker_label", default="release-blocker") or None,
+            blocker_label=gates.string("blocker_label", default=label_registry.BLOCKER) or None,
             blocker_lanes=frozenset(gates.enums("blocker_lanes", Lane, default=(Lane.RC, Lane.STABLE))),
             freezes=tuple(Freeze.parse(f) for f in gates.strings("freeze", default=())),
             freeze_lanes=frozenset(gates.enums("freeze_lanes", Lane, default=(Lane.DEV, Lane.RC, Lane.STABLE))),

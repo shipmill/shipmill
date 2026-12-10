@@ -22,6 +22,8 @@ from shipmill.label_reconcile import PREFIXES as PREFIXES
 from shipmill.label_reconcile import STEP as STEP
 from shipmill.label_reconcile import ZONE as ZONE
 from shipmill.label_reconcile import is_state as is_state
+from shipmill.label_registry import REGISTRY
+from shipmill.label_registry import description as label_description
 from shipmill.queue import Item
 
 KEY = "state_labels"  # the [agents] key that switches the writes on (S-117-10)
@@ -30,26 +32,7 @@ SCHEMA = 1
 # pull request, and its labels (GitHub's issues list holds the pull requests too)
 OPEN_JQ = '.[] | [.number, has("pull_request"), [.labels[].name]] | @json'
 LABELS_JQ = ".[].name"  # every page of the repo's label names
-WRITTEN = "written by shipmill"  # S-117-9: each description says whose the label is
-COLORS = {HOLDER: "1d76db", STEP: "5319e7", ZONE: "fbca04"}
-HOLDER_SAYS = {
-    Holder.MAINTAINER: "Waits on the maintainer",
-    Holder.AGENT: "An agent takes it",
-    Holder.ATTENTION: "Needs attention: the gate's record holds it",
-    Holder.PEOPLE: "Waits on people",
-    Holder.ELSEWHERE: "Waits elsewhere",
-    Holder.POSTPONED: "Postponed",
-    Holder.NOBODY: "Waits on nobody: an event moves it",
-}
-STEP_SAYS = {
-    Step.DECIDE: "Next step: the maintainer answers a question or settles it",
-    Step.ACCEPT: "Next step: the maintainer accepts, declines or edits a proposal",
-    Step.LAND: "Next step: its pull request moves to its merge",
-    Step.BUILD: "Next step: an agent builds it",
-    Step.INTAKE: "Next step: a product intake pass",
-    Step.TRIAGE: "Next step: a triage pass",
-    Step.PERSON: "Next step: a person's step",
-}
+COLORS = {prefix: REGISTRY.by_prefix(prefix).color.value for prefix in PREFIXES}  # spec 128: the registry's
 
 
 def labels(item: Item, zone: str | None) -> tuple[str, ...]:
@@ -72,16 +55,15 @@ def group(name: str) -> str:
 
 
 def description(name: str) -> str:
-    """S-117-9: what a state label says, and that shipmill writes it"""
+    """S-117-9: what a state label says, and that shipmill writes it, as the registry's record of
+    its group gives it (spec 128)"""
     prefix = group(name)
     value = name.removeprefix(prefix)
     if prefix == HOLDER:
-        said = HOLDER_SAYS[Holder(value)]
+        Holder(value)  # a holder none of item_status.py's is refused, as before
     elif prefix == STEP:
-        said = STEP_SAYS[Step(value)]
-    else:
-        said = f"Its open question's zone: {value}"
-    return f"{said} ({WRITTEN})"
+        Step(value)
+    return label_description(name)
 
 
 @dataclass(frozen=True, slots=True)

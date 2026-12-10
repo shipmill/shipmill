@@ -19,8 +19,10 @@ from pathlib import Path
 from typing import Protocol
 
 from shipmill.errors import ReleaseError
+from shipmill.label_registry import HOLDER as HOLDER  # spec 128: the groups' prefixes are the registry's
+from shipmill.label_registry import STEP as STEP
+from shipmill.label_registry import ZONE as ZONE
 
-HOLDER, STEP, ZONE = "holder:", "step:", "zone:"
 PREFIXES = (HOLDER, STEP, ZONE)  # S-117-7: a label whose name starts with one is a state label
 LABELS = "labels.json"  # in the gate's state directory: the last reconcile and its own writes
 KEYS = frozenset({"at", "changed", "error", "written"})

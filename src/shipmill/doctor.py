@@ -90,7 +90,7 @@ from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest
 from shipmill.item_links import ItemRef, strict_refs
-from shipmill.label_registry import REGISTRY, ROLE, ConfigKey, Label, LabelName, Prefix, Registry, Wanted
+from shipmill.label_registry import DECIDED, REGISTRY, ROLE, ConfigKey, Label, LabelName, Prefix, Registry, Wanted
 from shipmill.label_waits import BLOCKED, TEXT_WAIT
 from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
 from shipmill.landing import ROW as LANDING
@@ -132,7 +132,7 @@ _BOT_WORKFLOWS = ("prepare.yml", "land.yml")
 REFUSED = "refused"  # doctor's row for a key shipmill refuses (spec 052)
 RELEASES_OFF = 'releases off (mode = "off")'  # a check's note on what an agents-only repo needs no more (#852, #856)
 DECISIONS_SECTION = "decisions"  # the config's [decisions] section, and doctor's block for it (spec 030)
-DECIDED_LABEL = "decided"  # a notify decision's label, as triage_state.py reads it (spec 030)
+DECIDED_LABEL = DECIDED  # a notify decision's label, as triage_state.py reads it (spec 030)
 _BREAKING = "the stable lane can hold a breaking change ([bump] major), which waits for the maintainer"
 _LOCAL_USES = re.compile(r"uses:\s*\./\.github/workflows/(?P<file>[\w.-]+\.ya?ml)")
 
@@ -835,7 +835,7 @@ def wanted_labels(policy: Policy, registry: Registry = REGISTRY) -> list[tuple[s
                 raise ReleaseError(f"no reading of {identity} for the label it names")
             if name is not None:
                 wanted.append((name, label))
-        elif identity == ROLE and agents is not None:
+        elif identity == Prefix(ROLE) and agents is not None:
             roles = dict.fromkeys([MAINTAINER_ROLE, *(role.name.value for role in agents.roles.roles)])
             wanted.extend((f"{identity.value}{role}", label) for role in roles)
         else:
