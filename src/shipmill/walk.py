@@ -1277,10 +1277,17 @@ WAIT_COMMENTS = 50  # the newest comments of a subject read for its marker
 
 @dataclass(frozen=True, slots=True)
 class WaitedItem:
-    """What GitHub says of a waited item: when it was last updated, and whether it is closed"""
+    """What GitHub says of a waited item: when it was last updated, whether it is closed, and,
+    for a closed one, when it closed (S-137-6; a merged pull request's closedAt is its merge),
+    None for an open one"""
 
     updated: dt.datetime
     closed: bool
+    closed_at: dt.datetime | None = None
+
+    def __post_init__(self) -> None:
+        if self.closed_at is not None and not self.closed:
+            raise ValueError(f"an open waited item has no closedAt, got {self.closed_at.isoformat()}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1341,8 +1348,9 @@ def waited_query(items: Sequence[Waited]) -> str:
     repository() or issueOrPullRequest() it can't resolve adds a NOT_FOUND error, on which gh api
     graphql exits 1 and the tick would fail on every walk while the marker stands. A URL's owner
     reads only as GitHub spells it: a marker naming it in another case wakes nothing. Each item's
-    closed too, which spec 092 reads"""
-    updated = "... on Issue { updatedAt closed } ... on PullRequest { updatedAt closed }"
+    closed too, which spec 092 reads, and its closedAt, which spec 137 reads (S-137-6): GitHub
+    answers a pull request's /issues/ URL as the Issue, whose closedAt is the merge's or close's"""
+    updated = "... on Issue { updatedAt closed closedAt } ... on PullRequest { updatedAt closed closedAt }"
     aliases = " ".join(
         f'w{i}: resource(url: "https://github.com/{w.repo}/issues/{w.number}") {{ {updated} }}'
         for i, w in enumerate(items)
@@ -1351,8 +1359,9 @@ def waited_query(items: Sequence[Waited]) -> str:
 
 
 def waited_items(items: Iterable[Waited], graphql: GraphQL) -> dict[Waited, WaitedItem]:
-    """The updatedAt and closed of the items markers name, one query per PAGE of them; an item
-    GitHub answers null for (gone, or a repo the token can't read) is left out: nothing woke"""
+    """The updatedAt, closed and closedAt of the items markers and open pull requests' Depends on
+    lines name, one query per PAGE of them; an item GitHub answers null for (gone, or a repo the
+    token can't read) is left out: nothing woke. A closed one without its closedAt is refused"""
     wanted = sorted(set(items), key=lambda w: (w.repo, w.number))
     found: dict[Waited, WaitedItem] = {}
     for start in range(0, len(wanted), PAGE):
@@ -1369,8 +1378,20 @@ def waited_items(items: Iterable[Waited], graphql: GraphQL) -> dict[Waited, Wait
                 raise ReleaseError(
                     f"gh api graphql printed {str(node)[:200]} for {w.named}, not its updatedAt and closed"
                 )
-            found[w] = WaitedItem(moment(node["updatedAt"], f"{w.named}'s updatedAt"), node["closed"])
+            found[w] = waited_item(w, node)
     return found
+
+
+def waited_item(w: Waited, node: Mapping[str, Any]) -> WaitedItem:
+    """S-137-6: one item as waited_query answered it; an open one's closedAt counts for nothing
+    (a reopened item may keep its last), a closed one must carry it"""
+    updated = moment(node["updatedAt"], f"{w.named}'s updatedAt")
+    if not node["closed"]:
+        return WaitedItem(updated, False)
+    at = node.get("closedAt")
+    if at is None:
+        raise ReleaseError(f"gh api graphql printed {w.named} closed with no closedAt: {str(node)[:200]}")
+    return WaitedItem(updated, True, moment(at, f"{w.named}'s closedAt"))
 
 
 def waits(repo: str, numbers: Iterable[int], bot: str, graphql: GraphQL) -> dict[int, Marker]:
