@@ -33,7 +33,10 @@ link  writes a link in both forms triage_state.py reads:
       N may be a pull request with --blocked-by (spec 041): GitHub has no relation for one,
       so its link is the strict "Depends on owner/repo#M" line appended to its body through
       the same REST edit, "already linked" when a line holds on M already; --no-text on one
-      exits 2. A pull request as M, or on either side of --child, still exits 2.
+      exits 2. M may be a pull request when N is one (spec 137): the same line, no relation
+      and no label. A pull request as M of an issue N, or on either side of --child, still
+      exits 2, naming it. A pull request N's link to a pull request M is refused as a cycle
+      when M already waits on N through open pull requests' Depends on lines.
 
       When the forge refuses the native relation (no issue dependencies or sub-issues
       there, a cross-owner link it doesn't allow, a child that has another parent), the
@@ -952,7 +955,8 @@ def link(
     through write, the body edit through edit, and the text-wait label through label. Without
     text (--no-text), only the relation: no body edit, and a refusal exits 2. A link that would
     close a cycle exits 2 before any write. A pull request that waits (--blocked-by, spec 041)
-    has no native relation: its Depends on line, in its body, is the link.
+    has no native relation: its Depends on line, in its body, is the link. It alone may wait on
+    a pull request (spec 137), whose cycle walk runs along open pull requests' lines.
 
     S-126-8: an issue linked --blocked-by gets text-wait when the call prints "text only:", and
     loses it when the relation the call adds leaves no Depends on line that none records"""
@@ -960,8 +964,9 @@ def link(
     if target.same(other):
         fail(f"{target} can't be linked to itself")
     read_other = run if run_other is None else run_other
-    issue, upstream = resolve(run, target, pull=not child), resolve(read_other, other)
-    loop = closed_loop(read_for or (lambda ref: run), target, other)
+    issue = resolve(run, target, pull=not child)
+    upstream = resolve(read_other, other, pull=issue.pull)  # S-137-2: only a pull request waits on one
+    loop = closed_loop(read_for or (lambda ref: run), target, other, pulls=upstream.pull)
     if loop is not None:
         fail(f"linking {target} to {other} closes a cycle: {' -> '.join(str(ref) for ref in loop)}")
     if issue.pull:
@@ -1101,7 +1106,8 @@ def unlink(
     if target.same(other):
         fail(f"{target} can't be linked to itself")
     read_other = run if run_other is None else run_other
-    issue, upstream = resolve(run, target, pull=not child), resolve(read_other, other)
+    issue = resolve(run, target, pull=not child)
+    upstream = resolve(read_other, other, pull=issue.pull)  # S-137-4: a pull request's line on one
     body, changed = without(issue.body, target, other)  # a malformed line exits 2 before any write
     lines: list[str] = []
     refused: str | None = None
@@ -1426,12 +1432,16 @@ def no_standing(repo: str, user: str) -> bool:
     fail(f"link's walk asked whether {user} is a collaborator of {repo}")
 
 
-def closed_loop(read_for: Callable[[Ref], Runner], target: Ref, other: Ref) -> list[Ref] | None:
+def closed_loop(read_for: Callable[[Ref], Runner], target: Ref, other: Ref, pulls: bool = False) -> list[Ref] | None:
     """The cycle linking target to other would close (spec 041): when other already waits on
     target through open holds (a Depends on line, blockedBy, or a sub-issue, each an open
     issue, as show reads them), target, other, the fewest items between them along those
-    holds, and target again; None when it doesn't. Each item is read through read_for(its
-    ref), the items of one runner in one query, each item once"""
+    holds, and target again; None when it doesn't. With pulls (S-137-3: a pull request
+    linked to a pull request), the holds are open pull requests' Depends on lines, each on
+    an open pull request, instead. Each item is read through read_for(its ref), the items of
+    one runner in one query, each item once, so a cycle already there ends the walk"""
+    holds_of = open_pull_holds if pulls else open_holds
+    walked: Callable[[Item], bool] = open_pull if pulls else (lambda item: item.open_issue)
     readers: list[Reader] = []
     items: dict[Key, Item] = {}
 
@@ -1458,10 +1468,10 @@ def closed_loop(read_for: Callable[[Ref], Runner], target: Ref, other: Ref) -> l
     frontier = [items[other.key]]
     seen = {items[other.key].ref.key}
     while frontier:
-        read([hold for item in frontier if item.open_issue for hold, _ in item.holds])
+        read([hold for item in frontier if walked(item) for hold, _ in item.holds])
         later: list[Item] = []
         for item in frontier:
-            for hold in open_holds(item, items):
+            for hold in holds_of(item, items):
                 if hold.ref.key in seen:
                     continue
                 seen.add(hold.ref.key)
@@ -1547,6 +1557,20 @@ def open_holds(item: Item, items: dict[Key, Item]) -> list[Item]:
         return []
     found = {items[hold.key].ref.key: items[hold.key] for hold, _ in item.holds if hold.key in items}
     return [found[key] for key in sorted(found) if found[key].open_issue]
+
+
+def open_pull(item: Item) -> bool:
+    """An open pull request, whose Depends on lines hold it (spec 041)"""
+    return item.kind == "PullRequest" and item.state == "OPEN"
+
+
+def open_pull_holds(item: Item, items: dict[Key, Item]) -> list[Item]:
+    """The open pull requests an open pull request's Depends on lines name, as read: the
+    links link's cycle refusal of a pull request on a pull request runs along (S-137-3)"""
+    if not open_pull(item):
+        return []
+    found = {items[hold.key].ref.key: items[hold.key] for hold, _ in item.holds if hold.key in items}
+    return [found[key] for key in sorted(found) if open_pull(found[key])]
 
 
 def loops(chain: list[Item], items: dict[Key, Item]) -> dict[Key, list[Ref]]:
@@ -1967,7 +1991,11 @@ def main(
             "issue", help="owner/repo#N: the issue or pull request that waits (or the parent, an issue)"
         )
         how = linking.add_mutually_exclusive_group(required=True)
-        how.add_argument("--blocked-by", metavar="OWNER/REPO#M", help="the issue it waits on")
+        how.add_argument(
+            "--blocked-by",
+            metavar="OWNER/REPO#M",
+            help="the issue it waits on (a pull request too, for a pull request)",
+        )
         how.add_argument("--child", metavar="OWNER/REPO#C", help="the issue to put under it as a sub-issue")
     link_parser.add_argument(
         "--product",

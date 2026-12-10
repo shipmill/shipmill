@@ -221,4 +221,9 @@ first walk after its checks finish. `shipmill status --item` names the wait and 
 
 ## Issues
 
+- shipmill/shipmill#2577: S-137-1, S-137-2, S-137-3, S-137-4
+- shipmill/shipmill#2578: S-137-5, S-137-6, S-137-16
+- shipmill/shipmill#2579: S-137-7, S-137-8, S-137-9, S-137-10, S-137-11, S-137-12, S-137-13, S-137-14
+- shipmill/shipmill#2580: S-137-15, S-137-17
+
 ## Verification

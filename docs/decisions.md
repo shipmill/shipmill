@@ -1333,3 +1333,11 @@ entry that supersedes it, never by editing an old one.
 - Why: Every tick fetched the default branch in the catch-up, though the pre-check had read its head by REST, and on one host about 98% of 11,600 ticks in 5 days found it unmoved; a sweep tick fetched it four times, asked `ls-remote` twice, and read the config three times, about 5 s (#2502, G-15). A tag pushed with no release while the head stays put waits for the next fetch
 - Applies to: src/shipmill/gitrepo.py, src/shipmill/catch_up.py, src/shipmill/gate.py, skills/github-ship-watch/scripts/watch_state.py, skills/github-ship-watch/scripts/precheck.py, docs/gate-walk.md, docs/install.md, [agents] catch_up
 - Enforced by: tests/test_gate_fetch_once.py (test_2502_*)
+
+## D-159: A pull request's hand ends when what it waited on closes, or when a push to it finished its checks
+
+- Decided: 2026-12-10, in shipmill/shipmill#2579
+- Rule: Refines D-87 and D-58 for pull request subjects of tier 3, which stand otherwise. A pull request's wait on another item, a pull request included, is its strict Depends on line, written by shipmill link, and no label marks it. A pull request subject's hand stops holding it, within retry_hours or past them, on the first walk that reads the subject in a row after every item its lines name merged or closed with the latest close after the hand, or after its session ended ok with the change check reading a new head whose check rollup finished. A hand that ended with neither keeps retry_hours and the idle rules of D-87, D-111 and spec 134. Spec 134's waits-on outcome is refused on a pull request, whose link is its wait
+- Why: A revised pull request waited up to a day for another session's review, a chain of them a day per link, and a pull request waiting on another had no wait the gate read, so it was handed every retry_hours with nothing to do (#2556)
+- Applies to: src/shipmill/walk.py, src/shipmill/gate.py, src/shipmill/app_gh.py, src/shipmill/cli.py, skills/github-issue-triage/scripts/chains.py, src/shipmill/link.py, skills/github-pr-triage/SKILL.md, skills/github-pr-triage/references/landing.md, docs/gate-walk.md, docs/specs/134-session-outcome.md, [agents] retry_hours, handed.json
+- Enforced by: tests of spec 137 (test_s137_*)

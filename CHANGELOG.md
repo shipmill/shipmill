@@ -7,6 +7,34 @@ bot.
 
 ## [Unreleased]
 
+## [0.283.0] - 2026-12-10
+
+### Changed
+
+- `shipmill gate` hands an open pull request again without waiting `retry_hours` on the first walk after every item its `Depends on` lines name merged or closed after its hand, or after a push to it finished its checks once its session ended `ok`; while that push's checks run, the `UNCHANGED` line adds `(or once the checks on <sha7> finish)`, and a hand with neither keeps `retry_hours` and the idle rules as before (#2579)
+
+### Added
+
+- `shipmill history --waits` prints, per gate, how long each ready item waited for its session (count, nearest-rank p50 and p90, max, count by the read that gave the ready time, then one line per wait) and the sessions running at once (the peak and the time at each count), with `--json` and `--fleet` forms; `--until WHEN` ends the window of every `history` form, and `--until` or `--waits` with `--chart` is refused (#2582)
+
+## [0.282.0] - 2026-12-10
+
+### Added
+
+- `shipmill link #P --blocked-by #Q` (and `chains.py link`) takes a pull request Q when P is a pull request too: it appends the strict `Depends on Q` line to P's body, writes no relation and no label, and refuses a link that closes a cycle through open pull requests' lines; `unlink` takes Q off P's lines. An issue waiting on a pull request is still refused (spec 137) (#2577)
+- A gate's LAUNCH tick line in `ticks.jsonl` keeps `waits`: for each subject it handed (or each item handed without subjects), when it became ready (its `updatedAt`, a blocker's close, the replaced hand's session end, the time that hand fell due, or when the gate first saw the move), which read gave that time, and the whole seconds from then to the session's start, read from what the tick already read; `shipmill history` reads them strictly, and a line without them as one with none, as spec 136 says (#2581)
+
+### Changed
+
+- The gate's change check reads when each item an open pull request's Depends on line names, or an idle hand waits on, closed (its `closedAt`, a merged pull request's merge time) in the same query per 100 items as its `updatedAt`, and refuses a closed item GitHub answers without one; tests prove a pull request waiting on an open pull request reads `WAITS_ON` in PRS_PARKED and `waits on <owner/repo>#N (open)` in `shipmill status --item` until that pull request merges or closes (#2578)
+
+## [0.281.1] - 2026-12-10
+
+### Fixed
+
+- The install guide, the agent-modes design note and spec 100 say `shipmill launchd` writes a `--claude-token` or `--anthropic-api-key` path made absolute with a symlink in it kept, not resolved, as it does since #2560; a spec 100 test no longer fails on a host whose home folder is a symlink (#2560)
+- `shipmill launchd` writes the path `--claude-token`, `--app-key` or `--anthropic-api-key` names into the job as the link it is, made absolute but not resolved, so a maintainer who switches a gate's account by repointing a symlink keeps the switch when the job is regenerated; a path with no link in it is written as before, and a key gate's sessions are denied the key file by the link's path as well as by the file it resolves to (#2560)
+
 ## [0.281.0] - 2026-12-10
 
 ### Added
@@ -4449,7 +4477,10 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.281.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.283.0...HEAD
+[0.283.0]: https://github.com/shipmill/shipmill/compare/v0.282.0...v0.283.0
+[0.282.0]: https://github.com/shipmill/shipmill/compare/v0.281.1...v0.282.0
+[0.281.1]: https://github.com/shipmill/shipmill/compare/v0.281.0...v0.281.1
 [0.281.0]: https://github.com/shipmill/shipmill/compare/v0.280.0...v0.281.0
 [0.280.0]: https://github.com/shipmill/shipmill/compare/v0.279.0...v0.280.0
 [0.279.0]: https://github.com/shipmill/shipmill/compare/v0.278.1...v0.279.0

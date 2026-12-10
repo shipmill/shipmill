@@ -180,6 +180,7 @@ from shipmill.walk import (
     Marker,
     Pick,
     Picked,
+    Pull,
     Questions,
     Rows,
     Source,
@@ -196,8 +197,10 @@ from shipmill.walk import (
     item_key,
     load_listed,
     malformed,
+    pushed,
     queued,
     save_listed,
+    subject_key,
     sweep_due,
     tier_of,
     waited_items,
@@ -815,6 +818,75 @@ class Decision:
     # each session the tick started and when it began, which ticks.jsonl keeps (#2484); (): it started none
     # (a record of when, not part of what was decided, so two decisions compare without it)
     starts: tuple[SessionStart, ...] = field(default=(), compare=False)
+    # spec 136: when each subject (or item without subjects) a session of the tick was handed became
+    # ready, in launch order, from the reads the tick made; (): it started none
+    ready: tuple[journal.Ready, ...] = field(default=(), compare=False)
+
+
+def ready_times(
+    session: str,
+    item: Finding,
+    handed: Handed,
+    state: Path,
+    pulls: Mapping[int, Pull],
+    listing: item_list.Listing | None,
+    woke: Collection[int],
+    retry: dt.timedelta,
+    idle_days: int,
+    now: dt.datetime,
+    seen: dt.datetime,
+) -> tuple[journal.Ready, ...]:
+    """Spec 136: when each subject of item, handed to session, became ready, read from what the
+    tick already read and makes no read for (S-136-1): a pull request's updatedAt from the change
+    check (pulls), an issue's and its blockers' closedAt from the list read (listing, None when
+    the walk read none), and, for a subject whose hand in handed this launch replaces (D-87), the
+    last write of the log of the session it went to and, when it fell due by the clock, when:
+    its at plus idle_days for a subject handed on its wake (woke, D-111), else its backoff's until
+    (D-100) or its at plus retry_hours. An item without subjects, and a subject neither read
+    gives a time for, is ready at seen (S-136-5)"""
+    numbers = subjects_of(item)
+    if numbers is None:
+        return (journal.Ready(session, None, seen, journal.WaitFrom.SEEN),)
+    found = []
+    for n in numbers:
+        hand = handed.hands.get(subject_key(item, n))
+        log_end = due = None
+        if hand is not None:
+            log = session_log(state, hand.session)
+            log_end = dt.datetime.fromtimestamp(log.stat().st_mtime, tz=dt.UTC) if log.is_file() else None
+            if n in woke:
+                due = hand.at + dt.timedelta(days=idle_days)
+            elif not hand.within(now, retry):
+                due = hand.retried(retry)
+        listed = None if listing is None else listing.items.get(n)
+        found.append(journal.subject_ready(session, n, pulls.get(n), listed, log_end, due, seen))
+    return tuple(found)
+
+
+def kept_listing(lister: Lister, kept: list[item_list.Listing]) -> item_list.Listing:
+    """Spec 123's list read, kept for the ready times of what the walk hands (spec 136)"""
+    found = lister.listing()
+    kept.append(found)
+    return found
+
+
+def tick_waits(
+    ready: Sequence[journal.Ready],
+    starts: Sequence[SessionStart],
+    launches: Sequence[Launch],
+    ended: dt.datetime,
+) -> list[dict[str, object]]:
+    """S-136-6: each ready time as its wait to its session's start: the process start gate.json
+    records for its launch (D-17), as #2484 reads it for sessions.jsonl's launched, the time the
+    tick read right after the process started (starts); a launch with no started, an interactive
+    one or a process gone before it was read, counts to its LAUNCH tick's end (ended)"""
+    begun = {s.session: s.at for s in starts}
+    started = {o.session for o in launches if o.process is not None and o.process.started is not None}
+
+    def start(session: str) -> dt.datetime:
+        return begun[session] if session in started and session in begun else ended
+
+    return [r.wait(start(r.session)).record() for r in ready]
 
 
 def refused_suffix(refusals: Iterable[Refusal]) -> str:
@@ -926,9 +998,13 @@ def walked_decision(found: Walked, sessions: Sequence[Session], retry: dt.timede
         return Decision(Action.UNCHANGED, f"{reason}; {read}", (found.taken,), questions=limit)
     if found.taken is not None and found.hand is not None:
         again = found.hand.retried(retry).isoformat(timespec="minutes")
+        # S-137-11: after the time, so status's parse of the word after `retried after` still reads it
+        sooner = "" if found.checks is None else f" (or once the checks on {found.checks} finish)"
         first = f"{found.taken.brief()} (tier {tier_of(found.taken)})"
         reason = f"every item was handed; the first, {first}, went to session {found.hand.session}"
-        return Decision(Action.UNCHANGED, f"{reason}; retried after {again}; {read}", (found.taken,), questions=limit)
+        return Decision(
+            Action.UNCHANGED, f"{reason}; retried after {again}{sooner}; {read}", (found.taken,), questions=limit
+        )
     waiting = () if lands(land) else unlanded(found.rows)
     landing = (
         f"; {len(waiting)} pull request(s) wait to land, landing off ([autonomy] land = observe)" if waiting else ""
@@ -3891,6 +3967,35 @@ def held_items(changes: Changes, repo: str) -> list[Waited]:
     return sorted(found, key=lambda w: (w.repo, w.number))
 
 
+def cleared_pulls(changes: Changes, repo: str, read: Mapping[Waited, WaitedItem]) -> dict[int, dt.datetime]:
+    """Spec 137 (S-137-7, S-137-8): for each open non-draft pull request, none from a fork
+    (D-16), whose strict Depends on lines name at least one item and every one of them closed or
+    merged, as the change check's one waited_items read answered, the latest closedAt among
+    them. A pull request naming an open pull request the change check lists, an item it read no
+    answer for, or a name it doesn't read (held_items leaves it out) names no close"""
+    from shipmill.item_links import strict_refs  # here: item_links imports this module
+
+    prs = changes.known.get("prs", [])
+    if not isinstance(prs, list):
+        raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
+    found: dict[int, dt.datetime] = {}
+    for p in prs:
+        if p["isDraft"] or p["isCrossRepository"]:
+            continue
+        closes: list[dt.datetime] = []
+        refs = strict_refs(str(p["body"]), repo)
+        for ref in refs:
+            named = ref.number > 0 and re.fullmatch(WAITED_REPO, ref.repo) is not None
+            seen = read.get(Waited(ref.repo, ref.number)) if named else None
+            if seen is None or not seen.closed or seen.closed_at is None:
+                break
+            closes.append(seen.closed_at)
+        else:
+            if closes:
+                found[int(p["number"])] = max(closes)
+    return found
+
+
 def waits_outside(ticked: Ticked, repo: str) -> bool:
     """#2483: the change check found an open pull request's Depends on line (held_items) or an
     idle hand's waits naming an item of another repo than repo, whose close moves no pre-check
@@ -3955,7 +4060,10 @@ def tick_walk(
     once: the walk hands its subject, and the new hand records wake, never due (S-092-5, S-092-7).
     The items open pull requests' Depends on lines name (held_items) are read with those idle
     hands wait on, in one waited_items read, and one updated after the cursor is a change, so
-    the walk reads tier 3 again (S-092-17, S-092-18).
+    the walk reads tier 3 again (S-092-17, S-092-18). From that same read, each open pull
+    request whose lines name only closed items gives the walk its latest close (cleared_pulls),
+    which ends a hand older than it (spec 137); a hand whose ok end this tick records, on a
+    pull request whose new head's checks finished, is a change once (S-137-10).
     Spec 102: the walk takes a subject another holder's live claim holds, as claimed reads them
     (None: no claims), and the cursor records the earliest until of those claims, claims_until;
     a tick at or after it is a change (S-102-7).
@@ -3990,6 +4098,7 @@ def tick_walk(
     if not recorded and last is not None and now - last.at < retry:
         handed = Handed({**handed.hands, last.fingerprint: Hand(last.session, last.at)})
     ended = False  # spec 089: a hand whose session ended limit or auth drops, a change
+    fresh: list[str] = []  # the hands whose session's end this tick records
     if ends is not None:
         if dead is not None:  # the run gate.json held before this end, which the hands carry on (S-089-11)
             handed = handed.carrying(dead.session, dead.deaths.count - 1)
@@ -4023,6 +4132,15 @@ def tick_walk(
     moved = cursor is not None and any((seen := waited.get(h)) is not None and seen.updated > cursor.at for h in holds)
     stirred = handed.stirred(waited)
     handed = handed.unmarked(stirred)
+    # spec 137: the latest close of the items each open pull request's lines name, all closed, from that read
+    cleared = cleared_pulls(changes, repo, waited)
+    # S-137-10: a hand whose ok end this tick records, on a pull request a push to which finished its
+    # checks while its session ran, is a change once, as the checks' own change was read before it ended
+    reviewed = any(
+        k.startswith(f"{PRS_OPEN} #") and pushed(h, changes.pulls.get(int(k.rsplit("#", 1)[1])))
+        for k, h in handed.hands.items()
+        if k in fresh
+    )
     failed = SweepFailed.load(state / SWEEP_FAILED)
     due, backoff = sweep_due(known, failed, now, sweep_hours, repo)
     sweeping = sweep_now or due  # S-112-15: --sweep sweeps whatever sweep-failed.json says
@@ -4040,6 +4158,7 @@ def tick_walk(
         or ended  # spec 089: a hand dropped on its session's end, its item handed again
         or bool(stirred)  # spec 092: an item an idle subject waits on changed
         or moved  # S-092-18: an item an open pull request's Depends on line names changed
+        or reviewed  # S-137-10: a pushed pull request's session ended ok with its checks finished
         or handed.due(now, idle_days, waited)  # S-092-5: an idle subject handed once after idle_days
         or (cursor is not None and cursor.lapsed(now))  # S-102-7: a claim the last walk honoured lapsed
     )
@@ -4086,6 +4205,7 @@ def tick_walk(
         room=room,
         one_each=one_each,
         live=alive,
+        cleared=cleared,
     )
     decision = replace(
         walked_decision(found, sessions, retry, land),
@@ -6365,7 +6485,9 @@ def history_step(
     above max_sessions 1, a settled tick goes on beside live sessions, so a launch in gate.json
     whose process runs (started, D-17) gets no end yet, the ones this tick started included; a
     LAUNCH tick's line lists under launches each session it started with its item, and the logs
-    kept are those of every launch gate.json holds, live included (S-116-18)"""
+    kept are those of every launch gate.json holds, live included (S-116-18). Spec 136: a LAUNCH
+    tick's line keeps under waits, in launch order, when each subject its sessions were handed
+    became ready and the whole seconds from then to its session's start (tick_waits, S-136-1)"""
     try:
         ticks, ends_path = state / journal.TICKS, state / journal.SESSIONS_JOURNAL
         launches = load_launches(state / RECORD)
@@ -6391,6 +6513,8 @@ def history_step(
             own |= {o.session for o in this}
         if decision is not None and decision.starts:  # #2484: when each session it started began
             line[journal.STARTS] = {s.session: s.at.isoformat() for s in decision.starts}
+        if decision is not None and decision.action is Action.LAUNCH and decision.ready:  # spec 136 (S-136-1)
+            line[journal.WAITS] = tick_waits(decision.ready, decision.starts, every, ended)
         journal.append(ticks, line)
         if decision is not None and decision.action in SETTLED:
             journaled = journal.load_ticks(ticks)
@@ -6768,6 +6892,8 @@ def decided(
     # S-116-7: a claim held as `gate <id>` of a live session of the gate's own reads as handed
     own = (*own, *(o.claims.holder for o in (() if running_now is None else running_now.own) if o.claims is not None))
     claimed = None if hub is None else partial(timed_claims, timing, hub, own, now)
+    lister = read_from if agents.state_labels and isinstance(read_from, Lister) else None
+    listings: list[item_list.Listing] = []  # spec 136: the walk's list read, once it made it, for the ready times
     try:
         ticked = tick_walk(
             source,
@@ -6789,7 +6915,7 @@ def decided(
             repo=repo,
             claimed=claimed,
             questions=agents.questions,
-            listing=read_from.listing if agents.state_labels and isinstance(read_from, Lister) else None,
+            listing=None if lister is None else partial(kept_listing, lister, listings),
             live=alive,
             room=room,
             one_each=cap > 1,
@@ -6915,6 +7041,17 @@ def decided(
     handed_now = [ticked.handed]  # the hands as each launch of this tick leaves them
     first = [True]  # the tick's first launch, which stops the finished sessions and writes the snapshot
     starts: list[SessionStart] = []  # #2484: when each session this tick started began
+    ready: list[journal.Ready] = []  # spec 136: when what each session was handed became ready
+    # S-136-5: when the gate first saw the move this change check read, precheck.json's pending as
+    # the tick found it (kept here, though the change check cleared it in the file), or the tick's start
+    seen_at = now if pre is None or pre.kept.pending is None else pre.kept.pending
+
+    def ready_now(session: str, item: Finding, woke: Collection[int]) -> None:
+        """Spec 136: the ready times of item, handed to session, against the hands it replaces"""
+        found = listings[-1] if listings else None
+        ready.extend(
+            ready_times(session, item, handed_now[0], state, pulls, found, woke, retry, agents.idle_days, now, seen_at)
+        )
 
     def launch_one(one: Decision) -> tuple[Decision, str | None]:
         """One session for one's item, as launch_in starts it; above max_sessions 1 in its own
@@ -6993,6 +7130,7 @@ def decided(
             with timing.timed("session_start"):
                 launched = claude.launch(git.root, name, text, env_one, token)
             starts.append(SessionStart(launched, clock()))
+            ready_now(launched, item, woke)
             record_one = Launch(
                 item_key(item), launched, now, None, deaths, item.brief(), credential=current, claims=claimed_now
             )
@@ -7015,6 +7153,7 @@ def decided(
             with timing.timed("session_start"):
                 pid = start(sandbox=confined)
         starts.append(SessionStart(str(session_id), clock()))  # #2484: its own run counts from here
+        ready_now(str(session_id), item, woke)
         process = Process(pid, started(pid))
         # spec 116 (S-116-3, S-116-10): above max_sessions 1 the launch records the worktree its
         # session started in, and gate.json lists the launches still live beside it; at 1 neither is written
@@ -7053,7 +7192,7 @@ def decided(
     made, session = launches_made(results)
     if session is None:  # #2200: no session started, each launch withdrawn or lost its claims
         unsettled()
-    return replace(made, starts=tuple(starts)), session, waiting
+    return replace(made, starts=tuple(starts), ready=tuple(ready)), session, waiting
 
 
 HANDOFF_DUE = f"{ISSUES} HANDOFF_DUE"
