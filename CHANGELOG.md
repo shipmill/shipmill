@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.289.3] - 2026-12-10
+
+### Fixed
+
+- `shipmill factory`'s gate check reads an UNCHANGED walk whose every handed item holds on the maintainer (a waits-on hold, a needs-decision pull request, a merge only the maintainer makes) as it reads a QUIET tick: ok, naming what each one waits on, with no "read that session" fix; the gate's line names them, and its idle line names the session handed the item last, not first (#2602)
+
 ## [0.289.2] - 2026-12-10
 
 ### Fixed
@@ -4557,7 +4563,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.289.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.289.3...HEAD
+[0.289.3]: https://github.com/shipmill/shipmill/compare/v0.289.2...v0.289.3
 [0.289.2]: https://github.com/shipmill/shipmill/compare/v0.289.1...v0.289.2
 [0.289.1]: https://github.com/shipmill/shipmill/compare/v0.289.0...v0.289.1
 [0.289.0]: https://github.com/shipmill/shipmill/compare/v0.288.0...v0.289.0
