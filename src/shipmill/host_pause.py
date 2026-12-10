@@ -14,7 +14,7 @@ Spec 115 (S-115-9): each pause written appends a `start` line, and each lift a `
 `host/pauses.jsonl`, which `shipmill history` reads, since the records keep only the latest
 pause of each cause and bucket
 
-#2492 (D-157): a launch preflight that refuses for a cause of the host writes a pause beside
+#2492 (D-163): a launch preflight that refuses for a cause of the host writes a pause beside
 them, which every tick of every gate reads before its first GitHub read: `hooks_failed.json`
 with the plugin version whose self-test failed, `claude_auth/<credential>.json` keyed as spec
 089's pauses are, and `github_auth/<bucket>.json` for an outage on a spec 114 bucket"""
@@ -365,7 +365,7 @@ def bucket_held(seams: HostSeams, bucket: Bucket, now: dt.datetime, dry_run: boo
     )
 
 
-# -- a preflight's pause of the host (#2492, D-157) ----------------------------------------------
+# -- a preflight's pause of the host (#2492, D-163) ----------------------------------------------
 
 
 class Preflight(enum.StrEnum):
@@ -576,7 +576,7 @@ def preflight_held(
     dry_run: bool,
     headless: bool = True,
 ) -> HostHeld | None:
-    """#2492 (D-157), before a tick's first GitHub read: the host's hooks_failed pause, read by
+    """#2492 (D-163), before a tick's first GitHub read: the host's hooks_failed pause, read by
     a headless gate alone, since a failed self-test pauses no interactive one (S-026-16), the
     credential's claude_auth pause, then the bucket's github_auth pause. hooks_failed lifts
     once the plugin version a session would load is another; claude_auth once `claude auth

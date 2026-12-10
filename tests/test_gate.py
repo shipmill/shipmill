@@ -865,7 +865,8 @@ def test_889_refresh_passes_the_branch_to_git_only_inside_a_refspec(gate_checkou
     git = RecordingGit(plain.root)
     refresh(git)
     fetches = [c for c in git.calls if c[0] == "fetch"]
-    assert fetches[-1] == ("fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
+    # #2502: one fetch, shared by the landing branch's read and the refresh, with the tags
+    assert fetches == [("fetch", "-q", "--force", "--tags", "origin", "+refs/heads/main:refs/remotes/origin/main")]
     assert all(a.startswith("+refs/heads/") for c in fetches for a in c[c.index("origin") + 1 :])
     assert ("checkout", "-q", "--detach", "refs/remotes/origin/main") in git.calls
     assert git.run("rev-parse", "HEAD") == git_("rev-parse", "HEAD", cwd=pusher)

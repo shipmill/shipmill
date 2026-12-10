@@ -2216,9 +2216,13 @@ def branch_refusal(name: str) -> str | None:
     return None
 
 
-def fetch_landing(repo_dir: Path, branch: str) -> None:
+def fetch_landing(repo_dir: Path, branch: str, fetched: str | None = None) -> None:
     """Fetch the landing branch into origin/<branch>, past a rewrite, with the tags; the branch
-    reaches git only inside a refs/heads/ refspec, never as a word of its own (#892, D-66)"""
+    reaches git only inside a refs/heads/ refspec, never as a word of its own (#892, D-66).
+    fetched, --fetched: the branch shipmill gate's tick has current already, fetched no more
+    (D-158); any other branch is fetched"""
+    if fetched is not None and fetched == branch:
+        return
     refspec = f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
     run(["git", "fetch", "-q", "--force", "--tags", "origin", refspec], cwd=repo_dir)
 
@@ -3931,7 +3935,11 @@ def intake(
         elif TRIAGE.DECIDED_LABEL in labels and TRIAGE.vetoed(comments_of(number), bot_login) is not None:
             vetoed.append(number)
         elif mine:
-            hold = linked[number][0] if number in linked else open_hold(comments_of(number), repo, number, hold_states)
+            hold = (
+                linked[number][0]
+                if number in linked
+                else open_hold(comments_of(number), repo, number, hold_states, bot_login=bot_login)
+            )
             if hold is None:
                 drafts.append(number)
             else:
@@ -4080,14 +4088,17 @@ def answered_first(numbers: list[int], answers: dict[int, dt.datetime | None]) -
     return first + [n for n in numbers if n not in first]
 
 
-def open_hold(comments: Comments, repo: str, number: int, hold_states: HoldStates | None = None) -> str | None:
+def open_hold(
+    comments: Comments, repo: str, number: int, hold_states: HoldStates | None = None, *, bot_login: str | None
+) -> str | None:
     """The first item a hold comment on an agent's draft (#number) names that is still open,
     as owner/repo#N, triage_state.py's hold_refs rule ("waits on #12", "blocked by o/r#5",
     never the draft itself), its states read only when one is named; None when every one is
-    closed or merged, or none is named. One whose state can't be read holds, so a failed read
-    never resumes a draft"""
+    closed or merged, or none is named. Only a comment by an OWNER, MEMBER, or COLLABORATOR or
+    the bot_login holds (D-16, #2534): an outsider's hold sentence never keeps a draft from
+    resuming. One whose state can't be read holds, so a failed read never resumes a draft"""
     owner, _, name = repo.partition("/")
-    nodes = [{"body": body} for _, _, body in comments]
+    nodes = [{"body": body} for author, association, body in comments if TRIAGE.trusted(author, association, bot_login)]
     refs = set(TRIAGE.hold_refs({"number": number, "comments": {"nodes": nodes}}, (owner, name)))
     if not refs:
         return None
@@ -4470,7 +4481,8 @@ def intake_after_fetch(item: int | str | None) -> bool:
     """#1975: whether an --item or --open-items (item None) read's intake read waits for the
     landing branch's fetch. Only a goal id's does: its goals' report runs retro.py, which checks
     the checkout against origin/HEAD; without the goal triggers (intake_goals) intake_state.py
-    reads nothing of git, so it starts beside the repo view and the fetch, not after them"""
+    fetches nothing, its direction read at origin/HEAD as the last fetch left it (#2270), so it
+    starts beside the repo view and the fetch, not after them"""
     return intake_goals(item) == ALL_GOALS
 
 
@@ -7602,9 +7614,11 @@ def default_branch(repo: str, known: Known | None) -> str:
     return str(view["defaultBranchRef"]["name"])
 
 
-def fetched_tags(repo: str, repo_dir: Path, text: str | None, known: Known | None) -> list[Tag]:
+def fetched_tags(
+    repo: str, repo_dir: Path, text: str | None, known: Known | None, fetched: str | None = None
+) -> list[Tag]:
     """The version tags, newest first, once the landing branch and its tags are fetched"""
-    fetch_landing(repo_dir, landing_branch(text, POLICY, default_branch(repo, known)))
+    fetch_landing(repo_dir, landing_branch(text, POLICY, default_branch(repo, known)), fetched)
     return version_tags(repo_dir)
 
 
@@ -7660,7 +7674,7 @@ def lane_rows(
         rows += [r for r in bot_rows(runs, None, now, grace, workflow, args.repo) if r.state == "BOT_FAILED"]
         owners = fetch_unfinished(args.repo, workflow) if branches else []
         rows += work_branch_rows(branches, owners, workflow, args.repo)
-    tags = fetched_tags(args.repo, repo_dir, text, known)
+    tags = fetched_tags(args.repo, repo_dir, text, known, args.fetched)
     package = package_name(repo_dir)
     project = pypi_json(package) if tags and package is not None else None
     if project is not None and package is not None:
@@ -7826,7 +7840,7 @@ def issue_rows(args: argparse.Namespace, repo_dir: Path, text: str | None, known
         args.repo, code, triage, [], unread, args.bot_login, args.trusted_only, None, owned, untrusted, (), directions
     )
     branch = landing_branch(text, POLICY, default_branch(args.repo, known))
-    fetch_landing(repo_dir, branch)
+    fetch_landing(repo_dir, branch, args.fetched)
     found = [r for r in split_issues(rows, decided=False) if r.state == "ISSUES"] + relayed_rows(rows, triage)
     found = tier_expedite(args, text, found) + spec_rows(args.repo, repo_dir, branch, triage)
     # spec 086: each row's impact, from one chain walk over the open issues triage read
@@ -8343,6 +8357,12 @@ def arguments() -> argparse.ArgumentParser:
         " again only for the issues that changed, and keeps (spec 103)",
     )
     parser.add_argument(
+        "--fetched",
+        metavar="BRANCH",
+        help="the landing branch shipmill gate's tick has current in origin/BRANCH, with its tags: no fetch of it"
+        " again (D-158); without it, the branch is fetched as before",
+    )
+    parser.add_argument(
         "--now",
         type=now_arg,
         metavar="TIME",
@@ -8398,7 +8418,7 @@ def report_read(
     # so triage_state.py starts only once the intake's lines say it's read, as before
     triage_read = None if args.trusted_only else pool.submit(triage_started)
     branch = landing_branch(config_text, POLICY, view["defaultBranchRef"]["name"])
-    fetch_landing(repo_dir, branch)
+    fetch_landing(repo_dir, branch, args.fetched)
     intake_read = pool.submit(intake_started)
 
     rows: list[Row] = settings_rows(args.repo, view["deleteBranchOnMerge"])
@@ -8767,7 +8787,7 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
         # the default branch through gh alone, never the fetched refs, so it starts beside the
         # fetch; a failed fetch still stops the watch first, as base_read is read after it
         base_read = pool.submit(base_red)
-        fetch_landing(repo_dir, branch)
+        fetch_landing(repo_dir, branch, args.fetched)
         intake_read = early if early is not None else pool.submit(intake_lines, False)
         bot_read = pool.submit(stalled)
         idle_read = pool.submit(gate_wait_rows, args.repo, repo_dir, now)

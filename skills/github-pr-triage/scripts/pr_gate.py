@@ -350,6 +350,7 @@ ran on <sha7>` line (#1776): a repository that runs no CI on pull requests stays
 from __future__ import annotations
 
 import argparse
+import contextvars
 import fnmatch
 import functools
 import importlib.util
@@ -366,6 +367,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from types import ModuleType
+from typing import NoReturn, TextIO
 
 GREEN = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 READY, FAILED, PENDING, BLOCKED, NEEDS_DECISION, REFUSED, MAINTAINER_ONLY, DRAFT = 0, 1, 3, 4, 5, 6, 7, 8
@@ -864,6 +866,28 @@ def gh_call_module() -> ModuleType:
 
 gh_call = gh_call_module()
 
+# What runs the gate's gh calls and its `uvx shipmill` calls (classify, window, roles, --park's edit):
+# a command and the env it runs with (None: the gate's own) to its result. main's execute sets it for
+# its run, so a test runs the gate in-process with a stand-in (#2513); unset, each runs as a process
+Execute = Callable[[list[str], "dict[str, str] | None"], "subprocess.CompletedProcess[str]"]
+EXECUTE: contextvars.ContextVar[Execute | None] = contextvars.ContextVar("pr_gate_execute", default=None)
+
+
+def gh_run(cmd: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    """A gh call through gh_call.run, its rerun rules kept, by main's execute when given"""
+    execute = EXECUTE.get()
+    if execute is None:
+        return gh_call.run(cmd, env=env)
+    return gh_call.run(cmd, env=env, execute=lambda words: execute(words, env))
+
+
+def tool_run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    """A `uvx shipmill` call, by main's execute when given; FileNotFoundError when uvx isn't found"""
+    execute = EXECUTE.get()
+    if execute is None:
+        return subprocess.run(cmd, capture_output=True, text=True)
+    return execute(cmd, None)
+
 
 def run(cmd: list[str], what: str) -> str:
     proc = gh_call.run(cmd)
@@ -895,8 +919,9 @@ class Bases:
     """The default branch's REVIEW.md files and direction, read once per ref. Outside a git
     checkout, or in a checkout of another repo than -R names, there is nothing to read"""
 
-    def __init__(self, checkout: str | None, repo: str | None) -> None:
-        self.checkout = checkout or "."
+    def __init__(self, checkout: str | None, repo: str | None, cwd: str = ".", err: TextIO | None = None) -> None:
+        """Without --checkout, cwd: the gate's own by default; err, where its note goes"""
+        self.checkout = checkout or cwd
         self.read: dict[str, Base] = {}
         self.inside = quiet(self.checkout, "rev-parse", "--is-inside-work-tree") == "true"
         if not self.inside and checkout is not None:
@@ -906,7 +931,7 @@ class Bases:
             if not same_repo(url, repo):
                 print(
                     f"note: {self.checkout} is not a checkout of {repo}; REVIEW.md and the direction unread",
-                    file=sys.stderr,
+                    file=err or sys.stderr,
                 )
                 self.inside = False
         self.default = (
@@ -1239,7 +1264,7 @@ class Maintainers:
         """Whether login's permission on the repo is admin; False on a 404, GitHub's answer that it
         is no collaborator; None when the read fails otherwise or its answer isn't one"""
         cmd, env = api([f"repos/{{owner}}/{{repo}}/collaborators/{login}/permission"], self.repo)
-        proc = gh_call.run(cmd, env=env)
+        proc = gh_run(cmd, env)
         if proc.returncode != 0:
             return False if "(HTTP 404)" in proc.stderr else None
         try:
@@ -1335,7 +1360,7 @@ class Classifier:
             raise GateError(str(refused).removeprefix("error: ")) from None
         cmd = [*cli, "--repo", self.checkout, "decide", "classify", "--pr", str(number), "--ref", ref, "--json"]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True)
+            proc = tool_run(cmd)
         except FileNotFoundError:
             raise GateError(
                 f"{cmd[0]} is not on PATH: the gate reads the zones with `shipmill decide classify`; install uv, "
@@ -1411,7 +1436,7 @@ class Windows:
             raise GateError(str(refused).removeprefix("error: ")) from None
         cmd = [*cli, "--repo", self.checkout, "window", "--json", "--ref", ref]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True)
+            proc = tool_run(cmd)
         except FileNotFoundError:
             raise GateError(
                 f"{cmd[0]} is not on PATH: the gate reads the land window with `shipmill window`; install uv, "
@@ -1505,7 +1530,7 @@ class Parker:
     def shipmill(self, args: list[str], what: str) -> str:
         cmd = [*self.cli(), "--repo", self.checkout, *args]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True)
+            proc = tool_run(cmd)
         except FileNotFoundError:
             raise GateError(
                 f"{cmd[0]} is not on PATH: --park {what} with `shipmill`; install uv, https://docs.astral.sh/uv/"
@@ -1624,7 +1649,7 @@ def fetch(number: int, repo: str | None) -> dict:
 
 def gh(cmd: list[str], number: int, env: dict[str, str] | None = None) -> str:
     """gh's output; a failure exits 1 with the message, as the gate always has"""
-    proc = gh_call.run(cmd, env=env)
+    proc = gh_run(cmd, env)
     if proc.returncode != 0:
         sys.exit(f"pr_gate: gh failed for #{number}: {proc.stderr.strip()}")
     return proc.stdout
@@ -1723,7 +1748,7 @@ def repository_of(
     numbers' nodes"""
     aliases = {f"i{n}": n for n in numbers}
     cmd, env = api(issues_read(numbers, wanted, pull, on_pull), repo)
-    proc = gh_call.run(cmd, env=env)
+    proc = gh_run(cmd, env)
     try:
         answer = json.loads(proc.stdout) if proc.stdout.strip() else None
     except json.JSONDecodeError:
@@ -3979,8 +4004,42 @@ MAINTAINER_ACCEPTED_GONE = (
 )
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+class Parser(argparse.ArgumentParser):
+    """The gate's parser: given err, its usage and error go there rather than to sys.stderr"""
+
+    def __init__(self, prog: str | None, err: TextIO | None) -> None:
+        super().__init__(prog=prog, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+        self.err = err
+
+    def error(self, message: str) -> NoReturn:
+        """As argparse's own: the usage and the error, exit 2"""
+        if self.err is None:
+            super().error(message)
+        self.print_usage(self.err)
+        self.err.write(f"{self.prog}: error: {message}\n")
+        raise SystemExit(2)
+
+
+def main(
+    argv: list[str] | None = None,
+    execute: Execute | None = None,
+    cwd: str | None = None,
+    out: TextIO | None = None,
+    err: TextIO | None = None,
+) -> int:
+    """The gate's exit code. argv, its arguments (default: the command line's); execute runs its gh and
+    `uvx shipmill` calls (default: each as a process); cwd, the checkout it reads without --checkout
+    (default: its own); out and err, where it prints (default: its own). A failed gh read still
+    exits 1 through SystemExit with its message, as the gate always has (#2513)"""
+    token = EXECUTE.set(execute)
+    try:
+        return gate_main(argv, cwd, out or sys.stdout, err)
+    finally:
+        EXECUTE.reset(token)
+
+
+def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO | None) -> int:
+    parser = Parser(None if argv is None else Path(__file__).name, err)  # in-process, sys.argv[0] is the caller's
     parser.add_argument("prs", nargs="+", type=int, help="PR numbers")
     parser.add_argument("-R", "--repo", help="owner/name; default: the current checkout's repo")
     parser.add_argument(
@@ -4010,7 +4069,7 @@ def main() -> int:
         help="label each MAINTAINER_ONLY PR role:maintainer and assign the maintainer through shipmill gh, "
         "so the gate stops handing it (#2341); a land-stage write: pass it at land act or propose",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.maintainer_accepted:
         parser.error(MAINTAINER_ACCEPTED_GONE)
     if args.interval < 1 or args.timeout < 1:
@@ -4019,7 +4078,7 @@ def main() -> int:
         parser.error("--bot-login names a login, such as <slug>[bot]")
     deadline = time.monotonic() + args.timeout
     try:
-        bases = Bases(args.checkout, args.repo)
+        bases = Bases(args.checkout, args.repo, cwd or ".", err)
         classifier = Classifier(bases.checkout, args.tool)
         specs: dict[tuple[int, str, str], tuple[str, ...]] = {}  # by PR, head, and body: a --wait reads each once
         closings: dict[tuple[int, str, str, str], tuple[str, ...]] = {}  # the same and the title, for its
@@ -4151,11 +4210,11 @@ def main() -> int:
                     gates = [
                         replace(g, parked=parker.park(g.number)) if g.verdict == MAINTAINER_ONLY else g for g in gates
                     ]
-                print("\n".join(render(g) for g in gates))
+                print("\n".join(render(g) for g in gates), file=out)
                 return worst
             time.sleep(args.interval)
     except GateError as exc:
-        print(f"pr_gate: {exc}", file=sys.stderr)
+        print(f"pr_gate: {exc}", file=err or sys.stderr)
         return 2
 
 

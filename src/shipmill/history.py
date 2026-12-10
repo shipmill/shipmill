@@ -3,32 +3,59 @@ state folder, tick.json's record plus its end, the session it launched, and its 
 fields; each session the gate launched has its end appended to `sessions.jsonl` once no
 session runs, read from its log's last `result` event. Both keep RETENTION of records, and a
 session log not written for RETENTION is deleted, save the ones gate.json or handed.json name
-(D-122). `shipmill history` reads the two journals, one line per tick."""
+(D-122). `shipmill history` reads the two journals, one line per tick.
+
+#2484: a tick's line also says why its change check ran (its precheck's why), whether it swept,
+the seconds of each phase that ran (PhaseClock), and its prune and catch-up; a LAUNCH tick's
+line keeps when each session it started began (starts), so a session's seconds are its own run,
+and a session's line says how it ended as the gate reads it (end) and its result's is_error.
+Lines written before #2484, without these, read as before."""
 
 import datetime as dt
 import json
 import os
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+import time
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill.errors import ReleaseError
 from shipmill.findings import ISSUES, Finding
 from shipmill.github_budget import HOST, Bucket
+from shipmill.walk import End
 
 TICKS = "ticks.jsonl"  # one line per real tick (S-113-1)
 SESSIONS_JOURNAL = "sessions.jsonl"  # one line per ended session (S-113-3)
 PAUSES = "pauses.jsonl"  # the host's pauses, a start and a lift line each, in the host folder (S-115-9)
 PAUSE_KEYS = ("at", "event", "cause", "bucket", "reason")
 PAUSE_EVENTS = ("start", "lift")
-# spec 095's, then a preflight's (#2492, D-157)
+# spec 095's, then a preflight's (#2492, D-163)
 PAUSE_CAUSES = ("github_limit", "disk", "hooks_failed", "claude_auth", "github_auth")
 BUCKETED = ("github_limit", "github_auth")  # the causes whose pause names its bucket
 APP_BUCKET = re.compile(r"app-[1-9]\d*-(.+)")  # an App bucket's owner (S-114-1)
 RETENTION = dt.timedelta(days=30)  # how long the journals keep a record and a session log stays (S-113-5)
 TICK_REQUIRED = ("at", "ended", "action", "reason")
 SESSION_KEYS = ("session", "item", "launched", "ended", "seconds", "subtype", "cost_usd")
+SESSION_LATER = ("end", "is_error")  # #2484: both on a line written since, neither on one before
+STOPPED = "stopped"  # #2484: a session a STALLED tick stopped, whatever its log says
+STALLED = "STALLED"  # the decision of a tick that stopped its session as stalled (spec 048)
+SESSION_ENDS = frozenset({*(e.value for e in End), STOPPED})
+STARTS = "starts"  # #2484: a LAUNCH tick's line, when each session it started began
+PHASES = (  # #2484: a tick's phases, in the order a tick runs them
+    "token",
+    "precheck",
+    "change_check",
+    *(f"tier{n}" for n in range(1, 8)),
+    "sweep",
+    "preflights",
+    "verify",
+    "claims",
+    "session_start",
+    "prune",
+    "catch_up",
+)
 NUMBER = re.compile(r"#([1-9]\d*)")
 ONLY_NUMBERS = re.compile(r"#[1-9]\d*(?: #[1-9]\d*)*")  # a detail that is only `#N` tokens, as PRS_OPEN's (#1972)
 SINCE_SPAN = re.compile(r"([1-9]\d*)([hd])")
@@ -47,6 +74,57 @@ def numbers(row: Finding) -> list[int]:
     listed = row.state == ISSUES or ONLY_NUMBERS.fullmatch(row.detail) is not None
     named = f"{row.subject} {row.detail}" if listed else row.subject
     return [int(n) for n in NUMBER.findall(named)]
+
+
+@dataclass(frozen=True, slots=True)
+class Phases:
+    """#2484: the seconds of each phase a tick ran, in PHASES order; a phase that didn't run is
+    left out"""
+
+    seconds: tuple[tuple[str, float], ...] = ()
+
+    def __post_init__(self) -> None:
+        names = [name for name, _ in self.seconds]
+        if any(name not in PHASES for name in names) or len(set(names)) != len(names):
+            raise ValueError(f"phases must name each of {', '.join(PHASES)} at most once")
+        if any(isinstance(s, bool) or not isinstance(s, int | float) or s < 0 for _, s in self.seconds):
+            raise ValueError("a phase's seconds must be a number, 0 or more")
+
+    def record(self) -> dict[str, float]:
+        return {name: round(seconds, 2) for name, seconds in self.seconds}
+
+    @classmethod
+    def of(cls, value: object) -> Phases:
+        """tick.json's phases, as record writes it"""
+        if not isinstance(value, dict):
+            raise ValueError("phases must be an object of seconds by phase")
+        return cls(tuple((str(name), seconds) for name, seconds in value.items()))
+
+
+class PhaseClock:
+    """#2484: times a tick's phases on timer, a monotonic clock in seconds (time.monotonic, or
+    a test's), adding up a phase that runs more than once"""
+
+    def __init__(self, timer: Callable[[], float] = time.monotonic) -> None:
+        self._timer = timer
+        self._seconds: dict[str, float] = {}
+
+    @contextmanager
+    def timed(self, name: str) -> Iterator[None]:
+        if name not in PHASES:
+            raise ValueError(f"no phase {name!r}")
+        start = self._timer()
+        try:
+            yield
+        finally:
+            self._seconds[name] = self._seconds.get(name, 0.0) + max(0.0, self._timer() - start)
+
+    def drop(self, name: str) -> None:
+        """A phase timed only to find it had nothing to do, such as a prune not due, didn't run"""
+        self._seconds.pop(name, None)
+
+    def phases(self) -> Phases:
+        return Phases(tuple((name, self._seconds[name]) for name in PHASES if name in self._seconds))
 
 
 def launched_numbers(record: Mapping[str, object]) -> list[int]:
@@ -103,11 +181,13 @@ def _malformed(path: Path, number: int, why: str) -> ReleaseError:
 
 @dataclass(frozen=True, slots=True)
 class Launched:
-    """One session a LAUNCH tick started: its id, the item it was handed, and the tick's start"""
+    """One session a LAUNCH tick started: its id, the item it was handed, and the tick's start;
+    start, when the session's own process began, None on a line written before #2484"""
 
     session: str
     item: str | None
     at: dt.datetime
+    start: dt.datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,13 +205,27 @@ class TickLine:
     record: Mapping[str, object]
     numbers: tuple[int, ...] = ()  # what its findings name, each once (#1972)
     launches: tuple[Launched, ...] | None = None
+    starts: Mapping[str, dt.datetime] | None = None  # #2484: when each session it started began
+    why: tuple[str, ...] = ()  # #2484: why its change check ran; (): it ran none, or the line predates the key
 
     def started(self) -> tuple[Launched, ...]:
         """Every session the tick launched, each once: its session first, then those its launches
-        names besides; none for a tick that launched none"""
+        names besides, each with its own start when the line keeps one; none for a tick that
+        launched none"""
         first = () if self.session is None else (Launched(self.session, self.item, self.at),)
         rest = tuple(o for o in self.launches or () if o.session != self.session)
-        return first + rest
+        begun = self.starts or {}
+        return tuple(Launched(o.session, o.item, o.at, begun.get(o.session)) for o in first + rest)
+
+
+def _why(data: Mapping[str, object]) -> tuple[str, ...]:
+    """#2484: why a line's change check ran, its precheck's why; none on a tick that ran none,
+    ran no pre-check, or was written before the key"""
+    pre = data.get("precheck")
+    why = pre.get("why", []) if isinstance(pre, dict) else []
+    if not isinstance(why, list) or not all(isinstance(w, str) and w for w in why):
+        raise ValueError("precheck.why must be a list of reasons")
+    return tuple(why)
 
 
 LAUNCHES = "launches"  # a LAUNCH tick's line above max_sessions 1 (S-116-18)
@@ -161,6 +255,16 @@ def _launches(data: Mapping[str, object], at: dt.datetime) -> tuple[Launched, ..
     return tuple(found)
 
 
+def _starts(data: Mapping[str, object]) -> dict[str, dt.datetime] | None:
+    """A line's starts key, strictly: an object of ISO times by session; None without the key"""
+    if STARTS not in data:
+        return None
+    found = data[STARTS]
+    if not isinstance(found, dict) or not all(isinstance(k, str) and k for k in found):
+        raise ValueError("starts must be an object of times by session")
+    return {k: moment(v, f"starts.{k}") for k, v in found.items()}
+
+
 def load_ticks(path: Path) -> list[TickLine]:
     """ticks.jsonl, in the order the ticks wrote it"""
     found = []
@@ -188,6 +292,8 @@ def load_ticks(path: Path) -> list[TickLine]:
                 data,
                 tuple(launched_numbers(data)),
                 _launches(data, at),
+                _starts(data),
+                _why(data),
             )
         except ValueError as exc:
             raise _malformed(path, number, str(exc)) from None
@@ -199,8 +305,12 @@ def load_ticks(path: Path) -> list[TickLine]:
 class SessionEnd:
     """One line of sessions.jsonl (S-113-3): a session the gate launched, the item it was
     handed, when it was launched and when it ended, how long it ran, and its `result` event's
-    subtype and total_cost_usd. ended is None for a session that left no log, an interactive
-    one's; seconds, subtype, and cost_usd are None when the log holds no result saying so"""
+    subtype (Claude Code's field) and total_cost_usd. ended is None for a session that left no
+    log, an interactive one's; seconds, subtype, and cost_usd are None when the log holds no
+    result saying so. #2484: on a line written since, launched is the session's own start and
+    seconds its own run; end is how the session ended as the gate reads it (walk.End's value,
+    or stopped for one a STALLED tick stopped) and is_error its last result's, each None on a
+    line written before, for a session with no log, and is_error for a log with no result"""
 
     session: str
     item: str | None
@@ -209,6 +319,12 @@ class SessionEnd:
     seconds: int | None
     subtype: str | None
     cost_usd: float | None
+    end: str | None = None
+    is_error: bool | None = None
+
+    def __post_init__(self) -> None:
+        if self.end is not None and self.end not in SESSION_ENDS:
+            raise ValueError(f"end must be one of {', '.join(sorted(SESSION_ENDS))}, got {self.end!r}")
 
     def record(self) -> dict[str, object]:
         return {
@@ -219,16 +335,22 @@ class SessionEnd:
             "seconds": self.seconds,
             "subtype": self.subtype,
             "cost_usd": self.cost_usd,
+            "end": self.end,
+            "is_error": self.is_error,
         }
 
+    def how(self) -> str:
+        """How it ended: the gate's reading, else, on a line written before #2484, its subtype"""
+        return self.end or self.subtype or "no result"
+
     def line(self) -> str:
-        """`ended 10:42 after 28 min, success, $1.23`, in the reader's local time"""
+        """`ended 10:42 after 28 min, ok, $1.23`, in the reader's local time"""
         if self.ended is None:
             return "its end is unknown: it left no log"
         parts = [f"ended {local(self.ended)}"]
         if self.seconds is not None:
             parts[0] += f" after {self.seconds // 60} min"
-        parts.append(self.subtype or "no result")
+        parts.append(self.how())
         if self.cost_usd is not None:
             parts.append(f"${self.cost_usd:.2f}")
         return ", ".join(parts)
@@ -237,10 +359,11 @@ class SessionEnd:
 def load_sessions(path: Path) -> dict[str, SessionEnd]:
     """sessions.jsonl by session; a session recorded twice keeps its first line"""
     found: dict[str, SessionEnd] = {}
+    later = set(SESSION_LATER)
     for number, data in _lines(path):
         try:
-            if set(data) != set(SESSION_KEYS):
-                raise ValueError(f"expected exactly {', '.join(SESSION_KEYS)}")
+            if set(data) - later != set(SESSION_KEYS) or len(later & set(data)) == 1:
+                raise ValueError(f"expected exactly {', '.join(SESSION_KEYS)}, and {' and '.join(SESSION_LATER)}")
             end = _session(data)
         except ValueError as exc:
             raise _malformed(path, number, str(exc)) from None
@@ -261,6 +384,11 @@ def _session(data: Mapping[str, object]) -> SessionEnd:
         raise ValueError("seconds must be a whole number or null")
     if cost is not None and (isinstance(cost, bool) or not isinstance(cost, int | float) or cost < 0):
         raise ValueError("cost_usd must be a number or null")
+    how, is_error = data.get("end"), data.get("is_error")
+    if how is not None and not isinstance(how, str):
+        raise ValueError("end must be a string or null")
+    if is_error is not None and not isinstance(is_error, bool):
+        raise ValueError("is_error must be true, false, or null")
     ended = data["ended"]
     return SessionEnd(
         session,
@@ -270,7 +398,21 @@ def _session(data: Mapping[str, object]) -> SessionEnd:
         seconds,
         subtype,
         None if cost is None else float(cost),
+        how,
+        is_error,
     )
+
+
+def stopped(ticks: Sequence[TickLine]) -> set[str]:
+    """#2484: the sessions a journalled STALLED tick names as the one it waits on, each one the
+    gate stopped as stalled"""
+    found: set[str] = set()
+    for tick in ticks:
+        running = tick.record.get("running")
+        named = running.get("session") if isinstance(running, dict) else None
+        if tick.action == STALLED and isinstance(named, str):
+            found.add(named)
+    return found
 
 
 def unended(ticks: Sequence[TickLine], ends: Mapping[str, SessionEnd]) -> list[Launched]:
@@ -293,21 +435,26 @@ def result_end(
     launched: dt.datetime,
     ended: dt.datetime | None,
     events: Sequence[Mapping[str, object]],
+    end: str | None = None,
 ) -> SessionEnd:
-    """A session's end from its log's events: the last `result` event's subtype and
-    total_cost_usd, and its seconds the wall-clock span from its launch to its log's last write
-    (ended). A result's duration_ms is not read: a multi-turn session writes one result per
-    turn, and the last counts its own turn alone (#2116). A field of another type than Claude
-    Code writes fails, so an end is never guessed"""
+    """A session's end from its log's events: the last `result` event's subtype, is_error and
+    total_cost_usd, and its seconds the wall-clock span from launched, the session's own start
+    (#2484), to its log's last write (ended); end, how it ended as the gate reads it. A result's
+    duration_ms is not read: a multi-turn session writes one result per turn, and the last
+    counts its own turn alone (#2116). A field of another type than Claude Code writes fails, so
+    an end is never guessed"""
     results = [e for e in events if e.get("type") == "result"]
     result = results[-1] if results else {}
-    subtype, cost = result.get("subtype"), result.get("total_cost_usd")
+    subtype, cost, is_error = result.get("subtype"), result.get("total_cost_usd"), result.get("is_error")
     if subtype is not None and not isinstance(subtype, str):
         raise ValueError(f"a result's subtype must be a string, got {subtype!r}")
     if cost is not None and (isinstance(cost, bool) or not isinstance(cost, int | float) or cost < 0):
         raise ValueError(f"a result's total_cost_usd must be a number, got {cost!r}")
+    if is_error is not None and not isinstance(is_error, bool):
+        raise ValueError(f"a result's is_error must be true or false, got {is_error!r}")
     seconds = None if ended is None else max(0, int((ended - launched).total_seconds()))
-    return SessionEnd(session, item, launched, ended, seconds, subtype, None if cost is None else float(cost))
+    spent = None if cost is None else float(cost)
+    return SessionEnd(session, item, launched, ended, seconds, subtype, spent, end, is_error)
 
 
 # -- the host's pauses (spec 115) ----------------------------------------------------------------
@@ -501,13 +648,15 @@ class Entry:
         """`09:15-09:16 QUIET no change since ...`; a LAUNCH names its item and the numbers its
         findings name (#1972), its session, and its end"""
         span = f"{local(self.tick.at)}-{local(self.tick.ended)}"
+        why = self.tick.why
+        checked = f"; checked: {', '.join(why)}" if why else ""  # #2484: as the gate's decision line ends
         if self.tick.session is None:
-            return f"{span} {self.tick.action} {self.tick.reason}"
+            return f"{span} {self.tick.action} {self.tick.reason}{checked}"
         named = self.tick.item or "an item"
         shown = {int(n) for n in NUMBER.findall(named)}  # a `#N` subject, as LAND_DUE's, is named once
         item = " ".join([named, *(f"#{n}" for n in self.tick.numbers if n not in shown)])
         end = "still running or not read yet" if self.end is None else self.end.line()
-        return f"{span} {self.tick.action} {item}: session {self.tick.session}, {end}"
+        return f"{span} {self.tick.action} {item}: session {self.tick.session}, {end}{checked}"
 
 
 def history(ticks: Sequence[TickLine], ends: Mapping[str, SessionEnd], since: dt.datetime) -> list[Entry]:
