@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.281.1] - 2026-12-10
+
+### Fixed
+
+- The install guide, the agent-modes design note and spec 100 say `shipmill launchd` writes a `--claude-token` or `--anthropic-api-key` path made absolute with a symlink in it kept, not resolved, as it does since #2560; a spec 100 test no longer fails on a host whose home folder is a symlink (#2560)
+- `shipmill launchd` writes the path `--claude-token`, `--app-key` or `--anthropic-api-key` names into the job as the link it is, made absolute but not resolved, so a maintainer who switches a gate's account by repointing a symlink keeps the switch when the job is regenerated; a path with no link in it is written as before, and a key gate's sessions are denied the key file by the link's path as well as by the file it resolves to (#2560)
+
 ## [0.281.0] - 2026-12-10
 
 ### Added
@@ -4449,7 +4456,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.281.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.281.1...HEAD
+[0.281.1]: https://github.com/shipmill/shipmill/compare/v0.281.0...v0.281.1
 [0.281.0]: https://github.com/shipmill/shipmill/compare/v0.280.0...v0.281.0
 [0.280.0]: https://github.com/shipmill/shipmill/compare/v0.279.0...v0.280.0
 [0.279.0]: https://github.com/shipmill/shipmill/compare/v0.278.1...v0.279.0
