@@ -57,6 +57,7 @@ from shipmill.claims import (
     Holder,
     Until,
     claim_each,
+    delete_lapsed,
     others,
     read_claims,
     release_each,
@@ -423,6 +424,45 @@ class ClaimsOnce:
         if self._reads is None:
             self._reads = read_claims(self.hub())
         return self._reads
+
+    def read(self) -> list[ClaimRead] | None:
+        """The claims as this tick already read them, None when nothing read them: S-102-18's
+        delete starts from them and never reads them itself"""
+        return None if self._reads is None else list(self._reads)
+
+    def forget(self, numbers: Collection[int]) -> None:
+        """Drop the reads of the claims whose refs were deleted, so a launch later in the tick
+        takes such a number with a create, not a move of a ref that is gone"""
+        if self._reads is not None:
+            self._reads = [r for r in self._reads if r.number.value not in numbers]
+
+
+def pruned_claims(
+    ticked: Ticked,
+    claims: ClaimsOnce | None,
+    listings: Sequence[item_list.Listing],
+    timing: journal.PhaseClock,
+    now: dt.datetime,
+    dry_run: bool,
+) -> Ticked:
+    """S-102-18: a sweep tick deletes each claim whose until has passed on a number the walk's
+    list read (every open issue and pull request, spec 123) doesn't name, from the claims and
+    the list the tick already read: a tick that didn't sweep, a dry run, a repo with no writer
+    of claims, and a walk that read no claims or no list delete none and read nothing more.
+    Each delete is updateRefs at the tip read, so a ref moved since is kept; a failed one is
+    sweep.json's claims line and fails nothing. Its deletes are timed in the claims phase"""
+    walked = ticked.decision.walk
+    if claims is None or dry_run or ticked.swept is None or walked is None or not walked.sweep or not listings:
+        return ticked
+    reads = claims.read()
+    if reads is None:
+        return ticked
+    with timing.timed("claims"):
+        done = delete_lapsed(claims.hub(), reads, frozenset(listings[-1].items), now)
+    if done is None:
+        return ticked
+    claims.forget(done.deleted)
+    return replace(ticked, swept=replace(ticked.swept, claims=done.line()))
 
 
 def renewing(
@@ -6954,6 +6994,7 @@ def decided(
         if not dry_run:
             exc.failed.save(state / SWEEP_FAILED)
         raise
+    ticked = pruned_claims(ticked, hub, listings, timing, now, dry_run)  # S-102-18: before sweep.json is saved
     questions_step(state, agents.questions, ticked.decision, dry_run)  # spec 120
     if seen is not None:  # spec 117: the items it read as updated, for the reconcile after the decision
         seen[:] = [ticked.changes]

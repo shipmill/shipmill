@@ -277,13 +277,15 @@ class Swept:
     check read then (kept for the file's form; D-69 retired the UNANNOUNCED it once covered),
     and what its config-upgrade proposal did (spec 047), None when it ran none, and its
     permission notice (spec 060), None when it ran none; a file written before spec 047 has no
-    upgrades, one before spec 060 no permissions"""
+    upgrades, one before spec 060 no permissions. claims: the line of its delete of the lapsed
+    claims of closed items (S-102-18), None when it deleted none and none failed"""
 
     at: dt.datetime
     rows: tuple[Finding, ...]
     tag: str | None
     upgrades: Proposals | None = None
     permissions: Notice | None = None
+    claims: str | None = None
 
     @classmethod
     def load(cls, path: Path) -> Swept | None:
@@ -291,8 +293,8 @@ class Swept:
             return None
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or set(data) - {"upgrades", "permissions"} != {"at", "rows", "tag"}:
-                raise ValueError("expected exactly at, rows, and tag, and upgrades and permissions or not")
+            if not isinstance(data, dict) or set(data) - {"upgrades", "permissions", "claims"} != {"at", "rows", "tag"}:
+                raise ValueError("expected exactly at, rows, and tag, and upgrades, permissions, and claims or not")
             if data["tag"] is not None and not isinstance(data["tag"], str):
                 raise ValueError("tag must be a string or null")
             if not isinstance(data["rows"], list):
@@ -300,7 +302,10 @@ class Swept:
             rows = tuple(row_of(r) for r in data["rows"])
             upgrades = Proposals.of(data["upgrades"]) if "upgrades" in data else None
             permissions = Notice.of(data["permissions"]) if "permissions" in data else None
-            return cls(moment(data["at"], "at"), rows, data["tag"], upgrades, permissions)
+            claims = data.get("claims")
+            if claims is not None and (not isinstance(claims, str) or not claims):
+                raise ValueError("claims must be a line")
+            return cls(moment(data["at"], "at"), rows, data["tag"], upgrades, permissions, claims)
         except (KeyError, TypeError, ValueError) as exc:
             raise malformed(path, exc) from None
 
@@ -314,6 +319,8 @@ class Swept:
             data["upgrades"] = self.upgrades.record()
         if self.permissions is not None:
             data["permissions"] = self.permissions.record()
+        if self.claims is not None:
+            data["claims"] = self.claims
         write(path, data)
 
     def due(self, now: dt.datetime, hours: int, repo: str) -> bool:

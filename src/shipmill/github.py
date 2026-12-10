@@ -992,6 +992,7 @@ def parse_open_pulls(text: str) -> list[PullRequest]:
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree, the same in every repository
 MESSAGES_PER_QUERY = 100  # commits whose messages one GraphQL query reads (spec 102)
+ZERO_OID = "0" * 40  # updateRefs' afterOid that deletes a ref (S-102-18)
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _REPOSITORY = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name)"  # its fields follow
 
@@ -1627,15 +1628,30 @@ class GhCli:
         """Move the ref from before to after with GraphQL's `updateRefs`, which refuses a move
         whose before isn't the tip; RefNotMoved on any failure, since GitHub's refusal is an
         untyped error (spec 102) the caller reads the ref back to tell apart"""
+        self._update_refs(
+            [{"name": ref, "beforeOid": before, "afterOid": after}], f"moving {ref} from {before} to {after}"
+        )
+
+    def delete_refs(self, tips: Sequence[RefTip]) -> None:
+        """Delete each ref at its tip with one GraphQL `updateRefs`, afterOid all zeros and
+        beforeOid the tip (S-102-18): GitHub applies the batch atomically and refuses it whole
+        when any ref's tip isn't its beforeOid, so a ref moved since its read is never deleted;
+        RefNotMoved on any failure"""
+        if not tips:
+            raise ReleaseError("delete_refs needs at least one ref")
+        updates = [{"name": t.ref, "beforeOid": _sha_of(t.sha, f"{t.ref}'s tip"), "afterOid": ZERO_OID} for t in tips]
+        self._update_refs(updates, f"deleting {', '.join(t.ref for t in tips)}")
+
+    def _update_refs(self, updates: list[dict[str, str]], what: str) -> None:
+        """One GraphQL `updateRefs` of the updates; RefNotMoved naming what on any failure"""
         mutation = "mutation($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }"
-        moves = [{"name": ref, "beforeOid": before, "afterOid": after}]
-        variables = {"input": {"repositoryId": self.repository_id(), "refUpdates": moves}}
+        variables = {"input": {"repositoryId": self.repository_id(), "refUpdates": updates}}
         body = json.dumps({"query": mutation, "variables": variables})
         proc = self._run("api", "graphql", "--input", "-", stdin=body)
         answer = _json_or_none(proc.stdout)
         if proc.returncode != 0 or not isinstance(answer, dict) or answer.get("errors"):
             told = proc.stderr.strip() or proc.stdout.strip()
-            raise RefNotMoved(f"updateRefs moving {ref} from {before} to {after} failed: {told[:300]}")
+            raise RefNotMoved(f"updateRefs {what} failed: {told[:300]}")
 
     def ref_tip(self, ref: str) -> str:
         """The sha the ref points to, by REST `GET git/ref/...`; Missing when there is no such ref"""
