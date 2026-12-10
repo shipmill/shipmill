@@ -686,3 +686,9 @@ REGISTRY = Registry(
         ),
     )
 )
+
+
+if __name__ == "__main__":  # `python -m shipmill.label_registry docs` (spec 128, S-128-9)
+    from shipmill.label_docs import main
+
+    raise SystemExit(main())
