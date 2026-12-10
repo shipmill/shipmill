@@ -7,6 +7,19 @@ bot.
 
 ## [Unreleased]
 
+## [0.280.0] - 2026-12-10
+
+### Changed
+
+- Spec 134, amended to the maintainer's answer: a `waits-on` outcome that names a pull request wakes its hand only when that pull request merges or closes, not on a push, review or check, while one naming an issue still wakes on any update; and the spec no longer excepts the label reconcile's write from a change, since shipmill writes and reads no state labels (D-154) (#2353)
+- shipmill-setup's `setup_state.py --fix` creates the `revert` label with the label registry's description, "Backs out merges that turned the default branch red (spec 079)", as `shipmill revert` does; a label it created before keeps its old description. A test now holds every skill script's label constants and `--…-label` defaults, and the labels `setup_state.py` creates with their colors and descriptions, to the label registry (spec 128) (#2441)
+- The label tables in `docs/state-model.md` and the list of labels setup creates in `docs/install.md` are generated from the label registry by `python -m shipmill.label_registry docs`, and a test fails, naming the file and the command, when a block differs from what the registry writes (spec 128, S-128-9) (#2443)
+
+### Added
+
+- `shipmill doctor` has a `labels` block driven by the label registry: it warns about each label the registry wants under the repository's config that the repository lacks, with the command that creates it in the registry's color and description; about a label still described as a released shipmill once described it, with the edit command; and about open issues and pull requests carrying a deprecated label, naming its spec and up to ten of them (spec 128) (#2442)
+- Spec 137: a pull request that waits on another pull request is linked with `shipmill link` (its strict `Depends on` line, no label), and the gate hands it on the first walk after the last item it names merges or closes; a pull request pushed to by a session with no wait is handed for another session's review on the first walk after its new head's checks finish, not after `retry_hours`; spec 134's `waits-on` outcome is refused on a pull request, whose link is its wait (#2556)
+
 ## [0.279.0] - 2026-12-10
 
 ### Added
@@ -4430,7 +4443,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.279.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.280.0...HEAD
+[0.280.0]: https://github.com/shipmill/shipmill/compare/v0.279.0...v0.280.0
 [0.279.0]: https://github.com/shipmill/shipmill/compare/v0.278.1...v0.279.0
 [0.278.1]: https://github.com/shipmill/shipmill/compare/v0.278.0...v0.278.1
 [0.278.0]: https://github.com/shipmill/shipmill/compare/v0.277.0...v0.278.0
