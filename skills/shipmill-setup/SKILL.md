@@ -13,7 +13,7 @@ passed, and a breaking change waits for the maintainer's hand start.
 Run the tool with:
 
 ```bash
-CR="uvx shipmill==0.268.1"
+CR="uvx shipmill==0.278.1"
 ```
 
 the release this plugin pins, from PyPI (spec 031), in every session, a headless gate's
@@ -362,7 +362,7 @@ or the tags are wrong; fix those, not the version.
    release commit in the run summary
 3. Run the checklist: `uv run --no-project python <skill>/scripts/setup_state.py <owner/repo>`.
    It reports releases, the `[agents]` section, where the plugin loads, and
-   the labels (`postponed`, `blocked`, `shipmill-hold`, the blocker label, and with an
+   the labels (`postponed`, `blocked`, `shipmill-hold`, `text-wait`, the blocker label, and with an
    `[agents]` section, in either mode, `needs-decision`, `role:maintainer` and
    `role:<name>` for each role `[agents.roles]` defines, a role's item (spec 036), `human`,
    the older label for a person's item in a chain (spec 017), `shipmill-upgrade-later`, a config upgrade's "not now",
@@ -498,9 +498,11 @@ workflow's 10 newest runs, and the repo's 10 newest Actions runs, each kept as a
 `precheck.json` in the state directory; a 304, or a 200 with the kept digest, is no move. The
 launchd job runs a tick every `--check-every` minutes (default 5), and the change check below
 runs at most once in any `--every` minutes (default 15), when the pre-check moved, a move is
-pending, a gate-side change is due, or 60 minutes passed since the last one. A tick that runs
-no change check reads nothing else from GitHub: it decides HELD from the hold `precheck.json`
-keeps, or QUIET, `no change since <cursor>; pre-check unchanged`, or, while a move waits its
+pending, or a gate-side change is due. The sweep is the floor, every `[agents] sweep_hours`
+(default 6), save while the last change check found a pull request or an idle hand waiting on
+another repo's item, whose close no pre-check read sees: then it also runs 60 minutes after the
+last one (D-156). A tick that runs no change check reads nothing else from GitHub: it decides
+HELD from the hold `precheck.json` keeps, or QUIET, `no change since <cursor>; pre-check unchanged`, or, while a move waits its
 turn, `change seen at <HH:MM>; the change check runs at <HH:MM> (--every <N>)`. So the change
 check runs at most once in any `--every` minutes save on a trusted person's comment while no
 session of the gate works, which runs it on the next tick (D-146): when the newest issue or pull

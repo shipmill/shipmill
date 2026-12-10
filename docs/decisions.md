@@ -1301,3 +1301,27 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/walk.py, src/shipmill/gate.py, src/shipmill/item_list.py, src/shipmill/queue.py, src/shipmill/status_summary.py, src/shipmill/cli.py, src/shipmill/agents.py, src/shipmill/deprecations.py, src/shipmill/state_labels.py, src/shipmill/label_reconcile.py, docs/specs/117-item-state-labels.md, docs/specs/123-state-from-labels.md, docs/specs/131-remove-state-labels.md, docs/install.md, docs/state-model.md, [agents] state_labels, listed.json, labels.json
 - Enforced by: tests of spec 131 (test_s131_*), with the implementing PR
 - Supersedes: D-142
+
+## D-155: A subagent never writes with git in the gate session's own checkout
+
+- Decided: 2026-12-07, in shipmill/shipmill#2345
+- Rule: In a headless session shipmill gate starts (SHIPMILL_GATE=1) of a repo with [agents], the delivery hook refuses a git switch, checkout, commit, cherry-pick, push, reset, rebase, merge, pull, revert, am, or restore whose working tree (its -C or --work-tree, else the call's cwd) is the session's own checkout, the CLAUDE_PROJECT_DIR the hook's environment gives, compared as resolved real paths, when the hook input carries an agent_id, that is when a subagent runs it; the refusal says to brief a fresh agent in its own worktree. The gate session itself (no agent_id), a subagent's writes in its own worktree, every git read, and a session shipmill gate didn't start are unchanged; with no CLAUDE_PROJECT_DIR the rule passes. Refusing the SendMessage that resumes an agent whose worktree is gone is left out, since the hook can't see that worktree
+- Why: A resumed implementer subagent whose worktree had been removed switched branches, cherry-picked, committed and pushed in the gate's own checkout and left it detached (#2345); the skills already say to brief a fresh agent, which an agent may not follow, and the gate's next tick needs its checkout detached and clean. Zone security, decided by `@romamo`'s answer on #2345 (option 1, Refuse it)
+- Applies to: hooks/delivery.py
+- Enforced by: tests/test_delivery_hooks.py (test_2345_*), with the implementing pull request
+
+## D-156: The sweep is the change check's floor, save while the last one found a wait on another repo's item
+
+- Decided: 2026-12-09, in shipmill/shipmill#2483
+- Rule: Supersedes D-118's clause that the change check runs when 60 minutes passed since the last one, which stands otherwise: a shipmill gate tick wants the change check only when the pre-check moved, a move is pending, a gate-side change is due (the sweep, every [agents] sweep_hours, among them), or no change check ran yet. The one exception keeps D-135's wake within 60 minutes: a change check that finds an open pull request's strict Depends on line or an idle hand's waits naming an item of another repo records it as outside in precheck.json, and while outside is true the change check is also wanted once 60 minutes passed since the last one. A precheck.json written before this reads outside as true until the next change check records it. What the pre-check can't see, such as an outside App's check run, is read on the next change check, up to sweep_hours later; a pre-check read for it is a change of its own
+- Why: On a small repo the 60-minute floor ran 96 change checks in 5 days and none found a change, and across 29 gates 17% of ticks ran a change check no pre-check move asked for (#2483). Zone rule-departure, decided by `@romamo`'s answer on #2483 (option 1, Keep the hour for those gates only)
+- Applies to: src/shipmill/gate.py, docs/specs/103-gate-fast-change.md, docs/specs/092-parked-work-wakes.md, docs/gate-walk.md, docs/install.md, precheck.json
+- Enforced by: tests/test_gate_precheck.py (S-103-1, S-103-5, S-103-8 as amended in #2483)
+
+## D-157: At max_sessions 1 a tick whose session runs decides before the pre-check and reads GitHub only to renew its claims
+
+- Decided: 2026-12-09, in shipmill/shipmill#2499
+- Rule: Supersedes D-118's order for a tick at [agents] max_sessions 1 (a gate.json with no live key), which stands otherwise: right after attend and the bucket check, the tick loads gate.json and checks the session list and the last launch's process; a session still running, or a headless one still working, decides RUNNING with no pre-check and no hold read. Its only GitHub calls are S-102-9's renewal of the gate's session's claims when their lease is less than half its span away, which mints the tick's read token (a new one, never a cached one, #1980) and reads the claims with it before writing them; a tick with no renewal due mints no token. A held repo whose session runs reads RUNNING, naming the session; D-15 holds, since a hold stops no running session and every launch still follows a fresh hold read. A session waiting on the user, or a headless one stalled, goes through the pre-check, the hold check, and the stall's stop as before, so a held repo's stalled session still reads HELD and is left to a person (D-15). The first tick that finds the last launch's session ended, with no change check since its launch, wants the change check, as a dead last session does. Above max_sessions 1 (spec 116) nothing changes
+- Why: Across 29 gates in 5 days, 584 RUNNING ticks averaged 9.7 s and made 3,373 pre-check requests for a decision the local process check had already made (#2499)
+- Applies to: src/shipmill/gate.py, docs/specs/103-gate-fast-change.md, docs/gate-walk.md, gate.json, precheck.json
+- Enforced by: tests/test_gate_running_reads.py (S-103-31 to S-103-33)

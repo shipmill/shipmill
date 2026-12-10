@@ -45,6 +45,15 @@ class Git:
         self.root = root
         self._identity = ("-c", f"user.name={name}", "-c", f"user.email={email}") if name else ()
         self.env: dict[str, str] = {}  # extra environment for git, such as GIT_COMMITTER_DATE
+        self._common: Path | None = None  # common_dir's answer, read once per instance (#2512)
+
+    def common_dir(self) -> Path:
+        """The checkout's git common dir, shared by its worktrees: `git rev-parse
+        --git-common-dir`, a relative answer joined with root; read once, then kept"""
+        if self._common is None:
+            common = Path(self.run("rev-parse", "--git-common-dir").strip())
+            self._common = common if common.is_absolute() else self.root / common
+        return self._common
 
     def _proc(
         self, args: tuple[str, ...], stdin: bytes | None = None, extra: Mapping[str, str] | None = None

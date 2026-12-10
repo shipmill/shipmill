@@ -3931,7 +3931,11 @@ def intake(
         elif TRIAGE.DECIDED_LABEL in labels and TRIAGE.vetoed(comments_of(number), bot_login) is not None:
             vetoed.append(number)
         elif mine:
-            hold = linked[number][0] if number in linked else open_hold(comments_of(number), repo, number, hold_states)
+            hold = (
+                linked[number][0]
+                if number in linked
+                else open_hold(comments_of(number), repo, number, hold_states, bot_login=bot_login)
+            )
             if hold is None:
                 drafts.append(number)
             else:
@@ -4080,14 +4084,17 @@ def answered_first(numbers: list[int], answers: dict[int, dt.datetime | None]) -
     return first + [n for n in numbers if n not in first]
 
 
-def open_hold(comments: Comments, repo: str, number: int, hold_states: HoldStates | None = None) -> str | None:
+def open_hold(
+    comments: Comments, repo: str, number: int, hold_states: HoldStates | None = None, *, bot_login: str | None
+) -> str | None:
     """The first item a hold comment on an agent's draft (#number) names that is still open,
     as owner/repo#N, triage_state.py's hold_refs rule ("waits on #12", "blocked by o/r#5",
     never the draft itself), its states read only when one is named; None when every one is
-    closed or merged, or none is named. One whose state can't be read holds, so a failed read
-    never resumes a draft"""
+    closed or merged, or none is named. Only a comment by an OWNER, MEMBER, or COLLABORATOR or
+    the bot_login holds (D-16, #2534): an outsider's hold sentence never keeps a draft from
+    resuming. One whose state can't be read holds, so a failed read never resumes a draft"""
     owner, _, name = repo.partition("/")
-    nodes = [{"body": body} for _, _, body in comments]
+    nodes = [{"body": body} for author, association, body in comments if TRIAGE.trusted(author, association, bot_login)]
     refs = set(TRIAGE.hold_refs({"number": number, "comments": {"nodes": nodes}}, (owner, name)))
     if not refs:
         return None
@@ -4470,7 +4477,8 @@ def intake_after_fetch(item: int | str | None) -> bool:
     """#1975: whether an --item or --open-items (item None) read's intake read waits for the
     landing branch's fetch. Only a goal id's does: its goals' report runs retro.py, which checks
     the checkout against origin/HEAD; without the goal triggers (intake_goals) intake_state.py
-    reads nothing of git, so it starts beside the repo view and the fetch, not after them"""
+    fetches nothing, its direction read at origin/HEAD as the last fetch left it (#2270), so it
+    starts beside the repo view and the fetch, not after them"""
     return intake_goals(item) == ALL_GOALS
 
 

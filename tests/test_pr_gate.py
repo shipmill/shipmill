@@ -2,25 +2,32 @@
 Protected areas from the default branch (spec 024), end to end with a stand-in gh on PATH"""
 
 import importlib.util
+import inspect
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from types import ModuleType
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 
-from shipmill.classify import Base, RepoPath, classify_paths
+from shipmill.agent_marker import MARKER
+from shipmill.classify import Base, RepoPath, classify_change, classify_paths
 from shipmill.config import loads
+from shipmill.github import FileChange, SpecIssue
 from shipmill.policy import Policy
 from shipmill.review import parse as parse_review
 
+from . import test_decide_cli as decide_cli
 from .conftest import POLICY, copy_tree, no_auto_maintenance
-from .gh_fakes import ARGS
+from .gh_fakes import ARGS, without_include
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-pr-triage" / "scripts" / "pr_gate.py"
 BOT = "shipmill-demo[bot]"
@@ -79,87 +86,100 @@ Fixes #7
 pytest
 """
 
+
+def answer_gh(fake: dict[str, Any], args: list[str], sys: Any, print: Any) -> None:
+    """The stand-in gh's answer to args over fake, run_gate's data: it prints what gh prints and
+    ends a failure with sys.exit(message), as a gh that exits 1. The gate in-process passes its own
+    sys and print (#2513); FAKE_GH, the script on PATH, runs this same text with the real ones"""
+    files = re.compile(r"repos/(.+)/pulls/([0-9]+)/files[?]per_page=100")
+    reviews = re.compile(r"repos/[^/]+/[^/]+/pulls/([0-9]+)/reviews[?]per_page=100")
+    pulled = re.compile(r"repos/[^/]+/[^/]+/pulls/([0-9]+)/commits[?]per_page=100")
+    compare = re.compile(r"repos/[^/]+/[^/]+/compare/([^/]+)")  # <base tip>...<head> (#1944)
+    base = fake["base"]
+    if args[:2] == ["pr", "view"]:
+        print(json.dumps(fake[args[2]]))
+    elif args[0] == "api" and any(a.endswith("/permission") for a in args):  # a relay's login (spec 055)
+        login = [a for a in args if a.endswith("/permission")][0].split("/")[-2]
+        if login not in fake["permissions"]:
+            sys.exit("gh: Not Found (HTTP 404)")
+        print(json.dumps({"permission": fake["permissions"][login], "user": {"login": login}}))
+    elif args[0] == "api" and any(a.endswith("/status?per_page=100") for a in args):  # the base's statuses (D-75)
+        statuses = base["statuses"]
+        print(json.dumps({"sha": base["sha"], "total_count": len(statuses), "statuses": statuses}))
+    elif args[0] == "api" and any(a.endswith("/check-runs?per_page=100&filter=all") for a in args):  # every attempt
+        for run in base["check_runs"]:  # one object a line, as gh --jq .check_runs[] prints them
+            print(json.dumps(run))
+    elif args[0] == "api" and any(re.fullmatch(r"repos/.+/actions/runs/[0-9]+", a) for a in args):  # #1485
+        run = [a for a in args if re.fullmatch(r"repos/.+/actions/runs/[0-9]+", a)][0].rsplit("/", 1)[1]
+        print(json.dumps(base["runs"][run]))
+    elif args[:2] == ["issue", "list"] and args[args.index("--label") + 1] == "shipmill-hold":  # spec 079
+        print(json.dumps([{"number": n} for n in fake["holds"]]))
+    elif args[:2] == ["issue", "list"]:  # the open incidents, by the label read from the config (#1481)
+        print(json.dumps(fake["incidents"].get(args[args.index("--label") + 1], [])))
+    elif args[0] == "api" and any(re.fullmatch(r"repos/.+/deployments", a) for a in args):  # newest first (#1481)
+        environment = [a for a in args if a.startswith("environment=")][0].partition("=")[2]
+        print(json.dumps(fake["deployments"].get(environment, [])[:1]))
+    elif args[0] == "api" and any(compare.fullmatch(a) for a in args) and ".behind_by" in args:  # #1944
+        basehead = [m for m in map(compare.fullmatch, args) if m][0].group(1)
+        print(json.dumps(fake.get("behind", {}).get(basehead, 0)))  # as gh --jq .behind_by prints it
+    elif args[0] == "api" and any(compare.fullmatch(a) for a in args):  # the files the base changed since (D-151)
+        basehead = [m for m in map(compare.fullmatch, args) if m][0].group(1)
+        print(json.dumps(fake.get("gained", {}).get(basehead, [])))  # as the gate's --jq prints them
+    elif args[:2] == ["pr", "diff"]:
+        sys.exit("HTTP 406: Sorry, the diff exceeded the maximum number of files (300)")
+    elif args[0] == "api" and any(pulled.fullmatch(a) for a in args):  # the commits of a PR (spec 118)
+        number = [m for m in map(pulled.fullmatch, args) if m][0].group(1)
+        for commit in fake[number]["commits"]:  # every page, one object a line, as gh --jq prints them
+            message = commit["messageHeadline"] + ("\n\n" + commit["messageBody"] if commit["messageBody"] else "")
+            print(json.dumps({"sha": commit["oid"], "message": message, "parents": commit.get("parents", 1)}))
+    elif args[0] == "api" and any(reviews.fullmatch(a) for a in args):  # the review records (spec 055)
+        number = [m for m in map(reviews.fullmatch, args) if m][0].group(1)
+        for review in fake["reviews"][number]:  # every page, one object a line, as gh --jq .[] prints them
+            print(json.dumps(review))
+    elif args[0] == "api" and "--paginate" in args and args[args.index("--jq") + 1] == ".[]":
+        listed = [m for m in map(files.fullmatch, args) if m]
+        pr = fake[listed[0].group(2)]
+        for path in pr["all_files"][: pr["listed"]]:  # every page, one object a line, as gh --jq prints them
+            old = pr["renamed"].get(path)
+            status = "renamed" if old else "added" if path in pr["added"] else "modified"
+            # its patch (#1486): GitHub omits one past its size limit (None), and for a pure rename ("")
+            patch = pr.get("patches", {}).get(path, "@@ -1 +1 @@\n-old\n+new")
+            shown = {"changes": 0} if patch == "" else {"changes": 1} if patch is None else {"patch": patch}
+            moved = {"previous_filename": old} if old else {}
+            print(json.dumps({"filename": path, "status": status, **moved, **shown}))
+    elif args[0] == "api" and "graphql" in args:  # a PR's thread and the issues named, as GitHub answers them
+        query = [a for a in args if a.startswith("query=")][0]
+        found: dict[str, Any] = {"nameWithOwner": fake["repo"]}
+        errors: list[dict[str, Any]] = []
+        named = re.search(r"pullRequest[(]number: ([0-9]+)[)]", query)
+        if named:
+            found["pullRequest"] = fake["threads"][named.group(1)]
+        for alias, issue in re.findall(r"(i[0-9]+): issueOrPullRequest[(]number: ([0-9]+)[)]", query):
+            found[alias] = fake["issues"].get(issue)
+            if found[alias] is None:
+                errors.append({"type": "NOT_FOUND", "path": ["repository", alias], "message": "Could not resolve"})
+        print(json.dumps({"data": {"repository": found}, **({"errors": errors} if errors else {})}))
+        if errors:
+            sys.exit("gh: Could not resolve to an issue or pull request")
+    else:
+        sys.exit("unexpected gh call: " + " ".join(args))
+
+
+# the stand-in gh as a script on PATH, a format string of {python}: answer_gh's text run on the data
+# and the calls file the environment names, recording each call as the in-process gh does
 FAKE_GH = (
     """#!{python}
 import json, os, re, sys
+from typing import Any
 fake = json.loads(open(os.environ["FAKE_GH_DATA"]).read())
 args = """
     + ARGS
     + """
 with open(os.environ["FAKE_GH_CALLS"], "a") as calls:
     calls.write(json.dumps({{"args": args, "GH_REPO": os.environ.get("GH_REPO")}}) + "\\n")
-files = re.compile(r"repos/(.+)/pulls/([0-9]+)/files[?]per_page=100")
-reviews = re.compile(r"repos/[^/]+/[^/]+/pulls/([0-9]+)/reviews[?]per_page=100")
-pulled = re.compile(r"repos/[^/]+/[^/]+/pulls/([0-9]+)/commits[?]per_page=100")
-compare = re.compile(r"repos/[^/]+/[^/]+/compare/([^/]+)")  # <base tip>...<head> (#1944)
-base = fake["base"]
-if args[:2] == ["pr", "view"]:
-    print(json.dumps(fake[args[2]]))
-elif args[0] == "api" and any(a.endswith("/permission") for a in args):  # a relay's login (spec 055)
-    login = [a for a in args if a.endswith("/permission")][0].split("/")[-2]
-    if login not in fake["permissions"]:
-        sys.exit("gh: Not Found (HTTP 404)")
-    print(json.dumps({{"permission": fake["permissions"][login], "user": {{"login": login}}}}))
-elif args[0] == "api" and any(a.endswith("/status?per_page=100") for a in args):  # the base's statuses (D-75)
-    statuses = base["statuses"]
-    print(json.dumps({{"sha": base["sha"], "total_count": len(statuses), "statuses": statuses}}))
-elif args[0] == "api" and any(a.endswith("/check-runs?per_page=100&filter=all") for a in args):  # every attempt
-    for run in base["check_runs"]:  # one object a line, as gh --jq .check_runs[] prints them
-        print(json.dumps(run))
-elif args[0] == "api" and any(re.fullmatch(r"repos/.+/actions/runs/[0-9]+", a) for a in args):  # #1485
-    run = [a for a in args if re.fullmatch(r"repos/.+/actions/runs/[0-9]+", a)][0].rsplit("/", 1)[1]
-    print(json.dumps(base["runs"][run]))
-elif args[:2] == ["issue", "list"] and args[args.index("--label") + 1] == "shipmill-hold":  # spec 079
-    print(json.dumps([{{"number": n}} for n in fake["holds"]]))
-elif args[:2] == ["issue", "list"]:  # the open incidents, by the label read from the config (#1481)
-    print(json.dumps(fake["incidents"].get(args[args.index("--label") + 1], [])))
-elif args[0] == "api" and any(re.fullmatch(r"repos/.+/deployments", a) for a in args):  # newest first (#1481)
-    environment = [a for a in args if a.startswith("environment=")][0].partition("=")[2]
-    print(json.dumps(fake["deployments"].get(environment, [])[:1]))
-elif args[0] == "api" and any(compare.fullmatch(a) for a in args) and ".behind_by" in args:  # #1944
-    basehead = [compare.fullmatch(a) for a in args if compare.fullmatch(a)][0].group(1)
-    print(json.dumps(fake.get("behind", {{}}).get(basehead, 0)))  # as gh --jq .behind_by prints it
-elif args[0] == "api" and any(compare.fullmatch(a) for a in args):  # the files the base changed since (D-151)
-    basehead = [compare.fullmatch(a) for a in args if compare.fullmatch(a)][0].group(1)
-    print(json.dumps(fake.get("gained", {{}}).get(basehead, [])))  # as the gate's --jq prints them
-elif args[:2] == ["pr", "diff"]:
-    sys.exit("HTTP 406: Sorry, the diff exceeded the maximum number of files (300)")
-elif args[0] == "api" and any(pulled.fullmatch(a) for a in args):  # the commits of a PR (spec 118)
-    number = [pulled.fullmatch(a) for a in args if pulled.fullmatch(a)][0].group(1)
-    for commit in fake[number]["commits"]:  # every page, one object a line, as gh --jq prints them
-        message = commit["messageHeadline"] + ("\\n\\n" + commit["messageBody"] if commit["messageBody"] else "")
-        print(json.dumps({{"sha": commit["oid"], "message": message, "parents": commit.get("parents", 1)}}))
-elif args[0] == "api" and any(reviews.fullmatch(a) for a in args):  # the review records (spec 055)
-    number = [reviews.fullmatch(a) for a in args if reviews.fullmatch(a)][0].group(1)
-    for review in fake["reviews"][number]:  # every page, one object a line, as gh --jq .[] prints them
-        print(json.dumps(review))
-elif args[0] == "api" and "--paginate" in args and args[args.index("--jq") + 1] == ".[]":
-    found = [files.fullmatch(a) for a in args if files.fullmatch(a)]
-    pr = fake[found[0].group(2)]
-    for path in pr["all_files"][: pr["listed"]]:  # every page, one object a line, as gh --jq prints them
-        old = pr["renamed"].get(path)
-        status = "renamed" if old else "added" if path in pr["added"] else "modified"
-        # its patch (#1486): GitHub omits one past its size limit (None), and for a pure rename ("")
-        patch = pr.get("patches", {{}}).get(path, "@@ -1 +1 @@\\n-old\\n+new")
-        shown = {{"changes": 0}} if patch == "" else {{"changes": 1}} if patch is None else {{"patch": patch}}
-        moved = {{"previous_filename": old}} if old else {{}}
-        print(json.dumps({{"filename": path, "status": status, **moved, **shown}}))
-elif args[0] == "api" and "graphql" in args:  # a PR's thread and the issues named, as GitHub answers them
-    query = [a for a in args if a.startswith("query=")][0]
-    found, errors = {{"nameWithOwner": fake["repo"]}}, []
-    number = re.search(r"pullRequest[(]number: ([0-9]+)[)]", query)
-    if number:
-        found["pullRequest"] = fake["threads"][number.group(1)]
-    for alias, number in re.findall(r"(i[0-9]+): issueOrPullRequest[(]number: ([0-9]+)[)]", query):
-        found[alias] = fake["issues"].get(number)
-        if found[alias] is None:
-            errors.append({{"type": "NOT_FOUND", "path": ["repository", alias], "message": "Could not resolve"}})
-    print(json.dumps({{"data": {{"repository": found}}, **({{"errors": errors}} if errors else {{}})}}))
-    if errors:
-        sys.exit("gh: Could not resolve to an issue or pull request")
-else:
-    sys.exit("unexpected gh call: " + " ".join(args))
 """
+    + inspect.getsource(answer_gh).replace("{", "{{").replace("}", "}}")
+    + "answer_gh(fake, args, sys, print)\n"
 )
 
 
@@ -179,9 +199,29 @@ def git(cwd: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
 
 
+# checkout()'s origin and clone by their files, built once per session (per xdist worker) and copied
+# per test, as conftest's repo_template is (#2513)
+CHECKOUTS: dict[tuple[tuple[str, str], ...], Path] = {}
+
+
 def checkout(tmp_path: Path, files: dict[str, str]) -> Path:
     """A clone whose origin's default branch holds files; the clone's own tree may differ"""
-    origin = tmp_path / "origin"
+    if (tmp_path / "origin").exists():
+        raise FileExistsError(tmp_path / "origin")
+    key = tuple(sorted(files.items()))
+    if key not in CHECKOUTS:
+        # the session's base folder, each test's tmp_path's parent
+        template = tmp_path.parent / "pr-gate-checkouts" / str(len(CHECKOUTS))
+        template.mkdir(parents=True)
+        build_checkout(template, files)
+        CHECKOUTS[key] = template
+    copy_tree(CHECKOUTS[key], tmp_path)
+    return tmp_path / "work"
+
+
+def build_checkout(where: Path, files: dict[str, str]) -> None:
+    """origin, whose main holds README.md and files, and work, its clone, under where"""
+    origin = where / "origin"
     origin.mkdir()
     git(origin, "init", "-q", "-b", "main")
     git(origin, "config", "user.email", "t@example.com")
@@ -193,8 +233,8 @@ def checkout(tmp_path: Path, files: dict[str, str]) -> Path:
         (origin / name).write_text(text)
     git(origin, "add", "-A")
     git(origin, "commit", "-q", "-m", "base")
-    git(tmp_path, "clone", "-q", str(origin), "work")
-    return tmp_path / "work"
+    git(where, "clone", "-q", str(origin), "work")
+    no_auto_maintenance(where / "work")
 
 
 # spec 118: the session that pushed a test PR's commits, and the one that recorded its review
@@ -318,6 +358,7 @@ def run_gate(
     incidents: dict[str, list[dict[str, Any]]] | None = None,
     behind: dict[str, Any] | None = None,
     gained: dict[str, Any] | None = None,
+    process: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """The gate with --checkout work, or, for None, run in a folder outside any checkout; issues
     are what GitHub's GraphQL answers for the repo demo/app's numbers; base, the base branch head's
@@ -326,12 +367,14 @@ def run_gate(
     permission on the repo (any other login's read is a 404); reviews, each PR's reviews as the
     REST API lists them (default: a trusted person's approval of HEAD_SHA, spec 055); holds, the
     open shipmill-hold issues' numbers (spec 079); deployments, each environment's deployments,
-    newest first; incidents, the open issues each label lists (#1481)"""
+    newest first; incidents, the open issues each label lists (#1481). The gate runs in-process
+    with answer_gh as its gh (#2513); process runs pr_gate.py as a process with FAKE_GH on PATH"""
     fakes = tmp_path / "fakes"
     fakes.mkdir(exist_ok=True)
-    gh = fakes / "gh"
-    gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
-    gh.chmod(0o700)
+    if process:
+        gh = fakes / "gh"
+        gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
+        gh.chmod(0o700)
     data = tmp_path / "gh.json"
     fake: dict[str, Any] = {
         **{str(n): p for n, p in prs.items()},
@@ -351,7 +394,8 @@ def run_gate(
         # changed since their merge base, [path, old path or None] (default none, D-151)
         "gained": gained or {},
     }
-    data.write_text(json.dumps(fake), encoding="utf-8")
+    text = json.dumps(fake)
+    data.write_text(text, encoding="utf-8")
     env = {
         **os.environ,
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
@@ -362,8 +406,73 @@ def run_gate(
     where = ["--checkout", str(work)] if work is not None else []
     cwd = work if work is not None else tmp_path / "outside"
     cwd.mkdir(exist_ok=True)
-    cmd = [sys.executable, str(SCRIPT), *map(str, prs), *where, *args]
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=cwd)
+    argv = [*map(str, prs), *where, *args]
+    if process:
+        cmd = [sys.executable, str(SCRIPT), *argv]
+        return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=cwd)
+    out, err = io.StringIO(), io.StringIO()
+    execute = in_process(json.loads(text), tmp_path / "gh-calls", env, cwd)
+    try:
+        with environ(env):  # the gate's own subprocesses (git) get env, as the process does
+            code = gate.main(argv, execute=execute, cwd=str(cwd), out=out, err=err)
+    except SystemExit as exited:  # a failed gh read exits 1 with its message, argparse 2 (#2513)
+        code = exited.code if isinstance(exited.code, int) else 1 if exited.code is not None else 0
+        if isinstance(exited.code, str):
+            err.write(exited.code + "\n")
+    return subprocess.CompletedProcess([str(SCRIPT), *argv], code, out.getvalue(), err.getvalue())
+
+
+@contextmanager
+def environ(env: dict[str, str]) -> Iterator[None]:
+    """os.environ as env for the block, restored exactly however the block ends (SystemExit too):
+    within one xdist worker the tests run serially, and each worker is its own process (#2513)"""
+    saved = dict(os.environ)
+    os.environ.clear()
+    os.environ.update(env)
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
+class GhExit(Exception):
+    """The in-process gh's exit with a message: gh failed, exit 1"""
+
+
+class GhSys:
+    """The sys answer_gh's in-process run calls: its exit ends the call"""
+
+    @staticmethod
+    def exit(message: str) -> NoReturn:
+        raise GhExit(message)
+
+
+Execute = Callable[[list[str], dict[str, str] | None], subprocess.CompletedProcess[str]]
+
+
+def in_process(fake: dict[str, Any], calls: Path, env: dict[str, str], cwd: Path) -> Execute:
+    """pr_gate.main's execute: gh answered by answer_gh over fake, each call recorded in calls as
+    FAKE_GH records it; any other command (a stand-in uvx under fakes) run as a process found on
+    env's PATH, with env and in cwd, as the gate run as a process runs it"""
+
+    def execute(cmd: list[str], given: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
+        if os.path.basename(cmd[0]) == "gh":
+            args = without_include(cmd[1:])
+            with calls.open("a", encoding="utf-8") as recorded:
+                recorded.write(json.dumps({"args": args, "GH_REPO": (given or env).get("GH_REPO")}) + "\n")
+            printed: list[str] = []
+            try:
+                answer_gh(fake, args, GhSys, lambda line: printed.append(f"{line}\n"))
+            except GhExit as failed:
+                return subprocess.CompletedProcess(cmd, 1, "".join(printed), f"{failed}\n")
+            return subprocess.CompletedProcess(cmd, 0, "".join(printed), "")
+        found = shutil.which(cmd[0], path=env["PATH"])
+        if found is None:
+            raise FileNotFoundError(f"{cmd[0]} is not on {env['PATH']}")
+        return subprocess.run([found, *cmd[1:]], capture_output=True, text=True, check=False, env=given or env, cwd=cwd)
+
+    return execute
 
 
 MAIN_READY = f"#7 READY state=OPEN mergeable=MERGEABLE base=main head={HEAD_SHA} checks=1 green=1 pending=0 failed=0\n"
@@ -385,6 +494,35 @@ def test_1017_the_verdict_line_prints_the_full_head_it_judged(tmp_path: Path, dr
 @pytest.fixture
 def directed(tmp_path: Path) -> Path:
     return checkout(tmp_path, {"docs/product.md": DIRECTION, "REVIEW.md": REVIEW})
+
+
+# #2513: these tests run the gate in-process; a few cases run pr_gate.py as a process too, with
+# FAKE_GH on PATH, and must read the same: its exit code, what it prints, and the gh calls it makes
+
+WAITING = {**pr(), "statusCheckRollup": [{"name": "test", "status": "IN_PROGRESS", "conclusion": None}]}
+END_TO_END: dict[str, tuple[bool, dict[int, dict[str, Any]], tuple[str, ...], int]] = {
+    "ready": (True, {7: pr()}, ("--bot-login", BOT), gate.READY),
+    "refused": (True, {7: pr(body="none")}, ("--bot-login", BOT), gate.REFUSED),
+    "wait": (False, {7: WAITING}, ("--bot-login", BOT, "--wait", "--interval", "1", "--timeout", "1"), gate.PENDING),
+    "outside a checkout": (False, {7: pr(body="Fixes #7", login="amy")}, (), gate.READY),
+}
+
+
+@pytest.mark.parametrize("case", list(END_TO_END))
+def test_2513_the_gate_in_process_reads_as_the_script_run_as_a_process(tmp_path: Path, case: str) -> None:
+    inside, prs, args, code = END_TO_END[case]
+    runs = []
+    for process in (True, False):
+        here = tmp_path / ("process" if process else "in-process")
+        here.mkdir()
+        work = checkout(here, {"docs/product.md": DIRECTION, "REVIEW.md": REVIEW}) if inside else None
+        proc = run_gate(here, work, prs, *args, process=process)
+        calls = gh_calls(here)
+        if "--wait" in args:  # how many passes fit in its timeout is the clock's: each pass reads the same
+            calls = [call for at, call in enumerate(calls) if call not in calls[:at]]
+        runs.append((proc.returncode, proc.stdout, proc.stderr, calls))
+    assert runs[0][0] == code, runs[0]
+    assert runs[1] == runs[0]
 
 
 # S-024-7: the plan of an agent's pull request
@@ -1014,10 +1152,99 @@ def test_1485_python_310_reads_the_lanes_release_workflows_as_tomllib_does() -> 
     ]
 
 
+# #2198: land dispatches each [environments.<name>] deploy workflow on the release tag, so GitHub
+# records its run on the base's head though it deploys the tag: its failure is not the head's
+
+DEPLOY_CONFIG = (
+    '[lanes.stable]\ndispatch = ["publish.yml"]\n'
+    '[environments.github-pages]\nlane = "stable"\nworkflow = "deploy.yml"\nhealth = "https://example.com/h"\n'
+)
+
+
+def gate_on_deploy_base(tmp_path: Path, run: dict[str, Any]) -> subprocess.CompletedProcess[str]:
+    """The gate on a PR into main, whose config names an environment's deploy workflow"""
+    work = checkout(tmp_path, {".github/shipmill.toml": DEPLOY_CONFIG})
+    base = {"check_runs": [base_run("failure")], "runs": {str(run["id"]): run}}
+    return run_gate(tmp_path, work, {7: pr(body="Fixes #7", login="amy")}, base=base)
+
+
+def test_2198_a_failed_dispatched_deploy_run_on_the_base_is_not_red(tmp_path: Path) -> None:
+    proc = gate_on_deploy_base(tmp_path, workflow_run(900, workflow="deploy.yml"))
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, MAIN_READY, "")
+
+
+@pytest.mark.parametrize("event", ["push", "pull_request", "schedule"])
+def test_2198_the_deploy_workflow_on_another_event_stays_red(tmp_path: Path, event: str) -> None:
+    proc = gate_on_deploy_base(tmp_path, workflow_run(900, event, "deploy.yml"))
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[1:] == [RED]
+
+
+def test_2198_the_environments_deploy_workflows_join_the_lanes_release_workflows() -> None:
+    config = DEPLOY_CONFIG + '[environments.prod]\nfrom = "github-pages"\nworkflow = "promote.yml"\n'
+    assert gate.release_workflows(config, "cfg") == {"publish.yml", "deploy.yml", "promote.yml"}
+    assert gate.release_workflows('[environments.docs]\nworkflow = "deploy.yml"\n', "cfg") == {"deploy.yml"}
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        pytest.param('environments = "deploy.yml"\n', id="environments not a table"),
+        pytest.param('[environments]\ndocs = "deploy.yml"\n', id="an environment not a table"),
+        pytest.param("[environments.docs]\nworkflow = 5\n", id="a workflow not a string"),
+        pytest.param('[environments.docs]\nworkflow = ["deploy.yml"]\n', id="a workflow array"),
+    ],
+)
+def test_2198_a_malformed_environments_table_stops_the_gate(config: str) -> None:
+    with pytest.raises(gate.GateError, match="environments"):
+        gate.release_workflows(config, "cfg")
+
+
+def test_2198_python_310_reads_the_environments_deploy_workflows_as_tomllib_does() -> None:
+    """Without tomllib, plain [environments.<name>] tables are read, and a form it can't read stops the gate"""
+    uv = shutil.which("uv")
+    assert uv is not None
+    configs = [
+        DEPLOY_CONFIG,
+        "[environments.docs]\nworkflow = 'deploy.yml'  # Pages\n[environments.prod]\nfrom = \"docs\"\n",
+        'environments.docs.workflow = "deploy.yml"\n',
+        "[environments.docs]\nworkflow = 5\n",
+        '[environments.docs]\nworkflow = ["deploy.yml"]\n',
+        '[environments.docs.extra]\nworkflow = "deploy.yml"\n',
+        '[environments.docs]\nworkflow = """deploy.yml"""\n',
+        '[environments.docs]\nworkflow = "dep\\u006coy.yml"\n',
+    ]
+    code = (
+        "import importlib.util, json, sys\n"
+        "spec = importlib.util.spec_from_file_location('pr_gate', sys.argv[1])\n"
+        "pg = importlib.util.module_from_spec(spec); sys.modules['pr_gate'] = pg; spec.loader.exec_module(pg)\n"
+        "assert pg.watch_state().tomllib is None, 'tomllib on 3.10'\n"
+        "def read(text):\n"
+        "    try:\n"
+        "        return sorted(pg.release_workflows(text, 'cfg'))\n"
+        "    except pg.GateError:\n"
+        "        return 'refused'\n"
+        "print(json.dumps([read(t) for t in json.loads(sys.argv[2])]))\n"
+    )
+    command = [uv, "run", "--no-project", "--python", "3.10", "python", "-c", code, str(SCRIPT), json.dumps(configs)]
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [
+        ["deploy.yml", "publish.yml"],
+        ["deploy.yml"],
+        "refused",
+        "refused",
+        "refused",
+        "refused",
+        "refused",
+        "refused",
+    ]
+
+
 # spec 079: the App's revert of the merge that turned the base red waits for a person below act
 
 REVERT_BODY = f"Reverts #5\nRepairs: {RUN_URL}\n"
-RED_BASE = {"check_runs": [base_run("failure")]}
+RED_BASE = {"check_runs": [base_run("failure")], "runs": {"900": workflow_run(900, "push", "ci.yml")}}
 MAIN_BLOCKED = MAIN_READY.replace("READY", "BLOCKED")
 
 
@@ -1267,6 +1494,22 @@ def test_a_named_checkout_that_is_not_one_stops_the_gate(tmp_path: Path) -> None
     folder.mkdir()
     proc = run_gate(tmp_path, folder, {7: pr()})
     assert proc.returncode == 2
+    assert "is not a git checkout" in proc.stderr
+
+
+@pytest.mark.parametrize("process", [False, True])
+def test_2513_in_process_gate_does_not_read_a_repo_above_tmp_path(tmp_path: Path, process: bool) -> None:
+    """The in-process gate's own git calls get the env the gate run as a process gets, with
+    GIT_CEILING_DIRECTORIES, so a checkout enclosing the test's folders is not read as one"""
+    enclosing = tmp_path / "enclosing"
+    enclosing.mkdir()
+    git(enclosing, "init", "-q")
+    inner = enclosing / "inner"
+    inner.mkdir()
+    folder = inner / "plain"
+    folder.mkdir()
+    proc = run_gate(inner, folder, {7: pr()}, process=process)
+    assert proc.returncode == 2, proc.stdout + proc.stderr
     assert "is not a git checkout" in proc.stderr
 
 
@@ -3402,6 +3645,81 @@ def test_1265_an_id_not_moved_keeps_its_spelling() -> None:
     assert gate.log_change(read, "base", "answered", LOG, {}) == gate.log_change(read, "base", "head", LOG, {})
 
 
+# #2389: a claimed D-n renumbered by a rebase over a main that also changed a file citing it
+CITING = "".join(f"v{n} = {n}\n" for n in range(1, 10))  # src/app.py on main: v1 = 1 to v9 = 9
+MAINS_CITING = CITING.replace("v9 = 9\n", "v9 = 9  # D-2\n")  # main's own D-2, cited on main
+
+
+def cited(number: int, app: str = CITING, line: str = "v5 = 5  # D-{n}\n") -> dict[str, str]:
+    """The PR's files claiming D-number: the log's entry, a source comment, and a fragment citing it"""
+    return {
+        "src/app.py": app.replace("v5 = 5\n", line.format(n=number)),
+        FRAGMENT: f"### Added\n\n- A release digest, by D-{number} (#12)\n",
+    }
+
+
+@pytest.mark.parametrize(
+    ("head_files", "same"),
+    [
+        pytest.param(cited(3, "v0 = 0\n" + MAINS_CITING), True, id="renumbered"),
+        pytest.param(cited(3, "v0 = 0\n" + MAINS_CITING, "v5 = 51  # D-{n}\n"), False, id="a changed line"),
+        pytest.param(cited(3, "v0 = 0\n" + MAINS_CITING, "v5 = 5  # D-1\n"), False, id="another citation"),
+        pytest.param(
+            cited(3, "v0 = 0\n" + MAINS_CITING.replace("# D-2", "# D-3")), False, id="main's citation renumbered too"
+        ),
+        pytest.param(
+            {**cited(3, "v0 = 0\n" + MAINS_CITING), "src/more.py": "# D-3\n"}, False, id="a new file citing it"
+        ),
+    ],
+)
+def test_2389_a_renumber_only_rebase_over_a_main_that_changed_a_citing_file_is_the_same_change(
+    tmp_path: Path, head_files: dict[str, str], same: bool
+) -> None:
+    """#2285: answered while claiming D-2, cited from a source comment and a fragment; main takes
+    D-2 and adds a line on top of the source file, and the rebase renumbers the claim to D-3. Only
+    the id moved and git's merge moved the rest, so the change is the one answered; any other line
+    differing from git's merge with the id renumbered still differs"""
+    work = checkout(tmp_path, {LOG: DECISIONS_LOG, "src/app.py": CITING})
+    answered = branched(
+        tmp_path,
+        work,
+        {**cited(2), LOG: DECISIONS_LOG + entry(2, "Digest")},
+        {LOG: THEIRS, "src/app.py": "v0 = 0\n" + MAINS_CITING},
+    )
+    head = again(work, {**head_files, LOG: THEIRS + entry(3, "Digest")})
+    assert gate.same_change(str(work), "origin/main", answered, head, ()) is same
+
+
+def both_citing(own: int, mains: int) -> str:
+    """src/app.py after the rebase: the PR's line citing D-own, and main's own line, written alike,
+    citing D-mains"""
+    return "v0 = 0\n" + CITING.replace("v5 = 5\n", f"v5 = 5\n# see D-{own}\n").replace(
+        "v9 = 9\n", f"v9 = 9\n# see D-{mains}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("app", "same"),
+    [
+        pytest.param(both_citing(3, 2), True, id="the PR's line renumbered"),
+        pytest.param(both_citing(3, 3), False, id="main's line renumbered too"),
+        pytest.param(both_citing(2, 3), False, id="main's line renumbered instead"),
+    ],
+)
+def test_2389_a_line_of_mains_written_as_the_prs_is_mains_by_its_place(tmp_path: Path, app: str, same: bool) -> None:
+    """#2389: main's own line citing the D-n main took reads exactly as the line the PR added citing
+    its claim; renumbering main's line changes main's code, whatever text the PR's line has"""
+    work = checkout(tmp_path, {LOG: DECISIONS_LOG, "src/app.py": CITING})
+    answered = branched(
+        tmp_path,
+        work,
+        {"src/app.py": CITING.replace("v5 = 5\n", "v5 = 5\n# see D-2\n"), LOG: DECISIONS_LOG + entry(2, "Digest")},
+        {LOG: THEIRS, "src/app.py": "v0 = 0\n" + CITING.replace("v9 = 9\n", "v9 = 9\n# see D-2\n")},
+    )
+    head = again(work, {"src/app.py": app, LOG: THEIRS + entry(3, "Digest")})
+    assert gate.same_change(str(work), "origin/main", answered, head, ()) is same
+
+
 # S-055-12 to S-055-15: an agent's code pull request needs a review record of its head
 
 NO_RECORD = (
@@ -4475,6 +4793,48 @@ def test_s067_7_the_thread_is_read_once_for_the_decided_comment_and_the_answer(t
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY + NOTIFY_LINE + "\n"), proc.stderr
     calls = calls_of(tmp_path)
     assert (calls.count("graphql"), calls.count("thread")) == (1, 1)  # the spec's issue, and the thread once
+
+
+# #2479: a spec PR adding a draft spec, its zones as shipmill's own classify gives them
+
+
+def draft_spec_zones(config: str, filed: SpecIssue) -> list[dict[str, Any]]:
+    """classify's zones for #7 adding SPEC as a draft, its body `Spec for #12`, #12 filed as filed is"""
+    policy = Policy.parse(loads(config, "base"), "base")
+    texts = {(decide_cli.HEAD, SPEC): decide_cli.spec_text("draft")}
+    added = (FileChange(SPEC, "added", decide_cli.patch("x")),)
+    pulls = decide_cli.FakePulls(added, texts, body=SPEC_BODY, issues={12: filed})
+    zones: list[dict[str, Any]] = classify_change(Base(policy, {}, None), pulls, pulls.pull_change(7)).record()["zones"]
+    return zones
+
+
+def test_2479_an_unanswered_draft_spec_pr_needs_a_decision_and_the_answer_lands_it(
+    tmp_path: Path, agents: Path
+) -> None:
+    """#2375's shape: the App's feature issue, a draft spec, no question and no answer"""
+    apps = decide_cli.issue(login="shipmill-demo", bot=True, association="NONE", body=f"x\n\n{MARKER}")
+    [scope] = draft_spec_zones(POLICY + '\n[decisions]\naccepted-spec = "notify"\n', apps)
+    assert (scope["zone"], scope["level"]) == ("scope", "ask")
+    classify_as(tmp_path, {7: [scope]})
+    unanswered = spec_gate(tmp_path, agents, spec_pr(), thread())
+    assert unanswered.returncode == gate.NEEDS_DECISION == 5, unanswered.stdout + unanswered.stderr
+    assert unanswered.stdout.splitlines()[1:] == [f"  needs-decision: scope: {scope['reason']}"]
+    answered = spec_gate(tmp_path, agents, spec_pr(), thread(asked(), comment("1", at(12))))
+    assert (answered.returncode, answered.stdout) == (0, MAIN_READY), answered.stdout + answered.stderr
+
+
+def test_2479_a_draft_spec_of_accepted_work_at_notify_lands_on_the_apps_decided_comment(
+    tmp_path: Path, agents: Path
+) -> None:
+    [accepted] = draft_spec_zones(POLICY + '\n[decisions]\naccepted-spec = "notify"\n', decide_cli.issue())
+    assert (accepted["zone"], accepted["level"]) == ("accepted-spec", "notify")
+    classify_as(tmp_path, {7: [accepted]})
+    notify = f"  notify: accepted-spec: {accepted['reason']}"
+    undecided = spec_gate(tmp_path, agents, spec_pr(), thread())
+    assert undecided.returncode == 5, undecided.stdout + undecided.stderr
+    assert undecided.stdout.splitlines()[1:] == [NOT_DECIDED, notify]
+    landed = spec_gate(tmp_path, agents, spec_pr(), thread(decided_comment()))
+    assert (landed.returncode, landed.stdout) == (0, MAIN_READY + notify + "\n"), landed.stderr
 
 
 # #1309: a trusted veto of a decision taken at notify blocks the merge (D-48)

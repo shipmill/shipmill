@@ -6,7 +6,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from .test_triage_state import REPO, forward, open_issue, run_script, ts
+from .test_triage_state import MAINTAINER, REPO, forward, open_issue, run_script, ts
 
 __all__ = ["ts"]  # the module fixture
 
@@ -112,7 +112,10 @@ def started_pair(*prs: dict[str, Any], comments: tuple[str, ...] = (IMPLEMENT,))
     """#1802: the eight live projects' shape, a head with no parts and its open check issue"""
     head = with_subs(
         open_issue(
-            7, [{"body": c, "createdAt": "2026-11-27T07:00:00Z"} for c in comments], ("project",), forward(list(prs))
+            7,
+            [{"body": c, "createdAt": "2026-11-27T07:00:00Z", **MAINTAINER} for c in comments],
+            ("project",),
+            forward(list(prs)),
         ),
         check_node(),
     )

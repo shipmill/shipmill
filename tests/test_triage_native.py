@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from .test_triage_state import FakeGitHub, comment, first_page, forward, open_issue
+from .test_triage_state import MAINTAINER, FakeGitHub, comment, first_page, forward, open_issue
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
@@ -115,7 +115,7 @@ def test_s017_3_text_and_native_are_one_set(ts: ModuleType) -> None:
     assert classify(ts, spelled, {("O", "R", 3): "OPEN"}) == ("UNBLOCKED", "O/R#3:closed")
     # A hold comment naming a native relation is one hold too
     comments = held([node("other/lib#5")])
-    comments["comments"]["nodes"].append(comment("On hold: waits on other/lib#5"))
+    comments["comments"]["nodes"].append({**comment("On hold: waits on other/lib#5"), **MAINTAINER})
     assert classify(ts, comments, {("other", "lib", 5): "OPEN"}) == ("BLOCKED", "other/lib#5:open")
 
 
@@ -216,7 +216,7 @@ def run_script(tmp_path: Path, errors: list[dict[str, Any]]) -> subprocess.Compl
     gh = fakes / "gh"
     gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
     gh.chmod(0o700)
-    hold = open_issue(7, [comment("Triage: implement\n\nOn hold: waits on other/lib#5")])
+    hold = open_issue(7, [{**comment("Triage: implement\n\nOn hold: waits on other/lib#5"), **MAINTAINER}])
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"errors": errors, "first": first_page([hold])}), encoding="utf-8")
     env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
