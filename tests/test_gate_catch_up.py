@@ -230,7 +230,9 @@ def test_886_a_failed_catch_up_prints_one_line_and_leaves_the_tick_as_it_was(rep
     assert lines(failed) == [*lines(clean), f"  catch-up failed: {catch.error}"]
     assert record(failed) == {"branch": None, "behind": 0, "how": None, "error": catch.error}
     assert _gate_exit(failed[0]) == _gate_exit(clean[0]) == 0
-    assert "catch" not in (state_dir(repo.git(repo.root / GATE)) / "tick.json").read_text(encoding="utf-8")
+    # #2484: tick.json's second write records the catch-up's failure, as --json does, and nothing else changes
+    written = json.loads((state_dir(repo.git(repo.root / GATE)) / "tick.json").read_text(encoding="utf-8"))
+    assert written["catch_up"] == record(failed) and written["action"] == clean[0].action.value
     launch = tick(repo, hold=Hold)  # a failed catch-up never stops a launch
     assert (launch[0].action, launch[1]) == (Action.LAUNCH, "s1")
     assert launch[0].catch_up is not None and launch[0].catch_up.error == catch.error

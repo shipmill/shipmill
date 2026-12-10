@@ -22,12 +22,12 @@ from shipmill.status import Issue, Pull, Row, parked
 from .test_chain_integrity import triaged
 from .test_chains import Forge, link
 from .test_chains import ch as ch  # noqa: F401  (the fixture)
-from .test_status_comment_readers import AGENT, BOT, HOLDS, by_bot, day, issue, said
+from .test_status_comment_readers import BOT, HOLDS, by_bot, day, issue, said
 from .test_status_comment_readers import ts as ts  # noqa: F401  (the fixture)
 from .test_status_comment_readers import ws as ws  # noqa: F401  (the fixture)
 from .test_status_item import NONE
 from .test_status_picture import REPO, facts
-from .test_triage_state import backward, comment, first_page
+from .test_triage_state import backward, first_page
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -452,8 +452,7 @@ else:
 
 def test_s041_23_the_script_reads_hold_unlinked_for_an_issue_and_not_a_pull_request(tmp_path: Path) -> None:
     item = triaged("Build the reader.")
-    hold = f"On hold: waits on #12. It waits on #20 too.\n\n{AGENT}"
-    item["comments"]["nodes"].append(comment(hold, "2026-09-03T10:00:00Z"))
+    item["comments"]["nodes"].append(by_bot("On hold: waits on #12. It waits on #20 too.", "2026-09-03T10:00:00Z"))
     fakes = tmp_path / "fakes"
     fakes.mkdir()
     (fakes / "gh").write_text(STATES_GH.format(python=sys.executable), encoding="utf-8")

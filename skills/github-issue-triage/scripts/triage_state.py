@@ -554,14 +554,15 @@ from types import ModuleType
 from typing import Any, NoReturn
 from urllib.parse import quote
 
-# An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work
+# An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work;
+# a cross-referenced PR's authorAssociation tells a trusted spec PR from an outsider's (#2478)
 PR_DRAFT = "isDraft author { __typename login } labels(first: 10) { nodes { name } }"
 OPEN_TIMELINE = (
     """
           nodes {
             ... on CrossReferencedEvent {
               willCloseTarget isCrossRepository
-              source { ... on PullRequest { number state title body mergedAt closedAt """
+              source { ... on PullRequest { number state title body mergedAt closedAt authorAssociation """
     + PR_DRAFT
     + """ } }
             }
@@ -1828,17 +1829,21 @@ def linked_prs(issue: dict[str, Any]) -> list[tuple[int, str, bool]]:
     return sorted((n, s, w) for n, (s, w) in found.items())
 
 
-def spec_prs(issue: dict[str, Any], repo: tuple[str, str]) -> dict[int, tuple[str, str | None]]:
+def spec_prs(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> dict[int, tuple[str, str | None]]:
     """#2248: the same-repo linked PRs that are the issue's spec, not its fix: the body's first
     line is `Spec for #N` naming the issue, as a plain #N or the repo's own owner/repo#N. A
     `Spec for` line further down, or naming another issue, makes none. Each with its state as
     ref_state reads a PR's (OPEN, MERGED, CLOSED_UNMERGED) and when it closed (None while open
-    or unread): spec 126 holds the issue on it by that line, with or without a hold sentence"""
+    or unread): spec 126 holds the issue on it by that line, with or without a hold sentence.
+    Only a trusted author's PR (D-16: an OWNER, MEMBER, COLLABORATOR, or the --bot-login) is
+    one: an outsider's `Spec for #N` neither holds the issue nor refuses its spec (#2478)"""
     found: dict[int, tuple[str, str | None]] = {}
     for node in issue["timelineItems"]["nodes"]:
         if "source" not in node or node.get("isCrossRepository"):
             continue
         pr = node["source"] or {}
+        if not trusted(login(pr.get("author")), str(pr.get("authorAssociation") or "NONE"), bot_login):
+            continue
         named = SPEC_FOR.match(first_line(str(pr.get("body") or "")))
         if named is None or int(named.group(2)) != issue["number"] or "number" not in pr:
             continue
@@ -1952,6 +1957,14 @@ def hold_refs(issue: dict[str, Any], repo: tuple[str, str]) -> dict[tuple[str, s
     return {r: i for r, i in refs.items() if fold(r) != own}
 
 
+def trusted_holds(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> dict[Ref, int]:
+    """hold_refs over the comments a trusted author wrote (D-16: an OWNER, MEMBER, COLLABORATOR,
+    or the --bot-login), each index still the comment's own: an outsider's "on hold until #50"
+    holds nothing (#2478)"""
+    nodes = [c if by_trusted(c, bot_login) else {**c, "body": ""} for c in issue["comments"]["nodes"]]
+    return hold_refs({"number": issue["number"], "comments": {"nodes": nodes}}, repo)
+
+
 def unlinked_holds(
     issue: dict[str, Any],
     repo: tuple[str, str],
@@ -1971,11 +1984,13 @@ def unlinked_holds(
     counts: a pull request takes no link from an issue (S-017-9), so a hold on one, such as a
     spec pull request's, stays its comment. In a component (home names another repo), only an
     issue of the repo itself, the only link chains.py writes there (S-038-11). A person's
-    comment is theirs to word: never unlinked"""
+    comment is theirs to word: never unlinked. An outsider's comment carrying the agent marker
+    is no agent's word: only a trusted author's counts (D-16, #2478)"""
     agents = [
         c
         for c in issue["comments"]["nodes"]
         if (by_agent(c["body"]) or (bot_login is not None and same_login(login(c.get("author")), bot_login)))
+        and by_trusted(c, bot_login)
         and first_line(c["body"]) not in (STATUS_MARKER, DECISION_MARKER)
         and DECISION_BY.match(first_line(c["body"])) is None
     ]
@@ -3228,7 +3243,7 @@ def classify_open(
     prs = [p for p in linked_prs(issue) if p[0] not in undoing]
     # Spec 126: a triaged issue's spec PR (`Spec for #N` first) holds it below, and is no work
     # on it even when it also says "Part of #N", so an open one reads BLOCKED, not IN_PROGRESS
-    specs = spec_prs(issue, repo)
+    specs = spec_prs(issue, repo, bot_login)
     spec_held = specs if triage or human else {}
     open_prs = [n for n, s, _ in prs if s == "OPEN" and n not in spec_held]
     merged = [n for n, s, whole in prs if s == "MERGED" and whole and n not in standing]
@@ -3262,7 +3277,7 @@ def classify_open(
     # untriaged one with "Depends on #48", a blockedBy issue, or a sub-issue still reads NEW
     held = bool(triage) or human
     body = dependency_refs(issue, repo) if held else []
-    named = {**dict.fromkeys(body, -1), **hold_refs(issue, repo)}
+    named = {**dict.fromkeys(body, -1), **trusted_holds(issue, repo, bot_login)}
     native = native_holds(issue) if held else {}
     own_check = fold((*repo, started.check)) if started is not None else None
     if own_check is not None:

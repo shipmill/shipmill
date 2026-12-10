@@ -3,7 +3,7 @@
 `shipmill status` reads where the branch releases land on stands against GitHub's (read_main,
 S-011-16) and only reports it (D-55). Each `shipmill gate` tick, unless [agents] catch_up =
 false, catches that branch up by fast-forward only, where that can't lose work, from origin/<b> as the
-tick fetched it once, or found it current (D-157): with `git update-ref` when no worktree has it
+tick fetched it once, or found it current (D-158): with `git update-ref` when no worktree has it
 checked out, and with `git merge --ff-only` in the repo's main checkout when that checkout has
 it checked out, has a clean tree, and the branch is only behind. Anything else changes nothing
 and stays reported by `shipmill status`.
@@ -82,7 +82,7 @@ def catch_up(git: Git, dry_run: bool) -> CatchUp:
     """D-66 from the gate's checkout git, a worktree of the repo, so it shares the branch refs
     with the main checkout. origin's landing branch is current first (Git.track), so a tick
     that refreshed nothing (held, busy) compares against GitHub's: fetched once a tick, shared
-    with the walk, and not at all when the pre-check found it current (D-157); a dry run
+    with the walk, and not at all when the pre-check found it current (D-158); a dry run
     fetches that remote-tracking ref too, as the prune's judge does, and moves no branch. The
     branch moves from that ref, with no fetch of its own. A git failure raises ReleaseError"""
     branch = git.landing_branch()

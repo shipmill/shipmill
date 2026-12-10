@@ -163,7 +163,7 @@ class Git:
     def track(self, branch: str) -> None:
         """origin's branch fetched into refs/remotes/origin/<branch>, past a rewrite, with the
         tags, as watch_state.py fetches it; at most once per instance, and not at all once
-        settled marked it current (#2502, D-157). The branch reaches git only inside a
+        settled marked it current (#2502, D-158). The branch reaches git only inside a
         refs/heads/ refspec, never as an option (#889)"""
         if branch in self._tracked:
             return
@@ -171,7 +171,7 @@ class Git:
         self._tracked.add(branch)
 
     def settled(self, branch: str) -> None:
-        """Mark refs/remotes/origin/<branch> current, as the gate's pre-check found it (D-157):
+        """Mark refs/remotes/origin/<branch> current, as the gate's pre-check found it (D-158):
         track fetches it no more for this instance"""
         self._tracked.add(branch)
 

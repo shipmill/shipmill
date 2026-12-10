@@ -1,5 +1,5 @@
 """A gate tick fetches origin's default branch at most once, and not at all when the pre-check
-saw its head unmoved (#2502, D-157). Each tick runs from the detached linked gate checkout of
+saw its head unmoved (#2502, D-158). Each tick runs from the detached linked gate checkout of
 test_gate_catch_up, against a real bare origin, with a git that counts its own commands and a
 fake forge whose head read answers origin's real head"""
 

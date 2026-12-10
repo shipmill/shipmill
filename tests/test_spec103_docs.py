@@ -22,6 +22,14 @@ def test_s103_22_the_docs_say_what_spec_103s_docs_list_and_the_read_say() -> Non
     assert "which is how a job written before spec 103 speeds up" in setup
     assert "so `--check-every` is it divided by 60" in setup
     assert "so `--every` is it divided by 60" not in setup
+    # D-156: the sweep is the change check's floor, the hour only while it waits on another repo
+    assert "60 minutes passed since the last one" not in setup
+    assert "when the pre-check moved, a move is pending, or a gate-side change is due" in setup
+    assert (
+        "The sweep is the floor, every `[agents] sweep_hours` (default 6), save while the last change"
+        " check found a pull request or an idle hand waiting on another repo's item, whose close no"
+        " pre-check read sees: then it also runs 60 minutes after the last one (D-156)"
+    ) in setup
     install = folded("docs", "install.md")
     assert "The job runs a tick every `--check-every` minutes (1 to `--every`, default 5)" in install
     assert "runs at most once in any `--every` minutes (5 to 1440, default 15)" in install

@@ -2220,7 +2220,7 @@ def fetch_landing(repo_dir: Path, branch: str, fetched: str | None = None) -> No
     """Fetch the landing branch into origin/<branch>, past a rewrite, with the tags; the branch
     reaches git only inside a refs/heads/ refspec, never as a word of its own (#892, D-66).
     fetched, --fetched: the branch shipmill gate's tick has current already, fetched no more
-    (D-157); any other branch is fetched"""
+    (D-158); any other branch is fetched"""
     if fetched is not None and fetched == branch:
         return
     refspec = f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
@@ -3935,7 +3935,11 @@ def intake(
         elif TRIAGE.DECIDED_LABEL in labels and TRIAGE.vetoed(comments_of(number), bot_login) is not None:
             vetoed.append(number)
         elif mine:
-            hold = linked[number][0] if number in linked else open_hold(comments_of(number), repo, number, hold_states)
+            hold = (
+                linked[number][0]
+                if number in linked
+                else open_hold(comments_of(number), repo, number, hold_states, bot_login=bot_login)
+            )
             if hold is None:
                 drafts.append(number)
             else:
@@ -4084,14 +4088,17 @@ def answered_first(numbers: list[int], answers: dict[int, dt.datetime | None]) -
     return first + [n for n in numbers if n not in first]
 
 
-def open_hold(comments: Comments, repo: str, number: int, hold_states: HoldStates | None = None) -> str | None:
+def open_hold(
+    comments: Comments, repo: str, number: int, hold_states: HoldStates | None = None, *, bot_login: str | None
+) -> str | None:
     """The first item a hold comment on an agent's draft (#number) names that is still open,
     as owner/repo#N, triage_state.py's hold_refs rule ("waits on #12", "blocked by o/r#5",
     never the draft itself), its states read only when one is named; None when every one is
-    closed or merged, or none is named. One whose state can't be read holds, so a failed read
-    never resumes a draft"""
+    closed or merged, or none is named. Only a comment by an OWNER, MEMBER, or COLLABORATOR or
+    the bot_login holds (D-16, #2534): an outsider's hold sentence never keeps a draft from
+    resuming. One whose state can't be read holds, so a failed read never resumes a draft"""
     owner, _, name = repo.partition("/")
-    nodes = [{"body": body} for _, _, body in comments]
+    nodes = [{"body": body} for author, association, body in comments if TRIAGE.trusted(author, association, bot_login)]
     refs = set(TRIAGE.hold_refs({"number": number, "comments": {"nodes": nodes}}, (owner, name)))
     if not refs:
         return None
@@ -4474,7 +4481,8 @@ def intake_after_fetch(item: int | str | None) -> bool:
     """#1975: whether an --item or --open-items (item None) read's intake read waits for the
     landing branch's fetch. Only a goal id's does: its goals' report runs retro.py, which checks
     the checkout against origin/HEAD; without the goal triggers (intake_goals) intake_state.py
-    reads nothing of git, so it starts beside the repo view and the fetch, not after them"""
+    fetches nothing, its direction read at origin/HEAD as the last fetch left it (#2270), so it
+    starts beside the repo view and the fetch, not after them"""
     return intake_goals(item) == ALL_GOALS
 
 
@@ -8352,7 +8360,7 @@ def arguments() -> argparse.ArgumentParser:
         "--fetched",
         metavar="BRANCH",
         help="the landing branch shipmill gate's tick has current in origin/BRANCH, with its tags: no fetch of it"
-        " again (D-157); without it, the branch is fetched as before",
+        " again (D-158); without it, the branch is fetched as before",
     )
     parser.add_argument(
         "--now",

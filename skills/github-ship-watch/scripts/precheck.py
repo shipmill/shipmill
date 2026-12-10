@@ -176,7 +176,7 @@ def digest(path: str, body: Any) -> str:
 
 def head_digest(sha: str) -> str:
     """The digest the head read keeps for a head at sha, so the gate tells whether its
-    origin/<default> is that head without a fetch (#2502, D-157)"""
+    origin/<default> is that head without a fetch (#2502, D-158)"""
     return _hashed(sha)
 
 
