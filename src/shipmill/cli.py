@@ -1061,7 +1061,12 @@ def _parser() -> argparse.ArgumentParser:
         how.add_argument("--blocked-by", metavar="REF", help="the issue it waits on")
         how.add_argument("--child", metavar="REF", help="the issue under it as a sub-issue")
         if verb == "link":
-            p.add_argument("--product", action="store_true", help="the coordinator's routing of a child (spec 038)")
+            p.add_argument(
+                "--product",
+                action="store_true",
+                help="the coordinator's link across the product's repos, with --child (spec 038) or --blocked-by "
+                "(spec 126)",
+            )
             p.add_argument("--no-text", action="store_true", help="the native relation alone, no Depends on line")
             p.add_argument(
                 "--migrate",

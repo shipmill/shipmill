@@ -46,8 +46,10 @@ link  writes a link in both forms triage_state.py reads:
       an UNPROCESSABLE or FORBIDDEN error; any other error fails the run. A blocked-by
       relation needs a token that writes N's repo and reads M, whatever their owners: a
       NOT_FOUND on its write, both issues having resolved, is the writing token not reading
-      M (a private issue outside its repos), a refusal that prints "text only: the writing
-      token can't read <M>" (S-126-20, #2477). A NOT_FOUND on --child's write still fails.
+      one of them (a private issue outside its repos), a refusal that prints "text only: the
+      writing token can't read <M>" (S-126-20, #2477): <N> instead when M resolved through the
+      writing token itself, and "<M> or <N>" when neither did, so it can't tell (#2595). A
+      NOT_FOUND on --child's write still fails.
 
       The text-wait label (spec 126) marks an issue with a Depends on line no blocked-by
       relation of it records. A --blocked-by link of an issue that prints "text only:" adds
@@ -113,7 +115,9 @@ link  writes a link in both forms triage_state.py reads:
       through `shipmill gh
       --product <that repo>`, never plain gh, and a read of the home repo through plain gh
       (S-038-29), save whether a home N is already blocked by M, which reads through the
-      token the relation is written with when that is M's, so a private M is seen. It exits 2 when the
+      token the relation is written with when that is M's, so a private M is seen; so do a home
+      N's blocked-by relations that decide whether text-wait comes off, through each listed
+      blocker of the home's owner a line names (#2595). It exits 2 when the
       checkout has no [product] repos or a reference is in neither a listed repo nor the
       home repo. Without a [product] table, link is as above.
 
@@ -723,9 +727,13 @@ def product_reader(product: Product, ref: Ref, run: Runner, execute: Execute = c
     """The runner --product reads ref's repo through (S-038-29): a listed repo's through
     `shipmill gh --product <that repo>`, the product token, never plain gh; the home repo's
     through run, plain gh, as every other read"""
-    if product.is_origin(ref):
-        return run
-    return gh_runner([*session_gh(product), "--product", ref.repo], execute)
+    command = product_read_command(product, ref)
+    return run if command is None else gh_runner(command, execute)
+
+
+def product_read_command(product: Product, ref: Ref) -> list[str] | None:
+    """The gh command product_reader reads ref's repo through, None for the home repo's plain gh"""
+    return None if product.is_origin(ref) else [*session_gh(product), "--product", ref.repo]
 
 
 def product_walker(product: Product, run: Runner, execute: Execute = capture) -> Callable[[Ref], Runner]:
@@ -821,17 +829,17 @@ def refusal(error: object) -> bool:
     return error.get("type") in REFUSAL_TYPES or UNDEFINED.search(str(error.get("message", ""))) is not None
 
 
-def native(run: Runner, query: str, variables: Variables, unread: Ref | None = None) -> dict[str, Any]:
+def native(run: Runner, query: str, variables: Variables, unread: Sequence[Ref] = ()) -> dict[str, Any]:
     """The node a relation query or mutation returns; Refused when the forge refuses it,
-    exit 2 on any other error. With unread, the issue a blocked-by write names after both
-    issues resolved through the reads, NOT_FOUND is the writing token not reading it (#2477):
-    Refused too"""
+    exit 2 on any other error. With unread, the issues of a blocked-by write the writing token
+    may not read after both resolved through the reads, NOT_FOUND is the writing token not
+    reading one of them (#2477, #2595): Refused too, naming them"""
     response = run(query, variables)
     errors = errors_of(response)
     if errors and all(refusal(e) for e in errors):
         raise Refused(first_line(errors))
-    if unread is not None and errors and all(isinstance(e, dict) and e.get("type") == "NOT_FOUND" for e in errors):
-        raise Refused(f"the writing token can't read {unread}")
+    if unread and errors and all(isinstance(e, dict) and e.get("type") == "NOT_FOUND" for e in errors):
+        raise Refused(f"the writing token can't read {' or '.join(str(ref) for ref in unread)}")
     if errors:
         fail(f"gh: {first_line(errors)}")
     data: dict[str, Any] = response.get("data") or {}
@@ -921,22 +929,37 @@ def drop_text_wait(
     lines: list[str],
     added: Ref | None = None,
     removed: Ref | None = None,
+    blocker_reader: Callable[[Ref], Runner | None] | None = None,
 ) -> None:
     """S-126-8: take text-wait off issue when it carries it and body, its body after the call's
     edit, has no Depends on line left that no blocked-by relation records, the relation the call
     added (added) counted and the one it removed (removed) not. The relations are read only when
-    the label is there; a forge without them records none"""
+    the label is there, through run; while a line is left unrecorded, again through
+    blocker_reader(each blocker a line names) when it gives a runner, the blocker's own token,
+    which sees a private blocker run can't (D-163, #2595). A forge without them records none"""
     if TEXT_WAIT not in issue.labels:
         return
-    try:
-        recorded = blocker_keys(run, issue)
-    except Refused:
-        recorded = set()
-    if added is not None:
-        recorded.add(added.key)
-    if removed is not None:
-        recorded.discard(removed.key)
-    if unrecorded(body, issue.ref, recorded):
+
+    def read(through: Runner) -> set[tuple[str, str, int]]:
+        try:
+            return blocker_keys(through, issue)
+        except Refused:
+            return set()
+
+    def left(keys: set[tuple[str, str, int]]) -> list[str]:
+        counted = keys | ({added.key} if added is not None else set())
+        return unrecorded(body, issue.ref, counted - ({removed.key} if removed is not None else set()))
+
+    recorded = read(run)
+    if left(recorded) and blocker_reader is not None:
+        readers: dict[int, Runner] = {}
+        for owner, name, number in dependency_refs({"body": body}, (issue.ref.owner, issue.ref.name)):
+            reader = blocker_reader(Ref(owner, name, number))
+            if reader is not None and reader is not run:
+                readers.setdefault(id(reader), reader)
+        for reader in readers.values():
+            recorded |= read(reader)
+    if left(recorded):
         return
     label(issue.ref, TEXT_WAIT, False)
     lines.append(f"removed label {TEXT_WAIT} from {issue.ref}")
@@ -978,12 +1001,17 @@ def link(
     read_for: Callable[[Ref], Runner] | None = None,
     label: Label | None = None,
     run_relation: Runner | None = None,
+    write_reads: frozenset[tuple[str, str, int]] = frozenset(),
+    blocker_reader: Callable[[Ref], Runner | None] | None = None,
 ) -> int:
     """Reads of target's repo go through run, those of other's (resolving it, and whether the
     child has its parent) through run_other, run when None; whether target is already blocked
     by other through run_relation, run when None; the walk of what other waits on
     reads each item through read_for(its ref), run for each when None; the relation's mutation
-    through write, the body edit through edit, and the text-wait label through label. Without
+    through write, the body edit through edit, and the text-wait label through label.
+    write_reads holds the Ref.key of each of target and other that resolved through write's own
+    token: a NOT_FOUND on the blocked-by write names the other one, or both when neither did
+    (#2595). blocker_reader gives drop_text_wait the runner of a blocker's own token. Without
     text (--no-text), only the relation: no body edit, and a refusal exits 2. A link that would
     close a cycle exits 2 before any write. A pull request that waits (--blocked-by, spec 041)
     has no native relation: its Depends on line, in its body, is the link. It alone may wait on
@@ -1027,7 +1055,9 @@ def link(
             mutation, variables = ADD_BLOCKED_BY, {"issue": issue.id, "blocking": upstream.id}
         if not have_native:
             # a sub-issue's NOT_FOUND stays a gh failure; a blocked-by one is a refusal (S-126-20)
-            native(write, mutation, dict(variables), unread=None if child else other)
+            # naming the issue the writing token didn't resolve, the blocker first (#2595)
+            unread = [ref for ref in (other, target) if ref.key not in write_reads] or [other, target]
+            native(write, mutation, dict(variables), unread=() if child else unread)
             lines.append(f"linked: {relation}")
     except Refused as exc:
         if kept:
@@ -1041,7 +1071,7 @@ def link(
     added = None if child or not lines else other  # the blocked-by relation this call wrote
     if not text:
         if added is not None:
-            drop_text_wait(run, issue, issue.body, labeller, lines, added=added)
+            drop_text_wait(run, issue, issue.body, labeller, lines, added=added, blocker_reader=blocker_reader)
         print("\n".join(lines) if lines else "already linked")
         if kept:
             print(f"{target} is a goal plan: its body kept as accepted (spec 028), no Depends on line")
@@ -1059,7 +1089,7 @@ def link(
             labeller(target, TEXT_WAIT, True)
             lines.append(f"added label {TEXT_WAIT} to {target}")
     if added is not None:
-        drop_text_wait(run, issue, body, labeller, lines, added=added)
+        drop_text_wait(run, issue, body, labeller, lines, added=added, blocker_reader=blocker_reader)
     if have_native and have_text:
         lines.append("already linked")
     print("\n".join(lines))
@@ -2119,6 +2149,8 @@ def main(
     run_other: Runner | None = None
     run_relation: Runner | None = None
     read_for: Callable[[Ref], Runner] | None = None
+    blocker_reader: Callable[[Ref], Runner | None] | None = None
+    write_reads: frozenset[tuple[str, str, int]] = frozenset()
     if (write is None) != (edit is None):
         raise ValueError("main takes write and edit together, or neither")
     if product_flag and product is not None:  # refuse_outside exited 2 for --product without [product] repos
@@ -2131,9 +2163,19 @@ def main(
             # the blocker's token, which writes them and sees a private blocker plain gh can't,
             # as --child reads through the child's (S-126-19, #2477)
             run_relation = run_other
+        if args.blocked_by is not None and product.is_origin(target):
+            walk, coordinated = read_for, product
+
+            def own_token(ref: Ref) -> Runner | None:
+                # a listed blocker of the home's owner, read through its repo's token (D-163, #2595)
+                return walk(ref) if coordinated.is_listed(ref) and coordinated.same_owner(ref) else None
+
+            blocker_reader = own_token
     if write is None or edit is None:  # neither, as the check above has it
         command = product_writer(product, target, other) if product_flag and product is not None else writer(here)
         write, edit = gh_runner(command, execute), gh_editor(command, execute)
+        if product_flag and product is not None:  # which of the two resolved through the writing token
+            write_reads = frozenset(r.key for r in (target, other) if product_read_command(product, r) == command)
         comment, label = gh_commenter(command, execute), gh_labeler(command, execute)
     if args.command == "unlink":
         if comment is None:
@@ -2151,6 +2193,8 @@ def main(
         read_for=read_for,
         label=label,
         run_relation=run_relation,
+        write_reads=write_reads,
+        blocker_reader=blocker_reader,
     )
 
 
