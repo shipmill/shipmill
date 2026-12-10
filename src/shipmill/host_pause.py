@@ -557,40 +557,39 @@ def lift_preflight(folder: Path, pause: PreflightPause, now: dt.datetime, why: s
 
 @dataclass(frozen=True, slots=True)
 class PreflightReads:
-    """What a preflight's pause lifts on: version, the plugin version a session in the gate's
-    checkout would load (a local read; None when none applies or it can't be read); auth,
-    whether `claude auth status` passes with the gate's credential; answers, whether GitHub
-    answers the bucket's probe, not an outage. None asks nothing, and the pause holds"""
+    """What a preflight's pause of Claude Code lifts on: version, the version of the user- or
+    managed-scope install a session in the gate's checkout would load (a local read; None when
+    a project or local install applies, none does, or it can't be read); auth, whether `claude
+    auth status` passes with the gate's credential. None asks nothing, and the pause holds"""
 
     version: Callable[[], str | None]
     auth: Callable[[], bool] | None = None
-    answers: Callable[[], bool] | None = None
 
 
 def preflight_held(
     folder: Path,
     credential: str | None,
-    bucket: Bucket | None,
     reads: PreflightReads,
     now: dt.datetime,
     dry_run: bool,
     headless: bool = True,
 ) -> HostHeld | None:
-    """#2492 (D-163), before a tick's first GitHub read: the host's hooks_failed pause, read by
-    a headless gate alone, since a failed self-test pauses no interactive one (S-026-16), the
-    credential's claude_auth pause, then the bucket's github_auth pause. hooks_failed lifts
-    once the plugin version a session would load is another; claude_auth once `claude auth
-    status` passes; github_auth once GitHub answers, asked at most once every PROBE_EVERY
-    across the host. A lifted pause is kept, marked lifted; a dry run lifts nothing and asks
-    GitHub nothing. The first that still holds; None when none holds"""
+    """#2492 (D-163): the host's hooks_failed pause, read by a headless gate alone, since a
+    failed self-test pauses no interactive one (S-026-16), then the credential's claude_auth
+    pause; both leave GitHub answering, so a tick reads them after its running session's
+    decision, which renews its claims (S-102-9). hooks_failed is written for a user- or
+    managed-scope install's version, so it holds a gate whose sessions load that version and
+    lifts once one loads another; a gate with no such install read (a project or local install,
+    none, or a failed read) is neither held by it nor lifts it. claude_auth lifts once `claude
+    auth status` passes. A lifted pause is kept, marked lifted; a dry run lifts nothing. The
+    first that still holds; None when none holds"""
     found = load_preflight(folder, Preflight.HOOKS) if headless else None
     if found is not None and found.holds:
         version = reads.version()
         if version == found.version:
             return found.held()
-        if not dry_run:
-            installed = "no install read" if version is None else f"{PLUGIN_NAMED} {version}"
-            lift_preflight(folder, found, now, f"{installed} applies, not {found.version}")
+        if version is not None and not dry_run:
+            lift_preflight(folder, found, now, f"{PLUGIN_NAMED} {version} applies, not {found.version}")
     if credential is not None:
         found = load_preflight(folder, Preflight.CLAUDE, credential)
         if found is not None and found.holds:
@@ -598,15 +597,17 @@ def preflight_held(
                 return found.held()
             if not dry_run:
                 lift_preflight(folder, found, now, "claude auth status passes")
-    return None if bucket is None else github_held(folder, bucket, reads.answers, now, dry_run)
+    return None
 
 
 def github_held(
     folder: Path, bucket: Bucket, answers: Callable[[], bool] | None, now: dt.datetime, dry_run: bool
 ) -> HostHeld | None:
-    """preflight_held's github_auth step: the gate that finds the ask due records it under the
-    flock before it asks, so a gate ticking meanwhile asks nothing, then lifts the pause when
-    GitHub answered"""
+    """#2492 (D-163), before a tick's first GitHub read, right after the bucket's own pause: the
+    bucket's github_auth pause, which lifts once GitHub answers, asked at most once every
+    PROBE_EVERY across the host. The gate that finds the ask due records it under the flock
+    before it asks, so a gate ticking meanwhile asks nothing, then lifts the pause when GitHub
+    answered; a dry run asks GitHub nothing"""
     found = load_preflight(folder, Preflight.GITHUB, bucket.name)
     if found is None or not found.holds:
         return None

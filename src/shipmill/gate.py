@@ -115,6 +115,7 @@ from shipmill.host_pause import (
     PreflightPause,
     PreflightReads,
     bucket_held,
+    github_held,
     host_paused,
     noted_host,
     preflight_held,
@@ -5019,10 +5020,11 @@ def pause_step(
 
 
 def plugin_version(git: Git, plugin: PluginHost | None) -> Callable[[], str | None]:
-    """#2492: the version of the install a session in the checkout would load, read on the host
-    alone (`claude plugin list --json`, no GitHub); None without a plugin reader, with no install
-    applying, or when the read fails, which lifts a hooks_failed pause so the next launch tests
-    the hooks again"""
+    """#2492: the version of the install a session in the checkout would load when it is at user
+    or managed scope, the scopes a hooks_failed pause is written for (hooks_version), read on
+    the host alone (`claude plugin list --json`, no GitHub); None without a plugin reader, with
+    a project or local install or none applying, or when the read fails: such a gate is neither
+    held by a hooks_failed pause nor lifts it, and its launch tests its own hooks"""
 
     def read() -> str | None:
         if plugin is None:
@@ -5033,7 +5035,7 @@ def plugin_version(git: Git, plugin: PluginHost | None) -> Callable[[], str | No
             found = effective(installs, session_project(git.root, common))
         except ReleaseError:
             return None
-        return None if found is None else str(found.version)
+        return None if found is None or found.scope.keyed else str(found.version)
 
     return read
 
@@ -6650,16 +6652,20 @@ def decided(
     sessions = [s for s in sessions if s.id not in gone]
     # spec 114 (S-114-9): the gate's bucket paused, or at the tick's reserve, reads nothing from GitHub
     bucket = None if host_seams is None else Bucket.of_gate(config().app_id, repo)
+    alone: Decision | None = None
+    alone_read = False
     if host_seams is not None and bucket is not None:
         early = bucket_held(host_seams, bucket, now, dry_run)
-        if early is None:  # #2492 (D-163): a preflight's pause of the host, read before any GitHub read too
-            reads = PreflightReads(
-                plugin_version(git, plugin),
-                auth_passes(auth, token),
-                github_answers(config().app_id, app, github, repo),
-            )
+        if early is None:  # #2492 (D-163): GitHub's outage on the bucket, read before any GitHub read too
+            answers = github_answers(config().app_id, app, github, repo)
+            early = github_held(host_seams.folder, bucket, answers, now, dry_run)
+        if early is None:  # #2499: a running session renews its claims whatever Claude Code's pause (S-102-9)
+            alone, alone_read = alone_working(hub, sessions, state, started, now, config, dry_run), True
+            if alone is not None and alone.action is Action.RUNNING:
+                return replace(alone, credential=kind), None, waiting
+            reads = PreflightReads(plugin_version(git, plugin), auth_passes(auth, token))
             headless_now = config().mode is Mode.HEADLESS
-            early = preflight_held(host_seams.folder, credential_id(token), bucket, reads, now, dry_run, headless_now)
+            early = preflight_held(host_seams.folder, credential_id(token), reads, now, dry_run, headless_now)
         if early is not None:
             bucket_pause = Decision(Action.PAUSED, early.reason, (), credential=kind)
             cap = sessions_cap(config())
@@ -6674,7 +6680,8 @@ def decided(
             elif runs is not None:  # only sessions the gate didn't launch run
                 bucket_pause = naming_live(bucket_pause, runs, now)
             return bucket_pause, None, waiting
-    alone = alone_working(hub, sessions, state, started, now, config, dry_run)
+    if not alone_read:
+        alone = alone_working(hub, sessions, state, started, now, config, dry_run)
     if alone is not None and alone.action is Action.RUNNING:  # #2499 (D-157): no pre-check or hold read
         return replace(alone, credential=kind), None, waiting
     stall = alone  # #2499: STALLED, read once, goes through the hold check as before (D-15)
