@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.278.1] - 2026-12-09
+
+### Fixed
+
+- product-intake reads when an opportunity was accepted from its newest 100 label events, and pages an issue's older ones back when none of those is the accept label, so state-label churn no longer hides the accept and passes an opportunity to the spec gate as plain ACCEPTED instead of by its goal (#2554)
+
 ## [0.278.0] - 2026-12-09
 
 ### Added
@@ -4404,7 +4410,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.278.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.278.1...HEAD
+[0.278.1]: https://github.com/shipmill/shipmill/compare/v0.278.0...v0.278.1
 [0.278.0]: https://github.com/shipmill/shipmill/compare/v0.277.0...v0.278.0
 [0.277.0]: https://github.com/shipmill/shipmill/compare/v0.276.0...v0.277.0
 [0.276.0]: https://github.com/shipmill/shipmill/compare/v0.275.1...v0.276.0

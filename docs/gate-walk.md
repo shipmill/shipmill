@@ -46,6 +46,19 @@ the action shown, printed first on the decision line and in `--json`'s `action`.
 
 So a tick that the pre-check ends at step 8 never reaches the pauses of step 9 or the App check.
 
+With `[agents] max_sessions` 1 (a `gate.json` with no `live` key), a session that still runs,
+or a headless one still working, decides `RUNNING` right after step 2, before the pre-check
+(#2499, D-157): such a tick reads no pre-check and no hold, and its only GitHub calls are the
+renewal of the gate's session's claims once their lease is less than half its span away (spec
+102), which mints the tick's read token and reads the claims with it before writing them,
+besides the worktree prune that follows any tick's decision on its own schedule (spec 045); a
+tick with no renewal due mints nothing. A held repo whose session runs so reads `RUNNING`,
+naming the session; the hold stops the next launch, which always follows a fresh hold read
+(D-15). A session waiting on the user, or a headless one stalled, still goes through steps 3 to
+5, so a held repo's stalled session reads `HELD` and is not stopped. The first tick that finds
+the session ended wants the change check, as a dead session does. Above `max_sessions` 1 (spec
+116) the order is as the table shows.
+
 ## 2. The change check
 
 **How often.** The change check runs at most once every `--every` minutes (default 15), unless
