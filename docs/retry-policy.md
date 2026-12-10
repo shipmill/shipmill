@@ -48,7 +48,7 @@ failure it may have landed, and it never runs again.
 | rate limit (secondary) | conditional or plain write | a write of one request (`gh api` without `--paginate`) runs again after 60 s, then 120 s, since the refusal proves GitHub did not perform it; any other write runs once, since it may be several requests and some may have gone through | 180 s in all | gh's error; the bucket's ledger is read again |
 | rate limit (budget reserve) | every kind | a reset at most 5 min away (`WAIT_MAX`) is waited out, plus 0 to 5 s for a write (`WRITE_SPREAD`) or 5 to 15 s for a read (`READ_SPREAD`), then the ledger is read again | 5 min and the spread | exit 75 (`REFUSED_EXIT`) with `GitHub's <resource> budget of <bucket> is at its <priority> reserve until <time>`; gh never runs |
 | refused auth | every kind | none | 0 | the command's error; a session's end maps to `auth` (below) |
-| client 4xx | every kind | none | 0 | the command's error; a claim's 422 reads as taken |
+| client 4xx | every kind | none, save `shipmill land`'s read of a publish run GitHub just named, whose 404 is read again every 15 s up to its 30 min deadline (below) | 0; 15 s for that read | the command's error; a claim's 422 reads as taken |
 | disk | every kind | none | 0 | the command's error; a session's end maps to `disk` (below) |
 
 A call that read its stdin (`--body-file -`, `--input -`, a field's `@-`) never runs again,
@@ -58,8 +58,15 @@ run one at a time, at least 1 s apart (`WRITE_GAP`); a write waits up to 5 min f
 second wait from `gh_call.py` (S-011-23).
 
 **What a tick does when its retries run out.** A failure a tick can't get past ends it `ERROR`
-(`tick.json`'s action), naming the failure; the next tick starts over. A bucket at the tick's
-reserve or paused ends it `PAUSED` before any GitHub read (D-124).
+(`tick.json`'s action), naming the failure; the next tick starts over, save for a failed sweep.
+A sweep whose read fails ends the tick `ERROR` too (`gate.SweepError`, S-112-13) and leaves
+`sweep-failed.json` with the failures in a row; the next tick sweeps again at once after one
+failure, but after two in a row the due sweep backs off 30 min (`walk.FIRST_WAIT`), then twice
+the last wait after each further failure (60 min, 2 h, ...), at most `sweep_hours` (default 6),
+measured from the last failed sweep's start (`walk.SweepFailed.until`, S-112-14). A backed-off
+tick skips only the sweep and walks on the last good one; `--sweep` sweeps through the
+back-off, and a sweep that succeeds ends it (S-112-15). A bucket at the tick's reserve or paused ends it
+`PAUSED` before any GitHub read (D-124).
 
 ## Claude's own retries and a session's end
 
@@ -106,10 +113,14 @@ for the reports' reads (S-112-10), which are reads and so safe to run again.
 | the reserve, its wait up to 5 min and exit 75, the secondary limit's 60 s and 120 s, one write at a time | `github_budget.py` `admit`, `_attempts`, `write_turn` (spec 114) | a session's gh helper, `shipmill gh`, a tick's gh shim, the reports |
 | a conditional write read back, never run twice | `claims.py` `take`, `_move` (spec 102) | `shipmill claim`, the gate's claims |
 | a release's tag push run again after 2, 5, then 10 s, each only once origin shows no tag; a sync commit's push run up to 5 times, each from a fresh fetch | `land.py` `_push_tag`, `_TAG_RETRY_WAITS`, `_sync_main`, `_SYNC_ATTEMPTS` | `shipmill land` |
+| a publish run GitHub named but answers 404 for (#1467), and PyPI's no answer or any answer but 200 for the release, read again every 15 s until 30 min after the publish wait began, then the release's error | `land.py` `_await_run`, `_await_pypi`, `PUBLISH_POLL`, `PUBLISH_TIMEOUT` (D-50) | `shipmill land` |
+| PyPI answering 404 for the plugin version a session would load: the tick ends `PYPI_WAIT`, starting no session, and the next tick asks again; PyPI's answer is waited for up to 15 s | `gate.py` `plugin_read`, `Action.PYPI_WAIT`; `cli.py` `PYPI_TIMEOUT` (S-031-24) | a gate tick's launch |
 | a report read's secondary-limit waits of 60, 120, then 240 s | `metrics.py` `patient`, `SECONDARY_WAITS` (S-112-10, S-011-23) | `metrics.py` and `retro.py` reads (`retro.gh_output`, `retro`'s GraphQL runner) |
 | how a session's end is read | `gate.py` `session_end`, `outside_end`, `github_end` (spec 089, spec 095, D-147) | every headless session |
 | the credential's pause and how it lifts | `claude_pause.py` (spec 089) | `limit`, `auth` |
 | the host's pause and how it lifts | `host_pause.py` (spec 095, spec 114) | `github_limit`, `disk` |
+| a failed sweep's back-off: none after one failure, 30 min after two, doubling up to `sweep_hours` | `walk.py` `FIRST_WAIT`, `SweepFailed.until`, `sweep_due`; `gate.py` `SweepError` (S-112-13 to S-112-15) | a gate tick's sweep |
+| uv's own HTTP retries raised from 3 (about 7 s) to 8 (about a minute) | `launchd.py` `UV_HTTP_RETRIES` (#848) | the gate's launchd job only, whose environment sets it for the tick's `uvx` and what the tick starts |
 | the error backoff and `DEAD_STREAK` | `walk.py` `BACKOFF`, `Hand.backed_off`; `gate.py` `DEAD_STREAK` (spec 089) | `error`, `no_github` |
 
 **Gaps.** These paths don't follow the rules above yet; each is its own issue:
@@ -118,5 +129,5 @@ for the reports' reads (S-112-10), which are reads and so safe to run again.
 |---|---|---|
 | `shipmill gh`, the agents' path, and bare `gh` in a session | the budget's waits only: a transient read fails at once, and a failed write doesn't say it may have gone through | #2490 |
 | the tick's `git fetch` and `git ls-remote` | run once: one network failure ends the tick `ERROR` | #2491 |
-| `uvx` when the package index can't be reached | uv's own retries, then the gate never starts; shipmill has no say | #2491 |
+| `uvx` when the package index can't be reached | uv's own retries, then the gate never starts; shipmill sets only their count, 8 (`launchd.UV_HTTP_RETRIES`, #848, about a minute of backoff against uv's default 3, about 7 s), and only in the gate's launchd job's environment: a `uvx` run outside that job, by hand or by another scheduler, gets uv's default | #2491 |
 | a session's network failure, and Claude's account 403 | a network failure is read as `error`, a dead session, even when the session retried and ended ok; Claude's API 403 for an account refusal reads `error`, not `auth`, so nothing pauses and the next session meets the same 403 | #2493 |
