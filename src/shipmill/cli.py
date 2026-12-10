@@ -390,6 +390,7 @@ from shipmill.claude_token import (
     Token,
     TokenFs,
     TokenSource,
+    absolute,
     inspect,
     read_key,
     read_token,
@@ -6825,6 +6826,11 @@ def _job_key(given: Path | None) -> Path | None:
     return source.path
 
 
+def _job_app_key(given: Path | None) -> Path | None:
+    """The App key --app-key names, made absolute for the job's arguments, a symlink kept (#2560)"""
+    return None if given is None else absolute(given)
+
+
 def _launchd(root: Path, args: argparse.Namespace) -> int:
     home = Path.home()
     if args.remove:
@@ -6840,7 +6846,7 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         print(SANDBOX_EXPERIMENTAL, file=sys.stderr)
     git = Git(root)
     check_checkout(git, args.slug)
-    key: Path | None = None if args.app_key is None else args.app_key.expanduser().resolve()
+    key = _job_app_key(args.app_key)
     token: Path | None = None if args.claude_token is None else TokenSource.of(args.claude_token, home).path
     path = os.environ.get("PATH", "")
     job = build(

@@ -69,6 +69,13 @@ class Kind(enum.StrEnum):
     API_KEY = "api-key"  # spec 100
 
 
+def absolute(given: Path) -> Path:
+    """A credential path a flag gave, made absolute for a launchd job, which expands no `~`:
+    `..` collapsed but a symlink kept, so repointing the link switches the file the gate reads
+    (#2560)"""
+    return Path(os.path.abspath(given.expanduser()))
+
+
 def setup_fix(path: Path) -> str:
     """The fix for a file that holds no usable token"""
     return f"run claude setup-token and save the token to {path}"
@@ -102,7 +109,7 @@ class TokenSource:
         """--claude-token's path, made absolute, else the default under home"""
         if given is None:
             return cls(home / DEFAULT)
-        return cls(given.expanduser().resolve(), named=True)
+        return cls(absolute(given), named=True)
 
     @classmethod
     def of_job(cls, args: Sequence[str] | None, home: Path) -> TokenSource:
@@ -140,7 +147,7 @@ class KeySource:
 
     @classmethod
     def of(cls, given: Path) -> KeySource:
-        return cls(given.expanduser().resolve())
+        return cls(absolute(given))
 
 
 def job_source(args: Sequence[str] | None, home: Path) -> TokenSource | KeySource:
