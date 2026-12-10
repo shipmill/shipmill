@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.288.0] - 2026-12-10
+
+### Changed
+
+- `watch_state.py --sweep`, and `--tier 5` and `--tier 7`, run only the reads their timed rows come from (`SWEPT_READS`, listed beside `SWEPT`): the release workflow's runs and plan, the open `shipmill-upgrade` issues, the upstream reports, the direction's state, and product intake's run, never the whole report's triage, pull request, tag and PyPI, milestone, incident, or hold reads. The rows are the same the full report gives in those states, and `sweep.json` keeps its format (#2494)
+
 ## [0.287.0] - 2026-12-10
 
 ### Changed
@@ -4529,7 +4535,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.287.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.288.0...HEAD
+[0.288.0]: https://github.com/shipmill/shipmill/compare/v0.287.0...v0.288.0
 [0.287.0]: https://github.com/shipmill/shipmill/compare/v0.286.0...v0.287.0
 [0.286.0]: https://github.com/shipmill/shipmill/compare/v0.285.0...v0.286.0
 [0.285.0]: https://github.com/shipmill/shipmill/compare/v0.284.0...v0.285.0
