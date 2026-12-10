@@ -309,9 +309,9 @@ fix the bump lists or the tags, not the version.
    ```
 
 3. Create the labels the skills and gates read. These are the ones you'll meet, each with the
-   config that wants it and its description; `role:` stands for `role:maintainer` and one
-   `role:<name>` label for each role `[agents.roles]` defines, and `human` is the older label for
-   a person's item:
+   config that wants it and its description; `role:` stands for `role:maintainer` and
+   a `role:<name>` label for each role `[agents.roles]` defines, a role's item, and `human` is the
+   older label for one:
 
    <!-- shipmill:labels setup -->
 
