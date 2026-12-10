@@ -96,18 +96,6 @@ def test_s117_16_an_updated_issue_without_its_updated_at_is_refused() -> None:
         changed(answer)
 
 
-@pytest.mark.parametrize("label", ["holder:agent", "step:land", "zone:release-policy"])
-def test_s117_22_a_state_label_on_a_pull_request_is_no_change_of_the_signature(label: str) -> None:
-    def labelled(*names: str) -> str:
-        found = pull(3)
-        found["labels"] = {"nodes": [{"name": name} for name in names]}
-        return changed(graphql_answer(pulls=[found])).signature
-
-    assert labelled(label) == labelled()
-    assert labelled("shipmill-ready", label) == labelled("shipmill-ready")
-    assert labelled("shipmill-ready") != labelled()  # any other label still moves it
-
-
 # -- the tick's reconcile
 
 

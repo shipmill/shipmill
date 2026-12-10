@@ -23,6 +23,8 @@ RELIES = {
     "roadmap": ("", "", "\n[roadmap]\nwip = 3\n"),
     "notices": ("", "", "\n[notices]\ninstall = 'uv add demo'\n"),  # D-69 (#921)
     "agents-credit": ("", 'credit = "off"\n', ""),
+    "agents-notify": ("", "notify = false\n", ""),  # D-161 (#2487)
+    "agents-remind-hours": ("", "remind_hours = 4\n", ""),
 }
 
 
@@ -62,6 +64,18 @@ def test_s047_11_the_catalogue_holds_each_deprecation_with_its_replacement_and_u
             None,
         ),
         "agents-credit": ("[agents] credit", Version.parse("0.102.0"), "[agents] author", None),
+        "agents-notify": (
+            "[agents] notify",
+            Version.parse("0.286.0"),
+            "nothing: the gate sends no desktop notification",
+            None,
+        ),
+        "agents-remind-hours": (
+            "[agents] remind_hours",
+            Version.parse("0.286.0"),
+            "nothing: the gate sends no desktop notification",
+            None,
+        ),
     }
     for deprecation in CATALOGUE:  # each migrating upgrade is one the upgrades catalogue offers
         if deprecation.upgrade is not None:
@@ -89,6 +103,25 @@ def test_s047_11_the_check_reads_a_parsed_config_with_no_checkout() -> None:
     assert [str(d.id) for d in relied_on(policy)] == ["agents-prs", "roadmap"]
     assert find(DeprecationId("roadmap")).relies(policy)
     assert not find(DeprecationId("agents-credit")).relies(policy)
+
+
+@pytest.mark.parametrize("key", ["notify = true", "notify = false", "remind_hours = 4"])
+def test_2487_a_config_setting_notify_or_remind_hours_loads_and_doctor_warns_it_does_nothing(
+    repo: Repo, key: str
+) -> None:
+    text = POLICY + f'\n[agents]\nprompt = "/t"\n{key}\n'
+    parsed(text)  # loads: deprecated, not refused (D-63)
+    name = key.split(" = ")[0]
+    assert [c for c in warns(repo, text) if c.name == "waiting"] == [
+        Check(
+            "WARN",
+            "waiting",
+            f"[agents] {name} is deprecated (D-161) and read by nothing: the gate sends no desktop notification"
+            + (" to repeat" if name == "remind_hours" else "")
+            + f"; delete {name}",
+        )
+    ]
+    assert not [c for c in warns(repo, config()) if c.name == "waiting"]  # unset: no row
 
 
 def test_a_deprecation_id_is_checked_and_an_unknown_one_named() -> None:

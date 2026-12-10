@@ -227,8 +227,11 @@ The walk stops as soon as it holds as many untaken items as there is room for se
 | `SESSION_DEAD` | the last session ended dead: a launch after it reads `SESSION_DEAD` while a session starts and records the run; after `DEAD_STREAK` (3) dead sessions in a row, nothing starts until `retry_hours` pass. Ends of `limit`, `auth`, `github_limit`, or `disk` never count toward the streak: they pause instead | names the run, and when it is retried |
 
 A `LAUNCH` then passes, in this order, Claude Code's authentication (`CLAUDE_AUTH`), the
-writer's access to the repo (`GITHUB_AUTH`), the plugin and PyPI read (`PYPI_WAIT`), and the
-delivery hooks' self-test (`HOOKS_FAILED`). After them come `[agents] verify`, the sandbox
+writer's access to the repo (`GITHUB_AUTH`), the plugin read, which reports and never holds,
+and the delivery hooks' self-test (`HOOKS_FAILED`). No launch reads PyPI: the tick already runs
+on the version sessions load (D-164), having re-executed as `uvx shipmill==<plugin version>`
+before its first GitHub read when it started on another, never into a release below 0.286.0,
+the first that ignores a `tick.json` key it doesn't know. After them come `[agents] verify`, the sandbox
 under `--sandbox`, and the claims: each subject is claimed as `gate <session id>`, a subject
 already claimed is cut, and when another holder won every claim the tick ends `QUIET`. A
 `HANDOFF_DUE` item is read again first and cut to the subjects still due; with none left the

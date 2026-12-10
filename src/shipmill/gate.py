@@ -7,8 +7,8 @@ only when there is work, no earlier session is still running or waiting on the u
 the work changed since the last launch. Everything it knows comes from
 GitHub and from Claude Code; the files it writes, under the checkout's git directory,
 keep an unchanged state from starting a session on every tick and time how long a session,
-or in headless mode an item's needs-decision question, has waited on the user, so a
-reminder repeats only every few hours and an optional limit stops a session. Once a tick
+or in headless mode an item's needs-decision question, has waited on the user, so an
+optional limit stops a session. Once a tick
 has its decision, held or not, it also prunes the repository's worktrees that provably
 landed (spec S-002) when a prune is due, every [agents] prune_hours, and a prune that fails
 never fails the tick (spec 045, D-56); then, unless [agents] catch_up = false, it fast-forwards
@@ -113,19 +113,15 @@ from shipmill.label_reconcile import LABELS as STATE_LABELS
 from shipmill.label_reconcile import Labeller
 from shipmill.label_reconcile import Run as LabelsRun
 from shipmill.label_reconcile import step as labels_step
-from shipmill.label_reconcile import written as labels_written
 from shipmill.land_window import LandWindow
 from shipmill.launchd import EVERY_MAX, EVERY_MIN, SANDBOX_FLAG
-from shipmill.notify import Notifier, NotifyFailed
 from shipmill.permission_notice import Seams, SweptPermissions, sweep_permissions
 from shipmill.plugin import (
     CLI_RECORD,
     Loaded,
     PluginHost,
-    PyPI,
+    Switch,
     loaded,
-    notify_lags,
-    pypi,
     save_cli,
     session_project,
 )
@@ -257,6 +253,12 @@ HEADLESS_TOOLS = (
     "Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
     " Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)"
 )
+# The --disallowedTools argument of every headless session, sandboxed or not (#2496): the tools
+# an unattended session must never call, which a user scope's allow rules could otherwise grant.
+# AskUserQuestion waits on nobody (spec 005); the rest outlive the session or reach outside it
+# (a cron, a wakeup, a remote trigger, a push notification, a workflow). A name a Claude Code
+# build doesn't ship matches no tool. SendMessage and ListAgents stay allowed (#2496's answer)
+HEADLESS_DENIED = "AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow"
 # Set to "1" in every headless session's --settings env; the delivery hook reads it from its own
 # environment to tell a gate session from a person's (D-82)
 GATE_SESSION = "SHIPMILL_GATE"
@@ -727,7 +729,6 @@ class Action(enum.Enum):
     STALLED = "STALLED"  # a headless session's log was silent for stall_minutes: the gate stops it (spec 048)
     WAITING = "WAITING"  # a session waits on the user
     UNCHANGED = "UNCHANGED"  # the same findings already got a session
-    PYPI_WAIT = "PYPI_WAIT"  # PyPI answers 404 for the plugin version a session would load (S-031-24)
     HOOKS_FAILED = "HOOKS_FAILED"  # headless: the delivery hooks' self-test failed (spec 026, S-026-16)
     CLAUDE_AUTH = "CLAUDE_AUTH"  # Claude Code can't authenticate on this host: no session starts (#500)
     GITHUB_AUTH = "GITHUB_AUTH"  # the identity sessions write as can't reach the repo: no session starts (spec 048)
@@ -778,12 +779,10 @@ class Decision:
     decisions: tuple[Asked, ...] = ()  # what the tick did for each item waiting on a decision (spec 005)
     asks_as: str | None = None  # a headless launch without an App: the login its questions post as
     loaded: Loaded | None = None  # the plugin a session would load, read before a launch (spec 031); None: not read
-    pypi: PyPI | None = None  # PyPI's answer for that plugin's version (S-031-24); None: not asked
-    plugin_notice: str | None = None  # the once-per-release notification of a lagging install (S-031-20)
+    switched: Switch | None = None  # the tick's re-exec on the plugin's version (D-164); None: none was due
     detached: Detached | None = None  # the branch --refresh detached the gate's worktree from (#247)
     hooks: HookTest | None = None  # the delivery hooks' self-test before a launch (spec 026); None: none ran
     auth: ClaudeAuth | None = None  # the Claude Code login preflight before a launch (#500); None: none ran
-    auth_notice: str | None = None  # what a CLAUDE_AUTH tick did about notifying: once per episode
     github: GitHubAuth | None = None  # the GitHub preflight or the failed App check (spec 048); None: neither
     dead: Dead | None = None  # the last session, when it ended dead (#500)
     credential: Kind = Kind.LOGIN  # what the sessions authenticate with (spec 035)
@@ -800,7 +799,6 @@ class Decision:
     upgrades: str | None = None  # what a swept tick's config-upgrade proposal did (S-047-10); None: none ran
     permissions: str | None = None  # what a swept tick's permission notice did (S-060-8); None: none ran
     verify: str | None = None  # the check of [agents] verify a launch ran (S-064-6); None: none ran
-    verify_notice: str | None = None  # its one notification per failing fingerprint (S-064-8); None: none due
     denied: tuple[str, ...] = ()  # what the tick did about each tool the last session was denied (S-095-7)
     reads_as: ReadsAs | None = None  # whose budget the tick's reads drew on (spec 093); None: it read nothing
     history_error: str | None = None  # the first line of the history step's failure (spec 113); None: it worked
@@ -1412,12 +1410,22 @@ def headless_env(environ: Mapping[str, str]) -> dict[str, str]:
     return {**environ, BG_WAIT_CEILING: environ.get(BG_WAIT_CEILING, "0")}
 
 
-def run_command(cmd: list[str], cwd: Path, env: Mapping[str, str] | None = None) -> str:
+def run_command(cmd: list[str], cwd: Path, env: Mapping[str, str] | None = None, timeout: float | None = None) -> str:
     """Run cmd in the gate's own environment, or in env when given (an interactive launch with a
-    token, spec 035); its stdout, or ReleaseError naming the first words"""
-    proc = subprocess.run(
-        cmd, cwd=cwd, capture_output=True, text=True, check=False, env=None if env is None else dict(env)
-    )
+    token, spec 035); its stdout, or ReleaseError naming the first words, also when it runs past
+    timeout seconds (None waits for it)"""
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=None if env is None else dict(env),
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        raise ReleaseError(f"{' '.join(cmd[:3])} didn't answer in {timeout:g} s") from None
     if proc.returncode != 0:
         raise ReleaseError(f"{' '.join(cmd[:3])} failed: {(proc.stderr or proc.stdout).strip()[:500]}")
     return proc.stdout
@@ -1529,7 +1537,8 @@ class ClaudeCli:
         maintainer: str,
         sandbox: Sandbox | None = None,
     ) -> int:
-        """`claude -p` (spec 005): no prompt can block it and AskUserQuestion is gone; the tool
+        """`claude -p` (spec 005): no prompt can block it and HEADLESS_DENIED's tools, AskUserQuestion
+        among them, are gone (#2496); the tool
         lists come before --session-id, and `--` ends the options before the prompt, so a
         --claude-arg tool list that widens the allowlist never reads the prompt as a tool name.
         Its output is stream-json (S-048-17), so its log grows with each message it sends or
@@ -1556,7 +1565,7 @@ class ClaudeCli:
             for path in dict.fromkeys((token.path, token.path.resolve())):
                 carried = deny_file(carried, path)
         settings = ["--settings", json.dumps(carried)]
-        tools = ["--allowedTools", allowed, "--disallowedTools", "AskUserQuestion"]
+        tools = ["--allowedTools", allowed, "--disallowedTools", HEADLESS_DENIED]
         stream = ["--output-format", "stream-json", "--verbose"]
         head = ["claude", "-p", "--permission-prompts", "none", *stream, *tools, "--session-id", str(session)]
         cmd = [*head, *settings, "-n", name, *self.args, "--", text]
@@ -3259,7 +3268,9 @@ def _last_result(data: Mapping[str, object]) -> LastResult:
 @dataclass(frozen=True, slots=True)
 class Wait:
     """A blocked session's entry in waiting.json: since is the first tick that saw it
-    blocked, notified the last notification sent for it"""
+    blocked. notified is the last desktop notification sent for it before D-161 removed the
+    notifier: the gate sends none and writes None, and keeps the key so the file's shape is
+    unchanged"""
 
     since: dt.datetime
     notified: dt.datetime | None
@@ -3273,19 +3284,12 @@ class Waiting:
     name: str
     since: dt.datetime
     waited_minutes: int
-    notified: bool
     stopped: bool
-    error: str | None
 
     def line(self, dry_run: bool) -> str:
         if self.stopped:
             verb = "would stop" if dry_run else "stopped"
             return f"{verb} {self.session} after {span(self.waited_minutes)} waiting: {self.name}"
-        if self.error is not None:
-            return f"notify failed for {self.session}: {self.error}"
-        if self.notified:
-            verb = "would notify" if dry_run else "notified"
-            return f"{verb} {self.session} (waiting {span(self.waited_minutes)})"
         return f"{self.session} waiting {span(self.waited_minutes)}"
 
     def record(self) -> dict[str, object]:
@@ -3294,9 +3298,7 @@ class Waiting:
             "name": self.name,
             "since": self.since.isoformat(),
             "waited_minutes": self.waited_minutes,
-            "notified": self.notified,
             "stopped": self.stopped,
-            "error": self.error,
         }
 
 
@@ -3312,25 +3314,6 @@ def _moment(value: object, what: str) -> dt.datetime:
     if moment.tzinfo is None:
         raise ValueError(f"{what} has no time zone")
     return moment
-
-
-def due(wait: Wait, now: dt.datetime, remind: dt.timedelta) -> bool:
-    """A wait is notified at once, then again once remind_hours passed since the last send"""
-    return wait.notified is None or now - wait.notified >= remind
-
-
-def send(
-    notifier: Notifier, title: str, body: str, wait: Wait, now: dt.datetime, dry_run: bool
-) -> tuple[Wait, str | None]:
-    """One due notification, on a real run only: the wait with notified moved to now, or the
-    failed send's error with notified unchanged, so the next tick tries again"""
-    if dry_run:
-        return wait, None
-    try:
-        notifier.send(title, body)
-    except NotifyFailed as exc:
-        return wait, str(exc)
-    return Wait(wait.since, now), None
 
 
 def load_waiting(path: Path) -> dict[str, Wait]:
@@ -3369,26 +3352,22 @@ def save_waiting(path: Path, waits: dict[str, Wait]) -> None:
 
 def attend(
     path: Path,
-    repo: str,
     sessions: Sequence[Session],
     config: Callable[[], AgentsConfig],
-    notifier: Notifier,
     now: dt.datetime,
     dry_run: bool,
     stop: Callable[[str], None],
 ) -> tuple[Waiting, ...]:
-    """Spec 003's waiting step: record each blocked session's wait and notify for it, at
-    once and then every remind_hours, and stop one that waited max_wait_minutes (> 0). With
-    none blocked it only drops the record and reads nothing. A failed send is reported,
-    never raised, and is tried again next tick; a failed stop raises after saving the
-    record with that session's entry kept, so the next tick tries again"""
+    """Spec 003's waiting step: record each blocked session's wait, and stop one that waited
+    max_wait_minutes (> 0). It sends no notification (D-161). With none blocked it only drops
+    the record and reads nothing. A failed stop raises after saving the record with that
+    session's entry kept, so the next tick tries again"""
     blocked = [s for s in sessions if s.blocked]
     if not blocked:
         if path.exists() and not dry_run:
             path.unlink()
         return ()
     agents = config()  # the checkout as it stands: a busy tick never moves it
-    remind = dt.timedelta(hours=agents.remind_hours)
     limit = dt.timedelta(minutes=agents.max_wait_minutes)
     known = load_waiting(path)
     waits: dict[str, Wait] = {}  # only the blocked sessions: any other entry is dropped
@@ -3397,24 +3376,16 @@ def attend(
         wait = known.get(s.id) or Wait(now, None)
         minutes = max(0, int((now - wait.since).total_seconds() // 60))
         expired = agents.max_wait_minutes > 0 and now - wait.since >= limit
-        if expired:
-            body = f"stopped session {s.id} after {span(minutes)} waiting: claude attach {s.id} shows its question"
-            if not dry_run:
-                try:
-                    stop(s.id)
-                except ReleaseError:
-                    rest = {b.id: known.get(b.id) or Wait(now, None) for b in blocked[index:]}
-                    save_waiting(path, waits | rest)
-                    raise
-        else:
-            body = f"session {s.id} waits on you ({span(minutes)}): claude attach {s.id}"
-        notifying = agents.notify and (expired or due(wait, now, remind))
-        error = None
-        if notifying:
-            wait, error = send(notifier, f"shipmill {repo}", body, wait, now, dry_run)
+        if expired and not dry_run:
+            try:
+                stop(s.id)
+            except ReleaseError:
+                rest = {b.id: known.get(b.id) or Wait(now, None) for b in blocked[index:]}
+                save_waiting(path, waits | rest)
+                raise
         if not expired:  # a stopped session's entry is dropped
             waits[s.id] = wait
-        report.append(Waiting(s.id, s.name, wait.since, minutes, notifying and error is None, expired, error))
+        report.append(Waiting(s.id, s.name, wait.since, minutes, expired))
     if not dry_run:
         save_waiting(path, waits)
     return tuple(report)
@@ -3422,32 +3393,15 @@ def attend(
 
 @dataclass(frozen=True, slots=True)
 class Asked:
-    """What one tick did for one item waiting on a decision (spec 005); on a dry run, what it
-    would have done"""
+    """An item waiting on a decision as one tick recorded it (spec 005): since when, and for
+    how many whole hours"""
 
     item: int
     since: dt.datetime
     waited_hours: int
-    notified: bool
-    error: str | None
-
-    def line(self, dry_run: bool) -> str | None:
-        """Only a send, or a failed one, makes a line: an item that waits unnotified is quiet"""
-        if self.error is not None:
-            return f"notify failed for #{self.item}: {self.error}"
-        if not self.notified:
-            return None
-        verb = "would notify" if dry_run else "notified"
-        return f"{verb} #{self.item} (waiting {self.waited_hours}h)"
 
     def record(self) -> dict[str, object]:
-        return {
-            "item": self.item,
-            "since": self.since.isoformat(),
-            "waited_hours": self.waited_hours,
-            "notified": self.notified,
-            "error": self.error,
-        }
+        return {"item": self.item, "since": self.since.isoformat(), "waited_hours": self.waited_hours}
 
 
 def load_decisions(path: Path) -> dict[int, Wait]:
@@ -3463,40 +3417,24 @@ def save_decisions(path: Path, waits: Mapping[int, Wait]) -> None:
     save_waiting(path, {str(item): wait for item, wait in waits.items()})
 
 
-def ask(
-    path: Path,
-    repo: str,
-    findings: Sequence[Finding],
-    agents: AgentsConfig,
-    notifier: Notifier,
-    now: dt.datetime,
-    dry_run: bool,
-) -> tuple[Asked, ...]:
-    """Spec 005's notifications, on a headless tick that read the state: record each item of
-    the NEEDS_DECISION row in needs-decision.json and, without app_id and with notify, notify
-    for it at once and then every remind_hours. With app_id the bot's mention notifies on
-    GitHub, so the gate sends nothing. With no item waiting it only drops the record and
-    reads nothing. A failed send is reported, never raised, and tried again next tick"""
+def ask(path: Path, findings: Sequence[Finding], now: dt.datetime, dry_run: bool) -> tuple[Asked, ...]:
+    """Spec 005's record, on a headless tick that read the state: each item of the
+    NEEDS_DECISION row in needs-decision.json, since the first tick that saw it wait. It sends
+    no notification (D-161): the needs-decision comment's mention is what reaches the
+    maintainer. With no item waiting it only drops the record and reads nothing"""
     items = waiting_items(findings)
     if not items:
         if path.exists() and not dry_run:
             path.unlink()
         return ()
-    remind = dt.timedelta(hours=agents.remind_hours)
-    notify = agents.notify and agents.app_id is None
     known = load_decisions(path)
     waits: dict[int, Wait] = {}  # only the waiting items: any other entry is dropped
     report = []
     for item in items:
         wait = known.get(item) or Wait(now, None)
         hours = max(0, int((now - wait.since).total_seconds() // 3600))
-        notifying = notify and due(wait, now, remind)
-        error = None
-        if notifying:
-            body = f"#{item} waits on your decision: https://github.com/{repo}/issues/{item}"
-            wait, error = send(notifier, f"shipmill {repo}", body, wait, now, dry_run)
         waits[item] = wait
-        report.append(Asked(item, wait.since, hours, notifying and error is None, error))
+        report.append(Asked(item, wait.since, hours))
     if not dry_run:
         save_decisions(path, waits)
     return tuple(report)
@@ -4070,7 +4008,8 @@ def tick_walk(
     Spec 120: questions, [agents] questions (None: no limit), is the walk's; the QUIET of a tick
     with no change repeats the limit the last walk found reached, from questions.json, while the
     config still sets that limit (S-120-7).
-    Spec 123: with listing, the [agents] state_labels list read, the walk reads tiers 4 and 6
+    Spec 123: with listing, the list read of a source that can list, whatever [agents]
+    state_labels says (S-131-1), the walk reads tiers 4 and 6
     only when it names an item due since listed.json's at (Pick), always on a sweep tick, a
     forced change check, or a lapsed claim; Ticked.listed is the walk's start less
     CURSOR_OVERLAP and the numbers its list read open when it read both and handed from neither,
@@ -4187,7 +4126,7 @@ def tick_walk(
     pick = None
     if listing is not None:
         always = sweeping or changes.forced or lapsed
-        pick = Pick(listing, load_listed(state / LISTED), labels_written(state / STATE_LABELS), always)
+        pick = Pick(listing, load_listed(state / LISTED), always)
     found: Walked = walk(
         source,
         changes,
@@ -4238,7 +4177,7 @@ def tick_walk(
 
 
 def waiting_rows(ticked: Ticked, source: Source, path: Path, repo: str) -> list[Finding]:
-    """The items waiting on a decision that a headless tick notifies for (S-046-17): tier 4's
+    """The items waiting on a decision that a headless tick records (S-046-17): tier 4's
     rows when the walk read it; else its read, when the change check shows an updated item
     labelled needs-decision or one needs-decision.json holds, so an answered item drops out;
     else the items needs-decision.json holds, read from nowhere"""
@@ -4402,7 +4341,9 @@ PATCH_DRIFTED = "patch_drift"  # spec 103: written only by a tick whose tier 6 r
 # S-116-16: written only for a gate.json written above max_sessions 1 (its live key), both or neither
 MAX_SESSIONS = "max_sessions"
 LIVE_KEYS = {LIVE, MAX_SESSIONS}
-TICK_ACTIONS = frozenset({a.value for a in Action} | {ERROR})
+# PYPI_WAIT: no tick decides it since D-164, but a tick.json a release before it wrote still reads
+TICK_ACTIONS = frozenset({a.value for a in Action} | {ERROR, "PYPI_WAIT"})
+SWITCHED_KEY = "switched"  # tick.json's re-exec on the plugin's version (D-164), only on a tick that had one
 # #2484: whether the tick swept, and the seconds of its phases, written by every real tick that
 # reached its decision; its prune and catch-up, both or neither, once they ran after it
 SWEPT_KEY, PHASES_KEY, PRUNE_KEY, CATCH_UP_KEY = "sweep", "phases", "prune", "catch_up"
@@ -4514,6 +4455,7 @@ class TickRecord:
     sweep: SweepMark | None = None
     phases: journal.Phases | None = None
     after: After | None = None
+    switched: Switch | None = None  # D-164: the tick's re-exec on the plugin's version, or its failure
 
     def __post_init__(self) -> None:
         if self.action not in TICK_ACTIONS:
@@ -4546,6 +4488,8 @@ class TickRecord:
             found[PHASES_KEY] = self.phases.record()
         if self.after is not None:
             found |= self.after.record()
+        if self.switched is not None:
+            found[SWITCHED_KEY] = self.switched.record()
         return found | live_keys(self.live)
 
 
@@ -4728,18 +4672,20 @@ def _sandbox_grant(value: object) -> tuple[str, ...]:
 
 def load_tick(path: Path) -> TickRecord | None:
     """tick.json; None before a real tick wrote one. A malformed file fails, as the gate's other
-    state files do, and stays for a person to read"""
+    state files do, and stays for a person to read. A key it doesn't know is ignored: the gate
+    may run on an older release than the one that wrote the file (D-164), while a known key's
+    malformed value or a missing required key still fails"""
     if not path.is_file():
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        optional = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT, PATCH_DRIFTED, *LIVE_KEYS}
-        optional |= {SWEPT_KEY, PHASES_KEY, *AFTER_KEYS}  # #2484: absent in one written before it
-        if not isinstance(data, dict) or set(data) - optional != TICK_KEYS:
+        # D-164: a key this release doesn't know, from a newer one, is ignored
+        if not isinstance(data, dict) or not set(data) >= TICK_KEYS:
             raise ValueError(
-                f"expected exactly {', '.join(sorted(TICK_KEYS))}, {READS_AS}, {REFUSED} with a refusal,"
-                f" {PRECHECKED} after a pre-check, {SANDBOX_REFUSALS} with a sandbox refusal,"
+                f"expected an object with {', '.join(sorted(TICK_KEYS))}, and {READS_AS}, {REFUSED} with a"
+                f" refusal, {PRECHECKED} after a pre-check, {SANDBOX_REFUSALS} with a sandbox refusal,"
                 f" {SANDBOX_GRANT} with a sandbox grant, {PATCH_DRIFTED} after a patch drift,"
+                f" {SWITCHED_KEY} after a re-exec on the plugin's version,"
                 f" {LIVE} with {MAX_SESSIONS} above max_sessions 1, {SWEPT_KEY} and {PHASES_KEY},"
                 f" and {PRUNE_KEY} with {CATCH_UP_KEY} once they ran"
             )
@@ -4776,16 +4722,22 @@ def load_tick(path: Path) -> TickRecord | None:
             SweepMark.of(data[SWEPT_KEY]) if SWEPT_KEY in data else None,
             journal.Phases.of(data[PHASES_KEY]) if PHASES_KEY in data else None,
             after,
+            Switch.of(data[SWITCHED_KEY]) if SWITCHED_KEY in data else None,  # D-164: absent with no re-exec
         )
     except ValueError as exc:  # json.JSONDecodeError is one
         raise malformed(path, exc) from None
 
 
 def save_tick(path: Path, record: TickRecord) -> None:
-    """Written to a temporary file and moved into place, so a reader never sees half of one"""
+    """Written to a temporary file and moved into place, so a reader never sees half of one. A
+    switch refused for the floor stays out of it (D-164): the older plugin's strict load_tick, in
+    its status or a later tick on it, would refuse the key; the journal line and --json keep it"""
     path.parent.mkdir(parents=True, exist_ok=True)
+    found = record.record()
+    if record.switched is not None and record.switched.below_floor:
+        del found[SWITCHED_KEY]
     temp = path.with_name(f".{path.name}.tmp")
-    temp.write_text(json.dumps(record.record(), indent=2) + "\n", encoding="utf-8")
+    temp.write_text(json.dumps(found, indent=2) + "\n", encoding="utf-8")
     os.replace(temp, path)
 
 
@@ -4808,6 +4760,7 @@ def record_tick(
     live: LiveRecord | None = None,
     sweep: SweepMark | None = None,
     phases: journal.Phases | None = None,
+    switched: Switch | None = None,
 ) -> TickRecord:
     """Spec 048: write this tick's tick.json after previous, the one load_tick read when the
     tick started. A failing tick after a failing one keeps its since and counts one more; one
@@ -4816,7 +4769,8 @@ def record_tick(
     refused grant (S-087-23); precheck, what the tick's pre-check did (S-103-11); patch_drift,
     the issues its tier 6 reconciliation found patched wrong (S-103-21); live, the gate's live
     sessions above max_sessions 1 (S-116-16); sweep and phases, whether it swept and the seconds
-    of the phases it ran so far (#2484)"""
+    of the phases it ran so far (#2484); switched, the tick's re-exec on the plugin's version or why
+    it didn't happen (D-164)"""
     run = None
     if fails:
         before = None if previous is None else previous.failing
@@ -4838,6 +4792,7 @@ def record_tick(
         live,
         sweep,
         phases,
+        switched=switched,
     )
     save_tick(path, record)
     return record
@@ -4871,29 +4826,17 @@ def checked(
     return read
 
 
-def plugin_read(
-    decision: Decision, git: Git, plugin: PluginHost | None, notify: bool, notifier: Notifier, dry_run: bool
-) -> Decision:
+def plugin_read(decision: Decision, git: Git, plugin: PluginHost | None) -> Decision:
     """Spec 031, D-44: a LAUNCH reads the plugin a session would load and reports, never pauses
-    on, what lags the latest release (plugin.loaded), sending one notification per release on
-    the host under notify (S-031-20). The one hold is PyPI answering 404 for the version
-    sessions load (S-031-24): the tick is PYPI_WAIT, stopping no session and starting none, and
-    the next tick asks again; any other answer is reported and the LAUNCH stands. plugin None
-    reads nothing"""
+    on, what lags the latest release (plugin.loaded); it sends no notification (D-161). The one
+    hold it had, PyPI answering 404, is gone: nothing it finds holds the session, and it reads no
+    PyPI (D-164: the tick already runs on the version sessions load, which PyPI serves, D-50).
+    plugin None reads nothing"""
     if plugin is None or decision.action is not Action.LAUNCH:
         return decision
     common = git.run("rev-parse", "--path-format=absolute", "--git-common-dir")
     found = loaded(git.root, session_project(git.root, common), plugin.run, plugin.cli, plugin.bound())
-    notice = notify_lags(found, plugin.markers, notifier, dry_run) if notify else None
-    decision = replace(decision, loaded=found, plugin_notice=notice)
-    if found.install is None:
-        return decision
-    answer = pypi(found.install.version, plugin.fetch)
-    if not answer.waits:
-        return replace(decision, pypi=answer)
-    return replace(
-        decision, action=Action.PYPI_WAIT, reason=answer.reason(), stop=(), identity=None, asks_as=None, pypi=answer
-    )
+    return replace(decision, loaded=found)
 
 
 def self_tested(decision: Decision, hooks: Callable[[], HookTest] | None, headless: bool) -> Decision:
@@ -4965,19 +4908,15 @@ def preflight(
     auth: Callable[[Token | None], ClaudeAuth] | None,
     token: Token | None,
     path: Path,
-    repo: str,
-    agents: AgentsConfig,
-    notifier: Notifier,
     now: dt.datetime,
     dry_run: bool,
 ) -> Decision:
     """#500: a LAUNCH, in either mode, first asks whether Claude Code can authenticate here. A
     failure makes the tick CLAUDE_AUTH, stopping no session and starting none, with the fix. A
     failing login is one episode, recorded in claude-auth.json (waiting.json's shape, one
-    entry): with notify on, its first tick sends one desktop notification and no later tick
-    sends another; a failed send is tried again next tick. A real tick whose preflight passes
-    ends the episode. A dry run writes and sends nothing. auth None runs no preflight. With a
-    token (spec 035) the preflight runs with it, and its fix names the token's file"""
+    entry), since its first tick; it sends no notification (D-161). A real tick whose
+    preflight passes ends the episode. A dry run writes nothing. auth None runs no preflight.
+    With a token (spec 035) the preflight runs with it, and its fix names the token's file"""
     if auth is None or decision.action is not Action.LAUNCH:
         return decision
     found = auth(token)
@@ -4986,22 +4925,10 @@ def preflight(
             path.unlink()
         return replace(decision, auth=found)
     episode = load_waiting(path).get("claude") or Wait(now, None)
-    notice = None
-    if agents.notify and episode.notified is None:
-        body = f"Claude Code can't authenticate on this host: {found.fix}; the gate starts no session until then"
-        episode, error = send(notifier, f"shipmill {repo}", body, episode, now, dry_run)
-        notice = f"notify failed: {error}" if error is not None else ("would notify" if dry_run else "notified")
     if not dry_run:
         save_waiting(path, {"claude": episode})
     return replace(
-        decision,
-        action=Action.CLAUDE_AUTH,
-        reason=found.reason(),
-        stop=(),
-        identity=None,
-        asks_as=None,
-        auth=found,
-        auth_notice=notice,
+        decision, action=Action.CLAUDE_AUTH, reason=found.reason(), stop=(), identity=None, asks_as=None, auth=found
     )
 
 
@@ -5027,9 +4954,8 @@ def noted_pause(folder: Path, state: Path, last: Launch | None, dead: Dead | Non
     naming it, a later tick finds the record, lifted or not, and writes nothing. A launch from
     before spec 089 recorded no credential, so its end pauses none. A pause that holds is kept,
     save that an auth end replaces a limit pause: two gates whose sessions on one credential
-    both ended would otherwise replace each other's record on every tick, and an auth one's
-    notification with it (S-089-10). A dry run writes nothing and returns the pause it would
-    write. None when nothing is written"""
+    both ended would otherwise replace each other's record on every tick. A dry run writes
+    nothing and returns the pause it would write. None when nothing is written"""
     return noted_end(folder, state, last, None if dead is None else dead.end, dry_run)
 
 
@@ -5105,8 +5031,6 @@ def pause_step(
     auth: Callable[[Token | None], ClaudeAuth] | None,
     token: Token | None,
     agents: AgentsConfig,
-    notifier: Notifier,
-    repo: str,
     now: dt.datetime,
     dry_run: bool,
     usage: UsageProbe | None,
@@ -5120,7 +5044,7 @@ def pause_step(
         noted = noted_pause(pauses, state, last, dead, dry_run)
         mine = noted if last is not None and last.credential == current else None
         mine = live.credential(current) if mine is None else mine
-        stopped_by = paused(pauses, current, mine, auth, token, agents, notifier, repo, now, dry_run, usage)
+        stopped_by = paused(pauses, current, mine, auth, token, agents, now, dry_run, usage)
         if stopped_by is not None:
             return stopped_by
     if host_seams is not None and bucket is not None:
@@ -5152,13 +5076,11 @@ def paused(
     auth: Callable[[Token | None], ClaudeAuth] | None,
     token: Token | None,
     agents: AgentsConfig,
-    notifier: Notifier,
-    repo: str,
     now: dt.datetime,
     dry_run: bool,
     usage: UsageProbe | None = None,
 ) -> Decision | None:
-    """Spec 089 (S-089-6 to S-089-10): a tick of any gate on the host reads its credential's
+    """Spec 089 (S-089-6 to S-089-9): a tick of any gate on the host reads its credential's
     pause before it launches; while it holds, the tick starts no session and reads PAUSED,
     naming the cause and when it ends. While a limit pause holds, each tick probes `/usage`
     with the sessions' own credential (usage): the first that shows no window full lifts it
@@ -5169,10 +5091,9 @@ def paused(
     until `claude auth status` (auth) reports one. A key file's pause (spec 100) is a token
     file's, save that /usage names no plan window for a key, so no probe runs and a limit pause
     lifts by the clock alone, and its auth pause holds until the key changes (S-100-14). A
-    lifted pause is kept, marked lifted. An
-    auth pause sends one notification, recorded on the pause, so no later tick of any gate
-    sends another; a failed send is tried again next tick. noted is the pause this tick wrote
-    for the credential, which a dry run didn't write. None when no pause holds"""
+    lifted pause is kept, marked lifted. A pause sends no notification (D-161). noted is the
+    pause this tick wrote for the credential, which a dry run didn't write. None when no pause
+    holds"""
     found = noted if noted is not None else load_pause(folder, credential)
     if found is None or not found.holds:
         return None
@@ -5200,21 +5121,8 @@ def paused(
     reason = f"{found.cause.value}: {cause} stopped session {found.session}; no session starts until {until}"
     if found.cause is End.LIMIT and probe is not None:
         reason += "; /usage shows a window full" if room is False else "; /usage can't be read"
-    notice = None
-    if found.cause is End.AUTH and agents.notify and found.notified is None:
-        body = f"Claude Code's credential was refused: {fix}; the gate starts no session until then"
-        if dry_run:
-            notice = "would notify"
-        else:
-            try:
-                notifier.send(f"shipmill {repo}", body)
-            except NotifyFailed as exc:
-                notice = f"notify failed: {exc}"
-            else:
-                notice = "notified"
-                save_pause(folder, credential, found.noticed(now))
     reason = reason if fix is None else f"{reason}; fix: {fix}"
-    return Decision(Action.PAUSED, reason, (), auth_notice=notice)
+    return Decision(Action.PAUSED, reason, ())
 
 
 def relaunching(decision: Decision) -> Decision:
@@ -5232,17 +5140,14 @@ def verified(
     planner: Planner | None,
     agents: AgentsConfig,
     path: Path,
-    notifier: Notifier,
-    repo: str,
     now: dt.datetime,
     headless: bool,
 ) -> Decision:
     """Spec 064: a real headless LAUNCH, after the hook self-test and the preflight, checks
     [agents] verify when verify.json holds no result for the fingerprint of the check's inputs,
     or a failing one retry_hours old (S-064-6, S-064-7), writes verify.json, and carries the
-    `; verify: ...` suffix; the session starts whatever the result (D-64). With notify, a failing
-    result sends one notification per fingerprint, recorded in verify.json, and a failed send is
-    tried again next tick (S-064-8). A check that fails with a shipmill error is the suffix's
+    `; verify: ...` suffix; the session starts whatever the result (D-64). A failing result
+    sends no notification (D-161). A check that fails with a shipmill error is the suffix's
     `couldn't check: <first line>` and writes nothing, so the next tick checks again; a
     malformed verify.json fails the tick, as the gate's other state files do, before it stops
     or starts anything. An interactive tick, planner None, and an empty list check nothing; a
@@ -5253,24 +5158,12 @@ def verified(
     try:
         planned = planner(agents.verify)
         if prior is not None and not prior.due(planned.fingerprint, now, dt.timedelta(hours=agents.retry_hours)):
-            result, line = prior, None  # checked already: only a notification it still owes
-        else:
-            notified = None if prior is None else prior.notified
-            result = Verified(planned.fingerprint, now, tuple(planned.run()), notified)
-            line = result.line()
+            return replace(decision, verify=None)  # checked already
+        result = Verified(planned.fingerprint, now, tuple(planned.run()), None)  # notified stays null (D-161)
     except ReleaseError as exc:
         return replace(decision, verify=f"couldn't check: {error_line(exc)}")
-    notice = None
-    if result.owes(agents.notify):
-        try:
-            notifier.send(f"shipmill {repo}", result.message())
-        except NotifyFailed as exc:
-            notice = f"verify: notify failed: {exc}"
-        else:
-            result, notice = replace(result, notified=result.fingerprint), "verify: notified"
-    if line is not None or notice is not None:
-        result.save(path)
-    return replace(decision, verify=line, verify_notice=notice)
+    result.save(path)
+    return replace(decision, verify=result.line())
 
 
 RoleResolver = Callable[[RolesConfig, LoginReader], tuple[ResolvedRole, ...]]  # roles.resolve
@@ -5294,7 +5187,9 @@ def once(login: Callable[[], str] | None) -> LoginReader:
 @dataclass(frozen=True, slots=True)
 class Denied:
     """A tool a headless session was denied, as denied.json records it (S-095-7): the command,
-    the session, when, and when its one notification went out, None before"""
+    the session, and when. notified is when its notification went out before D-161 removed the
+    notifier: the gate sends none and writes None, and keeps the key so the file's shape is
+    unchanged"""
 
     command: str
     session: str
@@ -5349,46 +5244,26 @@ def ended_session(git: Git, decision: Decision) -> str | None:
     return None if found is None else found.session
 
 
-def denied_step(
-    state: Path,
-    session: str | None,
-    config: Callable[[], AgentsConfig],
-    notifier: Notifier,
-    repo: str,
-    now: dt.datetime,
-    dry_run: bool,
-) -> tuple[str, ...]:
+def denied_step(state: Path, session: str | None, now: dt.datetime, dry_run: bool) -> tuple[str, ...]:
     """Spec 095 (S-095-7): session, the last headless session that ended with a result,
     whatever its end, None without one; each tool it was denied is recorded once in
-    denied.json, with its command, the session, and when; with [agents] notify, a tool whose
-    notification hasn't gone out gets one, naming the session, the tool, and the command, with
-    or without app_id, since no GitHub mention carries it. A
-    recorded tool sends nothing again; a failed send is tried on the next tick, which reads the
-    same session's log. The denial changes nothing else: the session's end, its hand, and the
-    tick's launch are as without it. A dry run writes and sends nothing. What it did, one line
-    per tool it sent for or failed to; () when nothing was due"""
+    denied.json, with its command, the session, and when, and the tick says so in one line
+    naming the session, the tool, and the command. It sends no notification (D-161). A recorded
+    tool is neither recorded nor said again. The denial changes nothing else: the session's
+    end, its hand, and the tick's launch are as without it. A dry run writes nothing. What it
+    did, one line per tool it recorded; () when nothing was new"""
     if session is None:
         return ()
     path = state / DENIED_RECORD
     known = load_denied(path)
-    due = [d for d in session_denials(state, session) if d.tool not in known or known[d.tool].notified is None]
-    if not due:
+    new = [d for d in session_denials(state, session) if d.tool not in known]
+    if not new:
         return ()
-    notify = config().notify
     lines = []
-    for denial in due:
-        entry = known.get(denial.tool) or Denied(denial.command, session, now)
-        if notify:
-            if dry_run:
-                lines.append(f"would notify: {denied_body(denial.tool, entry)}")
-                continue
-            try:
-                notifier.send(f"shipmill {repo}", denied_body(denial.tool, entry))
-            except NotifyFailed as exc:
-                lines.append(f"notify failed for denied {denial.tool}: {exc}")
-            else:
-                entry = replace(entry, notified=now)
-                lines.append(f"notified: {denied_body(denial.tool, entry)}")
+    for denial in new:
+        entry = Denied(denial.command, session, now)
+        verb = "would record" if dry_run else "recorded"
+        lines.append(f"{verb} denied: {denied_body(denial.tool, entry)}")
         known[denial.tool] = entry
     if not dry_run:
         write(path, {tool: d.record() for tool, d in sorted(known.items())})
@@ -6022,7 +5897,6 @@ def gate(
     findings: Callable[[StateRead], Source | Sequence[Finding]],
     now: dt.datetime,
     hold: Callable[[], Hold],
-    notifier: Notifier,
     worktrees: Pruner,
     refresh_checkout: bool = False,
     dry_run: bool = False,
@@ -6057,6 +5931,7 @@ def gate(
     labels: Labeller | None = None,
     claims: Callable[[], ClaimsHub | None] | None = None,
     timer: Callable[[], float] = time.monotonic,
+    switched: Switch | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -6096,20 +5971,23 @@ def gate(
     detached under a new_session id, its output in the state directory's sessions/<id>.log,
     and records its pid and start time. A headless
     tick that reads the state records the items of its NEEDS_DECISION row in
-    needs-decision.json and, without app_id, notifies for them (spec 005); the decision
-    carries the mode it read and what it did for each item.
+    needs-decision.json (spec 005), sending no notification (D-161); the decision carries the
+    mode it read and each item it recorded.
 
     plugin reads the plugin (`claude plugin ...`, and `gh api` for the marketplace's latest
-    release, spec 031), PyPI, and the config's requires, and knows the gate's own CLI; None, as
+    release, spec 031) and the config's requires, and knows the gate's own CLI; None, as
     in tests that don't exercise it, reads no plugin. A real tick with it records the gate's CLI
     version (cli.json in the state directory) for doctor and status. The gate changes no
     install; the config drops [agents] plugin_update, a refused key (S-052-3).
     A LAUNCH, dry run or not, reads the install a session in the checkout would
     load and reports each install that lags, an install keyed on its linked worktree, its own
     lagging CLI, and an unmet requires, each with its fix, and starts the session (spec 031,
-    D-44, plugin_read); only PyPI answering 404 for the version sessions load makes it
-    PYPI_WAIT. A failed read is reported and the session starts, and so does a checkout no
-    install applies to. The decision carries what it found.
+    D-44, plugin_read); no launch reads PyPI (D-164). A failed read is reported and the session
+    starts, and so does a checkout no install applies to. The decision carries what it found.
+
+    switched is the tick's re-exec on the plugin's version, or why it didn't happen (D-164,
+    plugin.switch, which the CLI runs before the tick reads GitHub); the decision, tick.json,
+    and the tick's journal line carry it. None: no re-exec was due.
 
     hooks runs the delivery hooks' self-test (spec 026); None, as in tests that don't exercise
     it, runs none. A LAUNCH still standing after the plugin read, dry run or not, runs it once:
@@ -6118,7 +5996,7 @@ def gate(
 
     auth asks whether Claude Code can authenticate (#500); None, as in tests that don't exercise
     it, asks nothing. A LAUNCH, in either mode and dry run or not, asks it right after the
-    decision (preflight): a failure is CLAUDE_AUTH, with one notification per episode. A last
+    decision (preflight): a failure is CLAUDE_AUTH, recorded once per episode. A last
     headless launch whose process is gone and that ended dead (ended_dead) doesn't count toward
     retry_hours, so its findings launch again, and so does a last interactive launch that
     `claude agents` lists failed, or done within DEAD_WITHIN of it (listed_dead); the decision
@@ -6229,8 +6107,8 @@ def gate(
 
     host_seams, the host's pause (spec 095, HostSeams), is read after the credential's: a github_limit
     or disk end writes it, and while it holds the tick reads PAUSED; None, as in tests that don't
-    exercise it, reads none. After the decision, the last session that ended with a result sends
-    one notification per tool it was denied, whatever its end (denied_step)
+    exercise it, reads none. After the decision, each tool the last session that ended with a
+    result was denied, whatever its end, is recorded once in denied.json (denied_step)
 
     reads is the tick's reads (spec 093, TickReads), settled at its first GitHub read by the
     findings and hold the CLI builds with it; the decision, tick.json, and an ERROR tick's
@@ -6304,7 +6182,6 @@ def gate(
             sourcing,
             now,
             hold,
-            notifier,
             refresh_checkout=refresh_checkout,
             dry_run=dry_run,
             app=app,
@@ -6336,10 +6213,7 @@ def gate(
             phases=timing,
             clock=clock,
         )
-        decision = replace(
-            decision,
-            denied=denied_step(state_dir(git), ended_session(git, decision), config, notifier, repo, now, dry_run),
-        )
+        decision = replace(decision, denied=denied_step(state_dir(git), ended_session(git, decision), now, dry_run))
         # S-116-16: above max_sessions 1, every live session as the tick leaves gate.json
         decision = with_live(decision, live_record(state_dir(git), started, now, lambda: sessions_cap(config())))
     except ReleaseError as exc:
@@ -6362,12 +6236,13 @@ def gate(
                 reads_as,
                 pre,
                 phases=timing.phases(),
+                switched=switched,
             )
             history_step(state_dir(git), failed, clock(), None, None)  # S-113-1: an ERROR tick is journalled too
         raise
     found = read[0] if read else ()
     reads_as = None if reads is None else reads.reads_as
-    decision = replace(decision, refused=found, reads_as=reads_as, sandbox_refused=refusal)
+    decision = replace(decision, refused=found, reads_as=reads_as, sandbox_refused=refusal, switched=switched)
     if ran:  # S-103-11: --json's walk carries what the pre-check did
         decision = replace(decision, walk=replace(decision.walk or WalkRun(False, (), False), precheck=ran[0]))
     recorded: TickRecord | None = None  # a dry run records none
@@ -6400,6 +6275,7 @@ def gate(
             decision.live,
             SweepMark.of_walk(decision.walk),  # #2484
             timing.phases(),
+            switched,
         )
     hours = (lambda: 0) if prune_hours is None else prune_hours
     with timing.timed("prune"):
@@ -6439,7 +6315,6 @@ SETTLED = frozenset(
         Action.SESSION_DEAD,
         Action.PAUSED,
         Action.LAUNCH,
-        Action.PYPI_WAIT,
         Action.HOOKS_FAILED,
     }
 )
@@ -6616,7 +6491,6 @@ def decided(
     findings: Callable[[StateRead], Source | Sequence[Finding]],
     now: dt.datetime,
     hold: Callable[[], Hold],
-    notifier: Notifier,
     refresh_checkout: bool = False,
     dry_run: bool = False,
     app: AppCheck | None = None,
@@ -6676,7 +6550,7 @@ def decided(
     if plugin is not None and not dry_run:  # S-031-17: doctor and status compare it with the latest
         save_cli(state / CLI_RECORD, plugin.cli.version)
     sessions = claude.sessions(git.root, repo)
-    waiting = attend(state_dir(git) / WAITING, repo, sessions, config, notifier, now, dry_run, claude.stop)
+    waiting = attend(state_dir(git) / WAITING, sessions, config, now, dry_run, claude.stop)
     gone = {w.session for w in waiting if w.stopped}  # on a dry run, the ones a real tick would stop
     sessions = [s for s in sessions if s.id not in gone]
     # spec 114 (S-114-9): the gate's bucket paused, or at the tick's reserve, reads nothing from GitHub
@@ -6822,8 +6696,6 @@ def decided(
         auth,
         token,
         agents,
-        notifier,
-        repo,
         now,
         dry_run,
         usage,
@@ -6892,7 +6764,7 @@ def decided(
     # S-116-7: a claim held as `gate <id>` of a live session of the gate's own reads as handed
     own = (*own, *(o.claims.holder for o in (() if running_now is None else running_now.own) if o.claims is not None))
     claimed = None if hub is None else partial(timed_claims, timing, hub, own, now)
-    lister = read_from if agents.state_labels and isinstance(read_from, Lister) else None
+    lister = read_from if isinstance(read_from, Lister) else None  # S-131-1: in every repo
     listings: list[item_list.Listing] = []  # spec 136: the walk's list read, once it made it, for the ready times
     try:
         ticked = tick_walk(
@@ -6942,7 +6814,7 @@ def decided(
         ticked.swept.save(state / SWEEP)
     if ticked.decision.walk is not None and ticked.decision.walk.sweep and not dry_run:
         (state / SWEEP_FAILED).unlink(missing_ok=True)  # S-112-15: a sweep that succeeds ends the back-off
-    asked = ask(state / DECISIONS, repo, waits, agents, notifier, now, dry_run) if headless else ()
+    asked = ask(state / DECISIONS, waits, now, dry_run) if headless else ()
     decision = replace(
         beside(ticked.decision, running_now, now),
         mode=agents.mode,
@@ -6978,7 +6850,7 @@ def decided(
 
     # #2484: the preflights run only before a launch, so only a launch times them
     with timing.timed("preflights") if decision.action is Action.LAUNCH else contextlib.nullcontext():
-        decision = preflight(decision, auth, token, state / AUTH, repo, agents, notifier, now, dry_run)
+        decision = preflight(decision, auth, token, state / AUTH, now, dry_run)
         decision = reached(decision, github, identity)
     if decision.action is not Action.LAUNCH:
         if decision.action in (Action.QUIET, Action.UNCHANGED, Action.SESSION_DEAD):
@@ -6993,7 +6865,7 @@ def decided(
         decision = replace(decision, asks_as=host)
     if dry_run:
         with timing.timed("preflights"):
-            checked_plugin = plugin_read(decision, git, plugin, agents.notify, notifier, dry_run)
+            checked_plugin = plugin_read(decision, git, plugin)
             tested = self_tested(checked_plugin, hooks, headless)
         return relaunching(handed_off(tested, source, ticked.changes)), None, waiting
     env = None
@@ -7002,9 +6874,9 @@ def decided(
             raise ReleaseError(f"app_id {agents.app_id} is set, but no session env was given; no session starts")
         env = app_env(identity)
     with timing.timed("preflights"):
-        decision = plugin_read(decision, git, plugin, agents.notify, notifier, dry_run)
+        decision = plugin_read(decision, git, plugin)
         decision = self_tested(decision, hooks, headless)  # of the install the session loads
-    if decision.action in (Action.PYPI_WAIT, Action.HOOKS_FAILED):
+    if decision.action is Action.HOOKS_FAILED:
         unsettled()  # #2200
         return decision, None, waiting
     six: list[list[Finding]] = []  # spec 116: tier 6 read again once a tick, however many items it hands
@@ -7187,7 +7059,7 @@ def decided(
         if not checked_verify:  # spec 064: once a tick, before its first session starts
             checked_verify = True
             with timing.timed("verify") if verify is not None else contextlib.nullcontext():
-                one = relaunching(verified(one, verify, agents, state / VERIFY, notifier, repo, now, headless))
+                one = relaunching(verified(one, verify, agents, state / VERIFY, now, headless))
         results.append(launch_one(one))
     made, session = launches_made(results)
     if session is None:  # #2200: no session started, each launch withdrawn or lost its claims
@@ -7280,7 +7152,8 @@ def tick_record(
     remove; identity the App bot a launch writes as, or null for the host's gh login (and on a
     tick that launches nothing); auth, token-file or login (spec 035), preflight the Claude
     Code login preflight's verdict (#500), null when none ran, and in_flight what a QUIET tick
-    says is in flight (S-048-25), null on any other decision; catch_up what the default
+    says is in flight (S-048-25), null on any other decision; switched the tick's re-exec on the
+    plugin's version or why it didn't happen (D-164), null when none was due; catch_up what the default
     branch's catch-up did (#886), null when it is off; reads_as whose budget the tick's reads drew
     on, as tick.json records it (spec 093), null when it read nothing. The CLI adds refused, the
     checkout's refused keys (S-052-11); tick.json's refused is the tick's own (S-052-10).
@@ -7300,8 +7173,7 @@ def tick_record(
         "mode": None if decision.mode is None else decision.mode.value,
         "decisions": [a.record() for a in decision.decisions],
         "loaded": None if decision.loaded is None else decision.loaded.record(),
-        "pypi": None if decision.pypi is None else decision.pypi.record(),
-        "plugin_notice": decision.plugin_notice,
+        SWITCHED_KEY: None if decision.switched is None else decision.switched.record(),  # D-164
         "detached": None if decision.detached is None else decision.detached.record(),
         "hooks": None if decision.hooks is None else decision.hooks.record(),
         "auth": decision.credential.value,  # token-file or login (spec 035), api-key (spec 100)
@@ -7351,10 +7223,8 @@ def tick_lines(
     boxed = "" if decision.sandbox_refused is None else f"; {decision.sandbox_refused.line()}"  # S-087-14
     boxed += "".join(f"; {part}" for part in decision.sandbox_grant)  # S-087-22 to S-087-24
     lines = [f"{decision.action.value}: {decision.reason}{who}{refused_suffix(decision.refused)}{boxed}{swept}{tail}"]
-    if decision.auth_notice is not None:
-        lines.append(f"  {decision.auth_notice}")
-    if decision.verify_notice is not None:
-        lines.append(f"  {decision.verify_notice}")
+    if decision.switched is not None:  # D-164: the version the tick runs on, and the one it started as
+        lines.append(f"  {decision.switched.line()}")
     lines.extend(f"  {line}" for line in decision.denied)  # S-095-7
     # a launch that didn't start names the dead session; SESSION_DEAD's reason does, and QUIET has no work for one
     if decision.dead is not None and decision.action not in (Action.SESSION_DEAD, Action.QUIET):
@@ -7363,17 +7233,9 @@ def tick_lines(
         lines.append(f"  {decision.detached.line()}")
     if decision.asks_as is not None:
         lines.append(f"  no app_id: needs-decision comments post as {decision.asks_as}, so GitHub won't notify you")
-    for w in waiting:
-        lines.append(f"  {w.line(dry_run)}")
-        if w.stopped and w.error is not None:  # the stop line above leaves out the failed send
-            lines.append(f"  notify failed for {w.session}: {w.error}")
-    lines += [f"  {line}" for a in decision.decisions if (line := a.line(dry_run)) is not None]
+    lines += [f"  {w.line(dry_run)}" for w in waiting]
     if decision.loaded is not None:
         lines += [f"  {line}" for line in decision.loaded.lines()]
-    if decision.pypi is not None:
-        lines += [f"  {line}" for line in decision.pypi.lines()]
-    if decision.plugin_notice is not None:
-        lines.append(f"  {decision.plugin_notice}")
     if decision.github is not None:  # D-77: an optional permission the App's installation lacks
         lines += [f"  warning: {notice}" for notice in decision.github.notices]
     if decision.hooks is not None and not decision.hooks.ok and decision.action is not Action.HOOKS_FAILED:
