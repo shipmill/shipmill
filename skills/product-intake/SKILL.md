@@ -19,6 +19,8 @@ A goal of `docs/product.md` that nothing serves gets a **plan issue**: the work 
 
 **A pass the gate starts (spec 074).** github-ship-watch reports FEEDBACK_DUE once triage handed a request over at least 24 hours before, and under `[autonomy] intake = "propose"` the gate starts an intake pass for it with the scope "intake": run the usual workflow on every request the script lists, not only the ones the row names. The ACCEPTED opportunities are triage's then: the watch's SPEC_DUE row starts github-issue-triage's spec gate on them, so a pass the gate started lists them as waiting for triage and hands none over itself.
 
+**A goal's plan proposal comes from the weekly retro (D-165).** The gate builds no goal report: its PLANS row reads intake with `--no-goal-triggers`, so it hands the steps that take up a reply (an answered plan, an accepted plan's items, a project's start or stop, GOAL_GONE, DECLINE_RECHECK) and no goal's PLAN_DUE. github-ship-watch's weekly retro runs the full report and, for its PLANS row, runs this skill's [Plan a goal](#6-plan-a-goal) workflow, so a goal's `PLAN_DUE` (`stalled` or `no-work`) is proposed when the retro runs, or when a person runs a pass.
+
 ## Autonomy
 
 `[autonomy] intake` in `.github/shipmill.toml` sets how far a pass goes; the script prints it on its first line:
