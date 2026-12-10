@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.281.0] - 2026-12-10
+
+### Added
+
+- Spec 138: `shipmill history` ends each session with the one line it said it did and the items it wrote on, names every session a LAUNCH started, follows the journals live with `--follow`, and prints every time in UTC; a QUIET line names the in-flight pull requests the gate handed and until when; and a pre-check move runs the change check on the same tick, with no `--every` window (a new decision superseding D-146 and D-118's window) (#2568)
+
 ## [0.280.0] - 2026-12-10
 
 ### Changed
@@ -4443,7 +4449,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.280.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.281.0...HEAD
+[0.281.0]: https://github.com/shipmill/shipmill/compare/v0.280.0...v0.281.0
 [0.280.0]: https://github.com/shipmill/shipmill/compare/v0.279.0...v0.280.0
 [0.279.0]: https://github.com/shipmill/shipmill/compare/v0.278.1...v0.279.0
 [0.278.1]: https://github.com/shipmill/shipmill/compare/v0.278.0...v0.278.1
