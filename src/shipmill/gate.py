@@ -113,7 +113,6 @@ from shipmill.label_reconcile import LABELS as STATE_LABELS
 from shipmill.label_reconcile import Labeller
 from shipmill.label_reconcile import Run as LabelsRun
 from shipmill.label_reconcile import step as labels_step
-from shipmill.label_reconcile import written as labels_written
 from shipmill.land_window import LandWindow
 from shipmill.launchd import EVERY_MAX, EVERY_MIN, SANDBOX_FLAG
 from shipmill.permission_notice import Seams, SweptPermissions, sweep_permissions
@@ -4009,7 +4008,8 @@ def tick_walk(
     Spec 120: questions, [agents] questions (None: no limit), is the walk's; the QUIET of a tick
     with no change repeats the limit the last walk found reached, from questions.json, while the
     config still sets that limit (S-120-7).
-    Spec 123: with listing, the [agents] state_labels list read, the walk reads tiers 4 and 6
+    Spec 123: with listing, the list read of a source that can list, whatever [agents]
+    state_labels says (S-131-1), the walk reads tiers 4 and 6
     only when it names an item due since listed.json's at (Pick), always on a sweep tick, a
     forced change check, or a lapsed claim; Ticked.listed is the walk's start less
     CURSOR_OVERLAP and the numbers its list read open when it read both and handed from neither,
@@ -4126,7 +4126,7 @@ def tick_walk(
     pick = None
     if listing is not None:
         always = sweeping or changes.forced or lapsed
-        pick = Pick(listing, load_listed(state / LISTED), labels_written(state / STATE_LABELS), always)
+        pick = Pick(listing, load_listed(state / LISTED), always)
     found: Walked = walk(
         source,
         changes,
@@ -6764,7 +6764,7 @@ def decided(
     # S-116-7: a claim held as `gate <id>` of a live session of the gate's own reads as handed
     own = (*own, *(o.claims.holder for o in (() if running_now is None else running_now.own) if o.claims is not None))
     claimed = None if hub is None else partial(timed_claims, timing, hub, own, now)
-    lister = read_from if agents.state_labels and isinstance(read_from, Lister) else None
+    lister = read_from if isinstance(read_from, Lister) else None  # S-131-1: in every repo
     listings: list[item_list.Listing] = []  # spec 136: the walk's list read, once it made it, for the ready times
     try:
         ticked = tick_walk(
