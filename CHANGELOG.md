@@ -7,6 +7,22 @@ bot.
 
 ## [Unreleased]
 
+## [0.287.0] - 2026-12-10
+
+### Changed
+
+- No gate tick builds the goal report any more (D-165): the sweep runs product intake without the goal triggers, so it runs no `retro.py gather --goals`, takes no `report.lock`, and keeps no `goal-report.json`. Only what needs the report leaves the gate: DIRECTION_DUE leaves tier 7 and the sweep, and the sweep's PLANS row carries no goal's PLAN_DUE or GOAL_OVERDUE; the PLANS row stays in tier 7, so the gate still takes up an answered plan, files an accepted plan's items, and starts or stops a project. The new trigger is github-ship-watch's weekly retro: it runs the full report, opens each due `Direction:` proposal, and has product intake propose each due goal's plan; schedule it for a repo whose direction lists goals, which `shipmill doctor`'s new `goals` line says. `status --summary`'s GOALS line and `shipmill goals report` still compute the report themselves (#2488)
+
+### Added
+
+- `shipmill factory --only <check>` runs one factory check alone; `--only gate` (with `--json` too) reads the gate's launchd job and tick.json and nothing of GitHub, and the `gate` entry of `factory --json` carries a typed `state`: `on`, `off`, `missing`, `failing`, or `stalled` (#2592)
+
+### Fixed
+
+- Spec 005 marks S-005-3 as amended by D-162 and names the `HEADLESS_DENIED` deny list where it named `--disallowedTools AskUserQuestion` alone, and shipmill-setup's headless paragraph keeps its wrap width (#2593)
+- The gate's launch now times out its `claude plugin list --json` reads (the plugin check, the hook self-test, and the `[agents] verify` check) and its marketplace read after the same 120 s the switch's plugin read and uvx probe get, so a hung `claude` is reported as a failed plugin read instead of holding the tick; spec 031 marks S-031-24 dropped by D-164, with its `--plugin-dir` part kept as S-031-31 (#2594)
+- Links: a blocked-by write's NOT_FOUND names the issue the writing token couldn't read, the waiting one when the blocker resolved through that token, and both (`text only: the writing token can't read <M> or <N>`) when it can't tell; a home issue's `text-wait` comes off when a private listed blocker records its line, read through that blocker's product token; and `shipmill link --product`'s help names `--blocked-by` too (#2595)
+
 ## [0.286.0] - 2026-12-10
 
 ### Changed
@@ -4513,7 +4529,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.286.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.287.0...HEAD
+[0.287.0]: https://github.com/shipmill/shipmill/compare/v0.286.0...v0.287.0
 [0.286.0]: https://github.com/shipmill/shipmill/compare/v0.285.0...v0.286.0
 [0.285.0]: https://github.com/shipmill/shipmill/compare/v0.284.0...v0.285.0
 [0.284.0]: https://github.com/shipmill/shipmill/compare/v0.283.0...v0.284.0
