@@ -263,7 +263,8 @@ that file (`--config <file>`) in place of the checkout's, and hand it on to `int
 --config`, whose copy of the direction then takes it instead of the config at `origin/HEAD`.
 Like `--fetched`, `--config` is never one of the flags a session's prompt names: a session's
 own `watch_state.py` run reads the checkout's config as before. A `--config` file that is
-missing or isn't UTF-8 TOML exits 2; it never falls back to the checkout's.
+missing or isn't UTF-8 TOML exits 2; it never falls back to the checkout's. A dry run writes no
+`config.toml`, so its walk reads the checkout's config.
 
 ## 8. Seeing it
 

@@ -6422,13 +6422,13 @@ def shared_landing(git: Git, current: bool) -> str | None:
     return git.landing_tracked()
 
 
-def config_copy(git: Git, state: Path, fetched: str | None) -> Path | None:
+def config_copy(git: Git, state: Path, fetched: str | None, dry_run: bool = False) -> Path | None:
     """#2502: the config at origin/<fetched>, the landing branch the tick has current, as the
     tick read it once from git (Git.config_at, no fetch of its own), written to CONFIG_COPY in
     the state directory for the walk's watch_state.py runs to read (--config) instead of the
-    checkout's; None, and watch_state.py reads the checkout's as before, with no such branch
-    or no config at it"""
-    if fetched is None:
+    checkout's; None, and watch_state.py reads the checkout's as before, with no such branch,
+    no config at it, or in a dry run, which writes nothing"""
+    if fetched is None or dry_run:
         return None
     text = git.config_at(fetched)
     if text is None:
@@ -6734,7 +6734,7 @@ def decided(
         bot_login=None if identity is None else identity.login,
         roles=resolved,
         fetched=fetched,
-        config=config_copy(git, state, fetched),  # #2502: the config read once, at that branch
+        config=config_copy(git, state, fetched, dry_run),  # #2502: the config read once, at that branch
     )
     retry = dt.timedelta(hours=agents.retry_hours)
     levels = Levels(agents.autonomy, on_hold)

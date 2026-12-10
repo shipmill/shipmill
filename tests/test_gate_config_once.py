@@ -63,6 +63,42 @@ def test_2502_a_walk_tick_reads_the_config_once_and_hands_that_read_to_watch_sta
     assert cmd[cmd.index("--config") + 1] == str(read.config)
 
 
+def test_2502_a_dry_run_walk_writes_no_config_copy(repo: Repo) -> None:
+    """`shipmill gate --dry-run --walk` writes nothing (docs/gate-walk.md): its walk reads the
+    checkout's config, as before #2502, though the pre-check found the head current"""
+    (repo.pusher / ".github").mkdir()
+    repo.commit(repo.pusher, CONFIG, TEXT)
+    repo.git(repo.pusher).run("push", "-q", "origin", "main")
+    forge = first(repo)
+    reads: list[StateRead] = []
+
+    def findings(read: StateRead) -> list[Finding]:
+        reads.append(read)
+        return [ISSUES]
+
+    git = Counting(repo.root / GATE)
+    gate(
+        git,
+        REPO,
+        lambda: cfg(),
+        FakeClaude(),
+        findings,
+        NOW + dt.timedelta(minutes=20),
+        Hold,
+        FakeNotifier(),
+        no_prune,
+        dry_run=True,
+        walk_now=True,
+        login=host,
+        started=lambda pid: None,
+        catch_up=lambda: True,
+        precheck=Prechecker(forge, Every(15), lambda: (), lambda: "main"),
+    )
+    (read,) = reads
+    assert read.fetched == "main" and read.config is None
+    assert not (state_dir(git) / CONFIG_COPY).exists()
+
+
 def test_2502_the_config_copy_stays_out_of_the_flags_a_session_reads_by_hand() -> None:
     read = StateRead(bot_login="b[bot]", fetched="main", config=Path("/state/config.toml"))
     assert watch_command(REPO, Path("w"), read, tier=6)[-4:] == ["--fetched", "main", "--config", "/state/config.toml"]
