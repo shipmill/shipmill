@@ -108,10 +108,14 @@ questions limit and what is in flight.
 whether or not anything changed. `--sweep` does the same and forces a sweep.
 
 **The sweep** reads the timed sections whole: `BOT_STALLED`, `UPGRADE_PENDING`,
-`UPSTREAM_DUE`, `DIRECTION_PENDING`, `PLANS`, `DIRECTION_DUE`, `SPEC_DUE`, `FEEDBACK_DUE`. It
+`UPSTREAM_DUE`, `DIRECTION_PENDING`, `PLANS`, `SPEC_DUE`, `FEEDBACK_DUE`. It
 runs every `[agents] sweep_hours` (default 6) at the repo's phase points and backs off after a
 failure (spec 112). Its rows are kept in `sweep.json`, and every walk in between reads tiers 5
-and 7 (and tier 2's `BOT_STALLED`) from that file, not from GitHub.
+and 7 (and tier 2's `BOT_STALLED`) from that file, not from GitHub. The sweep builds no goal
+report (D-165): its intake read runs without the goal triggers, so its `PLANS` row carries the
+steps that take up a reply (an answered plan, an accepted plan's items, a project's start or
+stop) and no goal's `PLAN_DUE`, and `DIRECTION_DUE` is no gate row; github-ship-watch's weekly
+retro runs the full report and takes up `DIRECTION_DUE` and a goal's `PLAN_DUE`.
 
 ## 3. Where the rows come from
 
@@ -161,7 +165,7 @@ The walk reads the tiers in this order. A kind no tier names falls to tier 6 (S-
 | 4 | `VETOED`, then the tier 4 triage states (`DECIDED` read from a label still on) | GitHub |
 | 5 | `UPGRADE_PENDING`, `UPSTREAM_DUE` | the sweep |
 | 6 | the tier 6 triage states in their place order, with `SPEC_UNSPLIT` (an approved spec nobody split, spec 053) right after `UNBLOCKED` | GitHub |
-| 7 | `DIRECTION_PENDING`, `PLANS`, `DIRECTION_DUE`, `SPEC_DUE`, `FEEDBACK_DUE` | the sweep |
+| 7 | `DIRECTION_PENDING`, `PLANS`, `SPEC_DUE`, `FEEDBACK_DUE` | the sweep |
 
 The table is `TIERS` in `walk.py`, built from `triage_state.py`'s `STATES` on first use, so
 tiers 4 and 6 follow the state table and never drift from it. A tier's own read may name an
@@ -308,6 +312,18 @@ missing or isn't UTF-8 TOML exits 2; it never falls back to the checkout's. A dr
 | `shipmill history --since 1d` | each tick from the journal, with why its change check ran and how each session it started ended (spec 113) |
 | `shipmill queue owner/name` | every open issue and pull request, who holds it, why, and what clears it (spec 094) |
 | `shipmill status --item N` | one item's bucket, every condition that holds it, and who clears it |
+| `shipmill factory --only gate --json` | the gate check alone, read from the launchd job, its log, and tick.json, with nothing read from GitHub (#2592); `--only` takes any one factory check: `gate`, `sessions`, `github app`, `shipmill`, `checkout`, `worktrees`, or `prune` |
+
+The `gate` entry of `shipmill factory --json` carries `state` beside `check`, `ok`, `value`,
+and `fixes`, which stay as they were. It is present only when the check read a launchd job
+(the config has `[agents]`, the host is a Mac, and nothing failed to read), and no other
+check's entry has it. Its values:
+
+- `missing`: no launchd job for the repo on this Mac
+- `off`: the job is installed but not loaded; `ok` is still `false`, with the `launchctl bootstrap` fix
+- `stalled`: a loaded job whose first problem is a STALLED tick, or a job launchd hasn't run for over two intervals
+- `failing`: a loaded job whose first problem is any other (a failing tick, a non-zero exit, a failed tick line, the UNCHANGED cooldown, dead sessions, a pause that waits on you)
+- `on`: a loaded job with no such problem (OK, RUNNING, QUIET, offline, HELD)
 
 A dry-run walk answers "what does the gate take now". It doesn't answer "why not this one"
 for an item in a waiting state, since that item was never a row: read it with `queue` or

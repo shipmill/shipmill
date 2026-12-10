@@ -1009,6 +1009,15 @@ def _parser() -> argparse.ArgumentParser:
         "slug", nargs="?", metavar="owner/name", help="the GitHub repo (default: origin's); --repo is its checkout"
     )
     p.add_argument("--json", action="store_true", help="print the checks as one JSON object")
+    p.add_argument(
+        "--only",
+        choices=[c.value for c in factory.CheckName],
+        metavar="CHECK",
+        help=(
+            "run this check alone, reading only what it needs: gate reads the launchd job and tick.json,"
+            " nothing of GitHub (#2592); one of %(choices)s"
+        ),
+    )
 
     p = sub.add_parser(
         "milestones",
@@ -2341,13 +2350,21 @@ def _report_work_branch(prepared: Prepared, work: str, workflow_ref: str, step_s
 
 
 def _hook_test(root: Path, environ: Mapping[str, str], home: Path) -> Callable[[], HookTest]:
-    """Spec 026's self-test for a session in root, looking programs up on environ's PATH"""
+    """Spec 026's self-test for a session in root, looking programs up on environ's PATH; its
+    `claude plugin list --json` read runs with SWITCH_TIMEOUT, so a hung one is an unread test
+    and never holds the tick (#2594)"""
     path = environ.get("PATH", "")
 
     def which(name: str) -> str | None:
         return shutil.which(name, path=path)
 
-    return lambda: self_test(root, run_command, run_hook, which, home, environ)
+    return partial(self_test, root, _switch_run, run_hook, which, home, environ)
+
+
+def _session_plugin(root: Path, home: Path) -> Callable[[], tuple[Path, str]]:
+    """Spec 064: the install a session in root loads, for the check of [agents] verify; its
+    `claude plugin list --json` read runs with SWITCH_TIMEOUT (#2594)"""
+    return partial(verifying.plugin_root, root, _switch_run, home)
 
 
 def _verify(
@@ -2362,7 +2379,7 @@ def _verify(
     --claude-arg flags and environment, origin's default branch, and the plugin a session loads;
     with sandbox (`--sandbox`, S-087-16), in the sandbox a session gets"""
     session = verifying.Headless.of(claude_args, environ, home)
-    plugin = partial(verifying.plugin_root, root, run_command, home)
+    plugin = _session_plugin(root, home)
     confine = None if sandbox is None else partial(sandbox, None)
 
     def planned(commands: tuple[str, ...]) -> verifying.Planned:
@@ -2406,13 +2423,25 @@ def _execute(argv: list[str], env: dict[str, str]) -> None:
 
 
 # seconds the switch's `claude plugin list --json` read and its `uvx shipmill==<v> --version`
-# probe each get, uvx's first install of a release included; past it the tick runs on its own
+# probe each get, uvx's first install of a release included; past it the tick runs on its own.
+# The launch's plugin reads get it too (#2594)
 SWITCH_TIMEOUT = 120.0
 
 
 def _switch_run(cmd: list[str], cwd: Path) -> str:
     """run_command with SWITCH_TIMEOUT: a hung read or probe fails like any other (#2497)"""
     return run_command(cmd, cwd, timeout=SWITCH_TIMEOUT)
+
+
+def _plugin_host(root: Path, slug: str, home: Path) -> PluginHost:
+    """Spec 031: what the launch reads the plugin with. Its `claude plugin list --json` and
+    marketplace reads run with SWITCH_TIMEOUT, so a hung one is the launch's failed plugin read,
+    reported with what timed out, and never holds the tick (#2594)"""
+    return PluginHost(
+        _switch_run,
+        gate_cli(requires.running(), read_job(slug, home), slug),
+        lambda: requires.check(read_config(config_path(root))),
+    )
 
 
 def _gate_switch(root: Path, argv: list[str], env: Mapping[str, str], execute: Exec, run: Runner) -> Switch | None:
@@ -2528,11 +2557,7 @@ def _gate(
         args.app_key is not None,
         session_env,
         lambda: host_login(root),
-        plugin=PluginHost(
-            run_command,
-            gate_cli(requires.running(), read_job(args.slug, Path.home()), args.slug),
-            lambda: requires.check(read_config(config_path(root))),
-        ),
+        plugin=_plugin_host(root, args.slug, Path.home()),
         hooks=_hook_test(root, os.environ, Path.home()),
         auth=_claude_auth(os.environ),
         roles=roles.resolve,
@@ -6067,10 +6092,12 @@ def _factory(
     now: dt.datetime | None = None,
 ) -> int:
     """Spec 044: this host's machinery for the checkout's repo, each check read on its own;
-    exit 0 when every check passes, 1 when one finds a problem or fails to run"""
+    exit 0 when every check passes, 1 when one finds a problem or fails to run. --only runs one
+    check, and the App check, which asks GitHub, only for the github app check (#2592)"""
     top, slug = _checkout(root, args.slug, "factory")
     when = now if now is not None else dt.datetime.now(dt.UTC)
     git = Git(top)
+    only = None if args.only is None else factory.CheckName(args.only)
 
     def check(app_id: int, key: Path) -> Identity:
         bots = BotIds(state_dir(git) / BOT_IDS, write=False)  # #1034: factory reads the gate's cache
@@ -6085,15 +6112,16 @@ def _factory(
         judged = judge(git, github or GhCli(top), sessions or ClaudeSessions(top), when)
         return factory.Worktrees(judged, judged[0].worktree.path.resolve(), git.landing_branch())
 
+    app = check if only is None or only.reads_app else None
     host = factory.Host(
-        gate=lambda: _with_tick(status.read_gate(slug, top, home, platform, run, check, os.getuid()), git),
+        gate=lambda: _with_tick(status.read_gate(slug, top, home, platform, run, app, os.getuid()), git),
         gate_cli=lambda: _gate_cli(top, slug, home),
         rows=lambda section: factory.read_rows(slug, top, section, run, wide=True),  # the host's (#764)
         main=main_branch,
         worktrees=worktrees,
         prune=lambda: load_prune(state_dir(git) / PRUNE),
     )
-    found = factory.checks(slug, host, importlib.metadata.version("shipmill"), top, when, cli_command())
+    found = factory.checks(slug, host, importlib.metadata.version("shipmill"), top, when, cli_command(), only)
     sys.stdout.write(factory.as_json(found, _refused_or_none(top)) if args.json else factory.text(found))
     return factory.exit_code(found)
 

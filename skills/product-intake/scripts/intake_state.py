@@ -177,8 +177,9 @@ Spec 027's report is `retro.py gather <repo> --goals --checkout <the current dir
 reaches the stalled and no-work triggers; a gather that fails (a checkout without
 origin/HEAD among its causes), a report without the direction, a goal it leaves out, or one
 it lists malformed exits 2, never read as not stalled (#1764).
-With --stale-report FILE (the gate's sweep, #2021, D-125, which passes
-<git rev-parse --git-common-dir>/shipmill/goal-report.json, beside its sweep.json), each report
+With --stale-report FILE (#2021; the gate's sweep passed
+<git rev-parse --git-common-dir>/shipmill/goal-report.json until D-165 took the goal report
+out of the gate, and no shipmill read passes it now), each report
 that reads well is kept in FILE, and a gather that fails reads the kept report instead,
 printing one stderr line `goal report stale:
 retro.py gather --goals failed with exit N (<its last line>); read the report kept at <time>`;
@@ -4654,7 +4655,7 @@ def main() -> int:
         type=Path,
         metavar="FILE",
         help="with --plans: keep each good goal report in FILE and read the kept one, stale, when a gather "
-        "fails (the gate's sweep passes <git-common-dir>/shipmill/goal-report.json, #2021)",
+        "fails (#2021; the gate's sweep passed it until D-165)",
     )
     parser.add_argument(
         "--bot-login", help="the login shipmill's sessions write as (<slug>[bot]); its triage comments count (D-16)"

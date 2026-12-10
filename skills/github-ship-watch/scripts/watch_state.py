@@ -283,7 +283,10 @@ Intake (github-issue-triage's triage_state.py):
                   The autonomy line may carry the product's "projects" (S-106-28); the session
                   runs product intake. With --trusted-only, an open plan issue the
                   --bot-login didn't open is in none of these and in UNTRUSTED, and in no
-                  other row (D-16)
+                  other row (D-16). A --tier or --sweep read runs intake without the goal
+                  triggers (D-165), so its PLANS row has no PLAN_DUE and no GOAL_OVERDUE,
+                  which read spec 027's goal report: the gate hands the rest in tier 7, and
+                  the weekly retro's full report hands a goal's PLAN_DUE
   PLAN_OPEN       from the same run (#1680): the plan issues intake_state.py reads
                   PLAN_OPEN, as #N, each waiting on the maintainer's answer, as fleet.py
                   queue lists them: one the --bot-login opened, or an OWNER, MEMBER, or
@@ -318,7 +321,9 @@ Intake (github-issue-triage's triage_state.py):
                   weeks`, opened by an OWNER, MEMBER, or COLLABORATOR or the --bot-login,
                   is open or closed as not planned: the titles are read in one gh api
                   search/issues per read, and only when a goal is due. An action and an
-                  agent's: the session opens each goal's Direction issue
+                  agent's: the session opens each goal's Direction issue. In the full
+                  report alone (D-165): a --tier or --sweep read reads no goal's trigger,
+                  so no gate tick builds the goal report; the weekly retro opens them
   PLAN_HELD     in an --item or --open-items read only (spec 098, S-098-13, #2224), from
                   the same run: the plan issues intake_state.py reads PLAN_HELD, each
                   `#N until <condition>` as its hold names it, trusted as PLAN_OPEN;
@@ -702,7 +707,8 @@ The gate walks seven tiers in order and stops at the first item no
 session has taken: 1 INCIDENT_OPEN, OPERATE_FAILED; 2 BASE_RED, BOT_FAILED, NOT_PUBLISHED,
 WORK_BRANCH_STALE, BOT_STALLED; 3 LAND_DUE, PRS_OPEN; 4 VETOED and triage's DECIDED; 5 UPGRADE_PENDING,
 UPSTREAM_DUE; 6 triage's other action states and SPEC_UNSPLIT; 7 DIRECTION_PENDING, PLANS,
-DIRECTION_DUE, SPEC_DUE, FEEDBACK_DUE (D-69 retired tier 8, UNANNOUNCED). --tier N prints that
+SPEC_DUE, FEEDBACK_DUE (D-69 retired tier 8, UNANNOUNCED; D-165 took DIRECTION_DUE out of the
+gate, to the weekly retro). --tier N prints that
 tier's rows, and NEEDS_DECISION in tiers 3 and 4, where the gate's headless notifications
 read it; its ISSUES rows are one per triage state, `STATE #N ...`. Tier 2 reads BASE_RED
 first, from base_red.py only when --known's base_read is true or absent (spec 079: the gate
@@ -714,12 +720,13 @@ triage_state.py --label needs-decision --label decided, less a DECIDED read from
 tier 6 runs triage_state.py on every open issue, and gives its DECIDED read from a relay with
 the label off, then fetches the landing branch and gives SPEC_UNSPLIT (spec 053), read on
 every tier 6 read, not on a sweep: a spec merging or an issue changing is a change the gate's
-check sees; tiers 5 and 7 run their sections whole. With --trusted-only, tiers 4 and 6 read
-the plan issues with intake_state.py --no-goal-triggers, never the goal report, which the
-sweep alone builds, with --stale-report: a failed gather reads the report the last good sweep
-kept and passes on its `goal report stale:` line (#2021, D-125). --sweep prints the timed
-sections' rows, read whole: BOT_STALLED,
-UPGRADE_PENDING, UPSTREAM_DUE, DIRECTION_PENDING, PLANS, DIRECTION_DUE, SPEC_DUE, and
+check sees; tiers 5 and 7 run their sections whole. No --tier or --sweep read builds spec
+027's goal report (D-165, superseding D-125): with --trusted-only, tiers 4 and 6 read the plan
+issues with intake_state.py --no-goal-triggers, and tiers 5 and 7 and the sweep run it with
+--plans --projects --no-goal-triggers, so no gate tick runs retro.py gather --goals or takes
+its lock, and their PLANS row has no goal's PLAN_DUE; the full report alone reads the goals
+whole. --sweep prints the timed sections' rows, read whole: BOT_STALLED, UPGRADE_PENDING,
+UPSTREAM_DUE, DIRECTION_PENDING, PLANS, SPEC_DUE, and
 FEEDBACK_DUE (FEEDBACK_DUE only under intake = "propose"). --known FILE (with --tier)
 holds what the gate's change check read already: GitHub's default branch, whether a hold is
 open, the open pull requests, the open incidents, and the newest workflow runs, so tiers 1
@@ -4483,11 +4490,9 @@ def plan_wip(table: dict[str, str] | None, policy: Path) -> int | None:
     return int(value)
 
 
-GOAL_REPORT_KEPT = "goal-report.json"  # #2021: the sweep's last good goal report, beside sweep.json
-STALE_REPORT = "goal report stale:"  # #2021: intake_state.py's line for a sweep's kept report
 ALL_GOALS = "all"  # --plans --goals --projects: the goals whole, their triggers and report among them
 GOAL_PROPOSALS = "proposals"  # --no-goal-triggers too: the goal proposals' states alone (#1866)
-NO_GOALS = "none"  # --plans --projects --no-goal-triggers: no goal's row (#1866)
+NO_GOALS = "none"  # --plans --projects --no-goal-triggers: no goal's row (#1866), the sweep's (D-165)
 
 
 def intake_goals(item: int | str | None) -> str:
@@ -4499,6 +4504,14 @@ def intake_goals(item: int | str | None) -> str:
     if isinstance(item, str):
         return ALL_GOALS
     return NO_GOALS if item is None else GOAL_PROPOSALS
+
+
+def report_goals(host: bool) -> str:
+    """D-165 (#2488): how report_rows runs intake_state.py's goals. The full report (host) reads
+    them whole, spec 027's goal report among them, for its GOALS, PLANS, and DIRECTION_DUE rows;
+    a read without the host's rows (the sweep, tiers 5 and 7) reads no goal's trigger, so no gate
+    tick runs retro.py gather --goals or takes its report.lock"""
+    return ALL_GOALS if host else NO_GOALS
 
 
 def intake_after_fetch(item: int | str | None) -> bool:
@@ -4521,7 +4534,6 @@ def intake_run(
     roles: Sequence[str] = (),
     projects_only: bool = False,
     goals: str = ALL_GOALS,
-    stale: Path | None = None,
     config: Path | None = None,
 ) -> str:
     """intake_state.py --json's lines, run once per repo in the checkout, where it reads the
@@ -4533,13 +4545,10 @@ def intake_run(
     projects_only beside plans, --projects alone, still with --tool and the roles: an --item
     read of an item no plan or goal row can name (#1831). With goals GOAL_PROPOSALS, also
     --no-goal-triggers, and with NO_GOALS, --plans --projects --no-goal-triggers (intake_goals,
-    #1866). With stale beside ALL_GOALS (the sweep's read, #2021), also --stale-report stale:
-    a gather that fails reads the goal report the last good sweep kept in that file, and intake_state.py's
-    `goal report stale:` stderr line is passed on to this watch's stderr. With config, this
-    watch's --config, also --config config, so it reads no config of its own (#2502). A failure
-    (exit 2) stops the watch, save the pinned shipmill's "no version" error, which it has
-    retried already: that raises PypiWait (#597)"""
-    cmd = intake_command(repo, plans, tool, bot_login, wip, roles, projects_only, goals, stale, config)
+    #1866; the sweep's read, D-165). With config, this watch's --config, also --config config,
+    so it reads no config of its own (#2502). A failure (exit 2) stops the watch, save the pinned
+    shipmill's "no version" error, which it has retried already: that raises PypiWait (#597)"""
+    cmd = intake_command(repo, plans, tool, bot_login, wip, roles, projects_only, goals, config)
     return intake_result(execute(cmd, repo_dir, None), plans, tool)
 
 
@@ -4552,7 +4561,6 @@ def intake_command(
     roles: Sequence[str] = (),
     projects_only: bool = False,
     goals: str = ALL_GOALS,
-    stale: Path | None = None,
     config: Path | None = None,
 ) -> list[str]:
     """intake_run's intake_state.py command line"""
@@ -4564,8 +4572,6 @@ def intake_command(
         NO_GOALS: ["--plans", "--projects", "--no-goal-triggers"],
     }[goals]
     flags = (["--projects"] if projects_only else read) if plans else []
-    kept = plans and stale is not None and not projects_only and goals == ALL_GOALS
-    flags += ["--stale-report", str(stale)] if kept else []
     cmd = [sys.executable, str(INTAKE_STATE), repo, *flags, "--json"]
     if plans:
         cmd += ["--tool", tool] if tool is not None else []
@@ -4584,9 +4590,6 @@ def intake_result(proc: subprocess.CompletedProcess[str], plans: bool, tool: str
     if proc.returncode not in (0, 1):  # 1 is "something needs action", not a failure
         ran = "intake_state.py --plans" if plans else "intake_state.py"
         raise Refused(f"error: {ran} failed with exit {proc.returncode}: {proc.stderr.strip()}")
-    for line in proc.stderr.splitlines():  # #2021: a stale goal report is said, never silent
-        if line.startswith(STALE_REPORT):
-            sys.stderr.write(line + "\n")
     return proc.stdout
 
 
@@ -5083,7 +5086,8 @@ def measure_rows(
 ) -> list[Row]:
     """Spec 110's rows from the one intake_state.py --plans --goals run of a checkout with
     docs/product.md: GOALS in the full report alone (host), never in a --tier or --sweep read
-    (S-110-4), then DIRECTION_DUE in every read, so the sweep holds it for tier 7 (S-110-8)"""
+    (S-110-4), then DIRECTION_DUE from the lines given. A --tier or --sweep read runs intake
+    without the goal triggers, so it has no goal-report line and no DIRECTION_DUE (D-165)"""
     goals = goals_row(text, repo) if host else []
     return goals + direction_due_rows(text, repo, bot_login, read)
 
@@ -7439,9 +7443,10 @@ TIERS: dict[int, tuple[str, ...]] = {
     4: (VETOED, "ISSUES", "NEEDS_DECISION"),
     5: ("UPGRADE_PENDING", "UPSTREAM_DUE"),
     6: ("ISSUES",),
-    # SPEC_DUE and FEEDBACK_DUE: accepted opportunities and handed-over requests (spec 074)
-    # DIRECTION_DUE: a goal due for a direction proposal, right after PLANS (spec 110)
-    7: ("DIRECTION_PENDING", "PLANS", DIRECTION_DUE, "SPEC_DUE", "FEEDBACK_DUE"),
+    # PLANS: read without the goal report, so no goal's PLAN_DUE (D-165); SPEC_DUE and
+    # FEEDBACK_DUE: accepted opportunities and handed-over requests (spec 074). D-165 (#2488):
+    # DIRECTION_DUE is no gate row; the weekly retro takes it up
+    7: ("DIRECTION_PENDING", "PLANS", "SPEC_DUE", "FEEDBACK_DUE"),
 }
 SWEPT = (
     "BOT_STALLED",
@@ -7449,7 +7454,6 @@ SWEPT = (
     "UPSTREAM_DUE",
     "DIRECTION_PENDING",
     "PLANS",
-    DIRECTION_DUE,
     "SPEC_DUE",
     "FEEDBACK_DUE",
 )
@@ -8461,10 +8465,8 @@ def report_read(
         table = None if policy is None or config_text is None else agents_table(config_text, policy)
         wip = plan_wip(table, POLICY) if planned else None
         roles = args.role if planned else ()
-        # #2021: the sweep reads the goal report the last good sweep kept when its gather fails
-        state = gate_state(repo_dir) if args.sweep else None
-        stale = None if state is None else state / GOAL_REPORT_KEPT
-        cmd = intake_command(args.repo, planned, args.tool, args.bot_login, wip, roles, stale=stale, config=args.config)
+        goals = report_goals(host)
+        cmd = intake_command(args.repo, planned, args.tool, args.bot_login, wip, roles, goals=goals, config=args.config)
         return spawn(cmd, repo_dir)
 
     # with --trusted-only, PyPI's wait for the plans' shipmill leaves the issues unread (D-16),

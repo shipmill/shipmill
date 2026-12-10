@@ -194,12 +194,12 @@ PLACED = {
 # on a state the watch prints that is in neither this nor PLACED
 OTHER_ROWS = frozenset(
     {
-        "PLANS",  # an action: a goal's plan needs a product-intake session
+        "PLANS",  # an action: a goal's plan needs a product-intake session (PLAN_DUE the weekly retro's, D-165)
         "AGENT_DRAFT",  # an action: a session marks the App's drafts ready and lands them
         "BASE_RED",  # an action: the default branch reads red, with its repair or question
         "DIRECTION_MISSING",  # an action: the direction's answer is the maintainer's (D-34)
         "DIRECTION_PENDING",  # an action: a session asks for the direction or takes up its answer
-        "DIRECTION_DUE",  # an action: a session opens a due goal's Direction proposal (spec 110)
+        "DIRECTION_DUE",  # an action: the weekly retro opens a due goal's Direction proposal (spec 110, D-165)
         "GOALS",  # report-only: each goal's measure reading beside its state (spec 110)
         "LAND_DUE",  # an action: the land window is open for a queued pull request
         "UPSTREAM_DUE",  # an action: the coordinator routes, closes, or checks upstream reports
@@ -936,13 +936,14 @@ def read_gate(
     home: Path,
     platform: str,
     run: StateRunner,
-    app: Callable[[int, Path], Identity],
+    app: Callable[[int, Path], Identity] | None,
     uid: int,
     fs: TokenFs = HOST,
 ) -> Gate:
     """[agents] from the checkout's config; on a Mac, the gate's launchd job, its log, and the
     last wake; with an app_id, the App check, with the key the job passes the gate
-    (`--app-key`), else the App's default key, unless that key isn't on this host. With
+    (`--app-key`), else the App's default key, unless that key isn't on this host; app None
+    runs no App check, as `shipmill factory --only gate` reads nothing of GitHub (#2592). With
     [agents], the credential file the gate would read: the job's --anthropic-api-key (spec
     100), refused as the tick refuses it on an interactive gate or, unopened, on a job without
     --sandbox (S-100-23), else its --claude-token, else
@@ -975,7 +976,7 @@ def read_gate(
         except CHECK_FAILURES as exc:
             job, key, job_args, woke, job_error = None, None, None, None, first_line(exc)
     identity, error, absent = None, None, None
-    if agents is not None and agents.app_id is not None:
+    if app is not None and agents is not None and agents.app_id is not None:
         path = key if key is not None else default_key(agents.app_id, home)
         if not path.is_file():
             absent = path
@@ -1223,6 +1224,28 @@ class JobProblem:
     reason: str
     shown: str
     fix: str | None
+    stalled: bool = False  # #2592: the gate isn't moving (a STALLED tick, a stale job), its state's `stalled`
+
+
+class GateState(enum.StrEnum):
+    """#2592: the gate check's `state` in factory's --json, from the facts job_problems reads"""
+
+    ON = "on"  # a loaded job none of whose problems brings a verdict
+    OFF = "off"  # a job installed but not loaded
+    MISSING = "missing"  # no launchd job for the repo on this Mac
+    FAILING = "failing"  # a loaded job whose first problem with a verdict isn't a stall
+    STALLED = "stalled"  # a loaded job whose first problem with a verdict is a stall
+
+
+def job_state(job: Job, problems: Sequence[JobProblem]) -> GateState:
+    """#2592: the job's state; the first problem with a verdict decides, in the gate line's order
+    (the tick's own cause first, S-048-13)"""
+    if not job.loaded:
+        return GateState.OFF
+    for p in problems:
+        if p.verdict is not None:
+            return GateState.STALLED if p.stalled else GateState.FAILING
+    return GateState.ON
 
 
 def _log_fix(job: Job, repo: str) -> str:
@@ -1295,7 +1318,8 @@ def tick_problem(record: TickRecord, job: Job, repo: str, now: dt.datetime) -> J
     if record.action == Action.STALLED.value:
         line, _, fix = record.reason.rpartition("; fix: ")
         shown = f"stalled: {line or record.reason}"
-        return JobProblem(Verdict.STUCK, f"the gate: {shown}", shown, fix if line else _log_fix(job, repo))
+        fix = fix if line else _log_fix(job, repo)
+        return JobProblem(Verdict.STUCK, f"the gate: {shown}", shown, fix, stalled=True)
     if record.action == Action.RUNNING.value and (running := running_shown(record, now)) is not None:
         return JobProblem(None, "", running, None)
     if record.action == Action.QUIET.value and record.in_flight is not None:
@@ -1335,7 +1359,7 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
             age = ago(now - job.last_run)
             reason = f"the gate last ran {age} ago, every {ago(job.interval)}"
             kick = f"launchctl kickstart gui/{job.files.uid}/{label(repo)}"
-            found.append(JobProblem(Verdict.STUCK, reason, f"stale: last run {age} ago", kick))
+            found.append(JobProblem(Verdict.STUCK, reason, f"stale: last run {age} ago", kick, stalled=True))
     if ticked is not None:  # the record shows the log's last line, its own, with its cause and fix
         return found
     last = job.last or ""
@@ -1869,6 +1893,7 @@ class Check:
     details: tuple[Detail, ...] = ()
     stuck: tuple[Reason, ...] = ()
     yours: tuple[Reason, ...] = ()
+    state: GateState | None = None  # #2592: the gate check's, when it read a launchd job's facts
 
     def lines(self) -> list[str]:
         found = _after(_line(self.check, self.value), self.fixes)
@@ -1877,9 +1902,18 @@ class Check:
         return found
 
     def record(self) -> dict[str, object]:
-        """S-044-10: --json's entry, every fix the check prints among its fixes"""
+        """S-044-10: --json's entry, every fix the check prints among its fixes; `state` only on a
+        check that has one (#2592), so every other entry keeps its four keys"""
         fixes = [*self.fixes, *(d.fix for d in self.details if d.fix is not None)]
-        return {"check": self.check, "ok": self.ok, "value": self.value, "fixes": list(dict.fromkeys(fixes))}
+        found: dict[str, object] = {
+            "check": self.check,
+            "ok": self.ok,
+            "value": self.value,
+            "fixes": list(dict.fromkeys(fixes)),
+        }
+        if self.state is not None:
+            found["state"] = self.state.value
+        return found
 
 
 def failed_check(check: str, error: str, command: str) -> Check:
@@ -1915,14 +1949,17 @@ def gate_check(gate: Gate, repo: str, now: dt.datetime, command: str) -> Check:
         return failed_check("gate", gate.sweep_error, command)
     stuck, yours = launchd_reasons(gate, repo, now, command)
     fixes: list[str] = []
+    state = None
     if not gate.launchd:
         value = f"{CANT}: no launchd"
     elif gate.job is None:
         value = "no launchd job on this Mac"
         fixes.append(no_job_fix(repo, command))
+        state = GateState.MISSING
     else:
         job = gate.job
         problems = job_problems(gate, job, repo, now)
+        state = job_state(job, problems)
         fixes += [p.fix for p in problems if p.fix is not None]
         schedule = f"launchd every {ago(job.interval)}" if job.interval else "launchd"
         value = f"{'; '.join(p.shown for p in problems) or 'OK'}, {schedule}"
@@ -1934,7 +1971,7 @@ def gate_check(gate: Gate, repo: str, now: dt.datetime, command: str) -> Check:
         details.append(Detail("upgrades", f"proposal failed: {failed}", upgrade_fix(repo)))
     refused = gate.credential is not None and gate.credential.refused is not None
     ok = not stuck and not yours and not refused and failed is None
-    return Check("gate", ok, value, tuple(fixes), tuple(details), tuple(stuck), tuple(yours))
+    return Check("gate", ok, value, tuple(fixes), tuple(details), tuple(stuck), tuple(yours), state)
 
 
 def sessions_check(rows: Sequence[Row], gate: Gate | None, now: dt.datetime) -> Check:

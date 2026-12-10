@@ -392,7 +392,7 @@ def test_2497_no_launch_reads_pypi(checkout: Git, mode: Mode) -> None:
     assert "pypi" not in tick_record(decision, launched, (), (), dry_run=False)
 
 
-def test_s031_24_the_gates_claude_commands_carry_no_plugin_dir(tmp_path: Path) -> None:
+def test_s031_31_the_gates_claude_commands_carry_no_plugin_dir(tmp_path: Path) -> None:
     ran: list[list[str]] = []
     spawned: list[list[str]] = []
 

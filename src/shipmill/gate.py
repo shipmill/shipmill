@@ -237,7 +237,7 @@ LAST_RESULT = "last-result.json"  # the last session that ended with a result: i
 VERIFY = "verify.json"  # the last check of [agents] verify: its fingerprint, time, and entries (spec 064)
 SANDBOX_READ = "sandbox-read.json"  # the last sandboxed session whose log a tick read for refusals (S-087-14)
 PRECHECK = "precheck.json"  # the pre-check's reads, when the change check last ran, and what it kept (spec 103)
-GOAL_REPORT = "goal-report.json"  # the sweep's last good goal report, watch_state.py's GOAL_REPORT_KEPT (D-125)
+GOAL_REPORT = "goal-report.json"  # an older sweep's kept goal report (D-125); no sweep writes it since D-165
 METRICS = "metrics"  # the metrics windows the sweep's goal report caches, retro.py's CACHE_DIR (spec 112)
 CONFIG_COPY = "config.toml"  # #2502: the config the tick read at its landing branch, for watch_state.py --config
 ERROR = "ERROR"  # tick.json's action for a tick a ReleaseError ended (S-048-9)
@@ -1654,15 +1654,6 @@ def watch_command(
     ]
 
 
-STALE_REPORT = "goal report stale:"  # #2021: intake_state.py's line, passed on by watch_state.py --sweep
-
-
-def stale_lines(stderr: str) -> list[str]:
-    """The `goal report stale:` lines of a state read's stderr: a sweep whose goal report
-    gather failed read the one the last good sweep kept (#2021, D-125)"""
-    return [line for line in stderr.splitlines() if line.startswith(STALE_REPORT)]
-
-
 def state_failed(proc: subprocess.CompletedProcess[str]) -> bool:
     """watch_state.py prints its rows only once all are read, so exit 1 with none is an
     uncaught exception, not a report (S-008-11); 0 and 1 with rows are its answers"""
@@ -1771,8 +1762,6 @@ class WatchState:
         proc = self._run(cmd)
         if state_failed(proc):
             raise ReleaseError(f"watch_state.py {what} failed (exit {proc.returncode}): {proc.stderr.strip()[-500:]}")
-        for line in stale_lines(proc.stderr):  # #2021: the sweep read a kept goal report, said in the gate's log
-            print(line, file=sys.stderr)
         return proc
 
     def tier(self, number: int, changes: Changes) -> list[Finding]:
