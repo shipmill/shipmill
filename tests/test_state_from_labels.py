@@ -27,10 +27,8 @@ from shipmill.walk import (
     End,
     Hand,
     Handed,
-    Head,
     ListedMark,
     Pick,
-    Pull,
     Swept,
     Waited,
     WaitedItem,
@@ -179,13 +177,7 @@ def test_s123_1_an_answer_with_no_repository_or_no_page_info_is_refused() -> Non
         item_list.read(REPO, Pages([{"data": {"repository": {"issues": {"nodes": []}, "pulls": {"nodes": []}}}}]))
 
 
-def test_s123_2_an_items_state_is_its_one_label_of_each_group() -> None:
-    one = item(4, "holder:agent", "step:build", "zone:scope", "bug")
-    assert (one.holder, one.step, one.zone) == ("agent", "build", "scope")
-    none = item(5, "bug")
-    assert (none.holder, none.step, none.zone) == (None, None, None)
-    several = item(6, "holder:agent", "holder:maintainer", "step:build", "step:land")
-    assert (several.holder, several.step) == (None, None)
+def test_s123_2_an_items_blockers_are_read_from_its_relations() -> None:
     closed = Blocker(REPO, 2, True, T0)
     opened = Blocker("other/repo", 9, False, None)
     waiting = item(7, blockers=(closed, opened))
@@ -277,32 +269,27 @@ def test_s123_4_an_item_is_due(why: str, pick: dict[str, Any], items: list[Liste
 
 
 @pytest.mark.parametrize(
-    ("why", "items", "hands", "written"),
+    ("why", "items", "hands"),
     [
-        ("written on before", [item(7, updated=T0 - dt.timedelta(seconds=1))], {}, {}),
-        ("the reconcile's own write", [item(7, updated=AFTER)], {}, {7: AFTER}),
+        ("written on before", [item(7, updated=T0 - dt.timedelta(seconds=1))], {}),
         (
             "a blocker closed before",
             [item(7, blockers=(Blocker(REPO, 2, True, BEFORE), Blocker(REPO, 3, False, None)))],
             {},
-            {},
         ),
-        ("a hand within retry", [item(7)], {"ISSUES NEEDS_PR #7": Hand("s", NOW - dt.timedelta(hours=1))}, {}),
+        ("a hand within retry", [item(7)], {"ISSUES NEEDS_PR #7": Hand("s", NOW - dt.timedelta(hours=1))}),
         (
             "an idle hand not due",
             [item(7)],
             {"ISSUES NEEDS_PR #7": Hand("s", NOW - dt.timedelta(days=1), idle=True)},
-            {},
         ),
-        ("a tier 3 hand", [item(7)], {"PRS_OPEN #7": Hand("s", NOW - RETRY * 2)}, {}),
-        ("a closed item's hand", [item(7)], {"ISSUES NEEDS_PR #8": Hand("s", NOW - RETRY * 2)}, {}),
+        ("a tier 3 hand", [item(7)], {"PRS_OPEN #7": Hand("s", NOW - RETRY * 2)}),
+        ("a closed item's hand", [item(7)], {"ISSUES NEEDS_PR #8": Hand("s", NOW - RETRY * 2)}),
     ],
 )
-def test_s123_4_an_item_is_not_due(
-    why: str, items: list[Listed], hands: dict[str, Hand], written: dict[int, dt.datetime]
-) -> None:
+def test_s123_4_an_item_is_not_due(why: str, items: list[Listed], hands: dict[str, Hand]) -> None:
     source = Listed4({}, listed=listing(*items))
-    found = due_items(source.listed, Pick(source.listing, mark_of(source), written), Handed(hands), NOW, RETRY, 3, {})
+    found = due_items(source.listed, Pick(source.listing, mark_of(source)), Handed(hands), NOW, RETRY, 3, {})
     assert found == (), why
 
 
@@ -438,14 +425,10 @@ def test_s123_6_a_malformed_listed_json_fails_naming_its_path(tmp_path: Path) ->
             load_listed(path)
 
 
-# -- without the key
+# -- a source with no list
 
 
-def test_s123_7_without_the_key_or_from_a_source_with_no_list_the_walk_reads_the_tiers(checkout: Git) -> None:
-    source = Listed4({}, listed=listing(item(7)))
-    tick(checkout, source, agents=cfg())
-    assert "list" not in source.reads and "tier 4" in source.reads and "tier 6" in source.reads
-    assert not (state_dir(checkout) / LISTED).exists()
+def test_s123_7_from_a_source_with_no_list_the_walk_reads_the_tiers() -> None:
     plain = Source({})  # a source with no list read
     walk(plain, Changes("sig"), Swept(NOW, (), None), Handed(), NOW, RETRY, True)
     assert "tier 4" in plain.reads and "tier 6" in plain.reads
@@ -508,45 +491,6 @@ def test_s123_8_a_failed_reconcile_records_its_error_with_no_written_entries(tmp
     }
     off = Labels()
     assert step(path, True, off, lambda: False, NOW, False) is None and off.asked == 0
-
-
-def test_s123_8_the_written_entries_leave_the_reconciles_own_write_out_of_being_due(checkout: Git) -> None:
-    source = Listed4({}, listed=listing(item(7, updated=BEFORE)))
-    tick(checkout, source, agents=cfg(state_labels=True))  # a first tick: it sweeps and reads both tiers
-    written = NOW + dt.timedelta(minutes=1)  # the sweep's reconcile wrote on #7 after the walk's start
-    save(state_dir(checkout) / LABELS, Record(NOW, 1, None, {7: written}))
-    source.listed, source.signature = listing(item(7, updated=written)), "moved"
-    source.reads.clear()
-    tick(checkout, source, LATER, agents=cfg(state_labels=True))
-    assert "list" in source.reads and "tier 6" not in source.reads
-    save(state_dir(checkout) / LABELS, Record(NOW, 1, None, {}))  # without its entry the write is a change
-    source.reads.clear()
-    source.signature = "moved again"
-    tick(checkout, source, LATER + dt.timedelta(minutes=15), agents=cfg(state_labels=True))
-    assert "tier 6" in source.reads
-
-
-@pytest.mark.parametrize("pull", [False, True])
-def test_2349_the_reconciles_own_write_leaves_an_idle_hand_idle_and_another_write_wakes_it(pull: bool) -> None:
-    handed_at = NOW - RETRY - dt.timedelta(hours=1)  # past retry, so only its being idle keeps it
-    head = Head("a" * 40, "SUCCESS")
-    hands = Handed({"ISSUES NEEDS_PR #7": Hand("s", handed_at, idle=True, head=head if pull else None)})
-    relabelled = handed_at + dt.timedelta(hours=2)  # the reconcile changed #7's labels since the hand
-
-    def walked_with(written: dict[int, dt.datetime]) -> Any:
-        source = Listed4({6: [NEEDS_PR]}, listed=listing(item(7, updated=relabelled, pull=pull)))
-        if pull:
-            source.pulls = {7: Pull(head, relabelled)}
-        else:
-            source.issued = {7: relabelled}
-        pick = pick_of(source, written=written, always=True)  # a sweep tick reads tier 6
-        return walk(source, source.changes(None), Swept(NOW, (), None), hands, NOW, RETRY, True, idle_days=3, pick=pick)
-
-    own = walked_with({7: relabelled})
-    assert own.item is None, "the reconcile's own write is no change on the subject"
-    assert own.handed.hands["ISSUES NEEDS_PR #7"].idle
-    other = walked_with({7: relabelled - dt.timedelta(minutes=5)})  # someone wrote after the reconcile
-    assert other.item == NEEDS_PR, "a write by anyone else wakes it"
 
 
 # -- status --full

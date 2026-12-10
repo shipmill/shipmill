@@ -268,7 +268,7 @@ decides on, so the walk a gate's own write starts can be dropped in one place
 - S-117-19: dropped in #2395, see S-131-6 (the four moves read `status --item N` in its text form and write no label)
 - S-117-20: dropped in #2395, see S-131-6 (a move writes no label, so none fails after it)
 - S-117-21: dropped in #2208, see S-123-8 (the sweep reconcile sets every open item)
-- S-117-22: the change check's signature is the same with and without a `holder:`, `step:`, or `zone:` label on a pull request, and differs with any other label added
+- S-117-22: dropped in #2395, see S-131-9 (the change check's signature reads a `holder:`, `step:`, or `zone:` label on a pull request as any other label)
 
 ## Out of scope
 
@@ -326,4 +326,4 @@ line, naming the criteria that issue delivers. Each criterion belongs to exactly
 - S-117-19: dropped in #2395; before it, checked by `test_s117_19_*` (tests/test_state_labels_gate.py), holds
 - S-117-20: dropped in #2395; before it, checked by `test_s117_20_*` (tests/test_state_labels_gate.py), holds
 - S-117-21: dropped in #2208; before it, checked by `test_s117_21_*` (tests/test_state_labels_gate.py), holds
-- S-117-22: `test_s117_22_*` (tests/test_state_labels_gate.py) signs a pull request with and without a `holder:`, `step:`, or `zone:` label and with another label added, holds
+- S-117-22: dropped in #2395; before it, checked by `test_s117_22_*` (tests/test_state_labels_gate.py), holds
