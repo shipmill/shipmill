@@ -5,14 +5,17 @@ an environment marker stops a second re-exec, and a re-exec that can't run is re
 the tick runs on its own version. No launch reads PyPI (tests/test_gate_plugin.py)"""
 
 import json
+import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
+from shipmill import fragments
 from shipmill import history as journal
 from shipmill.autonomy import Hold
+from shipmill.changelog import Changelog
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
@@ -38,9 +41,10 @@ from shipmill.gate import (
     tick_record,
 )
 from shipmill.gitrepo import Git
-from shipmill.plugin import SWITCHED, Switch, switch
+from shipmill.plugin import SWITCH_FLOOR, SWITCHED, Switch, switch
+from shipmill.policy import Policy
 from shipmill.requires import running
-from shipmill.version import Version
+from shipmill.version import Part, Version
 
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host
 
@@ -50,6 +54,7 @@ REPO = "romamo/demo"
 RUNNING = running()
 # a plugin version at or above the re-exec's floor (the first release that reads tick.json leniently)
 OTHER = Version.parse("99.0.0") if Version.parse("99.0.0") != RUNNING else Version.parse("99.0.1")
+ROOT = Path(__file__).resolve().parents[1]
 ARGV = ["--repo", "/g", "gate", REPO, "--refresh"]
 
 
@@ -300,3 +305,30 @@ def test_2497_tick_json_with_a_key_this_release_doesnt_know_still_reads(checkout
 
 def test_2497_the_launch_action_set_has_no_pypi_wait() -> None:
     assert "PYPI_WAIT" not in {a.value for a in Action}
+
+
+def test_2497_switch_floor_is_the_release_that_ships_this_change() -> None:
+    """SWITCH_FLOOR names the first release whose load_tick ignores a tick.json key it doesn't
+    know: the release that ships #2497. The constant assumes the next release; if a release is
+    cut before this change lands, the floor would name a release with the strict load_tick, and
+    the gate would re-exec into it and fail every tick after the first that wrote such a key.
+    While #2497's changelog fragment is unreleased, the floor must be the version the release
+    flow cuts next from pyproject's version and the pending entries' headings; once a release
+    consumes the fragment, the floor is a released version and there is nothing left to check"""
+    if not (ROOT / "changelog.d" / "2497-gate-runs-plugin-version.md").exists():
+        pytest.skip("#2497 has shipped: SWITCH_FLOOR names a released version")
+    policy = Policy.load(ROOT / ".github" / "shipmill.toml")
+    changelog = Changelog((ROOT / policy.changelog).read_text(encoding="utf-8"), policy.style)
+    pending = changelog.pending(fragments.entries(fragments.in_checkout(ROOT, policy)))
+    # Planner._part for bump from = "headings": the highest part among the pending entries
+    part = max(
+        (policy.bump_headings[e.heading] for e in pending if e.heading is not None),
+        key=lambda p: p.rank,
+        default=Part.PATCH,
+    )
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    ships_in = Version.parse(pyproject["project"]["version"]).bump(part)
+    assert ships_in == SWITCH_FLOOR, (
+        f"SWITCH_FLOOR is {SWITCH_FLOOR}, but #2497 ships in {ships_in}: move the floor and the"
+        " changelog fragment's version to it"
+    )
