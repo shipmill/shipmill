@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.282.0] - 2026-12-10
+
+### Added
+
+- `shipmill link #P --blocked-by #Q` (and `chains.py link`) takes a pull request Q when P is a pull request too: it appends the strict `Depends on Q` line to P's body, writes no relation and no label, and refuses a link that closes a cycle through open pull requests' lines; `unlink` takes Q off P's lines. An issue waiting on a pull request is still refused (spec 137) (#2577)
+- A gate's LAUNCH tick line in `ticks.jsonl` keeps `waits`: for each subject it handed (or each item handed without subjects), when it became ready (its `updatedAt`, a blocker's close, the replaced hand's session end, the time that hand fell due, or when the gate first saw the move), which read gave that time, and the whole seconds from then to the session's start, read from what the tick already read; `shipmill history` reads them strictly, and a line without them as one with none, as spec 136 says (#2581)
+
+### Changed
+
+- The gate's change check reads when each item an open pull request's Depends on line names, or an idle hand waits on, closed (its `closedAt`, a merged pull request's merge time) in the same query per 100 items as its `updatedAt`, and refuses a closed item GitHub answers without one; tests prove a pull request waiting on an open pull request reads `WAITS_ON` in PRS_PARKED and `waits on <owner/repo>#N (open)` in `shipmill status --item` until that pull request merges or closes (#2578)
+
 ## [0.281.1] - 2026-12-10
 
 ### Fixed
@@ -4456,7 +4467,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.281.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.282.0...HEAD
+[0.282.0]: https://github.com/shipmill/shipmill/compare/v0.281.1...v0.282.0
 [0.281.1]: https://github.com/shipmill/shipmill/compare/v0.281.0...v0.281.1
 [0.281.0]: https://github.com/shipmill/shipmill/compare/v0.280.0...v0.281.0
 [0.280.0]: https://github.com/shipmill/shipmill/compare/v0.279.0...v0.280.0
