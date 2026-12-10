@@ -8,6 +8,7 @@ import json
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -42,10 +43,12 @@ from shipmill.gate import (
     tick_record,
 )
 from shipmill.gitrepo import Git
+from shipmill.hooks import run_hook, self_test
 from shipmill.planner import Planner
 from shipmill.plugin import SWITCH_FLOOR, SWITCHED, PluginHost, Switch, loaded, switch
 from shipmill.policy import Policy
 from shipmill.requires import running
+from shipmill.verify import plugin_root
 from shipmill.version import Version
 
 from .conftest import FakeGitHub
@@ -356,3 +359,30 @@ def test_2594_the_launchs_plugin_read_times_out_as_the_switchs_does(tmp_path: Pa
     found = loaded(tmp_path, tmp_path, lambda cmd, cwd: run_command(cmd, cwd, env, timeout=0.5), None, None)
     assert found.install is None and found.error == "claude plugin list didn't answer in 0.5 s"
     assert cli.SWITCH_TIMEOUT == 120.0  # #2497's timeout for the tick's plugin read and the uvx probe
+
+
+def test_2594_the_launchs_hook_self_test_and_verify_reads_time_out_too(tmp_path: Path) -> None:
+    """A LAUNCH reads `claude plugin list --json` twice more after plugin.loaded: the hook
+    self-test (S-026-16) and, with [agents] verify set, the check's plugin_root (spec 064). Both
+    run on the switch's runner, so a hung claude can't hold the tick there either, and the
+    self-test's read past the timeout is an unread test, which launches"""
+    hooks = cli._hook_test(tmp_path, {}, tmp_path)
+    assert isinstance(hooks, partial) and hooks.func is self_test and hooks.args[1] is cli._switch_run
+    plugin = cli._session_plugin(tmp_path, tmp_path)
+    assert isinstance(plugin, partial) and plugin.func is plugin_root and plugin.args[1] is cli._switch_run
+    claude = tmp_path / "claude"
+    claude.write_text("#!/bin/sh\nexec sleep 30\n", encoding="utf-8")
+    claude.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    run_command(["git", "init", "-q"], repo, env)
+    found = self_test(
+        repo,
+        lambda cmd, cwd: run_command(cmd, cwd, env, timeout=0.5),
+        run_hook,
+        lambda name: f"/bin/{name}",
+        tmp_path,
+        env,
+    )
+    assert found.unread and not found.failed and "claude plugin list didn't answer in 0.5 s" in found.line()
