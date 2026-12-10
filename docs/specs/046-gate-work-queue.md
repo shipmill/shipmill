@@ -184,7 +184,7 @@ without `--tier` or `--sweep`, every section, and is not changed by this spec.
 - S-046-1: a tick with a `cursor.json` whose signature matches, no issue or pull request
   updated since its cursor, no `handed.json` entry past `retry_hours`, no dead last session,
   and no sweep due runs no `watch_state.py` and reads QUIET `no change since <cursor>`
-  - Amended by spec 103 (#1952): a pre-check of conditional REST reads runs before the change check, which runs only when the pre-check moved, a move is pending, a gate-side change is due, or 60 minutes passed, and at most once in any `--every` minutes; a tick that runs no change check reuses the hold read the last one made and reads QUIET `no change since <cursor>; pre-check unchanged` (S-103-1, S-103-7)
+  - Amended by spec 103 (#1952): a pre-check of conditional REST reads runs before the change check, which runs only when the pre-check moved, a move is pending, or a gate-side change is due, the sweep the floor (and 60 minutes after the last while it found a wait on another repo's item, amended in #2483), and at most once in any `--every` minutes; a tick that runs no change check reuses the hold read the last one made and reads QUIET `no change since <cursor>; pre-check unchanged` (S-103-1, S-103-7)
 - S-046-2: each of an updated issue, a new pull request head, a changed check rollup, a moved
   default head, a new release tag, a new open incident, a finished release or operate run, a
   handed item past `retry_hours`, and a dead last session counts as a change and makes the

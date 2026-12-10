@@ -279,6 +279,12 @@ $CR plan --lane stable --dry-run
   run, judged at the configured `[autonomy] land`. Under `land = "act"` it is a WARN when no
   check is required or none that is runs tests, a type check, a lint, or an import-boundary
   check; the row is never a FAIL, and its WARN leaves doctor's exit code as it is
+- With an `[agents]` section, a workflow under `.github/workflows/` that runs on
+  `pull_request`, `pull_request_target`, or `merge_group` (#2269): without one, the `ci` row
+  FAILs, since an agent's pull request then gets no checks and its merge is refused
+  (`no checks: none ran on <sha7>`). A `workflow_call`-only workflow doesn't count. Its fix
+  asks for a workflow running the repo's tests, type check, or lint on `pull_request`, on a
+  self-hosted runner for a private repository
 - With `[agents] mode = "headless"`, a `hooks` WARN when a pull-request workflow's test
   command runs a program a headless gate session's `uv run` won't start (D-82), such as
   `node --test` or `npm test`, so the hook refuses the session's `test_proof.py` call; it
@@ -303,7 +309,7 @@ fix the bump lists or the tags, not the version.
    ```
 
 3. Create the labels the skills and gates read (`postponed`, `blocked`, `shipmill-hold`,
-   the blocker label, and with an `[agents]` section `needs-decision`, `role:maintainer`
+   `text-wait`, the blocker label, and with an `[agents]` section `needs-decision`, `role:maintainer`
    and a `role:<name>` label for each role `[agents.roles]` defines, a role's item, and
    `human`, the older label for one). The setup checklist reports what's missing, and `--fix` creates
    it:
@@ -375,6 +381,7 @@ modes](design/agent-modes.md) has the details.
    stall_minutes = 30 # stop a headless session whose log was silent this long (STALLED); 0..1440, 0: never
    # app_id = 123456  # sessions write as this GitHub App; unset: as your gh login
    # mode = "headless" # interactive (default): sessions ask you; headless: `claude -p`, they ask on GitHub
+   # max_sessions = 1  # the most gate sessions at once, 1..8; headless mode only, interactive reads it as 1
    # wip = 3          # at most 3 issues in progress at once (1..100); unset: no limit
    # projects = 2     # at most 2 projects active at once, set in the product's home; unset: no limit
 
@@ -414,6 +421,15 @@ modes](design/agent-modes.md) has the details.
    gates on one repo, or a gate and a session you start by hand, share them: an issue
    another holder claims is left alone until its claim is released or lapses. `$CR claim
    --list` prints the live claims with their holders.
+
+   `max_sessions` (default 1, 1 to 8) is the most gate sessions that run at once in the
+   repo (spec 116). It applies in headless mode only (`mode = "headless"`), where the gate
+   tracks each session by its own process; in interactive mode the gate reads it as 1, and
+   `doctor` warns naming the key. At 1 nothing changes. Above 1, a tick under the cap starts
+   one session per untaken item, each in its own worktree,
+   `.claude/worktrees/gate-<session id>`, so no session runs in the gate's checkout, and the
+   gate removes each clean one on the tick that records its session's end. M sessions spend the account's usage
+   together, so a usage limit then drains up to M times faster.
 
    With `state_labels = true`, shipmill puts each open issue's and pull request's state on
    the item as labels (spec 117), so GitHub's own lists can be filtered by it:
@@ -551,8 +567,14 @@ modes](design/agent-modes.md) has the details.
    workflows' runs, and the repo's newest Actions runs) that GitHub answers 304 when nothing
    moved, kept in the state directory's `precheck.json`. The change check, the GraphQL query
    that decides whether to walk, runs at most once in any `--every` minutes (5 to 1440,
-   default 15): when the pre-check moved, when a gate-side change is due, or when 60 minutes
-   passed since the last one. So a change is seen within `--check-every` minutes, and read as
+   default 15): when the pre-check moved, or when a gate-side change is due. Elapsed time alone
+   runs it only through the sweep, every `[agents] sweep_hours` (default 6), save while the last
+   change check found a pull request or an idle hand waiting on another repo's item, whose
+   close no pre-check read sees: then it also runs 60 minutes after the last one. What the
+   pre-check can't see, such as an outside App's check run on a pull request, is read on the
+   next change check, up to `sweep_hours` later; if your pull requests wait on such checks,
+   lower `sweep_hours`, or ask for a pre-check read of them (one more conditional REST read in
+   `precheck.py`). So a change is seen within `--check-every` minutes, and read as
    soon as `--every` minutes have passed since the last change check, at no more GraphQL
    points than a tick every `--every` minutes. The change check runs at most once in any
    `--every` minutes save on a trusted person's comment while no session of the gate works,
@@ -717,7 +739,9 @@ or reuses a token through `shipmill app-token`, cached in `shipmill/app-token.js
 never falls back to your login. With `app_id` set, the gate's own reads go as the App with a
 read-only token too (the hold check, the change check, and each tier and sweep of the state),
 so they draw on the App's rate limit, not yours; without one, as your `gh` login. That token is
-cached apart in `shipmill/app-token-tick.json` (mode `0600`) and never reaches a session. When
+cached apart in `shipmill/app-token-tick.json` (mode `0600`) and never reaches a session; a
+tick reuses it while it has at least 30 minutes left, and mints a new one sooner only when
+GitHub refuses it, so the pre-check's conditional reads answer 304 when nothing moved. When
 it can't be minted, the tick reads as your login, and its line ends `; reads as host: <why>`;
 `tick.json` and `shipmill gate --json` record `reads_as` either way (spec 093). The read
 commands you run yourself in the checkout read as the App with that same read-only token

@@ -203,4 +203,11 @@ the file and the command.
 
 ## Issues
 
+- shipmill/shipmill#2439: S-128-1, S-128-10
+- shipmill/shipmill#2440: S-128-2
+- shipmill/shipmill#2441: S-128-3, S-128-4
+- shipmill/shipmill#2444: S-128-5
+- shipmill/shipmill#2442: S-128-6, S-128-7, S-128-8
+- shipmill/shipmill#2443: S-128-9
+
 ## Verification

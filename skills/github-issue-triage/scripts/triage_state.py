@@ -11,7 +11,9 @@ Usage: triage_state.py <owner/repo> [--marker "Triage:"] [--postponed-label post
 
 --states prints the state table, STATES (spec 127): one line per state, or with --json one
 object per state with every column, with no repo and no GitHub read. Each --json issue line
-carries its state's tier, place, holder and step from that table.
+carries its state's tier, place, holder and step from that table, save that a WITH_PERSON
+line assigned to one of the --role maintainer= fillers (its assignees or teams) is held by
+maintainer, not people (S-094-4, computed here alone, #2485).
 
 For each open issue:
   NEW              no comment starts with the triage marker; or it has the postponed
@@ -129,8 +131,11 @@ For each open issue:
   SPEC_REFUSED    a pull request it waits on (such as its spec PR) closed without
                    merging, and no triage comment came after the hold: decide again
                    (revise the spec in a new PR, postpone, or won't fix). A newer
-                   triage comment is that decision, and the refused PR stops counting
-  UNBLOCKED        every upstream issue it waits on has closed, and every pull
+                   triage comment is that decision, and the refused PR stops counting;
+                   for its spec PR (first body line `Spec for #N`, which holds a triaged
+                   issue with or without a hold sentence, spec 126), one posted after
+                   the PR's close
+  UNBLOCKED       every upstream issue it waits on has closed, and every pull
                    request merged: resume it. One closed as not planned shows as
                    owner/repo#N:not_planned in the note: its work never landed, so
                    decide whether the issue still makes sense before resuming. A hold
@@ -549,14 +554,15 @@ from types import ModuleType
 from typing import Any, NoReturn
 from urllib.parse import quote
 
-# An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work
+# An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work;
+# a cross-referenced PR's authorAssociation tells a trusted spec PR from an outsider's (#2478)
 PR_DRAFT = "isDraft author { __typename login } labels(first: 10) { nodes { name } }"
 OPEN_TIMELINE = (
     """
           nodes {
             ... on CrossReferencedEvent {
               willCloseTarget isCrossRepository
-              source { ... on PullRequest { number state title body mergedAt """
+              source { ... on PullRequest { number state title body mergedAt closedAt authorAssociation """
     + PR_DRAFT
     + """ } }
             }
@@ -1823,20 +1829,27 @@ def linked_prs(issue: dict[str, Any]) -> list[tuple[int, str, bool]]:
     return sorted((n, s, w) for n, (s, w) in found.items())
 
 
-def spec_prs(issue: dict[str, Any], repo: tuple[str, str]) -> set[int]:
+def spec_prs(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> dict[int, tuple[str, str | None]]:
     """#2248: the same-repo linked PRs that are the issue's spec, not its fix: the body's first
     line is `Spec for #N` naming the issue, as a plain #N or the repo's own owner/repo#N. A
-    `Spec for` line further down, or naming another issue, makes none"""
-    found: set[int] = set()
+    `Spec for` line further down, or naming another issue, makes none. Each with its state as
+    ref_state reads a PR's (OPEN, MERGED, CLOSED_UNMERGED) and when it closed (None while open
+    or unread): spec 126 holds the issue on it by that line, with or without a hold sentence.
+    Only a trusted author's PR (D-16: an OWNER, MEMBER, COLLABORATOR, or the --bot-login) is
+    one: an outsider's `Spec for #N` neither holds the issue nor refuses its spec (#2478)"""
+    found: dict[int, tuple[str, str | None]] = {}
     for node in issue["timelineItems"]["nodes"]:
         if "source" not in node or node.get("isCrossRepository"):
             continue
         pr = node["source"] or {}
+        if not trusted(login(pr.get("author")), str(pr.get("authorAssociation") or "NONE"), bot_login):
+            continue
         named = SPEC_FOR.match(first_line(str(pr.get("body") or "")))
         if named is None or int(named.group(2)) != issue["number"] or "number" not in pr:
             continue
         if named.group(1) is None or named.group(1).lower() == "/".join(repo).lower():
-            found.add(int(pr["number"]))
+            state = ref_state({**pr, "__typename": "PullRequest"})
+            found[int(pr["number"])] = (state, pr.get("closedAt"))
     return found
 
 
@@ -1944,6 +1957,14 @@ def hold_refs(issue: dict[str, Any], repo: tuple[str, str]) -> dict[tuple[str, s
     return {r: i for r, i in refs.items() if fold(r) != own}
 
 
+def trusted_holds(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> dict[Ref, int]:
+    """hold_refs over the comments a trusted author wrote (D-16: an OWNER, MEMBER, COLLABORATOR,
+    or the --bot-login), each index still the comment's own: an outsider's "on hold until #50"
+    holds nothing (#2478)"""
+    nodes = [c if by_trusted(c, bot_login) else {**c, "body": ""} for c in issue["comments"]["nodes"]]
+    return hold_refs({"number": issue["number"], "comments": {"nodes": nodes}}, repo)
+
+
 def unlinked_holds(
     issue: dict[str, Any],
     repo: tuple[str, str],
@@ -1963,11 +1984,13 @@ def unlinked_holds(
     counts: a pull request takes no link from an issue (S-017-9), so a hold on one, such as a
     spec pull request's, stays its comment. In a component (home names another repo), only an
     issue of the repo itself, the only link chains.py writes there (S-038-11). A person's
-    comment is theirs to word: never unlinked"""
+    comment is theirs to word: never unlinked. An outsider's comment carrying the agent marker
+    is no agent's word: only a trusted author's counts (D-16, #2478)"""
     agents = [
         c
         for c in issue["comments"]["nodes"]
         if (by_agent(c["body"]) or (bot_login is not None and same_login(login(c.get("author")), bot_login)))
+        and by_trusted(c, bot_login)
         and first_line(c["body"]) not in (STATUS_MARKER, DECISION_MARKER)
         and DECISION_BY.match(first_line(c["body"])) is None
     ]
@@ -3218,7 +3241,11 @@ def classify_open(
     # work on the issue, open or merged
     undoing = {r for r, _ in standing.values()}
     prs = [p for p in linked_prs(issue) if p[0] not in undoing]
-    open_prs = [n for n, s, _ in prs if s == "OPEN"]
+    # Spec 126: a triaged issue's spec PR (`Spec for #N` first) holds it below, and is no work
+    # on it even when it also says "Part of #N", so an open one reads BLOCKED, not IN_PROGRESS
+    specs = spec_prs(issue, repo, bot_login)
+    spec_held = specs if triage or human else {}
+    open_prs = [n for n, s, _ in prs if s == "OPEN" and n not in spec_held]
     merged = [n for n, s, whole in prs if s == "MERGED" and whole and n not in standing]
     note = " ".join(
         f"#{n}:{'reverted' if s == 'MERGED' and n in standing else s.lower()}" + ("" if whole else "(part)")
@@ -3250,7 +3277,7 @@ def classify_open(
     # untriaged one with "Depends on #48", a blockedBy issue, or a sub-issue still reads NEW
     held = bool(triage) or human
     body = dependency_refs(issue, repo) if held else []
-    named = {**dict.fromkeys(body, -1), **hold_refs(issue, repo)}
+    named = {**dict.fromkeys(body, -1), **trusted_holds(issue, repo, bot_login)}
     native = native_holds(issue) if held else {}
     own_check = fold((*repo, started.check)) if started is not None else None
     if own_check is not None:
@@ -3277,6 +3304,16 @@ def classify_open(
             children.append(state)
         elif fold(ref) not in texts:
             marks[key] = "(native)"
+    # Spec 126 (S-126-13): the spec PR's `Spec for #N` line is the spec gate hold's source; a
+    # hold sentence naming the PR is display, spelling the same hold
+    spec_refs: set[Ref] = set()
+    for number, (state, closed) in spec_held.items():
+        key = texts.get(fold((*repo, number)), (*repo, number))
+        named.setdefault(key, -1)
+        states.setdefault(key, state)
+        if closed is not None:
+            closes.setdefault(key, closed)
+        spec_refs.add(key)
     comments = issue["comments"]["nodes"]
     verdict = max((i for i, c in enumerate(comments) if c["body"].lstrip().startswith(marker)), default=-1)
     # A refused PR named before the newest triage comment was decided again: it holds nothing.
@@ -3294,8 +3331,17 @@ def classify_open(
         and r in closes
         and timestamp(closes[r]) < decided
     }
+
+    def refused_holds(ref: Ref, i: int) -> bool:
+        """S-126-14: a refused spec PR holds (SPEC_REFUSED) until a triage comment after its
+        close decides again; any other refused PR, or one whose close wasn't read, holds while
+        the newest triage comment or a later one names it"""
+        if ref in spec_refs and ref in closes and verdict >= 0:
+            return timestamp(closes[ref]) > timestamp(comments[verdict]["createdAt"])
+        return i >= verdict
+
     waits = sorted(
-        r for r, i in named.items() if (states.get(r) != "CLOSED_UNMERGED" or i >= verdict) and r not in taken
+        r for r, i in named.items() if (states.get(r) != "CLOSED_UNMERGED" or refused_holds(r, i)) and r not in taken
     )
     shown = " ".join(f"{o}/{n}#{k}:{states.get((o, n, k), '?').lower()}{marks.get((o, n, k), '')}" for o, n, k in waits)
     if children:
@@ -3308,7 +3354,6 @@ def classify_open(
     # work to build (#1027). Its comments are dated against its closed holds' closes and those
     # PRs' merges. Its spec PR (`Spec for #N` first, #2248) is no such PR either, though it
     # says "Part of #N": until a build merges, it reads by its newest triage verdict
-    specs = spec_prs(issue, repo)
     built = [n for n, s, _ in prs if s == "MERGED" and n not in standing and n not in specs]
     own_work = checked and not human and not children and bool(built)
     own_ends = [
@@ -4785,6 +4830,20 @@ def row_fields(state: str) -> dict[str, Any]:
     return {"tier": found.tier, "place": found.place, "holder": found.holder, "step": found.step}
 
 
+def held_by(row: Mapping[str, Any], roles: Roles | None) -> str:
+    """#2485, S-094-4, computed here alone: an issue line's holder is its state's, save a line
+    held by people (WITH_PERSON) whose assignees or teams include one of the --role maintainer=
+    fillers, a login or a team compared case-blind, which is held by the maintainer. Without
+    --role flags no maintainer is resolved, so it stays people"""
+    found = str(STATE_ROWS[row["state"]].holder)
+    if found != "people" or roles is None:
+        return found
+    users, teams = roles[MAINTAINER]
+    mine = {name.lower() for name in (*users, *teams)}
+    waits = [*row.get("assignees", []), *row.get("teams", [])]
+    return MAINTAINER if any(str(name).lower() in mine for name in waits) else found
+
+
 def print_states(as_json: bool) -> None:
     """triage_state.py --states: every row of STATES, one line each, or one JSON object each
     with every column; no repo, no GitHub read"""
@@ -5541,8 +5600,8 @@ def main() -> int:
 
     rows.sort(key=lambda r: (ORDER.index(r["state"]), -r["number"]))
     for r in rows:
-        if args.json:  # spec 127: with its state's tier, place, holder and step
-            print(json.dumps({**r, **row_fields(r["state"])}, sort_keys=True))
+        if args.json:  # spec 127: with its state's tier, place, holder and step; #2485: S-094-4's holder
+            print(json.dumps({**r, **row_fields(r["state"]), "holder": held_by(r, roles)}, sort_keys=True))
         else:
             print(f"#{r['number']:<5} {r['state']:<16} {r['title'][:70]}" + (f"  [{r['note']}]" if r["note"] else ""))
     if args.wip is not None:

@@ -364,9 +364,9 @@ def test_s090_6_open_hold_on_an_agents_draft_reads_the_same_with_a_status_commen
     def holds(wanted: set[tuple[str, str, int]]) -> dict[tuple[str, str, int], str]:
         return {r: HOLDS.get(r, "CLOSED") for r in wanted}
 
-    assert ws.open_hold(tuples(comments, ts), "o/r", 4, holds) == expected
+    assert ws.open_hold(tuples(comments, ts), "o/r", 4, holds, bot_login=BOT) == expected
     for nodes in placed(comments, by_bot(STATUS.removesuffix(f"\n\n{AGENT}"), day(1))):
-        assert ws.open_hold(tuples(nodes, ts), "o/r", 4, holds) == expected
+        assert ws.open_hold(tuples(nodes, ts), "o/r", 4, holds, bot_login=BOT) == expected
 
 
 def no_prs(number: int) -> list[tuple[str, str, str]]:
