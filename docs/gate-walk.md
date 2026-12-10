@@ -108,10 +108,14 @@ questions limit and what is in flight.
 whether or not anything changed. `--sweep` does the same and forces a sweep.
 
 **The sweep** reads the timed sections whole: `BOT_STALLED`, `UPGRADE_PENDING`,
-`UPSTREAM_DUE`, `DIRECTION_PENDING`, `PLANS`, `DIRECTION_DUE`, `SPEC_DUE`, `FEEDBACK_DUE`. It
+`UPSTREAM_DUE`, `DIRECTION_PENDING`, `PLANS`, `SPEC_DUE`, `FEEDBACK_DUE`. It
 runs every `[agents] sweep_hours` (default 6) at the repo's phase points and backs off after a
 failure (spec 112). Its rows are kept in `sweep.json`, and every walk in between reads tiers 5
-and 7 (and tier 2's `BOT_STALLED`) from that file, not from GitHub.
+and 7 (and tier 2's `BOT_STALLED`) from that file, not from GitHub. The sweep builds no goal
+report (D-165): its intake read runs without the goal triggers, so its `PLANS` row carries the
+steps that take up a reply (an answered plan, an accepted plan's items, a project's start or
+stop) and no goal's `PLAN_DUE`, and `DIRECTION_DUE` is no gate row; github-ship-watch's weekly
+retro runs the full report and takes up `DIRECTION_DUE` and a goal's `PLAN_DUE`.
 
 ## 3. Where the rows come from
 
@@ -161,7 +165,7 @@ The walk reads the tiers in this order. A kind no tier names falls to tier 6 (S-
 | 4 | `VETOED`, then the tier 4 triage states (`DECIDED` read from a label still on) | GitHub |
 | 5 | `UPGRADE_PENDING`, `UPSTREAM_DUE` | the sweep |
 | 6 | the tier 6 triage states in their place order, with `SPEC_UNSPLIT` (an approved spec nobody split, spec 053) right after `UNBLOCKED` | GitHub |
-| 7 | `DIRECTION_PENDING`, `PLANS`, `DIRECTION_DUE`, `SPEC_DUE`, `FEEDBACK_DUE` | the sweep |
+| 7 | `DIRECTION_PENDING`, `PLANS`, `SPEC_DUE`, `FEEDBACK_DUE` | the sweep |
 
 The table is `TIERS` in `walk.py`, built from `triage_state.py`'s `STATES` on first use, so
 tiers 4 and 6 follow the state table and never drift from it. A tier's own read may name an

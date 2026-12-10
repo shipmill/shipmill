@@ -192,12 +192,12 @@ PLACED = {
 # on a state the watch prints that is in neither this nor PLACED
 OTHER_ROWS = frozenset(
     {
-        "PLANS",  # an action: a goal's plan needs a product-intake session
+        "PLANS",  # an action: a goal's plan needs a product-intake session (PLAN_DUE the weekly retro's, D-165)
         "AGENT_DRAFT",  # an action: a session marks the App's drafts ready and lands them
         "BASE_RED",  # an action: the default branch reads red, with its repair or question
         "DIRECTION_MISSING",  # an action: the direction's answer is the maintainer's (D-34)
         "DIRECTION_PENDING",  # an action: a session asks for the direction or takes up its answer
-        "DIRECTION_DUE",  # an action: a session opens a due goal's Direction proposal (spec 110)
+        "DIRECTION_DUE",  # an action: the weekly retro opens a due goal's Direction proposal (spec 110, D-165)
         "GOALS",  # report-only: each goal's measure reading beside its state (spec 110)
         "LAND_DUE",  # an action: the land window is open for a queued pull request
         "UPSTREAM_DUE",  # an action: the coordinator routes, closes, or checks upstream reports
