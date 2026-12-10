@@ -220,8 +220,11 @@ def test_an_example_is_never_wanted() -> None:
 # The spec's "Every name in the code and the prose is in it": in Python, the `*_LABEL` and
 # `*_LABELS` constants, a name after `--label`, `--add-label` or `--remove-label`, a `label:`
 # search qualifier and a name in a GraphQL `labels: [...]` filter; in prose, a code span next to
-# the word label, labels, labelled or labeled. The reading stays strict, so a command, a flag, a
-# config key or a placeholder in a span is never taken for a name.
+# the word label, labels, labelled or labeled, or a list of spans right before it. The reading
+# stays strict, so a command, a flag, a config key or a placeholder in a span is never taken for a
+# name. Its limits: a list of spans after the word reads only the first ("labels `a` and `b`"),
+# and in a string spanning several lines an escaped `\n` moves the reported line down, up to the
+# string's last line.
 
 ROOT = Path(__file__).resolve().parents[1]
 CONSTANT = re.compile(r"(?:[A-Z0-9_]*_)?LABELS?")
@@ -236,14 +239,21 @@ FLAGS = ("--label", "--add-label", "--remove-label")
 # a gh command in a string, `gh issue edit 5 --add-label needs-decision`; a flag a help or error
 # text mentions passes no name. `"--label", "x"` in an argument list is read item by item
 COMMAND = re.compile(r"\bgh\s")
-FLAG = re.compile(r"""--(?:add-|remove-)?label(?:=|[ ]+)(?P<names>[^\s"'`\\)\]]+)""")
+# a quoted value, `--add-label 'stale'`, is read inside its quotes
+FLAG = re.compile(
+    r"""--(?:add-|remove-)?label(?:=|[ ]+)"""
+    r"""(?:(?P<quote>\\?["'])(?P<quoted>[^"'\\\n]+)(?P=quote)|(?P<names>[^\s"'`\\)\]]+))"""
+)
 # `label:needs-decision`, `-label:postponed`, `label:"needs decision"`, `label:a,b`
 QUALIFIER = re.compile(r"""(?<![\w-])-?label:(?P<names>\\?"[^"\\]+\\?"|[^\s"'`\\)\]]+)""")
 # a GraphQL filter, `labels: ["needs-decision"]`, its names quoted (escaped inside a Python string)
 GRAPHQL = re.compile(r"""labels:\s*\[(?P<names>[^\]]*)\]""")
 GRAPHQL_NAME = re.compile(r"""\\?"([^"\\]+)\\?\"""")
 WORD = r"(?i:label|labels|labelled|labeled)"
-SPAN_BEFORE = re.compile(rf"`(?P<span>[^`\n]+)`\s+{WORD}\b")
+# before the word, a list of spans, "the `stale`, `frozen` and `later` labels", is read whole
+SPAN = r"`[^`\n]+`"
+SPAN_BEFORE = re.compile(rf"(?P<spans>(?:{SPAN}(?:,\s+(?:and\s+|or\s+)?|\s+(?:and|or)\s+))*{SPAN})\s+{WORD}\b")
+SPAN_IN = re.compile(r"`(?P<span>[^`\n]+)`")
 SPAN_AFTER = re.compile(rf"(?<![\w-]){WORD}\s+`(?P<span>[^`\n]+)`")
 FENCE = re.compile(r"^\s*(```|~~~)")
 # `<name>`, `{label}`, `$LABEL`, `%s`: a placeholder stands for a name, it is none
@@ -327,12 +337,13 @@ def names_in_code(path: str, text: str) -> list[Named]:
         if isinstance(each, ast.List | ast.Tuple | ast.Call):
             items = each.args if isinstance(each, ast.Call) else each.elts
             found += [
-                Named(path, value.lineno, value.value)
+                Named(path, value.lineno, name)
                 for flag, value in zip(items, items[1:], strict=False)
                 if isinstance(flag, ast.Constant)
                 and flag.value in FLAGS
                 and isinstance(value, ast.Constant)
                 and isinstance(value.value, str)
+                for name in split(value.value)
             ]
             found += [  # `"--add-label=stale"`, the flag and its value in one item
                 Named(path, item.lineno, name)
@@ -351,15 +362,20 @@ def names_in_code(path: str, text: str) -> list[Named]:
             continue
         if "label" not in string:
             continue
-        found += [Named(path, each.lineno + line_of(string, at) - 1, name) for at, name in names_in_string(string)]
+        # a line past the string's last is an escaped `\n`'s, so a one-line string keeps its own
+        last = each.end_lineno or each.lineno
+        found += [
+            Named(path, min(each.lineno + line_of(string, at) - 1, last), name) for at, name in names_in_string(string)
+        ]
     return found
 
 
 def names_in_string(string: str) -> list[tuple[int, str]]:
     """The names a Python string holds after a label flag of a gh command, in a `label:`
     qualifier or in a GraphQL `labels: [...]` filter, each with its offset"""
-    patterns = (FLAG, QUALIFIER) if COMMAND.search(string) else (QUALIFIER,)
-    found = [(m.start(), name) for pattern in patterns for m in pattern.finditer(string) for name in split(m["names"])]
+    flags = FLAG.finditer(string) if COMMAND.search(string) else iter(())
+    found = [(m.start(), name) for m in flags for name in split(m["quoted"] or m["names"])]
+    found += [(m.start(), name) for m in QUALIFIER.finditer(string) for name in split(m["names"])]
     return found + [(m.start(), name) for m in GRAPHQL.finditer(string) for name in GRAPHQL_NAME.findall(m["names"])]
 
 
@@ -385,12 +401,11 @@ def names_in_prose(path: str, text: str) -> list[Named]:
         else:
             kept.append("" if fenced else text_line)
     prose = "\n".join(kept)
-    found: list[Named] = []
-    for pattern in (SPAN_BEFORE, SPAN_AFTER):
-        for match in pattern.finditer(prose):
-            line = line_of(prose, match.start("span"))
-            found += [Named(path, line, name) for name in span_names(match["span"])]
-    return found
+    spans = [span for match in SPAN_BEFORE.finditer(prose) for span in SPAN_IN.finditer(prose, *match.span("spans"))]
+    spans += SPAN_AFTER.finditer(prose)
+    return [
+        Named(path, line_of(prose, match.start("span")), name) for match in spans for name in span_names(match["span"])
+    ]
 
 
 def label_names(root: Path) -> list[Named]:
