@@ -497,6 +497,12 @@ class Switch:
     target: Version
     error: str | None = None
 
+    @property
+    def below_floor(self) -> bool:
+        """The re-exec refused because the plugin's version is below SWITCH_FLOOR: a release that
+        refuses a tick.json key it doesn't know reads that tick.json, so tick.json leaves it out"""
+        return self.error is not None and self.target < SWITCH_FLOOR
+
     def line(self) -> str:
         if self.error is not None:
             return (
