@@ -66,13 +66,13 @@ def test_s047_11_the_catalogue_holds_each_deprecation_with_its_replacement_and_u
         "agents-credit": ("[agents] credit", Version.parse("0.102.0"), "[agents] author", None),
         "agents-notify": (
             "[agents] notify",
-            Version.parse("0.278.0"),
+            Version.parse("0.286.0"),
             "nothing: the gate sends no desktop notification",
             None,
         ),
         "agents-remind-hours": (
             "[agents] remind_hours",
-            Version.parse("0.278.0"),
+            Version.parse("0.286.0"),
             "nothing: the gate sends no desktop notification",
             None,
         ),

@@ -5136,8 +5136,7 @@ def verified(
         planned = planner(agents.verify)
         if prior is not None and not prior.due(planned.fingerprint, now, dt.timedelta(hours=agents.retry_hours)):
             return replace(decision, verify=None)  # checked already
-        notified = None if prior is None else prior.notified  # verify.json's shape is kept (D-161)
-        result = Verified(planned.fingerprint, now, tuple(planned.run()), notified)
+        result = Verified(planned.fingerprint, now, tuple(planned.run()), None)  # notified stays null (D-161)
     except ReleaseError as exc:
         return replace(decision, verify=f"couldn't check: {error_line(exc)}")
     result.save(path)

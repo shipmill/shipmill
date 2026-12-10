@@ -183,7 +183,7 @@ CATALOGUE: tuple[Deprecation, ...] = (
     Deprecation(
         id=DeprecationId("agents-notify"),
         subject="[agents] notify",
-        since=Version.parse("0.278.0"),  # #2487, D-161
+        since=Version.parse("0.286.0"),  # #2487, D-161
         replacement="nothing: the gate sends no desktop notification",
         upgrade=None,  # a config loses the key in its next change; no pull request of its own
         row=WAITING_ROW,
@@ -192,7 +192,7 @@ CATALOGUE: tuple[Deprecation, ...] = (
     Deprecation(
         id=DeprecationId("agents-remind-hours"),
         subject="[agents] remind_hours",
-        since=Version.parse("0.278.0"),  # #2487, D-161
+        since=Version.parse("0.286.0"),  # #2487, D-161
         replacement="nothing: the gate sends no desktop notification",
         upgrade=None,
         row=WAITING_ROW,

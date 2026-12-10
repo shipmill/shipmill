@@ -211,6 +211,16 @@ def test_s064_7_a_failing_result_is_checked_again_when_retry_hours_old(checkout:
     assert (decision.verify is not None) == bool(ran)
 
 
+def test_2487_a_rewritten_result_drops_an_older_files_notified(checkout: Git) -> None:
+    """D-161: verify.json's notified is null on every result written since, so a check that
+    rewrites a file an older gate wrote with notified set does not carry it forward"""
+    planner = Planner(FakeClaude(), entries=list(FAIL))
+    Verified(planner.fp, NOW - dt.timedelta(hours=24), tuple(FAIL), planner.fp).save(verify_json(checkout))
+    tick(checkout, config(), planner)
+    written = Verified.load(verify_json(checkout))
+    assert planner.ran == 1 and written is not None and written.notified is None
+
+
 @pytest.mark.parametrize(
     "agents",
     [config(mode=Mode.INTERACTIVE), config(verify=())],
