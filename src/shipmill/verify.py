@@ -733,7 +733,7 @@ Planner = Callable[[tuple[str, ...]], Planned]  # the list -> its fingerprint an
 @dataclass(frozen=True, slots=True)
 class Verified:
     """verify.json: the last check's fingerprint, its time, and its entries. notified is the
-    fingerprint a failing result last sent its notification for before D-158 removed the
+    fingerprint a failing result last sent its notification for before D-161 removed the
     notifier; it is kept for the file's shape, None on every result written since"""
 
     fingerprint: str

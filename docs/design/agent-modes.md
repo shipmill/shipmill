@@ -52,7 +52,7 @@ and any checkout with tracked changes, naming the files. Each run:
 1. Checks that the checkout's `origin` is the repo
 2. Lists this repo's gate sessions with `claude agents --json`. For each one whose state
    is `blocked` (it waits on you), reads `[agents]` from the checkout as it stands and
-   times the wait in `waiting.json`; it sends no notification (D-158). A session that
+   times the wait in `waiting.json`; it sends no notification (D-161). A session that
    has waited `max_wait_minutes` (15 by default; 0 never stops) is stopped with `claude stop <id>`, its entry
    dropped; a failing `claude stop` exits 2 and starts
    nothing. The gate writes nothing to GitHub for it. The rest of the tick runs without
@@ -187,7 +187,7 @@ AskUserQuestion only.
 notifies you on GitHub. Without `app_id`, the comment is your own, and GitHub doesn't
 notify anyone of their own mention: a launch prints `no app_id: needs-decision comments
 post as <login>, so GitHub won't notify you`. The gate sends no desktop notification
-either way (D-158, which removed the notifier; `[agents] notify` and `remind_hours` are
+either way (D-161, which removed the notifier; `[agents] notify` and `remind_hours` are
 deprecated and read by nothing). A tick that reads the state records the waiting items in
 `needs-decision.json` (State, below); `--dry-run` writes nothing. HELD, WAITING, and
 RUNNING ticks read no state, so they record no items. `--json` adds `mode`
@@ -516,7 +516,7 @@ and shared by every worktree:
   most one extra session; it never changes what is decided
 - `waiting.json`: one entry per blocked gate session, `{"<id>": {"since": ..., "notified":
   ...}}`, where `since` is the first tick that saw it blocked; `notified` is kept for the
-  file's shape and stays `null`, as the gate sends no notification (D-158). An entry is
+  file's shape and stays `null`, as the gate sends no notification (D-161). An entry is
   dropped once its session is no longer blocked, so a session that blocks again starts a
   new wait. Losing the file restarts every wait: at most a later stop
 - `app-token.json`, with `app_id` set: the App's installation token, limited to the one

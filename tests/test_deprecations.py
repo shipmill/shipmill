@@ -23,7 +23,7 @@ RELIES = {
     "roadmap": ("", "", "\n[roadmap]\nwip = 3\n"),
     "notices": ("", "", "\n[notices]\ninstall = 'uv add demo'\n"),  # D-69 (#921)
     "agents-credit": ("", 'credit = "off"\n', ""),
-    "agents-notify": ("", "notify = false\n", ""),  # D-158 (#2487)
+    "agents-notify": ("", "notify = false\n", ""),  # D-161 (#2487)
     "agents-remind-hours": ("", "remind_hours = 4\n", ""),
 }
 
@@ -116,7 +116,7 @@ def test_2487_a_config_setting_notify_or_remind_hours_loads_and_doctor_warns_it_
         Check(
             "WARN",
             "waiting",
-            f"[agents] {name} is deprecated (D-158) and read by nothing: the gate sends no desktop notification"
+            f"[agents] {name} is deprecated (D-161) and read by nothing: the gate sends no desktop notification"
             + (" to repeat" if name == "remind_hours" else "")
             + f"; delete {name}",
         )

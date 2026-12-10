@@ -4,7 +4,7 @@ status: built
 
 ## Problem
 
-**The notification part is replaced by D-158 (#2487).** The gate sends no desktop
+**The notification part is replaced by D-161 (#2487).** The gate sends no desktop
 notification: `src/shipmill/notify.py` is gone, and no code path runs `osascript` or
 `notify-send`. What stands is the wait record and the stop: `waiting.json` (its `notified`
 stays `null`, kept for the file's shape), `max_wait_minutes` for an interactive session
@@ -174,9 +174,9 @@ have happened.
 - S-003-3: on a tick where no gate session of the repo is blocked, `gate()` reads no config, runs no notifier, stops no session, and leaves no entry in `waiting.json`; its decision is the one it makes today
 - S-003-4: the first tick that sees a session blocked, with `notify = true`, records it in `waiting.json` with `since` set to that tick, sends one notification titled `shipmill <owner/repo>` whose body names the session id and `claude attach <id>`, and still returns WAITING with exit 0
 - S-003-5: a later tick while the same session stays blocked sends no notification until `remind_hours` have passed since the last one sent, then sends one and updates `notified`
-- S-003-6: dropped in #2487, see D-158: a notification that fails (missing command, non-zero exit, or longer than 30 seconds) prints `notify failed for <id>: <error>`, leaves `notified` unchanged so the next tick sends again, and changes neither the decision nor the exit code
+- S-003-6: dropped in #2487, see D-161: a notification that fails (missing command, non-zero exit, or longer than 30 seconds) prints `notify failed for <id>: <error>`, leaves `notified` unchanged so the next tick sends again, and changes neither the decision nor the exit code
 - S-003-7: with `notify = false`, no notifier command runs on any tick, and the wait is still recorded
-- S-003-8: dropped in #2487, see D-158: on macOS the notifier runs `osascript` with the title and body as arguments after an `on run argv` script, on another platform with `notify-send` on `PATH` it runs `notify-send <title> <body>`, and with neither it runs no command and the send fails with `no notifier (osascript or notify-send)`
+- S-003-8: dropped in #2487, see D-161: on macOS the notifier runs `osascript` with the title and body as arguments after an `on run argv` script, on another platform with `notify-send` on `PATH` it runs `notify-send <title> <body>`, and with neither it runs no command and the send fails with `no notifier (osascript or notify-send)`
 - S-003-9: an entry in `waiting.json` whose session is no longer blocked is dropped on the next tick, so a session that blocks again gets a new `since` and a new first notification; a malformed `waiting.json` exits 2 naming its path
 - S-003-10: with `max_wait_minutes > 0`, the first tick on which a session has been blocked for at least `max_wait_minutes` since its recorded `since` runs `claude stop <id>`, drops its entry, prints `stopped <id> after <wait> waiting: <name>`, sends the stopped notification when `notify` is true, writes nothing to GitHub, and decides the rest of the tick without that session (launching under the usual rules, UNCHANGED included)
 - S-003-11: with `max_wait_minutes = 0`, the gate never stops a waiting session, however long it waits

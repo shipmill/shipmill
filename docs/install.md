@@ -981,7 +981,7 @@ the gate's own environment to choose another ceiling.
      prints `no app_id: needs-decision comments post as <login>, so GitHub won't notify
      you`
 
-   The gate sends no desktop notification either way (D-158); `[agents] notify` and
+   The gate sends no desktop notification either way (D-161); `[agents] notify` and
    `remind_hours` are deprecated, read by nothing, and `doctor` warns while a config sets
    them: delete them. A tick that reads the state records the waiting items in
    `shipmill/needs-decision.json`, and `gate --json` reports `mode` and a `decisions` list

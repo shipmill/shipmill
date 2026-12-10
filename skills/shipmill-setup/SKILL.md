@@ -740,7 +740,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    headless section writes none of `max_wait_minutes`, `notify`, and `remind_hours`: a
    headless session never waits on the user, so `doctor` warns that `max_wait_minutes`
    does nothing there, and `notify` and `remind_hours` are deprecated everywhere, as the gate
-   sends no desktop notification (D-158); in a config that has them, delete them. `app_id`
+   sends no desktop notification (D-161); in a config that has them, delete them. `app_id`
    is a placeholder until step 3 replaces it; never merge `123456` itself
 
    **Authoring (spec 051).** A merge the App makes is authored by its bot, so the
@@ -1174,7 +1174,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      doesn't notify anyone of their own mention: `setup_state.py` reads `AGENTS_NO_APP` (an
      action, D-98; with `identity = "host"` it reads `AGENTS_OK` naming the host's login),
      and a launch prints `no app_id: needs-decision comments post as <login>, so GitHub
-     won't notify you`. The gate sends no desktop notification (D-158). Either way it
+     won't notify you`. The gate sends no desktop notification (D-161). Either way it
      records waiting items in `shipmill/needs-decision.json`, and `gate --json` reports
      `mode` (null on a HELD, WAITING, RUNNING, or STALLED tick) and `decisions`
    - **A silent session** (spec 048): a headless session whose log hasn't grown for
@@ -1249,7 +1249,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
 8. **Hand over.** Tell the user how to see a session (`claude agents`, `claude attach
    <id>`), that a session waiting on a question holds the repo until they answer, that
    the gate sends no notification for it (`claude agents` and `shipmill/waiting.json` show
-   it, D-158), that `max_wait_minutes` (15 by
+   it, D-161), that `max_wait_minutes` (15 by
    default; 0 never stops) stops it with `claude stop` so the repo moves again (`claude attach <id>` still
    shows its question), that with an App a session's work is `<slug>[bot]`'s, which they
    can approve and github-ship-watch's metrics count as a bot, that an open `shipmill-hold` issue stops every launch as well as

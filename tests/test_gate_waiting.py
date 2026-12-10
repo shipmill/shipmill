@@ -1,5 +1,5 @@
 """Spec 003: the gate records how long a session waits on you and stops it at
-max_wait_minutes; D-158 (#2487) removed its desktop notification"""
+max_wait_minutes; D-161 (#2487) removed its desktop notification"""
 
 import datetime as dt
 import json
@@ -133,7 +133,7 @@ def test_2487_an_entry_a_gate_notified_before_d158_keeps_its_time(checkout: Git)
 
 
 def test_s003_7_2487_notify_and_remind_hours_set_change_nothing(checkout: Git) -> None:
-    """D-158: the deprecated keys load and are read by nothing"""
+    """D-161: the deprecated keys load and are read by nothing"""
     agents = AgentsConfig(prompt="/t", prs=False, retry_hours=24, notify=True, remind_hours=1, max_wait_minutes=0)
     blocked = [bg("b", "idle", "blocked")]
     tick(checkout, blocked, config=agents)
@@ -388,7 +388,7 @@ def test_s003_16_the_docs_document_the_wait_key_and_the_record() -> None:
     for doc in (gate_section, modes, install):
         keys = agents_block(doc)
         assert keys["max_wait_minutes"] == 15
-        assert "notify" not in keys and "remind_hours" not in keys  # D-158
+        assert "notify" not in keys and "remind_hours" not in keys  # D-161
     hand_over = gate_section.split("**Hand over.**", 1)[1]
     assert "max_wait_minutes" in hand_over and "remind_hours" not in hand_over
     assert "waiting.json" in modes

@@ -1,7 +1,7 @@
 """Spec 089: a credential's pause, shared by every gate on the host. A session that ended limit
 or auth writes it for the credential it ran with (S-089-5); while it holds, no gate using that
 credential starts a session, and the item counts no attempt (S-089-6); a new token, or a login
-for a gate without one, ends it (S-089-9); an auth pause sends no notification (D-158, #2487,
+for a gate without one, ends it (S-089-9); an auth pause sends no notification (D-161, #2487,
 which dropped S-089-10)"""
 
 import datetime as dt
@@ -262,7 +262,7 @@ def test_s089_8_a_limit_pause_lifts_by_the_clock_at_resets_at_or_after_retry_hou
     )
 
 
-# -- #2487, D-158 (S-089-10 dropped): an auth pause is recorded and sends no notification
+# -- #2487, D-161 (S-089-10 dropped): an auth pause is recorded and sends no notification
 
 
 def test_2487_an_auth_pause_holds_and_records_no_notification(checkout: Git, folder: Path) -> None:

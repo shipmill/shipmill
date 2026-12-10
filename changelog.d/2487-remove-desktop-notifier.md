@@ -1,6 +1,6 @@
 ### Removed
 
-- The gate's desktop notification: no code path runs `osascript` or `notify-send` any more, for a waiting interactive session, a `needs-decision` item without `app_id`, a failing Claude Code login or refused credential, a failing `[agents] verify` check, a denied tool, or a lagging plugin install (D-158). `waiting.json`, `needs-decision.json`, `denied.json`, `claude-auth.json` and `verify.json` keep their shapes, with `notified` null; `gate --json` drops `plugin_notice` and the `notified` and `error` keys of its `waiting` and `decisions` items, and a newly denied tool prints `recorded denied: ...` (#2487)
+- The gate's desktop notification: no code path runs `osascript` or `notify-send` any more, for a waiting interactive session, a `needs-decision` item without `app_id`, a failing Claude Code login or refused credential, a failing `[agents] verify` check, a denied tool, or a lagging plugin install (D-161). `waiting.json`, `needs-decision.json`, `denied.json`, `claude-auth.json` and `verify.json` keep their shapes, with `notified` null; `gate --json` drops `plugin_notice` and the `notified` and `error` keys of its `waiting` and `decisions` items, and a newly denied tool prints `recorded denied: ...` (#2487)
 
 ### Deprecated
 

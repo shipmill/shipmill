@@ -369,7 +369,7 @@ def doctor(
         if leaks is not None:
             checks.extend(leaks_checks(root, leaks))
         checks.extend(deprecation_checks(policy, "credit") or [credit_check(policy.agents)])
-        checks.extend(deprecation_checks(policy, deprecations.WAITING_ROW))  # D-158: notify, remind_hours
+        checks.extend(deprecation_checks(policy, deprecations.WAITING_ROW))  # D-161: notify, remind_hours
         if (idle := headless_wait_check(policy.agents, raw)) is not None:  # #2487
             checks.append(idle)
         checks.append(author_check(policy.agents, Path.home() if home is None else home))

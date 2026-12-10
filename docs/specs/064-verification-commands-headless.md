@@ -104,7 +104,7 @@ It writes `verify.json` (the fingerprint, the time, and the entries), and the ti
 line ends with `; verify: <k> of <n> commands fail: <first failing command> (<result>)` or
 `; verify: <n> commands pass`. With `[agents] notify = true`, a result with a failing command
 sends one desktop notification, once per fingerprint, naming the count and the first failing
-command; **replaced by D-158 (#2487):** no notification is sent, `verify.json` keeps its
+command; **replaced by D-161 (#2487):** no notification is sent, `verify.json` keeps its
 `notified` key as `null` for the file's shape, and S-064-8 is dropped. The session starts whatever the result (D-64): an unavailable verification command
 costs only that check, never every agent. An interactive tick, a dry run, or an empty list
 runs no check.
@@ -149,7 +149,7 @@ tells three failures apart, so a question names the right cause and the right fi
 - S-064-5: The commands run in the list's order in the one worktree, a `denied` or `refused by hook` command is not run, and the worktree is removed when the check ends, a failing or erroring check included
 - S-064-6: A real headless LAUNCH tick with a non-empty list and no `verify.json` result for the fingerprint runs the check before it starts the session, writes `verify.json`, ends its decision line with the `; verify: ...` suffix, and starts the session whatever the result
 - S-064-7: A tick doesn't check again while `verify.json` holds a passing result for the fingerprint; it checks again when the list, the tool flags, a settings file, the PATH, or the plugin's version changes, and when a failing result is `retry_hours` old; an interactive tick, a dry run, and an empty list run no check
-- S-064-8: dropped in #2487, see D-158: with `notify = true`, a failing result sends one desktop notification per fingerprint, and a tick that finds the same failing fingerprint sends none
+- S-064-8: dropped in #2487, see D-161: with `notify = true`, a failing result sends one desktop notification per fingerprint, and a tick that finds the same failing fingerprint sends none
 - S-064-9: `shipmill doctor` prints one `verify command` row per command: PASS for `ok`, FAIL with the result, detail, and the fix its result calls for (never an allowlist change for `not found`), WARN `not checked yet` when `verify.json` has no result for the current list, and no row with an empty list
 - S-064-10: `needs-decision.md`'s "A denied tool call is a decision" tells a denial, a hook refusal, and a not-found (exit 127) apart, gives each its fix, and says a not-found's question never proposes widening the allowlist
 

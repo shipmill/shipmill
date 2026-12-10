@@ -1,7 +1,7 @@
 """Spec 095: a session that ended ok after an outside failure records that failure, not idle:
 GitHub's rate limit (github_limit) and a full disk (disk) pause the host, a network failure
 ends error (D-112), and a denied permission ends nothing and is recorded once per tool (D-113,
-D-158)"""
+D-161)"""
 
 import dataclasses
 import datetime as dt
@@ -389,7 +389,7 @@ def test_s095_6_shipmill_status_names_the_disk_pause_with_its_fix() -> None:
     assert report(facts(gate=gate(job=job(last=limit)))).verdict is not Verdict.WAITS  # it lifts by itself
 
 
-# -- S-095-7, as amended by D-158 (#2487): each denied tool recorded once, no notification
+# -- S-095-7, as amended by D-161 (#2487): each denied tool recorded once, no notification
 
 
 def test_s095_7_a_denied_tool_is_recorded_once_and_the_session_keeps_its_end(checkout: Git, folder: Path) -> None:

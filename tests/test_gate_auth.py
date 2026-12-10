@@ -190,7 +190,7 @@ def test_a_lost_login_starts_no_session_and_records_one_episode(checkout: Git, a
         "CLAUDE_AUTH: Claude Code can't authenticate on this host (claude auth status says not logged in):"
         " no session starts; fix: claude auth login"
     )
-    assert not any("notif" in line for line in lines)  # D-158: no notification, sent or said
+    assert not any("notif" in line for line in lines)  # D-161: no notification, sent or said
     assert not (state_dir(checkout) / RECORD).exists()  # no launch recorded: the next tick tries again
     episode = {"claude": {"since": NOW.isoformat(), "notified": None}}
     assert json.loads((state_dir(checkout) / AUTH).read_text(encoding="utf-8")) == episode
@@ -357,7 +357,7 @@ def test_a_dead_session_while_the_login_fails_starts_nothing_and_names_it(checko
     claude = FakeClaude()
     action, _, lines = tick(checkout, headless(), claude, FakeAuth([LOGGED_OUT]))
     assert (action, claude.started) == (Action.CLAUDE_AUTH, [])
-    assert lines[1] == (  # right under the head: no notification line (D-158)
+    assert lines[1] == (  # right under the head: no notification line (D-161)
         f"  session {FIRST} ended 1 s after its launch, its log shows an authentication failure;"
         f" its log's last line: {EXPIRED!r}; fix: claude auth login"
     )

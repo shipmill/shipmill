@@ -383,7 +383,7 @@ def test_s031_19_a_met_requires_says_nothing(checkout: Git) -> None:
 
 
 def test_2487_a_lagging_install_is_reported_and_no_notification_or_marker_follows(tmp_path: Path) -> None:
-    """D-158 drops S-031-20: the lag is a tick line, no desktop notification, and no
+    """D-161 drops S-031-20: the lag is a tick line, no desktop notification, and no
     per-release marker under the home folder"""
     root = tmp_path / "a"
     subprocess.run(["git", "init", "-q", str(root)], check=True)

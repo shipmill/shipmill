@@ -3254,7 +3254,7 @@ def _last_result(data: Mapping[str, object]) -> LastResult:
 @dataclass(frozen=True, slots=True)
 class Wait:
     """A blocked session's entry in waiting.json: since is the first tick that saw it
-    blocked. notified is the last desktop notification sent for it before D-158 removed the
+    blocked. notified is the last desktop notification sent for it before D-161 removed the
     notifier: the gate sends none and writes None, and keeps the key so the file's shape is
     unchanged"""
 
@@ -3345,7 +3345,7 @@ def attend(
     stop: Callable[[str], None],
 ) -> tuple[Waiting, ...]:
     """Spec 003's waiting step: record each blocked session's wait, and stop one that waited
-    max_wait_minutes (> 0). It sends no notification (D-158). With none blocked it only drops
+    max_wait_minutes (> 0). It sends no notification (D-161). With none blocked it only drops
     the record and reads nothing. A failed stop raises after saving the record with that
     session's entry kept, so the next tick tries again"""
     blocked = [s for s in sessions if s.blocked]
@@ -3406,7 +3406,7 @@ def save_decisions(path: Path, waits: Mapping[int, Wait]) -> None:
 def ask(path: Path, findings: Sequence[Finding], now: dt.datetime, dry_run: bool) -> tuple[Asked, ...]:
     """Spec 005's record, on a headless tick that read the state: each item of the
     NEEDS_DECISION row in needs-decision.json, since the first tick that saw it wait. It sends
-    no notification (D-158): the needs-decision comment's mention is what reaches the
+    no notification (D-161): the needs-decision comment's mention is what reaches the
     maintainer. With no item waiting it only drops the record and reads nothing"""
     items = waiting_items(findings)
     if not items:
@@ -4797,7 +4797,7 @@ def checked(
 
 def plugin_read(decision: Decision, git: Git, plugin: PluginHost | None) -> Decision:
     """Spec 031, D-44: a LAUNCH reads the plugin a session would load and reports, never pauses
-    on, what lags the latest release (plugin.loaded); it sends no notification (D-158). The one
+    on, what lags the latest release (plugin.loaded); it sends no notification (D-161). The one
     hold is PyPI answering 404 for the version sessions load (S-031-24): the tick is PYPI_WAIT,
     stopping no session and starting none, and the next tick asks again; any other answer is
     reported and the LAUNCH stands. plugin None reads nothing"""
@@ -4891,7 +4891,7 @@ def preflight(
     """#500: a LAUNCH, in either mode, first asks whether Claude Code can authenticate here. A
     failure makes the tick CLAUDE_AUTH, stopping no session and starting none, with the fix. A
     failing login is one episode, recorded in claude-auth.json (waiting.json's shape, one
-    entry), since its first tick; it sends no notification (D-158). A real tick whose
+    entry), since its first tick; it sends no notification (D-161). A real tick whose
     preflight passes ends the episode. A dry run writes nothing. auth None runs no preflight.
     With a token (spec 035) the preflight runs with it, and its fix names the token's file"""
     if auth is None or decision.action is not Action.LAUNCH:
@@ -5068,7 +5068,7 @@ def paused(
     until `claude auth status` (auth) reports one. A key file's pause (spec 100) is a token
     file's, save that /usage names no plan window for a key, so no probe runs and a limit pause
     lifts by the clock alone, and its auth pause holds until the key changes (S-100-14). A
-    lifted pause is kept, marked lifted. A pause sends no notification (D-158). noted is the
+    lifted pause is kept, marked lifted. A pause sends no notification (D-161). noted is the
     pause this tick wrote for the credential, which a dry run didn't write. None when no pause
     holds"""
     found = noted if noted is not None else load_pause(folder, credential)
@@ -5124,7 +5124,7 @@ def verified(
     [agents] verify when verify.json holds no result for the fingerprint of the check's inputs,
     or a failing one retry_hours old (S-064-6, S-064-7), writes verify.json, and carries the
     `; verify: ...` suffix; the session starts whatever the result (D-64). A failing result
-    sends no notification (D-158). A check that fails with a shipmill error is the suffix's
+    sends no notification (D-161). A check that fails with a shipmill error is the suffix's
     `couldn't check: <first line>` and writes nothing, so the next tick checks again; a
     malformed verify.json fails the tick, as the gate's other state files do, before it stops
     or starts anything. An interactive tick, planner None, and an empty list check nothing; a
@@ -5136,7 +5136,7 @@ def verified(
         planned = planner(agents.verify)
         if prior is not None and not prior.due(planned.fingerprint, now, dt.timedelta(hours=agents.retry_hours)):
             return replace(decision, verify=None)  # checked already
-        notified = None if prior is None else prior.notified  # verify.json's shape is kept (D-158)
+        notified = None if prior is None else prior.notified  # verify.json's shape is kept (D-161)
         result = Verified(planned.fingerprint, now, tuple(planned.run()), notified)
     except ReleaseError as exc:
         return replace(decision, verify=f"couldn't check: {error_line(exc)}")
@@ -5165,7 +5165,7 @@ def once(login: Callable[[], str] | None) -> LoginReader:
 @dataclass(frozen=True, slots=True)
 class Denied:
     """A tool a headless session was denied, as denied.json records it (S-095-7): the command,
-    the session, and when. notified is when its notification went out before D-158 removed the
+    the session, and when. notified is when its notification went out before D-161 removed the
     notifier: the gate sends none and writes None, and keeps the key so the file's shape is
     unchanged"""
 
@@ -5226,7 +5226,7 @@ def denied_step(state: Path, session: str | None, now: dt.datetime, dry_run: boo
     """Spec 095 (S-095-7): session, the last headless session that ended with a result,
     whatever its end, None without one; each tool it was denied is recorded once in
     denied.json, with its command, the session, and when, and the tick says so in one line
-    naming the session, the tool, and the command. It sends no notification (D-158). A recorded
+    naming the session, the tool, and the command. It sends no notification (D-161). A recorded
     tool is neither recorded nor said again. The denial changes nothing else: the session's
     end, its hand, and the tick's launch are as without it. A dry run writes nothing. What it
     did, one line per tool it recorded; () when nothing was new"""
@@ -5948,7 +5948,7 @@ def gate(
     detached under a new_session id, its output in the state directory's sessions/<id>.log,
     and records its pid and start time. A headless
     tick that reads the state records the items of its NEEDS_DECISION row in
-    needs-decision.json (spec 005), sending no notification (D-158); the decision carries the
+    needs-decision.json (spec 005), sending no notification (D-161); the decision carries the
     mode it read and each item it recorded.
 
     plugin reads the plugin (`claude plugin ...`, and `gh api` for the marketplace's latest

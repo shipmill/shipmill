@@ -82,7 +82,7 @@ state and runs its prune as a QUIET one does.
 - **`auth`:** the pause holds until the token file's content changes, which changes
   `<credential>`, so the next tick reads no record and launches. A gate with no token file lifts
   it on the first tick `claude auth status` reports a login. One notification per pause, as
-  CLAUDE_AUTH sends today; **replaced by D-158 (#2487):** a pause sends no notification, its
+  CLAUDE_AUTH sends today; **replaced by D-161 (#2487):** a pause sends no notification, its
   record's `notified` stays `null`, and S-089-10 is dropped
 - **A token change ends either pause.** A usage limit belongs to the credential, so replacing
   the token file's content ends a `limit` pause too: the next tick reads no record for the new
@@ -121,7 +121,7 @@ a coming tick".
 - S-089-7: While a `limit` pause holds, each tick runs `claude -p "/usage"` with `CLAUDE_CODE_OAUTH_TOKEN` from the token file, and the first tick whose output shows no window full removes the record and may launch
 - S-089-8: When the `/usage` output can't be read or the probe exits non-zero, a `limit` pause lifts at the record's `resetsAt`, or after `retry_hours` when it has none
 - S-089-9: After the token file's content changes, under a `limit` or an `auth` pause alike, the next tick reads no record for the new credential and launches the held item; a gate with no token file lifts an `auth` pause once `claude auth status` reports a login
-- S-089-10: dropped in #2487, see D-158: an `auth` pause sends one notification, and later ticks under the same pause send none
+- S-089-10: dropped in #2487, see D-161: an `auth` pause sends one notification, and later ticks under the same pause send none
 - S-089-11: An item whose session ended `error` is handed again 15 minutes, then 1 hour, then 4 hours after each death in its run; after `DEAD_STREAK` `error` ends in a row it is held for `retry_hours` and reported SESSION_DEAD, and a session ending `ok` on it resets the run
 - S-089-12: An idle subject whose newest `<!-- shipmill:waits-on owner/repo#N -->` comment by the `--bot-login` names an item updated after the hand's `at` is handed again on that walk; the same marker by any other author leaves it idle
   - Amended by spec 092 (#1659): Spec 092 reads the waited item in the change check, so a close in another repo wakes the subject on the next tick, and hands an idle subject that names nothing once after `idle_days` (S-092-3, S-092-5)

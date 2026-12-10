@@ -336,7 +336,7 @@ class AgentsConfig:
     idle_days: int = _IDLE_DAYS  # an idle subject naming nothing to wait on is handed again after this; 0: never
     parked_days: int = _PARKED_DAYS  # a TRIAGED issue with nothing new goes back to triage after this; 0: never
     catch_up: bool = True  # each tick fast-forwards the local default branch when it can't lose work (#886, D-66)
-    # deprecated by D-158 and read by nothing, as the gate sends no desktop notification; None
+    # deprecated by D-161 and read by nothing, as the gate sends no desktop notification; None
     # without the key, so doctor warns only when it is set
     notify: bool | None = None
     remind_hours: int | None = None

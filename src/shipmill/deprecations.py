@@ -116,7 +116,7 @@ def _notify(policy: Policy) -> str | None:
     if policy.agents is None or policy.agents.notify is None:
         return None
     return (
-        "[agents] notify is deprecated (D-158) and read by nothing: the gate sends no desktop notification;"
+        "[agents] notify is deprecated (D-161) and read by nothing: the gate sends no desktop notification;"
         " delete notify"
     )
 
@@ -125,7 +125,7 @@ def _remind_hours(policy: Policy) -> str | None:
     if policy.agents is None or policy.agents.remind_hours is None:
         return None
     return (
-        "[agents] remind_hours is deprecated (D-158) and read by nothing: the gate sends no desktop notification"
+        "[agents] remind_hours is deprecated (D-161) and read by nothing: the gate sends no desktop notification"
         " to repeat; delete remind_hours"
     )
 
@@ -183,7 +183,7 @@ CATALOGUE: tuple[Deprecation, ...] = (
     Deprecation(
         id=DeprecationId("agents-notify"),
         subject="[agents] notify",
-        since=Version.parse("0.278.0"),  # #2487, D-158
+        since=Version.parse("0.278.0"),  # #2487, D-161
         replacement="nothing: the gate sends no desktop notification",
         upgrade=None,  # a config loses the key in its next change; no pull request of its own
         row=WAITING_ROW,
@@ -192,7 +192,7 @@ CATALOGUE: tuple[Deprecation, ...] = (
     Deprecation(
         id=DeprecationId("agents-remind-hours"),
         subject="[agents] remind_hours",
-        since=Version.parse("0.278.0"),  # #2487, D-158
+        since=Version.parse("0.278.0"),  # #2487, D-161
         replacement="nothing: the gate sends no desktop notification",
         upgrade=None,
         row=WAITING_ROW,

@@ -1,4 +1,4 @@
-"""D-158 (#2487): shipmill sends no desktop notification, so no code path runs osascript or
+"""D-161 (#2487): shipmill sends no desktop notification, so no code path runs osascript or
 notify-send"""
 
 import importlib.util

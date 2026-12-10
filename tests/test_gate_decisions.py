@@ -1,5 +1,5 @@
 """Spec 005's record: a headless gate records each item that waits on a needs-decision reply
-in needs-decision.json, and sends no notification for it (D-158)"""
+in needs-decision.json, and sends no notification for it (D-161)"""
 
 import datetime as dt
 import json
@@ -88,7 +88,7 @@ def quiet() -> AgentsConfig:
     return AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=Mode.HEADLESS)
 
 
-# S-005-12, as amended by D-158 (#2487): recorded, no notification
+# S-005-12, as amended by D-161 (#2487): recorded, no notification
 
 
 def test_s005_12_a_newly_waiting_item_is_recorded_and_prints_no_line(checkout: Git) -> None:
@@ -98,7 +98,7 @@ def test_s005_12_a_newly_waiting_item_is_recorded_and_prints_no_line(checkout: G
         "3": {"since": NOW.isoformat(), "notified": None},
         "7": {"since": NOW.isoformat(), "notified": None},
     }
-    assert tick_lines(decision, None, (), (), dry_run=False)[1:] == []  # D-158: no notification line
+    assert tick_lines(decision, None, (), (), dry_run=False)[1:] == []  # D-161: no notification line
 
 
 def test_s005_12_a_later_tick_keeps_since_and_counts_the_hours(checkout: Git) -> None:

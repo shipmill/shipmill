@@ -1,6 +1,6 @@
 """Spec 064: the gate checks [agents] verify on a real headless LAUNCH (S-064-6, S-064-7). The
 check itself is tests/test_verify.py's; here a planner stands in for it, so no worktree, hook,
-or session starts. A failing result sends no notification (D-158)"""
+or session starts. A failing result sends no notification (D-161)"""
 
 import datetime as dt
 import json
@@ -137,7 +137,7 @@ def test_s064_6_a_headless_launch_checks_before_the_session_and_records_it(check
             {"command": "pnpm install --frozen-lockfile", "result": "ok", "detail": ""},
             {"command": "pnpm test", "result": "not found", "detail": "pnpm is not on the gate's PATH: /usr/bin"},
         ],
-        "notified": None,  # kept for the file's shape: no notification goes out (D-158)
+        "notified": None,  # kept for the file's shape: no notification goes out (D-161)
     }
 
 
@@ -293,11 +293,11 @@ def test_s064_7_the_plugin_version_is_the_install_a_session_loads(checkout: Git,
         plugin_root(checkout.root, run, tmp_path)
 
 
-# --- #2487, D-158: S-064-8 dropped -------------------------------------------------------------
+# --- #2487, D-161: S-064-8 dropped -------------------------------------------------------------
 
 
 def test_2487_a_failing_result_is_recorded_and_sends_no_notification(checkout: Git) -> None:
-    """D-158 drops S-064-8's notification: the failing result is recorded, checked again
+    """D-161 drops S-064-8's notification: the failing result is recorded, checked again
     after retry_hours, and no tick line speaks of a notification"""
     planner = Planner(FakeClaude(), entries=list(FAIL))
     decision, launched = tick(checkout, config(), planner)
