@@ -212,7 +212,7 @@ def test_s103_1_an_unchanged_pre_check_reads_nothing_else_and_is_quiet(checkout:
     cursor = (NOW - CURSOR_OVERLAP).isoformat(timespec="minutes")
     assert (decision.action, decision.reason) == (Action.QUIET, f"no change since {cursor}; pre-check unchanged")
     assert source.reads == [] and holds.calls == 1  # no GraphQL: no change check, no tier, no hold read
-    assert forge.requests == paths()  # no REST request but the pre-check's reads
+    assert sorted(forge.requests) == sorted(paths())  # no REST request but the pre-check's, read at once (#2482)
     assert decision.walk is not None and decision.walk.precheck is not None
     assert (decision.walk.precheck.requests, decision.walk.precheck.not_modified) == (5, 5)
 
@@ -399,7 +399,7 @@ def test_s103_5_a_quiet_gate_runs_no_change_check_on_elapsed_time_alone(checkout
     assert kept(checkout)["outside"] is False  # the change check found no wait on another repo's item
     decision = tick(checkout, source, forge, at(120), holds)
     assert (decision.action, decision.reason.endswith("pre-check unchanged")) == (Action.QUIET, True)
-    assert source.reads == [] and holds.calls == 1 and forge.requests == paths()
+    assert source.reads == [] and holds.calls == 1 and sorted(forge.requests) == sorted(paths())  # read at once
 
 
 def test_s103_5_after_two_quiet_hours_a_sweep_due_still_runs_the_change_check(checkout: Git) -> None:
@@ -815,7 +815,8 @@ def test_s103_27_the_attribution_read_is_one_rest_request_counted_in_requests(ch
     first_as_host(checkout, source, forge)
     answered(forge, 3)
     decision = tick(checkout, source, forge, at(3), agents=AS_HOST)
-    assert forge.requests == [*paths(), ATTRIBUTION]  # one REST read, unconditional, after the pre-check's
+    *prechecks, last = forge.requests  # the pre-check's reads run at once (#2482), in any order
+    assert (sorted(prechecks), last) == (sorted(paths()), ATTRIBUTION)  # one REST read, unconditional, after them
     assert decision.walk is not None and decision.walk.precheck is not None
     assert decision.walk.precheck.requests == 6
     assert decision.walk.precheck.moved == (paths()[0],)  # not a move of its own

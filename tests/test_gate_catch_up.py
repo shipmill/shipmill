@@ -225,12 +225,14 @@ def test_886_a_failed_catch_up_prints_one_line_and_leaves_the_tick_as_it_was(rep
     assert repo.main() == before
     catch = failed[0].catch_up
     assert catch is not None and catch.error is not None
-    assert catch.error.startswith("git fetch -q origin refs/heads/main:refs/heads/main failed: ")
+    assert catch.error.startswith("git update-ref -m shipmill catch-up refs/heads/main ")  # #2502: no fetch
     assert dataclasses.replace(failed[0], catch_up=None) == clean[0]
     assert lines(failed) == [*lines(clean), f"  catch-up failed: {catch.error}"]
     assert record(failed) == {"branch": None, "behind": 0, "how": None, "error": catch.error}
     assert _gate_exit(failed[0]) == _gate_exit(clean[0]) == 0
-    assert "catch" not in (state_dir(repo.git(repo.root / GATE)) / "tick.json").read_text(encoding="utf-8")
+    # #2484: tick.json's second write records the catch-up's failure, as --json does, and nothing else changes
+    written = json.loads((state_dir(repo.git(repo.root / GATE)) / "tick.json").read_text(encoding="utf-8"))
+    assert written["catch_up"] == record(failed) and written["action"] == clean[0].action.value
     launch = tick(repo, hold=Hold)  # a failed catch-up never stops a launch
     assert (launch[0].action, launch[1]) == (Action.LAUNCH, "s1")
     assert launch[0].catch_up is not None and launch[0].catch_up.error == catch.error

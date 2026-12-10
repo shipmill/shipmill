@@ -1318,6 +1318,22 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/gate.py, docs/specs/103-gate-fast-change.md, docs/specs/092-parked-work-wakes.md, docs/gate-walk.md, docs/install.md, precheck.json
 - Enforced by: tests/test_gate_precheck.py (S-103-1, S-103-5, S-103-8 as amended in #2483)
 
+## D-157: At max_sessions 1 a tick whose session runs decides before the pre-check and reads GitHub only to renew its claims
+
+- Decided: 2026-12-09, in shipmill/shipmill#2499
+- Rule: Supersedes D-118's order for a tick at [agents] max_sessions 1 (a gate.json with no live key), which stands otherwise: right after attend and the bucket check, the tick loads gate.json and checks the session list and the last launch's process; a session still running, or a headless one still working, decides RUNNING with no pre-check and no hold read. Its only GitHub calls are S-102-9's renewal of the gate's session's claims when their lease is less than half its span away, which mints the tick's read token (a new one, never a cached one, #1980) and reads the claims with it before writing them; a tick with no renewal due mints no token. A held repo whose session runs reads RUNNING, naming the session; D-15 holds, since a hold stops no running session and every launch still follows a fresh hold read. A session waiting on the user, or a headless one stalled, goes through the pre-check, the hold check, and the stall's stop as before, so a held repo's stalled session still reads HELD and is left to a person (D-15). The first tick that finds the last launch's session ended, with no change check since its launch, wants the change check, as a dead last session does. Above max_sessions 1 (spec 116) nothing changes
+- Why: Across 29 gates in 5 days, 584 RUNNING ticks averaged 9.7 s and made 3,373 pre-check requests for a decision the local process check had already made (#2499)
+- Applies to: src/shipmill/gate.py, docs/specs/103-gate-fast-change.md, docs/gate-walk.md, gate.json, precheck.json
+- Enforced by: tests/test_gate_running_reads.py (S-103-31 to S-103-33)
+
+## D-158: A gate tick fetches the default branch at most once, and only when the pre-check saw its head move
+
+- Decided: 2026-12-09, in shipmill/shipmill#2502
+- Rule: Refines D-66, which stands otherwise: a shipmill gate tick fetches origin/<branch> at most once (`git fetch --force --tags origin +refs/heads/<branch>:refs/remotes/origin/<branch>`), shared by the landing branch's read, the --refresh, the sweep's config and sandbox reads, the prune, the catch-up, and the walk's watch_state.py runs, which get `--fetched <branch>` and fetch that branch no more, and asks origin's default branch with `git ls-remote` at most once. When the tick's pre-check (D-118) read the default branch's head, the local origin/<default> is that head, and its latest-release read neither failed nor moved, nothing fetches that branch on that tick; with no pre-check (a paused bucket), a failed head read, or a landing branch other than the default, the first reader fetches as before. The catch-up moves the local branch from the remote-tracking ref with no fetch of its own: `git update-ref` from the sha it read when no worktree has the branch checked out, `git merge --ff-only` in the clean main checkout that has it, still by fast-forward only. watch_state.py without --fetched, as a session runs it by hand, fetches as before
+- Why: Every tick fetched the default branch in the catch-up, though the pre-check had read its head by REST, and on one host about 98% of 11,600 ticks in 5 days found it unmoved; a sweep tick fetched it four times, asked `ls-remote` twice, and read the config three times, about 5 s (#2502, G-15). A tag pushed with no release while the head stays put waits for the next fetch
+- Applies to: src/shipmill/gitrepo.py, src/shipmill/catch_up.py, src/shipmill/gate.py, skills/github-ship-watch/scripts/watch_state.py, skills/github-ship-watch/scripts/precheck.py, docs/gate-walk.md, docs/install.md, [agents] catch_up
+- Enforced by: tests/test_gate_fetch_once.py (test_2502_*)
+
 ## D-159: A session runs shipmill at the plugin's version, and the hook refuses a bare shipmill in every repo
 
 - Decided: 2026-12-09, in shipmill/shipmill#2498
