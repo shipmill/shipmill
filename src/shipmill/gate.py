@@ -4667,7 +4667,16 @@ def load_tick(path: Path) -> TickRecord | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        optional = {REFUSED, READS_AS, PRECHECKED, SANDBOX_REFUSALS, SANDBOX_GRANT, PATCH_DRIFTED, SWITCHED_KEY, *LIVE_KEYS}
+        optional = {
+            REFUSED,
+            READS_AS,
+            PRECHECKED,
+            SANDBOX_REFUSALS,
+            SANDBOX_GRANT,
+            PATCH_DRIFTED,
+            SWITCHED_KEY,
+            *LIVE_KEYS,
+        }
         optional |= {SWEPT_KEY, PHASES_KEY, *AFTER_KEYS}  # #2484: absent in one written before it
         if not isinstance(data, dict) or set(data) - optional != TICK_KEYS:
             raise ValueError(
