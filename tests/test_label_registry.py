@@ -447,6 +447,8 @@ def test_s128_5_the_scan_reads_each_kind_of_name(found: list[Named]) -> None:
         ("x.py", 'run(["gh", "pr", "edit", "5", "--add-label=stale"])\n', "x.py:1: 'stale'"),
         ("x.py", 'CMD = f"gh issue edit {n} --remove-label frozen"\n', "x.py:1: 'frozen'"),
         ("x.py", 'CMD = "gh pr edit 5 --label=later,needs-decision"\n', "x.py:1: 'later'"),
+        ("x.py", "CMD = \"gh pr edit 5 --add-label 'stale'\"\n", "x.py:1: 'stale'"),  # a quoted value
+        ("x.py", 'CMD = "x\\ngh pr edit 5 --add-label stale"\n', "x.py:1: 'stale'"),  # an escaped newline
         ("x.py", 'Q = "is:open -label:wontfix"\n', "x.py:1: 'wontfix'"),
         ("x.py", 'Q = "is:open label:\\"on hold\\""\n', "x.py:1: 'on hold'"),
         ("x.py", 'Q = """\nquery { search(labels: ["needs-decision", "later"]) }\n"""\n', "x.py:2: 'later'"),
@@ -455,6 +457,7 @@ def test_s128_5_the_scan_reads_each_kind_of_name(found: list[Named]) -> None:
         ("x.md", "An item labelled `later` waits.\n", "x.md:1: 'later'"),
         ("x.md", "Two `stale`\nlabels.\n", "x.md:1: 'stale'"),
         ("x.md", "Read `label:wontfix` labels.\n", "x.md:1: 'wontfix'"),
+        ("x.md", "The `stale` and `blocked` labels.\n", "x.md:1: 'stale'"),  # a list of spans
         ("x.md", "The `team:` labels.\n", "x.md:1: 'team:'"),
     ],
 )
@@ -470,6 +473,7 @@ def test_s128_5_a_name_without_a_record_fails_naming_the_file_and_line(path: str
         ("x.py", '"""gh issue edit 5 --add-label anything"""\n'),  # a docstring
         ("x.py", 'def f():\n    LOCAL_LABEL = "anything"\n'),  # not module-level
         ("x.py", 'Q = f"label:{name}"\nCMD = f"gh pr edit 5 --add-label {label}"\n'),  # placeholders
+        ("x.py", 'run(["gh", "pr", "edit", "5", "--label", "blocked,needs-decision"])\n'),  # two names
         ("x.py", 'CMD = "gh pr edit 5 --add-label role:infra"\n'),  # a prefix covers it
         ("x.py", 'Q = "is:open -label:rollout:high"\n'),  # an example name
         ("x.py", 'QUEUED_LABEL = "land-queued"\n'),  # a config key's default
