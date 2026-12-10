@@ -51,7 +51,8 @@ until: <YYYY-MM-DDTHH:MMZ>
   `shipmill claim` printed for a session started by hand (a UUID4)
 - `until` is the lease's end in UTC, from the writer's clock
 - A claim is **live** while `until` is after now, and **lapsed** from then on. A lapsed claim
-  holds nothing: nobody has to delete it, and the next claimer replaces it
+  holds nothing: nobody has to delete it, and the next claimer replaces it; a sweep deletes the
+  lapsed claims of closed items (below)
 
 A ref is the claim because it is the only fact on GitHub that is written without a notification
 and without touching the issue: creating or moving a ref outside `refs/heads/` and `refs/tags/`
@@ -76,8 +77,20 @@ reach a checkout.
   query, once per client. GitHub refuses a move whose `beforeOid` isn't the ref's tip, so a
   writer that read a claim another writer has since replaced loses
 - A writer may renew or release only a claim whose holder is its own; it may take over only a
-  lapsed one. A **release** writes `until` as the time of the write, so the claim lapses at once
-  and no ref is deleted (a delete can't be made conditional)
+  lapsed one. A **release** writes `until` as the time of the write, so the claim lapses at once,
+  and keeps the ref: a release deletes nothing, since its item is still open
+- **Delete a lapsed claim of a closed item** (amended by #2495, D-169): a sweep tick deletes
+  each claim ref whose `until` has passed on a number the walk's list read (every open issue and
+  pull request, spec 123) doesn't name, from the claims and the list the tick already read; it
+  adds no read, so a sweep whose walk read no claims or no list deletes none. A live claim, a
+  lapsed claim of an open item, and an unreadable claim are kept, so a delete doesn't race a
+  take-over: the walk hands and claims only open items (S-102-6). The delete is conditional:
+  GraphQL `updateRefs` with `afterOid` all zeros, which GitHub's schema documents as a delete,
+  and `beforeOid` the tip read, 100 refs a mutation, which GitHub applies whole or not at all; a
+  refused batch is tried again one ref a mutation, so a ref whose tip moved since the read (a
+  hand `shipmill claim` of a closed number meanwhile) is never deleted. A failed delete is the
+  `claims` line of `sweep.json` and fails nothing. A dry run, and a repo with no writer of
+  claims, delete none
 - **Taken:** a 422 on the create reads as **taken**, never as an error. A refused `updateRefs`
   carries no type GitHub documents (its error is an untyped "Something went wrong"), so a
   failed move reads the ref back over REST (`GET repos/<repo>/git/ref/shipmill/claims/<N>`): a
@@ -217,8 +230,9 @@ A new command (`src/shipmill/cli.py`):
 - S-102-13: `shipmill claim --list` prints the live claims as `#<N> <holder> until <time>`, oldest `until` first, leaves lapsed ones out, names a claim commit whose message isn't the three lines as `unreadable`, and `--json` prints the same as a list
 - S-102-14: `shipmill claim` exits 2 on a malformed number, a `--minutes` outside 15 to 1440, or `--release` without a holder, before any write
 - S-102-15: `[agents] claim_minutes` defaults to 60 and the config refuses a value that isn't an integer from 15 to 1440; `shipmill doctor` warns when it isn't more than the launchd job's interval
-- S-102-16: a claim's create, renewal, take-over, and release call only the `git/commits` and `git/refs` endpoints, GraphQL's `updateRefs` mutation, the one GraphQL `repository { id }` read per client that `updateRefs` needs, and the REST read-back of the ref after a failed `updateRefs`, and no issue, comment, label, or pull request endpoint, and a subject whose only writes since its hand are its claim's still reads idle under S-061-4
+- S-102-16: a claim's create, renewal, take-over, release, and delete (S-102-18) call only the `git/commits` and `git/refs` endpoints, GraphQL's `updateRefs` mutation, the one GraphQL `repository { id }` read per client that `updateRefs` needs, and the REST read-back of the ref after a failed `updateRefs` move, and no issue, comment, label, or pull request endpoint, and a subject whose only writes since its hand are its claim's still reads idle under S-061-4
 - S-102-17: `skills/github-issue-resolve/SKILL.md`, `skills/github-issue-triage/SKILL.md`, `skills/github-issue-triage/references/implementer-brief.md`, `skills/shipmill-setup/SKILL.md`, and `docs/install.md` say what "The skills claim before they work" says
+- S-102-18: after its walk, a sweep tick deletes each claim ref whose `until` has passed on a number its walk's list read doesn't name, with GraphQL `updateRefs`, `afterOid` all zeros and `beforeOid` the tip read, 100 refs a mutation and a refused batch tried one ref a mutation; it keeps a live claim, a lapsed claim of an open item, an unreadable claim, and a ref whose tip moved since the read; it makes no read beyond the walk's claims read and list read, and none when the walk made neither; a failed delete is `sweep.json`'s `claims` line and fails nothing; a tick that doesn't sweep, a dry run, and a repo with no writer of claims delete none
 
 ## Out of scope
 
@@ -239,8 +253,9 @@ A new command (`src/shipmill/cli.py`):
   instead. A CLAIMED triage state is a follow-up if a report needs it
 - **`shipmill status --item` and the watch report naming a claim:** `shipmill claim --list`
   shows them; adding them to spec 088's and spec 094's records is a follow-up
-- **Deleting lapsed refs:** a lapsed claim holds nothing and the next claimer replaces it, so
-  at most one ref per number stays; a prune of refs for closed items is its own change
+- **Deleting lapsed refs of open items:** a lapsed claim holds nothing and the next claimer
+  replaces it, so at most one ref per open number stays; the sweep deletes only those of closed
+  items (S-102-18, #2495)
 - **A claim across repos of a product** (spec 038): each repo's claims are its own
 - **Clock skew** between writers beyond a minute: a lease of at least 15 minutes absorbs it
 
@@ -258,6 +273,7 @@ A new command (`src/shipmill/cli.py`):
   that end releases its claims
 - D-111: an idle subject waits until it changes; a claim write changes nothing an idle reading
   reads
+- D-169: a sweep deletes the lapsed claims of closed items, each at the tip read
 
 ## Issues
 
@@ -265,6 +281,7 @@ A new command (`src/shipmill/cli.py`):
 - shipmill/shipmill#1702: S-102-11, S-102-12, S-102-13, S-102-14, S-102-15
 - shipmill/shipmill#1703: S-102-3, S-102-4, S-102-5, S-102-6, S-102-7, S-102-8, S-102-9, S-102-10
 - shipmill/shipmill#1704: S-102-17
+- shipmill/shipmill#2495: S-102-18
 
 ## Verification
 
@@ -292,3 +309,4 @@ one before, the release's `until` the minute of its write.
 - S-102-15: read `agents.py`'s `claim_minutes` (default 60, 15 to 1440) and `doctor.py`'s warning; `test_s102_15_*` in `tests/test_claim_cli.py` and `tests/test_doctor_claims.py`, passing; holds
 - S-102-16: read `claims.py`'s `ClaimsHub`, its six calls the only ones a claim makes; `test_s102_16_*` in `tests/test_github_claims.py`, passing, and after the live release and take-over above #1511's `updatedAt` still read 2026-11-26T08:58:10Z, so its idle reading is unchanged; holds
 - S-102-17: read the five files, each saying what "The skills claim before they work" says; `test_s102_17_*` in `tests/test_skills_claim.py`, passing; holds
+- S-102-18: added by #2495 and checked on its branch, not yet live: read `claims.py`'s `delete_lapsed` and `GhCli.delete_refs`, and `gate.py`'s `pruned_claims`, which deletes from the tick's own claims and list reads; `test_s102_18_*` in `tests/test_claims.py`, `tests/test_github_claims.py`, and `tests/test_gate_claims.py`, passing; GitHub's GraphQL schema documents `updateRefs`' all-zero `afterOid` as a delete conditioned on `beforeOid`; holds

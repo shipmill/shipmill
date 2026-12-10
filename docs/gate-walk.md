@@ -122,6 +122,14 @@ steps that take up a reply (an answered plan, an accepted plan's items, a projec
 stop) and no goal's `PLAN_DUE`, and `DIRECTION_DUE` is no gate row; github-ship-watch's weekly
 retro runs the full report and takes up `DIRECTION_DUE` and a goal's `PLAN_DUE`.
 
+After its walk, a sweep tick deletes the lapsed claims of closed items (S-102-18, D-169): each
+claim ref whose `until` has passed on a number the walk's list read doesn't name among the open
+issues and pull requests, from the claims and the list the tick already read, so a sweep whose
+walk read no claims or no list deletes none and no read is added. A live claim, a lapsed claim
+of an open item, and an unreadable one are kept. Each delete is GraphQL `updateRefs` at the tip
+read, so a ref moved since is kept, and a failed delete is `sweep.json`'s `claims` line and
+fails nothing. A dry run, and a repo with no writer of claims (D-54), delete none.
+
 ## 3. Where the rows come from
 
 A walk reads **rows**, not issues. A row is one kind of work: a state, a subject, a detail, a
