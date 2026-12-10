@@ -1009,6 +1009,15 @@ def _parser() -> argparse.ArgumentParser:
         "slug", nargs="?", metavar="owner/name", help="the GitHub repo (default: origin's); --repo is its checkout"
     )
     p.add_argument("--json", action="store_true", help="print the checks as one JSON object")
+    p.add_argument(
+        "--only",
+        choices=[c.value for c in factory.CheckName],
+        metavar="CHECK",
+        help=(
+            "run this check alone, reading only what it needs: gate reads the launchd job and tick.json,"
+            " nothing of GitHub (#2592); one of %(choices)s"
+        ),
+    )
 
     p = sub.add_parser(
         "milestones",
@@ -6067,10 +6076,12 @@ def _factory(
     now: dt.datetime | None = None,
 ) -> int:
     """Spec 044: this host's machinery for the checkout's repo, each check read on its own;
-    exit 0 when every check passes, 1 when one finds a problem or fails to run"""
+    exit 0 when every check passes, 1 when one finds a problem or fails to run. --only runs one
+    check, and the App check, which asks GitHub, only for the github app check (#2592)"""
     top, slug = _checkout(root, args.slug, "factory")
     when = now if now is not None else dt.datetime.now(dt.UTC)
     git = Git(top)
+    only = None if args.only is None else factory.CheckName(args.only)
 
     def check(app_id: int, key: Path) -> Identity:
         bots = BotIds(state_dir(git) / BOT_IDS, write=False)  # #1034: factory reads the gate's cache
@@ -6085,15 +6096,16 @@ def _factory(
         judged = judge(git, github or GhCli(top), sessions or ClaudeSessions(top), when)
         return factory.Worktrees(judged, judged[0].worktree.path.resolve(), git.landing_branch())
 
+    app = check if only is None or only.reads_app else None
     host = factory.Host(
-        gate=lambda: _with_tick(status.read_gate(slug, top, home, platform, run, check, os.getuid()), git),
+        gate=lambda: _with_tick(status.read_gate(slug, top, home, platform, run, app, os.getuid()), git),
         gate_cli=lambda: _gate_cli(top, slug, home),
         rows=lambda section: factory.read_rows(slug, top, section, run, wide=True),  # the host's (#764)
         main=main_branch,
         worktrees=worktrees,
         prune=lambda: load_prune(state_dir(git) / PRUNE),
     )
-    found = factory.checks(slug, host, importlib.metadata.version("shipmill"), top, when, cli_command())
+    found = factory.checks(slug, host, importlib.metadata.version("shipmill"), top, when, cli_command(), only)
     sys.stdout.write(factory.as_json(found, _refused_or_none(top)) if args.json else factory.text(found))
     return factory.exit_code(found)
 
