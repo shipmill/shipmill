@@ -250,6 +250,13 @@ appends that record to the history journal, `ticks.jsonl` (spec 113, #2484). The
 why the change check ran (`precheck.why`, which the decision line ends with as `; checked:
 <why>`) and whether the tick swept (`sweep`).
 
+A tick fetches `origin/<default>` at most once (D-158): the refresh, the walk's
+`watch_state.py` runs (`--fetched <branch>`), the sweep's config reads, the prune, and the
+catch-up share that fetch, and `origin`'s default branch is asked with `git ls-remote` once.
+When the pre-check's head read matches the local `origin/<default>` and its release read
+didn't move, nothing fetches it; with no pre-check this tick (a paused bucket) the first of
+them fetches as before.
+
 ## 8. Seeing it
 
 | Command | Shows |

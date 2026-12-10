@@ -2216,9 +2216,13 @@ def branch_refusal(name: str) -> str | None:
     return None
 
 
-def fetch_landing(repo_dir: Path, branch: str) -> None:
+def fetch_landing(repo_dir: Path, branch: str, fetched: str | None = None) -> None:
     """Fetch the landing branch into origin/<branch>, past a rewrite, with the tags; the branch
-    reaches git only inside a refs/heads/ refspec, never as a word of its own (#892, D-66)"""
+    reaches git only inside a refs/heads/ refspec, never as a word of its own (#892, D-66).
+    fetched, --fetched: the branch shipmill gate's tick has current already, fetched no more
+    (D-158); any other branch is fetched"""
+    if fetched is not None and fetched == branch:
+        return
     refspec = f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
     run(["git", "fetch", "-q", "--force", "--tags", "origin", refspec], cwd=repo_dir)
 
@@ -7610,9 +7614,11 @@ def default_branch(repo: str, known: Known | None) -> str:
     return str(view["defaultBranchRef"]["name"])
 
 
-def fetched_tags(repo: str, repo_dir: Path, text: str | None, known: Known | None) -> list[Tag]:
+def fetched_tags(
+    repo: str, repo_dir: Path, text: str | None, known: Known | None, fetched: str | None = None
+) -> list[Tag]:
     """The version tags, newest first, once the landing branch and its tags are fetched"""
-    fetch_landing(repo_dir, landing_branch(text, POLICY, default_branch(repo, known)))
+    fetch_landing(repo_dir, landing_branch(text, POLICY, default_branch(repo, known)), fetched)
     return version_tags(repo_dir)
 
 
@@ -7668,7 +7674,7 @@ def lane_rows(
         rows += [r for r in bot_rows(runs, None, now, grace, workflow, args.repo) if r.state == "BOT_FAILED"]
         owners = fetch_unfinished(args.repo, workflow) if branches else []
         rows += work_branch_rows(branches, owners, workflow, args.repo)
-    tags = fetched_tags(args.repo, repo_dir, text, known)
+    tags = fetched_tags(args.repo, repo_dir, text, known, args.fetched)
     package = package_name(repo_dir)
     project = pypi_json(package) if tags and package is not None else None
     if project is not None and package is not None:
@@ -7834,7 +7840,7 @@ def issue_rows(args: argparse.Namespace, repo_dir: Path, text: str | None, known
         args.repo, code, triage, [], unread, args.bot_login, args.trusted_only, None, owned, untrusted, (), directions
     )
     branch = landing_branch(text, POLICY, default_branch(args.repo, known))
-    fetch_landing(repo_dir, branch)
+    fetch_landing(repo_dir, branch, args.fetched)
     found = [r for r in split_issues(rows, decided=False) if r.state == "ISSUES"] + relayed_rows(rows, triage)
     found = tier_expedite(args, text, found) + spec_rows(args.repo, repo_dir, branch, triage)
     # spec 086: each row's impact, from one chain walk over the open issues triage read
@@ -8351,6 +8357,12 @@ def arguments() -> argparse.ArgumentParser:
         " again only for the issues that changed, and keeps (spec 103)",
     )
     parser.add_argument(
+        "--fetched",
+        metavar="BRANCH",
+        help="the landing branch shipmill gate's tick has current in origin/BRANCH, with its tags: no fetch of it"
+        " again (D-158); without it, the branch is fetched as before",
+    )
+    parser.add_argument(
         "--now",
         type=now_arg,
         metavar="TIME",
@@ -8406,7 +8418,7 @@ def report_read(
     # so triage_state.py starts only once the intake's lines say it's read, as before
     triage_read = None if args.trusted_only else pool.submit(triage_started)
     branch = landing_branch(config_text, POLICY, view["defaultBranchRef"]["name"])
-    fetch_landing(repo_dir, branch)
+    fetch_landing(repo_dir, branch, args.fetched)
     intake_read = pool.submit(intake_started)
 
     rows: list[Row] = settings_rows(args.repo, view["deleteBranchOnMerge"])
@@ -8775,7 +8787,7 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
         # the default branch through gh alone, never the fetched refs, so it starts beside the
         # fetch; a failed fetch still stops the watch first, as base_read is read after it
         base_read = pool.submit(base_red)
-        fetch_landing(repo_dir, branch)
+        fetch_landing(repo_dir, branch, args.fetched)
         intake_read = early if early is not None else pool.submit(intake_lines, False)
         bot_read = pool.submit(stalled)
         idle_read = pool.submit(gate_wait_rows, args.repo, repo_dir, now)
