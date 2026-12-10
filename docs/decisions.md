@@ -1406,3 +1406,11 @@ entry that supersedes it, never by editing an old one.
 - Why: A refused launch saves no cursor, so each tick walked again (100-150 s) only to be refused again, and every gate on the host found the same host-level cause on its own: on 2026-12-04 four gates walked about 154 s each, repeatedly, on HOOKS_FAILED (#2492)
 - Applies to: src/shipmill/gate.py, src/shipmill/host_pause.py, src/shipmill/github_auth.py, src/shipmill/history.py, src/shipmill/status.py, src/shipmill/doctor.py, docs/gate-walk.md
 - Enforced by: tests/test_gate_host_preflight.py
+
+## D-168: A pull request that conflicts with the default branch is never read idle
+
+- Decided: 2026-12-10, in shipmill/shipmill#2590
+- Rule: Refines D-87 and D-111, which stand otherwise, for pull request subjects: a pull request whose mergeable state, as the change check's one query reads it, is CONFLICTING is never read idle, whatever happened on it since its hand. Its hand holds it for retry_hours as any hand does and is then handed again; it is never marked idle in handed.json, so GATE_IDLE never comes from the walk for it and idle_days never applies, and an idle mark an older walk left on one comes off. UNKNOWN, a state GitHub hasn't computed yet, is no conflict. The session it goes to rebases it, or writes on it why it can't: a strict Depends on line through shipmill link (WAITS_ON, D-159) or a needs-decision question, which is what stops the re-hand. status --item names that hand and its time, never an idle wait. handed.json's format is unchanged
+- Why: A conflict comes from the default branch moving, which is no change on the pull request, so a session that left one for its conflict made it idle for idle_days (3) while status --item promised a rebase nobody held: on 2026-12-10 seven conflicting pull requests sat about seven hours until an unrelated label write woke them (#2590). The maintainer chose option 1, never read it idle, on #2590
+- Applies to: docs/specs/092-parked-work-wakes.md, src/shipmill/walk.py, src/shipmill/item_status.py, skills/github-pr-triage/SKILL.md, skills/github-pr-triage/references/landing.md, docs/gate-walk.md, [agents] retry_hours, handed.json
+- Enforced by: tests/test_conflict_never_idle.py (test_2590_*)

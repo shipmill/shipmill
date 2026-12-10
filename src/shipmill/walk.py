@@ -469,11 +469,14 @@ class Head:
 @dataclass(frozen=True, slots=True)
 class Pull:
     """An open pull request as the change check read it: its head, when GitHub last updated it,
-    and whether it is labelled needs-decision (#1447), from the same query's labels"""
+    whether it is labelled needs-decision (#1447), from the same query's labels, and whether it
+    conflicts with its base, from the same query's mergeable state (#2131): one that does is
+    never read idle (D-168)"""
 
     head: Head
     updated: dt.datetime
     asked: bool = False
+    conflicting: bool = False
 
 
 class End(enum.StrEnum):
@@ -1228,6 +1231,7 @@ def changes_of(
             Head(str(p["headRefOid"]), rollup(p)),
             moment(p["updatedAt"], "updatedAt"),
             DECISION_LABEL in label_names(p),
+            conflicts(p),  # D-168: a conflicting pull request is never read idle
         )
         for p in pulls
     }
@@ -1832,10 +1836,11 @@ def idle(
     """Nothing changed on a subject since its hand (spec 061): its raw updatedAt earlier than
     the hand's at less CURSOR_OVERLAP (S-131-2), and an open pull request's head and rollup the
     hand's. One whose updatedAt the gate couldn't read reads changed: one more session, never a
-    missed one"""
+    missed one. A pull request that conflicts with its base reads changed too (D-168): it is
+    handed again once retry_hours pass, whatever happened on it, never read idle"""
     pull = pulls.get(number)
     if pull is not None:
-        return hand.head == pull.head and untouched(hand, pull.updated)
+        return not pull.conflicting and hand.head == pull.head and untouched(hand, pull.updated)
     updated = issues.get(number)
     return updated is not None and untouched(hand, updated)
 
@@ -2177,17 +2182,17 @@ def walk(
 
 def unmet(handed: Handed, met: set[str], changes: Changes) -> list[str]:
     """The idle hands a walk that stopped at an item didn't meet, whose subject the change check
-    shows changed since the cursor (updated, or a pull request's head moved): their mark comes
-    off, so they count as past retry_hours again and the next walk reads them, since the next
-    change check, from the new cursor, no longer shows that change. With a source that can't
-    tell (forced), every one"""
+    shows changed since the cursor (updated, or a pull request's head moved), or a pull request
+    that conflicts with its base, never idle (D-168): their mark comes off, so they count as past
+    retry_hours again and the next walk reads them, since the next change check, from the new
+    cursor, no longer shows that change. With a source that can't tell (forced), every one"""
     found = []
     for key, hand in handed.hands.items():
         if not hand.idle or key in met:
             continue
         number = int(key.rsplit("#", 1)[1])
         pull = changes.pulls.get(number)
-        moved = pull is not None and pull.head != hand.head
+        moved = pull is not None and (pull.head != hand.head or pull.conflicting)
         if changes.forced or number in changes.updated or moved:
             found.append(key)
     return found
