@@ -241,7 +241,8 @@ absolute, in the job's gate arguments.
 Spec 035. A gate on launchd authenticates its sessions with the long-lived token
 `claude setup-token` prints, saved by the person to `~/.config/shipmill/claude-token` with
 mode `600` (`--claude-token <path>` names another file; `shipmill launchd --claude-token
-<path>` writes the flag and the resolved path, never the token, into the job's arguments).
+<path>` writes the flag and the path made absolute, a symlink kept, never the token, into
+the job's arguments).
 The token never goes in the plist or the repo. Without the file, and without the flag, the
 sessions use the interactive login as before; a file that is there but wrong (not a regular
 file, not the gate's user's, any group or other mode bit, empty, more than one line,
@@ -263,7 +264,7 @@ person creates the key in the Claude Console and saves it with mode `600` to a p
 choosing, such as `~/.config/shipmill/anthropic-api-key`; `--sandbox --anthropic-api-key
 <path>`, whose key flag has no default and can't go with `--claude-token`, picks it per gate,
 and `shipmill launchd <owner/repo> --sandbox --anthropic-api-key <path>` writes both flags and
-the resolved path, never the key, into the job's arguments. The key never goes in the plist or
+the path made absolute, a symlink kept, never the key, into the job's arguments. The key never goes in the plist or
 the repo. A gate without the sandbox refuses the key file (D-144): an unsandboxed session's
 Bash allowlist reads it (`git diff --no-index`, `gh --body-file`, `uv run python`), so the tick
 reports `CLAUDE_AUTH` naming `--sandbox` and the reinstall, starts no session and stops none,

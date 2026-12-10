@@ -1,0 +1,3 @@
+### Changed
+
+- `queue` and `status --summary` read the repo's facts in every repo, whatever `[agents] state_labels` says, so an answered item no longer reads as the maintainer's until the next sweep; `--full` still parses on both and changes nothing, `queue --json` carries neither `read` nor `unlabelled`, `status --summary --json`'s `split` carries no `unlabelled`, and `schema` stays 1. `decision answer`, `goal-plan answer`, `project` and `opportunity` print `status --item N`'s state line and write no state label, and `status --item N --json` drops `labels` and carries `zone`, its open question's zone or `null`, read only on an item labelled `needs-decision` (spec 131) (#2418)

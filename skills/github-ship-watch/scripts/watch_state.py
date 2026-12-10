@@ -1458,16 +1458,40 @@ def parse_time(text: str) -> dt.datetime:
 # -- release bot ---------------------------------------------------------------------------
 
 
-def policy_file(repo_dir: Path) -> Path | None:
-    """The release policy shipmill reads, or None without one"""
+def policy_file(repo_dir: Path, given: Path | None = None) -> Path | None:
+    """The release policy shipmill reads, or None without one. given, --config, is the config
+    shipmill gate read once at the branch its tick has current (#2502): its absolute path,
+    which repo_dir / path reads as itself, in the checkout's place; one that isn't a file is
+    refused, never read as no config or as the checkout's"""
+    if given is not None:
+        if not given.is_file():
+            raise Refused(f"error: --config {given}: no such file")
+        return given.absolute()
     return POLICY if (repo_dir / POLICY).is_file() else None
 
 
-def bot_workflow(repo_dir: Path) -> tuple[str, bool] | None:
+def given_config(given: Path) -> None:
+    """--config's file checked before any read (#2502): UTF-8 TOML, as shipmill reads it on
+    3.11+ (3.10 reads each table as it needs it); anything else is refused, exit 2"""
+    path = policy_file(Path("."), given)
+    assert path is not None
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise Refused(f"error: --config {given}: {exc}") from None
+    if tomllib is not None:
+        try:
+            tomllib.loads(text)
+        except tomllib.TOMLDecodeError as exc:
+            raise Refused(f"error: --config {given}: {exc}") from None
+
+
+def bot_workflow(repo_dir: Path, given: Path | None = None) -> tuple[str, bool] | None:
     """The bot's workflow file and whether it is a shipmill bot, or None without a bot: no
     policy, or a policy with releases off (mode = "off") and no release workflow, which an
-    agents-only repo is (#852). A release workflow that exists is read whatever the mode"""
-    policy = policy_file(repo_dir)
+    agents-only repo is (#852). A release workflow that exists is read whatever the mode.
+    given: --config (policy_file)"""
+    policy = policy_file(repo_dir, given)
     if policy is None:
         return None
     workflows = repo_dir / ".github" / "workflows"
@@ -4498,6 +4522,7 @@ def intake_run(
     projects_only: bool = False,
     goals: str = ALL_GOALS,
     stale: Path | None = None,
+    config: Path | None = None,
 ) -> str:
     """intake_state.py --json's lines, run once per repo in the checkout, where it reads the
     config (spec 074). With plans (a checkout with docs/product.md, spec 028) it runs with
@@ -4510,10 +4535,11 @@ def intake_run(
     --no-goal-triggers, and with NO_GOALS, --plans --projects --no-goal-triggers (intake_goals,
     #1866). With stale beside ALL_GOALS (the sweep's read, #2021), also --stale-report stale:
     a gather that fails reads the goal report the last good sweep kept in that file, and intake_state.py's
-    `goal report stale:` stderr line is passed on to this watch's stderr. A failure
+    `goal report stale:` stderr line is passed on to this watch's stderr. With config, this
+    watch's --config, also --config config, so it reads no config of its own (#2502). A failure
     (exit 2) stops the watch, save the pinned shipmill's "no version" error, which it has
     retried already: that raises PypiWait (#597)"""
-    cmd = intake_command(repo, plans, tool, bot_login, wip, roles, projects_only, goals, stale)
+    cmd = intake_command(repo, plans, tool, bot_login, wip, roles, projects_only, goals, stale, config)
     return intake_result(execute(cmd, repo_dir, None), plans, tool)
 
 
@@ -4527,6 +4553,7 @@ def intake_command(
     projects_only: bool = False,
     goals: str = ALL_GOALS,
     stale: Path | None = None,
+    config: Path | None = None,
 ) -> list[str]:
     """intake_run's intake_state.py command line"""
     if goals not in (ALL_GOALS, GOAL_PROPOSALS, NO_GOALS):
@@ -4545,6 +4572,7 @@ def intake_command(
         cmd += ["--wip", str(wip)] if wip is not None and not projects_only else []
     cmd += ["--bot-login", bot_login] if bot_login is not None else []
     cmd += [item for value in roles for item in ("--role", value)] if plans else []
+    cmd += ["--config", str(config.absolute())] if config is not None else []
     return cmd
 
 
@@ -6310,9 +6338,10 @@ def pause_record(path: Path) -> dict[str, object] | None:
     return found
 
 
-def retry_hours(repo_dir: Path) -> int:
-    """The config's [agents] retry_hours, as shipmill reads it, its default without one"""
-    policy = policy_file(repo_dir)
+def retry_hours(repo_dir: Path, given: Path | None = None) -> int:
+    """The config's [agents] retry_hours, as shipmill reads it, its default without one;
+    given: --config (policy_file)"""
+    policy = policy_file(repo_dir, given)
     table = None if policy is None else agents_table((repo_dir / policy).read_text(encoding="utf-8"), policy)
     value = None if table is None else table.get("retry_hours")
     if value is None:
@@ -6346,9 +6375,10 @@ def parked_days(table: dict[str, str] | None) -> int:
     return agents_days(table, "parked_days", PARKED_DAYS)
 
 
-def idle_days(repo_dir: Path) -> int:
-    """The config's [agents] idle_days in the checkout (agents_days): GATE_IDLE's end (S-092-14)"""
-    policy = policy_file(repo_dir)
+def idle_days(repo_dir: Path, given: Path | None = None) -> int:
+    """The config's [agents] idle_days in the checkout (agents_days): GATE_IDLE's end (S-092-14);
+    given: --config (policy_file)"""
+    policy = policy_file(repo_dir, given)
     table = None if policy is None else agents_table((repo_dir / policy).read_text(encoding="utf-8"), policy)
     return agents_days(table, "idle_days", IDLE_DAYS)
 
@@ -6547,11 +6577,12 @@ def gate_environ(plist: dict[str, object] | None, environ: Mapping[str, str]) ->
     return {str(k): str(v) for k, v in found.items()}
 
 
-def gate_wait_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
+def gate_wait_rows(repo: str, repo_dir: Path, now: dt.datetime, given: Path | None = None) -> list[Row]:
     """GATE_IDLE, with the ended hands whose subjects GitHub shows unchanged (#2085), then spec
     089's GATE_PAUSED for the credential the gate's sessions use, spec 095's for the host,
     GATE_RETRY for its hands in backoff, and GATE_NO_GITHUB for its hands whose session never
-    reached GitHub (S-095-9), from the gate's folder as gate_idle_rows finds it"""
+    reached GitHub (S-095-9), from the gate's folder as gate_idle_rows finds it; given:
+    --config (policy_file)"""
     plist = gate_plist(repo)
     workdir = plist.get("WorkingDirectory") if plist else None
     folder = gate_folder(repo_dir, workdir if isinstance(workdir, str) else None, gate_home(repo, Path.home()))
@@ -6563,13 +6594,13 @@ def gate_wait_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
     pauses = pauses_folder(gate_environ(plist, os.environ), Path.home())
     key = key_file(job)  # spec 100: the job's key file, which the gate reads instead of any token
     paused = (
-        paused_rows(pauses, token_file(job, Path.home()), retry_hours(repo_dir), now, token_named(job))
+        paused_rows(pauses, token_file(job, Path.home()), retry_hours(repo_dir, given), now, token_named(job))
         if key is None
-        else paused_rows(pauses, key, retry_hours(repo_dir), now, key=True)
+        else paused_rows(pauses, key, retry_hours(repo_dir, given), now, key=True)
     )
     hosted = host_paused_rows(pauses.parent.parent / HOST_PAUSES)  # spec 095: the host's, after the credential's
     reads = subject_reads(repo, ended_subjects(state / HANDED))  # #2085: no query without an ended hand
-    idle = idle_rows(state / HANDED, now, idle_days(repo_dir), reads=reads)
+    idle = idle_rows(state / HANDED, now, idle_days(repo_dir, given), reads=reads)
     retry = retry_rows(state / HANDED, state / "gate.json", now)
     return [*idle, *paused, *hosted, *retry, *no_github_rows(state / HANDED, state / "gate.json")]
 
@@ -7623,19 +7654,32 @@ def fetched_tags(
 
 
 def plan_trust(
-    args: argparse.Namespace, repo_dir: Path, table: dict[str, str] | None, execute: Spawn = spawn
+    args: argparse.Namespace,
+    repo_dir: Path,
+    table: dict[str, str] | None,
+    execute: Spawn = spawn,
+    given: Path | None = None,
 ) -> frozenset[int] | None:
     """With --trusted-only, the open plan issues the --bot-login didn't open (spec 028), which
     no issue row holds; None while PyPI doesn't serve the plans' pinned shipmill, when no issue
     may be read at all (D-16), as the full report reads none then. It reads the plan rows
     alone, without the goal triggers (NO_GOALS), so tiers 4 and 6 never build the goal
-    report: the sweep does, for tier 7 (#2021)"""
+    report: the sweep does, for tier 7 (#2021). given: --config, passed on to intake_state.py"""
     if not args.trusted_only or not (repo_dir / DIRECTION).is_file():
         return frozenset()
     try:
         wip = plan_wip(table, POLICY)
         lines = intake_run(
-            args.repo, repo_dir, True, args.tool, args.bot_login, wip, roles=args.role, goals=NO_GOALS, execute=execute
+            args.repo,
+            repo_dir,
+            True,
+            args.tool,
+            args.bot_login,
+            wip,
+            roles=args.role,
+            goals=NO_GOALS,
+            execute=execute,
+            config=given,
         )
     except PypiWait:
         return None
@@ -7666,7 +7710,7 @@ def lane_rows(
     NOT_PUBLISHED for the newest tag alone"""
     grace = dt.timedelta(minutes=args.grace)
     rows = tier_base_rows(args, repo_dir, text, known)
-    bot = bot_workflow(repo_dir)
+    bot = bot_workflow(repo_dir, args.config)
     if bot is not None and text is not None:
         workflow, shipmill = bot
         branches = work_branches(repo_dir) if shipmill else {}
@@ -7754,7 +7798,7 @@ def asked_rows(
     decided and the closed pull requests labelled decided, with their comments; the items still
     waiting on a reply are NEEDS_DECISION, an upgrade issue's too"""
     table = None if text is None else agents_table(text, POLICY)
-    untrusted = plan_trust(args, repo_dir, table)
+    untrusted = plan_trust(args, repo_dir, table, given=args.config)
     if untrusted is None:
         return []
     home = None if text is None else triage_home(text, POLICY, args.repo)
@@ -7821,7 +7865,7 @@ def issue_rows(args: argparse.Namespace, repo_dir: Path, text: str | None, known
     ISSUES row SPEC_UNSPLIT for each approved spec nobody split, read at origin/<branch> once
     the landing branch is fetched (spec 053)"""
     table = None if text is None else agents_table(text, POLICY)
-    untrusted = plan_trust(args, repo_dir, table)
+    untrusted = plan_trust(args, repo_dir, table, given=args.config)
     if untrusted is None:
         return []
     home = None if text is None else triage_home(text, POLICY, args.repo)
@@ -8114,7 +8158,7 @@ def tier_rows(tier: int, args: argparse.Namespace, repo_dir: Path, known: Known 
     """One tier's rows (spec 046); tiers 5 and 7 are the sweep's sections, read whole"""
     if tier in (5, 7):
         return [r for r in report_rows(args, repo_dir, now, host=False) if r.state in TIERS[tier]]
-    policy = policy_file(repo_dir)
+    policy = policy_file(repo_dir, args.config)
     text = None if policy is None else (repo_dir / policy).read_text(encoding="utf-8")
     if tier == 1:
         return production_rows(args, repo_dir, text, known, now)
@@ -8363,6 +8407,14 @@ def arguments() -> argparse.ArgumentParser:
         " again (D-158); without it, the branch is fetched as before",
     )
     parser.add_argument(
+        "--config",
+        type=Path,
+        metavar="FILE",
+        help="the config shipmill gate's tick read once at that branch, read in place of the checkout's"
+        " .github/shipmill.toml and passed on to intake_state.py --config (#2502); a missing or malformed"
+        " FILE exits 2; without it, the checkout's is read as before",
+    )
+    parser.add_argument(
         "--now",
         type=now_arg,
         metavar="TIME",
@@ -8391,7 +8443,7 @@ def report_read(
     grace = dt.timedelta(minutes=args.grace)
 
     view = json.loads(run(["gh", "repo", "view", args.repo, "--json", "defaultBranchRef,deleteBranchOnMerge"]))
-    policy = policy_file(repo_dir)
+    policy = policy_file(repo_dir, args.config)
     config_text = None if policy is None else (repo_dir / policy).read_text(encoding="utf-8")
     planned = (repo_dir / DIRECTION).is_file()  # a goal's plan needs goals (spec 028)
 
@@ -8412,7 +8464,8 @@ def report_read(
         # #2021: the sweep reads the goal report the last good sweep kept when its gather fails
         state = gate_state(repo_dir) if args.sweep else None
         stale = None if state is None else state / GOAL_REPORT_KEPT
-        return spawn(intake_command(args.repo, planned, args.tool, args.bot_login, wip, roles, stale=stale), repo_dir)
+        cmd = intake_command(args.repo, planned, args.tool, args.bot_login, wip, roles, stale=stale, config=args.config)
+        return spawn(cmd, repo_dir)
 
     # with --trusted-only, PyPI's wait for the plans' shipmill leaves the issues unread (D-16),
     # so triage_state.py starts only once the intake's lines say it's read, as before
@@ -8422,11 +8475,11 @@ def report_read(
     intake_read = pool.submit(intake_started)
 
     rows: list[Row] = settings_rows(args.repo, view["deleteBranchOnMerge"])
-    bot = bot_workflow(repo_dir)
+    bot = bot_workflow(repo_dir, args.config)
     if policy is None:
         rows.append(Row("BOT_NONE", args.repo, 'no release policy: releases by "tag X"'))
     elif bot is None:  # releases off and no release workflow: an agents-only repo (#852)
-        rows.append(Row("BOT_NONE", args.repo, f'releases off: mode = "off" in {policy}'))
+        rows.append(Row("BOT_NONE", args.repo, f'releases off: mode = "off" in {POLICY}'))  # --config's too
     else:
         workflow, shipmill = bot
         due, failed = bot_plan(args.repo, repo_dir, policy, branch, args.tool, workflow) if shipmill else (None, [])
@@ -8573,9 +8626,9 @@ def report_read(
         rows += trends_rows(args.repo, repo_dir)
     rows += active_rows(fetch_active(args.repo), now, lambda r: fetch_jobs(args.repo, r.id))
     if args.no_host:  # shipmill status reads the host sections with --host, each on its own (#745)
-        rows += [*launchd_rows(args.repo, now), *gate_wait_rows(args.repo, repo_dir, now)]
+        rows += [*launchd_rows(args.repo, now), *gate_wait_rows(args.repo, repo_dir, now, args.config)]
     else:  # GATE_IDLE beside LOOP (spec 061), and in no --host section
-        rows += [*agent_rows(args.repo, repo_dir, now), *gate_wait_rows(args.repo, repo_dir, now)]
+        rows += [*agent_rows(args.repo, repo_dir, now), *gate_wait_rows(args.repo, repo_dir, now, args.config)]
         rows += shipmill_rows(args.repo, repo_dir, host_wide=False)
         rows += shadow_rows(Path.home(), skill_names())
     return merged_waits(rows)
@@ -8730,14 +8783,14 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
     has no PLAN_DUE or GOAL_OVERDUE part naming a goal, and an --item read of a number's
     GOAL_STATE row names the goal proposals alone; only an --item read of a goal id reads
     the goals whole"""
-    policy = policy_file(repo_dir)
+    policy = policy_file(repo_dir, args.config)
     text = None if policy is None else (repo_dir / policy).read_text(encoding="utf-8")
     read = None if policy is None or text is None else config(text, policy, args.incident_label)
     table = None if policy is None or text is None else agents_table(text, policy)
     planned = (repo_dir / DIRECTION).is_file()
 
     def stalled() -> list[Row]:
-        bot = bot_workflow(repo_dir)
+        bot = bot_workflow(repo_dir, args.config)
         if policy is None or bot is None or not bot[1]:
             return []
         due, _ = bot_plan(args.repo, repo_dir, policy, branch, args.tool, bot[0])
@@ -8762,6 +8815,7 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
                 roles=args.role if planned else (),
                 projects_only=projects_only,
                 goals=intake_goals(args.item),  # #1866: the goals' report for a goal id's read alone
+                config=args.config,
             )
         except PypiWait as wait:
             return wait
@@ -8914,8 +8968,11 @@ def main() -> int:
         for row in found:
             print(json.dumps(row.json(), sort_keys=True) if args.json else row.text())
         return 1 if any(r.action for r in found) else 0
-    if policy_file(repo_dir) is not None:  # first, as shipmill checks it before the config's other keys
-        check_requires((repo_dir / POLICY).read_text(encoding="utf-8"), POLICY)
+    if args.config is not None:  # #2502: the gate's copy, refused when missing or malformed, never skipped
+        given_config(args.config)
+    policy = policy_file(repo_dir, args.config)
+    if policy is not None:  # first, as shipmill checks it before the config's other keys
+        check_requires((repo_dir / policy).read_text(encoding="utf-8"), POLICY)
     if args.snapshot is not None:  # spec 103: the gate's rows when nothing moved since it read them
         transport = precheck_module().gh_transport(str(repo_dir))
         found = fresh_snapshot(args.snapshot.absolute(), args.repo, state_flags(args), now, transport)

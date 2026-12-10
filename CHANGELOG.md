@@ -7,6 +7,65 @@ bot.
 
 ## [Unreleased]
 
+## [0.285.0] - 2026-12-10
+
+### Changed
+
+- `shipmill gate`: a tick reads `.github/shipmill.toml` once, from git at the landing branch it has current, writes it to `config.toml` in its state directory, and hands it to the walk's `watch_state.py` runs with the new `--config FILE`, which read it in place of the checkout's and pass it on to `intake_state.py --config`, whose copy of the direction then takes it instead of reading the config at `origin/HEAD` from git; a missing or malformed `--config` file exits 2, and a session's own run, without the flag, reads the checkout's config as before (#2502)
+
+## [0.284.0] - 2026-12-10
+
+### Changed
+
+- The plugin's delivery hook refuses a bare `shipmill` in every repo, with or without a config, and gives the line to run instead, `uvx shipmill==<plugin version>` with the same arguments; a new SessionStart hook says when the `shipmill` on PATH is another version than the plugin's; the README, `docs/install.md`, and `docs/gate-walk.md` run the CLI as `uvx shipmill==<plugin version> <command>` with no global install, keeping `uv tool install shipmill` for use without the plugin (D-160) (#2498)
+
+## [0.283.0] - 2026-12-10
+
+### Changed
+
+- `shipmill gate` hands an open pull request again without waiting `retry_hours` on the first walk after every item its `Depends on` lines name merged or closed after its hand, or after a push to it finished its checks once its session ended `ok`; while that push's checks run, the `UNCHANGED` line adds `(or once the checks on <sha7> finish)`, and a hand with neither keeps `retry_hours` and the idle rules as before (#2579)
+
+### Added
+
+- `shipmill history --waits` prints, per gate, how long each ready item waited for its session (count, nearest-rank p50 and p90, max, count by the read that gave the ready time, then one line per wait) and the sessions running at once (the peak and the time at each count), with `--json` and `--fleet` forms; `--until WHEN` ends the window of every `history` form, and `--until` or `--waits` with `--chart` is refused (#2582)
+
+## [0.282.0] - 2026-12-10
+
+### Added
+
+- `shipmill link #P --blocked-by #Q` (and `chains.py link`) takes a pull request Q when P is a pull request too: it appends the strict `Depends on Q` line to P's body, writes no relation and no label, and refuses a link that closes a cycle through open pull requests' lines; `unlink` takes Q off P's lines. An issue waiting on a pull request is still refused (spec 137) (#2577)
+- A gate's LAUNCH tick line in `ticks.jsonl` keeps `waits`: for each subject it handed (or each item handed without subjects), when it became ready (its `updatedAt`, a blocker's close, the replaced hand's session end, the time that hand fell due, or when the gate first saw the move), which read gave that time, and the whole seconds from then to the session's start, read from what the tick already read; `shipmill history` reads them strictly, and a line without them as one with none, as spec 136 says (#2581)
+
+### Changed
+
+- The gate's change check reads when each item an open pull request's Depends on line names, or an idle hand waits on, closed (its `closedAt`, a merged pull request's merge time) in the same query per 100 items as its `updatedAt`, and refuses a closed item GitHub answers without one; tests prove a pull request waiting on an open pull request reads `WAITS_ON` in PRS_PARKED and `waits on <owner/repo>#N (open)` in `shipmill status --item` until that pull request merges or closes (#2578)
+
+## [0.281.1] - 2026-12-10
+
+### Fixed
+
+- The install guide, the agent-modes design note and spec 100 say `shipmill launchd` writes a `--claude-token` or `--anthropic-api-key` path made absolute with a symlink in it kept, not resolved, as it does since #2560; a spec 100 test no longer fails on a host whose home folder is a symlink (#2560)
+- `shipmill launchd` writes the path `--claude-token`, `--app-key` or `--anthropic-api-key` names into the job as the link it is, made absolute but not resolved, so a maintainer who switches a gate's account by repointing a symlink keeps the switch when the job is regenerated; a path with no link in it is written as before, and a key gate's sessions are denied the key file by the link's path as well as by the file it resolves to (#2560)
+
+## [0.281.0] - 2026-12-10
+
+### Added
+
+- Spec 138: `shipmill history` ends each session with the one line it said it did and the items it wrote on, names every session a LAUNCH started, follows the journals live with `--follow`, and prints every time in UTC; a QUIET line names the in-flight pull requests the gate handed and until when; and a pre-check move runs the change check on the same tick, with no `--every` window (a new decision superseding D-146 and D-118's window) (#2568)
+
+## [0.280.0] - 2026-12-10
+
+### Changed
+
+- Spec 134, amended to the maintainer's answer: a `waits-on` outcome that names a pull request wakes its hand only when that pull request merges or closes, not on a push, review or check, while one naming an issue still wakes on any update; and the spec no longer excepts the label reconcile's write from a change, since shipmill writes and reads no state labels (D-154) (#2353)
+- shipmill-setup's `setup_state.py --fix` creates the `revert` label with the label registry's description, "Backs out merges that turned the default branch red (spec 079)", as `shipmill revert` does; a label it created before keeps its old description. A test now holds every skill script's label constants and `--…-label` defaults, and the labels `setup_state.py` creates with their colors and descriptions, to the label registry (spec 128) (#2441)
+- The label tables in `docs/state-model.md` and the list of labels setup creates in `docs/install.md` are generated from the label registry by `python -m shipmill.label_registry docs`, and a test fails, naming the file and the command, when a block differs from what the registry writes (spec 128, S-128-9) (#2443)
+
+### Added
+
+- `shipmill doctor` has a `labels` block driven by the label registry: it warns about each label the registry wants under the repository's config that the repository lacks, with the command that creates it in the registry's color and description; about a label still described as a released shipmill once described it, with the edit command; and about open issues and pull requests carrying a deprecated label, naming its spec and up to ten of them (spec 128) (#2442)
+- Spec 137: a pull request that waits on another pull request is linked with `shipmill link` (its strict `Depends on` line, no label), and the gate hands it on the first walk after the last item it names merges or closes; a pull request pushed to by a session with no wait is handed for another session's review on the first walk after its new head's checks finish, not after `retry_hours`; spec 134's `waits-on` outcome is refused on a pull request, whose link is its wait (#2556)
+
 ## [0.279.0] - 2026-12-10
 
 ### Added
@@ -4430,7 +4489,14 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.279.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.285.0...HEAD
+[0.285.0]: https://github.com/shipmill/shipmill/compare/v0.284.0...v0.285.0
+[0.284.0]: https://github.com/shipmill/shipmill/compare/v0.283.0...v0.284.0
+[0.283.0]: https://github.com/shipmill/shipmill/compare/v0.282.0...v0.283.0
+[0.282.0]: https://github.com/shipmill/shipmill/compare/v0.281.1...v0.282.0
+[0.281.1]: https://github.com/shipmill/shipmill/compare/v0.281.0...v0.281.1
+[0.281.0]: https://github.com/shipmill/shipmill/compare/v0.280.0...v0.281.0
+[0.280.0]: https://github.com/shipmill/shipmill/compare/v0.279.0...v0.280.0
 [0.279.0]: https://github.com/shipmill/shipmill/compare/v0.278.1...v0.279.0
 [0.278.1]: https://github.com/shipmill/shipmill/compare/v0.278.0...v0.278.1
 [0.278.0]: https://github.com/shipmill/shipmill/compare/v0.277.0...v0.278.0

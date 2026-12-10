@@ -3,13 +3,14 @@
 `shipmill gate` runs once per tick (launchd, every few minutes) and starts at most one new
 session per free slot. This page explains, in one place, how a tick decides what that session
 works on and why it leaves every other open item alone. The rule itself is spread over spec 046
-and the specs that amend it (061, 070, 086, 089, 092, 102, 103, 112, 114, 116, 120, 123, 127);
+and the specs that amend it (061, 070, 086, 089, 092, 102, 103, 112, 114, 116, 120, 123, 127, 137);
 the code that holds all of it is `src/shipmill/walk.py` (`TIERS`, `order`, `walk`) and
 `src/shipmill/gate.py` (`decided`, `tick_walk`, `walked_decision`). When this page and the code
 disagree, the code wins: open an issue.
 
-The commands below are written as `shipmill <command>`, which needs `uv tool install shipmill`;
-without the install, run each as `uvx shipmill <command>`.
+The commands below are written as `shipmill <command>`: run each as `uvx shipmill==<plugin version>
+<command>`, the plugin's own release, as the [README](../README.md#running-the-cli) says; a
+`shipmill` from `uv tool install shipmill` is for use without the plugin.
 
 No model runs during a tick. Every step below is a script reading GitHub and git; a model only
 runs inside the session the tick starts.
@@ -93,7 +94,10 @@ check on that tick (S-103-25, S-103-26).
 - an item an idle hand waits on was updated after the hand, or an idle hand is due after
   `idle_days` (spec 092)
 - an item an open pull request's `Depends on` line names was updated after the cursor
-  (S-092-18)
+  (S-092-18); a pull request whose waited items all closed after its hand is then handed on
+  that walk, within `retry_hours` or past them (spec 137)
+- for a headless gate, a session ended `ok` on a pull request whose new head's checks
+  finished, read on the tick that records the end; that walk hands it for review (spec 137)
 - a claim lapsed (spec 102)
 
 With no change and no sweep due the tick ends `QUIET`: `no change since <cursor>`, or `no
@@ -194,7 +198,7 @@ are in `walk()` in `walk.py`.
 |---|---|---|
 | not an agent's | the row reads `agent: false`, such as `NEEDS_DECISION` | spec 046 |
 | landing is off | a land-stage row (`LAND_DUE`, `PRS_OPEN`, `AGENT_DRAFT`) while `[autonomy] land = "observe"` | S-040-9, spec 056 |
-| handed recently | its fingerprint, or for tiers 3, 4, and 6 each `<kind> #N` subject, was handed to a session within `[agents] retry_hours` (default 24); `handed.json` holds the hands | spec 046, spec 061 |
+| handed recently | its fingerprint, or for tiers 3, 4, and 6 each `<kind> #N` subject, was handed to a session within `[agents] retry_hours` (default 24); `handed.json` holds the hands. A `PRS_OPEN` subject's hand ends sooner, and past `retry_hours` is not read idle, on either of two ends: every item its strict `Depends on` lines name merged or closed, the latest after the hand; or its session ended `ok` and a new head's checks finished (`SUCCESS`, `FAILURE`, `ERROR`). While that head's checks run, the `UNCHANGED` line adds `(or once the checks on <sha7> finish)` | spec 046, spec 061, spec 137 |
 | a live session holds it | a session of the gate still running was handed it, or holds its claim | S-116-7 |
 | idle | the session it was handed to ended without writing anything on it, and nothing changed since. It waits for a change, or for `[agents] idle_days` (default 3) to pass once. A `waits-on` marker by the bot names what it waits for | spec 092 |
 | claimed elsewhere | a live claim by another holder (a person, another session) holds it, until the claim lapses | spec 102 |
@@ -256,6 +260,15 @@ catch-up share that fetch, and `origin`'s default branch is asked with `git ls-r
 When the pre-check's head read matches the local `origin/<default>` and its release read
 didn't move, nothing fetches it; with no pre-check this tick (a paused bucket) the first of
 them fetches as before.
+
+A tick reads `.github/shipmill.toml` once, from git at that `origin/<branch>` (#2502), and
+writes the text to `config.toml` in its state directory. The walk's `watch_state.py` runs read
+that file (`--config <file>`) in place of the checkout's, and hand it on to `intake_state.py
+--config`, whose copy of the direction then takes it instead of the config at `origin/HEAD`.
+Like `--fetched`, `--config` is never one of the flags a session's prompt names: a session's
+own `watch_state.py` run reads the checkout's config as before. A `--config` file that is
+missing or isn't UTF-8 TOML exits 2; it never falls back to the checkout's. A dry run writes no
+`config.toml`, so its walk reads the checkout's config.
 
 ## 8. Seeing it
 

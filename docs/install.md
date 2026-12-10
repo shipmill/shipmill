@@ -29,8 +29,24 @@ page is what it does, for doing it by hand or checking its work.
   skills' scripts
 - [Claude Code](https://code.claude.com/) for parts 1 and 3
 
-Install the CLI from PyPI once, the one way to get it on your `PATH`, and upgrade it after
-each plugin update:
+With the plugin there is no global install: run the CLI as `uvx shipmill==<plugin version>
+<command>`, with the version `claude plugin list` shows for `shipmill@shipmill`, the form
+`shipmill doctor`'s fixes print; uv fetches that release from PyPI once and keeps it in its
+cache. In a Claude
+session the plugin's delivery hook refuses a bare `shipmill` with that line (D-160), and a
+session start says when a `shipmill` on your `PATH` is another version. The commands below
+use, with the plugin's version in place of `X.Y.Z`:
+
+```bash
+CR="uvx shipmill==X.Y.Z"
+```
+
+For a shorter command in your terminal, the [README](../README.md#running-the-cli) has a
+small wrapper that runs the plugin's own install, with its caveat: it reads
+`~/.claude/plugins/installed_plugins.json`, a Claude Code internal file, not a contract.
+
+Without the plugin (the release lanes alone, or the CLI without agents), install the CLI from
+PyPI and upgrade it by hand:
 
 ```bash
 uv tool install shipmill
@@ -38,22 +54,11 @@ uv tool upgrade shipmill
 ```
 
 That puts `shipmill` on your `PATH` (`uv tool update-shell` adds uv's tool folder if it
-isn't there yet). The plugin runs its own pinned release (below), so a `shipmill` on your
-`PATH` drifts from it until you upgrade: `doctor` and `status` report a `shipmill` on
-`PATH` whose version differs from the plugin's, `doctor` as a WARN, with the fix
-(`uv tool upgrade shipmill`, or the plugin's update when the CLI is the newer one).
-`shipmill --version` prints the version it is. The commands below use:
-
-```bash
-CR=shipmill
-```
-
-Without the install, `uvx shipmill <command>` runs the latest release from PyPI, cached by
-uv after the first call:
-
-```bash
-CR="uvx shipmill"
-```
+isn't there yet), and the commands below run with `CR=shipmill`. With the plugin installed
+too, that `shipmill` drifts from the plugin's release until you upgrade: `doctor` and
+`status` report a `shipmill` on `PATH` whose version differs from the plugin's, `doctor` as a
+WARN, with the fix (`uv tool upgrade shipmill`, or the plugin's update when the CLI is the
+newer one). `shipmill --version` prints the version it is.
 
 The plugin pins its CLI (spec 031): its skills, their scripts, and its hooks run `uvx
 shipmill==<version>`, the version in the plugin's own `.claude-plugin/plugin.json`, in every
@@ -160,8 +165,13 @@ pinned to a commit, and a copy of a `[hooks] private` path out of the repo, each
 command to run instead. In a session `shipmill gate` started headless they also refuse a
 `uv run` of anything but Python and the project's tools (D-82), which `[hooks] uv_run`
 widens; `uv run python -c`, `uvx`, and its long form `uv tool run`
-still start any program, a known limit. Everywhere
-else they allow every command. A Stop hook checks a headless gate session's end (spec 062):
+still start any program, a known limit. One rule runs in every repo, with or without a
+config (D-160): a bare `shipmill`, by name or a path ending in `/shipmill`, is refused with
+`uvx shipmill==<plugin version>` and the same arguments, while `uvx shipmill==...`, `uvx
+--from ... shipmill`, and `uv run shipmill` pass. Everywhere
+else they allow every command. A SessionStart hook prints, when a `shipmill` on your `PATH`
+answers `shipmill --version` with another version than the plugin's, both versions and the
+command to run; it installs nothing, reads no network, and says nothing otherwise. A Stop hook checks a headless gate session's end (spec 062):
 when its final message addresses the maintainer (names `@<login>`, or starts a line with
 `For you`, `Decision needed`, or another of its phrases) and the session filed no issue and
 labelled nothing `needs-decision`, it refuses that stop once with exit 2, so the session puts
@@ -826,7 +836,8 @@ and `launchd` without `--sandbox` exits 2 before it writes the job. `--sandbox` 
 experimental (above). The key file has no default, so only the gates you pass it to bill the
 credit; it can't go with `--claude-token`. It is for headless gates only: a gate whose
 `[agents] mode` is `interactive` refuses it with `CLAUDE_AUTH`. `launchd` checks the file as
-the gate would and writes the flag and the resolved path into the job's arguments: the key
+the gate would and writes the flag and the path, made absolute with a symlink in it kept, into the job's
+arguments: the key
 never goes in the plist or the repo, and no message, log, or state file shows it. The file
 gets the token file's checks (yours, mode `600` or `400`, one line, no whitespace) and must
 start with `sk-ant-api`.

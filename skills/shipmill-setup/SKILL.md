@@ -13,15 +13,17 @@ passed, and a breaking change waits for the maintainer's hand start.
 Run the tool with:
 
 ```bash
-CR="uvx shipmill==0.279.0"
+CR="uvx shipmill==0.285.0"
 ```
 
 the release this plugin pins, from PyPI (spec 031), in every session, a headless gate's
 included, whose allowlist has `Bash(uvx *)`: the commands below are the ones this release
 runs. uv keeps the release in its cache ([install.md](https://github.com/shipmill/shipmill/blob/main/docs/install.md#clean-up-old-builds)
-says how to clean up old ones). For the user's own shell, recommend
-`uv tool install shipmill` (upgraded with `uv tool upgrade shipmill`), which puts a bare
-`shipmill` on PATH.
+says how to clean up old ones). For the user's own shell, recommend the same form, `uvx
+shipmill==<plugin version> <command>`, with no global install (the README's "Running the CLI"
+also has a wrapper for the terminal); `uv tool install shipmill` (upgraded with `uv tool
+upgrade shipmill`), which puts a bare `shipmill` on PATH, is for use without the plugin. In a
+session the plugin's delivery hook refuses a bare `shipmill` in every repo (D-160).
 
 Work on a branch and finish with a pull request. Never set `mode = "release"` in the
 first change: the bot starts in `dry-run`.
