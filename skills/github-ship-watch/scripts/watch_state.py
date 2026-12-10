@@ -6607,8 +6607,8 @@ def gate_job(path: Path) -> tuple[str, dict[str, object], list[str]]:
 def relaunch_fix(repo: str, job: dict[str, object], args: list[str]) -> str:
     """The job written again from a checkout a person clones, as shipmill's launchd.cli_fix
     writes it: its intervals, App key, Claude token file, and Claude Code flags kept. Spec 103:
-    a job whose gate has --every keeps it and its StartInterval as --check-every; one written
-    before, with no --every, keeps its StartInterval as both"""
+    a job whose gate has --every keeps it and its StartInterval as --interval (#2571; --check-every
+    before it); one written before, with no --every, keeps its StartInterval as both"""
     command = [*shipmill_cli(), "--repo", SOME_CHECKOUT, "launchd", repo]
     interval = job.get("StartInterval")
     minutes = interval // 60 if isinstance(interval, int) and not isinstance(interval, bool) else None
@@ -6617,11 +6617,11 @@ def relaunch_fix(repo: str, job: dict[str, object], args: list[str]) -> str:
         if every != str(DEFAULT_EVERY):
             command += ["--every", every]
         if minutes is not None and minutes != DEFAULT_CHECK_EVERY:
-            command += ["--check-every", str(minutes)]
+            command += ["--interval", str(minutes)]
     elif minutes is not None:
         if minutes != DEFAULT_EVERY:
             command += ["--every", str(minutes)]
-        command += ["--check-every", str(minutes)]
+        command += ["--interval", str(minutes)]
     for option in ("--app-key", "--claude-token"):
         if option in args[:-1]:
             command += [option, args[args.index(option) + 1]]

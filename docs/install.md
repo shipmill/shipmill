@@ -576,9 +576,10 @@ modes](design/agent-modes.md) has the details.
    and runs it once now; the log is under `~/Library/Logs/shipmill/`. The job holds the
    checkout's absolute path, since launchd expands no `~`. On Linux, run
    `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> gate <owner/repo> --refresh`
-   from a systemd timer, whose interval plays `--check-every`'s part below
+   from a systemd timer, whose interval plays `--interval`'s part below
 
-   The job runs a tick every `--check-every` minutes (1 to `--every`, default 5), and the
+   The job runs a tick every `--interval` minutes (1 to `--every`, default 5; the job's
+   `StartInterval`, and `--check-every` is the same option), and the
    tick's first GitHub read is a pre-check (spec 103): a few conditional REST reads (the
    newest updated issue or pull request, the default head, the latest release, the watched
    workflows' runs, and the repo's newest Actions runs) that GitHub answers 304 when nothing
@@ -591,13 +592,13 @@ modes](design/agent-modes.md) has the details.
    pre-check can't see, such as an outside App's check run on a pull request, is read on the
    next change check, up to `sweep_hours` later; if your pull requests wait on such checks,
    lower `sweep_hours`, or ask for a pre-check read of them (one more conditional REST read in
-   `precheck.py`). So a change is seen within `--check-every` minutes, and read as
+   `precheck.py`). So a change is seen within `--interval` minutes, and read as
    soon as `--every` minutes have passed since the last change check, at no more GraphQL
    points than a tick every `--every` minutes. The change check runs at most once in any
    `--every` minutes save on a trusted person's comment while no session of the gate works,
    which runs it on the next tick: an answer by an owner, member, or collaborator other than
    the gate's own writer (the App, or your login under `identity = "host"`) is read within
-   `--check-every` minutes, at the cost of one more REST read. Between change checks a tick
+   `--interval` minutes, at the cost of one more REST read. Between change checks a tick
    reads no hold from GitHub and decides from the one the last change check read; a launch
    always follows a change check, which reads the hold first. A job written before spec 103
    keeps its old interval and runs the change check at most every 15 minutes; it speeds up
