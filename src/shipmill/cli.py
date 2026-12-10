@@ -2341,13 +2341,21 @@ def _report_work_branch(prepared: Prepared, work: str, workflow_ref: str, step_s
 
 
 def _hook_test(root: Path, environ: Mapping[str, str], home: Path) -> Callable[[], HookTest]:
-    """Spec 026's self-test for a session in root, looking programs up on environ's PATH"""
+    """Spec 026's self-test for a session in root, looking programs up on environ's PATH; its
+    `claude plugin list --json` read runs with SWITCH_TIMEOUT, so a hung one is an unread test
+    and never holds the tick (#2594)"""
     path = environ.get("PATH", "")
 
     def which(name: str) -> str | None:
         return shutil.which(name, path=path)
 
-    return lambda: self_test(root, run_command, run_hook, which, home, environ)
+    return partial(self_test, root, _switch_run, run_hook, which, home, environ)
+
+
+def _session_plugin(root: Path, home: Path) -> Callable[[], tuple[Path, str]]:
+    """Spec 064: the install a session in root loads, for the check of [agents] verify; its
+    `claude plugin list --json` read runs with SWITCH_TIMEOUT (#2594)"""
+    return partial(verifying.plugin_root, root, _switch_run, home)
 
 
 def _verify(
@@ -2362,7 +2370,7 @@ def _verify(
     --claude-arg flags and environment, origin's default branch, and the plugin a session loads;
     with sandbox (`--sandbox`, S-087-16), in the sandbox a session gets"""
     session = verifying.Headless.of(claude_args, environ, home)
-    plugin = partial(verifying.plugin_root, root, run_command, home)
+    plugin = _session_plugin(root, home)
     confine = None if sandbox is None else partial(sandbox, None)
 
     def planned(commands: tuple[str, ...]) -> verifying.Planned:
