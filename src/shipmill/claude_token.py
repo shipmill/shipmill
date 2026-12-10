@@ -71,9 +71,9 @@ class Kind(enum.StrEnum):
 
 def absolute(given: Path) -> Path:
     """A credential path a flag gave, made absolute for a launchd job, which expands no `~`:
-    `..` collapsed but a symlink kept, so repointing the link switches the file the gate reads
-    (#2560)"""
-    return Path(os.path.abspath(given.expanduser()))
+    a symlink kept, so repointing the link switches the file the gate reads (#2560), and `..`
+    kept too, since collapsing it as text after a linked folder names another file"""
+    return given.expanduser().absolute()
 
 
 def setup_fix(path: Path) -> str:
