@@ -123,6 +123,7 @@ class FakeClaude:
         token: Token | None = None,
         *,
         maintainer: str,
+        repo: str,
         sandbox: Sandbox | None = None,
     ) -> int:
         self.started.append((name, text, session, log))

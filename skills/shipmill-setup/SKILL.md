@@ -1137,9 +1137,11 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    login, and the `needs-decision` label. The item waits on GitHub, out of the gate's work,
    until an OWNER, MEMBER, or COLLABORATOR replies; the rest of the repo keeps moving. Tell
    the user:
-   - **The allowlist** is `HEADLESS_TOOLS` in `src/shipmill/gate.py`: `Read Edit Write
-     Glob Grep Skill Agent SendMessage ListAgents TodoWrite Bash(gh *) Bash(git *) Bash(uv
-     *) Bash(uvx *)`. A call outside it is denied, and the session posts a needs-decision
+   - **The allowlist** is `HEADLESS_TOOLS` in `src/shipmill/gate.py`: `Read
+     Read(~/.claude/plugins/cache/shipmill/**) Edit Write Glob Grep Skill Agent SendMessage
+     ListAgents TodoWrite Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)`, and at launch the
+     read of the gate's own repo's gate, `Read(~/.local/share/shipmill/gates/<owner>/<repo>/**)`,
+     never another repo's. A call outside it is denied, and the session posts a needs-decision
      comment naming the tool. To widen it, pass `--claude-arg=--allowedTools --claude-arg
      "Bash(npm *)"` (the `=` matters: `--claude-arg --allowedTools` is an argument error)
      to `gate`, and to `launchd` again so the job gets it. It is not a sandbox: `git`, `gh`,

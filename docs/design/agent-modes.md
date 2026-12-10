@@ -125,11 +125,12 @@ With `mode = "headless"` (spec 005, D-17) the steps change in four places:
 A headless session can't block: it ends, and its question waits on GitHub. The rest of this
 section is what that takes.
 
-**The allowlist.** `HEADLESS_TOOLS`, a constant in `src/shipmill/gate.py`, is the
-`--allowedTools` argument:
+**The allowlist.** `HEADLESS_TOOLS`, a constant in `src/shipmill/gate.py`, with the read of
+the gate's own repo's gate added at launch (#2221), is the `--allowedTools` argument:
 
 ```
-Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite
+Read Read(~/.claude/plugins/cache/shipmill/**) Read(~/.local/share/shipmill/gates/<owner>/<repo>/**)
+Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite
 Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)
 ```
 

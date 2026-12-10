@@ -68,10 +68,13 @@ class Watching(FakeClaude):
         token: Token | None = None,
         *,
         maintainer: str,
+        repo: str,
         sandbox: Sandbox | None = None,
     ) -> int:
         self.look()
-        return super().start(workspace, name, text, session, log, env, token, maintainer=maintainer, sandbox=sandbox)
+        return super().start(
+            workspace, name, text, session, log, env, token, maintainer=maintainer, repo=repo, sandbox=sandbox
+        )
 
 
 def source() -> Source:

@@ -20,7 +20,7 @@ from shipmill.claude_token import (
     read_key,
     read_token,
 )
-from shipmill.gate import HEADLESS_TOOLS, Action, ClaudeCli, Sandboxer, gate
+from shipmill.gate import Action, ClaudeCli, Sandboxer, gate, headless_tools
 from shipmill.gitrepo import Git
 from shipmill.sandbox import SHIPMILL_CONFIG, GrantKind, SandboxConfig, SandboxPath
 
@@ -99,7 +99,7 @@ def started(
     claude = ClaudeCli([], run=spawned.runner, spawn=spawned)
     built = None if sandbox is None else sandbox(None, lambda grant: kinds)
     log = tmp_path / "s.log"
-    claude.start(tmp_path, NAME, "x", SESSION, log, None, token, maintainer=LOGIN, sandbox=built)
+    claude.start(tmp_path, NAME, "x", SESSION, log, None, token, maintainer=LOGIN, repo=REPO, sandbox=built)
     return settings_of(spawned)
 
 
@@ -120,7 +120,7 @@ def test_s100_20_an_unsandboxed_key_gates_session_has_the_key_file_denied(
     assert isinstance(sandbox, dict) and "enabled" not in sandbox  # turns no sandbox on
     # its Bash runs only the allowlist's commands, none of which is cat
     allowed = cmd[cmd.index("--allowedTools") + 1]
-    assert allowed == HEADLESS_TOOLS and "Bash(cat" not in allowed and "Bash " not in f"{allowed} "
+    assert allowed == headless_tools(REPO) and "Bash(cat" not in allowed and "Bash " not in f"{allowed} "
 
 
 @pytest.mark.parametrize("where", ["outside", "inside"])

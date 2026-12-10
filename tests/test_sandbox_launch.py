@@ -192,7 +192,7 @@ def test_s087_2_with_an_app_the_env_is_the_sessions_and_holds_no_more_than_the_t
     sandbox = sandboxer(checkout, home)
     built = sandbox(session_env)
     started = claude.start(
-        checkout.root, NAME, "x", SESSION, tmp_path / "s.log", session_env, maintainer=LOGIN, sandbox=built
+        checkout.root, NAME, "x", SESSION, tmp_path / "s.log", session_env, maintainer=LOGIN, repo=REPO, sandbox=built
     )
     assert started == 4242
     _, settings = started_settings(spawned)
@@ -523,7 +523,8 @@ def test_s087_7_edit_and_write_are_narrowed_to_the_write_scope_and_the_memory_fo
     edits = " ".join(f"Edit(/{p}/**)" for p in paths)
     writes = " ".join(f"Write(/{p}/**)" for p in paths)
     assert allowed == (
-        f"Read {edits} {writes} Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
+        f"Read Read(~/.claude/plugins/cache/shipmill/**) Read(~/.local/share/shipmill/gates/{REPO}/**)"
+        f" {edits} {writes} Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
         " Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)"
     )
     entries = allowed.split(" ")
@@ -649,7 +650,8 @@ def test_s087_19_without_sandbox_a_headless_launch_is_the_one_before_this_spec(c
         "stream-json",
         "--verbose",
         "--allowedTools",
-        "Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
+        f"Read Read(~/.claude/plugins/cache/shipmill/**) Read(~/.local/share/shipmill/gates/{REPO}/**)"
+        " Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
         " Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)",
         "--disallowedTools",
         "AskUserQuestion",

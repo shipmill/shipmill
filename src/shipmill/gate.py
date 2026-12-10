@@ -244,15 +244,40 @@ CREDIT_EXHAUSTED = re.compile(r"credit balance is too low", re.IGNORECASE)
 LOG_TAIL = 64 * 1024  # how much of a session's log the gate reads, from its end
 STREAM_HEAD = 256 * 1024  # how much of a session's log's start tells stream-json from text (S-048-17)
 
+# Reads alone, outside the working directories, that a headless session may make without a
+# prompt (#2221): the installed shipmill plugin's files, and its own gate's checkout and
+# worktrees (headless_tools adds that one at launch, never another repo's gate: D-14), through
+# the Read tool and the shell's reads alike (#2236's probe). Never an Edit or Write rule; `~/` is
+# the session's home, the gate's own, so no user's path is written in
+PLUGIN_READ = "Read(~/.claude/plugins/cache/shipmill/**)"
+GATES_DIR = "~/.local/share/shipmill/gates"  # one gate per repo, at <owner>/<name> under it
+_REPO_PART = re.compile(r"[A-Za-z0-9._-]+")
 # The tools a headless session may use without a prompt (spec 005): the file tools, skills and
 # subagents, peer messages, and gh, git, and uv. Not a sandbox: the trust filter is (D-16)
 # An allow list only: the deny rules on these tools' arguments (a plain gh write, a push to the
 # default branch, a rebase merge, a force push) live in hooks/delivery.py alone (spec 026), as
 # does what Bash(uv *)'s `uv run` may start, which the hook judges where GATE_SESSION is set (D-82)
 HEADLESS_TOOLS = (
-    "Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
+    f"Read {PLUGIN_READ} Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
     " Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)"
 )
+
+
+def gate_read(repo: str) -> str:
+    """The read of repo's own gate, its checkout and worktrees (#2221): one repo's, never the
+    gates' folder, so a session never reads another repo's gate (D-14)"""
+    owner, slash, name = repo.partition("/")
+    if not slash or not all(_REPO_PART.fullmatch(p) and p not in (".", "..") for p in (owner, name)):
+        raise ReleaseError(f"repo must be owner/name, got {repo!r}")
+    return f"Read({GATES_DIR}/{owner}/{name}/**)"
+
+
+def headless_tools(repo: str) -> str:
+    """HEADLESS_TOOLS with the read of repo's own gate after the plugin's: a headless launch's
+    --allowedTools (spec 005)"""
+    return HEADLESS_TOOLS.replace(PLUGIN_READ, f"{PLUGIN_READ} {gate_read(repo)}", 1)
+
+
 # Set to "1" in every headless session's --settings env; the delivery hook reads it from its own
 # environment to tell a gate session from a person's (D-82)
 GATE_SESSION = "SHIPMILL_GATE"
@@ -1307,11 +1332,13 @@ class Claude(Protocol):
         token: Token | None = None,
         *,
         maintainer: str,
+        repo: str,
         sandbox: Sandbox | None = None,
     ) -> int:
         """Start a headless `claude -p` session detached from the tick (D-17); its pid.
-        maintainer is the login the headless paragraph names (spec 062); sandbox, when given,
-        what its one `--settings` JSON and its allowlist gain (spec 087)"""
+        maintainer is the login the headless paragraph names (spec 062); repo, the gate's, whose
+        own gate alone the session may read (#2221); sandbox, when given, what its one
+        `--settings` JSON and its allowlist gain (spec 087)"""
         ...
 
     def stop(self, session: str) -> None: ...
@@ -1450,6 +1477,7 @@ class ClaudeCli:
         token: Token | None = None,
         *,
         maintainer: str,
+        repo: str,
         sandbox: Sandbox | None = None,
     ) -> int:
         """`claude -p` (spec 005): no prompt can block it and AskUserQuestion is gone; the tool
@@ -1466,13 +1494,13 @@ class ClaudeCli:
         # Python and the project's tools (D-82), and its Stop hook reads whom its final message
         # may not ask without a request on GitHub (spec 062)
         gate_env = {GATE_SESSION: "1", MAINTAINER: maintainer}
-        allowed = HEADLESS_TOOLS
+        allowed = headless_tools(repo)  # #2221: the read of this repo's own gate, no other
         carried: dict[str, object]
         if sandbox is None:
             carried = {"env": {**(env or {}), **gate_env}}
         else:
             carried = {"env": {**(env or {}), **sandbox.env, **gate_env}, **sandbox.settings}
-            allowed = sandbox.tools(HEADLESS_TOOLS)
+            allowed = sandbox.tools(allowed)
         if isinstance(token, ApiKey):
             carried = deny_file(carried, token.path)
         settings = ["--settings", json.dumps(carried)]
@@ -6928,7 +6956,9 @@ def decided(
             return one, launched
         log = session_log(state, str(session_id))
         handing = handed_now[0].handing(item, str(session_id), now, pulls, woke)
-        start = partial(claude.start, workspace, name, text, session_id, log, env_one, token, maintainer=host)
+        start = partial(
+            claude.start, workspace, name, text, session_id, log, env_one, token, maintainer=host, repo=repo
+        )
         if cap > 1:  # S-116-8: claimed, then recorded in handed.json, before its session starts
             kept_files = {f: (state / f).read_bytes() for f in (CURSOR, HANDED, LISTED) if (state / f).is_file()}
             settled(handing)
