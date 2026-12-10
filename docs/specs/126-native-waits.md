@@ -234,7 +234,7 @@ The `blocked` label (W14) is deprecated as a reading, as D-63 deprecates one:
 - D-87: the state directory decides no hand, so a `line` blocker read into `listed.json` decides none by itself
 - D-154 (D-142 as D-154 restates it): the list read stays labels, `updatedAt` and blocked-by relations; the bodies of issues labelled `text-wait`, read only when one exists, refine it, as D-149 records (the maintainer's decisions of 2026-12-07)
 - D-149: the list read reads the bodies of issues labelled `text-wait`, and no other body; the label is written only with the link change, and no sweep corrects it (supersedes D-148)
-- D-155: the coordinator links blocked-by across the product's repos with `--product`, and a blocked-by relation is limited by the writing token's reach, not by the owners (refines D-47 and D-83; replaces D-148's reasoning)
+- D-160: the coordinator links blocked-by across the product's repos with `--product`, and a blocked-by relation is limited by the writing token's reach, not by the owners (refines D-47 and D-83; replaces D-148's reasoning)
 
 ## Issues
 
