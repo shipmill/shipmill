@@ -1,4 +1,4 @@
-"""#2498, D-159: the delivery hook refuses a bare shipmill in every repo with the pinned command
+"""#2498, D-160: the delivery hook refuses a bare shipmill in every repo with the pinned command
 to run instead, and the SessionStart hook says when the shipmill on PATH differs from the plugin"""
 
 import io
@@ -30,7 +30,7 @@ from .test_delivery_hooks import (
 )
 
 VERSION = PINNED.removeprefix("shipmill==")
-BARE = ("bare-shipmill", "D-159")
+BARE = ("bare-shipmill", "D-160")
 
 
 @pytest.fixture(scope="module")
@@ -55,7 +55,7 @@ def test_2498_a_bare_shipmill_is_refused_with_the_pinned_command_in_a_repo_witho
     assert result.stderr == (
         "shipmill hook bare-shipmill: shipmill gh issue view 1\n"
         "Rule: a session runs shipmill at the plugin's version, uvx shipmill==<version>, never a bare shipmill from"
-        " PATH, in every repo (D-159)\n"
+        " PATH, in every repo (D-160)\n"
         f"Instead: uvx {PINNED} gh issue view 1\n"
     )
 

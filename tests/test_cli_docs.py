@@ -237,7 +237,7 @@ def test_cli_command_under_uvx_names_the_uvx_form() -> None:
 
 
 def test_install_md_defines_cr_as_the_plugins_release_and_the_tool_install_after_it() -> None:
-    """#2498 (D-159): $CR is the plugin's pinned release; `uv tool install` is for use without
+    """#2498 (D-160): $CR is the plugin's pinned release; `uv tool install` is for use without
     the plugin, after it"""
     install = (ROOT / "docs" / "install.md").read_text(encoding="utf-8")
     first = install.index("$CR ")
@@ -247,7 +247,7 @@ def test_install_md_defines_cr_as_the_plugins_release_and_the_tool_install_after
 
 
 def test_s031_30_as_d159_amends_it_the_readme_and_install_md_lead_with_the_plugins_release() -> None:
-    """#2498 (D-159, superseding S-031-30): the CLI runs as `uvx shipmill==<plugin version>
+    """#2498 (D-160, superseding S-031-30): the CLI runs as `uvx shipmill==<plugin version>
     <command>` with no global install; `uv tool install shipmill` is for use without the plugin,
     where doctor and status still report a shipmill on PATH that differs from the plugin; never
     the @v0 git form"""

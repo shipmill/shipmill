@@ -16,7 +16,7 @@ a line starting with one of ADDRESSES) while the transcript holds no successful 
 needs-decision label exits 2, once per session: stop_hook_active and a refusal record in the
 temporary directory each let a later stop end. What it can't read exits 1, never 2.
 
-One rule of `pre` runs in every repo, with or without a config, and outside any repo (D-159,
+One rule of `pre` runs in every repo, with or without a config, and outside any repo (D-160,
 #2498): bare-shipmill refuses a command whose program is shipmill, by name or a path ending in
 /shipmill, which runs whatever release is on PATH, with the same words after `uvx
 shipmill==<version>`, the plugin's own. It comes last, so an earlier rule's refusal keeps its
@@ -2169,7 +2169,7 @@ class Refusal:
         ]
 
 
-# The bare-shipmill rule (#2498, D-159): a command whose program is shipmill, by name or a path
+# The bare-shipmill rule (#2498, D-160): a command whose program is shipmill, by name or a path
 # ending in /shipmill, runs whatever release is on PATH, so it is refused in every repo, with or
 # without a config, and outside any repo, with the same words after `uvx shipmill==<version>`,
 # the plugin's own. `uvx shipmill==...`, `uvx --from <spec> shipmill` and `uv run shipmill`
@@ -2180,7 +2180,7 @@ BARE_TEXT = (
     "a session runs shipmill at the plugin's version, uvx shipmill==<version>, never a bare shipmill from PATH,"
     " in every repo"
 )
-BARE_SOURCE = "D-159"
+BARE_SOURCE = "D-160"
 
 
 def is_bare(cmd: Simple) -> bool:

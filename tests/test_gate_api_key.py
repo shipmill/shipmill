@@ -350,13 +350,14 @@ def tools(folder: Path) -> str:
 # S-100-9
 
 
-def test_s100_9_launchd_writes_the_flag_and_the_resolved_path_never_the_key(tmp_path: Path) -> None:
+def test_s100_9_launchd_writes_the_flag_and_the_absolute_path_never_the_key(tmp_path: Path) -> None:
     path = key_file(tmp_path)
     given = path.parent / ".." / path.parent.name / path.name
     args = cli._parser().parse_args(["launchd", REPO, SANDBOX_FLAG, KEY_FLAG, str(given)])
     resolved = cli._job_key(args.anthropic_api_key)  # checked as the gate reads it, then made absolute
-    assert resolved == path.resolve() and resolved.is_absolute() and ".." not in resolved.parts
-    assert KeySource.of(Path("~") / "key").path == Path.home().resolve() / "key"
+    # `..` kept as given: collapsed as text after a linked folder it would name another file
+    assert resolved == given and resolved.is_absolute() and resolved.resolve() == path.resolve()
+    assert KeySource.of(Path("~") / "key").path == Path.home() / "key"  # `~` expanded, a linked home kept
     folder = tools(tmp_path / "bin")
     plain = build(REPO, tmp_path / "gate", 15, "x", ["--model=x"], tmp_path, folder, lambda _: False, sandbox=True)
     made = build(

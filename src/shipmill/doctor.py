@@ -20,6 +20,7 @@ from shipmill import cli_command, deploy_runner, deprecations, fragments, gh_cal
 from shipmill import merge_checks as gating
 from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.agent_as_person import Flagged
+from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
 from shipmill.agents import (
     AgentsConfig,
     Author,
@@ -89,6 +90,7 @@ from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest
 from shipmill.item_links import ItemRef, strict_refs
+from shipmill.label_registry import REGISTRY, ROLE, ConfigKey, Label, LabelName, Prefix, Registry, Wanted
 from shipmill.label_waits import BLOCKED, TEXT_WAIT
 from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
 from shipmill.landing import ROW as LANDING
@@ -294,6 +296,7 @@ def doctor(
     platform: str = sys.platform,
     confines: Callable[[], Unconfined | None] | None = None,
     launchd_every: int | None = None,
+    registry: Registry | None = None,
 ) -> list[Check]:
     """github reads the open hold and the shipmill-upgrade issues; None (no gh) reports that
     it can't. plugins reads the shipmill plugin's installs on this host; None checks none.
@@ -329,7 +332,8 @@ def doctor(
     gets; platform is the host's, as the gate reads the config on it, and confines asks whether
     it can confine (S-087-17), None asking it of this host. launchd_every is the minutes the
     repo's launchd job passes the gate as --every (None: no job), which a claim's lease must
-    outlast (S-102-15)"""
+    outlast (S-102-15). registry is the label registry the labels block reads (spec 128); None
+    takes shipmill's"""
     checks: list[Check] = []
 
     def add(ok: bool, name: str, detail: str, warn: bool = False) -> None:
@@ -398,6 +402,7 @@ def doctor(
     checks.extend(decisions_checks(policy, raw, github))
     if policy.agents is not None:  # D-9: the labels the agents' readers read (spec 126)
         checks.extend(label_wait_checks(github))
+    checks.extend(label_checks(policy, github, REGISTRY if registry is None else registry))  # spec 128
     if (veto := veto_lanes_check(policy)) is not None:
         checks.append(veto)
     autonomy, hold = _autonomy(policy, github, root / CALLER)
@@ -794,6 +799,129 @@ def label_wait_checks(github: GitHub | None) -> list[Check]:
     if len(held) < found.blocked_total:
         more = found.blocked_total - len(held)
         checks.append(Check("WARN", BLOCKED, f"{more} more open items carry the {BLOCKED} label, not read"))
+    return checks
+
+
+LABELS_ROW = "labels"  # doctor's block for the labels the registry wants (spec 128)
+
+
+def wanted_labels(policy: Policy, registry: Registry = REGISTRY) -> list[tuple[str, Label]]:
+    """The labels the registry wants under the config, each by the name the repository holds it
+    under, with its record: a config key's by the name the config gives it, and the role: prefix
+    as role:maintainer and one per role [agents.roles] defines (spec 036). A label wanted by its
+    writer, or never, is none of them"""
+    agents = policy.agents
+    on = {
+        Wanted.ALWAYS: True,
+        Wanted.AGENTS: agents is not None,
+        Wanted.APP_ID: agents is not None and agents.app_id is not None,
+        Wanted.LAND_WINDOW: policy.land_window is not None,
+        Wanted.REVERT: policy.autonomy.revert is not Autonomy.OBSERVE,
+    }
+    configured = {
+        ("gates", "blocker_label"): policy.blocker_label,
+        ("land.window", "queued_label"): None if policy.land_window is None else policy.land_window.queued_label,
+    }
+    wanted: list[tuple[str, Label]] = []
+    for label in registry:
+        if not on.get(label.wanted, False):
+            continue
+        identity = label.identity
+        if isinstance(identity, LabelName):
+            wanted.append((identity.value, label))
+        elif isinstance(identity, ConfigKey):
+            name = configured.get((identity.section, identity.key))
+            if name is None and (identity.section, identity.key) not in configured:
+                raise ReleaseError(f"no reading of {identity} for the label it names")
+            if name is not None:
+                wanted.append((name, label))
+        elif identity == ROLE and agents is not None:
+            roles = dict.fromkeys([MAINTAINER_ROLE, *(role.name.value for role in agents.roles.roles)])
+            wanted.extend((f"{identity.value}{role}", label) for role in roles)
+        else:
+            raise ReleaseError(f"no reading of the {identity} labels a repository wants")
+    return wanted
+
+
+def _described(label: Label, name: str) -> str:
+    """The description a record gives the name: a prefix's pattern filled with its role"""
+    text = str(label.description)
+    return text.replace("{name}", name.split(":", 1)[1]) if isinstance(label.identity, Prefix) else text
+
+
+def label_checks(policy: Policy, github: GitHub | None, registry: Registry = REGISTRY) -> list[Check]:
+    """Spec 128: one read of the repository's labels with their descriptions, and one search of
+    the open items per deprecated label. A WARN per label the registry wants under the config
+    and the repository lacks, naming the create command with the registry's color and
+    description (shipmill gh with [agents] app_id, the person's gh without, D-54); one per label
+    whose description is one of its record's former ones, naming the edit command; and one per
+    deprecated label open items carry, naming its spec and up to ten of them. decided is the
+    decisions block's (S-030-19), so it is never warned here too. Otherwise one PASS. None (no
+    gh) checks none, as the hold row already says gh isn't installed; a failed read is a WARN"""
+    if github is None:
+        return []
+    try:
+        have = {label.name.lower(): label for label in github.described_labels()}
+    except ReleaseError as exc:
+        return [Check("WARN", LABELS_ROW, f"can't read the labels: {exc}")]
+    app = policy.agents is not None and policy.agents.app_id is not None
+    gh = f"{cli_command()} gh" if app else "gh"
+    checks: list[Check] = []
+    wanted = [(name, label) for name, label in wanted_labels(policy, registry) if name != DECIDED_LABEL]
+    for name, label in wanted:
+        if name.lower() in have:
+            continue
+        create = shlex.join(
+            [
+                *gh.split(),
+                "label",
+                "create",
+                name,
+                "--color",
+                str(label.color),
+                "--description",
+                _described(label, name),
+            ]
+        )
+        detail = (
+            f"no {name} label, which shipmill reads or writes: create it with `{create}`,"
+            " or run shipmill-setup's setup_state.py --fix"
+        )
+        checks.append(Check("WARN", LABELS_ROW, detail))
+    for held in sorted(have.values(), key=lambda h: h.name.lower()):
+        record = registry.covering(held.name)
+        if record is None or isinstance(record.identity, Prefix):
+            continue
+        if held.description not in {str(former) for former in record.former}:
+            continue
+        edit = shlex.join([*gh.split(), "label", "edit", held.name, "--description", str(record.description)])
+        detail = (
+            f"the {held.name} label's description {held.description!r} is one shipmill wrote before; the registry's"
+            f" is {str(record.description)!r}: update it with `{edit}`"
+        )
+        checks.append(Check("WARN", LABELS_ROW, detail))
+    for label in registry:
+        if label.deprecated is None:
+            continue
+        for name in label.names:
+            try:
+                found = github.open_labelled(name)
+            except ReleaseError as exc:
+                checks.append(Check("WARN", LABELS_ROW, f"can't read the open items labelled {name}: {exc}"))
+                continue
+            if not found.total:
+                continue
+            shown = ", ".join(f"#{n}" for n in found.numbers)
+            more = found.total - len(found.numbers)
+            detail = (
+                f"{found.total} open {'item carries' if found.total == 1 else 'items carry'} the {name} label,"
+                " deprecated by spec"
+                f" {label.deprecated.spec} (#{label.deprecated.issue}, D-63): {shown}"
+                + (f" and {more} more" if more > 0 else "")
+            )
+            checks.append(Check("WARN", LABELS_ROW, detail))
+    if not checks:
+        checks.append(Check("PASS", LABELS_ROW, f"all {len(wanted)} wanted labels exist"))
     return checks
 
 

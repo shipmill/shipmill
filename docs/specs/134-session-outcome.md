@@ -22,6 +22,9 @@ shipmill/shipmill#2367):
 - The idle test reads a heuristic: any write after the hand reads as a change, an accidental
   wake included (2.5), and a session's own progress edit hands its subject again after
   `retry_hours` though it found nothing to do
+- A wait on a pull request is met only when it merges or closes, yet any update on it (a push,
+  a review, a check) reads as the change that wakes the waiting hand, so a session is handed
+  the subject again only to find it still waits (shipmill/shipmill#2556)
 
 ## Behaviour
 
@@ -35,7 +38,7 @@ ends with one outcome on the subject, in its status comment (spec 090), as the l
 
 | Marker | Says | The hand wakes when |
 |---|---|---|
-| `<!-- shipmill:outcome waits-on <owner/repo>#<N> -->` | the subject waits on that item (W13, generalised to any item, any repo) | #N is updated after the hand's `at`, read by the change check as spec 092 reads a `waits` item; an item read as closed before the hand counts as `nothing` (D-111) |
+| `<!-- shipmill:outcome waits-on <owner/repo>#<N> -->` | the subject waits on that item (W13, generalised to any item, any repo) | #N is an issue: #N is updated after the hand's `at`, read by the change check as spec 092 reads a `waits` item. #N is a pull request: it merges or closes after the hand's `at`; any other update on it (a push, a review, a comment, a check) wakes nothing. An item read as closed (a pull request merged or closed) before the hand counts as `nothing` (D-111) |
 | `<!-- shipmill:outcome held <clause> -->` | a start predicate clause of spec 130 holds the subject, which the walk that handed it missed | the first walk that reads the subject as a candidate finds that clause no longer among its holds (`start.holds`), or reads the subject as no candidate |
 | `<!-- shipmill:outcome nothing -->` | the session found nothing to do on it | a change on the subject; else, once per idle stretch, `idle_days` after the hand, as D-111 hands an idle subject that names nothing |
 
@@ -48,9 +51,8 @@ ends with one outcome on the subject, in its status comment (spec 090), as the l
   other writes on the subject
 - In every case a change on the subject after the outcome also wakes the hand: a later
   `updatedAt` than the status comment's own, or for a pull request a new head or check rollup,
-  as spec 061 reads them; an `updatedAt` the label reconcile's own write left is no change
-  (S-123-4, as `walk.py`'s `idle()` reads it since #2349). The outcome's own write is never a
-  change, so writing one never wakes its own hand
+  as spec 061 reads them. The outcome's own write is never a change, so writing one never
+  wakes its own hand
 - A woken hand no longer holds its subject: the walk reads it as it reads any subject past its
   hand, and hands it when its row and, for a candidate, the start predicate allow. A `held`
   hand whose clause cleared while another clause holds is a held candidate (spec 130), handed
@@ -107,7 +109,9 @@ next tick reads every ended hand's outcome again. A malformed file fails the tic
 path. A dry run writes nothing.
 
 - The change check (S-046-2, spec 092) reads the items the `waits-on` entries name, as it read
-  the idle hands' `waits`, in the same `waited_query` per 100, only when one names one
+  the idle hands' `waits`, in the same `waited_query` per 100, only when one names one; it reads
+  each item's kind (issue or pull request) and `closedAt` beside `updatedAt` and `closed`, so a
+  wait on an issue wakes on its `updatedAt` and a wait on a pull request on its `closedAt`
 - A hand with an entry is no gate-side change past `retry_hours`, as an idle hand is none today
   (`Handed.expired`); it wakes only as the table above says
 - `shipmill doctor` (`src/shipmill/doctor.py`) reads it, as it reads `verify.json`: one FAIL row
@@ -129,7 +133,8 @@ the next save drops them.
 
 - `watch_state.py`'s GATE_IDLE row (`skills/github-ship-watch/scripts/watch_state.py`) reads
   `outcomes.json` beside `handed.json` and ends its detail with the outcome: `waits on
-  <owner/repo>#<N>` (unchanged), `held by <clause>; handed again when it clears`, or `found
+  <owner/repo>#<N>` for an issue (unchanged), `waits on <owner/repo>#<N> to merge or close` for a
+  pull request, `held by <clause>; handed again when it clears`, or `found
   nothing to do; waits for a change, or is handed again <YYYY-MM-DD HH:MM> UTC to name what it
   waits on`; a hand with no outcome keeps spec 092's endings, `wrote nothing on it` included
 - `shipmill status --item N` (`src/shipmill/item_status.py`) and `shipmill queue`
@@ -161,7 +166,8 @@ this spec:
   outcome in its status comment (spec 090): `waits-on <owner/repo>#<N>`, `held <clause>` (a
   clause of spec 130's start predicate), or `nothing`, with `shipmill gh ... comment --status
   --outcome`, which refuses any other form. After the session ended `ok`, the walk reads the
-  outcome the bot wrote at or after the hand: `waits-on` wakes the hand when the item changes,
+  outcome the bot wrote at or after the hand: `waits-on` wakes the hand when the named issue
+  changes, or when the named pull request merges or closes (no other update on it),
   `held` when the walk finds the clause cleared, `nothing` on a change on the subject or once
   after `idle_days`; any change on the subject after the outcome wakes it, the outcome's own
   write never. With no outcome the newest W13 marker, then the `updatedAt` heuristic of D-87,
@@ -171,7 +177,9 @@ this spec:
   of the markers read, and decides no hand GitHub doesn't
 - Why: sessions that knew why they stopped (no room under `wip`) could write it nowhere the gate
   reads, so their hands turned idle and nothing woke them when room opened (#2336); the outcome
-  puts what the session found on GitHub (N-2) and gives each hand the wake its reason needs
+  puts what the session found on GitHub (N-2) and gives each hand the wake its reason needs. A
+  wait on a pull request is met only by its merge or close, so its pushes and reviews woke hands
+  that found it still waiting (#2556)
 - Applies to: `src/shipmill/walk.py`, `src/shipmill/gate.py`, `src/shipmill/app_gh.py`,
   `src/shipmill/cli.py`, `src/shipmill/doctor.py`, `src/shipmill/item_status.py`,
   `src/shipmill/queue.py`, `skills/github-ship-watch/scripts/watch_state.py`,
@@ -186,23 +194,23 @@ this spec:
 - S-134-1: `shipmill gh issue comment N --status --outcome "waits-on o/r#5"` writes the status comment with `<!-- shipmill:outcome waits-on o/r#5 -->` as the line after `Updated`, and `held <clause>` and `nothing` likewise; a later `--status` write without `--outcome` leaves no outcome line
 - S-134-2: `--outcome` exits 2 before any write without `--status`, with a value outside the three forms, with a clause not in `start.py`, with `held` on `pr comment`, with a malformed `waits-on` item, and when the given text has a line starting `<!-- shipmill:outcome`
 - S-134-3: after a hand's session ended `ok`, the walk reads the outcome from the bot's status comment updated at or after the hand's `at` less `CURSOR_OVERLAP`, in the same query as spec 089's waits-on read; one updated earlier, or by another author, counts for nothing
-- S-134-4: a hand with outcome `waits-on o/r#5` holds its subject until the change check reads o/r#5 updated after the hand's `at`, then the subject is handed again on that walk, with no write on the subject; an item read as closed before the hand makes it a `nothing` hand
+- S-134-4: a hand with outcome `waits-on o/r#5` naming an issue holds its subject until the change check reads o/r#5 updated after the hand's `at`; naming a pull request, until the change check reads o/r#5 merged or closed after the hand's `at`, a push, review, comment or check on it waking nothing; then the subject is handed again on that walk, with no write on the subject; an item read as closed (a pull request merged or closed) before the hand makes it a `nothing` hand
 - S-134-5: a session that finds a predicate clause holding writes `held <clause>`, and its subject is handed again on the first walk after the clause clears, with no other write on it; while another clause still holds, it is a held candidate and not handed
 - S-134-6: a hand with outcome `nothing` holds its subject until a change on it, else is handed once `idle_days` after the hand with `wake`, and an on-time hand is never handed on time again until the subject changes (D-111)
-- S-134-7: the outcome's own write never wakes its hand: a subject whose `updatedAt` is no later than its status comment's, and for a pull request whose head and rollup are the hand's, stays held; a later `updatedAt` (other than the label reconcile's own, S-123-4), head or rollup wakes it
+- S-134-7: the outcome's own write never wakes its hand: a subject whose `updatedAt` is no later than its status comment's, and for a pull request whose head and rollup are the hand's, stays held; a later `updatedAt`, head or rollup wakes it
 - S-134-8: a hand whose session ended `ok` with no outcome reads the newest W13 marker by the bot as `waits-on`, and with none is read by the `updatedAt` heuristic of spec 061 and D-111, as before; an `error` end keeps spec 089's backoff and the `limit`, `auth`, `github_limit` and `disk` ends drop their hand, with no outcome read
 - S-134-9: an unparsable outcome (not one of the three forms, `held` on a pull request, or two outcome lines) is read as none, recorded as `defect` in `outcomes.json`, and `shipmill doctor` prints one FAIL row `outcome` naming the item and the line; with no defect the row passes
 - S-134-10: the tick writes `outcomes.json` with an entry per ended hand it read, drops entries whose session is not their hand's or whose hand is gone, writes nothing on a dry run, rebuilds every entry from GitHub when the file is deleted, and fails naming its path when the file is malformed
 - S-134-11: the change check reads the items the `waits-on` entries of `outcomes.json` name in `waited_query`, one query per 100 and none when no entry names one, and a hand with an entry is no gate-side change past `retry_hours`
 - S-134-12: `handed.json` saves no `idle` or `waits`, and one written with them loads, ignoring both
-- S-134-13: the GATE_IDLE row ends with `waits on <owner/repo>#<N>`, `held by <clause>; handed again when it clears`, or `found nothing to do; waits for a change, or is handed again <time> UTC ...` from the outcome, and keeps spec 092's endings for a hand with none
+- S-134-13: the GATE_IDLE row ends with `waits on <owner/repo>#<N>` for an issue, `waits on <owner/repo>#<N> to merge or close` for a pull request, `held by <clause>; handed again when it clears`, or `found nothing to do; waits for a change, or is handed again <time> UTC ...` from the outcome, and keeps spec 092's endings for a hand with none
 - S-134-14: `status --item N` and `queue` place a `held` hand on its clause's holder as spec 130 places a held candidate, never on `needs attention`
 - S-134-15: `comments.md`, `needs-decision.md`, `skills/github-pr-triage/SKILL.md` and `landing.md` tell a session that leaves its subject unmoved to end with `--status --outcome` and name the three forms, and no skill tells a session to post a new W13 marker line
 
 ## Out of scope
 
-- Labels: they stay display only, and writing state labels at each transition instead of the
-  sweep's reconcile is shipmill/shipmill#2372; this spec writes and reads no label
+- Labels: shipmill writes and reads no state labels (D-154), so no label write needs excepting
+  from a change; this spec writes and reads no label
 - Deprecating, then refusing, `[agents] wip`: W-7, shipmill/shipmill#2354. `held wip` is read
   while a repo sets the key; this repo sets none
 - The start predicate itself and `held.json`: spec 130. This spec reads `start.holds`, never
@@ -225,7 +233,7 @@ this spec:
 - D-100: the gate records how each handed session ended (`ended`), and the outcome is read only after an `ok` end
 - D-111: an idle subject wakes on what it waits on, or once after `idle_days`; refined by the
   `D-n` above, which takes what it waits on from the outcome
-- D-154: the list read is unchanged; the outcome rides spec 089's comment read, not the list
+- D-154: the list read is unchanged; the outcome rides spec 089's comment read, not the list; no label is written or read, so no label write is excepted from a change
 - D-149: `text-wait` is written only with the link change; this spec writes no label
 
 ## Issues

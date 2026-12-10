@@ -275,7 +275,7 @@ def test_s118_5_a_writer_naming_another_id_is_refused_and_replaced(box: Sandbox,
     assert words == shlex.split(command.replace("--writer other-1", f"--writer {SESSION}"))
     command = f"shipmill review record 5 --writer={SESSION} --writer=other-1 --head {SHA}"
     words = refused(bash(command, box.app, keyed), "review-writer", "D-132")
-    assert words == ["uvx", PINNED, "review", "record", "5", "--writer", SESSION, "--head", SHA]  # pinned, D-159
+    assert words == ["uvx", PINNED, "review", "record", "5", "--writer", SESSION, "--head", SHA]  # pinned, D-160
 
 
 def test_s118_5_where_app_writes_is_off_review_record_passes(

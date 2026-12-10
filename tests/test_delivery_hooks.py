@@ -736,7 +736,7 @@ def test_s072_12_the_fixtures_hold_the_rules_cases_and_a_config_for_each_value()
         ("gh pr merge 7 -ds=1", "gh pr merge 7 -d --merge"),
         ("gh pr merge 7 -sd=true", "gh pr merge 7 -d=true --merge"),
         ("gh pr merge 7 -s -b=x", "gh pr merge 7 -b=x --merge"),
-        ("shipmill gh pr merge 7 --squash", f"uvx {PINNED} gh pr merge 7 --merge"),  # D-159 pins it too
+        ("shipmill gh pr merge 7 --squash", f"uvx {PINNED} gh pr merge 7 --merge"),  # D-160 pins it too
         (f"uvx {PINNED} gh pr merge 7 -s", f"uvx {PINNED} gh pr merge 7 --merge"),
         (f"{API_MERGE}squash", f"{API_MERGE}merge"),
     ],
