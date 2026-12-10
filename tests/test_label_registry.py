@@ -433,7 +433,7 @@ def test_s128_5_every_label_name_in_the_code_and_the_prose_has_a_record(found: l
 
 def test_s128_5_the_scan_reads_each_kind_of_name(found: list[Named]) -> None:
     by_file = {(named.path.split("/")[0], named.name) for named in found}
-    assert {("src", "blocked"),("skills", "goal-review"), ("skills", "role:<name>")} <= by_file
+    assert {("src", "blocked"), ("skills", "goal-review"), ("skills", "role:<name>")} <= by_file
     assert any(named.path.endswith("SKILL.md") for named in found)
     assert any("/references/" in named.path for named in found)
 
