@@ -1390,3 +1390,11 @@ entry that supersedes it, never by editing an old one.
 - Applies to: skills/github-ship-watch/scripts/watch_state.py, skills/github-ship-watch/SKILL.md, skills/product-intake/scripts/intake_state.py, skills/product-intake/SKILL.md, skills/shipmill-setup/SKILL.md, src/shipmill/walk.py, src/shipmill/gate.py, src/shipmill/doctor.py, docs/specs/028-plan-from-goals.md, docs/specs/110-watch-goal-status.md, docs/gate-walk.md, docs/flow.md, sweep.json, goal-report.json
 - Enforced by: tests/test_goal_report_sweep.py (test_2488_*), tests/test_watch_goal_report.py (test_s110_8_*), tests/test_watch_plans.py (test_s028_13_the_sweeps_plans_row_carries_no_plan_due), tests/test_doctor_direction.py (test_2488_*)
 - Supersedes: D-125
+
+## D-166: A blocked-by NOT_FOUND names the issue the writing token couldn't read
+
+- Decided: 2026-12-10, in shipmill/shipmill#2599
+- Rule: Refines D-163's message, which stands otherwise: when the relation's write answers NOT_FOUND after both issues resolved, chains.py link --blocked-by prints text only: the writing token can't read <ref>, where <ref> is the issue that didn't resolve through the writing token: <N> (the waiting issue) when the blocker M resolved through it, <M> when N did, and <M> or <N>, the blocker first, when neither did (plain gh reads), so it can't tell. The text only: prefix that code reads is unchanged, and so are the Depends on line and text-wait it writes
+- Why: With --product, one of the two issues may resolve through the very token that writes, so D-163's fixed <M> could name the issue the token reads and hide the one it can't (#2595). The maintainer took the new wording on the question on #2599
+- Applies to: skills/github-issue-triage/scripts/chains.py, docs/specs/126-native-waits.md, docs/state-model.md, skills/github-issue-triage/SKILL.md, skills/github-issue-triage/references/triage-rubric.md, text-wait, coordinator
+- Enforced by: tests/test_chains.py (S-126-20)
