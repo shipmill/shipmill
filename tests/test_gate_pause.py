@@ -1,7 +1,8 @@
 """Spec 089: a credential's pause, shared by every gate on the host. A session that ended limit
 or auth writes it for the credential it ran with (S-089-5); while it holds, no gate using that
 credential starts a session, and the item counts no attempt (S-089-6); a new token, or a login
-for a gate without one, ends it (S-089-9); an auth pause notifies once (S-089-10)"""
+for a gate without one, ends it (S-089-9); an auth pause sends no notification (D-161, #2487,
+which dropped S-089-10)"""
 
 import datetime as dt
 import hashlib
@@ -32,7 +33,7 @@ from shipmill.gate import DEAD_STREAK, RECORD, Action, Decision, load_launch, se
 from shipmill.gitrepo import Git
 from shipmill.walk import End
 
-from .test_gate import FakeClaude, FakeNotifier, checkout
+from .test_gate import FakeClaude, checkout
 from .test_gate_walk import INCIDENT, NOW, ONE, Source, cfg, tick
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
@@ -76,7 +77,7 @@ class Gate:
 
     def __init__(self, git: Git, folder: Path, credential: Credential | None = None, **keys: Any) -> None:
         self.git, self.folder, self.credential = git, folder, credential
-        self.claude, self.notifier = FakeClaude(), FakeNotifier()
+        self.claude = FakeClaude()
         self.agents = cfg(Mode.HEADLESS, **keys)
         self.asked: list[Token | None] = []
         self.logged_in = True
@@ -94,7 +95,6 @@ class Gate:
             now,
             self.agents,
             self.claude,
-            self.notifier,
             pauses=self.folder,
             auth=self.auth,
             credential=None if found is None else (lambda: found),
@@ -262,32 +262,19 @@ def test_s089_8_a_limit_pause_lifts_by_the_clock_at_resets_at_or_after_retry_hou
     )
 
 
-# -- S-089-10: one notification per auth pause
+# -- #2487, D-161 (S-089-10 dropped): an auth pause is recorded and sends no notification
 
 
-def test_s089_10_an_auth_pause_notifies_once_and_later_ticks_send_none(checkout: Git, folder: Path) -> None:
-    gate = Gate(checkout, folder, notify=True)
+def test_2487_an_auth_pause_holds_and_records_no_notification(checkout: Git, folder: Path) -> None:
+    gate = Gate(checkout, folder)
     gate.tick(NOW)
     ended(checkout, *REFUSED)
     gate.logged_in = False
     for minutes in (10, 20, 30):
-        gate.tick(NOW + dt.timedelta(minutes=minutes))
-    assert len(gate.notifier.sent) == 1
-    assert "claude auth login" in gate.notifier.sent[0][1]
+        decision = gate.tick(NOW + dt.timedelta(minutes=minutes))
+        assert decision.action is Action.PAUSED and "claude auth login" in decision.reason
     found = load_pause(folder, LOGIN)
-    assert found is not None and found.notified == NOW + dt.timedelta(minutes=10)
-
-
-def test_s089_10_a_failed_notification_is_sent_on_the_next_tick(checkout: Git, folder: Path) -> None:
-    gate = Gate(checkout, folder, notify=True)
-    gate.tick(NOW)
-    ended(checkout, *REFUSED)
-    gate.logged_in = False
-    gate.notifier.fail = "no notifier"
-    assert gate.tick(LATER).auth_notice == "notify failed: no notifier"
-    gate.notifier.fail = None
-    assert gate.tick(LATER + dt.timedelta(minutes=10)).auth_notice == "notified"
-    assert gate.tick(LATER + dt.timedelta(minutes=20)).auth_notice is None
+    assert found is not None and found.cause is End.AUTH and found.notified is None
 
 
 def test_s089_5_a_pause_file_shipmill_doesnt_write_is_refused(folder: Path) -> None:
@@ -297,18 +284,18 @@ def test_s089_5_a_pause_file_shipmill_doesnt_write_is_refused(folder: Path) -> N
         load_pause(folder, LOGIN)
 
 
-def test_s089_10_two_gates_on_one_token_whose_sessions_both_ended_auth_notify_once(
+def test_2487_two_gates_on_one_token_whose_sessions_both_ended_auth_keep_one_pause(
     checkout: Git, folder: Path, tmp_path: Path
 ) -> None:
     """Each gate's gate.json names its own dead session: neither replaces the other's held
-    pause, so its notified mark stays and no tick of either sends another"""
+    pause, so the first one written stays"""
     credential = token_at(tmp_path / "claude-token")
     root = tmp_path / "other"
     root.mkdir()
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     other = Git(root)
     other.run("remote", "add", "origin", "https://github.com/romamo/demo.git")
-    first, second = Gate(checkout, folder, credential, notify=True), Gate(other, folder, credential, notify=True)
+    first, second = Gate(checkout, folder, credential), Gate(other, folder, credential)
     first.tick(NOW)
     second.tick(NOW)
     ended(checkout, *REFUSED)
@@ -322,7 +309,8 @@ def test_s089_10_two_gates_on_one_token_whose_sessions_both_ended_auth_notify_on
     for minutes in (10, 20, 30):
         at = NOW + dt.timedelta(minutes=minutes)
         assert first.tick(at).action is Action.PAUSED and second.tick(at).action is Action.PAUSED
-    assert len(first.notifier.sent) + len(second.notifier.sent) == 1
+    found = load_pause(folder, credential_id(credential.token))
+    assert found is not None and found.session == SESSION and found.notified is None
 
 
 def test_s089_5_a_gate_json_credential_that_isnt_a_credentials_name_is_refused(checkout: Git, folder: Path) -> None:

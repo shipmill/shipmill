@@ -13,7 +13,7 @@ import pytest
 from shipmill.autonomy import Hold
 from shipmill.gate import CONFIG_COPY, Action, Every, Finding, Prechecker, StateRead, gate, state_dir, watch_command
 
-from .test_gate import ISSUES, FakeClaude, FakeNotifier, cfg, host
+from .test_gate import ISSUES, FakeClaude, cfg, host
 from .test_gate_catch_up import GATE, REPO, Repo, no_prune
 from .test_gate_catch_up import repo as repo  # the fixture, used by the tests below
 from .test_gate_fetch_once import CONFIG, Counting, first
@@ -46,7 +46,6 @@ def test_2502_a_walk_tick_reads_the_config_once_and_hands_that_read_to_watch_sta
         findings,
         NOW + dt.timedelta(minutes=20),
         Hold,
-        FakeNotifier(),
         no_prune,
         refresh_checkout=True,
         login=host,
@@ -85,7 +84,6 @@ def test_2502_a_dry_run_walk_writes_no_config_copy(repo: Repo) -> None:
         findings,
         NOW + dt.timedelta(minutes=20),
         Hold,
-        FakeNotifier(),
         no_prune,
         dry_run=True,
         walk_now=True,

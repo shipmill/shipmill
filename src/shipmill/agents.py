@@ -23,7 +23,6 @@ from shipmill.sandbox import SandboxConfig
 _MAX_HOURS = 7 * 24  # a week
 _PRUNE_HOURS = 6  # the gate's prune runs this often by default (spec 045, D-56)
 _SWEEP_HOURS = 6  # the gate reads the timed sections this often by default (spec 046, D-57)
-_REMIND_HOURS = 4
 _MAX_WAIT_MINUTES = 15
 _STALL_MINUTES = 30  # a headless session whose log is silent this long is stopped (spec 048)
 _MAX_STALL_MINUTES = 24 * 60  # a day
@@ -337,9 +336,13 @@ class AgentsConfig:
     idle_days: int = _IDLE_DAYS  # an idle subject naming nothing to wait on is handed again after this; 0: never
     parked_days: int = _PARKED_DAYS  # a TRIAGED issue with nothing new goes back to triage after this; 0: never
     catch_up: bool = True  # each tick fast-forwards the local default branch when it can't lose work (#886, D-66)
-    notify: bool = True  # a desktop notification when a session waits on you
-    remind_hours: int = _REMIND_HOURS  # repeat it while the session still waits
-    max_wait_minutes: int = _MAX_WAIT_MINUTES  # stop a session that waited this long; 0: never
+    # deprecated by D-161 and read by nothing, as the gate sends no desktop notification; None
+    # without the key, so doctor warns only when it is set
+    notify: bool | None = None
+    remind_hours: int | None = None
+    # stop an interactive session that waited this long; 0: never. A headless gate has no
+    # waiting session, so doctor warns when it is set there (#2487)
+    max_wait_minutes: int = _MAX_WAIT_MINUTES
     # stop a headless session whose log was silent this long; 0: never (spec 048, STALLED)
     stall_minutes: int = _STALL_MINUTES
     app_id: int | None = None  # sessions write as this GitHub App (spec 004, D-14); None: the host's gh login
@@ -438,14 +441,14 @@ class AgentsConfig:
         retry = table.integer("retry_hours", default=24, low=1, high=_MAX_HOURS)
         prune_hours = table.integer("prune_hours", default=_PRUNE_HOURS, low=0, high=_MAX_HOURS)
         sweep_hours = table.integer("sweep_hours", default=_SWEEP_HOURS, low=1, high=_MAX_HOURS)
-        remind = table.integer("remind_hours", default=_REMIND_HOURS, low=1, high=_MAX_HOURS)
+        remind = table.integer("remind_hours", default=None, low=1, high=_MAX_HOURS)  # deprecated, still checked
         max_wait = table.integer("max_wait_minutes", default=_MAX_WAIT_MINUTES, low=0, high=_MAX_HOURS * 60)
         stall = table.integer("stall_minutes", default=_STALL_MINUTES, low=0, high=_MAX_STALL_MINUTES)
         idle_days = table.integer("idle_days", default=_IDLE_DAYS, low=0, high=_MAX_DAYS)
         parked_days = table.integer("parked_days", default=_PARKED_DAYS, low=0, high=_MAX_DAYS)
         claim_minutes = table.integer("claim_minutes", default=CLAIM_MINUTES, low=MINUTES_MIN, high=MINUTES_MAX)
         assert retry is not None and prune_hours is not None and sweep_hours is not None  # defaults were given
-        assert remind is not None and max_wait is not None and stall is not None
+        assert max_wait is not None and stall is not None
         max_sessions = table.integer("max_sessions", default=1, low=1, high=MAX_SESSIONS)  # S-116-1
         assert idle_days is not None and parked_days is not None and claim_minutes is not None
         assert max_sessions is not None
@@ -458,7 +461,7 @@ class AgentsConfig:
             idle_days=idle_days,
             parked_days=parked_days,
             catch_up=table.boolean("catch_up", default=True),
-            notify=table.boolean("notify", default=True),
+            notify=table.boolean("notify", default=True) if "notify" in table.raw else None,
             remind_hours=remind,
             max_wait_minutes=max_wait,
             stall_minutes=stall,

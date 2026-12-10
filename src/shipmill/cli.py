@@ -554,7 +554,6 @@ from shipmill.leaks import (
 )
 from shipmill.lineedit import LineText
 from shipmill.merge_gate import GateRun, Queued, hold_gate, label_args, run_gate, unlabel_args
-from shipmill.notify import Desktop
 from shipmill.operate import (
     Http,
     RollbackNotStarted,
@@ -567,7 +566,7 @@ from shipmill.operate import (
 )
 from shipmill.permission_notice import Seams, api_reads
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
-from shipmill.plugin import CLI_RECORD, MARKERS, GateCli, PluginHost, Runner, load_cli
+from shipmill.plugin import CLI_RECORD, GateCli, PluginHost, Runner, load_cli
 from shipmill.policy import Lane, Policy
 from shipmill.pr_plan import hold_plan
 from shipmill.product import DIRECTION, GitRef, GoalEnd, Horizon, Inherited, ItemId, Measure, Section, Serves
@@ -2457,7 +2456,6 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
         tick_state(args.slug, root, state_dir(git), now, reads),
         now,
         tick_hold(root, reads),
-        Desktop.detect(),
         pruner(git, github, sessions),
         args.refresh,
         args.dry_run,
@@ -2477,7 +2475,6 @@ def _gate(root: Path, args: argparse.Namespace, github: GitHub, sessions: Sessio
             run_command,
             gate_cli(requires.running(), read_job(args.slug, Path.home()), args.slug),
             _pypi_status,
-            Path.home() / MARKERS,
             lambda: requires.check(read_config(config_path(root))),
         ),
         hooks=_hook_test(root, os.environ, Path.home()),

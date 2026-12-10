@@ -16,7 +16,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from shipmill.errors import ReleaseError
-from shipmill.notify import Notifier, NotifyFailed
 from shipmill.requires import FILE as CONFIG_FILE
 from shipmill.requires import Requires, running
 from shipmill.version import Version
@@ -47,7 +46,6 @@ INSTALLED = "~/.claude/plugins/installed_plugins.json"
 PYPI_PROJECT = "https://pypi.org/pypi/{name}/{version}/json"  # a release's JSON on PyPI, 404 until it is uploaded
 PYPI = PYPI_PROJECT.replace("{name}", "shipmill")
 CLI_RECORD = "cli.json"  # the gate's own CLI version, under its state directory, for doctor and status
-MARKERS = Path(".cache") / "shipmill" / "plugin"  # one <version>.notified per release, under the home folder
 
 Runner = Callable[[list[str], Path], str]  # (command, cwd) -> its stdout; ReleaseError when it fails
 Fetch = Callable[[str], int]  # GET a URL -> its HTTP status; ReleaseError when no answer comes back
@@ -439,35 +437,6 @@ def pypi(version: Version, fetch: Fetch) -> PyPI:
         return PyPI(version, None, str(exc))
 
 
-def notify_lags(found: Loaded, markers: Path, notifier: Notifier, dry_run: bool) -> str | None:
-    """S-031-20: one desktop notification per release on the host, naming each lagging install
-    and its fix, a keyed one with plugin-clean's (S-039-7): the first tick to create
-    <markers>/<latest>.notified, an exclusive create, sends it, so several gates send one. None
-    when nothing lags or the marker was there; a dry run creates and sends nothing"""
-    latest = found.latest
-    if latest is None:
-        return None
-    behind = [(s.install, s.fix) for s in found.shadowing if s.install.version < latest]
-    named = behind + [(lag.install, lag.fix) for lag in found.lags]
-    if not named:
-        return None
-    marker = markers / f"{latest}.notified"
-    if dry_run:
-        return None if marker.exists() else f"would notify: {PLUGIN} lags {latest}"
-    markers.mkdir(parents=True, exist_ok=True)
-    try:
-        with marker.open("x", encoding="utf-8"):
-            pass
-    except FileExistsError:
-        return None
-    body = "; ".join(f"{install.version} ({install.where()}): {fix}" for install, fix in named)
-    try:
-        notifier.send(f"shipmill {found.latest} is out", f"update {PLUGIN}: {body}")
-    except NotifyFailed as exc:
-        return f"notify failed: {exc}"
-    return f"notified: {PLUGIN} lags {found.latest}"
-
-
 def save_cli(path: Path, version: Version) -> None:
     """The gate's own CLI version, for doctor and status to compare with the latest release"""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -490,13 +459,12 @@ def load_cli(path: Path) -> Version | None:
 @dataclass(frozen=True, slots=True)
 class PluginHost:
     """What the gate reads the plugin with: the commands (`claude plugin`, the marketplace's `gh
-    api` read), its own CLI, PyPI, the folder of the notification markers, and the config's
-    requires; home, the folder Claude Code keeps its cache under, where an install the listing
-    names no installPath for has its files (#2219)"""
+    api` read), its own CLI, PyPI, and the config's requires; home, the folder Claude Code
+    keeps its cache under, where an install the listing names no installPath for has its files
+    (#2219)"""
 
     run: Runner
     cli: GateCli
     fetch: Fetch
-    markers: Path
     bound: Callable[[], Requires | None]
     home: Path = field(default_factory=Path.home)

@@ -37,7 +37,7 @@ from shipmill.version import Version
 from shipmill.walk import HANDED
 from shipmill.worktrees import Judged
 
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, bg, host
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host
 
 Tick = tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]
 READS = {("claude", "plugin", "list"), ("gh", "api", "-H")}  # the only commands the gate runs on the plugin
@@ -105,13 +105,14 @@ class FakePyPI:
 
 def plugin_host(
     runner: FakeRunner,
-    markers: Path,
     cli: str = "0.32.2",
     pypi: FakePyPI | None = None,
     bound: Requires | None = None,
     fix: str = "uv tool upgrade shipmill",
+    home: Path | None = None,
 ) -> PluginHost:
-    return PluginHost(runner, GateCli(Version.parse(cli), fix), pypi or FakePyPI(), markers, lambda: bound)
+    host = PluginHost(runner, GateCli(Version.parse(cli), fix), pypi or FakePyPI(), lambda: bound)
+    return host if home is None else PluginHost(host.run, host.cli, host.fetch, host.bound, home)
 
 
 @pytest.fixture
@@ -124,13 +125,8 @@ def checkout(tmp_path: Path) -> Git:
     return git
 
 
-def markers_of(git: Git) -> Path:
-    """The notification markers' folder, beside the checkout, never the real home's"""
-    return git.root.parent / "cache" / "shipmill" / "plugin"
-
-
-def agents(notify: bool = True, mode: Mode = Mode.INTERACTIVE) -> AgentsConfig:
-    return AgentsConfig(prompt="/t", prs=False, retry_hours=24, notify=notify, mode=mode)
+def agents(mode: Mode = Mode.INTERACTIVE) -> AgentsConfig:
+    return AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=mode)
 
 
 def tick(git: Git, runner: FakeRunner, dry: bool = False) -> Tick:
@@ -142,11 +138,10 @@ def tick(git: Git, runner: FakeRunner, dry: bool = False) -> Tick:
         lambda _: [ISSUES],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         dry_run=dry,
         login=host,
-        plugin=plugin_host(runner, markers_of(git)),
+        plugin=plugin_host(runner),
     )
 
 
@@ -180,10 +175,9 @@ def test_a_tick_that_launches_nothing_checks_nothing(checkout: Git) -> None:
         lambda _: [],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=host,
-        plugin=plugin_host(runner, markers_of(checkout), pypi=pypi),
+        plugin=plugin_host(runner, pypi=pypi),
     )
     assert decision.action is Action.QUIET and runner.calls == [] and pypi.asked == []
 
@@ -235,7 +229,6 @@ def report_tick(
     plugin: PluginHost,
     config: AgentsConfig,
     claude: FakeClaude | None = None,
-    notifier: FakeNotifier | None = None,
     dry: bool = False,
 ) -> Tick:
     return gate(
@@ -246,7 +239,6 @@ def report_tick(
         lambda _: [ISSUES],
         NOW,
         Hold,
-        notifier or FakeNotifier(),
         NO_PRUNE,
         dry_run=dry,
         login=host,
@@ -268,9 +260,7 @@ def test_s031_13_a_lagging_user_install_starts_the_session_with_one_line(checkou
     # a keyed install that applies is S-039-7's shadowing line instead (tests/test_user_scope_plugin.py)
     runner = FakeRunner(checkout.root, version=None, user="0.31.0")
     claude = FakeClaude([bg("old", "idle", "done")])
-    decision, launched, _, _ = report_tick(
-        checkout, plugin_host(runner, markers_of(checkout)), agents(mode=mode), claude
-    )
+    decision, launched, _, _ = report_tick(checkout, plugin_host(runner), agents(mode=mode), claude)
     assert not hasattr(Action, "PLUGIN_STALE")  # no tick reads it
     assert decision.action is Action.LAUNCH
     assert launched is not None and (claude.launched or claude.started)  # the session starts
@@ -288,7 +278,7 @@ def test_s031_13_a_lagging_user_install_starts_the_session_with_one_line(checkou
 def test_s031_13_every_install_that_applies_gets_its_line(linked: tuple[Git, Path]) -> None:
     git, main = linked
     runner = FakeRunner(git.root, installs={("local", main): "0.31.1", ("project", main): "0.30.0"}, user="0.29.0")
-    decision, launched, _, _ = report_tick(git, plugin_host(runner, git.root.parent / "m"), agents())
+    decision, launched, _, _ = report_tick(git, plugin_host(runner), agents())
     assert (decision.action, launched) == (Action.LAUNCH, "s1")
     assert [line.split(" is a ")[0].split(" lags ")[0] for line in plugin_lines(decision, launched)] == [
         f"  plugin: shipmill@shipmill 0.31.1 (local scope, keyed on {main})",
@@ -306,7 +296,7 @@ def test_s031_16_an_install_keyed_on_the_gates_linked_worktree_is_reported_as_un
     gate_dir = git.root.resolve()
     installs = {("local", main): "0.32.2", ("local", gate_dir): "0.25.0"}
     runner = FakeRunner(git.root, installs=installs, user="0.32.2")
-    decision, launched, _, _ = report_tick(git, plugin_host(runner, tmp_path / "m"), agents())
+    decision, launched, _, _ = report_tick(git, plugin_host(runner), agents())
     assert (decision.action, launched) == (Action.LAUNCH, "s1")
     fix = f'delete the entry with "projectPath": "{gate_dir}" under "shipmill@shipmill" in {INSTALLED}'
     assert INSTALLED == "~/.claude/plugins/installed_plugins.json"
@@ -324,14 +314,14 @@ def test_s031_16_an_install_keyed_on_the_gates_linked_worktree_is_reported_as_un
 
 def test_s031_16_a_main_checkouts_own_install_is_never_unloaded(checkout: Git) -> None:
     runner = FakeRunner(checkout.root, installs={("local", checkout.root.resolve()): "0.32.2"}, user=None)
-    decision, launched, _, _ = report_tick(checkout, plugin_host(runner, markers_of(checkout)), agents())
+    decision, launched, _, _ = report_tick(checkout, plugin_host(runner), agents())
     assert decision.loaded is not None and decision.loaded.unloaded == ()
     assert not any("linked worktree" in line for line in plugin_lines(decision, launched))
 
 
 def test_s031_17_the_gates_own_lagging_cli_is_reported_with_its_fix_and_the_session_starts(checkout: Git) -> None:
     runner = FakeRunner(checkout.root, version=None, user="0.32.2")
-    plugin = plugin_host(runner, markers_of(checkout), cli="0.30.0")
+    plugin = plugin_host(runner, cli="0.30.0")
     decision, launched, _, _ = report_tick(checkout, plugin, agents())
     assert (decision.action, launched) == (Action.LAUNCH, "s1")
     lines = tick_lines(decision, launched, (), (), dry_run=False)
@@ -339,7 +329,7 @@ def test_s031_17_the_gates_own_lagging_cli_is_reported_with_its_fix_and_the_sess
     record = tick_record(decision, launched, (), (), dry_run=False)["loaded"]
     assert isinstance(record, dict) and record["cli"] == {"version": "0.30.0", "fix": "uv tool upgrade shipmill"}
     assert load_cli(state_dir(checkout) / CLI_RECORD) == Version.parse("0.30.0")  # for doctor and status
-    current = plugin_host(runner, markers_of(checkout), cli="0.32.2")
+    current = plugin_host(runner, cli="0.32.2")
     (state_dir(checkout) / "gate.json").unlink()
     decision, launched, _, _ = report_tick(checkout, current, agents())
     assert not any("gate's CLI" in line for line in tick_lines(decision, launched, (), (), dry_run=False))
@@ -349,7 +339,7 @@ def test_597_the_tick_reports_a_current_gate_on_v0_with_its_rewrite_and_the_sess
     runner = FakeRunner(checkout.root, version=None, user="0.32.2")
     fix = "uvx shipmill@latest --repo /g launchd o/r"
     cli = GateCli(Version.parse("0.32.2"), fix, "git+https://github.com/shipmill/shipmill@v0")
-    plugin = PluginHost(runner, cli, FakePyPI(), markers_of(checkout), lambda: None)
+    plugin = PluginHost(runner, cli, FakePyPI(), lambda: None)
     decision, launched, _, _ = report_tick(checkout, plugin, agents())
     assert (decision.action, launched) == (Action.LAUNCH, "s1")
     lines = tick_lines(decision, launched, (), (), dry_run=False)
@@ -358,7 +348,7 @@ def test_597_the_tick_reports_a_current_gate_on_v0_with_its_rewrite_and_the_sess
 
 def test_s031_17_a_dry_run_records_no_cli_version(checkout: Git) -> None:
     runner = FakeRunner(checkout.root, version=None)
-    report_tick(checkout, plugin_host(runner, markers_of(checkout), cli="0.30.0"), agents(), dry=True)
+    report_tick(checkout, plugin_host(runner, cli="0.30.0"), agents(), dry=True)
     assert load_cli(state_dir(checkout) / CLI_RECORD) is None
 
 
@@ -373,7 +363,7 @@ def test_s031_19_an_unmet_requires_is_reported_and_the_session_starts(
     checkout: Git, user: str, bound: str, fix: str
 ) -> None:
     runner = FakeRunner(checkout.root, version=None, user=user)
-    plugin = plugin_host(runner, markers_of(checkout), bound=Requires.parse(bound))
+    plugin = plugin_host(runner, bound=Requires.parse(bound))
     decision, launched, _, _ = report_tick(checkout, plugin, agents())
     assert (decision.action, launched) == (Action.LAUNCH, "s1")
     line = (
@@ -387,70 +377,26 @@ def test_s031_19_an_unmet_requires_is_reported_and_the_session_starts(
 
 def test_s031_19_a_met_requires_says_nothing(checkout: Git) -> None:
     runner = FakeRunner(checkout.root, version=None, user="0.32.2")
-    plugin = plugin_host(runner, markers_of(checkout), bound=Requires.parse(">=0.32"))
+    plugin = plugin_host(runner, bound=Requires.parse(">=0.32"))
     decision, launched, _, _ = report_tick(checkout, plugin, agents())
     assert plugin_lines(decision, launched) == []
 
 
-def lagging(git: Git, markers: Path) -> PluginHost:
-    return plugin_host(FakeRunner(git.root, version=None, user="0.31.0"), markers)
-
-
-def test_s031_20_the_first_tick_on_a_host_notifies_once_per_release(tmp_path: Path) -> None:
-    markers = tmp_path / "home" / ".cache" / "shipmill" / "plugin"
-    gates = []
-    for name in ("a", "b"):  # two gates on one host, two repos
-        root = tmp_path / name
-        subprocess.run(["git", "init", "-q", str(root)], check=True)
-        git = Git(root)
-        git.run("remote", "add", "origin", "https://github.com/romamo/demo.git")
-        gates.append(git)
-    notifier = FakeNotifier()
-    decision, _, _, _ = report_tick(gates[0], lagging(gates[0], markers), agents(), notifier=notifier)
-    assert notifier.sent == [
-        ("shipmill 0.32.2 is out", f"update shipmill@shipmill: 0.31.0 (user scope): {USER_FIX}"),
-    ]
-    assert (markers / "0.32.2.notified").is_file()
-    assert "  notified: shipmill@shipmill lags 0.32.2" in tick_lines(decision, "s1", (), (), dry_run=False)
-    decision, launched, _, _ = report_tick(gates[1], lagging(gates[1], markers), agents(), notifier=notifier)
-    assert len(notifier.sent) == 1 and decision.plugin_notice is None and launched == "s1"
-    (state_dir(gates[0]) / "gate.json").unlink()  # a new launch, not UNCHANGED
-    report_tick(gates[0], lagging(gates[0], markers), agents(), notifier=notifier)
-    assert len(notifier.sent) == 1  # the marker holds for every later tick of any gate
-
-
-def test_s031_20_notify_false_sends_none_and_writes_no_marker(checkout: Git) -> None:
-    notifier = FakeNotifier()
-    markers = markers_of(checkout)
-    decision, launched, _, _ = report_tick(
-        checkout, lagging(checkout, markers), agents(notify=False), notifier=notifier
-    )
-    assert notifier.sent == [] and not markers.exists() and decision.plugin_notice is None
+def test_2487_a_lagging_install_is_reported_and_no_notification_or_marker_follows(tmp_path: Path) -> None:
+    """D-161 drops S-031-20: the lag is a tick line, no desktop notification, and no
+    per-release marker under the home folder"""
+    root = tmp_path / "a"
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    git = Git(root)
+    git.run("remote", "add", "origin", "https://github.com/romamo/demo.git")
+    plugin = plugin_host(FakeRunner(git.root, version=None, user="0.31.0"), home=tmp_path / "home")
+    decision, launched, _, _ = report_tick(git, plugin, agents())
     assert launched == "s1"
-
-
-def test_s031_20_a_dry_run_sends_none_and_writes_no_marker(checkout: Git) -> None:
-    notifier = FakeNotifier()
-    markers = markers_of(checkout)
-    decision, _, _, _ = report_tick(checkout, lagging(checkout, markers), agents(), notifier=notifier, dry=True)
-    assert notifier.sent == [] and not markers.exists()
-    assert decision.plugin_notice == "would notify: shipmill@shipmill lags 0.32.2"
-
-
-def test_s031_20_a_failed_send_is_reported_and_the_marker_stays(checkout: Git) -> None:
-    notifier = FakeNotifier(fail="osascript exited 1")
-    markers = markers_of(checkout)
-    decision, launched, _, _ = report_tick(checkout, lagging(checkout, markers), agents(), notifier=notifier)
-    assert decision.plugin_notice == "notify failed: osascript exited 1" and launched == "s1"
-    assert (markers / "0.32.2.notified").is_file()  # one try per release on the host
-
-
-def test_s031_20_no_lag_sends_none(checkout: Git) -> None:
-    notifier = FakeNotifier()
-    markers = markers_of(checkout)
-    plugin = plugin_host(FakeRunner(checkout.root, version=None), markers)
-    report_tick(checkout, plugin, agents(), notifier=notifier)
-    assert notifier.sent == [] and not markers.exists()
+    lines = tick_lines(decision, launched, (), (), dry_run=False)
+    assert any("0.31.0 (user scope)" in line for line in lines)
+    assert not [line for line in lines if "notif" in line]
+    assert "plugin_notice" not in tick_record(decision, launched, (), (), dry_run=False)
+    assert not (tmp_path / "home" / ".cache").exists()
 
 
 @pytest.mark.parametrize("mode", [Mode.INTERACTIVE, Mode.HEADLESS])
@@ -458,9 +404,7 @@ def test_s031_24_a_version_pypi_doesnt_serve_yet_holds_the_tick_and_the_next_ret
     runner = FakeRunner(checkout.root, version=None, user="0.32.2")
     pypi = FakePyPI(status=404)
     claude = FakeClaude([bg("old", "idle", "done")])
-    decision, launched, _, _ = report_tick(
-        checkout, plugin_host(runner, markers_of(checkout), pypi=pypi), agents(mode=mode), claude
-    )
+    decision, launched, _, _ = report_tick(checkout, plugin_host(runner, pypi=pypi), agents(mode=mode), claude)
     assert pypi.asked == [PYPI_URL.format("0.32.2")]
     assert (decision.action, launched) == (Action.PYPI_WAIT, None)
     assert claude.launched == [] and claude.started == [] and claude.stopped == []
@@ -470,9 +414,7 @@ def test_s031_24_a_version_pypi_doesnt_serve_yet_holds_the_tick_and_the_next_ret
     )
     assert not (state_dir(checkout) / "gate.json").exists()  # no launch recorded: the next tick tries again
     pypi.status = 200  # publish uploaded it
-    decision, launched, _, _ = report_tick(
-        checkout, plugin_host(runner, markers_of(checkout), pypi=pypi), agents(mode=mode), claude
-    )
+    decision, launched, _, _ = report_tick(checkout, plugin_host(runner, pypi=pypi), agents(mode=mode), claude)
     assert decision.action is Action.LAUNCH and launched is not None and len(pypi.asked) == 2
 
 
@@ -490,7 +432,7 @@ def test_s031_24_any_other_pypi_answer_is_reported_and_the_session_starts(
     checkout: Git, pypi: FakePyPI, line: str
 ) -> None:
     runner = FakeRunner(checkout.root, version=None, user="0.32.2")
-    decision, launched, _, _ = report_tick(checkout, plugin_host(runner, markers_of(checkout), pypi=pypi), agents())
+    decision, launched, _, _ = report_tick(checkout, plugin_host(runner, pypi=pypi), agents())
     assert (decision.action, launched) == (Action.LAUNCH, "s1")
     assert line in tick_lines(decision, launched, (), (), dry_run=False)
 
@@ -498,13 +440,13 @@ def test_s031_24_any_other_pypi_answer_is_reported_and_the_session_starts(
 def test_s031_24_a_served_version_says_nothing_and_no_install_asks_nothing(checkout: Git) -> None:
     pypi = FakePyPI()
     runner = FakeRunner(checkout.root, version=None, user="0.32.2")
-    decision, launched, _, _ = report_tick(checkout, plugin_host(runner, markers_of(checkout), pypi=pypi), agents())
+    decision, launched, _, _ = report_tick(checkout, plugin_host(runner, pypi=pypi), agents())
     assert plugin_lines(decision, launched) == [] and len(pypi.asked) == 1
     none = FakePyPI(status=404)
     (state_dir(checkout) / "gate.json").unlink()
     (state_dir(checkout) / HANDED).unlink()  # spec 046: the item was handed
     bare = FakeRunner(checkout.root, version=None, user=None)
-    decision, _, _, _ = report_tick(checkout, plugin_host(bare, markers_of(checkout), pypi=none), agents())
+    decision, _, _, _ = report_tick(checkout, plugin_host(bare, pypi=none), agents())
     assert decision.action is Action.LAUNCH and none.asked == []  # no version sessions load: nothing to wait for
 
 
@@ -532,7 +474,7 @@ def test_s031_24_the_gates_claude_commands_carry_no_plugin_dir(tmp_path: Path) -
 
 def test_a_failed_latest_release_read_is_reported_and_the_session_starts(checkout: Git) -> None:
     runner = FakeRunner(checkout.root, latest="latest")  # not a version tag: the read fails
-    decision, launched, _, _ = report_tick(checkout, plugin_host(runner, markers_of(checkout)), agents())
+    decision, launched, _, _ = report_tick(checkout, plugin_host(runner), agents())
     assert (decision.action, launched) == (Action.LAUNCH, "s1")
     assert decision.loaded is not None and decision.loaded.error is not None
     lines = tick_lines(decision, launched, (), (), dry_run=False)
@@ -541,7 +483,7 @@ def test_a_failed_latest_release_read_is_reported_and_the_session_starts(checkou
 
 def test_with_no_install_the_session_starts_and_the_tick_says_so(checkout: Git) -> None:
     runner = FakeRunner(checkout.root, version=None, user=None)
-    decision, launched, _, _ = report_tick(checkout, plugin_host(runner, markers_of(checkout)), agents())
+    decision, launched, _, _ = report_tick(checkout, plugin_host(runner), agents())
     assert (decision.action, launched) == (Action.LAUNCH, "s1")
     lines = tick_lines(decision, launched, (), (), dry_run=False)
     assert (
