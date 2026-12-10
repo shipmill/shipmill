@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
+from shipmill import label_registry
 from shipmill.claims import Claim
 from shipmill.errors import ReleaseError
 from shipmill.findings import ISSUES, PRS_OPEN, Finding, fingerprint, waiting_items
@@ -45,8 +46,8 @@ RUNS = 10  # the newest runs of each watched workflow the change check reads
 LANDED = 10  # the default branch's newest commits whose merged pull requests the change check reads (spec 048)
 SEQUENTIAL = 2  # at most this many watched workflows are read one after the other
 # #853: a person's item, as triage_state.py's HUMAN_LABEL and ROLE_PREFIX read it (spec 017, spec 036)
-HUMAN_LABEL = "human"
-ROLE_PREFIX = "role:"
+HUMAN_LABEL = label_registry.HUMAN
+ROLE_PREFIX = label_registry.ROLE
 LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?")  # watch_state.py's LOGIN
 # #914: a pull request's author as GraphQL prints it, an Enterprise Managed User's login with its
 # _shortcode too (octocat_acme); never a "/", so only a Bot's reads as app/<slug>
@@ -143,7 +144,7 @@ SWEPT = frozenset(
         "FEEDBACK_DUE",
     }
 )
-DECISION_LABEL = "needs-decision"  # github-issue-triage's needs-decision.md
+DECISION_LABEL = label_registry.NEEDS_DECISION  # github-issue-triage's needs-decision.md
 WAITING_TIER = 4  # the tier whose read holds the items waiting on a decision
 # spec 120: the build work a gate at its [agents] questions limit starts none of (S-120-2)
 BUILD = frozenset({f"{ISSUES} NEEDS_PR", f"{ISSUES} UNBLOCKED"})

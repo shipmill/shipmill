@@ -20,10 +20,11 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from shipmill import label_registry
 from shipmill.errors import ReleaseError
 
 PAGE = 100  # items of each kind a page asks for, and the items a body or state query reads
-TEXT_WAIT = "text-wait"  # spec 126: an issue whose body holds a wait no relation records
+TEXT_WAIT = label_registry.TEXT_WAIT  # spec 126: an issue whose body holds a wait no relation records
 # S-104-8, spec 041: a strict Depends on line outside a fence, triage_state.py's DEPENDS,
 # DEPENDENCY, PLACEHOLDER, STRICT_REF, STRICT_DEPENDS, and FENCE (tests keep them equal)
 DEPENDS = re.compile(r"^[ \t]*(?:[-*][ \t]+)?depends on\b:?(?P<refs>.*)$", re.IGNORECASE | re.MULTILINE)
@@ -38,7 +39,7 @@ STRICT_DEPENDS = re.compile(
 FENCE = re.compile(r"^[ \t]*(?:```|~~~)")
 LABELS = 50  # an item's labels read, as the change check reads them
 BLOCKERS = 20  # an issue's blocked-by relations read
-DECISION_LABEL = "needs-decision"  # github-issue-triage's needs-decision.md
+DECISION_LABEL = label_registry.NEEDS_DECISION  # github-issue-triage's needs-decision.md
 ISSUE_NODES = (
     f"number title updatedAt labels(first: {LABELS}) {{ nodes {{ name }} }}"
     f" blockedBy(first: {BLOCKERS}) {{ nodes {{ number state closedAt repository {{ nameWithOwner }} }} }}"

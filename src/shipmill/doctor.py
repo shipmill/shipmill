@@ -90,7 +90,7 @@ from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest
 from shipmill.item_links import ItemRef, strict_refs
-from shipmill.label_registry import REGISTRY, ROLE, ConfigKey, Label, LabelName, Prefix, Registry, Wanted
+from shipmill.label_registry import DECIDED, REGISTRY, ROLE, ConfigKey, Label, LabelName, Prefix, Registry, Wanted
 from shipmill.label_waits import BLOCKED, TEXT_WAIT
 from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
 from shipmill.landing import ROW as LANDING
@@ -132,7 +132,7 @@ _BOT_WORKFLOWS = ("prepare.yml", "land.yml")
 REFUSED = "refused"  # doctor's row for a key shipmill refuses (spec 052)
 RELEASES_OFF = 'releases off (mode = "off")'  # a check's note on what an agents-only repo needs no more (#852, #856)
 DECISIONS_SECTION = "decisions"  # the config's [decisions] section, and doctor's block for it (spec 030)
-DECIDED_LABEL = "decided"  # a notify decision's label, as triage_state.py reads it (spec 030)
+DECIDED_LABEL = DECIDED  # a notify decision's label, as triage_state.py reads it (spec 030)
 _BREAKING = "the stable lane can hold a breaking change ([bump] major), which waits for the maintainer"
 _LOCAL_USES = re.compile(r"uses:\s*\./\.github/workflows/(?P<file>[\w.-]+\.ya?ml)")
 
@@ -369,6 +369,9 @@ def doctor(
         if leaks is not None:
             checks.extend(leaks_checks(root, leaks))
         checks.extend(deprecation_checks(policy, "credit") or [credit_check(policy.agents)])
+        checks.extend(deprecation_checks(policy, deprecations.WAITING_ROW))  # D-161: notify, remind_hours
+        if (idle := headless_wait_check(policy.agents, raw)) is not None:  # #2487
+            checks.append(idle)
         checks.append(author_check(policy.agents, Path.home() if home is None else home))
         checks.append(identity_check(policy.agents, repo, identity))
         if launchd_every is not None and (lease := claim_check(policy.agents, launchd_every)) is not None:
@@ -835,7 +838,7 @@ def wanted_labels(policy: Policy, registry: Registry = REGISTRY) -> list[tuple[s
                 raise ReleaseError(f"no reading of {identity} for the label it names")
             if name is not None:
                 wanted.append((name, label))
-        elif identity == ROLE and agents is not None:
+        elif identity == Prefix(ROLE) and agents is not None:
             roles = dict.fromkeys([MAINTAINER_ROLE, *(role.name.value for role in agents.roles.roles)])
             wanted.extend((f"{identity.value}{role}", label) for role in roles)
         else:
@@ -1483,6 +1486,21 @@ def deprecation_checks(policy: Policy, row: str) -> list[Check]:
     """S-047-11: a WARN for each entry of the deprecations catalogue the config relies on whose
     row is row, with the catalogue's text; never a FAIL, as the config still loads (D-63)"""
     return [Check("WARN", row, detail) for detail in deprecations.warnings(policy, row)]
+
+
+def headless_wait_check(agents: AgentsConfig, raw: Mapping[str, Any]) -> Check | None:
+    """#2487: a WARN when a headless [agents] sets max_wait_minutes, which stops only an
+    interactive session waiting on you, and a headless session never waits; None when the
+    mode is interactive or the key is unset, as the key keeps working there (D-15)"""
+    section = raw.get("agents")
+    if agents.mode is not AgentsMode.HEADLESS or not isinstance(section, Mapping) or "max_wait_minutes" not in section:
+        return None
+    return Check(
+        "WARN",
+        deprecations.WAITING_ROW,
+        '[agents] max_wait_minutes does nothing under mode = "headless": it stops only an interactive session'
+        " that waits on you, and a headless session never waits; delete max_wait_minutes",
+    )
 
 
 CLAIMS = "claims"

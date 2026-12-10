@@ -25,7 +25,7 @@ from shipmill.gitrepo import Git
 from shipmill.sandbox import SHIPMILL_CONFIG, GrantKind, SandboxConfig, SandboxPath
 
 from .test_app import REPO
-from .test_gate import NO_PRUNE, NOW, FakeNotifier
+from .test_gate import NO_PRUNE, NOW
 from .test_gate_api_key import KEY, key_file
 from .test_gate_headless import LOGIN, NAME, SESSION, STARTED, Reads, Spawned, checkout, headless, login, same
 from .test_gate_token import SENTINEL, token_file
@@ -55,7 +55,6 @@ def ticked(git: Git, found: Credential, sandbox: Sandboxer | None) -> Spawned:
         Reads(),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=login,
         started=same(STARTED),

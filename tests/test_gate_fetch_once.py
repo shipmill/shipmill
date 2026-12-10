@@ -27,7 +27,7 @@ from shipmill.gate import (
 )
 from shipmill.gitrepo import Git
 
-from .test_gate import ISSUES, FakeClaude, FakeNotifier, cfg, host, on_hold
+from .test_gate import ISSUES, FakeClaude, cfg, host, on_hold
 from .test_gate_catch_up import GATE, REPO, Repo, no_prune
 from .test_gate_catch_up import repo as repo  # the fixture, used by the tests below
 from .test_gate_precheck import Forge
@@ -78,7 +78,6 @@ def tick(
         lambda _: [ISSUES],
         now,
         hold,
-        FakeNotifier(),
         no_prune,
         refresh_checkout=refresh,
         login=host,

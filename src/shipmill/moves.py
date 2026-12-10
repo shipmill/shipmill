@@ -17,10 +17,13 @@ from typing import Protocol
 from shipmill import answer, cli_command
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
+from shipmill.label_registry import FOCUS as FOCUS_LABEL
+from shipmill.label_registry import HELD as HELD_LABEL
+from shipmill.label_registry import OPPORTUNITY as OPPORTUNITY_LABEL
+from shipmill.label_registry import PLANNED as PLANNED_LABEL
+from shipmill.label_registry import PROJECT as PROJECT_LABEL
+from shipmill.label_registry import look
 
-PROJECT_LABEL = answer.PROJECT_LABEL
-FOCUS_LABEL = "focus"
-HELD_LABEL = "held"
 CHECK_TITLE = "Check: "  # a check issue's title (spec 042, 106)
 STOP_DUE = "PROJECT_STOP_DUE"
 
@@ -50,11 +53,8 @@ LABELS: dict[Verb, tuple[str | None, str | None]] = {
 }
 # Each label a move adds, as it creates it in a repository that lacks it (#1828): (color, description)
 LOOKS: dict[str, tuple[str, str]] = {
-    PROJECT_LABEL: ("5319e7", "A project head the maintainer added (spec 106)"),
-    FOCUS_LABEL: ("fbca04", "A project head the maintainer put in focus (spec 108)"),
-    HELD_LABEL: ("d93f0b", "A project head the maintainer put on hold (spec 108)"),
-    answer.ACCEPTED_LABEL: ("1d76db", "Accepted opportunity, goes through the spec gate"),
-}
+    name: look(name) for name in (PROJECT_LABEL, FOCUS_LABEL, HELD_LABEL, PLANNED_LABEL)
+}  # spec 128: the registry's
 
 
 class StepFailed(Exception):
@@ -415,10 +415,8 @@ def run_check(request: CheckRequest, hub: CheckHub, say: Callable[[str], None]) 
     return 0
 
 
-# -- opportunity moves (S-108-7 to S-108-9): the maintainer's accept and decline (D-115)
-
-OPPORTUNITY_LABEL = answer.OPPORTUNITY_LABEL
-PLANNED_LABEL = answer.ACCEPTED_LABEL
+# -- opportunity moves (S-108-7 to S-108-9): the maintainer's accept and decline (D-115), on
+# OPPORTUNITY_LABEL and PLANNED_LABEL, imported above
 
 
 @dataclass(frozen=True, slots=True)

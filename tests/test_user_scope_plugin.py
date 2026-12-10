@@ -16,11 +16,9 @@ from shipmill import requires, status
 from shipmill.doctor import Check, PluginRow, doctor, plugin_checks
 from shipmill.gate import Action, tick_record
 from shipmill.gitrepo import Git
-from shipmill.plugin import USER_INSTALL, USER_UPDATE, Listed, Loaded, Scope, Shadow, notify_lags
+from shipmill.plugin import USER_INSTALL, USER_UPDATE
 from shipmill.requires import Requires
-from shipmill.version import Version
 from tests.conftest import Repo
-from tests.test_gate import FakeNotifier
 from tests.test_gate_plugin import READS, FakeRunner, agents, plugin_host, plugin_lines, report_tick
 from tests.test_status_picture import facts, lines
 
@@ -91,7 +89,7 @@ def test_s039_1_the_gate_runs_no_plugin_install_update_or_uninstall(tmp_path: Pa
     git.run("remote", "add", "origin", "https://github.com/romamo/demo.git")
     keyed = {("project", root.resolve()): "0.25.0", ("local", root.resolve()): "0.30.0"}
     runner = FakeRunner(root, installs=keyed, user="0.31.0")
-    decision, _, _, _ = report_tick(git, plugin_host(runner, tmp_path / "m"), agents())
+    decision, _, _, _ = report_tick(git, plugin_host(runner), agents())
     assert decision.action is Action.LAUNCH and runner.ran == READS  # only the list and the marketplace
 
 
@@ -124,7 +122,7 @@ def test_s039_2_a_lagging_user_installs_fix_is_the_single_command_everywhere(
     git = Git(root)
     git.run("remote", "add", "origin", "https://github.com/romamo/demo.git")
     runner = FakeRunner(root, version=None, user="0.31.0")
-    decision, launched, _, _ = report_tick(git, plugin_host(runner, tmp_path / "m"), agents())
+    decision, launched, _, _ = report_tick(git, plugin_host(runner), agents())
     record = tick_record(decision, launched, (), (), dry_run=False)["loaded"]
     assert isinstance(record, dict) and [lag["fix"] for lag in record["lags"]] == [USER_FIX]
 
@@ -320,7 +318,7 @@ def test_s039_7_a_tick_whose_session_loads_a_keyed_install_reports_plugin_clean_
     git = Git(root)
     git.run("remote", "add", "origin", "https://github.com/romamo/demo.git")
     runner = FakeRunner(root, installs={(scope, root.resolve()): version}, user="0.32.2")
-    decision, launched, _, _ = report_tick(git, plugin_host(runner, tmp_path / "m"), agents())
+    decision, launched, _, _ = report_tick(git, plugin_host(runner), agents())
     assert decision.action is Action.LAUNCH and launched is not None
     assert decision.loaded is not None and decision.loaded.install is not None
     assert decision.loaded.install.scope == scope  # the session loads the keyed install
@@ -332,19 +330,6 @@ def test_s039_7_a_tick_whose_session_loads_a_keyed_install_reports_plugin_clean_
     record = tick_record(decision, launched, (), (), dry_run=False)["loaded"]
     assert isinstance(record, dict) and [s["fix"] for s in record["shadowing"]] == [fix]
     assert runner.ran == READS
-
-
-def test_s039_7_the_release_notification_names_plugin_clean_for_a_lagging_keyed_install(tmp_path: Path) -> None:
-    keyed = Listed(Scope.PROJECT, tmp_path, Version.parse("0.31.0"))
-    fix = f"uvx shipmill=={requires.running()} plugin-clean"
-    found = Loaded(tmp_path, keyed, Version.parse("0.32.2"), shadowing=(Shadow(keyed, fix),))
-    notifier = FakeNotifier()
-    assert notify_lags(found, tmp_path / "m", notifier, dry_run=False) == "notified: shipmill@shipmill lags 0.32.2"
-    assert notifier.sent == [
-        ("shipmill 0.32.2 is out", f"update shipmill@shipmill: 0.31.0 (project scope, keyed on {tmp_path}): {fix}")
-    ]
-    current = Loaded(tmp_path, keyed, Version.parse("0.31.0"), shadowing=(Shadow(keyed, fix),))
-    assert notify_lags(current, tmp_path / "n", FakeNotifier(), dry_run=False) is None  # nothing lags
 
 
 # -- S-039-15: the docs ----------------------------------------------------------------------------
