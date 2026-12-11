@@ -66,8 +66,8 @@ Who reads which forms:
 | Triage states | 36: actions NEW, NEEDS_PR, UNBLOCKED, UNFILLED, MALFORMED_DEPENDS, HOLD_UNLINKED, CYCLE, SPEC_REFUSED, REVISIT, DONE_NOT_CLOSED, DECIDED, RELAY_REFUSED, VETOED, SUSPECT_CLOSE, HANDOFF_DUE, VERIFY_DUE, CHECK_FAILED, NO_ASSIGNEE, ASSIGN_DUE, VERIFY_CLOSED, OFF_MILESTONE, STALE_HANDOFF, AGENT_DRAFT, DECLINE_RECHECK, PARKED_DUE, OPPORTUNITY_CLOSED; others IN_PROGRESS, AGENT_DRAFT_HELD, WITH_PERSON, BLOCKED, TRIAGED, POSTPONED, UPSTREAM_UNOWNED, UPSTREAM, NEEDS_DECISION, UNTRUSTED | `triage_state.py` (script) | tier 6's readings in `snapshot.json` | `watch_state.py` (ISSUES rows), `item_status.py`, `status.py`, `queue.py`, sessions |
 | Watch rows | about 90 kinds: `ACTION` (41), `AGENT` (16, start a session), the rest report only (HOLD, PRS_OPEN, PRS_PARKED, LAND_QUEUED, GATE_IDLE, ...) | `watch_state.py` (script) | `sweep.json`, `known.json`, `snapshot.json` | the gate, `status`, sessions |
 | Tier kinds | tiers 1 to 7, each an ordered list of watch kinds or ISSUES states; a kind no tier names falls to tier 6 | `walk.py` `TIERS` (code), and a second `TIERS` table in `watch_state.py` | none | the walk's `order()`: tier, expedite (spec 070), impact (spec 086), kind's place, number |
-| Holders | maintainer, agent, attention, people, elsewhere, postponed, nobody; `queue` adds a "not labelled yet" line when it reads the labels (spec 123) | `item_status.py` `Holder` (code); an issue's TS reading carries its holder, S-094-4's `maintainer` for a WITH_PERSON item assigned to the resolved maintainer included, computed in TS alone (`held_by`, #2485) and read by `item_status.py` | `holder:` labels | `queue`, `status --summary`, `item_list.py` |
-| Step kinds | decide, accept, land, build, intake, triage, person | `item_status.py` (code) | `step:` labels | `queue` |
+| Holders | maintainer, agent, attention, people, elsewhere, postponed, nobody | `item_status.py` `Holder` (code); an issue's TS reading carries its holder, S-094-4's `maintainer` for a WITH_PERSON item assigned to the resolved maintainer included, computed in TS alone (`held_by`, #2485) and read by `item_status.py` | none (spec 131) | `queue`, `status --summary` |
+| Step kinds | decide, accept, land, build, intake, triage, person | `item_status.py` (code) | none (spec 131) | `queue`, `status --item` |
 | `status --item` buckets | needs decision, upgrade, to triage, to build, in progress, parked, open; for pull requests to land, to merge, parked, drafts, open | `item_status.py`, `status.py` (code) | none | `status` |
 | Hand states | a hand keyed by fingerprint (tiers 1, 2, 5, 7) or by `<kind> #N` per subject (tiers 3, 4, 6), with `at`, `session`, `head`, `rollup`, `idle`, `waits`, `wake`, `ended` (ok, limit, auth, error, github_limit, disk, no_github), `errors`, `until` | `walk.py` `Hand` (code) | `handed.json`, local to the gate's host | the walk (retry, idle, wake), `watch_state.py` (GATE_IDLE), `item_status.py` |
 | Intake, plans, goals, projects | OVERLAP, ACCEPTED, NEW_FEEDBACK, ...; PLAN_DUE ... PLAN_DECLINED; GOAL_*; PROJECT_* | `intake_state.py` (script) | none | tier 7, sessions |
@@ -76,22 +76,13 @@ Who reads which forms:
 | Claims | claimed, released, not claimed, held | `claims.py` (code, spec 102) | `refs/shipmill/claims/<N>` on GitHub, with `holder` and `until` | the walk skips a claimed subject (S-102-4); sessions |
 
 The gate's state directory also holds `cursor.json`, `known.json`, `sweep.json`,
-`sweep-failed.json`, `listed.json`, `labels.json` and `questions.json`. D-87 and D-142 make each
-a cache of what the gate read, save `handed.json`, which records the gate's own launches.
+`sweep-failed.json`, `listed.json` and `questions.json`. D-87 and D-142 make each a cache of
+what the gate read, save `handed.json`, which records the gate's own launches. A `labels.json`
+an earlier release left there is read by nothing (D-154).
 
 ### 1.3 Labels
 
-State labels (spec 117, spec 123, D-142): written only by code, read for display.
-
-<!-- shipmill:labels state -->
-
-| Label | Meaning | Written by | Read by | Public |
-|---|---|---|---|---|
-| `holder:` | Who holds an open item in queue's terms, one of the holders item_status.py defines. | code: state_labels.py | queue, status --summary, item_list.py | yes |
-| `step:` | The kind of an open item's next step, one of the steps item_status.py defines. | code: state_labels.py | queue, status --summary, item_list.py | yes |
-| `zone:` | The zone of an open item's needs-decision question (D-130). | code: state_labels.py | queue, status --summary, item_list.py | yes |
-
-<!-- shipmill:labels end -->
+shipmill writes and reads no state labels (spec 131, D-154): the labels below are all it has.
 
 Workflow labels:
 
@@ -140,7 +131,7 @@ Workflow labels:
 
 <!-- shipmill:labels end -->
 
-Both tables are written from `src/shipmill/label_registry.py` by
+The table is written from `src/shipmill/label_registry.py` by
 `uv run python -m shipmill.label_registry docs` (spec 128); edit the registry, not the table.
 "Public" says whether `docs/install.md` names the label to users. `rollout:high` and `full-ci`
 are no shipmill labels: they are the examples the skills give of a repo's own, such as one
@@ -154,7 +145,6 @@ are no shipmill labels: they are the examples the skills give of a repo's own, s
 | `[agents] questions` (spec 120) | `walk.py` holds the BUILD rows (ISSUES NEEDS_PR, UNBLOCKED) and builds the prompt's `Questions limit:` line; `gate.py` passes it to the session | code for the gate's hand; prose for a session handed for something else, which must still dispatch no build |
 | `[agents] max_sessions` (spec 116) | `gate.py` (headless only) | code |
 | `[agents] retry_hours`, `idle_days`, `parked_days`, `sweep_hours`, `claim_minutes` | `gate.py`, `walk.py`; `parked_days` through TS | code and script |
-| `[agents] state_labels` | `gate.py` (the list read, the sweep's reconcile), `cli.py` | code |
 
 ## Part 2: Duplicates
 
@@ -167,7 +157,7 @@ A wait is written as W1, W3, W4, W5, W10, W13 or W14, and four readers each read
 subset (1.1). `chains.py link` writes W1 and W4 together, so a linked hold is stored twice; a W3
 hold sentence nobody linked is stored once, in a form only `triage_state.py` reads.
 
-- The list read sees W4 alone (spec 123, Out of scope). With `state_labels = true`, an issue held
+- The list read sees W4 alone (spec 123, Out of scope). In every repo (spec 131), an issue held
   by a W1 line or a W5 parent on an item in another repo isn't due when that item closes: the
   gate notices on the next sweep (`sweep_hours`) or a write on the waiting issue
 - #2336: "the order can't come from the list read": spec 086's impact counts W1 and W3 holds,
@@ -269,14 +259,14 @@ Three rules carry the model:
 
 | Fact | Source | Derived from it |
 |---|---|---|
-| F1 Wait, issue on issue, where the forge allows the relation | the native blocked-by relation (W4) | `holder:elsewhere`, W15 cycles, spec 086 impact, the list read's due test |
-| F1 Wait, issue on issue, where the forge refuses the relation (`chains.py` prints `text only:`, as for a cross-owner link GitHub doesn't allow, or a forge without issue dependencies) | the issue body's `Depends on` line (W1), marked by the `text-wait` label, which code alone writes with the link change itself (a hand edit of the body leaves it stale); the list read reads the bodies of labelled issues only (spec 126) | as W4; a missing label delays the due test by at most `sweep_hours`, never starts work early |
+| F1 Wait, issue on issue, where the forge allows the relation (GitHub, whatever the owners, for a token that writes the waiting issue's repo and reads the blocker; a coordinator links across the product's repos with `--product`) | the native blocked-by relation (W4); the gate and `status` read it with the tick token, which drops a blocker in a private repo outside the product's repos without an error, so such a wait reads as none | the `elsewhere` holder, W15 cycles, spec 086 impact, the list read's due test |
+| F1 Wait, issue on issue, where the forge refuses the relation (`chains.py` prints `text only:`, as for a forge without issue dependencies, or an issue the writing token can't read: `the writing token can't read <ref>`, the issue that didn't resolve through it, or `<M> or <N>` when it can't tell, D-166) | the issue body's `Depends on` line (W1), marked by the `text-wait` label, which code alone writes with the link change itself (a hand edit of the body leaves it stale); the list read reads the bodies of labelled issues only (spec 126) | as W4; a missing label delays the due test by at most `sweep_hours`, never starts work early |
 | F1 Wait, of an issue on its spec pull request (W10) | the spec pull request's first body line `Spec for #N`, written once by `shipmill spec open`, since GitHub has no relation from an issue to a pull request (spec 126) | the issue's BLOCKED and SPEC_REFUSED in TS; the list read, which reads no pull request body, doesn't see it, and the held issue is no build row; the hold sentence is display |
 | F1 Wait, of a pull request | its `Depends on` line (W2), since GitHub has no relation on a pull request | the change check (D-135) |
 | F1 Wait, of a stack | the pull request's base branch | the start rule (3.2) |
 | F1 Wait, of a parent | the sub-issue relation (W5), as hierarchy | the parent's BLOCKED |
-| F1 Wait, on the maintainer | the `needs-decision` label with its question comment (W9) | tier 4, the questions limit, `holder:maintainer`, `zone:` |
-| F2 State | the TS reading, with one table that maps each state to its tier, its place in the tier, holder, step kind and `status` bucket | tier kinds, holders, steps, buckets, state labels |
+| F1 Wait, on the maintainer | the `needs-decision` label with its question comment (W9) | tier 4, the questions limit, the `maintainer` holder, the question's zone |
+| F2 State | the TS reading, with one table that maps each state to its tier, its place in the tier, holder, step kind and `status` bucket | tier kinds, holders, steps, buckets |
 | F3 Start | the walk's start predicate (3.2) | the gate's hand, `queue`'s and `status`'s "why", the session's prompt |
 | F4 Hand | the session's outcome, written on the item (3.3); `handed.json` keeps only `at`, `session` and `ended` | idle, wake, GATE_IDLE |
 | F5 Change | the change check and the list read, both blind to shipmill's own label writes | due, idle |
@@ -297,9 +287,8 @@ outside the predicate:
 - `wip`: room under `wip`, while a repo still sets it (3.4)
 - `questions`: the questions limit isn't reached (spec 120), when the repo sets one
 
-The list read that gives the `blocker` clause its waits, and the walk's due test, run whatever
-`[agents] state_labels` says; `state_labels` switches only the state labels' writes and the
-labels read of `queue` and `status --summary` (spec 130).
+The list read that gives the `blocker` clause its waits, and the walk's due test, run in every
+repo (spec 130, spec 131).
 
 A session handed a build row starts it. A session handed something else starts no build it
 judged itself (an implement verdict made in the same pass) when the prompt carries the
@@ -328,7 +317,7 @@ The `updatedAt` idle heuristic stays only for a session that ended without writi
 
 | Entry | Fate | Note |
 |---|---|---|
-| W1 issue `Depends on` | derived where W4 records the wait; the source where the forge refuses the relation | written by `chains.py link` beside W4; every reader of W4 reads it too and counts a wait recorded both ways once; `shipmill link --migrate` carries a line with no relation into W4, and an issue left with a line no relation records carries `text-wait` (spec 126) |
+| W1 issue `Depends on` | derived where W4 records the wait; the source where the forge refuses the relation (a forge without issue dependencies, or an issue the writing token can't read, D-166; GitHub refuses no blocked-by for its owners alone, #2477) | written by `chains.py link` beside W4; every reader of W4 reads it too and counts a wait recorded both ways once; `shipmill link --migrate` carries a line with no relation into W4, and an issue left with a line no relation records carries `text-wait` (spec 126) |
 | W2 pull request `Depends on` | kept | the source for a pull request |
 | W3 hold sentence | derived | the sentence stays for the reader, its wait must be linked (W4, or W1 where the forge refuses); one already recorded by a W1 line is carried with it; HOLD_UNLINKED stays the action for an unlinked one (spec 126) |
 | W4 native blocked-by | kept, the source | |
@@ -349,14 +338,16 @@ The `updatedAt` idle heuristic stays only for a session that ended without writi
 | Intake, plan, goal and project states; upstream report states | kept | each is its own item kind's source; their tiers come from the same table |
 | `pr_gate.py` verdicts | kept | the landing decision, not an item's state |
 | Claims | kept | already on GitHub (spec 102), read by the predicate |
-| State labels | derived, display | D-87 and D-142 stand; the pick never reads `holder:` or `step:` |
+| State labels | removed (spec 131, D-154) | shipmill writes and reads none; a person deletes them from each repo after the release (#2420) |
 | `needs-decision` | kept, the source of a wait on the maintainer | |
 | `decided`, `expedite`, `fixed-date`, `role:`, `postponed`, `shipmill-hold`, `shipmill-ready`, `release-blocker`, `incident`, `land-queued` and window labels, `revert`, the proposal, upgrade, direction, permission and intake labels | kept, unchanged | each is a source of its own fact, written once |
 | `human` | kept as read, as today | already legacy (spec 036): read as `role:maintainer`, never written |
 | `handed.json` idle and wake | derived from the outcome | `at`, `session`, `ended`, `until` stay as the gate's own record; refines D-87 and D-111 |
-| `snapshot.json`, `listed.json`, `known.json`, `labels.json`, `cursor.json`, `sweep.json`, `sweep-failed.json`, `questions.json` | kept, caches | |
+| `snapshot.json`, `listed.json`, `known.json`, `cursor.json`, `sweep.json`, `sweep-failed.json`, `questions.json` | kept, caches | |
+| `labels.json` | removed (spec 131) | one an earlier release left is read by nothing |
 | `[agents] wip` | removed, after a deprecation (4.2) | proposal; departs from D-32 |
-| `[agents] questions`, `max_sessions`, `retry_hours`, `idle_days`, `parked_days`, `sweep_hours`, `claim_minutes`, `state_labels` | kept | `idle_days` then applies only to an outcome of `nothing` |
+| `[agents] questions`, `max_sessions`, `retry_hours`, `idle_days`, `parked_days`, `sweep_hours`, `claim_minutes` | kept | `idle_days` then applies only to an outcome of `nothing` |
+| `[agents] state_labels` | deprecated (spec 131, D-63) | read by nothing; `doctor` warns while a config sets it |
 
 ### 3.5 The directions #2337 asked to weigh
 
@@ -424,7 +415,6 @@ config says so on stderr (D-64).
 | `intake_state.py --wip` (PLAN_WAITS: a goal's no-work or stalled trigger holds while there is no room) | as `--wip`; spec 6 says what holds such a trigger instead, such as the questions limit | removed with the key |
 | `blocked` label | `doctor` warns on an open item labelled `blocked`; TS still reads it as BLOCKED | TS reads it as nothing; setup stops creating it |
 | An unlinked W3 hold sentence | already HOLD_UNLINKED, an action | unchanged |
-| `holder:`, `step:`, `zone:` names | unchanged | unchanged |
 | W13 marker | read beside the outcome marker | still read: a comment once posted stays |
 
 No label name changes, so another repo's filters and saved searches keep working, and every

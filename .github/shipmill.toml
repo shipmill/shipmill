@@ -162,10 +162,6 @@ retry_hours = 24
 app_id = 5209412   # gated sessions write as shipmill-romamo[bot] (spec 004)
 mode = "headless"  # what the gate runs; written out, not left to the default (D-20)
 projects = 3      # active projects at once in this product (spec 106): the maintainer's 2-3 per venture, 2026-11-27
-# State labels (spec 117): off from #2299 (2026-12-06) while they were display only and their writes
-# spent the App installation's hourly limit; on again (#2310) since #2302 (spec 123) makes the gate,
-# queue and status --summary read item state from them in one list query
-state_labels = true
 
 [autonomy]
 triage = "act"

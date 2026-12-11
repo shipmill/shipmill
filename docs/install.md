@@ -29,8 +29,24 @@ page is what it does, for doing it by hand or checking its work.
   skills' scripts
 - [Claude Code](https://code.claude.com/) for parts 1 and 3
 
-Install the CLI from PyPI once, the one way to get it on your `PATH`, and upgrade it after
-each plugin update:
+With the plugin there is no global install: run the CLI as `uvx shipmill==<plugin version>
+<command>`, with the version `claude plugin list` shows for `shipmill@shipmill`, the form
+`shipmill doctor`'s fixes print; uv fetches that release from PyPI once and keeps it in its
+cache. In a Claude
+session the plugin's delivery hook refuses a bare `shipmill` with that line (D-160), and a
+session start says when a `shipmill` on your `PATH` is another version. The commands below
+use, with the plugin's version in place of `X.Y.Z`:
+
+```bash
+CR="uvx shipmill==X.Y.Z"
+```
+
+For a shorter command in your terminal, the [README](../README.md#running-the-cli) has a
+small wrapper that runs the plugin's own install, with its caveat: it reads
+`~/.claude/plugins/installed_plugins.json`, a Claude Code internal file, not a contract.
+
+Without the plugin (the release lanes alone, or the CLI without agents), install the CLI from
+PyPI and upgrade it by hand:
 
 ```bash
 uv tool install shipmill
@@ -38,22 +54,11 @@ uv tool upgrade shipmill
 ```
 
 That puts `shipmill` on your `PATH` (`uv tool update-shell` adds uv's tool folder if it
-isn't there yet). The plugin runs its own pinned release (below), so a `shipmill` on your
-`PATH` drifts from it until you upgrade: `doctor` and `status` report a `shipmill` on
-`PATH` whose version differs from the plugin's, `doctor` as a WARN, with the fix
-(`uv tool upgrade shipmill`, or the plugin's update when the CLI is the newer one).
-`shipmill --version` prints the version it is. The commands below use:
-
-```bash
-CR=shipmill
-```
-
-Without the install, `uvx shipmill <command>` runs the latest release from PyPI, cached by
-uv after the first call:
-
-```bash
-CR="uvx shipmill"
-```
+isn't there yet), and the commands below run with `CR=shipmill`. With the plugin installed
+too, that `shipmill` drifts from the plugin's release until you upgrade: `doctor` and
+`status` report a `shipmill` on `PATH` whose version differs from the plugin's, `doctor` as a
+WARN, with the fix (`uv tool upgrade shipmill`, or the plugin's update when the CLI is the
+newer one). `shipmill --version` prints the version it is.
 
 The plugin pins its CLI (spec 031): its skills, their scripts, and its hooks run `uvx
 shipmill==<version>`, the version in the plugin's own `.claude-plugin/plugin.json`, in every
@@ -160,8 +165,13 @@ pinned to a commit, and a copy of a `[hooks] private` path out of the repo, each
 command to run instead. In a session `shipmill gate` started headless they also refuse a
 `uv run` of anything but Python and the project's tools (D-82), which `[hooks] uv_run`
 widens; `uv run python -c`, `uvx`, and its long form `uv tool run`
-still start any program, a known limit. Everywhere
-else they allow every command. A Stop hook checks a headless gate session's end (spec 062):
+still start any program, a known limit. One rule runs in every repo, with or without a
+config (D-160): a bare `shipmill`, by name or a path ending in `/shipmill`, is refused with
+`uvx shipmill==<plugin version>` and the same arguments, while `uvx shipmill==...`, `uvx
+--from ... shipmill`, and `uv run shipmill` pass. Everywhere
+else they allow every command. A SessionStart hook prints, when a `shipmill` on your `PATH`
+answers `shipmill --version` with another version than the plugin's, both versions and the
+command to run; it installs nothing, reads no network, and says nothing otherwise. A Stop hook checks a headless gate session's end (spec 062):
 when its final message addresses the maintainer (names `@<login>`, or starts a line with
 `For you`, `Decision needed`, or another of its phrases) and the session filed no issue and
 labelled nothing `needs-decision`, it refuses that stop once with exit 2, so the session puts
@@ -387,13 +397,10 @@ modes](design/agent-modes.md) has the details.
    prune_hours = 6    # prune the landed worktrees this often, after the tick's decision; 0: every tick
    sweep_hours = 6    # read the timed sections (stalled releases, upgrades, plans) this often; 1..168
    claim_minutes = 60 # a session's claim on an issue or pull request lapses after this; 15..1440
-   state_labels = false # true: shipmill writes each open item's state as labels (holder:, step:, zone:)
    idle_days = 3      # an idle subject naming nothing to wait on is handed once more after this; 0..90, 0: never
    parked_days = 7    # an issue triaged with nothing new goes back to triage after this; 0..90, 0: never
    catch_up = true    # each tick fast-forwards your checkout's default branch when that can't lose work
-   notify = true      # a desktop notification when a session waits on you
-   remind_hours = 4   # repeat it while the session still waits
-   max_wait_minutes = 15 # stop a session that waited this long; 0: never
+   max_wait_minutes = 15 # interactive only: stop a session that waited this long; 0: never
    stall_minutes = 30 # stop a headless session whose log was silent this long (STALLED); 0..1440, 0: never
    # app_id = 123456  # sessions write as this GitHub App; unset: as your gh login
    # mode = "headless" # interactive (default): sessions ask you; headless: `claude -p`, they ask on GitHub
@@ -447,37 +454,16 @@ modes](design/agent-modes.md) has the details.
    gate removes each clean one on the tick that records its session's end. M sessions spend the account's usage
    together, so a usage limit then drains up to M times faster.
 
-   With `state_labels = true`, shipmill puts each open issue's and pull request's state on
-   the item as labels (spec 117), so GitHub's own lists can be filtered by it:
-   `holder:<holder>`, who holds it, one of the seven holders `$CR queue --json` names
-   (`maintainer`, `agent`, `attention`, `people`, `elsewhere`, `postponed`, `nobody`);
-   `step:<kind>`, the kind of its next step (`decide`, `accept`, `land`, `build`, `intake`,
-   `triage`, `person`), absent on an item that waits on an event; and `zone:<id>`, the zone
-   of its open needs-decision question. The labels are shipmill's to write: every label
-   whose name starts with `holder:`, `step:` or `zone:` is set from the record `queue`
-   builds, and one set by hand is corrected. `$CR labels`
-   sets them on every open item, writing only where they differ and creating a label the
-   repo lacks; `--item N` sets one item, `--dry-run` prints without writing, and `--clear`
-   takes them down. Run over a whole repo it writes on every item whose labels differ, and
-   each write moves that item's `updatedAt`, which the gate reads as somebody's change: an
-   idle subject is handed once more, and a parked or idle clock starts again. That is the
-   price of switching the labels on or taking them down in one run. Without the key
-   `$CR labels` exits 2 and writes nothing; `--dry-run` and `--clear` run either way.
-
-   With the key on, the labels keep themselves and the gate reads them (spec 123). A gate
-   tick sets every open item's labels on a sweep tick, once per `sweep_hours`, after its
-   decision, and the state directory's `labels.json` counts how many it corrected; a
-   reconcile that fails prints one line on stderr and fails no tick. `$CR decision answer`,
-   `$CR goal-plan answer`, `$CR project` and `$CR opportunity` set their item's labels with
-   the state line they print. Between sweeps a label can lag its item, so the tick picks by
-   what every write moves: a walk reads one list query of the open items' labels,
-   `updatedAt` and GitHub blocked-by relations, and reads tiers 4 and 6 (the comments of
-   the items waiting on a decision, and `triage_state.py` over the open issues) only when
-   an item was written on since the last walk that read them (`listed.json` in the state
-   directory), an item or a blocker of one closed since, a hand of theirs is due again,
-   the last walk handed from them, or the tick sweeps. `$CR queue` and `$CR status --summary` read each item's holder from its labels
-   in that one list query and list an item with no `holder:` label apart; `--full` reads
-   the repo's facts with every reason, as without the key.
+   A walk reads tiers 4 and 6 only when the list read shows an item due, in every repo
+   (spec 131): it reads one list query of the open items' labels, `updatedAt` and GitHub
+   blocked-by relations, and reads tiers 4 and 6 (the comments of the items waiting on a
+   decision, and `triage_state.py` over the open issues) only when an item was written on
+   since the last walk that read them (`listed.json` in the state directory), an item or a
+   blocker of one closed since, a hand of theirs is due again, the last walk handed from
+   them, or the tick sweeps. `$CR queue` and `$CR status --summary` read the repo's facts;
+   `--full` still parses and changes nothing. shipmill writes and reads no state labels:
+   `[agents] state_labels` is deprecated and read by nothing, so `doctor` warns while a
+   config sets it; delete the key.
 
    Parked work wakes by itself (spec 092). `idle_days` (default 3, 0 never): a subject a
    session wrote nothing on waits for the item its waits-on marker names to change, or, when
@@ -505,12 +491,28 @@ modes](design/agent-modes.md) has the details.
    fix, for the user install when it lags, each project- or local-scope install that
    applies, at any version, with `plugin-clean` as its fix, an install keyed on the gate's
    linked worktree, the gate's own CLI when it lags, and a config whose `requires` the
-   version sessions load doesn't meet; the session starts all the same. With `notify =
-   true` the first gate on the host to find a lagging install sends one desktop
-   notification per release. The one hold is PyPI: while it answers 404 for the version
-   sessions load (the release tag moves a few minutes before the package is uploaded), the
-   tick prints `plugin <version> waits for PyPI` and the next tick tries again. A failed
-   read is printed and the session starts. `status`, `doctor`, and the setup checklist
+   version sessions load doesn't meet; the session starts all the same. None of it holds a
+   session, and no launch reads PyPI. A failed read is printed and the session starts.
+
+   The gate runs on the version sessions load (D-164). Its launchd job starts `uvx --from
+   shipmill@latest shipmill`, which a plist can't pin to the plugin's version, so a tick whose
+   own version differs from the install a session in its checkout loads re-executes itself
+   once, before its first GitHub read, as `uvx shipmill==<plugin version>` with the same
+   arguments (about a quarter of a second while uv has that release cached). The tick prints
+   `plugin version: the gate re-executed from <old> to <new>, the plugin's`, and `tick.json`
+   and the tick's journal line record it under `switched`; the re-executed process carries
+   `SHIPMILL_GATE_SWITCHED`, so it never re-executes again. When `uvx` can't run that
+   release (the index unreachable, a version it won't resolve) the tick says so and runs on
+   its own version. It never re-executes into a release below 0.286.0, the first whose
+   `tick.json` read ignores a key it doesn't know: for an older plugin the tick runs on its
+   own version and records why under `switched` in its journal line and `gate --json`, not in `tick.json`, which the older plugin would refuse; update the plugin to move the gate onto
+   its version. From 0.286.0 on, a `tick.json` key a release doesn't know is ignored, while a
+   known key's malformed value still fails the tick. The marketplace's ref moves only once PyPI serves a release (D-50), so
+   `uvx` finds the version an updated plugin names. So gate, sessions, the plugin's scripts and
+   its hooks run one version per machine, and one switch remains: keep the marketplace's
+   `autoUpdate` on, and every gate and session moves to a release together, or leave it off
+   and update by hand with `claude plugin marketplace update shipmill && claude plugin update
+   shipmill@shipmill --scope user`. `status`, `doctor`, and the setup checklist
    report the user install when it is behind and the keyed installs as one
    `PLUGIN_SHADOWING` row ([One install, at user scope](#one-install-at-user-scope)), and
    name the install a session loads.
@@ -764,7 +766,7 @@ it can't be minted, the tick reads as your login, and its line ends `; reads as 
 `tick.json` and `shipmill gate --json` record `reads_as` either way (spec 093). The read
 commands you run yourself in the checkout read as the App with that same read-only token
 too: `shipmill status` (with `--item` and `--summary` as well), `shipmill queue` (but not
-`--fleet`), the reads of `shipmill labels`, `shipmill goals report`, and `shipmill product plans`. Each passes the token to
+`--fleet`), `shipmill goals report`, and `shipmill product plans`. Each passes the token to
 its own reads alone, never to your shell, and says on stderr whose reads they were:
 `reads as app <app_id>`, or `reads as host: <why>` when the token can't be minted, in which
 case it reads as your `gh` login and prints the same report (spec 112). Remove `app_id` and
@@ -919,7 +921,8 @@ posts the question on GitHub as the protocol below, then waits for your answer i
 session (D-21); the gate starts nothing else for the repo until you answer or
 `max_wait_minutes` stops it, and the item then waits on GitHub. With `mode = "headless"` in `[agents]`, merged like the rest
 of the section, each launch runs `claude -p` instead: no permission prompts, no
-AskUserQuestion, and a fixed list of tools. It can't wait on you, so it ends, and a
+AskUserQuestion, and a fixed list of tools. It can't wait on you, so `max_wait_minutes`
+does nothing there (`doctor` warns while a headless config sets it), it ends, and a
 decision for you becomes a comment on the issue or pull request plus the `needs-decision`
 label ([the protocol](../skills/github-issue-triage/references/needs-decision.md)). The
 comment's first line is `<!-- shipmill:needs-decision -->`, it mentions your `gh` login,
@@ -942,6 +945,13 @@ the gate's own environment to choose another ceiling.
    ```
    Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite
    Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)
+   ```
+
+   Beside it, `HEADLESS_DENIED` is always denied, with `--sandbox` too (D-162): the tools an
+   unattended session must never call, even when your user settings allow them:
+
+   ```
+   AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow
    ```
 
    Any other call is denied without a prompt, and the session posts a `needs-decision`
@@ -969,22 +979,24 @@ the gate's own environment to choose another ceiling.
 
 4. **Choose how you hear about a question.**
    - **With `app_id`** (recommended): the comment comes from `<slug>[bot]`, so its mention
-     notifies you on GitHub like any other. The gate sends no desktop notification
+     notifies you on GitHub like any other
    - **Without it:** the comment is your own, and GitHub doesn't notify you of your own
      mention. The checklist reads `AGENTS_NO_APP` (an action, D-19), and each launch
      prints `no app_id: needs-decision comments post as <login>, so GitHub won't notify
-     you`. With `notify = true` the gate sends a desktop notification instead, `#<n>
-     waits on your decision: <url>`, at once and every `remind_hours` while the item
-     waits, and prints `notified #<n> (waiting <N>h)`
+     you`
 
-   Either way a tick that reads the state records the waiting items in
+   The gate sends no desktop notification either way (D-161); `[agents] notify` and
+   `remind_hours` are deprecated, read by nothing, and `doctor` warns while a config sets
+   them: delete them. A tick that reads the state records the waiting items in
    `shipmill/needs-decision.json`, and `gate --json` reports `mode` and a `decisions` list
-   (`item`, `since`, `waited_hours`, `notified`, `error`). `mode` is null on a HELD,
+   (`item`, `since`, `waited_hours`). `mode` is null on a HELD,
    WAITING, or RUNNING tick, which reads no config. `loaded` is the install a launch's
    session would load (spec 031: `project`, `scope`, `folder`, `version`, `latest`, `lags`,
-   `shadowing` (spec 039), `unloaded`, `cli`, `requires`, and `error`), and `pypi` PyPI's answer for its version
-   (`version`, `status`, `error`), each null on a tick that reached no launch. Releases up
-   to 0.59.1 also gave `plugin`, the daily update of `plugin_update = true`, which is gone
+   `shadowing` (spec 039), `unloaded`, `cli`, `requires`, and `error`), null on a tick that
+   reached no launch, and `switched` the tick's re-exec on the plugin's version (`from`,
+   `to`, and `error`, D-164), null when none was due. Releases before D-164 gave `pypi`,
+   PyPI's answer for that version, in its place; releases up to 0.59.1 also gave `plugin`,
+   the daily update of `plugin_update = true`, which is gone
 
 ### Keep private names and secrets off GitHub
 

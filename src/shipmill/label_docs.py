@@ -17,7 +17,6 @@ from shipmill.label_registry import REGISTRY, ConfigKey, Label, LabelName, Prefi
 
 COMMAND = "uv run python -m shipmill.label_registry docs"
 DOC_FILES = ("docs/state-model.md", "docs/install.md")
-STATE_WRITER = "state_labels.py"  # the module that writes the state labels (spec 117)
 _START = re.compile(r"(?P<indent>[ \t]*)<!-- shipmill:labels (?P<kind>[a-z-]+) -->[ \t]*")
 _MARKER = re.compile(r"[ \t]*<!-- shipmill:labels\b.*")
 _END_KIND = "end"
@@ -29,8 +28,7 @@ _SETUP_WANTED = (Wanted.ALWAYS, Wanted.AGENTS, Wanted.APP_ID, Wanted.LAND_WINDOW
 class BlockKind(StrEnum):
     """What a block lists"""
 
-    STATE = "state"  # docs/state-model.md 1.3: the labels state_labels.py writes
-    WORKFLOW = "workflow"  # docs/state-model.md 1.3: every other label
+    WORKFLOW = "workflow"  # docs/state-model.md 1.3: every label (no state label since spec 131)
     SETUP = "setup"  # docs/install.md: the public labels setup creates, by the config that wants them
 
 
@@ -67,10 +65,6 @@ def _writer(label: Label) -> str:
     return f"{kinds}: {', '.join(label.writer.by)}" if label.writer.by else kinds
 
 
-def _is_state(label: Label) -> bool:
-    return any(by.split(" ")[0] == STATE_WRITER for by in label.writer.by)
-
-
 def _yes(flag: bool) -> str:
     return "yes" if flag else "no"
 
@@ -81,17 +75,8 @@ def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
     return lines
 
 
-def _state(registry: Registry) -> list[str]:
-    labels = sorted((label for label in registry if _is_state(label)), key=_sort_key)
-    rows = [
-        (_shown_name(label), label.meaning, _writer(label), ", ".join(label.readers), _yes(label.public))
-        for label in labels
-    ]
-    return _table(("Label", "Meaning", "Written by", "Read by", "Public"), rows)
-
-
 def _workflow(registry: Registry) -> list[str]:
-    labels = sorted((label for label in registry if not _is_state(label)), key=_sort_key)
+    labels = sorted(registry, key=_sort_key)
     rows = [
         (
             _shown_name(label) + (" (example)" if label.example else ""),
@@ -115,7 +100,6 @@ def _setup(registry: Registry) -> list[str]:
 
 
 _RENDER: dict[BlockKind, Callable[[Registry], list[str]]] = {
-    BlockKind.STATE: _state,
     BlockKind.WORKFLOW: _workflow,
     BlockKind.SETUP: _setup,
 }

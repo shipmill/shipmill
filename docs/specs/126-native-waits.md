@@ -15,9 +15,9 @@ shipmill/shipmill#2367). On main:
 - the list read of spec 123 (`item_list.py`), which the walk's due test, `queue` and
   `status --summary` read, sees W4 only (spec 123, Out of scope). An issue held by a W1 line
   alone isn't due when its blocker closes in another repo: the gate notices on the next sweep
-- when the forge refuses the relation (`chains.py` prints `text only:`, as for a cross-owner
-  link GitHub doesn't allow, or a forge without issue dependencies), the W1 line is the wait's
-  only record, and nothing on the list read says the issue has one
+- when the forge refuses the relation (`chains.py` prints `text only:`, as for a forge without
+  issue dependencies, or a link whose blocker or waiting issue the writing token can't read),
+  the W1 line is the wait's only record, and nothing on the list read says the issue has one
 - the spec gate hold (W10) is a hold sentence naming the spec pull request, read by
   `triage_state.py` alone. GitHub has no relation from an issue to a pull request, and
   `chains.py link` refuses a pull request as the item waited on (S-017-9), so the target model's
@@ -52,7 +52,7 @@ Adds: `text-wait`.
 
 An open issue carries `text-wait` exactly when its body has a `Depends on` line whose wait no
 blocked-by relation of the issue records: a strict line the forge refused as a relation (such
-as a cross-owner one), a line naming a pull request, a line with a `{Bk}` placeholder, or a
+as one whose blocker or waiting issue the writing token can't read), a line naming a pull request, a line with a `{Bk}` placeholder, or a
 malformed line. It is written and removed by code alone, at the link change itself and in the
 same call that changes the line or the relation, never by a session's prose and never by the
 gate:
@@ -128,6 +128,34 @@ The spec gate hold isn't on the list read: the list read reads no pull request b
 none: while its spec pull request is open the feature issue reads BLOCKED in tier 6, so it is no
 build row, and nothing starts on it from the list read.
 
+### What GitHub refuses, and who links across repos (#2477)
+
+GitHub takes a blocked-by relation across owners: the App wrote ones whose blocker is a public
+issue of another owner. What the write needs is a token that writes the waiting issue's repo
+and reads the blocker. So:
+
+- **An issue of the link the writing token can't read**, the blocker or the waiting issue (a
+  private issue outside the token's repos, of the same owner or another): `addBlockedBy`
+  answers NOT_FOUND. When both issues resolved through the reads first, `chains.py link --blocked-by` reads that NOT_FOUND as a refusal: it writes
+  the `Depends on` line and `text-wait` and prints `text only: the writing token can't read
+  <ref>`, naming the issue that didn't resolve through the writing token: `<N>` when M did
+  (`--product`), `<M>` when N did, and `<M> or <N>` when neither did, so it can't tell (D-166);
+  with `--no-text` it exits 2 naming it. A NOT_FOUND on a resolve (no such issue) still
+  exits 2, and so does one on `--child`'s write
+- **Across a product's repos** the coordinator links, from the home repo:
+  `chains.py link --product <N> --blocked-by <M>` reads and writes as `--product --child` does
+  (S-038-29), N in the parent's place and M in the child's: through `shipmill gh --product <N's
+  repo>` when N is in a listed repo, through `shipmill gh --product <M's repo>` when N is in the
+  home and M in a listed repo of the home's owner (D-83), else through the session's own
+  `shipmill gh`. A private blocker in a listed repo then links natively. In a component, a
+  reference to another repo is still refused (D-47), and the refusal names the coordinator's
+  `--product` link
+- **The read's limit.** The gate's list read and `status` read blocked-by with the tick token,
+  which covers the gate's repo and its product's repos. GitHub drops a blocker in a private repo
+  outside them from `blockedBy`, its `totalCount` included, with no error: such a wait reads as
+  none there. A standalone repo that waits natively on a private issue of another repo has to
+  become a product for the gate to see that wait
+
 ### Known limit: a hand edit leaves the label stale
 
 Nothing corrects the label after the link change: a `Depends on` line added, removed or
@@ -184,6 +212,9 @@ The `blocked` label (W14) is deprecated as a reading, as D-63 deprecates one:
 - S-126-16: `shipmill doctor` warns on an open item labelled `blocked`, naming the item and `shipmill link`, and stays silent when none is; `triage_state.py` still reads the label as BLOCKED
 - S-126-17: neither `skills/github-issue-triage/SKILL.md` nor `docs/flow.md` offers the `blocked` label as a way to mark a hold, and `references/comments.md`'s Feature note names the spec pull request's `Spec for #N` line as the spec gate hold's source
 - S-126-18: `setup_state.py` reports LABELS_MISSING naming `text-wait` when the repo lacks it, as it names the other labels it reads
+- S-126-19: `chains.py link --product <N> --blocked-by <M>` reads a listed repo's issue through `shipmill gh --product <that repo>` and writes the relation and the line through `shipmill gh --product <N's repo>` for N in a listed repo, and through `shipmill gh --product <M's repo>` for N in the home and M in a listed repo of the home's owner, reading whether N is already blocked by M through that same token; for N in a listed repo and M in the home it exits 2 before any read, naming D-60
+- S-126-20: `chains.py link --blocked-by`, when the relation's write answers NOT_FOUND after both issues resolved, writes the `Depends on` line and `text-wait`, prints `text only: the writing token can't read <ref>`, `<ref>` the issue that didn't resolve through the writing token, or `<M> or <N>` when neither did (D-166), and exits 0; with `--no-text` it exits 2 naming it, and a NOT_FOUND on `--child`'s write still exits 2 with nothing written
+- S-126-21: in a component, `chains.py link` with a reference to another repo exits 2 before any read, naming D-47 and that the link across the product's repos is the coordinator's, from the home with `--product`
 
 ## Out of scope
 
@@ -199,12 +230,13 @@ The `blocked` label (W14) is deprecated as a reading, as D-63 deprecates one:
 
 - D-5: this spec merges before its build
 - D-54: the migration's and `chains.py`'s writes, the label's included, run through `shipmill gh` as the App; without the App they stop before their first write
-- D-60: no component item waits on a home-repo item, so no migrated pair crosses from a component to its home
+- D-60: no component item waits on a home-repo item, so no migrated pair crosses from a component to its home, and `--product` never links a listed issue as blocked by a home one (kept by D-163)
 - D-63: the `blocked` label is a deprecated reading: it keeps its reading while `doctor` warns
 - D-64: refusing it is its own decision, no sooner than 14 days after the deprecating release
 - D-87: the state directory decides no hand, so a `line` blocker read into `listed.json` decides none by itself
 - D-154 (D-142 as D-154 restates it): the list read stays labels, `updatedAt` and blocked-by relations; the bodies of issues labelled `text-wait`, read only when one exists, refine it, as D-149 records (the maintainer's decisions of 2026-12-07)
 - D-149: the list read reads the bodies of issues labelled `text-wait`, and no other body; the label is written only with the link change, and no sweep corrects it (supersedes D-148)
+- D-163: the coordinator links blocked-by across the product's repos with `--product`, and a blocked-by relation is limited by the writing token's reach, not by the owners (refines D-47 and D-83, keeps D-60; replaces D-148's reasoning)
 
 ## Issues
 
@@ -213,5 +245,6 @@ The `blocked` label (W14) is deprecated as a reading, as D-63 deprecates one:
 - shipmill/shipmill#2378: S-126-10, S-126-11, S-126-12
 - shipmill/shipmill#2379: S-126-13, S-126-14, S-126-17
 - shipmill/shipmill#2380: S-126-15, S-126-16
+- shipmill/shipmill#2477: S-126-19, S-126-20, S-126-21
 
 ## Verification

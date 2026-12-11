@@ -25,6 +25,7 @@ from shipmill.errors import ReleaseError
 from shipmill.gate import (
     BG_WAIT_CEILING,
     GATE_SESSION,
+    HEADLESS_DENIED,
     HEADLESS_REFUSED,
     HEADLESS_TOOLS,
     MAINTAINER,
@@ -59,7 +60,7 @@ from shipmill.launchd import build
 from shipmill.worktrees import Judged
 
 from .test_app import APP_ID, BOT, REPO, FakeApi, FakeSigner, key_file
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, bg
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate_app import Prepared, gh_path
 
 NAME = f"shipmill {REPO} {NOW:%Y-%m-%d %H:%M}"
@@ -158,7 +159,6 @@ def tick(
         reads,
         now,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         dry_run=dry_run,
         login=who,
@@ -390,8 +390,8 @@ def test_s005_3_headless_runs_claude_p_with_the_allowlist(checkout: Git) -> None
         "--verbose",
         "--allowedTools",
         HEADLESS_TOOLS,
-        "--disallowedTools",
-        "AskUserQuestion",
+        "--disallowedTools",  # #2496: the deny list, as one argument
+        HEADLESS_DENIED,
         "--session-id",
         str(SESSION),
         "--settings",  # D-82: the hook reads the session as the gate's; spec 062: and whom it may not ask
@@ -427,6 +427,17 @@ def test_s005_3_the_allowlist_is_exactly_the_specs() -> None:
     )
 
 
+def test_2496_the_deny_list_is_exactly_the_agreed_tools() -> None:
+    """#2496: an unattended session never schedules, wakes, triggers, notifies, or runs a
+    workflow; SendMessage and ListAgents stay allowed, on the maintainer's answer"""
+    assert HEADLESS_DENIED == (
+        "AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow"
+    )
+    allowed, denied = HEADLESS_TOOLS.split(), HEADLESS_DENIED.split()
+    assert not set(allowed) & set(denied)
+    assert {"SendMessage", "ListAgents"} <= set(allowed)
+
+
 def test_s005_3_each_launch_gets_a_new_session_id(checkout: Git) -> None:
     claude = FakeClaude()
     for at in (NOW, NOW + dt.timedelta(days=2)):  # the second is past retry_hours
@@ -438,7 +449,6 @@ def test_s005_3_each_launch_gets_a_new_session_id(checkout: Git) -> None:
             Reads(),
             at,
             Hold,
-            FakeNotifier(),
             NO_PRUNE,
             login=login,
             started=same(None),  # the first ended before the second tick

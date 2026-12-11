@@ -7,8 +7,9 @@ descriptions a released shipmill gave it before, when a repository wants it, and
 deprecated (D-63). The records follow the spec's survey of main ("What is on main today"), and
 `rollout:high` and `full-ci` are records too, as examples of a repository's own labels.
 
-Nothing reads the registry yet: the writers move onto it in a later build (spec 128, "Writers
-take their names from it"), so no label on GitHub changes with this module.
+Every module in `src/shipmill/` that names a label takes its name, color and description from
+here (S-128-2): the names below, and `description` and `look` for what a writer creates a
+label with. This module imports nothing of shipmill's, so any module may import it.
 """
 
 import re
@@ -22,6 +23,39 @@ _COLOR = re.compile(r"[0-9a-f]{6}")
 _SECTION = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*")
 _KEY = re.compile(r"[a-z][a-z0-9_]*")
 _SPEC = re.compile(r"[0-9]{3}")
+_PLACEHOLDER = re.compile(r"\{[^}]*\}")  # the one placeholder of a prefix's description pattern
+
+# The names the code reads and writes, each the name of its record below
+POSTPONED = "postponed"
+BLOCKED = "blocked"
+TEXT_WAIT = "text-wait"
+HOLD = "shipmill-hold"
+BLOCKER = "release-blocker"  # [gates] blocker_label's default
+NEEDS_DECISION = "needs-decision"
+DECIDED = "decided"
+HUMAN = "human"
+ROLE = "role:"
+UPSTREAM = "upstream"
+UPGRADE = "shipmill-upgrade"
+UPGRADE_LATER = "shipmill-upgrade-later"
+DIRECTION = "shipmill-direction"
+PROPOSAL = "shipmill-proposal"
+PERMISSION = "shipmill-permission"
+READY = "shipmill-ready"
+EXPEDITE = "expedite"
+FIXED_DATE = "fixed-date"
+OPPORTUNITY = "opportunity"
+PLANNED = "planned"
+GOAL_PLAN = "goal-plan"
+GOAL_PROPOSAL = "goal-proposal"
+GOAL_REVIEW = "goal-review"
+PROJECT = "project"
+FOCUS = "focus"
+HELD = "held"
+RULE_PROPOSAL = "rule-proposal"
+INCIDENT = "incident"  # [operate] incident_label's default
+QUEUED = "land-queued"  # [land.window] queued_label's default
+REVERT = "revert"
 
 
 class WriterKind(StrEnum):
@@ -257,13 +291,12 @@ def _writer(kinds: Iterable[WriterKind], *by: str) -> Writer:
 
 
 C, S, P = WriterKind.CODE, WriterKind.SESSION, WriterKind.PERSON
-WRITTEN = "written by shipmill"  # the state labels' descriptions end with it (S-117-9)
-ROLE = Prefix("role:")  # a role's labels, one per role a config's [agents.roles] defines and role:maintainer
+WRITTEN = "written by shipmill"  # a description of a label only shipmill's code writes ends with it
 
 REGISTRY = Registry(
     (
         Label(
-            LabelName("postponed"),
+            LabelName(POSTPONED),
             "Triage decided not now and revisits the item after the next stable release.",
             _writer([S], "github-issue-triage"),
             ("triage_state.py (--postponed-label)", "chains.py", "intake_state.py", "item_status.py"),
@@ -273,7 +306,7 @@ REGISTRY = Registry(
             wanted=Wanted.ALWAYS,
         ),
         Label(
-            LabelName("blocked"),
+            LabelName(BLOCKED),
             "The item waits on another issue, here or upstream.",
             _writer([P, S], "github-issue-triage"),
             ("triage_state.py (BLOCKED)",),
@@ -283,7 +316,7 @@ REGISTRY = Registry(
             wanted=Wanted.ALWAYS,
         ),
         Label(
-            LabelName("text-wait"),
+            LabelName(TEXT_WAIT),
             "An open issue with a Depends on line no blocked-by relation records (spec 126).",
             _writer([C], "chains.py link and unlink", "link.py (shipmill link --migrate)"),
             ("label_waits.py", "doctor.py", "link.py", "chains.py"),
@@ -293,7 +326,7 @@ REGISTRY = Registry(
             wanted=Wanted.ALWAYS,
         ),
         Label(
-            LabelName("shipmill-hold"),
+            LabelName(HOLD),
             "While an issue carrying it is open, no lane releases except a hotfix started by hand.",
             _writer([P]),
             ("autonomy.py", "the planner", "operate.py", "milestones.py", "pr_gate.py", "watch_state.py", "doctor.py"),
@@ -303,7 +336,7 @@ REGISTRY = Registry(
             wanted=Wanted.ALWAYS,
         ),
         Label(
-            ConfigKey("gates", "blocker_label", LabelName("release-blocker")),
+            ConfigKey("gates", "blocker_label", LabelName(BLOCKER)),
             "While an issue carrying it is open, it holds the release lanes the policy names.",
             _writer([P]),
             ("the planner", "triage_state.py (--hold-label)", "metrics.py", "intake_state.py (skip)"),
@@ -313,7 +346,7 @@ REGISTRY = Registry(
             wanted=Wanted.ALWAYS,
         ),
         Label(
-            LabelName("needs-decision"),
+            LabelName(NEEDS_DECISION),
             "A shipmill session asked a question on the item and waits for a reply.",
             _writer([S, C], "github-issue-triage", "moves.py (removes)", "decision_label.py (guards)"),
             (
@@ -332,7 +365,7 @@ REGISTRY = Registry(
             wanted=Wanted.AGENTS,
         ),
         Label(
-            LabelName("decided"),
+            LabelName(DECIDED),
             "A shipmill session decided on the item without waiting, and the maintainer may veto it.",
             _writer([S], "github-issue-triage needs-decision.md"),
             ("triage_state.py", "watch_state.py", "doctor.py"),
@@ -342,7 +375,7 @@ REGISTRY = Registry(
             wanted=Wanted.AGENTS,
         ),
         Label(
-            LabelName("human"),
+            LabelName(HUMAN),
             "A person's item, the legacy label read as role:maintainer (spec 036).",
             NOBODY,
             ("walk.py", "chains.py", "triage_state.py", "intake_state.py"),
@@ -352,7 +385,7 @@ REGISTRY = Registry(
             wanted=Wanted.AGENTS,
         ),
         Label(
-            ROLE,
+            Prefix(ROLE),
             "A step for a role's people, role:maintainer or a role [agents.roles] defines.",
             _writer([S, C], "github-issue-triage", "permission_notice.py (role:maintainer)"),
             ("walk.py", "handoff_close.py", "chains.py", "triage_state.py", "intake_state.py"),
@@ -362,7 +395,7 @@ REGISTRY = Registry(
             wanted=Wanted.AGENTS,
         ),
         Label(
-            LabelName("upstream"),
+            LabelName(UPSTREAM),
             "A report of a fault another repository owns, which the coordinator or the maintainer routes.",
             _writer([S], "github-issue-triage", "github-issue-resolve"),
             ("triage_state.py", "upstream_state.py", "chains.py", "fleet.py", "item_status.py"),
@@ -372,7 +405,7 @@ REGISTRY = Registry(
             wanted=Wanted.AGENTS,
         ),
         Label(
-            LabelName("shipmill-upgrade"),
+            LabelName(UPGRADE),
             "An issue shipmill opened proposing a config upgrade for the maintainer to decide.",
             _writer([C], "the upgrade workflow", "upgrades.py through github.py"),
             ("triage_state.py", "doctor.py"),
@@ -382,7 +415,7 @@ REGISTRY = Registry(
             wanted=Wanted.BY_WRITER,
         ),
         Label(
-            LabelName("shipmill-upgrade-later"),
+            LabelName(UPGRADE_LATER),
             "A config upgrade the maintainer put off until a newer shipmill changes it.",
             _writer([S], "github-ship-watch"),
             ("github.py", "watch_state.py"),
@@ -392,7 +425,7 @@ REGISTRY = Registry(
             wanted=Wanted.AGENTS,
         ),
         Label(
-            LabelName("shipmill-direction"),
+            LabelName(DIRECTION),
             "shipmill's question for the product's missing direction.",
             _writer([S], "github-ship-watch"),
             ("triage_state.py",),
@@ -402,7 +435,7 @@ REGISTRY = Registry(
             wanted=Wanted.AGENTS,
         ),
         Label(
-            LabelName("shipmill-proposal"),
+            LabelName(PROPOSAL),
             "An issue shipmill opened proposing a release or a deploy that waits for a person.",
             _writer([C], "propose.py through github.py"),
             ("watch_state.py", "intake_state.py (skip)"),
@@ -412,7 +445,7 @@ REGISTRY = Registry(
             wanted=Wanted.BY_WRITER,
         ),
         Label(
-            LabelName("shipmill-permission"),
+            LabelName(PERMISSION),
             "The App's owner's item for a permission a release added, to grant and accept on the installation.",
             _writer([C], "permission_notice.py"),
             ("permission_notice.py",),
@@ -422,7 +455,7 @@ REGISTRY = Registry(
             wanted=Wanted.APP_ID,
         ),
         Label(
-            LabelName("shipmill-ready"),
+            LabelName(READY),
             'A pull request a session found ready under land = "propose", which a person may merge.',
             _writer([S], "github-pr-triage"),
             ("status.py", "item_status.py", "watch_state.py", "fleet.py"),
@@ -432,7 +465,7 @@ REGISTRY = Registry(
             wanted=Wanted.BY_WRITER,
         ),
         Label(
-            LabelName("expedite"),
+            LabelName(EXPEDITE),
             "A class of service: the maintainer chose to expedite this accepted outcome.",
             _writer([P]),
             ("github.py", "the walk's order", "triage_state.py", "watch_state.py"),
@@ -442,7 +475,7 @@ REGISTRY = Registry(
             wanted=Wanted.AGENTS,
         ),
         Label(
-            LabelName("fixed-date"),
+            LabelName(FIXED_DATE),
             "A class of service: this accepted outcome is due by its milestone's due date.",
             _writer([P]),
             ("github.py", "the walk's order", "triage_state.py", "watch_state.py"),
@@ -452,7 +485,7 @@ REGISTRY = Registry(
             wanted=Wanted.AGENTS,
         ),
         Label(
-            LabelName("opportunity"),
+            LabelName(OPPORTUNITY),
             "A user outcome product intake grouped, waiting for the maintainer to accept or decline.",
             _writer([S], "product-intake"),
             ("answer.py", "moves.py", "github.py", "triage_state.py", "watch_state.py"),
@@ -462,7 +495,7 @@ REGISTRY = Registry(
             wanted=Wanted.AGENTS,
         ),
         Label(
-            LabelName("planned"),
+            LabelName(PLANNED),
             "An opportunity the maintainer accepted, which goes through the spec gate.",
             _writer([P, C], "moves.py"),
             ("answer.py", "github.py", "triage_state.py", "watch_state.py"),
@@ -472,7 +505,7 @@ REGISTRY = Registry(
             wanted=Wanted.AGENTS,
         ),
         Label(
-            LabelName("goal-plan"),
+            LabelName(GOAL_PLAN),
             "A goal's plan of work, or the maintainer's request for one.",
             _writer([S], "product-intake"),
             ("answer.py", "chains.py", "triage_state.py", "intake_state.py", "watch_state.py"),
@@ -482,7 +515,7 @@ REGISTRY = Registry(
             wanted=Wanted.BY_WRITER,
         ),
         Label(
-            LabelName("goal-proposal"),
+            LabelName(GOAL_PROPOSAL),
             "A proposed goal that waits for the maintainer to accept or decline it.",
             _writer([S], "product-intake"),
             ("triage_state.py", "intake_state.py", "watch_state.py", "item_status.py"),
@@ -492,7 +525,7 @@ REGISTRY = Registry(
             wanted=Wanted.BY_WRITER,
         ),
         Label(
-            LabelName("goal-review"),
+            LabelName(GOAL_REVIEW),
             "A goal past its horizon, waiting for the maintainer's review.",
             _writer([S], "product-intake"),
             ("triage_state.py", "intake_state.py", "watch_state.py", "item_status.py"),
@@ -502,7 +535,7 @@ REGISTRY = Registry(
             wanted=Wanted.BY_WRITER,
         ),
         Label(
-            LabelName("project"),
+            LabelName(PROJECT),
             "A project head the maintainer added (spec 106).",
             _writer([C], "moves.py"),
             ("answer.py", "triage_state.py", "intake_state.py"),
@@ -513,7 +546,7 @@ REGISTRY = Registry(
             former=(Description("A project's head issue (spec 106)"),),
         ),
         Label(
-            LabelName("focus"),
+            LabelName(FOCUS),
             "A project head the maintainer put in focus (spec 108).",
             _writer([C], "moves.py"),
             ("answer.py", "triage_state.py", "intake_state.py"),
@@ -523,7 +556,7 @@ REGISTRY = Registry(
             wanted=Wanted.BY_WRITER,
         ),
         Label(
-            LabelName("held"),
+            LabelName(HELD),
             "A project head the maintainer put on hold (spec 108).",
             _writer([C], "moves.py"),
             ("answer.py", "triage_state.py", "intake_state.py"),
@@ -533,7 +566,7 @@ REGISTRY = Registry(
             wanted=Wanted.BY_WRITER,
         ),
         Label(
-            LabelName("rule-proposal"),
+            LabelName(RULE_PROPOSAL),
             "A rule or check the weekly retro proposes for a recurring review finding.",
             _writer([S], "github-ship-watch (the weekly retro)"),
             ("retro.py",),
@@ -543,7 +576,7 @@ REGISTRY = Registry(
             wanted=Wanted.AGENTS,
         ),
         Label(
-            ConfigKey("operate", "incident_label", LabelName("incident")),
+            ConfigKey("operate", "incident_label", LabelName(INCIDENT)),
             "An environment's incident shipmill operate opened; it holds the blocker lanes while open.",
             _writer([C, P], "operate.py through github.py"),
             ("gate.py", "pr_gate.py", "triage_state.py", "watch_state.py", "intake_state.py (skip)"),
@@ -553,7 +586,7 @@ REGISTRY = Registry(
             wanted=Wanted.BY_WRITER,
         ),
         Label(
-            ConfigKey("land.window", "queued_label", LabelName("land-queued")),
+            ConfigKey("land.window", "queued_label", LabelName(QUEUED)),
             "A held pull request queued for the land window, which merges once the window allows.",
             _writer([C], "pr_gate.py (QUEUED)"),
             ("land_window.py", "watch_state.py"),
@@ -563,7 +596,7 @@ REGISTRY = Registry(
             wanted=Wanted.LAND_WINDOW,
         ),
         Label(
-            LabelName("revert"),
+            LabelName(REVERT),
             "The pull request shipmill revert opens to back out merges that turned the default branch red.",
             _writer([C], "revert.py"),
             ("revert.py",),
@@ -572,36 +605,6 @@ REGISTRY = Registry(
             description=Description("Backs out merges that turned the default branch red (spec 079)"),
             wanted=Wanted.REVERT,
             former=(Description("Backs out the merge that turned the default branch red"),),
-        ),
-        Label(
-            Prefix("holder:"),
-            "Who holds an open item in queue's terms, one of the holders item_status.py defines.",
-            _writer([C], "state_labels.py"),
-            ("queue", "status --summary", "item_list.py"),
-            public=True,
-            color=Color("1d76db"),
-            description=Description(f"{{holder says}} ({WRITTEN})"),
-            wanted=Wanted.BY_WRITER,
-        ),
-        Label(
-            Prefix("step:"),
-            "The kind of an open item's next step, one of the steps item_status.py defines.",
-            _writer([C], "state_labels.py"),
-            ("queue", "status --summary", "item_list.py"),
-            public=True,
-            color=Color("5319e7"),
-            description=Description(f"{{step says}} ({WRITTEN})"),
-            wanted=Wanted.BY_WRITER,
-        ),
-        Label(
-            Prefix("zone:"),
-            "The zone of an open item's needs-decision question (D-130).",
-            _writer([C], "state_labels.py"),
-            ("queue", "status --summary", "item_list.py"),
-            public=True,
-            color=Color("fbca04"),
-            description=Description(f"Its open question's zone: {{zone}} ({WRITTEN})"),
-            wanted=Wanted.BY_WRITER,
         ),
         Label(
             LabelName("bug"),
@@ -687,6 +690,37 @@ REGISTRY = Registry(
         ),
     )
 )
+
+
+def record(name: str) -> Label:
+    """The record covering a name, by the name, a config key's default, or a prefix; KeyError
+    when none does"""
+    found = REGISTRY.covering(name)
+    if found is None:
+        raise KeyError(f"no label record covers {name!r}")
+    return found
+
+
+def description(name: str) -> str:
+    """The description shipmill creates the label with: its record's, or for a name a prefix
+    covers, the prefix's pattern filled in (`role:maintainer`: "A step for the maintainer role:
+    its people do it"); KeyError for a name no record covers"""
+    label = record(name)
+    if not isinstance(label.identity, Prefix):
+        return label.description.value
+    rest = name[len(label.identity.value) :]
+    return _PLACEHOLDER.sub(lambda _: rest, label.description.value, count=1)
+
+
+def color(name: str) -> str:
+    """The color shipmill creates the label with, its record's; KeyError for a name no record
+    covers"""
+    return record(name).color.value
+
+
+def look(name: str) -> tuple[str, str]:
+    """The label's (color, description), as a writer creates it in a repository that lacks it"""
+    return color(name), description(name)
 
 
 if __name__ == "__main__":  # `python -m shipmill.label_registry docs` (spec 128, S-128-9)

@@ -21,11 +21,11 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
+from shipmill import label_registry
 from shipmill.claims import Claim
 from shipmill.errors import ReleaseError
 from shipmill.findings import ISSUES, PRS_OPEN, Finding, fingerprint, waiting_items
 from shipmill.item_list import Listing
-from shipmill.label_reconcile import is_state
 from shipmill.land_window import LandWindow
 from shipmill.permission_notice import Notice
 from shipmill.upgrades import Proposals
@@ -46,8 +46,8 @@ RUNS = 10  # the newest runs of each watched workflow the change check reads
 LANDED = 10  # the default branch's newest commits whose merged pull requests the change check reads (spec 048)
 SEQUENTIAL = 2  # at most this many watched workflows are read one after the other
 # #853: a person's item, as triage_state.py's HUMAN_LABEL and ROLE_PREFIX read it (spec 017, spec 036)
-HUMAN_LABEL = "human"
-ROLE_PREFIX = "role:"
+HUMAN_LABEL = label_registry.HUMAN
+ROLE_PREFIX = label_registry.ROLE
 LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?")  # watch_state.py's LOGIN
 # #914: a pull request's author as GraphQL prints it, an Enterprise Managed User's login with its
 # _shortcode too (octocat_acme); never a "/", so only a Bot's reads as app/<slug>
@@ -101,9 +101,10 @@ def tiers_from(states: Iterable[Any]) -> dict[int, tuple[str, ...]]:
         4: ("VETOED", *issue_kinds(rows, 4)),
         5: ("UPGRADE_PENDING", "UPSTREAM_DUE"),
         6: tier_6(rows),
-        # spec 110: a goal due for a direction proposal, right after the plans; spec 074: an
-        # accepted opportunity for the spec gate, then the requests handed to intake
-        7: ("DIRECTION_PENDING", "PLANS", "DIRECTION_DUE", "SPEC_DUE", "FEEDBACK_DUE"),
+        # PLANS: the plan, project, and opportunity rows that read a reply, read without the
+        # goal report (D-165); spec 074: an accepted opportunity for the spec gate, then the
+        # requests handed to intake. DIRECTION_DUE is the weekly retro's, no gate's (D-165)
+        7: ("DIRECTION_PENDING", "PLANS", "SPEC_DUE", "FEEDBACK_DUE"),
     }
 
 
@@ -131,20 +132,20 @@ class _Tiers(Mapping[int, tuple[str, ...]]):
 TIERS: Mapping[int, tuple[str, ...]] = _Tiers()
 UNPLACED = 6  # the tier of a kind no tier names
 READ = (1, 2, 3, 4, 6)  # the tiers a walk reads from GitHub; 5 and 7 come from the sweep
-# the timed sections; D-69 (#921) retired UNANNOUNCED, so a sweep.json row of it is never an item
+# the timed sections; D-69 (#921) retired UNANNOUNCED and D-165 (#2488) DIRECTION_DUE, so a
+# sweep.json row of one of them, from an older sweep, is never an item
 SWEPT = frozenset(
     {
         "BOT_STALLED",
         "UPGRADE_PENDING",
         "UPSTREAM_DUE",
         "DIRECTION_PENDING",
-        "PLANS",
-        "DIRECTION_DUE",  # spec 110
+        "PLANS",  # read without the goal report since D-165
         "SPEC_DUE",
         "FEEDBACK_DUE",
     }
 )
-DECISION_LABEL = "needs-decision"  # github-issue-triage's needs-decision.md
+DECISION_LABEL = label_registry.NEEDS_DECISION  # github-issue-triage's needs-decision.md
 WAITING_TIER = 4  # the tier whose read holds the items waiting on a decision
 # spec 120: the build work a gate at its [agents] questions limit starts none of (S-120-2)
 BUILD = frozenset({f"{ISSUES} NEEDS_PR", f"{ISSUES} UNBLOCKED"})
@@ -468,11 +469,14 @@ class Head:
 @dataclass(frozen=True, slots=True)
 class Pull:
     """An open pull request as the change check read it: its head, when GitHub last updated it,
-    and whether it is labelled needs-decision (#1447), from the same query's labels"""
+    whether it is labelled needs-decision (#1447), from the same query's labels, and whether it
+    conflicts with its base, from the same query's mergeable state (#2131): one that does is
+    never read idle (D-168)"""
 
     head: Head
     updated: dt.datetime
     asked: bool = False
+    conflicting: bool = False
 
 
 class End(enum.StrEnum):
@@ -1050,12 +1054,6 @@ def label_names(node: Mapping[str, Any]) -> list[str]:
     return sorted(str(label["name"]) for label in node["labels"]["nodes"])
 
 
-def signed_labels(node: Mapping[str, Any]) -> list[str]:
-    """S-117-22: a pull request's labels as the signature reads them, the state labels left
-    out: shipmill writes those from the state the walk decides on, so one is no change of it"""
-    return [name for name in label_names(node) if not is_state(name)]
-
-
 def assignee_logins(node: Mapping[str, Any]) -> list[str]:
     found = node["assignees"]["nodes"]
     if not all(isinstance(a, dict) and isinstance(a.get("login"), str) and LOGIN.fullmatch(a["login"]) for a in found):
@@ -1177,7 +1175,7 @@ def changes_of(
         "head": default["target"]["oid"],
         "tag": tag,
         "pulls": [
-            [p["number"], p["headRefOid"], p["isDraft"], rollup(p), signed_labels(p), p["isCrossRepository"]]
+            [p["number"], p["headRefOid"], p["isDraft"], rollup(p), label_names(p), p["isCrossRepository"]]
             for p in pulls
         ],
         "incidents": [i["number"] for i in incidents],
@@ -1233,6 +1231,7 @@ def changes_of(
             Head(str(p["headRefOid"]), rollup(p)),
             moment(p["updatedAt"], "updatedAt"),
             DECISION_LABEL in label_names(p),
+            conflicts(p),  # D-168: a conflicting pull request is never read idle
         )
         for p in pulls
     }
@@ -1277,10 +1276,17 @@ WAIT_COMMENTS = 50  # the newest comments of a subject read for its marker
 
 @dataclass(frozen=True, slots=True)
 class WaitedItem:
-    """What GitHub says of a waited item: when it was last updated, and whether it is closed"""
+    """What GitHub says of a waited item: when it was last updated, whether it is closed, and,
+    for a closed one, when it closed (S-137-6; a merged pull request's closedAt is its merge),
+    None for an open one"""
 
     updated: dt.datetime
     closed: bool
+    closed_at: dt.datetime | None = None
+
+    def __post_init__(self) -> None:
+        if self.closed_at is not None and not self.closed:
+            raise ValueError(f"an open waited item has no closedAt, got {self.closed_at.isoformat()}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1341,8 +1347,9 @@ def waited_query(items: Sequence[Waited]) -> str:
     repository() or issueOrPullRequest() it can't resolve adds a NOT_FOUND error, on which gh api
     graphql exits 1 and the tick would fail on every walk while the marker stands. A URL's owner
     reads only as GitHub spells it: a marker naming it in another case wakes nothing. Each item's
-    closed too, which spec 092 reads"""
-    updated = "... on Issue { updatedAt closed } ... on PullRequest { updatedAt closed }"
+    closed too, which spec 092 reads, and its closedAt, which spec 137 reads (S-137-6): GitHub
+    answers a pull request's /issues/ URL as the Issue, whose closedAt is the merge's or close's"""
+    updated = "... on Issue { updatedAt closed closedAt } ... on PullRequest { updatedAt closed closedAt }"
     aliases = " ".join(
         f'w{i}: resource(url: "https://github.com/{w.repo}/issues/{w.number}") {{ {updated} }}'
         for i, w in enumerate(items)
@@ -1351,8 +1358,9 @@ def waited_query(items: Sequence[Waited]) -> str:
 
 
 def waited_items(items: Iterable[Waited], graphql: GraphQL) -> dict[Waited, WaitedItem]:
-    """The updatedAt and closed of the items markers name, one query per PAGE of them; an item
-    GitHub answers null for (gone, or a repo the token can't read) is left out: nothing woke"""
+    """The updatedAt, closed and closedAt of the items markers and open pull requests' Depends on
+    lines name, one query per PAGE of them; an item GitHub answers null for (gone, or a repo the
+    token can't read) is left out: nothing woke. A closed one without its closedAt is refused"""
     wanted = sorted(set(items), key=lambda w: (w.repo, w.number))
     found: dict[Waited, WaitedItem] = {}
     for start in range(0, len(wanted), PAGE):
@@ -1369,8 +1377,20 @@ def waited_items(items: Iterable[Waited], graphql: GraphQL) -> dict[Waited, Wait
                 raise ReleaseError(
                     f"gh api graphql printed {str(node)[:200]} for {w.named}, not its updatedAt and closed"
                 )
-            found[w] = WaitedItem(moment(node["updatedAt"], f"{w.named}'s updatedAt"), node["closed"])
+            found[w] = waited_item(w, node)
     return found
+
+
+def waited_item(w: Waited, node: Mapping[str, Any]) -> WaitedItem:
+    """S-137-6: one item as waited_query answered it; an open one's closedAt counts for nothing
+    (a reopened item may keep its last), a closed one must carry it"""
+    updated = moment(node["updatedAt"], f"{w.named}'s updatedAt")
+    if not node["closed"]:
+        return WaitedItem(updated, False)
+    at = node.get("closedAt")
+    if at is None:
+        raise ReleaseError(f"gh api graphql printed {w.named} closed with no closedAt: {str(node)[:200]}")
+    return WaitedItem(updated, True, moment(at, f"{w.named}'s closedAt"))
 
 
 def waits(repo: str, numbers: Iterable[int], bot: str, graphql: GraphQL) -> dict[int, Marker]:
@@ -1539,14 +1559,12 @@ def save_listed(path: Path, mark: ListedMark) -> None:
 
 @dataclass(frozen=True, slots=True)
 class Pick:
-    """Spec 123: what a walk with [agents] state_labels = true decides tiers 4 and 6 by. read:
-    the list read, made once when the walk reaches tier 4; listed: listed.json; written: each
-    item's updatedAt the reconcile's own last write left (labels.json); always: a sweep tick,
-    a forced change check, or a lapsed claim, on which the walk reads both tiers"""
+    """Spec 123, in every repo (S-131-1): what a walk decides tiers 4 and 6 by. read: the list
+    read, made once when the walk reaches tier 4; listed: listed.json; always: a sweep tick, a
+    forced change check, or a lapsed claim, on which the walk reads both tiers"""
 
     read: Callable[[], Listing]
     listed: ListedMark | None
-    written: Mapping[int, dt.datetime] = field(default_factory=dict)
     always: bool = False
 
 
@@ -1594,10 +1612,10 @@ def due_items(
     idle_days: int,
     waited: Mapping[Waited, WaitedItem],
 ) -> tuple[int, ...]:
-    """S-123-4: the items that make a walk read tiers 4 and 6, ascending: every open one without
-    listed.json or when pick.always; else each written on at or after listed.json's at, save
-    one whose updatedAt is the reconcile's own write; each listed.json read open that the list
-    no longer names, as it closed; each issue a blocker of which closed at or after at; and
+    """S-131-2: the items that make a walk read tiers 4 and 6, ascending: every open one without
+    listed.json or when pick.always; else each written on at or after listed.json's at,
+    whatever a labels.json holds; each listed.json read open that the list no longer names, as
+    it closed; each issue a blocker of which closed at or after at; and
     each whose tier 4 or 6 subject's hand the walk would hand again or re-mark:
     past retry and not idle, idle and due after idle_days, or idle and waiting on an item the
     change check didn't read or read as updated after the hand"""
@@ -1605,9 +1623,7 @@ def due_items(
         return tuple(sorted(listing.items))
     at = pick.listed.at
     found = set(pick.listed.open - listing.items.keys()) | {
-        n
-        for n, item in listing.items.items()
-        if (item.updated >= at and pick.written.get(n) != item.updated) or item.freed(at)
+        n for n, item in listing.items.items() if item.updated >= at or item.freed(at)
     }
     for number, hand in listed_hands(listing, handed).values():
         if not hand.idle:
@@ -1808,6 +1824,7 @@ class Walked:
     kept: frozenset[str] = frozenset()  # spec 123: the hands of the tiers a walk skipped, kept as they are
     listed: frozenset[int] | None = None  # spec 123: the numbers its list read open, when it read one
     more: tuple[Picked, ...] = ()  # spec 116: the items after the first, when the walk had room for more
+    checks: str | None = None  # S-137-11: the new head (sha7) whose checks the first taken subject waits on
 
 
 def idle(
@@ -1815,18 +1832,17 @@ def idle(
     number: int,
     pulls: Mapping[int, Pull],
     issues: Mapping[int, dt.datetime],
-    written: Mapping[int, dt.datetime],
 ) -> bool:
-    """Nothing changed on a subject since its hand (spec 061): its updatedAt earlier than the
-    hand's at less CURSOR_OVERLAP, or the one the label reconcile's own last write left
-    (written, labels.json's entries, as S-123-4 reads them; #2349), and an open pull request's
-    head and rollup the hand's. One whose updatedAt the gate couldn't read reads changed: one
-    more session, never a missed one"""
+    """Nothing changed on a subject since its hand (spec 061): its raw updatedAt earlier than
+    the hand's at less CURSOR_OVERLAP (S-131-2), and an open pull request's head and rollup the
+    hand's. One whose updatedAt the gate couldn't read reads changed: one more session, never a
+    missed one. A pull request that conflicts with its base reads changed too (D-168): it is
+    handed again once retry_hours pass, whatever happened on it, never read idle"""
     pull = pulls.get(number)
     if pull is not None:
-        return hand.head == pull.head and untouched(hand, pull.updated, written.get(number))
+        return not pull.conflicting and hand.head == pull.head and untouched(hand, pull.updated)
     updated = issues.get(number)
-    return updated is not None and untouched(hand, updated, written.get(number))
+    return updated is not None and untouched(hand, updated)
 
 
 def woken(hand: Hand, marker: Marker | None) -> bool:
@@ -1836,10 +1852,43 @@ def woken(hand: Hand, marker: Marker | None) -> bool:
     return marker is not None and marker.read is not None and marker.read.updated > hand.at
 
 
-def untouched(hand: Hand, updated: dt.datetime, own: dt.datetime | None = None) -> bool:
-    """A subject's updatedAt earlier than its hand's at less CURSOR_OVERLAP, or own, the one the
-    label reconcile's own write left: nobody else wrote on it since the hand"""
-    return updated == own or updated < hand.at - CURSOR_OVERLAP
+FINISHED = frozenset({"SUCCESS", "FAILURE", "ERROR"})  # spec 137: a head's rollup once its checks ended
+
+
+def pushed(hand: Hand, pull: Pull | None) -> bool:
+    """S-137-10: the hand's session ended ok and the change check reads a head other than the
+    hand's whose check rollup finished; a session still running, or one that ended any other
+    way, never"""
+    return (
+        hand.ended is End.OK
+        and pull is not None
+        and hand.head is not None
+        and pull.head.sha != hand.head.sha
+        and pull.head.rollup in FINISHED
+    )
+
+
+def checking(hand: Hand, pull: Pull | None) -> str | None:
+    """S-137-11: the first seven hex digits of the new head a hand whose session ended ok waits
+    on while its checks run (a rollup of PENDING, EXPECTED, or none); None otherwise"""
+    if hand.ended is not End.OK or pull is None or hand.head is None or pull.head.sha == hand.head.sha:
+        return None
+    return None if pull.head.rollup in FINISHED else pull.head.sha[:7]
+
+
+def released(hand: Hand, number: int, pulls: Mapping[int, Pull], cleared: Mapping[int, dt.datetime]) -> bool:
+    """Spec 137: a PRS_OPEN subject's hand stops holding it, within retry_hours or past them,
+    when every item its strict Depends on lines name closed with the latest close after the
+    hand's at (cleared, S-137-7, S-137-8), or when a push to it finished its checks after its
+    session ended ok (S-137-10)"""
+    closed = cleared.get(number)
+    return (closed is not None and closed > hand.at) or pushed(hand, pulls.get(number))
+
+
+def untouched(hand: Hand, updated: dt.datetime) -> bool:
+    """A subject's updatedAt earlier than its hand's at less CURSOR_OVERLAP: nobody wrote on it
+    since the hand"""
+    return updated < hand.at - CURSOR_OVERLAP
 
 
 def walk(
@@ -1860,6 +1909,7 @@ def walk(
     room: int = 1,
     one_each: bool = False,
     live: Live | None = None,
+    cleared: Mapping[int, dt.datetime] | None = None,
 ) -> Walked:
     """Read the tiers in order and stop at the first item not handed within retry: tiers 1, 3,
     4, and 6 from their own read, tier 2 from its read and the sweep's BOT_STALLED, 5 and 7
@@ -1902,7 +1952,12 @@ def walk(
     the cut item keeps every untaken subject (spec 061). live, the gate's live sessions: a
     subject or an item one of them was handed, or a subject one of their claims holds, is
     taken in whichever tier names it, whatever retry_hours says, never idle, and no change
-    (S-116-7). A subject an earlier item of the same walk holds is met and skipped"""
+    (S-116-7). A subject an earlier item of the same walk holds is met and skipped.
+    Spec 137: a PRS_OPEN subject's hand that released reads ends, by cleared (each open pull
+    request's latest close of the items its strict lines name, when every one closed) or by a
+    push whose checks finished after its session ended ok, holds it neither within retry nor
+    as idle: it is handed as a changed subject is. One that waits on a new head's checks names
+    that head in Walked.checks when it is the first taken"""
     if room < 1:
         raise ValueError(f"room must be at least 1, got {room}")
     alive = Live() if live is None else live
@@ -1928,7 +1983,6 @@ def walk(
     skipped: frozenset[str] = frozenset()
     opened: frozenset[int] | None = None  # the numbers the list read open, once read
     waited = dict(waited_read or {})
-    written = {} if pick is None else pick.written  # #2349: the reconcile's own writes, no change
     rows: list[Finding] = []
     taken: tuple[Finding, Hand | None, str | None, Claim | None] | None = None
     marked: dict[str, Waited | None] = {}
@@ -1938,6 +1992,8 @@ def walk(
     asked: tuple[int, ...] | None = None  # spec 120: the waiting items, once the limit is reached
     back: set[int] = set()  # and the issues of the build rows held back for it
     freed: set[str] = set()  # and the held subjects whose idle hand was due, by key: their hands drop
+    ended_waits = dict(cleared or {})  # spec 137: each pull request's latest close of what it waited on
+    checks: dict[str, str] = {}  # S-137-11: the held subjects waiting on a new head's checks, by key
 
     def limit() -> Questions | None:
         return None if questions is None or asked is None else Questions(questions, asked, tuple(sorted(back)))
@@ -2055,15 +2111,19 @@ def walk(
                     continue
                 given = handed.hands.get(key)
                 days: int | None = None  # spec 092: a due idle hand's whole days
-                if given is None:
+                # spec 137: a pull request's hand ends when what it waited on closed, or a push finished its checks
+                ends = given is not None and item.state == PRS_OPEN and released(given, n, changes.pulls, ended_waits)
+                if given is None or ends:
                     pass
                 elif given.within(now, retry):
                     first = first or (key, given, None)
+                    if item.state == PRS_OPEN and (sha := checking(given, changes.pulls.get(n))) is not None:
+                        checks[key] = sha
                     continue
                 elif (
                     given.ended in (None, End.OK)
                     and given.session != dead
-                    and idle(given, n, changes.pulls, issues, written)
+                    and idle(given, n, changes.pulls, issues)
                     and not woken(given, woke.get(n))
                 ):
                     waits = None if (marker := woke.get(n)) is None else marker.item
@@ -2116,22 +2176,23 @@ def walk(
         limit(),
         skipped,
         opened,
+        checks=None if taken_key is None else checks.get(taken_key),
     )
 
 
 def unmet(handed: Handed, met: set[str], changes: Changes) -> list[str]:
     """The idle hands a walk that stopped at an item didn't meet, whose subject the change check
-    shows changed since the cursor (updated, or a pull request's head moved): their mark comes
-    off, so they count as past retry_hours again and the next walk reads them, since the next
-    change check, from the new cursor, no longer shows that change. With a source that can't
-    tell (forced), every one"""
+    shows changed since the cursor (updated, or a pull request's head moved), or a pull request
+    that conflicts with its base, never idle (D-168): their mark comes off, so they count as past
+    retry_hours again and the next walk reads them, since the next change check, from the new
+    cursor, no longer shows that change. With a source that can't tell (forced), every one"""
     found = []
     for key, hand in handed.hands.items():
         if not hand.idle or key in met:
             continue
         number = int(key.rsplit("#", 1)[1])
         pull = changes.pulls.get(number)
-        moved = pull is not None and pull.head != hand.head
+        moved = pull is not None and (pull.head != hand.head or pull.conflicting)
         if changes.forced or number in changes.updated or moved:
             found.append(key)
     return found

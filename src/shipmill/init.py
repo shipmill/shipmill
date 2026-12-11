@@ -10,7 +10,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill import UVX, cli_command, requires
+from shipmill import UVX, cli_command, label_registry, requires
 from shipmill.autonomy import DEPLOY_DEFAULT, Autonomy, AutonomyPolicy
 from shipmill.config import CONFIG_PATH, config_path, loads
 from shipmill.doctor import CALLER, DOWNSTREAM_CALLER, OPERATE_CALLER
@@ -172,7 +172,7 @@ style = "{d.style}"
 {bump}
 [gates]
 # An open issue with this label holds the listed lanes
-blocker_label = "release-blocker"
+blocker_label = "{label_registry.BLOCKER}"
 blocker_lanes = ["rc", "stable"]
 # Inclusive UTC date ranges when the listed lanes hold, such as "2026-12-24..2027-01-02"
 freeze = []

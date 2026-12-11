@@ -87,10 +87,12 @@ from shipmill.gate import (
     state_dir,
 )
 from shipmill.github import UPGRADE_LABEL, GitHub
+from shipmill.github_budget import Bucket
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest
+from shipmill.host_pause import preflight_pauses
 from shipmill.item_links import ItemRef, strict_refs
-from shipmill.label_registry import REGISTRY, ROLE, ConfigKey, Label, LabelName, Prefix, Registry, Wanted
+from shipmill.label_registry import DECIDED, REGISTRY, ROLE, ConfigKey, Label, LabelName, Prefix, Registry, Wanted
 from shipmill.label_waits import BLOCKED, TEXT_WAIT
 from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
 from shipmill.landing import ROW as LANDING
@@ -102,6 +104,7 @@ from shipmill.plugin import pypi as ask_pypi
 from shipmill.policy import BumpFrom, Lane, Mode, Policy, VersionFiles
 from shipmill.product import DIRECTION
 from shipmill.product import check as check_product
+from shipmill.product import read as read_product
 from shipmill.requires import FILE as CONFIG_FILE
 from shipmill.requires import Requires
 from shipmill.requires import check as check_requires
@@ -132,7 +135,7 @@ _BOT_WORKFLOWS = ("prepare.yml", "land.yml")
 REFUSED = "refused"  # doctor's row for a key shipmill refuses (spec 052)
 RELEASES_OFF = 'releases off (mode = "off")'  # a check's note on what an agents-only repo needs no more (#852, #856)
 DECISIONS_SECTION = "decisions"  # the config's [decisions] section, and doctor's block for it (spec 030)
-DECIDED_LABEL = "decided"  # a notify decision's label, as triage_state.py reads it (spec 030)
+DECIDED_LABEL = DECIDED  # a notify decision's label, as triage_state.py reads it (spec 030)
 _BREAKING = "the stable lane can hold a breaking change ([bump] major), which waits for the maintainer"
 _LOCAL_USES = re.compile(r"uses:\s*\./\.github/workflows/(?P<file>[\w.-]+\.ya?ml)")
 
@@ -204,9 +207,10 @@ def plugin_checks(
     local-scope installs on the host as one PLUGIN_SHADOWING row, are each a WARN with its fix
     (spec 039); the versions row, which names the install a session loads, passes. The gate's own CLI behind the latest
     release is a WARN with its fix (S-031-17), and so is a config whose requires the version
-    sessions load doesn't meet (S-031-19). None of them holds the gate. The one that does
-    (S-031-24, D-44): pypi asks PyPI for the version sessions load, and a 404 is a WARN with
-    the publish fix (#569); None asks nothing. A failed read is a WARN, never a crash"""
+    sessions load doesn't meet (S-031-19). None of them holds the gate, nor does PyPI (D-164):
+    pypi asks PyPI for the version sessions load, and a 404 is a WARN with the publish fix
+    (#569), as the gate can't re-execute on that version then; None asks nothing. A failed read
+    is a WARN, never a crash"""
     try:
         rows = read()
     except ReleaseError as exc:
@@ -243,12 +247,13 @@ def plugin_checks(
 
 
 def pypi_check(answer: PyPI) -> Check:
-    """#569, spec 031's "Report, don't pause": a 404 holds the gate's sessions, a WARN with
-    the publish fix; no answer, or another, is a WARN, as the tick starts the session then"""
+    """#569, spec 031's "Report, don't pause": a 404 is a WARN with the publish fix, as the gate
+    can't re-execute on the version sessions load until PyPI serves it and runs on its own
+    (D-164); no answer, or another, is a WARN, as the tick starts the session then"""
     if answer.waits:
         detail = (
-            f"plugin {answer.version} waits for PyPI: {answer.url} answers 404, so the gate starts no session"
-            f" until it serves it; fix: {publish_fix(answer.version)}"
+            f"plugin {answer.version} isn't on PyPI: {answer.url} answers 404, so the gate can't re-execute on it"
+            f" and runs on its own version until PyPI serves it; fix: {publish_fix(answer.version)}"
         )
         return Check("WARN", "pypi", detail)
     if answer.status == 200:
@@ -360,6 +365,7 @@ def doctor(
     raw = read_config(found)
     if policy.agents is not None:
         checks.append(direction_check(root))
+        checks.extend(goals_checks(root))
         checks.extend(hooks_checks(policy, Git(root), hooks, Path.home() if home is None else home))
         checks.extend(runner_checks(root, policy))  # #2346: after the hooks block's uv-run line
         checks.append(pr_ci_check(root))  # #2269
@@ -369,6 +375,10 @@ def doctor(
         if leaks is not None:
             checks.extend(leaks_checks(root, leaks))
         checks.extend(deprecation_checks(policy, "credit") or [credit_check(policy.agents)])
+        checks.extend(deprecation_checks(policy, deprecations.WAITING_ROW))  # D-161: notify, remind_hours
+        if (idle := headless_wait_check(policy.agents, raw)) is not None:  # #2487
+            checks.append(idle)
+        checks.extend(deprecation_checks(policy, deprecations.STATE_LABELS_ROW))  # D-154, S-131-10
         checks.append(author_check(policy.agents, Path.home() if home is None else home))
         checks.append(identity_check(policy.agents, repo, identity))
         if launchd_every is not None and (lease := claim_check(policy.agents, launchd_every)) is not None:
@@ -391,6 +401,11 @@ def doctor(
                 checks.append(token_check(uses, launchd_job, now or dt.datetime.now(dt.UTC), folder, record))
         if auth is not None and (uses is None or uses.refused is None):  # a refused file can't be asked about
             checks.append(auth_check(auth(None if uses is None else uses.token)))
+        if uses is None or uses.refused is None:  # #2492: a preflight's pause of the host, read, never written
+            user_home = Path.home() if home is None else home
+            checks.append(
+                host_pause_check(policy.agents, repo, None if uses is None else uses.token, pauses, user_home)
+            )
         if policy.agents.verify:  # D-9: no list, no row and no read of the gate's state
             checks.extend(verify_checks(policy.agents.verify, state_dir(Git(root)) / VERIFY))
         if policy.agents.mode is AgentsMode.HEADLESS:  # D-9: no sandbox row without headless mode
@@ -580,6 +595,29 @@ def direction_check(root: Path) -> Check:
         )
         return Check("FAIL", "direction", detail)
     return Check("PASS", "direction", f"{DIRECTION} is well formed")
+
+
+GOALS_ROW = "goals"
+GOALS_MOVED = (
+    "the gate no longer opens Direction proposals or proposes goals' plans (D-165):"
+    " github-ship-watch's weekly retro opens each due proposal and has product intake propose each due goal's"
+    " plan, so schedule it (`/schedule` a weekly routine running /shipmill:github-ship-watch's Weekly retro);"
+    " the gate still takes up the plans' replies"
+)
+
+
+def goals_checks(root: Path) -> list[Check]:
+    """D-165 (#2488): a well-formed direction with goals gets a line saying where their
+    Direction proposals and plan proposals moved, the weekly retro; none without goals or with a
+    direction the direction line already fails"""
+    try:
+        goals = read_product(root).goals
+    except ReleaseError, OSError:  # the direction line names the fix
+        return []
+    if not goals:
+        return []
+    listed = "1 goal" if len(goals) == 1 else f"{len(goals)} goals"
+    return [Check("PASS", GOALS_ROW, f"{listed}; {GOALS_MOVED}")]
 
 
 def decisions_checks(policy: Policy, raw: Mapping[str, Any], github: GitHub | None) -> list[Check]:
@@ -835,7 +873,7 @@ def wanted_labels(policy: Policy, registry: Registry = REGISTRY) -> list[tuple[s
                 raise ReleaseError(f"no reading of {identity} for the label it names")
             if name is not None:
                 wanted.append((name, label))
-        elif identity == ROLE and agents is not None:
+        elif identity == Prefix(ROLE) and agents is not None:
             roles = dict.fromkeys([MAINTAINER_ROLE, *(role.name.value for role in agents.roles.roles)])
             wanted.extend((f"{identity.value}{role}", label) for role in roles)
         else:
@@ -1018,6 +1056,24 @@ def key_check(found: Credential, pauses: Path | None, record: Path | None) -> Ch
     except ReleaseError as exc:
         return Check("FAIL", "claude auth", f"{shown}: {facts}; {exc}; fix: {exc.fix}")
     return Check("PASS", "claude auth", f"{shown}: {facts}")
+
+
+def host_pause_check(
+    agents: AgentsConfig, repo: str | None, token: Token | None, pauses: Path | None, home: Path
+) -> Check:
+    """#2492 (D-167): the host's preflight pauses that hold this gate, each with what lifts it
+    and its fix, a WARN, since the gate starts no session and reads no GitHub while one holds;
+    a PASS naming none. A record shipmill doesn't write is a FAIL naming it and its fix. Reads
+    the records, never writes or lifts one"""
+    try:
+        folder = (pauses or pauses_dir(os.environ, home)).parent / "host"
+        bucket = None if repo is None else Bucket.of_gate(agents.app_id, repo)
+        held = preflight_pauses(folder, credential_id(token), bucket, agents.mode is AgentsMode.HEADLESS)
+    except ReleaseError as exc:
+        return Check("FAIL", "host pause", f"{exc}; fix: {exc.fix}")
+    if not held:
+        return Check("PASS", "host pause", f"no preflight pause of the host holds this gate ({folder})")
+    return Check("WARN", "host pause", "; ".join(p.reason() for p in held))
 
 
 def pause_note(folder: Path, current: str, last: Launch | None) -> str:
@@ -1483,6 +1539,21 @@ def deprecation_checks(policy: Policy, row: str) -> list[Check]:
     """S-047-11: a WARN for each entry of the deprecations catalogue the config relies on whose
     row is row, with the catalogue's text; never a FAIL, as the config still loads (D-63)"""
     return [Check("WARN", row, detail) for detail in deprecations.warnings(policy, row)]
+
+
+def headless_wait_check(agents: AgentsConfig, raw: Mapping[str, Any]) -> Check | None:
+    """#2487: a WARN when a headless [agents] sets max_wait_minutes, which stops only an
+    interactive session waiting on you, and a headless session never waits; None when the
+    mode is interactive or the key is unset, as the key keeps working there (D-15)"""
+    section = raw.get("agents")
+    if agents.mode is not AgentsMode.HEADLESS or not isinstance(section, Mapping) or "max_wait_minutes" not in section:
+        return None
+    return Check(
+        "WARN",
+        deprecations.WAITING_ROW,
+        '[agents] max_wait_minutes does nothing under mode = "headless": it stops only an interactive session'
+        " that waits on you, and a headless session never waits; delete max_wait_minutes",
+    )
 
 
 CLAIMS = "claims"

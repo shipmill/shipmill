@@ -1,6 +1,6 @@
 # S-136: A gate journals each ready item's wait for its session, and shipmill history reports the waits and the sessions at once
 
-status: approved
+status: built
 serves: G-1
 
 ## Problem
@@ -164,4 +164,26 @@ reads.
 
 ## Issues
 
+- shipmill/shipmill#2581: S-136-1, S-136-2, S-136-3, S-136-4, S-136-5, S-136-6, S-136-7
+- shipmill/shipmill#2582: S-136-8, S-136-9, S-136-10, S-136-11, S-136-12
+
 ## Verification
+
+Checked on main at fad55186 plus the pull request closing shipmill/shipmill#2582 (#2581 closed by
+#2587). The tests naming each criterion pass there (`tests/test_gate_waits.py` and
+`tests/test_history_waits.py`, with `tests/test_history.py`, `tests/test_history_chart.py`,
+`tests/test_history_no_data.py` and `tests/test_history_pauses.py` unchanged and passing). The
+commands ran against a real gate's journals on the host; nothing ran against GitHub.
+
+- S-136-1: a real gate's `ticks.jsonl` holds a LAUNCH line whose `waits` names its session, subject, ready, from and seconds, and its other lines carry none; read `gate.ready_times`, which reads only the change check's pulls, the kept list read, handed.json and the session logs, and `gate.tick_waits`; `test_s136_1_*` in `tests/test_gate_waits.py`, asserting the tick's reads are the change check, sweep and tiers alone, passing; holds
+- S-136-2: read `history.subject_ready`, the latest of a pull's `updatedAt`, the replaced hand's log end and its due time; `test_s136_2_*`, passing; holds
+- S-136-3: read the same function's listed-issue branch, adding the closed blockers' newest `closedAt`; `test_s136_3_*`, passing; holds
+- S-136-4: read the due time `gate.ready_times` takes from a hand past `retry_hours`, its backoff's `until`, or its `idle_days` wake; `test_s136_4_*`, passing; holds
+- S-136-5: read the `seen` fallback, precheck.json's `pending` as the tick found it, else the tick's `at`; `test_s136_5_*`, passing; holds
+- S-136-6: read `gate.tick_waits` and `Ready.wait`, whole seconds to the session's process start, else its LAUNCH tick's end, with a later ready time read as the start; `test_s136_6_*`, including a launch with no `started`, passing; holds
+- S-136-7: read `history._waits`; `test_s136_7_*`, a line without `waits` and each malformed shape failing naming its line, passing; holds
+- S-136-8: `shipmill history --waits --since 1d` on a real gate printed `1 wait, p50 .., p90 .., max .. (updated 1); sessions at once: ..` and one indented line naming `#N`, the wait, `(updated)` and the session's first 8 characters; read `history.nearest_rank`; `test_s136_8_*`, including the nearest-rank ranks and `no wait recorded in that window`, passing; holds
+- S-136-9: the same run printed the peak and the time at each count down to 0; read `history.session_spans` and `at_once`, clipped to the window and to `uncovered`, the no-data rule the chart's `missing` now reads too; `test_s136_9_*`, with an unended session to the newest tick's end, a null `ended` uncounted and a gap over an hour counted in none, passing; holds
+- S-136-10: `shipmill history --since 2h --until 3h` exited 2 naming both times, and `--waits --chart` exited 2; `test_s136_10_*`, with `--until`'s forms, its default of now, and the tick lines and waits it bounds, passing; holds
+- S-136-11: `shipmill history --waits --fleet --since 7d --json` printed `since`, `until` and `repos`, one entry per gate job each with `repo`, `waits`, `summary` and `at_once`; `test_s136_11_*`, passing; holds
+- S-136-12: read `skills/github-ship-watch/SKILL.md`'s Metrics section, naming `--waits` and `--until` and the p90 wait and the peak of sessions at once as G-1's plan check's numbers; `test_s136_12_*`, passing; holds

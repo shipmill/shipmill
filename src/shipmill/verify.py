@@ -8,9 +8,9 @@ result; a command that fails step 1 or 2 is not run:
 
 1. The allowlist: each of its parts (its simple commands, as the delivery hook splits them, and
    those inside its `$(...)` and backtick substitutions) matches an allow rule and no deny rule
-   of a headless session: HEADLESS_TOOLS, the gate's --claude-arg tool flags, and the settings
-   files' permissions, as Claude Code matches a Bash rule, past the wrappers it strips; a deny
-   rule wins, and a substitution that can't be read is denied
+   of a headless session: HEADLESS_TOOLS, HEADLESS_DENIED, the gate's --claude-arg tool flags,
+   and the settings files' permissions, as Claude Code matches a Bash rule, past the wrappers it
+   strips; a deny rule wins, and a substitution that can't be read is denied
 2. The delivery hook a gate session loads judges each part, with SHIPMILL_GATE=1 (D-82), in the
    directory a `cd` before it set
 3. The run: `$SHELL -c` in the worktree, in a headless session's environment, for at most 30
@@ -373,18 +373,25 @@ class Headless:
     """What a headless gate session gets: its tool flags and its process environment"""
 
     allowed: tuple[str, ...]  # HEADLESS_TOOLS and the --claude-arg allow rules
-    disallowed: tuple[str, ...]  # the --claude-arg deny rules
+    disallowed: tuple[str, ...]  # HEADLESS_DENIED and the --claude-arg deny rules
     env: Mapping[str, str]  # the session's process env, SHIPMILL_GATE=1 included
     home: Path  # whose ~/.claude/settings.json the session reads
 
     @classmethod
     def of(cls, claude_args: Sequence[str], environ: Mapping[str, str], home: Path) -> Headless:
-        """As ClaudeCli.start starts a session: HEADLESS_TOOLS, the gate's --claude-arg flags, and
-        headless_env with GATE_SESSION set, as its --settings env sets it for the session's tools"""
-        from shipmill.gate import GATE_SESSION, HEADLESS_TOOLS, headless_env  # the gate's tick runs the check
+        """As ClaudeCli.start starts a session: HEADLESS_TOOLS and HEADLESS_DENIED, the gate's
+        --claude-arg flags, and headless_env with GATE_SESSION set, as its --settings env sets it
+        for the session's tools"""
+        from shipmill.gate import (  # the gate's tick runs the check
+            GATE_SESSION,
+            HEADLESS_DENIED,
+            HEADLESS_TOOLS,
+            headless_env,
+        )
 
         allow, deny = flag_rules(claude_args)
-        return cls((*rules(HEADLESS_TOOLS), *allow), deny, {**headless_env(environ), GATE_SESSION: "1"}, home)
+        env = {**headless_env(environ), GATE_SESSION: "1"}
+        return cls((*rules(HEADLESS_TOOLS), *allow), (*rules(HEADLESS_DENIED), *deny), env, home)
 
     def allowlist(self, worktree: Path, checkout: Path) -> Allowlist:
         """The rules for a gate session: the flags', then the user's, the project's (tracked, so
@@ -692,7 +699,7 @@ def check(
         ]
 
 
-# --- When the gate checks (S-064-6 to S-064-8) ---------------------------------------------------
+# --- When the gate checks (S-064-6, S-064-7) -----------------------------------------------------
 
 
 def fingerprint(
@@ -732,8 +739,9 @@ Planner = Callable[[tuple[str, ...]], Planned]  # the list -> its fingerprint an
 
 @dataclass(frozen=True, slots=True)
 class Verified:
-    """verify.json: the last check's fingerprint, its time, and its entries, and the
-    fingerprint a failing result last sent its notification for (None: none sent)"""
+    """verify.json: the last check's fingerprint, its time, and its entries. notified is the
+    fingerprint a failing result last sent its notification for before D-161 removed the
+    notifier; it is kept for the file's shape, None on every result written since"""
 
     fingerprint: str
     at: dt.datetime
@@ -749,10 +757,6 @@ class Verified:
         old, since installing a program into a folder already on PATH changes no input"""
         return current != self.fingerprint or (bool(self.failing) and now - self.at >= retry)
 
-    def owes(self, notify: bool) -> bool:
-        """Whether a failing result still owes its one notification for its fingerprint"""
-        return notify and bool(self.failing) and self.notified != self.fingerprint
-
     def line(self) -> str:
         """The tick's `; verify: ...` suffix, without its `; verify: `"""
         failing = self.failing
@@ -760,14 +764,6 @@ class Verified:
             return f"{len(self.entries)} commands pass"
         first = failing[0]
         return f"{len(failing)} of {len(self.entries)} commands fail: {first.command} ({first.result})"
-
-    def message(self) -> str:
-        """The desktop notification's body: the count and the first failing command"""
-        first = self.failing[0]
-        return (
-            f"{len(self.failing)} of {len(self.entries)} [agents] verify commands fail from a headless"
-            f" session: {first.command} ({first.result}); shipmill doctor names the fix"
-        )
 
     def record(self) -> dict[str, object]:
         return {

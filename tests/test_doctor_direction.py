@@ -9,7 +9,7 @@ import pytest
 from shipmill import cli_command
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH, config_path
-from shipmill.doctor import DIRECTION_GUIDE, Check, direction_check, doctor
+from shipmill.doctor import DIRECTION_GUIDE, GOALS_ROW, Check, direction_check, doctor
 from shipmill.policy import Policy
 
 from .conftest import Repo
@@ -56,6 +56,20 @@ def test_s024_5_agents_with_a_well_formed_direction_pass(repo: Repo) -> None:
     add_agents(repo)
     repo.write("docs/product.md", WELL_FORMED)
     assert direction(repo) == [Check("PASS", "direction", "docs/product.md is well formed")]
+
+
+def test_2488_a_direction_with_goals_says_where_their_proposals_and_plans_moved(repo: Repo) -> None:
+    """D-165: the gate opens no Direction proposal and proposes no goal's plan; doctor says the
+    weekly retro does, for a direction that lists goals, and says nothing otherwise"""
+    add_agents(repo)
+    repo.write("docs/product.md", WELL_FORMED)
+    (found,) = [c for c in doctor(repo.root) if c.name == GOALS_ROW]
+    assert found.status == "PASS"
+    assert "the gate no longer opens Direction proposals or proposes goals' plans (D-165)" in found.detail
+    assert "github-ship-watch's weekly retro opens each due proposal" in found.detail
+    assert "the gate still takes up the plans' replies" in found.detail
+    repo.write("docs/product.md", "not a direction\n")  # the direction line fails; no goals line
+    assert [c for c in doctor(repo.root) if c.name == GOALS_ROW] == []
 
 
 def test_s024_5_a_repo_without_agents_gets_no_direction_line(repo: Repo) -> None:
