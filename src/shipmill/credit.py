@@ -65,16 +65,19 @@ class Person:
 
 @dataclass(frozen=True, slots=True)
 class Pull:
-    """The pull request a merge names, as `GET /repos/<owner>/<repo>/pulls/<n>` gives it"""
+    """The pull request a merge names, as `GET /repos/<owner>/<repo>/pulls/<n>` gives it;
+    author_type is GitHub's type of its author's account (User, Bot, Organization, ...)"""
 
     number: int
     author: Person
     title: str
     body: str
+    author_type: str
 
     @classmethod
     def parse(cls, pull: Mapping[str, Any]) -> Pull:
-        return cls(int(pull["number"]), Person.parse(pull["user"]), str(pull["title"]), pull["body"] or "")
+        user = pull["user"]
+        return cls(int(pull["number"]), Person.parse(user), str(pull["title"]), pull["body"] or "", str(user["type"]))
 
 
 @dataclass(frozen=True, slots=True)
@@ -648,3 +651,92 @@ def credited_body(base: str, accounts: Sequence[Account]) -> str | None:
     named = trailer_emails(base)
     new = [a.trailer for a in accounts if a.email.lower() not in named]
     return None if not new else with_trailers(base, new)
+
+
+# -- spec 119: a merge's origin ------------------------------------------------------------------
+
+SESSION_KEY = "Shipmill-Session"
+ORIGIN_KEY = "Shipmill-Origin"
+NO_SESSION = "none"
+ORIGIN_METHODS = frozenset({"squash", "merge"})  # the methods whose merge gets a body (S-119-7)
+_SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+class Origin(StrEnum):
+    """Who made a change (spec 119); UNKNOWN only for a merge whose pull request names none"""
+
+    GATE = "gate"
+    STEERED = "steered"
+    HAND = "hand"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True, slots=True)
+class Provenance:
+    """A change's origin and the session that made it, a lowercase UUID or `none`"""
+
+    session: str
+    origin: Origin
+
+    @property
+    def trailers(self) -> list[str]:
+        return [f"{SESSION_KEY}: {self.session}", f"{ORIGIN_KEY}: {self.origin}"]
+
+
+def _value(line: str, key: str) -> str | None:
+    """The value of line when it is key's (`Key: value`, its key read without case), else None"""
+    name, colon, value = line.strip().partition(":")
+    return value.strip() if colon and name.lower() == key.lower() else None
+
+
+def carried_origin(body: str) -> Provenance | None:
+    """The pair a pull request's body carries, each on a line of its own and each once, well
+    formed (S-119-1's form: an origin of gate, steered, or hand; a session a lowercase UUID or
+    none; steered with a UUID, hand with none); None when it carries no such pair"""
+    lines = body.splitlines()
+    sessions = [v for v in (_value(line, SESSION_KEY) for line in lines) if v is not None]
+    origins = [v for v in (_value(line, ORIGIN_KEY) for line in lines) if v is not None]
+    if len(sessions) != 1 or len(origins) != 1:
+        return None
+    session, origin = sessions[0], origins[0]
+    if origin not in {Origin.GATE, Origin.STEERED, Origin.HAND}:
+        return None
+    if session != NO_SESSION and not _SESSION_ID.fullmatch(session):
+        return None
+    if (origin == Origin.STEERED and session == NO_SESSION) or (origin == Origin.HAND and session != NO_SESSION):
+        return None
+    return Provenance(session, Origin(origin))
+
+
+def merge_origin(pull: Pull) -> tuple[Provenance, str | None]:
+    """S-119-8: the origin a merge of pull writes, and the stderr line saying it reads as
+    unknown (None otherwise): the pair its body carries; with none, `hand` for a GitHub User
+    whose login doesn't end in [bot] and whose body has no agent marker as a line of its own,
+    else `unknown`. Never a refusal"""
+    found = carried_origin(pull.body)
+    if found is not None:
+        return found, None
+    if pull.author_type == "User" and not pull.author.login.endswith("[bot]") and not carries(pull.body):
+        return Provenance(NO_SESSION, Origin.HAND), None
+    return Provenance(NO_SESSION, Origin.UNKNOWN), f"origin: #{pull.number} names none; written as unknown"
+
+
+def without_origin(text: str) -> str:
+    """text with every Shipmill-Session and Shipmill-Origin line removed from its last
+    paragraph, the one git reads trailers from; the paragraphs above it are kept as they are. A
+    last paragraph of origin lines only goes whole, and the one above it, last now, is read the
+    same way, so no origin line is left where the trailers will be written"""
+    text = text.rstrip()
+    head, gap, last = text.rpartition("\n\n")
+    kept = [
+        line for line in last.splitlines() if _value(line, SESSION_KEY) is None and _value(line, ORIGIN_KEY) is None
+    ]
+    if kept:
+        return head + gap + "\n".join(kept)
+    return without_origin(head) if head.strip() else ""
+
+
+def with_origin(text: str, provenance: Provenance) -> str:
+    """S-119-7: text with its last paragraph's origin lines removed and provenance's two lines
+    added to its trailer block, after any trailer there (a credit's Co-authored-by)"""
+    return with_trailers(without_origin(text), provenance.trailers)
