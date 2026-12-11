@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.292.1] - 2026-12-11
+
+### Fixed
+
+- Assisted mode's `shipmill gh pr merge` names the App's bot in a `Co-authored-by` trailer whenever it merges with a merge commit (`--merge`, or a stack's base), whoever opened the pull request, since GitHub makes the person merging that commit's author; a squash of a pull request the App opened still names it nowhere, as the App is its author (D-170) (#2254)
+
 ## [0.292.0] - 2026-12-11
 
 ### Removed
@@ -4597,7 +4603,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.292.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.292.1...HEAD
+[0.292.1]: https://github.com/shipmill/shipmill/compare/v0.292.0...v0.292.1
 [0.292.0]: https://github.com/shipmill/shipmill/compare/v0.291.0...v0.292.0
 [0.291.0]: https://github.com/shipmill/shipmill/compare/v0.290.1...v0.291.0
 [0.290.1]: https://github.com/shipmill/shipmill/compare/v0.290.0...v0.290.1
