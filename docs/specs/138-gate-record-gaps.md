@@ -234,4 +234,9 @@ spec:
 
 ## Issues
 
+- shipmill/shipmill#2632: S-138-1, S-138-2, S-138-3, S-138-4, S-138-5, S-138-6
+- shipmill/shipmill#2634: S-138-7, S-138-8, S-138-9
+- shipmill/shipmill#2633: S-138-10, S-138-11
+- shipmill/shipmill#2635: S-138-12, S-138-13, S-138-14, S-138-15, S-138-16, S-138-17
+
 ## Verification
