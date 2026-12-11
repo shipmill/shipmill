@@ -393,6 +393,16 @@ Without the section it reads as before:
                    or on its author. Its note is "check waiting
                    on @login since <date>", then the progress and its holds; with --json, its
                    line's "assignees" is that login alone, and it has no "teams"
+  BLOCKED          where it would read VERIFY_DUE or CHECK_FAILED, a check-after comment
+                   counts whose time is later than now: the check can't run before a
+                   time it names (spec 133), not an action. A check-after comment's first
+                   line is <!-- shipmill:check-after YYYY-MM-DDTHH:MM:SSZ -->, by the same
+                   authors, after that close, with no check-failed, verified, or
+                   check-waiting comment after it; of several, the newest. Its note is
+                   "check waits until <time>", then the progress and its holds. Once the
+                   time passed it reads VERIFY_DUE (CHECK_FAILED only on a check-failed
+                   comment after it). A first line with no one such UTC time counts as
+                   none, and VERIFY_DUE's note then ends "check-after unreadable"
 
 For the N most recently closed issues (default 20):
   SUSPECT_CLOSE    closed by a commit whose message names "#N" after a closing
@@ -1064,6 +1074,12 @@ CHECK_FAILED_MARKER = "<!-- shipmill:check-failed -->"
 # A trusted comment saying a person runs a parent's ## Check by hand, on the needs-decision answer
 # "leave it open" (#740): it reads WITH_PERSON until a hold closes or a check-failed or verified comment follows
 CHECK_WAITING_MARKER = "<!-- shipmill:check-waiting -->"
+# A trusted comment saying a ## Check can't run before a time it names (spec 133): its first line
+# is the marker and one UTC time with seconds; it reads BLOCKED until that time
+CHECK_AFTER_MARKER = "<!-- shipmill:check-after"
+CHECK_AFTER_LINE = re.compile(r"<!-- shipmill:check-after (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z) -->")
+CHECK_AFTER_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+CHECK_AFTER_UNREADABLE = "check-after unreadable"
 # A comment after a person's item's parent closed saying the item still waits on its person: it
 # stops reading STALE_HANDOFF (#1313); by the --bot-login, or a trusted person without the agent marker (D-62)
 STILL_WAITS_MARKER = "<!-- shipmill:still-waits -->"
@@ -3187,6 +3203,7 @@ def classify_open(
     issues: Container[Ref] = frozenset(),
     project: str | None = None,
     started: Started | None = None,
+    now: dt.datetime | None = None,
 ) -> tuple[str, str]:
     """An open issue's state once gated found none; ``issues`` are the holds read as issues,
     the only ones HOLD_UNLINKED names (#1645); ``closes`` says when each closed hold
@@ -3206,14 +3223,16 @@ def classify_open(
     ``project``, the issue's note in held_projects, reads BLOCKED with it after that (spec 106).
     ``started``, the started project the issue heads or checks (started_projects, #1802): its
     check issue never reads NEW, but BLOCKED until the project's work is done and then by its
-    ## Check; its head is never held on its check issue, and reads BLOCKED on it once done"""
+    ## Check; its head is never held on its check issue, and reads BLOCKED on it once done.
+    ``now``, the time a check-after comment's is read against (spec 133), is the clock's when None"""
+    moment = now if now is not None else dt.datetime.now(UTC)
     stale = stale_handoff(issue, bot_login)
     if stale is not None:
         return stale
     if project is not None:  # S-106-16: a held project is not split into issues
         return "BLOCKED", project
     if started is not None and int(issue["number"]) == started.check:
-        return project_check(issue, started, states, repo, bot_login)
+        return project_check(issue, started, states, repo, bot_login, moment)
     if started is not None and started.done:  # #1802: the head waits on its check
         return "BLOCKED", started.head_note()
     missed = off_milestone(issue, repo) if milestone else None
@@ -3365,11 +3384,11 @@ def classify_open(
         # #1492: a merged closer finishes the issue only once no hold is still open; a parent
         # with a ## Check runs it first (spec 042), with a hold open it reads as its holds say
         if children and checked:
-            return parent_check(comments, bot_login, [closes[r] for r in waits if r in closes], shown)
+            return parent_check(comments, bot_login, [closes[r] for r in waits if r in closes], shown, moment)
         if own_work:
             if reasoned:
                 return postponed_state(triaged, stable, note, revisits, bot_login)
-            return parent_check(comments, bot_login, own_ends, told)
+            return parent_check(comments, bot_login, own_ends, told, moment)
         return "DONE_NOT_CLOSED", note
     unfilled = unfilled_dependencies(issue)
     if unfilled:
@@ -3413,11 +3432,11 @@ def classify_open(
             # triage's with the parent's close comment, nor run as a ## Check
             return "TRIAGED", PLAN_WORK_CLOSED
         if not human and children and checked:
-            return parent_check(comments, bot_login, [closes[r] for r in waits if r in closes], shown)
+            return parent_check(comments, bot_login, [closes[r] for r in waits if r in closes], shown, moment)
         if own_work:
             if reasoned:
                 return postponed_state(triaged, stable, note, revisits, bot_login)
-            return parent_check(comments, bot_login, own_ends, told)
+            return parent_check(comments, bot_login, own_ends, told, moment)
         if not human:
             return "UNBLOCKED", shown
     if reasoned:
@@ -3441,7 +3460,7 @@ def classify_open(
     if own_work:
         # #1671: nothing holds it and no PR is open, and a "Part of #N" PR merged: its ## Check
         # is due, its comments dated against those merges
-        return parent_check(comments, bot_login, own_ends, told)
+        return parent_check(comments, bot_login, own_ends, told, moment)
     if labelled:
         # #1766: nobody trusted said why it waits, so a session triages it
         return "NEW", f"{POSTPONED_UNTRIAGED} {note}" if note else POSTPONED_UNTRIAGED
@@ -4031,16 +4050,37 @@ def still_waits(comments: list[dict[str, Any]], bot_login: str | None, since: dt
     return False
 
 
-def parent_check(comments: list[dict[str, Any]], bot_login: str | None, ends: list[str], shown: str) -> tuple[str, str]:
+def parent_check(
+    comments: list[dict[str, Any]],
+    bot_login: str | None,
+    ends: list[str],
+    shown: str,
+    now: dt.datetime | None = None,
+) -> tuple[str, str]:
     """A parent with a ## Check whose holds all closed (spec 042), or an issue with one and no
     sub-issue whose own work merged (#1671): WITH_PERSON while a check waits on a person
-    (check_waiting, #740), else CHECK_FAILED when a trusted check-failed comment came after
-    the newest close among its holds or merge among those PRs (``ends``), else VERIFY_DUE.
-    ``shown`` is its holds' note, starting with the children's progress, or its PRs'"""
+    (check_waiting, #740), else BLOCKED `check waits until <time>` while a counting
+    check-after comment's time is later than ``now`` (check_after, spec 133), else
+    CHECK_FAILED when a trusted check-failed comment came after the newest close among its
+    holds or merge among those PRs (``ends``), else VERIFY_DUE, its note ending
+    `check-after unreadable` when a trusted check-after comment's time can't be read.
+    ``shown`` is its holds' note, starting with the children's progress, or its PRs'.
+    Without ``now`` no check-after comment is read: upstream_state.py's report reads its
+    check as before (spec 133, Out of scope)"""
     newest = max((timestamp(e) for e in ends), default=None)
     waits = check_waiting(comments, bot_login, newest)
     if waits is not None:
         return "WITH_PERSON", f"check waiting on @{waits[0]} since {waits[1]} {shown}"
+    after = CheckAfter(None, False) if now is None else check_after(comments, bot_login, newest)
+    due = f"{shown}: run its ## Check"
+    if after.unreadable:
+        due = f"{due}, {CHECK_AFTER_UNREADABLE}"
+    if now is not None and after.at is not None:
+        # S-133-2: a trusted check-failed comment after it would have ended it, so once its time
+        # passed the check is due again whatever failed before it
+        if after.at > now:
+            return "BLOCKED", f"check waits until {after.at.strftime(CHECK_AFTER_FORMAT)} {shown}"
+        return "VERIFY_DUE", due
     failed = [
         c
         for c in comments
@@ -4050,11 +4090,60 @@ def parent_check(comments: list[dict[str, Any]], bot_login: str | None, ends: li
     ]
     if failed:
         return "CHECK_FAILED", f"check failed {failed[-1]['createdAt']} {shown}"
-    return "VERIFY_DUE", f"{shown}: run its ## Check"
+    return "VERIFY_DUE", due
+
+
+@dataclass(frozen=True)
+class CheckAfter:
+    """A ## Check's counting check-after comment (spec 133): ``at``, the time it names (None
+    when none counts), and ``unreadable``, whether a trusted one whose time can't be read came
+    after it (or, with none counting, after the newest end) with nothing ending it since"""
+
+    at: dt.datetime | None
+    unreadable: bool
+
+
+def check_after_time(line: str) -> dt.datetime | None:
+    """The UTC time a check-after comment's first line names, or None when it isn't one
+    `YYYY-MM-DDTHH:MM:SSZ` time and nothing else (a date alone, an offset, trailing text)"""
+    found = CHECK_AFTER_LINE.fullmatch(line)
+    if found is None:
+        return None
+    try:
+        return dt.datetime.strptime(found.group(1), CHECK_AFTER_FORMAT).replace(tzinfo=UTC)
+    except ValueError:  # the shape of a time but no such time, as 2026-13-40T25:00:00Z
+        return None
+
+
+def check_after(comments: list[dict[str, Any]], bot_login: str | None, newest: dt.datetime | None) -> CheckAfter:
+    """When a ## Check can run (spec 133): of the trusted check-after comments (D-16) after
+    ``newest`` (the newest close among its holds or merge among its PRs; None reads them all)
+    with no trusted check-failed, verified, or check-waiting comment after it, the newest one's
+    time. One whose time can't be read counts as none, and marks the reading unreadable"""
+    at: dt.datetime | None = None
+    unreadable = False
+    for c in comments:  # oldest first
+        if not by_trusted(c, bot_login) or (newest is not None and timestamp(c["createdAt"]) <= newest):
+            continue
+        line = first_line(c["body"])
+        if line.startswith(CHECK_AFTER_MARKER):
+            named = check_after_time(line)
+            if named is None:
+                unreadable = True
+            else:
+                at, unreadable = named, False
+        elif line in (CHECK_FAILED_MARKER, VERIFIED_MARKER, CHECK_WAITING_MARKER):
+            at, unreadable = None, False
+    return CheckAfter(at, unreadable)
 
 
 def project_check(
-    issue: dict[str, Any], started: Started, states: dict[Ref, str], repo: tuple[str, str], bot_login: str | None
+    issue: dict[str, Any],
+    started: Started,
+    states: dict[Ref, str],
+    repo: tuple[str, str],
+    bot_login: str | None,
+    now: dt.datetime,
 ) -> tuple[str, str]:
     """#1802: a started project's check issue is no work to triage. BLOCKED `project #<head>:
     check waits on its work` until the project's work is done (Started), then BLOCKED on any
@@ -4069,7 +4158,7 @@ def project_check(
     if still:
         shown = " ".join(f"{r[0]}/{r[1]}#{r[2]}:{read.get(r, '?').lower()}" for r in still)
         return "BLOCKED", f"{shown} project #{started.head}"
-    return parent_check(issue["comments"]["nodes"], bot_login, started.ends, f"project #{started.head}")
+    return parent_check(issue["comments"]["nodes"], bot_login, started.ends, f"project #{started.head}", now)
 
 
 def check_waiting(
@@ -5282,7 +5371,8 @@ def main() -> int:
             "NO_ASSIGNEE ASSIGN_DUE HANDOFF_DUE WITH_PERSON VERIFY_DUE; "
             "for a closed issue "
             "SUSPECT_CLOSE VERIFY_CLOSED VETOED DECLINE_RECHECK; for a parent with a ## Check VERIFY_DUE CHECK_FAILED "
-            "WITH_PERSON, closed VERIFY_CLOSED. The module docstring defines each."
+            "WITH_PERSON BLOCKED (check waits until a time it names), closed VERIFY_CLOSED. The module docstring "
+            "defines each."
         ),
     )
     parser.add_argument("repo", nargs="?", help="owner/name; none with --states")
@@ -5502,6 +5592,7 @@ def main() -> int:
             issues=read_issues | frozenset(native),
             project=held.get(issue["number"]),
             started=started.get(issue["number"]),
+            now=now,
         )
         revisited = direction_revisit(issue, found, args.marker, args.bot_login, ids)
         # #2054: a request whose opportunity closed is triage's to close
@@ -5536,6 +5627,7 @@ def main() -> int:
                 closes,
                 False,
                 revisits=revisits,
+                now=now,
             )
             if usual[0] in IN_FLIGHT:
                 busy.add(issue["number"])
