@@ -7,6 +7,22 @@ bot.
 
 ## [Unreleased]
 
+## [0.294.0] - 2026-12-11
+
+### Added
+
+- `shipmill gate` names the open issues its walk can't take: a QUIET or UNCHANGED decision line ends with `waiting: 2 on you (#12, #15), 1 blocked`, `tick.json` and `--json` carry `not_taken` with each issue's state, holder, and step, and every walk's `ticks.jsonl` line keeps the rows it read and that list (its first 50 issues). The list is the newest tier 6 read's, kept in `snapshot.json`, so a tick that skips tiers 4 and 6 says how old it is (`waiting, read 3 h ago: ...`) and makes no GitHub read for it; it never decides a hand (#2486)
+
+### Changed
+
+- `shipmill gate` runs the config-upgrade proposal on the first tick after its version or the default branch's `.github/shipmill.toml` changed, and the App permission notice on the first tick after its version changed, each once, instead of on every sweep; `proposed.json` in the gate's state directory records what each last ran at, and a failed one runs again on the next sweep (D-171) (#2503)
+- product-intake's command blocks run shipmill as `uvx shipmill==<version>`, the plugin's pin, never a bare `shipmill` the delivery hook refuses, and a test keeps every skill's command blocks that way; `docs/direction.md`, `docs/goals.md`, `docs/leaks.md`, `docs/release-lanes.md`, `docs/flow.md` and `docs/state-model.md` give the CLI as `uvx shipmill==<plugin version>` (D-160), and specs 026 and 031 mark S-026-19 and S-031-30 amended by it (#2530)
+- Spec 138 lists its four build issues, #2632 to #2635, in its Issues section (#2568)
+
+### Fixed
+
+- The S-128-5 label scan splits a comma-separated flag value given as the next argument-list item (`"--label", "blocked,needs-decision"`), reads a quoted flag value in a gh command string and every code span of a list before the word "labels", and no longer reports a line past a one-line string with an escaped newline (#2596)
+
 ## [0.293.1] - 2026-12-11
 
 ### Fixed
@@ -4615,7 +4631,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.293.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.294.0...HEAD
+[0.294.0]: https://github.com/shipmill/shipmill/compare/v0.293.1...v0.294.0
 [0.293.1]: https://github.com/shipmill/shipmill/compare/v0.293.0...v0.293.1
 [0.293.0]: https://github.com/shipmill/shipmill/compare/v0.292.1...v0.293.0
 [0.292.1]: https://github.com/shipmill/shipmill/compare/v0.292.0...v0.292.1
