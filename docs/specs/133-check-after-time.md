@@ -104,4 +104,7 @@ Adds: `<!-- shipmill:check-after`, `check waits until`, `check-after unreadable`
 
 ## Issues
 
+- shipmill/shipmill#2615: S-133-1, S-133-2, S-133-3, S-133-4, S-133-5, S-133-6, S-133-9
+- shipmill/shipmill#2616: S-133-7, S-133-8
+
 ## Verification
