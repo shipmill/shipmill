@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.290.1] - 2026-12-11
+
+### Fixed
+
+- Product intake reads an `accept G-<n>` or `accept new goal` answer given as the numbered option of the question it answers, such as the relayed ``1. `accept G-15` `` or a bare `1`, so the accepted opportunity reads into the goal it names instead of NEEDS_GOAL; a number and a text naming different options, or words past the option, still name none (#2620)
+
 ## [0.290.0] - 2026-12-11
 
 ### Added
@@ -4571,7 +4577,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.290.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.290.1...HEAD
+[0.290.1]: https://github.com/shipmill/shipmill/compare/v0.290.0...v0.290.1
 [0.290.0]: https://github.com/shipmill/shipmill/compare/v0.289.3...v0.290.0
 [0.289.3]: https://github.com/shipmill/shipmill/compare/v0.289.2...v0.289.3
 [0.289.2]: https://github.com/shipmill/shipmill/compare/v0.289.1...v0.289.2
