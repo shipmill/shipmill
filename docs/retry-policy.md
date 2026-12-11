@@ -47,7 +47,7 @@ failure it may have landed, and it never runs again.
 | rate limit (secondary) | read | under the budget, runs again after 60 s, then 120 s (`github_budget.SECONDARY_WAITS`), 180 s in all; a `metrics.py` or `retro.py` read runs again after 60, 120, then 240 s (`metrics.SECONDARY_WAITS`, S-112-10), 420 s in all | 240 s | gh's error; under the budget, the bucket's ledger is read again |
 | rate limit (secondary) | conditional or plain write | a write of one request (`gh api` without `--paginate`) runs again after 60 s, then 120 s, since the refusal proves GitHub did not perform it; any other write runs once, since it may be several requests and some may have gone through | 180 s in all | gh's error; the bucket's ledger is read again |
 | rate limit (budget reserve) | every kind | a reset at most 5 min away (`WAIT_MAX`) is waited out, plus 0 to 5 s for a write (`WRITE_SPREAD`) or 5 to 15 s for a read (`READ_SPREAD`), then the ledger is read again | 5 min and the spread | exit 75 (`REFUSED_EXIT`) with `GitHub's <resource> budget of <bucket> is at its <priority> reserve until <time>`; gh never runs |
-| refused auth | every kind | none | 0 | the command's error; a session's end maps to `auth` (below) |
+| refused auth | every kind | none, save a tick's pre-check read refused (401) with its cached read token, which runs once more on a token minted anew (#2482) | 0 | the command's error; a session's end maps to `auth` (below) |
 | client 4xx | every kind | none, save `shipmill land`'s read of a publish run GitHub just named, whose 404 is read again every 15 s up to its 30 min deadline (below) | 0; 15 s for that read | the command's error; a claim's 422 reads as taken |
 | disk | every kind | none | 0 | the command's error; a session's end maps to `disk` (below) |
 
@@ -66,7 +66,8 @@ the last wait after each further failure (60 min, 2 h, ...), at most `sweep_hour
 measured from the last failed sweep's start (`walk.SweepFailed.until`, S-112-14). A backed-off
 tick skips only the sweep and walks on the last good one; `--sweep` sweeps through the
 back-off, and a sweep that succeeds ends it (S-112-15). A bucket at the tick's reserve or paused ends it
-`PAUSED` before any GitHub read (D-124).
+`PAUSED` before any GitHub read (D-124), and so does a host pause a launch preflight wrote for
+GitHub's outage, which asks GitHub again at most every 5 min (`host_pause.PROBE_EVERY`, D-167).
 
 ## Claude's own retries and a session's end
 
@@ -114,7 +115,9 @@ for the reports' reads (S-112-10), which are reads and so safe to run again.
 | a conditional write read back, never run twice | `claims.py` `take`, `_move` (spec 102) | `shipmill claim`, the gate's claims |
 | a release's tag push run again after 2, 5, then 10 s, each only once origin shows no tag; a sync commit's push run up to 5 times, each from a fresh fetch | `land.py` `_push_tag`, `_TAG_RETRY_WAITS`, `_sync_main`, `_SYNC_ATTEMPTS` | `shipmill land` |
 | a publish run GitHub named but answers 404 for (#1467), and PyPI's no answer or any answer but 200 for the release, read again every 15 s until 30 min after the publish wait began, then the release's error | `land.py` `_await_run`, `_await_pypi`, `PUBLISH_POLL`, `PUBLISH_TIMEOUT` (D-50) | `shipmill land` |
-| PyPI answering 404 for the plugin version a session would load: the tick ends `PYPI_WAIT`, starting no session, and the next tick asks again; PyPI's answer is waited for up to 15 s | `gate.py` `plugin_read`, `Action.PYPI_WAIT`; `cli.py` `PYPI_TIMEOUT` (S-031-24) | a gate tick's launch |
+| the tick's switch to the plugin's version: a `uvx shipmill==<plugin version> --version` probe or re-exec that fails (the index unreachable, a version uv won't resolve) is not run again; the tick runs on its own version and records the error under `switched`, and the next tick tries again | `plugin.py` `switch` (D-164) | a gate tick's start |
+| a launch preflight's `GITHUB_AUTH` from an outage (a 5xx, a timeout, GitHub unreachable) pauses the bucket on the host; every tick reads the pause before any GitHub read, and GitHub is asked again at most every 5 min across the host (`PROBE_EVERY`) until it answers | `host_pause.py` `github_held`, `PROBE_EVERY` (D-167) | every gate on the host |
+| a pre-check read GitHub refuses (401) with the tick's cached read token: the token is minted anew at once, and the read runs once more | `gate.py` `gh_precheck`; `tick_read.py` `TickReads.refused` (spec 093, #2482) | a gate tick's pre-check |
 | a report read's secondary-limit waits of 60, 120, then 240 s | `metrics.py` `patient`, `SECONDARY_WAITS` (S-112-10, S-011-23) | `metrics.py` and `retro.py` reads (`retro.gh_output`, `retro`'s GraphQL runner) |
 | how a session's end is read | `gate.py` `session_end`, `outside_end`, `github_end` (spec 089, spec 095, D-147) | every headless session |
 | the credential's pause and how it lifts | `claude_pause.py` (spec 089) | `limit`, `auth` |
