@@ -7,6 +7,26 @@ bot.
 
 ## [Unreleased]
 
+## [0.291.0] - 2026-12-11
+
+### Changed
+
+- A running tick's claim renewal reads with the cached read token, minting none while it has 30 minutes left; spec 103 (S-103-32) and the gate walk say so (D-169) (#2482)
+
+## [0.290.1] - 2026-12-11
+
+### Fixed
+
+- Product intake reads an `accept G-<n>` or `accept new goal` answer given as the numbered option of the question it answers, such as the relayed ``1. `accept G-15` `` or a bare `1`, so the accepted opportunity reads into the goal it names instead of NEEDS_GOAL; a number and a text naming different options, or words past the option, still name none (#2620)
+
+## [0.290.0] - 2026-12-11
+
+### Added
+
+- Spec 133: a `## Check` that can run only after a time it names waits for that time, recorded in a check-after comment, and the gate reads it again then (#2453)
+- `triage_state.py` reads a trusted check-after comment (`<!-- shipmill:check-after <YYYY-MM-DDTHH:MM:SSZ> -->`) on an issue whose `## Check` is due: until that time it reads BLOCKED `check waits until <time>`, not an action, and VERIFY_DUE after; an unreadable time adds `check-after unreadable` to the VERIFY_DUE note, and github-issue-triage says to post one only for a time the check names and the session worked out (#2615)
+- `triage_state.py --patch` keeps a BLOCKED `check waits until <time>` reading with that time as its `due` (the earliest of it, a veto window's end and `parked_at`), so the gate's first patched read at or after it reads the issue again as VERIFY_DUE, with nothing changed or written on GitHub; spec 133 is built (#2616)
+
 ## [0.289.3] - 2026-12-10
 
 ### Fixed
@@ -4563,7 +4583,10 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.289.3...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.291.0...HEAD
+[0.291.0]: https://github.com/shipmill/shipmill/compare/v0.290.1...v0.291.0
+[0.290.1]: https://github.com/shipmill/shipmill/compare/v0.290.0...v0.290.1
+[0.290.0]: https://github.com/shipmill/shipmill/compare/v0.289.3...v0.290.0
 [0.289.3]: https://github.com/shipmill/shipmill/compare/v0.289.2...v0.289.3
 [0.289.2]: https://github.com/shipmill/shipmill/compare/v0.289.1...v0.289.2
 [0.289.1]: https://github.com/shipmill/shipmill/compare/v0.289.0...v0.289.1

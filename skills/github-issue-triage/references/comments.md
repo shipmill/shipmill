@@ -10,7 +10,7 @@ Write each body to a file and post it with `gh issue comment <n> --body-file <fi
 
 ## Status comment
 
-Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill gh issue comment <n> --status --body-file <file>`, or `shipmill gh pr comment <n> --status --body-file <file>`, each run as `uvx shipmill==0.289.3 gh ...`, the release the plugin pins. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `--status` refuses a bare `@login`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
+Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill gh issue comment <n> --status --body-file <file>`, or `shipmill gh pr comment <n> --status --body-file <file>`, each run as `uvx shipmill==0.291.0 gh ...`, the release the plugin pins. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `--status` refuses a bare `@login`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
 
 These stay new comments, since they reach someone or a reader dates them by their place in the thread:
 
@@ -488,6 +488,13 @@ On "leave it open", post the check-waiting comment, through `--body-file`, on th
 ```markdown
 <!-- shipmill:check-waiting -->
 `@{login}` answered "leave it open": they run the ## Check (`{the check}`) and close this by hand.
+```
+
+**The check can't run before a time it names** (spec 133), such as a release's age or a window of days after a merge: post the check-after comment, and nothing else. It is a marker comment, so a new comment, not the status comment: `shipmill gh issue comment <n> --body-file <file>`. Post it only for a time the check names and the session worked out from what it read (a tag's date, a merge's), never a guess; a check whose time can't be worked out yet (the release that carries the work isn't tagged) gets none, and reads as a change that hasn't reached production yet. Its first line is the marker with one UTC time with seconds, `YYYY-MM-DDTHH:MM:SSZ` (no offset, nothing after it), then one sentence saying what in the check names that time. `triage_state.py` reads the parent BLOCKED `check waits until <time>` until then, and VERIFY_DUE after, with no write to wake it (D-111); a child that closes after it, or a check-failed, verified, or check-waiting comment after it, ends it, and a newer check-after comment replaces it. A VERIFY_DUE note ending `check-after unreadable` means a trusted one's time can't be read: post a readable one:
+
+```markdown
+<!-- shipmill:check-after {YYYY-MM-DDTHH:MM:SSZ} -->
+The ## Check can't run before then: {what in it names the time, such as "it needs v0.280.0, tagged 2026-12-07T06:16:00Z, out for 14 days"}.
 ```
 
 **A check run that waits** (#2474): a run on VERIFY_DUE that neither passes nor fails, such as one whose change hasn't reached production yet, writes no new comment. When it says why the check waits, it edits the parent's [status comment](#status-comment), `shipmill gh issue comment <n> --status --body-file <file>`; shipmill gh writes the status marker, which no reader reads, so the parent's state stays what it was. The comment names a hold's state only as `shipmill status --item <n>` prints it in the same pass (the item's sub-issues, `Depends on` and blocked-by targets as GitHub reports them, a hold it doesn't list being no longer open), or names no state at all: never from the issue's prose, its `## Check` text, or an earlier comment, which go stale as holds close:
