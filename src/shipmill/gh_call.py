@@ -1,7 +1,8 @@
 """The package's way to run gh: the skills' gh_call.py (S-011-11, #2117), loaded
 from the bundled skills so the package and every skill script share one rule for a transient
 error. This module only types it. docs/retry-policy.md (D-172) is the policy its retries and
-waits follow, and every other path that retries joins this one"""
+waits follow, and a new path that retries joins this one rather than adding its own; land.py's
+pushes and metrics.py's waits predate it and keep theirs"""
 
 import functools
 import importlib.util
