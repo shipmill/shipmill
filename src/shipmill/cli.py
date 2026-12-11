@@ -506,11 +506,13 @@ from shipmill.land import (
 from shipmill.landing import ENVIRONMENT as LAND_ENVIRONMENT
 from shipmill.landing import GhRules, RulesReader
 from shipmill.launchd import (
+    CHECK_EVERY_FLAG,
     DEFAULT_CHECK_EVERY,
     DEFAULT_EVERY,
     DEFAULT_TOOL,
     EVERY_MAX,
     EVERY_MIN,
+    INTERVAL_FLAG,
     SANDBOX_FLAG,
     build,
     gate_cli,
@@ -1685,10 +1687,15 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     p.add_argument(
-        "--check-every",
+        INTERVAL_FLAG,
+        CHECK_EVERY_FLAG,  # #2571: the old name, still accepted
+        dest="interval",
         type=int,
         default=DEFAULT_CHECK_EVERY,
-        help=f"minutes between runs, each a cheap pre-check, 1..--every (default: {DEFAULT_CHECK_EVERY})",
+        help=(
+            f"minutes between runs, the job's StartInterval, each run a cheap pre-check, 1..--every"
+            f" (default: {DEFAULT_CHECK_EVERY}); {CHECK_EVERY_FLAG} is the same option"
+        ),
     )
     p.add_argument("--tool", default=DEFAULT_TOOL, help=f"where uvx gets shipmill (default: {DEFAULT_TOOL})")
     p.add_argument("--claude-arg", action="append", default=[], help="extra flag for the session (repeatable)")
@@ -6668,7 +6675,7 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         app_key=key,
         claude_token=token,
         sandbox=args.sandbox,
-        check_minutes=args.check_every,
+        check_minutes=args.interval,
         anthropic_api_key=api_key,
     )
     if args.print:
@@ -6684,7 +6691,7 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         read_token(TokenSource(token, named=True))
     install(job)
     print(
-        f"installed {job.plist}: a pre-check every {args.check_every} min, the change check at most every"
+        f"installed {job.plist}: a pre-check every {args.interval} min, the change check at most every"
         f" {args.every} min, log {job.log}"
     )
     print(f"prompt: {agents.prompt}")
