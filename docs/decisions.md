@@ -1055,6 +1055,7 @@ entry that supersedes it, never by editing an old one.
 - Why: Every tick that read tier 4 or 6 built the report only to learn which plan issues are untrusted: minutes per read (a tier 6 read took 207 s, the report 353 s of a 361 s intake run, on 2026-12-02), and one GitHub 502 inside it failed the whole tick (#2021). A report a few hours old serves tier 7's PLANS and DIRECTION_DUE as well as a fresh one, and the week it reads changes slowly. Zone rule-departure, accepted by `@romamo` in chat on 2026-12-02 (relayed by Claude Code)
 - Applies to: skills/github-ship-watch/scripts/watch_state.py, skills/product-intake/scripts/intake_state.py, src/shipmill/gate.py, docs/specs/028-plan-from-goals.md, docs/specs/110-watch-goal-status.md
 - Enforced by: tests/test_goal_report_sweep.py (#2021)
+- Superseded by: D-165
 
 ## D-126: Setting [agents.sandbox] local_ports to false follows [decisions] security
 
@@ -1122,6 +1123,7 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/app_gh.py, src/shipmill/app_login.py, src/shipmill/credit.py, src/shipmill/cli.py, docs/specs/051-write-as-the-decider.md, shipmill gh pr merge
 - Enforced by: tests/test_person_write.py (S-051-11), with the implementing pull request
 - Supersedes: D-73
+- Superseded by: D-170
 
 ## D-134: A session whose every GitHub call failed ends no_github
 
@@ -1380,3 +1382,62 @@ entry that supersedes it, never by editing an old one.
 - Why: The job's uvx ran the newest release on PyPI on every tick, so the gate's version changed by itself mid-day and differed from the plugin its sessions load (one host ran 0.267.1 while the plugin was 0.267.0). The plist can't name the plugin's version, and spec 031's plugin read already finds it; with D-50, uvx always finds the version an installed plugin names, and PYPI_WAIT never held in 5 days on 29 gates
 - Applies to: src/shipmill/gate.py, src/shipmill/cli.py, src/shipmill/plugin.py, src/shipmill/launchd.py, src/shipmill/status.py, docs/install.md, docs/gate-walk.md, docs/specs/031-plugin-pinned-release.md, tick.json, SHIPMILL_GATE_SWITCHED
 - Enforced by: tests/test_gate_switch.py (test_2497_*), tests/test_gate_plugin.py (test_2497_no_launch_reads_pypi)
+
+## D-165: The gate builds no goal report; the weekly retro opens the Direction proposals and proposes goals' plans
+
+- Decided: 2026-12-09, in shipmill/shipmill#2488
+- Rule: Supersedes D-125, and D-58's tier 7 row DIRECTION_DUE. No gate tick builds spec 027's goal report: the sweep, and tiers 5 and 7, run intake_state.py with --plans --projects --no-goal-triggers, so none runs retro.py gather --goals, takes its report.lock, or keeps goal-report.json, and no read passes --stale-report. Only what needs the report leaves the gate: DIRECTION_DUE leaves tier 7 and SWEPT in watch_state.py and walk.py, and the sweep's PLANS row carries no goal's PLAN_DUE (no-work or stalled) and no GOAL_OVERDUE, which intake reads from the goal triggers. PLANS stays in tier 7 and SWEPT, read without the report, so the gate still hands the rows that take up a reply (PLAN_ANSWERED, PLAN_ACCEPTED, PLAN_MALFORMED, PLAN_REPLACED, PLAN_DONE, PLAN_HOLD_MET, the project rows, GOAL_PROPOSAL_DUE, NEEDS_GOAL, GOAL_GONE, DECLINE_RECHECK), as it hands DIRECTION_PENDING; tier 7 is DIRECTION_PENDING, PLANS, SPEC_DUE, FEEDBACK_DUE, and S-111-12 holds unchanged. The full report (shipmill status, status --summary's GOALS line, shipmill goals report, and the watch's pass) still reads the goals whole and prints PLANS with its PLAN_DUE rows, GOALS, and DIRECTION_DUE. github-ship-watch's weekly retro, which gathers the report already, runs that full report, opens each DIRECTION_DUE goal's Direction proposal, and runs product intake on the PLANS row for each goal's PLAN_DUE; no new scheduler or command option. Amends S-110-8, S-110-9, S-110-10, S-028-13's and S-028-19's gate trigger
+- Why: On one host from 2026-11-28 to 12-08 a product home's gather took 4 to 17 min under the host-wide report.lock, other gates read a stale report 21 times, 35 of 56 sweep failures since October came from inside intake_state.py --plans, and 24 of 29 Direction proposals the App opened had no reply. Which goal gets a proposal or a plan is the product level's, not the inner loop's; a reply to take up reads no report and stays the gate's. Zone contract-change, decided by `@romamo`'s answers on #2488 (option 1, the weekly retro) and on #2523 (option 1, keep the reply rows in the gate)
+- Applies to: skills/github-ship-watch/scripts/watch_state.py, skills/github-ship-watch/SKILL.md, skills/product-intake/scripts/intake_state.py, skills/product-intake/SKILL.md, skills/shipmill-setup/SKILL.md, src/shipmill/walk.py, src/shipmill/gate.py, src/shipmill/doctor.py, docs/specs/028-plan-from-goals.md, docs/specs/110-watch-goal-status.md, docs/gate-walk.md, docs/flow.md, sweep.json, goal-report.json
+- Enforced by: tests/test_goal_report_sweep.py (test_2488_*), tests/test_watch_goal_report.py (test_s110_8_*), tests/test_watch_plans.py (test_s028_13_the_sweeps_plans_row_carries_no_plan_due), tests/test_doctor_direction.py (test_2488_*)
+- Supersedes: D-125
+
+## D-166: A blocked-by NOT_FOUND names the issue the writing token couldn't read
+
+- Decided: 2026-12-10, in shipmill/shipmill#2599
+- Rule: Refines D-163's message, which stands otherwise: when the relation's write answers NOT_FOUND after both issues resolved, chains.py link --blocked-by prints text only: the writing token can't read <ref>, where <ref> is the issue that didn't resolve through the writing token: <N> (the waiting issue) when the blocker M resolved through it, <M> when N did, and <M> or <N>, the blocker first, when neither did (plain gh reads), so it can't tell. The text only: prefix that code reads is unchanged, and so are the Depends on line and text-wait it writes
+- Why: With --product, one of the two issues may resolve through the very token that writes, so D-163's fixed <M> could name the issue the token reads and hide the one it can't (#2595). The maintainer took the new wording on the question on #2599
+- Applies to: skills/github-issue-triage/scripts/chains.py, docs/specs/126-native-waits.md, docs/state-model.md, skills/github-issue-triage/SKILL.md, skills/github-issue-triage/references/triage-rubric.md, text-wait, coordinator
+- Enforced by: tests/test_chains.py (S-126-20)
+
+## D-167: A preflight's refusal for a cause of the host pauses the host, read before any read of the tick
+
+- Decided: 2026-12-09, in shipmill/shipmill#2492
+- Rule: Refines D-112 and D-124, which stand otherwise: the host's pauses are read before any GitHub read of a tick, not only before a launch. The first gate whose launch HOOKS_FAILED (a user- or managed-scope install, the failure naming neither the gate's checkout nor its project), CLAUDE_AUTH, or GITHUB_AUTH from an outage (a 5xx, a timeout, GitHub unreachable) refuses writes one record under $XDG_STATE_HOME/shipmill/host/: hooks_failed.json with the plugin version, claude_auth/<credential>.json named as spec 089's pauses are (D-100, never the token), github_auth/<bucket>.json on its spec 114 bucket, each under a flock and written atomically, a pause that holds kept. Every tick of every gate reads them right after the bucket's own pause, github_auth first, then, unless D-157 decides RUNNING for the gate's own running session (which renews its claims, S-102-9, since GitHub answers under these two), hooks_failed and claude_auth, read at max_sessions 1 after a STALLED session is stopped and after a last launch's end with a result is recorded (spec 048) when either is due; above [agents] max_sessions 1 (a gate.json with a live key) these two are read where spec 089's pause is, after the live sessions' claims are renewed (S-116-15) and the cap decides RUNNING, so a tick under the cap names the live sessions it leaves running. A pause that holds ends the tick PAUSED naming the pause and what lifts it: hooks_failed (headless gates alone) once the user- or managed-scope version a session would load differs, a gate with no such version read (a project or local install, none, a failed read) neither held by it nor lifting it, claude_auth once claude auth status passes, asked each tick, github_auth once GitHub answers the App check (GET /app first) or the host login's repo read, asked at most once every 5 minutes across the host. A GITHUB_AUTH 401, 403 or 404 and a self-test failure of the gate's own stay its own refusal. Each start and lift goes to host/pauses.jsonl; a malformed record fails the tick
+- Why: A refused launch saves no cursor, so each tick walked again (100-150 s) only to be refused again, and every gate on the host found the same host-level cause on its own: on 2026-12-04 four gates walked about 154 s each, repeatedly, on HOOKS_FAILED (#2492)
+- Applies to: src/shipmill/gate.py, src/shipmill/host_pause.py, src/shipmill/github_auth.py, src/shipmill/history.py, src/shipmill/status.py, src/shipmill/doctor.py, docs/gate-walk.md
+- Enforced by: tests/test_gate_host_preflight.py
+
+## D-168: A pull request that conflicts with the default branch is never read idle
+
+- Decided: 2026-12-10, in shipmill/shipmill#2590
+- Rule: Refines D-87 and D-111, which stand otherwise, for pull request subjects: a pull request whose mergeable state, as the change check's one query reads it, is CONFLICTING is never read idle, whatever happened on it since its hand. Its hand holds it for retry_hours as any hand does and is then handed again; it is never marked idle in handed.json, so GATE_IDLE never comes from the walk for it and idle_days never applies, and an idle mark an older walk left on one comes off. UNKNOWN, a state GitHub hasn't computed yet, is no conflict. The session it goes to rebases it, or writes on it why it can't: a strict Depends on line through shipmill link (WAITS_ON, D-159) or a needs-decision question, which is what stops the re-hand. status --item names that hand and its time, never an idle wait. handed.json's format is unchanged
+- Why: A conflict comes from the default branch moving, which is no change on the pull request, so a session that left one for its conflict made it idle for idle_days (3) while status --item promised a rebase nobody held: on 2026-12-10 seven conflicting pull requests sat about seven hours until an unrelated label write woke them (#2590). The maintainer chose option 1, never read it idle, on #2590
+- Applies to: docs/specs/092-parked-work-wakes.md, src/shipmill/walk.py, src/shipmill/item_status.py, skills/github-pr-triage/SKILL.md, skills/github-pr-triage/references/landing.md, docs/gate-walk.md, [agents] retry_hours, handed.json
+- Enforced by: tests/test_conflict_never_idle.py (test_2590_*)
+
+## D-169: A running tick's claim renewal reads with the cached read token
+
+- Decided: 2026-12-10, in shipmill/shipmill#2482
+- Rule: Supersedes D-157's clause on the renewal's token, which stands otherwise: at max_sessions 1 a tick whose session runs reads GitHub only for S-102-9's renewal of the gate's session's claims, and that renewal reads the claims with the tick's read token as every tick's read takes it (spec 093 as amended in #2482): the cached one while it has at least 30 minutes left, so a renewal mints none, else one minted anew, and one minted anew at once when GitHub refuses the cached one. A tick with no renewal due mints no token and reads no cached one
+- Why: D-157 minted a new token for the renewal because reusing one across ticks was ruled out by #1980; #2539 made every tick reuse its cached read token with a 30-minute margin, which covers #1980, and the maintainer's answer on #2525 expected the renewal to follow it once #2482 landed
+- Applies to: src/shipmill/gate.py, docs/specs/103-gate-fast-change.md, docs/gate-walk.md
+- Enforced by: tests/test_gate_running_reads.py (S-103-32)
+
+## D-170: An assisted merge commit names the App as co-author whoever opened the pull request
+
+- Decided: 2026-12-06, in shipmill/shipmill#2254
+- Rule: shipmill gh pr merge, written as a person in assisted mode (D-65), adds a Co-authored-by trailer naming the App's bot whenever it merges with a merge commit (--merge, or a stack's base under D-96), whoever opened the pull request, once and after the deciders; a squash merge keeps D-133's rule, no trailer naming the App when the App opened the pull request, since GitHub makes the opener the squash's author. D-133 stands otherwise: GitHub's author is kept and the decider is always named. Spec 051's S-051-11 is restated to say so
+- Why: Checked live on 2026-12-06 by the maintainer: a merge commit of an App-opened pull request merged through a person's token has the merging person as its author and no trailer naming the App, so the record lost the agent's work (G-8); a squash kept the App as author. The maintainer, romamo, chose option 1, name the App whenever the merge is a merge commit, on shipmill/shipmill#2254 (a rule-departure decision)
+- Applies to: src/shipmill/cli.py, src/shipmill/credit.py, docs/specs/051-write-as-the-decider.md, shipmill gh pr merge
+- Enforced by: tests/test_person_write.py (S-051-11), with the implementing pull request of shipmill/shipmill#2254
+- Supersedes: D-133
+
+## D-171: The gate proposes config upgrades and the permission notice once per version change, not on every sweep
+
+- Decided: 2026-12-11, in shipmill/shipmill#2503
+- Rule: Refines D-58 and D-86, which stand otherwise, and replaces the sweep trigger of S-047-5 and S-060-7: the gate keeps in proposed.json in its state directory the version it ran at, and for the upgrade proposal the digest of the config it read at the default branch's head, the last time the config-upgrade proposal (spec 047) and the permission notice (spec 060) ran, each with whether it failed, written only after it ran and never by a dry run. The proposal runs on the first tick, a sweep or not, whose gate version or config digest differs from what it last ran at, once; the notice on the first tick whose gate version differs, once, still reading the installation with its own installation-wide token as D-86 says. A sweep with neither changed runs neither; one that failed runs again on the next sweep. A missing or unreadable proposed.json reads as neither ran, so a gate's first tick, and the first after an upgrade of the gate that changed the file, runs both. The pre-check's gate side runs the change check while proposed.json is behind the gate's version. A tick that proposes without sweeping keeps the outcome in sweep.json beside the last sweep's rows; a sweep that proposes nothing keeps the last outcome. The release workflow's upgrade job is unchanged
+- Why: A new proposal can appear only when the running shipmill's catalogue changes, or the config it reads does (a config edit can make an upgrade pending, or decide one whose issue the proposal then closes, S-047-3), yet every sweep reran both every sweep_hours, the notice minting an installation-wide token each time (#2503). The maintainer chose option 1 on #2503: the notice moves to the version trigger and keeps its own installation read, since the tick's cached read token covers only the gate's repo; a permission granted or a repo adding [environments] is seen at the next version change
+- Applies to: src/shipmill/gate.py, src/shipmill/upgrades.py, src/shipmill/permission_notice.py, docs/specs/047-upgrades-reach-every-repo.md, docs/specs/060-app-permission-notice.md, docs/gate-walk.md, proposed.json, sweep.json, [agents] sweep_hours
+- Enforced by: tests/test_proposed_on_change.py (S-047-21, S-060-16)
+- Zone: contract-change (notify, veto until 2026-12-12T12:11:24Z)

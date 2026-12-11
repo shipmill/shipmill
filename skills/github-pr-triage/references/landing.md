@@ -43,7 +43,7 @@ test "$(git rev-list --count origin/<default>.."$sha")" -gt 0
 Once the reviewer's head is the PR's head (its fixes pushed, as above), record the reviewer's verdict on it, with its report as the body, through the App:
 
 ```bash
-uvx shipmill==0.285.0 review record <n> --head <reviewed head> --verdict merge|refuse --writer <session id> --body-file <report>
+uvx shipmill==0.293.1 review record <n> --head <reviewed head> --verdict merge|refuse --writer <session id> --body-file <report>
 ```
 
 `--writer` is the recording session's id, the one the delivery hook's refusal names (spec 118), and every commit carries it as `--trailer "Shipmill-Session: <session id>"`. A session that pushed a commit to the PR, a reviewer's fix included, records no review of it: `review record` exits 2 writing nothing when a commit names its writer. Push the fix, leave the PR UNREVIEWED with its `unreviewed:` line, and another session reviews and records it; a MERGE AFTER SMALL FIX is recorded by the next session's review of the fixed head. `pr_gate.py` counts a merge record only when it names a writer, the PR has fewer than 250 commits, no commit names the writer, and every commit but a merge commit names a session; otherwise the `unreviewed:` line says which, and a trusted person's approval of the head still lands it.
@@ -90,6 +90,8 @@ In a library whose `.github/shipmill.toml` has `[downstream]` (spec 032), each p
 
 ## Conflicts
 
+**A conflicting PR is never left silent (D-168):** a PR handed to the session that conflicts with its base (`CONFLICTING`; `UNKNOWN` is GitHub still computing, not a conflict) is rebased in that session, as below, or the session writes on it why it can't: a strict `Depends on` line through `shipmill link` when it waits on another item, which makes it `WAITS_ON` and holds it until that item closes (D-159), or a needs-decision question when the resolution is a decision. A report line such as "not reviewed, conflicts with main, left for the gate's next pass" with nothing written on the PR is the failure: the gate never reads a conflicting PR idle, so it hands it to a session again once `[agents] retry_hours` pass after the hand, whatever happened on it, and `status --item` names that hand and its time. One conflict left this way once held seven PRs about seven hours (#2590).
+
 **Changelog fragments:** when `.github/shipmill.toml` sets `[changelog] fragments` (such as `fragments = "changelog.d"`), a PR adds its entry as a new file in that folder and leaves `CHANGELOG.md` alone, so PRs don't conflict on the CHANGELOG, and the union, `move`, and released-section repairs below don't come up for new PRs. `changelog_guard.py check --base origin/<default>` then also exits 1 on a line the PR added under Unreleased, naming the fragment to write instead, and on a fragment the PR added or changed that fails to read; move such an entry into that fragment by hand. A PR opened before the switch that still edits Unreleased fails `check` the same way.
 
 **CHANGELOG and other bullet lists:** keep both sides with `scripts/changelog_guard.py union CHANGELOG.md`, then continue the rebase.
@@ -106,7 +108,7 @@ scripts/changelog_guard.py check --base origin/<default>
 scripts/changelog_guard.py move --base origin/<default>
 scripts/changelog_guard.py check --base origin/<default>
 git commit --amend --no-edit --trailer "Shipmill-Session: <session id>" CHANGELOG.md  # the planner reads the committed CHANGELOG, not the working tree
-# then the release planner's dry run, where the repo has one (shipmill: `uvx shipmill==0.285.0 plan --dry-run`, the release this plugin pins, in every session)
+# then the release planner's dry run, where the repo has one (shipmill: `uvx shipmill==0.293.1 plan --dry-run`, the release this plugin pins, in every session)
 awk '/^## \[Unreleased\]/{p=1; print; next} /^## \[/{p=0} p' CHANGELOG.md
 ```
 

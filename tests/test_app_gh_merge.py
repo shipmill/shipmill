@@ -9,9 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.app_gh import GhCapture, Merge, merge_of
+from shipmill.app_gh import GhCapture, Merge, merge_flags, merge_of, with_body
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
+from shipmill.credit import Account, Comment, Commit, Filed, Message, Messages, Person, Pull, Review
 from shipmill.errors import ReleaseError
 from shipmill.github import FileChange, IssueParent, MergeMethods, PullChange, RunAttempt, RunJob, SpecIssue
 
@@ -85,6 +86,60 @@ class Reader:
         return self.reads
 
 
+HAND = "Shipmill-Session: none\nShipmill-Origin: hand"  # the origin OriginReads' pull request gets (S-119-8)
+
+
+@dataclass
+class OriginReads:
+    """The pull request a merge's origin reads (spec 119), as GhCli reads it: a person's, by
+    hand, its body naming no origin, its repo's messages BLANK; the credit's records aren't read"""
+
+    read: list[str] = field(default_factory=list)
+
+    def credit_pull(self, number: int) -> Pull:
+        self.read.append(f"pull {number}")
+        return Pull(number, Person("mona", False), "Add the thing", "", "User")
+
+    def credit_messages(self) -> Messages:
+        return Messages(Message.BLANK, Message.BLANK)
+
+    def credit_commits(self, number: int) -> list[Commit]:
+        return []
+
+    def credit_reviews(self, number: int) -> list[Review]:
+        raise AssertionError("with credit off no review is read")
+
+    def credit_account(self, login: str) -> Account:
+        raise AssertionError("with credit off no account is read")
+
+    def credit_closes(self, number: int) -> list[Filed]:
+        raise AssertionError("with credit off no closing issue is read")
+
+    def credit_issue(self, number: int) -> Filed | None:
+        raise AssertionError("with credit off no issue is read")
+
+    def credit_comments(self, number: int) -> list[Comment]:
+        raise AssertionError("with credit off no comment is read")
+
+    def credit_labelers(self, number: int, label: str) -> list[Person | None]:
+        raise AssertionError("with credit off no label event is read")
+
+    def credit_permission(self, login: str) -> str:
+        raise AssertionError("with credit off no permission is read")
+
+
+def origin_reader(top: Path, binary: Path, env: Mapping[str, str]) -> OriginReads:
+    return OriginReads()
+
+
+def with_origin_body(args: list[str]) -> list[str]:
+    """A merge's args as gh gets them once spec 119 writes its origin: a `--squash` or `--merge`
+    with one `--body`, HAND (no body is given in these, BLANK has none); any other as given"""
+    flags = merge_flags(args) if args[0] == "pr" else None
+    origin = flags is not None and flags.method in ("squash", "merge") and not flags.disable_auto
+    return with_body(args, HAND) if origin else list(args)
+
+
 @dataclass
 class Runner:
     calls: list[list[str]] = field(default_factory=list)
@@ -127,6 +182,11 @@ def pinned_to(args: list[str], head: str = FULL) -> list[str]:
     return [*args, "--match-head-commit", head] if args[0] == "pr" else [*args, "-f", f"sha={head}"]
 
 
+def sent_to_gh(args: list[str], head: str = FULL) -> list[str]:
+    """A merge's args as gh gets them: pinned to head (S-055-2), with its origin (S-119-7)"""
+    return with_origin_body(pinned_to(args, head))
+
+
 def connected(repo: Repo, tmp_path: Path, config: str = POLICY + WITH_APP) -> Path:
     """The config on origin/HEAD, origin named on GitHub, and the App's key"""
     repo.write(CONFIG, config)
@@ -163,6 +223,7 @@ def gh(
         merge_reader=reader,
         merge_gate=FakeGate() if gate is None else gate,
         gh_capture=capture,
+        credit_reader=origin_reader,
     )
 
 
@@ -173,6 +234,9 @@ MERGES = [
     ["pr", "-R", REPO, "merge", "#7", "--auto"],
     ["pr", "merge", f"--repo={REPO}", "-s", "7"],
     ["pr", "merge", URL],
+]
+# the merge API's PUT, which shipmill gh refuses before any token with app_id (S-119-9)
+API_MERGES = [
     ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge"],
     ["api", "--method", "PUT", f"/repos/{REPO}/pulls/7/merge", "-f", "merge_method=squash"],
     ["api", "-XPUT", "repos/{owner}/{repo}/pulls/7/merge"],
@@ -207,7 +271,7 @@ def test_s030_13_a_merge_of_a_pr_without_a_never_zone_runs_gh_as_before(
     reader, runner = Reader(FakeReads((CODE,))), Runner()
     assert gh(repo, tmp_path, key, args, reader, runner) == 0
     [argv] = runner.calls
-    assert argv[1:] == pinned_to(args)  # pinned to the head pr_gate.py read READY (S-055-2)
+    assert argv[1:] == sent_to_gh(args)  # pinned to the head pr_gate.py read READY (S-055-2)
     assert reader.reads.numbers == [7]
 
 
@@ -258,7 +322,7 @@ def test_s030_13_a_base_without_the_config_exits_2_naming_the_fix(repo: Repo, tm
     assert runner.calls == []
 
 
-@pytest.mark.parametrize("args", [["pr", "merge", "7"], ["api", "-X", "PUT", "repos/{owner}/{repo}/pulls/7/merge"]])
+@pytest.mark.parametrize("args", [["pr", "merge", "7"]])
 def test_s030_13_gh_repo_in_host_form_names_the_checkouts_repo(repo: Repo, tmp_path: Path, args: list[str]) -> None:
     key = connected(repo, tmp_path)
     reader, runner = Reader(FakeReads((CODE,))), Runner()
@@ -346,7 +410,7 @@ def test_s030_23_a_merge_of_a_pr_with_other_labels_runs_gh_as_before(
     reader, runner = Reader(FakeReads((CODE,), labels=("bug", "decided", "needs-decision-later"))), Runner()
     assert gh(repo, tmp_path, key, args, reader, runner) == 0
     [argv] = runner.calls
-    assert argv[1:] == pinned_to(args)
+    assert argv[1:] == sent_to_gh(args)
 
 
 SHORT_HEADS = [
@@ -400,7 +464,6 @@ def test_s030_24_a_short_head_sha_is_refused_as_the_host_too(repo: Repo, tmp_pat
     [
         ["pr", "merge", "7", "--squash", "--match-head-commit", FULL],
         ["pr", "merge", "7", f"--match-head-commit={FULL.upper()}"],
-        ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge", "-f", f"sha={FULL}"],
         ["pr", "view", "7", "--json", "headRefOid"],
     ],
 )
@@ -409,4 +472,4 @@ def test_s030_24_a_full_head_sha_or_none_runs_gh_as_before(repo: Repo, tmp_path:
     reader, runner = Reader(FakeReads((CODE,))), Runner()
     assert gh(repo, tmp_path, key, args, reader, runner) == 0
     [argv] = runner.calls
-    assert argv[1:] == args
+    assert argv[1:] == with_origin_body(args)  # a squash gets its origin (S-119-7)

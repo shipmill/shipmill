@@ -10,7 +10,6 @@ from shipmill import item_list
 from shipmill.gate import Action, state_dir
 from shipmill.gitrepo import Git
 from shipmill.item_list import Blocker, Listed
-from shipmill.label_reconcile import LABELS, Record, save
 from shipmill.walk import (
     CURSOR_OVERLAP,
     LISTED,
@@ -140,7 +139,11 @@ def test_s131_2_an_item_updated_since_listed_json_is_due_whatever_labels_json_ho
     first_tick(checkout, source, keys)
     (state_dir(checkout) / "gate.json").unlink(missing_ok=True)
     written = NOW + dt.timedelta(minutes=1)  # after listed.json's at
-    save(state_dir(checkout) / LABELS, Record(NOW, 1, None, {7: written}))  # as a reconcile's own write
+    # labels.json as an earlier release's reconcile left it, naming its own write on #7
+    (state_dir(checkout) / "labels.json").write_text(
+        f'{{"at": "{NOW.isoformat()}", "changed": 1, "error": null, "written": {{"7": "{written.isoformat()}"}}}}\n',
+        encoding="utf-8",
+    )
     source.listed, source.signature = listing(item(7, updated=written)), "moved"
     source.reads.clear()
     tick(checkout, source, LATER, agents=cfg(**keys), claude=FakeClaude())

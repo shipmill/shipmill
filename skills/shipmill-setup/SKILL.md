@@ -13,7 +13,7 @@ passed, and a breaking change waits for the maintainer's hand start.
 Run the tool with:
 
 ```bash
-CR="uvx shipmill==0.285.0"
+CR="uvx shipmill==0.293.1"
 ```
 
 the release this plugin pins, from PyPI (spec 031), in every session, a headless gate's
@@ -498,7 +498,7 @@ A tick pre-checks first (spec 103): conditional REST reads (`If-None-Match`) of 
 newest updated issue or pull request, the default head, the latest release, each watched
 workflow's 10 newest runs, and the repo's 10 newest Actions runs, each kept as a digest in
 `precheck.json` in the state directory; a 304, or a 200 with the kept digest, is no move. The
-launchd job runs a tick every `--check-every` minutes (default 5), and the change check below
+launchd job runs a tick every `--interval` minutes (default 5), and the change check below
 runs at most once in any `--every` minutes (default 15), when the pre-check moved, a move is
 pending, or a gate-side change is due. The sweep is the floor, every `[agents] sweep_hours`
 (default 6), save while the last change check found a pull request or an idle hand waiting on
@@ -527,11 +527,13 @@ last session ended dead, it walks the work tiers in order and stops at the first
 session was handed within `retry_hours` (`handed.json`): 1 production (INCIDENT_OPEN,
 OPERATE_FAILED), 2 the release lane, 3 open PRs to land, 4 vetoes and decided items, 5
 upgrades and upstream reports, 6 the other issues triage owes, one item per triage state, and 7
-direction, plans, direction proposals, accepted opportunities, and handed-over requests (D-69 retired tier 8, notices). It reads a tier only when every tier above it is empty or
+direction, plans, accepted opportunities, and handed-over requests (D-69 retired tier 8, notices). It reads a tier only when every tier above it is empty or
 handed, and hands the session that one item, with its tier and its fix line, so a stuck
 item never holds back the next. The timed sections (BOT_STALLED, UPGRADE_PENDING,
-UPSTREAM_DUE, DIRECTION_PENDING, PLANS, DIRECTION_DUE, SPEC_DUE, FEEDBACK_DUE) come from a sweep every
-`[agents] sweep_hours` (default 6, `sweep.json`). The
+UPSTREAM_DUE, DIRECTION_PENDING, PLANS, SPEC_DUE, FEEDBACK_DUE) come from a sweep every
+`[agents] sweep_hours` (default 6, `sweep.json`). The sweep builds no goal report (D-165):
+Direction proposals and goals' plan proposals come from github-ship-watch's weekly retro,
+which a repo whose direction lists goals schedules. The
 decision line says how far the walk went (`read tiers 1-3`), and `--json` adds `walk` and
 `item`. `--walk` walks and `--sweep` sweeps whether or not they are due, for a run by hand;
 `--dry-run` writes none of these files. `shipmill status` still reads the full report.
@@ -1145,9 +1147,10 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      Glob Grep Skill Agent SendMessage ListAgents TodoWrite Bash(gh *) Bash(git *) Bash(uv
      *) Bash(uvx *)`. Beside it, `HEADLESS_DENIED` is always denied, sandboxed or not
      (D-162): `AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger
-     PushNotification Workflow`. A call outside the allowlist is denied, and the session posts a needs-decision
-     comment naming the tool. To widen it, pass `--claude-arg=--allowedTools --claude-arg
-     "Bash(npm *)"` (the `=` matters: `--claude-arg --allowedTools` is an argument error)
+     PushNotification Workflow`. A call outside the allowlist is denied, and the session
+     posts a needs-decision comment naming the tool. To widen it, pass
+     `--claude-arg=--allowedTools --claude-arg "Bash(npm *)"` (the `=` matters:
+     `--claude-arg --allowedTools` is an argument error)
      to `gate`, and to `launchd` again so the job gets it. It is not a sandbox: `git`, `gh`,
      and `uv run` run code. `--sandbox` (spec 087) runs each session in Claude Code's
      sandbox, and when offering it say: `--sandbox is experimental: a session under it can't
@@ -1217,8 +1220,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    `$CR worktrees --prune --dry-run` lists them anytime
 7. **Schedule it.** `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> launchd <owner/repo> --every 15` writes
    `~/Library/LaunchAgents/dev.shipmill.gate.<owner>.<repo>.plist`, loads it, and runs
-   it once now. The job pre-checks every `--check-every` minutes (1 to `--every`, default 5;
-   its `StartInterval`) and passes `--every` (5 to 1440, default 15) to the gate, the least
+   it once now. The job pre-checks every `--interval` minutes (1 to `--every`, default 5;
+   its `StartInterval`; `--check-every`, its old name, is still accepted) and passes `--every` (5 to 1440, default 15) to the gate, the least
    time between two change checks (spec 103). Running it again writes an existing job over
    with these, which is how a job written before spec 103 speeds up. Leave `~` unquoted so the shell expands it: launchd expands no `~`, and
    shipmill writes the absolute path as the job's `WorkingDirectory`. Its log is under `~/Library/Logs/shipmill/`. `--remove` unloads it; on
@@ -1274,12 +1277,12 @@ AskUserQuestion, and run it only once the person agrees:
    the person opens `claude` in it once and accepts the trust prompt
 2. **The job again.** Read the job's options from its plist, `plutil -p
    ~/Library/LaunchAgents/dev.shipmill.gate.<owner>.<repo>.plist`: `StartInterval` (seconds,
-   so `--check-every` is it divided by 60), and in `ProgramArguments` the gate's `--every
+   so `--interval` is it divided by 60), and in `ProgramArguments` the gate's `--every
    <minutes>`, any `--app-key <path>`, `--claude-token <path>` or `--sandbox
    --anthropic-api-key <path>`, any other `--sandbox`, and each `--claude-arg=<flag>`. A job with no `--every` there predates spec 103:
-   its `StartInterval` divided by 60 is its `--every`, and leaving `--check-every` out gives
+   its `StartInterval` divided by 60 is its `--every`, and leaving `--interval` out gives
    the 5-minute pre-check. Then `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo>
-   launchd <owner/repo> --every <minutes> --check-every <minutes>` with each of those kept,
+   launchd <owner/repo> --every <minutes> --interval <minutes>` with each of those kept,
    which writes the job over the old one, loads it, and runs it once now
 3. **The old checkout, last.** Once the new job ticks with exit 0 (`launchctl print
    gui/$(id -u)/dev.shipmill.gate.<owner>.<repo>` reads `last exit code = 0`, and its log

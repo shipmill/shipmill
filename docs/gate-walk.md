@@ -35,7 +35,7 @@ the action shown, printed first on the decision line and in `--json`'s `action`.
 | # | Step | Action when it holds |
 |---|---|---|
 | 1 | the Claude token file is refused, or an API key is set under interactive mode (S-100-8) | `CLAUDE_AUTH` |
-| 2 | the gate's GitHub budget is paused (spec 114) | `PAUSED` |
+| 2 | the gate's GitHub budget is paused (spec 114), then a preflight paused the host (D-167): `github_auth` on its bucket, then, at `max_sessions` 1 unless the gate's session runs, stalled, or ended with a result not yet recorded, `hooks_failed` (headless gates) and `claude_auth` on the gate's credential (otherwise, and above 1, read after step 7 and the last launch's end is recorded) | `PAUSED` |
 | 3 | the pre-check (spec 103), the tick's first GitHub read: it decides whether the change check runs | none by itself |
 | 4 | an open issue labelled `shipmill-hold` holds the repo (D-15); without a change check, from the hold the pre-check kept | `HELD` |
 | 5 | a session waits on the user (`claude attach <id>`), or, with `[agents] max_sessions` 1, a session still runs | `WAITING`, `RUNNING` |
@@ -51,8 +51,8 @@ With `[agents] max_sessions` 1 (a `gate.json` with no `live` key), a session tha
 or a headless one still working, decides `RUNNING` right after step 2, before the pre-check
 (#2499, D-157): such a tick reads no pre-check and no hold, and its only GitHub calls are the
 renewal of the gate's session's claims once their lease is less than half its span away (spec
-102), which mints the tick's read token and reads the claims with it before writing them,
-besides the worktree prune that follows any tick's decision on its own schedule (spec 045); a
+102), which reads the claims with the tick's read token before writing them (the cached one
+while it has 30 minutes left, so it mints none, else one minted anew; #2482, D-169), besides the worktree prune that follows any tick's decision on its own schedule (spec 045); a
 tick with no renewal due mints nothing. A held repo whose session runs so reads `RUNNING`,
 naming the session; the hold stops the next launch, which always follows a fresh hold read
 (D-15). A session waiting on the user, or a headless one stalled, still goes through steps 3 to
@@ -108,10 +108,32 @@ questions limit and what is in flight.
 whether or not anything changed. `--sweep` does the same and forces a sweep.
 
 **The sweep** reads the timed sections whole: `BOT_STALLED`, `UPGRADE_PENDING`,
-`UPSTREAM_DUE`, `DIRECTION_PENDING`, `PLANS`, `DIRECTION_DUE`, `SPEC_DUE`, `FEEDBACK_DUE`. It
+`UPSTREAM_DUE`, `DIRECTION_PENDING`, `PLANS`, `SPEC_DUE`, `FEEDBACK_DUE`. It
 runs every `[agents] sweep_hours` (default 6) at the repo's phase points and backs off after a
 failure (spec 112). Its rows are kept in `sweep.json`, and every walk in between reads tiers 5
-and 7 (and tier 2's `BOT_STALLED`) from that file, not from GitHub.
+and 7 (and tier 2's `BOT_STALLED`) from that file, not from GitHub. A sweep runs only the reads
+those rows come from, listed in `watch_state.py`'s `SWEPT_READS` beside `SWEPT` (#2494): the
+release workflow's runs and plan, the open `shipmill-upgrade` issues, the upstream reports, the
+direction's state, and product intake's run, which gives `PLANS`, `SPEC_DUE` and
+`FEEDBACK_DUE`; it reads no triage, pull request, tag or PyPI, milestone, incident, or hold,
+since the change check it forces covers those. The sweep builds no goal
+report (D-165): its intake read runs without the goal triggers, so its `PLANS` row carries the
+steps that take up a reply (an answered plan, an accepted plan's items, a project's start or
+stop) and no goal's `PLAN_DUE`, and `DIRECTION_DUE` is no gate row; github-ship-watch's weekly
+retro runs the full report and takes up `DIRECTION_DUE` and a goal's `PLAN_DUE`.
+
+**The upgrade proposal and the permission notice** run on their own trigger, not on the sweep
+(D-171, #2503). `proposed.json` in the state directory keeps the gate's version and the config
+digest the config-upgrade proposal (spec 047) last ran at, and the version the permission
+notice (spec 060) last ran at, each with whether it failed. Right after the change check, the
+proposal runs when the version or the config at the default branch's head differs, and the
+notice when the version does, each once, a sweep or not: a `QUIET` tick runs them too, and on a
+sweep they run before its read, so its `UPGRADE_PENDING` rows see the issue just opened. A
+sweep with neither changed runs neither; one that failed runs again on the next sweep. The
+notice still reads the App's whole installation with its own read token (D-86). While
+`proposed.json` is missing, unreadable, or behind the gate's version, the pre-check's gate side
+runs the change check (`new version`), so a gate's first tick after an upgrade proposes. The
+tick that ran one keeps its outcome in `sweep.json`, beside the last sweep's rows.
 
 ## 3. Where the rows come from
 
@@ -146,8 +168,13 @@ Besides the action rows, a tier read prints a few `agent: false` rows the walk n
 `CHAIN_UNREADABLE` (tiers 4 and 6).
 
 So an issue in a waiting state that prints no row never reaches the walk at all: the walk
-neither takes it nor skips it. Who holds such an issue, and what clears it, is what
-`shipmill queue` and `shipmill status --item N` report (spec 094).
+neither takes it nor skips it. The tick still names it (#2486): tier 6's read keeps every open
+issue's reading in `snapshot.json`, with the read's time, and each tick reads from that file the
+issues whose state has no tier, with their state, their holder (`triage_state.py`'s one rule,
+#2485), and their step. It reads no GitHub for it, so a tick that skips tiers 4 and 6 or walks
+nothing reports the newest read's list with its age, and the list never decides a hand. Who
+holds such an issue, and what clears it, is what `shipmill queue` and `shipmill status --item
+N` report (spec 094).
 
 ## 4. The tiers
 
@@ -161,20 +188,19 @@ The walk reads the tiers in this order. A kind no tier names falls to tier 6 (S-
 | 4 | `VETOED`, then the tier 4 triage states (`DECIDED` read from a label still on) | GitHub |
 | 5 | `UPGRADE_PENDING`, `UPSTREAM_DUE` | the sweep |
 | 6 | the tier 6 triage states in their place order, with `SPEC_UNSPLIT` (an approved spec nobody split, spec 053) right after `UNBLOCKED` | GitHub |
-| 7 | `DIRECTION_PENDING`, `PLANS`, `DIRECTION_DUE`, `SPEC_DUE`, `FEEDBACK_DUE` | the sweep |
+| 7 | `DIRECTION_PENDING`, `PLANS`, `SPEC_DUE`, `FEEDBACK_DUE` | the sweep |
 
 The table is `TIERS` in `walk.py`, built from `triage_state.py`'s `STATES` on first use, so
 tiers 4 and 6 follow the state table and never drift from it. A tier's own read may name an
 earlier tier's kind, and the walk takes it where it is read: a `DECIDED` relayed with the label
 off is read and taken in tier 6, since tier 4 reads only labelled items.
 
-**Tiers 4 and 6 may be skipped (spec 123).** This applies only with `[agents] state_labels`
-on; without it, every walk reads tiers 4 and 6. With it, on reaching tier 4 the walk reads the
-list of open items once and reads tiers 4 and 6 only when some item is due: written on since
-the last walk that read them (`listed.json`), closed since, freed by a closed blocker, or
-holding a hand that would be handed again. Otherwise it reads neither, and the decision line's
-`read tiers` leaves them out. A sweep tick and a lapsed claim always read them. Spec 131
-(approved, not built yet) drops the state labels and applies this skip on every gate.
+**Tiers 4 and 6 may be skipped (spec 123, spec 131).** On every gate, on reaching tier 4 the
+walk reads the list of open items once and reads tiers 4 and 6 only when some item is due:
+written on since the last walk that read them (`listed.json`), closed since, freed by a closed
+blocker, or holding a hand that would be handed again. Otherwise it reads neither, and the
+decision line's `read tiers` leaves them out. A sweep tick and a lapsed claim always read them,
+and a source that can't list reads both.
 
 ## 5. The order inside a tier
 
@@ -200,7 +226,7 @@ are in `walk()` in `walk.py`.
 | landing is off | a land-stage row (`LAND_DUE`, `PRS_OPEN`, `AGENT_DRAFT`) while `[autonomy] land = "observe"` | S-040-9, spec 056 |
 | handed recently | its fingerprint, or for tiers 3, 4, and 6 each `<kind> #N` subject, was handed to a session within `[agents] retry_hours` (default 24); `handed.json` holds the hands. A `PRS_OPEN` subject's hand ends sooner, and past `retry_hours` is not read idle, on either of two ends: every item its strict `Depends on` lines name merged or closed, the latest after the hand; or its session ended `ok` and a new head's checks finished (`SUCCESS`, `FAILURE`, `ERROR`). While that head's checks run, the `UNCHANGED` line adds `(or once the checks on <sha7> finish)` | spec 046, spec 061, spec 137 |
 | a live session holds it | a session of the gate still running was handed it, or holds its claim | S-116-7 |
-| idle | the session it was handed to ended without writing anything on it, and nothing changed since. It waits for a change, or for `[agents] idle_days` (default 3) to pass once. A `waits-on` marker by the bot names what it waits for | spec 092 |
+| idle | the session it was handed to ended without writing anything on it, and nothing changed since. It waits for a change, or for `[agents] idle_days` (default 3) to pass once. A `waits-on` marker by the bot names what it waits for. A pull request whose mergeable state is `CONFLICTING` is never idle: it is handed again once `retry_hours` pass after its hand, whatever happened on it, and the session rebases it or writes on it why it can't (`UNKNOWN`, not computed yet, is no conflict) | spec 092, D-168 |
 | claimed elsewhere | a live claim by another holder (a person, another session) holds it, until the claim lapses | spec 102 |
 | questions limit | `[agents] questions = N` is set and N or more items wait on `needs-decision`: build rows (`NEEDS_PR`, `UNBLOCKED`) are held back, expedite too | spec 120 |
 | already picked | an earlier item of the same walk holds the same subject | spec 116 |
@@ -223,7 +249,7 @@ The walk stops as soon as it holds as many untaken items as there is room for se
 |---|---|---|
 | `LAUNCH` | an untaken item was found | `<item> needs an agent (tier N)[, first by impact: ...]; read tiers 1-N` |
 | `UNCHANGED` | every row the walk found was taken | names the first: who it went to, `retried after <time>`, `which wrote nothing on it; it waits for a change`, or `claimed by <holder> until <time>` |
-| `QUIET` | no row needs an agent | `nothing needs an agent; read tiers 1-7` (with landing off, how many pull requests wait to land), plus what is in flight: the open pull requests waiting on CI, waiting to land, failing CI, waiting on a person or a decision, conflicting with the default branch, or drafts; the last landed one; and the last session that ended with a result |
+| `QUIET` | no row needs an agent | `nothing needs an agent; read tiers 1-7` (with landing off, how many pull requests wait to land), plus what is in flight: the open pull requests waiting on CI, waiting to land, failing CI, waiting on a person or a decision, conflicting with the default branch, or drafts; the last landed one; and the last session that ended with a result; then the open issues the walk can't take, `waiting: 2 on you (#12, #15), 1 blocked` (`waiting, read 3 h ago: ...` from an older read), as an UNCHANGED line ends too |
 | `SESSION_DEAD` | the last session ended dead: a launch after it reads `SESSION_DEAD` while a session starts and records the run; after `DEAD_STREAK` (3) dead sessions in a row, nothing starts until `retry_hours` pass. Ends of `limit`, `auth`, `github_limit`, or `disk` never count toward the streak: they pause instead | names the run, and when it is retried |
 
 A `LAUNCH` then passes, in this order, Claude Code's authentication (`CLAUDE_AUTH`), the
@@ -239,6 +265,31 @@ tick ends `QUIET` (S-061-12). Only then does the session start. A tick whose lau
 before any session starts (a preflight, a withdrawn item, claims lost) writes no cursor, so its
 change stays pending and the next change check, once `--every` is due, walks again (#2200).
 
+**A preflight's cause of the host pauses the host (D-167).** The first gate a preflight refuses
+for a cause that isn't its repo's writes one record in `$XDG_STATE_HOME/shipmill/host/`, and
+every tick of every gate reads it at step 2 (above `max_sessions` 1, or at 1 with a session to
+stop or an end to record, `hooks_failed` and `claude_auth` after step 7), ending `PAUSED` with what
+lifts it, so one gate pays one walk and the others none:
+
+| Refusal | Record | Lifts when |
+|---|---|---|
+| `HOOKS_FAILED` of a user- or managed-scope install | `hooks_failed.json`, with the plugin's version | the user- or managed-scope version a session would load differs (a local `claude plugin list --json`), or its record is removed, as its fix names for a cause no new plugin clears; the next launch tests the hooks again. A gate whose sessions load a project or local install, or whose read fails, is neither held by it nor lifts it |
+| `CLAUDE_AUTH` | `claude_auth/<credential>.json`, named as spec 089's pauses are, never the token | `claude auth status` passes, asked by each tick |
+| `GITHUB_AUTH` from an outage (a 5xx, a timeout, GitHub unreachable) | `github_auth/<bucket>.json` (spec 114's bucket) | GitHub answers the App check (`GET /app` first), or `gh api repos/<repo>` for the host's login, asked at most once every 5 minutes across the host |
+
+A refusal of the gate's own stays its own and pauses nothing: a `GITHUB_AUTH` 401, 403 or 404,
+and a self-test failure that names the gate's checkout or comes from a project- or local-scope
+install. Each start and lift goes to `host/pauses.jsonl` (spec 115); a record shipmill doesn't
+write fails the tick, naming it. `hooks_failed` and `claude_auth` leave GitHub answering, so at
+`max_sessions` 1 a gate whose session still runs decides `RUNNING` before it reads them and
+renews its claims when due (S-102-9), and one whose session stalled, or ended with a result
+`last-result.json` doesn't hold yet, reads them once step 6 stopped it or its end is recorded
+(spec 048). Above 1 (a `gate.json` with a `live` key) a tick reads
+them after step 7, as spec 089's pause: each live session's claims are renewed when due
+(S-116-15), the cap still decides `RUNNING`, and under it the pause decides `PAUSED`, naming the
+live sessions it leaves running, instead of a launch. `shipmill status` names the pause, and `shipmill doctor`'s
+`host pause` row names each record holding the gate with what lifts it.
+
 **What the session receives.** The prompt is the `[agents] prompt` template, then the item by
 state and subject only, never its detail (#114), with its tier and its fix line, such as
 `/shipmill:github-issue-triage owner/repo`. Then come, when they apply: the cut subjects, the
@@ -250,10 +301,10 @@ itself.
 
 After the decision, whatever it is, a real tick writes `tick.json`, then prunes landed
 worktrees when due (every `[agents] prune_hours`, default 6), fast-forwards the default branch
-under `[agents] catch_up`, and, when the change check ran, sets state labels under `[agents]
-state_labels`: on the updated items, or on every open item on a sweep tick. It then writes
+under `[agents] catch_up`; it writes no state label (spec 131). It then writes
 `tick.json` again with its prune, its catch-up, and the seconds of each phase it ran, and
-appends that record to the history journal, `ticks.jsonl` (spec 113, #2484). The record says
+appends that record to the history journal, `ticks.jsonl` (spec 113, #2484), whose line of a
+tick that walked also keeps the rows it read and the not-taken list (#2486). The record says
 why the change check ran (`precheck.why`, which the decision line ends with as `; checked:
 <why>`) and whether the tick swept (`sweep`).
 
@@ -278,12 +329,25 @@ missing or isn't UTF-8 TOML exits 2; it never falls back to the checkout's. A dr
 | Command | Shows |
 |---|---|
 | `shipmill gate owner/name --dry-run --walk` | the decision a tick would make now; starts, stops, and writes nothing |
-| `... --json` | the decision with `walk` (the tiers read, sweep, pre-check), `in_flight`, `decisions` (each `needs-decision` item and how long it waited), and `work` (the item) |
+| `... --json` | the decision with `walk` (the tiers read, sweep, pre-check), `in_flight`, `decisions` (each `needs-decision` item and how long it waited), `work` (the item), and `not_taken` (the open issues the walk can't take, with state, holder, and step, as of the tier 6 read at `at`) |
+| `.git/shipmill/ticks.jsonl` | one line per real tick; a tick that walked adds the rows it read (`rows`, kind and numbers) and `not_taken`, its first 50 issues |
 | `.git/shipmill/snapshot.json` in the gate's git store | what the last **launching** walk read, written before its session starts: the rows with `state`, `agent`, `detail`, and `fix`, the sweep's rows, the pre-check's reads, and tier 6's readings. A tick that launches nothing and a dry run don't write it |
 | `shipmill history --since 1d` | each tick from the journal, with why its change check ran and how each session it started ended (spec 113) |
 | `shipmill queue owner/name` | every open issue and pull request, who holds it, why, and what clears it (spec 094) |
 | `shipmill status --item N` | one item's bucket, every condition that holds it, and who clears it |
+| `shipmill factory --only gate --json` | the gate check alone, read from the launchd job, its log, and tick.json, with nothing read from GitHub (#2592); `--only` takes any one factory check: `gate`, `sessions`, `github app`, `shipmill`, `checkout`, `worktrees`, or `prune` |
 
-A dry-run walk answers "what does the gate take now". It doesn't answer "why not this one"
-for an item in a waiting state, since that item was never a row: read it with `queue` or
-`status --item`.
+The `gate` entry of `shipmill factory --json` carries `state` beside `check`, `ok`, `value`,
+and `fixes`, which stay as they were. It is present only when the check read a launchd job
+(the config has `[agents]`, the host is a Mac, and nothing failed to read), and no other
+check's entry has it. Its values:
+
+- `missing`: no launchd job for the repo on this Mac
+- `off`: the job is installed but not loaded; `ok` is still `false`, with the `launchctl bootstrap` fix
+- `stalled`: a loaded job whose first problem is a STALLED tick, or a job launchd hasn't run for over two intervals
+- `failing`: a loaded job whose first problem is any other (a failing tick, a non-zero exit, a failed tick line, the UNCHANGED cooldown, dead sessions, a pause that waits on you)
+- `on`: a loaded job with no such problem (OK, RUNNING, QUIET, offline, HELD)
+
+A dry-run walk answers "what does the gate take now". For an item in a waiting state, which
+was never a row, its `not_taken` entry says its state, holder, and step; why it waits, and what
+clears it, read with `queue` or `status --item`.

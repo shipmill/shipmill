@@ -1,18 +1,11 @@
-"""Spec 126: the text-wait label, written by chains.py link and unlink with the link change, never
-by `shipmill labels` or the gate's reconcile, and checked by shipmill-setup"""
+"""Spec 126: the text-wait label, written by chains.py link and unlink with the link change, and
+checked by shipmill-setup; no reconcile writes any label since spec 131"""
 
 import subprocess
-from collections.abc import Sequence
-from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 
 import pytest
-
-from shipmill.errors import ReleaseError
-from shipmill.item_status import Holder, Kind
-from shipmill.queue import Item
-from shipmill.state_labels import Open, Request, apply, change, is_state, item_plan, plan, reconcile
 
 from .test_chains import APP_CONFIG, Forge, link, run_link
 from .test_chains import ch as ch  # noqa: F401  (the fixtures)
@@ -107,7 +100,7 @@ def test_s126_8_unlink_removes_text_wait_with_the_last_unrecorded_line(
     forge.add("o/r#5", "Body\n\nDepends on someone/else#2", labels=(TEXT_WAIT,))
     forge.add("someone/else#2")
     assert unlink(ch, forge, "o/r#5", "--blocked-by", "someone/else#2") == 0
-    assert forge.writes() == ["PATCH", "-text-wait", "comment"]  # in the same call as the line
+    assert forge.writes() == ["PATCH", "comment", "-text-wait"]  # in the same call as the line
     assert forge.labelled("o/r#5") == set()
     assert "removed label text-wait from o/r#5" in capsys.readouterr().out
 
@@ -117,7 +110,7 @@ def test_s126_8_unlink_removes_text_wait_with_the_last_unrecorded_line(
     a = forge.add("o/r#5", "Depends on o/r#4\nDepends on o/r#3\n", labels=(TEXT_WAIT,))
     forge.blocked |= {(a, forge.add("o/r#4")), (a, forge.add("o/r#3"))}
     assert unlink(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
-    assert forge.writes() == ["removeBlockedBy", "PATCH", "-text-wait", "comment"]
+    assert forge.writes() == ["removeBlockedBy", "PATCH", "comment", "-text-wait"]
     assert forge.labelled("o/r#5") == set()
 
 
@@ -160,7 +153,7 @@ def test_s126_8_main_with_write_and_edit_but_no_label_refuses_the_label_write(ch
         ch.main(["link", "o/r#5", "--blocked-by", "someone/else#2"], run=forge, write=forge, edit=forge.edit)
 
 
-# -- S-126-9: the label goes with the link change, through the same gh; labels and the reconcile leave it
+# -- S-126-9: the label goes with the link change, through the same gh
 
 
 def test_s126_9_the_label_is_written_in_the_link_call_through_the_writes_gh(
@@ -206,59 +199,6 @@ def test_s126_9_the_label_writer_is_rest_and_a_failure_exits_2(
     assert exit_.value.code == 2
     err = capsys.readouterr().err
     assert "the App's private key is missing" in err and "adding the label text-wait on o/r#5 failed" in err
-
-
-@dataclass
-class Hub:
-    """state_labels' Hub over open items, recording each write"""
-
-    opened: dict[int, Open]
-    writes: list[tuple[str, int, tuple[str, ...]]] = field(default_factory=list)
-
-    def open_items(self) -> dict[int, Open]:
-        return self.opened
-
-    def repo_labels(self) -> frozenset[str]:
-        return frozenset()
-
-    def create(self, name: str, description: str, color: str) -> None:
-        self.writes.append(("create", 0, (name,)))
-
-    def add(self, number: int, names: Sequence[str]) -> None:
-        self.writes.append(("add", number, tuple(names)))
-
-    def remove(self, number: int, name: str) -> None:
-        self.writes.append(("remove", number, (name,)))
-
-    def named(self) -> set[str]:
-        return {name for _, _, names in self.writes for name in names}
-
-
-def item(number: int) -> Item:
-    return Item(number, Kind.ISSUE, Holder.MAINTAINER, None, None, "why", "clears", None, (), ())
-
-
-def test_s126_9_labels_and_the_reconcile_never_add_or_remove_text_wait() -> None:
-    assert not is_state(TEXT_WAIT)
-    carried = Open(4, Kind.ISSUE, frozenset({TEXT_WAIT, "holder:agent"}))
-    found = change(carried, ("holder:maintainer",))
-    assert (found.add, found.remove) == (("holder:maintainer",), ("holder:agent",))
-
-    # the gate's reconcile (S-123-8), as `shipmill labels` sets every open item
-    hub = Hub({4: carried, 6: Open(6, Kind.ISSUE, frozenset())})
-    assert reconcile("o/r", lambda: {4: item(4), 6: item(6)}, lambda n: None, hub) == (4, 6)
-    assert hub.writes and TEXT_WAIT not in hub.named()
-
-    # --clear takes the state labels down and leaves text-wait
-    hub = Hub({4: carried})
-    apply(plan(Request((), clear=True), "o/r", hub.opened, dict, lambda n: None, hub), hub)
-    assert hub.writes == [("remove", 4, ("holder:agent",))]
-
-    # --item's record naming text-wait is refused before any write
-    hub = Hub({4: carried})
-    with pytest.raises(ReleaseError, match="no state label"):
-        item_plan("o/r", carried, (TEXT_WAIT,), hub)
-    assert hub.writes == []
 
 
 # -- S-126-18: shipmill-setup checks the label

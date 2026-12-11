@@ -5,6 +5,7 @@ the land window at now, and names the item's bucket and every condition that kee
 each with who clears it and how. A closed item names its merged fix and the first release
 that carries it, or that it closed without one (#2001). It only reads (S-088-12)."""
 
+import datetime as dt
 import json
 import re
 from collections.abc import Callable, Sequence
@@ -1444,15 +1445,50 @@ IDLE_WAITS = re.compile(
 )
 
 
+# D-168: a GATE_IDLE row's start, the hand's at in UTC to the minute (watch_state.py's idle_rows)
+IDLE_SINCE = re.compile(r"idle since (?P<at>\d{4}-\d\d-\d\d \d\d:\d\d) UTC \(")
+
+
+def conflicting(facts: Facts, number: int) -> str | None:
+    """D-168: the base branch of the open pull request number when GitHub reads it conflicting
+    with it (DIRTY); None for an issue, or a pull request that doesn't, or whose state GitHub
+    hasn't computed yet (UNKNOWN)"""
+    return next((p.base for p in facts.pulls if p.number == number and p.merge == "DIRTY"), None)
+
+
+def rehanded(facts: Facts, row: Row, base: str) -> Condition:
+    """D-168: what a pull request that conflicts with base says when the watch reads its hand
+    idle: the walk never does, so the gate hands it to a session again once [agents]
+    retry_hours pass after its hand, at the time the row's hand gives, or on a coming tick once
+    that time is past"""
+    found = IDLE_SINCE.match(row.detail)
+    if found is None or facts.gate.agents is None:
+        raise ReleaseError(f"a GATE_IDLE row without its hand's time: {row.text()[:200]}")
+    at = dt.datetime.strptime(found["at"], "%Y-%m-%d %H:%M").replace(tzinfo=dt.UTC)
+    again = at + dt.timedelta(hours=facts.gate.agents.retry_hours)
+    if again > facts.now:
+        when = f"after {again:%Y-%m-%d %H:%M} UTC, [agents] retry_hours after its last hand"
+    else:
+        when = "on a coming tick, its last hand past [agents] retry_hours"
+    return Condition(
+        f"the gate hands it to a session again {when}: a pull request that conflicts with {base} is never read idle"
+        " (D-168)",
+        Who.AGENT,
+        "that session rebases it, or writes on it why it can't",
+        step=Step.LAND,
+    )
+
+
 def idle_waits(facts: Facts, number: int) -> str | None:
     """#1981: the item, owner/name#N, the gate's idle hand on the item waits on: the one its
     subject's newest waits-on marker by the bot named when the gate marked it idle (D-111), as
     its GATE_IDLE row names it; None without one, with no gate or under a hold (as
     gate_conditions), or when it names an item of this repo no longer open, which holds nothing;
-    and for a pull request parked for the maintainer's merge, which waits on that alone (#2313)"""
+    and for a pull request parked for the maintainer's merge, which waits on that alone (#2313),
+    or one that conflicts with its base, which is never read idle (D-168)"""
     if facts.gate.agents is None or any(r.state == "HOLD" for r in facts.rows):
         return None
-    if parked_for_maintainer(facts, number) is not None:
+    if parked_for_maintainer(facts, number) is not None or conflicting(facts, number) is not None:
         return None
     for r in facts.rows:
         found = IDLE_WAITS.search(r.detail) if r.state == GATE_IDLE and names(r, number) else None
@@ -1488,7 +1524,9 @@ def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) ->
     its backoff (GATE_RETRY), and while the sessions' credential is paused the gate takes up
     nothing (GATE_PAUSED), each said instead of "the gate takes it up on a coming tick" (S-089-13).
     A pull request parked for the maintainer's merge reads no GATE_IDLE: the maintainer's merge,
-    its own condition, is what clears it, and the gate hands it to no session (#2313)"""
+    its own condition, is what clears it, and the gate hands it to no session (#2313). One that
+    conflicts with its base reads no GATE_IDLE either: the gate hands it again after retry_hours
+    (D-168, rehanded)"""
     if facts.gate.agents is None or any(r.state == "HOLD" for r in facts.rows):
         return []
     never = next((r for r in facts.rows if r.state == GATE_NO_GITHUB and names(r, number)), None)
@@ -1499,6 +1537,9 @@ def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) ->
         return [Condition(f"the gate hands it again {retry[0].detail}", Who.AGENT, "the backoff's end", held=True)]
     parked_merge = kind is Kind.PULL and parked_for_maintainer(facts, number) is not None
     idle = [] if parked_merge else [r for r in facts.rows if r.state == GATE_IDLE and names(r, number)]
+    base = conflicting(facts, number)
+    if idle and base is not None:  # D-168: a conflicting pull request is never read idle
+        return [rehanded(facts, idle[0], base)]
     on = idle_waits(facts, number)
     if on is not None:
         return [idle_wait(facts, on)]

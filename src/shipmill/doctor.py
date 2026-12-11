@@ -87,8 +87,10 @@ from shipmill.gate import (
     state_dir,
 )
 from shipmill.github import UPGRADE_LABEL, GitHub
+from shipmill.github_budget import Bucket
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest
+from shipmill.host_pause import preflight_pauses
 from shipmill.item_links import ItemRef, strict_refs
 from shipmill.label_registry import DECIDED, REGISTRY, ROLE, ConfigKey, Label, LabelName, Prefix, Registry, Wanted
 from shipmill.label_waits import BLOCKED, TEXT_WAIT
@@ -102,6 +104,7 @@ from shipmill.plugin import pypi as ask_pypi
 from shipmill.policy import BumpFrom, Lane, Mode, Policy, VersionFiles
 from shipmill.product import DIRECTION
 from shipmill.product import check as check_product
+from shipmill.product import read as read_product
 from shipmill.requires import FILE as CONFIG_FILE
 from shipmill.requires import Requires
 from shipmill.requires import check as check_requires
@@ -362,6 +365,7 @@ def doctor(
     raw = read_config(found)
     if policy.agents is not None:
         checks.append(direction_check(root))
+        checks.extend(goals_checks(root))
         checks.extend(hooks_checks(policy, Git(root), hooks, Path.home() if home is None else home))
         checks.extend(runner_checks(root, policy))  # #2346: after the hooks block's uv-run line
         checks.append(pr_ci_check(root))  # #2269
@@ -374,6 +378,7 @@ def doctor(
         checks.extend(deprecation_checks(policy, deprecations.WAITING_ROW))  # D-161: notify, remind_hours
         if (idle := headless_wait_check(policy.agents, raw)) is not None:  # #2487
             checks.append(idle)
+        checks.extend(deprecation_checks(policy, deprecations.STATE_LABELS_ROW))  # D-154, S-131-10
         checks.append(author_check(policy.agents, Path.home() if home is None else home))
         checks.append(identity_check(policy.agents, repo, identity))
         if launchd_every is not None and (lease := claim_check(policy.agents, launchd_every)) is not None:
@@ -396,6 +401,11 @@ def doctor(
                 checks.append(token_check(uses, launchd_job, now or dt.datetime.now(dt.UTC), folder, record))
         if auth is not None and (uses is None or uses.refused is None):  # a refused file can't be asked about
             checks.append(auth_check(auth(None if uses is None else uses.token)))
+        if uses is None or uses.refused is None:  # #2492: a preflight's pause of the host, read, never written
+            user_home = Path.home() if home is None else home
+            checks.append(
+                host_pause_check(policy.agents, repo, None if uses is None else uses.token, pauses, user_home)
+            )
         if policy.agents.verify:  # D-9: no list, no row and no read of the gate's state
             checks.extend(verify_checks(policy.agents.verify, state_dir(Git(root)) / VERIFY))
         if policy.agents.mode is AgentsMode.HEADLESS:  # D-9: no sandbox row without headless mode
@@ -585,6 +595,29 @@ def direction_check(root: Path) -> Check:
         )
         return Check("FAIL", "direction", detail)
     return Check("PASS", "direction", f"{DIRECTION} is well formed")
+
+
+GOALS_ROW = "goals"
+GOALS_MOVED = (
+    "the gate no longer opens Direction proposals or proposes goals' plans (D-165):"
+    " github-ship-watch's weekly retro opens each due proposal and has product intake propose each due goal's"
+    " plan, so schedule it (`/schedule` a weekly routine running /shipmill:github-ship-watch's Weekly retro);"
+    " the gate still takes up the plans' replies"
+)
+
+
+def goals_checks(root: Path) -> list[Check]:
+    """D-165 (#2488): a well-formed direction with goals gets a line saying where their
+    Direction proposals and plan proposals moved, the weekly retro; none without goals or with a
+    direction the direction line already fails"""
+    try:
+        goals = read_product(root).goals
+    except ReleaseError, OSError:  # the direction line names the fix
+        return []
+    if not goals:
+        return []
+    listed = "1 goal" if len(goals) == 1 else f"{len(goals)} goals"
+    return [Check("PASS", GOALS_ROW, f"{listed}; {GOALS_MOVED}")]
 
 
 def decisions_checks(policy: Policy, raw: Mapping[str, Any], github: GitHub | None) -> list[Check]:
@@ -1023,6 +1056,24 @@ def key_check(found: Credential, pauses: Path | None, record: Path | None) -> Ch
     except ReleaseError as exc:
         return Check("FAIL", "claude auth", f"{shown}: {facts}; {exc}; fix: {exc.fix}")
     return Check("PASS", "claude auth", f"{shown}: {facts}")
+
+
+def host_pause_check(
+    agents: AgentsConfig, repo: str | None, token: Token | None, pauses: Path | None, home: Path
+) -> Check:
+    """#2492 (D-167): the host's preflight pauses that hold this gate, each with what lifts it
+    and its fix, a WARN, since the gate starts no session and reads no GitHub while one holds;
+    a PASS naming none. A record shipmill doesn't write is a FAIL naming it and its fix. Reads
+    the records, never writes or lifts one"""
+    try:
+        folder = (pauses or pauses_dir(os.environ, home)).parent / "host"
+        bucket = None if repo is None else Bucket.of_gate(agents.app_id, repo)
+        held = preflight_pauses(folder, credential_id(token), bucket, agents.mode is AgentsMode.HEADLESS)
+    except ReleaseError as exc:
+        return Check("FAIL", "host pause", f"{exc}; fix: {exc.fix}")
+    if not held:
+        return Check("PASS", "host pause", f"no preflight pause of the host holds this gate ({folder})")
+    return Check("WARN", "host pause", "; ".join(p.reason() for p in held))
 
 
 def pause_note(folder: Path, current: str, last: Launch | None) -> str:

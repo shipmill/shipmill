@@ -8,11 +8,12 @@ import json
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import pytest
 
-from shipmill import fragments
+from shipmill import cli, fragments
 from shipmill import history as journal
 from shipmill.autonomy import Hold
 from shipmill.changelog import Changelog
@@ -42,11 +43,15 @@ from shipmill.gate import (
     tick_record,
 )
 from shipmill.gitrepo import Git
-from shipmill.plugin import SWITCH_FLOOR, SWITCHED, Switch, switch
+from shipmill.hooks import run_hook, self_test
+from shipmill.planner import Planner
+from shipmill.plugin import SWITCH_FLOOR, SWITCHED, PluginHost, Switch, loaded, switch
 from shipmill.policy import Policy
 from shipmill.requires import running
-from shipmill.version import Part, Version
+from shipmill.verify import plugin_root
+from shipmill.version import Version
 
+from .conftest import FakeGitHub
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
@@ -320,12 +325,8 @@ def test_2497_switch_floor_is_the_release_that_ships_this_change() -> None:
     policy = Policy.load(ROOT / ".github" / "shipmill.toml")
     changelog = Changelog((ROOT / policy.changelog).read_text(encoding="utf-8"), policy.style)
     pending = changelog.pending(fragments.entries(fragments.in_checkout(ROOT, policy)))
-    # Planner._part for bump from = "headings": the highest part among the pending entries
-    part = max(
-        (policy.bump_headings[e.heading] for e in pending if e.heading is not None),
-        key=lambda p: p.rank,
-        default=Part.PATCH,
-    )
+    # the planner's own part for the pending entries, so the test can't drift from it (#2594)
+    part = Planner(Git(ROOT), policy, FakeGitHub(), NOW)._part(pending, "HEAD", None)
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     ships_in = Version.parse(pyproject["project"]["version"]).bump(part)
     assert ships_in == SWITCH_FLOOR, (
@@ -343,3 +344,45 @@ def test_2497_a_probe_that_hangs_past_its_timeout_is_reported_and_the_tick_runs_
     env = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
     found = switch(ARGV, {}, RUNNING, lambda: OTHER, lambda cmd: run_command(cmd, tmp_path, env, timeout=0.5), execute)
     assert found == Switch(RUNNING, OTHER, f"uvx shipmill=={OTHER} --version didn't answer in 0.5 s")
+
+
+def test_2594_the_launchs_plugin_read_times_out_as_the_switchs_does(tmp_path: Path) -> None:
+    """The launch's `claude plugin list --json` read predates #2497 and waited on a hung claude
+    forever, holding the tick: it now runs through the switch's runner, SWITCH_TIMEOUT included,
+    and a read past it is the launch's failed plugin read, reported with what timed out"""
+    host = cli._plugin_host(tmp_path, REPO, tmp_path)
+    assert isinstance(host, PluginHost) and host.run is cli._switch_run  # the one constant, SWITCH_TIMEOUT
+    claude = tmp_path / "claude"
+    claude.write_text("#!/bin/sh\nexec sleep 30\n", encoding="utf-8")
+    claude.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
+    found = loaded(tmp_path, tmp_path, lambda cmd, cwd: run_command(cmd, cwd, env, timeout=0.5), None, None)
+    assert found.install is None and found.error == "claude plugin list didn't answer in 0.5 s"
+    assert cli.SWITCH_TIMEOUT == 120.0  # #2497's timeout for the tick's plugin read and the uvx probe
+
+
+def test_2594_the_launchs_hook_self_test_and_verify_reads_time_out_too(tmp_path: Path) -> None:
+    """A LAUNCH reads `claude plugin list --json` twice more after plugin.loaded: the hook
+    self-test (S-026-16) and, with [agents] verify set, the check's plugin_root (spec 064). Both
+    run on the switch's runner, so a hung claude can't hold the tick there either, and the
+    self-test's read past the timeout is an unread test, which launches"""
+    hooks = cli._hook_test(tmp_path, {}, tmp_path)
+    assert isinstance(hooks, partial) and hooks.func is self_test and hooks.args[1] is cli._switch_run
+    plugin = cli._session_plugin(tmp_path, tmp_path)
+    assert isinstance(plugin, partial) and plugin.func is plugin_root and plugin.args[1] is cli._switch_run
+    claude = tmp_path / "claude"
+    claude.write_text("#!/bin/sh\nexec sleep 30\n", encoding="utf-8")
+    claude.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    run_command(["git", "init", "-q"], repo, env)
+    found = self_test(
+        repo,
+        lambda cmd, cwd: run_command(cmd, cwd, env, timeout=0.5),
+        run_hook,
+        lambda name: f"/bin/{name}",
+        tmp_path,
+        env,
+    )
+    assert found.unread and not found.failed and "claude plugin list didn't answer in 0.5 s" in found.line()

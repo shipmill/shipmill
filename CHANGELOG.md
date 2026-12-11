@@ -7,6 +7,132 @@ bot.
 
 ## [Unreleased]
 
+## [0.293.1] - 2026-12-11
+
+### Fixed
+
+- A credited `shipmill gh pr merge --squash` or `--merge` whose default body already names every decider reads the repo's commit-message setting and the pull request's commits once, not twice, to write the merge's origin lines (#2626)
+
+## [0.293.0] - 2026-12-11
+
+### Changed
+
+- With `[agents] app_id` set, `shipmill gh pr merge --squash` or `--merge` writes the pull request's `Shipmill-Session` and `Shipmill-Origin` into the merge commit's trailer block, after any `Co-authored-by` credit, with or without `[agents] author` or `credit`: the pair its body carries, else `hand` for a person's pull request with no agent marker and `unknown` for any other, said on stderr and never refused; the merge API's `PUT` through shipmill gh is refused whenever `app_id` is set, naming `shipmill gh pr merge <n> --<method>` (spec 119) (#2203)
+
+## [0.292.1] - 2026-12-11
+
+### Fixed
+
+- Assisted mode's `shipmill gh pr merge` names the App's bot in a `Co-authored-by` trailer whenever it merges with a merge commit (`--merge`, or a stack's base), whoever opened the pull request, since GitHub makes the person merging that commit's author; a squash of a pull request the App opened still names it nowhere, as the App is its author (D-170) (#2254)
+
+## [0.292.0] - 2026-12-11
+
+### Removed
+
+- shipmill writes and reads no state labels (spec 131, D-154): `shipmill labels` is gone, no gate tick reconciles the `holder:`, `step:` and `zone:` labels or reads or writes `labels.json`, and the label registry and the docs' label tables no longer list them; delete those labels from a repository by hand once this release is out (#2419)
+
+### Deprecated
+
+- `[agents] state_labels` is read by nothing: a config that sets it still loads, `shipmill doctor` warns naming the key and to delete it, `shipmill deprecations` lists each repo that still sets it, and a value that isn't a boolean is still refused (#2419)
+
+### Added
+
+- `shipmill launchd --interval N` names what the option sets, the job's `StartInterval` in minutes (1 to `--every`, default 5); `--check-every` stays an accepted alias of the same option, and `--help`, the install guide, the setup skill, and the fix lines `doctor` and `status` print name `--interval` (#2571)
+
+## [0.291.0] - 2026-12-11
+
+### Changed
+
+- A running tick's claim renewal reads with the cached read token, minting none while it has 30 minutes left; spec 103 (S-103-32) and the gate walk say so (D-169) (#2482)
+
+## [0.290.1] - 2026-12-11
+
+### Fixed
+
+- Product intake reads an `accept G-<n>` or `accept new goal` answer given as the numbered option of the question it answers, such as the relayed ``1. `accept G-15` `` or a bare `1`, so the accepted opportunity reads into the goal it names instead of NEEDS_GOAL; a number and a text naming different options, or words past the option, still name none (#2620)
+
+## [0.290.0] - 2026-12-11
+
+### Added
+
+- Spec 133: a `## Check` that can run only after a time it names waits for that time, recorded in a check-after comment, and the gate reads it again then (#2453)
+- `triage_state.py` reads a trusted check-after comment (`<!-- shipmill:check-after <YYYY-MM-DDTHH:MM:SSZ> -->`) on an issue whose `## Check` is due: until that time it reads BLOCKED `check waits until <time>`, not an action, and VERIFY_DUE after; an unreadable time adds `check-after unreadable` to the VERIFY_DUE note, and github-issue-triage says to post one only for a time the check names and the session worked out (#2615)
+- `triage_state.py --patch` keeps a BLOCKED `check waits until <time>` reading with that time as its `due` (the earliest of it, a veto window's end and `parked_at`), so the gate's first patched read at or after it reads the issue again as VERIFY_DUE, with nothing changed or written on GitHub; spec 133 is built (#2616)
+
+## [0.289.3] - 2026-12-10
+
+### Fixed
+
+- `shipmill factory`'s gate check reads an UNCHANGED walk whose every handed item holds on the maintainer (a waits-on hold, a needs-decision pull request, a merge only the maintainer makes) as it reads a QUIET tick: ok, naming what each one waits on, with no "read that session" fix; the gate's line names them, and its idle line names the session handed the item last, not first (#2602)
+
+## [0.289.2] - 2026-12-10
+
+### Fixed
+
+- `shipmill unlink` posts the comment that takes the hold up before it reads whether `text-wait` comes off, so a failed read of a listed blocker through its product token no longer leaves the unlink without its comment (#2605)
+
+## [0.289.1] - 2026-12-10
+
+### Fixed
+
+- The gate never reads a pull request that conflicts with the default branch as idle: it hands it to a session again once `[agents] retry_hours` pass after its hand, whatever happened on it, instead of waiting `idle_days`; `status --item` names that hand and its time, and github-pr-triage's session rebases a conflicting pull request or writes on it why it can't (D-168) (#2590)
+
+## [0.289.0] - 2026-12-10
+
+### Changed
+
+- The gate's launch preflights pause the host for a cause that isn't the repo's: the first gate a `HOOKS_FAILED`, `CLAUDE_AUTH`, or `GITHUB_AUTH` outage refuses writes one record under `$XDG_STATE_HOME/shipmill/host/`, and every gate's tick reads it before any GitHub read and ends `PAUSED`, naming the pause and what lifts it (a changed plugin version, `claude auth status` passing, GitHub answering, asked at most once every 5 minutes across the host), instead of walking 100-150 s to be refused again; `shipmill status` names it and `shipmill doctor` gets a `host pause` row (D-167) (#2492)
+
+### Fixed
+
+- `shipmill unlink --blocked-by` reads a home issue's private listed blocker through its product token, as `link` does, so `text-wait` comes off once every line left is recorded; spec 126 says either issue of a link can be the one the writing token can't read (#2603)
+
+## [0.288.0] - 2026-12-10
+
+### Changed
+
+- `watch_state.py --sweep`, and `--tier 5` and `--tier 7`, run only the reads their timed rows come from (`SWEPT_READS`, listed beside `SWEPT`): the release workflow's runs and plan, the open `shipmill-upgrade` issues, the upstream reports, the direction's state, and product intake's run, never the whole report's triage, pull request, tag and PyPI, milestone, incident, or hold reads. The rows are the same the full report gives in those states, and `sweep.json` keeps its format (#2494)
+
+## [0.287.0] - 2026-12-10
+
+### Changed
+
+- No gate tick builds the goal report any more (D-165): the sweep runs product intake without the goal triggers, so it runs no `retro.py gather --goals`, takes no `report.lock`, and keeps no `goal-report.json`. Only what needs the report leaves the gate: DIRECTION_DUE leaves tier 7 and the sweep, and the sweep's PLANS row carries no goal's PLAN_DUE or GOAL_OVERDUE; the PLANS row stays in tier 7, so the gate still takes up an answered plan, files an accepted plan's items, and starts or stops a project. The new trigger is github-ship-watch's weekly retro: it runs the full report, opens each due `Direction:` proposal, and has product intake propose each due goal's plan; schedule it for a repo whose direction lists goals, which `shipmill doctor`'s new `goals` line says. `status --summary`'s GOALS line and `shipmill goals report` still compute the report themselves (#2488)
+
+### Added
+
+- `shipmill factory --only <check>` runs one factory check alone; `--only gate` (with `--json` too) reads the gate's launchd job and tick.json and nothing of GitHub, and the `gate` entry of `factory --json` carries a typed `state`: `on`, `off`, `missing`, `failing`, or `stalled` (#2592)
+
+### Fixed
+
+- Spec 005 marks S-005-3 as amended by D-162 and names the `HEADLESS_DENIED` deny list where it named `--disallowedTools AskUserQuestion` alone, and shipmill-setup's headless paragraph keeps its wrap width (#2593)
+- The gate's launch now times out its `claude plugin list --json` reads (the plugin check, the hook self-test, and the `[agents] verify` check) and its marketplace read after the same 120 s the switch's plugin read and uvx probe get, so a hung `claude` is reported as a failed plugin read instead of holding the tick; spec 031 marks S-031-24 dropped by D-164, with its `--plugin-dir` part kept as S-031-31 (#2594)
+- Links: a blocked-by write's NOT_FOUND names the issue the writing token couldn't read, the waiting one when the blocker resolved through that token, and both (`text only: the writing token can't read <M> or <N>`) when it can't tell; a home issue's `text-wait` comes off when a private listed blocker records its line, read through that blocker's product token; and `shipmill link --product`'s help names `--blocked-by` too (#2595)
+
+## [0.286.0] - 2026-12-10
+
+### Changed
+
+- shipmill's own repository turns `[agents] state_labels` off again: since the gate, `queue` and `status` read the repo's facts in every repo (spec 131), the key only drove the display-only label reconcile, whose writes made each sweep hand idle items again (#2417)
+- Every gate reads tiers 4 and 6 only when its list read shows an item due, whatever `[agents] state_labels` says: a repo with the key off or unset no longer reads both tiers on every walk. An item written on since `listed.json`'s `at` is due whoever wrote, a `labels.json` in the state directory no longer exempts the label reconcile's own write, the idle test reads each item's raw `updatedAt`, the list read gives no item a holder, step kind or zone, and a `holder:`, `step:` or `zone:` label on a pull request changes the change check's signature as any other label does (#2417)
+- `queue` and `status --summary` read the repo's facts in every repo, whatever `[agents] state_labels` says, so an answered item no longer reads as the maintainer's until the next sweep; `--full` still parses on both and changes nothing, `queue --json` carries neither `read` nor `unlabelled`, `status --summary --json`'s `split` carries no `unlabelled`, and `schema` stays 1. `decision answer`, `goal-plan answer`, `project` and `opportunity` print `status --item N`'s state line and write no state label, and `status --item N --json` drops `labels` and carries `zone`, its open question's zone or `null`, read only on an item labelled `needs-decision` (spec 131) (#2418)
+- Labels: every module of the package takes a label's name, color and description from the label registry instead of a constant of its own, and `github.py`'s own table of label descriptions is gone; the labels shipmill creates and reads are the same (#2440)
+- Links: `chains.py link --product` (and `shipmill link --product`) takes `--blocked-by`, so the coordinator links a wait across the product's repos through the product token; a blocked-by whose write answers NOT_FOUND after both issues resolved goes text only with `text-wait` (`text only: the writing token can't read <M>`) instead of exiting 2 with nothing written; a component's refusal names the coordinator's link, and the docs drop the cross-owner refusal GitHub never returned (D-163) (#2477)
+- A headless gate session, sandboxed or not, now denies `AskUserQuestion`, `CronCreate`, `CronDelete`, `ScheduleWakeup`, `RemoteTrigger`, `PushNotification`, and `Workflow` through one `--disallowedTools` list, `HEADLESS_DENIED`, which `shipmill verify`'s check reads too, so a user scope that allows them no longer lets an unattended session schedule, trigger, or notify; `SendMessage` and `ListAgents` stay allowed (D-162) (#2496)
+- `shipmill gate` runs on the version of the plugin its sessions load: a tick that starts on another version (the launchd job's `shipmill@latest`) re-executes once as `uvx shipmill==<plugin version>` with the same arguments before it reads GitHub, and records it in `tick.json`, its journal line and `gate --json` under `switched`; a re-exec uvx can't run is reported and the tick runs on its own version, and so is a plugin below 0.286.0, which the gate never re-executes into; from this release on `tick.json`'s read ignores a key it doesn't know, so a gate on an older release than the one that wrote it still reads it. No launch reads PyPI any more: the `PYPI_WAIT` decision, its status row and `gate --json`'s `pypi` are gone (D-164) (#2497)
+
+### Added
+
+- A test reads every label name in `src/`, `skills/*/scripts/` and the skills' prose (label constants, `--label`/`--add-label`/`--remove-label` values of a gh command, `label:` qualifiers, GraphQL `labels: [...]` filters, and a code span next to the word label) and fails, naming the file and line, for one the label registry doesn't cover by name, prefix or example (spec 128, S-128-5) (#2444)
+
+### Removed
+
+- The gate's desktop notification: no code path runs `osascript` or `notify-send` any more, for a waiting interactive session, a `needs-decision` item without `app_id`, a failing Claude Code login or refused credential, a failing `[agents] verify` check, a denied tool, or a lagging plugin install (D-161). `waiting.json`, `needs-decision.json`, `denied.json`, `claude-auth.json` and `verify.json` keep their shapes, with `notified` null; `gate --json` drops `plugin_notice` and the `notified` and `error` keys of its `waiting` and `decisions` items, and a newly denied tool prints `recorded denied: ...` (#2487)
+
+### Deprecated
+
+- `[agents] notify` and `remind_hours`: they still load and are checked, but nothing reads them, and `doctor` warns while a config sets them; delete them. `doctor` also warns that `[agents] max_wait_minutes` does nothing under `mode = "headless"`, and `shipmill-setup` writes none of the three keys into a headless section (#2487)
+
 ## [0.285.0] - 2026-12-10
 
 ### Changed
@@ -4489,7 +4615,21 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.285.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.293.1...HEAD
+[0.293.1]: https://github.com/shipmill/shipmill/compare/v0.293.0...v0.293.1
+[0.293.0]: https://github.com/shipmill/shipmill/compare/v0.292.1...v0.293.0
+[0.292.1]: https://github.com/shipmill/shipmill/compare/v0.292.0...v0.292.1
+[0.292.0]: https://github.com/shipmill/shipmill/compare/v0.291.0...v0.292.0
+[0.291.0]: https://github.com/shipmill/shipmill/compare/v0.290.1...v0.291.0
+[0.290.1]: https://github.com/shipmill/shipmill/compare/v0.290.0...v0.290.1
+[0.290.0]: https://github.com/shipmill/shipmill/compare/v0.289.3...v0.290.0
+[0.289.3]: https://github.com/shipmill/shipmill/compare/v0.289.2...v0.289.3
+[0.289.2]: https://github.com/shipmill/shipmill/compare/v0.289.1...v0.289.2
+[0.289.1]: https://github.com/shipmill/shipmill/compare/v0.289.0...v0.289.1
+[0.289.0]: https://github.com/shipmill/shipmill/compare/v0.288.0...v0.289.0
+[0.288.0]: https://github.com/shipmill/shipmill/compare/v0.287.0...v0.288.0
+[0.287.0]: https://github.com/shipmill/shipmill/compare/v0.286.0...v0.287.0
+[0.286.0]: https://github.com/shipmill/shipmill/compare/v0.285.0...v0.286.0
 [0.285.0]: https://github.com/shipmill/shipmill/compare/v0.284.0...v0.285.0
 [0.284.0]: https://github.com/shipmill/shipmill/compare/v0.283.0...v0.284.0
 [0.283.0]: https://github.com/shipmill/shipmill/compare/v0.282.0...v0.283.0

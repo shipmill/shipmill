@@ -177,8 +177,9 @@ Spec 027's report is `retro.py gather <repo> --goals --checkout <the current dir
 reaches the stalled and no-work triggers; a gather that fails (a checkout without
 origin/HEAD among its causes), a report without the direction, a goal it leaves out, or one
 it lists malformed exits 2, never read as not stalled (#1764).
-With --stale-report FILE (the gate's sweep, #2021, D-125, which passes
-<git rev-parse --git-common-dir>/shipmill/goal-report.json, beside its sweep.json), each report
+With --stale-report FILE (#2021; the gate's sweep passed
+<git rev-parse --git-common-dir>/shipmill/goal-report.json until D-165 took the goal report
+out of the gate, and no shipmill read passes it now), each report
 that reads well is kept in FILE, and a gather that fails reads the kept report instead,
 printing one stderr line `goal report stale:
 retro.py gather --goals failed with exit N (<its last line>); read the report kept at <time>`;
@@ -4166,6 +4167,14 @@ GOAL_ACCEPTS_FROM = dt.datetime(2026, 11, 27, tzinfo=UTC)
 ACCEPT_GOAL = re.compile(r"^accept[ \t]+(G-[1-9][0-9]*)[ \t]*\.?$", re.IGNORECASE)
 ACCEPT_NEW_GOAL = re.compile(r"^accept[ \t]+new[ \t]+goal[ \t]*\.?$", re.IGNORECASE)
 NEW_GOAL = "new goal"
+# #2620: an answer naming a question's option as listed (D-85), read as github-ship-watch's
+# retro.py reads it (option_names, takes_recommended): copied, since skill scripts can't import
+# from each other's folders
+OPTION = re.compile(r"^\s*([1-9][0-9]*)\.\s+(.+)$")  # a question's option line, `1. <text>`
+RECOMMENDED = " (recommended)"
+NUMBER_ALONE = re.compile(r"(?:option\s*)?#?([1-9][0-9]*)[.):]?")  # "1", "1.", "Option 1", read after plain()
+# "1. <text>", "1) <text>", "1: <text>", "Option 1: <text>": the option as listed, read after plain()
+NUMBER_AND_TEXT = re.compile(r"(?:option\s*)?#?([1-9][0-9]*)[.):]\s+(.+)")
 # #2554: state labels (spec 117) add several label events per state change, so an issue's label
 # events are read GitHub's most at a time, at no extra request (#1459), and paged back only for
 # an issue whose window holds no accept-label event
@@ -4263,19 +4272,69 @@ def accept_goal(issue: dict[str, Any], marker: str, bot_login: str | None, maint
 
 def accept_named(issue: dict[str, Any], marker: str, bot_login: str | None, maintainers: frozenset[str]) -> str | None:
     """The goal the newest trusted `accept G-<n>` or `accept new goal` reply names (NEW_GOAL for
-    the latter), None without one; a goal its `Serves:` line names alone is none (#2324)"""
+    the latter), None without one; a goal its `Serves:` line names alone is none (#2324). An
+    answer naming an option of the newest needs-decision question before it, by its number, its
+    text, or both as listed, reads as that option's text (option_taken, #2620)"""
     named: str | None = None
+    question = ""
     for comment in (issue.get("comments") or {}).get("nodes") or []:
+        if is_question(comment, bot_login):
+            question = comment.get("body") or ""
+            continue
         answer = relayed_answer(comment, bot_login, marker, maintainers)
         if answer is None and answerer(comment, bot_login, marker):
             answer = comment.get("body") or ""
-        first = PLANS.first_line(answer or "")
+        first = option_taken(PLANS.first_line(answer or ""), question)
         goal = ACCEPT_GOAL.match(first)
         if goal is not None:
             named = goal.group(1).upper()
         elif ACCEPT_NEW_GOAL.match(first):
             named = NEW_GOAL
     return named
+
+
+def plain(text: str) -> str:
+    """Text as an answer is compared (retro.py's): no emphasis or code marks, one space, any
+    case, no end stop"""
+    return " ".join(text.replace("`", "").replace("*", "").split()).casefold().rstrip(".!").strip()
+
+
+def unmarked(text: str) -> str:
+    """Plain text without a trailing ` (recommended)`"""
+    said = plain(text)
+    return said[: -len(RECOMMENDED)].rstrip() if said.endswith(RECOMMENDED) else said
+
+
+def option_texts(question: str) -> dict[str, str]:
+    """Each option of a question by its number: its text before ` (recommended)`, or before its
+    first `: ` when it has no mark, as plain() reads it (retro.py's option_names)"""
+    found: dict[str, str] = {}
+    for line in question.splitlines():
+        option = OPTION.match(line)
+        if option is None:
+            continue
+        text = option.group(2)
+        name = text.split(RECOMMENDED, 1)[0] if RECOMMENDED in text else text.split(": ", 1)[0]
+        found.setdefault(option.group(1), plain(name))
+    return found
+
+
+def option_taken(first: str, question: str) -> str:
+    """#2620, D-85: an answer's first line as the option it takes, plain() and without a trailing
+    ` (recommended)`: a number alone ("1", "Option 1") is the text of the option question lists
+    under it; a number and a text ("1. <text>", "1) <text>", "1: <text>", "Option 1: <text>") are
+    the text when question lists it under that number or lists no options, else ""; any other
+    line is itself"""
+    said = unmarked(first)
+    options = option_texts(question)
+    number = NUMBER_ALONE.fullmatch(said)
+    if number is not None:
+        return options.get(number.group(1), said)
+    listed = NUMBER_AND_TEXT.fullmatch(said)
+    if listed is None:
+        return said
+    text = unmarked(listed.group(2))
+    return text if not options or options.get(listed.group(1)) == text else ""
 
 
 STARTED_NOTE = "project started: hand it to triage's spec gate"
@@ -4654,7 +4713,7 @@ def main() -> int:
         type=Path,
         metavar="FILE",
         help="with --plans: keep each good goal report in FILE and read the kept one, stale, when a gather "
-        "fails (the gate's sweep passes <git-common-dir>/shipmill/goal-report.json, #2021)",
+        "fails (#2021; the gate's sweep passed it until D-165)",
     )
     parser.add_argument(
         "--bot-login", help="the login shipmill's sessions write as (<slug>[bot]); its triage comments count (D-16)"

@@ -16,8 +16,8 @@ shipmill/shipmill#2367). On main:
   `status --summary` read, sees W4 only (spec 123, Out of scope). An issue held by a W1 line
   alone isn't due when its blocker closes in another repo: the gate notices on the next sweep
 - when the forge refuses the relation (`chains.py` prints `text only:`, as for a forge without
-  issue dependencies, or a blocker the writing token can't read), the W1 line is the wait's
-  only record, and nothing on the list read says the issue has one
+  issue dependencies, or a link whose blocker or waiting issue the writing token can't read),
+  the W1 line is the wait's only record, and nothing on the list read says the issue has one
 - the spec gate hold (W10) is a hold sentence naming the spec pull request, read by
   `triage_state.py` alone. GitHub has no relation from an issue to a pull request, and
   `chains.py link` refuses a pull request as the item waited on (S-017-9), so the target model's
@@ -52,7 +52,7 @@ Adds: `text-wait`.
 
 An open issue carries `text-wait` exactly when its body has a `Depends on` line whose wait no
 blocked-by relation of the issue records: a strict line the forge refused as a relation (such
-as one whose blocker the writing token can't read), a line naming a pull request, a line with a `{Bk}` placeholder, or a
+as one whose blocker or waiting issue the writing token can't read), a line naming a pull request, a line with a `{Bk}` placeholder, or a
 malformed line. It is written and removed by code alone, at the link change itself and in the
 same call that changes the line or the relation, never by a session's prose and never by the
 gate:
@@ -134,11 +134,13 @@ GitHub takes a blocked-by relation across owners: the App wrote ones whose block
 issue of another owner. What the write needs is a token that writes the waiting issue's repo
 and reads the blocker. So:
 
-- **A blocker the writing token can't read** (a private issue outside the token's repos, of the
-  same owner or another): `addBlockedBy` answers NOT_FOUND. When both issues resolved through
-  the reads first, `chains.py link --blocked-by` reads that NOT_FOUND as a refusal: it writes
+- **An issue of the link the writing token can't read**, the blocker or the waiting issue (a
+  private issue outside the token's repos, of the same owner or another): `addBlockedBy`
+  answers NOT_FOUND. When both issues resolved through the reads first, `chains.py link --blocked-by` reads that NOT_FOUND as a refusal: it writes
   the `Depends on` line and `text-wait` and prints `text only: the writing token can't read
-  <M>`; with `--no-text` it exits 2 naming it. A NOT_FOUND on a resolve (no such issue) still
+  <ref>`, naming the issue that didn't resolve through the writing token: `<N>` when M did
+  (`--product`), `<M>` when N did, and `<M> or <N>` when neither did, so it can't tell (D-166);
+  with `--no-text` it exits 2 naming it. A NOT_FOUND on a resolve (no such issue) still
   exits 2, and so does one on `--child`'s write
 - **Across a product's repos** the coordinator links, from the home repo:
   `chains.py link --product <N> --blocked-by <M>` reads and writes as `--product --child` does
@@ -211,7 +213,7 @@ The `blocked` label (W14) is deprecated as a reading, as D-63 deprecates one:
 - S-126-17: neither `skills/github-issue-triage/SKILL.md` nor `docs/flow.md` offers the `blocked` label as a way to mark a hold, and `references/comments.md`'s Feature note names the spec pull request's `Spec for #N` line as the spec gate hold's source
 - S-126-18: `setup_state.py` reports LABELS_MISSING naming `text-wait` when the repo lacks it, as it names the other labels it reads
 - S-126-19: `chains.py link --product <N> --blocked-by <M>` reads a listed repo's issue through `shipmill gh --product <that repo>` and writes the relation and the line through `shipmill gh --product <N's repo>` for N in a listed repo, and through `shipmill gh --product <M's repo>` for N in the home and M in a listed repo of the home's owner, reading whether N is already blocked by M through that same token; for N in a listed repo and M in the home it exits 2 before any read, naming D-60
-- S-126-20: `chains.py link --blocked-by`, when the relation's write answers NOT_FOUND after both issues resolved, writes the `Depends on` line and `text-wait`, prints `text only: the writing token can't read <M>`, and exits 0; with `--no-text` it exits 2 naming it, and a NOT_FOUND on `--child`'s write still exits 2 with nothing written
+- S-126-20: `chains.py link --blocked-by`, when the relation's write answers NOT_FOUND after both issues resolved, writes the `Depends on` line and `text-wait`, prints `text only: the writing token can't read <ref>`, `<ref>` the issue that didn't resolve through the writing token, or `<M> or <N>` when neither did (D-166), and exits 0; with `--no-text` it exits 2 naming it, and a NOT_FOUND on `--child`'s write still exits 2 with nothing written
 - S-126-21: in a component, `chains.py link` with a reference to another repo exits 2 before any read, naming D-47 and that the link across the product's repos is the coordinator's, from the home with `--product`
 
 ## Out of scope

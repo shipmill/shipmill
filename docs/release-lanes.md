@@ -328,7 +328,7 @@ To retire a key:
    that the deprecation names
 2. Let the gates' sweeps propose it: each opens the upgrade's `shipmill-upgrade` issue in its
    repo within `[agents] sweep_hours`, and the maintainer of each repo accepts or declines
-3. Run `uvx shipmill deprecations <id>` until it reads `none of N repos` for the
+3. Run `uvx shipmill==<plugin version> deprecations <id>` until it reads `none of N repos` for the
    key
 4. Then decide: the decision that refuses the key (D-63, D-64) cites that output in its Why,
    with the date it was run and the repos it read
@@ -583,8 +583,8 @@ URL); shipmill never redeploys it to compare.
 
 ### Operate: health, bake, promotion, and rollback
 
-With `from` or `health` in use, run `shipmill init --operate` (the CLI from `uv tool install
-shipmill`, or `uvx shipmill` without it;
+With `from` or `health` in use, run `shipmill init --operate` (the CLI as `uvx
+shipmill==<plugin version>`, D-160;
 see [install.md](install.md#before-you-start)). It writes
 `.github/workflows/operate.yml`, which runs `shipmill operate` every 10 minutes, one run at
 a time, and adds to the policy's `[autonomy]` each operate stage it doesn't set yet:
@@ -908,7 +908,7 @@ opt-in](#limits-of-the-opt-in)).
    `shipmill init --caller --land-as-app --force` rewrites the calling workflow with both,
    and exits 2 naming `[agents] app_id` when the config sets none, or naming the owner rule
    when origin's owner isn't `shipmill`; either way it writes nothing
-4. Create the ruleset: `uvx shipmill ruleset | gh api -X POST repos/<owner>/<repo>/rulesets
+4. Create the ruleset: `uvx shipmill==<plugin version> ruleset | gh api -X POST repos/<owner>/<repo>/rulesets
    --input -`, with a login that has admin rights on the repository
 5. Run `shipmill doctor`: its `landing` row passes once every rule that refuses land's push
    lists the App as a bypass actor
@@ -1041,7 +1041,7 @@ bypass_labels = ["revert", "incident"]         # default none
   the key, from every command that reads the config, and `doctor` fails on it with the same
   message. shipmill-setup's checklist wants the `queued_label` label on GitHub
 
-`uvx shipmill window --json` prints the window at `--ref` (default `origin/HEAD`): `open`
+`uvx shipmill==<plugin version> window --json` prints the window at `--ref` (default `origin/HEAD`): `open`
 now, `opens` (the next opening, when closed) or `closes` (when open), the labels, the
 spacing, `last_held_merge` (the newest merge into the default branch of a pull request
 carrying one of `labels`, read from GitHub), and `next_merge` (that time plus
