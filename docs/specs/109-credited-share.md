@@ -133,7 +133,7 @@ and `skills/github-ship-watch/SKILL.md` names the two measures where it lists me
 - D-61
 - D-62
 - D-65
-- D-133 (supersedes D-73)
+- D-170 (supersedes D-133)
 
 ## Issues
 

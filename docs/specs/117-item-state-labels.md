@@ -250,20 +250,20 @@ decides on, so the walk a gate's own write starts can be dropped in one place
 - S-117-1: a condition whose `who` is maintainer, agent, or person and that the gate's record doesn't hold carries exactly one step kind, one whose `who` is event or that the gate's record holds carries none, and building a condition otherwise raises
 - S-117-2: the conditions `item_status.py` builds carry the kinds of the table: an open needs-decision question `decide`, an opportunity or a plan waiting on the maintainer `accept`, the maintainer's own merge and a session's rebase, review or check fix `land`, an issue the gate takes up to implement `build`, a product intake pass `intake`, a triage pass or the spec gate `triage`, a person's item or the reporter's answer `person`
 - S-117-3: each condition of `queue --json` and `status --item --json` carries `step_kind`, and each item record carries the `step_kind` of the condition that places it, with `via` that of the item it counts with; `schema` stays 1, `status --item --json`'s `step` is unchanged, and the text of both commands is unchanged
-- S-117-4: the labels function gives `holder:<holder>` for every record, `step:<kind>` only for a record with a kind, `zone:<id>` only when a zone is given, and nothing else
+- S-117-4: dropped in #2395, see S-131-5 (`src/shipmill/state_labels.py` and its labels function no longer exist)
 - S-117-5: an open item labelled `needs-decision` whose newest needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR has a zone line naming a known zone gets that zone; one with no such question, no zone line, or an unknown id gets none; an item without the label has no comments read
-- S-117-6: `shipmill labels --dry-run` prints `#N <kind>: +<label> -<label>` for each open item whose state labels differ and `K changed, M unchanged`, and runs no command that writes; `--json` prints one object with `schema`, `repo`, `created`, and one record per item it sets with `number`, `kind`, `labels`, `add`, and `remove`; with `--item N` it sets only the items named, and an `--item` naming no open item exits 2
-- S-117-7: `shipmill labels` adds an item's missing state labels in one call and removes each state label the function doesn't give, on issues and pull requests alike, and never adds or removes a label whose name doesn't start with `holder:`, `step:`, or `zone:`
-- S-117-8: an item whose state labels already equal the function's gets no write, so a run over a repo that matches runs no command that writes
-- S-117-9: a state label the repo lacks is created with its description before the first item gets it, and no label is created that no item gets
-- S-117-10: `state_labels` defaults to false and accepts only a boolean; without `state_labels = true`, `shipmill labels` exits 2 naming the key and runs no command that writes, and `--dry-run` and `--clear` run
-- S-117-11: `shipmill labels --clear` removes every state label from every open issue and pull request and adds none
-- S-117-12: `shipmill labels` writes with the environment `shipmill gh` writes with, and exits 2 before any write where `shipmill gh` refuses a write
-- S-117-13: `shipmill labels` reads the repo's facts once, the open items' labels in one paged read, and comments only of items labelled `needs-decision`; a failed read exits 2 and runs no command that writes
+- S-117-6: dropped in #2395, see S-131-5 (`shipmill labels` exits 2 as a command shipmill doesn't know)
+- S-117-7: dropped in #2395, see S-131-5 and S-131-4 (no command or tick adds or removes a state label)
+- S-117-8: dropped in #2395, see S-131-5 (`shipmill labels` goes)
+- S-117-9: dropped in #2395, see S-131-4 (no tick creates a `holder:`, `step:`, or `zone:` label)
+- S-117-10: dropped in #2395, see S-131-10 (`state_labels` is deprecated: it loads, refuses a non-boolean, and `doctor` warns)
+- S-117-11: dropped in #2395, see S-131-5 (`shipmill labels` goes; a person deletes the labels, #2420)
+- S-117-12: dropped in #2395, see S-131-5 (`shipmill labels` goes)
+- S-117-13: dropped in #2395, see S-131-5 (`shipmill labels` goes)
 - S-117-14: dropped in #2395, see S-131-8 (`status --item N --json` carries `zone` and no `labels`)
-- S-117-15: `docs/install.md` names `state_labels`, the `holder:`, `step:`, and `zone:` groups, and that shipmill writes them
+- S-117-15: dropped in #2395, see S-131-11 (`docs/install.md` names no state label and no `shipmill labels`)
 - S-117-16: dropped in #2208, see S-123-8 (a tick reconciles the state labels on a sweep tick alone, over every open item)
-- S-117-17: a reconcile that fails leaves the tick's decision and exit code unchanged, prints one stderr line, and writes its error to `labels.json`; its reads run at the `report` priority
+- S-117-17: dropped in #2395, see S-131-4 (no tick reconciles state labels or writes `labels.json`)
 - S-117-18: dropped in #2208, see S-123-4 and S-123-8 (`labels.json`'s `written` holds the sweep reconcile's writes, which the list read leaves out of an item's being due)
 - S-117-19: dropped in #2395, see S-131-6 (the four moves read `status --item N` in its text form and write no label)
 - S-117-20: dropped in #2395, see S-131-6 (a move writes no label, so none fails after it)
@@ -308,20 +308,20 @@ line, naming the criteria that issue delivers. Each criterion belongs to exactly
 - S-117-1: `test_s117_1_*` (tests/test_step_kinds.py) builds every condition of the open-item explanations and refuses one somebody clears without a kind and an event's or the gate's record's with one, holds
 - S-117-2: `test_s117_2_*` (tests/test_step_kinds.py) reads the kind of each issue verdict in the table, of a pull request's conditions, and of the stage the gate takes an issue up at, holds
 - S-117-3: `test_s117_3_*` (tests/test_step_kinds.py) reads `step_kind` in `queue --json` and `status --item --json` beside the unchanged `step`, schema, and text, holds
-- S-117-4: `test_s117_4_*` (tests/test_state_labels.py) gives the labels of every holder with and without a kind and a zone, and a description for each, holds
-- S-117-5: `test_s117_5_*` (tests/test_state_labels.py) reads the zone from the newest trusted question's zone line, none without one or with an unknown id, and comments only of an item labelled `needs-decision`, holds
-- S-117-6: `test_s117_6_*` (tests/test_state_labels.py) runs `labels --dry-run` in text and JSON, with `--item`, and with an `--item` that is no open item; on shipmill/shipmill on 2026-12-04 `shipmill labels --dry-run` printed a line for each of the 145 open items and `145 changed, 0 unchanged`, exit 0, and wrote nothing, holds
-- S-117-7: `test_s117_7_*` (tests/test_state_labels.py) adds in one call, removes one by one, leaves every other label, and stops at a failed write keeping what is written, holds
-- S-117-8: `test_s117_8_*` (tests/test_state_labels.py) runs over a repo whose labels match and counts no write, holds
-- S-117-9: `test_s117_9_*` (tests/test_state_labels.py) creates a label the repo lacks, with its description and colour, before its first use, holds
-- S-117-10: `test_s117_10_*` (tests/test_state_labels.py) loads the key's default and a non-boolean, and runs the command without it, with `--dry-run`, and with `--clear`, holds
-- S-117-11: `test_s117_11_*` (tests/test_state_labels.py) clears every state label of every open item and adds none, holds
-- S-117-12: `test_s117_12_*` (tests/test_state_labels.py) reads the environment each write runs with, and the exit 2 with no write where `shipmill gh` refuses one; no label was written to GitHub by hand: the first real writes come with the pull request that sets the key in this repository, holds
-- S-117-13: `test_s117_13_*` (tests/test_state_labels.py) counts one read of the facts, one of the open items' labels, and comments only under a question, and a failed read's exit 2 with no write, holds
+- S-117-4: dropped in #2395; before it, checked by `test_s117_4_*` (tests/test_state_labels.py, removed with it), holds
+- S-117-5: `test_s117_5_*` (tests/test_read_facts.py since #2419, tests/test_state_labels.py before) reads the zone from the newest trusted question's zone line, none without one or with an unknown id; `test_s131_8_*` reads comments only of an item labelled `needs-decision`, holds
+- S-117-6: dropped in #2395; before it, checked by `test_s117_6_*` (tests/test_state_labels.py, removed with it), holds
+- S-117-7: dropped in #2395; before it, checked by `test_s117_7_*` (tests/test_state_labels.py, removed with it), holds
+- S-117-8: dropped in #2395; before it, checked by `test_s117_8_*` (tests/test_state_labels.py, removed with it), holds
+- S-117-9: dropped in #2395; before it, checked by `test_s117_9_*` (tests/test_state_labels.py, removed with it), holds
+- S-117-10: dropped in #2395; before it, checked by `test_s117_10_*` (tests/test_state_labels.py, removed with it), holds
+- S-117-11: dropped in #2395; before it, checked by `test_s117_11_*` (tests/test_state_labels.py, removed with it), holds
+- S-117-12: dropped in #2395; before it, checked by `test_s117_12_*` (tests/test_state_labels.py, removed with it), holds
+- S-117-13: dropped in #2395; before it, checked by `test_s117_13_*` (tests/test_state_labels.py, removed with it), holds
 - S-117-14: dropped in #2395; before it, checked by `test_s117_14_*` (tests/test_state_labels.py), holds
-- S-117-15: `test_s117_15_*` (tests/test_state_labels.py) reads `docs/install.md` for the key, the three groups, and whose the labels are, holds
+- S-117-15: dropped in #2395; before it, checked by `test_s117_15_*` (tests/test_state_labels.py, removed with it), holds
 - S-117-16: dropped in #2208; before it, checked by `test_s117_16_*` (tests/test_state_labels_gate.py), holds
-- S-117-17: `test_s117_17_*` (tests/test_state_labels_gate.py) fails the reconcile and compares the decision with a tick without it, reads the one stderr line and `labels.json`'s error, and reads `SHIPMILL_GH_PRIORITY=report` in the environment of every read; a gate runs it only from the release that carries it, so no tick ran it against GitHub yet, holds
+- S-117-17: dropped in #2395; before it, checked by `test_s117_17_*` (tests/test_state_labels_gate.py, removed with it), holds
 - S-117-18: dropped in #2208; before it, checked by `test_s117_18_*` (tests/test_state_labels_gate.py), holds
 - S-117-19: dropped in #2395; before it, checked by `test_s117_19_*` (tests/test_state_labels_gate.py), holds
 - S-117-20: dropped in #2395; before it, checked by `test_s117_20_*` (tests/test_state_labels_gate.py), holds

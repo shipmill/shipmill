@@ -325,7 +325,8 @@ made. D-157 moves that check first, for `max_sessions` 1 alone:
   working, decides RUNNING with no pre-check and no hold read, and mints no token unless a
   renewal is due: the gate's own running session's claims are renewed when their lease is less
   than half its span away (S-102-9), and that renewal reads the claims with the tick's read
-  token, minted for it, before writing them
+  token (the cached one while it has 30 minutes left, else one minted for it; amended in #2482,
+  D-169) before writing them
 - A held repo whose session runs reads RUNNING, naming the session, where it read HELD naming
   it; a hold doesn't stop a running session (D-15), and the next launch follows a fresh hold read
   as every launch does. A session waiting on the user, or a headless one stalled, goes on
@@ -335,6 +336,15 @@ made. D-157 moves that check first, for `max_sessions` 1 alone:
   launch (`checked` at or before the launch's `at`), wants the change check, as a dead last
   session does; it runs once `--every` allows
 - Above `max_sessions` 1 (spec 116) nothing changes
+
+### Part 1, amended in #2482: the renewal's token
+
+Once a tick reuses its cached read token (#2539, spec 093 as amended there), S-102-9's renewal
+on a running tick (the amendment in #2499) reads the claims with the tick's read token as every
+tick's read takes it: the cached one while it has 30 minutes left, so it mints none, else one
+minted anew (D-169, superseding D-157 on that point). A job written before this spec keeps its
+interval as S-103-10 says: the gate's run interval stays the user's choice (the maintainer's
+answer on #2559).
 
 ### Docs
 
@@ -398,7 +408,7 @@ Part 1, amended in #2209:
 Part 1, amended in #2499:
 
 - S-103-31: at `max_sessions` 1, a tick whose gate session still runs decides RUNNING with no pre-check read, no hold read, no change check, no claims read, and no token minted, though the pre-check would have moved; a held repo's such tick reads RUNNING naming the session and reads no hold
-- S-103-32: such a tick whose session's claims are less than half `claim_minutes` from their until renews them to the tick's start plus `claim_minutes`, reading the claims before writing them with the tick's read token, minted once for it, and makes no pre-check, hold, or change-check request
+- S-103-32: such a tick whose session's claims are less than half `claim_minutes` from their until renews them to the tick's start plus `claim_minutes`, reading the claims before writing them with the tick's read token, the cached one while it has 30 minutes left, minting none, else one minted once for it (amended in #2482, D-169), and makes no pre-check, hold, or change-check request
 - S-103-33: the first tick that finds that session ended runs the change check though every pre-check answer is 304, reading the hold first; the tick after it, with nothing else wanted, runs none
 
 ## Out of scope
@@ -458,6 +468,8 @@ Part 1, amended in #2499:
   before the pre-check and the hold read, superseding D-118's order there
 - D-15 and spec 102: in the amendment in #2499 a hold still stops every launch, and the running
   session's claims are still renewed
+- D-169: the amendment in #2482 (added with it): the renewal reads with the cached read token,
+  superseding D-157's clause that minted one for it
 
 ## Issues
 

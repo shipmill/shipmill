@@ -8,9 +8,8 @@ deprecated (D-63). The records follow the spec's survey of main ("What is on mai
 `rollout:high` and `full-ci` are records too, as examples of a repository's own labels.
 
 Every module in `src/shipmill/` that names a label takes its name, color and description from
-here (S-128-2): the names below, `HOLDER_SAYS` and `STEP_SAYS` for the state labels, and
-`description` and `look` for what a writer creates a label with. This module imports nothing of
-shipmill's, so any module may import it.
+here (S-128-2): the names below, and `description` and `look` for what a writer creates a
+label with. This module imports nothing of shipmill's, so any module may import it.
 """
 
 import re
@@ -57,7 +56,6 @@ RULE_PROPOSAL = "rule-proposal"
 INCIDENT = "incident"  # [operate] incident_label's default
 QUEUED = "land-queued"  # [land.window] queued_label's default
 REVERT = "revert"
-HOLDER, STEP, ZONE = "holder:", "step:", "zone:"
 
 
 class WriterKind(StrEnum):
@@ -293,7 +291,7 @@ def _writer(kinds: Iterable[WriterKind], *by: str) -> Writer:
 
 
 C, S, P = WriterKind.CODE, WriterKind.SESSION, WriterKind.PERSON
-WRITTEN = "written by shipmill"  # the state labels' descriptions end with it (S-117-9)
+WRITTEN = "written by shipmill"  # a description of a label only shipmill's code writes ends with it
 
 REGISTRY = Registry(
     (
@@ -609,36 +607,6 @@ REGISTRY = Registry(
             former=(Description("Backs out the merge that turned the default branch red"),),
         ),
         Label(
-            Prefix(HOLDER),
-            "Who holds an open item in queue's terms, one of the holders item_status.py defines.",
-            _writer([C], "state_labels.py"),
-            ("queue", "status --summary", "item_list.py"),
-            public=True,
-            color=Color("1d76db"),
-            description=Description(f"{{holder says}} ({WRITTEN})"),
-            wanted=Wanted.BY_WRITER,
-        ),
-        Label(
-            Prefix(STEP),
-            "The kind of an open item's next step, one of the steps item_status.py defines.",
-            _writer([C], "state_labels.py"),
-            ("queue", "status --summary", "item_list.py"),
-            public=True,
-            color=Color("5319e7"),
-            description=Description(f"{{step says}} ({WRITTEN})"),
-            wanted=Wanted.BY_WRITER,
-        ),
-        Label(
-            Prefix(ZONE),
-            "The zone of an open item's needs-decision question (D-130).",
-            _writer([C], "state_labels.py"),
-            ("queue", "status --summary", "item_list.py"),
-            public=True,
-            color=Color("fbca04"),
-            description=Description(f"Its open question's zone: {{zone}} ({WRITTEN})"),
-            wanted=Wanted.BY_WRITER,
-        ),
-        Label(
             LabelName("bug"),
             "GitHub's default label for something that isn't working; product intake skips it as feedback.",
             _writer([S, P], "product-intake"),
@@ -723,28 +691,6 @@ REGISTRY = Registry(
     )
 )
 
-# What a holder: or step: label says before "(written by shipmill)", keyed by the holder and step
-# values item_status.py defines (triage_states.py's Holder and Step); strings, so this module
-# imports nothing of shipmill's
-HOLDER_SAYS: dict[str, str] = {
-    "maintainer": "Waits on the maintainer",
-    "agent": "An agent takes it",
-    "attention": "Needs attention: the gate's record holds it",
-    "people": "Waits on people",
-    "elsewhere": "Waits elsewhere",
-    "postponed": "Postponed",
-    "nobody": "Waits on nobody: an event moves it",
-}
-STEP_SAYS: dict[str, str] = {
-    "decide": "Next step: the maintainer answers a question or settles it",
-    "accept": "Next step: the maintainer accepts, declines or edits a proposal",
-    "land": "Next step: its pull request moves to its merge",
-    "build": "Next step: an agent builds it",
-    "intake": "Next step: a product intake pass",
-    "triage": "Next step: a triage pass",
-    "person": "Next step: a person's step",
-}
-
 
 def record(name: str) -> Label:
     """The record covering a name, by the name, a config key's default, or a prefix; KeyError
@@ -758,15 +704,12 @@ def record(name: str) -> Label:
 def description(name: str) -> str:
     """The description shipmill creates the label with: its record's, or for a name a prefix
     covers, the prefix's pattern filled in (`role:maintainer`: "A step for the maintainer role:
-    its people do it"; `holder:agent`: HOLDER_SAYS's "An agent takes it"); KeyError for a name
-    no record covers, or a holder or step none of item_status.py's"""
+    its people do it"); KeyError for a name no record covers"""
     label = record(name)
     if not isinstance(label.identity, Prefix):
         return label.description.value
     rest = name[len(label.identity.value) :]
-    says = {HOLDER: HOLDER_SAYS, STEP: STEP_SAYS}.get(label.identity.value)
-    filled = rest if says is None else says[rest]
-    return _PLACEHOLDER.sub(lambda _: filled, label.description.value, count=1)
+    return _PLACEHOLDER.sub(lambda _: rest, label.description.value, count=1)
 
 
 def color(name: str) -> str:
