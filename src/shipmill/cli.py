@@ -3477,7 +3477,9 @@ def _credit(
     if writer is not None and bot is not None:  # S-051-11: the App's bot, last
         accounts.append(bot)
     body = credited_body(base, accounts)
-    if body is None and flags.body_file == "-":  # stdin is read to its end: gh can't read it again
+    # stdin is read to its end, so gh can't read it again; and the origin (S-119-7) is written on
+    # this body, so neither the setting nor the commits are read a second time for it
+    if body is None and (flags.body_file == "-" or _origin_merge(gh_args)):
         body = base
     credited = gh_args if body is None else with_body(gh_args, body)
     return credited if writer is None else without_author_email(credited)
