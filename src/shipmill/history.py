@@ -15,7 +15,13 @@ Spec 136: a LAUNCH tick's line also keeps waits, when each subject it handed (or
 handed without subjects) became ready, which read gave that time, and the whole seconds from
 then to its session's start. A line without waits reads as one with none. `shipmill history
 --waits` reports them per gate, with the sessions running at once over the same window, and
-`--until` ends the window of every form."""
+`--until` ends the window of every form.
+
+Spec 138: a session's line also keeps summary, the first line of its last result's text, and
+touched, the numbers of the gate repo's items its `shipmill gh` writes named; a line without
+both reads as both null. `shipmill history` ends a session with its summary and the touched
+numbers its LAUNCH didn't hand, and a LAUNCH tick that started several sessions prints one line
+per session, each with its own end."""
 
 import datetime as dt
 import enum
@@ -49,6 +55,10 @@ RETENTION = dt.timedelta(days=30)  # how long the journals keep a record and a s
 TICK_REQUIRED = ("at", "ended", "action", "reason")
 SESSION_KEYS = ("session", "item", "launched", "ended", "seconds", "subtype", "cost_usd")
 SESSION_LATER = ("end", "is_error")  # #2484: both on a line written since, neither on one before
+SESSION_DID = ("summary", "touched")  # spec 138: both on a line written since, neither on one before
+SUMMARY_CUT = 200  # the characters a summary keeps, its last `…` when cut (S-138-2)
+SUMMARY_MARKER = re.compile(r"(?:#+|[>*-]) ")  # one leading markdown marker, dropped
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 STOPPED = "stopped"  # #2484: a session a STALLED tick stopped, whatever its log says
 STALLED = "STALLED"  # the decision of a tick that stopped its session as stalled (spec 048)
 SESSION_ENDS = frozenset({*(e.value for e in End), STOPPED})
@@ -466,7 +476,10 @@ class SessionEnd:
     result saying so. #2484: on a line written since, launched is the session's own start and
     seconds its own run; end is how the session ended as the gate reads it (walk.End's value,
     or stopped for one a STALLED tick stopped) and is_error its last result's, each None on a
-    line written before, for a session with no log, and is_error for a log with no result"""
+    line written before, for a session with no log, and is_error for a log with no result.
+    Spec 138: summary, the first line of its last result's text (summary_of), None with no
+    result or no text; touched, the numbers of the gate repo's items its `shipmill gh` writes
+    named, ascending, None for a session with no log; both None on a line written before"""
 
     session: str
     item: str | None
@@ -477,10 +490,17 @@ class SessionEnd:
     cost_usd: float | None
     end: str | None = None
     is_error: bool | None = None
+    summary: str | None = None
+    touched: tuple[int, ...] | None = None
 
     def __post_init__(self) -> None:
         if self.end is not None and self.end not in SESSION_ENDS:
             raise ValueError(f"end must be one of {', '.join(sorted(SESSION_ENDS))}, got {self.end!r}")
+        if self.touched is not None and (
+            any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in self.touched)
+            or list(self.touched) != sorted(set(self.touched))
+        ):
+            raise ValueError("touched must be whole numbers, each once, ascending")
 
     def record(self) -> dict[str, object]:
         return {
@@ -493,6 +513,8 @@ class SessionEnd:
             "cost_usd": self.cost_usd,
             "end": self.end,
             "is_error": self.is_error,
+            "summary": self.summary,
+            "touched": None if self.touched is None else list(self.touched),
         }
 
     def how(self) -> str:
@@ -500,7 +522,8 @@ class SessionEnd:
         return self.end or self.subtype or "no result"
 
     def line(self) -> str:
-        """`ended 10:42 after 28 min, ok, $1.23`, in the reader's local time"""
+        """`ended 10:42 after 28 min, ok, $1.23: Landed #12`, in the reader's local time, with its
+        summary when it has one (S-138-5)"""
         if self.ended is None:
             return "its end is unknown: it left no log"
         parts = [f"ended {local(self.ended)}"]
@@ -509,17 +532,24 @@ class SessionEnd:
         parts.append(self.how())
         if self.cost_usd is not None:
             parts.append(f"${self.cost_usd:.2f}")
-        return ", ".join(parts)
+        said = "" if self.summary is None else f": {self.summary}"
+        return ", ".join(parts) + said
 
 
 def load_sessions(path: Path) -> dict[str, SessionEnd]:
-    """sessions.jsonl by session; a session recorded twice keeps its first line"""
+    """sessions.jsonl by session; a session recorded twice keeps its first line. Each pair of
+    later keys, SESSION_LATER and SESSION_DID, is on a line whole or not at all"""
     found: dict[str, SessionEnd] = {}
-    later = set(SESSION_LATER)
+    pairs = (set(SESSION_LATER), set(SESSION_DID))
+    later = set().union(*pairs)
     for number, data in _lines(path):
         try:
-            if set(data) - later != set(SESSION_KEYS) or len(later & set(data)) == 1:
-                raise ValueError(f"expected exactly {', '.join(SESSION_KEYS)}, and {' and '.join(SESSION_LATER)}")
+            keys = set(data)
+            if keys - later != set(SESSION_KEYS) or any(len(pair & keys) == 1 for pair in pairs):
+                raise ValueError(
+                    f"expected exactly {', '.join(SESSION_KEYS)}, and {' and '.join(SESSION_LATER)},"
+                    f" and {' and '.join(SESSION_DID)}"
+                )
             end = _session(data)
         except ValueError as exc:
             raise _malformed(path, number, str(exc)) from None
@@ -545,6 +575,11 @@ def _session(data: Mapping[str, object]) -> SessionEnd:
         raise ValueError("end must be a string or null")
     if is_error is not None and not isinstance(is_error, bool):
         raise ValueError("is_error must be true, false, or null")
+    summary, touched = data.get("summary"), data.get("touched")
+    if summary is not None and not isinstance(summary, str):
+        raise ValueError("summary must be a string or null")
+    if touched is not None and not isinstance(touched, list):
+        raise ValueError("touched must be a list of numbers or null")
     ended = data["ended"]
     return SessionEnd(
         session,
@@ -556,6 +591,8 @@ def _session(data: Mapping[str, object]) -> SessionEnd:
         None if cost is None else float(cost),
         how,
         is_error,
+        summary,
+        None if touched is None else tuple(touched),
     )
 
 
@@ -585,6 +622,25 @@ def unended(ticks: Sequence[TickLine], ends: Mapping[str, SessionEnd]) -> list[L
     return found
 
 
+def summary_of(text: str) -> str | None:
+    """S-138-2: a result's text as the session's summary: its first line with anything but
+    whitespace and control characters, its runs of whitespace one space, its control characters
+    (U+0000 to U+001F, U+007F to U+009F) removed, one leading markdown marker (a run of `#`, or a
+    `>`, `-` or `*`, each followed by a space) dropped, and cut to SUMMARY_CUT characters, `…` the
+    last; None for a text with no such line"""
+    for raw in text.split("\n"):
+        shown = CONTROL.sub("", re.sub(r"\s+", " ", raw)).strip()
+        if not shown:
+            continue
+        marker = SUMMARY_MARKER.match(shown)
+        if marker is not None:
+            shown = shown[marker.end() :].strip()
+        if not shown:
+            return None
+        return shown if len(shown) <= SUMMARY_CUT else shown[: SUMMARY_CUT - 1] + "…"
+    return None
+
+
 def result_end(
     session: str,
     item: str | None,
@@ -592,13 +648,15 @@ def result_end(
     ended: dt.datetime | None,
     events: Sequence[Mapping[str, object]],
     end: str | None = None,
+    touched: tuple[int, ...] | None = None,
 ) -> SessionEnd:
     """A session's end from its log's events: the last `result` event's subtype, is_error and
     total_cost_usd, and its seconds the wall-clock span from launched, the session's own start
     (#2484), to its log's last write (ended); end, how it ended as the gate reads it. A result's
     duration_ms is not read: a multi-turn session writes one result per turn, and the last
-    counts its own turn alone (#2116). A field of another type than Claude Code writes fails, so
-    an end is never guessed"""
+    counts its own turn alone (#2116). Spec 138: summary, its result text's first line
+    (summary_of), None with no result or no text; touched, as the gate read it from the log. A
+    field of another type than Claude Code writes fails, so an end is never guessed"""
     results = [e for e in events if e.get("type") == "result"]
     result = results[-1] if results else {}
     subtype, cost, is_error = result.get("subtype"), result.get("total_cost_usd"), result.get("is_error")
@@ -608,9 +666,12 @@ def result_end(
         raise ValueError(f"a result's total_cost_usd must be a number, got {cost!r}")
     if is_error is not None and not isinstance(is_error, bool):
         raise ValueError(f"a result's is_error must be true or false, got {is_error!r}")
+    said = result.get("result", "")
+    if not isinstance(said, str):
+        raise ValueError(f"a result's result must be a string, got {said!r}")
     seconds = None if ended is None else max(0, int((ended - launched).total_seconds()))
     spent = None if cost is None else float(cost)
-    return SessionEnd(session, item, launched, ended, seconds, subtype, spent, end, is_error)
+    return SessionEnd(session, item, launched, ended, seconds, subtype, spent, end, is_error, summary_of(said), touched)
 
 
 # -- the host's pauses (spec 115) ----------------------------------------------------------------
@@ -792,27 +853,54 @@ def since_of(text: str, now: dt.datetime, flag: str = "--since") -> dt.datetime:
 
 @dataclass(frozen=True, slots=True)
 class Entry:
-    """One tick of the history, and the end of the session it launched, if it ended"""
+    """One tick of the history, and the end of the session it launched, if it ended; ends, the
+    end of each session it started, in launch order (TickLine.started), None for one not ended
+    (S-138-6)"""
 
     tick: TickLine
     end: SessionEnd | None
+    ends: tuple[SessionEnd | None, ...] = ()
 
     def record(self) -> dict[str, object]:
-        return dict(self.tick.record) | {"session_end": None if self.end is None else self.end.record()}
+        return dict(self.tick.record) | {
+            "session_end": None if self.end is None else self.end.record(),
+            "session_ends": [None if e is None else e.record() for e in self.ends],
+        }
 
-    def line(self) -> str:
+    def lines(self) -> list[str]:
         """`09:15-09:16 QUIET no change since ...`; a LAUNCH names its item and the numbers its
-        findings name (#1972), its session, and its end"""
+        findings name (#1972), its session, and its end, with the numbers its session touched
+        that it didn't hand (S-138-5); one line per session it started, each later one indented
+        under the first, with its own item and end (S-138-6)"""
         span = f"{local(self.tick.at)}-{local(self.tick.ended)}"
         why = self.tick.why
         checked = f"; checked: {', '.join(why)}" if why else ""  # #2484: as the gate's decision line ends
         if self.tick.session is None:
-            return f"{span} {self.tick.action} {self.tick.reason}{checked}"
-        named = self.tick.item or "an item"
-        shown = {int(n) for n in NUMBER.findall(named)}  # a `#N` subject, as LAND_DUE's, is named once
-        item = " ".join([named, *(f"#{n}" for n in self.tick.numbers if n not in shown)])
-        end = "still running or not read yet" if self.end is None else self.end.line()
-        return f"{span} {self.tick.action} {item}: session {self.tick.session}, {end}{checked}"
+            return [f"{span} {self.tick.action} {self.tick.reason}{checked}"]
+        lead = f"{span} {self.tick.action} "
+        found = []
+        for k, launch in enumerate(self.tick.started()):
+            end = self.ends[k] if k < len(self.ends) else (self.end if k == 0 else None)
+            said = launched_line(launch, self.tick.numbers if k == 0 else (), end)
+            found.append(f"{lead}{said}{checked}" if k == 0 else f"{' ' * len(lead)}{said}")
+        return found
+
+    def line(self) -> str:
+        """Its lines as one text, a line per session it started"""
+        return "\n".join(self.lines())
+
+
+def launched_line(launch: Launched, numbers: Sequence[int], end: SessionEnd | None) -> str:
+    """`ISSUES NEW #12 #14: session abc, ended ...; also #15`: a session's item and the numbers
+    handed with it, its session, its end, and the numbers it touched that weren't handed"""
+    named = launch.item or "an item"
+    shown = [int(n) for n in NUMBER.findall(named)]  # a `#N` subject, as LAND_DUE's, is named once
+    item = " ".join([named, *(f"#{n}" for n in numbers if n not in shown)])
+    said = "still running or not read yet" if end is None else end.line()
+    handed = {*shown, *numbers}
+    more = [n for n in (end.touched or ()) if n not in handed] if end is not None else []
+    also = f"; also {' '.join(f'#{n}' for n in more)}" if more else ""
+    return f"{item}: session {launch.session}, {said}{also}"
 
 
 def _within(at: dt.datetime, since: dt.datetime, until: dt.datetime | None) -> bool:
@@ -824,10 +912,17 @@ def history(
     ticks: Sequence[TickLine], ends: Mapping[str, SessionEnd], since: dt.datetime, until: dt.datetime | None = None
 ) -> list[Entry]:
     """The ticks that started at since or later, and before until when given, in time order, each
-    LAUNCH with its session's end"""
+    LAUNCH with its session's end and the end of each session it started (S-138-6)"""
     found = [t for t in ticks if _within(t.at, since, until)]
     found.sort(key=lambda t: t.at)
-    return [Entry(t, None if t.session is None else ends.get(t.session)) for t in found]
+    return [
+        Entry(
+            t,
+            None if t.session is None else ends.get(t.session),
+            tuple(ends.get(o.session) for o in t.started()),
+        )
+        for t in found
+    ]
 
 
 def read(state: Path, since: dt.datetime, until: dt.datetime | None = None) -> list[Entry]:
@@ -849,8 +944,8 @@ def text(entries: Sequence[Entry], repo: str | None = None, pauses: Sequence[Pau
     if not entries and not pauses:
         return ("" if repo is None else f"{repo}: ") + "no tick recorded in that time\n"
     lead = "" if repo is None else f"{repo} "
-    timed = [(e.tick.at, e.line()) for e in entries] + [(p.at, p.line()) for p in pauses]
-    timed.sort(key=lambda t: t[0])
+    timed = [(e.tick.at, line) for e in entries for line in e.lines()] + [(p.at, p.line()) for p in pauses]
+    timed.sort(key=lambda t: t[0])  # stable: a tick's lines stay in launch order
     return "".join(f"{lead}{line}\n" for _, line in timed)
 
 
