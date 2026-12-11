@@ -27,7 +27,7 @@ from shipmill.sandbox import Sandbox
 from shipmill.walk import HANDED, Hand, Handed, item_key
 
 from .test_claims import FakeHub
-from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, bg, host
+from .test_gate import NO_PRUNE, FakeClaude, bg, host
 from .test_gate_headless import STARTED
 from .test_gate_live_launches import MINUTE, NEWEST, OTHER, holder, launch, running, until
 from .test_gate_precheck import Forge, prechecker
@@ -114,7 +114,6 @@ def tick(
         lambda _: source,
         now,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=host,
         started=started,

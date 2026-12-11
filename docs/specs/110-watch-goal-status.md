@@ -107,6 +107,11 @@ maintainer acted on a proposal (a raised target that still holds) is proposed ag
 gate starts one session for the row. With `--trusted-only` the row is unchanged: it names
 goal ids of the default branch's direction and no outsider's text (D-16).
 
+Amended by D-165 (#2488): no gate tick builds the goal report, so DIRECTION_DUE left tier 7
+and `SWEPT`; the row is the full report's alone, and github-ship-watch's weekly retro runs
+that report and opens each due goal's proposal with the step below. PLANS stays in tier 7 and
+`SWEPT`, read by the sweep without the goal triggers.
+
 ### The session
 
 `skills/github-ship-watch/SKILL.md` gains a DIRECTION_DUE step: for each goal the row names,
@@ -127,7 +132,8 @@ through `retro.py dedupe`. The rest of the retro (metrics beside last week's, ru
 decision-policy proposals, the review records) stays an option the user schedules. This
 changes spec 027's "the retro stays an option the user schedules" for the goal report and the
 direction proposals only. `docs/flow.md` lists the two rows where it lists the watch's goal
-rows.
+rows. Amended by D-165 (#2488): the weekly retro is where the proposals come from, since the
+gate no longer reads the report; a repo whose direction lists goals schedules it.
 
 ## Acceptance criteria
 
@@ -138,9 +144,9 @@ rows.
 - S-110-5: `watch_state.py` exits 2 naming the line for a `goal-report` line with a status outside the four, a missing key, a goal id that isn't `G-<n>`, or a `met_weeks` or `weeks_unserved` that isn't a non-negative integer
 - S-110-6: a goal with a measure line whose `met_weeks` reached 4 reads `G-n met for 4 weeks`, and a goal of kind goal or of no kind whose `stalled` is true reads `G-n stalled for 3 weeks`, in a `DIRECTION_DUE` row that is an action (exit 1) and an agent's row; a goal of kind measure is never due as stalled, a goal whose `ended` is `met` or `dropped` is never due, and a goal both met and stalled is listed once, as met
 - S-110-7: a due goal leaves the DIRECTION_DUE row while an issue titled `Direction: G-n met for N weeks` or `Direction: G-n stalled for N weeks`, opened by an OWNER, MEMBER, or COLLABORATOR or the `--bot-login`, is open or closed as not planned; the same title by another author, or closed as completed, leaves it due, and the titles are read with one issue list per sweep only when a goal is due
-- S-110-8: `walk.py` places DIRECTION_DUE in tier 7 right after PLANS and in `SWEPT`, and `shipmill gate` starts a session for a DIRECTION_DUE row read from the sweep
-- S-110-9: github-ship-watch's SKILL.md gives DIRECTION_DUE's step (open each named goal's `Direction:` issue as the App after `retro.py dedupe`, its body citing the goal's reading and the command the maintainer would run, and no other write, no direction edit, no `shipmill product` edit command, no pull request), and its Weekly retro section says the watch opens the direction proposals without a scheduled retro while the rest of the retro stays an option the user schedules
-- S-110-10: `docs/flow.md` gives the GOALS and DIRECTION_DUE rows, and spec 027's choice that the retro is an option the user schedules is stated there as changed for the goal report and the direction proposals
+- S-110-8: `walk.py` places DIRECTION_DUE in tier 7 right after PLANS and in `SWEPT`, and `shipmill gate` starts a session for a DIRECTION_DUE row read from the sweep (amended by D-165, #2488: neither `walk.py` nor `watch_state.py` places DIRECTION_DUE in a tier or in `SWEPT`, while PLANS stays in tier 7 and `SWEPT`; a sweep runs `intake_state.py` without the goal triggers and prints no DIRECTION_DUE, a DIRECTION_DUE row an older sweep stored is never handed, and the full report still prints it)
+- S-110-9: github-ship-watch's SKILL.md gives DIRECTION_DUE's step (open each named goal's `Direction:` issue as the App after `retro.py dedupe`, its body citing the goal's reading and the command the maintainer would run, and no other write, no direction edit, no `shipmill product` edit command, no pull request), and its Weekly retro section says the watch opens the direction proposals without a scheduled retro while the rest of the retro stays an option the user schedules (amended by D-165, #2488: the Weekly retro section says the gate builds no goal report, so the retro opens each due proposal and hands each goal due for a plan to product intake from the full report's DIRECTION_DUE and PLANS rows, the gate still taking up the replies, and a repo whose direction lists goals schedules it)
+- S-110-10: `docs/flow.md` gives the GOALS and DIRECTION_DUE rows, and spec 027's choice that the retro is an option the user schedules is stated there as changed for the goal report and the direction proposals (amended by D-165, #2488: flow.md says DIRECTION_DUE and a goal's PLAN_DUE are no gate rows, the weekly retro takes them up while the gate still takes up the plan replies, and spec 027's choice is changed for the goal report, the direction proposals, and the goals' plan proposals, a repo whose direction lists goals scheduling the retro)
 
 ## Out of scope
 
@@ -157,7 +163,8 @@ rows.
 - D-16: the row names only the default branch's goal ids; a proposal issue counts only from a trusted author or the App
 - D-32: the proposal is an issue, not work in progress under `[agents] wip`
 - D-34: only the maintainer changes the direction; the session opens an issue, never an edit
-- D-58: DIRECTION_DUE is a timed section of tier 7, read on a sweep from the same intake run as PLANS
+- D-58: DIRECTION_DUE is a timed section of tier 7, read on a sweep from the same intake run as PLANS (its tier 7 row DIRECTION_DUE superseded by D-165)
+- D-165: no gate tick builds the goal report; the weekly retro opens the proposals, and PLANS stays a gate row read without the report
 - D-62: the proposal issue carries the agent marker, so it is no filing of the maintainer's
 
 ## Issues
@@ -181,6 +188,6 @@ beyond the tests: their forge and spec 027's report are scripted there.
 - S-110-5: `test_s110_5_*` reads exit 2 naming the line for a status outside the four, a missing key, a goal id that isn't `G-<n>`, and a week count that isn't a non-negative integer, and a well-formed line read, holds
 - S-110-6: `test_s110_6_*` reads `G-1 met for 4 weeks; G-6 stalled for 3 weeks` in an action and agent's row, no stalled measure and no ended goal due, and a goal met and stalled listed once as met, holds
 - S-110-7: `test_s110_7_*` reads a trusted open or declined proposal under either title leaving the row, an outsider's or a completed one leaving the goal due, one search only when a goal is due, and an unreadable search line stopping the watch, holds
-- S-110-8: `test_s110_8_*` reads DIRECTION_DUE right after PLANS in tier 7 and in both `SWEPT` sets, and a gate tick launching a session for it from the stored sweep, holds
-- S-110-9: `test_s110_9_*` reads the skill's Direction proposals step deduping both titles as `watch_state.direction_titles` spells them before opening the issue as the App, the body's reading and the three commands, the writes it never makes, the DIRECTION_DUE row pointing at the step, and the Weekly retro leaving the direction proposals to the watch while the rest stays an option the user schedules, holds
-- S-110-10: `test_s110_10_*` reads `docs/flow.md`'s Goals, plans, and projects giving the GOALS and DIRECTION_DUE rows, the titles, tier 7 after PLANS, and the change to spec 027's choice for the goal report and the direction proposals only, holds
+- S-110-8: `test_s110_8_*` reads DIRECTION_DUE right after PLANS in tier 7 and in both `SWEPT` sets, and a gate tick launching a session for it from the stored sweep, holds. Amended for #2488 (D-165): `test_s110_8_*` reads DIRECTION_DUE in no tier or `SWEPT` set and PLANS still in tier 7 and both, a stored DIRECTION_DUE row handed by no tick while the stored PLANS row is, and the full report still printing DIRECTION_DUE and a stalled goal's PLAN_DUE, holds
+- S-110-9: `test_s110_9_*` reads the skill's Direction proposals step deduping both titles as `watch_state.direction_titles` spells them before opening the issue as the App, the body's reading and the three commands, the writes it never makes, the DIRECTION_DUE row pointing at the step, and the Weekly retro leaving the direction proposals to the watch while the rest stays an option the user schedules, holds. Amended for #2488 (D-165): `test_s110_9_*` reads the Weekly retro running the full report and taking up its DIRECTION_DUE and PLANS rows, holds
+- S-110-10: `test_s110_10_*` reads `docs/flow.md`'s Goals, plans, and projects giving the GOALS and DIRECTION_DUE rows, the titles, tier 7 after PLANS, and the change to spec 027's choice for the goal report and the direction proposals only, holds. Amended for #2488 (D-165): `test_s110_10_*` reads DIRECTION_DUE as no gate row, the weekly retro taking it and a goal's PLAN_DUE up while the gate takes up the plan replies, and the changed choice naming the goals' plan proposals too, holds

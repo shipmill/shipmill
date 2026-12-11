@@ -4,6 +4,18 @@ status: built
 
 ## Problem
 
+**The notification part is replaced by D-161 (#2487).** The gate sends no desktop
+notification: `src/shipmill/notify.py` is gone, and no code path runs `osascript` or
+`notify-send`. What stands is the wait record and the stop: `waiting.json` (its `notified`
+stays `null`, kept for the file's shape), `max_wait_minutes` for an interactive session
+(D-15), the `stopped` and `waiting` lines, and `--json`'s `waiting` list, now `{"session",
+"name", "since", "waited_minutes", "stopped"}`. `[agents] notify` and `remind_hours` still
+load and keep their checks, but are deprecated and read by nothing, and `doctor` warns
+while a config sets them (D-63). The Notifications section, the `notified ...`, `notify
+failed ...`, and `would notify ...` lines, and the notification clauses of S-003-1 (the
+defaults of `notify` and `remind_hours`), S-003-4 to S-003-8, S-003-10, S-003-12, and
+S-003-14 to S-003-17 are replaced; a criterion's wait, stop, record, and output parts stand.
+
 A session `shipmill gate` starts with `claude --bg` can stop on a question
 (AskUserQuestion). Until someone answers, the gate starts nothing else for that repo:
 `busy()` runs first in `decide()` (`src/shipmill/gate.py`), so every tick returns WAITING
@@ -162,9 +174,9 @@ have happened.
 - S-003-3: on a tick where no gate session of the repo is blocked, `gate()` reads no config, runs no notifier, stops no session, and leaves no entry in `waiting.json`; its decision is the one it makes today
 - S-003-4: the first tick that sees a session blocked, with `notify = true`, records it in `waiting.json` with `since` set to that tick, sends one notification titled `shipmill <owner/repo>` whose body names the session id and `claude attach <id>`, and still returns WAITING with exit 0
 - S-003-5: a later tick while the same session stays blocked sends no notification until `remind_hours` have passed since the last one sent, then sends one and updates `notified`
-- S-003-6: a notification that fails (missing command, non-zero exit, or longer than 30 seconds) prints `notify failed for <id>: <error>`, leaves `notified` unchanged so the next tick sends again, and changes neither the decision nor the exit code
+- S-003-6: dropped in #2487, see D-161: a notification that fails (missing command, non-zero exit, or longer than 30 seconds) prints `notify failed for <id>: <error>`, leaves `notified` unchanged so the next tick sends again, and changes neither the decision nor the exit code
 - S-003-7: with `notify = false`, no notifier command runs on any tick, and the wait is still recorded
-- S-003-8: on macOS the notifier runs `osascript` with the title and body as arguments after an `on run argv` script, on another platform with `notify-send` on `PATH` it runs `notify-send <title> <body>`, and with neither it runs no command and the send fails with `no notifier (osascript or notify-send)`
+- S-003-8: dropped in #2487, see D-161: on macOS the notifier runs `osascript` with the title and body as arguments after an `on run argv` script, on another platform with `notify-send` on `PATH` it runs `notify-send <title> <body>`, and with neither it runs no command and the send fails with `no notifier (osascript or notify-send)`
 - S-003-9: an entry in `waiting.json` whose session is no longer blocked is dropped on the next tick, so a session that blocks again gets a new `since` and a new first notification; a malformed `waiting.json` exits 2 naming its path
 - S-003-10: with `max_wait_minutes > 0`, the first tick on which a session has been blocked for at least `max_wait_minutes` since its recorded `since` runs `claude stop <id>`, drops its entry, prints `stopped <id> after <wait> waiting: <name>`, sends the stopped notification when `notify` is true, writes nothing to GitHub, and decides the rest of the tick without that session (launching under the usual rules, UNCHANGED included)
 - S-003-11: with `max_wait_minutes = 0`, the gate never stops a waiting session, however long it waits
@@ -203,9 +215,9 @@ have happened.
 - S-003-3: ran `gate()` with fakes on a tick with no blocked session and a config reader that raises, nothing read or sent, `waiting.json` removed, decision RUNNING or LAUNCH as before
 - S-003-4: ran `gate()` with a fake Claude and notifier on a first blocked tick, one notification `shipmill o/r` / `session b1 waits on you (0h): claude attach b1`, `since` and `notified` set to the tick, WAITING
 - S-003-5: ran a second tick 3h later with `remind_hours = 4`, no send and `notified` unchanged; `test_s003_5` shows the reminder after 4h updating `notified`
-- S-003-6: ran `notify.run` against a missing command, a non-zero exit, and a sleeping command (`test_s003_6`), each raised NotifyFailed; a failing fake notifier printed `notify failed for b: ...`, kept `notified` null, decision WAITING
+- S-003-6: dropped in #2487; before it, ran `notify.run` against a missing command, a non-zero exit, and a sleeping command (`test_s003_6`), each raised NotifyFailed; a failing fake notifier printed `notify failed for b: ...`, kept `notified` null, decision WAITING
 - S-003-7: ran ticks at 0h, 5h, 30h with `notify = false` (`test_s003_7`), no send, entry recorded with `notified` null
-- S-003-8: ran `Desktop.detect` with injected platform, `which`, and runner, darwin gives `osascript -e 'on run argv' ... 'end run' T B`, linux gives `notify-send T B`, neither raises `no notifier (osascript or notify-send)` with no command run
+- S-003-8: dropped in #2487; before it, ran `Desktop.detect` with injected platform, `which`, and runner, darwin gives `osascript -e 'on run argv' ... 'end run' T B`, linux gives `notify-send T B`, neither raises `no notifier (osascript or notify-send)` with no command run
 - S-003-9: ran ticks where a blocked session went to working and back (`test_s003_9`), its entry dropped then recreated with a new `since` and a new first notification; eight malformed records each exit naming the path
 - S-003-10: ran `gate()` with fakes at `max_wait_hours = 6` and a 6h wait, `claude stop b1` called through the fake, entry dropped, `stopped b1 after 6h waiting: <name>` printed, stopped notification sent; `test_s003_10` shows the tick then launching, or UNCHANGED with the same findings within `retry_hours`; `gate()` takes no GitHub writer
 - S-003-11: ran ticks at 0h and 900h with `max_wait_hours = 0`, no stop, entry kept, reminders sent

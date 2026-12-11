@@ -54,10 +54,10 @@ from shipmill.launchd import SANDBOX_FLAG, build, cli_fix
 from shipmill.walk import HANDED
 
 from .test_app import REPO
-from .test_gate import NO_PRUNE, NOW, FakeClaude, FakeNotifier
+from .test_gate import NO_PRUNE, NOW, FakeClaude
 from .test_gate_auth import FakeAuth
 from .test_gate_headless import GATE_ENV, LOGIN, SESSION, Reads, checkout, headless, interactive
-from .test_gate_plugin import FakeRunner, markers_of, plugin_host
+from .test_gate_plugin import FakeRunner, plugin_host
 from .test_gate_token import SENTINEL as TOKEN
 from .test_gate_token import Launcher, Unopened, stuck_session, tick, token_file
 from .test_sandbox_launch import sandboxer
@@ -146,7 +146,6 @@ def sandboxed(
         Reads(),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=lambda: LOGIN,
         started=lambda pid: None,
@@ -357,7 +356,7 @@ def test_s100_9_launchd_writes_the_flag_and_the_absolute_path_never_the_key(tmp_
     resolved = cli._job_key(args.anthropic_api_key)  # checked as the gate reads it, then made absolute
     # `..` kept as given: collapsed as text after a linked folder it would name another file
     assert resolved == given and resolved.is_absolute() and resolved.resolve() == path.resolve()
-    assert KeySource.of(Path("~") / "key").path == Path.home().resolve() / "key"
+    assert KeySource.of(Path("~") / "key").path == Path.home() / "key"  # `~` expanded, a linked home kept
     folder = tools(tmp_path / "bin")
     plain = build(REPO, tmp_path / "gate", 15, "x", ["--model=x"], tmp_path, folder, lambda _: False, sandbox=True)
     made = build(
@@ -438,7 +437,6 @@ def test_s100_8_an_interactive_gate_with_a_key_exits_2_and_runs_no_claude_bg(che
         Reads(),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=lambda: LOGIN,
         started=lambda pid: None,
@@ -472,7 +470,7 @@ def test_s100_10_claude_agents_stop_plugin_and_the_hooks_self_test_run_without_t
         seen.append(os.environ.get(KEY_ENV))
         return HookTest(None, None, "self-test: refused")
 
-    host = replace(plugin_host(plugin, markers_of(checkout)), run=plugin_run)
+    host = replace(plugin_host(plugin), run=plugin_run)
     decision, launched, _, _ = gate(
         checkout,
         REPO,
@@ -481,7 +479,6 @@ def test_s100_10_claude_agents_stop_plugin_and_the_hooks_self_test_run_without_t
         Reads(),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=lambda: LOGIN,
         started=lambda pid: None,
@@ -534,7 +531,6 @@ def test_s100_11_the_preflight_runs_with_the_key_and_refuses_a_reply_not_on_it(
         Reads(),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=lambda: LOGIN,
         started=lambda pid: None,
@@ -570,7 +566,6 @@ def test_s100_11_the_preflight_passes_on_the_key_and_the_usage_probe_runs_in_its
             Reads(),
             NOW,
             Hold,
-            FakeNotifier(),
             NO_PRUNE,
             login=lambda: LOGIN,
             started=lambda pid: None,

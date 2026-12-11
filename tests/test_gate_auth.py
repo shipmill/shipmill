@@ -38,7 +38,7 @@ from shipmill.gate import (
 from shipmill.gitrepo import Git
 from shipmill.walk import HANDED
 
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude
 from .test_gate_headless import LOGIN, PID, STARTED, Reads, checkout, headless, interactive, log_of
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
@@ -87,7 +87,6 @@ def tick(
     agents: AgentsConfig,
     claude: FakeClaude,
     auth: Callable[[Token | None], ClaudeAuth] | None,
-    notifier: FakeNotifier,
     now: dt.datetime = NOW,
     dry_run: bool = False,
     new_session: Callable[[], uuid.UUID] = lambda: FIRST,
@@ -101,7 +100,6 @@ def tick(
         Reads(),
         now,
         Hold,
-        notifier,
         NO_PRUNE,
         dry_run=dry_run,
         login=lambda: LOGIN,
@@ -183,39 +181,38 @@ def test_doctor_passes_a_login_and_fails_a_lost_one_with_the_fix() -> None:
 
 
 @pytest.mark.parametrize("agents", [headless(), interactive()])
-def test_a_lost_login_starts_no_session_and_notifies_once_per_episode(checkout: Git, agents: AgentsConfig) -> None:
-    claude, notifier = FakeClaude(), FakeNotifier()
+def test_a_lost_login_starts_no_session_and_records_one_episode(checkout: Git, agents: AgentsConfig) -> None:
+    claude = FakeClaude()
     auth = FakeAuth([LOGGED_OUT, LOGGED_OUT, LOGGED_IN, LOGGED_OUT])
-    action, launched, lines = tick(checkout, agents, claude, auth, notifier)
+    action, launched, lines = tick(checkout, agents, claude, auth)
     assert (action, launched, claude.launched, claude.started) == (Action.CLAUDE_AUTH, None, [], [])
-    assert lines[:2] == [
+    assert lines[0] == (
         "CLAUDE_AUTH: Claude Code can't authenticate on this host (claude auth status says not logged in):"
-        " no session starts; fix: claude auth login",
-        "  notified",
-    ]
+        " no session starts; fix: claude auth login"
+    )
+    assert not any("notif" in line for line in lines)  # D-161: no notification, sent or said
     assert not (state_dir(checkout) / RECORD).exists()  # no launch recorded: the next tick tries again
-    assert notifier.sent == [
-        (
-            "shipmill romamo/demo",
-            "Claude Code can't authenticate on this host: claude auth login; the gate starts no session until then",
-        )
-    ]
-    action, _, lines = tick(checkout, agents, claude, auth, notifier, NOW + dt.timedelta(minutes=5))
-    assert action is Action.CLAUDE_AUTH and "  notified" not in lines
-    assert len(notifier.sent) == 1  # the same episode: no second notification
-    action, launched, _ = tick(checkout, agents, claude, auth, notifier, NOW + dt.timedelta(minutes=10))
+    episode = {"claude": {"since": NOW.isoformat(), "notified": None}}
+    assert json.loads((state_dir(checkout) / AUTH).read_text(encoding="utf-8")) == episode
+    action, _, lines = tick(checkout, agents, claude, auth, NOW + dt.timedelta(minutes=5))
+    assert action is Action.CLAUDE_AUTH and not any("notif" in line for line in lines)
+    assert json.loads((state_dir(checkout) / AUTH).read_text(encoding="utf-8")) == episode  # the same episode
+    action, launched, _ = tick(checkout, agents, claude, auth, NOW + dt.timedelta(minutes=10))
     assert action is Action.LAUNCH and launched is not None
     assert not (state_dir(checkout) / AUTH).exists()  # the passing preflight ended the episode
     (state_dir(checkout) / RECORD).unlink()  # new findings, not UNCHANGED
     (state_dir(checkout) / HANDED).unlink()
-    assert tick(checkout, agents, claude, auth, notifier, NOW + dt.timedelta(hours=1))[0] is Action.CLAUDE_AUTH
-    assert len(notifier.sent) == 2  # a new episode notifies again
+    later = NOW + dt.timedelta(hours=1)
+    assert tick(checkout, agents, claude, auth, later)[0] is Action.CLAUDE_AUTH
+    assert json.loads((state_dir(checkout) / AUTH).read_text(encoding="utf-8")) == {
+        "claude": {"since": later.isoformat(), "notified": None}
+    }  # a new episode
 
 
 def test_claude_missing_from_the_gate_path_starts_nothing_and_names_the_install(checkout: Git) -> None:
     # not a silent skip, and not `claude auth login`, which can't run without claude
     claude, missing = FakeClaude(), claude_auth(program=None)
-    action, launched, lines = tick(checkout, headless(), claude, lambda token: missing, FakeNotifier())
+    action, launched, lines = tick(checkout, headless(), claude, lambda token: missing)
     assert (action, launched, claude.started) == (Action.CLAUDE_AUTH, None, [])
     assert lines[0] == (
         "CLAUDE_AUTH: Claude Code can't authenticate on this host (claude isn't on PATH):"
@@ -223,27 +220,14 @@ def test_claude_missing_from_the_gate_path_starts_nothing_and_names_the_install(
     )
 
 
-def test_a_failed_notification_is_reported_and_tried_again(checkout: Git) -> None:
-    notifier = FakeNotifier(fail="osascript failed")
-    auth = FakeAuth([LOGGED_OUT, LOGGED_OUT])
-    lines = tick(checkout, headless(), FakeClaude(), auth, notifier)[2]
-    assert lines[1] == "  notify failed: osascript failed"
-    notifier.fail = None
-    lines = tick(checkout, headless(), FakeClaude(), auth, notifier, NOW + dt.timedelta(minutes=5))[2]
-    assert lines[1] == "  notified" and len(notifier.sent) == 1
+def test_a_lost_login_says_the_head_and_the_finding_only(checkout: Git) -> None:
+    action, _, lines = tick(checkout, headless(), FakeClaude(), FakeAuth([LOGGED_OUT]))
+    assert (action, len(lines)) == (Action.CLAUDE_AUTH, 2)  # the head and the finding
 
 
-def test_notify_off_sends_nothing(checkout: Git) -> None:
-    notifier = FakeNotifier()
-    quiet = AgentsConfig(prompt="/t", prs=False, retry_hours=24, notify=False, mode=headless().mode)
-    action, _, lines = tick(checkout, quiet, FakeClaude(), FakeAuth([LOGGED_OUT]), notifier)
-    assert (action, notifier.sent, len(lines)) == (Action.CLAUDE_AUTH, [], 2)  # the head and the finding
-
-
-def test_a_dry_run_asks_but_writes_and_sends_nothing(checkout: Git) -> None:
-    notifier = FakeNotifier()
-    action, _, lines = tick(checkout, headless(), FakeClaude(), FakeAuth([LOGGED_OUT]), notifier, dry_run=True)
-    assert (action, lines[1], notifier.sent) == (Action.CLAUDE_AUTH, "  would notify", [])
+def test_a_dry_run_asks_but_writes_nothing(checkout: Git) -> None:
+    action, _, lines = tick(checkout, headless(), FakeClaude(), FakeAuth([LOGGED_OUT]), dry_run=True)
+    assert (action, len(lines)) == (Action.CLAUDE_AUTH, 2)
     assert not (state_dir(checkout) / AUTH).exists()
 
 
@@ -251,7 +235,7 @@ def test_a_tick_with_nothing_to_launch_asks_nothing(checkout: Git) -> None:
     launched_at(checkout, FIRST, NOW - dt.timedelta(hours=1))
     died(checkout, FIRST, NOW - dt.timedelta(hours=1), dt.timedelta(minutes=30), ENDED_OK)
     auth = FakeAuth([])
-    assert tick(checkout, headless(), FakeClaude(), auth, FakeNotifier())[0] is Action.UNCHANGED
+    assert tick(checkout, headless(), FakeClaude(), auth)[0] is Action.UNCHANGED
     assert auth.asked == 0
 
 
@@ -264,7 +248,6 @@ def test_the_tick_record_carries_the_preflight(checkout: Git) -> None:
         Reads(),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=lambda: LOGIN,
         started=gone,
@@ -289,7 +272,7 @@ def test_a_session_that_died_in_a_second_is_no_attempt_and_the_next_tick_launche
     died(checkout, FIRST, NOW - dt.timedelta(minutes=5), dt.timedelta(seconds=1), f"{SECRET}\n{EXPIRED}\n")
     claude = FakeClaude()
     action, launched, lines = tick(
-        checkout, headless(), claude, FakeAuth([LOGGED_IN]), FakeNotifier(), new_session=Clock([SECOND]).next
+        checkout, headless(), claude, FakeAuth([LOGGED_IN]), new_session=Clock([SECOND]).next
     )
     assert (action, launched) == (Action.SESSION_DEAD, str(SECOND))
     assert lines[0] == (
@@ -307,7 +290,7 @@ def test_sessions_dying_one_after_another_read_as_one_run(checkout: Git) -> None
     launched_at(checkout, SECOND, NOW - dt.timedelta(minutes=5), Deaths(1, first_at))
     died(checkout, SECOND, NOW - dt.timedelta(minutes=5), dt.timedelta(seconds=3), "")
     later = NOW + dt.timedelta(hours=1)  # spec 089: the second error end in a row backs off an hour (S-089-11)
-    action, _, lines = tick(checkout, headless(), FakeClaude(), FakeAuth([LOGGED_IN]), FakeNotifier(), later)
+    action, _, lines = tick(checkout, headless(), FakeClaude(), FakeAuth([LOGGED_IN]), later)
     assert action is Action.SESSION_DEAD
     log = log_of(checkout, SECOND)
     since = first_at.isoformat(timespec="minutes")
@@ -326,7 +309,7 @@ def test_a_third_dead_session_in_a_row_holds_the_same_findings_for_4_hours(check
     launched_at(checkout, SECOND, at, Deaths(2, first_at))
     died(checkout, SECOND, at, dt.timedelta(seconds=3), "")
     claude, auth = FakeClaude(), FakeAuth([])
-    action, launched, lines = tick(checkout, headless(), claude, auth, FakeNotifier())
+    action, launched, lines = tick(checkout, headless(), claude, auth)
     assert (action, launched, claude.started, auth.asked) == (Action.SESSION_DEAD, None, [], 0)
     # spec 089 (S-089-11): the third error end in a row backs off 4 hours from the death; the fourth holds retry_hours
     backoff = at + dt.timedelta(seconds=3, hours=4)
@@ -336,7 +319,7 @@ def test_a_third_dead_session_in_a_row_holds_the_same_findings_for_4_hours(check
         f" no session starts for the same item until {again}; fix: tail -n 20 {log_of(checkout, SECOND)}"
     )
     after = backoff  # past the backoff, it tries once more and counts on
-    action, launched, _ = tick(checkout, headless(), claude, FakeAuth([LOGGED_IN]), FakeNotifier(), after)
+    action, launched, _ = tick(checkout, headless(), claude, FakeAuth([LOGGED_IN]), after)
     assert (action, launched) == (Action.SESSION_DEAD, str(FIRST))
     assert load_launch(state_dir(checkout) / RECORD) == Launch(
         fingerprint([ISSUES]), str(FIRST), after, Process(PID, None), Deaths(3, first_at), ISSUES.brief()
@@ -346,25 +329,25 @@ def test_a_third_dead_session_in_a_row_holds_the_same_findings_for_4_hours(check
 def test_a_healthy_session_that_finished_in_seconds_is_an_attempt(checkout: Git) -> None:
     launched_at(checkout, FIRST, NOW - dt.timedelta(minutes=5))
     died(checkout, FIRST, NOW - dt.timedelta(minutes=5), dt.timedelta(seconds=20), ENDED_OK)
-    assert tick(checkout, headless(), FakeClaude(), None, FakeNotifier())[0] is Action.UNCHANGED
+    assert tick(checkout, headless(), FakeClaude(), None)[0] is Action.UNCHANGED
 
 
 def test_a_quick_session_whose_only_line_is_an_error_ended_dead(checkout: Git) -> None:
     launched_at(checkout, FIRST, NOW - dt.timedelta(minutes=5))
     died(checkout, FIRST, NOW - dt.timedelta(minutes=5), dt.timedelta(seconds=2), "API Error: 529 Overloaded\n")
-    assert tick(checkout, headless(), FakeClaude(), FakeAuth([LOGGED_IN]), FakeNotifier())[0] is Action.SESSION_DEAD
+    assert tick(checkout, headless(), FakeClaude(), FakeAuth([LOGGED_IN]))[0] is Action.SESSION_DEAD
 
 
 def test_a_long_session_whose_log_shows_an_auth_failure_ended_dead(checkout: Git) -> None:
     launched_at(checkout, FIRST, NOW - dt.timedelta(hours=3))
     died(checkout, FIRST, NOW - dt.timedelta(hours=3), dt.timedelta(hours=2), f"work\n{EXPIRED}\n")
-    assert tick(checkout, headless(), FakeClaude(), None, FakeNotifier())[0] is Action.SESSION_DEAD
+    assert tick(checkout, headless(), FakeClaude(), None)[0] is Action.SESSION_DEAD
 
 
 def test_a_session_that_ran_still_holds_its_findings_for_retry_hours(checkout: Git) -> None:
     launched_at(checkout, FIRST, NOW - dt.timedelta(hours=1))
     died(checkout, FIRST, NOW - dt.timedelta(hours=1), dt.timedelta(seconds=61), ENDED_OK)
-    action, launched, _ = tick(checkout, headless(), FakeClaude(), None, FakeNotifier())
+    action, launched, _ = tick(checkout, headless(), FakeClaude(), None)
     assert (action, launched) == (Action.UNCHANGED, None)
 
 
@@ -372,9 +355,9 @@ def test_a_dead_session_while_the_login_fails_starts_nothing_and_names_it(checko
     launched_at(checkout, FIRST, NOW - dt.timedelta(minutes=5))
     log = died(checkout, FIRST, NOW - dt.timedelta(minutes=5), dt.timedelta(seconds=1), f"{EXPIRED}\n")
     claude = FakeClaude()
-    action, _, lines = tick(checkout, headless(), claude, FakeAuth([LOGGED_OUT]), FakeNotifier())
+    action, _, lines = tick(checkout, headless(), claude, FakeAuth([LOGGED_OUT]))
     assert (action, claude.started) == (Action.CLAUDE_AUTH, [])
-    assert lines[2] == (
+    assert lines[1] == (  # right under the head: no notification line (D-161)
         f"  session {FIRST} ended 1 s after its launch, its log shows an authentication failure;"
         f" its log's last line: {EXPIRED!r}; fix: claude auth login"
     )
@@ -384,13 +367,13 @@ def test_a_dead_session_while_the_login_fails_starts_nothing_and_names_it(checko
 def test_a_session_that_still_runs_is_never_read_dead(checkout: Git) -> None:
     launched_at(checkout, FIRST, NOW - dt.timedelta(minutes=5))
     died(checkout, FIRST, NOW - dt.timedelta(minutes=5), dt.timedelta(seconds=1), f"{EXPIRED}\n")
-    action = tick(checkout, headless(), FakeClaude(), None, FakeNotifier(), started=lambda pid: STARTED)[0]
+    action = tick(checkout, headless(), FakeClaude(), None, started=lambda pid: STARTED)[0]
     assert action is Action.RUNNING
 
 
 def test_an_interactive_launch_claude_agents_no_longer_lists_is_an_attempt(checkout: Git) -> None:
     save_launch(state_dir(checkout) / RECORD, Launch(fingerprint([ISSUES]), "s1", NOW - dt.timedelta(minutes=5)))
-    assert tick(checkout, interactive(), FakeClaude(), None, FakeNotifier())[0] is Action.UNCHANGED
+    assert tick(checkout, interactive(), FakeClaude(), None)[0] is Action.UNCHANGED
 
 
 # point 2 for an interactive session: `claude agents` shows how it ended, as it leaves no log
@@ -412,7 +395,7 @@ def test_an_interactive_session_that_failed_is_no_attempt_and_the_next_tick_laun
     # #500: a `claude --bg` session that died still held its findings for retry_hours
     launched_interactive(checkout, NOW - dt.timedelta(minutes=5))
     claude = listed("failed")
-    action, launched, lines = tick(checkout, interactive(), claude, FakeAuth([LOGGED_IN]), FakeNotifier())
+    action, launched, lines = tick(checkout, interactive(), claude, FakeAuth([LOGGED_IN]))
     assert (action, launched, claude.stopped) == (Action.SESSION_DEAD, "s1", [OLD])
     assert lines[0] == (
         f"SESSION_DEAD: session {OLD} ended failed in claude agents; starting another for 1 finding(s);"
@@ -425,7 +408,7 @@ def test_an_interactive_session_that_failed_is_no_attempt_and_the_next_tick_laun
 
 def test_an_interactive_session_done_within_a_minute_of_its_launch_ended_dead(checkout: Git) -> None:
     launched_interactive(checkout, NOW - dt.timedelta(seconds=40))
-    action, _, lines = tick(checkout, interactive(), listed("done"), FakeAuth([LOGGED_IN]), FakeNotifier())
+    action, _, lines = tick(checkout, interactive(), listed("done"), FakeAuth([LOGGED_IN]))
     assert action is Action.SESSION_DEAD
     assert lines[0].startswith(f"SESSION_DEAD: session {OLD} ended done in claude agents, within 40 s of its launch;")
 
@@ -434,7 +417,7 @@ def test_an_interactive_session_done_after_a_long_run_is_an_attempt(checkout: Gi
     # the gate can't tell when a session became done, only that it was by this tick: never dead then
     launched_interactive(checkout, NOW - dt.timedelta(seconds=61))
     claude = listed("done")
-    action, launched, lines = tick(checkout, interactive(), claude, None, FakeNotifier())
+    action, launched, lines = tick(checkout, interactive(), claude, None)
     assert (action, launched, claude.stopped) == (Action.UNCHANGED, None, [])
     assert not any("ended" in line for line in lines)
 
@@ -446,14 +429,14 @@ def test_an_interactive_session_that_waits_or_works_is_not_dead(
     checkout: Git, state: str, status: str, action: Action
 ) -> None:
     launched_interactive(checkout, NOW - dt.timedelta(seconds=10))
-    assert tick(checkout, interactive(), listed(state, status), None, FakeNotifier())[0] is action
+    assert tick(checkout, interactive(), listed(state, status), None)[0] is action
 
 
 def test_a_third_dead_interactive_session_in_a_row_holds_the_same_findings_for_retry_hours(checkout: Git) -> None:
     first_at, at = NOW - dt.timedelta(minutes=30), NOW - dt.timedelta(minutes=5)
     launched_interactive(checkout, at, Deaths(2, first_at))
     claude, auth = listed("failed"), FakeAuth([])
-    action, launched, lines = tick(checkout, interactive(), claude, auth, FakeNotifier())
+    action, launched, lines = tick(checkout, interactive(), claude, auth)
     assert (action, launched, claude.launched, claude.stopped, auth.asked) == (Action.SESSION_DEAD, None, [], [], 0)
     since, again = first_at.isoformat(timespec="minutes"), (at + dt.timedelta(hours=24)).isoformat(timespec="minutes")
     assert lines[0] == (
@@ -461,7 +444,7 @@ def test_a_third_dead_interactive_session_in_a_row_holds_the_same_findings_for_r
         f" no session starts for the same item until {again}; fix: claude logs {OLD}"
     )
     after = NOW + dt.timedelta(hours=24)  # past retry_hours, it tries once more and counts on
-    action, launched, _ = tick(checkout, interactive(), claude, FakeAuth([LOGGED_IN]), FakeNotifier(), after)
+    action, launched, _ = tick(checkout, interactive(), claude, FakeAuth([LOGGED_IN]), after)
     assert (action, launched) == (Action.SESSION_DEAD, "s1")
     assert load_launch(state_dir(checkout) / RECORD) == Launch(
         fingerprint([ISSUES]), "s1", after, None, Deaths(3, first_at), ISSUES.brief()
@@ -478,7 +461,6 @@ def test_the_tick_record_names_a_dead_interactive_session_by_its_state(checkout:
         Reads(),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=lambda: LOGIN,
         started=gone,

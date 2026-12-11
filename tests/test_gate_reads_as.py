@@ -55,7 +55,7 @@ from shipmill.gitrepo import Git
 from shipmill.tick_read import AS_APP, NO_APP, WITHOUT_APP, Reader, ReadsAs, TickReads, settle
 
 from .test_app import APP_ID, FakeSigner, key_file
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, cfg, checkout, host
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host
 from .test_gate_walk import graphql_answer
 from .test_tick_read import WITH_APP, TickApi
 
@@ -246,7 +246,6 @@ def test_s093_3_gh_api_user_and_the_session_run_without_the_token_and_os_environ
         findings,
         NOW,
         tick_hold(checkout.root, reads, issues),
-        FakeNotifier(),
         NO_PRUNE,
         login=lambda: host_login(checkout.root, runner),
         reads=reads,
@@ -276,7 +275,7 @@ def test_s093_3_a_headless_session_starts_without_the_token(checkout: Git) -> No
     headless = AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=Mode.HEADLESS)
     claude = ClaudeCli(run=Bg(), spawn=spawn)
     decision, launched, _, _ = gate(
-        checkout, REPO, lambda: headless, claude, findings, NOW, Hold, FakeNotifier(), NO_PRUNE, login=host, reads=reads
+        checkout, REPO, lambda: headless, claude, findings, NOW, Hold, NO_PRUNE, login=host, reads=reads
     )
     assert decision.action is Action.LAUNCH and launched is not None
     [(cmd, env)] = started
@@ -333,7 +332,6 @@ def tick(
         read_issues if findings is None else findings,
         NOW,
         tick_hold(git.root, reads, Issues()),
-        FakeNotifier(),
         NO_PRUNE,
         login=host,
         credential=credential,

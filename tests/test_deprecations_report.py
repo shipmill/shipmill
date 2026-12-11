@@ -104,6 +104,18 @@ def test_s047_12_with_no_repo_relying_each_deprecation_reads_none_and_exits_0(
     assert [s for s in fake.seen if s[0] != "config"] == []  # nothing relies: no issue or pull read
 
 
+def test_2487_the_report_lists_who_still_sets_notify_and_remind_hours(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = Fake({"acme/web": PLAIN + "notify = true\nremind_hours = 4\n", "acme/api": PLAIN + "notify = false\n"})
+    code, out = run(["--repo", "acme/web", "--repo", "acme/api"], fake, tmp_path, capsys)
+    assert code == 1
+    notify = out.split("agents-notify:", 1)[1].split("agents-remind-hours:", 1)[0]
+    remind = out.split("agents-remind-hours:", 1)[1]
+    assert "acme/web" in notify and "acme/api" in notify
+    assert "acme/web" in remind and "acme/api" not in remind
+
+
 def test_s047_12_id_prints_that_deprecations_block_alone(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     fake = Fake({"acme/web": PRS})
     code, out = run(["agents-credit", "--repo", "acme/web"], fake, tmp_path, capsys)

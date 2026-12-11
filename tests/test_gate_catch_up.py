@@ -22,7 +22,7 @@ from shipmill.gate import Action, Decision, Waiting, gate, state_dir, tick_lines
 from shipmill.gitrepo import Git
 from shipmill.worktrees import Judged
 
-from .test_gate import ISSUES, FakeClaude, FakeNotifier, cfg, host, on_hold
+from .test_gate import ISSUES, FakeClaude, cfg, host, on_hold
 from .test_worktrees import run
 
 REPO = "romamo/demo"
@@ -99,7 +99,6 @@ def tick(
         lambda _: [ISSUES],
         dt.datetime.now(dt.UTC),
         hold,
-        FakeNotifier(),
         no_prune,
         dry_run=dry_run,
         login=host,

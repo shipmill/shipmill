@@ -63,6 +63,9 @@ A config without the keys loads with the defaults (D-63).
 
 ### An idle subject records what it waits on
 
+A pull request whose mergeable state is `CONFLICTING` is never an idle subject (D-168): its hand
+holds it for `retry_hours` and it is then handed again, whatever happened on it.
+
 When a walk marks a hand idle (S-061-4, S-061-5) and the subject's newest waits-on marker by the
 bot (spec 089) names an item, the hand records it in `handed.json` as `"waits":
 "<owner/repo>#<N>"`, beside `idle`. The marker is the subject's fact on GitHub; `waits` is a cache
@@ -237,6 +240,9 @@ comment moves `updatedAt`, so the issue waits another `parked_days` at most befo
 - D-118: the pre-check and when the change check runs, unchanged here
 - D-135: the change check's read of parked pull requests' `Depends on` targets, refining
   D-111, decided on #1613
+- D-168: a pull request whose mergeable state is `CONFLICTING` is never read idle, so this
+  spec's idle rules don't apply to it: it is handed again once `retry_hours` pass after its
+  hand, refining D-87 and D-111, decided on #2590
 
 ## Issues
 

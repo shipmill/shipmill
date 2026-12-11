@@ -1,7 +1,7 @@
 """#2499 (D-157): at max_sessions 1 a tick whose gate session still runs decides RUNNING from
 gate.json and the process before the pre-check, so it reads no pre-check and no hold, and mints
 no token unless a claim renewal is due (S-102-9), which reads the claims with the tick's read
-token, the cached one while it has 30 minutes left (#2482, D-159), before writing them; a
+token, the cached one while it has 30 minutes left (#2482, D-169), before writing them; a
 stalled session still goes through the hold check; and the first tick after the session ended
 runs the change check. A fake forge counts the pre-check's reads, each behind the tick's
 TickReads as gh_precheck reads them, the claims hub is made behind the same TickReads as the
@@ -11,6 +11,7 @@ import datetime as dt
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -25,7 +26,7 @@ from shipmill.walk import End
 
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_claims import FakeHub
-from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, checkout, host
+from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_claims import EARLIER, claimed, headless, replace_claims, tip, until
 from .test_gate_ended_hands import ENDS, logged
 from .test_gate_headless import PID, STARTED
@@ -73,6 +74,7 @@ def tick(
     running: bool,
     agents: AgentsConfig | None = None,
     stop: Callable[[int], bool] | None = None,
+    **seams: Any,
 ) -> Decision:
     reads = mints.tick()
 
@@ -92,7 +94,6 @@ def tick(
         lambda _: source,
         now,
         holds,
-        FakeNotifier(),
         NO_PRUNE,
         login=host,
         started=lambda pid: STARTED if running else None,
@@ -100,6 +101,7 @@ def tick(
         precheck=Prechecker(transport, Every(15), lambda: (WORKFLOW,), lambda: "main"),
         claims=claims,
         stop=stop,
+        **seams,
     )
     return decision
 
@@ -135,7 +137,7 @@ def test_s103_31_a_running_tick_at_max_sessions_1_makes_no_github_request_and_mi
 def test_s103_32_a_running_tick_with_a_claim_due_renews_it_with_the_cached_read_token(
     checkout: Git, tmp_path: Path, left: int, minted: list[list[str]]
 ) -> None:
-    """Amended in #2482 (D-159): the renewal reads the claims with the tick's read token, the
+    """Amended in #2482 (D-169): the renewal reads the claims with the tick's read token, the
     cached one while it has 30 minutes left, so it mints none; one nearer its end mints once"""
     source, forge, holds, hub = Source(), Forge(), Holds(), FakeHub()
     started_at_now(checkout, source, forge, holds, hub)

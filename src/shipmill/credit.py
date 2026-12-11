@@ -17,6 +17,8 @@ from typing import Any, Protocol
 
 from shipmill.agent_marker import carries
 from shipmill.errors import ReleaseError
+from shipmill.label_registry import OPPORTUNITY as OPPORTUNITY
+from shipmill.label_registry import PLANNED as PLANNED
 
 # The author associations a record's author is trusted by, as needs-decision reads replies
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
@@ -36,8 +38,8 @@ DECISION_BY = re.compile(
 # The permissions on the repo a label event's author is trusted by; GitHub's legacy
 # `permission` field reads maintain as write, and a custom role as the one it builds on
 WRITERS = frozenset({"admin", "maintain", "write"})
-OPPORTUNITY = "opportunity"  # product-intake's opportunity issue, and the label that accepts it
-PLANNED = "planned"
+# product-intake's opportunity issue, and the label that accepts it: OPPORTUNITY and PLANNED,
+# the registry's (spec 128)
 
 
 def by_agent(body: object) -> bool:

@@ -266,7 +266,7 @@ def cant_start(result: subprocess.CompletedProcess[str]) -> None:
 
 def test_s026_19_hooks_json_declares_both_hooks() -> None:
     hooks = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))["hooks"]
-    assert set(hooks) == {*MODES, "Stop"}  # spec 062 added the Stop hook
+    assert set(hooks) == {*MODES, "Stop", "SessionStart"}  # spec 062 added the Stop hook, #2498 SessionStart
     assert [entry["matcher"] for entry in hooks["PreToolUse"]] == ["Bash"]
     assert [entry["matcher"] for entry in hooks["PostToolUse"]] == ["Edit|Write|MultiEdit"]
     for event, mode in MODES.items():
@@ -520,7 +520,6 @@ def test_s026_3_gh_write_refused_with_app_id(box: Sandbox, command: str) -> None
 @pytest.mark.parametrize("command", GH_WRITES)
 def test_s026_3_gh_write_passes_as_shipmill_gh_or_without_app_id(box: Sandbox, command: str) -> None:
     args = shlex.join(gh_args(command))
-    allowed(bash(f"shipmill gh {args}", box.app))
     allowed(bash(f"uvx {PINNED} gh {args}", box.app))  # the form the skills run (spec 031)
     allowed(bash(f"uvx --from git+https://github.com/shipmill/shipmill@v0 shipmill gh {args}", box.app))
     allowed(bash(f"uvx --from ./shipmill shipmill gh {args}", box.app))
@@ -705,7 +704,7 @@ def test_s026_9_rebase_merge_refusal_reads_as_the_spec_shows(box: Sandbox) -> No
 @pytest.mark.parametrize("command", ["gh pr merge 7 --squash", "gh pr merge 7 --merge", "gh pr merge 7 -s --auto"])
 def test_s026_5_squash_and_merge_commit_pass(box: Sandbox, command: str) -> None:
     allowed(bash(command, box.agents))
-    allowed(bash(f"shipmill gh {command.removeprefix('gh ')}", box.app))
+    allowed(bash(f"uvx {PINNED} gh {command.removeprefix('gh ')}", box.app))
     allowed(hook(fixture("bash-rebase-merge-allowed.json", box.agents)))
 
 
@@ -737,7 +736,7 @@ def test_s072_12_the_fixtures_hold_the_rules_cases_and_a_config_for_each_value()
         ("gh pr merge 7 -ds=1", "gh pr merge 7 -d --merge"),
         ("gh pr merge 7 -sd=true", "gh pr merge 7 -d=true --merge"),
         ("gh pr merge 7 -s -b=x", "gh pr merge 7 -b=x --merge"),
-        ("shipmill gh pr merge 7 --squash", "shipmill gh pr merge 7 --merge"),
+        ("shipmill gh pr merge 7 --squash", f"uvx {PINNED} gh pr merge 7 --merge"),  # D-160 pins it too
         (f"uvx {PINNED} gh pr merge 7 -s", f"uvx {PINNED} gh pr merge 7 --merge"),
         (f"{API_MERGE}squash", f"{API_MERGE}merge"),
     ],
@@ -828,7 +827,7 @@ GRAPHQL_FORMS = [
     graphql(merge_query(", mergeMethod: {method}", "enablePullRequestAutoMerge")),
     graphql(merge_query(", mergeMethod: {method}"), flag="--raw-field"),
     shlex.join(["gh", "api", "graphql", "--field=query=" + merge_query(", mergeMethod: {method}")]),
-    graphql(merge_query(", mergeMethod: {method}"), prefix=("shipmill", "gh")),
+    graphql(merge_query(", mergeMethod: {method}"), prefix=("uvx", "--from", "./shipmill", "shipmill", "gh")),
     graphql(merge_query(", mergeMethod: {method}"), prefix=("uvx", PINNED, "gh")),
     graphql(VAR_QUERY, "-f", "m={method}"),
     graphql(VAR_QUERY, "-F", "m={method}"),
@@ -1283,7 +1282,7 @@ GATE_COMMANDS = (
     "uvx --from git+https://github.com/shipmill/shipmill@v0 shipmill gh issue comment 7 --body-file tmp/verdict.md",
     "uvx --from git+https://github.com/shipmill/shipmill@v0 shipmill gh pr create --title T --body-file tmp/pr.md",
     "uvx --from git+https://github.com/shipmill/shipmill@v0 shipmill gh label create shipmill-hold --color FF0000",
-    "shipmill gh pr merge 7 --squash",
+    f"uvx {PINNED} gh pr merge 7 --squash",
     "git push -u origin feat/441-delivery-hooks",
     "git push --force-with-lease=feat/441-delivery-hooks:3f6b1c2d origin fix:feat/441-delivery-hooks",
     "git -C /tmp/worktree push -u origin feat/x",
@@ -1884,7 +1883,7 @@ BROKEN = [
     ("agents = 1\n", "[agents]"),
 ]
 GUARDED = ["gh pr comment 7 --body hi", "git push origin feat/x", "gh pr merge 7 --squash", "git push --force"]
-UNGUARDED = ["ls", "git status", "gh pr view 7", "shipmill gh pr comment 7 --body hi"]
+UNGUARDED = ["ls", "git status", "gh pr view 7", f"uvx {PINNED} gh pr comment 7 --body hi"]
 
 
 @pytest.mark.parametrize(("config", "error"), BROKEN)
