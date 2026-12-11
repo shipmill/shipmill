@@ -504,7 +504,8 @@ uvx, or a broken plugin.json, when a read is due exits 2.
 --patch FILE (spec 103, Part 3; with --json, never with --label or --wip) is the gate's tier 6
 read: FILE is its snapshot.json, whose "triage" keeps each open issue's reading by number (its
 --json row, "links": the repo's numbers the reading depends on, "due": when the clock alone
-changes it (a veto window's end, or a TRIAGED issue's --parked-days), or null, "updated": its
+changes it (the earliest of a veto window's end, a TRIAGED issue's --parked-days, and a
+BLOCKED `check waits until <time>` reading's time, spec 133), or null, "updated": its
 updatedAt), with "inputs" (a digest of the newest stable tag, the milestones, the roles,
 --home, the markers, --parked-days, and the newest direction commit),
 "reconciled" (the last read in full), and "read" (the last read at all). With a "triage" read
@@ -1080,6 +1081,8 @@ CHECK_AFTER_MARKER = "<!-- shipmill:check-after"
 CHECK_AFTER_LINE = re.compile(r"<!-- shipmill:check-after (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z) -->")
 CHECK_AFTER_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 CHECK_AFTER_UNREADABLE = "check-after unreadable"
+# parent_check's BLOCKED note, whose time --patch keeps as the reading's due (spec 133)
+CHECK_WAITS_UNTIL = re.compile(r"check waits until (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)(?: |$)")
 # A comment after a person's item's parent closed saying the item still waits on its person: it
 # stops reading STALE_HANDOFF (#1313); by the --bot-login, or a trusted person without the agent marker (D-62)
 STILL_WAITS_MARKER = "<!-- shipmill:still-waits -->"
@@ -5247,6 +5250,18 @@ def parked_at(issue: dict[str, Any], state: str, marker: str, days: int, bot_log
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def check_after_due(state: str, note: str) -> str | None:
+    """Spec 133: when a BLOCKED `check waits until <time>` reading (parent_check's) turns
+    VERIFY_DUE by the clock alone, that time; None for any other reading"""
+    found = CHECK_WAITS_UNTIL.match(note) if state == "BLOCKED" else None
+    return None if found is None else found.group(1)
+
+
+def kept_due(dues: Sequence[str | None]) -> str | None:
+    """A kept reading's due (spec 103): the earliest of the times the clock alone changes it at"""
+    return min((d for d in dues if d is not None), default=None)
+
+
 def printed_row(row: Mapping[str, Any]) -> dict[str, Any]:
     """A kept reading as --json prints it, without what triage keeps beside it"""
     return {k: v for k, v in row.items() if k not in KEPT}
@@ -5678,8 +5693,9 @@ def main() -> int:
                 started.get(number),
                 held.get(number),
             )
-            dues = [window_due(window), parked_at(issue, state, args.marker, args.parked_days, args.bot_login)]
-            due = min((d for d in dues if d is not None), default=None)
+            parked = parked_at(issue, state, args.marker, args.parked_days, args.bot_login)
+            # spec 133: a check waiting until a time is read again then, with nothing changed on GitHub
+            due = kept_due([window_due(window), parked, check_after_due(state, note)])
             kept[number] = {**row, "links": links, "due": due, "updated": issue.get("updatedAt")}
     if patch is not None:  # every open issue's reading, the kept ones' beside those read now
         rows = patch.rows(kept, sys.stderr.write)

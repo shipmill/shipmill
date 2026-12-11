@@ -5,6 +5,7 @@ passed; without gh or the network"""
 import datetime as dt
 import json
 import re
+import time
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -12,6 +13,7 @@ from typing import Any
 from .test_parent_check import (
     BOT,
     BUILT,
+    CHECK,
     FAILED,
     HOLD_CLOSES,
     HOLD_STATES,
@@ -30,6 +32,7 @@ from .test_parent_check import (
 )
 from .test_parent_check_docs import TRIAGE, doc, flat, marker, section
 from .test_triage_human import by, node, run_script, said
+from .test_triage_patch import Forge, issue, rows, stamp
 from .test_triage_state import first_page
 from .test_triage_state_projects import part_of, started_pair
 
@@ -199,3 +202,98 @@ def test_s133_9_the_skill_says_when_to_post_a_check_after_comment() -> None:
     ]
     assert f"`{check_after} <YYYY-MM-DDTHH:MM:SSZ> -->`" in line
     assert "only for a time the check names and the session worked out" in line and "never a guess" in line
+
+
+FLAGS = ("--bot-login", BOT)  # the same on every read, so a patched read reads by number
+
+
+def checked_forge(tmp_path: Path) -> Forge:
+    """One fake forge (spec 103's --patch tests'): #1, a parent with a ## Check triaged by the
+    bot, whose children #2 and #3 closed two days ago"""
+    moment = dt.datetime.now(UTC).replace(microsecond=0)
+    closes = [stamp(moment - dt.timedelta(days=2, hours=h)) for h in (1, 0)]
+    triaged = said("Triage: **implement**, a feature issue of S-042", stamp(moment - dt.timedelta(days=3)))
+    checked = issue(1, CHECK, [triaged])
+    checked["updatedAt"] = closes[1]
+    checked["subIssues"]["nodes"] = [node("o/r#2", "CLOSED", closes[0]), node("o/r#3", "CLOSED", closes[1])]
+    children = {
+        n: {**issue(n), "state": "CLOSED", "closedAt": at, "updatedAt": at}
+        for n, at in zip((2, 3), closes, strict=True)
+    }
+    return Forge(
+        tmp_path,
+        {
+            "issues": {str(n): i for n, i in {1: checked, **children}.items()},
+            "pulls": {},
+            "tags": [["v1.0.0", closes[0]]],
+            "milestones": [[1, "M1"]],
+            "decided": [],
+        },
+    )
+
+
+def lines(proc: Any) -> dict[int, dict[str, Any]]:
+    return {r["number"]: r for r in map(json.loads, proc.stdout.splitlines())}
+
+
+def test_s133_7_patch_keeps_a_check_after_reading_due_at_its_time(ts: ModuleType, tmp_path: Path) -> None:
+    waits = f"check waits until {UNTIL} {PROGRESS}"
+    assert ts.check_after_due("BLOCKED", waits) == UNTIL
+    assert ts.check_after_due("BLOCKED", f"check waits until {UNTIL}") == UNTIL
+    # no other reading gets one: the same issue once its time passed, a check waiting on a
+    # person, a failed check, a BLOCKED reading on its holds
+    for state, note in (
+        ("VERIFY_DUE", DUE),
+        ("WITH_PERSON", f"check waiting on @maria since {WAITED} {PROGRESS}"),
+        ("CHECK_FAILED", f"check failed {POSTED} {PROGRESS}"),
+        ("BLOCKED", "children 1/2 closed o/r#2:open(child) o/r#3:closed(child)"),
+        ("BLOCKED", "check waits until 2026-09-20 soon"),
+        ("VERIFY_DUE", waits),
+    ):
+        assert ts.check_after_due(state, note) is None, (state, note)
+    # the earliest of it, a veto window's end and parked_at
+    window, parked = "2026-09-18T00:00:00Z", "2026-09-25T00:00:00Z"
+    assert ts.kept_due([None, None, UNTIL]) == UNTIL
+    assert ts.kept_due([window, None, UNTIL]) == window
+    assert ts.kept_due([None, parked, UNTIL]) == UNTIL
+    assert ts.kept_due([None, None, None]) is None
+    # a patched read at that time, with the issue unchanged since, reads it again; a second before, not
+    row = {"number": 1, "state": "BLOCKED", "title": "x", "note": waits, "links": [2, 3], "due": UNTIL}
+    row["updated"] = POSTED
+    at = dt.datetime(2026, 9, 20, 6, 16, tzinfo=UTC)
+    stored = ts.Stored([], {1: row}, "inputs", at, at - dt.timedelta(minutes=10))
+    unchanged = ts.Changed({1: ("OPEN", POSTED)}, set())
+    assert ts.plan_reread(stored, unchanged, at) == ({1}, set())
+    assert ts.plan_reread(stored, unchanged, at - dt.timedelta(seconds=1)) == (set(), set())
+    # the real --patch run keeps the time as the reading's due, and prints no due
+    forge = checked_forge(tmp_path)
+    forge.data["issues"]["1"]["comments"]["nodes"].append(after(at=stamp(dt.datetime.now(UTC)), until=FAR))
+    read = lines(forge.run(*FLAGS))
+    assert (read[1]["state"], read[1]["note"]) == ("BLOCKED", f"check waits until {FAR} {PROGRESS}")
+    assert "due" not in read[1]
+    assert forge.stored()["triage"]["1"]["due"] == FAR
+
+
+def test_s133_8_one_forge_reads_verify_due_blocked_then_verify_due_once_the_time_passes(tmp_path: Path) -> None:
+    forge = checked_forge(tmp_path)
+    first = forge.run(*FLAGS)  # no snapshot.json yet: every open issue
+    assert forge.read("full") == [[1]]
+    assert (lines(first)[1]["state"], lines(first)[1]["note"]) == ("VERIFY_DUE", DUE)
+    # the bot's check-after comment, for a time a few seconds ahead: triage_state.py reads the
+    # wall clock, with no clock of its own to set
+    moment = dt.datetime.now(UTC).replace(microsecond=0)
+    until = moment + dt.timedelta(seconds=6)
+    forge.data["issues"]["1"]["comments"]["nodes"].append(after(at=stamp(moment), until=stamp(until)))
+    forge.update(1, updatedAt=stamp(moment))
+    blocked = forge.run(*FLAGS)
+    assert forge.read("numbered") == [[1]]
+    assert lines(blocked)[1]["note"] == f"check waits until {stamp(until)} {PROGRESS}"
+    assert rows(blocked) == {1: "BLOCKED"} and blocked.returncode == 0
+    assert forge.stored()["triage"]["1"]["due"] == stamp(until)
+    written = (tmp_path / "forge.json").read_text(encoding="utf-8")
+    time.sleep(max(0.0, (until - dt.datetime.now(UTC)).total_seconds()) + 0.2)
+    again = forge.run(*FLAGS)  # nothing written to the forge since the last read
+    assert (tmp_path / "forge.json").read_text(encoding="utf-8") == written
+    assert forge.read("changed") == [[]] and forge.read("numbered") == [[1]]  # its due passed
+    assert (lines(again)[1]["state"], lines(again)[1]["note"]) == ("VERIFY_DUE", DUE)
+    assert again.returncode == 1

@@ -1,6 +1,6 @@
 # S-133: A check that can run only after a time waits for it, and the gate reads it again then
 
-status: approved
+status: built
 serves: G-23
 
 ## Problem
@@ -108,3 +108,18 @@ Adds: `<!-- shipmill:check-after`, `check waits until`, `check-after unreadable`
 - shipmill/shipmill#2616: S-133-7, S-133-8
 
 ## Verification
+
+Checked on main at 3236d3cd plus the pull request closing shipmill/shipmill#2616 (#2615 closed
+by #2618). The tests naming each criterion pass there (`tests/test_check_after.py`, with
+`tests/test_triage_patch.py`, `tests/test_gate_patch.py` and `tests/test_spec103_docs.py`
+unchanged and passing). Every run read a fake forge; nothing ran against GitHub.
+
+- S-133-1: read `parent_check` and `check_after`, BLOCKED `check waits until <time> <shown>` while the counting comment's time is later than now, and `ACTION` without BLOCKED; `test_s133_1_*`, including the script's run exiting 0 with that note, passing; holds
+- S-133-2: read `parent_check`'s `after.at <= now` branch, VERIFY_DUE with the plain note, and `check_after` ending a comment at a later check-failed one; `test_s133_2_*`, at the time itself and after, passing; holds
+- S-133-3: read `check_after`'s `by_trusted` (D-16) and `newest` filter and its reset on a check-failed, verified or check-waiting first line; `test_s133_3_*`, comparing each case with the same issue without the comment, passing; holds
+- S-133-4: read `classify_open`'s `parent_check` calls for an issue whose own work merged (`own_work`) and `project_check`'s, each given the time; `test_s133_4_*`, passing; holds
+- S-133-5: read `parent_check`, which returns `check_waiting`'s WITH_PERSON before reading `check_after`; `test_s133_5_*`, with the comments in either order, passing; holds
+- S-133-6: read `CHECK_AFTER_LINE` and `check_after_time`, a full match parsed with `strptime`; `test_s133_6_*`, each malformed line and an outsider's, passing; holds
+- S-133-7: read `check_after_due`, which reads the time of a BLOCKED `check waits until <time>` note alone, and `kept_due`, the earliest of it, `window_due` and `parked_at`, in `main`'s kept reading; `plan_reread` reads again a reading whose due is now or earlier; `test_s133_7_*`, including a real `--patch` run that keeps the time as `due` and prints none, passing; holds
+- S-133-8: `test_s133_8_*` runs the script three times over one fake forge: VERIFY_DUE with the children closed, BLOCKED by number after the bot's check-after comment, then, with the forge file unchanged and nothing changed since, the parent read again by number as VERIFY_DUE once the wall clock passed the time; passing; holds
+- S-133-9: read `triage-rubric.md` and `comments.md` (A parent's check) and `SKILL.md`'s VERIFY_DUE line; `test_s133_9_*`, passing; holds
