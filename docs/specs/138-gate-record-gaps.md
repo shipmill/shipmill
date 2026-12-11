@@ -128,6 +128,13 @@ only. `tick.json`'s `in_flight` gains `handed`, `[{"number": N, "until": "<ISO>"
 "retry" | "running" | "idle"}]`. shipmill/shipmill#2486 gives the walk's record the same for
 every open issue; this is the tick's one line.
 
+A hand that falls due on another UTC day than the tick's `at` names its date too: `#2540 until
+2026-12-14 09:12 UTC`, so an idle hand days away doesn't read as today; one due on the tick's own
+day keeps `until HH:MM UTC`. Each `handed` entry of `tick.json` also carries `waits`, the
+`<owner/repo>#<N>` an idle hand waits on, null for every other hand, so `shipmill status`, which
+builds the line again from `tick.json`, prints `until <owner/repo>#<N> changes` as the gate did
+rather than `until it changes` (shipmill/shipmill#2641).
+
 ### 6. A pre-check move runs the change check at once (departs from D-118)
 
 This departs from D-118 (and the D-58 timing it refines), D-146 and D-156's "a move is pending",
@@ -206,6 +213,8 @@ spec:
 - S-138-15: `shipmill gate --every N` is accepted and changes nothing; `shipmill launchd` writes no `--every` into a job, accepts and ignores its own, and takes `--check-every` from 1 to 1440; `cli_fix` writes a job again without `--every`, keeping its `StartInterval`
 - S-138-16: a LAUNCH tick's `seen` ready time (spec 136) is the tick's `at`
 - S-138-17: `skills/shipmill-setup/SKILL.md`, `skills/github-ship-watch/SKILL.md`, `docs/install.md` and `docs/gate-walk.md` say a pre-check move runs the change check on the same tick, and none says it waits for `--every`
+- S-138-18: a QUIET line's `handed:` part writes a due time on another UTC day than the tick's `at` as `until YYYY-MM-DD HH:MM UTC`, and one on the tick's own UTC day as `until HH:MM UTC`
+- S-138-19: each `handed` entry of `tick.json`'s `in_flight` carries `waits`, `<owner/repo>#<N>` for an idle hand that waits on an item and null otherwise; an entry without the key reads as null; and `shipmill status` rebuilds the QUIET line from it with `until <owner/repo>#<N> changes`, the same line the gate printed
 
 ## Out of scope
 
@@ -238,5 +247,6 @@ spec:
 - shipmill/shipmill#2634: S-138-7, S-138-8, S-138-9
 - shipmill/shipmill#2633: S-138-10, S-138-11
 - shipmill/shipmill#2635: S-138-12, S-138-13, S-138-14, S-138-15, S-138-16, S-138-17
+- shipmill/shipmill#2641: S-138-18, S-138-19
 
 ## Verification
