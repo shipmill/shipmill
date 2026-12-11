@@ -122,10 +122,6 @@ from shipmill.host_pause import (
     preflight_held,
     start_preflight,
 )
-from shipmill.label_reconcile import LABELS as STATE_LABELS
-from shipmill.label_reconcile import Labeller
-from shipmill.label_reconcile import Run as LabelsRun
-from shipmill.label_reconcile import step as labels_step
 from shipmill.land_window import LandWindow
 from shipmill.launchd import EVERY_MAX, EVERY_MIN, SANDBOX_FLAG
 from shipmill.permission_notice import Seams, SweptPermissions, sweep_permissions
@@ -806,7 +802,6 @@ class Decision:
     credential: Kind = Kind.LOGIN  # what the sessions authenticate with (spec 035)
     prune: PruneRun | None = None  # what the tick's prune did, after the decision (spec 045); None: no prune step
     catch_up: CatchUp | None = None  # the default branch's catch-up after the prune (#886); None: none ran
-    labels: LabelsRun | None = None  # the reconcile of state labels after them (spec 117); None: none ran
     walk: WalkRun | None = None  # how far the tick's walk went (spec 046); None: the tick read no state
     tier: int | None = None  # the tier of the item a LAUNCH hands (spec 046)
     subjects: tuple[int, ...] = ()  # the subjects of a LAUNCH's item cut to those not taken (spec 061); (): whole
@@ -3743,7 +3738,6 @@ STATE_FILES = (
     BOT_IDS,
     HELPERS,
     BUDGET_SHIMS,
-    STATE_LABELS,
     QUESTIONS,  # spec 120
     LISTED,  # spec 123
 )
@@ -6109,7 +6103,6 @@ def gate(
     clock: Callable[[], dt.datetime] = utc_now,
     precheck: Prechecker | None = None,
     grants: GrantReads | None = None,
-    labels: Labeller | None = None,
     claims: Callable[[], ClaimsHub | None] | None = None,
     timer: Callable[[], float] = time.monotonic,
     switched: Switch | None = None,
@@ -6310,13 +6303,8 @@ def gate(
     the pre-check did. A walk's tier 6 read is patched by snapshot.json (spec 103, Part 3),
     and tick.json records the issues its daily full read found patched wrong (S-103-21)
 
-    labels sets state labels (spec 117, Labeller); None, as in tests that don't exercise it, sets
-    none. After the prune and the catch-up, a real tick whose change check ran and whose config
-    reads [agents] state_labels true sets them on the open items the check read as updated, less
-    the subjects of the item this tick handed to a session and the items whose updatedAt its own
-    last write left (label_reconcile.step), and records the run in labels.json. Its failure is
-    one line on stderr, after tick.json is written, so the decision, launch, record, and exit
-    code stay as they would be without it (D-56)
+    No tick writes or reads a state label or labels.json (D-154, S-131-4): one an earlier
+    release left in the state directory is ignored
 
     claims gives GitHub's claim refs (spec 102, ClaimsHub), made at its first use, writing as
     the App where app_id is set, else as [agents] identity says; None, as in tests that don't
@@ -6342,7 +6330,6 @@ def gate(
     read: list[tuple[Refusal, ...]] = []  # the refusals of the tick's last config read, if it read one
     ran: list[PrecheckRun] = []  # what the tick's pre-check did, once it ran (spec 103)
     sources: list[Source] = []  # the tick's state reads, whose tier 6 read may find a patch drift (spec 103)
-    seen: list[Changes] = []  # what the tick's change check read, once it ran (spec 117)
 
     def reading() -> AgentsConfig:
         agents = config()
@@ -6393,7 +6380,6 @@ def gate(
             host_seams=host_seams,
             precheck=None if precheck is None else PrecheckStep(precheck, config, ran),
             grants=grants,
-            seen=seen,
             claims=claims,
             phases=timing,
             clock=clock,
@@ -6474,12 +6460,7 @@ def gate(
             caught = catch_up_step(git, catch_up, dry_run)
         if caught is None:  # [agents] catch_up false: no phase that ran
             timing.drop("catch_up")
-    # spec 123: on a sweep tick alone, every open item (S-123-8)
-    sweeping = decision.walk is not None and decision.walk.sweep
-    labelled = labels_step(state_dir(git) / STATE_LABELS, sweeping, labels, lambda: config().state_labels, now, dry_run)
-    if labelled is not None and labelled.error is not None:  # S-117-17: one line, and nothing else changes
-        to_stderr(f"shipmill: the tick stands, but its state labels weren't set: {labelled.error}")
-    decision = replace(decision, prune=run, catch_up=caught, labels=labelled)
+    decision = replace(decision, prune=run, catch_up=caught)
     if recorded is not None:  # #2484: tick.json again with what ran after the decision, then its journal line
         recorded = replace(recorded, phases=timing.phases(), after=After(run, caught))
         save_tick(tick, recorded)
@@ -6702,14 +6683,12 @@ def decided(
     host_seams: HostSeams | None = None,
     precheck: PrecheckStep | None = None,
     grants: GrantReads | None = None,
-    seen: list[Changes] | None = None,
     claims: Callable[[], ClaimsHub | None] | None = None,
     phases: journal.PhaseClock | None = None,
     clock: Callable[[], dt.datetime] = utc_now,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...]]:
     """gate's tick up to its decision, as gate describes it: the decision, the launched
-    session's id, and what the waiting step did; gate records it and prunes after it. seen
-    is given what the change check read, once it ran (spec 117). #2484: phases times each
+    session's id, and what the waiting step did; gate records it and prunes after it. #2484: phases times each
     phase that runs (None: a clock of its own, which nothing reads), and clock gives when each
     session started, which the decision's starts keep"""
     timing = journal.PhaseClock() if phases is None else phases
@@ -7017,8 +6996,6 @@ def decided(
             exc.failed.save(state / SWEEP_FAILED)
         raise
     questions_step(state, agents.questions, ticked.decision, dry_run)  # spec 120
-    if seen is not None:  # spec 117: the items it read as updated, for the reconcile after the decision
-        seen[:] = [ticked.changes]
     after_check = None  # the pre-check as the change check kept it
     if pre is not None:  # S-103-8: the change check's reads went through
         writer = writer_of(identity, agents, host_read)

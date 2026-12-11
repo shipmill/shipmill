@@ -367,8 +367,9 @@ class AgentsConfig:
     verify: tuple[str, ...] = ()  # [agents] verify: the commands a headless session must be able to run (spec 064)
     merge: MergeMethod | None = None  # [agents] merge: the landing method (spec 072); None: the default, squash
     claim_minutes: int = CLAIM_MINUTES  # [agents] claim_minutes: a claim's lease, 15 to 1440 (S-102-15)
-    # [agents] state_labels: shipmill writes each open item's state labels (spec 117); off without the key
-    state_labels: bool = False
+    # [agents] state_labels: deprecated by D-154 and read by nothing, as shipmill writes and reads
+    # no state label (spec 131); None without the key, so doctor warns only when it is set
+    state_labels: bool | None = None
     # [agents] max_sessions: the most gate sessions that run at once in the repo, 1 to 8 (spec 116);
     # 1, the default, records and checks one launch as before it (D-63)
     max_sessions: int = 1
@@ -479,7 +480,8 @@ class AgentsConfig:
             verify=verify_of(table),
             merge=merge_method_of(table),
             claim_minutes=claim_minutes,
-            state_labels=table.boolean("state_labels", default=False),  # S-117-10
+            # S-131-10: deprecated, still checked: a value that isn't a boolean is refused
+            state_labels=table.boolean("state_labels", default=False) if "state_labels" in table.raw else None,
             max_sessions=max_sessions,
             sandbox=sandbox,
             refused=(*refusals, *malformed, *off_host),
@@ -541,7 +543,6 @@ class GhIdentity:
     author: Author | None = None
     merge: MergeMethod | None = None  # None: no key, which reads as squash
     claim_minutes: int = CLAIM_MINUTES  # [agents] claim_minutes, `shipmill claim`'s lease (S-102-15)
-    state_labels: bool = False  # [agents] state_labels: shipmill writes the state labels (S-117-10)
     questions: int | None = None  # [agents] questions: queue's limit line from the labels too (S-120-10, S-123-9)
 
     @property
@@ -574,7 +575,6 @@ def gh_identity_of(root: Path) -> GhIdentity:
         agents.author,
         agents.merge,
         agents.claim_minutes,
-        agents.state_labels,
         agents.questions,
     )
 

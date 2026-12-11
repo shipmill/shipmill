@@ -177,13 +177,12 @@ tiers 4 and 6 follow the state table and never drift from it. A tier's own read 
 earlier tier's kind, and the walk takes it where it is read: a `DECIDED` relayed with the label
 off is read and taken in tier 6, since tier 4 reads only labelled items.
 
-**Tiers 4 and 6 may be skipped (spec 123).** This applies only with `[agents] state_labels`
-on; without it, every walk reads tiers 4 and 6. With it, on reaching tier 4 the walk reads the
-list of open items once and reads tiers 4 and 6 only when some item is due: written on since
-the last walk that read them (`listed.json`), closed since, freed by a closed blocker, or
-holding a hand that would be handed again. Otherwise it reads neither, and the decision line's
-`read tiers` leaves them out. A sweep tick and a lapsed claim always read them. Spec 131
-(approved, not built yet) drops the state labels and applies this skip on every gate.
+**Tiers 4 and 6 may be skipped (spec 123, spec 131).** On every gate, on reaching tier 4 the
+walk reads the list of open items once and reads tiers 4 and 6 only when some item is due:
+written on since the last walk that read them (`listed.json`), closed since, freed by a closed
+blocker, or holding a hand that would be handed again. Otherwise it reads neither, and the
+decision line's `read tiers` leaves them out. A sweep tick and a lapsed claim always read them,
+and a source that can't list reads both.
 
 ## 5. The order inside a tier
 
@@ -284,8 +283,7 @@ itself.
 
 After the decision, whatever it is, a real tick writes `tick.json`, then prunes landed
 worktrees when due (every `[agents] prune_hours`, default 6), fast-forwards the default branch
-under `[agents] catch_up`, and, when the change check ran, sets state labels under `[agents]
-state_labels`: on the updated items, or on every open item on a sweep tick. It then writes
+under `[agents] catch_up`; it writes no state label (spec 131). It then writes
 `tick.json` again with its prune, its catch-up, and the seconds of each phase it ran, and
 appends that record to the history journal, `ticks.jsonl` (spec 113, #2484). The record says
 why the change check ran (`precheck.why`, which the decision line ends with as `; checked:
