@@ -392,18 +392,23 @@ from shipmill.claude_token import (
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
 from shipmill.credit import (
+    ORIGIN_METHODS,
     Account,
     CreditReader,
     CreditReads,
     Named,
+    Provenance,
     Pull,
     closed_by,
     credited_body,
     deciders,
     default_body,
     issue_deciders,
+    merge_origin,
     opened_by,
+    with_origin,
     with_parents,
+    without_origin,
 )
 from shipmill.decision_label import hold_label, hold_question, hold_zone
 from shipmill.doctor import (
@@ -3037,10 +3042,15 @@ def _gh(
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo with gh's -R owner/name")
     merge = merge_of(gh_args)
     trailer = identity.trailer  # S-051-3, S-051-4: author, else the deprecated credit; None: as before (S-051-2)
-    if merge is not None and gh_args[0] == "api" and trailer is not None:  # S-049-10, before any token
+    if merge is not None and gh_args[0] == "api":  # S-049-10, S-119-9: before any token
+        why = (
+            f"[agents] app_id in {CONFIG_PATH}, and a merge through the API can't write its "
+            "Shipmill-Session and Shipmill-Origin trailers (spec 119)"
+            if trailer is None
+            else f"{trailer} in {CONFIG_PATH}, and a merge through the API leaves out who decided it (spec 049)"
+        )
         raise ReleaseError(  # S-072-7: the command names the method [agents] merge does
-            f"{merge.command} is refused: {trailer} in {CONFIG_PATH}, and a merge through the API "
-            f"leaves out who decided it (spec 049); run `{cli_command()} gh pr merge {merge.number} "
+            f"{merge.command} is refused: {why}; run `{cli_command()} gh pr merge {merge.number} "
             f"--{identity.merge_method}` instead"
         )
     binary = find_gh(environ)
@@ -3094,8 +3104,11 @@ def _gh(
         except Queued as exc:  # S-056-8: labelled queued_label as the App, and still refused
             _queue(held, exc, binary, env, readers.current)
             raise
+        # spec 049's records and spec 119's origin read the pull request once, as the App
+        record = _merge_record(top, pull, gh_args, env, binary, readers, trailer is not None)
+        provenance = _provenance(record, gh_args)
         if trailer is not None and app is not None:
-            credit = _merge_credit(top, pull, gh_args, env, binary, readers, app, assisted)
+            credit = _merge_credit(record, app, assisted)
             author = _AsApp(dict(env))
             if assisted:  # S-051-7: the pull request's deciders, by spec 049
                 found = [] if credit is None else credit.found
@@ -3115,6 +3128,8 @@ def _gh(
                 gh_args = _credit(gh_args, credit, readers, trailer, identity.merge_method, author.writer, bot)
             author.say()
             env = author.env
+        if record is not None and provenance is not None:  # S-119-7: after any credit trailer
+            gh_args = with_body(gh_args, with_origin(_merge_base(gh_args, record, readers), provenance))
     elif assisted and app is not None and write_command(gh_args) in (ISSUE_CREATE, PR_CREATE):
         credit_reads = readers.credit(top, binary, {**env, "GH_REPO": repo})
         found, none = _create_deciders(credit_reads, gh_args, decided, repo, app)
@@ -3337,6 +3352,16 @@ def _gate_login(merge: Merge, login: Callable[[], str]) -> str:
 
 
 @dataclass(frozen=True, slots=True)
+class _MergeRecord:
+    """The pull request a merge names, as spec 049 and spec 119 read it: its number, the reads
+    of its records, and the pull request itself"""
+
+    number: int
+    reads: CreditReads
+    record: Pull
+
+
+@dataclass(frozen=True, slots=True)
 class _MergeCredit:
     """What spec 049 read of a merge's pull request: its records and its deciders, in order"""
 
@@ -3346,27 +3371,71 @@ class _MergeCredit:
     found: list[Named]
 
 
-def _merge_credit(
+def _origin_merge(gh_args: Sequence[str]) -> bool:
+    """S-119-7: whether gh writes a body for the merge, so spec 119 writes its origin there: a
+    `--squash` or `--merge` that doesn't only turn auto-merge off"""
+    flags = merge_flags(gh_args)
+    return not flags.disable_auto and flags.method in ORIGIN_METHODS
+
+
+def _merge_record(
     top: Path,
     pull: tuple[str, int],
     gh_args: list[str],
     env: Mapping[str, str],
     binary: Path,
     readers: _GhReaders,
-    app: Callable[[], str],
-    assisted: bool,
-) -> _MergeCredit | None:
-    """Spec 049: the records and deciders of `gh pr merge` of the pull request (repo, number);
-    None for a rebase (spec 026 refuses it) and for --disable-auto, which read none. app reads
-    the App's bot login, once the merge's records are read. In assisted mode (S-051-11, D-133)
-    the deciders keep the pull request's author, so its decider is named whoever opened it"""
+    credit: bool,
+) -> _MergeRecord | None:
+    """The pull request (repo, number) of `gh pr merge`, read with env, the App's, when spec 049
+    credits it (credit) or spec 119 writes its origin (_origin_merge); None for a rebase (spec
+    026 refuses it) and for --disable-auto, which read none, and for a merge naming no method
+    with the credit off"""
     repo, number = pull
     flags = merge_flags(gh_args)
-    if flags.disable_auto or flags.method == "rebase":
+    if flags.disable_auto or flags.method == "rebase" or not (credit or _origin_merge(gh_args)):
         return None
     reads = readers.credit(top, binary, {**env, "GH_REPO": repo})
-    record = reads.credit_pull(number)
-    return _MergeCredit(number, reads, record, deciders(reads, record, app(), keep_author=assisted))
+    return _MergeRecord(number, reads, reads.credit_pull(number))
+
+
+def _merge_credit(record: _MergeRecord | None, app: Callable[[], str], assisted: bool) -> _MergeCredit | None:
+    """Spec 049: the records and deciders of the merge's pull request; None when none was read.
+    app reads the App's bot login, once the merge's records are read. In assisted mode
+    (S-051-11, D-133) the deciders keep the pull request's author, so its decider is named
+    whoever opened it"""
+    if record is None:
+        return None
+    found = deciders(record.reads, record.record, app(), keep_author=assisted)
+    return _MergeCredit(record.number, record.reads, record.record, found)
+
+
+def _merge_base(gh_args: list[str], record: _MergeRecord, readers: _GhReaders) -> str:
+    """The body a `--squash` or `--merge` would have had: the one given by --body or
+    --body-file, else the one GitHub writes for the repo's setting (S-049-8)"""
+    flags = merge_flags(gh_args)
+    if flags.body is not None:
+        return flags.body
+    if flags.body_file is not None:
+        return readers.stdin.read() if flags.body_file == "-" else _body_file(flags.body_file)
+    squash = flags.method == "squash"
+    messages = record.reads.credit_messages()
+    setting = messages.squash if squash else messages.merge
+    return default_body(setting, record.record, record.reads.credit_commits(record.number), squash)
+
+
+def _provenance(record: _MergeRecord | None, gh_args: Sequence[str]) -> Provenance | None:
+    """S-119-8: the origin a `--squash` or `--merge` writes, read from its pull request, with the
+    stderr line when it reads as unknown, said before any other; None for any other merge, which
+    gets no body. gh then runs with one `--body`, the body it would have had (any credit's in
+    it) less its last paragraph's origin lines and with these two in its trailer block, and
+    --subject and every other argument as given (S-119-7)"""
+    if record is None or not _origin_merge(gh_args):
+        return None
+    provenance, unknown = merge_origin(record.record)
+    if unknown is not None:
+        print(unknown, file=sys.stderr)
+    return provenance
 
 
 def _credit(
@@ -3393,21 +3462,15 @@ def _credit(
     if not found:
         return gh_args
     flags = merge_flags(gh_args)
-    if flags.body is not None:
-        base = flags.body
-    elif flags.body_file is not None:
-        base = readers.stdin.read() if flags.body_file == "-" else _body_file(flags.body_file)
-    elif flags.method is None:
+    if flags.method is None and flags.body is None and flags.body_file is None:
         add = "--merge" if method is MergeMethod.MERGE else "--squash (or --merge for a stack's base, D-96)"
         raise ReleaseError(
             f"gh pr merge names no method, and {trailer} in {CONFIG_PATH} needs it to write the "
             f"body GitHub would: add {add}"
         )
-    else:
-        squash = flags.method == "squash"
-        messages = reads.credit_messages()
-        setting = messages.squash if squash else messages.merge
-        base = default_body(setting, record, reads.credit_commits(number), squash)
+    base = _merge_base(gh_args, _MergeRecord(number, reads, record), readers)
+    if _origin_merge(gh_args):  # S-119-7: the origin lines go after the credit, so none stays above it
+        base = without_origin(base)
     accounts = [reads.credit_account(named.person.login) for named in found]
     for named in found:  # S-049-9: a code span, so no email goes out for it (D-61)
         print(f"credit: `@{named.person.login}` {named.why}", file=sys.stderr)
