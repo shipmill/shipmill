@@ -1123,6 +1123,7 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/app_gh.py, src/shipmill/app_login.py, src/shipmill/credit.py, src/shipmill/cli.py, docs/specs/051-write-as-the-decider.md, shipmill gh pr merge
 - Enforced by: tests/test_person_write.py (S-051-11), with the implementing pull request
 - Supersedes: D-73
+- Superseded by: D-170
 
 ## D-134: A session whose every GitHub call failed ends no_github
 
@@ -1422,3 +1423,12 @@ entry that supersedes it, never by editing an old one.
 - Why: D-157 minted a new token for the renewal because reusing one across ticks was ruled out by #1980; #2539 made every tick reuse its cached read token with a 30-minute margin, which covers #1980, and the maintainer's answer on #2525 expected the renewal to follow it once #2482 landed
 - Applies to: src/shipmill/gate.py, docs/specs/103-gate-fast-change.md, docs/gate-walk.md
 - Enforced by: tests/test_gate_running_reads.py (S-103-32)
+
+## D-170: An assisted merge commit names the App as co-author whoever opened the pull request
+
+- Decided: 2026-12-06, in shipmill/shipmill#2254
+- Rule: shipmill gh pr merge, written as a person in assisted mode (D-65), adds a Co-authored-by trailer naming the App's bot whenever it merges with a merge commit (--merge, or a stack's base under D-96), whoever opened the pull request, once and after the deciders; a squash merge keeps D-133's rule, no trailer naming the App when the App opened the pull request, since GitHub makes the opener the squash's author. D-133 stands otherwise: GitHub's author is kept and the decider is always named. Spec 051's S-051-11 is restated to say so
+- Why: Checked live on 2026-12-06 by the maintainer: a merge commit of an App-opened pull request merged through a person's token has the merging person as its author and no trailer naming the App, so the record lost the agent's work (G-8); a squash kept the App as author. The maintainer, romamo, chose option 1, name the App whenever the merge is a merge commit, on shipmill/shipmill#2254 (a rule-departure decision)
+- Applies to: src/shipmill/cli.py, src/shipmill/credit.py, docs/specs/051-write-as-the-decider.md, shipmill gh pr merge
+- Enforced by: tests/test_person_write.py (S-051-11), with the implementing pull request of shipmill/shipmill#2254
+- Supersedes: D-133
