@@ -1,6 +1,6 @@
 # S-130: The gate's walk alone decides whether build work starts, from one start predicate
 
-status: draft
+status: approved
 serves: G-23
 
 ## Problem
@@ -21,13 +21,17 @@ Whether build work starts is decided by several rules in several places (`docs/s
   dependent may start on its dependency's open pull request, and nothing checks that the pull
   request waits on no answer, so a dependent can build on code whose design is still open
 
-And the list read of spec 123, from which the walk's due test reads, runs only with
-`[agents] state_labels = true` (`src/shipmill/gate.py`), though the model reads the pick's inputs
-from the list and keeps labels as display only (`docs/state-model.md` 3.1).
+The list read of spec 123, from which the walk's due test reads, ran only with
+`[agents] state_labels = true` when this spec was first written; spec 131 (D-154) has since made
+it run in every repo and removed the state labels, `labels.json`, and `queue`'s labels read, so
+this spec no longer changes them.
 
 ## Behaviour
 
-Adds: `src/shipmill/start.py`, `held.json`, `questions.json`, `listed.json`, `labels.json`
+Adds: `src/shipmill/start.py`, `held.json`
+
+Adds: `questions.json`, `listed.json`, `tick.json` (runtime files of the gate's state directory,
+as specs 048, 120 and 123 write them)
 
 ### The start predicate
 
@@ -43,7 +47,7 @@ clauses, in the order `holds` returns them:
 
 | Clause | Holds when | Its source | Clears | Holder |
 |---|---|---|---|---|
-| `blocker` | an item it waits on is open: a blocked-by relation, or a `Depends on` line of an issue labelled `text-wait` (source `line`), save a stack's dependency (`stack`) | the list read's `Blocker`s (spec 123, spec 126, D-148) | the item closing | as today's `waits on` condition: elsewhere for another repo's item, else the item's own |
+| `blocker` | an item it waits on is open: a blocked-by relation, or a `Depends on` line of an issue labelled `text-wait` (source `line`), save a stack's dependency (`stack`) | the list read's `Blocker`s (spec 123, spec 126, D-149) | the item closing | as today's `waits on` condition: elsewhere for another repo's item, else the item's own |
 | `spec` | its spec pull request is open: an open pull request of the repo whose first body line is `Spec for #N` naming it | the tier 6 read's `start.holds` (spec 126: `triage_state.py`'s `spec_prs`) | the spec pull request merging; refused when it closes unmerged (SPEC_REFUSED) | via the spec pull request |
 | `revert` | a revert of its merged pull request stands open: the `--bot-login`'s `<!-- shipmill:reverted #N by #R -->` with #R open | the tier 6 read's `start.holds` (spec 079) | #R merging or closing | via #R |
 | `veto` | it is a build issue of a spec approved at notify whose veto window is open, or whose approval carries an unanswered veto | the tier 6 read's `start.holds`, with the window's `until` (spec 067, D-138) | `until` passing with no veto; a veto's take-up closes the issue | nobody: the clock |
@@ -112,24 +116,19 @@ UNCHANGED line already ends with the open issues the walk can't take, `waiting: 
   clears it; `--json` carries `start: {"candidate": true, "holds": [{"clause", "reason", "clears", "holder"}]}`,
   or `{"candidate": false}` for an issue that is no candidate
 - `shipmill queue` (`src/shipmill/queue.py`) places a held candidate on its first clause's holder
-  with that clause's reason as its `why` and what clears it as its `clears`: its full read
-  evaluates `holds` itself, and its labels read (spec 123) takes the clauses from `held.json` when
-  the gate on this host wrote one, and places the item by its labels otherwise. `--json` adds `clause` to each such item, so `schema` stays 1. A held
+  with that clause's reason as its `why` and what clears it as its `clears`: it reads the repo's
+  facts in every repo (S-131-7) and evaluates `holds` itself, so it reads no `held.json`. `--json`
+  adds `clause` to each such item, so `schema` stays 1. A held
   candidate never reads `needs attention`: "waits for room under wip" is the agent's, "stacked on
   #P, which waits on your answer" and "the questions limit holds build work" are the
   maintainer's
 
-### The list read runs whatever `state_labels` says
+### The list read in every repo
 
-A walk that reaches tier 4 reads the list read of spec 123 (`src/shipmill/item_list.py`) and
-decides from its due test (S-123-4) whether to read tiers 4 and 6, with or without
-`[agents] state_labels`. `listed.json` is written and read as spec 123 says, in every repo.
-`[agents] state_labels` switches only the state labels: the sweep's reconcile of `holder:`,
-`step:` and `zone:` and the moves' own writes of them (S-117-19), and whether `queue` and
-`status --summary` read the list's labels or the repo's facts (S-123-9, S-123-10). With it off,
-the due test has no `labels.json`, so no write is the reconcile's own. `docs/install.md` says
-so. The `text-wait` label's upkeep is spec 126's, and writing state labels at each transition is
-shipmill/shipmill#2372's; this spec changes neither.
+Spec 131 (D-154) built what this section first asked: a walk that reaches tier 4 reads the list
+read in every repo, whatever `[agents] state_labels` says, and shipmill writes and reads no state
+labels. This spec relies on it and changes nothing there; S-130-17 and S-130-18 are dropped for
+it. The `text-wait` label's upkeep stays spec 126's (D-149).
 
 ### Skill prose points to the gate
 
@@ -140,8 +139,7 @@ shipmill/shipmill#2372's; this spec changes neither.
   its prompt carries a `Questions limit:` or `WIP limit:` line; a session the gate didn't start
   reads `shipmill status --item N --json` and starts a build only when its `start.holds` is
   empty. Neither tells a session to run `triage_state.py --wip` to decide
-- `docs/state-model.md` 3.2 lists the eight clauses and says the list read runs whatever
-  `state_labels` says (corrected in this spec's own change)
+- `docs/state-model.md` 3.2 lists the eight clauses (corrected in this spec's own change)
 
 ### Repos with and without `wip`
 
@@ -161,9 +159,8 @@ and the build's pull request closes #2312 as well as its own build issue.
 
 ### Decision to record
 
-The build records a new `D-n` (the next free number on its base, after the one
-shipmill/shipmill#2285 renumbers to, since spec 126 took the D-148 it claimed), once the maintainer
-approves this spec:
+The build records a new `D-n` (the next free number on its base), once the maintainer approves
+this spec:
 
 - **D-n: The gate's walk alone decides whether build work starts, from one start predicate in code**
 - Rule: The walk hands an ISSUES NEEDS_PR or UNBLOCKED row, or a stack whose bases wait on no
@@ -171,22 +168,19 @@ approves this spec:
   `blocker`, `spec`, `revert`, `veto`, `stack`, `claim`, `wip`, `questions`, each read from the
   source spec 130 names. A held candidate is no item and records no hand; its idle hand keeps its
   mark save one due after `idle_days`. `queue` and `status --item` print the clause; `held.json`
-  is a cache of the last walk's held candidates and decides no hand. A walk that reaches tier 4
-  reads the list read and its due test whatever `[agents] state_labels` says, which switches only
-  the state labels' writes and `queue`'s and `status --summary`'s labels read. Skill prose
-  points to the gate and decides nothing. This refines D-58 (a tier 6 build row is an item only
-  when the predicate holds), D-87 (a held subject's hand, as above) and D-142 (the list read
-  without state labels)
+  is a cache of the last walk's held candidates and decides no hand. Skill prose points to the
+  gate and decides nothing. This refines D-58 (a tier 6 build row is an item only when the
+  predicate holds) and D-87 (a held subject's hand, as above), and relies on D-154 for the list
+  read in every repo
 - Why: the gate handed rows a session then refused under a full `wip` (#2312, #2336), and a
   dependent could stack on a pull request waiting on the maintainer's answer, since those rules
   lived in prose; one predicate gives the gate, `queue`, `status` and the skills one answer
 - Applies to: `src/shipmill/start.py`, `src/shipmill/walk.py`, `src/shipmill/gate.py`,
-  `src/shipmill/queue.py`, `src/shipmill/item_status.py`, `src/shipmill/item_list.py`,
+  `src/shipmill/queue.py`, `src/shipmill/item_status.py`,
   `skills/github-issue-triage/scripts/triage_state.py`,
   `skills/github-ship-watch/scripts/watch_state.py`, `skills/github-issue-triage/SKILL.md`,
-  `skills/github-issue-triage/references/spec-gate.md`, `docs/install.md`,
-  `docs/state-model.md`, `[agents] wip`, `[agents] questions`, `[agents] state_labels`,
-  `held.json`
+  `skills/github-issue-triage/references/spec-gate.md`, `docs/state-model.md`,
+  `[agents] wip`, `[agents] questions`, `held.json`
 - Enforced by: tests of spec 130 (test_s130_*)
 
 ## Acceptance criteria
@@ -206,9 +200,9 @@ approves this spec:
 - S-130-13: a session started while `wip` holds every candidate has a `WIP limit:` line in its prompt, after any `Questions limit:` line, and one below the limit or without the key has none
 - S-130-14: a walk that held a candidate ends its decision line with `start held: #a (<clause>), ...`, `gate --json` carries `held`, and the tick writes `held.json`; a walk that skipped tier 6 keeps it, one that read tier 6 and held nothing removes it, a dry run writes nothing, and a malformed file fails the tick naming its path
 - S-130-15: `status --item N` prints one condition per clause holding a candidate with its holder and clears, and `--json` carries `start` with `candidate` and `holds`
-- S-130-16: `queue` places a held candidate on its first clause's holder with its reason as `why`, never on `needs attention`, from its own full read or from `held.json` on a labels read, and `--json` adds `clause` with `schema` 1
-- S-130-17: with `[agents] state_labels = false`, a walk that reaches tier 4 reads the list, skips tiers 4 and 6 when no item is due, and writes `listed.json`, while the tick writes no state label and `queue` and `status --summary` read the repo's facts
-- S-130-18: `docs/install.md` says `state_labels` switches only the state labels' writes and `queue`'s and `status --summary`'s labels read
+- S-130-16: `queue` places a held candidate on its first clause's holder with its reason as `why`, never on `needs attention`, from its own read of the repo's facts with no `held.json` read, and `--json` adds `clause` with `schema` 1
+- S-130-17: dropped in #2395, see S-131-1 (a walk that reaches tier 4 reads the list in every repo, whatever `state_labels` says)
+- S-130-18: dropped in #2395, see S-131-11 (`docs/install.md` names no state label and says a walk reads tiers 4 and 6 only when the list read shows an item due)
 - S-130-19: neither `skills/github-issue-triage/SKILL.md` nor `references/spec-gate.md` tells a session to run `triage_state.py --wip` to decide or to stack on a base its prompt doesn't name; both name the gate's start predicate and `status --item`'s `start`
 - S-130-20: an item the `wip` clause holds is never handed, never reads GATE_IDLE, and reads in `status --item`, `status --summary` and `queue` as waiting for room under `wip`, naming the in-progress items whose landing frees it, on the agent's line and never on `needs attention` (#2312)
 
@@ -216,8 +210,8 @@ approves this spec:
 
 - Deprecating, then refusing, `[agents] wip` and `triage_state.py --wip`, and what holds a goal plan's trigger instead of `intake_state.py --wip`: W-7, shipmill/shipmill#2354
 - The session's outcome marker `held <clause>` and waking a held hand when its clause clears: W-6, shipmill/shipmill#2353; until then a held candidate is handed on the walk that finds its clause cleared, as any subject whose hand it has none of
-- Writing state labels at each transition, and dropping the sweep's reconcile: shipmill/shipmill#2372
-- The `text-wait` label's writers and the list read's body read: spec 126
+- The list read in every repo and the state labels' removal: spec 131 (D-154)
+- The `text-wait` label's writers and the list read's body read: spec 126 (D-149)
 - Holding a pull request already open on a base that later waits on an answer: `landing.md`'s hold with `shipmill link --blocked-by` stays for that; the `stack` clause only refuses a new stack
 - Reading the `blocked` label as nothing: spec 126 deprecates it; refusing it is its own decision (D-63, D-64)
 
