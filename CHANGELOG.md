@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.291.0] - 2026-12-11
+
+### Changed
+
+- A running tick's claim renewal reads with the cached read token, minting none while it has 30 minutes left; spec 103 (S-103-32) and the gate walk say so (D-169) (#2482)
+
 ## [0.290.1] - 2026-12-11
 
 ### Fixed
@@ -4577,7 +4583,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.290.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.291.0...HEAD
+[0.291.0]: https://github.com/shipmill/shipmill/compare/v0.290.1...v0.291.0
 [0.290.1]: https://github.com/shipmill/shipmill/compare/v0.290.0...v0.290.1
 [0.290.0]: https://github.com/shipmill/shipmill/compare/v0.289.3...v0.290.0
 [0.289.3]: https://github.com/shipmill/shipmill/compare/v0.289.2...v0.289.3
