@@ -50,6 +50,7 @@ from shipmill.gate import (
     skills_dir,
     upgrade_fix,
 )
+from shipmill.gate import HOLDS_ON_MAINTAINER as MAINTAINER_PART
 from shipmill.github import UPGRADE_LABEL, GitHub, labelled_command, parse_labelled
 from shipmill.gitrepo import Git
 from shipmill.launchd import label
@@ -1258,6 +1259,8 @@ def _log_fix(job: Job, repo: str) -> str:
 FAILING_EXIT = 2  # a failing tick's exit code (spec 048, cli._gate_exit)
 # spec 048: a failing tick's decisions that wait on the maintainer; ERROR, a ReleaseError, is STUCK
 TICK_WAITS = frozenset({Action.CLAUDE_AUTH.value, Action.GITHUB_AUTH.value, Action.HOOKS_FAILED.value})
+# #2602: an UNCHANGED walk's part naming what each hand waits on when every one holds on the maintainer
+HOLDS_ON_MAINTAINER = re.compile(rf"; ({re.escape(MAINTAINER_PART)}: [^;]+)")
 
 
 def current_tick(record: TickRecord | None, job: Job) -> TickRecord | None:
@@ -1370,6 +1373,8 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
         found.append(
             JobProblem(Verdict.STUCK, f"the gate's last tick failed: {last}", f"failed: {last}", _log_fix(job, repo))
         )
+    elif last.startswith("UNCHANGED") and (holds := HOLDS_ON_MAINTAINER.search(last)) is not None:
+        found.append(JobProblem(None, "", holds.group(1), None))  # #2602: read as a QUIET tick, no session to read
     elif last.startswith("UNCHANGED"):
         when = re.search(r"retried after (\S+)", last)
         retry = when.group(1) if when else last

@@ -44,6 +44,7 @@ from shipmill.permission_notice import (
     sweep_permissions,
 )
 from shipmill.roles import ResolvedRole
+from shipmill.version import Version
 from shipmill.walk import SWEEP, Swept
 
 from . import test_units  # its TestLongBodies' gh, read off the module so its tests aren't collected here
@@ -224,7 +225,8 @@ def test_s060_4_a_later_sweep_files_no_second_issue(checkout: Git) -> None:
     reads = FakeReads({REPO: NEEDING})
     opened = Opened(reads, FakeWriter(reads, REPO))
     swept(checkout, opened)
-    later = swept(checkout, opened, sweep_now=True, now=LATER)
+    # a later sweep runs the notice only at a new version (D-171)
+    later = swept(checkout, opened, sweep_now=True, now=LATER, version=lambda: Version.parse("999.0.0"))
     assert len(opened.writer.created) == 1
     assert later.permissions == f"permissions: Deployments: read in {REPO}#100"
 
@@ -272,7 +274,7 @@ def test_s060_6_a_closed_issue_or_a_granted_one_still_missing_is_left_as_it_is()
 # -- when it runs
 
 
-def test_s060_7_a_tick_that_doesnt_sweep_reads_no_installation(checkout: Git) -> None:
+def test_s060_16_a_tick_at_the_same_version_reads_no_installation(checkout: Git) -> None:
     reads = FakeReads({REPO: NEEDING})
     opened = Opened(reads, FakeWriter(reads, REPO))
     source = Source({1: [INCIDENT]})
@@ -280,15 +282,15 @@ def test_s060_7_a_tick_that_doesnt_sweep_reads_no_installation(checkout: Git) ->
     assert opened.opened == ["reads", "writer"]
     opened.opened.clear()
     reads.log.clear()
-    for when, signature in ((LATER, "sig"), (LATER, "moved")):
-        source.signature = signature  # no change, then a change: neither sweeps
-        decision = swept(checkout, opened, source, now=when)
+    for when, signature, sweep in ((LATER, "sig", False), (LATER, "moved", False), (LATER, "moved", True)):
+        source.signature = signature  # no change, then a change, then a sweep: none at a new version
+        decision = swept(checkout, opened, source, now=when, sweep_now=sweep)
         assert decision.permissions is None
     assert opened.opened == [] and reads.log == []
-    assert stored(checkout)["permissions"] == {"parts": ["filed #100 Deployments: read"]}  # the last sweep's, kept
+    assert stored(checkout)["permissions"] == {"parts": ["filed #100 Deployments: read"]}  # the last notice's, kept
 
 
-def test_s060_7_a_gate_without_app_id_reads_and_writes_nothing_and_says_so(checkout: Git) -> None:
+def test_s060_16_a_gate_without_app_id_reads_and_writes_nothing_and_says_so(checkout: Git) -> None:
     reads = FakeReads({REPO: NEEDING})
     opened = Opened(reads, FakeWriter(reads, REPO))
     decision = swept(checkout, opened, app=False)
@@ -297,7 +299,7 @@ def test_s060_7_a_gate_without_app_id_reads_and_writes_nothing_and_says_so(check
     assert "permissions" not in stored(checkout)
 
 
-def test_s060_7_a_dry_run_writes_nothing_and_names_what_it_would_file(checkout: Git) -> None:
+def test_s060_16_a_dry_run_writes_nothing_and_names_what_it_would_file(checkout: Git) -> None:
     reads = FakeReads({REPO: NEEDING}, {REPO: [Filed(REPO, 3, "<!-- shipmill-permission: x read -->", True)]})
     opened = Opened(reads, FakeWriter(reads, REPO))
     decision = swept(checkout, opened, dry_run=True, sweep_now=True)

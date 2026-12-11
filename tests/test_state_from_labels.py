@@ -1,5 +1,5 @@
-"""Spec 123: a tick, queue and status --summary read each open item's state from one list query
-of labels, updatedAt and blocked-by relations; the labels are reconciled once per sweep"""
+"""Spec 123: a tick reads the open items from one list query of labels, updatedAt and blocked-by
+relations, and skips tiers 4 and 6 when none is due; no state label is reconciled (spec 131)"""
 
 import datetime as dt
 import json
@@ -18,7 +18,6 @@ from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
 from shipmill.gitrepo import Git
 from shipmill.item_list import Blocker, Listed, Listing
-from shipmill.label_reconcile import LABELS, Record, Run, save, step
 from shipmill.walk import (
     CURSOR_OVERLAP,
     HANDED,
@@ -41,7 +40,6 @@ from shipmill.walk import (
 from .test_gate import FakeClaude
 from .test_gate_walk import INCIDENT, LATER, NEEDS_PR, NOW, PLANS, WAITING, Source, cfg, tick
 from .test_gate_walk import checkout as checkout
-from .test_state_labels_gate import Labels
 from .test_status_picture import host, repo_with_release
 from .test_status_summary import SummaryFake, configured
 
@@ -434,65 +432,6 @@ def test_s123_7_from_a_source_with_no_list_the_walk_reads_the_tiers() -> None:
     assert "tier 4" in plain.reads and "tier 6" in plain.reads
 
 
-# -- the reconcile, once per sweep
-
-
-def recorded(git: Git) -> dict[str, Any]:
-    found: dict[str, Any] = json.loads((state_dir(git) / LABELS).read_text(encoding="utf-8"))
-    return found
-
-
-def test_s123_8_a_sweep_tick_sets_every_open_items_labels_and_records_what_it_corrected(checkout: Git) -> None:
-    labels = Labels(stamps={3: AFTER, 12: AFTER}, wrote=(3, 12))
-    decision = tick(
-        checkout, Listed4({1: [INCIDENT]}), agents=cfg(state_labels=True), labels=labels
-    )  # a first tick sweeps
-    assert decision.walk is not None and decision.walk.sweep
-    assert labels.asked == 1 and labels.read == [(3, 12)]
-    assert decision.labels == Run((3, 12), 2)
-    assert recorded(checkout) == {
-        "at": NOW.isoformat(),
-        "changed": 2,
-        "error": None,
-        "written": {"3": AFTER.isoformat(), "12": AFTER.isoformat()},
-    }
-
-
-@pytest.mark.parametrize("why", ["no sweep", "dry run", "no key"])
-def test_s123_8_a_tick_that_doesnt_sweep_a_dry_run_and_one_without_the_key_reconcile_nothing(
-    checkout: Git, why: str
-) -> None:
-    source = Listed4({1: [INCIDENT]})
-    if why == "no sweep":
-        tick(checkout, source, agents=cfg(state_labels=True))
-        (state_dir(checkout) / "gate.json").unlink()
-        source.signature = "moved"
-    labels = Labels()
-    flags: dict[str, Any] = {"dry_run": True} if why == "dry run" else {}
-    when = LATER if why == "no sweep" else NOW
-    decision = tick(checkout, source, when, agents=cfg(state_labels=why != "no key"), labels=labels, **flags)
-    assert labels.asked == 0 and labels.read == []
-    assert decision.labels is None and not (state_dir(checkout) / LABELS).exists()
-
-
-def test_s123_8_a_failed_reconcile_records_its_error_with_no_written_entries(tmp_path: Path) -> None:
-    path = tmp_path / LABELS
-    save(path, Record(T0, 1, None, {7: AFTER}))
-    found = step(
-        path, True, Labels(fail="gh api for the open items' labels failed (exit 75)\nmore"), lambda: True, NOW, False
-    )
-    error = "gh api for the open items' labels failed (exit 75)"
-    assert found == Run((), 0, error)
-    assert json.loads(path.read_text(encoding="utf-8")) == {
-        "at": NOW.isoformat(),
-        "changed": 0,
-        "error": error,
-        "written": {},
-    }
-    off = Labels()
-    assert step(path, True, off, lambda: False, NOW, False) is None and off.asked == 0
-
-
 # -- status --full
 
 
@@ -500,10 +439,3 @@ def test_s123_10_full_goes_with_summary(tmp_path: Path, capsys: pytest.CaptureFi
     root = configured(repo_with_release(tmp_path / "repo"))
     with pytest.raises(ReleaseError, match="--full goes with --summary"):
         _status(root, _parser().parse_args(["--repo", str(root), "status", "--full"]), SummaryFake(), None, None, host)  # type: ignore[arg-type]
-
-
-def test_s123_11_install_md_says_what_state_labels_switches() -> None:
-    text = (Path(__file__).parent.parent / "docs" / "install.md").read_text(encoding="utf-8")
-    section = text[text.index("With `state_labels = true`") :]
-    for said in ("listed.json", "tiers 4 and 6", "sweep_hours", "$CR queue", "$CR status --summary", "--full"):
-        assert said in section, said

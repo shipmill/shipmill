@@ -14,7 +14,7 @@ from shipmill.merge_gate import unlabel_args
 
 from .conftest import POLICY, Repo
 from .test_app import REPO
-from .test_app_gh_merge import CODE, WITH_APP, FakeGate, FakeReads, Reader, Runner, connected, gh, pinned_to, verdict
+from .test_app_gh_merge import CODE, WITH_APP, FakeGate, FakeReads, Reader, Runner, connected, gh, sent_to_gh, verdict
 from .test_credit import CreditReader, FakeCredit, approved
 from .test_decider_token import ACCESS, ASSISTED, EnvRunner, store
 from .test_decider_token import gh as decider_gh
@@ -23,7 +23,7 @@ WINDOW = '\n[land.window]\ntimezone = "UTC"\nlabels = ["rollout:high"]\n'
 HELD = verdict("QUEUED") + "\n  queued: held by the land window (rollout:high); opens 2026-11-14 09:00 UTC\n"
 ADD = ["api", "--silent", "-X", "POST", f"repos/{REPO}/issues/7/labels", "-f", "labels[]=land-queued"]
 REMOVE = ["api", "--silent", "-X", "DELETE", f"repos/{REPO}/issues/7/labels/land-queued"]
-MERGES = [["pr", "merge", "7", "--squash"], ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge"]]
+MERGES = [["pr", "merge", "7", "--squash"]]  # the merge API's PUT is refused with app_id (S-119-9)
 
 
 def queued() -> FakeGate:
@@ -119,7 +119,7 @@ def test_s056_8_a_merge_that_exits_0_removes_the_queued_label_as_the_app(
     capture = Capture()
     runner, code = merge(repo, tmp_path, args, FakeGate(), capture, labels=("rollout:high", "land-queued"))
     assert code == 0
-    assert [argv[1:] for argv in runner.calls] == [pinned_to(args)]
+    assert [argv[1:] for argv in runner.calls] == [sent_to_gh(args)]
     assert sent(capture) == [REMOVE]
 
 

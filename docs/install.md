@@ -397,7 +397,6 @@ modes](design/agent-modes.md) has the details.
    prune_hours = 6    # prune the landed worktrees this often, after the tick's decision; 0: every tick
    sweep_hours = 6    # read the timed sections (stalled releases, upgrades, plans) this often; 1..168
    claim_minutes = 60 # a session's claim on an issue or pull request lapses after this; 15..1440
-   state_labels = false # true: shipmill writes each open item's state as labels (holder:, step:, zone:)
    idle_days = 3      # an idle subject naming nothing to wait on is handed once more after this; 0..90, 0: never
    parked_days = 7    # an issue triaged with nothing new goes back to triage after this; 0..90, 0: never
    catch_up = true    # each tick fast-forwards your checkout's default branch when that can't lose work
@@ -455,37 +454,16 @@ modes](design/agent-modes.md) has the details.
    gate removes each clean one on the tick that records its session's end. M sessions spend the account's usage
    together, so a usage limit then drains up to M times faster.
 
-   With `state_labels = true`, shipmill puts each open issue's and pull request's state on
-   the item as labels (spec 117), so GitHub's own lists can be filtered by it:
-   `holder:<holder>`, who holds it, one of the seven holders `$CR queue --json` names
-   (`maintainer`, `agent`, `attention`, `people`, `elsewhere`, `postponed`, `nobody`);
-   `step:<kind>`, the kind of its next step (`decide`, `accept`, `land`, `build`, `intake`,
-   `triage`, `person`), absent on an item that waits on an event; and `zone:<id>`, the zone
-   of its open needs-decision question. The labels are shipmill's to write: every label
-   whose name starts with `holder:`, `step:` or `zone:` is set from the record `queue`
-   builds, and one set by hand is corrected. `$CR labels`
-   sets them on every open item, writing only where they differ and creating a label the
-   repo lacks; `--item N` sets one item, `--dry-run` prints without writing, and `--clear`
-   takes them down. Run over a whole repo it writes on every item whose labels differ, and
-   each write moves that item's `updatedAt`, which the gate reads as somebody's change: an
-   idle subject is handed once more, and a parked or idle clock starts again. That is the
-   price of switching the labels on or taking them down in one run. Without the key
-   `$CR labels` exits 2 and writes nothing; `--dry-run` and `--clear` run either way.
-
-   With the key on, the labels keep themselves and the gate reads them (spec 123). A gate
-   tick sets every open item's labels on a sweep tick, once per `sweep_hours`, after its
-   decision, and the state directory's `labels.json` counts how many it corrected; a
-   reconcile that fails prints one line on stderr and fails no tick. `$CR decision answer`,
-   `$CR goal-plan answer`, `$CR project` and `$CR opportunity` set their item's labels with
-   the state line they print. Between sweeps a label can lag its item, so the tick picks by
-   what every write moves: a walk reads one list query of the open items' labels,
-   `updatedAt` and GitHub blocked-by relations, and reads tiers 4 and 6 (the comments of
-   the items waiting on a decision, and `triage_state.py` over the open issues) only when
-   an item was written on since the last walk that read them (`listed.json` in the state
-   directory), an item or a blocker of one closed since, a hand of theirs is due again,
-   the last walk handed from them, or the tick sweeps. `$CR queue` and `$CR status --summary` read each item's holder from its labels
-   in that one list query and list an item with no `holder:` label apart; `--full` reads
-   the repo's facts with every reason, as without the key.
+   A walk reads tiers 4 and 6 only when the list read shows an item due, in every repo
+   (spec 131): it reads one list query of the open items' labels, `updatedAt` and GitHub
+   blocked-by relations, and reads tiers 4 and 6 (the comments of the items waiting on a
+   decision, and `triage_state.py` over the open issues) only when an item was written on
+   since the last walk that read them (`listed.json` in the state directory), an item or a
+   blocker of one closed since, a hand of theirs is due again, the last walk handed from
+   them, or the tick sweeps. `$CR queue` and `$CR status --summary` read the repo's facts;
+   `--full` still parses and changes nothing. shipmill writes and reads no state labels:
+   `[agents] state_labels` is deprecated and read by nothing, so `doctor` warns while a
+   config sets it; delete the key.
 
    Parked work wakes by itself (spec 092). `idle_days` (default 3, 0 never): a subject a
    session wrote nothing on waits for the item its waits-on marker names to change, or, when
@@ -600,9 +578,10 @@ modes](design/agent-modes.md) has the details.
    and runs it once now; the log is under `~/Library/Logs/shipmill/`. The job holds the
    checkout's absolute path, since launchd expands no `~`. On Linux, run
    `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> gate <owner/repo> --refresh`
-   from a systemd timer, whose interval plays `--check-every`'s part below
+   from a systemd timer, whose interval plays `--interval`'s part below
 
-   The job runs a tick every `--check-every` minutes (1 to `--every`, default 5), and the
+   The job runs a tick every `--interval` minutes (1 to `--every`, default 5; the job's
+   `StartInterval`, and `--check-every` is the same option), and the
    tick's first GitHub read is a pre-check (spec 103): a few conditional REST reads (the
    newest updated issue or pull request, the default head, the latest release, the watched
    workflows' runs, and the repo's newest Actions runs) that GitHub answers 304 when nothing
@@ -615,13 +594,13 @@ modes](design/agent-modes.md) has the details.
    pre-check can't see, such as an outside App's check run on a pull request, is read on the
    next change check, up to `sweep_hours` later; if your pull requests wait on such checks,
    lower `sweep_hours`, or ask for a pre-check read of them (one more conditional REST read in
-   `precheck.py`). So a change is seen within `--check-every` minutes, and read as
+   `precheck.py`). So a change is seen within `--interval` minutes, and read as
    soon as `--every` minutes have passed since the last change check, at no more GraphQL
    points than a tick every `--every` minutes. The change check runs at most once in any
    `--every` minutes save on a trusted person's comment while no session of the gate works,
    which runs it on the next tick: an answer by an owner, member, or collaborator other than
    the gate's own writer (the App, or your login under `identity = "host"`) is read within
-   `--check-every` minutes, at the cost of one more REST read. Between change checks a tick
+   `--interval` minutes, at the cost of one more REST read. Between change checks a tick
    reads no hold from GitHub and decides from the one the last change check read; a launch
    always follows a change check, which reads the hold first. A job written before spec 103
    keeps its old interval and runs the change check at most every 15 minutes; it speeds up
@@ -787,7 +766,7 @@ it can't be minted, the tick reads as your login, and its line ends `; reads as 
 `tick.json` and `shipmill gate --json` record `reads_as` either way (spec 093). The read
 commands you run yourself in the checkout read as the App with that same read-only token
 too: `shipmill status` (with `--item` and `--summary` as well), `shipmill queue` (but not
-`--fleet`), the reads of `shipmill labels`, `shipmill goals report`, and `shipmill product plans`. Each passes the token to
+`--fleet`), `shipmill goals report`, and `shipmill product plans`. Each passes the token to
 its own reads alone, never to your shell, and says on stderr whose reads they were:
 `reads as app <app_id>`, or `reads as host: <why>` when the token can't be minted, in which
 case it reads as your `gh` login and prints the same report (spec 112). Remove `app_id` and

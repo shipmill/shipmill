@@ -1123,6 +1123,7 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/app_gh.py, src/shipmill/app_login.py, src/shipmill/credit.py, src/shipmill/cli.py, docs/specs/051-write-as-the-decider.md, shipmill gh pr merge
 - Enforced by: tests/test_person_write.py (S-051-11), with the implementing pull request
 - Supersedes: D-73
+- Superseded by: D-170
 
 ## D-134: A session whose every GitHub call failed ends no_github
 
@@ -1415,7 +1416,33 @@ entry that supersedes it, never by editing an old one.
 - Applies to: docs/specs/092-parked-work-wakes.md, src/shipmill/walk.py, src/shipmill/item_status.py, skills/github-pr-triage/SKILL.md, skills/github-pr-triage/references/landing.md, docs/gate-walk.md, [agents] retry_hours, handed.json
 - Enforced by: tests/test_conflict_never_idle.py (test_2590_*)
 
-## D-169: A sweep deletes the lapsed claims of closed items, each at the tip read
+## D-169: A running tick's claim renewal reads with the cached read token
+
+- Decided: 2026-12-10, in shipmill/shipmill#2482
+- Rule: Supersedes D-157's clause on the renewal's token, which stands otherwise: at max_sessions 1 a tick whose session runs reads GitHub only for S-102-9's renewal of the gate's session's claims, and that renewal reads the claims with the tick's read token as every tick's read takes it (spec 093 as amended in #2482): the cached one while it has at least 30 minutes left, so a renewal mints none, else one minted anew, and one minted anew at once when GitHub refuses the cached one. A tick with no renewal due mints no token and reads no cached one
+- Why: D-157 minted a new token for the renewal because reusing one across ticks was ruled out by #1980; #2539 made every tick reuse its cached read token with a 30-minute margin, which covers #1980, and the maintainer's answer on #2525 expected the renewal to follow it once #2482 landed
+- Applies to: src/shipmill/gate.py, docs/specs/103-gate-fast-change.md, docs/gate-walk.md
+- Enforced by: tests/test_gate_running_reads.py (S-103-32)
+
+## D-170: An assisted merge commit names the App as co-author whoever opened the pull request
+
+- Decided: 2026-12-06, in shipmill/shipmill#2254
+- Rule: shipmill gh pr merge, written as a person in assisted mode (D-65), adds a Co-authored-by trailer naming the App's bot whenever it merges with a merge commit (--merge, or a stack's base under D-96), whoever opened the pull request, once and after the deciders; a squash merge keeps D-133's rule, no trailer naming the App when the App opened the pull request, since GitHub makes the opener the squash's author. D-133 stands otherwise: GitHub's author is kept and the decider is always named. Spec 051's S-051-11 is restated to say so
+- Why: Checked live on 2026-12-06 by the maintainer: a merge commit of an App-opened pull request merged through a person's token has the merging person as its author and no trailer naming the App, so the record lost the agent's work (G-8); a squash kept the App as author. The maintainer, romamo, chose option 1, name the App whenever the merge is a merge commit, on shipmill/shipmill#2254 (a rule-departure decision)
+- Applies to: src/shipmill/cli.py, src/shipmill/credit.py, docs/specs/051-write-as-the-decider.md, shipmill gh pr merge
+- Enforced by: tests/test_person_write.py (S-051-11), with the implementing pull request of shipmill/shipmill#2254
+- Supersedes: D-133
+
+## D-171: The gate proposes config upgrades and the permission notice once per version change, not on every sweep
+
+- Decided: 2026-12-11, in shipmill/shipmill#2503
+- Rule: Refines D-58 and D-86, which stand otherwise, and replaces the sweep trigger of S-047-5 and S-060-7: the gate keeps in proposed.json in its state directory the version it ran at, and for the upgrade proposal the digest of the config it read at the default branch's head, the last time the config-upgrade proposal (spec 047) and the permission notice (spec 060) ran, each with whether it failed, written only after it ran and never by a dry run. The proposal runs on the first tick, a sweep or not, whose gate version or config digest differs from what it last ran at, once; the notice on the first tick whose gate version differs, once, still reading the installation with its own installation-wide token as D-86 says. A sweep with neither changed runs neither; one that failed runs again on the next sweep. A missing or unreadable proposed.json reads as neither ran, so a gate's first tick, and the first after an upgrade of the gate that changed the file, runs both. The pre-check's gate side runs the change check while proposed.json is behind the gate's version. A tick that proposes without sweeping keeps the outcome in sweep.json beside the last sweep's rows; a sweep that proposes nothing keeps the last outcome. The release workflow's upgrade job is unchanged
+- Why: A new proposal can appear only when the running shipmill's catalogue changes, or the config it reads does (a config edit can make an upgrade pending, or decide one whose issue the proposal then closes, S-047-3), yet every sweep reran both every sweep_hours, the notice minting an installation-wide token each time (#2503). The maintainer chose option 1 on #2503: the notice moves to the version trigger and keeps its own installation read, since the tick's cached read token covers only the gate's repo; a permission granted or a repo adding [environments] is seen at the next version change
+- Applies to: src/shipmill/gate.py, src/shipmill/upgrades.py, src/shipmill/permission_notice.py, docs/specs/047-upgrades-reach-every-repo.md, docs/specs/060-app-permission-notice.md, docs/gate-walk.md, proposed.json, sweep.json, [agents] sweep_hours
+- Enforced by: tests/test_proposed_on_change.py (S-047-21, S-060-16)
+- Zone: contract-change (notify, veto until 2026-12-12T12:11:24Z)
+
+## D-172: A sweep deletes the lapsed claims of closed items, each at the tip read
 
 - Decided: 2026-12-10, in shipmill/shipmill#2495
 - Rule: Amends spec 102's rule that no claim ref is deleted, which stands otherwise: after its walk, a sweep tick deletes each refs/shipmill/claims/<N> whose until has passed on a number the walk's list read (every open issue and pull request, spec 123) doesn't name, from the claims and the list the tick already read, adding no read; a sweep whose walk read no claims or no list deletes none. A live claim, a lapsed claim of an open item, and an unreadable claim are kept, so a delete never races a take-over (the walk hands and claims only open items, S-102-6). Each delete is GraphQL updateRefs with an all-zero afterOid and the tip read as beforeOid, 100 refs a mutation, a refused batch tried again one ref a mutation, so a ref whose tip moved since the read is never deleted. A failed delete is sweep.json's claims line and fails nothing. A release still keeps its ref, and a dry run and a repo with no writer of claims (D-54) delete none

@@ -79,7 +79,7 @@ reach a checkout.
 - A writer may renew or release only a claim whose holder is its own; it may take over only a
   lapsed one. A **release** writes `until` as the time of the write, so the claim lapses at once,
   and keeps the ref: a release deletes nothing, since its item is still open
-- **Delete a lapsed claim of a closed item** (amended by #2495, D-169): a sweep tick deletes
+- **Delete a lapsed claim of a closed item** (amended by #2495, D-172): a sweep tick deletes
   each claim ref whose `until` has passed on a number the walk's list read (every open issue and
   pull request, spec 123) doesn't name, from the claims and the list the tick already read; it
   adds no read, so a sweep whose walk read no claims or no list deletes none. A live claim, a
@@ -273,7 +273,7 @@ A new command (`src/shipmill/cli.py`):
   that end releases its claims
 - D-111: an idle subject waits until it changes; a claim write changes nothing an idle reading
   reads
-- D-169: a sweep deletes the lapsed claims of closed items, each at the tip read
+- D-172: a sweep deletes the lapsed claims of closed items, each at the tip read
 
 ## Issues
 

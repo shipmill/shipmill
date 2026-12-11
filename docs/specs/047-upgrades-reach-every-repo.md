@@ -44,6 +44,15 @@ UPGRADE_PENDING rows already see the issue it opened. It is `upgrades.propose()`
   sets no `[agents] app_id` proposes nothing; its pending upgrades show in `shipmill status`
   and `shipmill doctor` as they do today (S-014-15), with the `--apply` command as the fix
 
+**The trigger changed in #2503 (D-171).** The proposal no longer runs on every sweep: it runs
+on the first tick, a sweep or not, after the gate's version or the config at the default
+branch's head changed from what `proposed.json` in the gate's state directory says it last ran
+at, once, and again on the next sweep after one that failed. A new upgrade can only come with
+a new catalogue, and a config edit is what makes one pending or decides one whose issue the
+proposal then closes (S-047-3), so a sweep with neither changed runs none. On a tick that
+sweeps it still runs before the sweep's read (S-047-1); on one that doesn't, `sweep.json`
+keeps its outcome beside the last sweep's rows (S-047-21).
+
 The release workflow's `upgrade` job stays: a repo with no gate still hears of an upgrade on
 its next release. Both write the same one issue per id, found by its marker, so a repo with a
 gate and a release workflow gets one issue, not two.
@@ -172,7 +181,7 @@ until it reads none, then decide.
   issue, and still closes the issue of a decided or withdrawn upgrade
 - S-047-4: a gate whose config sets no `[agents] app_id` writes no upgrade issue, and
   `shipmill status` lists the pending upgrade with its `--apply` command
-- S-047-5: a tick that doesn't sweep runs no upgrade proposal
+- S-047-5: dropped in #2503, see D-171 and S-047-21: a tick that doesn't sweep runs no upgrade proposal
 - S-047-6: with an issue opened by the release workflow, the sweep updates that issue and
   opens no second one for the same id
 - S-047-7: a run whose catalogue's version of an upgrade is older than the version the
@@ -210,6 +219,11 @@ until it reads none, then decide.
 - S-047-20: `src/shipmill/deprecations.py` names `drop-agents-prs` as `agents-prs`'s upgrade
   and `drop-roadmap` as `roadmap`'s, and a sweep over a config that sets `[agents] prs` and
   `[roadmap]` opens an issue for each
+- S-047-21: the upgrade proposal runs on the first tick, a sweep or not, whose gate version or
+  config at the default branch's head differs from what `proposed.json` says it last ran at,
+  once, and records them there only after it ran; a tick with neither changed, sweeping or
+  not, runs none and mints no App token; a failed proposal runs again on the next sweep; a
+  gate without `proposed.json`, or with one it can't read, runs it on its next tick (D-171)
 
 ## Out of scope
 
@@ -234,6 +248,7 @@ until it reads none, then decide.
 - D-14, D-54: the gate writes as the App, and without it shipmill writes nothing
 - D-58: the gate's timed sections run on its sweep (it supersedes D-57)
 - D-63: a deprecated key is refused only once no connected repo relies on it
+- D-171: the proposal runs once per gate version and config, not on every sweep (#2503)
 
 ## Issues
 
@@ -242,6 +257,7 @@ until it reads none, then decide.
 - shipmill/shipmill#905: S-047-11
 - shipmill/shipmill#906: S-047-12, S-047-13, S-047-14, S-047-15, S-047-16, S-047-17
 - shipmill/shipmill#911: S-047-18, S-047-19, S-047-20
+- shipmill/shipmill#2503: S-047-21
 
 ## Verification
 
@@ -249,7 +265,7 @@ until it reads none, then decide.
 - S-047-2: the same file leaves the gate's checkout on a session branch with its own and an unsaved config while the default branch moves on; `head_config` reads the default branch's new head and moves no branch
 - S-047-3: under `upgrade = "observe"` the swept tick opens nothing and closes the decided upgrade's open issue and a withdrawn one's
 - S-047-4: without `app_id` the tick writes no issue, and `shipmill status` lists the pending upgrade with `upgrade --apply <id>`
-- S-047-5: two later ticks that don't sweep, one with a changed state, read no config, mint no App token, and keep the last sweep's record
+- S-047-5: dropped in #2503
 - S-047-6: an issue the release workflow opened is updated by the sweep, and no second issue opens for the id
 - S-047-7: `tests/test_upgrade_proposals.py` gives an issue a marker newer than the catalogue's version; its title, body, and labels stay and the run reports it unchanged
 - S-047-8: an issue whose marker names an unknown, unwithdrawn id stays open and unchanged
@@ -265,3 +281,4 @@ until it reads none, then decide.
 - S-047-18: `tests/test_retire_key_upgrades.py` applies `drop-agents-prs` to a commented config with an inline comment on `prs`, and to a CRLF file whose last line has no newline; each result is the input less that one line, the upgrade reads decided, `upgrade --json` lists nothing, and doctor gives no `[agents] prs` warning
 - S-047-19: the same file applies `drop-roadmap` before `[agents]`, `[agents.roles]`, and `[[version_lines]]`, and at the end of the file; `wip = 3` lands at the end of `[agents]`'s body and the result loads, and with `[agents] wip = 7` or no `[agents]` the edit adds no line; an inline or dotted `[roadmap]` is refused with the file untouched
 - S-047-20: `src/shipmill/deprecations.py` names `drop-agents-prs` for `agents-prs` and `drop-roadmap` for `roadmap`, and a swept tick over a config that sets both opens one issue for each, which `shipmill deprecations` reads as open
+- S-047-21: `tests/test_proposed_on_change.py` runs a gate's first tick, later ticks and a sweep with nothing changed, a tick after a version change, one after a config edit that decides an upgrade (its issue closed), a refused proposal and the sweep after it, and an unreadable `proposed.json`; `tests/test_gate_upgrades.py` keeps the last proposal's record through two later ticks that mint no App token
