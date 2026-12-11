@@ -7188,7 +7188,7 @@ def decided(
             one_each=cap > 1,
         )
     except SweepError as exc:  # S-112-13, S-112-15: a dry run writes no sweep-failed.json
-        proposed_step()  # what ran before the sweep's read stands
+        # no proposed.json: sweep.json keeps no outcome of this tick, so what ran runs again (D-171)
         if not dry_run:
             exc.failed.save(state / SWEEP_FAILED)
         raise

@@ -10,6 +10,10 @@ import tomllib
 from dataclasses import dataclass, field
 from typing import Any
 
+import pytest
+
+from shipmill.errors import ReleaseError
+from shipmill.findings import Finding
 from shipmill.gate import (
     PROPOSED,
     RECORD,
@@ -25,10 +29,11 @@ from shipmill.gate import (
 from shipmill.github import UPGRADE_LABEL
 from shipmill.gitrepo import Git
 from shipmill.version import Version
+from shipmill.walk import Changes
 
 from .conftest import FakeGitHub
 from .test_gate import checkout
-from .test_gate_upgrades import APP, OBSERVED, PENDING, Refusing, Seams, UpgradeSource
+from .test_gate_upgrades import APP, OBSERVED, PENDING, Refusing, Seams, UpgradeSource, stored
 from .test_gate_walk import LATER, NOW, REPO, cfg, tick
 from .test_permission_notice import MAINTAINERS, NEEDING, FakeReads, FakeWriter, Opened
 from .test_permission_notice import Refusing as RefusingWriter
@@ -161,6 +166,36 @@ def test_s047_21_s060_16_a_failed_run_waits_for_the_next_sweep(checkout: Git) ->
     assert swept.upgrades is not None and swept.upgrades.startswith("upgrades failed: ")
     assert swept.permissions is not None and swept.permissions.startswith("permissions failed: ")
     assert gate.ran() == (1, 1)
+
+
+@dataclass
+class FailingSweep(UpgradeSource):
+    """An upgrade source whose sweep's read fails while fails is set"""
+
+    fails: bool = False
+
+    def sweep(self, changes: Changes) -> list[Finding]:
+        if self.fails:
+            raise ReleaseError("the sweep's read failed")
+        return super().sweep(changes)
+
+
+def test_s047_21_a_proposal_whose_sweep_failed_runs_again_so_sweep_json_keeps_no_stale_failure(checkout: Git) -> None:
+    hub = Refusing()
+    source = FailingSweep(github=hub)
+    reads = FakeReads({REPO: NEEDING})
+    gate = Gate(
+        checkout, source, Seams(tomllib.loads(PENDING), hub, source.reads), Opened(reads, FakeWriter(reads, REPO))
+    )
+    gate.tick()
+    assert stored(checkout)["upgrades"]["error"] is not None  # the proposal failed, the sweep stood
+    gate.seams.github = FakeGitHub()  # the App's write is granted now
+    source.fails = True
+    with pytest.raises(ReleaseError, match="the sweep's read failed"):
+        gate.tick(LATER, sweep_now=True)  # the proposal ran and opened its issue, then the sweep's read failed
+    source.fails = False
+    gate.tick(LATER + dt.timedelta(hours=1), sweep_now=True)
+    assert "error" not in stored(checkout)["upgrades"]  # factory's gate check reads no failure that is fixed
 
 
 def test_s047_21_s060_16_an_unreadable_proposed_json_runs_both_again(checkout: Git) -> None:
