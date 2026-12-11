@@ -7,6 +7,20 @@ bot.
 
 ## [Unreleased]
 
+## [0.292.0] - 2026-12-11
+
+### Removed
+
+- shipmill writes and reads no state labels (spec 131, D-154): `shipmill labels` is gone, no gate tick reconciles the `holder:`, `step:` and `zone:` labels or reads or writes `labels.json`, and the label registry and the docs' label tables no longer list them; delete those labels from a repository by hand once this release is out (#2419)
+
+### Deprecated
+
+- `[agents] state_labels` is read by nothing: a config that sets it still loads, `shipmill doctor` warns naming the key and to delete it, `shipmill deprecations` lists each repo that still sets it, and a value that isn't a boolean is still refused (#2419)
+
+### Added
+
+- `shipmill launchd --interval N` names what the option sets, the job's `StartInterval` in minutes (1 to `--every`, default 5); `--check-every` stays an accepted alias of the same option, and `--help`, the install guide, the setup skill, and the fix lines `doctor` and `status` print name `--interval` (#2571)
+
 ## [0.291.0] - 2026-12-11
 
 ### Changed
@@ -4583,7 +4597,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.291.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.292.0...HEAD
+[0.292.0]: https://github.com/shipmill/shipmill/compare/v0.291.0...v0.292.0
 [0.291.0]: https://github.com/shipmill/shipmill/compare/v0.290.1...v0.291.0
 [0.290.1]: https://github.com/shipmill/shipmill/compare/v0.290.0...v0.290.1
 [0.290.0]: https://github.com/shipmill/shipmill/compare/v0.289.3...v0.290.0
