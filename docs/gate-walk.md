@@ -122,6 +122,19 @@ steps that take up a reply (an answered plan, an accepted plan's items, a projec
 stop) and no goal's `PLAN_DUE`, and `DIRECTION_DUE` is no gate row; github-ship-watch's weekly
 retro runs the full report and takes up `DIRECTION_DUE` and a goal's `PLAN_DUE`.
 
+**The upgrade proposal and the permission notice** run on their own trigger, not on the sweep
+(D-171, #2503). `proposed.json` in the state directory keeps the gate's version and the config
+digest the config-upgrade proposal (spec 047) last ran at, and the version the permission
+notice (spec 060) last ran at, each with whether it failed. Right after the change check, the
+proposal runs when the version or the config at the default branch's head differs, and the
+notice when the version does, each once, a sweep or not: a `QUIET` tick runs them too, and on a
+sweep they run before its read, so its `UPGRADE_PENDING` rows see the issue just opened. A
+sweep with neither changed runs neither; one that failed runs again on the next sweep. The
+notice still reads the App's whole installation with its own read token (D-86). While
+`proposed.json` is missing, unreadable, or behind the gate's version, the pre-check's gate side
+runs the change check (`new version`), so a gate's first tick after an upgrade proposes. The
+tick that ran one keeps its outcome in `sweep.json`, beside the last sweep's rows.
+
 ## 3. Where the rows come from
 
 A walk reads **rows**, not issues. A row is one kind of work: a state, a subject, a detail, a
