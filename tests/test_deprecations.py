@@ -25,6 +25,7 @@ RELIES = {
     "agents-credit": ("", 'credit = "off"\n', ""),
     "agents-notify": ("", "notify = false\n", ""),  # D-161 (#2487)
     "agents-remind-hours": ("", "remind_hours = 4\n", ""),
+    "agents-state-labels": ("", "state_labels = true\n", ""),  # D-154 (#2419)
 }
 
 
@@ -74,6 +75,12 @@ def test_s047_11_the_catalogue_holds_each_deprecation_with_its_replacement_and_u
             "[agents] remind_hours",
             Version.parse("0.286.0"),
             "nothing: the gate sends no desktop notification",
+            None,
+        ),
+        "agents-state-labels": (
+            "[agents] state_labels",
+            Version.parse("0.290.0"),
+            "nothing: shipmill writes and reads no state labels",
             None,
         ),
     }

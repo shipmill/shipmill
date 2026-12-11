@@ -4,14 +4,16 @@ carries `zone` in place of `labels`"""
 
 import datetime as dt
 import json
+import re
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
 from shipmill.cli import main
+from shipmill.decision_label import QUESTION_MARKER, Comment, known_zones, question_zone
 
 from .test_answer import FakeGh as PlanGh
 from .test_app_gh import Host, checkout
@@ -19,8 +21,6 @@ from .test_app_token import MintApi
 from .test_moves import URL, FakeGh, cli
 from .test_moves import host as host
 from .test_read_as_app import DecisionGh
-from .test_state_labels import Reads, asked
-from .test_state_labels import checkout as labels_checkout
 from .test_status_picture import REPO, repo_with_release
 from .test_status_picture import host as login
 from .test_status_summary import NOW, SummaryFake, configured, run_summary
@@ -35,6 +35,52 @@ GOALS = (
     "## Non-goals\n\n- N-1: Vans\n\n## Quality bar\n\n- Q-1: Tests pass\n"
 )
 STATE_PREFIXES = ("holder:", "step:", "zone:")
+BOT = "shipmill-demo[bot]"
+# the picture SummaryFake gives: issue #4 is an opportunity, pull request #9's check failed
+OFF = '[agents]\nprompt = "/shipmill:github-issue-triage {repo}"\nidentity = "host"\n\n[autonomy]\nland = "act"\n'
+
+
+def asked(zone: str | None, author: str = "amy", association: str = "OWNER") -> Comment:
+    lines = [QUESTION_MARKER, *([] if zone is None else [f"<!-- shipmill:zone {zone} -->"]), "Decision needed: which?"]
+    return author, association, "\n".join(lines)
+
+
+class Reads(SummaryFake):
+    """SummaryFake's picture, plus each item's own labels and comments, as `status --item` reads
+    them"""
+
+    def __init__(
+        self,
+        carried: Mapping[int, Sequence[str]] | None = None,
+        comments: Mapping[int, Sequence[Comment]] | None = None,
+    ) -> None:
+        super().__init__()
+        self.carried: dict[int, Sequence[str]] = {4: [], 9: []} | dict(carried or {})
+        self.comments = dict(comments or {})
+
+    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        if cmd[:3] != ["gh", "api", "--paginate"]:
+            return super().__call__(cmd)
+        self.seen.append(cmd)
+        route = cmd[3]
+        if (found := re.fullmatch(rf"repos/{REPO}/issues/(\d+)/comments", route)) is not None:
+            lines = [json.dumps(list(c)) for c in self.comments.get(int(found[1]), ())]
+        elif (found := re.fullmatch(rf"repos/{REPO}/issues/(\d+)/labels", route)) is not None:
+            lines = list(self.carried[int(found[1])])
+        else:
+            raise AssertionError(f"an unexpected read: {route}")
+        return subprocess.CompletedProcess(cmd, 0, "".join(line + "\n" for line in lines), "")
+
+    def routes(self) -> list[str]:
+        return [c[3] for c in self.seen if c[:3] == ["gh", "api", "--paginate"]]
+
+
+def labels_checkout(tmp_path: Path, config: str = OFF) -> Path:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    root = repo_with_release(tmp_path / "repo")
+    (root / ".github").mkdir()
+    (root / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+    return root
 
 
 @dataclass
@@ -195,6 +241,20 @@ def test_s131_8_status_item_json_carries_step_kind_and_zone_and_no_labels(
     found = json.loads(capsys.readouterr().out)
     assert (found["zone"], found["step_kind"], "labels" in found) == (None, "land", False)
     assert not any(r.endswith("/comments") for r in reads.routes())  # no label, no comment read
+
+
+def test_s117_5_the_zone_is_the_newest_trusted_questions() -> None:
+    known = known_zones()
+    assert question_zone([asked("scope")], BOT, known) == "scope"
+    assert question_zone([asked("scope", BOT, "NONE")], BOT, known) == "scope"  # the App's own
+    assert question_zone([asked("scope"), asked("security")], BOT, known) == "security"  # the newest
+    assert question_zone([asked("scope")], None, known) == "scope"  # no App: a person's question
+    # no such question, no zone line, or an unknown id: none
+    assert question_zone([asked("scope", "mallory", "NONE")], BOT, known) is None
+    assert question_zone([("amy", "OWNER", "just a comment")], BOT, known) is None
+    assert question_zone([asked(None)], BOT, known) is None
+    assert question_zone([asked("no-such-zone")], BOT, known) is None
+    assert question_zone([], BOT, known) is None
 
 
 def test_s131_8_a_question_with_no_known_zone_reads_null(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

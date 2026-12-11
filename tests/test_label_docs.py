@@ -24,7 +24,8 @@ def test_s128_9_docs_blocks_equal_generated() -> None:
 
 @pytest.mark.parametrize(
     ("name", "kinds"),
-    [("docs/state-model.md", (BlockKind.STATE, BlockKind.WORKFLOW)), ("docs/install.md", (BlockKind.SETUP,))],
+    # spec 131: the state labels' block went with them
+    [("docs/state-model.md", (BlockKind.WORKFLOW,)), ("docs/install.md", (BlockKind.SETUP,))],
 )
 def test_s128_9_docs_hold_their_blocks(name: str, kinds: tuple[BlockKind, ...]) -> None:
     text = (ROOT / name).read_text(encoding="utf-8")
@@ -60,7 +61,7 @@ def test_s128_9_rows_sorted_and_deterministic() -> None:
 
 
 def test_s128_9_every_record_is_in_a_state_model_table() -> None:
-    rows = "\n".join(render(BlockKind.STATE) + render(BlockKind.WORKFLOW))
+    rows = "\n".join(render(BlockKind.WORKFLOW))
     for label in REGISTRY:
         assert f"| `{label.names[0] if label.names else label.identity}`" in rows
 
@@ -80,10 +81,12 @@ def test_s128_9_block_keeps_indentation_and_rewrites_body() -> None:
     ("text", "error"),
     [
         (f"{START.format('nope')}\n{END}", "x.md:1: no label block kind 'nope'"),
-        (f"a\n{START.format('state')}\nb", "x.md:2: the state block has no shipmill:labels end"),
+        (f"a\n{START.format('workflow')}\nb", "x.md:2: the workflow block has no shipmill:labels end"),
         (f"{END}", "x.md:1: a shipmill:labels end with no block started"),
-        (f"{START.format('state')}\n{START.format('setup')}\n{END}", "x.md:2: a shipmill:labels marker inside"),
-        ("<!-- shipmill:labels state-->", "x.md:1: a shipmill:labels marker with no block"),
+        (f"{START.format('workflow')}\n{START.format('setup')}\n{END}", "x.md:2: a shipmill:labels marker inside"),
+        ("<!-- shipmill:labels workflow-->", "x.md:1: a shipmill:labels marker with no block"),
+        # spec 131: the state labels' block went with them
+        (f"{START.format('state')}\n{END}", "x.md:1: no label block kind 'state'"),
     ],
 )
 def test_s128_9_malformed_block_fails_naming_file_and_line(text: str, error: str) -> None:

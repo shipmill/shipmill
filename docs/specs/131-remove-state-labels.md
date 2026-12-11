@@ -1,6 +1,6 @@
 # S-131: shipmill writes and reads no state labels, and every gate skips tiers 4 and 6 by the list read
 
-status: approved
+status: built
 serves: G-15
 
 ## Problem
@@ -165,5 +165,15 @@ The person's step after the release, deleting the state labels: shipmill/shipmil
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+- S-131-1: `test_s131_1_*` (tests/test_tier_skip_every_repo.py) runs a walk with the key unset, false and true and a source that can't list; `src/shipmill/gate.py` passes the list read to the walk whenever its source can list, with no read of the key, holds
+- S-131-2: `test_s131_2_*` (tests/test_tier_skip_every_repo.py) reads each due condition, one with a `labels.json` an earlier release left naming the item's write, and the idle test's raw `updatedAt`; `src/shipmill/walk.py` `due_items` reads no `labels.json`, holds
+- S-131-3: `test_s131_3_*` (tests/test_tier_skip_every_repo.py) writes `listed.json` after a walk that read both tiers with the key false or unset, holds
+- S-131-4: `test_s131_4_*` (tests/test_remove_state_labels.py) scans every module of `src/shipmill/` for a state label name or `labels.json` and finds none, and runs a sweep tick under each value of the key beside a malformed `labels.json`, which it neither reads nor writes; `shipmill gate` takes no labeller and `tick.json` carries no reconcile; no real tick was run for it, holds
+- S-131-5: `test_s131_5_*` (tests/test_remove_state_labels.py); `uv run shipmill labels` exits 2 with `invalid choice: 'labels'`, `shipmill --help` lists no `labels`, and neither module is in `src/shipmill/`, holds
+- S-131-6: `test_s131_6_*` (tests/test_read_facts.py) runs the four moves under each value of the key, each printing the text state line and running no label command, holds
+- S-131-7: `test_s131_7_*` (tests/test_read_facts.py) runs `queue` and `status --summary` with and without `--full` under each value of the key, reading the facts, with no `read` or `unlabelled` and `schema` 1, holds
+- S-131-8: `test_s131_8_*` (tests/test_read_facts.py) reads `step_kind` and `zone` in `status --item --json` and `queue --json`, no `labels` key, and no comment read without the label, holds
+- S-131-9: `test_s131_9_*` (tests/test_tier_skip_every_repo.py) reads a listed item with no holder, step kind or zone, and a pull request signature that changes with a `holder:`, `step:` or `zone:` label, holds
+- S-131-10: `test_s131_10_*` (tests/test_remove_state_labels.py) loads `state_labels = true` and `false`, reads doctor's WARN naming the key and to delete it, none without the key, a refused non-boolean, and `shipmill deprecations` listing each repo that sets it, holds
+- S-131-11: `test_s131_11_*` (tests/test_remove_state_labels.py) reads `docs/install.md` for no state label name and no `shipmill labels`, and its sentence on the tier skip, and this repository's `.github/shipmill.toml` for no `state_labels`, holds
+- S-131-12: `test_s131_12_*` (tests/test_remove_state_labels.py) reads specs 117 and 123 for each listed criterion marked `dropped in #2395` and the ones that stand unmarked, and runs `specs.py check` and `specs.py coverage`, both exit 0, holds

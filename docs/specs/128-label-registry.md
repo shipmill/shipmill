@@ -53,7 +53,7 @@ The survey this spec rests on, of `src/`, `skills/*/scripts/` and the skills' pr
 | `incident`, or `[operate] incident_label` | C (`operate.py`), P | `gate.py`, `pr_gate.py`, `triage_state.py`, `watch_state.py`, `intake_state.py` (skip) | no |
 | `land-queued`, or `[land.window] queued_label` | C (`pr_gate.py` QUEUED) | `land_window.py`, `watch_state.py` | with `[land.window]` |
 | `revert` | C (`revert.py`) | `revert.py` | with `[autonomy] revert` above `observe` |
-| `holder:`, `step:`, `zone:`, prefixes | C (`state_labels.py`) | `queue`, `status --summary`, `item_list.py` | by `shipmill labels` |
+| `holder:`, `step:`, `zone:`, prefixes (dropped in #2395, see S-131-4: spec 131 leaves no record of them) | C (`state_labels.py`) | `queue`, `status --summary`, `item_list.py` | by `shipmill labels` |
 | `bug`, `duplicate` | S (product intake), P | `intake_state.py` (`bug` skips feedback) | no, GitHub's defaults |
 | `roadmap`, `milestone-proposal` | none today | `intake_state.py` (skip) | no |
 | `[land.window] labels`, `bypass_labels` | P, a repo's own names | `land_window.py`, `pr_gate.py` | no |

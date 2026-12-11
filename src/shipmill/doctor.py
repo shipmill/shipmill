@@ -378,6 +378,7 @@ def doctor(
         checks.extend(deprecation_checks(policy, deprecations.WAITING_ROW))  # D-161: notify, remind_hours
         if (idle := headless_wait_check(policy.agents, raw)) is not None:  # #2487
             checks.append(idle)
+        checks.extend(deprecation_checks(policy, deprecations.STATE_LABELS_ROW))  # D-154, S-131-10
         checks.append(author_check(policy.agents, Path.home() if home is None else home))
         checks.append(identity_check(policy.agents, repo, identity))
         if launchd_every is not None and (lease := claim_check(policy.agents, launchd_every)) is not None:
