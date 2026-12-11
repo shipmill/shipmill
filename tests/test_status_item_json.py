@@ -19,7 +19,8 @@ from tests.test_status_item_pr import run, with_base
 from tests.test_status_item_product import BOT, Searched, issue
 from tests.test_status_picture import REPO, host, repo_with_release
 
-# every key `status --item --json` gave before spec 104's JSON (specs 088, 094, 117)
+# every key `status --item --json` gave before spec 104's JSON (specs 088, 094, 117), with spec
+# 131's zone in place of spec 117's labels
 KEPT = {
     "schema",
     "repo",
@@ -41,7 +42,7 @@ KEPT = {
     "waits_on",
     "parent",
     "answer_by",
-    "labels",
+    "zone",
 }
 ADDED = {"warnings", "pulls", "blocks_unread"}
 

@@ -52,7 +52,7 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import Any, Protocol
 
-from shipmill import agent_marker, area_record, cli_command
+from shipmill import agent_marker, area_record, cli_command, label_registry
 from shipmill.autonomy import AutonomyPolicy, EnvironmentName, Hold
 from shipmill.config import CONFIG_PATH, Table, loads
 from shipmill.decide import EARNED_KEY, Candidate, Level, Part, Zone, candidates
@@ -99,9 +99,9 @@ SETTLED = ("built", "stopped")  # with approved: a spec past its approval, as sp
 _SPEC_NAME = re.compile(r"[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md")  # specs.py's NAME, so never TEMPLATE.md
 _SPEC_FOR = re.compile(r"^\s*(?:[-*]\s+)?Spec for\s+([\w.-]+/[\w.-]+)?#([0-9]+)\b")  # pr_gate.py's
 OPEN = "open"
-OPPORTUNITY = ("opportunity", "planned")  # an accepted opportunity carries both (spec 067)
+OPPORTUNITY = (label_registry.OPPORTUNITY, label_registry.PLANNED)  # an accepted opportunity carries both (spec 067)
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16
-GOAL_PLAN = "goal-plan"  # a plan issue's label (spec 028)
+GOAL_PLAN = label_registry.GOAL_PLAN  # a plan issue's label (spec 028)
 PLAN_ACCEPTED = ("PLAN_ACCEPTED", "PLAN_FILED")  # an accepted plan's states, as intake_state.py reads them
 
 
@@ -724,7 +724,7 @@ def accepted_issue(issue: SpecIssue) -> tuple[bool, str]:
         why = "carries the agent marker"
     else:
         return True, f"was filed by {author}"
-    opportunity = "is an opportunity without planned, and " if "opportunity" in labels else ""
+    opportunity = "is an opportunity without planned, and " if label_registry.OPPORTUNITY in labels else ""
     return False, opportunity + why
 
 
@@ -776,7 +776,7 @@ def planned_work(
             return True, f"{by} under the accepted plan #{parent.number} ({state})"
         read = "as no plan" if state is None else state
         return False, f"{why}, and its parent #{parent.number} is a goal-plan intake_state.py reads {read}"
-    if "opportunity" in labels:
+    if label_registry.OPPORTUNITY in labels:
         return False, f"{why}, and its parent #{parent.number} is an opportunity without planned"
     return False, f"{why}, and its parent #{parent.number} is no accepted opportunity or plan"
 

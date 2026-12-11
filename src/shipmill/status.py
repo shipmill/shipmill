@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from shipmill import gh_call
+from shipmill import gh_call, label_registry
 from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.agent_as_person import Flagged
 from shipmill.agents import MAINTAINER, AgentsConfig, Filler, Mode, app_id_of
@@ -50,6 +50,7 @@ from shipmill.gate import (
     skills_dir,
     upgrade_fix,
 )
+from shipmill.gate import HOLDS_ON_MAINTAINER as MAINTAINER_PART
 from shipmill.github import UPGRADE_LABEL, GitHub, labelled_command, parse_labelled
 from shipmill.gitrepo import Git
 from shipmill.launchd import label
@@ -61,7 +62,7 @@ from shipmill.planner import (
     MilestoneWaiting,
     Planner,
 )
-from shipmill.plugin import GateCli, publish_fix
+from shipmill.plugin import GateCli
 from shipmill.policy import Policy
 from shipmill.refused import Refusal
 from shipmill.roles import ResolvedRole, arguments
@@ -78,7 +79,8 @@ STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 ")
 UV_CAUSE = re.compile(r"^\s+Caused by: (.*)$")  # the chain uv prints under its `error:` line
 # #848: uv couldn't reach the index: its fetch failed on DNS or on the connection itself
 UV_OFFLINE = re.compile(r"^(?:dns error\b|client error \(Connect\)$)")
-PYPI_WAIT = re.compile(r"^PYPI_WAIT: plugin (\d+\.\d+\.\d+\S*) waits for PyPI\b")  # gate.Action.PYPI_WAIT's line
+# #2492: a PAUSED line of a preflight's pause of the host, as host_pause.PreflightPause.reason writes it
+HOST_PREFLIGHT = re.compile(r"^PAUSED: (hooks_failed|claude_auth|github_auth): .*? reads GitHub until (.*)$")
 # spec 100: the fixes the gate writes after "; fix: " for an API key file, as claude_token
 # writes them: KEY_REJECTED a key's authentication failure (key_rejected_fix: the preflight's,
 # a dead session's, an auth pause's), and KEY_FIX every CLAUDE_AUTH fix a key file brings
@@ -193,12 +195,12 @@ PLACED = {
 # on a state the watch prints that is in neither this nor PLACED
 OTHER_ROWS = frozenset(
     {
-        "PLANS",  # an action: a goal's plan needs a product-intake session
+        "PLANS",  # an action: a goal's plan needs a product-intake session (PLAN_DUE the weekly retro's, D-165)
         "AGENT_DRAFT",  # an action: a session marks the App's drafts ready and lands them
         "BASE_RED",  # an action: the default branch reads red, with its repair or question
         "DIRECTION_MISSING",  # an action: the direction's answer is the maintainer's (D-34)
         "DIRECTION_PENDING",  # an action: a session asks for the direction or takes up its answer
-        "DIRECTION_DUE",  # an action: a session opens a due goal's Direction proposal (spec 110)
+        "DIRECTION_DUE",  # an action: the weekly retro opens a due goal's Direction proposal (spec 110, D-165)
         "GOALS",  # report-only: each goal's measure reading beside its state (spec 110)
         "LAND_DUE",  # an action: the land window is open for a queued pull request
         "UPSTREAM_DUE",  # an action: the coordinator routes, closes, or checks upstream reports
@@ -248,10 +250,10 @@ TEAM = re.compile(r"@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-
 DECISION_FIX = "answer the needs-decision question on each item named"
 # spec 040: under land = "propose", github-pr-triage labels a pull request that passes every
 # check with it, and a person merges; a repo without the label has no such pull request
-READY_LABEL = "shipmill-ready"
+READY_LABEL = label_registry.READY
 # D-153: a person's pull request for the maintainer, as triage_state.py's item_roles reads its
 # labels case-blind, human counting as role:maintainer (spec 036)
-MAINTAINER_LABELS = frozenset({"human", f"role:{MAINTAINER}"})
+MAINTAINER_LABELS = frozenset({label_registry.HUMAN, label_registry.ROLE + MAINTAINER})
 MERGE_FIX = f'merge each pull request named once you have read it, or set land = "act" in [autonomy] in {CONFIG_PATH}'
 AUTONOMY_ROW = "AUTONOMY"  # the --json line that carries the stages (S-040-10)
 
@@ -935,13 +937,14 @@ def read_gate(
     home: Path,
     platform: str,
     run: StateRunner,
-    app: Callable[[int, Path], Identity],
+    app: Callable[[int, Path], Identity] | None,
     uid: int,
     fs: TokenFs = HOST,
 ) -> Gate:
     """[agents] from the checkout's config; on a Mac, the gate's launchd job, its log, and the
     last wake; with an app_id, the App check, with the key the job passes the gate
-    (`--app-key`), else the App's default key, unless that key isn't on this host. With
+    (`--app-key`), else the App's default key, unless that key isn't on this host; app None
+    runs no App check, as `shipmill factory --only gate` reads nothing of GitHub (#2592). With
     [agents], the credential file the gate would read: the job's --anthropic-api-key (spec
     100), refused as the tick refuses it on an interactive gate or, unopened, on a job without
     --sandbox (S-100-23), else its --claude-token, else
@@ -974,7 +977,7 @@ def read_gate(
         except CHECK_FAILURES as exc:
             job, key, job_args, woke, job_error = None, None, None, None, first_line(exc)
     identity, error, absent = None, None, None
-    if agents is not None and agents.app_id is not None:
+    if app is not None and agents is not None and agents.app_id is not None:
         path = key if key is not None else default_key(agents.app_id, home)
         if not path.is_file():
             absent = path
@@ -1222,6 +1225,28 @@ class JobProblem:
     reason: str
     shown: str
     fix: str | None
+    stalled: bool = False  # #2592: the gate isn't moving (a STALLED tick, a stale job), its state's `stalled`
+
+
+class GateState(enum.StrEnum):
+    """#2592: the gate check's `state` in factory's --json, from the facts job_problems reads"""
+
+    ON = "on"  # a loaded job none of whose problems brings a verdict
+    OFF = "off"  # a job installed but not loaded
+    MISSING = "missing"  # no launchd job for the repo on this Mac
+    FAILING = "failing"  # a loaded job whose first problem with a verdict isn't a stall
+    STALLED = "stalled"  # a loaded job whose first problem with a verdict is a stall
+
+
+def job_state(job: Job, problems: Sequence[JobProblem]) -> GateState:
+    """#2592: the job's state; the first problem with a verdict decides, in the gate line's order
+    (the tick's own cause first, S-048-13)"""
+    if not job.loaded:
+        return GateState.OFF
+    for p in problems:
+        if p.verdict is not None:
+            return GateState.STALLED if p.stalled else GateState.FAILING
+    return GateState.ON
 
 
 def _log_fix(job: Job, repo: str) -> str:
@@ -1234,6 +1259,8 @@ def _log_fix(job: Job, repo: str) -> str:
 FAILING_EXIT = 2  # a failing tick's exit code (spec 048, cli._gate_exit)
 # spec 048: a failing tick's decisions that wait on the maintainer; ERROR, a ReleaseError, is STUCK
 TICK_WAITS = frozenset({Action.CLAUDE_AUTH.value, Action.GITHUB_AUTH.value, Action.HOOKS_FAILED.value})
+# #2602: an UNCHANGED walk's part naming what each hand waits on when every one holds on the maintainer
+HOLDS_ON_MAINTAINER = re.compile(rf"; ({re.escape(MAINTAINER_PART)}: [^;]+)")
 
 
 def current_tick(record: TickRecord | None, job: Job) -> TickRecord | None:
@@ -1294,7 +1321,8 @@ def tick_problem(record: TickRecord, job: Job, repo: str, now: dt.datetime) -> J
     if record.action == Action.STALLED.value:
         line, _, fix = record.reason.rpartition("; fix: ")
         shown = f"stalled: {line or record.reason}"
-        return JobProblem(Verdict.STUCK, f"the gate: {shown}", shown, fix if line else _log_fix(job, repo))
+        fix = fix if line else _log_fix(job, repo)
+        return JobProblem(Verdict.STUCK, f"the gate: {shown}", shown, fix, stalled=True)
     if record.action == Action.RUNNING.value and (running := running_shown(record, now)) is not None:
         return JobProblem(None, "", running, None)
     if record.action == Action.QUIET.value and record.in_flight is not None:
@@ -1334,7 +1362,7 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
             age = ago(now - job.last_run)
             reason = f"the gate last ran {age} ago, every {ago(job.interval)}"
             kick = f"launchctl kickstart gui/{job.files.uid}/{label(repo)}"
-            found.append(JobProblem(Verdict.STUCK, reason, f"stale: last run {age} ago", kick))
+            found.append(JobProblem(Verdict.STUCK, reason, f"stale: last run {age} ago", kick, stalled=True))
     if ticked is not None:  # the record shows the log's last line, its own, with its cause and fix
         return found
     last = job.last or ""
@@ -1345,6 +1373,8 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
         found.append(
             JobProblem(Verdict.STUCK, f"the gate's last tick failed: {last}", f"failed: {last}", _log_fix(job, repo))
         )
+    elif last.startswith("UNCHANGED") and (holds := HOLDS_ON_MAINTAINER.search(last)) is not None:
+        found.append(JobProblem(None, "", holds.group(1), None))  # #2602: read as a QUIET tick, no session to read
     elif last.startswith("UNCHANGED"):
         when = re.search(r"retried after (\S+)", last)
         retry = when.group(1) if when else last
@@ -1364,10 +1394,6 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
     elif last.startswith("HOOKS_FAILED"):  # spec 026: no headless session starts until the hooks' self-test passes
         fix = last.partition("until the self-test passes: ")[2] or _log_fix(job, repo)
         found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", "paused: the hooks' self-test failed", fix))
-    elif waits := PYPI_WAIT.match(last):  # #569: no session starts until PyPI serves the version sessions load
-        version = waits.group(1)
-        shown = f"paused: plugin {version} waits for PyPI"
-        found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, publish_fix(Version.parse(version))))
     elif last.startswith("CLAUDE_AUTH"):  # #500: no session starts until Claude Code can authenticate
         shown = "paused: Claude Code can't authenticate"
         named = last.rpartition("; fix: ")[2]  # spec 035, spec 100: a token or key file's fix names the file
@@ -1386,6 +1412,11 @@ def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobP
         found.append(
             JobProblem(Verdict.WAITS, f"the gate: {last}", "paused: the disk is full", named or _log_fix(job, repo))
         )
+    elif shown_preflight := HOST_PREFLIGHT.match(last):  # #2492: a preflight's pause of the host
+        lifts = shown_preflight.group(2).rpartition("; fix: ")[0] or shown_preflight.group(2)
+        named = last.rpartition("; fix: ")[2]  # the gate writes its fix last
+        shown = f"paused on this host by {shown_preflight.group(1)} until {lifts}"
+        found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, named or _log_fix(job, repo)))
     elif last.startswith("SESSION_DEAD"):  # #500: the gate's sessions end right after they start
         named = last.rpartition("; fix: ")[2]  # the gate writes its fix last, after the log's line
         gates = (
@@ -1867,6 +1898,7 @@ class Check:
     details: tuple[Detail, ...] = ()
     stuck: tuple[Reason, ...] = ()
     yours: tuple[Reason, ...] = ()
+    state: GateState | None = None  # #2592: the gate check's, when it read a launchd job's facts
 
     def lines(self) -> list[str]:
         found = _after(_line(self.check, self.value), self.fixes)
@@ -1875,9 +1907,18 @@ class Check:
         return found
 
     def record(self) -> dict[str, object]:
-        """S-044-10: --json's entry, every fix the check prints among its fixes"""
+        """S-044-10: --json's entry, every fix the check prints among its fixes; `state` only on a
+        check that has one (#2592), so every other entry keeps its four keys"""
         fixes = [*self.fixes, *(d.fix for d in self.details if d.fix is not None)]
-        return {"check": self.check, "ok": self.ok, "value": self.value, "fixes": list(dict.fromkeys(fixes))}
+        found: dict[str, object] = {
+            "check": self.check,
+            "ok": self.ok,
+            "value": self.value,
+            "fixes": list(dict.fromkeys(fixes)),
+        }
+        if self.state is not None:
+            found["state"] = self.state.value
+        return found
 
 
 def failed_check(check: str, error: str, command: str) -> Check:
@@ -1913,14 +1954,17 @@ def gate_check(gate: Gate, repo: str, now: dt.datetime, command: str) -> Check:
         return failed_check("gate", gate.sweep_error, command)
     stuck, yours = launchd_reasons(gate, repo, now, command)
     fixes: list[str] = []
+    state = None
     if not gate.launchd:
         value = f"{CANT}: no launchd"
     elif gate.job is None:
         value = "no launchd job on this Mac"
         fixes.append(no_job_fix(repo, command))
+        state = GateState.MISSING
     else:
         job = gate.job
         problems = job_problems(gate, job, repo, now)
+        state = job_state(job, problems)
         fixes += [p.fix for p in problems if p.fix is not None]
         schedule = f"launchd every {ago(job.interval)}" if job.interval else "launchd"
         value = f"{'; '.join(p.shown for p in problems) or 'OK'}, {schedule}"
@@ -1932,7 +1976,7 @@ def gate_check(gate: Gate, repo: str, now: dt.datetime, command: str) -> Check:
         details.append(Detail("upgrades", f"proposal failed: {failed}", upgrade_fix(repo)))
     refused = gate.credential is not None and gate.credential.refused is not None
     ok = not stuck and not yours and not refused and failed is None
-    return Check("gate", ok, value, tuple(fixes), tuple(details), tuple(stuck), tuple(yours))
+    return Check("gate", ok, value, tuple(fixes), tuple(details), tuple(stuck), tuple(yours), state)
 
 
 def sessions_check(rows: Sequence[Row], gate: Gate | None, now: dt.datetime) -> Check:

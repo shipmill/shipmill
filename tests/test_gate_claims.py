@@ -32,7 +32,7 @@ from shipmill.gitrepo import Git
 from shipmill.walk import CURSOR, HANDED, Cursor, End, Hand, Handed
 
 from .test_claims import FakeHub
-from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, bg, checkout, host
+from .test_gate import NO_PRUNE, FakeClaude, bg, checkout, host
 from .test_gate_ended_hands import ENDS, logged
 from .test_gate_headless import PID, STARTED
 from .test_gate_walk import INCIDENT, NOW, ONE, REPO, Source, cfg
@@ -88,7 +88,6 @@ def run(
         lambda _: source,
         now,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         dry_run=dry_run,
         login=host,
@@ -494,7 +493,6 @@ def test_s102_8_a_factory_that_gives_no_hub_reads_and_writes_no_claim(checkout: 
         lambda _: Source({6: [issue(842)]}),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=host,
         new_session=lambda: ONE,

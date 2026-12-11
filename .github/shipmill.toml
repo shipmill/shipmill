@@ -164,8 +164,9 @@ mode = "headless"  # what the gate runs; written out, not left to the default (D
 projects = 3      # active projects at once in this product (spec 106): the maintainer's 2-3 per venture, 2026-11-27
 # State labels (spec 117): off from #2299 (2026-12-06) while they were display only and their writes
 # spent the App installation's hourly limit; on again (#2310) since #2302 (spec 123) makes the gate,
-# queue and status --summary read item state from them in one list query
-state_labels = true
+# queue and status --summary read item state from them in one list query; off again on the answer on
+# #2422 (2026-12-10): with #2422 and #2423 the key only drives the display-only reconcile until #2419
+state_labels = false
 
 [autonomy]
 triage = "act"

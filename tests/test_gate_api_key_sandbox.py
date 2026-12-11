@@ -25,7 +25,7 @@ from shipmill.gitrepo import Git
 from shipmill.sandbox import SHIPMILL_CONFIG, GrantKind, SandboxConfig, SandboxPath
 
 from .test_app import REPO
-from .test_gate import NO_PRUNE, NOW, FakeNotifier
+from .test_gate import NO_PRUNE, NOW
 from .test_gate_api_key import KEY, key_file
 from .test_gate_headless import LOGIN, NAME, SESSION, STARTED, Reads, Spawned, checkout, headless, login, same
 from .test_gate_token import SENTINEL, token_file
@@ -55,7 +55,6 @@ def ticked(git: Git, found: Credential, sandbox: Sandboxer | None) -> Spawned:
         Reads(),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=login,
         started=same(STARTED),
@@ -165,6 +164,21 @@ def test_s100_20_a_key_file_named_through_a_link_is_denied_where_it_resolves(che
     link = tmp_path / "link-to-key"
     link.symlink_to(path)
     _, settings = settings_of(ticked(checkout, inspect(KeySource.of(link)), None))
+    assert_key_denied(settings, path.resolve())
+
+
+@pytest.mark.parametrize("boxed", [False, True])
+def test_s100_20_a_key_file_named_through_a_link_has_the_link_denied_too(
+    checkout: Git, tmp_path: Path, boxed: bool
+) -> None:
+    path = key_file(tmp_path)
+    link = tmp_path / "link-to-key"
+    link.symlink_to(path)
+    source = KeySource.of(link)
+    assert source.path == link  # the launchd job keeps the link, so repointing it switches keys (#2560)
+    sandbox = sandboxer(checkout, tmp_path / "home") if boxed else None
+    _, settings = settings_of(ticked(checkout, inspect(source), sandbox))
+    assert_key_denied(settings, link)
     assert_key_denied(settings, path.resolve())
 
 

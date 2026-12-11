@@ -24,8 +24,9 @@ from typing import Protocol
 
 from shipmill.config import Table
 from shipmill.errors import ReleaseError
+from shipmill.label_registry import HOLD
 
-HOLD_LABEL = "shipmill-hold"
+HOLD_LABEL = HOLD
 INTAKE = "intake"  # the [autonomy] key of the product-intake skill: not a StageKind, it never acts
 UPGRADE = "upgrade"  # the [autonomy] key of config upgrades (spec 014): not a StageKind, it releases nothing
 REVERT = "revert"  # the [autonomy] key of backing out a red default branch (spec 079): not a StageKind either

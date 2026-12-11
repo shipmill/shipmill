@@ -44,8 +44,10 @@ The maintainer decided on #477 to remove the drift instead of pausing on it:
    itself, not a drift, so it is no reason to stop
 4. **Report, don't pause.** `doctor`, `status`, and the tick report each install that lags,
    the gate's own CLI when it lags, and a config whose `requires` the plugin doesn't meet,
-   each with its fix, plus one desktop notification per release. Only a plugin version
-   PyPI doesn't serve yet holds a session, for the minutes until it does
+   each with its fix (the desktop notification per release that went with it is replaced by
+   D-161, #2487). Only a plugin version
+   PyPI doesn't serve yet holds a session, for the minutes until it does (dropped in #2497,
+   see D-164: no plugin check holds a session)
 
 This supersedes D-35's "starts no session" and D-23's updates (D-43, amended by D-44).
 
@@ -54,7 +56,8 @@ versioned cache of its own and start each session with `--plugin-dir` on it. The
 maintainer dropped that on 2026-10-21 in shipmill/shipmill#564: the marketplace stays the
 single registry and the single way the plugin reaches a host, and Claude Code already
 keeps its own copy of each installed version. S-031-8 to S-031-12 and S-031-14 are
-dropped; S-031-24 replaces the PyPI wait of S-031-9.
+dropped; S-031-24 replaces the PyPI wait of S-031-9. S-031-24 is dropped in turn (#2497, see
+D-164), its `--plugin-dir` part kept as S-031-31.
 
 Pinning closed the drift inside the plugin, but not the person's own CLI
 (shipmill/shipmill#583). A `shipmill` on PATH from `uv tool install shipmill`, upgraded by
@@ -194,7 +197,12 @@ whose `uvx shipmill==<version>` PyPI doesn't serve yet. Before a session the gat
 `https://pypi.org/pypi/shipmill/<version>/json` for the version sessions load. On a 404
 it starts no session on that tick and reports `plugin <version> waits for PyPI`; the next
 tick tries again. Any other answer is reported and the session starts. This is the only
-plugin check that holds a session. `PLUGIN_STALE` and its pause are gone.
+plugin check that holds a session. `PLUGIN_STALE` and its pause are gone. **Dropped in #2497,
+see D-164:** no gate launch reads PyPI and no plugin check holds a session; the tick runs on
+the version of the install a session in its checkout loads, re-executing as `uvx
+shipmill==<plugin version>` (never below `plugin.SWITCH_FLOOR`), so `PYPI_WAIT` is no longer
+a tick's decision. S-031-24 is dropped, and its `--plugin-dir` part is S-031-31. The skill
+scripts' `PYPI_WAIT` row below stands.
 
 The tick's own read, `watch_state.py`, runs the pinned CLI in the same window, and uv
 caches PyPI's index up to ten minutes, so a version can stay unlisted after its upload
@@ -244,7 +252,9 @@ In `doctor` each of these is a WARN, and so is a version sessions load that PyPI
 serve. `[agents] notify = true` (the default) sends one desktop notification per
 release on the host, when a release first finds an install that lags: the first gate to
 create the marker `~/.cache/shipmill/plugin/<version>.notified` (exclusive create) sends
-it, naming each lagging install and its fix, so five gates send one.
+it, naming each lagging install and its fix, so five gates send one. **Replaced by D-161
+(#2487):** the gate sends no desktop notification and writes no marker; the tick's line,
+`doctor`, and `status` report the lag, and S-031-20 is dropped.
 
 ### The person's CLI on PATH (#583)
 
@@ -345,17 +355,18 @@ It follows the path D-32 set for `[roadmap]`:
 - S-031-17: When the gate's own CLI version is older than the latest, `doctor`, `status`, and the tick report it with `uv tool upgrade shipmill` for a tool install, and with `shipmill launchd <repo>` for a launchd job whose tool is the `@v0` git source
 - S-031-18: `shipmill launchd <repo>` writes a job running shipmill from `shipmill@latest` unless `--tool` names another source
 - S-031-19: When the config's `requires` isn't met by the version sessions load, `doctor` WARNs and the tick reports the bound, the version, and the fix, and the session still starts
-- S-031-20: With `[agents] notify = true`, the first tick on a host to find an install lagging a new release sends one desktop notification naming each lagging install and its fix and creates `~/.cache/shipmill/plugin/<version>.notified`; a tick of any gate on the host that finds the marker sends none; with `notify = false` none is sent and no marker is written
+- S-031-20: dropped in #2487, see D-161: with `[agents] notify = true`, the first tick on a host to find an install lagging a new release sends one desktop notification naming each lagging install and its fix and creates `~/.cache/shipmill/plugin/<version>.notified`; a tick of any gate on the host that finds the marker sends none; with `notify = false` none is sent and no marker is written
 - S-031-21: In the minor release that ships this spec, `[agents] plugin_update = true` changes no install and runs no `claude plugin update`, `doctor` WARNs naming the key, spec 031, and that the next minor release refuses it, and `shipmill upgrade` no longer lists `plugin-update`; the same release removes the update path (`daily_update`, `check`, `plugin-check.json`), drops `shipmill gate --json`'s `plugin` key, and has `upgrade --propose` close an open `plugin-update` upgrade issue as `withdrawn`
 - S-031-22: dropped in #859, see S-052-3, S-052-5 (the config loads and reads as without the key): in the minor release after the one that ships S-031-21, a config whose `[agents]` sets `plugin_update` exits 2 naming the key and spec 031
 - S-031-23: `docs/install.md`, `docs/release-lanes.md`, `skills/shipmill-setup/SKILL.md`, and `skills/github-ship-watch/SKILL.md` describe the pinned CLI, the marketplace serving releases, gate sessions loading the installed plugin, `requires`, and the `plugin_update` deprecation, and none describes a gate paused on a stale plugin
-- S-031-24: While PyPI answers 404 for the version of the install sessions load, the tick starts no session and reports `plugin <version> waits for PyPI`, and the next tick tries again; any other PyPI answer is reported and the session starts; the gate's `claude -p` and `claude --bg` commands carry no `--plugin-dir`
+- S-031-24: dropped in #2497, see D-164 (its `--plugin-dir` part is S-031-31): while PyPI answers 404 for the version of the install sessions load, the tick starts no session and reports `plugin <version> waits for PyPI`, and the next tick tries again; any other PyPI answer is reported and the session starts
 - S-031-25: `shipmill --version` prints `shipmill <version>`, the package's version, and exits 0 with no `--repo`, no command, and no `.github/shipmill.toml` in the folder
 - S-031-26: When the first `shipmill` on PATH outside the environment running the check (a folder whose `shipmill` resolves into the environment holding `watch_state.py` is skipped) prints a version older than the install a session in the checkout loads, `watch_state.py` prints one `SHIPMILL_OUTDATED` row, subject `shipmill on PATH`, detail `<path> is <version>, the plugin is <plugin version>; uv tool upgrade shipmill`, fix `uv tool upgrade shipmill`; when it is newer, the same row's fix is S-031-15's update for the install a session loads; when it equals the plugin's version, no row
 - S-031-27: A `shipmill` on PATH whose `--version` exits non-zero gets the row with detail `<path> predates shipmill --version, the plugin is <plugin version>; uv tool upgrade shipmill`; one whose `--version` exits 0 with output not of the form `shipmill X.Y.Z` gets the row with detail `<path> answers shipmill --version with '<output>', the plugin is <plugin version>; uv tool upgrade shipmill`, the output trimmed to its first line, at most 80 characters, and fix `uv tool upgrade shipmill`, and `watch_state.py` never exits 2 for it (amended in #628: it made `watch_state.py` exit 2 naming the path and the output, which stopped every gate tick)
 - S-031-28: With no `shipmill` on PATH outside that environment, or no install a session in the checkout loads (claude isn't on PATH, or none applies), `watch_state.py` prints no `shipmill on PATH` row, and `doctor` and `status` report nothing about the person's CLI
 - S-031-29: `doctor` shows the `shipmill on PATH` row as a WARN naming the path, both versions, and its fix, and that WARN alone leaves `doctor`'s exit code 0; `shipmill status` lists it among the reasons that wait on the person with its fix, and when the `shipmill` running `status` is that one and lags the latest release, `uv tool upgrade shipmill` appears once in its output; no gate holds a session on it
 - S-031-30: `README.md` and `docs/install.md` give `uv tool install shipmill` as the one way to get a person's CLI, say to run `uv tool upgrade shipmill` after each plugin update, and say `doctor` and `status` report a `shipmill` on PATH whose version differs from the plugin's; the run without the install they name is `uvx shipmill <command>`, and neither contains `git+https://github.com/shipmill/shipmill@v0`
+- S-031-31: the gate's `claude -p` and `claude --bg` commands carry no `--plugin-dir` (S-031-24's second part, kept when D-164 dropped the rest in #2497)
 
 ## Out of scope
 
@@ -384,7 +395,7 @@ It follows the path D-32 set for `[roadmap]`:
 
 - shipmill/shipmill#548: S-031-1, S-031-2, S-031-3, S-031-4, S-031-5
 - shipmill/shipmill#549: S-031-6, S-031-7
-- shipmill/shipmill#551: S-031-13, S-031-15, S-031-16, S-031-17, S-031-18, S-031-19, S-031-20, S-031-24
+- shipmill/shipmill#551: S-031-13, S-031-15, S-031-16, S-031-17, S-031-18, S-031-19, S-031-20, S-031-24, S-031-31
 - shipmill/shipmill#552: S-031-21, S-031-23
 - shipmill/shipmill#553: S-031-22
 - shipmill/shipmill#583: S-031-25, S-031-26, S-031-27, S-031-28, S-031-29, S-031-30
@@ -412,11 +423,11 @@ Checked on main at v0.60.0 plus #553's pull request, on 2026-10-21.
 - S-031-17: `doctor.plugin_checks` and the tick add the gate's lagging CLI with `GateCli.line`; `launchd.py`'s fix rewrites a job on `@v0` or any source but `shipmill@latest` and kickstarts one on it, held
 - S-031-18: `src/shipmill/launchd.py` sets `DEFAULT_TOOL = "shipmill@latest"`, used unless `--tool` names another, held
 - S-031-19: `doctor.plugin_checks` WARNs `requires` with the bound, the version sessions load, and the fix, and the tick reports it and launches, held
-- S-031-20: `plugin.py` creates `~/.cache/shipmill/plugin/<version>.notified` with an exclusive create before it notifies, only under `notify`, held
+- S-031-20: dropped in #2487; before it, `plugin.py` created `~/.cache/shipmill/plugin/<version>.notified` with an exclusive create before it notified, only under `notify`; `test_2487_a_lagging_install_is_reported_and_no_notification_or_marker_follows` now shows neither the notification nor the marker
 - S-031-21: shipped in 0.60.0 (CHANGELOG): no `daily_update`, `check`, or `plugin-check.json` left in `src/` (grep), `upgrade` lists no `plugin-update`, and `WITHDRAWN` closes its open issue; the doctor WARN and the accepted key it describes were that release's, replaced by S-031-22's refusal, held for 0.60.0
 - S-031-22: dropped in #859; before it, `shipmill plan` on a config with `[agents] plugin_update = false` exits 2 with `shipmill: [agents] plugin_update was removed (spec 031); delete it`, and `shipmill doctor` FAILs the policy with that line; `true` and a non-bool are refused the same way, held
 - S-031-23: the four docs carry the pinned command, the marketplace serving release tags, gate sessions loading the installed plugin, `requires`, and `plugin_update` removed, and none matches a gate paused on a stale plugin, held
-- S-031-24: `doctor` on this host asks PyPI for 0.58.0, the version sessions load, and passes on its answer; a 404 makes the tick `PYPI_WAIT` with `plugin <version> waits for PyPI` (`plugin.py`, `status.py`), and no `--plugin-dir` in `src/` (grep), held
+- S-031-24: dropped in #2497; before it, `doctor` on this host asked PyPI for 0.58.0, the version sessions load, and passed on its answer, and a 404 made the tick `PYPI_WAIT` with `plugin <version> waits for PyPI` (`plugin.py`, `status.py`); `test_2497_no_launch_reads_pypi` now shows no launch reads PyPI
 
 S-031-25 to S-031-30 checked on main at v0.71.0 plus #583's pull request, on 2026-10-25.
 
@@ -426,3 +437,4 @@ S-031-25 to S-031-30 checked on main at v0.71.0 plus #583's pull request, on 202
 - S-031-28: `plugin_rows` calls the PATH read only when a session loads an install, so claude off PATH or no install gives no row, and `path_cli` gives none without a `shipmill` outside the environment; doctor's and status's lines then name no `shipmill on PATH`, held
 - S-031-29: `doctor.plugin_checks` turns the row into a WARN (doctor exits 1 only on a FAIL); `status.YOURS_ROWS` holds `SHIPMILL_OUTDATED`, and `shipmill_lines` names `uv tool upgrade shipmill` once when S-011-15's line says it too; the row isn't in `AGENT`, so no gate starts or holds a session on it, and a `--version` that times out (10 s) or can't start is the same row (`doesn't answer shipmill --version: <reason>`, `uv tool upgrade shipmill`), never an exit 2 that would stop the gate's tick, held
 - S-031-30: `README.md` and `docs/install.md` give `uv tool install shipmill` as the one way, `uv tool upgrade shipmill` after each plugin update, doctor and status reporting the drift, and `uvx shipmill <command>` (`CR="uvx shipmill"`); neither contains `git+https://github.com/shipmill/shipmill@v0` (grep, 0 matches), held
+- S-031-31: split from S-031-24 in #2594; `test_s031_31_the_gates_claude_commands_carry_no_plugin_dir` shows neither the `claude --bg` nor the `claude -p` command carries `--plugin-dir`, and no `--plugin-dir` in `src/` (grep), held

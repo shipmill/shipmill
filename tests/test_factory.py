@@ -402,12 +402,13 @@ def test_s044_10_json_prints_each_check_with_ok_value_and_fixes_in_order() -> No
     assert list(printed) == ["checks", "refused"]  # S-052-11: the config's refused keys, none here
     assert printed["refused"] == []
     assert [c["check"] for c in printed["checks"]] == LABELS
-    assert all(set(c) == {"check", "ok", "value", "fixes"} for c in printed["checks"])
+    assert all(set(c) == {"check", "ok", "value", "fixes"} for c in printed["checks"][1:])
     assert printed["checks"][0] == {
         "check": "gate",
         "ok": False,
         "value": "failed: exit 2, launchd every 15 min",
         "fixes": ["tail -n 50 /u/gate.log"],
+        "state": "failing",  # #2592: the gate check's alone
     }
     stale = Worktrees([tree("tmp/wt-x", Kept.KEPT, "detached HEAD", 8 * 24)], CHECKOUT, "main")
     (record,) = [

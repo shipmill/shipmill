@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
+from shipmill import label_registry
 from shipmill.autonomy import HOLD_LABEL
 from shipmill.errors import ReleaseError
 from shipmill.fragments import AtRevision
@@ -27,7 +28,7 @@ STATUS = re.compile(r"^status: (\S+)$")
 ISSUE_ITEM = re.compile(r"^- (?:([\w.-]+/[\w.-]+))?#(\d+)(?![\w])")
 CLOSE_CONFIRMED = "<!-- shipmill:close-confirmed -->"
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
-DECISION_LABEL = "needs-decision"  # github-issue-triage's needs-decision.md, as walk.py names it
+DECISION_LABEL = label_registry.NEEDS_DECISION  # github-issue-triage's needs-decision.md, as walk.py names it
 
 
 class GoalError(ReleaseError):

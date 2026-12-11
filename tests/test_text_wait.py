@@ -107,7 +107,7 @@ def test_s126_8_unlink_removes_text_wait_with_the_last_unrecorded_line(
     forge.add("o/r#5", "Body\n\nDepends on someone/else#2", labels=(TEXT_WAIT,))
     forge.add("someone/else#2")
     assert unlink(ch, forge, "o/r#5", "--blocked-by", "someone/else#2") == 0
-    assert forge.writes() == ["PATCH", "-text-wait", "comment"]  # in the same call as the line
+    assert forge.writes() == ["PATCH", "comment", "-text-wait"]  # in the same call as the line
     assert forge.labelled("o/r#5") == set()
     assert "removed label text-wait from o/r#5" in capsys.readouterr().out
 
@@ -117,7 +117,7 @@ def test_s126_8_unlink_removes_text_wait_with_the_last_unrecorded_line(
     a = forge.add("o/r#5", "Depends on o/r#4\nDepends on o/r#3\n", labels=(TEXT_WAIT,))
     forge.blocked |= {(a, forge.add("o/r#4")), (a, forge.add("o/r#3"))}
     assert unlink(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
-    assert forge.writes() == ["removeBlockedBy", "PATCH", "-text-wait", "comment"]
+    assert forge.writes() == ["removeBlockedBy", "PATCH", "comment", "-text-wait"]
     assert forge.labelled("o/r#5") == set()
 
 

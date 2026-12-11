@@ -35,7 +35,7 @@ from shipmill.gitrepo import Git
 from shipmill.walk import CURSOR, HANDED
 
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, REPO, FakeApi, FakeSigner, key_file
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, bg
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate_app import Prepared, gh_path
 from .test_gate_headless import LOGIN, STARTED, Reads, checkout, unread
 
@@ -146,7 +146,6 @@ def tick(
         Reads() if reads is None else reads,
         NOW,
         hold,
-        FakeNotifier(),
         NO_PRUNE,
         dry_run=dry_run,
         app=check,
@@ -547,7 +546,6 @@ def test_s048_4_a_missing_key_names_its_path_and_app_create(checkout: Git, tmp_p
         unread,
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         app=check,
         auth=unasked_auth,
