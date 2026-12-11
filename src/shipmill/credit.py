@@ -723,7 +723,9 @@ def merge_origin(pull: Pull) -> tuple[Provenance, str | None]:
 
 def without_origin(text: str) -> str:
     """text with every Shipmill-Session and Shipmill-Origin line removed from its last
-    paragraph, the one git reads trailers from; the paragraphs above it are kept as they are"""
+    paragraph, the one git reads trailers from; the paragraphs above it are kept as they are. A
+    last paragraph of origin lines only goes whole, and the one above it, last now, is read the
+    same way, so no origin line is left where the trailers will be written"""
     text = text.rstrip()
     head, gap, last = text.rpartition("\n\n")
     kept = [
@@ -731,7 +733,7 @@ def without_origin(text: str) -> str:
     ]
     if kept:
         return head + gap + "\n".join(kept)
-    return head.rstrip()
+    return without_origin(head) if head.strip() else ""
 
 
 def with_origin(text: str, provenance: Provenance) -> str:

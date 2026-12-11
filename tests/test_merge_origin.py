@@ -144,6 +144,16 @@ def test_s119_7_with_origin_replaces_the_last_paragraphs_lines_only() -> None:
     assert with_origin(quoted, STEERED) == f"{quoted}\n\n{PAIR}"
 
 
+def test_s119_7_a_last_paragraph_of_origin_lines_leaves_none_above_the_new_pair() -> None:
+    """Regression: dropping a last paragraph of origin lines makes the one above it last, where
+    the pair is written, so its origin lines go too and git reads exactly one of each"""
+    given = "Text\n\nShipmill-Origin: gate\n\nShipmill-Session: none\nShipmill-Origin: hand"
+    found = trailers("Subject", with_origin(given, STEERED))
+    assert keyed(found, "Shipmill-Origin") == ["Shipmill-Origin: steered"]
+    assert keyed(found, "Shipmill-Session") == [f"Shipmill-Session: {SESSION_ID}"]
+    assert with_origin("Shipmill-Origin: gate\n\nShipmill-Session: none", STEERED) == PAIR
+
+
 # -- S-119-8: a pull request naming no origin --------------------------------------------------------
 
 UUID = SESSION_ID
