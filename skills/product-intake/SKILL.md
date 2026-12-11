@@ -120,10 +120,10 @@ gh label list -R <owner/repo>
 
 Pass `--bot-login` whenever `[agents] app_id` is set: without it the App's own `Triage:` comments read as absent, and a request it postponed comes back as NEW_FEEDBACK.
 
-When the default branch has `docs/product.md`, read the parts of the direction intake uses (rule 8), from the checkout after `git fetch`, each as `uvx shipmill==0.289.3 product show ...`, the release this plugin pins, in every session:
+When the default branch has `docs/product.md`, read the parts of the direction intake uses (rule 8), from the checkout after `git fetch`, each with the release this plugin pins, in every session:
 
 ```bash
-shipmill product show --section mission --section users --section goals --section non-goals
+uvx shipmill==0.289.3 product show --section mission --section users --section goals --section non-goals
 ```
 
 It exits 2 on a direction that breaks its grammar: open and update no opportunity that pass, and name the problem in the report. In a component it also exits 2 when it can't read the home's direction, naming the home and the fix: the same holds, no opportunity until the maintainer fixes it, and never `--local` to get one, which leaves the product's non-goals out. With a direction, run the script with `--plans` (and its `--wip`, `--bot-login`, and the `--role` flags `shipmill roles --flags` prints) instead, so the plan rows come too.

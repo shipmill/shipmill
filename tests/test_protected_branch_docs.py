@@ -42,7 +42,7 @@ def test_s054_19_the_section_covers_the_opt_in_the_environment_and_its_secret() 
 def test_s054_19_the_section_covers_shipmill_ruleset() -> None:
     text = section(LANES.read_text(encoding="utf-8"), HEADING)
     assert "### `shipmill ruleset`" in text
-    assert "`uvx shipmill ruleset | gh api -X POST repos/<owner>/<repo>/rulesets --input -`" in text
+    assert "`uvx shipmill==<plugin version> ruleset | gh api -X POST repos/<owner>/<repo>/rulesets --input -`" in text
     assert f"`{RELEASE_BRANCHES}` when the policy has a hotfix lane" in text
     assert "an `Integration` with `bypass_mode` `always`" in text
 

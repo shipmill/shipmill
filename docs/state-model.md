@@ -22,8 +22,8 @@ The five facts:
 Where a rule lives is one of: **code** (`src/shipmill/`, tested, strict mypy), **script** (a
 skill's `scripts/`, tested, Python 3.10, run by sessions and by the gate through
 `watch_state.py`), or **prose** (a skill's `SKILL.md` or `references/`, which a session reads
-and may not follow). A command named here as `shipmill <command>` runs as `uvx shipmill
-<command>` without an install.
+and may not follow). A command named here as `shipmill <command>` runs as `uvx
+shipmill==<plugin version> <command>`, the plugin's release (D-160).
 
 ## Part 1: Inventory
 
