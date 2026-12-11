@@ -206,7 +206,7 @@ def test_s047_4_status_reads_the_pending_upgrade_from_the_checkout(tmp_path: Pat
     assert read_upgrades(REPO, tmp_path, gh) == (Offer(FRAGMENTS, None),)
 
 
-def test_s047_5_a_tick_that_doesnt_sweep_runs_no_proposal(checkout: Git) -> None:
+def test_s047_21_a_tick_with_the_same_version_and_config_runs_no_proposal(checkout: Git) -> None:
     source, seams = setup()
     source.tiers = {1: [INCIDENT]}
     swept_tick(checkout, source, seams)
@@ -224,8 +224,9 @@ def test_s047_5_a_tick_that_doesnt_sweep_runs_no_proposal(checkout: Git) -> None
             upgrades=seams.upgrader(),
         )
         assert "sweep" not in source.reads and decision.upgrades is None
-        assert not {"config", "as app", "reader"} & set(source.reads)
-    assert stored(checkout)["upgrades"]["proposed"][0]["outcome"] == "opened"  # the last sweep's, kept
+        # the config, read once a tick (D-158), is compared with the last proposal's (D-171)
+        assert not {"as app", "reader"} & set(source.reads)
+    assert stored(checkout)["upgrades"]["proposed"][0]["outcome"] == "opened"  # the last proposal's, kept
 
 
 def test_s047_6_the_sweep_updates_the_release_workflows_issue_and_opens_no_second(checkout: Git) -> None:
