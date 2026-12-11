@@ -4239,7 +4239,7 @@ def _open_goals(top: Path) -> frozenset[str]:
 def _accept_goals(top: Path) -> frozenset[str]:
     """The goals `opportunity accept` may name: S-107-7's open goals of kind goal, and the
     standing measures the direction lists, whose accept is the measure's plan request (D-152,
-    #2404); a measure never ends, so one the direction no longer lists is gone"""
+    D-173, #2404); a measure never ends, so one the direction no longer lists is gone"""
     return frozenset(
         str(item.id)
         for item in product.read(top).goals

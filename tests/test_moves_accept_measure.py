@@ -1,4 +1,4 @@
-"""#2404 (D-152, D-170): `shipmill opportunity accept <n> G-<n>` takes a standing measure the
+"""#2404 (D-152, D-173): `shipmill opportunity accept <n> G-<n>` takes a standing measure the
 direction lists, as intake_state.py reads an accept naming one (S-107-7, S-108-8 as amended),
 while a met, dropped, no-kind, or unknown goal still exits 2 and `_open_goals` stays goal-only
 for the other relays"""
