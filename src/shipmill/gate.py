@@ -21,6 +21,7 @@ import contextlib
 import datetime as dt
 import enum
 import functools
+import hashlib
 import importlib.util
 import json
 import os
@@ -122,10 +123,6 @@ from shipmill.host_pause import (
     preflight_held,
     start_preflight,
 )
-from shipmill.label_reconcile import LABELS as STATE_LABELS
-from shipmill.label_reconcile import Labeller
-from shipmill.label_reconcile import Run as LabelsRun
-from shipmill.label_reconcile import step as labels_step
 from shipmill.land_window import LandWindow
 from shipmill.launchd import EVERY_MAX, EVERY_MIN, SANDBOX_FLAG
 from shipmill.permission_notice import Seams, SweptPermissions, sweep_permissions
@@ -163,6 +160,7 @@ from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.upgrades import Proposals, offers, propose
 from shipmill.upgrades import pending as pending_upgrades
 from shipmill.verify import Planner, Verified
+from shipmill.version import Version
 from shipmill.walk import (
     CAUSED,
     CURSOR,
@@ -243,6 +241,7 @@ PRECHECK = "precheck.json"  # the pre-check's reads, when the change check last 
 GOAL_REPORT = "goal-report.json"  # an older sweep's kept goal report (D-125); no sweep writes it since D-165
 METRICS = "metrics"  # the metrics windows the sweep's goal report caches, retro.py's CACHE_DIR (spec 112)
 CONFIG_COPY = "config.toml"  # #2502: the config the tick read at its landing branch, for watch_state.py --config
+PROPOSED = "proposed.json"  # #2503: the version and config the last upgrade proposal and permission notice ran at
 ERROR = "ERROR"  # tick.json's action for a tick a ReleaseError ended (S-048-9)
 DRY_RUN_FIX = "shipmill gate --dry-run"  # an error's fix when it names none: the same tick, printing it again
 # an interactive session `claude agents` lists done this soon after its launch ran no work
@@ -806,7 +805,6 @@ class Decision:
     credential: Kind = Kind.LOGIN  # what the sessions authenticate with (spec 035)
     prune: PruneRun | None = None  # what the tick's prune did, after the decision (spec 045); None: no prune step
     catch_up: CatchUp | None = None  # the default branch's catch-up after the prune (#886); None: none ran
-    labels: LabelsRun | None = None  # the reconcile of state labels after them (spec 117); None: none ran
     walk: WalkRun | None = None  # how far the tick's walk went (spec 046); None: the tick read no state
     tier: int | None = None  # the tier of the item a LAUNCH hands (spec 046)
     subjects: tuple[int, ...] = ()  # the subjects of a LAUNCH's item cut to those not taken (spec 061); (): whole
@@ -3737,13 +3735,13 @@ STATE_FILES = (
     GOAL_REPORT,
     METRICS,
     CONFIG_COPY,  # #2502
+    PROPOSED,  # #2503
     journal.TICKS,
     journal.SESSIONS_JOURNAL,
     CLI_RECORD,
     BOT_IDS,
     HELPERS,
     BUDGET_SHIMS,
-    STATE_LABELS,
     QUESTIONS,  # spec 120
     LISTED,  # spec 123
 )
@@ -3881,6 +3879,155 @@ def sweep_upgrades(upgrader: Upgrader, identity: Identity | None, repo: str, dry
         return SweptUpgrades(failed.line(), None if dry_run else failed)
     proposals = Proposals(tuple(done))
     return SweptUpgrades(f"{proposals.line()}{observed}", proposals)
+
+
+@dataclass(frozen=True, slots=True)
+class ConfigDigest:
+    """#2503: the SHA-256 of the config an upgrade proposal read at the default branch's head,
+    as sorted JSON, so an edit that changes no key or value (a comment, the layout) is no change"""
+
+    value: str
+
+    def __post_init__(self) -> None:
+        if re.fullmatch(r"[0-9a-f]{64}", self.value) is None:
+            raise ValueError(f"a config digest is 64 lowercase hex digits, got {self.value!r}")
+
+    @classmethod
+    def of(cls, raw: Mapping[str, Any]) -> ConfigDigest:
+        text = json.dumps(raw, sort_keys=True, default=str, separators=(",", ":"))
+        return cls(hashlib.sha256(text.encode("utf-8")).hexdigest())
+
+
+@dataclass(frozen=True, slots=True)
+class Ran:
+    """#2503: what the gate's upgrade proposal or permission notice last ran at: the gate's
+    version, the config digest the proposal read (None: it read none, as without an App, or a
+    config it couldn't read, and always for the notice), and whether it failed"""
+
+    version: Version
+    config: ConfigDigest | None
+    failed: bool
+
+    def due(self, now: Ran, sweeping: bool) -> bool:
+        """Whether a tick at now runs it again: another version or config, or a failure the
+        tick's sweep retries (#2503)"""
+        return (self.version, self.config) != (now.version, now.config) or (self.failed and sweeping)
+
+    def record(self) -> dict[str, object]:
+        config = None if self.config is None else self.config.value
+        return {"version": str(self.version), "config": config, "failed": self.failed}
+
+    @classmethod
+    def of(cls, data: object) -> Ran:
+        """proposed.json's entry; anything else raises ValueError"""
+        if not isinstance(data, dict) or set(data) != {"version", "config", "failed"}:
+            raise ValueError(f"expected exactly version, config, and failed, got {data!r}")
+        version, config, failed = data["version"], data["config"], data["failed"]
+        if not isinstance(version, str) or not isinstance(failed, bool):
+            raise ValueError(f"version must be a string and failed a boolean: {data!r}")
+        if config is not None and not isinstance(config, str):
+            raise ValueError(f"config must be a string or null: {data!r}")
+        return cls(Version.parse(version), None if config is None else ConfigDigest(config), failed)
+
+
+@dataclass(frozen=True, slots=True)
+class Proposed:
+    """proposed.json (#2503): what the gate's last upgrade proposal (spec 047) and permission
+    notice (spec 060) ran at, each None until it ran"""
+
+    upgrades: Ran | None = None
+    permissions: Ran | None = None
+
+    @classmethod
+    def load(cls, path: Path) -> Proposed:
+        """A missing file, or one this release can't read (written by another, or damaged),
+        reads as neither ran, so the next tick runs both and writes it again: a proposal is
+        never lost to the file, and running one twice writes nothing new (S-047-6)"""
+        if not path.is_file():
+            return cls()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or set(data) != {"upgrades", "permissions"}:
+                raise ValueError("expected exactly upgrades and permissions")
+            ups, perms = data["upgrades"], data["permissions"]
+            return cls(None if ups is None else Ran.of(ups), None if perms is None else Ran.of(perms))
+        except ReleaseError, ValueError:  # json.JSONDecodeError is a ValueError
+            return cls()
+
+    def save(self, path: Path) -> None:
+        ups = None if self.upgrades is None else self.upgrades.record()
+        perms = None if self.permissions is None else self.permissions.record()
+        write(path, {"upgrades": ups, "permissions": perms})
+
+    def behind(self, proposes: Proposes) -> bool:
+        """One the gate runs never ran, or ran at another version than the gate's: the
+        pre-check's gate side runs the change check for it (#2503)"""
+        ran = [r for r, on in ((self.upgrades, proposes.upgrades), (self.permissions, proposes.permissions)) if on]
+        return any(r is None or r.version != proposes.version for r in ran)
+
+
+@dataclass(frozen=True, slots=True)
+class Proposes:
+    """#2503: the gate's version, and which of the upgrade proposal and the permission notice
+    it runs, as the pre-check reads proposed.json against them"""
+
+    version: Version
+    upgrades: bool
+    permissions: bool
+
+
+@dataclass(slots=True)
+class Proposing:
+    """#2503 (D-171): a tick's upgrade proposal and permission notice, each run on the first
+    tick after what it last ran at changed, and on a sweep after a failure, never just because
+    the tick sweeps. The proposal follows the gate's version and the config at the default
+    branch's head (config gives its digest, None without one); the notice the version alone.
+    Without an App each runs on the same trigger, reads nothing, and says so. ran is
+    proposed.json as the tick leaves it, saved once the tick stands"""
+
+    last: Proposed
+    version: Version
+    upgrade: Callable[[], SweptUpgrades] | None
+    config: Callable[[], ConfigDigest | None]
+    notice: Callable[[], SweptPermissions] | None
+    ran: Proposed = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.ran = self.last
+
+    def upgrades(self, sweeping: bool) -> SweptUpgrades | None:
+        if self.upgrade is None:
+            return None
+        now = Ran(self.version, self.config(), False)
+        if self.last.upgrades is not None and not self.last.upgrades.due(now, sweeping):
+            return None
+        found = self.upgrade()
+        failed = found.stored is not None and found.stored.error is not None
+        self.ran = replace(self.ran, upgrades=replace(now, failed=failed))
+        return found
+
+    def permissions(self, sweeping: bool) -> SweptPermissions | None:
+        if self.notice is None:
+            return None
+        now = Ran(self.version, None, False)
+        if self.last.permissions is not None and not self.last.permissions.due(now, sweeping):
+            return None
+        found = self.notice()
+        failed = found.stored is not None and found.stored.error is not None
+        self.ran = replace(self.ran, permissions=replace(now, failed=failed))
+        return found
+
+
+def config_digest(upgrader: Upgrader, identity: Identity | None) -> ConfigDigest | None:
+    """#2503: the digest of the config an upgrade proposal reads, read once a tick (D-158);
+    None without an App, which reads none (D-14), or without a config to read, whose proposal
+    fails and says so"""
+    if identity is None:
+        return None
+    try:
+        return ConfigDigest.of(upgrader.config())
+    except ReleaseError:  # the proposal reads it again and records the failure (S-047-9)
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -4032,8 +4179,8 @@ def tick_walk(
     land: Autonomy,
     walk_now: bool = False,
     sweep_now: bool = False,
-    upgrades: Callable[[], SweptUpgrades] | None = None,
-    permissions: Callable[[], SweptPermissions] | None = None,
+    upgrades: Callable[[bool], SweptUpgrades | None] | None = None,
+    permissions: Callable[[bool], SweptPermissions | None] | None = None,
     ends: Callable[[str], End | None] | None = None,
     idle_days: int = 0,
     *,
@@ -4052,11 +4199,13 @@ def tick_walk(
     its session's, as ends reads it (S-089-2); None, an interactive gate's, records none. A
     hand whose session ended limit, auth, or error then drops, whichever session gate.json
     names, save a capped dead session's, which DEAD_STREAK holds for retry_hours, and the drop
-    is a change, so the walk hands its item again (S-089-4). A
-    sweep runs the config-upgrade proposal (upgrades) first, so its rows see the issue it opened (S-047-1);
-    sweep.json keeps what it did and the decision names it (S-047-10). A tick that doesn't
-    sweep runs none (S-047-5). The permission notice (permissions, spec 060) runs right after
-    the proposal, on a sweep alone, kept and named the same way. A change is a new
+    is a change, so the walk hands its item again (S-089-4). After the change check, and
+    before a sweep's read, so a sweep's rows see the issue it opened (S-047-1), the tick runs
+    the config-upgrade proposal (upgrades) and then the permission notice (permissions, spec
+    060), each given whether the tick sweeps and running only when its trigger fired (D-171,
+    Proposing): a quiet tick runs them too. sweep.json keeps what each did, beside the last
+    sweep's rows on a tick that doesn't sweep, and the decision names it (S-047-10, S-060-8);
+    a sweep that runs neither keeps the last ones. A change is a new
     signature or an item updated since the cursor, the land window opening or its spacing passing
     with a pull request queued (spec 056), and on the gate's side no cursor, a handed
     item past retry, or a dead last session (S-046-2); walk_now and sweep_now force a walk and
@@ -4178,18 +4327,31 @@ def tick_walk(
         or handed.due(now, idle_days, waited)  # S-092-5: an idle subject handed once after idle_days
         or (cursor is not None and cursor.lapsed(now))  # S-102-7: a claim the last walk honoured lapsed
     )
+    # D-171: each on its own trigger, a sweep or not, before the sweep's read (S-047-1); the notice after the proposal
+    proposal = None if upgrades is None else upgrades(sweeping)
+    noticed = None if permissions is None else permissions(sweeping)
+    kept = (None if known is None else known.upgrades) if proposal is None else proposal.stored
+    held = (None if known is None else known.permissions) if noticed is None else noticed.stored
+    proposed_line = None if proposal is None else proposal.line
+    noticed_line = None if noticed is None else noticed.line
+    # a tick that doesn't sweep keeps what it proposed beside the last sweep's rows
+    ran = proposal is not None or noticed is not None
+    noted = replace(known, upgrades=kept, permissions=held) if known is not None and ran else None
     if cursor is not None and not change and not sweeping:
         since = cursor.at.isoformat(timespec="minutes")
         kept_limit = questions_kept(state, questions)
         line = f"no change since {since}" + ("" if kept_limit is None else f"; {kept_limit.line()}")
         walked = WalkRun(False, (), False, backoff=backoff)
-        quiet = Decision(Action.QUIET, line, (), walk=walked, questions=kept_limit)
-        return Ticked(quiet, changes, None, None, handed, (), None)
-    proposal = upgrades() if sweeping and upgrades is not None else None  # before the sweep's read (S-047-1)
-    kept = None if proposal is None else proposal.stored
-    # spec 060: after the proposal, and only on a sweep (S-060-7)
-    noticed = permissions() if sweeping and permissions is not None else None
-    held = None if noticed is None else noticed.stored
+        quiet = Decision(
+            Action.QUIET,
+            line,
+            (),
+            walk=walked,
+            questions=kept_limit,
+            upgrades=proposed_line,
+            permissions=noticed_line,
+        )
+        return Ticked(quiet, changes, None, noted, handed, (), None)
     if sweeping:
         try:
             rows = tuple(source.sweep(changes))
@@ -4198,7 +4360,7 @@ def tick_walk(
             raise SweepError(exc, SweepFailed(now, 1, line) if failed is None else failed.after(now, line)) from exc
         swept = Swept(now, rows, changes.tag, kept, held)
     else:  # backing off before any good sweep: the walk has no swept rows, and none is stored
-        swept = known if known is not None else Swept(now, (), changes.tag)
+        swept = noted or known or Swept(now, (), changes.tag)  # noted: what this tick proposed (D-171)
     lapsed = cursor is not None and cursor.lapsed(now)
     pick = None
     if listing is not None:
@@ -4226,8 +4388,8 @@ def tick_walk(
     decision = replace(
         walked_decision(found, sessions, retry, land),
         walk=WalkRun(change, found.tiers, sweeping, backoff=backoff),
-        upgrades=None if proposal is None else proposal.line,
-        permissions=None if noticed is None else noticed.line,
+        upgrades=proposed_line,
+        permissions=noticed_line,
     )
     stored = found.swept if sweeping or (known is not None and found.swept != known) else None
     after = Cursor(
@@ -5476,6 +5638,7 @@ WHY_RETRY = "retry_hours"  # a hand past retry_hours
 WHY_IDLE = "idle_days"  # an idle hand due after idle_days (S-092-5)
 WHY_SESSION = "session ended"  # the last session ended dead, its hand still held
 WHY_SWEEP = "sweep due"
+WHY_VERSION = "new version"  # D-171: the upgrade proposal or permission notice last ran at another version
 WHY_WINDOW = "land window"  # a pull request queued for an open land window (spec 056)
 WHY_WALK, WHY_SWEEP_NOW = "--walk", "--sweep"
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16: whose comment runs it at once
@@ -5892,6 +6055,7 @@ def gate_side(
     queued: Callable[[dt.datetime], bool],
     repo: str,
     live: Callable[[AgentsConfig], Live] | None = None,
+    proposes: Proposes | None = None,
 ) -> str | None:
     """S-103-5: a change due on the gate's side, wanted without a pre-check move, named as
     precheck.why names it (#2484), the first that holds: no cursor.json, a claim the last walk
@@ -5899,9 +6063,11 @@ def gate_side(
     (S-092-5; one whose waits names an item waits on that item, whose close the pre-check sees,
     so none is read here), a dead last session whose hand is still held, a sweep due (at repo's
     phase point and past a failed sweep's back-off, spec 112), or a pull request queued for an
-    open land window (spec 056); None when none is due. The config is read only once
-    cursor.json is found. live, the gate's live sessions under [agents] max_sessions above 1
-    (spec 116): their hands past retry_hours, and the newest launch while it runs, are none"""
+    open land window (spec 056), or proposed.json behind proposes, the gate's version and what
+    it proposes (D-171); None when none is due. The config is
+    read only once cursor.json is found. live, the gate's live sessions under [agents]
+    max_sessions above 1 (spec 116): their hands past retry_hours, and the newest launch while
+    it runs, are none"""
     cursor = Cursor.load(state / CURSOR)
     if cursor is None:
         return WHY_NO_CURSOR
@@ -5923,6 +6089,8 @@ def gate_side(
     due, _ = sweep_due(Swept.load(state / SWEEP), SweepFailed.load(state / SWEEP_FAILED), now, agents.sweep_hours, repo)
     if due:
         return WHY_SWEEP
+    if proposes is not None and Proposed.load(state / PROPOSED).behind(proposes):
+        return WHY_VERSION
     return WHY_WINDOW if queued(now) else None
 
 
@@ -5935,6 +6103,7 @@ def prechecked(
     started: StartTime,
     now: dt.datetime,
     forced: tuple[str, ...],
+    proposes: Proposes | None = None,
 ) -> Prechecked:
     """Spec 103: the pre-check, the tick's first GitHub read, and whether the change check
     runs: when it is wanted (a move, a pending one, a change due on the gate's side, the sweep
@@ -5973,7 +6142,7 @@ def prechecked(
 
     def gate_reason() -> str | None:
         if not side:
-            side.append(gate_side(state, settings, last, sessions, now, prechecker.queued, repo, alive))
+            side.append(gate_side(state, settings, last, sessions, now, prechecker.queued, repo, alive, proposes))
         return side[0]
 
     checked = kept.checked
@@ -6109,10 +6278,10 @@ def gate(
     clock: Callable[[], dt.datetime] = utc_now,
     precheck: Prechecker | None = None,
     grants: GrantReads | None = None,
-    labels: Labeller | None = None,
     claims: Callable[[], ClaimsHub | None] | None = None,
     timer: Callable[[], float] = time.monotonic,
     switched: Switch | None = None,
+    version: Callable[[], Version] = running_version,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -6246,19 +6415,23 @@ def gate(
     written, so the decision, launch, record, and exit code stay as they would be without it;
     tick.json's second write, and the tick's journal line, carry it as catch_up (#2484).
 
-    upgrades proposes the config upgrades on a tick that sweeps (spec 047, sweep_upgrades);
-    None, as in tests that don't exercise it, proposes none. It runs after the App check and
-    before the sweep's read, writing as the App and with no [agents] app_id writing nothing;
-    a tick that doesn't sweep runs none (D-58). Its failure is sweep.json's upgrades error
-    and the decision line's `upgrades failed: <first line>`, and changes nothing else (D-56)
+    upgrades proposes the config upgrades (spec 047, sweep_upgrades) on the first tick, a sweep
+    or not, after version, the gate's own, or the config at the default branch's head changed
+    from what proposed.json says it last ran at, and on a sweep after one that failed (D-171,
+    Proposing); None, as in tests that don't exercise it, proposes none. It runs after the App
+    check and before a sweep's read, writing as the App and with no [agents] app_id writing
+    nothing. Its failure is sweep.json's upgrades error and the decision line's `upgrades
+    failed: <first line>`, and changes nothing else (D-56)
 
     verify prepares the check of [agents] verify (spec 064, verified); None, as in tests that
     don't exercise it, checks nothing. A real headless LAUNCH still standing after the hook
     self-test checks the list when verify.json holds no result for its fingerprint, then starts
     the session whatever the result, its decision line ending `; verify: ...`
 
-    permissions runs spec 060's permission notice on a tick that sweeps, right after the
-    upgrade proposal (sweep_permissions); None, as in tests that don't exercise it, runs none.
+    permissions runs spec 060's permission notice right after the upgrade proposal
+    (sweep_permissions), on the first tick after version changed from the one proposed.json
+    says it last ran at, and on a sweep after one that failed (D-171); None, as in tests that
+    don't exercise it, runs none.
     It reads the installation with a token of its own and writes with the gate's, as the App;
     with no [agents] app_id it reads and writes nothing. Its failure is sweep.json's
     permissions error and the decision line's `permissions failed: <first line>`, and changes
@@ -6310,13 +6483,8 @@ def gate(
     the pre-check did. A walk's tier 6 read is patched by snapshot.json (spec 103, Part 3),
     and tick.json records the issues its daily full read found patched wrong (S-103-21)
 
-    labels sets state labels (spec 117, Labeller); None, as in tests that don't exercise it, sets
-    none. After the prune and the catch-up, a real tick whose change check ran and whose config
-    reads [agents] state_labels true sets them on the open items the check read as updated, less
-    the subjects of the item this tick handed to a session and the items whose updatedAt its own
-    last write left (label_reconcile.step), and records the run in labels.json. Its failure is
-    one line on stderr, after tick.json is written, so the decision, launch, record, and exit
-    code stay as they would be without it (D-56)
+    No tick writes or reads a state label or labels.json (D-154, S-131-4): one an earlier
+    release left in the state directory is ignored
 
     claims gives GitHub's claim refs (spec 102, ClaimsHub), made at its first use, writing as
     the App where app_id is set, else as [agents] identity says; None, as in tests that don't
@@ -6342,7 +6510,6 @@ def gate(
     read: list[tuple[Refusal, ...]] = []  # the refusals of the tick's last config read, if it read one
     ran: list[PrecheckRun] = []  # what the tick's pre-check did, once it ran (spec 103)
     sources: list[Source] = []  # the tick's state reads, whose tier 6 read may find a patch drift (spec 103)
-    seen: list[Changes] = []  # what the tick's change check read, once it ran (spec 117)
 
     def reading() -> AgentsConfig:
         agents = config()
@@ -6393,10 +6560,10 @@ def gate(
             host_seams=host_seams,
             precheck=None if precheck is None else PrecheckStep(precheck, config, ran),
             grants=grants,
-            seen=seen,
             claims=claims,
             phases=timing,
             clock=clock,
+            version=version,
         )
         decision = replace(decision, denied=denied_step(state_dir(git), ended_session(git, decision), now, dry_run))
         # S-116-16: above max_sessions 1, every live session as the tick leaves gate.json
@@ -6474,12 +6641,7 @@ def gate(
             caught = catch_up_step(git, catch_up, dry_run)
         if caught is None:  # [agents] catch_up false: no phase that ran
             timing.drop("catch_up")
-    # spec 123: on a sweep tick alone, every open item (S-123-8)
-    sweeping = decision.walk is not None and decision.walk.sweep
-    labelled = labels_step(state_dir(git) / STATE_LABELS, sweeping, labels, lambda: config().state_labels, now, dry_run)
-    if labelled is not None and labelled.error is not None:  # S-117-17: one line, and nothing else changes
-        to_stderr(f"shipmill: the tick stands, but its state labels weren't set: {labelled.error}")
-    decision = replace(decision, prune=run, catch_up=caught, labels=labelled)
+    decision = replace(decision, prune=run, catch_up=caught)
     if recorded is not None:  # #2484: tick.json again with what ran after the decision, then its journal line
         recorded = replace(recorded, phases=timing.phases(), after=After(run, caught))
         save_tick(tick, recorded)
@@ -6649,7 +6811,8 @@ def alone_working(
     """#2499 (D-157): at max_sessions 1 (gate.json without live, as cap_now reads it) a session
     still running or still working decides RUNNING before the pre-check, so the tick reads no
     pre-check and no hold; the gate's own running session's claims are renewed when due
-    (S-102-9), which reads them with the tick's read token, minted then, before writing them.
+    (S-102-9), which reads them with the tick's read token, the cached one while it has 30
+    minutes left (D-169), before writing them.
     A hold stops the next launch, which follows a fresh hold read (D-15). A STALLED one is
     returned unstopped: decided takes it through the pre-check and the hold check as before and
     stops it only where no hold is on (D-15), reading the process once. None when no session
@@ -6702,16 +6865,16 @@ def decided(
     host_seams: HostSeams | None = None,
     precheck: PrecheckStep | None = None,
     grants: GrantReads | None = None,
-    seen: list[Changes] | None = None,
     claims: Callable[[], ClaimsHub | None] | None = None,
     phases: journal.PhaseClock | None = None,
     clock: Callable[[], dt.datetime] = utc_now,
+    version: Callable[[], Version] = running_version,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...]]:
     """gate's tick up to its decision, as gate describes it: the decision, the launched
-    session's id, and what the waiting step did; gate records it and prunes after it. seen
-    is given what the change check read, once it ran (spec 117). #2484: phases times each
+    session's id, and what the waiting step did; gate records it and prunes after it. #2484: phases times each
     phase that runs (None: a clock of its own, which nothing reads), and clock gives when each
-    session started, which the decision's starts keep"""
+    session started, which the decision's starts keep; version, the gate's own, triggers the
+    upgrade proposal and the permission notice (D-171)"""
     timing = journal.PhaseClock() if phases is None else phases
     hub = None if claims is None else ClaimsOnce(claims)
     check_checkout(git, repo)
@@ -6792,7 +6955,10 @@ def decided(
     if precheck is not None:
         forced = tuple(flag for flag, on in ((WHY_WALK, walk_now), (WHY_SWEEP_NOW, sweep_now)) if on)
         with timing.timed("precheck"):
-            pre = prechecked(precheck.prechecker, repo, state, precheck.settings, sessions, started, now, forced)
+            proposes = Proposes(version(), upgrades is not None, permissions is not None)  # D-171
+            pre = prechecked(
+                precheck.prechecker, repo, state, precheck.settings, sessions, started, now, forced, proposes
+            )
         precheck.ran[:] = [pre.run]
         head_current = pre.settle(git)  # a head that didn't move is fetched by neither the walk nor the catch-up
     if pre is None or pre.runs:
@@ -6959,12 +7125,21 @@ def decided(
     capped = dead is not None and dead.end not in CAUSED and dead.deaths.count >= DEAD_STREAK
     read_from = as_source(findings(read))
     source: Source = TimedSource(read_from, timing)  # #2484: its change check, tiers, and sweep timed
-    proposal = None if upgrades is None else partial(sweep_upgrades, upgrades, identity, repo, dry_run)
     # spec 060: the item goes to the users the maintainer role resolves to on this tick
     maintainers = tuple(str(u) for r in resolved if r.name.value == MAINTAINER_ROLE for u in r.users)
-    noticing = (
-        None if permissions is None else partial(sweep_permissions, permissions, identity, repo, maintainers, dry_run)
+    proposing = Proposing(  # D-171: each runs once per gate version, the proposal once per config too
+        Proposed.load(state / PROPOSED),
+        version(),
+        None if upgrades is None else partial(sweep_upgrades, upgrades, identity, repo, dry_run),
+        (lambda: None) if upgrades is None else partial(config_digest, upgrades, identity),
+        None if permissions is None else partial(sweep_permissions, permissions, identity, repo, maintainers, dry_run),
     )
+
+    def proposed_step() -> None:
+        """D-171: proposed.json once what ran did, so one that raised runs again; a dry run writes none"""
+        if not dry_run and proposing.ran != proposing.last:
+            proposing.ran.save(state / PROPOSED)
+
     # spec 102: the gate's last session no longer runs, so this tick, which records its end,
     # releases its claims first (S-102-9); a dry run releases none, and its walk reads them as
     # the gate's own, never as another holder's
@@ -7000,8 +7175,8 @@ def decided(
             levels.land,
             walk_now,
             sweep_now,
-            proposal,
-            noticing,
+            proposing.upgrades,
+            proposing.permissions,
             partial(hand_end, state, last) if headless else None,
             agents.idle_days,
             repo=repo,
@@ -7013,12 +7188,12 @@ def decided(
             one_each=cap > 1,
         )
     except SweepError as exc:  # S-112-13, S-112-15: a dry run writes no sweep-failed.json
+        # no proposed.json: sweep.json keeps no outcome of this tick, so what ran runs again (D-171)
         if not dry_run:
             exc.failed.save(state / SWEEP_FAILED)
         raise
+    proposed_step()
     questions_step(state, agents.questions, ticked.decision, dry_run)  # spec 120
-    if seen is not None:  # spec 117: the items it read as updated, for the reconcile after the decision
-        seen[:] = [ticked.changes]
     after_check = None  # the pre-check as the change check kept it
     if pre is not None:  # S-103-8: the change check's reads went through
         writer = writer_of(identity, agents, host_read)

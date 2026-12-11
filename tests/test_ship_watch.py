@@ -1452,7 +1452,7 @@ def test_a_gate_job_whose_checkout_is_gone_is_an_action_for_a_person(ws: ModuleT
     cli = " ".join(ws.shipmill_cli())
     assert rows[0].fix == (
         f"clone acme/old, then write its job again from that checkout: {cli} --repo <its checkout> launchd acme/old"
-        " --every 30 --check-every 30 --app-key /k/app.pem --claude-arg=--model=opus"  # spec 103: its interval as both
+        " --every 30 --interval 30 --app-key /k/app.pem --claude-arg=--model=opus"  # spec 103: its interval as both
     )
     assert "GATE_CHECKOUT_MISSING" in ws.ACTION and "GATE_CHECKOUT_MISSING" not in ws.AGENT
     assert not any("GATE_CHECKOUT_MISSING" in states for states in ws.TIERS.values())  # D-58: never a tier's

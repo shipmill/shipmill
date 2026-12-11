@@ -8,9 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import github, moves, revert, state_labels
-from shipmill.label_registry import HOLDER_SAYS, REGISTRY, STEP_SAYS, Prefix, description, look
-from shipmill.triage_states import Holder, Step
+from shipmill import github, moves, revert
+from shipmill.label_registry import REGISTRY, Prefix, description, look
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "shipmill"
 REGISTRY_FILE = "label_registry.py"
@@ -22,10 +21,7 @@ ELSEWHERE = {
 PREFIXES = tuple(label.identity.value for label in REGISTRY if isinstance(label.identity, Prefix))
 NAMES = frozenset(name for label in REGISTRY for name in label.names)
 TEXTS = frozenset(
-    {label.description.value for label in REGISTRY}
-    | {former.value for label in REGISTRY for former in label.former}
-    | set(HOLDER_SAYS.values())
-    | set(STEP_SAYS.values())
+    {label.description.value for label in REGISTRY} | {former.value for label in REGISTRY for former in label.former}
 )
 COLORS = frozenset(label.color.value for label in REGISTRY)
 
@@ -124,14 +120,13 @@ def test_s128_2_github_has_no_label_descriptions() -> None:
     [
         'HOLD_LABEL = "shipmill-hold"',
         'ROLE_PREFIX = "role:"',
-        'HOLDER, STEP, ZONE = "holder:", "step:", "zone:"',
+        'ROLE_PREFIX, HOLD = "role:", "shipmill-hold"',
         'ROLE_LABEL = f"role:{MAINTAINER}"',
         'MAINTAINER_LABELS = frozenset({"human", f"role:{MAINTAINER}"})',
         'OPPORTUNITY = ("opportunity", "planned")',
         'LABEL_COLOR = "b60205"',
         'LOOKS = {PROJECT: ("5319e7", "A project head the maintainer added (spec 106)")}',
         '_DESCRIBED = {"x": "Opened by shipmill: a release or deploy waiting for a person"}',
-        'STEP_SAYS = {"build": "Next step: an agent builds it"}',
     ],
 )
 def test_s128_2_the_scan_finds_a_label_constant(source: str) -> None:
@@ -184,24 +179,6 @@ def test_revert_creates_its_label_as_before() -> None:
         "Backs out merges that turned the default branch red (spec 079)",
     )
     assert look("revert") == (revert.LABEL_COLOR, revert.LABEL_DESCRIPTION)
-
-
-def test_state_labels_are_created_as_before() -> None:
-    assert state_labels.COLORS == {"holder:": "1d76db", "step:": "5319e7", "zone:": "fbca04"}
-    assert state_labels.description("holder:maintainer") == "Waits on the maintainer (written by shipmill)"
-    assert state_labels.description("step:build") == "Next step: an agent builds it (written by shipmill)"
-    assert state_labels.description("zone:scope") == "Its open question's zone: scope (written by shipmill)"
-    with pytest.raises(ValueError):
-        state_labels.description("holder:somebody")
-    with pytest.raises(ValueError):
-        state_labels.description("bug")
-
-
-def test_the_registry_says_each_holder_and_step() -> None:
-    assert set(HOLDER_SAYS) == {holder.value for holder in Holder}
-    assert set(STEP_SAYS) == {step.value for step in Step}
-    for holder in Holder:
-        assert description(f"holder:{holder.value}") == f"{HOLDER_SAYS[holder.value]} (written by shipmill)"
 
 
 def test_a_name_no_record_covers_has_no_description() -> None:

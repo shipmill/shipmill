@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.agents import AgentsConfig, MergeMethod, gh_identity_of
+from shipmill.app_gh import with_body
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.credit import Message, Messages
 from shipmill.errors import ReleaseError
@@ -26,6 +27,7 @@ from .test_credit import (
     approved,
     body_of,
     gh,
+    merged,
 )
 
 MERGE = 'merge = "merge"\n'
@@ -99,8 +101,7 @@ def test_s072_6_squash_under_squash_where_squash_merges_are_off_exits_2(
         (WITH_APP, ["pr", "merge", "7", "--squash"], MergeMethods(False, True), "allow_squash_merge"),
         (WITH_APP + SQUASH, ["pr", "merge", "7", "--merge"], MergeMethods(True, False), "allow_merge_commit"),
         (WITH_APP + MERGE, ["pr", "merge", "7", "--squash"], MergeMethods(False, True), "allow_squash_merge"),
-        (WITH_APP + MERGE, [*API_MERGE, "-f", "merge_method=merge"], MergeMethods(True, False), "allow_merge_commit"),
-        (WITH_APP, [*API_MERGE, "-f", "merge_method=squash"], MergeMethods(False, True), "allow_squash_merge"),
+        # the merge API's PUT is refused with app_id before any method is read (S-119-9)
     ],
 )
 def test_s072_6_any_named_method_the_repo_doesnt_allow_exits_2_naming_its_setting(
@@ -121,24 +122,24 @@ def test_s072_6_any_named_method_the_repo_doesnt_allow_exits_2_naming_its_settin
 
 @pytest.mark.parametrize("config", [WITH_APP, WITH_APP + SQUASH, WITH_APP + MERGE])
 @pytest.mark.parametrize(
-    "args",
+    ("args", "body"),
     [
-        ["pr", "merge", "7", "--squash"],
-        ["pr", "merge", "7", "--merge"],
-        [*API_MERGE, "-f", "merge_method=merge"],
+        (["pr", "merge", "7", "--squash"], "The change.\n\nFixes #9\n\nCo-authored-by: A <a@x>"),
+        (["pr", "merge", "7", "--merge"], ""),  # FakeCredit's merge_commit_message, PR_TITLE
     ],
 )
 def test_s072_6_an_allowed_method_merges_as_before(
-    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], config: str, args: list[str]
+    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], config: str, args: list[str], body: str
 ) -> None:
     key = connected(repo, tmp_path, POLICY + config)
     reads, runner = FakeReads((CODE,)), Runner(capsys)
-    assert gh(repo, tmp_path, key, args, runner, merge=reads) == 0
-    assert [argv[1:] for argv in runner.calls] == [pinned_to(args)]
+    assert gh(repo, tmp_path, key, args, runner, CreditReader(FakeCredit()), merge=reads) == 0
+    # the method as given, the body with the pull request's origin (S-119-7)
+    assert [argv[1:] for argv in runner.calls] == [with_body(pinned_to(args), merged(body))]
     assert reads.methods_read == 1
 
 
-@pytest.mark.parametrize("args", [["pr", "merge", "7", "--rebase"], ["pr", "merge", "7", "--disable-auto"], API_MERGE])
+@pytest.mark.parametrize("args", [["pr", "merge", "7", "--rebase"], ["pr", "merge", "7", "--disable-auto"]])
 def test_s072_6_a_merge_naming_no_squash_or_merge_reads_no_setting(
     repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], args: list[str]
 ) -> None:
@@ -228,7 +229,8 @@ def test_s072_8_merge_under_merge_writes_the_merge_commit_message_body_and_the_t
     assert gh(repo, tmp_path, key, ["pr", "merge", "7", "--merge"], runner, credit) == 0
     [argv] = runner.calls
     assert argv[1:5] == ["pr", "merge", "7", "--merge"]
-    assert body_of(argv) == body  # merge_commit_message's body; a merge commit adds no commit co-authors
+    # merge_commit_message's body; a merge commit adds no commit co-authors; then the origin (S-119-7)
+    assert body_of(argv) == merged(body)
 
 
 def test_s072_8_squash_under_squash_still_writes_the_squash_message_body(
@@ -239,4 +241,4 @@ def test_s072_8_squash_under_squash_still_writes_the_squash_message_body(
     credit, runner = CreditReader(reads), Runner(capsys)
     assert gh(repo, tmp_path, key, ["pr", "merge", "7", "--squash"], runner, credit) == 0
     [argv] = runner.calls
-    assert body_of(argv) == f"The change.\n\nFixes #9\n\nCo-authored-by: A <a@x>\n{OCTOCAT_TRAILER}"
+    assert body_of(argv) == merged(f"The change.\n\nFixes #9\n\nCo-authored-by: A <a@x>\n{OCTOCAT_TRAILER}")

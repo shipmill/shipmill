@@ -58,7 +58,9 @@ SURVEY_NAMES = (
     "roadmap",
     "milestone-proposal",
 )
-SURVEY_PREFIXES = ("role:", "holder:", "step:", "zone:")
+SURVEY_PREFIXES = ("role:",)
+# The survey's state label prefixes, dropped in #2395: spec 131 leaves no record of them
+DROPPED_PREFIXES = ("holder:", "step:", "zone:")
 SURVEY_KEYS = {
     ("gates", "blocker_label"): "release-blocker",
     ("operate", "incident_label"): "incident",
@@ -126,7 +128,7 @@ def test_s128_10_the_registry_holds_every_name_on_main_before_the_build() -> Non
     missing += [prefix for prefix in SURVEY_PREFIXES if REGISTRY.covering(prefix + "x") is None]
     assert missing == []
     assert REGISTRY.covering("role:maintainer") is REGISTRY.by_prefix("role:")
-    assert REGISTRY.covering("holder:agent") is REGISTRY.by_prefix("holder:")
+    assert [prefix for prefix in DROPPED_PREFIXES if REGISTRY.covering(prefix + "x") is not None] == []
     assert REGISTRY.covering("Release-Blocker") is REGISTRY.by_key("gates", "blocker_label")
     assert REGISTRY.covering("Role:Maintainer") is REGISTRY.by_prefix("role:")  # GitHub ignores case
 
@@ -228,7 +230,6 @@ CONSTANT = re.compile(r"(?:[A-Z0-9_]*_)?LABELS?")
 COLLECTIONS = ("frozenset", "set", "tuple", "list")
 # constants named like a label's that hold no label name, each with what it holds
 NOT_LABELS = {
-    ("src/shipmill/label_reconcile.py", "LABELS"): "the reconcile's state file, labels.json",
     ("src/shipmill/sandbox.py", "_LABEL"): "a pattern of a DNS name's label",
     ("src/shipmill/walk.py", "LABELS"): "the GraphQL selection of an item's labels",
 }
@@ -478,7 +479,7 @@ def test_s128_5_a_name_without_a_record_fails_naming_the_file_and_line(path: str
         ("x.md", "Set the `queued_label` label name, or `[land.window] bypass_labels` labels.\n"),  # config keys
         ("x.md", "Its `--park` labels it.\n"),  # a flag
         ("x.md", "The `role:<name>` label and the `{label}` label.\n"),  # a prefix, a placeholder
-        ("x.md", "The `holder:` labels.\n"),  # a prefix alone
+        ("x.md", "The `role:` labels.\n"),  # a prefix alone
         ("x.md", "Run `gh issue edit 5 --add-label later` labels.\n"),  # a command
         ("x.md", "The `full-ci` label.\n"),  # an example name
         ("x.md", "```bash\n# the `waiting` label\n```\n"),  # a fenced block is no prose

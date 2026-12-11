@@ -51,8 +51,8 @@ With `[agents] max_sessions` 1 (a `gate.json` with no `live` key), a session tha
 or a headless one still working, decides `RUNNING` right after step 2, before the pre-check
 (#2499, D-157): such a tick reads no pre-check and no hold, and its only GitHub calls are the
 renewal of the gate's session's claims once their lease is less than half its span away (spec
-102), which mints the tick's read token and reads the claims with it before writing them,
-besides the worktree prune that follows any tick's decision on its own schedule (spec 045); a
+102), which reads the claims with the tick's read token before writing them (the cached one
+while it has 30 minutes left, so it mints none, else one minted anew; #2482, D-169), besides the worktree prune that follows any tick's decision on its own schedule (spec 045); a
 tick with no renewal due mints nothing. A held repo whose session runs so reads `RUNNING`,
 naming the session; the hold stops the next launch, which always follows a fresh hold read
 (D-15). A session waiting on the user, or a headless one stalled, still goes through steps 3 to
@@ -122,6 +122,19 @@ steps that take up a reply (an answered plan, an accepted plan's items, a projec
 stop) and no goal's `PLAN_DUE`, and `DIRECTION_DUE` is no gate row; github-ship-watch's weekly
 retro runs the full report and takes up `DIRECTION_DUE` and a goal's `PLAN_DUE`.
 
+**The upgrade proposal and the permission notice** run on their own trigger, not on the sweep
+(D-171, #2503). `proposed.json` in the state directory keeps the gate's version and the config
+digest the config-upgrade proposal (spec 047) last ran at, and the version the permission
+notice (spec 060) last ran at, each with whether it failed. Right after the change check, the
+proposal runs when the version or the config at the default branch's head differs, and the
+notice when the version does, each once, a sweep or not: a `QUIET` tick runs them too, and on a
+sweep they run before its read, so its `UPGRADE_PENDING` rows see the issue just opened. A
+sweep with neither changed runs neither; one that failed runs again on the next sweep. The
+notice still reads the App's whole installation with its own read token (D-86). While
+`proposed.json` is missing, unreadable, or behind the gate's version, the pre-check's gate side
+runs the change check (`new version`), so a gate's first tick after an upgrade proposes. The
+tick that ran one keeps its outcome in `sweep.json`, beside the last sweep's rows.
+
 ## 3. Where the rows come from
 
 A walk reads **rows**, not issues. A row is one kind of work: a state, a subject, a detail, a
@@ -177,13 +190,12 @@ tiers 4 and 6 follow the state table and never drift from it. A tier's own read 
 earlier tier's kind, and the walk takes it where it is read: a `DECIDED` relayed with the label
 off is read and taken in tier 6, since tier 4 reads only labelled items.
 
-**Tiers 4 and 6 may be skipped (spec 123).** This applies only with `[agents] state_labels`
-on; without it, every walk reads tiers 4 and 6. With it, on reaching tier 4 the walk reads the
-list of open items once and reads tiers 4 and 6 only when some item is due: written on since
-the last walk that read them (`listed.json`), closed since, freed by a closed blocker, or
-holding a hand that would be handed again. Otherwise it reads neither, and the decision line's
-`read tiers` leaves them out. A sweep tick and a lapsed claim always read them. Spec 131
-(approved, not built yet) drops the state labels and applies this skip on every gate.
+**Tiers 4 and 6 may be skipped (spec 123, spec 131).** On every gate, on reaching tier 4 the
+walk reads the list of open items once and reads tiers 4 and 6 only when some item is due:
+written on since the last walk that read them (`listed.json`), closed since, freed by a closed
+blocker, or holding a hand that would be handed again. Otherwise it reads neither, and the
+decision line's `read tiers` leaves them out. A sweep tick and a lapsed claim always read them,
+and a source that can't list reads both.
 
 ## 5. The order inside a tier
 
@@ -284,8 +296,7 @@ itself.
 
 After the decision, whatever it is, a real tick writes `tick.json`, then prunes landed
 worktrees when due (every `[agents] prune_hours`, default 6), fast-forwards the default branch
-under `[agents] catch_up`, and, when the change check ran, sets state labels under `[agents]
-state_labels`: on the updated items, or on every open item on a sweep tick. It then writes
+under `[agents] catch_up`; it writes no state label (spec 131). It then writes
 `tick.json` again with its prune, its catch-up, and the seconds of each phase it ran, and
 appends that record to the history journal, `ticks.jsonl` (spec 113, #2484). The record says
 why the change check ran (`precheck.why`, which the decision line ends with as `; checked:
