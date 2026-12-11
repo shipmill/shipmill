@@ -3104,8 +3104,10 @@ def _gh(
                 )
             if credit is not None:
                 bot = None
-                # S-051-11, D-133: the App's bot only when the App, which GitHub would make the author, didn't open it
-                if author.writer is not None and not opened_by(credit.record, app()):
+                # S-051-11, D-170: the App's bot on a merge commit, whose author GitHub makes the person
+                # merging; on a squash only when the App, which GitHub makes its author, didn't open it
+                merge_commit = named_method(gh_args) is MergeMethod.MERGE
+                if author.writer is not None and (merge_commit or not opened_by(credit.record, app())):
                     try:
                         bot = _bot_account(app(), app_id, api, token, author.writer.login)
                     except AsApp as exc:  # S-051-9: as the App, with autonomous mode's trailer
@@ -3381,10 +3383,10 @@ def _credit(
     doesn't name yet, and one stderr line per decider; unchanged when no record names one.
     trailer names the setting that asked for the credit (spec 051), and method the one
     [agents] merge names, which a merge naming none is told to add (S-072-7). Written as a person
-    (writer, S-051-11), the merge's author is the pull request's opener, as GitHub writes it
-    (D-133), so the trailers name every decider, the writer first, and then the App's bot (bot,
-    None when the App opened it); as the App, the deciders but the pull request's author, as
-    autonomous mode names them"""
+    (writer, S-051-11), a squash's author is the pull request's opener and a merge commit's the
+    writer, as GitHub writes them (D-133, D-170), so the trailers name every decider, the writer
+    first, and then the App's bot (bot, None on a squash the App opened); as the App, the
+    deciders but the pull request's author, as autonomous mode names them"""
     number, reads, record, found = credit.number, credit.reads, credit.record, credit.found
     if writer is None:  # S-051-9: autonomous mode's trailers, even when assisted mode kept the author
         found = [n for n in found if n.person.login.lower() != record.author.login.lower()]
