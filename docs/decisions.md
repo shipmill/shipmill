@@ -1414,3 +1414,11 @@ entry that supersedes it, never by editing an old one.
 - Why: A conflict comes from the default branch moving, which is no change on the pull request, so a session that left one for its conflict made it idle for idle_days (3) while status --item promised a rebase nobody held: on 2026-12-10 seven conflicting pull requests sat about seven hours until an unrelated label write woke them (#2590). The maintainer chose option 1, never read it idle, on #2590
 - Applies to: docs/specs/092-parked-work-wakes.md, src/shipmill/walk.py, src/shipmill/item_status.py, skills/github-pr-triage/SKILL.md, skills/github-pr-triage/references/landing.md, docs/gate-walk.md, [agents] retry_hours, handed.json
 - Enforced by: tests/test_conflict_never_idle.py (test_2590_*)
+
+## D-169: A running tick's claim renewal reads with the cached read token
+
+- Decided: 2026-12-10, in shipmill/shipmill#2482
+- Rule: Supersedes D-157's clause on the renewal's token, which stands otherwise: at max_sessions 1 a tick whose session runs reads GitHub only for S-102-9's renewal of the gate's session's claims, and that renewal reads the claims with the tick's read token as every tick's read takes it (spec 093 as amended in #2482): the cached one while it has at least 30 minutes left, so a renewal mints none, else one minted anew, and one minted anew at once when GitHub refuses the cached one. A tick with no renewal due mints no token and reads no cached one
+- Why: D-157 minted a new token for the renewal because reusing one across ticks was ruled out by #1980; #2539 made every tick reuse its cached read token with a 30-minute margin, which covers #1980, and the maintainer's answer on #2525 expected the renewal to follow it once #2482 landed
+- Applies to: src/shipmill/gate.py, docs/specs/103-gate-fast-change.md, docs/gate-walk.md
+- Enforced by: tests/test_gate_running_reads.py (S-103-32)

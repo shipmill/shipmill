@@ -6649,7 +6649,8 @@ def alone_working(
     """#2499 (D-157): at max_sessions 1 (gate.json without live, as cap_now reads it) a session
     still running or still working decides RUNNING before the pre-check, so the tick reads no
     pre-check and no hold; the gate's own running session's claims are renewed when due
-    (S-102-9), which reads them with the tick's read token, minted then, before writing them.
+    (S-102-9), which reads them with the tick's read token, the cached one while it has 30
+    minutes left (D-169), before writing them.
     A hold stops the next launch, which follows a fresh hold read (D-15). A STALLED one is
     returned unstopped: decided takes it through the pre-check and the hold check as before and
     stops it only where no hold is on (D-15), reading the process once. None when no session
