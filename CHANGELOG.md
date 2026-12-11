@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.293.1] - 2026-12-11
+
+### Fixed
+
+- A credited `shipmill gh pr merge --squash` or `--merge` whose default body already names every decider reads the repo's commit-message setting and the pull request's commits once, not twice, to write the merge's origin lines (#2626)
+
 ## [0.293.0] - 2026-12-11
 
 ### Changed
@@ -4609,7 +4615,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.293.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.293.1...HEAD
+[0.293.1]: https://github.com/shipmill/shipmill/compare/v0.293.0...v0.293.1
 [0.293.0]: https://github.com/shipmill/shipmill/compare/v0.292.1...v0.293.0
 [0.292.1]: https://github.com/shipmill/shipmill/compare/v0.292.0...v0.292.1
 [0.292.0]: https://github.com/shipmill/shipmill/compare/v0.291.0...v0.292.0
