@@ -30,6 +30,7 @@ from shipmill.gate import (
     HEADLESS_TOOLS,
     MAINTAINER,
     RECORD,
+    SESSION_ENV,
     SESSIONS,
     Action,
     ClaudeCli,
@@ -395,7 +396,7 @@ def test_s005_3_headless_runs_claude_p_with_the_allowlist(checkout: Git) -> None
         "--session-id",
         str(SESSION),
         "--settings",  # D-82: the hook reads the session as the gate's; spec 062: and whom it may not ask
-        json.dumps({"env": {GATE_SESSION: "1", MAINTAINER: LOGIN}}),
+        json.dumps({"env": {GATE_SESSION: "1", MAINTAINER: LOGIN, SESSION_ENV: str(SESSION)}}),
         "-n",
         NAME,
         "--allowedTools",
@@ -508,7 +509,8 @@ def test_d82_a_headless_session_without_an_app_carries_the_gate_signal(checkout:
     spawned = Spawned()
     tick(checkout, headless(), ClaudeCli([], run=spawned.runner, spawn=spawned, environ=GATE_ENV), Reads())
     [(cmd, _, _)] = spawned.commands
-    assert json.loads(cmd[cmd.index("--settings") + 1])["env"] == {GATE_SESSION: "1", MAINTAINER: LOGIN}
+    env = json.loads(cmd[cmd.index("--settings") + 1])["env"]
+    assert env == {GATE_SESSION: "1", MAINTAINER: LOGIN, SESSION_ENV: str(SESSION)}
     assert spawned.envs == [{**GATE_ENV, BG_WAIT_CEILING: "0"}]  # the process env is as before
 
 

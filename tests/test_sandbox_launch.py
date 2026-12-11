@@ -24,6 +24,7 @@ from shipmill.gate import (
     MAINTAINER,
     RECORD,
     SANDBOX_REFUSED,
+    SESSION_ENV,
     STATE_FILES,
     Action,
     ClaudeCli,
@@ -202,6 +203,7 @@ def test_s087_2_with_an_app_the_env_is_the_sessions_and_holds_no_more_than_the_t
         "GH_CONFIG_DIR": str(state_dir(checkout).resolve() / "gh-config"),
         GATE_SESSION: "1",
         MAINTAINER: LOGIN,
+        SESSION_ENV: str(SESSION),  # S-119-3
     }
 
 
@@ -663,7 +665,7 @@ def test_s087_19_without_sandbox_a_headless_launch_is_the_one_before_this_spec(c
         "--session-id",
         str(SESSION),
         "--settings",
-        json.dumps({"env": {GATE_SESSION: "1", MAINTAINER: LOGIN}}),
+        json.dumps({"env": {GATE_SESSION: "1", MAINTAINER: LOGIN, SESSION_ENV: str(SESSION)}}),  # S-119-3
         "-n",
         NAME,
         "--allowedTools",

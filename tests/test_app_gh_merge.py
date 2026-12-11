@@ -18,6 +18,7 @@ from shipmill.github import FileChange, IssueParent, MergeMethods, PullChange, R
 from .conftest import POLICY, Repo, guarded_home
 from .test_agent_marker import HOST_IDENTITY, sent
 from .test_app import APP_ID, REPO, FakeSigner, key_file
+from .test_app_gh import HAND
 from .test_app_token import FAKE_GH, MintApi, executable
 
 CONFIG = CONFIG_PATH.as_posix()
@@ -280,7 +281,7 @@ def test_s030_13_a_merge_in_another_repo_is_refused(repo: Repo, tmp_path: Path) 
     [
         ["pr", "view", "7"],
         ["pr", "comment", "7", "--body", "pr merge 7"],
-        ["pr", "create", "--title", "merge", "--body", "x"],
+        ["pr", "create", "--title", "merge", "--body", f"x\n\n{HAND}"],
         ["api", f"repos/{REPO}/pulls/7/merge"],
         ["api", "-X", "GET", f"repos/{REPO}/pulls/7/merge"],
         ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/requested_reviewers"],

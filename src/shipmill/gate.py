@@ -280,6 +280,9 @@ HEADLESS_DENIED = "AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTr
 # Set to "1" in every headless session's --settings env; the delivery hook reads it from its own
 # environment to tell a gate session from a person's (D-82)
 GATE_SESSION = "SHIPMILL_GATE"
+# Beside it, the session's own id, the one --session-id names: shipmill gh writes it on the pull
+# requests the session opens (S-119-3, app_gh's SESSION_ENV, which can't import this module)
+SESSION_ENV = "SHIPMILL_SESSION"
 # Beside it, the login the headless paragraph names: the Stop hook refuses a final message that
 # asks this login for something the session put nowhere on GitHub (spec 062), and `shipmill
 # roles` reads it as the maintainer when [agents.roles] lists nobody (#1314)
@@ -1628,7 +1631,8 @@ class ClaudeCli:
         # every headless session's hooks read it as a gate session: its uv run starts only
         # Python and the project's tools (D-82), and its Stop hook reads whom its final message
         # may not ask without a request on GitHub (spec 062)
-        gate_env = {GATE_SESSION: "1", MAINTAINER: maintainer}
+        # and shipmill gh writes the pull requests it opens as this session's, by its id (S-119-3)
+        gate_env = {GATE_SESSION: "1", MAINTAINER: maintainer, SESSION_ENV: str(session)}
         allowed = HEADLESS_TOOLS
         carried: dict[str, object]
         if sandbox is None:
