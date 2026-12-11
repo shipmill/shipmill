@@ -134,6 +134,20 @@ def test_s119_7_the_auto_merge_of_a_squash_gets_its_origin(
     assert reads.read == ["pull 7", "repo", "commits 7"]  # no review, comment, issue, or label (spec 119)
 
 
+def test_s119_7_a_merge_whose_decider_is_named_already_builds_its_default_body_once(
+    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Regression: the credit adds no trailer, so the origin is written on the body it built,
+    with no second read of the repo's setting or the commits"""
+    key = connected(repo, tmp_path, POLICY + ON)
+    reads = FakeCredit(record=pull(f"The change.\n\n{OCTOCAT_TRAILER}\n{PAIR}"), reviews=[approved("octocat")])
+    credit, runner = CreditReader(reads), Runner(capsys)
+    assert gh(repo, tmp_path, key, ["pr", "merge", "7", "--squash"], runner, credit) == 0
+    [argv] = runner.calls
+    assert body_of(argv) == f"The change.\n\n{OCTOCAT_TRAILER}\nCo-authored-by: A <a@x>\n{PAIR}"
+    assert reads.read.count("repo") == 1 and reads.read.count("commits 7") == 1
+
+
 def test_s119_7_with_origin_replaces_the_last_paragraphs_lines_only() -> None:
     assert with_origin("", STEERED) == PAIR
     assert with_origin("Body.", STEERED) == f"Body.\n\n{PAIR}"
