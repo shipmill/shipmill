@@ -24,6 +24,7 @@ from shipmill.config import loads
 from shipmill.github import FileChange, SpecIssue
 from shipmill.policy import Policy
 from shipmill.review import parse as parse_review
+from shipmill.workflows import events
 
 from . import test_decide_cli as decide_cli
 from .conftest import POLICY, copy_tree, no_auto_maintenance
@@ -2540,6 +2541,122 @@ def test_2341_park_stops_when_it_cant_park(
     proc = run_gate(tmp_path, agents, {7: parked_pr()}, "--bot-login", BOT, "--park")
     assert (proc.returncode, proc.stdout) == (2, ""), proc.stderr
     assert said in proc.stderr
+
+
+# #2712: --park also parks a reviewed PR held PENDING only by zero checks in a repository whose
+# default branch has no workflow on pull_request, pull_request_target, or merge_group; the
+# verdict and the exit code stay PENDING (#1776)
+
+NO_CI_PARKED = (
+    "  parked: labelled role:maintainer and assigned `@romamo`; no workflow under .github/workflows/ runs on"
+    " pull_request, pull_request_target, or merge_group, so its head gets no checks: it waits on pull-request"
+    " CI or their hand merge (#2712)"
+)
+NO_CHECKS = f"  no checks: none ran on {HEAD_SHA[:7]}; a repository that runs no CI on pull requests stays PENDING"
+
+
+def unchecked_pr() -> dict[str, Any]:
+    """An agent's PR whose head ran no checks, as no pull-request CI leaves it"""
+    found = pr()
+    found["statusCheckRollup"] = []
+    found["assignees"] = []
+    return found
+
+
+def test_2712_park_parks_a_reviewed_pr_with_no_checks_in_a_repo_without_pr_ci(tmp_path: Path, agents: Path) -> None:
+    record = park_as(tmp_path, {7: []}, ["romamo"])
+    reviews = {7: [recorded("merge")]}
+    proc = run_gate(tmp_path, agents, {7: unchecked_pr()}, "--bot-login", BOT, "--park", reviews=reviews)
+    assert proc.returncode == gate.PENDING == 3, proc.stdout + proc.stderr
+    lines = proc.stdout.splitlines()
+    assert lines[0].startswith("#7 PENDING state=OPEN")
+    assert lines[1:] == [NO_CHECKS, NO_CI_PARKED]
+    assert uvx_calls(record)[-1][3:] == [
+        "gh", "pr", "edit", "7", "--add-label", "role:maintainer", "--add-assignee", "romamo",
+    ]  # fmt: skip
+
+
+def test_2712_without_park_the_reviewed_pr_with_no_checks_is_left_as_it_is(tmp_path: Path, agents: Path) -> None:
+    record = park_as(tmp_path, {7: []}, ["romamo"])
+    proc = run_gate(tmp_path, agents, {7: unchecked_pr()}, "--bot-login", BOT, reviews={7: [recorded("merge")]})
+    assert (proc.returncode, proc.stdout.splitlines()[1:]) == (gate.PENDING, [NO_CHECKS])
+    assert [c[3] for c in uvx_calls(record)] == ["decide"]
+
+
+@pytest.mark.parametrize(
+    "reviews",
+    [
+        [],  # unreviewed
+        [recorded("refuse")],
+        [recorded("merge", writer=AUTHOR)],  # written by the session that pushed it (spec 118)
+        [recorded("merge", commit="0" * 40)],  # of another head
+    ],
+)
+def test_2712_park_leaves_a_pr_without_a_counting_review_record(
+    tmp_path: Path, agents: Path, reviews: list[dict[str, Any]]
+) -> None:
+    record = park_as(tmp_path, {7: []}, ["romamo"])
+    proc = run_gate(tmp_path, agents, {7: unchecked_pr()}, "--bot-login", BOT, "--park", reviews={7: reviews})
+    assert (proc.returncode, proc.stdout.splitlines()[1:]) == (gate.PENDING, [NO_CHECKS]), proc.stderr
+    assert [c[3] for c in uvx_calls(record)] == ["decide"]
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("ci.yml", "on: pull_request\njobs: {}\n"),
+        ("ci.yaml", "name: CI\non: [push, pull_request_target]\n"),
+        ("ci.yml", "on:\n  - push\n  - merge_group\n"),
+        ("ci.yml", "'on':\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened]\n"),
+    ],
+)
+def test_2712_park_leaves_a_pr_with_no_checks_in_a_repo_with_pr_ci(tmp_path: Path, name: str, text: str) -> None:
+    files = {"docs/product.md": DIRECTION, "REVIEW.md": REVIEW, ".github/shipmill.toml": AGENTS}
+    work = checkout(tmp_path, {**files, f".github/workflows/{name}": text})
+    record = park_as(tmp_path, {7: []}, ["romamo"])
+    reviews = {7: [recorded("merge")]}
+    proc = run_gate(tmp_path, work, {7: unchecked_pr()}, "--bot-login", BOT, "--park", reviews=reviews)
+    assert (proc.returncode, proc.stdout.splitlines()[1:]) == (gate.PENDING, [NO_CHECKS]), proc.stderr
+    assert [c[3] for c in uvx_calls(record)] == ["decide"]
+
+
+def test_2712_park_leaves_a_pr_with_a_check_pending_or_failing(tmp_path: Path, agents: Path) -> None:
+    for state, conclusion, code in (("IN_PROGRESS", None, gate.PENDING), ("COMPLETED", "FAILURE", gate.FAILED)):
+        record = park_as(tmp_path, {7: []}, ["romamo"])
+        pull = unchecked_pr()
+        pull["statusCheckRollup"] = [{"name": "test", "status": state, "conclusion": conclusion}]
+        proc = run_gate(tmp_path, agents, {7: pull}, "--bot-login", BOT, "--park", reviews={7: [recorded("merge")]})
+        assert proc.returncode == code, proc.stdout + proc.stderr
+        assert "parked:" not in proc.stdout
+        assert [c[3] for c in uvx_calls(record)] == ["decide"]
+        record.unlink()
+
+
+def test_2712_a_workflow_called_only_by_others_is_no_pr_ci(tmp_path: Path) -> None:
+    files = {"docs/product.md": DIRECTION, "REVIEW.md": REVIEW, ".github/shipmill.toml": AGENTS}
+    work = checkout(tmp_path, {**files, ".github/workflows/reuse.yml": "on:\n  workflow_call:\n"})
+    park_as(tmp_path, {7: []}, ["romamo"])
+    reviews = {7: [recorded("merge")]}
+    proc = run_gate(tmp_path, work, {7: unchecked_pr()}, "--bot-login", BOT, "--park", reviews=reviews)
+    assert (proc.returncode, proc.stdout.splitlines()[1:]) == (gate.PENDING, [NO_CHECKS, NO_CI_PARKED])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "on: pull_request\n",
+        "on: [push, pull_request]\n",
+        "on: [ 'push', \"merge_group\" ]  # both\n",
+        '"on":\n  - push\n  - pull_request_target\n',
+        "on:\n- push\n- pull_request\njobs:\n  a: {}\n",
+        "on:\n  push:\n    branches: [main]\n  pull_request:\n  workflow_dispatch:\n",
+        "on:\n  # nothing yet\n  workflow_call:\n    inputs:\n      ref: {type: string}\n",
+        "name: x\njobs: {}\n",
+        "on:\n",
+    ],
+)
+def test_2712_the_scripts_trigger_reading_is_doctors(text: str) -> None:
+    assert gate.workflow_events(text) == events(text)
 
 
 def test_s030_12_an_ask_zone_needs_a_decision_until_the_maintainer_accepts(tmp_path: Path, agents: Path) -> None:
