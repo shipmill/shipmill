@@ -66,6 +66,17 @@ RETRIED = (
     },
 )
 STOPPED = {"type": "result", "subtype": "error_during_execution", "is_error": True}
+MAX_TURNS = {"type": "result", "subtype": "error_max_turns", "is_error": True}
+REFUSED_IN_TESTS = (
+    "FAILED tests/test_client.py::test_fetch - ConnectionRefusedError: [Errno 61] Connection refused\n"
+    "1 failed, 40 passed in 2.10s"
+)
+CLAUDE_UNREACHABLE = {
+    "type": "result",
+    "subtype": "success",
+    "is_error": True,
+    "result": "API Error: Connection error. (Connection reset by peer)",
+}
 ORG = "Your organization has disabled Claude subscription access for Claude Code"
 API_403 = f'API Error: 403 {{"type":"error","error":{{"type":"permission_error","message":"{ORG}"}}}}'
 FORBIDDEN = {"type": "result", "subtype": "success", "is_error": True, "api_error_status": 403, "result": API_403}
@@ -83,8 +94,18 @@ def test_a_retried_connection_reset_before_an_ok_result_reads_ok(tmp_path: Path)
     "lines",
     [
         (INIT, used("Bash", PUSH), failed(RESET), STOPPED),
-        (INIT, failed("dial tcp 140.82.112.3:443: connect: Network is unreachable"), STOPPED),
+        (INIT, used("Bash", "git fetch origin"), failed("connect: Network is unreachable"), STOPPED),
+        # a GitHub call answered first, so not every GitHub call failed (no_github, D-147)
+        (
+            INIT,
+            used("Bash", "gh pr list", "g0"),
+            answered("[]", "g0"),
+            used("Bash", "uvx shipmill==0.304.0 gh issue view 9"),
+            failed("error connecting to api.github.com"),
+            MAX_TURNS,
+        ),
         (INIT, used("Bash", PUSH), failed(RESET)),  # no result at all
+        (INIT, CLAUDE_UNREACHABLE),  # Claude's own API call failed on the network
     ],
 )
 def test_an_error_result_or_none_after_network_failures_reads_network(
@@ -97,8 +118,25 @@ def test_an_error_result_or_none_after_network_failures_reads_network(
 def test_an_error_result_with_no_network_failure_or_a_stopped_session_stays_error(tmp_path: Path) -> None:
     logged(tmp_path, INIT, failed("FAILED tests/test_x.py::test_y"), STOPPED)
     assert session_end(tmp_path, launch(), SESSION) is End.ERROR
-    logged(tmp_path, INIT, failed(RESET), STOPPED)  # a STALLED tick stopped it: the stop is its end
+    logged(tmp_path, INIT, used("Bash", PUSH), failed(RESET), STOPPED)  # a STALLED tick stopped it: the stop is its end
     assert session_end(tmp_path, launch(stopped=NOW), SESSION) is End.ERROR
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        (INIT, used("Bash", "uv run pytest -q"), failed(REFUSED_IN_TESTS), MAX_TURNS),
+        (INIT, failed(REFUSED_IN_TESTS), MAX_TURNS),  # a failed result whose call the tail doesn't hold
+        (INIT, used("Bash", "uv run pytest -q"), failed(REFUSED_IN_TESTS)),  # no result at all
+    ],
+)
+def test_the_projects_own_output_naming_a_network_failure_is_no_network_end(
+    tmp_path: Path, lines: tuple[object, ...]
+) -> None:
+    # #2493 (D-179): a test run that prints a refused connection is the project's failure, not the
+    # host's network; read as network, the item would be handed again without limit
+    logged(tmp_path, *lines)
+    assert session_end(tmp_path, launch(), SESSION) is End.ERROR
 
 
 @pytest.mark.parametrize(
@@ -177,7 +215,7 @@ def test_a_network_end_pauses_the_host_and_counts_toward_no_dead_streak(checkout
     assert found is not None and found.holds and found.session == LAUNCHED
     for round in range(DEAD_STREAK + 1):  # past DEAD_STREAK network ends in a row: never held for retry_hours
         at = NOW + dt.timedelta(days=round + 1)
-        ended(checkout, INIT, failed(RESET), STOPPED, at=at - dt.timedelta(minutes=5))
+        ended(checkout, INIT, used("Bash", PUSH), failed(RESET), STOPPED, at=at - dt.timedelta(minutes=5))
         lifted = load_preflight(gate.host, Preflight.NETWORK, HOST.name)
         assert lifted is not None
         write(preflight_path(gate.host, Preflight.NETWORK, HOST.name), {**lifted.record(), "lifted": at.isoformat()})
