@@ -3,6 +3,7 @@ each gate keeps in its state directory on this host"""
 
 import datetime as dt
 import json
+import os
 import plistlib
 import re
 import subprocess
@@ -570,6 +571,16 @@ def test_s129_10_an_add_file_of_a_host_already_counted_or_missing_exits_2(
         main(["states", "--add", str(good), "--add", str(good)], home=home, now=NOW)
     with pytest.raises(ReleaseError, match=rf"--add {tmp_path / 'none.json'}: no such file"):
         main(["states", "--add", str(tmp_path / "none.json")], home=home, now=NOW)
+    locked = tmp_path / "locked.json"
+    locked.write_text(json.dumps(VALID), encoding="utf-8")
+    locked.chmod(0)
+    try:
+        if os.access(locked, os.R_OK):  # root reads it anyway
+            pytest.skip("this user reads a file without read permission")
+        with pytest.raises(ReleaseError, match=rf"--add {re.escape(str(locked))} can't be read"):
+            main(["states", "--add", str(locked)], home=home, now=NOW)
+    finally:
+        locked.chmod(0o600)
     assert capsys.readouterr().out == ""
 
 

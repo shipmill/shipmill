@@ -565,7 +565,11 @@ def load(path: Path) -> tuple[Source, ...]:
     if not path.is_file():
         raise ReleaseError(f"--add {path}: no such file")
     try:
-        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_once)
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise ReleaseError(f"--add {path} can't be read: {exc.strerror}") from None
+    try:
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_once)
         found = _list(_object(data, (SOURCES,), "its top level")[SOURCES], f"its {SOURCES}")
         if not found:
             raise ValueError(f"its {SOURCES} list is empty")
