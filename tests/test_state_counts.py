@@ -515,6 +515,7 @@ def kind(data: dict[str, Any]) -> dict[str, Any]:
 BROKEN: dict[str, str | bytes] = {
     "not JSON": "{not json",
     "not UTF-8": b'{"sources": "\xff"}',
+    "nested past the parser's depth": '{"sources": ' + "[" * 100_000 + "]" * 100_000 + "}",
     "a list": "[]",
     "a key twice": '{"sources": [], "sources": []}',
     "another top key": broken(lambda d: d.update(more=1)),

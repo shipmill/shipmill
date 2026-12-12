@@ -570,7 +570,8 @@ def load(path: Path) -> tuple[Source, ...]:
         if not found:
             raise ValueError(f"its {SOURCES} list is empty")
         sources = tuple(_source(s) for s in found)
-    except (ValueError, ReleaseError) as exc:  # UnicodeDecodeError and JSONDecodeError are ValueErrors
+    # UnicodeDecodeError and JSONDecodeError are ValueErrors; RecursionError is JSON nested past the parser's depth
+    except (ValueError, RecursionError, ReleaseError) as exc:
         raise ReleaseError(f"--add {path} is not the states command's --json output: {exc}") from None
     hosts = [s.host for s in sources]
     if len(hosts) != len(set(hosts)):
