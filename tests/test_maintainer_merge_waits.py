@@ -133,6 +133,54 @@ def test_2313_queue_status_item_and_summary_read_it_under_waits_on_you(
     assert found["attention"]["pulls"] == [MOVABLE]
 
 
+NO_PR_CI = (
+    "no workflow under .github/workflows/ runs on pull_request, pull_request_target, or merge_group,"
+    " so it gets no checks and the merge gate holds it PENDING (#1776)"
+)
+ADD_CI_OR_MERGE = (
+    "add a workflow that runs the repo's tests, type check, or lint on pull_request (doctor's ci row),"
+    f" or merge it by hand once you have read it: gh pr merge {PARKED} -R {REPO} --squash"
+)
+
+
+def test_2712_status_item_names_the_missing_pull_request_ci_and_both_clears(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#2712: a pull request parked for the maintainer that ran no checks, in a checkout with no
+    workflow on pull_request, says why in doctor's words and names both steps that clear it"""
+    root = configured(repo_with_release(tmp_path / "repo"))
+    assert main(["--repo", str(root), "status", "--item", str(PARKED)], state=ParkedFake(), login=host) == 0
+    out = capsys.readouterr().out
+    assert f"  why:  {REASON}\n" in out
+    assert f"  why:  {NO_PR_CI}\n" in out
+    assert f"        clears: the maintainer ({ADD_CI_OR_MERGE})\n" in out
+    assert main(["--repo", str(root), "status", "--item", str(PARKED), "--json"], state=ParkedFake(), login=host) == 0
+    item = json.loads(capsys.readouterr().out)
+    found = [(c["reason"], c["clears"]) for c in item["conditions"]]
+    assert (NO_PR_CI, ADD_CI_OR_MERGE) in found
+
+
+@pytest.mark.parametrize("text", ["on: pull_request\n", "on:\n  merge_group:\n"])
+def test_2712_status_item_names_no_missing_ci_in_a_checkout_that_runs_pr_ci(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str
+) -> None:
+    root = configured(repo_with_release(tmp_path / "repo"))
+    (root / ".github" / "workflows").mkdir()
+    (root / ".github" / "workflows" / "ci.yml").write_text(text, encoding="utf-8")
+    assert main(["--repo", str(root), "status", "--item", str(PARKED)], state=ParkedFake(), login=host) == 0
+    out = capsys.readouterr().out
+    assert f"  why:  {REASON}\n" in out
+    assert "no workflow under" not in out
+
+
+def test_2712_queue_and_summary_read_no_workflow() -> None:
+    """S-094-10: only status --item reads the workflows; queue's and the summary's explanation of
+    the same parked pull request, with no reach, names no missing CI"""
+    found = picture(*ROWS)
+    got = explain(found, Ref(str(PARKED), PARKED, None), lambda _: NONE, None)
+    assert [c.reason for c in got.conditions] == [REASON]
+
+
 class OtherRoleFake(ParkedFake):
     """ParkedFake with the parked pull request labelled another role, not role:maintainer"""
 
