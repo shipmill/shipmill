@@ -357,7 +357,8 @@ def _pins(args: Sequence[str]) -> tuple[str, list[str]]:
 def merge_pins(args: Sequence[str]) -> list[str]:
     """S-055-2: the head SHAs a merge's args pin it to, in order; none when they pin none. The
     merge API's PUT with --input is refused: its body may hold a sha the args don't show, so
-    the head the gate judged can't be pinned"""
+    the head the gate judged can't be pinned. `shipmill gh` refuses that PUT as the App before
+    the gate (S-119-9, S-049-10), so only `gh pr merge` reaches here from it"""
     if args[0] == "api":
         _, flags = _scan(args[1:], _API_LONG, _API_SHORT)
         if any(name == "--input" for name, _ in flags):
@@ -370,7 +371,8 @@ def merge_pins(args: Sequence[str]) -> list[str]:
 
 def pinned(args: Sequence[str], head: str) -> list[str]:
     """S-055-2: a merge's args pinned to head: `--match-head-commit <head>` for `gh pr merge`,
-    `-f sha=<head>` for the merge API's PUT, added before any `--`"""
+    `-f sha=<head>` for the merge API's PUT, added before any `--`. `shipmill gh` refuses that
+    PUT as the App before the gate (S-119-9, S-049-10), so only `gh pr merge` reaches here from it"""
     pr = args[0] == "pr"
     longs, shorts = (_PR_MERGE_LONG, _PR_MERGE_SHORT) if pr else (_API_LONG, _API_SHORT)
     end = _flags_end(args, longs, shorts)

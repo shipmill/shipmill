@@ -1,8 +1,9 @@
 """Spec 055: the merge runs the gate (S-055-1 to S-055-3).
 
-`shipmill gh pr merge <n>` and the merge API's `PUT repos/<o>/<r>/pulls/<n>/merge`, as the App,
-run the `pr_gate.py` the wheel ships on pull request n before gh runs, and merge only the head
-it read READY: an unpinned merge is pinned to it, a merge pinned elsewhere is refused. Any other
+`shipmill gh pr merge <n>`, as the App, runs the `pr_gate.py` the wheel ships on pull request n
+before gh runs, and merges only the head it read READY: an unpinned merge is pinned to it, a
+merge pinned elsewhere is refused. The merge API's `PUT repos/<o>/<r>/pulls/<n>/merge` never
+reaches the gate as the App: `shipmill gh` refuses it before any token (S-119-9, S-049-10). Any other
 outcome, a gate that can't start or prints no verdict included, refuses the merge: it fails
 closed. Every rule that decides whether a pull request may land is a verdict of pr_gate.py;
 nothing here judges the pull request itself. A QUEUED verdict raises Queued, so the merge, still

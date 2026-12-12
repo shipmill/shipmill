@@ -78,7 +78,8 @@ so a malformed section holds every merge there rather than letting a held one th
 ### Where the merge refusal lives
 
 The window is a `pr_gate.py` verdict and nothing else: spec 055 makes `shipmill gh pr merge`
-(and the merge API `PUT`) run `pr_gate.py` and refuse anything but READY, so a QUEUED pull
+(and the merge API `PUT`, which S-119-9 refuses as the App before the gate since spec 119) run
+`pr_gate.py` and refuse anything but READY, so a QUEUED pull
 request is refused there with no check of the merge path's own. On that refusal the merge
 also adds `queued_label` to the pull request, as the App, so the queue is on GitHub. After a
 merge that gh ran and that exited 0, it removes `queued_label` when the pull request carries
