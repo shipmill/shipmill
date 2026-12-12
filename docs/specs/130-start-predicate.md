@@ -101,7 +101,9 @@ cache like `questions.json` that decides no hand: written by a walk that read ti
 that skipped it, removed by one that read tier 6 and held nothing, and never by a dry run; a
 malformed file fails the tick naming its path. The tick's decision line ends with
 `start held: #a (<clause>), #b (<clause>)` when the walk held a candidate, after spec 120's
-questions text, and `shipmill gate --json` carries `held` with the same pairs.
+questions text, and `shipmill gate --json` carries `held` with the same pairs. A QUIET or
+UNCHANGED line already ends with the open issues the walk can't take, `waiting: ...`, and
+`tick.json` and `--json` carry them as `not_taken` (#2486); `start held:` comes before it.
 
 ### `queue` and `status --item` print the holding clause
 

@@ -1,6 +1,6 @@
 # Goal plans and the comments around them
 
-Write each body to a file in the repo's `tmp/` and post it with `--body-file`, as for an opportunity ([opportunity.md](opportunity.md)). Every write runs as `shipmill gh` (SKILL.md, rule 7), as `uvx shipmill==0.293.1 gh ...`, the release this plugin pins (spec 031), in every session. Every comment intake writes on a plan issue starts with `Triage:` or a `<!-- shipmill:... -->` marker, so `intake_state.py` never reads it as the maintainer's answer, even where the session writes as the maintainer's own login.
+Write each body to a file in the repo's `tmp/` and post it with `--body-file`, as for an opportunity ([opportunity.md](opportunity.md)). Every write runs as `shipmill gh` (SKILL.md, rule 7), as `uvx shipmill==0.294.0 gh ...`, the release this plugin pins (spec 031), in every session: the `<version>` the commands below write. Every comment intake writes on a plan issue starts with `Triage:` or a `<!-- shipmill:... -->` marker, so `intake_state.py` never reads it as the maintainer's answer, even where the session writes as the maintainer's own login.
 
 ## The plan issue
 
@@ -50,7 +50,7 @@ none
 
 ```bash
 uv run --no-project python <skill>/scripts/plans.py check tmp/plan-G-{n}.md
-shipmill gh issue create -R {owner/repo} --title "Plan for G-{n}: {goal text}" --label goal-plan --body-file tmp/plan-G-{n}.md
+uvx shipmill==<version> gh issue create -R {owner/repo} --title "Plan for G-{n}: {goal text}" --label goal-plan --body-file tmp/plan-G-{n}.md
 ```
 
 ## Intake's triage line on the plan
@@ -100,7 +100,7 @@ Depends on {owner/repo}#{the issue of W-k}
 - Never write a hold phrase before the plan's number ("waits on #{plan}"): `triage_state.py` would read the item as held by its own plan
 
 ```bash
-shipmill gh issue create -R {owner/repo} --title "{item text}" --label project --body-file tmp/plan-{plan}-W-{n}.md {--milestone "{title}"}
+uvx shipmill==<version> gh issue create -R {owner/repo} --title "{item text}" --label project --body-file tmp/plan-{plan}-W-{n}.md {--milestone "{title}"}
 ```
 
 The `project` label makes the filed item a project's head (spec 106): `intake_state.py --projects` reads its state from its `Check: ` sub-issue and its parts. An item filed before spec 106 has no label and reads no project row; an `existing` item is never labelled by the filing. When the repo lacks the label, create it first with `shipmill gh label create project --description "A project's head issue (spec 106)"`: `issue create` refuses a label the repo doesn't have
@@ -156,8 +156,8 @@ Triage: **plan**: accepted and filed: W-2 #{a}, W-3 #{b}{; linked: W-1 #{n}}{; n
 On PLAN_DONE (spec 097), check the end state the Order names against trusted text only (D-16): the plan's body, the App's and trusted authors' comments, and the code and specs on the default branch, with how each item closed. For an open plan, close it as completed first, then post the outcome, so `intake_state.py` reads it as posted after the last close; on a plan closed already, post the outcome alone:
 
 ```bash
-shipmill gh issue close {P} -R {owner/repo} --reason completed
-shipmill gh issue comment {P} -R {owner/repo} --body-file tmp/plan-{P}-outcome.md
+uvx shipmill==<version> gh issue close {P} -R {owner/repo} --reason completed
+uvx shipmill==<version> gh issue comment {P} -R {owner/repo} --body-file tmp/plan-{P}-outcome.md
 ```
 
 ```text
