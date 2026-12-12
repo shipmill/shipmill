@@ -58,6 +58,7 @@ from shipmill.claims import (
     Holder,
     Until,
     claim_each,
+    delete_lapsed,
     others,
     read_claims,
     release_each,
@@ -155,7 +156,7 @@ from shipmill.sandbox import (
 )
 from shipmill.sandbox import launch as sandbox_launch
 from shipmill.sandbox_grant import Grant, GrantReads, granted
-from shipmill.snapshot import SNAPSHOT, save_snapshot
+from shipmill.snapshot import SNAPSHOT, kept_links, save_snapshot
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.upgrades import Proposals, offers, propose
 from shipmill.upgrades import pending as pending_upgrades
@@ -429,6 +430,45 @@ class ClaimsOnce:
         if self._reads is None:
             self._reads = read_claims(self.hub())
         return self._reads
+
+    def read(self) -> list[ClaimRead] | None:
+        """The claims as this tick already read them, None when nothing read them: S-102-18's
+        delete starts from them and never reads them itself"""
+        return None if self._reads is None else list(self._reads)
+
+    def forget(self, numbers: Collection[int]) -> None:
+        """Drop the reads of the claims whose refs were deleted, so a launch later in the tick
+        takes such a number with a create, not a move of a ref that is gone"""
+        if self._reads is not None:
+            self._reads = [r for r in self._reads if r.number.value not in numbers]
+
+
+def pruned_claims(
+    ticked: Ticked,
+    claims: ClaimsOnce | None,
+    listings: Sequence[item_list.Listing],
+    timing: journal.PhaseClock,
+    now: dt.datetime,
+    dry_run: bool,
+) -> Ticked:
+    """S-102-18: a sweep tick deletes each claim whose until has passed on a number the walk's
+    list read (every open issue and pull request, spec 123) doesn't name, from the claims and
+    the list the tick already read: a tick that didn't sweep, a dry run, a repo with no writer
+    of claims, and a walk that read no claims or no list delete none and read nothing more.
+    Each delete is updateRefs at the tip read, so a ref moved since is kept; a failed one is
+    sweep.json's claims line and fails nothing. Its deletes are timed in the claims phase"""
+    walked = ticked.decision.walk
+    if claims is None or dry_run or ticked.swept is None or walked is None or not walked.sweep or not listings:
+        return ticked
+    reads = claims.read()
+    if reads is None:
+        return ticked
+    with timing.timed("claims"):
+        done = delete_lapsed(claims.hub(), reads, frozenset(listings[-1].items), now)
+    if done is None:
+        return ticked
+    claims.forget(done.deleted)
+    return replace(ticked, swept=replace(ticked.swept, claims=done.line()))
 
 
 def renewing(
@@ -1398,8 +1438,9 @@ def headless_paragraph(login: str, product_gh: str | None = None) -> str:
     the person who decides. #2219: what Claude Code denies headless, and its way round: tmp/
     files stay, folders come from Write, a wait is one blocking command; and in a product's
     repo, product_gh, `uvx shipmill==<pin> gh --product`, reads its other repos, which the
-    session's token doesn't reach (D-84). Its last sentence is spec 062's: the final message is
-    read by no one"""
+    session's token doesn't reach (D-84). Spec 138 (S-138-1): the final message starts with one
+    line saying what the session did, which the gate records as the session's summary. Its last
+    sentence is spec 062's: the final message is read by no one"""
     product = (
         ""
         if product_gh is None
@@ -1413,6 +1454,8 @@ def headless_paragraph(login: str, product_gh: str | None = None) -> str:
         " Leave the files under tmp/ in place (no rm) and create files with Write, not mkdir. Wait with one"
         " blocking command (gh run watch, pr_gate.py --wait) or Bash's run_in_background, never Monitor or a"
         f" shell loop.{product}"
+        " Start your final message with one line saying what you did, naming each item by #N (for example"
+        " `Landed #2522; fixed and pushed #2540, #2541; asked nothing`)."
         f" Before you end, every request to @{login} in your final message is an issue or a needs-decision"
         " question on GitHub."
     )
@@ -3115,8 +3158,8 @@ GITHUB_CALL = re.compile(
 )
 
 
-def runs_github(command: str) -> bool:
-    """A Bash command that runs gh or shipmill gh in one of its parts (S-095-9)"""
+def without_heredocs(command: str) -> str:
+    """A Bash command with each heredoc's body left out, its opening line kept (S-095-9)"""
     kept: list[str] = []
     body_end: str | None = None
     for line in command.split("\n"):
@@ -3126,8 +3169,136 @@ def runs_github(command: str) -> bool:
         kept.append(line)
         if (opened := HEREDOC.search(line)) is not None:
             body_end = opened.group(2)
-    bare = QUOTED.sub('""', "\n".join(kept))
+    return "\n".join(kept)
+
+
+def runs_github(command: str) -> bool:
+    """A Bash command that runs gh or shipmill gh in one of its parts (S-095-9)"""
+    bare = QUOTED.sub('""', without_heredocs(command))
     return any(GITHUB_CALL.match(part) is not None for part in COMMAND_PARTS.split(bare))
+
+
+# Spec 138 (S-138-3): a part that runs shipmill gh, plain or through uvx, as GITHUB_CALL reads one
+SHIPMILL_GH = re.compile(
+    rf"\s*(?:(?:then|do|else|!)\s+)?(?:{ASSIGNED})*"
+    rf"(?:env(?:\s+-\S+)*\s+(?:{ASSIGNED})*|timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+\d\S*\s+(?:{ASSIGNED})*)*"
+    r"(?:(?:\S*/)?uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?(?:\S*/)?shipmill(?:[=@]\S*)?\s+gh(?:\s|$)"
+)
+WRITE_VERBS = frozenset({"comment", "edit", "close", "reopen", "merge", "review", "ready"})
+GH_NOUNS = frozenset({"issue", "pr"})
+CREATE = "create"
+HELD_QUOTE = re.compile(r"\x00(\d+)\x00")  # a quoted word set aside while a command is split
+ITEM_URL = re.compile(r"https?://github\.com/([^/\s]+/[^/\s]+)/(?:issues|pull)/([1-9]\d*)", re.IGNORECASE)
+REPO_NAMED = re.compile(r"(?:https?://)?(?:github\.com/)?([^/\s]+/[^/\s]+?)(?:\.git)?/?")
+
+
+@dataclass(frozen=True, slots=True)
+class GhWrite:
+    """Spec 138 (S-138-3): a `shipmill gh issue|pr` write a Bash command runs on the gate's repo:
+    the number it names, None for a create, whose number its result prints"""
+
+    number: int | None
+
+
+def same_repo(named: str, repo: str) -> bool:
+    """A `-R`/`--repo` value or a URL's repo names repo: OWNER/REPO, HOST/OWNER/REPO, or its URL,
+    in any case"""
+    found = REPO_NAMED.fullmatch(named)
+    return found is not None and found.group(1).lower() == repo.lower()
+
+
+def gh_write(words: Sequence[str], repo: str) -> GhWrite | None:
+    """The write a `shipmill gh` call's words (after `gh`) make on repo: an issue or pr write verb
+    with the number its first selector names (a number or the item's URL), or a create; None for a
+    read verb, a write with no number, or one whose `-R`/`--repo` or URL names another repo"""
+    named: list[str] = []
+    positional: list[str] = []
+    given = iter(words)
+    for word in given:
+        if word in ("-R", "--repo"):
+            named.append(next(given, ""))
+        elif word.startswith("--repo="):
+            named.append(word.removeprefix("--repo="))
+        elif word.startswith("-R") and not word.startswith("--"):
+            named.append(word[2:])
+        elif not word.startswith("-"):
+            positional.append(word)
+    if any(not same_repo(n, repo) for n in named):
+        return None
+    if len(positional) < 2 or positional[0] not in GH_NOUNS:
+        return None
+    verb = positional[1]
+    if verb == CREATE:
+        return GhWrite(None)
+    if verb not in WRITE_VERBS:
+        return None
+    for word in positional[2:]:
+        if word.isascii() and word.isdigit() and int(word) > 0:
+            return GhWrite(int(word))
+        url = ITEM_URL.fullmatch(word)
+        if url is not None:
+            return GhWrite(int(url.group(2))) if same_repo(url.group(1), repo) else None
+    return None
+
+
+def gh_writes(command: str, repo: str) -> list[GhWrite]:
+    """Spec 138 (S-138-3): the `shipmill gh issue|pr` writes a Bash command runs on repo, read
+    without a shell as runs_github reads one: a heredoc's body is no command, and a quoted word
+    is one word, never a command part"""
+    quoted: list[str] = []
+
+    def held(found: re.Match[str]) -> str:
+        quoted.append(found.group(0)[1:-1])
+        return f"\x00{len(quoted) - 1}\x00"
+
+    bare = QUOTED.sub(held, without_heredocs(command))
+    writes: list[GhWrite] = []
+    for part in COMMAND_PARTS.split(bare):
+        called = SHIPMILL_GH.match(part)
+        if called is None:
+            continue
+        words = [HELD_QUOTE.sub(lambda q: quoted[int(q.group(1))], w) for w in part[called.end() :].split()]
+        write = gh_write(words, repo)
+        if write is not None:
+            writes.append(write)
+    return writes
+
+
+def session_touched(log: Path, session: str, repo: str) -> tuple[int, ...]:
+    """Spec 138 (S-138-3): the numbers of repo's issues and pull requests a session's
+    `shipmill gh` writes named, read from its stream-json log whole and line by line, as
+    github_end reads it: each Bash tool use whose command writes (gh_writes) and whose tool_result
+    has is_error false adds the number it names, and a create the numbers of repo's item URLs its
+    result prints. Each number once, ascending; none for a log not stream-json. A malformed event
+    fails the step, its fix reading the log"""
+    if not is_stream_json(log):
+        return ()
+    calls: dict[str, list[GhWrite]] = {}
+    found: set[int] = set()
+    with log.open(encoding="utf-8", errors="replace") as lines:
+        for line in lines:
+            event = stream_event(line)
+            if event is None:
+                continue
+            try:
+                checked_event(event)
+            except ValueError as exc:
+                raise unreadable_end(log, session, exc) from None
+            for block in content_blocks(event):
+                if event["type"] == "assistant" and (called := github_call(block)) is not None:
+                    given = block.get("input")
+                    command = given.get("command") if isinstance(given, dict) else None
+                    writes = gh_writes(command, repo) if isinstance(command, str) else []
+                    if writes:
+                        calls[called] = writes
+                elif event["type"] == "user" and block.get("type") == "tool_result" and block.get("is_error") is False:
+                    for write in calls.get(str(block.get("tool_use_id")), []):
+                        if write.number is not None:
+                            found.add(write.number)
+                            continue
+                        printed = ITEM_URL.finditer(result_text(block))
+                        found |= {int(u.group(2)) for u in printed if same_repo(u.group(1), repo)}
+    return tuple(sorted(found))
 
 
 def github_call(block: Mapping[str, object]) -> str | None:
@@ -4361,7 +4532,10 @@ def tick_walk(
     the walk reads tier 3 again (S-092-17, S-092-18). From that same read, each open pull
     request whose lines name only closed items gives the walk its latest close (cleared_pulls),
     which ends a hand older than it (spec 137); a hand whose ok end this tick records, on a
-    pull request whose new head's checks finished, is a change once (S-137-10).
+    pull request whose new head's checks finished, is a change once (S-137-10). An issue the
+    change check lists closed since the cursor, that an open issue's kept tier 6 reading in
+    snapshot.json links, is a change, so the walk reads tier 6 and its patched read reads the
+    open issue again (S-092-19, #2457).
     Spec 102: the walk takes a subject another holder's live claim holds, as claimed reads them
     (None: no claims), and the cursor records the earliest until of those claims, claims_until;
     a tick at or after it is a change (S-102-7).
@@ -4371,7 +4545,7 @@ def tick_walk(
     Spec 123: with listing, the list read of a source that can list, whatever [agents]
     state_labels says (S-131-1), the walk reads tiers 4 and 6
     only when it names an item due since listed.json's at (Pick), always on a sweep tick, a
-    forced change check, or a lapsed claim; Ticked.listed is the walk's start less
+    forced change check, a lapsed claim, or a linked issue's close (S-092-19); Ticked.listed is the walk's start less
     CURSOR_OVERLAP and the numbers its list read open when it read both and handed from neither,
     for listed.json, Ticked.unlisted that it handed an item of either, which deletes it, and the
     hands of a walk that skipped them keep their tier 4 and 6 subjects of open items and those
@@ -4440,6 +4614,9 @@ def tick_walk(
         for k, h in handed.hands.items()
         if k in fresh
     )
+    # S-092-19: an issue closed since the cursor that an open issue's kept tier 6 reading links,
+    # so the walk reads that issue again; snapshot.json is read only when the change check lists one
+    freed = bool(changes.closed) and not kept_links(state / SNAPSHOT).isdisjoint(changes.closed)
     failed = SweepFailed.load(state / SWEEP_FAILED)
     due, backoff = sweep_due(known, failed, now, sweep_hours, repo)
     sweeping = sweep_now or due  # S-112-15: --sweep sweeps whatever sweep-failed.json says
@@ -4458,6 +4635,7 @@ def tick_walk(
         or bool(stirred)  # spec 092: an item an idle subject waits on changed
         or moved  # S-092-18: an item an open pull request's Depends on line names changed
         or reviewed  # S-137-10: a pushed pull request's session ended ok with its checks finished
+        or freed  # S-092-19: an issue an open issue's tier 6 reading links closed
         or handed.due(now, idle_days, waited)  # S-092-5: an idle subject handed once after idle_days
         or (cursor is not None and cursor.lapsed(now))  # S-102-7: a claim the last walk honoured lapsed
     )
@@ -4498,7 +4676,8 @@ def tick_walk(
     lapsed = cursor is not None and cursor.lapsed(now)
     pick = None
     if listing is not None:
-        always = sweeping or changes.forced or lapsed
+        # S-092-19: a wake by a linked issue's close reads tier 6, whatever the list read names due
+        always = sweeping or changes.forced or lapsed or freed
         pick = Pick(listing, load_listed(state / LISTED), always)
     found: Walked = walk(
         source,
@@ -6818,7 +6997,8 @@ def gate(
         recorded = replace(recorded, phases=timing.phases(), after=After(run, caught))
         save_tick(tick, recorded)
         decision = replace(
-            decision, history_error=history_step(state_dir(git), recorded, clock(), decision, launched, started)
+            decision,
+            history_error=history_step(state_dir(git), recorded, clock(), decision, launched, started, repo),
         )
     return decision, launched, waiting, pruned
 
@@ -6839,14 +7019,19 @@ SETTLED = frozenset(
 )
 
 
-def session_close(state: Path, launch: journal.Launched, stopped: bool = False) -> journal.SessionEnd:
+def session_close(
+    state: Path, launch: journal.Launched, stopped: bool = False, repo: str | None = None
+) -> journal.SessionEnd:
     """Spec 113 (S-113-3): a journalled session's end, read once from its log: the log's last
     write is its end, and its last `result` event gives its subtype, is_error, and cost. A
     session with no log, an interactive one's, ended at a time no one recorded. A field of a
     type Claude Code doesn't write fails, its fix reading the log. #2484: launched, and so its
     seconds, count from the session's own start where its LAUNCH line keeps it, else from that
     tick's start, as before; end is how the gate reads it ended (session_end), stopped for a
-    session the gate stopped as stalled, whatever its log says"""
+    session the gate stopped as stalled, whatever its log says. Spec 138 (S-138-2, S-138-3):
+    summary, the first line of its last result's text (result_end), and touched, the numbers of
+    repo's items its `shipmill gh` writes named (session_touched); touched is None for a session
+    with no log, and with repo None, a caller that names no gate repo"""
     session = launch.session
     begun = launch.at if launch.start is None else launch.start
     log = session_log(state, session)
@@ -6856,7 +7041,8 @@ def session_close(state: Path, launch: journal.Launched, stopped: bool = False) 
     try:
         events = log_events(log, session, tail_lines(log)) if is_stream_json(log) else []
         end = journal.STOPPED if stopped else session_end(state, None, session).value
-        return journal.result_end(session, launch.item, begun, ended, events, end)
+        touched = None if repo is None else session_touched(log, session, repo)
+        return journal.result_end(session, launch.item, begun, ended, events, end, touched)
     except ValueError as exc:
         raise ReleaseError(f"session {session}'s log {log} is malformed: {exc}", f"tail -n 20 {log}") from None
 
@@ -6884,6 +7070,7 @@ def history_step(
     decision: Decision | None,
     launched: str | None,
     started: StartTime | None = None,
+    repo: str | None = None,
 ) -> str | None:
     """Spec 113, after tick.json: the tick's line goes in ticks.jsonl, tick.json's record with
     its end, the session it launched and its item, its tier, and its findings (S-113-1); then,
@@ -6897,7 +7084,8 @@ def history_step(
     LAUNCH tick's line lists under launches each session it started with its item, and the logs
     kept are those of every launch gate.json holds, live included (S-116-18). Spec 136: a LAUNCH
     tick's line keeps under waits, in launch order, when each subject its sessions were handed
-    became ready and the whole seconds from then to its session's start (tick_waits, S-136-1)"""
+    became ready and the whole seconds from then to its session's start (tick_waits, S-136-1).
+    Spec 138: repo, the gate's, is the repo a session's touched numbers are read for (session_close)"""
     try:
         ticks, ends_path = state / journal.TICKS, state / journal.SESSIONS_JOURNAL
         launches = load_launches(state / RECORD)
@@ -6939,7 +7127,7 @@ def history_step(
                 # the sessions this tick started have only just started; a live one still runs (spec 116);
                 # each session a tick started gets its end, not only its first (#2340)
                 if ending.session not in own and ending.session not in running:
-                    closed = session_close(state, ending, ending.session in stopped)
+                    closed = session_close(state, ending, ending.session in stopped, repo)
                     journal.append(ends_path, closed.record())
         journal.prune_journal(ticks, "at", ended)
         journal.prune_journal(ends_path, "launched", ended)
@@ -7396,6 +7584,7 @@ def decided(
         if not dry_run:
             exc.failed.save(state / SWEEP_FAILED)
         raise
+    ticked = pruned_claims(ticked, hub, listings, timing, now, dry_run)  # S-102-18: before sweep.json is saved
     proposed_step()
     questions_step(state, agents.questions, ticked.decision, dry_run)  # spec 120
     after_check = None  # the pre-check as the change check kept it

@@ -160,6 +160,8 @@ def test_s113_3_a_settled_tick_records_a_launched_sessions_end_once(tmp_path: Pa
             "cost_usd": 1.23,
             "end": "ok",
             "is_error": False,
+            "summary": None,  # spec 138: its result has no text
+            "touched": None,  # spec 138: read for the gate's repo, which this call doesn't name
         }
     ]
     assert [line["action"] for line in journal(tmp_path)] == ["LAUNCH", "QUIET", "QUIET"]

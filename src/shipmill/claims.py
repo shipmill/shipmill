@@ -4,7 +4,8 @@ A claim is `refs/shipmill/claims/<N>` pointing to a commit on the empty tree who
 names its holder and the end of its lease. Every write is a compare-and-swap: a take creates
 the ref, which GitHub refuses when it exists; a renewal, take-over, or release moves it with
 GraphQL's `updateRefs` from the tip read, which GitHub refuses when the tip has moved. Either
-refusal reads as taken, never as an error. Claims call no issue, comment, label, or pull
+refusal reads as taken, never as an error. A sweep deletes the lapsed claims of closed items
+with `updateRefs` too, each at the tip read (S-102-18). Claims call no issue, comment, label, or pull
 request endpoint, so a claim notifies nobody and leaves the issue's `updatedAt` alone.
 """
 
@@ -172,6 +173,8 @@ class ClaimsHub(Protocol):
 
     def commit_messages(self, shas: Sequence[str]) -> dict[str, str]: ...
 
+    def delete_refs(self, tips: Sequence[RefTip]) -> None: ...
+
 
 class SplitHub:
     """A gate tick's ClaimsHub (#2201): the claims read (matching refs and commit messages) goes
@@ -203,6 +206,9 @@ class SplitHub:
     def ref_tip(self, ref: str) -> str:
         """A failed move's read-back, through the writer whose move it reads (S-102-16)"""
         return self._written().ref_tip(ref)
+
+    def delete_refs(self, tips: Sequence[RefTip]) -> None:
+        self._written().delete_refs(tips)
 
     def matching_refs(self, prefix: str) -> list[RefTip]:
         return self._reader.matching_refs(prefix)
@@ -255,7 +261,7 @@ def take_over(hub: ClaimsHub, read: ClaimRead, claim: Claim, now: dt.datetime) -
 
 def release(hub: ClaimsHub, read: ClaimRead, holder: Holder, now: dt.datetime) -> Written:
     """Release the holder's own live claim: until becomes the time of the write, so it lapses at
-    once and no ref is deleted"""
+    once; its ref stays until a sweep deletes it once its item is closed (S-102-18)"""
     if read.claim is None or not read.claim.live(now) or read.claim.holder != holder:
         raise ReleaseError(f"{read.number.ref}: only its holder's own live claim is released")
     return _move(hub, read, Claim(read.number, holder, Until.at(now)))
@@ -429,6 +435,74 @@ def release_each(hub: ClaimsHub, numbers: Collection[int], holder: Holder, now: 
         if release(hub, read, holder, now) is Written.WRITTEN:
             released += 1
     return released
+
+
+DELETES_PER_CALL = 100  # the refs one updateRefs deletes (S-102-18)
+
+
+@dataclass(frozen=True)
+class Pruned:
+    """What a sweep's delete of the lapsed claims of closed items did (S-102-18): the numbers
+    deleted, those whose delete failed, and the first failure's line"""
+
+    deleted: tuple[int, ...]
+    failed: tuple[int, ...] = ()
+    error: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.deleted and not self.failed:
+            raise ReleaseError("a delete of lapsed claims names the claims it deleted or failed to")
+        if (self.error is None) != (not self.failed):
+            raise ReleaseError("a delete of lapsed claims has an error line when, and only when, one failed")
+
+    def line(self) -> str:
+        """`deleted <n> of <total> lapsed claims of closed items`, then `; not deleted: #N, ...:
+        <error>` when a delete failed: sweep.json's claims"""
+        total = len(self.deleted) + len(self.failed)
+        said = f"deleted {len(self.deleted)} of {total} lapsed {'claim' if total == 1 else 'claims'} of closed items"
+        if not self.failed:
+            return said
+        return f"{said}; not deleted: {', '.join(f'#{n}' for n in self.failed)}: {self.error}"
+
+
+def closed_lapsed(reads: Sequence[ClaimRead], opened: Collection[int], now: dt.datetime) -> list[ClaimRead]:
+    """S-102-18: each claim whose until has passed on a number opened doesn't name; a live
+    claim, a lapsed one of an open item, and an unreadable one (no until) are none"""
+    return [r for r in reads if r.claim is not None and not r.claim.live(now) and r.number.value not in opened]
+
+
+def delete_lapsed(
+    hub: ClaimsHub, reads: Sequence[ClaimRead], opened: Collection[int], now: dt.datetime
+) -> Pruned | None:
+    """S-102-18: delete the refs of closed_lapsed's claims at the tips read, DELETES_PER_CALL
+    to an updateRefs; a refused batch is tried again one ref a call, and a ref whose delete is
+    refused, its tip moved since the read or any other failure, is left and named, never
+    raised. None when there is nothing to delete, with no call made"""
+    gone = closed_lapsed(reads, opened, now)
+    if not gone:
+        return None
+    deleted: list[int] = []
+    failed: list[int] = []
+    errors: list[str] = []
+    for start in range(0, len(gone), DELETES_PER_CALL):
+        batch = gone[start : start + DELETES_PER_CALL]
+        if len(batch) > 1 and _deleted(hub, batch, []):  # a refused batch's error: its refs' own follow
+            deleted += [r.number.value for r in batch]
+            continue
+        for read in batch:
+            (deleted if _deleted(hub, [read], errors) else failed).append(read.number.value)
+    return Pruned(tuple(deleted), tuple(failed), errors[0] if failed else None)
+
+
+def _deleted(hub: ClaimsHub, reads: Sequence[ClaimRead], errors: list[str]) -> bool:
+    """Whether one updateRefs deleted the reads' refs; a failure's first line goes to errors"""
+    try:
+        hub.delete_refs([RefTip(r.number.ref, str(r.tip)) for r in reads])
+    except ReleaseError as error:  # RefNotMoved, or the call itself failing: the ref stays (S-102-18)
+        told = str(error).splitlines()
+        errors.append(told[0][:300] if told else type(error).__name__)
+        return False
+    return True
 
 
 def listed(reads: Sequence[ClaimRead], now: dt.datetime) -> list[ClaimRead]:

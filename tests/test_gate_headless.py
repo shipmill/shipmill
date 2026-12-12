@@ -636,6 +636,8 @@ def test_s005_6_the_headless_prompt_ends_with_the_paragraph_naming_the_login(che
         " Leave the files under tmp/ in place (no rm) and create files with Write, not mkdir. Wait with one"
         " blocking command (gh run watch, pr_gate.py --wait) or Bash's run_in_background, never Monitor or a"
         " shell loop."  # #2219
+        " Start your final message with one line saying what you did, naming each item by #N (for example"
+        " `Landed #2522; fixed and pushed #2540, #2541; asked nothing`)."  # spec 138
         " Before you end, every request to @amy in your final message is an issue or a needs-decision question"
         " on GitHub."  # spec 062
     )
