@@ -225,7 +225,7 @@ def gate_job(home: Path, repo: str) -> None:
     tools.mkdir(exist_ok=True)
     for name in ("claude", "gh", "git", "uvx"):
         (tools / name).touch(mode=0o755)
-    job = build(repo, home / "gate", 15, DEFAULT_TOOL, (), home, str(tools), skip=lambda folder: False)
+    job = build(repo, home / "gate", DEFAULT_TOOL, (), home, str(tools), skip=lambda folder: False)
     job.plist.parent.mkdir(parents=True, exist_ok=True)
     job.plist.write_bytes(job.document)
 

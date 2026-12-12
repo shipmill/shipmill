@@ -1234,6 +1234,7 @@ entry that supersedes it, never by editing an old one.
 - Why: Spec 103's window held a maintainer's answer for up to 15 minutes after the last change check, the delay #1626 set out to remove (#2209). Most moves the window holds back are the gate's own session writing, and an answer while the gate is idle is the move the maintainer waits on; the REST issue carries its author, never its last actor, so one REST read, no GraphQL point, tells who commented, and D-16's trusted associations keep an outsider from spending the change check's points
 - Applies to: src/shipmill/gate.py, skills/github-ship-watch/scripts/precheck.py, skills/github-ship-watch/SKILL.md, skills/shipmill-setup/SKILL.md, docs/install.md, docs/specs/103-*, shipmill gate, precheck.json
 - Enforced by: spec 103's S-103-25 to S-103-30, with the implementing pull request
+- Superseded by: D-175
 
 ## D-147: A session whose every GitHub call failed ends no_github, save a GitHub rate limit's github_limit
 
@@ -1501,3 +1502,12 @@ entry that supersedes it, never by editing an old one.
 - Applies to: skills/github-pr-triage/scripts/pr_gate.py, skills/github-pr-triage/SKILL.md, src/shipmill/item_status.py, src/shipmill/doctor.py
 - Enforced by: tests/test_pr_gate.py (test_2712_*), tests/test_maintainer_merge_waits.py (test_2712_*)
 - Zone: contract-change (notify, veto until 2026-12-13T15:46:00Z)
+
+## D-179: A pre-check move runs the change check on the same tick, with no window
+
+- Decided: 2026-12-12, in shipmill/shipmill#2568
+- Rule: Supersedes D-118's clause that the change check runs at most once in any --every minutes, D-146, and D-156's "a move is pending"; the rest of D-118 (the pre-check, the hold read before every change check, a launch only after a change check), D-58's reads and walk, D-156's sweep floor and outside wait, and D-157 stand. A gate tick with no session of the gate working runs the change check whenever its pre-check moved or a gate-side change is due. A tick whose change check failed or whose walk didn't settle keeps the pre-check reads it started with, so the next pre-check sees the move again. precheck.json keeps no pending, tried or writer; shipmill gate --every is accepted and read by nothing
+- Why: The pre-check already gates the change check, so the window only delayed a seen move, by up to --every minutes (07:53 seen, 08:06 launch on 2026-12-10, #2568); the change check's cost now follows the moves, at most one per tick. Recorded from spec 138, which the maintainer approved
+- Applies to: src/shipmill/gate.py, src/shipmill/launchd.py, src/shipmill/cli.py, docs/specs/103-gate-fast-change.md, docs/specs/136-session-wait.md, docs/gate-walk.md, docs/install.md, skills/shipmill-setup/SKILL.md, skills/github-ship-watch/SKILL.md, shipmill gate, shipmill launchd, precheck.json
+- Enforced by: tests/test_gate_precheck_move.py (S-138-12 to S-138-14, S-138-16, S-138-17), tests/test_launchd_precheck.py (S-138-15)
+- Supersedes: D-146
