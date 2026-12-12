@@ -1,7 +1,7 @@
 """Spec 095: a session that ended ok after an outside failure records that failure, not idle:
 GitHub's rate limit (github_limit) and a full disk (disk) pause the host, a network failure
-ends error (D-112), and a denied permission ends nothing and is recorded once per tool (D-113,
-D-161)"""
+the session retried ends nothing (#2493, which replaced D-112's error), and a denied permission
+ends nothing and is recorded once per tool (D-113, D-161)"""
 
 import dataclasses
 import datetime as dt
@@ -101,12 +101,13 @@ DENIALS = {
         ((INIT, used("Bash", "gh pr list"), GH_LIMIT, SAID, OK), End.GITHUB_LIMIT),
         ((INIT, failed("You have exceeded a secondary rate limit"), OK), End.GITHUB_LIMIT),
         ((INIT, DISK_FULL, OK), End.DISK),
-        ((INIT, NETWORK, OK), End.ERROR),
-        ((INIT, failed("dial tcp: connection timed out"), OK), End.ERROR),
-        # the order: github_limit, disk, then the network; a denial beside them changes none
+        # #2493: a network failure the session retried on its way to an ok result is no end
+        ((INIT, NETWORK, OK), End.OK),
+        ((INIT, failed("dial tcp: connection timed out"), OK), End.OK),
+        # the order: github_limit, then disk; a network failure or a denial beside them changes none
         ((INIT, NETWORK, DENIED, DISK_FULL, GH_LIMIT, OK), End.GITHUB_LIMIT),
         ((INIT, NETWORK, DENIED, DISK_FULL, OK), End.DISK),
-        ((INIT, NETWORK, DENIED, OK), End.ERROR),
+        ((INIT, NETWORK, DENIED, OK), End.OK),
     ],
 )
 def test_s095_1_an_ok_session_whose_tool_calls_failed_on_an_outside_cause_records_it(
@@ -614,7 +615,8 @@ def test_s095_9_a_session_whose_every_github_call_failed_ends_no_github(
             (INIT, used("Bash", "git commit -F - <<EOF\nfix\n\ngh pr view 9\nEOF\ngit push", "g1"), REFUSED_GH, OK),
             End.OK,
         ),
-        ((INIT, used("Bash", "git fetch", "g1"), failed("Could not resolve host: github.com", "g1"), OK), End.ERROR),
+        # #2493: a network failure before an ok result was retried, and reads ok
+        ((INIT, used("Bash", "git fetch", "g1"), failed("Could not resolve host: github.com", "g1"), OK), End.OK),
         # spec 089's limit and auth come first
         ((INIT, used("Bash", "gh pr list", "g1"), REFUSED_GH, LIMITED), End.LIMIT),
         ((INIT, used("Bash", "gh pr list", "g1"), REFUSED_GH, REFUSED), End.AUTH),
