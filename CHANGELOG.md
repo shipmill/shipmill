@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.301.0] - 2026-12-12
+
+### Changed
+
+- A headless gate session loads the repo's settings alone (`--setting-sources project,local`), and the gate carries from the user's `~/.claude/settings.json` only its `hooks` and `permissions.deny` rules, `model`, and the `shipmill@shipmill` entry, with its `env` in the session's process environment and never in an argument `ps` shows (D-176), so no main or subagent thread loads the person's own skill listing, `CLAUDE.md` or memory; `shipmill verify` counts the user's deny rules and no longer its allow rules (spec 139, #2690)
+
 ## [0.300.0] - 2026-12-12
 
 ### Added
@@ -4720,7 +4726,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.300.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.301.0...HEAD
+[0.301.0]: https://github.com/shipmill/shipmill/compare/v0.300.0...v0.301.0
 [0.300.0]: https://github.com/shipmill/shipmill/compare/v0.299.1...v0.300.0
 [0.299.1]: https://github.com/shipmill/shipmill/compare/v0.299.0...v0.299.1
 [0.299.0]: https://github.com/shipmill/shipmill/compare/v0.298.0...v0.299.0
