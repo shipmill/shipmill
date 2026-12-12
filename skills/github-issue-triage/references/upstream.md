@@ -1,6 +1,6 @@
 # Reports from other repos
 
-Each `shipmill <command>` below runs as `uvx shipmill==0.299.0 <command>`, the release the plugin pins.
+Each `shipmill <command>` below runs as `uvx shipmill==0.299.1 <command>`, the release the plugin pins.
 
 A fault an agent traced to a module another repo owns, or a dependency on another repo's work, is a report in the waiting repo: an issue labelled `upstream`, which the agent files in its own repo and holds its issue on with `chains.py link --blocked-by` ([comments.md](comments.md), Upstream report; github-issue-resolve, Phase 2). `triage_state.py` reads it UPSTREAM, never an action (spec 038). Without a coordinator it waits for the maintainer, who reports it where it belongs and closes it by hand; while nobody linked it to another repo's issue or took it, it reads UPSTREAM_UNOWNED and is on the maintainer's queue (#1487).
 

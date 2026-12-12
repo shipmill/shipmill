@@ -1,6 +1,6 @@
 # Reviewer brief
 
-Fill in the `{...}` fields and send one brief per PR, all in one message so the agents run in parallel (`subagent_type: general-purpose`, `isolation: "worktree"`). Don't hand the reviewer a verdict; hand it the PR's specific risks.
+Fill in the `{...}` fields and send one brief per PR, all in one message so the agents run in parallel (`subagent_type: shipmill:worker`, `isolation: "worktree"`). Don't hand the reviewer a verdict; hand it the PR's specific risks.
 
 A pull request this session's agents opened or pushed to is left for another session's review, the gate's next PRS_OPEN hand: send no brief for it, since its commits carry this session's trailer and `review record` refuses this session as its writer (D-132).
 
@@ -74,7 +74,7 @@ Post-merge review of GitHub PR #{N} of {owner/repo} ("{title}"). It is already m
 
 ## Verify a refusal
 
-Use this for each PR whose reviewer reports REFUSE, before anything is recorded or handed back (spec 075). Send it to a fresh agent (`subagent_type: general-purpose`, `isolation: "worktree"`), never the first reviewer and never the landing session itself, all such agents in one message, and in the foreground in a headless session, as reviewers are. Give it the PR, the reviewed head, and each blocking finding's id, file and line, and claim, copied from the report; never the first reviewer's verdict or the rest of its report. Fill in `{base}`, the PR's `baseRefName`, and, for a PR whose head branch is in the repo, `{head_branch}`, its `headRefName`: the verifier's worktree holds a branch named for the PR, never a detached HEAD, because the gate's prune keeps a detached worktree forever (S-002-4) and finds a landed PR only by such a name or its upstream (D-91).
+Use this for each PR whose reviewer reports REFUSE, before anything is recorded or handed back (spec 075). Send it to a fresh agent (`subagent_type: shipmill:worker`, `isolation: "worktree"`), never the first reviewer and never the landing session itself, all such agents in one message, and in the foreground in a headless session, as reviewers are. Give it the PR, the reviewed head, and each blocking finding's id, file and line, and claim, copied from the report; never the first reviewer's verdict or the rest of its report. Fill in `{base}`, the PR's `baseRefName`, and, for a PR whose head branch is in the repo, `{head_branch}`, its `headRefName`: the verifier's worktree holds a branch named for the PR, never a detached HEAD, because the gate's prune keeps a detached worktree forever (S-002-4) and finds a landed PR only by such a name or its upstream (D-91).
 
 ```text
 Verify findings on GitHub PR #{N} of {owner/repo} ("{title}") at head {reviewed_head}. The repo is at {repo_path}, and you are in an isolated worktree of it. Goal: settle each finding below by the code. Do NOT push, comment on GitHub, merge, or fix anything.
