@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.304.0] - 2026-12-12
+
+### Changed
+
+- Spec 138's QUIET `handed:` part names the date of a time on another UTC day than the tick's, and `tick.json`'s `handed` entries carry `waits`, so `shipmill status` prints the same `until <owner/repo>#<N> changes` as the gate (#2641)
+- shipmill's own repository works only on what its maintainer filed or accepted: an issue an agent finds itself in shipmill's code, which no connected repository's gate is blocked on, goes under the held project #2683 and no session starts on it; in the week to 2026-12-12 such issues were about 90 of the 216 the App filed (#2683)
+
 ## [0.303.2] - 2026-12-12
 
 ### Fixed
@@ -4758,7 +4765,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.303.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.304.0...HEAD
+[0.304.0]: https://github.com/shipmill/shipmill/compare/v0.303.2...v0.304.0
 [0.303.2]: https://github.com/shipmill/shipmill/compare/v0.303.1...v0.303.2
 [0.303.1]: https://github.com/shipmill/shipmill/compare/v0.303.0...v0.303.1
 [0.303.0]: https://github.com/shipmill/shipmill/compare/v0.302.0...v0.303.0
