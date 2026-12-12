@@ -1,6 +1,6 @@
 # S-140: shipmill's subagents run as a lean `shipmill:worker` agent, not `general-purpose`
 
-status: approved
+status: built
 serves: G-1
 
 ## Problem
@@ -67,3 +67,20 @@ of the list, so a worker can't dispatch further agents; no brief asks it to.
 - shipmill/shipmill#2692: S-140-1, S-140-2, S-140-3
 
 ## Verification
+
+Checked on main at c19df0c6 plus the pull request closing shipmill/shipmill#2692, its only build
+issue. The tests naming each criterion pass there (`tests/test_worker_agent.py`, with
+`tests/test_specs_reader_brief.py` and `tests/test_review_record.py` following the quoted
+dispatch line). Nothing ran against GitHub.
+
+- S-140-1: read `agents/worker.md` at the repo's root, the plugin's root the marketplace entry
+  installs: `name: worker`, `tools: Bash, Read, Edit, Write, Grep, Glob, Skill`, no `model` key,
+  a four-line prompt; `test_s140_1_the_worker_agent_is_lean`, passing; holds
+- S-140-2: `git grep general-purpose -- skills` finds nothing; implementer-brief.md,
+  reviewer-brief.md (the reviewer and Verify a refusal), spec-reader-brief.md and
+  github-issue-triage step 4 name `subagent_type: shipmill:worker` beside `isolation:
+  "worktree"`; `test_s140_2_the_briefs_dispatch_the_worker`, passing; holds
+- S-140-3: read `HEADLESS_TOOLS` in `src/shipmill/gate.py`, which lists `Read Edit Write Glob
+  Grep Skill` and `Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)`, so each worker tool is one it
+  allows; `test_s140_3_every_worker_tool_is_one_the_headless_allowlist_passes`, importing it,
+  passing; holds
