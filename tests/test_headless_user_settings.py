@@ -45,7 +45,7 @@ def started(tmp_path: Path, home: Path | None) -> tuple[list[str], dict[str, str
     """The headless launch's command and its process environment"""
     spawned = Spawned()
     claude = ClaudeCli([], run=spawned.runner, spawn=spawned, environ={"PATH": "/usr/bin"}, home=home)
-    claude.start(tmp_path, "n", "go", SESSION, tmp_path / "log", {"K": "v"}, maintainer="m")
+    claude.start(tmp_path, "n", "go", SESSION, tmp_path / "log", {"K": "v"}, maintainer="m", repo="o/a")
     [(cmd, _, _)] = spawned.commands
     [env] = spawned.envs
     return cmd, env
@@ -137,7 +137,7 @@ def test_s139_4_a_malformed_carried_key_starts_no_session(tmp_path: Path, settin
     spawned = Spawned()
     claude = ClaudeCli([], run=spawned.runner, spawn=spawned, home=home)
     with pytest.raises(ReleaseError, match=key) as raised:
-        claude.start(tmp_path, "n", "go", SESSION, tmp_path / "log", maintainer="m")
+        claude.start(tmp_path, "n", "go", SESSION, tmp_path / "log", maintainer="m", repo="o/a")
     assert str(home / ".claude" / "settings.json") in str(raised.value)
     assert spawned.commands == []
 
