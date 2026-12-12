@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.307.0] - 2026-12-12
+
+### Added
+
+- Docs: `docs/domain-inventory.md` lists every declaration of shipmill's domain concepts (an item, a pull request, a holder, a state, a step, a blocker, a hand, a claim, a session, a decision, an opportunity, a plan) in `src/` and the skills' scripts, who reads and writes each, where two declarations of one concept disagree with the case that shows it, the declarations that only share a name, and a proposed order for a domain types module (#2647)
+
 ## [0.306.0] - 2026-12-12
 
 ### Security
@@ -4787,7 +4793,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.306.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.307.0...HEAD
+[0.307.0]: https://github.com/shipmill/shipmill/compare/v0.306.0...v0.307.0
 [0.306.0]: https://github.com/shipmill/shipmill/compare/v0.305.0...v0.306.0
 [0.305.0]: https://github.com/shipmill/shipmill/compare/v0.304.0...v0.305.0
 [0.304.0]: https://github.com/shipmill/shipmill/compare/v0.303.2...v0.304.0
