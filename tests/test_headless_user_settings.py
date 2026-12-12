@@ -97,12 +97,27 @@ def test_s139_2_the_users_deny_rules_come_before_a_sandboxs() -> None:
 def test_s139_3_nothing_else_of_the_user_settings_is_carried(tmp_path: Path) -> None:
     settings = settings_of(launched(tmp_path / "w", home_with(tmp_path, USER)))
     assert settings["enabledPlugins"] == {"shipmill@shipmill": True}
-    assert set(settings) == {"env", "hooks", "model", "permissions", "enabledPlugins"}
+    gates = {"autoMemoryEnabled", "claudeMdExcludes"}  # the gate's own keys (#2702)
+    assert set(settings) == {"env", "hooks", "model", "permissions", "enabledPlugins", *gates}
     assert settings["permissions"] == {"deny": ["Read(~/.ssh/**)"]}
 
 
 def test_s139_4_without_the_file_only_the_gates_keys_go(tmp_path: Path) -> None:
-    assert settings_of(launched(tmp_path / "w", tmp_path)) == {"env": {"K": "v", GATE_SESSION: "1", MAINTAINER: "m"}}
+    assert settings_of(launched(tmp_path / "w", tmp_path)) == {
+        "autoMemoryEnabled": False,
+        "claudeMdExcludes": [str(tmp_path / ".claude/**"), str(tmp_path / "CLAUDE*.md")],
+        "env": {"K": "v", GATE_SESSION: "1", MAINTAINER: "m"},
+    }
+
+
+def test_the_homes_claude_md_files_and_auto_memory_stay_out(tmp_path: Path) -> None:
+    """#2702: a gate's workspace is under the home, so the walk up its parent folders would load
+    the home's CLAUDE.md files as the project's; the gate excludes them and turns auto-memory off,
+    and a user's own settings can't turn either back on"""
+    user = {**USER, "autoMemoryEnabled": True, "claudeMdExcludes": []}
+    settings = settings_of(launched(tmp_path / "w", home_with(tmp_path, user)))
+    assert settings["autoMemoryEnabled"] is False
+    assert settings["claudeMdExcludes"] == [str(tmp_path / ".claude/**"), str(tmp_path / "CLAUDE*.md")]
 
 
 @pytest.mark.parametrize(

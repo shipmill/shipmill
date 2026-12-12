@@ -178,7 +178,7 @@ def test_s087_2_a_sandboxed_launch_passes_one_settings_json_with_the_env_and_the
     env = settings["env"]
     assert isinstance(env, dict)
     assert env[GATE_SESSION] == "1" and env[MAINTAINER] == LOGIN
-    assert set(settings) == {"env", "sandbox", "permissions"}
+    assert set(settings) == {"autoMemoryEnabled", "env", "sandbox", "permissions"}  # #2702
     told = prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout), flags=["--trusted-only"])  # S-103-13
     assert cmd[-1] == told + "\n\n" + headless_paragraph(LOGIN)
 
@@ -665,7 +665,7 @@ def test_s087_19_without_sandbox_a_headless_launch_is_the_one_before_this_spec(c
         "--setting-sources",  # spec 139
         "project,local",
         "--settings",
-        json.dumps({"env": {GATE_SESSION: "1", MAINTAINER: LOGIN}}),
+        json.dumps({"autoMemoryEnabled": False, "env": {GATE_SESSION: "1", MAINTAINER: LOGIN}}),  # #2702
         "-n",
         NAME,
         "--allowedTools",
