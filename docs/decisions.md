@@ -1234,7 +1234,7 @@ entry that supersedes it, never by editing an old one.
 - Why: Spec 103's window held a maintainer's answer for up to 15 minutes after the last change check, the delay #1626 set out to remove (#2209). Most moves the window holds back are the gate's own session writing, and an answer while the gate is idle is the move the maintainer waits on; the REST issue carries its author, never its last actor, so one REST read, no GraphQL point, tells who commented, and D-16's trusted associations keep an outsider from spending the change check's points
 - Applies to: src/shipmill/gate.py, skills/github-ship-watch/scripts/precheck.py, skills/github-ship-watch/SKILL.md, skills/shipmill-setup/SKILL.md, docs/install.md, docs/specs/103-*, shipmill gate, precheck.json
 - Enforced by: spec 103's S-103-25 to S-103-30, with the implementing pull request
-- Superseded by: D-176
+- Superseded by: D-175
 
 ## D-147: A session whose every GitHub call failed ends no_github, save a GitHub rate limit's github_limit
 
@@ -1467,7 +1467,7 @@ entry that supersedes it, never by editing an old one.
 - Applies to: docs/retry-policy.md, skills/github-ship-watch/scripts/gh_call.py, src/shipmill/gh_call.py, src/shipmill/github_budget.py, src/shipmill/claims.py, src/shipmill/app_gh.py, src/shipmill/gate.py, src/shipmill/walk.py, src/shipmill/claude_pause.py, src/shipmill/host_pause.py, src/shipmill/gitrepo.py, src/shipmill/land.py, src/shipmill/launchd.py, src/shipmill/plugin.py, src/shipmill/tick_read.py, skills/github-ship-watch/scripts/metrics.py, skills/github-ship-watch/scripts/retro.py
 - Enforced by: review: a pull request that changes a retry, a wait, or a session end's mapping without changing docs/retry-policy.md is refused
 
-## D-176: A pre-check move runs the change check on the same tick, with no window
+## D-175: A pre-check move runs the change check on the same tick, with no window
 
 - Decided: 2026-12-12, in shipmill/shipmill#2568
 - Rule: Supersedes D-118's clause that the change check runs at most once in any --every minutes, D-146, and D-156's "a move is pending"; the rest of D-118 (the pre-check, the hold read before every change check, a launch only after a change check), D-58's reads and walk, D-156's sweep floor and outside wait, and D-157 stand. A gate tick with no session of the gate working runs the change check whenever its pre-check moved or a gate-side change is due. A tick whose change check failed or whose walk didn't settle keeps the pre-check reads it started with, so the next pre-check sees the move again. precheck.json keeps no pending, tried or writer; shipmill gate --every is accepted and read by nothing
