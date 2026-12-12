@@ -141,4 +141,9 @@ reads the section and checks that each zero-hand row has a verdict naming an exi
 
 ## Issues
 
+- shipmill/shipmill#2651: S-129-1
+- shipmill/shipmill#2652: S-129-2, S-129-3, S-129-4, S-129-5, S-129-6, S-129-7, S-129-8, S-129-11
+- shipmill/shipmill#2653: S-129-9, S-129-10
+- shipmill/shipmill#2654: S-129-12
+
 ## Verification
