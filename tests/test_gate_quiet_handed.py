@@ -20,8 +20,10 @@ from .test_gate_max_sessions import headless, one_live
 from .test_gate_max_sessions import tick as live_tick
 from .test_gate_precheck import Forge, first, paths
 from .test_gate_precheck import tick as pre_tick
+from .test_gate_tick_report import gate_line, ticked
 from .test_gate_walk import LATER, NOW, REPO, Source, cfg, tick
 from .test_sandbox_launch import checkout
+from .test_status_picture import NOW as STATUS_NOW
 
 # the fixture, imported for the tests below: a clone with a commit, which a launch above
 # max_sessions 1 needs (S-116-10)
@@ -39,7 +41,7 @@ def held(hand: Hand, live: frozenset[str] = frozenset(), idle_days: int = 7) -> 
 
 def due(hand: Hand, live: frozenset[str] = frozenset(), idle_days: int = 7) -> str | None:
     found = InFlight((), (), (774,), None, None).holding(Handed({"PRS_OPEN #774": hand}), live, NOW, RETRY, idle_days)
-    return found.held()
+    return found.held(NOW)
 
 
 # -- S-138-10: each branch of when a hand falls due
@@ -47,7 +49,7 @@ def due(hand: Hand, live: frozenset[str] = frozenset(), idle_days: int = 7) -> s
 
 def test_s138_10_a_hand_falls_due_at_its_at_plus_retry_hours() -> None:
     assert held(Hand("s1", NOW - 2 * HOUR)) == (HandedPull(774, NOW + 22 * HOUR, HandWhy.RETRY),)
-    assert due(Hand("s1", NOW - 2 * HOUR)) == "handed: #774 until 10:00 UTC"
+    assert due(Hand("s1", NOW - 2 * HOUR)) == "handed: #774 until 2026-10-28 10:00 UTC"
 
 
 def test_s138_10_a_hand_with_a_backoff_falls_due_at_its_until_not_retry_hours() -> None:
@@ -71,7 +73,7 @@ def test_s138_10_an_idle_hand_that_waits_on_an_item_is_held_until_it_changes() -
 def test_s138_10_an_idle_hand_naming_nothing_falls_due_after_idle_days_until_handed_on_time() -> None:
     at = NOW - 2 * 24 * HOUR - 30 * dt.timedelta(minutes=1)
     assert held(Hand("s1", at, idle=True), idle_days=7) == (HandedPull(774, at + 7 * 24 * HOUR, HandWhy.IDLE),)
-    assert due(Hand("s1", at, idle=True), idle_days=7) == "handed: #774 until 11:30 UTC"
+    assert due(Hand("s1", at, idle=True), idle_days=7) == "handed: #774 until 2026-11-01 11:30 UTC"
     # handed on time once (wake, S-092-5): it waits for a change after
     assert due(Hand("s1", at, idle=True, wake=True)) == "handed: #774 until it changes"
     assert held(Hand("s1", at, idle=True, wake=True)) == (HandedPull(774, None, HandWhy.IDLE),)
@@ -128,7 +130,8 @@ def test_s138_10_hands_group_by_when_they_fall_due_ordered_by_it_after_the_pull_
 
 def test_s138_10_a_hands_time_is_said_in_utc() -> None:
     plus_two = dt.timezone(dt.timedelta(hours=2))
-    assert due(Hand("s1", dt.datetime(2026, 10, 27, 10, 0, tzinfo=plus_two))) == "handed: #774 until 08:00 UTC"
+    hand = Hand("s1", dt.datetime(2026, 10, 27, 10, 0, tzinfo=plus_two))
+    assert due(hand) == "handed: #774 until 2026-10-28 08:00 UTC"
 
 
 def test_s138_10_the_newest_of_several_hands_on_one_pull_request_holds_it() -> None:
@@ -161,7 +164,7 @@ def test_s138_10_a_quiet_tick_names_the_hands_and_makes_no_read_for_them(checkou
     cursor = (NOW - CURSOR_OVERLAP).isoformat(timespec="minutes")
     assert quiet.reason == (
         f"no change since {cursor}; in flight: 2 wait on CI (#771, #773), 1 waits to land (#772), 1 fails CI (#774),"
-        " handed: #774 until 11:00 UTC; #772 until it changes; last landed #770 3 h ago;"
+        " handed: #774 until 2026-10-28 11:00 UTC; #772 until it changes; last landed #770 3 h ago;"
         " no session has ended with a result yet"
     )
     # no read beyond the change check's (S-048-23), and its fake has no answer left for one
@@ -195,7 +198,7 @@ def test_s138_10_a_pre_checks_quiet_names_the_hands_and_reads_nothing_more(check
     decision = pre_tick(checkout, source, forge, NOW + 5 * dt.timedelta(minutes=1), agents=cfg(idle_days=3))
     assert decision.reason.endswith(
         "pre-check unchanged; in flight: 1 waits to land (#9), 1 fails CI (#7), 1 conflicts with main (#8),"
-        " handed: #7 until 12:15 UTC; #9 until 11:00 UTC; #8 until other/lib#5 changes;"
+        " handed: #7 until 12:15 UTC; #9 until 2026-10-30 11:00 UTC; #8 until other/lib#5 changes;"
         " no landed pull request in the last 10 commits; no session has ended with a result yet"
     )
     assert source.reads == [] and sorted(forge.requests) == sorted(paths())  # the pre-check's reads alone
@@ -225,7 +228,7 @@ def test_s138_10_a_pull_request_a_live_session_was_handed_is_held_while_it_runs(
     assert launched is None and decision.in_flight is not None
     assert "1 fails CI (#774), handed: #774 while its session runs;" in decision.reason
     assert decision.in_flight.handed == (HandedPull(774, None, HandWhy.RUNNING),)
-    assert decision.in_flight.record()["handed"] == [{"number": 774, "until": None, "why": "running"}]
+    assert decision.in_flight.record()["handed"] == [{"number": 774, "until": None, "why": "running", "waits": None}]
 
 
 # -- S-138-11: tick.json's in_flight carries handed
@@ -241,8 +244,8 @@ def test_s138_11_tick_json_carries_each_handed_pull_request_with_its_until_and_w
     tick(checkout, source, LATER)
     written = json.loads((state_dir(checkout) / TICK).read_text(encoding="utf-8"))
     assert written["in_flight"]["handed"] == [
-        {"number": 772, "until": None, "why": "idle"},
-        {"number": 774, "until": (NOW + 23 * HOUR).isoformat(), "why": "retry"},
+        {"number": 772, "until": None, "why": "idle", "waits": None},
+        {"number": 774, "until": (NOW + 23 * HOUR).isoformat(), "why": "retry", "waits": None},
     ]
 
 
@@ -267,7 +270,7 @@ def test_s138_11_tick_json_round_trips_handed_and_reads_one_written_before_it(tm
 @pytest.mark.parametrize(
     ("entry", "error"),
     [
-        ({"number": 774, "until": None}, r"in_flight\.handed: expected exactly number, until, and why"),
+        ({"number": 774, "until": None}, r"in_flight\.handed: expected number, until, why, and optionally waits"),
         ({"number": 774, "until": None, "why": "later"}, r"in_flight\.handed\.why must be one of retry, running, idle"),
         ({"number": "#774", "until": None, "why": "idle"}, r"in_flight\.handed\.number must be a pull request number"),
         ({"number": 774, "until": None, "why": "retry"}, "a hand held for retry falls due at a time"),
@@ -283,3 +286,118 @@ def test_s138_11_a_malformed_handed_entry_fails_tick_json(tmp_path: Path, entry:
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ReleaseError, match=error):
         load_tick(path)
+
+
+# -- S-138-10 (#2641): a time on another UTC day than the tick's names its date
+
+
+def test_s138_10_a_time_on_another_utc_day_than_the_ticks_names_its_date() -> None:
+    def said(until: dt.datetime, tick: dt.datetime = NOW) -> str:
+        return HandedPull(774, until, HandWhy.RETRY).due(tick)
+
+    assert said(dt.datetime(2026, 10, 27, 23, 59, tzinfo=dt.UTC)) == "until 23:59 UTC"
+    assert said(dt.datetime(2026, 10, 28, 0, 0, tzinfo=dt.UTC)) == "until 2026-10-28 00:00 UTC"
+    assert said(NOW + 3 * 24 * HOUR) == "until 2026-10-30 12:00 UTC"
+    # both read in UTC: a tick at 01:00 +02:00 is on 2026-10-27 UTC, as is a time at 23:30 UTC
+    plus_two = dt.timezone(dt.timedelta(hours=2))
+    tick = dt.datetime(2026, 10, 28, 1, 0, tzinfo=plus_two)
+    assert said(dt.datetime(2026, 10, 27, 23, 30, tzinfo=dt.UTC), tick) == "until 23:30 UTC"
+    assert said(dt.datetime(2026, 10, 28, 0, 30, tzinfo=plus_two), tick) == "until 22:30 UTC"
+    assert said(dt.datetime(2026, 10, 28, 2, 30, tzinfo=plus_two), tick) == "until 2026-10-28 00:30 UTC"
+
+
+def test_s138_10_hands_due_at_one_time_on_another_day_still_group_and_order_by_it() -> None:
+    soon = NOW - HOUR  # retry: 2026-10-28 11:00
+    hands = Handed(
+        {
+            "PRS_OPEN #2521": Hand("s1", soon),
+            "PRS_OPEN #2523": Hand("s2", soon + dt.timedelta(seconds=20)),  # the same minute
+            "PRS_OPEN #2500": Hand("s3", NOW - 3 * 24 * HOUR, idle=True),  # idle_days 7: 2026-10-31 12:00
+            "PRS_OPEN #2540": Hand("s4", NOW - 20 * HOUR),  # today, 16:00
+        }
+    )
+    flight = InFlight((), (), (2500, 2521, 2523, 2540), None, None).holding(hands, frozenset(), NOW, RETRY, 7)
+    assert flight.held(NOW) == (
+        "handed: #2540 until 16:00 UTC; #2521, #2523 until 2026-10-28 11:00 UTC; #2500 until 2026-10-31 12:00 UTC"
+    )
+
+
+def test_s138_10_an_idle_hand_due_days_away_names_its_date_on_the_quiet_line() -> None:
+    hand = Hand("s1", NOW - HOUR, idle=True)
+    flight = InFlight((), (), (774,), None, None).holding(Handed({"PRS_OPEN #774": hand}), frozenset(), NOW, RETRY, 3)
+    assert "1 fails CI (#774), handed: #774 until 2026-10-30 11:00 UTC; " in flight.line(NOW)
+
+
+# -- S-138-11 (#2641): tick.json's handed entries carry waits, which status prints as the gate does
+
+
+def test_s138_11_a_handed_entry_carries_waits_and_round_trips(tmp_path: Path) -> None:
+    handed = (HandedPull(772, None, HandWhy.IDLE, LIB), HandedPull(774, NOW + HOUR, HandWhy.RETRY))
+    flight = InFlight((), (772,), (774,), None, None, handed=handed)
+    assert flight.record()["handed"] == [
+        {"number": 772, "until": None, "why": "idle", "waits": "other/lib#5"},
+        {"number": 774, "until": (NOW + HOUR).isoformat(), "why": "retry", "waits": None},
+    ]
+    record = TickRecord(NOW, "QUIET", "no change since x; in flight: ...", None, None, None, flight)
+    path = tmp_path / TICK
+    save_tick(path, record)
+    assert load_tick(path) == record
+
+
+def test_s138_11_a_handed_entry_without_waits_loads_with_null(tmp_path: Path) -> None:
+    flight = InFlight((), (), (774,), None, None, handed=(HandedPull(774, None, HandWhy.IDLE),))
+    path = tmp_path / TICK
+    save_tick(path, TickRecord(NOW, "QUIET", "x", None, None, None, flight))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["in_flight"]["handed"] = [{"number": 774, "until": None, "why": "idle"}]  # written before #2641
+    path.write_text(json.dumps(data), encoding="utf-8")
+    loaded = load_tick(path)
+    assert loaded is not None and loaded.in_flight is not None
+    assert loaded.in_flight.handed == (HandedPull(774, None, HandWhy.IDLE, None),)
+
+
+@pytest.mark.parametrize(
+    ("entry", "error"),
+    [
+        ({"number": 774, "until": None, "why": "idle", "waits": "lib"}, r"in_flight\.handed\.waits must be"),
+        ({"number": 774, "until": None, "why": "idle", "waits": 5}, r"in_flight\.handed\.waits must be"),
+        (
+            {"number": 774, "until": None, "why": "running", "waits": "other/lib#5"},
+            "only an idle hand with no time waits on an item",
+        ),
+    ],
+)
+def test_s138_11_a_malformed_waits_fails_tick_json(tmp_path: Path, entry: object, error: str) -> None:
+    path = tmp_path / TICK
+    save_tick(path, TickRecord(NOW, "QUIET", "x", None, None, None, InFlight((), (), (774,), None, None)))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["in_flight"]["handed"] = [entry]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ReleaseError, match=error):
+        load_tick(path)
+
+
+def status_quiet(tmp_path: Path, at: dt.datetime, handed: tuple[HandedPull, ...]) -> str:
+    """The status gate line for a QUIET tick.json written at at, read back from the file"""
+    flight = InFlight((), (), tuple(h.number for h in handed), None, None, handed=handed)
+    reason = f"no change since x; {flight.line(at)}"
+    path = tmp_path / TICK
+    save_tick(path, TickRecord(at, "QUIET", reason, None, None, None, flight))
+    loaded = load_tick(path)
+    return gate_line(ticked(loaded, f"QUIET: {reason}", exit_code="0")).value
+
+
+def test_s138_11_status_prints_the_item_an_idle_hand_waits_on_as_the_gate_does(tmp_path: Path) -> None:
+    at = STATUS_NOW - 5 * dt.timedelta(minutes=1)
+    handed = (HandedPull(774, None, HandWhy.IDLE, LIB), HandedPull(775, None, HandWhy.IDLE))
+    gate_says = InFlight((), (), (774, 775), None, None, handed=handed).held(at)
+    assert gate_says == "handed: #774 until other/lib#5 changes; #775 until it changes"
+    assert f"2 fail CI (#774, #775), {gate_says}; " in status_quiet(tmp_path, at, handed)
+
+
+def test_s138_10_status_dates_a_time_by_the_ticks_own_day_not_the_read(tmp_path: Path) -> None:
+    at = dt.datetime(2026, 10, 6, 23, 50, tzinfo=dt.UTC)  # the day before status reads it (STATUS_NOW)
+    today = HandedPull(774, dt.datetime(2026, 10, 6, 23, 55, tzinfo=dt.UTC), HandWhy.RETRY)
+    tomorrow = HandedPull(775, dt.datetime(2026, 10, 7, 0, 30, tzinfo=dt.UTC), HandWhy.RETRY)
+    shown = status_quiet(tmp_path, at, (today, tomorrow))
+    assert "handed: #774 until 23:55 UTC; #775 until 2026-10-07 00:30 UTC; " in shown
