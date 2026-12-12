@@ -229,6 +229,13 @@ this spec:
 
 ## Issues
 
+- shipmill/shipmill#2655: S-130-11
+- shipmill/shipmill#2656: S-130-1, S-130-2, S-130-3, S-130-4, S-130-5, S-130-7, S-130-8, S-130-10, S-130-12
+- shipmill/shipmill#2657: S-130-6, S-130-9, S-130-13
+- shipmill/shipmill#2658: S-130-14
+- shipmill/shipmill#2659: S-130-15, S-130-16, S-130-20
+- shipmill/shipmill#2660: S-130-19
+
 The build's pull request also closes shipmill/shipmill#2312, whose answer the `wip` clause builds.
 
 ## Verification

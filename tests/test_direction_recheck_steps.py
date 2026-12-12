@@ -117,7 +117,7 @@ def test_s111_12_triages_decline_recheck_stays_an_issue_of_tier_6(ws: ModuleType
 
 
 def test_s111_13_triage_gives_revisit_with_a_direction_note_and_decline_recheck() -> None:
-    skill = flat(TRIAGE_SKILL)
+    skill = flat(TRIAGE_SKILL.parent / "references" / "flags.md")
     assert (
         "- **REVISIT with a direction note** (spec 111: `direction changed in <sha7> after the postpone`,"
         " `serves G-n, which the direction no longer lists` or `records as dropped`, or `hits N-n, which the"

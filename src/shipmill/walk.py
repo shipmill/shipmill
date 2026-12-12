@@ -199,10 +199,18 @@ def item_key(item: Finding) -> str:
 
 
 def span(tiers: Sequence[int]) -> str:
-    """The tiers a walk read, as the decision line names them: `1-3`, or `1`"""
+    """The tiers a walk read, ascending, as the decision line names them: each run of consecutive
+    tiers as `1-3`, a lone tier as `5`, a gap as `, ` (#2665): `1-3, 5, 7` when the walk skipped
+    tiers 4 and 6 by its list read (D-154)"""
     if not tiers:
         return "none"
-    return str(tiers[0]) if len(tiers) == 1 else f"{tiers[0]}-{tiers[-1]}"
+    runs: list[list[int]] = []
+    for tier in tiers:
+        if runs and tier == runs[-1][-1] + 1:
+            runs[-1].append(tier)
+        else:
+            runs.append([tier])
+    return ", ".join(str(run[0]) if len(run) == 1 else f"{run[0]}-{run[-1]}" for run in runs)
 
 
 def moment(value: object, what: str) -> dt.datetime:

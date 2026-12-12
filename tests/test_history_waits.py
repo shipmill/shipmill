@@ -66,7 +66,7 @@ def seed_waits(state: Path) -> None:
 
 
 def when(at: dt.datetime) -> str:
-    return at.astimezone().strftime("%m-%d %H:%M")
+    return at.astimezone(dt.UTC).strftime("%m-%d %H:%M")  # S-138-9: --waits prints UTC
 
 
 def waits_args(c: Checkout, *more: str) -> list[str]:

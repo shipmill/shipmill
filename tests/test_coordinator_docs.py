@@ -31,7 +31,7 @@ def flat(text: str) -> str:
 
 
 def test_s038_22_triage_has_a_reports_from_other_repos_section_for_the_coordinator() -> None:
-    reports = flat(section(doc(TRIAGE / "SKILL.md"), "## Reports from other repos"))
+    reports = flat(doc(TRIAGE / "references" / "upstream.md"))
     # routes with the product token and links each issue as the report's child
     assert "shipmill gh --product <owner/repo> issue create -R <owner/repo>" in reports
     assert "chains.py link --product <owner/repo#report> --child <owner/repo#issue>" in reports

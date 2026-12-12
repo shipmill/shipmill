@@ -394,12 +394,15 @@ class Headless:
         return cls((*rules(HEADLESS_TOOLS), *allow), (*rules(HEADLESS_DENIED), *deny), env, home)
 
     def allowlist(self, worktree: Path, checkout: Path) -> Allowlist:
-        """The rules for a gate session: the flags', then the user's, the project's (tracked, so
-        read from worktree at origin/<default>), and the local settings' permissions, read from
-        the checkout the gate's sessions start in, since an untracked file is never in worktree"""
+        """The rules for a gate session: the flags', then the user's deny rules alone, which the
+        gate carries into a session's --settings while its --setting-sources leaves the user's
+        allow rules out (S-139-5), then the project's (tracked, so read from worktree at
+        origin/<default>) and the local settings' permissions, read from the checkout the gate's
+        sessions start in, since an untracked file is never in worktree"""
         project, local = SETTINGS
-        allow, deny = list(self.allowed), list(self.disallowed)
-        for path in (self.home / ".claude" / "settings.json", worktree / project, checkout / local):
+        _, user_deny = permissions(self.home / ".claude" / "settings.json")
+        allow, deny = list(self.allowed), [*self.disallowed, *user_deny]
+        for path in (worktree / project, checkout / local):
             more, less = permissions(path)
             allow += more
             deny += less

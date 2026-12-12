@@ -14,7 +14,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from shipmill import label_registry
+from shipmill import doctor, label_registry
 from shipmill.agents import Filler, Login
 from shipmill.autonomy import HOLD_LABEL, Autonomy, Source, StageKind, StageLevel
 from shipmill.classify import DEFAULT_REF, Detected
@@ -1959,8 +1959,24 @@ def revising(facts: Facts, number: int, detail: PullDetail) -> bool:
     return detail.revise and bucket(facts, number, Kind.PULL) == "to land"
 
 
-def pull_conditions(facts: Facts, pull: Pull, detail: PullDetail, window: LandWindow | None) -> list[Condition]:
-    """S-088-10: what holds the pull request's merge; first, a spec it revises (#2271)"""
+def no_pr_ci(facts: Facts, number: int, method: str) -> Condition:
+    """#2712: a parked pull request that ran no checks, in a checkout whose workflows run none on
+    a pull-request event: doctor's ci row's cause, and the two steps that clear it"""
+    return Condition(
+        f"{doctor.NO_PR_CI}, so it gets no checks and the merge gate holds it PENDING (#1776)",
+        Who.MAINTAINER,
+        f"{doctor.ADD_PR_CI} (doctor's ci row), or merge it by hand once you have read it:"
+        f" gh pr merge {number} -R {facts.repo} --{method}",
+        step=Step.LAND,
+    )
+
+
+def pull_conditions(
+    facts: Facts, pull: Pull, detail: PullDetail, window: LandWindow | None, workflows: bool = False
+) -> list[Condition]:
+    """S-088-10: what holds the pull request's merge; first, a spec it revises (#2271). With
+    workflows, status --item's own read, a parked pull request without checks names the missing
+    pull-request CI from the checkout's workflows (#2712); queue and the summary read none (S-094-10)"""
     revise = revising(facts, pull.number, detail)
     found = [REVISE] if revise else []
     found += [
@@ -2002,6 +2018,8 @@ def pull_conditions(facts: Facts, pull: Pull, detail: PullDetail, window: LandWi
                 step=Step.LAND,
             )
         )
+        if workflows and not detail.checks and doctor.runs_no_pr_ci(facts.checkout):
+            found.append(no_pr_ci(facts, pull.number, method))
     if pull.number in waiting(facts).pulls:
         found.append(
             Condition(
@@ -2212,7 +2230,7 @@ def explain(
     merge = None
     own = None
     if pull is not None and detail is not None:
-        conditions += pull_conditions(facts, pull, detail, window)
+        conditions += pull_conditions(facts, pull, detail, window, workflows=reach is not None)  # #2712
         if merge_read is not None:  # S-104-6: a pull request item's own merge: line
             merge = who_merges(facts, pull.number, pull.draft, detail.labels, merge_read)
         if reach is not None and reach.read.title is not None:  # S-104-10: its own entry in --json's pulls
