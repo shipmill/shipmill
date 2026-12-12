@@ -106,6 +106,12 @@ unchanged). Under this spec such a merge reads the pull request's body, author a
 the repo's commit-message setting, and runs gh with the `--body` above; it still reads no
 review, comment, issue, or label for the credit, and names no decider.
 
+The refused `PUT` replaces, for an App merge, the merge-API `PUT` part of four criteria that held
+that route as a merge: S-030-13 (the `never` zone's hold) and S-030-23 (the `needs-decision`
+label's hold), S-055-1 (the merge runs `pr_gate.py`) and S-055-2 (the merge pinned to the head it
+judged, the `PUT` with `sha=H`). Each of these runs as the App on `shipmill gh pr merge` alone
+(#2627).
+
 ### Merges by origin in metrics.py
 
 `skills/github-ship-watch/scripts/metrics.py` gains one measure over the pull requests merged in
@@ -155,7 +161,7 @@ lists metrics.py's measures.
 - S-119-6: An edit of a pull request's body through shipmill gh (`gh pr edit` with `--body` or `--body-file`, or `gh api` `PATCH` on `repos/<owner>/<repo>/pulls/<n>` with a `body` field) whose new body lacks the two lines runs gh with the current body's lines added back; one whose lines name another origin or session than the current body's exits 2 without running gh
 - S-119-7: With `[agents] app_id` set, `shipmill gh pr merge <n>` with `--squash` or `--merge` runs gh with one `--body`: the given body, or with none given the body `default_body` builds for the repo's commit-message setting, with every `Shipmill-Session:` and `Shipmill-Origin:` line removed from its last paragraph and the pull request's two lines added to its trailer block after any credit trailer, so `git interpret-trailers --parse` on the resulting message prints exactly one of each; `--subject` reaches gh unchanged. This replaces S-050-6 for a merge, and S-049-2, the last clause of S-049-7, and S-051-2 for such a merge, which held gh's arguments unchanged
 - S-119-8: A merge of a pull request whose body carries no well-formed pair writes `Shipmill-Origin: hand` and `Shipmill-Session: none` when its author is a GitHub `User` whose login doesn't end in `[bot]` and its body has no agent marker as a line of its own, and otherwise `Shipmill-Origin: unknown` and `Shipmill-Session: none` with the stderr line `origin: #<n> names none; written as unknown`; neither case refuses the merge
-- S-119-9: With `[agents] app_id` set and no `[agents] author` or `credit`, `gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge` through shipmill gh exits 2 before any token, naming `shipmill gh pr merge <n> --<method>` with the method `[agents] merge` names (`squash` without it), as S-049-10 does with credit on
+- S-119-9: With `[agents] app_id` set and no `[agents] author` or `credit`, `gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge` through shipmill gh exits 2 before any token, naming `shipmill gh pr merge <n> --<method>` with the method `[agents] merge` names (`squash` without it), as S-049-10 does with credit on. This replaces the merge-API `PUT` part of S-030-13, S-030-23, S-055-1, and S-055-2 for an App merge (#2627)
 - S-119-10: `metrics.py --json` lists Merges by origin right after Decided work written as the decider, with unit `ratio`, `value` the gate merges over the merges, and the keys `merges`, `gate`, `steered`, `hand`, `unknown`, and `pulls`; with no pull request merged in the window it reads "no data" with a null value and the detail `no PR merged in the window`
 - S-119-11: Over a scripted forge, metrics.py counts a merge under the origin of the one `Shipmill-Origin` trailer in its merge commit message's last paragraph when every line there is a trailer and the value is `gate`, `steered`, or `hand`, and counts as `unknown` a merge with no such trailer, with two, with another value, with the trailer only above the last paragraph, only in the pull request's body, or with no merge commit
 - S-119-12: The `pulls` list has one entry per pull request merged in the window, sorted by number, `{"number", "sha", "origin", "session"}`, `session` the `Shipmill-Session` trailer's value or null; the text and markdown detail read `<gate> gate, <steered> steered, <hand> by hand, <unknown> unknown of <merges> merges`
