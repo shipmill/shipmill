@@ -31,15 +31,16 @@ source, Claude Code also skips the user's `CLAUDE.md`, `~/.claude/skills`, `~/.c
 `CLAUDE.md`, and the session still loads it.
 
 The gate reads the user's settings file (`~/.claude/settings.json` in the gate process's
-home) at each launch. It carries these keys into the `--settings` JSON it already passes, as they
-are:
+home) at each launch. It carries these keys into the session, as they are: `env` into the
+session's process environment, and the others into the `--settings` JSON it already passes
+(D-176):
 
 | User key | Carried | Why |
 |---|---|---|
 | `hooks` | every event and entry, unchanged | a hook refuses or checks commands; it protects the host and the person's rules |
 | `permissions.deny` | every rule, unchanged, before the sandbox's and the key file's deny rules (specs 087, 100) | it guards secrets and paths |
 | `model` | when set | the session runs on the model the person chose, as it does today |
-| `env` | every key; the gate's own env keys (spec 004, `SHIPMILL_GATE`, the maintainer, a sandbox's) win | the session's tools run as today (for example its shell) |
+| `env` | every key, into the session's process environment over the gate's own, never into an argument; the gate's own env keys (a token, `SHIPMILL_GATE`, the maintainer, a sandbox's) win | the session's tools run as today (for example its shell); a value may be a secret, and `ps` shows every process's arguments to the whole host, while a process's environment is readable only by its own user, as spec 035 already relies on for the token |
 | `enabledPlugins` | only the entry of `shipmill@shipmill`, when present | the session loads the plugin install that applies to it, as D-50 says, with no other change to `enabledPlugins` |
 
 Every other user key is dropped:
@@ -52,7 +53,14 @@ Every other user key is dropped:
 - interface keys such as `theme`, `statusLine`, `outputStyle`, and `autoMode`, which a headless
   session doesn't use
 
-A user settings file that doesn't exist carries nothing. A file that isn't a JSON object, or
+The `env` goes into the process environment and not a `0600` settings file passed by path,
+because the gate already starts the session with a process environment it builds (spec 035
+puts the token there), so the change is one merge in that environment: no file to write
+before the launch, to remove after it, or to leave behind holding a secret when the gate is
+killed between the two. A key in the `--settings` JSON's `env` still overrides the same key in
+the process environment, so the gate's own keys there keep winning.
+
+A user settings file that doesn't exist carries nothing. A file that can't be read, isn't a JSON object, or
 whose carried key has the wrong type (`hooks` not an object, `permissions.deny` not a list of
 strings, `model` not a string, `env` not an object of strings, `enabledPlugins` not an object),
 stops the launch with exit 2 naming the file and the key, and the session doesn't start.
@@ -68,13 +76,15 @@ person's own `claude`.
 - S-139-1: a headless launch's command carries `--setting-sources project,local` once, and one
   `--settings`
 - S-139-2: the launch's `--settings` JSON carries the user settings' `hooks` unchanged, its
-  `permissions.deny` unchanged and before any sandbox or key-file deny rule, its `model` when set,
-  and its `env` under the gate's own env keys, which win
+  `permissions.deny` unchanged and before any sandbox or key-file deny rule, and its `model` when
+  set; the user's `env` goes into the session's process environment over the gate's own, under
+  the gate's own env keys (a token, `SHIPMILL_GATE`, the maintainer, a sandbox's), which win, and
+  no user `env` value appears in any argument of the launch's command (D-176)
 - S-139-3: of the user's `enabledPlugins` the launch carries only `shipmill@shipmill`'s entry,
   and none of `permissions.allow`, `permissions.ask`, `permissions.defaultMode`,
   `permissions.additionalDirectories`, `extraKnownMarketplaces`, or any other user key
 - S-139-4: with no user settings file the launch carries only the gate's own keys; with a file
-  that isn't a JSON object, or a carried key of the wrong type, the launch exits 2 naming the file
+  that can't be read or isn't a JSON object, or a carried key of the wrong type, the launch exits 2 naming the file
   and the key and starts no session
 - S-139-5: shipmill verify's simulated headless session counts the user settings' deny rules and
   not its allow rules
@@ -97,7 +107,7 @@ person's own `claude`.
 - D-82: the delivery hook's rules for a headless session, which come from the plugin and are
   unchanged
 - D-162: HEADLESS_DENIED stays the `--disallowedTools` argument
-- D-175: this spec's rule
+- D-176: this spec's rule; the user's `env` reaches the session through its process environment, never an argument (superseding D-175, decided in shipmill/shipmill#2694)
 
 ## Issues
 
