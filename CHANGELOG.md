@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.306.0] - 2026-12-12
+
+### Security
+
+- A headless gate session is denied the Claude token file (spec 035) wherever it lives: the path `--claude-token` names and the file it resolves to join `sandbox.filesystem.denyRead` and the `Read`/`Edit` rules of `permissions.deny`, sandboxed or not, after every `[agents.sandbox] read` entry and grant, as a Console API key file already was; before, a token outside `~/.config/shipmill`, or `~/.config/shipmill/claude-token` linked to a file elsewhere, stayed readable (#2572)
+
+### Changed
+
+- `shipmill gate` runs the change check on the tick whose pre-check sees a move, with no `--every` window between two change checks (spec 138, D-179, superseding D-146): no tick decides QUIET `change seen at …; the change check runs at …` any more, and D-146's attribution read is gone. A tick whose change check failed, or whose walk stopped before it settled, keeps in `precheck.json` the reads it started with, so the next tick reads the same move again; `precheck.json` keeps no `pending`, `tried` or `writer` (one written with them still loads), `tick.json`'s `precheck` has no `due`, and a LAUNCH tick's `seen` ready time is the tick's start. `shipmill gate --every` is still accepted and read by nothing, so a launchd job written before it keeps running; `shipmill launchd` writes no `--every` into a job, accepts and ignores its own, and takes `--interval` (`--check-every`) from 1 to 1440 minutes, and the fix that writes a job again drops `--every` and keeps its interval (#2635)
+
 ## [0.305.0] - 2026-12-12
 
 ### Added
@@ -4777,7 +4787,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.305.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.306.0...HEAD
+[0.306.0]: https://github.com/shipmill/shipmill/compare/v0.305.0...v0.306.0
 [0.305.0]: https://github.com/shipmill/shipmill/compare/v0.304.0...v0.305.0
 [0.304.0]: https://github.com/shipmill/shipmill/compare/v0.303.2...v0.304.0
 [0.303.2]: https://github.com/shipmill/shipmill/compare/v0.303.1...v0.303.2
