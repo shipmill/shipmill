@@ -179,6 +179,7 @@ from shipmill.walk import (
     SUBJECT_KEY,
     SWEEP,
     SWEEP_FAILED,
+    WAITED,
     WAITED_REPO,
     WAITING_TIER,
     Backoff,
@@ -803,7 +804,8 @@ class HandedPull:
     holds a hand for, and when that hand falls due: until, its backoff's until or its at plus
     retry_hours (retry), its at plus idle_days for an idle hand not handed on time yet (idle),
     None while its session runs or for an idle hand that waits for a change. waits: the item an
-    idle hand waits on, which the line names; tick.json keeps number, until and why alone"""
+    idle hand waits on, which the line names; tick.json keeps number, until, why and waits
+    (#2641), so status names it as the gate does"""
 
     number: int
     until: dt.datetime | None
@@ -822,11 +824,14 @@ class HandedPull:
         if self.waits is not None and (self.why is not HandWhy.IDLE or self.until is not None):
             raise ValueError("only an idle hand with no time waits on an item")
 
-    @property
-    def due(self) -> str:
-        """`until 06:08 UTC`, `while its session runs`, `until <owner/repo>#<N> changes`, `until it changes`"""
+    def due(self, tick: dt.datetime) -> str:
+        """`until 06:08 UTC` on tick's own UTC day, `until 2026-12-14 09:12 UTC` on another
+        (#2641), `while its session runs`, `until <owner/repo>#<N> changes`, `until it changes`.
+        tick: when the tick ran, never when its record is read"""
         if self.until is not None:
-            return f"until {self.until.astimezone(dt.UTC):%H:%M} UTC"
+            until = self.until.astimezone(dt.UTC)
+            day = "" if until.date() == tick.astimezone(dt.UTC).date() else f"{until:%Y-%m-%d} "
+            return f"until {day}{until:%H:%M} UTC"
         if self.why is HandWhy.RUNNING:
             return "while its session runs"
         return "until it changes" if self.waits is None else f"until {self.waits.named} changes"
@@ -843,7 +848,8 @@ class HandedPull:
 
     def record(self) -> dict[str, object]:
         until = None if self.until is None else self.until.isoformat()
-        return {"number": self.number, "until": until, "why": self.why.value}
+        waits = None if self.waits is None else self.waits.named
+        return {"number": self.number, "until": until, "why": self.why.value, "waits": waits}
 
 
 def hand_held(
@@ -926,12 +932,13 @@ class InFlight:
         numbers = (*self.failing, *self.conflicting, *self.landing)
         return replace(self, handed=handed_pulls(numbers, handed, live, now, retry, idle_days))
 
-    def held(self) -> str | None:
-        """`handed: #2521, #2523 until 06:08 UTC; #2540 until 09:12 UTC`, grouped by when each
-        hand falls due and ordered by it; None with no hand"""
+    def held(self, tick: dt.datetime) -> str | None:
+        """`handed: #2521, #2523 until 06:08 UTC; #2540 until 2026-12-14 09:12 UTC`, grouped by
+        when each hand falls due and ordered by it, a time dated against tick's UTC day; None
+        with no hand"""
         groups: dict[str, list[HandedPull]] = {}
         for found in sorted(self.handed, key=lambda h: (h.order(), h.number)):
-            groups.setdefault(found.due, []).append(found)
+            groups.setdefault(found.due(tick), []).append(found)
         if not groups:
             return None
         return "handed: " + "; ".join(f"{', '.join(f'#{h.number}' for h in hs)} {due}" for due, hs in groups.items())
@@ -951,10 +958,12 @@ class InFlight:
             flight.default_branch,
         )
 
-    def line(self, now: dt.datetime) -> str:
+    def line(self, now: dt.datetime, tick: dt.datetime | None = None) -> str:
         """`in flight: 2 wait on CI (#771, #773), 1 waits to land (#772), 1 waits on @amy
         (#775), 1 waits on a decision (#776), 1 conflicts with main (#777); last landed #770 3 h
-        ago; last result: ...`, each part with its own wording when there is none (S-048-22)"""
+        ago; last result: ...`, each part with its own wording when there is none (S-048-22).
+        tick: when the tick ran, whose UTC day a handed time is dated against (S-138-10); now
+        when None, as on the tick itself"""
         people: dict[str, list[int]] = {}
         for number, logins in self.with_person:
             people.setdefault(" ".join(f"@{login}" for login in logins), []).append(number)
@@ -972,7 +981,7 @@ class InFlight:
             )
             if numbers
         ]
-        held = self.held()  # S-138-10: after the pull-request groups
+        held = self.held(now if tick is None else tick)  # S-138-10: after the pull-request groups
         pulls = ", ".join([*groups, *(() if held is None else (held,))]) or "no open pull request"
         landed = (
             f"no landed pull request in the last {LANDED} commits"
@@ -5249,6 +5258,7 @@ DECISION_KEY, CONFLICTING_KEY, DEFAULT_BRANCH = "decision", "conflicting", "defa
 HANDED_KEY = "handed"  # S-138-11: one more
 IN_FLIGHT_LATER = {WITH_PERSON, DRAFTS, DECISION_KEY, CONFLICTING_KEY, DEFAULT_BRANCH, HANDED_KEY}
 HANDED_PULL_KEYS = {"number", "until", "why"}
+HANDED_WAITS = "waits"  # #2641: a handed entry's key a tick.json written before it lacks
 HAND_WHYS = ", ".join(w.value for w in HandWhy)
 
 
@@ -5298,20 +5308,32 @@ def _in_flight(value: object) -> InFlight | None:
 
 
 def _handed_pulls(value: object) -> tuple[HandedPull, ...]:
-    """in_flight.handed (S-138-11): each pull request's number, until (an ISO time or null) and why"""
+    """in_flight.handed (S-138-11): each pull request's number, until (an ISO time or null), why,
+    and waits (`<owner/repo>#<N>` or null), null when an entry written before #2641 lacks it"""
     what = "in_flight.handed"
     if not isinstance(value, list):
         raise ValueError(f"{what} must be a list of handed pull requests")
     found = []
     for entry in value:
-        if not isinstance(entry, dict) or set(entry) != HANDED_PULL_KEYS:
-            raise ValueError(f"{what}: expected exactly number, until, and why")
+        if not isinstance(entry, dict) or set(entry) - {HANDED_WAITS} != HANDED_PULL_KEYS:
+            raise ValueError(f"{what}: expected number, until, why, and optionally waits")
         why = entry["why"]
         if not isinstance(why, str) or why not in HandWhy:
             raise ValueError(f"{what}.why must be one of {HAND_WHYS}, got {why!r}")
         until = None if entry["until"] is None else _moment(entry["until"], f"{what}.until")
-        found.append(HandedPull(_number(entry["number"], f"{what}.number"), until, HandWhy(why)))
+        number = _number(entry["number"], f"{what}.number")
+        found.append(HandedPull(number, until, HandWhy(why), _waited(entry.get(HANDED_WAITS))))
     return tuple(found)
+
+
+def _waited(value: object) -> Waited | None:
+    """in_flight.handed.waits (#2641): the item an idle hand waits on, as handed.json names it"""
+    if value is None:
+        return None
+    found = WAITED.fullmatch(value) if isinstance(value, str) else None
+    if found is None:
+        raise ValueError(f"in_flight.handed.waits must be <owner/repo>#<N> or null, got {value!r}")
+    return Waited(found[1], int(found[2]))
 
 
 def _with_person(value: object) -> tuple[tuple[int, tuple[str, ...]], ...]:

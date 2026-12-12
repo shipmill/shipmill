@@ -1359,7 +1359,7 @@ def tick_problem(record: TickRecord, job: Job, repo: str, now: dt.datetime) -> J
     if record.action == Action.RUNNING.value and (running := running_shown(record, now)) is not None:
         return JobProblem(None, "", running, None)
     if record.action == Action.QUIET.value and record.in_flight is not None:
-        return JobProblem(None, "", f"quiet: {record.in_flight.line(now)}", None)
+        return JobProblem(None, "", f"quiet: {record.in_flight.line(now, record.at)}", None)  # S-138-10: tick's day
     return None
 
 
