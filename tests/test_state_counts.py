@@ -107,13 +107,30 @@ def test_s129_2_a_launch_line_hands_its_session_and_each_launch_its_own_session_
                 ],
             ),
             line(at(30), "LAUNCH", "s4", "ISSUES NEW romamo/demo", (15,)),
-            line(at(20), "LAUNCH", "s5", "VETOED #7"),  # tier 4's watch row, not the triage state
+            line(at(20), "LAUNCH", "s5", "BOT_FAILED #7"),  # tier 2's watch row: no triage state
         ],
     )
     rows = counted(state)
     assert rows["NEW"] == state_counts.Tally(hands=2, bare=0, subjects=3)
     assert rows["REVISIT"] == state_counts.Tally(hands=1, bare=1, subjects=0)
-    assert "PRS_OPEN" not in rows and "VETOED" not in rows
+    assert "PRS_OPEN" not in rows and "BOT_FAILED" not in rows
+
+
+def test_s129_2_a_watch_row_that_hands_a_triage_state_counts_in_that_states_row(tmp_path: Path) -> None:
+    """triage_state.py's table names the watch row that hands VETOED and AGENT_DRAFT, so their
+    hands count as DECIDED's `ISSUES DECIDED` hands do, never as 0 hands of a state in use"""
+    table = triage_states.states()
+    assert table["VETOED"].row == "VETOED" and table["AGENT_DRAFT"].row == "AGENT_DRAFT"
+    state = gate(
+        tmp_path,
+        [
+            line(at(30), "LAUNCH", "s1", "VETOED #7", (7,)),
+            line(at(20), "LAUNCH", "s2", "AGENT_DRAFT #40", (40,)),
+        ],
+    )
+    rows = counted(state)
+    assert rows["VETOED"] == state_counts.Tally(hands=1, subjects=1)
+    assert rows["AGENT_DRAFT"] == state_counts.Tally(hands=1, subjects=1)
 
 
 def test_s129_2_a_kind_that_fell_to_tier_6_unplaced_gets_its_own_row(tmp_path: Path) -> None:
