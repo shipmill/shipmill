@@ -122,11 +122,18 @@ groups. Each hand falls due at:
   names none, its `at` plus `idle_days` when it hasn't been handed on time yet, else `until it
   changes`
 
+A time on the tick's own UTC day reads `HH:MM UTC`; a time on another UTC day names its date,
+`until 2026-12-14 09:12 UTC`, since an idle hand's `at` plus `idle_days` is often days away and
+a bare `09:12 UTC` reads as today (shipmill/shipmill#2641).
+
 The hands are read from `handed.json` and `[agents] retry_hours` from the config, both local; a
 tick reads no GitHub for them. A pull request in those groups with no hand is listed as before
 only. `tick.json`'s `in_flight` gains `handed`, `[{"number": N, "until": "<ISO>" | null, "why":
-"retry" | "running" | "idle"}]`. shipmill/shipmill#2486 gives the walk's record the same for
-every open issue; this is the tick's one line.
+"retry" | "running" | "idle", "waits": "<owner/repo>#<N>" | null}]`, `waits` naming the item an
+idle hand waits on and null otherwise, so `shipmill status`, which rebuilds the QUIET line from
+`tick.json`, prints `until <owner/repo>#<N> changes` as the gate does (shipmill/shipmill#2641). A
+`handed` entry without `waits` loads with null. shipmill/shipmill#2486 gives the walk's record
+the same for every open issue; this is the tick's one line.
 
 ### 6. A pre-check move runs the change check at once (departs from D-118)
 
@@ -198,8 +205,8 @@ spec:
 - S-138-7: `shipmill history --follow` prints the history since `--since`, then each tick line and each session end appended to the journals, each once, a journal rewritten by the retention step printing nothing again; `--json` prints one object per line; `--fleet` prefixes each line with its repo; it reads no GitHub, writes nothing, and exits 0 on SIGINT or SIGTERM
 - S-138-8: `--follow` with `--chart`, `--waits` or `--until` exits 2 naming both flags
 - S-138-9: `shipmill history` and `--waits` print every time in UTC, and `--since`/`--until` read `today` and `YYYY-MM-DD` as UTC midnight; `--json`'s times keep their offset, and `--chart` keeps the local zone and the local midnight
-- S-138-10: a QUIET line whose in-flight part lists a pull request failing CI, conflicting, or waiting to land that `handed.json` holds a hand for adds `handed: #N … until HH:MM UTC`, grouped and ordered by due time, its time being the backoff's `until`, else `at` plus `retry_hours`; `while its session runs` for a running session; for an idle hand `until <owner/repo>#<N> changes` when it waits on an item, else `at` plus `idle_days` until it was handed on time and `until it changes` after; and makes no GitHub read for it
-- S-138-11: `tick.json`'s `in_flight` carries `handed`, one entry per such pull request with its `until` and `why`
+- S-138-10: a QUIET line whose in-flight part lists a pull request failing CI, conflicting, or waiting to land that `handed.json` holds a hand for adds `handed: #N … until HH:MM UTC` (`until YYYY-MM-DD HH:MM UTC` for a time on another UTC day than the tick's), grouped and ordered by due time, its time being the backoff's `until`, else `at` plus `retry_hours`; `while its session runs` for a running session; for an idle hand `until <owner/repo>#<N> changes` when it waits on an item, else `at` plus `idle_days` until it was handed on time and `until it changes` after; and makes no GitHub read for it
+- S-138-11: `tick.json`'s `in_flight` carries `handed`, one entry per such pull request with its `until`, `why` and `waits` (the item an idle hand waits on, else null), an entry without `waits` loading with null, so `shipmill status` prints the same `until <owner/repo>#<N> changes` as the gate's QUIET line
 - S-138-12: a tick with no session of the gate working whose pre-check moved runs the change check on that tick whatever `checked` says, and no tick decides QUIET `change seen at … the change check runs at …`
 - S-138-13: a tick whose change check's reads failed, or whose walk stopped before it settled, saves `precheck.json` with the reads it started with, so the next tick's pre-check reads the move and runs the change check
 - S-138-14: no tick makes D-146's attribution read; `precheck.json` saves no `pending`, `tried` or `writer`, and one written with them loads; `tick.json`'s `precheck` has no `due`, and `why` never names `pending`
