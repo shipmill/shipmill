@@ -251,6 +251,12 @@ def test_s017_5_the_script_classifies_on_text_holds_and_notes_it_once(tmp_path: 
             "place": None,
             "holder": "nobody",
             "step": None,
+            "start": {  # S-130-11
+                "unheld": "NEEDS_PR",
+                "holds": [
+                    {"kind": "blocker", "on": "other/lib#5", "state": "open", "until": None, "vetoed": None, "pr": None}
+                ],
+            },
         }
     ]
     assert proc.stderr.splitlines() == ["note: native relations unavailable: Field 'blockedBy' doesn't exist"]
