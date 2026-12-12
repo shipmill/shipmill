@@ -159,7 +159,7 @@ An interactive gate session that gets the answer through AskUserQuestion puts th
 
 ### The relay grammar
 
-A relay is read by one grammar (D-93), the same for `pr_gate.py`, the retro's count, and the session that takes it up (retro.py's `parse_relay`). Its lines, each on its own line, blank lines and the agent marker aside:
+A relay is read by one grammar (D-93, D-180), the same for `pr_gate.py`, the retro's count, and the session that takes it up (retro.py's `parse_relay`). Its lines, each on its own line, blank lines and the agent marker aside:
 
 ```markdown
 Decision by `@<login>`, relayed by <agent>
@@ -169,6 +169,8 @@ Answered in the session: <the answer line>
 Basis: item
 
 Note: <anything the relaying session wants on the thread>
+
+<!-- shipmill:answers <the question comment's id> -->
 ```
 
 1. **The header**, `Decision by ...`, as above
@@ -176,6 +178,7 @@ Note: <anything the relaying session wants on the thread>
 3. **The answer line**, the first line after those: the option as listed (its number, its text, or both, S-055-19, D-85), or `own: <text>` for an answer in the user's own words, a departure from or a narrowing of an option, which takes none. A veto of a decision taken at `notify` is `own: veto <text>`: after the decided marker, it reads as the maintainer's veto ([Taking up a veto](#taking-up-a-veto), D-103)
 4. **`Basis: item`, `Basis: round`, or `Basis: standing`** (optional): whether the user answered this item, a round of several, or by a standing approval. It is recorded and changes no zone's outcome; a `never` zone stays the maintainer's merge (S-055-11)
 5. **`Note:`** (optional), a line starting `Note:`: nothing after it is read, so what the relaying session verified can stay on the thread. A `Note:` inside the answer line ends nothing
+6. **`<!-- shipmill:answers <id> -->`** (hidden, optional), the question comment the relay answers, by the id at the end of its URL (`#issuecomment-<id>`). `decision answer` writes it as the relay's last line. It is left out of the grammar wherever it stands, as the agent marker is; two such lines naming different comments put the relay out of its grammar. A relay that names another comment than the open question answers it not: `pr_gate.py` and the retro's count skip it, so an earlier answer to that question still counts, and a relay about something else, such as lifting a hold, no longer reads as the newest answer. A relay without the line reads as before, so a relay about something else, posted by hand, names the comment it answers, such as the hold's `shipmill:waits-on` comment, or it still replaces the answer (#2625)
 
 Any other line before `Note:` (a paragraph, an HTML comment, a second `Basis:`), a malformed `Basis:`, an empty `own:`, or an answer line of a number followed by words that name no option as listed (`1. Take every recommendation: items 1-7` against an option named otherwise) puts the relay out of its grammar: it isn't counted, `pr_gate.py` reads `needs-decision: relay not counted: format`, and `triage_state.py` reads the issue, its label off, RELAY_REFUSED with the note `relay not counted: format`, not DECIDED: an action, so a session asks again (#1302). `watch_state.py`'s UPGRADE_PENDING and DIRECTION_PENDING say `relay not counted: format; ask again` in place of "answered; take up the answer". The words after an option's number are compared with punctuation stripped, so `1. <name>: more` reads as `1. <name> and more` does. A header and one line read as before. A person's direct reply has no grammar: any line past the option is still their own words (S-055-8).
 

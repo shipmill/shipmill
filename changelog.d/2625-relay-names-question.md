@@ -1,0 +1,3 @@
+### Fixed
+
+- The merge gate no longer reads a relay about something else, such as the lifting of a hold, as the newest answer to its open question, so it no longer asks a question the maintainer already answered (D-180). `shipmill decision answer` ends each relay with a hidden `<!-- shipmill:answers <id> -->` line naming the question comment it answers; `pr_gate.py`, the retro's count, and `status --item` skip a relay naming another comment, and the relay grammar leaves the line out. A relay without the line reads as before, and `status --item` names the answer the merge gate counts on a pull request's question (#2625)

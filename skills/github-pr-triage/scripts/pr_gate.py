@@ -37,7 +37,9 @@ D-93; retro.py's parse_relay): past its first line, an optional `Answered in the
 answer line (an option as listed, or `own: <text>`, the person's own words), an optional
 `Basis: item|round|standing` (recorded, deciding nothing), and a `Note:` line after which nothing
 is read; a relay with any other line before `Note:`, or a number followed by words naming no
-option as listed, is not counted, `  needs-decision: relay not counted: format`. It lifts the
+option as listed, is not counted, `  needs-decision: relay not counted: format`. A relay whose
+hidden `<!-- shipmill:answers <id> -->` line names another comment than the question answers it
+not and replaces no earlier answer (#2625); one without the line reads as above. It lifts the
 asks, and CI decides, when it covers the judged head: one given on an issue
 before the PR opened covers every head; any other covers the head its question names in full
 on its line `<!-- shipmill:head <sha> -->` (under its visible `CI on <sha7>` line), that exact
@@ -2411,7 +2413,7 @@ def specs_script() -> ModuleType:
 # comments, and a pull request's force-pushes; the github-pr-triage eval cases record this read
 THREAD = (
     "createdAt comments(last: 100) { pageInfo { hasPreviousPage } "
-    "nodes { author { __typename login } authorAssociation body createdAt lastEditedAt } }"
+    "nodes { author { __typename login } authorAssociation body createdAt lastEditedAt url } }"
 )
 FORCE_PUSHES = (
     "timelineItems(last: 100, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { pageInfo { hasPreviousPage } "
@@ -3005,7 +3007,7 @@ def open_questions(
             if not whole:
                 found.append(WAITS_ON_QUESTION.format(issue=n))
             continue
-        if rt.newest_answer_at(comments[asked + 1 :], bots, maintainers) is None:
+        if rt.newest_answer_at(comments[asked + 1 :], bots, maintainers, rt.comment_id(comments[asked])) is None:
             found.append(WAITS_ON_QUESTION.format(issue=n))
     return tuple(found)
 
@@ -3614,8 +3616,9 @@ def acceptance(
     request, else, for a pull request the --bot-login or an OWNER, MEMBER, or COLLABORATOR
     opened, on an issue it closes or names as Part of #N; its newest trusted answer, by
     retro.py's newest_answer_at (a relay by the --bot-login counts when it names one of
-    maintainers; D-89), so a bare number after words takes the option and words after a bare
-    number hold it again; a relay out of its grammar not counted, `relay not counted: format`
+    maintainers, D-89, and no other comment than the question on its answers line, #2625), so a
+    bare number after words takes the option and words after a bare number hold it again; a
+    relay out of its grammar not counted, `relay not counted: format`
     (retro.py's relay_refusal, D-93); its whole reply taking the (recommended) option, by
     retro.py's takes_recommended; given on an issue before the pull request opened, or at the
     head the question names in full (its `<!-- shipmill:head <sha> -->` line) or one whose own
@@ -3639,7 +3642,8 @@ def acceptance(
             return Answer(False)
         (comments, asked), on_issue = found, True
     later = comments[asked + 1 :]
-    answer = rt.newest_answer_at(later, bots, maintainers)
+    # #2625: a relay naming another comment than the question, by its answers line, answers it not
+    answer = rt.newest_answer_at(later, bots, maintainers, rt.comment_id(comments[asked]))
     if answer is None:
         return Answer(False)
     index = answer[0]

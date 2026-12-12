@@ -178,6 +178,9 @@ class PullDetail:
     # #2271: a spec pull request whose answer doesn't take every recommendation (D-49), read
     # only for the item `status --item` explains (read_spec_answer)
     revise: bool = False
+    # #2625: the url of the answer the merge gate counts on its newest question, read only for
+    # the item `status --item` explains (read_pull_answer)
+    answer: str | None = None
 
 
 def parse_pull_detail(text: str) -> PullDetail:
@@ -210,7 +213,7 @@ query($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) {
       files(first: 100) { nodes { path changeType } }
       comments(last: 100) {
-        nodes { body createdAt authorAssociation author { __typename login } }
+        nodes { body createdAt url authorAssociation author { __typename login } }
         pageInfo { hasPreviousPage }
       }
     }
@@ -229,14 +232,41 @@ def spec_answer_departs(text: str, number: int, bot_login: str | None, maintaine
     refuses (relay_refusal) not counted, its whole_reply against takes_recommended. False for any
     other pull request, and while its question has no counted answer"""
     gate = _pr_gate()
-    rt = gate.retro()
+    node = _answer_node(text, number)
     try:
-        node = json.loads(text)["data"]["repository"]["pullRequest"]
         files = {str(f["path"]): str(f["changeType"]).lower() for f in node["files"]["nodes"]}
-    except (json.JSONDecodeError, KeyError, TypeError) as exc:
+    except (KeyError, TypeError) as exc:
         raise ReleaseError(f"gh api graphql gave no files and comments of pull request #{number}: {exc!r}") from None
     if not gate.added_specs({"statuses": files}, number, None):
         return False
+    found = _gate_answer(node, number, bot_login, maintainers)
+    if found is None:
+        return False
+    reply, question = found
+    said = gate.whole_reply(reply, frozenset({bot_login}) if bot_login else frozenset())
+    return said is None or not gate.retro().takes_recommended(question, said)
+
+
+def _answer_node(text: str, number: int) -> dict[str, Any]:
+    """The pull request's node in SPEC_ANSWER_QUERY's answer"""
+    try:
+        node = json.loads(text)["data"]["repository"]["pullRequest"]
+    except (json.JSONDecodeError, KeyError, TypeError) as exc:
+        raise ReleaseError(f"gh api graphql gave no files and comments of pull request #{number}: {exc!r}") from None
+    if not isinstance(node, dict):
+        raise ReleaseError(f"gh api graphql gave no files and comments of pull request #{number}: {node!r}")
+    return node
+
+
+def _gate_answer(
+    node: dict[str, Any], number: int, bot_login: str | None, maintainers: Sequence[Filler]
+) -> tuple[dict[str, Any], str] | None:
+    """The answer pr_gate.py's acceptance counts on the pull request's newest needs-decision
+    question, and that question's body: retro.py's newest_answer_at after its newest_question, a
+    relay naming another comment than the question skipped (#2625), a relay of the bot's it
+    refuses (relay_refusal) not counted; None while the question has no counted answer"""
+    gate = _pr_gate()
+    rt = gate.retro()
     try:
         comments, _ = gate.comments_of(node, f"#{number}")
     except gate.GateError as exc:
@@ -244,28 +274,45 @@ def spec_answer_departs(text: str, number: int, bot_login: str | None, maintaine
     bots = frozenset({bot_login}) if bot_login else frozenset()
     asked = gate.newest_question(comments, bots)
     if asked is None:
-        return False
+        return None
     later = comments[asked + 1 :]
     mine = frozenset(f.key for f in maintainers if isinstance(f, Login))
-    answer = rt.newest_answer_at(later, bots, mine)
+    answer = rt.newest_answer_at(later, bots, mine, rt.comment_id(comments[asked]))
     if answer is None:
-        return False
+        return None
     reply, question = later[answer[0]], str(comments[asked]["body"])
     if gate.by_bots(reply, bots) and rt.relay_refusal(question, rt.parse_relay(str(reply["body"]))) is not None:
-        return False  # pr_gate.py counts no answer: the question stays open
-    said = gate.whole_reply(reply, bots)
-    return said is None or not rt.takes_recommended(question, said)
+        return None  # pr_gate.py counts no answer: the question stays open
+    return reply, question
+
+
+def counted_answer(text: str, number: int, bot_login: str | None, maintainers: Sequence[Filler]) -> str | None:
+    """#2625: the url of the answer pr_gate.py's acceptance counts on pull request #number's
+    newest needs-decision question (_gate_answer), from SPEC_ANSWER_QUERY's answer; None while
+    there is none, or for one read without its url"""
+    found = _gate_answer(_answer_node(text, number), number, bot_login, maintainers)
+    url = None if found is None else found[0].get("url")
+    return url if isinstance(url, str) and url else None
 
 
 def read_spec_answer(
     repo: str, number: int, bot_login: str | None, maintainers: Sequence[Filler], run: StateRunner
 ) -> bool:
     """#2271: spec_answer_departs from one GraphQL read of the pull request's files and comments"""
+    return read_pull_answer(repo, number, bot_login, maintainers, run)[0]
+
+
+def read_pull_answer(
+    repo: str, number: int, bot_login: str | None, maintainers: Sequence[Filler], run: StateRunner
+) -> tuple[bool, str | None]:
+    """spec_answer_departs (#2271) and counted_answer (#2625) from one GraphQL read of the pull
+    request's files and comments"""
     owner, name = repo.split("/")
     cmd = ["gh", "api", "graphql", "-f", f"query={SPEC_ANSWER_QUERY}"]
     cmd += ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
     said = gh_read(cmd, run, f"gh api graphql for #{number}'s answer")
-    return spec_answer_departs(said, number, bot_login, maintainers)
+    departs = spec_answer_departs(said, number, bot_login, maintainers)
+    return departs, counted_answer(said, number, bot_login, maintainers)
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,6 +360,7 @@ class Explanation:
     links: Links | None = None  # #1473: step, blocks, and closes, when read
     merge: Merger | None = None  # S-104-6: a pull request item's own merge: line, when read
     own: OpenPull | None = None  # S-104-10: a pull request item's own state, its one entry in --json's pulls
+    answer: str | None = None  # #2625: the url of the answer the merge gate counts, when read
 
     @property
     def url(self) -> str:
@@ -324,6 +372,8 @@ class Explanation:
             lines += [f"  why:  {c.reason}", f"        clears: {c.who.text} ({c.clears})"]
         if self.merge is not None:
             lines.append(f"  merge:   {self.merge.reads}")
+        if self.answer is not None:
+            lines.append(f"  answer:  the merge gate counts {self.answer}")
         if self.links is not None:
             lines += self.links.lines()
         return "\n".join(lines) + "\n"
@@ -2269,7 +2319,8 @@ def explain(
             )
         )
     links = None if reach is None else _links(facts, ItemRef(facts.repo, ref.number), reach, merge_read)
-    return Explanation(facts.repo, ref.number, kind, shown, tuple(dict.fromkeys(conditions)), links, merge, own)
+    answer = None if detail is None else detail.answer
+    return Explanation(facts.repo, ref.number, kind, shown, tuple(dict.fromkeys(conditions)), links, merge, own, answer)
 
 
 def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | None = None) -> Links:

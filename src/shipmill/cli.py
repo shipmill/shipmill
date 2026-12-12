@@ -4326,7 +4326,10 @@ def _accept_goals(top: Path) -> frozenset[str]:
 class _AnswerHub:
     """answer's GitHub calls, each one `shipmill gh`'s (`_gh`), gh's output read through the capture"""
 
-    _JQ = '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // ""), .created_at] | @json'
+    _JQ = (
+        '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // ""), .created_at, '
+        '((.id // "") | tostring)] | @json'
+    )
 
     def __init__(self, top: Path, repo: str, path: _GhPath) -> None:
         self._top = top
@@ -4361,7 +4364,10 @@ class _AnswerHub:
             raise ReleaseError(f"gh api {route} answered no JSON, so #{number} can't be read") from None
         if not isinstance(data, dict) or data.get("state") not in ("open", "closed"):
             raise ReleaseError(f"gh api {route} answered no issue's state, so #{number} can't be read")
-        comments = tuple(answer.Comment(str(r[0]), str(r[1]), str(r[2]), str(r[3])) for r in rows)
+        # #2625: the comment's id, which `decision answer`'s relay names; a row without it names none
+        comments = tuple(
+            answer.Comment(str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]) if len(r) > 4 else "") for r in rows
+        )
         return answer.Item(
             number,
             "pull_request" in data,
@@ -5483,9 +5489,11 @@ def _status_item(
             if not listed:
                 return None
             found = item_status.read_pull_detail(slug, ref.number, run)
-            # #2271: whether its answer sends a spec back for revision, as pr_gate.py reads it (D-49)
-            revise = item_status.read_spec_answer(slug, ref.number, login.result(), status.maintainer_of(resolved), run)
-            return dataclasses.replace(found, revise=revise)
+            # #2271: whether its answer sends a spec back for revision, as pr_gate.py reads it (D-49),
+            # and #2625: the answer the merge gate counts, from the same read
+            mine = status.maintainer_of(resolved)
+            revise, counted = item_status.read_pull_answer(slug, ref.number, login.result(), mine, run)
+            return dataclasses.replace(found, revise=revise, answer=counted)
 
         detail = pool.submit(own_detail)
         # S-131-8: --json names its question's zone, read only under the needs-decision label,
