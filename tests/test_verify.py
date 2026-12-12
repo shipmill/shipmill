@@ -18,7 +18,7 @@ import pytest
 from shipmill.agents import AgentsConfig
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.errors import ReleaseError
-from shipmill.gate import GATE_SESSION, HEADLESS_TOOLS, run_command
+from shipmill.gate import GATE_SESSION, HEADLESS_DENIED, HEADLESS_TOOLS, run_command
 from shipmill.verify import (
     PREFIX,
     TIMEOUT,
@@ -121,6 +121,15 @@ def test_s064_2_tool_lists_and_flags_give_their_rules() -> None:
         "--disallowed-tools=Bash(rm *)",
     ]
     assert flag_rules(args) == (("Bash(pnpm:*)", "Bash(make *)", "Bash(npx:*)"), ("Bash(pnpm publish:*)", "Bash(rm *)"))
+
+
+def test_2496_the_simulated_session_denies_what_the_launch_denies(tmp_path: Path) -> None:
+    """verify's Headless reads the same HEADLESS_DENIED the launch passes, before the gate's own
+    --claude-arg deny rules"""
+    session = Headless.of(["--disallowedTools", "Bash(rm *)"], {"PATH": "/usr/bin"}, tmp_path)
+    assert session.disallowed == (*rules(HEADLESS_DENIED), "Bash(rm *)")
+    assert "AskUserQuestion" in session.disallowed and "CronCreate" in session.disallowed
+    assert "SendMessage" in session.allowed and "SendMessage" not in session.disallowed
 
 
 # --- The check, in a worktree of the repo fixture ------------------------------------------------

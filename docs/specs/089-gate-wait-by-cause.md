@@ -82,7 +82,8 @@ state and runs its prune as a QUIET one does.
 - **`auth`:** the pause holds until the token file's content changes, which changes
   `<credential>`, so the next tick reads no record and launches. A gate with no token file lifts
   it on the first tick `claude auth status` reports a login. One notification per pause, as
-  CLAUDE_AUTH sends today
+  CLAUDE_AUTH sends today; **replaced by D-161 (#2487):** a pause sends no notification, its
+  record's `notified` stays `null`, and S-089-10 is dropped
 - **A token change ends either pause.** A usage limit belongs to the credential, so replacing
   the token file's content ends a `limit` pause too: the next tick reads no record for the new
   `<credential>`, launches, and probes with the new token should a limit hold there as well
@@ -120,7 +121,7 @@ a coming tick".
 - S-089-7: While a `limit` pause holds, each tick runs `claude -p "/usage"` with `CLAUDE_CODE_OAUTH_TOKEN` from the token file, and the first tick whose output shows no window full removes the record and may launch
 - S-089-8: When the `/usage` output can't be read or the probe exits non-zero, a `limit` pause lifts at the record's `resetsAt`, or after `retry_hours` when it has none
 - S-089-9: After the token file's content changes, under a `limit` or an `auth` pause alike, the next tick reads no record for the new credential and launches the held item; a gate with no token file lifts an `auth` pause once `claude auth status` reports a login
-- S-089-10: An `auth` pause sends one notification, and later ticks under the same pause send none
+- S-089-10: dropped in #2487, see D-161: an `auth` pause sends one notification, and later ticks under the same pause send none
 - S-089-11: An item whose session ended `error` is handed again 15 minutes, then 1 hour, then 4 hours after each death in its run; after `DEAD_STREAK` `error` ends in a row it is held for `retry_hours` and reported SESSION_DEAD, and a session ending `ok` on it resets the run
 - S-089-12: An idle subject whose newest `<!-- shipmill:waits-on owner/repo#N -->` comment by the `--bot-login` names an item updated after the hand's `at` is handed again on that walk; the same marker by any other author leaves it idle
   - Amended by spec 092 (#1659): Spec 092 reads the waited item in the change check, so a close in another repo wakes the subject on the next tick, and hands an idle subject that names nothing once after `idle_days` (S-092-3, S-092-5)
@@ -164,7 +165,7 @@ Checked on the build's pull requests (#1563, #1564, #1565, #1567, #1568, #1581, 
 - S-089-7: `/usage` read for room, run with the token as sessions get it, room lifting the pause, a full window holding it past `resetsAt`, and PAUSED naming no clock then, in `tests/test_gate_probe.py`
 - S-089-8: a probe that exits non-zero, times out, is missing, or prints nothing readable answering none, and the pause lifting at `resetsAt` or after `retry_hours`, in `tests/test_gate_probe.py` and `tests/test_gate_pause.py`
 - S-089-9: a new token ending a `limit` and an `auth` pause and the held item launching, and the login's `auth` pause lifting once `claude auth status` reports one, in `tests/test_gate_pause.py`
-- S-089-10: one notification per `auth` pause, two gates on one token included, and a failed send retried, in `tests/test_gate_pause.py`
+- S-089-10: dropped in #2487; before it, one notification per `auth` pause, two gates on one token included, and a failed send retried, in `tests/test_gate_pause.py`, whose test_2487 tests now show an auth pause recorded with no notification
 - S-089-11: the delays 15 minutes, 1 hour, and 4 hours after each death, the fourth error end holding for `retry_hours` with SESSION_DEAD, never idle, an `ok` end resetting the run, and the run surviving another item's launch, in `tests/test_gate_backoff.py`. The maintainer chose three retries before the hold on #1554, where S-089-11's wording allowed two
 - S-089-12: the newest marker by the bot naming the waited item, anyone else's ignored, items read across repos and a gone or unreadable one waking nothing, and #1441's case waking once #1253's answer came, in `tests/test_gate_waits_on.py`
 - S-089-13: GATE_PAUSED with its cause, end, and fix, GATE_RETRY soonest first with the item and the run, both in `shipmill status`, and `--item` naming the backoff or the pause, in `tests/test_gate_wait_rows.py`

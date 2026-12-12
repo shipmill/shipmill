@@ -5,6 +5,7 @@ the land window at now, and names the item's bucket and every condition that kee
 each with who clears it and how. A closed item names its merged fix and the first release
 that carries it, or that it closed without one (#2001). It only reads (S-088-12)."""
 
+import datetime as dt
 import json
 import re
 from collections.abc import Callable, Sequence
@@ -13,7 +14,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from shipmill.agents import Login
+from shipmill import doctor, label_registry
+from shipmill.agents import Filler, Login
 from shipmill.autonomy import HOLD_LABEL, Autonomy, Source, StageKind, StageLevel
 from shipmill.classify import DEFAULT_REF, Detected
 from shipmill.config import CONFIG_PATH
@@ -38,9 +40,9 @@ from shipmill.item_links import (
 )
 from shipmill.land_window import LandWindow
 from shipmill.policy import Policy
+from shipmill.pr_plan import _gate as _pr_gate
 from shipmill.status import (
     CLOSED_STATES,
-    ISSUE_LINES,
     READY_LABEL,
     Facts,
     Issue,
@@ -54,6 +56,9 @@ from shipmill.status import (
     to_merge,
     waiting,
 )
+from shipmill.triage_states import Holder as Holder  # spec 127: the state table's types, read here as before
+from shipmill.triage_states import Step as Step
+from shipmill.triage_states import issue_bucket, stage_of
 from shipmill.version import PATTERN, TAG_PREFIX, Version
 
 NUMBER = re.compile(r"[1-9]\d*")
@@ -69,6 +74,7 @@ HANDED_AGAIN = re.compile(
     r"; waits for a change, or is handed again (?P<at>\d{4}-\d\d-\d\d \d\d:\d\d) UTC to name what it waits on$"
 )
 GATE_RETRY = "GATE_RETRY"  # spec 089: its row for an item whose session ended error, held by the backoff
+GATE_NO_GITHUB = "GATE_NO_GITHUB"  # S-095-9: its row for an item whose session never reached GitHub
 GATE_PAUSED = "GATE_PAUSED"  # spec 089: its row for the credential's pause, which holds every launch
 # what pauses the gate, by a GATE_PAUSED row's subject (spec 089, spec 095)
 PAUSE_CAUSES = {
@@ -101,32 +107,6 @@ class Who(StrEnum):
         return {"maintainer": "the maintainer", "agent": "an agent", "person": "a person", "event": "an event"}[
             self.value
         ]
-
-
-class Step(StrEnum):
-    """Spec 117: the kind of step that clears a condition, read from the code that prints the
-    step and never from its text. A condition an event clears, or one the gate's record holds,
-    has none"""
-
-    DECIDE = "decide"  # the maintainer answers a question on the item or settles it
-    ACCEPT = "accept"  # the maintainer accepts, declines or edits a proposal
-    LAND = "land"  # a pull request moves to its merge, by the maintainer or a session
-    BUILD = "build"  # the work itself, by an agent
-    INTAKE = "intake"  # a product intake pass
-    TRIAGE = "triage"  # a triage pass, the spec gate's included
-    PERSON = "person"  # a person's step: an assignee's, the reporter's, a draft's author's
-
-
-class Holder(StrEnum):
-    """Who holds an open item, one of the summary's lines (spec 091, finer in spec 094)"""
-
-    MAINTAINER = "maintainer"
-    AGENT = "agent"
-    ATTENTION = "attention"
-    PEOPLE = "people"
-    ELSEWHERE = "elsewhere"
-    POSTPONED = "postponed"
-    NOBODY = "nobody"
 
 
 # S-117-2: the kind of the step a gate session takes on an item of each stage it works
@@ -195,6 +175,9 @@ class PullDetail:
     checks: tuple[Check, ...]
     review: str
     labels: tuple[str, ...]
+    # #2271: a spec pull request whose answer doesn't take every recommendation (D-49), read
+    # only for the item `status --item` explains (read_spec_answer)
+    revise: bool = False
 
 
 def parse_pull_detail(text: str) -> PullDetail:
@@ -218,6 +201,71 @@ def read_pull_detail(repo: str, number: int, run: StateRunner) -> PullDetail:
     fields = "statusCheckRollup,reviewDecision,labels"
     cmd = ["gh", "pr", "view", str(number), "-R", repo, "--json", fields]
     return parse_pull_detail(gh_read(cmd, run, f"gh pr view {number}"))
+
+
+# #2271: what a spec pull request's answer is read from, the shapes pr_gate.py's comments_of reads
+SPEC_ANSWER_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      files(first: 100) { nodes { path changeType } }
+      comments(last: 100) {
+        nodes { body createdAt authorAssociation author { __typename login } }
+        pageInfo { hasPreviousPage }
+      }
+    }
+  }
+}
+"""
+
+
+def spec_answer_departs(text: str, number: int, bot_login: str | None, maintainers: Sequence[Filler]) -> bool:
+    """#2271, D-49: whether pull request #number is a spec pull request whose newest
+    needs-decision question on it has a counted answer that doesn't take every recommendation,
+    as pr_gate.py's acceptance reads it NOT_RECOMMENDED: the spec is revised in the pull request
+    and asked again. Read by pr_gate.py's own readers, never a second parse: a spec pull request
+    is one that adds a spec file (added_specs, from the files GraphQL lists, its first 100), and
+    the answer is retro.py's newest_answer_at after its newest_question, a relay of the bot's it
+    refuses (relay_refusal) not counted, its whole_reply against takes_recommended. False for any
+    other pull request, and while its question has no counted answer"""
+    gate = _pr_gate()
+    rt = gate.retro()
+    try:
+        node = json.loads(text)["data"]["repository"]["pullRequest"]
+        files = {str(f["path"]): str(f["changeType"]).lower() for f in node["files"]["nodes"]}
+    except (json.JSONDecodeError, KeyError, TypeError) as exc:
+        raise ReleaseError(f"gh api graphql gave no files and comments of pull request #{number}: {exc!r}") from None
+    if not gate.added_specs({"statuses": files}, number, None):
+        return False
+    try:
+        comments, _ = gate.comments_of(node, f"#{number}")
+    except gate.GateError as exc:
+        raise ReleaseError(str(exc)) from None
+    bots = frozenset({bot_login}) if bot_login else frozenset()
+    asked = gate.newest_question(comments, bots)
+    if asked is None:
+        return False
+    later = comments[asked + 1 :]
+    mine = frozenset(f.key for f in maintainers if isinstance(f, Login))
+    answer = rt.newest_answer_at(later, bots, mine)
+    if answer is None:
+        return False
+    reply, question = later[answer[0]], str(comments[asked]["body"])
+    if gate.by_bots(reply, bots) and rt.relay_refusal(question, rt.parse_relay(str(reply["body"]))) is not None:
+        return False  # pr_gate.py counts no answer: the question stays open
+    said = gate.whole_reply(reply, bots)
+    return said is None or not rt.takes_recommended(question, said)
+
+
+def read_spec_answer(
+    repo: str, number: int, bot_login: str | None, maintainers: Sequence[Filler], run: StateRunner
+) -> bool:
+    """#2271: spec_answer_departs from one GraphQL read of the pull request's files and comments"""
+    owner, name = repo.split("/")
+    cmd = ["gh", "api", "graphql", "-f", f"query={SPEC_ANSWER_QUERY}"]
+    cmd += ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
+    said = gh_read(cmd, run, f"gh api graphql for #{number}'s answer")
+    return spec_answer_departs(said, number, bot_login, maintainers)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1318,8 +1366,7 @@ def bucket(facts: Facts, number: int, kind: Kind) -> str:
     if kind is Kind.ISSUE:
         if any(o.issue == number for o in facts.upgrades):
             return "upgrade"
-        state = next(i.state for i in facts.issues if i.number == number)
-        return next((name for name, states in ISSUE_LINES if state in states), "open")
+        return issue_bucket(next(i.state for i in facts.issues if i.number == number))  # S-127-7
     merge = to_merge(facts)
     if number in to_land(facts.rows) and number not in merge:
         return "to land"
@@ -1398,15 +1445,50 @@ IDLE_WAITS = re.compile(
 )
 
 
+# D-168: a GATE_IDLE row's start, the hand's at in UTC to the minute (watch_state.py's idle_rows)
+IDLE_SINCE = re.compile(r"idle since (?P<at>\d{4}-\d\d-\d\d \d\d:\d\d) UTC \(")
+
+
+def conflicting(facts: Facts, number: int) -> str | None:
+    """D-168: the base branch of the open pull request number when GitHub reads it conflicting
+    with it (DIRTY); None for an issue, or a pull request that doesn't, or whose state GitHub
+    hasn't computed yet (UNKNOWN)"""
+    return next((p.base for p in facts.pulls if p.number == number and p.merge == "DIRTY"), None)
+
+
+def rehanded(facts: Facts, row: Row, base: str) -> Condition:
+    """D-168: what a pull request that conflicts with base says when the watch reads its hand
+    idle: the walk never does, so the gate hands it to a session again once [agents]
+    retry_hours pass after its hand, at the time the row's hand gives, or on a coming tick once
+    that time is past"""
+    found = IDLE_SINCE.match(row.detail)
+    if found is None or facts.gate.agents is None:
+        raise ReleaseError(f"a GATE_IDLE row without its hand's time: {row.text()[:200]}")
+    at = dt.datetime.strptime(found["at"], "%Y-%m-%d %H:%M").replace(tzinfo=dt.UTC)
+    again = at + dt.timedelta(hours=facts.gate.agents.retry_hours)
+    if again > facts.now:
+        when = f"after {again:%Y-%m-%d %H:%M} UTC, [agents] retry_hours after its last hand"
+    else:
+        when = "on a coming tick, its last hand past [agents] retry_hours"
+    return Condition(
+        f"the gate hands it to a session again {when}: a pull request that conflicts with {base} is never read idle"
+        " (D-168)",
+        Who.AGENT,
+        "that session rebases it, or writes on it why it can't",
+        step=Step.LAND,
+    )
+
+
 def idle_waits(facts: Facts, number: int) -> str | None:
     """#1981: the item, owner/name#N, the gate's idle hand on the item waits on: the one its
     subject's newest waits-on marker by the bot named when the gate marked it idle (D-111), as
     its GATE_IDLE row names it; None without one, with no gate or under a hold (as
     gate_conditions), or when it names an item of this repo no longer open, which holds nothing;
-    and for a pull request parked for the maintainer's merge, which waits on that alone (#2313)"""
+    and for a pull request parked for the maintainer's merge, which waits on that alone (#2313),
+    or one that conflicts with its base, which is never read idle (D-168)"""
     if facts.gate.agents is None or any(r.state == "HOLD" for r in facts.rows):
         return None
-    if parked_for_maintainer(facts, number) is not None:
+    if parked_for_maintainer(facts, number) is not None or conflicting(facts, number) is not None:
         return None
     for r in facts.rows:
         found = IDLE_WAITS.search(r.detail) if r.state == GATE_IDLE and names(r, number) else None
@@ -1437,18 +1519,27 @@ def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) ->
     """S-088-9: the gate's work is the rows it starts a session on (their agent mark), and the
     open pull requests unless land is observe (gate.decide); an item it handed to a session that
     wrote nothing on it waits for a change (GATE_IDLE), or on the open item its hand waits on
-    (#1981); one whose session ended error waits for
+    (#1981); one whose session never reached GitHub waits on the maintainer's fix of the gate's
+    grants or token (GATE_NO_GITHUB, S-095-9); one whose session ended error waits for
     its backoff (GATE_RETRY), and while the sessions' credential is paused the gate takes up
     nothing (GATE_PAUSED), each said instead of "the gate takes it up on a coming tick" (S-089-13).
     A pull request parked for the maintainer's merge reads no GATE_IDLE: the maintainer's merge,
-    its own condition, is what clears it, and the gate hands it to no session (#2313)"""
+    its own condition, is what clears it, and the gate hands it to no session (#2313). One that
+    conflicts with its base reads no GATE_IDLE either: the gate hands it again after retry_hours
+    (D-168, rehanded)"""
     if facts.gate.agents is None or any(r.state == "HOLD" for r in facts.rows):
         return []
+    never = next((r for r in facts.rows if r.state == GATE_NO_GITHUB and names(r, number)), None)
+    if never is not None:  # S-095-9: a dead end the maintainer clears, its fix the gate's grants or token
+        return [Condition(f"the gate's {never.detail}", Who.MAINTAINER, never.fix or "the gate's grants", held=True)]
     retry = [r for r in facts.rows if r.state == GATE_RETRY and names(r, number)]
     if retry:
         return [Condition(f"the gate hands it again {retry[0].detail}", Who.AGENT, "the backoff's end", held=True)]
     parked_merge = kind is Kind.PULL and parked_for_maintainer(facts, number) is not None
     idle = [] if parked_merge else [r for r in facts.rows if r.state == GATE_IDLE and names(r, number)]
+    base = conflicting(facts, number)
+    if idle and base is not None:  # D-168: a conflicting pull request is never read idle
+        return [rehanded(facts, idle[0], base)]
     on = idle_waits(facts, number)
     if on is not None:
         return [idle_wait(facts, on)]
@@ -1479,7 +1570,12 @@ def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) ->
         if names(r, number)
         and (r.agent or (r.state == "PRS_OPEN" and kind is Kind.PULL and land is not Autonomy.OBSERVE))
     ]
-    if not work or stage is None or _level(facts, stage).effective is not Autonomy.ACT:
+    level = None if stage is None else _level(facts, stage).effective
+    # S-127-8: an issue in the land stage (AGENT_DRAFT) is handed whenever land isn't observe, as the walk hands it
+    handed = level is Autonomy.ACT or (
+        kind is Kind.ISSUE and stage == StageKind.LAND and level is not None and level is not Autonomy.OBSERVE
+    )
+    if not work or stage is None or not handed:
         return []
     paused = next((r for r in facts.rows if r.state == GATE_PAUSED), None)
     if paused is not None:  # spec 089: the credential's pause holds every launch, spec 095: the host's
@@ -1506,29 +1602,46 @@ WAIT = re.compile(r"(?P<ref>[\w.-]+/[\w.-]+#\d+):(?P<state>\w+)")
 WINDOW = re.compile(r"veto window of (?P<pr>#\d+) until (?P<until>\S+)")
 
 
-def assigned_to_maintainer(facts: Facts, issue: Issue) -> bool:
-    """S-094-4: one of the issue's assignees or teams fills spec 036's maintainer role, compared
-    case-blind as the role's logins and teams are"""
-    mine = {f.key for f in facts.maintainer}
-    return any(who.lower() in mine for who in (*issue.assignees, *issue.teams))
-
-
 HELD_PROJECT = re.compile(r"project #(?P<head>[1-9]\d*) held")
 # S-106-29: triage_state.py's notes on a started project's check issue and head
 CHECK_WAITS = re.compile(r"project #(?P<head>[1-9]\d*): check waits on its work(?: \((?P<progress>[^)]*)\))?")
 CHECK_DUE = re.compile(r"project #(?P<head>[1-9]\d*): check #(?P<check>[1-9]\d*) due\b.*")
 
 
-def issue_conditions(facts: Facts, issue: Issue) -> list[Condition]:
+def landing_conditions(facts: Facts, ready: Sequence[OpenPull], window: LandWindow | None) -> list[Condition]:
+    """#2309: the open, non-draft pull requests that close the item, as its own read gives them,
+    each read as an issue's open pull request is, then, for one of this repo, what holds its
+    merge (pull_conditions), from the state that read gave: no read of its own"""
+    home = ItemRef(facts.repo, 0)
+    found = []
+    for p in ready:
+        shown = p.ref.shown(home)
+        own = p.ref.repo.casefold() == facts.repo.casefold()
+        more = f"; {facts.command} status --item {p.ref.number} says what holds it" if own else ""
+        where = None if own else Holder.ELSEWHERE  # S-094-4: a wait on another repo's item
+        found.append(Condition(f"its pull request {shown} is open", Who.EVENT, f"{shown} merging{more}", where=where))
+        if own:
+            pull = Pull(p.ref.number, p.draft, p.merge_state, p.base)
+            detail = PullDetail(tuple(Check(name, state) for name, state in p.checks), "", p.labels)
+            found += [replace(c, reason=f"{shown}: {c.reason}") for c in pull_conditions(facts, pull, detail, window)]
+    return found
+
+
+def issue_conditions(
+    facts: Facts, issue: Issue, ready: Sequence[OpenPull] = (), window: LandWindow | None = None
+) -> list[Condition]:
     """S-088-6, S-088-8: the issue's triage_state.py state and its note; S-106-25: a project
-    head's state first, a goal proposal's, and an open plan's answer date (#2100)"""
+    head's state first, a goal proposal's, and an open plan's answer date (#2100); #2309: a held
+    head with a ready pull request that closes it (ready, from the item's own read) reads that
+    pull request in place of its hold"""
     product = projects(facts)
     head = product.heads.get(issue.number)
     found = None if head is None else head_condition(facts, head, product)
     if found is not None:
         # a held head's note, and a done project's (its closing state says so), add nothing
         held = issue.state == "BLOCKED" and any(r.fullmatch(issue.note) for r in (HELD_PROJECT, CHECK_DUE))
-        return [found, *([] if held else state_conditions(facts, issue))]
+        landing = landing_conditions(facts, ready, window) if head is not None and head.state == "PROJECT_HELD" else []
+        return [*(landing or [found]), *([] if held else state_conditions(facts, issue))]
     proposal = goal_states(facts)[1].get(issue.number)
     if proposal is not None:
         return [goal_condition(facts, proposal)]
@@ -1566,6 +1679,11 @@ def postponed_until(facts: Facts, paths: str | None) -> str:
     return f"{moved}, or {tagged}{', '.join(others)}" if others else moved
 
 
+def open_waits(note: str) -> list[re.Match[str]]:
+    """A BLOCKED note's items not closed or merged"""
+    return [w for w in WAIT.finditer(note) if w["state"].lower() not in ("closed", "merged", "not_planned")]
+
+
 def hold_conditions(facts: Facts, note: str, own: Holder | None = None) -> list[Condition]:
     """A BLOCKED note's items not closed or merged, each an event's to clear, held where own
     says, else elsewhere for another repo's item"""
@@ -1577,18 +1695,31 @@ def hold_conditions(facts: Facts, note: str, own: Holder | None = None) -> list[
             where=own
             or (None if w["ref"].rpartition("#")[0].casefold() == facts.repo.casefold() else Holder.ELSEWHERE),
         )
-        for w in WAIT.finditer(note)
-        if w["state"].lower() not in ("closed", "merged", "not_planned")
+        for w in open_waits(note)
     ]
+
+
+def blocked_check(facts: Facts, head: HeadState) -> Issue | None:
+    """A head's check issue when the facts hold it BLOCKED; None for one they don't hold, as
+    one of another repo"""
+    check = next((i for i in facts.issues if i.number == head.check), None)
+    return check if check is not None and check.state == "BLOCKED" else None
 
 
 def check_holds(facts: Facts, head: HeadState) -> list[Condition]:
     """#2188: the open items a head's check issue waits on, as the check's own BLOCKED note
     reads them; none for a check the facts don't hold, as one of another repo"""
-    check = next((i for i in facts.issues if i.number == head.check), None)
-    if check is None or check.state != "BLOCKED":
+    check = blocked_check(facts, head)
+    if check is None:
         return []
     return hold_conditions(facts, check.note, Holder.POSTPONED if check.note.startswith(CHILDREN) else None)
+
+
+def check_waits(facts: Facts, head: HeadState) -> tuple[str, ...]:
+    """#2188: the references of the open items a closing head's check waits on, the ones its
+    head_condition names; none for another head, a check that ran, or one the facts don't hold"""
+    check = None if head.state != "PROJECT_CLOSING" or head.checked else blocked_check(facts, head)
+    return () if check is None else tuple(w["ref"] for w in open_waits(check.note))
 
 
 def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
@@ -1676,7 +1807,7 @@ def read_state(facts: Facts, issue: Issue) -> list[Condition]:
         return [Condition("postponed", Who.EVENT, postponed_until(facts, paths), where=Holder.POSTPONED)]
     if state == "WITH_PERSON":
         people = " ".join([*(f"@{p}" for p in issue.assignees), *issue.teams])
-        if assigned_to_maintainer(facts, issue):  # S-094-4: it waits on them, whoever else it waits on
+        if issue.holder is Holder.MAINTAINER:  # S-094-4, as triage_state.py read it (#2485): it waits on them
             return [
                 Condition(
                     f"assigned to you: a person's item: waits on {people}",
@@ -1721,6 +1852,15 @@ def read_state(facts: Facts, issue: Issue) -> list[Condition]:
                 Who.MAINTAINER,
                 "a Depends on line naming the issue in the owning repo, or an assignee",
                 step=Step.DECIDE,
+            )
+        ]
+    if state == "UNTRUSTED":  # S-127-10, D-16: only an interactive session takes it, so it waits on you
+        return [
+            Condition(
+                "opened by an author shipmill doesn't trust: no unattended session takes it (D-16)",
+                Who.MAINTAINER,
+                "triage it in an interactive session with github-issue-triage, or close it",
+                step=Step.TRIAGE,
             )
         ]
     if state == "TRIAGED":
@@ -1802,9 +1942,44 @@ def pull_holds(facts: Facts) -> Holds:
     return found
 
 
-def pull_conditions(facts: Facts, pull: Pull, detail: PullDetail, window: LandWindow | None) -> list[Condition]:
-    """S-088-10: what holds the pull request's merge"""
-    found = [
+# #2271: a spec pull request to land whose answer doesn't take every recommendation (D-49) is
+# the agent's to revise, as pr_gate.py reads it NOT_RECOMMENDED; an issue's bucket for that step
+REVISE_BUCKET = "to build"
+REVISE = Condition(
+    "its answer doesn't take every recommendation, so the spec is revised in the pull request and asked again (D-49)",
+    Who.AGENT,
+    "a session revises the spec in the pull request and asks its question again",
+    step=Step.BUILD,
+)
+
+
+def revising(facts: Facts, number: int, detail: PullDetail) -> bool:
+    """#2271: the pull request is one the picture lists to land whose spec answer departs from
+    the recommendations; a question or another line it is on reads as before"""
+    return detail.revise and bucket(facts, number, Kind.PULL) == "to land"
+
+
+def no_pr_ci(facts: Facts, number: int, method: str) -> Condition:
+    """#2712: a parked pull request that ran no checks, in a checkout whose workflows run none on
+    a pull-request event: doctor's ci row's cause, and the two steps that clear it"""
+    return Condition(
+        f"{doctor.NO_PR_CI}, so it gets no checks and the merge gate holds it PENDING (#1776)",
+        Who.MAINTAINER,
+        f"{doctor.ADD_PR_CI} (doctor's ci row), or merge it by hand once you have read it:"
+        f" gh pr merge {number} -R {facts.repo} --{method}",
+        step=Step.LAND,
+    )
+
+
+def pull_conditions(
+    facts: Facts, pull: Pull, detail: PullDetail, window: LandWindow | None, workflows: bool = False
+) -> list[Condition]:
+    """S-088-10: what holds the pull request's merge; first, a spec it revises (#2271). With
+    workflows, status --item's own read, a parked pull request without checks names the missing
+    pull-request CI from the checkout's workflows (#2712); queue and the summary read none (S-094-10)"""
+    revise = revising(facts, pull.number, detail)
+    found = [REVISE] if revise else []
+    found += [
         Condition(  # S-041-22: as a BLOCKED issue's hold, held elsewhere for another repo's item
             f"waits on {ref} (open)",
             Who.EVENT,
@@ -1843,6 +2018,8 @@ def pull_conditions(facts: Facts, pull: Pull, detail: PullDetail, window: LandWi
                 step=Step.LAND,
             )
         )
+        if workflows and not detail.checks and doctor.runs_no_pr_ci(facts.checkout):
+            found.append(no_pr_ci(facts, pull.number, method))
     if pull.number in waiting(facts).pulls:
         found.append(
             Condition(
@@ -1884,7 +2061,7 @@ def pull_conditions(facts: Facts, pull: Pull, detail: PullDetail, window: LandWi
         found.append(Condition("a review is required", Who.MAINTAINER, "a review of its head", step=Step.LAND))
     land = _level(facts, StageKind.LAND)
     proposes = facts.gate.agents is not None and land.effective is Autonomy.PROPOSE and land.source is not Source.HOLD
-    if proposes and pull.number in to_land(facts.rows) and pull.number not in to_merge(facts):
+    if proposes and not revise and pull.number in to_land(facts.rows) and pull.number not in to_merge(facts):
         found.append(  # S-088-5: land at propose, land's default (D-51), merges only by the maintainer
             Condition(
                 "[autonomy] land is propose: a session reviews it and labels it shipmill-ready, then you merge it",
@@ -1911,7 +2088,7 @@ def pull_conditions(facts: Facts, pull: Pull, detail: PullDetail, window: LandWi
     return found
 
 
-DECISION_LABEL = "needs-decision"  # github-issue-triage's needs-decision.md, as the merge hold reads it
+DECISION_LABEL = label_registry.NEEDS_DECISION  # github-issue-triage's needs-decision.md, as the merge hold reads it
 
 
 @dataclass(frozen=True, slots=True)
@@ -2017,6 +2194,8 @@ def who_merges(facts: Facts, number: int, draft: bool, labels: Sequence[str], re
         return Merger(Who.MAINTAINER, f"a gate session, once you answer its question ({why})", asks)
     levels = stage_levels(base.policy.autonomy, facts.environments, facts.rows)
     land = next(level for level in levels if level.stage == StageKind.LAND)
+    if land.effective is Autonomy.OBSERVE:  # #2548: no session reviews or labels it, so no label step
+        return Merger(Who.MAINTAINER, f"{maintainer} (land is {land.effective}): {command}", command=command)
     if land.effective is not Autonomy.ACT or land.source is Source.HOLD:
         reads = f"{maintainer} once it is labelled {READY_LABEL} (land is {land.effective}): {command}"
         return Merger(Who.MAINTAINER, reads, command=command)
@@ -2034,23 +2213,24 @@ def explain(
     """S-088-1 to S-088-11: the item's bucket and conditions; every open item names one (S-088-4);
     with reach, S-088-13 to S-088-16: its step, what waits on it, and what its pull requests close"""
     kind, issue, pull = _find(facts, ref)
+    detail = None if pull is None else read_detail(pull.number)
     shown = bucket(facts, ref.number, kind)
+    if detail is not None and revising(facts, ref.number, detail):
+        shown = REVISE_BUCKET  # #2271: the agent revises the spec, a land session's hand (stage below)
     if kind is Kind.PULL:
         stage: str | None = StageKind.LAND
-    elif shown == "to triage":
-        stage = StageKind.TRIAGE
-    elif shown in ("to build", "in progress"):
-        stage = StageKind.FIX
-    else:
+    elif issue is None or shown in ("needs decision", "upgrade"):  # its question or its upgrade holds it first
         stage = None
+    else:
+        stage = stage_of(issue.state)  # S-127-8: from its state's step, not from its bucket
     conditions = repo_conditions(facts, stage if shown in ("to triage", "to build", "to land") else None)
-    if issue is not None:
-        conditions += issue_conditions(facts, issue)
+    if issue is not None:  # #2309: the ready pull requests that close it, from the item's own read
+        ready = () if reach is None else tuple(p for p in reach.read.pulls if not p.draft)
+        conditions += issue_conditions(facts, issue, ready, window)
     merge = None
     own = None
-    if pull is not None:
-        detail = read_detail(pull.number)
-        conditions += pull_conditions(facts, pull, detail, window)
+    if pull is not None and detail is not None:
+        conditions += pull_conditions(facts, pull, detail, window, workflows=reach is not None)  # #2712
         if merge_read is not None:  # S-104-6: a pull request item's own merge: line
             merge = who_merges(facts, pull.number, pull.draft, detail.labels, merge_read)
         if reach is not None and reach.read.title is not None:  # S-104-10: its own entry in --json's pulls

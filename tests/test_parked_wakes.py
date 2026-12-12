@@ -236,10 +236,12 @@ def test_s092_4_the_gates_read_is_one_gh_api_graphql_call(checkout: Git) -> None
 
     def gh(cmd: list[str], workspace: Path) -> str:
         calls.append(cmd)
-        return json.dumps({"data": {"w0": {"updatedAt": "2026-10-27T12:00:00Z", "closed": True}}})
+        closed = {"updatedAt": "2026-10-27T12:00:00Z", "closed": True, "closedAt": "2026-10-27T12:00:00Z"}
+        return json.dumps({"data": {"w0": closed}})
 
     read = WatchState(REPO, checkout.root, StateRead(), state_dir(checkout), NOW, gh).waited_items([UPSTREAM])
-    assert read == {UPSTREAM: WaitedItem(dt.datetime(2026, 10, 27, 12, tzinfo=dt.UTC), True)}
+    at = dt.datetime(2026, 10, 27, 12, tzinfo=dt.UTC)
+    assert read == {UPSTREAM: WaitedItem(at, True, at)}
     assert len(calls) == 1 and calls[0][:3] == ["gh", "api", "graphql"]
 
 

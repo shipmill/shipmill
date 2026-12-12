@@ -164,10 +164,20 @@ def reduced(path: str, body: Any) -> Any:
     raise ValueError(f"no digest rule for {path}")
 
 
+def _hashed(value: Any) -> str:
+    text = json.dumps(value, sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
 def digest(path: str, body: Any) -> str:
     """The digest of a 200 answer's fields that matter"""
-    text = json.dumps(reduced(path, body), sort_keys=True)
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    return _hashed(reduced(path, body))
+
+
+def head_digest(sha: str) -> str:
+    """The digest the head read keeps for a head at sha, so the gate tells whether its
+    origin/<default> is that head without a fetch (#2502, D-158)"""
+    return _hashed(sha)
 
 
 def newest_of(path: str, body: Any) -> Newest | None:

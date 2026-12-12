@@ -92,7 +92,7 @@ GOAL_LINES: dict[str | None, tuple[str, ...]] = {
     MEASURE: ("Threshold", "Source", "Measure"),
     None: ("Measure",),
 }
-GOAL_LABELS = ("Check", "By", "Threshold", "Source", "Measure")
+GOAL_LINE_KEYS = ("Check", "By", "Threshold", "Source", "Measure")
 GOAL_LINE_FORMS = {
     "Check": "Check: <check>",
     "By": "By: <horizon>",
@@ -379,7 +379,7 @@ def parse(
 def goal_label(line: str) -> str | None:
     """The Goal section line's label of spec 105 (`Check`, `By`, `Threshold`, `Source`, or
     `Measure`), None for any other line"""
-    return next((label for label in GOAL_LABELS if line.strip().startswith(f"{label}:")), None)
+    return next((label for label in GOAL_LINE_KEYS if line.strip().startswith(f"{label}:")), None)
 
 
 def shown_kind(body: list[tuple[int, str]]) -> str | None:

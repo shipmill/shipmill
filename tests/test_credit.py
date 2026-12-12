@@ -39,6 +39,7 @@ from shipmill.credit import (
     credited_body,
     deciders,
     default_body,
+    with_trailers,
 )
 from shipmill.errors import ReleaseError
 from shipmill.github import FileChange, GhCli
@@ -67,14 +68,25 @@ def approved(
 
 
 def pull(body: str = "The change.\n\nFixes #9", author: Person = APP) -> Pull:
-    return Pull(7, author, "Add the thing", body)
+    return Pull(7, author, "Add the thing", body, "Bot" if author.bot else "User")
+
+
+# spec 119: the origin a person's session gives its pull request, which a merge carries as trailers
+SESSION_ID = "0f3c2b1a-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+PAIR = f"Shipmill-Session: {SESSION_ID}\nShipmill-Origin: steered"
+
+
+def merged(body: str, pair: str = PAIR) -> str:
+    """body as a merge writes it: after any credit trailer, the pull request's origin (S-119-7)"""
+    return with_trailers(body, pair.splitlines())
 
 
 @dataclass
 class FakeCredit:
-    """The pull request's records, as GhCli reads them for the credit"""
+    """The pull request's records, as GhCli reads them for the credit; its body carries the
+    origin a person's session writes (spec 119)"""
 
-    record: Pull = field(default_factory=pull)
+    record: Pull = field(default_factory=lambda: pull(f"The change.\n\nFixes #9\n\n{PAIR}"))
     reviews: list[Review] = field(default_factory=list)
     commits: list[Commit] = field(default_factory=lambda: [Commit("Add the thing\n\nIts body.", "A", "a@x", None)])
     accounts: dict[str, Account] = field(default_factory=lambda: {"octocat": OCTOCAT, "hubot": HUBOT})
@@ -201,6 +213,13 @@ def body_of(argv: list[str]) -> str:
     return argv[argv.index("--body") + 1]
 
 
+def credit_of(argv: list[str]) -> str:
+    """The one --body a merge gets, less the two origin trailers that end it (S-119-7)"""
+    lines = body_of(argv).split("\n")
+    assert lines[-2].startswith("Shipmill-Session: ") and lines[-1].startswith("Shipmill-Origin: ")
+    return "\n".join(lines[:-2]).rstrip("\n")
+
+
 # -- S-049-1: the setting ----------------------------------------------------------------------
 
 
@@ -242,21 +261,31 @@ def test_s049_1_credit_reads_as_off_without_the_key_and_as_set_with_it(tmp_path:
 
 @pytest.mark.parametrize("config", [POLICY + OFF, POLICY + WITH_APP])
 @pytest.mark.parametrize(
-    "args",
+    ("args", "body", "read"),
     [
-        ["pr", "merge", "7", "--squash"],
-        ["pr", "merge", "7", "-s", "--body", "x"],
-        ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge"],
+        (["pr", "merge", "7", "--squash"], "The change.\n\nFixes #9\n\nCo-authored-by: A <a@x>", ["repo", "commits 7"]),
+        (["pr", "merge", "7", "-s", "--body", "x"], "x", []),
     ],
 )
-def test_s049_2_with_credit_off_gh_gets_its_arguments_and_no_record_is_read(
-    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], config: str, args: list[str]
+def test_s049_2_with_credit_off_no_decider_is_read_and_the_merge_gets_its_origin_alone(
+    repo: Repo,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    config: str,
+    args: list[str],
+    body: str,
+    read: list[str],
 ) -> None:
+    """proves: S-119-7, which replaces S-049-2 for a merge: no record of who decided it is read,
+    and gh gets its arguments with the pull request's origin in the body (the API's merge is
+    S-119-9's)"""
     key = connected(repo, tmp_path, config)
-    runner = Runner(capsys)
-    assert gh(repo, tmp_path, key, args, runner) == 0  # the reader raises when called
-    assert [argv[1:] for argv in runner.calls] == [pinned_to(args)]  # pinned to the gate's READY head (S-055-2)
+    credit, runner = CreditReader(FakeCredit()), Runner(capsys)
+    assert gh(repo, tmp_path, key, args, runner, credit) == 0
+    # pinned to the gate's READY head (S-055-2)
+    assert [argv[1:] for argv in runner.calls] == [with_body(pinned_to(args), merged(body))]
     assert runner.stderr == [""]
+    assert credit.reads.read == ["pull 7", *read]  # no review, comment, issue, or label
 
 
 # -- S-049-3: an approver ----------------------------------------------------------------------
@@ -272,7 +301,7 @@ def test_s049_3_a_trusted_approver_gets_the_trailer_named_by_profile_or_login(
     assert gh(repo, tmp_path, key, ["pr", "merge", "7", "--squash"], runner, credit) == 0
     [argv] = runner.calls
     assert argv[1:5] == ["pr", "merge", "7", "--squash"]
-    assert body_of(argv) == f"The change.\n\nFixes #9\n\nCo-authored-by: A <a@x>\n{trailer}"
+    assert body_of(argv) == merged(f"The change.\n\nFixes #9\n\nCo-authored-by: A <a@x>\n{trailer}")
     [env] = credit.envs
     assert (env["GH_TOKEN"], env["GH_REPO"]) == ("token-1", REPO)  # read as the App, in the pull's repo
     assert f"user {login}" in credit.reads.read
@@ -360,14 +389,15 @@ def test_s049_7_a_person_is_parsed_a_bot_by_type_or_login() -> None:
 @pytest.mark.parametrize(
     "reviews", [[], [approved("stranger", "CONTRIBUTOR")], [approved("octocat", state="COMMENTED")]]
 )
-def test_s049_7_a_pull_request_no_record_names_merges_with_its_arguments_unchanged(
+def test_s049_7_a_pull_request_no_record_names_merges_with_its_origin_alone(
     repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], reviews: list[Review]
 ) -> None:
+    """proves: S-119-7, which replaces S-049-7's last clause for a merge"""
     key = connected(repo, tmp_path, POLICY + ON)
     credit, runner = CreditReader(FakeCredit(reviews=reviews)), Runner(capsys)
     args = ["pr", "merge", "7", "--squash", "--body", "x"]
     assert gh(repo, tmp_path, key, args, runner, credit) == 0
-    assert [argv[1:] for argv in runner.calls] == [pinned_to(args)]
+    assert [argv[1:] for argv in runner.calls] == [["pr", "merge", "7", "--squash", *PIN, "--body", merged("x")]]
     assert runner.stderr == [""]
     # no account is looked up
     assert credit.reads.read == ["pull 7", "reviews 7", "comments 7", "closes 7", "closes 7", "closes 7"]
@@ -398,7 +428,7 @@ def test_s049_8_a_given_body_is_kept_and_replaced_by_one_body_and_the_subject_re
     credit, runner = CreditReader(FakeCredit(reviews=[approved("octocat")])), Runner(capsys)
     assert gh(repo, tmp_path, key, args, runner, credit) == 0
     [argv] = runner.calls
-    assert argv[1:] == [*kept, *PIN, "--body", f"Given.\n\n{OCTOCAT_TRAILER}"]
+    assert argv[1:] == [*kept, *PIN, "--body", merged(f"Given.\n\n{OCTOCAT_TRAILER}")]
     assert "repo" not in credit.reads.read and "commits 7" not in credit.reads.read  # no default body is built
 
 
@@ -411,8 +441,8 @@ def test_s049_8_a_body_file_or_stdin_is_the_body(
     assert gh(repo, tmp_path, key, ["pr", "merge", "7", "-s", "-F", str(tmp_path / "body.md")], runner, credit) == 0
     assert gh(repo, tmp_path, key, ["pr", "merge", "7", "-s", "--body-file", "-"], runner, credit, stdin="Piped.") == 0
     assert [argv[1:] for argv in runner.calls] == [
-        ["pr", "merge", "7", "-s", *PIN, "--body", f"From a file.\n\n{OCTOCAT_TRAILER}"],
-        ["pr", "merge", "7", "-s", *PIN, "--body", f"Piped.\n\n{OCTOCAT_TRAILER}"],
+        ["pr", "merge", "7", "-s", *PIN, "--body", merged(f"From a file.\n\n{OCTOCAT_TRAILER}")],
+        ["pr", "merge", "7", "-s", *PIN, "--body", merged(f"Piped.\n\n{OCTOCAT_TRAILER}")],
     ]
 
 
@@ -424,7 +454,7 @@ def test_s049_8_a_stdin_body_already_naming_the_decider_still_reaches_gh(
     credit, runner = CreditReader(FakeCredit(reviews=[approved("octocat")])), Runner(capsys)
     piped = f"Piped.\n\n{OCTOCAT_TRAILER}"
     assert gh(repo, tmp_path, key, ["pr", "merge", "7", "-s", "--body-file", "-"], runner, credit, stdin=piped) == 0
-    assert [argv[1:] for argv in runner.calls] == [["pr", "merge", "7", "-s", *PIN, "--body", piped]]
+    assert [argv[1:] for argv in runner.calls] == [["pr", "merge", "7", "-s", *PIN, "--body", merged(piped)]]
 
 
 def test_s049_8_a_missing_body_file_exits_2(repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -452,7 +482,7 @@ def test_s049_8_the_default_body_follows_the_repos_squash_setting(
     assert gh(repo, tmp_path, key, ["pr", "merge", "7", "--squash", "--subject", "Add it (#7)"], runner, credit) == 0
     [argv] = runner.calls
     assert argv[1:6] == ["pr", "merge", "7", "--squash", "--subject"]
-    assert body_of(argv) == (
+    assert body_of(argv) == merged(
         "* Add a\n\nWhy a.\n\n* Add b\n\n* Fix b\n\n* Add c\n\n"
         "Co-authored-by: Bea <Bea@Example.com>\nCo-authored-by: Cy <cy@example.com>\n"
         f"{OCTOCAT_TRAILER}"
@@ -467,7 +497,8 @@ def test_s049_8_a_merge_commit_follows_the_repos_merge_setting(
     credit, runner = CreditReader(reads), Runner(capsys)
     assert gh(repo, tmp_path, key, ["pr", "merge", "7", "--merge"], runner, credit) == 0
     [argv] = runner.calls
-    assert body_of(argv) == f"The change.\n\nFixes #9\n\n{OCTOCAT_TRAILER}"  # a merge commit adds no co-authors
+    # a merge commit adds no co-authors; the body's own origin lines give way to the trailers (S-119-7)
+    assert body_of(argv) == merged(f"The change.\n\nFixes #9\n\n{OCTOCAT_TRAILER}")
 
 
 def commit_by(name: str, email: str, login: str | None = None, message: str = "Add it\n\nThe body.") -> Commit:
@@ -509,7 +540,8 @@ def test_s049_8_a_decider_already_named_by_email_gets_no_second_trailer(
     credit, runner = CreditReader(FakeCredit(reviews=[approved("octocat")])), Runner(capsys)
     args = ["pr", "merge", "7", "-s", "--body", named]
     assert gh(repo, tmp_path, key, args, runner, credit) == 0
-    assert [argv[1:] for argv in runner.calls] == [pinned_to(args)]  # nothing to add: gh gets its arguments
+    # no trailer to add for the credit: the body gets the origin alone (S-119-7)
+    assert [argv[1:] for argv in runner.calls] == [with_body(pinned_to(args), merged(named))]
 
 
 def test_s049_8_an_empty_body_holds_the_trailers_alone() -> None:
@@ -583,7 +615,7 @@ def test_s049_9_one_stderr_line_per_decider_names_the_login_in_a_code_span_befor
     assert runner.stderr == [
         "credit: `@hubot` approved the pull request\ncredit: `@octocat` approved the pull request\n"
     ]
-    assert body_of(runner.calls[0]) == f"x\n\n{HUBOT_TRAILER}\n{OCTOCAT_TRAILER}"
+    assert body_of(runner.calls[0]) == merged(f"x\n\n{HUBOT_TRAILER}\n{OCTOCAT_TRAILER}")
 
 
 # -- S-049-10: the API's merge -------------------------------------------------------------------
@@ -775,7 +807,7 @@ def test_s049_4_an_answerer_gets_the_trailer_on_the_merge(
     reads = FakeCredit(closes=[issue(9, author=APP, association="NONE")], comments={9: [QUESTION, said("octocat")]})
     credit, runner = CreditReader(reads), Runner(capsys)
     assert gh(repo, tmp_path, key, ["pr", "merge", "7", "--squash", "--body", "Given."], runner, credit) == 0
-    assert body_of(runner.calls[0]) == f"Given.\n\n{OCTOCAT_TRAILER}"
+    assert body_of(runner.calls[0]) == merged(f"Given.\n\n{OCTOCAT_TRAILER}")
     assert runner.stderr == ["credit: `@octocat` answered the decision on #9\n"]
 
 
@@ -802,7 +834,7 @@ def test_s049_5_an_issue_author_gets_the_trailer_on_the_merge(
     key = connected(repo, tmp_path, POLICY + ON)
     credit, runner = CreditReader(FakeCredit(closes=[issue(9, Person("hubot", False))])), Runner(capsys)
     assert gh(repo, tmp_path, key, ["pr", "merge", "7", "--squash", "--body", "Given."], runner, credit) == 0
-    assert body_of(runner.calls[0]) == f"Given.\n\n{HUBOT_TRAILER}"
+    assert body_of(runner.calls[0]) == merged(f"Given.\n\n{HUBOT_TRAILER}")
     assert runner.stderr == ["credit: `@hubot` filed #9\n"]
 
 
@@ -852,7 +884,7 @@ def test_s049_6_an_accepter_gets_the_trailer_on_the_merge(
     )
     credit, runner = CreditReader(reads), Runner(capsys)
     assert gh(repo, tmp_path, key, ["pr", "merge", "7", "--squash", "--body", "Given."], runner, credit) == 0
-    assert body_of(runner.calls[0]) == f"Given.\n\n{OCTOCAT_TRAILER}"
+    assert body_of(runner.calls[0]) == merged(f"Given.\n\n{OCTOCAT_TRAILER}")
     assert runner.stderr == ["credit: `@octocat` accepted #9 (planned)\n"]
 
 
@@ -974,7 +1006,7 @@ def test_s049_3_gh_reads_the_pull_request_its_reviews_commits_accounts_and_setti
     )
     script.chmod(0o755)
     hub = GhCli(tmp_path, gh=str(script))
-    assert hub.credit_pull(7) == Pull(7, APP, "Add it", "")
+    assert hub.credit_pull(7) == Pull(7, APP, "Add it", "", "Bot")
     assert hub.credit_reviews(7) == [approved("octocat"), Review(None, "APPROVED", "NONE", False)]  # no draft
     assert hub.credit_commits(7) == [Commit("Add it", "A", "a@x", None)]
     assert hub.credit_account("octocat") == OCTOCAT
@@ -1091,7 +1123,7 @@ def test_s050_11_an_unreadable_issue_body_names_none_and_the_merge_credits_the_o
     )
     credit, runner = CreditReader(FakeCredit(closes=closes)), Runner(capsys)
     assert gh(repo, tmp_path, key, ["pr", "merge", "7", "--squash", "--body", "Given."], runner, credit) == 0
-    assert body_of(runner.calls[0]) == f"Given.\n\n{HUBOT_TRAILER}"  # #9's octocat is not credited
+    assert body_of(runner.calls[0]) == merged(f"Given.\n\n{HUBOT_TRAILER}")  # #9's octocat is not credited
     assert runner.stderr == ["credit: `@hubot` filed #10\n"]
 
 
@@ -1175,7 +1207,7 @@ def test_s050_12_only_the_unmarked_records_get_the_trailer_on_the_merge(
     )
     credit, runner = CreditReader(reads), Runner(capsys)
     assert gh(repo, tmp_path, key, ["pr", "merge", "7", "--squash", "--body", "Given."], runner, credit) == 0
-    assert body_of(runner.calls[0]) == f"Given.\n\n{OCTOCAT_TRAILER}"
+    assert body_of(runner.calls[0]) == merged(f"Given.\n\n{OCTOCAT_TRAILER}")
     assert runner.stderr == ["credit: `@octocat` answered the decision on #9\n"]
 
 

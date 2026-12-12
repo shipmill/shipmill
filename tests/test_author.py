@@ -11,6 +11,7 @@ import pytest
 
 from shipmill import cli_command
 from shipmill.agents import AgentsConfig, Author, gh_identity_of
+from shipmill.app_gh import with_body
 from shipmill.app_login import UserLogin, UserToken, client_secret_file, save_user_token
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.doctor import Check, doctor
@@ -19,10 +20,22 @@ from shipmill.errors import ReleaseError
 from .conftest import POLICY, Repo
 from .test_app import APP_ID, REPO
 from .test_app_gh_merge import connected, pinned_to
-from .test_credit import OCTOCAT_TRAILER, WITH_APP, CreditReader, FakeCredit, Runner, approved, body_of, gh
+from .test_credit import (
+    OCTOCAT_TRAILER,
+    WITH_APP,
+    CreditReader,
+    FakeCredit,
+    Runner,
+    approved,
+    body_of,
+    gh,
+    merged,
+)
 
 MERGE = ["pr", "merge", "7", "--squash"]
-CREDITED = f"The change.\n\nFixes #9\n\nCo-authored-by: A <a@x>\n{OCTOCAT_TRAILER}"
+# the credit, then the pull request's origin (S-119-7)
+CREDITED = merged(f"The change.\n\nFixes #9\n\nCo-authored-by: A <a@x>\n{OCTOCAT_TRAILER}")
+UNCREDITED = merged("The change.\n\nFixes #9\n\nCo-authored-by: A <a@x>")  # the origin alone
 
 
 def agents(**keys: object) -> Table:
@@ -77,17 +90,19 @@ def test_s051_1_author_reads_as_set_and_as_none_without_the_key(tmp_path: Path) 
 
 
 @pytest.mark.parametrize(
-    "args",
-    [MERGE, ["pr", "merge", "7", "-s", "--body", "x"], ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge"]],
+    ("args", "body"), [(MERGE, UNCREDITED), (["pr", "merge", "7", "-s", "--body", "x"], merged("x"))]
 )
-def test_s051_2_neither_author_nor_credit_merges_with_ghs_arguments_unchanged_as_the_app(
-    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], args: list[str]
+def test_s051_2_neither_author_nor_credit_merges_with_its_origin_alone_as_the_app(
+    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], args: list[str], body: str
 ) -> None:
+    """proves: S-119-7, which replaces S-051-2 for a merge (the API's merge is S-119-9's)"""
     key = connected(repo, tmp_path, POLICY + WITH_APP)
-    runner = EnvRunner(capsys)
-    assert gh(repo, tmp_path, key, args, runner) == 0  # the credit reader raises when called
-    assert [argv[1:] for argv in runner.calls] == [pinned_to(args)]  # pinned to the gate's READY head (S-055-2)
+    reader, runner = CreditReader(FakeCredit(reviews=[approved("octocat", "MEMBER")])), EnvRunner(capsys)
+    assert gh(repo, tmp_path, key, args, runner, reader) == 0
+    # pinned to the gate's READY head (S-055-2); no decider named
+    assert [argv[1:] for argv in runner.calls] == [with_body(pinned_to(args), body)]
     assert runner.stderr == [""]
+    assert "reviews 7" not in reader.reads.read
     [env] = runner.envs
     assert env["GH_TOKEN"] == "token-1"  # the App's installation token
 
@@ -140,13 +155,13 @@ def test_s051_4_credit_decider_without_author_merges_by_spec_049(
     assert body_of(argv) == CREDITED
 
 
-def test_s051_4_credit_off_without_author_merges_with_ghs_arguments(
+def test_s051_4_credit_off_without_author_merges_with_its_origin_alone(
     repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     key = connected(repo, tmp_path, POLICY + WITH_APP + 'credit = "off"\n')
-    runner = Runner(capsys)
-    assert gh(repo, tmp_path, key, MERGE, runner) == 0  # the credit reader raises when called
-    assert [argv[1:] for argv in runner.calls] == [pinned_to(MERGE)]
+    reader, runner = CreditReader(FakeCredit(reviews=[approved("octocat", "MEMBER")])), Runner(capsys)
+    assert gh(repo, tmp_path, key, MERGE, runner, reader) == 0
+    assert [argv[1:] for argv in runner.calls] == [with_body(pinned_to(MERGE), UNCREDITED)]  # S-119-7
 
 
 # -- S-051-3, S-051-4: doctor ------------------------------------------------------------------

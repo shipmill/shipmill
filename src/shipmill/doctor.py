@@ -20,6 +20,7 @@ from shipmill import cli_command, deploy_runner, deprecations, fragments, gh_cal
 from shipmill import merge_checks as gating
 from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.agent_as_person import Flagged
+from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
 from shipmill.agents import (
     AgentsConfig,
     Author,
@@ -86,9 +87,15 @@ from shipmill.gate import (
     state_dir,
 )
 from shipmill.github import UPGRADE_LABEL, GitHub
+from shipmill.github_budget import Bucket
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest
+from shipmill.host_pause import preflight_pauses
+from shipmill.item_links import ItemRef, strict_refs
+from shipmill.label_registry import DECIDED, REGISTRY, ROLE, ConfigKey, Label, LabelName, Prefix, Registry, Wanted
+from shipmill.label_waits import BLOCKED, TEXT_WAIT
 from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
+from shipmill.land_job import LOCAL_LAND, calls_local_land, copy_check
 from shipmill.landing import ROW as LANDING
 from shipmill.landing import Branch, Landing, RulesReader, land_environment, landing_checks, opts_in_to_bot_land
 from shipmill.launchd import EVERY_FLAG
@@ -98,6 +105,7 @@ from shipmill.plugin import pypi as ask_pypi
 from shipmill.policy import BumpFrom, Lane, Mode, Policy, VersionFiles
 from shipmill.product import DIRECTION
 from shipmill.product import check as check_product
+from shipmill.product import read as read_product
 from shipmill.requires import FILE as CONFIG_FILE
 from shipmill.requires import Requires
 from shipmill.requires import check as check_requires
@@ -118,6 +126,7 @@ from shipmill.upgrades import offers, pending
 from shipmill.verify import Result, Verified
 from shipmill.verify import fix as verify_fix
 from shipmill.version import Part, Version
+from shipmill.workflows import SUFFIXES, WORKFLOWS_DIR, events
 
 CALLER = Path(".github") / "workflows" / "release.yml"
 DIRECTION_GUIDE = "https://github.com/shipmill/shipmill/blob/main/docs/direction.md"  # the direction, for people
@@ -127,7 +136,7 @@ _BOT_WORKFLOWS = ("prepare.yml", "land.yml")
 REFUSED = "refused"  # doctor's row for a key shipmill refuses (spec 052)
 RELEASES_OFF = 'releases off (mode = "off")'  # a check's note on what an agents-only repo needs no more (#852, #856)
 DECISIONS_SECTION = "decisions"  # the config's [decisions] section, and doctor's block for it (spec 030)
-DECIDED_LABEL = "decided"  # a notify decision's label, as triage_state.py reads it (spec 030)
+DECIDED_LABEL = DECIDED  # a notify decision's label, as triage_state.py reads it (spec 030)
 _BREAKING = "the stable lane can hold a breaking change ([bump] major), which waits for the maintainer"
 _LOCAL_USES = re.compile(r"uses:\s*\./\.github/workflows/(?P<file>[\w.-]+\.ya?ml)")
 
@@ -199,9 +208,10 @@ def plugin_checks(
     local-scope installs on the host as one PLUGIN_SHADOWING row, are each a WARN with its fix
     (spec 039); the versions row, which names the install a session loads, passes. The gate's own CLI behind the latest
     release is a WARN with its fix (S-031-17), and so is a config whose requires the version
-    sessions load doesn't meet (S-031-19). None of them holds the gate. The one that does
-    (S-031-24, D-44): pypi asks PyPI for the version sessions load, and a 404 is a WARN with
-    the publish fix (#569); None asks nothing. A failed read is a WARN, never a crash"""
+    sessions load doesn't meet (S-031-19). None of them holds the gate, nor does PyPI (D-164):
+    pypi asks PyPI for the version sessions load, and a 404 is a WARN with the publish fix
+    (#569), as the gate can't re-execute on that version then; None asks nothing. A failed read
+    is a WARN, never a crash"""
     try:
         rows = read()
     except ReleaseError as exc:
@@ -238,12 +248,13 @@ def plugin_checks(
 
 
 def pypi_check(answer: PyPI) -> Check:
-    """#569, spec 031's "Report, don't pause": a 404 holds the gate's sessions, a WARN with
-    the publish fix; no answer, or another, is a WARN, as the tick starts the session then"""
+    """#569, spec 031's "Report, don't pause": a 404 is a WARN with the publish fix, as the gate
+    can't re-execute on the version sessions load until PyPI serves it and runs on its own
+    (D-164); no answer, or another, is a WARN, as the tick starts the session then"""
     if answer.waits:
         detail = (
-            f"plugin {answer.version} waits for PyPI: {answer.url} answers 404, so the gate starts no session"
-            f" until it serves it; fix: {publish_fix(answer.version)}"
+            f"plugin {answer.version} isn't on PyPI: {answer.url} answers 404, so the gate can't re-execute on it"
+            f" and runs on its own version until PyPI serves it; fix: {publish_fix(answer.version)}"
         )
         return Check("WARN", "pypi", detail)
     if answer.status == 200:
@@ -291,6 +302,7 @@ def doctor(
     platform: str = sys.platform,
     confines: Callable[[], Unconfined | None] | None = None,
     launchd_every: int | None = None,
+    registry: Registry | None = None,
 ) -> list[Check]:
     """github reads the open hold and the shipmill-upgrade issues; None (no gh) reports that
     it can't. plugins reads the shipmill plugin's installs on this host; None checks none.
@@ -326,7 +338,8 @@ def doctor(
     gets; platform is the host's, as the gate reads the config on it, and confines asks whether
     it can confine (S-087-17), None asking it of this host. launchd_every is the minutes the
     repo's launchd job passes the gate as --every (None: no job), which a claim's lease must
-    outlast (S-102-15)"""
+    outlast (S-102-15). registry is the label registry the labels block reads (spec 128); None
+    takes shipmill's"""
     checks: list[Check] = []
 
     def add(ok: bool, name: str, detail: str, warn: bool = False) -> None:
@@ -353,18 +366,26 @@ def doctor(
     raw = read_config(found)
     if policy.agents is not None:
         checks.append(direction_check(root))
+        checks.extend(goals_checks(root))
         checks.extend(hooks_checks(policy, Git(root), hooks, Path.home() if home is None else home))
         checks.extend(runner_checks(root, policy))  # #2346: after the hooks block's uv-run line
+        checks.append(pr_ci_check(root))  # #2269
         checks.extend(merge_checks(policy.agents, github))
         if rules is not None:  # spec 080, D-9: what gates a merge, only where agents merge
             checks.extend(merge_checks_rows(root, policy, repo, rules()))
         if leaks is not None:
             checks.extend(leaks_checks(root, leaks))
         checks.extend(deprecation_checks(policy, "credit") or [credit_check(policy.agents)])
+        checks.extend(deprecation_checks(policy, deprecations.WAITING_ROW))  # D-161: notify, remind_hours
+        if (idle := headless_wait_check(policy.agents, raw)) is not None:  # #2487
+            checks.append(idle)
+        checks.extend(deprecation_checks(policy, deprecations.STATE_LABELS_ROW))  # D-154, S-131-10
         checks.append(author_check(policy.agents, Path.home() if home is None else home))
         checks.append(identity_check(policy.agents, repo, identity))
         if launchd_every is not None and (lease := claim_check(policy.agents, launchd_every)) is not None:
             checks.append(lease)
+        if (cap := sessions_check(policy.agents)) is not None:
+            checks.append(cap)
         if session_app is not None and policy.agents.app_id is not None and repo is not None:
             checks.extend(optional_permission_checks(session_app, policy.agents.app_id, repo))
         uses = None if credential is None else for_mode(credential(), policy.agents.mode)  # S-100-18
@@ -381,6 +402,11 @@ def doctor(
                 checks.append(token_check(uses, launchd_job, now or dt.datetime.now(dt.UTC), folder, record))
         if auth is not None and (uses is None or uses.refused is None):  # a refused file can't be asked about
             checks.append(auth_check(auth(None if uses is None else uses.token)))
+        if uses is None or uses.refused is None:  # #2492: a preflight's pause of the host, read, never written
+            user_home = Path.home() if home is None else home
+            checks.append(
+                host_pause_check(policy.agents, repo, None if uses is None else uses.token, pauses, user_home)
+            )
         if policy.agents.verify:  # D-9: no list, no row and no read of the gate's state
             checks.extend(verify_checks(policy.agents.verify, state_dir(Git(root)) / VERIFY))
         if policy.agents.mode is AgentsMode.HEADLESS:  # D-9: no sandbox row without headless mode
@@ -390,6 +416,9 @@ def doctor(
     else:  # S-082-10, D-9: a release-only repo gets the row, as a PASS
         checks.append(identity_check(None, repo, identity))
     checks.extend(decisions_checks(policy, raw, github))
+    if policy.agents is not None:  # D-9: the labels the agents' readers read (spec 126)
+        checks.extend(label_wait_checks(github))
+    checks.extend(label_checks(policy, github, REGISTRY if registry is None else registry))  # spec 128
     if (veto := veto_lanes_check(policy)) is not None:
         checks.append(veto)
     autonomy, hold = _autonomy(policy, github, root / CALLER)
@@ -499,17 +528,21 @@ def doctor(
         add(False, "workflow", f"no {CALLER}; `{cli_command()} init` writes one")
     else:
         text = caller.read_text(encoding="utf-8")
-        uses_bot = all(re.search(rf"uses:\s*\S*/\.github/workflows/{name}\b", text) for name in _BOT_WORKFLOWS)
-        add(uses_bot, "workflow", f"{CALLER} calls prepare.yml and land.yml")
+        # S-121-10: the local land job, .github/workflows/shipmill-land.yml, is a land job too
+        calls_copy = calls_local_land(_uncommented(text))
+        lands = calls_copy or re.search(r"uses:\s*\S*/\.github/workflows/land\.yml\b", text) is not None
+        prepares = re.search(r"uses:\s*\S*/\.github/workflows/prepare\.yml\b", text) is not None
+        land_name = f"{LOCAL_LAND.name}, the local land job" if calls_copy else "land.yml"
+        add(prepares and lands, "workflow", f"{CALLER} calls prepare.yml and {land_name}")
         checks.append(_schedule(policy, text, today or dt.datetime.now(dt.UTC).date()))
         for m in _LOCAL_USES.finditer(text):
-            if m["file"] in _BOT_WORKFLOWS:  # the bot's own, when a repository hosts it
+            if m["file"] in _BOT_WORKFLOWS or m["file"] == LOCAL_LAND.name:  # the bot's own, or its local copy
                 continue
             ci = root / ".github" / "workflows" / m["file"]
             ok = ci.is_file() and _takes_input(ci.read_text(encoding="utf-8"), "workflow_call", "ref")
             add(ok, "ci", f"{m['file']} runs on workflow_call with a 'ref' input to check out")
         if rules is not None and policy.mode is not Mode.OFF:  # spec 054, D-9: only where land pushes
-            checks.extend(_landing(policy, text, stable, repo, rules()))
+            checks.extend(_landing(root, policy, text, stable, repo, rules()))
     for rule in policy.lanes.values():
         for key, workflows in (("dispatch", rule.dispatch), ("after_publish", rule.after_publish)):
             for workflow in workflows:
@@ -567,6 +600,29 @@ def direction_check(root: Path) -> Check:
         )
         return Check("FAIL", "direction", detail)
     return Check("PASS", "direction", f"{DIRECTION} is well formed")
+
+
+GOALS_ROW = "goals"
+GOALS_MOVED = (
+    "the gate no longer opens Direction proposals or proposes goals' plans (D-165):"
+    " github-ship-watch's weekly retro opens each due proposal and has product intake propose each due goal's"
+    " plan, so schedule it (`/schedule` a weekly routine running /shipmill:github-ship-watch's Weekly retro);"
+    " the gate still takes up the plans' replies"
+)
+
+
+def goals_checks(root: Path) -> list[Check]:
+    """D-165 (#2488): a well-formed direction with goals gets a line saying where their
+    Direction proposals and plan proposals moved, the weekly retro; none without goals or with a
+    direction the direction line already fails"""
+    try:
+        goals = read_product(root).goals
+    except ReleaseError, OSError:  # the direction line names the fix
+        return []
+    if not goals:
+        return []
+    listed = "1 goal" if len(goals) == 1 else f"{len(goals)} goals"
+    return [Check("PASS", GOALS_ROW, f"{listed}; {GOALS_MOVED}")]
 
 
 def decisions_checks(policy: Policy, raw: Mapping[str, Any], github: GitHub | None) -> list[Check]:
@@ -755,6 +811,163 @@ def verify_checks(commands: tuple[str, ...], path: Path) -> list[Check]:
     ]
 
 
+def label_wait_checks(github: GitHub | None) -> list[Check]:
+    """Spec 126, in one read: the open issues labelled text-wait, each with the items its
+    unrecorded Depends on lines name, in one PASS row, never a warning, as such a line is the
+    wait's source where the forge refuses the relation (S-126-15); and a WARN per open item
+    labelled blocked, the deprecated reading (D-63), naming the fix (S-126-16). None (no gh)
+    checks none, as the hold row already says gh isn't installed; a failed read is a WARN"""
+    if github is None:
+        return []
+    try:
+        found = github.label_waits()
+    except ReleaseError as exc:
+        return [Check("WARN", TEXT_WAIT, f"can't read the issues labelled {TEXT_WAIT} or {BLOCKED}: {exc}")]
+    home = ItemRef(found.repo, 1)
+    shown = []
+    for wait in sorted(found.waits, key=lambda w: w.number):
+        named = [ref.shown(home) for ref in strict_refs(wait.body, found.repo) if ref.key not in wait.recorded]
+        shown.append(f"#{wait.number} on {', '.join(named)}" if named else f"#{wait.number} names no item")
+    if len(found.waits) < found.waits_total:
+        shown.append(f"{found.waits_total - len(found.waits)} more not read")
+    checks = [Check("PASS", TEXT_WAIT, "; ".join(shown) if shown else "none")]
+    link = f"{cli_command()} link"
+    held = [("issue", n) for n in found.blocked_issues] + [("pull request", n) for n in found.blocked_pulls]
+    for kind, number in sorted(held, key=lambda h: h[1]):
+        detail = (
+            f"{kind} #{number} carries the {BLOCKED} label, a deprecated way to mark a hold (D-63, spec 126):"
+            f" link the wait with `{link} #{number} --blocked-by <owner/repo#M>`, then remove the label"
+        )
+        checks.append(Check("WARN", BLOCKED, detail))
+    if len(held) < found.blocked_total:
+        more = found.blocked_total - len(held)
+        checks.append(Check("WARN", BLOCKED, f"{more} more open items carry the {BLOCKED} label, not read"))
+    return checks
+
+
+LABELS_ROW = "labels"  # doctor's block for the labels the registry wants (spec 128)
+
+
+def wanted_labels(policy: Policy, registry: Registry = REGISTRY) -> list[tuple[str, Label]]:
+    """The labels the registry wants under the config, each by the name the repository holds it
+    under, with its record: a config key's by the name the config gives it, and the role: prefix
+    as role:maintainer and one per role [agents.roles] defines (spec 036). A label wanted by its
+    writer, or never, is none of them"""
+    agents = policy.agents
+    on = {
+        Wanted.ALWAYS: True,
+        Wanted.AGENTS: agents is not None,
+        Wanted.APP_ID: agents is not None and agents.app_id is not None,
+        Wanted.LAND_WINDOW: policy.land_window is not None,
+        Wanted.REVERT: policy.autonomy.revert is not Autonomy.OBSERVE,
+    }
+    configured = {
+        ("gates", "blocker_label"): policy.blocker_label,
+        ("land.window", "queued_label"): None if policy.land_window is None else policy.land_window.queued_label,
+    }
+    wanted: list[tuple[str, Label]] = []
+    for label in registry:
+        if not on.get(label.wanted, False):
+            continue
+        identity = label.identity
+        if isinstance(identity, LabelName):
+            wanted.append((identity.value, label))
+        elif isinstance(identity, ConfigKey):
+            name = configured.get((identity.section, identity.key))
+            if name is None and (identity.section, identity.key) not in configured:
+                raise ReleaseError(f"no reading of {identity} for the label it names")
+            if name is not None:
+                wanted.append((name, label))
+        elif identity == Prefix(ROLE) and agents is not None:
+            roles = dict.fromkeys([MAINTAINER_ROLE, *(role.name.value for role in agents.roles.roles)])
+            wanted.extend((f"{identity.value}{role}", label) for role in roles)
+        else:
+            raise ReleaseError(f"no reading of the {identity} labels a repository wants")
+    return wanted
+
+
+def _described(label: Label, name: str) -> str:
+    """The description a record gives the name: a prefix's pattern filled with its role"""
+    text = str(label.description)
+    return text.replace("{name}", name.split(":", 1)[1]) if isinstance(label.identity, Prefix) else text
+
+
+def label_checks(policy: Policy, github: GitHub | None, registry: Registry = REGISTRY) -> list[Check]:
+    """Spec 128: one read of the repository's labels with their descriptions, and one search of
+    the open items per deprecated label. A WARN per label the registry wants under the config
+    and the repository lacks, naming the create command with the registry's color and
+    description (shipmill gh with [agents] app_id, the person's gh without, D-54); one per label
+    whose description is one of its record's former ones, naming the edit command; and one per
+    deprecated label open items carry, naming its spec and up to ten of them. decided is the
+    decisions block's (S-030-19), so it is never warned here too. Otherwise one PASS. None (no
+    gh) checks none, as the hold row already says gh isn't installed; a failed read is a WARN"""
+    if github is None:
+        return []
+    try:
+        have = {label.name.lower(): label for label in github.described_labels()}
+    except ReleaseError as exc:
+        return [Check("WARN", LABELS_ROW, f"can't read the labels: {exc}")]
+    app = policy.agents is not None and policy.agents.app_id is not None
+    gh = f"{cli_command()} gh" if app else "gh"
+    checks: list[Check] = []
+    wanted = [(name, label) for name, label in wanted_labels(policy, registry) if name != DECIDED_LABEL]
+    for name, label in wanted:
+        if name.lower() in have:
+            continue
+        create = shlex.join(
+            [
+                *gh.split(),
+                "label",
+                "create",
+                name,
+                "--color",
+                str(label.color),
+                "--description",
+                _described(label, name),
+            ]
+        )
+        detail = (
+            f"no {name} label, which shipmill reads or writes: create it with `{create}`,"
+            " or run shipmill-setup's setup_state.py --fix"
+        )
+        checks.append(Check("WARN", LABELS_ROW, detail))
+    for held in sorted(have.values(), key=lambda h: h.name.lower()):
+        record = registry.covering(held.name)
+        if record is None or isinstance(record.identity, Prefix):
+            continue
+        if held.description not in {str(former) for former in record.former}:
+            continue
+        edit = shlex.join([*gh.split(), "label", "edit", held.name, "--description", str(record.description)])
+        detail = (
+            f"the {held.name} label's description {held.description!r} is one shipmill wrote before; the registry's"
+            f" is {str(record.description)!r}: update it with `{edit}`"
+        )
+        checks.append(Check("WARN", LABELS_ROW, detail))
+    for label in registry:
+        if label.deprecated is None:
+            continue
+        for name in label.names:
+            try:
+                found = github.open_labelled(name)
+            except ReleaseError as exc:
+                checks.append(Check("WARN", LABELS_ROW, f"can't read the open items labelled {name}: {exc}"))
+                continue
+            if not found.total:
+                continue
+            shown = ", ".join(f"#{n}" for n in found.numbers)
+            more = found.total - len(found.numbers)
+            detail = (
+                f"{found.total} open {'item carries' if found.total == 1 else 'items carry'} the {name} label,"
+                " deprecated by spec"
+                f" {label.deprecated.spec} (#{label.deprecated.issue}, D-63): {shown}"
+                + (f" and {more} more" if more > 0 else "")
+            )
+            checks.append(Check("WARN", LABELS_ROW, detail))
+    if not checks:
+        checks.append(Check("PASS", LABELS_ROW, f"all {len(wanted)} wanted labels exist"))
+    return checks
+
+
 def _decided_label(github: GitHub | None, app: bool) -> Check:
     """The decided label a notify decision adds (spec 030); one read of the repo's labels"""
     if github is None:
@@ -848,6 +1061,24 @@ def key_check(found: Credential, pauses: Path | None, record: Path | None) -> Ch
     except ReleaseError as exc:
         return Check("FAIL", "claude auth", f"{shown}: {facts}; {exc}; fix: {exc.fix}")
     return Check("PASS", "claude auth", f"{shown}: {facts}")
+
+
+def host_pause_check(
+    agents: AgentsConfig, repo: str | None, token: Token | None, pauses: Path | None, home: Path
+) -> Check:
+    """#2492 (D-167): the host's preflight pauses that hold this gate, each with what lifts it
+    and its fix, a WARN, since the gate starts no session and reads no GitHub while one holds;
+    a PASS naming none. A record shipmill doesn't write is a FAIL naming it and its fix. Reads
+    the records, never writes or lifts one"""
+    try:
+        folder = (pauses or pauses_dir(os.environ, home)).parent / "host"
+        bucket = None if repo is None else Bucket.of_gate(agents.app_id, repo)
+        held = preflight_pauses(folder, credential_id(token), bucket, agents.mode is AgentsMode.HEADLESS)
+    except ReleaseError as exc:
+        return Check("FAIL", "host pause", f"{exc}; fix: {exc.fix}")
+    if not held:
+        return Check("PASS", "host pause", f"no preflight pause of the host holds this gate ({folder})")
+    return Check("WARN", "host pause", "; ".join(p.reason() for p in held))
 
 
 def pause_note(folder: Path, current: str, last: Launch | None) -> str:
@@ -1315,6 +1546,21 @@ def deprecation_checks(policy: Policy, row: str) -> list[Check]:
     return [Check("WARN", row, detail) for detail in deprecations.warnings(policy, row)]
 
 
+def headless_wait_check(agents: AgentsConfig, raw: Mapping[str, Any]) -> Check | None:
+    """#2487: a WARN when a headless [agents] sets max_wait_minutes, which stops only an
+    interactive session waiting on you, and a headless session never waits; None when the
+    mode is interactive or the key is unset, as the key keeps working there (D-15)"""
+    section = raw.get("agents")
+    if agents.mode is not AgentsMode.HEADLESS or not isinstance(section, Mapping) or "max_wait_minutes" not in section:
+        return None
+    return Check(
+        "WARN",
+        deprecations.WAITING_ROW,
+        '[agents] max_wait_minutes does nothing under mode = "headless": it stops only an interactive session'
+        " that waits on you, and a headless session never waits; delete max_wait_minutes",
+    )
+
+
 CLAIMS = "claims"
 
 
@@ -1330,6 +1576,23 @@ def claim_check(agents: AgentsConfig, every: int) -> Check | None:
         f"[agents] claim_minutes = {agents.claim_minutes} isn't more than the launchd job's --every {every}, so a"
         f" gate's claim can lapse between two ticks and another session take its issue; set claim_minutes in"
         f" {CONFIG_FILE} above {every}",
+    )
+
+
+SESSIONS = "sessions"
+
+
+def sessions_check(agents: AgentsConfig) -> Check | None:
+    """S-116-19: a WARN when [agents] mode is interactive and max_sessions is above 1, since the
+    gate reads it as 1 there (spec 116, Q-3); None (no row) at 1, absent, or in headless mode (D-9)"""
+    if agents.mode is AgentsMode.HEADLESS or agents.max_sessions == 1:
+        return None
+    return Check(
+        "WARN",
+        SESSIONS,
+        f'[agents] max_sessions = {agents.max_sessions} reads as 1 with mode = "{agents.mode}": the gate'
+        f' runs more than one session at a time only in headless mode; set mode = "headless" in'
+        f" {CONFIG_FILE}, or max_sessions = 1",
     )
 
 
@@ -1769,6 +2032,45 @@ def _proof_program(words: list[str]) -> str | None:
     return None if rest[0] in _RUNS_ITSELF else rest[0]
 
 
+# #2712: the ci row's cause and fix, which status --item reads a parked pull request by too
+NO_PR_CI = f"no workflow under {WORKFLOWS_DIR}/ runs on pull_request, pull_request_target, or merge_group"
+ADD_PR_CI = "add a workflow that runs the repo's tests, type check, or lint on pull_request"
+
+
+def runs_no_pr_ci(root: Path) -> bool:
+    """#2712: whether the ci row fails for the reason it names NO_PR_CI: the checkout's workflows
+    hold none on a pull-request event; a workflow it can't read is no such answer"""
+    return pr_ci_check(root).detail.startswith(NO_PR_CI)
+
+
+def pr_ci_check(root: Path) -> Check:
+    """#2269, Q-3: a FAIL in a repo with [agents] (the caller's D-9) when no workflow under
+    .github/workflows/ runs on pull_request, pull_request_target, or merge_group, since the
+    merge gate reads a pull request with no checks as PENDING and agents can't land it; a
+    reusable-only workflow (workflow_call) doesn't count. It reads no visibility (the leaks
+    block's S-081-15 reads it only when needed), so its fix names a self-hosted runner for a
+    private repo either way"""
+    folder = root / WORKFLOWS_DIR
+    files = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix in SUFFIXES) if folder.is_dir() else []
+    running: list[str] = []
+    for path in files:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError as exc:
+            return Check(
+                "FAIL", "ci", f"{WORKFLOWS_DIR}/{path.name} is not UTF-8 ({exc}), so its triggers can't be read"
+            )
+        if found := sorted(events(text) & gating.PULL_REQUEST_EVENTS):
+            running.append(f"{path.name} ({', '.join(found)})")
+    if running:
+        return Check("PASS", "ci", f"pull-request CI: {', '.join(running)}")
+    detail = (
+        f"{NO_PR_CI}, so an agent's pull request gets no checks and its merge is refused (no checks: none ran"
+        f" on <sha7>): {ADD_PR_CI}, on a self-hosted runner (runs-on: [self-hosted, ...]) if the repo is private"
+    )
+    return Check("FAIL", "ci", detail)
+
+
 def runner_checks(root: Path, policy: Policy) -> list[Check]:
     """#2346: a WARN when the test command of a job that runs on pull requests, as merge_checks
     reads the workflows, runs a program a headless gate session's uv run won't start (D-82), so
@@ -2045,7 +2347,13 @@ def _land_grant(policy: Policy, upgrades: int, caller: Path) -> Check | None:
     candidate (spec 029), proposing the upgrades pending under propose or act (spec 014), and
     closing the milestone of a lane that sets close_milestone (spec 068)"""
     # None, no land job at all, is the workflow check's failure, not this one's
-    if not caller.is_file() or _job_grants(caller.read_text("utf-8"), "land.yml", "issues") is not False:
+    if not caller.is_file():
+        return None
+    text = caller.read_text("utf-8")
+    grants = _job_grants(text, "land.yml", "issues")
+    if grants is None:  # S-121-10: the job calling the local land job
+        grants = _job_grants(text, LOCAL_LAND.name, "issues")
+    if grants is not False:
         return None
     reasons = []
     if policy.autonomy.release is Autonomy.PROPOSE:
@@ -2131,7 +2439,7 @@ def _operate(policy: Policy, hold: Hold, root: Path, caller: Path) -> Check | No
         # the proposal issue a deploy under propose or the hold opens, and the incident a
         # failing environment with a health URL, or one whose probes answer differently, opens
         needed.append("issues")
-    if any(e.push and e.health for e in policy.environments.values()):
+    if policy.push_health:
         # spec 125, D-9: a push environment's rollback moves shipmill/rollback/<env>, a branch
         needed.append("contents")
     missing = [f"{name}: write" for name in needed if not _job_grants(text, "operate.yml", name)]
@@ -2170,19 +2478,21 @@ def _job_grants(text: str, workflow: str, permission: str) -> bool | None:
 
 
 def _landing(
-    policy: Policy, caller: str, stable: list[Version], repo: str | None, reader: RulesReader | None
+    root: Path, policy: Policy, caller: str, stable: list[Version], repo: str | None, reader: RulesReader | None
 ) -> list[Check]:
     """Spec 054's landing row: the default branch, and release/<series> of the newest stable
     tag with a hotfix lane, read for rules that refuse land's push, and the tag rulesets that
-    match the next release tag; a failed read is a WARN, never a crash"""
+    match the next release tag; a failed read is a WARN, never a crash. Before them, the local
+    land job's copy when the release workflow calls it (spec 121)"""
     branches = [Branch(policy.branch, release=False)]
     if Lane.HOTFIX in policy.lanes and stable:
         branches.append(Branch(f"release/{max(stable).series}", release=True))
     next_tag = max(stable).bump(Part.PATCH).tag if stable else Version(0, 1, 0).tag
     app_id = None if policy.agents is None else policy.agents.app_id
     text = _uncommented(caller)
+    copy = copy_check(root) if calls_local_land(text) else None
     found = Landing(
-        repo, policy.branch, tuple(branches), next_tag, land_environment(text), app_id, opts_in_to_bot_land(text)
+        repo, policy.branch, tuple(branches), next_tag, land_environment(text), app_id, opts_in_to_bot_land(text), copy
     )
     return [Check(status, LANDING, detail) for status, detail in landing_checks(found, reader)]
 

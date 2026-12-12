@@ -8,6 +8,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from shipmill import label_registry
 from shipmill.config import Table
 from shipmill.errors import ReleaseError
 from shipmill.lanes import Lane
@@ -15,7 +16,7 @@ from shipmill.lanes import Lane
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _MAX_BAKE = 7 * 24 * 60  # a week
 _ROLLBACK_AFTER = 3  # the default
-_INCIDENT_LABEL = "incident"  # the default
+_INCIDENT_LABEL = label_registry.INCIDENT  # the default
 _MAX_ROLLBACK_AFTER = 20  # failed checks in a row; at the 10-minute schedule, over three hours
 _MAX_PROBES = 20  # in one environment
 _PROBE_NAME = re.compile(r"[A-Za-z0-9._-]+")

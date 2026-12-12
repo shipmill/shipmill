@@ -257,7 +257,7 @@ def test_s100_15_a_sentinel_key_tick_writes_no_part_of_the_key_anywhere(
     checkout: Git, folder: Path, tmp_path: Path
 ) -> None:
     found = keyed(tmp_path)
-    paused = Gate(checkout, folder, found, notify=True)
+    paused = Gate(checkout, folder, found)
     shown: list[str] = []
 
     def ticked(at: dt.datetime) -> Decision:
@@ -273,14 +273,12 @@ def test_s100_15_a_sentinel_key_tick_writes_no_part_of_the_key_anywhere(
     ticked(LATER + dt.timedelta(minutes=10))
     ended(checkout, *CREDIT)
     assert ticked(LATER + dt.timedelta(minutes=20)).action is Action.PAUSED
-    assert paused.notifier.sent  # the auth pause's one notification
     written = [p for root in (state_dir(checkout), folder) for p in root.rglob("*") if p.is_file()]
     names = {p.name for p in written}
     assert {"gate.json", "handed.json"} <= names and any(p.parent == folder for p in written)
     texts = [p.read_text(encoding="utf-8", errors="replace") for p in written]
-    sent = [f"{title}\n{body}" for title, body in paused.notifier.sent]
     for secret in (KEY, OTHER_KEY):
-        assert leaks("\n".join(shown + texts + sent), secret) == set()
+        assert leaks("\n".join(shown + texts), secret) == set()
 
 
 # -- S-100-16: a LAUNCH line names the key file's kind

@@ -253,6 +253,13 @@ def calls(text: str, job: Job) -> str | None:
 
 
 _ON = re.compile(r"""^(?:on|'on'|"on"):(?:[ \t]+(?P<value>.*))?$""")
+_ITEM = re.compile(r"^-(?:[ \t]|$)")  # a block sequence's item at column 0
+
+
+def _sequence_at_0(under: list[str]) -> bool:
+    """Whether a key's lines so far start a block sequence at column 0, or hold nothing yet"""
+    held = _content(under)
+    return not held or _ITEM.match(held[0]) is not None
 
 
 def events(text: str) -> frozenset[str]:
@@ -268,7 +275,8 @@ def events(text: str) -> frozenset[str]:
             return frozenset(w.strip(" \t'\"") for w in value.strip("[]").split(",") if w.strip(" \t'\""))
         under: list[str] = []
         for following in lines[number + 1 :]:
-            if _TOP.match(following):
+            # a block sequence may sit at its key's column; its items end at the next top-level key
+            if _TOP.match(following) and not (_ITEM.match(following) and _sequence_at_0(under)):
                 break
             under.append(following)
         held = _content(under)

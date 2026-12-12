@@ -22,12 +22,12 @@ from shipmill.status import Issue, Pull, Row, parked
 from .test_chain_integrity import triaged
 from .test_chains import Forge, link
 from .test_chains import ch as ch  # noqa: F401  (the fixture)
-from .test_status_comment_readers import AGENT, BOT, HOLDS, by_bot, day, issue, said
+from .test_status_comment_readers import BOT, HOLDS, by_bot, day, issue, said
 from .test_status_comment_readers import ts as ts  # noqa: F401  (the fixture)
 from .test_status_comment_readers import ws as ws  # noqa: F401  (the fixture)
 from .test_status_item import NONE
 from .test_status_picture import REPO, facts
-from .test_triage_state import backward, comment, first_page
+from .test_triage_state import backward, first_page
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -452,8 +452,7 @@ else:
 
 def test_s041_23_the_script_reads_hold_unlinked_for_an_issue_and_not_a_pull_request(tmp_path: Path) -> None:
     item = triaged("Build the reader.")
-    hold = f"On hold: waits on #12. It waits on #20 too.\n\n{AGENT}"
-    item["comments"]["nodes"].append(comment(hold, "2026-09-03T10:00:00Z"))
+    item["comments"]["nodes"].append(by_bot("On hold: waits on #12. It waits on #20 too.", "2026-09-03T10:00:00Z"))
     fakes = tmp_path / "fakes"
     fakes.mkdir()
     (fakes / "gh").write_text(STATES_GH.format(python=sys.executable), encoding="utf-8")
@@ -471,10 +470,10 @@ def test_s041_23_the_script_reads_hold_unlinked_for_an_issue_and_not_a_pull_requ
 
 
 def test_s041_23_the_watch_status_and_gate_count_it_as_a_triage_action(ws: ModuleType) -> None:
-    from shipmill import status, walk
+    from shipmill import triage_states, walk
 
     assert "HOLD_UNLINKED" in ws.TRIAGE_ACTION
-    assert any("HOLD_UNLINKED" in states for name, states in status.ISSUE_LINES if name == "to triage")
+    assert triage_states.issue_bucket("HOLD_UNLINKED") == "to triage"
     assert any("HOLD_UNLINKED" in str(states) for states in walk.TIERS.values())
 
 
@@ -486,7 +485,8 @@ def test_s041_24_the_skills_record_a_hold_with_shipmill_link() -> None:
         return ROOT.joinpath("skills", *parts).read_text(encoding="utf-8")
 
     assert "`shipmill link #N --blocked-by #R`" in doc("github-issue-resolve", "SKILL.md")
-    triage = doc("github-issue-triage", "SKILL.md")
+    triage = doc("github-issue-triage", "references", "chains.md")
+    triage += doc("github-issue-triage", "references", "flags.md")
     assert "`shipmill link <owner/repo#N> --blocked-by <owner/repo#M>`" in triage and "shipmill unlink" in triage
     assert "**HOLD_UNLINKED:**" in triage
     rubric = doc("github-issue-triage", "references", "triage-rubric.md")

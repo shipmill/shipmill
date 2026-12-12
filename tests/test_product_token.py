@@ -42,7 +42,7 @@ from .test_agent_marker import AGENTS, Current, sent
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, GRANTED, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
 from .test_app_token import FAKE_GH, FAKE_PYTHON, MintApi, executable
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, bg
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 
 HOUR = dt.timedelta(hours=1)
 LISTED = ("romamo/api", "romamo/web", "other-org/sdk")
@@ -167,7 +167,6 @@ def test_s038_3_the_gate_exits_2_when_the_config_names_its_repo(tmp_path: Path, 
             lambda _: [ISSUES],
             NOW,
             Hold,
-            FakeNotifier(),
             NO_PRUNE,
             app=check,
         )
@@ -331,7 +330,6 @@ def test_s038_7_the_home_repos_gate_starts_no_session_without_the_coordinators_a
         lambda _: [ISSUES],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         app=check,
     )

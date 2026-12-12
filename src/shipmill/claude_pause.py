@@ -51,7 +51,8 @@ def pauses_dir(environ: Mapping[str, str], home: Path) -> Path:
 class Pause:
     """A credential's pause: why (limit or auth), the session whose end wrote it, when, for a
     limit the newest resetsAt its log carried (None when it carried none), when its one
-    notification went out (an auth pause's, S-089-10), None before, and when it lifted, None
+    notification went out before D-161 removed the notifier (an auth pause's), None since, kept
+    for the file's shape, and when it lifted, None
     while it holds. A lifted pause stays on disk, so the same session's end, which gate.json
     keeps naming until the next launch, never writes it again"""
 
@@ -100,9 +101,6 @@ class Pause:
         if credential == LOGIN:
             return "claude auth status reports a login"
         return "the key changes" if kind is Kind.API_KEY else "the token changes"
-
-    def noticed(self, at: dt.datetime) -> Pause:
-        return replace(self, notified=at)
 
     def lifting(self, at: dt.datetime) -> Pause:
         return replace(self, lifted=at)

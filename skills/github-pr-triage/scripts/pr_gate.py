@@ -105,6 +105,17 @@ watch_state.py then lists it in PRS_PARKED as WITH_PERSON (#853), not PRS_OPEN, 
 to no session. A role naming no user, a read or a write that fails, exits 2. Without --park nothing
 is written.
 
+--park also parks, the same way, a PR held only because its repository runs no pull-request CI
+(#2712, D-178): it reads PENDING with no checks on its head (the `no checks:` line), mergeable and
+with no base check rerunning; no workflow under .github/workflows/ at the base ref the gate reads
+runs on pull_request, pull_request_target, or merge_group (doctor's ci row, its trigger reading
+re-implemented here); and its review is recorded, a review record or a trusted approval covering
+its head that the gate counts (spec 055, spec 118). Its `  parked: ...` line names the missing
+pull-request CI. The verdict and the exit code stay PENDING, since zero checks never count as
+green (#1776), and a --wait still polls it until its timeout; the park is the final render's, as
+for MAINTAINER_ONLY. An unreviewed PR, one with a check pending or failed, and one in a repository
+with pull-request CI are left as they are.
+
 The spec of accepted work (spec 067): classify's `accepted-spec` zone at notify, a level read from
 that branch, never the PR, lifts no ask on its own. The --bot-login's newest decided comment on the
 PR (its first line `<!-- shipmill:decided zone=<id> until=<time> -->`, read from the PR's thread as
@@ -350,6 +361,7 @@ ran on <sha7>` line (#1776): a repository that runs no CI on pull requests stays
 from __future__ import annotations
 
 import argparse
+import contextvars
 import fnmatch
 import functools
 import importlib.util
@@ -366,12 +378,13 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from types import ModuleType
+from typing import NoReturn, TextIO
 
 GREEN = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 READY, FAILED, PENDING, BLOCKED, NEEDS_DECISION, REFUSED, MAINTAINER_ONLY, DRAFT = 0, 1, 3, 4, 5, 6, 7, 8
 UNREVIEWED = 9  # an agent's code PR no review record covers (spec 055)
 QUEUED = 10  # a held PR outside the land window or inside its spacing (spec 056)
-LABELS = {
+VERDICT_NAMES = {
     READY: "READY",
     FAILED: "FAILED",
     PENDING: "PENDING",
@@ -498,7 +511,9 @@ class Gate:
     carried: str = ""  # the answer carried over a rebase that only brought main's changes (S-055-20, D-108)
     behind: str = ""  # why an otherwise READY head lacks its base branch's current tip (#1944)
     questions: tuple[str, ...] = ()  # the issues it names that wait on their question: only it lifts them (#1942)
-    parked: str = ""  # --park: how a MAINTAINER_ONLY PR was parked for the maintainer's hand merge (#2341)
+    # --park: how a MAINTAINER_ONLY PR (#2341), or a reviewed one with no checks in a repo without
+    # pull-request CI (#2712), was parked for the maintainer
+    parked: str = ""
 
     @property
     def verdict(self) -> int:
@@ -864,6 +879,28 @@ def gh_call_module() -> ModuleType:
 
 gh_call = gh_call_module()
 
+# What runs the gate's gh calls and its `uvx shipmill` calls (classify, window, roles, --park's edit):
+# a command and the env it runs with (None: the gate's own) to its result. main's execute sets it for
+# its run, so a test runs the gate in-process with a stand-in (#2513); unset, each runs as a process
+Execute = Callable[[list[str], "dict[str, str] | None"], "subprocess.CompletedProcess[str]"]
+EXECUTE: contextvars.ContextVar[Execute | None] = contextvars.ContextVar("pr_gate_execute", default=None)
+
+
+def gh_run(cmd: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    """A gh call through gh_call.run, its rerun rules kept, by main's execute when given"""
+    execute = EXECUTE.get()
+    if execute is None:
+        return gh_call.run(cmd, env=env)
+    return gh_call.run(cmd, env=env, execute=lambda words: execute(words, env))
+
+
+def tool_run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    """A `uvx shipmill` call, by main's execute when given; FileNotFoundError when uvx isn't found"""
+    execute = EXECUTE.get()
+    if execute is None:
+        return subprocess.run(cmd, capture_output=True, text=True)
+    return execute(cmd, None)
+
 
 def run(cmd: list[str], what: str) -> str:
     proc = gh_call.run(cmd)
@@ -895,8 +932,9 @@ class Bases:
     """The default branch's REVIEW.md files and direction, read once per ref. Outside a git
     checkout, or in a checkout of another repo than -R names, there is nothing to read"""
 
-    def __init__(self, checkout: str | None, repo: str | None) -> None:
-        self.checkout = checkout or "."
+    def __init__(self, checkout: str | None, repo: str | None, cwd: str = ".", err: TextIO | None = None) -> None:
+        """Without --checkout, cwd: the gate's own by default; err, where its note goes"""
+        self.checkout = checkout or cwd
         self.read: dict[str, Base] = {}
         self.inside = quiet(self.checkout, "rev-parse", "--is-inside-work-tree") == "true"
         if not self.inside and checkout is not None:
@@ -906,7 +944,7 @@ class Bases:
             if not same_repo(url, repo):
                 print(
                     f"note: {self.checkout} is not a checkout of {repo}; REVIEW.md and the direction unread",
-                    file=sys.stderr,
+                    file=err or sys.stderr,
                 )
                 self.inside = False
         self.default = (
@@ -1239,7 +1277,7 @@ class Maintainers:
         """Whether login's permission on the repo is admin; False on a 404, GitHub's answer that it
         is no collaborator; None when the read fails otherwise or its answer isn't one"""
         cmd, env = api([f"repos/{{owner}}/{{repo}}/collaborators/{login}/permission"], self.repo)
-        proc = gh_call.run(cmd, env=env)
+        proc = gh_run(cmd, env)
         if proc.returncode != 0:
             return False if "(HTTP 404)" in proc.stderr else None
         try:
@@ -1335,7 +1373,7 @@ class Classifier:
             raise GateError(str(refused).removeprefix("error: ")) from None
         cmd = [*cli, "--repo", self.checkout, "decide", "classify", "--pr", str(number), "--ref", ref, "--json"]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True)
+            proc = tool_run(cmd)
         except FileNotFoundError:
             raise GateError(
                 f"{cmd[0]} is not on PATH: the gate reads the zones with `shipmill decide classify`; install uv, "
@@ -1411,7 +1449,7 @@ class Windows:
             raise GateError(str(refused).removeprefix("error: ")) from None
         cmd = [*cli, "--repo", self.checkout, "window", "--json", "--ref", ref]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True)
+            proc = tool_run(cmd)
         except FileNotFoundError:
             raise GateError(
                 f"{cmd[0]} is not on PATH: the gate reads the land window with `shipmill window`; install uv, "
@@ -1479,6 +1517,138 @@ def labels_of(number: int, repo: str | None) -> tuple[str, ...]:
 
 MAINTAINER_LABEL = "role:maintainer"  # a person's item, the maintainer role's (spec 036)
 LEGACY_LABEL = "human"  # the label before roles, which reads as role:maintainer (spec 036)
+HAND_MERGE = "it waits on their hand merge"  # the parked: line's wait for a MAINTAINER_ONLY PR (#2341)
+# #2712: the wait for a reviewed PR held PENDING only because the repo runs no pull-request CI,
+# in the words of doctor's ci row (src/shipmill/doctor.py's NO_PR_CI)
+NO_PR_CI_WAIT = (
+    "no workflow under .github/workflows/ runs on pull_request, pull_request_target, or merge_group, so its head"
+    " gets no checks: it waits on pull-request CI or their hand merge"
+)
+
+# #2712: the events a workflow's top-level `on:` names, as src/shipmill/workflows.py's events
+# reads them (doctor's ci row), re-implemented here since a skill script imports no package code
+PULL_REQUEST_EVENTS = frozenset({"pull_request", "pull_request_target", "merge_group"})
+WORKFLOWS_DIR = ".github/workflows"
+_WF_ON = re.compile(r"""^(?:on|'on'|"on"):(?:[ \t]+(?P<value>.*))?$""")
+_WF_ITEM = re.compile(r"^-(?:[ \t]|$)")  # a block sequence's item at column 0
+_WF_TOP = re.compile(r"^[^\s#]")  # a top-level key, or anything else at column 0 but a comment
+_WF_COMMENT = re.compile(r"[ \t]+#.*$")
+_WF_KEY = re.compile(r"^(?P<key>[\w-]+):(?:[ \t]+(?P<value>.*))?$")
+# a pull-request event named anywhere in a workflow, in a shape the reading above may miss (a flow
+# mapping, a quoted key, a flow list over lines, a BOM): --park reads it as running, never parking on a guess
+_WF_MENTION = re.compile(r"\b(?:pull_request(?:_target)?|merge_group)\b")
+
+
+def _wf_content(lines: list[str]) -> list[str]:
+    """The lines that hold something: neither blank nor a comment"""
+    return [line for line in lines if line.strip() and not line.lstrip().startswith("#")]
+
+
+def _wf_indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def workflow_events(text: str) -> frozenset[str]:
+    """The events a workflow's top-level `on:` names: a single one, a flow list, a block list, or
+    a mapping's keys; none without the key"""
+    lines = text.splitlines()
+    for number, line in enumerate(lines):
+        found = _WF_ON.match(line)
+        if found is None:
+            continue
+        value = _WF_COMMENT.sub("", found["value"] or "").strip()
+        if value:
+            return frozenset(w.strip(" \t'\"") for w in value.strip("[]").split(",") if w.strip(" \t'\""))
+        under: list[str] = []
+        for following in lines[number + 1 :]:
+            # a block sequence may sit at its key's column; its items end at the next top-level key
+            held_so_far = _wf_content(under)
+            sequence = not held_so_far or _WF_ITEM.match(held_so_far[0]) is not None
+            if _WF_TOP.match(following) and not (_WF_ITEM.match(following) and sequence):
+                break
+            under.append(following)
+        held = _wf_content(under)
+        indent = _wf_indent(held[0]) if held else 0
+        names: set[str] = set()
+        for item in held:
+            if _wf_indent(item) != indent:
+                continue
+            entry = item[indent:]
+            if entry.startswith("-"):
+                names.add(_WF_COMMENT.sub("", entry[1:]).strip().strip("'\""))
+            else:
+                key = _WF_KEY.match(entry)
+                if key is not None:
+                    names.add(key["key"])
+        return frozenset(names)
+    return frozenset()
+
+
+def runs_pr_ci(checkout: str, ref: str) -> bool:
+    """#2712: whether a workflow under .github/workflows/ at ref (the base the gate reads, not the
+    PR) runs on pull_request, pull_request_target, or merge_group, as doctor's ci row tests the
+    checkout; a reusable-only one (workflow_call) doesn't count. A workflow that isn't UTF-8, or
+    that names one of those events anywhere the reading doesn't find it, reads as running, so the
+    gate parks nothing it can't read"""
+    folder = f"{ref}:{WORKFLOWS_DIR}"
+    if quiet(checkout, "cat-file", "-t", folder) != "tree":
+        return False  # no such folder at ref
+    for entry in git(checkout, "ls-tree", "-z", folder).split("\0"):
+        meta, _, name = entry.partition("\t")
+        if meta.split(" ")[1:2] != ["blob"] or not name.endswith((".yml", ".yaml")):
+            continue  # a folder named like a workflow: GitHub runs none
+        raw = subprocess.run(["git", "-C", checkout, "show", f"{folder}/{name}"], capture_output=True, check=False)
+        if raw.returncode != 0:
+            raise GateError(f"git show {folder}/{name} failed: {raw.stderr.decode(errors='replace').strip()}")
+        try:
+            text = raw.stdout.decode("utf-8")
+        except UnicodeDecodeError:
+            return True
+        if workflow_events(text) & PULL_REQUEST_EVENTS or _WF_MENTION.search(text):
+            return True
+    return False
+
+
+def held_by_no_checks(g: Gate) -> bool:
+    """#2712: PENDING only for the zero checks on its head (render's `no checks:` line), with
+    nothing else pending: mergeable, and no base check rerunning a failure (#1310)"""
+    return g.verdict == PENDING and not g.checks and g.mergeable == "MERGEABLE" and not g.base_pending
+
+
+class NoCi:
+    """#2712: --park's second source, a reviewed PR PENDING only because its repo runs no
+    pull-request CI; each base ref's workflows are read once, and a PR's reviews only once the
+    cheaper tests hold, in the final render alone, so --wait polls as before"""
+
+    def __init__(
+        self,
+        bases: Bases,
+        repo: str | None,
+        bot_login: str | None,
+        read: dict[int, tuple[dict, Base]],
+        pushed: dict[tuple[int, str], tuple[PullCommit, ...]],
+    ) -> None:
+        self.bases = bases
+        self.repo = repo
+        self.bot_login = bot_login
+        self.read = read
+        self.pushed = pushed
+        self.ci: dict[str, bool] = {}  # whether each base ref runs pull-request CI
+
+    def parks(self, g: Gate) -> bool:
+        if not held_by_no_checks(g) or not self.bases.inside or g.number not in self.read:
+            return False
+        data, base = self.read[g.number]
+        if base.ref is None:
+            return False
+        if base.ref not in self.ci:
+            self.ci[base.ref] = runs_pr_ci(self.bases.checkout, base.ref)
+        if self.ci[base.ref]:
+            return False
+        at_head = (g.number, g.head)
+        commits = commits_once(self.pushed, at_head, functools.partial(pull_commits, g.number, self.repo))
+        checkout, inside = self.bases.checkout, self.bases.inside
+        return not unreviewed(data, g.number, self.repo, self.bot_login, checkout, inside, commits)
 
 
 class Parker:
@@ -1505,7 +1675,7 @@ class Parker:
     def shipmill(self, args: list[str], what: str) -> str:
         cmd = [*self.cli(), "--repo", self.checkout, *args]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True)
+            proc = tool_run(cmd)
         except FileNotFoundError:
             raise GateError(
                 f"{cmd[0]} is not on PATH: --park {what} with `shipmill`; install uv, https://docs.astral.sh/uv/"
@@ -1521,9 +1691,10 @@ class Parker:
             self.users = parse_maintainers(self.shipmill(["roles", "--json"], "reads the maintainer"))
         return self.users
 
-    def park(self, number: int) -> str:
+    def park(self, number: int, waits: str = HAND_MERGE, issue: int = 2341) -> str:
         """The PR's parked: line, after adding what it lacks: the label, and the maintainer's users
-        when none of them is assigned; a PR carrying both is left as it is"""
+        when none of them is assigned; a PR carrying both is left as it is. waits says what it
+        waits on, issue the issue its park comes from"""
         cmd = ["gh", "pr", "view", str(number), "--json", "labels,assignees"]
         if self.repo:
             cmd += ["-R", self.repo]
@@ -1548,10 +1719,10 @@ class Parker:
             edit += [a for user in users for a in ("--add-assignee", user)]
         logins = " ".join(f"`@{u}`" for u in users)
         if not edit:
-            return f"left as it is: labelled {MAINTAINER_LABEL} and assigned {logins}; it waits on their hand merge"
+            return f"left as it is: labelled {MAINTAINER_LABEL} and assigned {logins}; {waits}"
         target = ["-R", self.repo] if self.repo else []
         self.shipmill(["gh", "pr", "edit", str(number), *target, *edit], f"parks #{number}")
-        return f"labelled {MAINTAINER_LABEL} and assigned {logins}; it waits on their hand merge (#2341)"
+        return f"labelled {MAINTAINER_LABEL} and assigned {logins}; {waits} (#{issue})"
 
 
 def parse_maintainers(text: str) -> tuple[str, ...]:
@@ -1624,7 +1795,7 @@ def fetch(number: int, repo: str | None) -> dict:
 
 def gh(cmd: list[str], number: int, env: dict[str, str] | None = None) -> str:
     """gh's output; a failure exits 1 with the message, as the gate always has"""
-    proc = gh_call.run(cmd, env=env)
+    proc = gh_run(cmd, env)
     if proc.returncode != 0:
         sys.exit(f"pr_gate: gh failed for #{number}: {proc.stderr.strip()}")
     return proc.stdout
@@ -1723,7 +1894,7 @@ def repository_of(
     numbers' nodes"""
     aliases = {f"i{n}": n for n in numbers}
     cmd, env = api(issues_read(numbers, wanted, pull, on_pull), repo)
-    proc = gh_call.run(cmd, env=env)
+    proc = gh_run(cmd, env)
     try:
         answer = json.loads(proc.stdout) if proc.stdout.strip() else None
     except json.JSONDecodeError:
@@ -1831,10 +2002,11 @@ RELEASE_KEYS = ("dispatch", "after_publish")  # a lane's workflows shipmill disp
 
 
 def not_released(entries: list[dict], config: str | None, read: Callable[[list[str]], str]) -> list[dict]:
-    """The head's checks but each failed job of a lane's release workflow dispatched (#1485):
-    shipmill dispatches it on the branch for a tag, so GitHub records its run on the head though
-    the run tests the tag; github-ship-watch's release rows report its failure. A failed job's
-    workflow run is read, once, only when the config's lanes name a release workflow"""
+    """The head's checks but each failed job of a lane's release workflow or an environment's
+    deploy workflow dispatched (#1485, #2198): shipmill dispatches it on the branch for a tag, so
+    GitHub records its run on the head though the run tests or deploys the tag; github-ship-watch
+    reports its failure. A failed job's workflow run is read, once, only when the config names
+    such a workflow"""
     failed = {run for e in entries if is_red(e) and (run := run_of(e)) is not None}
     workflows = release_workflows(config, CONFIG) if config is not None and failed else frozenset()
     if not workflows:
@@ -1866,9 +2038,9 @@ def run_of(entry: dict) -> int | None:
 
 
 def dispatched_release(run: dict, workflows: frozenset[str]) -> bool:
-    """Whether a workflow run is one of the lanes' release workflows, started by workflow_dispatch:
-    its path is .github/workflows/<the file a lane names>. The same workflow on a push, a pull
-    request, or a schedule tests the head, and so does a dispatched workflow no lane names"""
+    """Whether a workflow run is one of release_workflows, started by workflow_dispatch: its path
+    is .github/workflows/<the file a lane or an environment names>. The same workflow on a push,
+    a pull request, or a schedule tests the head, and so does a dispatched workflow none names"""
     path = run.get("path")
     if run.get("event") != "workflow_dispatch" or not isinstance(path, str):
         return False
@@ -1876,16 +2048,23 @@ def dispatched_release(run: dict, workflows: frozenset[str]) -> bool:
 
 
 def release_workflows(text: str, where: str) -> frozenset[str]:
-    """The workflow files the config's lanes name in dispatch or after_publish (#1485). Read with
-    tomllib on 3.11+; on 3.10, plain [lanes.<name>] tables with each key one array of strings,
-    and any other form stops the gate rather than being misread"""
+    """The workflow files the config's lanes name in dispatch or after_publish (#1485), and each
+    [environments.<name>] table's deploy workflow, which land dispatches on the tag too (#2198).
+    Read with tomllib on 3.11+; on 3.10, plain [lanes.<name>] tables with each key one array of
+    strings and plain [environments.<name>] tables with workflow one string, and any other form
+    stops the gate rather than being misread"""
     ws = watch_state()
     if ws.tomllib is None:
-        return release_workflows_310(text, where, ws)
+        return release_workflows_310(text, where, ws) | deploy_workflows_310(text, where, ws)
     try:
         raw = ws.tomllib.loads(text)
     except ws.tomllib.TOMLDecodeError as exc:
         raise GateError(f"{where}: {exc}") from None
+    return lane_workflows(raw, where) | deploy_workflows(raw, where, ws)
+
+
+def lane_workflows(raw: dict, where: str) -> frozenset[str]:
+    """The workflow files the parsed config's lanes name in dispatch or after_publish"""
     lanes = raw.get("lanes", {})
     if not isinstance(lanes, dict):
         raise GateError(f"{where}: lanes is not a table")
@@ -1924,6 +2103,54 @@ def release_workflows_310(text: str, where: str, ws: ModuleType) -> frozenset[st
                 continue
             found.update(array_strings(body[opened.end() :], unreadable))
     return frozenset(found)
+
+
+def deploy_workflows(raw: dict, where: str, ws: ModuleType) -> frozenset[str]:
+    """The workflow file each [environments.<name>] table of the parsed config names (#2198),
+    its tables read as watch_state.py reads them: a form it refuses stops the gate"""
+    try:
+        envs = ws.environments_toml(raw, Path(where))
+    except ws.Refused as refused:
+        raise GateError(str(refused).removeprefix("error: ")) from None
+    tables = raw.get("environments", {})
+    found: set[str] = set()
+    for env in envs:
+        value = tables[env.name].get("workflow")
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise GateError(f"{where}: environments.{env.name} workflow is not a workflow file: {value!r}")
+        found.add(value)
+    return frozenset(found)
+
+
+def deploy_workflows_310(text: str, where: str, ws: ModuleType) -> frozenset[str]:
+    """deploy_workflows on Python 3.10, without tomllib: plain [environments.<name>] tables, as
+    watch_state.py reads them, with workflow one string"""
+    try:
+        envs = ws.environments_310(text, Path(where))
+    except ws.Refused as refused:
+        raise GateError(str(refused).removeprefix("error: ")) from None
+    tables = ws.toml_tables(text)
+    found: set[str] = set()
+    for env in envs:
+        body = tables[f"environments.{env.name}"]
+        if re.search(r"^\s*[\"']?workflow[\"']?\s*=", body, re.MULTILINE) is None:
+            continue
+        value = _PLAIN_WORKFLOW.search(body)
+        if value is None:
+            raise GateError(
+                f"{where}: can't read environments.{env.name} workflow on Python 3.10: use 3.11+ or one string"
+            )
+        found.add(value["basic"] if value["basic"] is not None else value["literal"])
+    return frozenset(found)
+
+
+# a workflow key that is one single-line string, unescaped, alone on its line but for a comment
+_PLAIN_WORKFLOW = re.compile(
+    r"^\s*[\"']?workflow[\"']?\s*=\s*(?:\"(?P<basic>[^\"\\\n]*)\"|'(?P<literal>[^'\n]*)')\s*(?:#[^\n]*)?$",
+    re.MULTILINE,
+)
 
 
 _ARRAY_TOKEN = re.compile(r"\"([^\"\\\n]*)\"|'([^'\n]*)'|(\])|#[^\n]*|[\s,]+|.")
@@ -2369,7 +2596,7 @@ def allowance(node: object, issue: int, opened: datetime, bot_login: str | None)
     null, never edited) holds it with FILES_EDITED, whatever the edit says (S-085-13, D-106)"""
     if not isinstance(node, dict) or node.get("__typename") != "Issue":
         return Allowance(issue)
-    rt, mt = retro(), metrics()
+    rt = retro()
     bots = frozenset({bot_login}) if bot_login else frozenset()
     comments, whole = comments_of(node, f"#{issue}")
     counting = [
@@ -2383,19 +2610,32 @@ def allowance(node: object, issue: int, opened: datetime, bot_login: str | None)
         return Allowance(issue) if whole else Allowance(issue, unread=FILES_CUT_OFF.format(issue=issue))
     if any(edited_since(c, issue, opened) for c in counting):
         return Allowance(issue, unread=FILES_EDITED.format(issue=issue))
+    paths, why = files_lines(counting[-1]["body"])
+    if why:
+        return Allowance(issue, unread=FILES_UNREAD.format(issue=issue, why=why))
+    return Allowance(issue, paths)
+
+
+def files_lines(body: str) -> tuple[tuple[str, ...] | None, str]:
+    """The allowed files a counting comment's body names, and why they can't be read ("" when
+    they can): each of its lines outside a fence that starts `Files:`, after an optional list
+    bullet (metrics.py's FILES_LINE), adds its backticked paths (BACKTICKED); the first such line
+    files_problem refuses gives the why. None with no `Files:` line. shipmill gh's write-side check
+    reads a verdict by it too, before it is posted (#2708)"""
+    mt = metrics()
     paths: list[str] = []
-    files_lines = 0
-    for line in unfenced(counting[-1]["body"]):
+    count = 0
+    for line in unfenced(body):
         found = mt.FILES_LINE.match(line)
         if found is None:
             continue
-        files_lines += 1
+        count += 1
         named = mt.BACKTICKED.findall(found.group("paths"))
         why = files_problem(named)
         if why:
-            return Allowance(issue, unread=FILES_UNREAD.format(issue=issue, why=why))
+            return None, why
         paths += named
-    return Allowance(issue, tuple(paths) if files_lines else None)
+    return (tuple(paths) if count else None), ""
 
 
 def allowing_line(body: str) -> str:
@@ -2996,7 +3236,9 @@ def same_change(checkout: str, base_ref: str, answered: str, head: str, specs: t
     rebase (D-49) is format, matched by its title as same-approval matches it: the one id mapping
     old to new is applied to the answered side's log and other files, so an entry that differs
     only in its id, and the lines citing it, read the same, while a changed entry, a second new
-    one, or a line citing another decision differs. A head the checkout can't read isn't"""
+    one, or a line citing another decision differs; when main changed a file citing it too, git's
+    merge reads the same once the lines the PR added citing it are renumbered (#2389). A head the
+    checkout can't read isn't"""
     if not has_commit(checkout, answered) or not has_commit(checkout, head):
         return False
     if not all(same_approval(checkout, base_ref, spec, answered, head) for spec in specs):
@@ -3014,27 +3256,103 @@ def same_change(checkout: str, base_ref: str, answered: str, head: str, specs: t
         own_change(checkout, base_ref, answered, leaving), own_change(checkout, base_ref, head, leaving), moved
     ):
         return True
-    return own_merge(checkout, head_base, answered, head, leaving)
+    return own_merge(checkout, head_base, answered, head, leaving, moved)
 
 
-def own_merge(checkout: str, head_base: str, answered: str, head: str, leaving: tuple[str, ...]) -> bool:
+def own_merge(
+    checkout: str,
+    head_base: str,
+    answered: str,
+    head: str,
+    leaving: tuple[str, ...],
+    moved: dict[int, int] | None = None,
+) -> bool:
     """Whether the judged head is what git itself makes of the answered head on the judged head's
     base (#2074): `git merge-tree --write-tree` merges the answered head into head_base, the judged
     head's merge-base with the base, without a conflict, and the tree it writes has every file as
     the judged head has it, the files named aside, which same_change reads its own way. So a
     rebase or a merge of the base that git did on its own keeps the same own change, whatever
     main changed in the pull request's files since, and a line, a file, or a place in a file that
-    differs from git's merge doesn't. A conflict, which someone resolved (S-055-20's case), a git
-    that can't write the tree (before 2.38), or any other failure reads as a difference. The
-    names that differ are read as bytes, as git wrote them: quiet() strips white space, and a file
-    named as one of the files named after a space would pass for it"""
-    merged = quiet(checkout, "merge-tree", "--write-tree", "--no-messages", head_base, answered)
-    if not merged:
-        return False
-    cmd = ["git", "-C", checkout, "diff", "--no-renames", "--name-only", "-z", merged.split("\n")[0], head]
-    differing = subprocess.run(cmd, capture_output=True)
+    differs from git's merge doesn't. With moved, the D-n ids the rebase moved (D-49), two
+    things more read the same (#2389), since main took the id the PR claimed: a conflict only in
+    the files named, the decisions log both appended an entry to, and a file that differs from
+    git's merge only where a line the answered head's own change put there cites a moved id,
+    written there as the id it moved to (only_renumbered). Any other
+    conflict, which someone resolved (S-055-20's case), a git that can't write the tree (before
+    2.38), or any other failure reads as a difference. The names are read as bytes, as git wrote
+    them: quiet() strips white space, and a file named as one of the files named after a space
+    would pass for it"""
+    moved = moved or {}
     aside = {path.encode() for path in leaving}
-    return differing.returncode == 0 and all(path in aside for path in differing.stdout.split(b"\0") if path)
+    cmd = ["git", "-C", checkout, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z"]
+    merging = subprocess.run([*cmd, head_base, answered], capture_output=True)
+    tree, *conflicted = merging.stdout.split(b"\0")
+    # a conflict only in the files same_change reads its own way, over a claim main took
+    spared = merging.returncode == 1 and bool(moved) and all(path in aside for path in conflicted if path)
+    if not tree or not (merging.returncode == 0 or spared):
+        return False
+    cmd = ["git", "-C", checkout, "diff", "--no-renames", "--name-only", "-z", tree.decode(), head]
+    differing = subprocess.run(cmd, capture_output=True)
+    if differing.returncode != 0:
+        return False
+    left = [path for path in differing.stdout.split(b"\0") if path and path not in aside]
+    if not left:
+        return True
+    if not moved:
+        return False
+    return all(only_renumbered(checkout, head_base, tree.decode(), head, path, moved) for path in left)
+
+
+# a hunk's first line removed and its lines removed, its first line added and its lines added
+Hunk = tuple[int, list[str], int, list[str]]
+HUNK_HEADER = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+def hunks(checkout: str, old: str, new: str, path: bytes, lines_only: bool) -> list[Hunk] | None:
+    """The hunks of a text file's change from old to new, without context; None when git fails
+    or for a binary file, and, lines_only, for a file added, removed, or whose mode or newline at
+    its end changed, which no line pair shows"""
+    proc = subprocess.run(["git", "-C", checkout, *LINE_DIFF, old, new, "--", os.fsdecode(path)], capture_output=True)
+    if proc.returncode != 0:
+        return None
+    found: list[Hunk] = []
+    for raw in proc.stdout.split(b"\n"):
+        line = raw.decode(errors="surrogateescape")
+        if line.startswith(("Binary files ", "GIT binary patch")):
+            return None
+        if lines_only and line.startswith(("\\", *(mode.decode() for mode in MODE_LINES))):
+            return None
+        if line.startswith("@@ "):
+            header = HUNK_HEADER.match(line)
+            if header is None:
+                return None
+            found.append((int(header.group(1)), [], int(header.group(2)), []))
+        elif found and line.startswith("-"):
+            found[-1][1].append(line[1:])
+        elif found and line.startswith("+"):
+            found[-1][3].append(line[1:])
+    return found
+
+
+def only_renumbered(checkout: str, head_base: str, merged: str, head: str, path: bytes, moved: dict[int, int]) -> bool:
+    """Whether a file of the judged head differs from git's merge of the answered head (merged,
+    a tree) only by the moved D-n ids (#2389): each hunk of git diff between them removes lines
+    and adds as many, each the removed line with a moved id written as the id it moved to, and
+    every line removed is, by its place in merged, one git's merge put there over head_base: the
+    answered head's own. So a line of main's, such as one citing the D-n main took, renumbered,
+    even one written as a line of the PR's, a changed line beyond the id, a line citing another
+    decision, or a line more or fewer still differs"""
+    change = hunks(checkout, merged, head, path, lines_only=True)
+    own = hunks(checkout, head_base, merged, path, lines_only=False)
+    if not change or own is None:
+        return False
+    own_places = {start + i for _, _, start, added in own for i in range(len(added))}
+    for start, removed, _, added in change:
+        if len(removed) != len(added) or not {start + i for i in range(len(removed))} <= own_places:
+            return False
+        if any(renumbered(old, moved) != new or old == new for old, new in zip(removed, added, strict=True)):
+            return False
+    return True
 
 
 CARRIED = "answer carried over from {sha7}: only main's changes since"  # S-055-20, D-108
@@ -3806,7 +4124,7 @@ def render(gate: Gate) -> str:
     failed = [c for c in gate.checks if c.done and c.conclusion not in GREEN]
     pending = [c for c in gate.checks if not c.done]
     lines = [
-        f"#{gate.number} {LABELS[gate.verdict]} state={gate.state} mergeable={gate.mergeable} base={gate.base} "
+        f"#{gate.number} {VERDICT_NAMES[gate.verdict]} state={gate.state} mergeable={gate.mergeable} base={gate.base} "
         f"head={gate.head} checks={len(gate.checks)} green={green} pending={len(pending)} failed={len(failed)}"
     ]
     lines += [f"  failed: {c.name} ({c.conclusion})" for c in failed]
@@ -3863,8 +4181,42 @@ MAINTAINER_ACCEPTED_GONE = (
 )
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+class Parser(argparse.ArgumentParser):
+    """The gate's parser: given err, its usage and error go there rather than to sys.stderr"""
+
+    def __init__(self, prog: str | None, err: TextIO | None) -> None:
+        super().__init__(prog=prog, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+        self.err = err
+
+    def error(self, message: str) -> NoReturn:
+        """As argparse's own: the usage and the error, exit 2"""
+        if self.err is None:
+            super().error(message)
+        self.print_usage(self.err)
+        self.err.write(f"{self.prog}: error: {message}\n")
+        raise SystemExit(2)
+
+
+def main(
+    argv: list[str] | None = None,
+    execute: Execute | None = None,
+    cwd: str | None = None,
+    out: TextIO | None = None,
+    err: TextIO | None = None,
+) -> int:
+    """The gate's exit code. argv, its arguments (default: the command line's); execute runs its gh and
+    `uvx shipmill` calls (default: each as a process); cwd, the checkout it reads without --checkout
+    (default: its own); out and err, where it prints (default: its own). A failed gh read still
+    exits 1 through SystemExit with its message, as the gate always has (#2513)"""
+    token = EXECUTE.set(execute)
+    try:
+        return gate_main(argv, cwd, out or sys.stdout, err)
+    finally:
+        EXECUTE.reset(token)
+
+
+def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO | None) -> int:
+    parser = Parser(None if argv is None else Path(__file__).name, err)  # in-process, sys.argv[0] is the caller's
     parser.add_argument("prs", nargs="+", type=int, help="PR numbers")
     parser.add_argument("-R", "--repo", help="owner/name; default: the current checkout's repo")
     parser.add_argument(
@@ -3892,9 +4244,11 @@ def main() -> int:
         "--park",
         action="store_true",
         help="label each MAINTAINER_ONLY PR role:maintainer and assign the maintainer through shipmill gh, "
-        "so the gate stops handing it (#2341); a land-stage write: pass it at land act or propose",
+        "so the gate stops handing it (#2341), and each reviewed PR PENDING only for no checks in a repo with "
+        "no workflow on pull_request, pull_request_target, or merge_group, its verdict kept (#2712); a "
+        "land-stage write: pass it at land act or propose",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.maintainer_accepted:
         parser.error(MAINTAINER_ACCEPTED_GONE)
     if args.interval < 1 or args.timeout < 1:
@@ -3903,7 +4257,7 @@ def main() -> int:
         parser.error("--bot-login names a login, such as <slug>[bot]")
     deadline = time.monotonic() + args.timeout
     try:
-        bases = Bases(args.checkout, args.repo)
+        bases = Bases(args.checkout, args.repo, cwd or ".", err)
         classifier = Classifier(bases.checkout, args.tool)
         specs: dict[tuple[int, str, str], tuple[str, ...]] = {}  # by PR, head, and body: a --wait reads each once
         closings: dict[tuple[int, str, str, str], tuple[str, ...]] = {}  # the same and the title, for its
@@ -3916,6 +4270,7 @@ def main() -> int:
             heads: dict[str, tuple[str, list[dict]]] = {}  # each base branch's head, read once a pass (D-75)
             windows = Windows(bases.checkout, args.tool)  # each base's land window, read once a pass (spec 056)
             incidents = Incidents(args.repo)  # the latest deploys and open incidents, read once a pass (#1481)
+            judged_reads: dict[int, tuple[dict, Base]] = {}  # each PR's read and base, for --park (#2712)
             for number in args.prs:
                 data = fetch(number, args.repo)
                 base = bases.base(str(data["baseRefName"]))
@@ -4028,18 +4383,25 @@ def main() -> int:
                         now = datetime.now(timezone.utc)  # noqa: UP017 (3.10)
                         judged = replace(judged, queued=window.queued(labels_of(number, args.repo), now))
                 gates.append(judged)
+                judged_reads[number] = (data, base)
             worst = max((g.verdict for g in gates), key=RANK.index)
             if not args.wait or not polls(gates) or time.monotonic() >= deadline:
                 if args.park:  # the maintainer's hand merge: parked as WITH_PERSON, so no session is handed it (#2341)
                     parker = Parker(bases.checkout, args.repo, args.tool)
+                    unready = NoCi(bases, args.repo, args.bot_login, judged_reads, pushed)  # #2712
                     gates = [
-                        replace(g, parked=parker.park(g.number)) if g.verdict == MAINTAINER_ONLY else g for g in gates
+                        replace(g, parked=parker.park(g.number))
+                        if g.verdict == MAINTAINER_ONLY
+                        else replace(g, parked=parker.park(g.number, NO_PR_CI_WAIT, 2712))
+                        if unready.parks(g)
+                        else g
+                        for g in gates
                     ]
-                print("\n".join(render(g) for g in gates))
+                print("\n".join(render(g) for g in gates), file=out)
                 return worst
             time.sleep(args.interval)
     except GateError as exc:
-        print(f"pr_gate: {exc}", file=sys.stderr)
+        print(f"pr_gate: {exc}", file=err or sys.stderr)
         return 2
 
 

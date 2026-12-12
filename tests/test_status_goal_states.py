@@ -11,6 +11,7 @@ import pytest
 
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
+from shipmill.item_links import ItemRead, ItemRef, OpenPull, Reach
 from shipmill.item_status import GoalRef, Holder, Ref, Who, explain, explain_goal, parse_item
 from shipmill.status import Facts, Issue, Row
 
@@ -470,3 +471,84 @@ def test_2101_an_opportunity_triage_reads_otherwise_names_its_state() -> None:
     for state in ("NEEDS_DECISION", "NEW"):
         found = facts(issues=[request, Issue(646, state)])
         assert conditions(found, 636)[0][0] == f"triaged as opportunity: grouped into #646, which triage reads {state}"
+
+
+def landing(number: int, draft: bool = False, repo: str = REPO, checks: tuple[tuple[str, str], ...] = ()) -> OpenPull:
+    """An open pull request that closes the item, as the item's own read gives it"""
+    return OpenPull(ItemRef(repo, number), f"Pull request {number}", draft, "CLEAN", "main", (), (), checks)
+
+
+def read_with(found: Facts, number: int, *pulls: OpenPull) -> list[tuple[str, Who, str]]:
+    """The item's conditions as `status --item` reads them, with its closing pull requests"""
+    reach = Reach(ItemRead(None, (), pulls), {})
+    return [
+        (c.reason, c.who, c.clears)
+        for c in explain(found, Ref(str(number), number, None), lambda _: NONE, None, reach).conditions
+    ]
+
+
+def test_2309_a_held_head_with_a_ready_closing_pull_request_reads_the_pull_request(
+    ws: ModuleType, ist: ModuleType
+) -> None:
+    """#2309: a held head (PROJECT_HELD) whose ready pull request that closes it is open reads
+    that pull request and what holds it, not the free slot; a draft, a `Part of` pull request
+    (no closing reference, so not in the read), or none keeps the hold's wording"""
+    held = Issue(53, "BLOCKED", note="project #53 held")
+    full = intake_lines(head(ist, 53, "PROJECT_HELD", "labelled held")).replace(
+        '{"autonomy": "propose"}', first(ist, active=3, limit=3)
+    )
+    found = facts(*status_rows(ws, full), issues=[held])
+    slot = [
+        (
+            "held: a free slot: 3 of 3 active",
+            Who.EVENT,
+            "an active project of the product closing, then its turn to start",
+        )
+    ]
+    ci = (("ci", "IN_PROGRESS"),)
+    assert read_with(found, 53, landing(2302, checks=ci)) == [
+        ("its pull request #2302 is open", Who.EVENT, "#2302 merging; shipmill status --item 2302 says what holds it"),
+        ("#2302: check ci is pending", Who.EVENT, "its run finishing"),
+    ]
+    reach = Reach(ItemRead(None, (), (landing(2302, checks=ci),)), {})
+    why = explain(found, Ref("53", 53, None), lambda _: NONE, None, reach)
+    assert all(c.holder is not Holder.POSTPONED for c in why.conditions)
+    assert all(set(c.record()) == {"reason", "who", "clears", "holder", "step_kind"} for c in why.conditions)
+    # another repo's closing pull request moves it too, read as an issue's open pull request
+    assert read_with(found, 53, landing(7, repo="acme/rest"))[0][0] == "its pull request acme/rest#7 is open"
+    # only a draft, or no closing pull request (a `Part of` one isn't among them): the hold reads
+    assert read_with(found, 53, landing(2302, draft=True)) == slot
+    assert read_with(found, 53) == slot
+    assert conditions(found, 53) == slot  # queue and the summary read no item: the hold, as before
+    # a draft beside a ready one: the ready one holds it
+    assert read_with(found, 53, landing(2301, draft=True), landing(2302))[0][0] == "its pull request #2302 is open"
+    # the overdue plan and the held label keep their wording with no ready closing pull request
+    overdue = read(ws, ist)
+    assert read_with(overdue, 53, landing(2302, draft=True))[0][:2] == ("held: plan #61 overdue", Who.MAINTAINER)
+    assert read_with(overdue, 53, landing(2302))[0][0] == "its pull request #2302 is open"
+    room = intake_lines(head(ist, 53, "PROJECT_HELD", "labelled held")).replace(
+        '{"autonomy": "propose"}', first(ist, active=1, limit=3)
+    )
+    labelled = facts(*status_rows(ws, room), issues=[held])
+    assert read_with(labelled, 53)[0][:2] == ("held: held by the maintainer", Who.MAINTAINER)
+    assert read_with(labelled, 53, landing(2302))[0][0] == "its pull request #2302 is open"
+
+
+def test_2309_a_held_head_waiting_on_another_repos_closing_pull_request_is_held_elsewhere(
+    ws: ModuleType, ist: ModuleType
+) -> None:
+    """S-094-4: a held head whose ready closing pull request is another repo's waits on that
+    repo's item, so its holder is elsewhere, as a BLOCKED note's wait on another repo's item is;
+    one of this repo keeps its who's holder"""
+    held = Issue(53, "BLOCKED", note="project #53 held")
+    full = intake_lines(head(ist, 53, "PROJECT_HELD", "labelled held")).replace(
+        '{"autonomy": "propose"}', first(ist, active=3, limit=3)
+    )
+    found = facts(*status_rows(ws, full), issues=[held])
+
+    def holders(pull: OpenPull) -> list[Holder]:
+        reach = Reach(ItemRead(None, (), (pull,)), {})
+        return [c.holder for c in explain(found, Ref("53", 53, None), lambda _: NONE, None, reach).conditions]
+
+    assert holders(landing(7, repo="acme/rest")) == [Holder.ELSEWHERE]
+    assert holders(landing(2302)) == [Holder.NOBODY]

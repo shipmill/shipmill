@@ -1230,8 +1230,6 @@ def test_s086_14_the_skills_document_order_impact_and_the_chain_views() -> None:
     fleet = re.search(r"^## Fleet\n(.*?)^## ", skill, re.MULTILINE | re.DOTALL)
     assert fleet is not None
     assert "--order impact" in fleet.group(1) and "IMPACT_ERROR" in fleet.group(1)
-    triage = (SCRIPTS.parents[1] / "github-issue-triage" / "SKILL.md").read_text(encoding="utf-8")
-    chains = re.search(r"^## Chains\n(.*?)^## ", triage, re.MULTILINE | re.DOTALL)
-    assert chains is not None
+    chains = (SCRIPTS.parents[1] / "github-issue-triage" / "references" / "chains.md").read_text(encoding="utf-8")
     for view in ("chains.py impact", "chains.py stalled", "chains.py path"):
-        assert view in chains.group(1), view
+        assert view in chains, view

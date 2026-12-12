@@ -105,8 +105,7 @@ def test_s042_9_comments_has_a_parent_s_check_templates() -> None:
 
 
 def test_s042_9_triage_skill_says_the_same_in_chains_and_reports() -> None:
-    skill = doc(TRIAGE / "SKILL.md")
-    chains = flat(section(skill, "## Chains"))
+    chains = flat(doc(TRIAGE / "references" / "chains.md"))
     parent = chains.split("**A parent's check.**", 1)[1].split("- **", 1)[0]
     assert f"`{VERIFIED}`" in parent and f"`{CHECK_FAILED}`" in parent
     assert "close the parent as completed, then post the verified comment with the check and what came back" in parent
@@ -115,7 +114,7 @@ def test_s042_9_triage_skill_says_the_same_in_chains_and_reports() -> None:
     assert "never writes to production" in parent
     for option in OPTIONS:
         assert f'"{option}"' in parent, option
-    reports = flat(section(skill, "## Reports from other repos"))
+    reports = flat(doc(TRIAGE / "references" / "upstream.md"))
     upstream = reports.split("**VERIFY_DUE, CHECK_FAILED:**", 1)[1].split("- **", 1)[0]
     assert "never writes to production" in upstream
     assert "the summary comment as CLOSE_DUE says, with the check and what came back, then close" in upstream
@@ -130,8 +129,7 @@ def test_s042_9_triage_skill_says_the_same_in_chains_and_reports() -> None:
 def test_s042_9_the_coordinator_takes_up_a_check_question_s_answer_without_routing() -> None:
     # upstream_state.py reads the question ASKED, then ANSWERED, before the check; the only
     # other ANSWERED line says "route it by the answer", which a check question's answer isn't
-    skill = doc(TRIAGE / "SKILL.md")
-    reports = flat(section(skill, "## Reports from other repos"))
+    reports = flat(doc(TRIAGE / "references" / "upstream.md"))
     upstream = reports.split("**VERIFY_DUE, CHECK_FAILED:**", 1)[1].split("- **", 1)[0]
     asked = upstream.split("The coordinator can't run it:", 1)[1]
     assert "It reads ASKED until a trusted reply, then ANSWERED: remove the label, never route it" in asked
@@ -159,13 +157,51 @@ def test_s042_13_leave_it_open_posts_the_check_waiting_comment() -> None:
     rubric = flat(section(doc(TRIAGE / "references" / "triage-rubric.md"), "## A parent's check"))
     assert f"`{CHECK_WAITING}`" in rubric and "| WITH_PERSON |" in rubric
     assert 'on "leave it open", post the check-waiting comment naming who answered' in rubric
-    skill = doc(TRIAGE / "SKILL.md")
-    parent = flat(section(skill, "## Chains")).split("**A parent's check.**", 1)[1].split("- **", 1)[0]
+    parent = flat(doc(TRIAGE / "references" / "chains.md")).split("**A parent's check.**", 1)[1].split("- **", 1)[0]
     assert f'on "leave it open", post the `{CHECK_WAITING}` comment naming who answered' in parent
-    reports = flat(section(skill, "## Reports from other repos"))
+    reports = flat(doc(TRIAGE / "references" / "upstream.md"))
     upstream = reports.split("**VERIFY_DUE, CHECK_FAILED:**", 1)[1].split("- **", 1)[0]
     assert f'on "leave it open", the `{CHECK_WAITING}` comment naming who answered' in upstream
     assert "nothing more" not in upstream and "nothing more" not in parent
+
+
+def test_2474_a_check_run_that_waits_states_its_holds_from_status_item() -> None:
+    # #2474: a check run that neither passed nor failed listed three closed holds as still open,
+    # read from the issue's prose; its status comment names a hold's state only as
+    # `shipmill status --item <n>` prints it in the same pass, or names none
+    comments = section(doc(TRIAGE / "references" / "comments.md"), "## A parent's check")
+    waits = comments.split("**A check run that waits**", 1)
+    assert len(waits) == 2, "comments.md has no template for a check run that waits"
+    rule = flat(waits[1].split("```markdown\n", 1)[0])
+    assert "`shipmill gh issue comment <n> --status --body-file <file>`" in rule
+    assert "only as `shipmill status --item <n>` prints it in the same pass" in rule
+    assert "or names no state at all" in rule
+    assert "never from the issue's prose" in rule and "an earlier comment" in rule
+    template = waits[1].split("```markdown\n", 1)[1].split("```", 1)[0]
+    # the status comment's marker is shipmill gh's: the template starts with no marker of its own,
+    # so it reads as no verified, check-failed, or check-waiting comment and changes no state
+    first = template.splitlines()[0]
+    assert not first.startswith("<!--")
+    for reader_marker in (VERIFIED, CHECK_FAILED, CHECK_WAITING):
+        assert reader_marker not in template
+    assert "`shipmill status --item {n}`" in template
+    # not in production yet stays no new comment; the status comment is the only write
+    assert "no comment and no close" in flat(comments)
+    # the rubric's VERIFY_DUE row points at it
+    rubric = section(doc(TRIAGE / "references" / "triage-rubric.md"), "## A parent's check")
+    [row] = [line for line in rubric.splitlines() if line.startswith("| VERIFY_DUE |")]
+    assert "[comments.md](comments.md), A check run that waits" in row
+    assert "`shipmill status --item <n>`" in row
+
+
+def test_2474_a_check_run_that_waits_writes_status_items_logins_in_code_spans() -> None:
+    # #2474 review: `shipmill status --item` prints a person's hold bare ("waits on @amy"), and
+    # `--status` refuses a bare @login (D-61), so the template's copied condition puts each login
+    # in a code span rather than as status prints it
+    comments = section(doc(TRIAGE / "references" / "comments.md"), "## A parent's check")
+    template = comments.split("**A check run that waits**", 1)[1].split("```markdown\n", 1)[1].split("```", 1)[0]
+    [condition] = [line for line in template.splitlines() if line.startswith("- ")]
+    assert "a login in a code span" in condition
 
 
 def test_s042_10_the_spec_gate_asks_for_a_check_and_drops_fixes_feature() -> None:

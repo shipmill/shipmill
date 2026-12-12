@@ -1,6 +1,6 @@
 # S-116: A gate runs more than one session at a time, up to a cap
 
-status: approved
+status: built
 serves: G-1
 
 ## Problem
@@ -263,9 +263,6 @@ spec follows the recommendation; an answer that takes another option revises it.
 
 ## Issues
 
-The build issues, filled in once they are filed: one `- owner/repo#N: S-116-1, S-116-2` per
-line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
-
 - shipmill/shipmill#2211: S-116-1, S-116-2, S-116-3, S-116-4, S-116-5
 - shipmill/shipmill#2212: S-116-6, S-116-7, S-116-8, S-116-9
 - shipmill/shipmill#2214: S-116-10, S-116-11, S-116-12
@@ -275,5 +272,25 @@ line, naming the criteria that issue delivers. Each criterion belongs to exactly
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+Checked on `main` at 9c4a7e8a, with the criteria's tests run (139 passed) and the code read:
+
+- S-116-1: `AgentsConfig.max_sessions` in `src/shipmill/agents.py` reads `table.integer("max_sessions", default=1, low=1, high=MAX_SESSIONS)` with `MAX_SESSIONS = 8`; `tests/test_gate_live_launches.py` (S-116-1 tests) pass, delivered by #2328
+- S-116-2: at `max_sessions = 1` a launch starts in the gate's checkout and writes no `live` or `worktree`, and a live session decides RUNNING or STALLED as before; `tests/test_gate_live_launches.py` (S-116-2 tests) pass, delivered by #2328
+- S-116-3: `gate.json` carries the newest launch and `live`, each with its `worktree`, and one written before the spec reads as one launch; `tests/test_gate_live_launches.py` (S-116-3 tests) pass, delivered by #2328
+- S-116-4: an ended live launch records its end on its own hands, releases its claims, and leaves `live`, while the other stays running; `tests/test_gate_live_launches.py` (S-116-4 tests) pass, delivered by #2328
+- S-116-5: only the live launch silent for `stall_minutes` is stopped; `tests/test_gate_live_launches.py` (S-116-5 tests) pass, delivered by #2328
+- S-116-6: `LiveSessions` in `src/shipmill/gate.py` counts own launches plus `claude agents` sessions the gate didn't launch and writes `<n> of <M> sessions running: ...`; at the cap no change check runs; `tests/test_gate_max_sessions.py` (S-116-6 tests) pass, delivered by #2333
+- S-116-7: a live session's subject and item are never handed again, and its own `gate <id>` claim reads as handed; `tests/test_gate_max_sessions.py` (S-116-7 tests) pass, delivered by #2333
+- S-116-8: with room R the walk stops at R untaken items and launches one session each in order, claimed and recorded first; room 1 stops at the first; `tests/test_gate_max_sessions.py` (S-116-8 tests) pass, delivered by #2333 (the end journal of a multi-launch tick by #2359)
+- S-116-9: above 1 an item is cut to its first untaken subject, at 1 it keeps every untaken subject; `tests/test_gate_max_sessions.py` (S-116-9 tests) pass, delivered by #2333
+- S-116-10: `add_session_tree` in `src/shipmill/gate.py` runs `git worktree add --detach <checkout>/.claude/worktrees/gate-<session id>` at the refreshed `HEAD`; `tests/test_gate_session_worktrees.py` (S-116-10 tests) pass, delivered by #2335
+- S-116-11: `sandbox_where` takes the session's worktree in the checkout's place and keeps the common dir and the other entries; `tests/test_gate_session_worktrees.py` (S-116-11 test) passes, delivered by #2335
+- S-116-12: `removed_trees` runs `git worktree remove` without `--force` only when `tree_kept` finds no nested worktree, an empty `git status --porcelain --untracked-files=all`, and `HEAD` in a local branch or `origin/<default>`; `src/shipmill/factory.py` lists `kept: gate session <id8>: <why>`; `tests/test_gate_session_worktrees.py` (S-116-12 tests) pass, delivered by #2335
+- S-116-13: a `limit`, `auth`, `github_limit`, or `disk` end of a live launch writes its pause on the tick that records it; `tests/test_gate_live_pauses.py` (S-116-13 tests) pass, delivered by #2332
+- S-116-14: a pause under the cap decides PAUSED naming the live sessions and stops none, and at the cap decides RUNNING; `tests/test_gate_live_pauses.py` (S-116-14 tests) pass, delivered by #2332
+- S-116-15: two sessions still working each have their claims renewed, then each released at its end; `tests/test_gate_live_pauses.py` (S-116-15 tests) pass, delivered by #2332
+- S-116-16: `tick.json` and `shipmill gate --json` carry `live` with `session`, `item`, `minutes`, `log_grew`, and `worktree`, and none at 1; `tests/test_gate_live_record.py` (S-116-16 tests) pass, delivered by #2339
+- S-116-17: `shipmill status --summary` names each live session and `<n> of <M> sessions`, `--json` carries `live`, and `shipmill factory`'s sessions check lists each with item, minutes, and worktree; `tests/test_gate_live_record.py` (S-116-17 tests) pass, delivered by #2339
+- S-116-18: a LAUNCH tick's `ticks.jsonl` line names each session it started with its item, and D-122's deletion keeps every log `gate.json` names, `live` included; `tests/test_gate_live_record.py` and `tests/test_history.py` (S-116-18 tests) pass, delivered by #2339
+- S-116-19: `sessions_cap` in `src/shipmill/gate.py` reads 1 outside headless mode, and `src/shipmill/doctor.py` warns naming `[agents] max_sessions`; `tests/test_doctor_max_sessions.py` (S-116-19 tests) pass, delivered by #2452
+- S-116-20: `skills/shipmill-setup/SKILL.md` (The gate) and `docs/install.md` (the `[agents]` keys) describe the default, headless only, a worktree per session, and the faster drain of a usage limit; `tests/test_doctor_max_sessions.py` (S-116-20 test) passes, delivered by #2452

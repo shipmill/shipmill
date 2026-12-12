@@ -1,6 +1,7 @@
 """Spec 110: the watch reads intake_state.py's `goal-report` lines into the full report's GOALS
-row and the DIRECTION_DUE action, deduplicated by a trusted `Direction:` issue, and the gate's
-walk places DIRECTION_DUE in tier 7 right after PLANS; without gh or the network"""
+row and the DIRECTION_DUE action, deduplicated by a trusted `Direction:` issue, in the full
+report alone since D-165 (#2488): the gate's walk places it in no tier, while PLANS stays in
+tier 7; without gh or the network"""
 
 import datetime as dt
 import json
@@ -11,9 +12,8 @@ import pytest
 
 from shipmill import walk as gate_walk
 from shipmill.findings import Finding
-from shipmill.gate import Action, decide, parse_findings, state_dir
+from shipmill.gate import Action, decide, parse_findings
 from shipmill.gitrepo import Git
-from shipmill.walk import SWEEP, Swept
 
 from .test_gate_walk import NOW, PLANS, Source, cfg, checkout, tick
 from .test_status_plan_waits import BOT, INTAKE_STATE, intake_lines, load
@@ -286,28 +286,39 @@ def test_s110_7_an_unreadable_search_line_stops_the_watch(ws: ModuleType, ist: M
         ws.direction_due_rows(spec_lines(ist), REPO, BOT, read=lambda cmd: '{"title": 3}\n')
 
 
-# -- S-110-8: tier 7 right after PLANS, and the sweep ------------------------------------------
+# -- S-110-8, amended by D-165 (#2488): DIRECTION_DUE is no gate row, PLANS stays one -----------
 
 
-def test_s110_8_direction_due_is_in_tier_7_after_plans_and_swept(ws: ModuleType) -> None:
+def test_s110_8_direction_due_is_in_no_tier_and_not_swept_while_plans_stays(ws: ModuleType) -> None:
     for tiers in (ws.TIERS, gate_walk.TIERS):
-        kinds = tiers[7]
-        assert kinds.index("DIRECTION_DUE") == kinds.index("PLANS") + 1
-    assert "DIRECTION_DUE" in ws.SWEPT and "DIRECTION_DUE" in gate_walk.SWEPT
+        assert all("DIRECTION_DUE" not in kinds for kinds in tiers.values())
+        assert tiers[7] == ("DIRECTION_PENDING", "PLANS", "SPEC_DUE", "FEEDBACK_DUE")
+    assert "DIRECTION_DUE" not in set(ws.SWEPT) | gate_walk.SWEPT
+    assert "PLANS" in ws.SWEPT and "PLANS" in gate_walk.SWEPT
     assert set(ws.SWEPT) == gate_walk.SWEPT
-    due = Finding("DIRECTION_DUE", REPO, "G-1 met for 4 weeks", True, (), WATCH_FIX)
-    assert gate_walk.order([due, PLANS]) == [PLANS, due]
 
 
-def test_s110_8_the_gate_starts_a_session_for_a_swept_direction_due_row(checkout: Git) -> None:
+def test_s110_8_the_full_report_still_prints_direction_due_and_a_stalled_goals_plan(
+    ws: ModuleType, ist: ModuleType
+) -> None:
+    """The weekly retro's read: the full report reads the goals whole (report_goals), so its
+    intake lines give DIRECTION_DUE and a stalled goal's PLAN_DUE in the PLANS row"""
+    assert ws.report_goals(True) == ws.ALL_GOALS and ws.report_goals(False) == ws.NO_GOALS
+    stalled = json.dumps({"goal": "G-6", "kind": "goal", "number": None, "state": "PLAN_DUE", "title": "t"})
+    text = spec_lines(ist) + json.dumps(json.loads(stalled) | {"note": "stalled", "author": None}) + "\n"
+    due = [r for r in ws.measure_rows(text, REPO, BOT, True, read=Search()) if r.state == "DIRECTION_DUE"]
+    assert [r.detail for r in due] == ["G-1 met for 4 weeks; G-6 stalled for 3 weeks"] and due[0].action
+    (plans,) = ws.plans_rows(text, REPO, BOT).rows
+    assert plans.detail == "PLAN_DUE G-6" and plans.action and plans.fix == "/shipmill:product-intake o/r"
+
+
+def test_s110_8_the_gate_hands_the_swept_plans_row_and_no_direction_due_row(checkout: Git) -> None:
     due = Finding("DIRECTION_DUE", "romamo/demo", "G-1 met for 4 weeks", True, (), WATCH_FIX)
     source = Source(swept=[due, PLANS])
     first = tick(checkout, source, agents=cfg(sweep_hours=6))
     assert first.walk is not None and first.walk.sweep and first.work == (PLANS,)
-    stored = Swept.load(state_dir(checkout) / SWEEP)
-    assert stored is not None and set(stored.rows) == {due, PLANS}
-    # the next tick reads the stored sweep and hands DIRECTION_DUE, PLANS being handed
+    # the next tick reads the stored sweep: PLANS being handed, DIRECTION_DUE is no item
     source.reads.clear()
     source.signature = "changed"
     later = tick(checkout, source, NOW + dt.timedelta(hours=1), agents=cfg(sweep_hours=6))
-    assert "sweep" not in source.reads and later.action is Action.LAUNCH and later.work == (due,)
+    assert "sweep" not in source.reads and later.action is not Action.LAUNCH

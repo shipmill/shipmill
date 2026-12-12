@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.agents import AgentsConfig, gh_identity_of
-from shipmill.claims import Claim, ClaimNumber, ClaimsHub, Holder, Until, read_claims, take
+from shipmill.claims import Claim, ClaimNumber, ClaimsHub, Holder, Until, Written, read_claims, take, take_over
 from shipmill.cli import _claims_gh, _gate_claims, _gate_writes, _GhHub, _GhPath, _GhReaders, main
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.errors import ReleaseError
@@ -340,7 +340,44 @@ def fake_gh(tmp_path: Path) -> str:
 
 
 def no_reads() -> dict[str, str]:
-    raise AssertionError("a real tick's claims don't go as the tick's reads")
+    raise AssertionError("a repo with no writer of claims reads none")
+
+
+# What the claim calls GitHub answers, as logging_gh's gh prints them: #12's ref, at A, is a
+# lapsed claim; a take-over's updateRefs is refused, and the read-back finds another writer's C
+_A, _B, _C = "a" * 40, "b" * 40, "c" * 40
+_LAPSED = "shipmill claim #12\\nholder: gate 1\\nuntil: 2026-12-01T10:00Z"
+_LOGGING_GH = f"""#!/bin/sh
+who="${{GH_TOKEN:-host}}${{GH_REPO:+ on $GH_REPO}}"
+case "$*" in
+  *git/matching-refs*) echo "$who matching-refs" >> "$LOG"
+    printf '%s\\n' '{{"ref":"refs/shipmill/claims/12","object":{{"sha":"{_A}"}}}}' ;;
+  *git/commits*) echo "$who commit" >> "$LOG"; printf '%s\\n' '{{"sha":"{_B}"}}' ;;
+  *git/refs*) echo "$who create" >> "$LOG" ;;
+  *git/ref/*) echo "$who read-back" >> "$LOG"; printf '%s\\n' '{{"object":{{"sha":"{_C}"}}}}' ;;
+  *--input*) echo "$who update" >> "$LOG"; echo 'GraphQL: Something went wrong' >&2; exit 1 ;;
+  *"object(oid"*) echo "$who messages" >> "$LOG"
+    printf '%s\\n' '{{"data":{{"repository":{{"c0":{{"message":"{_LAPSED}"}}}}}}}}' ;;
+  *) echo "$who repository-id" >> "$LOG"; printf '%s\\n' '{{"data":{{"repository":{{"id":"R_1"}}}}}}' ;;
+esac
+"""
+
+
+def logging_gh(tmp_path: Path) -> tuple[str, Path]:
+    """A PATH whose gh answers the claim calls (_LOGGING_GH) and logs each one with whose token
+    it went as, the read token's value or `host` without one, and `on <GH_REPO>` where set; and
+    the log"""
+    folder = tmp_path / "logging-bin"
+    folder.mkdir()
+    log = tmp_path / "gh.log"
+    gh = folder / "gh"
+    gh.write_text(_LOGGING_GH.replace('"$LOG"', f'"{log}"'), encoding="utf-8")
+    gh.chmod(0o755)
+    return str(folder), log
+
+
+def logged(log: Path) -> list[str]:
+    return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 
 
 @pytest.mark.parametrize("agents", ["", 'identity = "none"'])
@@ -354,23 +391,47 @@ def test_s102_8_a_gate_on_a_repo_with_no_writer_of_claims_gets_no_hub(
     assert made() is None
 
 
-def test_s102_8_a_gate_with_the_host_identity_writes_its_claims_as_shipmill_claim_does(
+def test_2201_a_real_tick_reads_its_claims_as_its_reads_and_writes_them_as_shipmill_claim(
     checkout: Repo, tmp_path: Path
 ) -> None:
+    """#2201, S-102-8, spec 093: the walk's claims read goes as the tick's reads; a take-over's
+    writes, and the read-back of its refused updateRefs, go as `shipmill claim` writes them, here
+    the host's login (D-14), with GH_REPO the gate's repo"""
     with_agents(checkout, 'identity = "host"')
-    made = _gate_claims(checkout.root, SLUG, gate_path({"PATH": fake_gh(tmp_path)}, tmp_path), False, no_reads)
+    folder, log = logging_gh(tmp_path)
+    reads = {"GH_TOKEN": "read-token", "PATH": folder}
+    made = _gate_claims(checkout.root, SLUG, gate_path({"PATH": folder}, tmp_path), False, lambda: reads)
     hub = made()
-    assert isinstance(hub, GhCli) and hub.env is not None and hub.env["GH_REPO"] == SLUG
+    assert hub is not None
+    (read,) = read_claims(hub)
+    assert read.claim is not None and not read.live(NOW)
+    wanted = Claim(ClaimNumber(12), GATE, Until.at(NOW + dt.timedelta(minutes=60)))
+    assert take_over(hub, read, wanted, NOW) is Written.TAKEN  # the read-back found another writer's tip
+    assert logged(log) == [
+        "read-token matching-refs",
+        "read-token messages",
+        f"host on {SLUG} commit",
+        f"host on {SLUG} repository-id",
+        f"host on {SLUG} update",
+        f"host on {SLUG} read-back",
+    ]
 
 
-def test_s102_8_a_gates_app_key_is_the_key_its_claims_are_written_with(checkout: Repo, tmp_path: Path) -> None:
-    """--app-key's key, as _gate_writes sets it: missing, the tick fails naming it, before any call"""
+def test_2201_a_tick_that_writes_no_claim_mints_no_write_token(checkout: Repo, tmp_path: Path) -> None:
+    """#2201: the claims read needs no write token, so a missing --app-key key fails only the
+    tick's first claim write, naming the key (as _gate_writes sets it), before any call"""
     with_agents(checkout, "app_id = 4242")
+    folder, log = logging_gh(tmp_path)
     key = tmp_path / "gate.pem"
-    path = _gate_writes(gate_path({"PATH": ""}, tmp_path), key)
-    made = _gate_claims(checkout.root, SLUG, path, False, no_reads)
+    path = _gate_writes(gate_path({"PATH": folder}, tmp_path), key)
+    made = _gate_claims(checkout.root, SLUG, path, False, lambda: {"GH_TOKEN": "read-token", "PATH": folder})
+    hub = made()
+    assert hub is not None
+    assert [r.number.value for r in read_claims(hub)] == [12]
+    assert logged(log) == ["read-token matching-refs", "read-token messages"]
     with pytest.raises(ReleaseError, match=re.escape(f"no App private key at {key}")):
-        made()
+        take(hub, Claim(ClaimNumber(13), GATE, Until.at(NOW + dt.timedelta(minutes=60))))
+    assert logged(log) == ["read-token matching-refs", "read-token messages"]
 
 
 def test_s102_8_a_dry_run_gate_reads_the_claims_as_its_tick_reads_minting_no_write_token(

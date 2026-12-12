@@ -95,3 +95,39 @@ def test_a_head_whose_check_has_no_hold_waits_to_be_run(ws: ModuleType, ist: Mod
     assert read(unread) == [TO_RUN]
     record = items(unread, lambda _: NONE, None, [19])[19]
     assert (record.holder, record.why) == (Holder.PEOPLE, TO_RUN[0])
+
+
+def item_json(found: Facts, number: int) -> dict[str, object]:
+    """`status --item <number> --json`'s record: the explanation's with the summary's placing"""
+    why = explain(found, Ref(str(number), number, None), lambda _: NONE, None)
+    return {**why.record(), **items(found, lambda _: NONE, None, [number])[number].placing()}
+
+
+def test_a_closing_heads_json_waits_on_names_the_open_item_its_check_waits_on(ws: ModuleType, ist: ModuleType) -> None:
+    # the report's shape: check #24 holds on another repo's open issue
+    found = closing(ws, ist, Issue(24, "BLOCKED", note=f"{OTHER}:open"))
+    assert item_json(found, 19)["waits_on"] == [OTHER]
+    assert item_json(found, 24)["waits_on"] == [OTHER]  # the check's own, as before
+    several = closing(ws, ist, Issue(24, "BLOCKED", note=f"waits on {OTHER}:open, o/lib#2:closed, o/lib#3:open"))
+    assert item_json(several, 19)["waits_on"] == [OTHER, "o/lib#3"]
+
+
+def test_a_closing_heads_json_waits_on_is_empty_once_its_checks_items_close(ws: ModuleType, ist: ModuleType) -> None:
+    found = closing(ws, ist, Issue(24, "BLOCKED", note=f"{OTHER}:closed"))
+    assert item_json(found, 19)["waits_on"] == []
+    for check in (Issue(24, "TRIAGED"), Issue(24, "WITH_PERSON")):
+        assert item_json(closing(ws, ist, check), 19)["waits_on"] == []
+    assert item_json(closing(ws, ist), 19)["waits_on"] == []  # a check the facts don't hold: as today
+
+
+def test_a_closing_heads_json_waits_on_names_a_ref_its_own_note_names_once(ws: ModuleType, ist: ModuleType) -> None:
+    text = intake_lines(head(ist, 19, "PROJECT_CLOSING", "check #24 open; its work is done", check=24))
+    own = Issue(19, "BLOCKED", note=f"waits on {OTHER}:open, o/lib#5:open")
+    found = facts(*status_rows(ws, text), issues=[own, Issue(24, "BLOCKED", note=f"{OTHER}:open, o/lib#3:open")])
+    assert item_json(found, 19)["waits_on"] == [OTHER, "o/lib#5", "o/lib#3"]
+
+
+def test_an_active_heads_json_waits_on_is_its_own_notes_alone(ws: ModuleType, ist: ModuleType) -> None:
+    text = intake_lines(head(ist, 19, "PROJECT_ACTIVE", "check #24 open", check=24))
+    found = facts(*status_rows(ws, text), issues=[HEAD, Issue(24, "BLOCKED", note=f"{OTHER}:open")])
+    assert item_json(found, 19)["waits_on"] == []

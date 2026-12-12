@@ -40,7 +40,10 @@ the App on all three, and GitHub makes the token's user the author of the squash
 the App's trailer. `--author-email` with a noreply address is refused with a user access token,
 so the merge passes none. The live check of #1768 (2026-12-03) corrected the author: GitHub
 makes a squash merge's author the pull request's opener, not the account whose token merges it,
-which #870 could not tell apart since one account did both (D-133).
+which #870 could not tell apart since one account did both (D-133). A merge commit differs: the
+live check of #2254 (2026-12-06) found that a merge commit made through a person's token has
+the merging person as its author, so the App is named in a trailer there whoever opened the
+pull request (D-170).
 
 ## Behaviour
 
@@ -51,7 +54,7 @@ The owner chooses whose account an agent's issue, pull request, and merge commit
 | Mode | Config | Author of an agent's issue, pull request, and merge commit | `Co-authored-by` on the merge commit |
 |---|---|---|---|
 | Autonomous | `[agents] app_id` with `author = "app"` | The App | The decider (spec 049) |
-| Assisted | `[agents] app_id` with `author = "decider"` | The issue and pull request: the decider, when they authorized the App; else the App. The merge commit: the pull request's opener, as GitHub writes it (D-133) | The decider, always; never the App on a commit it authors (D-133) |
+| Assisted | `[agents] app_id` with `author = "decider"` | The issue and pull request: the decider, when they authorized the App; else the App. The merge: a squash's author is the pull request's opener, a merge commit's the person merging, as GitHub writes them (D-133, D-170) | The decider, always; the App on a merge commit always, and on a squash unless it opened the pull request (D-170) |
 | Operator | no `app_id`, `identity = "host"` (spec 037) | The host's `gh` login | As today |
 
 `[agents] author` in `.github/shipmill.toml`, read by `src/shipmill/agents.py`, takes `"app"`
@@ -113,11 +116,13 @@ it first when it has expired, and with the App's installation token otherwise:
   more line at the end of its body: `Opened by an agent through shipmill, on `@<login>`'s
   decision.`
 - A merge written as a person passes no `--author-email`, and drops one it is given, and keeps
-  the author GitHub writes, the pull request's opener (D-133). Its body always carries a
-  `Co-authored-by` trailer naming the decider, as autonomous mode does, and a trailer for the
-  App's bot, `<slug>[bot] <<bot id>+<slug>[bot]@users.noreply.github.com>`, the bot id read
-  from `GET /users/<slug>[bot]`, only when the App is not the merge's author; spec 049's
-  trailers name every other decider
+  the author GitHub writes: a squash's is the pull request's opener (D-133), a merge commit's
+  the person merging (D-170). Its body always carries a `Co-authored-by` trailer naming the
+  decider, as autonomous mode does, and a trailer for the App's bot, `<slug>[bot] <<bot
+  id>+<slug>[bot]@users.noreply.github.com>`, the bot id read from `GET /users/<slug>[bot]`,
+  on a merge commit (`--merge`, or a stack's base under D-96) whoever opened the pull request,
+  and on a squash only when the App did not open it; spec 049's trailers name every other
+  decider
 - Comments, labels, reviews, edits, closes, needs-decision questions, relayed decisions, and
   every `shipmill gh api` call stay the App's: assisted mode changes the author of those three
   commands only
@@ -155,7 +160,7 @@ approved the work, never an outside author of a request.
 - S-051-8: With `author = "decider"`, an expired token is refreshed before the write, and a refused refresh deletes the stored file and writes as the App
 - S-051-9: With `author = "decider"`, a write with no decider, a decider with no stored token, or a refused token goes as the App with autonomous mode's trailer, after one stderr line naming why, the login in a code span
 - S-051-10: An issue or pull request written as a person carries the agent marker and ends with `Opened by an agent through shipmill, on `@<login>`'s decision.`
-- S-051-11: A merge written as a person passes no `--author-email`, dropping one it is given, always carries a `Co-authored-by` trailer naming the decider, whoever opened the pull request, and carries one for the App's bot only when the App did not open the pull request; other deciders keep spec 049's trailers (D-133)
+- S-051-11: A merge written as a person passes no `--author-email`, dropping one it is given, always carries a `Co-authored-by` trailer naming the decider, whoever opened the pull request, and carries one for the App's bot, once, on a merge commit whoever opened the pull request and on a squash only when the App did not open it; other deciders keep spec 049's trailers (D-133, D-170)
 - S-051-12: With `author = "decider"`, every `shipmill gh` command other than `issue create`, `pr create`, and `pr merge` runs with the App's installation token
 - S-051-13: An issue or pull request written as a person carries the agent marker, so `triage_state.py`, `watch_state.py`, and `credit.py` never read it as that person's decision, filing, or answer
 - S-051-14: `AGENT_AS_PERSON` skips a marked record GitHub made through the repo's App and still flags a marked record a person's token made without it
@@ -183,7 +188,7 @@ approved the work, never an outside author of a request.
 - D-62
 - D-63
 - D-65
-- D-133 (supersedes D-73)
+- D-170 (supersedes D-133)
 
 ## Issues
 
@@ -212,7 +217,7 @@ Checked on main at 8058c441 (#863 to #868 merged) plus #869's docs: `tests/test_
 - S-051-8: the tests refresh an expired token before the write and store it again `0600`; a refused refresh deletes the file and writes as the App
 - S-051-9: the tests write with no decider, a decider without a stored token, and a refused token: each goes as the App with autonomous mode's trailer after one stderr line, the login in a code span
 - S-051-10: the tests create an issue and a pull request as a person: the body keeps the agent marker and ends with the `Opened by an agent through shipmill` line, once
-- S-051-11: rebuilt by #2077 (D-133): `tests/test_person_write.py` merges as a person a pull request the App opened, one another person opened, and one its decider opened: no `--author-email` reaches gh, the body always names the decider in `Co-authored-by`, then spec 049's other deciders, and ends with the App's bot trailer only when the App did not open it, whose id is then read and otherwise not; a merge that falls back to the App keeps autonomous mode's trailers
+- S-051-11: rebuilt by #2077 (D-133): `tests/test_person_write.py` merges as a person a pull request the App opened, one another person opened, and one its decider opened: no `--author-email` reaches gh, the body always names the decider in `Co-authored-by`, then spec 049's other deciders, and ends with the App's bot trailer only when the App did not open it, whose id is then read and otherwise not; a merge that falls back to the App keeps autonomous mode's trailers. Restated by #2254 (D-170): a merge commit (`--merge`) names the App's bot once whoever opened the pull request, and a squash of a pull request the App opened still doesn't
 - S-051-12: the tests run every other `shipmill gh` command with `author = "decider"` and read the App's installation token
 - S-051-13: the tests read a person-written record carrying the marker through `triage_state.py`, `watch_state.py`, and `credit.py`: none takes it for the person's decision, filing, or answer
 - S-051-14: the test skips a marked record whose `performed_via_github_app` names the repo's App and flags one made without it

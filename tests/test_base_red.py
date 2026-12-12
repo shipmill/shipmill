@@ -303,6 +303,42 @@ def test_1485_a_head_without_the_config_reads_a_dispatched_run_red(tmp_path: Pat
     assert (proc.returncode, proc.stdout) == (0, f"RERUN_DUE main@{at(0)}\nrerun: {run_url(900)}\n"), proc.stderr
 
 
+# -- #2198: an [environments.<name>] deploy workflow dispatched on the branch deploys a tag ------
+
+DEPLOY_CONFIG = (
+    '[lanes.stable]\nquiet_minutes = 30\n[environments.github-pages]\nlane = "stable"\nworkflow = "deploy.yml"\n'
+)
+
+
+def test_2198_a_failed_dispatched_deploy_run_on_the_head_reads_green(tmp_path: Path) -> None:
+    github = GitHubAnswers()
+    github.head([job("failure", name="deploy")])
+    dispatched(github, 900, "workflow_dispatch", "deploy.yml")
+    github.config(DEPLOY_CONFIG)
+    proc = base_red(tmp_path, github)
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, GREEN_LINE, "")
+    assert not any("/rerun" in e for e in endpoints(tmp_path))
+
+
+@pytest.mark.parametrize("event", ["push", "schedule"])
+def test_2198_the_deploy_workflow_on_another_event_stays_red(tmp_path: Path, event: str) -> None:
+    github = GitHubAnswers()
+    github.head([job("failure", name="deploy")])
+    dispatched(github, 900, event, "deploy.yml")
+    github.config(DEPLOY_CONFIG)
+    proc = base_red(tmp_path, github)
+    assert (proc.returncode, proc.stdout) == (0, f"RERUN_DUE main@{at(0)}\nrerun: {run_url(900)}\n"), proc.stderr
+
+
+def test_2198_a_malformed_environments_table_stops_the_reading(tmp_path: Path) -> None:
+    github = GitHubAnswers()
+    github.head([job("failure", name="deploy")])
+    dispatched(github, 900, "workflow_dispatch", "deploy.yml")
+    github.config("[environments.github-pages]\nworkflow = 5\n")
+    proc = base_red(tmp_path, github)
+    assert proc.returncode != 0 and "environments" in proc.stderr, proc.stdout + proc.stderr
+
+
 # -- S-079-3: CULPRIT, CANDIDATES, and NO_GREEN -----------------------------------------------
 
 

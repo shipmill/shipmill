@@ -13,7 +13,7 @@ code decides when it runs and with what.
 
 | Mode | Session | Questions for you | Status |
 |---|---|---|---|
-| 1. Interactive | A new `claude --bg` session per launch: attachable, listed in `claude agents` | The `needs-decision` protocol first, then AskUserQuestion (D-21); the session waits, the gate notifies you and starts nothing for that repo until you answer or `max_wait_minutes` (15 by default) stops it, and the item waits on GitHub | Built: `shipmill gate` |
+| 1. Interactive | A new `claude --bg` session per launch: attachable, listed in `claude agents` | The `needs-decision` protocol first, then AskUserQuestion (D-21); the session waits, the gate starts nothing for that repo until you answer or `max_wait_minutes` (15 by default) stops it, and the item waits on GitHub | Built: `shipmill gate` |
 | 2. Headless | A new `claude -p` session per launch with a tool allowlist, for a machine nobody watches; tracked by its pid, not listed in `claude agents` | The `needs-decision` protocol: a label and a comment that mentions you; the item waits on GitHub and the session ends | Built: `mode = "headless"` (spec 005) |
 | 3. Ephemeral | A fresh container per job (GitHub Actions) | The same protocol | Parked: [ephemeral-mode.md](ephemeral-mode.md) |
 
@@ -30,9 +30,7 @@ The repo decides what the session does, in the `[agents]` section of
 [agents]
 prompt = "/shipmill:github-issue-triage {repo} merge when green"
 retry_hours = 24    # unchanged findings start a new session after this
-notify = true       # a desktop notification when a session waits on you
-remind_hours = 4    # repeat it while the session still waits (1..168)
-max_wait_minutes = 15  # stop a session that waited this long (0..10080); 0: never
+max_wait_minutes = 15  # interactive only: stop a session that waited this long (0..10080); 0: never
 # app_id = 123456      # sessions write as this GitHub App; unset: as the host's gh login
 # mode = "headless"    # interactive (default): sessions ask you; headless: they ask on GitHub
 ```
@@ -54,11 +52,9 @@ and any checkout with tracked changes, naming the files. Each run:
 1. Checks that the checkout's `origin` is the repo
 2. Lists this repo's gate sessions with `claude agents --json`. For each one whose state
    is `blocked` (it waits on you), reads `[agents]` from the checkout as it stands and
-   times the wait in `waiting.json`. With `notify = true` it sends a desktop notification
-   (`osascript` on macOS, `notify-send` elsewhere) at once and every `remind_hours` while
-   the session waits; a failed send is printed and tried again next tick. A session that
+   times the wait in `waiting.json`; it sends no notification (D-161). A session that
    has waited `max_wait_minutes` (15 by default; 0 never stops) is stopped with `claude stop <id>`, its entry
-   dropped, and a last notification sent; a failing `claude stop` exits 2 and starts
+   dropped; a failing `claude stop` exits 2 and starts
    nothing. The gate writes nothing to GitHub for it. The rest of the tick runs without
    the stopped sessions, so it can launch, under the usual rules
 3. Lists the open issues labelled `shipmill-hold`. Any: **HELD**, stop (D-15). A session
@@ -105,7 +101,8 @@ With `mode = "headless"` (spec 005, D-17) the steps change in four places:
 - After step 4, a last launch that was headless and whose process still runs (its `pid`
   with the start time `ps -p <pid> -o lstart=` recorded at launch; another start time means
   the pid was reused) reads **RUNNING**, `session <uuid> is still working: tail -f <log>`.
-  It never reads WAITING, so `max_wait_minutes` doesn't apply to it. Spec 048 changed that
+  It never reads WAITING, so `max_wait_minutes` doesn't apply to it, and `doctor` warns
+  while a headless config sets it (#2487). Spec 048 changed that
   line to `session <uuid> on <item>, running <N> min, log grew <M> min ago: tail -f <log>`,
   and starts the session with `--output-format stream-json --verbose`
 - Step 6 calls `watch_state.py` with `--trusted-only` (D-16), and with `app_id` set first
@@ -115,7 +112,7 @@ With `mode = "headless"` (spec 005, D-17) the steps change in four places:
   nothing), appends a paragraph to the prompt that sends a decision for `@<login>` to
   github-issue-triage's `references/needs-decision.md`, and starts `claude -p
   --permission-prompts none --allowedTools "<HEADLESS_TOOLS>" --disallowedTools
-  AskUserQuestion --session-id <uuid> [--settings <env>] -n <name> [--claude-arg flags]
+  "<HEADLESS_DENIED>" --session-id <uuid> [--settings <env>] -n <name> [--claude-arg flags]
   -- <prompt>` in a new process session (`--` ends the options, so a `--claude-arg`
   `--allowedTools` list that widens the allowlist never reads the prompt as a tool), stdin from `/dev/null`, output appended to
   `sessions/<uuid>.log` in the state directory. It doesn't wait for it, and records the
@@ -152,6 +149,19 @@ shipmill --repo <checkout> launchd <owner/repo> --every 15 --claude-arg=--allowe
 flags it was installed with, so run `shipmill launchd` again with the new ones. The gate
 passes the extra `--allowedTools` list after its own, before the `--` that ends the options.
 
+**The deny list (D-162).** `HEADLESS_DENIED`, beside `HEADLESS_TOOLS` in
+`src/shipmill/gate.py`, is the `--disallowedTools` argument, the same with `--sandbox` and
+in `shipmill verify`'s check:
+
+```
+AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow
+```
+
+A session starts with the user's whole scope, so it could otherwise call them: nobody
+answers a question in a headless session, and the rest schedule, wake, trigger, notify, or
+start work that outlives the session (#2496). A name the host's Claude Code doesn't ship
+matches no tool. `SendMessage` and `ListAgents` stay allowed.
+
 **Trust (D-16).** An unattended session reads issue text with the whole workspace in
 reach, so a headless gate calls `watch_state.py` with `--trusted-only`. It works only on
 issues opened by an OWNER, MEMBER, or COLLABORATOR, or by the App's bot (`--bot-login`),
@@ -187,20 +197,16 @@ a skill tells a gate session from one the user started by hand, which asks with
 AskUserQuestion only.
 
 **Notifications.** With `app_id`, the question comes from `<slug>[bot]`, so its mention
-notifies you on GitHub and the gate sends no desktop notification for it. Without
-`app_id`, the comment is your own, and GitHub doesn't notify anyone of their own mention:
-a launch prints `no app_id: needs-decision comments post as <login>, so GitHub won't
-notify you`, and with `notify = true` the gate notifies instead, with the notifier above,
-titled `shipmill <owner/repo>` with the body `#<n> waits on your decision:
-https://github.com/<owner/repo>/issues/<n>`, at once and then every `remind_hours` while
-the item waits. Either way, a tick that reads the state records the waiting items in
-`needs-decision.json` (State, below). A failed send prints `notify failed for #<n>:
-<error>` and is tried next tick, a sent one prints `notified #<n> (waiting <N>h)`, and
-`--dry-run` prints `would notify #<n> (waiting <N>h)` and sends and writes nothing. HELD,
-WAITING, and RUNNING ticks read no state, so they don't notify for items. `--json` adds
-`mode` (`"interactive"` or `"headless"`; null on a tick that read no config: HELD, WAITING,
-RUNNING) and `decisions`, one `{"item", "since", "waited_hours", "notified", "error"}` per
-waiting item, an empty list when nothing waits or the tick read no state
+notifies you on GitHub. Without `app_id`, the comment is your own, and GitHub doesn't
+notify anyone of their own mention: a launch prints `no app_id: needs-decision comments
+post as <login>, so GitHub won't notify you`. The gate sends no desktop notification
+either way (D-161, which removed the notifier; `[agents] notify` and `remind_hours` are
+deprecated and read by nothing). A tick that reads the state records the waiting items in
+`needs-decision.json` (State, below); `--dry-run` writes nothing. HELD, WAITING, and
+RUNNING ticks read no state, so they record no items. `--json` adds `mode`
+(`"interactive"` or `"headless"`; null on a tick that read no config: HELD, WAITING,
+RUNNING) and `decisions`, one `{"item", "since", "waited_hours"}` per waiting item, an
+empty list when nothing waits or the tick read no state
 
 ### The session's identity
 
@@ -241,7 +247,8 @@ absolute, in the job's gate arguments.
 Spec 035. A gate on launchd authenticates its sessions with the long-lived token
 `claude setup-token` prints, saved by the person to `~/.config/shipmill/claude-token` with
 mode `600` (`--claude-token <path>` names another file; `shipmill launchd --claude-token
-<path>` writes the flag and the resolved path, never the token, into the job's arguments).
+<path>` writes the flag and the path made absolute, a symlink kept, never the token, into
+the job's arguments).
 The token never goes in the plist or the repo. Without the file, and without the flag, the
 sessions use the interactive login as before; a file that is there but wrong (not a regular
 file, not the gate's user's, any group or other mode bit, empty, more than one line,
@@ -263,7 +270,7 @@ person creates the key in the Claude Console and saves it with mode `600` to a p
 choosing, such as `~/.config/shipmill/anthropic-api-key`; `--sandbox --anthropic-api-key
 <path>`, whose key flag has no default and can't go with `--claude-token`, picks it per gate,
 and `shipmill launchd <owner/repo> --sandbox --anthropic-api-key <path>` writes both flags and
-the resolved path, never the key, into the job's arguments. The key never goes in the plist or
+the path made absolute, a symlink kept, never the key, into the job's arguments. The key never goes in the plist or
 the repo. A gate without the sandbox refuses the key file (D-144): an unsandboxed session's
 Bash allowlist reads it (`git diff --no-index`, `gh --body-file`, `uv run python`), so the tick
 reports `CLAUDE_AUTH` naming `--sandbox` and the reinstall, starts no session and stops none,
@@ -281,8 +288,8 @@ factory` prints `claude auth` in its gate block as `API key file <path>`, or the
 its fix, and `shipmill status`'s one `factory` line counts a refused key as a problem (D-55).
 `shipmill doctor` passes it naming the file and `--anthropic-api-key`, with no age warning.
 
-`--dry-run` prints the decision and touches nothing: it sends no notification, stops no
-session, and writes no file, and says `would notify <id>` or `would stop <id>` instead.
+`--dry-run` prints the decision and touches nothing: it stops no session and writes no
+file, and says `would stop <id>` instead.
 `--json` lists each blocked session under `waiting`. `--claude-arg` passes flags to the
 session, such as `--claude-arg=--permission-mode=auto` (headless mode refuses that one);
 it is the host's choice, so it stays a flag.
@@ -521,10 +528,10 @@ and shared by every worktree:
   `mode`, `pid`, and process start time (a record without `mode` is interactive). Losing it costs at
   most one extra session; it never changes what is decided
 - `waiting.json`: one entry per blocked gate session, `{"<id>": {"since": ..., "notified":
-  ...}}`, where `since` is the first tick that saw it blocked and `notified` the last
-  notification sent (`null` while none was). An entry is dropped once its session is no
-  longer blocked, so a session that blocks again starts a new wait. Losing the file
-  restarts every wait: at most one extra notification and a later stop
+  ...}}`, where `since` is the first tick that saw it blocked; `notified` is kept for the
+  file's shape and stays `null`, as the gate sends no notification (D-161). An entry is
+  dropped once its session is no longer blocked, so a session that blocks again starts a
+  new wait. Losing the file restarts every wait: at most a later stop
 - `app-token.json`, with `app_id` set: the App's installation token, limited to the one
   repo, its expiry, and which App and repo it is for, mode `0600` and replaced atomically.
   `shipmill app-token` reuses it while it has at least 10 minutes left and mints a new one
@@ -541,8 +548,7 @@ and shared by every worktree:
   `subtype`, and cost; both keep 30 days and `shipmill history` reads them (spec 113)
 - `needs-decision.json`, in headless mode: one entry per item waiting on a decision,
   `{"<n>": {"since": ..., "notified": ...}}`, with `waiting.json`'s rules: an entry is
-  dropped once its item no longer waits, and `notified` stays `null` with `app_id` set or
-  `notify = false`
+  dropped once its item no longer waits, and `notified` stays `null`
 
 A file that isn't its shape exits 2 naming its path. Everything else comes from GitHub and
 from `claude agents`.

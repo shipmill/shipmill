@@ -34,7 +34,6 @@ from shipmill.gate import (
     load_launch,
     load_tick,
 )
-from shipmill.item_list import Listing
 from shipmill.item_status import GATE_PAUSED, PAUSE_CAUSES, Condition, Kind, PullDetail
 from shipmill.item_status import Holder as ItemHolder
 from shipmill.land_window import LandWindow
@@ -62,7 +61,6 @@ LINES = (
     (Holder.ATTENTION, "needs attention"),
     (Holder.NOBODY, "waits on nobody"),
 )
-UNLABELLED = "not labelled"  # S-123-10: the line of the items a labels read finds no holder label on
 WIDTH = max(len(label) for _, label in LINES)
 RUNS = frozenset({Action.RUNNING.value, Action.STALLED.value})  # tick.json names the session it waits on
 LAUNCHES = frozenset({Action.LAUNCH.value, Action.SESSION_DEAD.value})  # gate.json names the session it started
@@ -109,40 +107,14 @@ def resolve(own: Mapping[int, Holder], links: Mapping[int, tuple[int, ...]]) -> 
 
 @dataclass(frozen=True, slots=True)
 class Split:
-    """The open items by who holds them: each line's issues and pull requests, ascending; read
-    from the labels (S-123-10), also those with no holder label, as (issues, pulls)"""
+    """The open items by who holds them: each line's issues and pull requests, ascending, read
+    from the repo's facts in every repo (S-131-7)"""
 
     issues: Mapping[Holder, tuple[int, ...]]
     pulls: Mapping[Holder, tuple[int, ...]]
-    unlabelled: tuple[tuple[int, ...], tuple[int, ...]] | None = None
 
     def record(self) -> dict[str, object]:
-        found: dict[str, object] = {
-            h.value: {"issues": list(self.issues.get(h, ())), "pulls": list(self.pulls.get(h, ()))} for h in Holder
-        }
-        if self.unlabelled is not None:  # S-123-10: an added key, there only for a labels read
-            found["unlabelled"] = {"issues": list(self.unlabelled[0]), "pulls": list(self.unlabelled[1])}
-        return found
-
-
-def split_labels(listing: Listing) -> Split:
-    """S-123-10: every open item on its line by its holder label, folded (S-094-13), from one
-    list read; one with no holder label apart"""
-    by_issue: dict[Holder, list[int]] = {}
-    by_pull: dict[Holder, list[int]] = {}
-    unlabelled: tuple[list[int], list[int]] = ([], [])
-    for n in sorted(listing.items):
-        item = listing.items[n]
-        holder = queue.labelled_holder(item)
-        if holder is None:
-            unlabelled[1 if item.pull else 0].append(n)
-        else:
-            (by_pull if item.pull else by_issue).setdefault(FOLD[holder], []).append(n)
-    return Split(
-        {h: tuple(ns) for h, ns in by_issue.items()},
-        {h: tuple(ns) for h, ns in by_pull.items()},
-        (tuple(unlabelled[0]), tuple(unlabelled[1])),
-    )
+        return {h.value: {"issues": list(self.issues.get(h, ())), "pulls": list(self.pulls.get(h, ()))} for h in Holder}
 
 
 def split(facts: Facts, read_detail: Callable[[int], PullDetail], window: LandWindow | None) -> Split:
@@ -431,10 +403,6 @@ class Summary:
             issues, pulls = self.split.issues.get(holder, ()), self.split.pulls.get(holder, ())
             parts = [counted(len(ns), what) for ns, what in ((issues, "issue"), (pulls, "pull request")) if ns]
             lines.append(f"  {label:<{WIDTH}}  {', '.join(parts) or 'none'}")
-        if self.split.unlabelled is not None and any(self.split.unlabelled):  # S-123-10
-            issues, pulls = self.split.unlabelled
-            parts = [counted(len(ns), what) for ns, what in ((issues, "issue"), (pulls, "pull request")) if ns]
-            lines.append(f"  {UNLABELLED:<{WIDTH}}  {', '.join(parts)}")
         return "\n".join(lines) + "\n"
 
     def record(self, now: dt.datetime) -> dict[str, object]:
@@ -450,12 +418,6 @@ class Summary:
 
 def counted(count: int, what: str) -> str:
     return f"{count} {what}{'' if count == 1 else 's'}"
-
-
-def summarize_labels(repo: str, listing: Listing, gate: GateState) -> Summary:
-    """S-123-10: the summary from one list read: its totals and its split"""
-    pulls = sum(1 for i in listing.items.values() if i.pull)
-    return Summary(repo, gate, len(listing.items) - pulls, pulls, split_labels(listing))
 
 
 def summarize(facts: Facts, gate: GateState, found: Split) -> Summary:

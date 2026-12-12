@@ -1,6 +1,6 @@
 # S-127: One state table gives each triage state its tier, place, holder, step, fact and writer
 
-status: approved
+status: built
 serves: G-23
 
 ## Problem
@@ -218,4 +218,26 @@ readings change, each where today's copy disagreed with the walk:
 
 ## Issues
 
+- shipmill/shipmill#2430: S-127-1, S-127-2, S-127-12
+- shipmill/shipmill#2431: S-127-3, S-127-4, S-127-5, S-127-6
+- shipmill/shipmill#2432: S-127-7, S-127-8, S-127-9, S-127-10, S-127-11
+
 ## Verification
+
+Checked on main at 2c2a6192, after its build issues closed (#2430 by #2434, #2431 by #2435,
+#2432 by #2436). The tests naming each criterion pass there (`tests/test_state_table.py`,
+`tests/test_state_table_readers.py` and `tests/test_state_table_package.py`, 257 passed).
+Nothing ran against GitHub.
+
+- S-127-1: read `triage_state.py`'s `STATES`; `triage_state.py --states` printed 36 rows whose tier, place, row, holder, step, refined, fact and writer match the spec's table, `refined` set on BLOCKED, TRIAGED and WITH_PERSON only; `test_s127_1_*` in `tests/test_state_table.py`, including the refusals of a broken table, passing; holds
+- S-127-2: `triage_state.py --states` with no repo argument printed every row at once, and `--states --json` printed 36 objects, each with every column; read `row_fields`, which adds `tier`, `place`, `holder` and `step` to each `--json` issue line; `test_s127_2_*` in `tests/test_state_table.py`, passing; holds
+- S-127-3: read `triage_state.py`'s `ACTION` and `ORDER` and `watch_state.py`'s `TRIAGE_ACTION`, `BY_PULL_REQUEST` and `DECIDED_STATES`, each a comprehension over `STATES`; loaded, `ACTION` is the 26 tiered rows and `ORDER` the rows' order; `test_s127_3_*` in `tests/test_state_table_readers.py`, including the scan for another literal list, passing; holds
+- S-127-4: read `walk.py`'s `issue_kinds`, `tier_6` and `tiers_from`; loaded `walk.TIERS`: tier 4 is `VETOED, ISSUES DECIDED`, tier 6 keeps the 21 states it named at 6c0df490 in the same order with `SPEC_UNSPLIT` after UNBLOCKED, and every one of the 24 `ISSUES` rows has a kind in a tier, so none reads `UNPLACED`; `test_s127_4_*` in `tests/test_state_table_readers.py`, passing; holds
+- S-127-5: in the loaded `walk.TIERS`, tier 6 puts DECLINE_RECHECK right after VERIFY_CLOSED, OPPORTUNITY_CLOSED right after DONE_NOT_CLOSED and PARKED_DUE right after REVISIT; `test_s127_5_*` in `tests/test_state_table_readers.py`, passing; holds
+- S-127-6: read `watch_state.py`'s `TIERS`: tier 4 is `VETOED, ISSUES, NEEDS_DECISION` and tier 6 is `ISSUES`, watch rows only; `test_s127_6_*` in `tests/test_state_table_readers.py`, comparing a `--tier 4` and `--tier 6` read of one fixture with the rows before, passing; holds
+- S-127-7: `git grep ISSUE_LINES` in `src` and `skills` finds nothing; read `triage_states.bucket_of` and `issue_bucket`, the spec's step and holder table, read by `item_status.bucket` and `status.py`'s picture; `test_s127_7_*` in `tests/test_state_table_package.py`, comparing every open state's bucket with the one it read at 6c0df490, passing; holds
+- S-127-8: read `item_status.explain`, which takes the stage from `stage_of(issue.state)`, and `gate_conditions`, which hands an issue in the land stage whenever land isn't observe; `test_s127_8_*` in `tests/test_state_table_package.py`, an AGENT_DRAFT issue naming step `land` at land propose and act and nothing at observe, passing; holds
+- S-127-9: read `item_status.py`'s `issue_conditions`; `test_s127_9_*` in `tests/test_state_table_package.py`, each open state's plain reading naming its row's holder and a note or verdict changing the holder only on BLOCKED, TRIAGED and WITH_PERSON, passing; holds
+- S-127-10: read `item_status.py`'s UNTRUSTED condition, held by the maintainer with step `triage` and cleared by an interactive session (D-16); `test_s127_10_*` in `tests/test_state_table_package.py`, its `status --item` condition and `queue` listing it under the maintainer, passing; holds
+- S-127-11: read `shipmill/triage_states.py`, whose `script()` is the package's one `spec_from_file_location` of the wheel's `triage_state.py` (`decision_label._triage` and `walk.TIERS` read through it; `status.py` and `gate.py` only run it as a command), and `parse`, which raises `ReleaseError` on an unknown holder or step; `test_s127_11_*` in `tests/test_state_table_package.py`, passing; holds
+- S-127-12: `specs.py coverage --spec 127` lists one `test_s127_12_state_<name>` per row, 36, and `test_s127_12_every_row_has_a_test_named_with_its_state` checks `STATES` against them; all in `tests/test_state_table.py`, passing; holds

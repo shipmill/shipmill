@@ -25,7 +25,7 @@ from shipmill.version import Version
 from shipmill.worktrees import Judged
 
 from .conftest import Repo
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, bg, host
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENTS = '\n[agents]\nprompt = "/t"\n'
@@ -362,7 +362,6 @@ def tick(git: Git, mode: Mode, tests: FakeSelfTest, claude: FakeClaude, dry: boo
         lambda _: [ISSUES],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         dry_run=dry,
         login=host,

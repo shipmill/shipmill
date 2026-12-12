@@ -33,6 +33,8 @@ def ch() -> ModuleType:
 # 050), classed with the writes as the mutations are
 EDIT = "rest mutation: PATCH repos/<owner>/<repo>/issues/<n>"
 COMMENT = "rest mutation: POST repos/<owner>/<repo>/issues/<n>/comments"
+# spec 126: the text-wait label's write, REST's POST or DELETE on the issue's labels
+LABEL = "rest mutation: POST or DELETE repos/<owner>/<repo>/issues/<n>/labels"
 
 
 def edited(variables: dict[str, Any]) -> str:
@@ -63,14 +65,26 @@ class Forge:
         self.page = 100
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.comments: list[tuple[str, str]] = []  # (ref, body) unlink posted
+        self.carried: dict[str, set[str]] = {}  # issue id: its label names
 
-    def add(self, ref: str, body: str = "", kind: str = "Issue", state: str = "OPEN") -> str:
+    def add(
+        self, ref: str, body: str = "", kind: str = "Issue", state: str = "OPEN", labels: tuple[str, ...] = ()
+    ) -> str:
         repo, _, number = ref.partition("#")
         owner, _, name = repo.partition("/")
         node_id = f"I_{ref}"
         found = {"id": node_id, "body": body, "type": kind, "ref": ref, "state": state}
         self.issues[(owner.lower(), name.lower(), int(number))] = found
+        self.carried[node_id] = set(labels)
         return node_id
+
+    def write_label(self, ref: Any, name: str, add: bool) -> None:
+        """chains.py's Label: the text-wait label set through REST"""
+        response = self(LABEL, {"ref": (ref.owner, ref.name, ref.number), "name": name, "add": add})
+        assert not response.get("errors"), response
+
+    def labelled(self, ref: str) -> set[str]:
+        return self.carried[f"I_{ref}"]
 
     def related(self, node_id: str, states: bool = True) -> dict[str, Any]:
         found = next(i for i in self.issues.values() if i["id"] == node_id)
@@ -133,7 +147,11 @@ class Forge:
         mutations |= {self.ch.REMOVE_BLOCKED_BY: "removeBlockedBy", self.ch.REMOVE_SUB_ISSUE: "removeSubIssue"}
         mutations[EDIT] = "PATCH"
         mutations[COMMENT] = "comment"
-        return [mutations[q] for q, _ in self.calls if q in mutations]
+        return [
+            ("+" if v["add"] else "-") + v["name"] if q == LABEL else mutations[q]
+            for q, v in self.calls
+            if q in mutations or q == LABEL
+        ]
 
     def edit(self, ref: Any, body: str) -> None:
         """chains.py's Edit: the body set through REST"""
@@ -156,28 +174,43 @@ class Forge:
             if found is None:
                 missing = f"Could not resolve to an issue or pull request with the number of {variables['number']}."
                 return {"data": {"repository": {"issueOrPullRequest": None}}, "errors": [error(missing, "NOT_FOUND")]}
-            node = {"__typename": found["type"], "id": found["id"], "body": found["body"]}
+            node: dict[str, Any] = {"__typename": found["type"], "id": found["id"], "body": found["body"]}
+            if found["type"] == "Issue":
+                node["labels"] = {"nodes": [{"name": n} for n in sorted(self.carried[found["id"]])]}
             return {"data": {"repository": {"issueOrPullRequest": node}}}
         if query == EDIT:
             owner, name, number = variables["ref"]
             self.issues[(owner.lower(), name.lower(), number)]["body"] = edited(variables)
             return {"data": {}}
-        reads = (ch.BLOCKED_BY, ch.PARENT)
+        if query == LABEL:
+            owner, name, number = variables["ref"]
+            held = self.carried[self.issues[(owner.lower(), name.lower(), number)]["id"]]
+            if variables["add"]:
+                held.add(variables["name"])
+            elif variables["name"] in held:
+                held.remove(variables["name"])
+            else:  # GitHub's DELETE of a label the issue doesn't carry
+                return {"errors": [error("Label does not exist", "NOT_FOUND")]}
+            return {"data": {}}
+        reads = (ch.BLOCKED_BY, ch.BLOCKERS, ch.PARENT)
         writes = (ch.ADD_BLOCKED_BY, ch.ADD_SUB_ISSUE, ch.REMOVE_BLOCKED_BY, ch.REMOVE_SUB_ISSUE)
         if self.relation_error and query in {"read": reads, "write": writes}[self.relation_error[0]]:
             return {"data": None, "errors": [self.relation_error[1]]}
         if query in reads and self.refuse_read:
             # GitHub's shape for a field its schema doesn't have
-            field = "blockedBy" if query == ch.BLOCKED_BY else "parent"
+            field = "parent" if query == ch.PARENT else "blockedBy"
             undefined = {"code": "undefinedField", "typeName": "Issue", "fieldName": field}
             return {"errors": [{**error(self.refuse_read), "extensions": undefined}]}
-        if query == ch.BLOCKED_BY:
+        if query in (ch.BLOCKED_BY, ch.BLOCKERS):
             ids = sorted(b for a, b in self.blocked if a == variables["id"])
             start = int(variables.get("cursor") or 0)
             end = start + self.page
             more = end < len(ids)
             info = {"hasNextPage": more, "endCursor": str(end) if more else None}
-            nodes = [{"id": i} for i in ids[start:end]]
+            if query == ch.BLOCKED_BY:
+                nodes = [{"id": i} for i in ids[start:end]]
+            else:
+                nodes = [self.related(i, states=False) for i in ids[start:end]]
             return {"data": {"node": {"blockedBy": {"pageInfo": info, "nodes": nodes}}}}
         if query == ch.PARENT:
             parent = self.parents.get(str(variables["id"]))
@@ -205,7 +238,7 @@ def forge(ch: ModuleType) -> Forge:
 
 
 def link(ch: ModuleType, forge: Forge, *argv: str) -> int:
-    result: int = ch.main(["link", *argv], run=forge, write=forge, edit=forge.edit)
+    result: int = ch.main(["link", *argv], run=forge, write=forge, edit=forge.edit, label=forge.write_label)
     return result
 
 
@@ -308,7 +341,7 @@ def test_s017_8_a_forge_without_the_relation_still_gets_the_text_line(
     forge.add("o/r#5", "Body\n")
     forge.add("o/r#4")
     assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
-    assert forge.writes() == ["PATCH"]
+    assert forge.writes() == ["PATCH", "+text-wait"]  # spec 126: the line is the wait's only record
     assert forge.body("o/r#5") == "Body\n\nDepends on o/r#4"
     out = capsys.readouterr().out
     assert "text only: Field 'blockedBy' doesn't exist on type 'Issue'\n" in out + "\n"
@@ -374,28 +407,63 @@ def test_a_rate_limit_is_a_gh_failure_not_a_refusal(
     assert forge.writes() == []
 
 
+TIMEOUT = error("Something went wrong while executing your query. This may be the result of a timeout")
+NOT_FOUND = error("Could not resolve to a node with the global id of 'I_o/r#4'", "NOT_FOUND")
+INTERNAL = error("Internal server error", "INTERNAL")
+
+
 @pytest.mark.parametrize(
-    "failure",
+    ("on", "failure", "how"),
     [
-        error("Something went wrong while executing your query. This may be the result of a timeout"),
-        error("Could not resolve to a node with the global id of 'I_o/r#5'", "NOT_FOUND"),
-        error("Internal server error", "INTERNAL"),
+        ("read", TIMEOUT, "--blocked-by"),
+        ("read", NOT_FOUND, "--blocked-by"),
+        ("read", INTERNAL, "--blocked-by"),
+        ("write", TIMEOUT, "--blocked-by"),
+        ("write", INTERNAL, "--blocked-by"),
+        ("write", NOT_FOUND, "--child"),  # a sub-issue's write is as before (#2477)
     ],
 )
-@pytest.mark.parametrize("on", ["read", "write"])
 def test_a_transient_error_on_the_relation_is_a_gh_failure_not_a_refusal(
-    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str], failure: dict[str, Any], on: str
+    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str], failure: dict[str, Any], on: str, how: str
 ) -> None:
     # Only the forge refusing the relation goes text only; a timeout or an internal error
-    # exits 2 with nothing written, so a rerun adds both halves
+    # exits 2 with nothing written, so a rerun adds both halves. NOT_FOUND on a blocked-by
+    # write is the writing token not reading the other issue, a refusal (S-126-20)
     forge.add("o/r#5", "Body")
     forge.add("o/r#4")
     forge.relation_error = (on, failure)
     with pytest.raises(SystemExit) as exit_:
-        link(ch, forge, "o/r#5", "--blocked-by", "o/r#4")
+        link(ch, forge, "o/r#5", how, "o/r#4")
     assert exit_.value.code == 2
     assert failure["message"] in capsys.readouterr().err
-    assert forge.writes() == ([] if on == "read" else ["addBlockedBy"])
+    mutation = "addSubIssue" if how == "--child" else "addBlockedBy"
+    assert forge.writes() == ([] if on == "read" else [mutation])
+    assert forge.body("o/r#5") == "Body"
+
+
+def test_s126_20_not_found_on_the_blocked_by_write_goes_text_only(
+    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Both issues resolved, so NOT_FOUND on the write is the writing token not reading the
+    # other issue (#2477): the line holds it, with text-wait
+    forge.add("o/r#5", "Body")
+    forge.add("o/r#4")
+    forge.relation_error = ("write", NOT_FOUND)
+    assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
+    assert forge.body("o/r#5") == "Body\n\nDepends on o/r#4"
+    assert "text only: the writing token can't read o/r#4 or o/r#5\n" in capsys.readouterr().out
+    assert forge.writes() == ["addBlockedBy", "PATCH", "+text-wait"]
+    assert forge.labelled("o/r#5") == {"text-wait"}
+
+    # --no-text has no line to fall back on: it exits 2 naming the unread issue
+    forge = Forge(ch)
+    forge.add("o/r#5", "Body")
+    forge.add("o/r#4")
+    forge.relation_error = ("write", NOT_FOUND)
+    with pytest.raises(SystemExit) as exit_:
+        link(ch, forge, "o/r#5", "--blocked-by", "o/r#4", "--no-text")
+    assert exit_.value.code == 2
+    assert "the writing token can't read o/r#4 or o/r#5\n" in capsys.readouterr().err
     assert forge.body("o/r#5") == "Body"
 
 
@@ -526,6 +594,17 @@ def gh_call(cmd: list[str]) -> tuple[str, dict[str, Any]]:
         _, owner, name, kind, number = cmd[3].split("/")
         assert kind == "issues" and cmd[4] == "-F" and cmd[5].startswith("body=@") and len(cmd) == 6, cmd
         return EDIT, {"ref": (owner, name, int(number)), "file": cmd[5].removeprefix("body=@")}
+    if cmd[:4] in (["api", "--silent", "-X", "POST"], ["api", "--silent", "-X", "DELETE"]):
+        add = cmd[3] == "POST"
+        _, owner, name, kind, number, labels, *rest = cmd[4].split("/")
+        assert kind == "issues" and labels == "labels", cmd
+        if add:
+            assert rest == [] and cmd[5] == "-f" and cmd[6].startswith("labels[]=") and len(cmd) == 7, cmd
+            label = cmd[6].removeprefix("labels[]=")
+        else:
+            assert len(rest) == 1 and len(cmd) == 5, cmd
+            label = rest[0]
+        return LABEL, {"ref": (owner, name, int(number)), "name": label, "add": add}
     assert cmd[:3] == ["api", "graphql", "-f"] and cmd[3].startswith("query="), cmd
     query, variables = cmd[3].removeprefix("query="), {}
     for flag, pair in zip(cmd[4::2], cmd[5::2], strict=True):
@@ -918,6 +997,261 @@ def test_s038_29_product_child_writes_through_the_session_or_the_product_token_a
     assert capsys.readouterr().out.strip() == "already linked"
 
 
+@pytest.mark.parametrize(
+    ("issue", "blocker"),
+    [
+        ("acme/api#5", "acme/web#4"),  # a listed issue: its repo's token
+        ("acme/product#5", "acme/web#4"),  # a home issue on a listed blocker: the blocker's token (D-83)
+    ],
+)
+def test_s126_19_product_blocked_by_writes_through_the_product_token_and_reads_a_listed_repo_with_it(
+    ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str], issue: str, blocker: str
+) -> None:
+    n, m = forge.add(issue, "The work\n"), forge.add(blocker)
+    code, git = run_link(ch, forge, tmp_path, COORDINATOR, "acme/product", "--product", issue, "--blocked-by", blocker)
+    assert code == 0
+    assert (n, m) in forge.blocked and forge.body(issue) == f"The work\n\nDepends on {blocker}"
+    top = (tmp_path / "repo").resolve()
+    n_repo, m_repo = issue.partition("#")[0], blocker.partition("#")[0]
+    assert git.writes() == [written(top, n_repo, m_repo)] * 2  # the relation, the line: one token sees both
+    assert forge.writes() == ["addBlockedBy", "PATCH"]
+    # resolving N, resolving M, the cycle walk reading M, a listed repo's through the product
+    # token, never plain gh; N's blocked-by relations through the token that writes them, which
+    # sees both issues (the blocker's, for a home issue)
+    relation = through(top, m_repo if n_repo == "acme/product" else n_repo)
+    reads = [through(top, n_repo), through(top, m_repo), through(top, m_repo), relation]
+    listed = [r for r in reads if "--product" in r]
+    assert git.reads() == listed
+    assert len(forge.calls) - len(git.reads()) - len(git.writes()) == len(reads) - len(listed)
+    assert f"linked: {issue} is blocked by {blocker}" in capsys.readouterr().out
+
+    git.ran.clear()  # again: already linked, nothing written, the same reads
+    assert ch.main(["link", "--product", issue, "--blocked-by", blocker], run=forge, checkout=top, execute=git) == 0
+    assert git.writes() == [] and git.reads() == listed
+    assert capsys.readouterr().out.strip() == "already linked"
+
+
+class Unread:
+    """Plain gh in front of the fake forge, for a session token that can't read repo's private
+    issues: a blocked-by relation's read leaves out each blocker there, as GitHub does"""
+
+    def __init__(self, forge: Forge, repo: str) -> None:
+        self.forge, self.repo = forge, repo.lower()
+
+    def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        response = self.forge(query, variables)
+        if query != self.forge.ch.BLOCKED_BY:
+            return response
+        page = response["data"]["node"]["blockedBy"]
+        page["nodes"] = [n for n in page["nodes"] if not str(n["id"]).lower().startswith(f"i_{self.repo}#")]
+        return response
+
+
+def test_s126_19_a_home_issue_already_blocked_by_a_private_listed_one_reads_already_linked(
+    ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The relation read goes through the blocker's product token, as --child's does, not plain
+    # gh, which can't see a private blocker: a rerun adds no second addBlockedBy
+    n, m = forge.add("acme/product#5", "The work\n\nDepends on acme/web#4"), forge.add("acme/web#4")
+    forge.blocked.add((n, m))
+    git = Checkout(forge, "acme/product")
+    top = checkout(tmp_path / "repo", COORDINATOR)
+    argv = ["link", "--product", "acme/product#5", "--blocked-by", "acme/web#4"]
+    assert ch.main(argv, run=Unread(forge, "acme/web"), checkout=top, execute=git) == 0
+    assert git.writes() == [] and forge.writes() == []
+    assert capsys.readouterr().out.strip() == "already linked"
+
+
+@pytest.mark.parametrize(
+    ("issue", "blocker", "unread"),
+    [
+        # a listed issue: it resolved through the token that writes, so the blocker is the unread one
+        ("acme/api#5", "acme/web#4", "acme/web#4"),
+        # a home issue on a listed blocker: the blocker resolved through the writing token, so it is the issue
+        ("acme/product#5", "acme/web#4", "acme/product#5"),
+        # a home issue on a home blocker: both resolved through plain gh, so either may be it
+        ("acme/product#5", "acme/product#4", "acme/product#4 or acme/product#5"),
+    ],
+)
+def test_s126_20_not_found_names_the_issue_the_writing_token_can_t_read(
+    ch: ModuleType,
+    forge: Forge,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    issue: str,
+    blocker: str,
+    unread: str,
+) -> None:
+    # #2595: the message names the issue the writing token failed on when a read through that
+    # token resolved the other one, and both when neither went through it
+    forge.add(issue, "The work\n")
+    forge.add(blocker)
+    forge.relation_error = ("write", NOT_FOUND)
+    code, _ = run_link(ch, forge, tmp_path, COORDINATOR, "acme/product", "--product", issue, "--blocked-by", blocker)
+    assert code == 0
+    out = capsys.readouterr().out
+    assert f"text only: the writing token can't read {unread}\n" in out
+    assert forge.body(issue) == f"The work\n\nDepends on {blocker}"
+
+
+def test_s126_20_not_found_without_the_product_names_both_issues(
+    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # #2595: the reads went through plain gh, not the writing token, so it can't tell which
+    forge.add("o/r#5", "Body")
+    forge.add("o/r#4")
+    forge.relation_error = ("write", NOT_FOUND)
+    assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
+    assert "text only: the writing token can't read o/r#4 or o/r#5\n" in capsys.readouterr().out
+
+
+class Hidden:
+    """Plain gh in front of the fake forge, for a session token that can't read repo's private
+    issues: the list of an issue's blockers leaves out each one there, as GitHub does"""
+
+    def __init__(self, forge: Forge, repo: str) -> None:
+        self.forge, self.repo = forge, repo.lower()
+
+    def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        response = self.forge(query, variables)
+        if query != self.forge.ch.BLOCKERS:
+            return response
+        page = response["data"]["node"]["blockedBy"]
+        page["nodes"] = [n for n in page["nodes"] if str(n["repository"]["nameWithOwner"]).lower() != self.repo]
+        return response
+
+
+def test_s126_8_a_home_issue_s_private_listed_blocker_reads_through_its_product_token(
+    ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # #2595: the relations that decide whether text-wait comes off read a listed blocker through
+    # its product token, as link reads whether the issue is already blocked by it; plain gh can't
+    # see a private one, and the label stayed
+    body = "The work\n\nDepends on acme/web#4\n"
+    n = forge.add("acme/product#5", body, labels=("text-wait",))
+    forge.blocked.add((n, forge.add("acme/web#4")))
+    forge.add("acme/product#3")
+    git = Checkout(forge, "acme/product")
+    top = checkout(tmp_path / "repo", COORDINATOR)
+    argv = ["link", "--product", "acme/product#5", "--blocked-by", "acme/product#3"]
+    assert ch.main(argv, run=Hidden(forge, "acme/web"), checkout=top, execute=git) == 0
+    assert forge.labelled("acme/product#5") == set()
+    assert "removed label text-wait from acme/product#5" in capsys.readouterr().out
+    assert forge.writes() == ["addBlockedBy", "PATCH", "-text-wait"]
+
+
+def test_s126_8_unlink_reads_a_home_issue_s_private_listed_blocker_through_its_product_token(
+    ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # #2603: unlink takes no --product, but the relations left that decide whether text-wait
+    # comes off read a listed blocker through its product token, as link reads them; plain gh
+    # can't see a private one, and the label stayed after the unlink
+    body = "The work\n\nDepends on acme/web#4\nDepends on acme/product#3\n"
+    n = forge.add("acme/product#5", body, labels=("text-wait",))
+    forge.blocked.add((n, forge.add("acme/web#4")))
+    forge.add("acme/product#3")
+    git = Checkout(forge, "acme/product")
+    top = checkout(tmp_path / "repo", COORDINATOR)
+    argv = ["unlink", "acme/product#5", "--blocked-by", "acme/product#3"]
+    hidden = Hidden(forge, "acme/web")
+    writers = {"write": forge, "edit": forge.edit, "comment": forge.comment, "label": forge.write_label}
+    assert ch.main(argv, run=hidden, checkout=top, execute=git, **writers) == 0
+    assert forge.labelled("acme/product#5") == set()
+    assert "removed label text-wait from acme/product#5" in capsys.readouterr().out
+    assert forge.writes() == ["PATCH", "comment", "-text-wait"]
+
+
+def test_s126_8_unlink_posts_its_comment_before_a_failed_blocker_token_read(
+    ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # #2605: a blocker-token read that fails after the unlink's writes exits 2, and a rerun
+    # finds nothing left to unlink, so the comment that takes the hold up is posted first
+    body = "The work\n\nDepends on acme/web#4\nDepends on acme/product#3\n"
+    forge.add("acme/product#5", body, labels=("text-wait",))
+    forge.add("acme/web#4")
+    forge.add("acme/product#3")
+    git = Checkout(forge, "acme/product", code=2)
+    top = checkout(tmp_path / "repo", COORDINATOR)
+    argv = ["unlink", "acme/product#5", "--blocked-by", "acme/product#3"]
+    writers = {"write": forge, "edit": forge.edit, "comment": forge.comment, "label": forge.write_label}
+    with pytest.raises(SystemExit) as exit_:
+        ch.main(argv, run=forge, checkout=top, execute=git, **writers)
+    assert exit_.value.code == 2
+    assert forge.writes() == ["PATCH", "comment"]
+    assert forge.labelled("acme/product#5") == {"text-wait"}  # the label stays: the safe side
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize(
+    ("config", "origin", "argv"),
+    [
+        (COMPONENT, "acme/api", ["acme/api#5", "--blocked-by", "acme/api#3"]),
+        (None, "acme/api", ["acme/api#5", "--blocked-by", "acme/api#3"]),
+        (COORDINATOR, "acme/product", ["acme/api#5", "--blocked-by", "acme/api#3"]),
+        (COORDINATOR, "acme/product", ["acme/product#5", "--child", "acme/product#3"]),
+    ],
+    ids=["component", "no-product", "not-home", "child"],
+)
+def test_s126_8_unlink_reads_through_no_product_token_outside_a_home_blocked_by(
+    ch: ModuleType,
+    forge: Forge,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    config: str | None,
+    origin: str,
+    argv: list[str],
+) -> None:
+    # #2605: only a home issue's --blocked-by unlink in a [product] checkout reads a listed
+    # blocker through its product token; a line left unrecorded reads through plain gh elsewhere
+    target, other = argv[0], argv[2]
+    forge.add(target, f"Depends on acme/web#4\nDepends on {other}\n", labels=("text-wait",))
+    forge.add("acme/web#4")
+    forge.add(other)
+    git = Checkout(forge, origin)
+    top = checkout(tmp_path / "repo", config)
+    writers = {"write": forge, "edit": forge.edit, "comment": forge.comment, "label": forge.write_label}
+    assert ch.main(["unlink", *argv], run=forge, checkout=top, execute=git, **writers) == 0
+    assert git.reads() == []
+    capsys.readouterr()
+
+
+def test_s126_19_a_listed_issue_is_never_linked_as_blocked_by_a_home_one(
+    ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # D-60: no component issue waits on a home-repo item; refused before any read
+    forge.add("acme/api#5")
+    forge.add("acme/product#4")
+    with pytest.raises(SystemExit) as exit_:
+        run_link(
+            ch,
+            forge,
+            tmp_path,
+            COORDINATOR,
+            "acme/product",
+            "--product",
+            "acme/api#5",
+            "--blocked-by",
+            "acme/product#4",
+        )
+    assert exit_.value.code == 2
+    err = capsys.readouterr().err
+    assert "D-60" in err and "acme/api#5" in err and "acme/product#4" in err
+    assert forge.calls == []
+
+
+def test_s126_21_a_component_s_refusal_names_the_coordinator_s_product_link(
+    ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    forge.add("acme/api#5")
+    forge.add("acme/web#4")
+    with pytest.raises(SystemExit) as exit_:
+        run_link(ch, forge, tmp_path, COMPONENT, "acme/api", "acme/api#5", "--blocked-by", "acme/web#4")
+    assert exit_.value.code == 2
+    err = capsys.readouterr().err
+    assert "D-47" in err and "the coordinator's" in err and "acme/product" in err and "--product" in err
+    assert forge.calls == []
+
+
 def test_s038_29_a_home_parent_of_another_owners_child_writes_through_the_session(
     ch: ModuleType, forge: Forge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -966,7 +1300,7 @@ def test_s038_29_a_shipmill_gh_exit_2_stops_the_link_with_no_plain_gh_fallback(
         (COORDINATOR, "acme/product", ["acme/api#3", "--child", "acme/sdk#7"], "acme/sdk#7 is in neither"),
         (COORDINATOR, "acme/product", ["other/api#3", "--child", "acme/web#7"], "other/api#3 is in neither"),
         (COORDINATOR, None, ["acme/product#3", "--child", "acme/web#7"], "acme/product#3 is in neither"),
-        (COORDINATOR, "acme/product", ["acme/api#3", "--blocked-by", "acme/web#7"], "never --blocked-by"),
+        (COORDINATOR, "acme/product", ["acme/api#3", "--blocked-by", "acme/sdk#7"], "acme/sdk#7 is in neither"),
     ],
 )
 @pytest.mark.parametrize("state", STATES)

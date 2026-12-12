@@ -32,12 +32,31 @@ from shipmill.credit import (
     issue_of,
 )
 from shipmill.errors import ReleaseError
+from shipmill.label_registry import (
+    EXPEDITE,
+    FIXED_DATE,
+    OPPORTUNITY,
+    PLANNED,
+    PROPOSAL,
+    REGISTRY,
+    UPGRADE,
+    UPGRADE_LATER,
+)
+from shipmill.label_registry import description as label_description
+from shipmill.label_waits import QUERY as LABEL_WAITS_QUERY
+from shipmill.label_waits import LabelWaits
+from shipmill.label_waits import parse as parse_label_waits
 
-PROPOSAL_LABEL = "shipmill-proposal"  # on every issue proposing a release or a deploy
-UPGRADE_LABEL = "shipmill-upgrade"  # on every issue proposing a config upgrade (spec 014)
+# The labels' names are the registry's (spec 128)
+PROPOSAL_LABEL = PROPOSAL  # on every issue proposing a release or a deploy
+UPGRADE_LABEL = UPGRADE  # on every issue proposing a config upgrade (spec 014)
 # on an upgrade issue whose maintainer answered "not now": asked again only once a newer
 # shipmill release changes the upgrade (S-014-14)
-UPGRADE_LATER_LABEL = "shipmill-upgrade-later"
+UPGRADE_LATER_LABEL = UPGRADE_LATER
+OPPORTUNITY_LABEL = OPPORTUNITY
+PLANNED_LABEL = PLANNED  # an accepted opportunity carries both (D-10)
+EXPEDITE_LABEL = EXPEDITE
+FIXED_DATE_LABEL = FIXED_DATE
 OPEN_LIMIT = 100  # open issues read per label: proposals are one per lane and per environment
 PULL_LIMIT = 1000  # open pull requests read at once; gh's own default is 30
 MERGED_PER_BRANCH = 20  # merged pull requests read per head branch name, the newest
@@ -94,10 +113,6 @@ _SHIPPED_QUERY = (
 # what expedite_outcomes reads (spec 070): the issues labelled expedite, open and recently
 # closed, each with its labels, its newest label events, its sub-issues, and the closer of each
 # close; a list, an issue's labels, or its sub-issues longer than read is refused
-OPPORTUNITY_LABEL = "opportunity"
-PLANNED_LABEL = "planned"  # an accepted opportunity carries both (D-10)
-EXPEDITE_LABEL = "expedite"
-FIXED_DATE_LABEL = "fixed-date"
 EXPEDITE_READ = 100  # expedite issues read per state
 LABELS_READ = 100
 LABEL_EVENTS_READ = 100  # an issue's newest labeled events, as watch_state.py's LABELED_LAST
@@ -117,13 +132,6 @@ _EXPEDITE_QUERY = (
     "{ nodes { ... on LabeledEvent { label { name } actor { __typename login } } } } "
     f"subIssues(first: {SUB_ISSUES_READ}) {{ totalCount nodes {{ ...closing }} }} }}"
 )
-_LABEL_DESCRIPTIONS = {
-    PROPOSAL_LABEL: "Opened by shipmill: a release or deploy waiting for a person",
-    UPGRADE_LABEL: "Opened by shipmill: a config upgrade waiting for the maintainer's decision",
-    # spec 060's item, as setup_state.py describes both labels
-    "shipmill-permission": "A permission the App's owner grants and accepts on its installation",
-    "role:maintainer": "A step for the maintainer role: its people do it",
-}
 # GitHub's limits, in characters: an issue's body or a comment, and a release's notes (#499)
 BODY_LIMIT = AGENT_BODY_LIMIT
 NOTES_LIMIT = 125_000
@@ -676,6 +684,55 @@ class RunState:
         return self.status == "completed"
 
 
+@dataclass(frozen=True, slots=True)
+class RepoLabel:
+    """A label as the repository holds it: its name and its description, '' for none"""
+
+    name: str
+    description: str
+
+
+@dataclass(frozen=True, slots=True)
+class LabelledItems:
+    """The open issues and pull requests carrying a label: the numbers of the first few read,
+    and how many there are in all"""
+
+    numbers: tuple[int, ...]
+    total: int
+
+
+LABELLED_LIMIT = 10  # the open items a labelled search reads, as doctor names them (spec 128)
+
+
+def parse_repo_labels(listed: str) -> tuple[RepoLabel, ...]:
+    """The labels a paginated `gh api .../labels --jq '.[] | {name, description}'` printed,
+    one JSON object a line; a line that isn't one fails"""
+    labels = []
+    for line in listed.splitlines():
+        if not line.strip():
+            continue
+        found = json.loads(line)
+        name = found.get("name") if isinstance(found, dict) else None
+        description = found.get("description") if isinstance(found, dict) else None
+        if not isinstance(name, str) or not isinstance(description, str | None):
+            raise ReleaseError(f"gh api of the repository's labels printed no named label: {line[:300]}")
+        labels.append(RepoLabel(name, description or ""))
+    return tuple(labels)
+
+
+def parse_labelled_items(found: Any, label: str) -> LabelledItems:
+    """The open items a search for the label answered; an incomplete answer, or one without
+    a count and numbered items, fails"""
+    if not isinstance(found, dict) or not isinstance(found.get("total_count"), int):
+        raise ReleaseError(f"gh api search/issues for the {label} label gave no count: {str(found)[:300]}")
+    if found.get("incomplete_results") is not False:
+        raise ReleaseError(f"gh api search/issues for the {label} label gave an incomplete answer")
+    items = found.get("items")
+    if not isinstance(items, list) or not all(isinstance(i, dict) and isinstance(i.get("number"), int) for i in items):
+        raise ReleaseError(f"gh api search/issues for the {label} label gave no numbered items: {str(items)[:300]}")
+    return LabelledItems(tuple(int(i["number"]) for i in items), int(found["total_count"]))
+
+
 class GitHub(Protocol):
     def open_issues(self, label: str) -> list[str]:
         """'#N title' for each open issue with the label"""
@@ -755,6 +812,20 @@ class GitHub(Protocol):
 
     def label_names(self) -> frozenset[str]:
         """The names of the repository's labels (the first 1000), in one read"""
+        ...
+
+    def described_labels(self) -> tuple[RepoLabel, ...]:
+        """Every label of the repository with its description, across the listing's pages (spec 128)"""
+        ...
+
+    def open_labelled(self, label: str) -> LabelledItems:
+        """The open issues and pull requests carrying the label: the first LABELLED_LIMIT
+        numbers and the count of all, in one search (spec 128)"""
+        ...
+
+    def label_waits(self) -> LabelWaits:
+        """The open issues labelled text-wait with their bodies and relations, and the open
+        items labelled blocked (spec 126), in one GraphQL query"""
         ...
 
     def merge_methods(self) -> MergeMethods:
@@ -872,6 +943,15 @@ def labelled_command(label: str) -> tuple[str, ...]:
     return ("issue", "list", "--label", label, "--state", "all", "--json", fields, "--limit", "100")
 
 
+def created_description(label: str) -> str:
+    """The description a label github.py creates gets: its registry record's (spec 128). The one
+    name no record holds is a configured `[operate] incident_label`, which takes the incident
+    record's"""
+    if REGISTRY.covering(label) is None:
+        return REGISTRY.by_key("operate", "incident_label").description.value
+    return label_description(label)
+
+
 def parse_labelled(text: str) -> list[Issue]:
     """labelled_command's output, newest first"""
     found = json.loads(text)
@@ -912,6 +992,7 @@ def parse_open_pulls(text: str) -> list[PullRequest]:
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree, the same in every repository
 MESSAGES_PER_QUERY = 100  # commits whose messages one GraphQL query reads (spec 102)
+ZERO_OID = "0" * 40  # updateRefs' afterOid that deletes a ref (S-102-18)
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _REPOSITORY = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name)"  # its fields follow
 
@@ -1108,6 +1189,18 @@ class GhCli:
             str(label["name"]) for label in json.loads(self._gh("label", "list", "--json", "name", "--limit", "1000"))
         )
 
+    def label_waits(self) -> LabelWaits:
+        return parse_label_waits(self.graphql(LABEL_WAITS_QUERY))
+
+    def described_labels(self) -> tuple[RepoLabel, ...]:
+        where = "repos/{owner}/{repo}/labels?per_page=100"
+        return parse_repo_labels(self._gh("api", "--paginate", where, "--jq", ".[] | {name, description}"))
+
+    def open_labelled(self, label: str) -> LabelledItems:
+        query = "repo:{owner}/{repo} is:open label:" + json.dumps(label, ensure_ascii=False)
+        found = self._api("-X", "GET", "search/issues", "-F", f"q={query}", "-F", f"per_page={LABELLED_LIMIT}")
+        return parse_labelled_items(found, label)
+
     def _create_labels(self, labels: Sequence[str]) -> None:
         """Create each label the repository lacks, as `gh issue create --label` won't. One
         another run created meanwhile (GitHub's 422, "already exists") is there: success"""
@@ -1116,7 +1209,7 @@ class GhCli:
         have = self.label_names()
         for label in labels:
             if label not in have:
-                described = _LABEL_DESCRIPTIONS.get(label, "Opened by shipmill; holds releases while open")
+                described = created_description(label)
                 proc = self._run("label", "create", label, "--description", described)
                 if proc.returncode != 0 and "already exists" not in proc.stderr:
                     raise ReleaseError(f"gh label create {label} failed: {proc.stderr.strip()}")
@@ -1535,15 +1628,30 @@ class GhCli:
         """Move the ref from before to after with GraphQL's `updateRefs`, which refuses a move
         whose before isn't the tip; RefNotMoved on any failure, since GitHub's refusal is an
         untyped error (spec 102) the caller reads the ref back to tell apart"""
+        self._update_refs(
+            [{"name": ref, "beforeOid": before, "afterOid": after}], f"moving {ref} from {before} to {after}"
+        )
+
+    def delete_refs(self, tips: Sequence[RefTip]) -> None:
+        """Delete each ref at its tip with one GraphQL `updateRefs`, afterOid all zeros and
+        beforeOid the tip (S-102-18): GitHub applies the batch atomically and refuses it whole
+        when any ref's tip isn't its beforeOid, so a ref moved since its read is never deleted;
+        RefNotMoved on any failure"""
+        if not tips:
+            raise ReleaseError("delete_refs needs at least one ref")
+        updates = [{"name": t.ref, "beforeOid": _sha_of(t.sha, f"{t.ref}'s tip"), "afterOid": ZERO_OID} for t in tips]
+        self._update_refs(updates, f"deleting {', '.join(t.ref for t in tips)}")
+
+    def _update_refs(self, updates: list[dict[str, str]], what: str) -> None:
+        """One GraphQL `updateRefs` of the updates; RefNotMoved naming what on any failure"""
         mutation = "mutation($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }"
-        moves = [{"name": ref, "beforeOid": before, "afterOid": after}]
-        variables = {"input": {"repositoryId": self.repository_id(), "refUpdates": moves}}
+        variables = {"input": {"repositoryId": self.repository_id(), "refUpdates": updates}}
         body = json.dumps({"query": mutation, "variables": variables})
         proc = self._run("api", "graphql", "--input", "-", stdin=body)
         answer = _json_or_none(proc.stdout)
         if proc.returncode != 0 or not isinstance(answer, dict) or answer.get("errors"):
             told = proc.stderr.strip() or proc.stdout.strip()
-            raise RefNotMoved(f"updateRefs moving {ref} from {before} to {after} failed: {told[:300]}")
+            raise RefNotMoved(f"updateRefs {what} failed: {told[:300]}")
 
     def ref_tip(self, ref: str) -> str:
         """The sha the ref points to, by REST `GET git/ref/...`; Missing when there is no such ref"""

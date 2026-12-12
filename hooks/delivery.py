@@ -16,12 +16,21 @@ a line starting with one of ADDRESSES) while the transcript holds no successful 
 needs-decision label exits 2, once per session: stop_hook_active and a refusal record in the
 temporary directory each let a later stop end. What it can't read exits 1, never 2.
 
+One rule of `pre` runs in every repo, with or without a config, and outside any repo (D-160,
+#2498): bare-shipmill refuses a command whose program is shipmill, by name or a path ending in
+/shipmill, which runs whatever release is on PATH, with the same words after `uvx
+shipmill==<version>`, the plugin's own. It comes last, so an earlier rule's refusal keeps its
+name and its Instead line is pinned too. `delivery.py start` is the SessionStart hook: when a
+shipmill on PATH answers `shipmill --version` with another version than the plugin's, it
+prints both and the command to run on stdout; it installs nothing, reads no network, runs that
+one command with a timeout under a second, and always exits 0.
+
 Stdlib only and Python 3.11+ (tomllib), since the plugin can't import the installed shipmill.
 The hooks catch an agent's mistake: a command shlex can't split, and `bash -c`, `eval`,
 `$(...)`, and here-documents, pass; the trust filter (D-16) is the control against hostile
-text. No command but a `git push`, or a `git rebase --continue` while a rebase stopped, and no
-edit but of the direction or a REVIEW.md, may start a process, and each call reads a repo's
-config, and its pyproject.toml, at most once. A `gh api graphql` call's `-F query=@file`, `-F
+text. No command but a `git push`, or a rebase's, merge's, or cherry-pick's `--continue` while
+one stopped, and no edit but of the direction or a REVIEW.md, may start a process, and each
+call reads a repo's config, and its pyproject.toml, at most once. A `gh api graphql` call's `-F query=@file`, `-F
 <variable>=@file`, and --input file are read too, to tell a merge mutation's mergeMethod
 (#1373); one the hook can't read, such as stdin, is refused.
 
@@ -38,10 +47,12 @@ session-trailer and review-writer (spec 118, D-132) are on exactly where app-wri
 same reading: a git commit needs --trailer "Shipmill-Session: <id>", and shipmill review record
 --writer <id>, the id the hook input's session_id gives; an input with no session id refuses
 both. A rebase, cherry-pick, revert, or merge isn't git commit and is never refused by them,
-but for D-150: where they are on, `git rebase --continue` while a rebase stopped (a rebase-merge
-or rebase-apply folder in the git folder, a linked worktree's too) and the index differs from
-HEAD, such as a resolved conflict, is refused until that change is committed with the session's
-trailer, so its writer shows; --abort, --skip, and a rebase that stopped on nothing pass.
+but for D-150: where they are on, `git rebase --continue`, `git merge --continue`, or `git
+cherry-pick --continue` while one stopped (a rebase-merge or rebase-apply folder, a MERGE_HEAD,
+or a CHERRY_PICK_HEAD in the git folder: a linked worktree's own, or the one --git-dir or a
+GIT_DIR= assignment names) and the index differs from HEAD, such as a resolved conflict, is
+refused until that change is committed with the session's trailer, so its writer shows; --abort,
+--skip, and a stop with nothing staged pass (#2405).
 
 The uv-run rule (D-82) applies only in a session shipmill gate started headless, whose
 --settings env sets SHIPMILL_GATE=1, read from the hook's own environment alone: there `uv run`
@@ -52,6 +63,13 @@ allowlist runs as a call of its own: gh, git, uv, or uvx, as written (S-076-11).
 limit: `uv run python -c`, the allowlist's `Bash(uvx *)`, and `uv tool run`, the long form of
 uvx, still start any program, so it narrows the routing around a denied command without closing
 it.
+
+The gate-checkout rule (D-155, #2345) applies in the same gate sessions: a git write (switch,
+checkout, commit, cherry-pick, push, reset, rebase, merge, pull, revert, am, restore) from a
+subagent, a hook input with an agent_id, is refused when its working tree (--work-tree, else -C,
+else the cwd) is the session's own checkout, CLAUDE_PROJECT_DIR in the hook's environment,
+compared as resolved real paths. The subagent's own worktree, with its own .git file, passes,
+as does every call of the gate session itself; with no CLAUDE_PROJECT_DIR the rule passes.
 """
 
 from __future__ import annotations
@@ -62,6 +80,8 @@ import json
 import os
 import re
 import shlex
+import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -138,6 +158,7 @@ class HookInput:
     tool_input: Mapping[str, object]
     cwd: Path
     session_id: object = None  # as the input gives it, any type; spec 118's rules read it
+    agent_id: str | None = None  # set when a subagent makes the call (D-155)
 
     def text(self, key: str) -> str:
         value = self.tool_input.get(key)
@@ -168,7 +189,10 @@ def parse_input(text: str) -> HookInput:
     if cwd is not None and (not isinstance(cwd, str) or not os.path.isabs(cwd)):
         raise BadInput("the input's cwd is not an absolute path")
     where = Path(cwd) if cwd else Path.cwd()
-    return HookInput(data["hook_event_name"], data["tool_name"], tool_input, where, data.get("session_id"))
+    agent = data.get("agent_id")
+    if agent is not None and (not isinstance(agent, str) or not agent):
+        raise BadInput("the input's agent_id is not a non-empty string")
+    return HookInput(data["hook_event_name"], data["tool_name"], tool_input, where, data.get("session_id"), agent)
 
 
 # --- The config ------------------------------------------------------------------------------
@@ -764,6 +788,7 @@ class Context:
     env: Mapping[str, str] = field(default_factory=lambda: os.environ)  # the hook's own environment (spec 033)
     timed: TimedRunner | None = None  # for the leak check, which has a timeout (spec 081); None: runner's
     session: object = None  # the hook input's session_id as given, read by session_id() (spec 118)
+    agent: str | None = None  # the hook input's agent_id: a subagent's call (D-155)
 
 
 APP_KEY = "SHIPMILL_APP_KEY"  # the gate sets it on every session it starts (spec 033)
@@ -1615,23 +1640,46 @@ def _writer_check(cmd: Simple, config: Config, ctx: Context) -> Simple | None:
     return replace(cmd, words=tuple(words))
 
 
-# --- D-150: a rebase's conflict resolution is committed as the session's own ---------------------
+# --- D-150: a conflict resolution is committed as the session's own ------------------------------
 
 REBASE_DIRS = ("rebase-merge", "rebase-apply")  # git's state folder of a stopped rebase, by backend
+# What git leaves in the git folder while each operation whose --continue commits a hand
+# resolution has stopped (#2405); a linked worktree's own folder holds its own
+STOPPED = {"rebase": REBASE_DIRS, "merge": ("MERGE_HEAD",), "cherry-pick": ("CHERRY_PICK_HEAD",)}
+SEQUENCER = "sequencer"  # a cherry-pick of several commits, with more to pick after this one
 GITDIR_PREFIX = "gitdir:"
+GIT_DIR_VARIABLE = "GIT_DIR"
+
+
+def _git_dir_option(options: Sequence[str]) -> str | None:
+    """The --git-dir git's options before the subcommand give; None when they give none"""
+    for i, word in enumerate(options):
+        if word == "--git-dir" and i + 1 < len(options):
+            return options[i + 1]
+        if word.startswith("--git-dir="):
+            return word.partition("=")[2]
+    return None
+
+
+def _git_dir_assigned(cmd: Simple) -> str | None:
+    """The last non-empty GIT_DIR= assignment before the command, as the shell passes it"""
+    given = [value for name, _, value in (a.partition("=") for a in cmd.assignments) if name == GIT_DIR_VARIABLE]
+    return given[-1] if given and given[-1] else None
+
+
+def _given_git_dir(cmd: Simple, call: GitCall) -> str | None:
+    """The git folder the command names: its --git-dir, which git reads over the environment,
+    else its GIT_DIR= assignment; None when it names none"""
+    option = _git_dir_option(cmd.words[: call.sub])
+    return option if option is not None else _git_dir_assigned(cmd)
 
 
 def _git_dir(cmd: Simple, call: GitCall) -> Path | None:
-    """The git folder the call works in, read from the files alone: its --git-dir, else the
-    nearest .git folder, or the folder a linked worktree's .git file names; None when unknown"""
-    words = cmd.words[: call.sub]
-    for i, word in enumerate(words):
-        if word == "--git-dir" and i + 1 < len(words):
-            given = words[i + 1]
-        elif word.startswith("--git-dir="):
-            given = word.partition("=")[2]
-        else:
-            continue
+    """The git folder the call works in, read from the files alone: its --git-dir or GIT_DIR=,
+    else the nearest .git folder, or the folder a linked worktree's .git file names; None when
+    unknown"""
+    given = _given_git_dir(cmd, call)
+    if given is not None:
         return Path(os.path.normpath(os.path.join(call.where, os.path.expanduser(given))))
     root = repo_root(call.where)
     if root is None:
@@ -1648,25 +1696,39 @@ def _git_dir(cmd: Simple, call: GitCall) -> Path | None:
     return Path(os.path.normpath(os.path.join(root, line.removeprefix(GITDIR_PREFIX).strip())))
 
 
-def stopped_rebase(cmd: Simple) -> str | None:
-    """REBASE_DIRS' entry of the rebase stopped where a `git rebase --continue` runs; None for
-    another command, or no rebase in progress. A stat or two, and no process"""
+@dataclass(frozen=True)
+class Stop:
+    folder: Path  # the git folder that holds the state
+    state: str  # STOPPED's entry found there
+
+
+def stopped(cmd: Simple) -> Stop | None:
+    """The stop a `git rebase --continue`, `git merge --continue`, or `git cherry-pick --continue`
+    goes on from, where it runs; None for another command, or none of its kind in progress. A
+    stat or two, and no process"""
     call = git_call(cmd)
-    if call is None or cmd.words[call.sub] != "rebase" or "--continue" not in cmd.words[call.sub + 1 :]:
+    if call is None or "--continue" not in cmd.words[call.sub + 1 :]:
         return None
-    folder = _git_dir(cmd, call)
+    states = STOPPED.get(cmd.words[call.sub], ())
+    folder = _git_dir(cmd, call) if states else None
     if folder is None:
         return None
-    return next((name for name in REBASE_DIRS if (folder / name).is_dir()), None)
+    state = next((name for name in states if (folder / name).exists()), None)
+    return None if state is None else Stop(folder, state)
 
 
 def _uncommitted(cmd: Simple, ctx: Context) -> bool:
     """The index differs from HEAD, or git can't say: a resolution, or a conflict, not yet
-    committed. Run with the command's own git options, so -C, -c, and --git-dir read alike"""
+    committed. Run with the command's own git options, so -C, -c, --git-dir, and a GIT_DIR=
+    assignment read alike"""
     call = git_call(cmd)
     assert call is not None
+    options = cmd.words[1 : call.sub]
+    assigned = None if _git_dir_option(options) is not None else _git_dir_assigned(cmd)
+    if assigned is not None:
+        options = (*options, f"--git-dir={assigned}")
     try:
-        result = ctx.runner(("git", *cmd.words[1 : call.sub], "diff", "--cached", "--quiet", "HEAD"), cmd.cwd)
+        result = ctx.runner(("git", *options, "diff", "--cached", "--quiet", "HEAD"), cmd.cwd)
     except OSError:
         return True
     return result.returncode != 0
@@ -1680,23 +1742,84 @@ def _resolution_no_session(cmd: Simple, config: Config, ctx: Context) -> str | N
 
 
 def _resolution_check(cmd: Simple, config: Config, ctx: Context) -> str | None:
-    """D-150: `git rebase --continue` while the rebase stopped with a change the index holds and
-    HEAD doesn't, such as a resolved conflict; instead, commit it with the original commit's
-    message and author and the session's trailer, then resume: --continue on the merge backend,
-    --skip on the apply backend, whose --continue finds nothing left to apply. A rebase that
-    stopped with nothing staged, or never stopped, passes"""
-    backend = stopped_rebase(cmd)
+    """D-150: `git rebase --continue`, `git merge --continue`, or `git cherry-pick --continue`
+    while it stopped with a change the index holds and HEAD doesn't, such as a resolved conflict
+    (#2405); instead, commit it with the session's trailer, then resume. A rebase commits with
+    the original commit's message and author and resumes with --continue on the merge backend,
+    --skip on the apply backend, whose --continue finds nothing left to apply. A merge or a
+    cherry-pick commits with git's prepared message (the picked commit's author), which ends
+    it, and a cherry-pick of several commits resumes with --continue. A stop with nothing
+    staged, or none in progress, passes"""
+    stop = stopped(cmd)
     session = session_id(ctx.session)
-    if backend is None or session is None or not app_writes_on(config, ctx) or not _uncommitted(cmd, ctx):
+    if stop is None or session is None or not app_writes_on(config, ctx) or not _uncommitted(cmd, ctx):
         return None
     call = git_call(cmd)
     assert call is not None
     head = [*map(shlex.quote, cmd.assignments), *map(shlex.quote, cmd.words[: call.sub])]
     trailer = f'--trailer "{TRAILER_KEY}: {session}"'
-    commit = " ".join([*head, "commit", "-C", "REBASE_HEAD", trailer])
-    skip = replace(cmd, words=(*cmd.words[: call.sub], "rebase", "--skip"))
-    resume = cmd.text() if backend == "rebase-merge" else skip.text()
-    return f"{commit}, then {resume}"
+    if stop.state in REBASE_DIRS:
+        commit = " ".join([*head, "commit", "-C", "REBASE_HEAD", trailer])
+        skip = replace(cmd, words=(*cmd.words[: call.sub], "rebase", "--skip"))
+        resume = cmd.text() if stop.state == "rebase-merge" else skip.text()
+        return f"{commit}, then {resume}"
+    commit = " ".join([*head, "commit", "--no-edit", "--cleanup=strip", trailer])
+    if stop.state == "CHERRY_PICK_HEAD" and (stop.folder / SEQUENCER).is_dir():
+        return f"{commit}, then {cmd.text()}"
+    return commit
+
+
+# --- D-155: a subagent never writes with git in the gate session's own checkout ----------------
+
+# git's subcommands that move HEAD, change the working tree or index, make commits, or push
+CHECKOUT_WRITES = frozenset(
+    {"switch", "checkout", "commit", "cherry-pick", "push", "reset", "rebase", "merge", "pull", "revert", "am"}
+    | {"restore"}
+)
+PROJECT_DIR = "CLAUDE_PROJECT_DIR"  # the session's own checkout, which Claude Code gives each hook
+
+
+def is_checkout_write(cmd: Simple) -> bool:
+    call = git_call(cmd)
+    return call is not None and cmd.words[call.sub] in CHECKOUT_WRITES
+
+
+def _work_tree(cmd: Simple, call: GitCall) -> Path:
+    """The working tree a git call writes in: its last --work-tree, else where it runs (its -C)"""
+    found = call.where
+    words = cmd.words[: call.sub]
+    for i, word in enumerate(words):
+        if word == "--work-tree" and i + 1 < len(words):
+            given = words[i + 1]
+        elif word.startswith("--work-tree="):
+            given = word.partition("=")[2]
+        else:
+            continue
+        found = Path(os.path.normpath(os.path.join(call.where, os.path.expanduser(given))))
+    return found
+
+
+def _checkout_of(path: Path) -> Path:
+    """path's checkout, its nearest folder with a .git, as a resolved real path; path itself without one"""
+    real = Path(os.path.realpath(path))
+    return repo_root(real) or real
+
+
+def _gate_checkout_check(cmd: Simple, config: Config, ctx: Context) -> str | None:
+    """D-155: in a gate session, a subagent's git write whose working tree is the session's own
+    checkout, CLAUDE_PROJECT_DIR, compared as resolved real paths; a subagent's own worktree,
+    a folder with its own .git file, is another checkout and passes"""
+    project = ctx.env.get(PROJECT_DIR, "")
+    call = git_call(cmd)
+    if ctx.agent is None or call is None or not os.path.isabs(project):
+        return None
+    gate = _checkout_of(Path(project))
+    if _checkout_of(_work_tree(cmd, call)) != gate:
+        return None
+    return (
+        f"leave the gate checkout {gate} as it is and stop here: report back, so the session that started"
+        " you briefs a fresh agent to do this work in its own worktree"
+    )
 
 
 # A session shipmill gate starts headless carries this in its --settings env (D-82); read from
@@ -1919,6 +2042,15 @@ def _uv_run_check(cmd: Simple, config: Config, ctx: Context) -> str | None:
 
 # In order: a refusal names the first rule that refuses, and its Instead line takes every rule's fix
 RULES = (
+    # first: its fix is another agent, not another command, so no later rule's fix applies
+    Rule(
+        "gate-checkout",
+        "a subagent writes with git only in its own worktree, never in the gate session's own checkout",
+        "D-155",
+        is_checkout_write,
+        _gate_checkout_check,
+        gate=True,
+    ),
     Rule(
         "rebase-merge",
         "land with a squash, or a merge commit for a stack's base; never rebase-merge",
@@ -1979,20 +2111,22 @@ RULES = (
         is_review_record,
         _writer_check,
     ),
-    # D-150: guarded only while a rebase stopped, so a --continue with none in progress reads no config
+    # D-150: guarded only while a rebase, merge, or cherry-pick stopped, so a --continue with none in
+    # progress reads no config
     Rule(
         "session-trailer",
         NO_SESSION,
         "D-150",
-        lambda cmd: stopped_rebase(cmd) is not None,
+        lambda cmd: stopped(cmd) is not None,
         _resolution_no_session,
     ),
     Rule(
         "session-trailer",
-        "with app-writes on, a rebase stopped on a conflict goes on only once the resolution is committed as the"
-        f' session\'s own: --trailer "{TRAILER_KEY}: <id>", so pr_gate.py reads that session as a writer of the head',
+        "with app-writes on, a rebase, merge, or cherry-pick stopped on a conflict goes on only once the resolution"
+        f' is committed as the session\'s own: --trailer "{TRAILER_KEY}: <id>", so pr_gate.py reads that session as'
+        " a writer of the head",
         "D-150",
-        lambda cmd: stopped_rebase(cmd) is not None,
+        lambda cmd: stopped(cmd) is not None,
         _resolution_check,
     ),
     Rule(
@@ -2035,31 +2169,57 @@ class Refusal:
         ]
 
 
+# The bare-shipmill rule (#2498, D-160): a command whose program is shipmill, by name or a path
+# ending in /shipmill, runs whatever release is on PATH, so it is refused in every repo, with or
+# without a config, and outside any repo, with the same words after `uvx shipmill==<version>`,
+# the plugin's own. `uvx shipmill==...`, `uvx --from <spec> shipmill` and `uv run shipmill`
+# (shipmill's own checkout) name their release and pass. It comes last in the rule order: a
+# refusal names the first rule that refuses, and its Instead line takes this rule's fix too
+BARE = "bare-shipmill"
+BARE_TEXT = (
+    "a session runs shipmill at the plugin's version, uvx shipmill==<version>, never a bare shipmill from PATH,"
+    " in every repo"
+)
+BARE_SOURCE = "D-160"
+
+
+def is_bare(cmd: Simple) -> bool:
+    return cmd.program == "shipmill"
+
+
+def pinned(cmd: Simple, ctx: Context) -> Simple:
+    """cmd's words after shipmill, run as `uvx shipmill==<version>`, the plugin's own (spec 031)"""
+    return replace(cmd, words=(*shipmill(ctx.plugin), *cmd.words[1:]))
+
+
 def judge(cmd: Simple, ctx: Context) -> Refusal | None:
     rules = [rule for rule in RULES if rule.guards(cmd) and (not rule.gate or gate_session(ctx.env))]
-    if not rules:
+    bare = is_bare(cmd)
+    if not rules and not bare:
         return None
-    git = git_call(cmd)
-    root = repo_root(git.where if git is not None else cmd.cwd)
-    config = None if root is None else ctx.configs.at(root)
-    if config is None:
-        return None
-    if isinstance(config, Broken):
-        fix = f"fix {CONFIG}, then run: {cmd.text()}"
-        return Refusal("config", cmd.text(), config.message, str(CONFIG), fix)
-    first: Rule | None = None
+    first: tuple[str, str, str] | None = None  # the first refusing rule's name, Rule line, and source
     instead: Simple | str = cmd
-    for rule in rules:
-        if isinstance(instead, str):  # no command is left for a later rule to fix
-            break
-        fixed = rule.check(instead, config, ctx)
-        if fixed is not None:
-            first = first or rule
-            instead = fixed
+    if rules:
+        git = git_call(cmd)
+        root = repo_root(git.where if git is not None else cmd.cwd)
+        config = None if root is None else ctx.configs.at(root)
+        if isinstance(config, Broken):
+            fix = f"fix {CONFIG}, then run: {(pinned(cmd, ctx) if bare else cmd).text()}"
+            return Refusal("config", cmd.text(), config.message, str(CONFIG), fix)
+        for rule in rules:
+            if config is None or isinstance(instead, str):  # no config, or no command left to fix
+                break
+            fixed = rule.check(instead, config, ctx)
+            if fixed is not None:
+                first = first or (rule.name, rule.text, rule.source)
+                instead = fixed
+    if isinstance(instead, Simple) and is_bare(instead):
+        first = first or (BARE, BARE_TEXT, BARE_SOURCE)
+        instead = pinned(instead, ctx)
     if first is None:
         return None
     text = instead if isinstance(instead, str) else instead.text()
-    return Refusal(first.name, cmd.text(), first.text, first.source, text)
+    return Refusal(first[0], cmd.text(), first[1], first[2], text)
 
 
 # --- The leaks rule (spec 081, D-94) ---------------------------------------------------------
@@ -2162,6 +2322,61 @@ def leaks_instead(said: Sequence[str], shown: str, cmd: Simple) -> str:
     errors = [line.removeprefix(LEAKS_ERROR) for line in said if line.startswith(LEAKS_ERROR)]
     why = errors[0] if errors else f"`{shown}` exited 2"
     return f"the leak check couldn't read the push ({why}); fix what stops it, then run: {cmd.text()}"
+
+
+# --- The SessionStart notice (#2498) ---------------------------------------------------------
+
+START_TIMEOUT = 0.9  # seconds `shipmill --version` may take; past them the notice says nothing
+PATH_VERSION = re.compile(r"^shipmill (\S+)$")  # what `shipmill --version` prints (S-031-25)
+# what the notice says nothing on: no start, a timeout, and a ValueError (PluginError, bad UTF-8)
+START_FAILURES = (OSError, subprocess.SubprocessError, ValueError)
+
+
+def version_said(program: str, timeout: float) -> tuple[int, str]:
+    """`program --version`'s exit code and stdout, run in its own process group, which is killed
+    whole past timeout seconds (subprocess.TimeoutExpired), so a wrapper script's children
+    holding its stdout can't keep a session start waiting"""
+    with subprocess.Popen(
+        [program, "--version"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        cwd=tempfile.gettempdir(),
+        start_new_session=True,
+    ) as proc:
+        try:
+            out, _ = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            raise
+    return proc.returncode, out
+
+
+def start(stdout: TextIO, plugin: Path, env: Mapping[str, str]) -> int:
+    """A session start on a host whose PATH holds a shipmill of another version than the
+    plugin's prints both and the command to run instead; with no shipmill on PATH, the same
+    version, or anything it can't read (no plugin version, a shipmill that fails, prints
+    something else, or takes over START_TIMEOUT), it says nothing. It installs nothing, reads
+    no network, starts one process at most, and always exits 0, so a start never waits on it"""
+    found = shutil.which("shipmill", path=env.get("PATH", ""))
+    if found is None:
+        return 0
+    try:
+        version = shipmill(plugin)[1].removeprefix("shipmill==")
+        code, out = version_said(found, START_TIMEOUT)
+    except START_FAILURES:  # a tuple name, so the hook stays Python 3.11 under ruff's 3.14 formatter
+        return 0
+    said = PATH_VERSION.match(out.strip())
+    if code != 0 or said is None or said.group(1) == version:
+        return 0
+    stdout.write(
+        f"shipmill: the shipmill on PATH ({found}) is {said.group(1)}, while this session's plugin pins"
+        f" {version}; in this session run the CLI as `uvx shipmill=={version} <command>`, never a bare shipmill"
+        " (the delivery hook refuses one)\n"
+    )
+    return 0
 
 
 # --- The modes -------------------------------------------------------------------------------
@@ -2489,16 +2704,23 @@ def main(
     env: Mapping[str, str] | None = None,
     temp: Path | None = None,
     timed: TimedRunner | None = None,
+    stdout: TextIO | None = None,
 ) -> int:
     """env is the hook's own environment, os.environ unless a test passes one (spec 033); temp
     is where the Stop hook keeps its refusal records, the system's temporary directory unless a
     test passes one (spec 062); timed runs the leak check with its timeout (spec 081), run_timed
-    unless a test passes one, or runner when a test passes only that, so it sees every process"""
+    unless a test passes one, or runner when a test passes only that, so it sees every process;
+    stdout is where the SessionStart notice goes, sys.stdout unless a test passes one (#2498)"""
     if timed is None and runner is run:
         timed = run_timed
-    if len(argv) != 1 or argv[0] not in (*EVENTS, "stop"):
-        stderr.write("usage: delivery.py pre|post|stop, with Claude Code's hook input on stdin (specs 026, 062)\n")
+    if len(argv) != 1 or argv[0] not in (*EVENTS, "stop", "start"):
+        stderr.write(
+            "usage: delivery.py pre|post|stop|start, with Claude Code's hook input on stdin (specs 026, 062)\n"
+        )
         return 1
+    if argv[0] == "start":  # the input isn't read: the notice is the host's, whatever the session
+        environ = os.environ if env is None else env
+        return start(sys.stdout if stdout is None else stdout, plugin, environ)
     if argv[0] == "stop":  # exits 0, 1, or its own refusal's 2; never 2 for what it can't read
         try:
             ctx = Context(runner, Configs(read_config), plugin, os.environ if env is None else env)
@@ -2511,7 +2733,8 @@ def main(
         hook = parse_input(stdin.read())
         if hook.event != EVENTS[argv[0]]:
             raise BadInput(f"`{argv[0]}` reads a {EVENTS[argv[0]]} input, got {hook.event}")
-        ctx = Context(runner, Configs(read_config), plugin, os.environ if env is None else env, timed, hook.session_id)
+        environ = os.environ if env is None else env
+        ctx = Context(runner, Configs(read_config), plugin, environ, timed, hook.session_id, hook.agent_id)
         if argv[0] == "post":
             return post(hook, stderr, ctx)
         return pre(hook, stderr, ctx)

@@ -71,9 +71,13 @@ with `uv run --no-project python` like the other triage scripts), writes a link 
 Running it again changes nothing and exits 0 (`already linked`). It exits 2 naming the
 reference for a malformed `owner/repo#N`, an issue that doesn't exist or is a pull
 request, and N equal to M. When the forge refuses the native relation (no dependencies
-or sub-issues there, or a cross-owner link it doesn't allow), it still writes the text
+or sub-issues there, or a token not allowed to write it), it still writes the text
 line, prints `text only: <first error line>`, and exits 0: the text line holds the issue
-by itself. In a gate session `gh` already writes as the App (D-14), so the link and the
+by itself. GitHub takes a blocked-by relation across owners: what it needs is a token that
+writes N's repo and reads M, so a public M of any owner links (observed, #2477). A NOT_FOUND
+on the relation's write, both issues having resolved, is the writing token not reading M (a
+private issue outside the token's repos), and prints `text only: the writing token can't
+read <M>` (S-126-20). In a gate session `gh` already writes as the App (D-14), so the link and the
 body edit read as shipmill's.
 
 The spec gate's split (`skills/github-issue-triage/references/spec-gate.md`, Split it into

@@ -10,7 +10,7 @@ Write each body to a file and post it with `gh issue comment <n> --body-file <fi
 
 ## Status comment
 
-Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill gh issue comment <n> --status --body-file <file>`, or `shipmill gh pr comment <n> --status --body-file <file>`, each run as `uvx shipmill==0.263.0 gh ...`, the release the plugin pins. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `--status` refuses a bare `@login`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
+Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill gh issue comment <n> --status --body-file <file>`, or `shipmill gh pr comment <n> --status --body-file <file>`, each run as `uvx shipmill==0.304.0 gh ...`, the release the plugin pins. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `--status` refuses a bare `@login`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
 
 These stay new comments, since they reach someone or a reader dates them by their place in the thread:
 
@@ -46,7 +46,7 @@ The plan:
 {What is deliberately left out, and where it went (a postponed issue, 1.1).} I'll link the PR here.
 ```
 
-**The allowed files** (spec 085). The plan's `- Files:` line names every file the work may touch, each in backticks, relative to the repo's root: a path, a glob in spec 061's grammar (`**` any run of characters, `/` included; `*` any run without `/`; `?` one character other than `/`), or a folder ending in `/` for everything under it. A spec's build issue lists its spec file, `docs/specs/NNN-<slug>.md`, since the build issue that ends the spec fills in its Issues and Verification; on its `Files:` line it also lists the paths the spec names, and the file that defines the command-line entry point a criterion runs through, such as `src/<package>/cli.py` (spec 122). The gate also allows a build the paths its approved spec names in code spans in Behaviour or Acceptance criteria, and a test file whose change adds a test named for one of its criteria, when the issue's body names the spec (D-139). The changelog fragment needn't be listed. `pr_gate.py` holds an agent's pull request that changes a file outside this line, NEEDS_DECISION, until the maintainer accepts the wider change; it reads only a verdict written before the pull request opened, so list what the work needs now rather than widening it later. A verdict with no `Files:` line declares no allowance, and the gate checks none.
+**The allowed files** (spec 085). The plan's `- Files:` line names every file the work may touch, each in backticks, relative to the repo's root: a path, a glob in spec 061's grammar (`**` any run of characters, `/` included; `*` any run without `/`; `?` one character other than `/`), or a folder ending in `/` for everything under it. A spec's build issue lists its spec file, `docs/specs/NNN-<slug>.md`, since the build issue that ends the spec fills in its Issues and Verification; on its `Files:` line it also lists the paths the spec names, and the file that defines the command-line entry point a criterion runs through, such as `src/<package>/cli.py` (spec 122). The gate also allows a build the paths its approved spec names in code spans in Behaviour or Acceptance criteria, and a test file whose change adds a test named for one of its criteria, when the issue's body names the spec (D-139). The changelog fragment needn't be listed. `pr_gate.py` holds an agent's pull request that changes a file outside this line, NEEDS_DECISION, until the maintainer accepts the wider change; it reads only a verdict written before the pull request opened, so list what the work needs now rather than widening it later. In a repo whose config has `[agents]`, `shipmill gh` refuses, with exit 2 before gh runs, a verdict whose `Files:` line names no path in backticks (a list under a bare `Files:` line included) or an empty, absolute, or `..` one (D-177). A verdict with no `Files:` line declares no allowance, and the gate checks none.
 
 Write the decision block for the person who owes the answer, not for the implementer: no file, function, or permission names in the question or the options unless the answer turns on them, and then say what each one means. Name the effect instead ("repos without ship-watch stay stuck until someone notices"). Keep the options to the ones you'd accept, two or three, the recommended one first. The same block, under the same heading, asks a PR's "decisions for you" on the pull request (design-gate.md, step 3).
 
@@ -98,7 +98,7 @@ The spec is in #{spec PR} (`docs/specs/{NNN}-{slug}.md`), with its acceptance cr
 On hold: the build waits on {owner/repo}#{spec PR}, the spec PR.
 ```
 
-The hold sentence names the spec PR alone: `triage_state.py` holds the issue on every reference in a sentence that says "On hold", "blocked" or "waits on". Context such as the issue the spec is for goes in a sentence of its own, with no hold phrase, or the issue also holds on that issue, which can be its own parent. This hold stays a sentence alone: GitHub has no blocked-by relation on a pull request.
+The hold sentence names the spec PR alone: `triage_state.py` holds the issue on every reference in a sentence that says "On hold", "blocked" or "waits on". Context such as the issue the spec is for goes in a sentence of its own, with no hold phrase, or the issue also holds on that issue, which can be its own parent. This hold's source is the spec pull request's first body line, `Spec for #N`, which `shipmill spec open` writes: `triage_state.py` holds the triaged issue on that pull request with or without this sentence (GitHub has no blocked-by relation on a pull request), and reads SPEC_REFUSED once it closes unmerged until a triage comment posted after its close decides again. The sentence is for the reader (spec 126).
 
 A request an accepted opportunity covers is built under that opportunity: its spec is the opportunity's, so the request holds on the opportunity issue, which closes when the build does. Add the request to the opportunity's Evidence section too.
 
@@ -108,7 +108,7 @@ Triage: **feature**.{ Serves: G-n.} This asks for the outcome of #{opportunity},
 On hold: built under {owner/repo}#{opportunity}, the accepted opportunity.
 ```
 
-This hold sentence names the opportunity alone, the same way. Before posting it, hold the request on the opportunity with `chains.py link <owner/repo#request> --blocked-by <owner/repo#opportunity>` ([Chains](../SKILL.md#chains)): it writes the blocked-by relation and the body's `Depends on` line, so GitHub's dependency view and tools outside the gate see the hold too, and the sentence stays as its reason.
+This hold sentence names the opportunity alone, the same way. Before posting it, hold the request on the opportunity with `chains.py link <owner/repo#request> --blocked-by <owner/repo#opportunity>` ([chains.md](chains.md)): it writes the blocked-by relation and the body's `Depends on` line, so GitHub's dependency view and tools outside the gate see the hold too, and the sentence stays as its reason.
 
 In a gate session, the spec PR asks for its approval with the [needs-decision protocol](needs-decision.md), on the spec PR itself, with these options (D-49). Option 1 never asks the maintainer to merge by hand: a trusted answer taking it is the approval, and github-pr-triage lands the spec PR once it is green ([spec-gate.md](spec-gate.md), Approved by an answer). A spec PR that edits `docs/product.md` says instead that the maintainer merges it, since only they change the direction (D-34). The `CI on {sha7}` line shows the PR's head when asked, and the hidden `<!-- shipmill:head {sha} -->` line under it names that head's full SHA: the answer approves that exact head, and a question without the hidden line is asked again (S-055-5). Its zone line names the zone `decide classify` places the spec PR in, `accepted-spec` or `scope`.
 
@@ -146,7 +146,7 @@ Revisit on: `{path}`, `{path/**}`
 
 Then add the label: `gh issue edit <n> --add-label postponed`.
 
-The `Revisit on:` line names the paths the decision depends on, each in backticks, separated by commas, relative to the repo's root: `**` matches any run of characters, `/` included, `*` any run without `/`, and `?` one character other than `/` (spec 061). `triage_state.py` then reads REVISIT only when a stable release changed a file one of them matches, and POSTPONED, `waits on <paths>`, otherwise; without the line, REVISIT comes on every stable release. Leave the line out when no path decides it. When the issue waits on another issue rather than on files, link the two instead with `chains.py link <owner/repo#held> --blocked-by <owner/repo#N>` ([Chains](../SKILL.md#chains)), which writes the blocked-by relation and the body's `Depends on` line; when it waits on a pull request, which takes no blocked-by relation, put the `Depends on #N` line in the issue's body by hand. Either way it reads BLOCKED until that one closes and UNBLOCKED then, so the line adds nothing. Revisiting a postponed issue whose comment has no `Revisit on:` line, add one when you postpone it again.
+The `Revisit on:` line names the paths the decision depends on, each in backticks, separated by commas, relative to the repo's root: `**` matches any run of characters, `/` included, `*` any run without `/`, and `?` one character other than `/` (spec 061). `triage_state.py` then reads REVISIT only when a stable release changed a file one of them matches, and POSTPONED, `waits on <paths>`, otherwise; without the line, REVISIT comes on every stable release. Leave the line out when no path decides it. When the issue waits on another issue rather than on files, link the two instead with `chains.py link <owner/repo#held> --blocked-by <owner/repo#N>` ([chains.md](chains.md)), which writes the blocked-by relation and the body's `Depends on` line; when it waits on a pull request, which takes no blocked-by relation, put the `Depends on #N` line in the issue's body by hand. Either way it reads BLOCKED until that one closes and UNBLOCKED then, so the line adds nothing. Revisiting a postponed issue whose comment has no `Revisit on:` line, add one when you postpone it again.
 
 ### Postpone (no goal)
 
@@ -245,7 +245,7 @@ A fault traced to a module another repo owns is reported in this repo, never in 
 {Optional, for a fault that shows in production: a command or a URL, and what it must return once the fix is in, such as the Reproduce above no longer reproducing in production}
 ```
 
-The `## Check` section is optional: add it when the fault shows in production, and leave it out otherwise (spec 042). With it, the coordinator closes the report only once the check holds there (SKILL.md, Reports from other repos); a check only reads, never writes to production. A check that runs `triage_state.py`, `intake_state.py`, `watch_state.py` or `upstream_state.py` writes `--bot-login '<slug>[bot]'` in its command when the repo sets `[agents] app_id`, the login the session's prompt names or `shipmill gate --dry-run` prints (`would launch as <slug>[bot]`), quoted since zsh globs the brackets.
+The `## Check` section is optional: add it when the fault shows in production, and leave it out otherwise (spec 042). With it, the coordinator closes the report only once the check holds there ([upstream.md](upstream.md)); a check only reads, never writes to production. A check that runs `triage_state.py`, `intake_state.py`, `watch_state.py` or `upstream_state.py` writes `--bot-login '<slug>[bot]'` in its command when the repo sets `[agents] app_id`, the login the session's prompt names or `shipmill gate --dry-run` prints (`would launch as <slug>[bot]`), quoted since zsh globs the brackets.
 
 A stand-in for a dependency on another repo's work has the same label: an issue in the waiting repo saying what work it needs, with a `Stands in for owner/repo#N` line when the other repo's issue already exists ([triage-rubric.md](triage-rubric.md), Links between issues).
 
@@ -265,7 +265,7 @@ Triage: **upstream**. Routed by {owner/home}, the product's coordinator: it file
 Triage: **upstream**. No coordinator routes it: it waits for `@{maintainer}`, who reports it to the owning repo and closes this with what changed.
 ```
 
-The coordinator's close, once every child closed (SKILL.md, Reports from other repos), written with the product token; then it closes the report as completed, or as not planned when a child closed as not planned:
+The coordinator's close, once every child closed ([upstream.md](upstream.md)), written with the product token; then it closes the report as completed, or as not planned when a child closed as not planned:
 
 ```markdown
 Every issue this was routed to is closed:
@@ -298,7 +298,7 @@ On hold: waits on {owner/repo}#{N}, {what it waits for there}.
 
 The marker is the comment's first line, the item written as `owner/repo#N` even in the same repo, its owner as GitHub spells it (`gh repo view <owner/repo> --json nameWithOwner`), and the comment is posted through `shipmill gh` as the App, since the gate reads only its `--bot-login`'s marker. The gate otherwise marks a subject nobody wrote on idle and leaves it until the subject itself changes; with the marker, it hands the subject again once the named item is updated. A later hold on the same subject posts a new marker: the newest one counts.
 
-When the line holds an issue on an issue, link the two first with `shipmill link <owner/repo#held> --blocked-by <owner/repo#N>` ([Chains](../SKILL.md#chains)), as the Upstream report does: it writes the blocked-by relation and the body's `Depends on` line (`text only:` where the forge refuses the relation), so the hold shows in GitHub's dependency view and to tools outside the gate, and the line stays as its reason. When it exits 2 with `closes a cycle:`, the issue would wait on itself, as a part held on its own parent does (#772): post no hold line either, which would deadlock it the same way, and name that issue as context in a sentence with no hold phrase. A hold that names a pull request, or a hold on a pull request, stays the line alone: GitHub has no blocked-by relation on a pull request. In a component, `chains.py link` refuses another repo's item (S-038-11): wait on a local stand-in instead ([Upstream report](#upstream-report)).
+When the line holds an issue on an issue, link the two first with `shipmill link <owner/repo#held> --blocked-by <owner/repo#N>` ([chains.md](chains.md)), as the Upstream report does: it writes the blocked-by relation and the body's `Depends on` line (`text only:` where the forge refuses the relation), so the hold shows in GitHub's dependency view and to tools outside the gate, and the line stays as its reason. When it exits 2 with `closes a cycle:`, the issue would wait on itself, as a part held on its own parent does (#772): post no hold line either, which would deadlock it the same way, and name that issue as context in a sentence with no hold phrase. A hold that names a pull request, or a hold on a pull request, stays the line alone: GitHub has no blocked-by relation on a pull request. In a component, `chains.py link` refuses another repo's item (S-038-11): wait on a local stand-in instead ([Upstream report](#upstream-report)).
 
 ## A cycle
 
@@ -466,7 +466,7 @@ The ## Check of #{parent} fails in production: `{the check}` returned {what came
 {What the fix is, as far as the session could tell, with the place in the code}
 ```
 
-**The change hasn't reached production yet** (the deploy run for the merge is still going, or the version served predates the merge): no comment and no close. The parent reads the same on the next read.
+**The change hasn't reached production yet** (the deploy run for the merge is still going, or the version served predates the merge): no comment and no close. The parent reads the same on the next read. To say why the check waits, edit the parent's status comment as [A check run that waits](#a-parents-check) below says; it posts nothing new and changes no state.
 
 A check the session can't run (a production log, a dashboard, a host it can't reach, a command outside a headless session's allowlist, or one that would write to production): a question through the [needs-decision protocol](needs-decision.md), in its format, with its marker, its zone line under the marker when the config has `[agents]` (`triage-verdict`, the zone of closing an issue as done), and the `needs-decision` label. Say what the check is and why it can't run here, and give the two options, the recommended one first: leave it open when nothing else shows the result, close it unchecked when other evidence does (then it comes first, with the `(recommended)` mark and why):
 
@@ -488,6 +488,24 @@ On "leave it open", post the check-waiting comment, through `--body-file`, on th
 ```markdown
 <!-- shipmill:check-waiting -->
 `@{login}` answered "leave it open": they run the ## Check (`{the check}`) and close this by hand.
+```
+
+**The check can't run before a time it names** (spec 133), such as a release's age or a window of days after a merge: post the check-after comment, and nothing else. It is a marker comment, so a new comment, not the status comment: `shipmill gh issue comment <n> --body-file <file>`. Post it only for a time the check names and the session worked out from what it read (a tag's date, a merge's), never a guess; a check whose time can't be worked out yet (the release that carries the work isn't tagged) gets none, and reads as a change that hasn't reached production yet. Its first line is the marker with one UTC time with seconds, `YYYY-MM-DDTHH:MM:SSZ` (no offset, nothing after it), then one sentence saying what in the check names that time. `triage_state.py` reads the parent BLOCKED `check waits until <time>` until then, and VERIFY_DUE after, with no write to wake it (D-111); a child that closes after it, or a check-failed, verified, or check-waiting comment after it, ends it, and a newer check-after comment replaces it. A VERIFY_DUE note ending `check-after unreadable` means a trusted one's time can't be read: post a readable one:
+
+```markdown
+<!-- shipmill:check-after {YYYY-MM-DDTHH:MM:SSZ} -->
+The ## Check can't run before then: {what in it names the time, such as "it needs v0.280.0, tagged 2026-12-07T06:16:00Z, out for 14 days"}.
+```
+
+**A check run that waits** (#2474): a run on VERIFY_DUE that neither passes nor fails, such as one whose change hasn't reached production yet, writes no new comment. When it says why the check waits, it edits the parent's [status comment](#status-comment), `shipmill gh issue comment <n> --status --body-file <file>`; shipmill gh writes the status marker, which no reader reads, so the parent's state stays what it was. The comment names a hold's state only as `shipmill status --item <n>` prints it in the same pass (the item's sub-issues, `Depends on` and blocked-by targets as GitHub reports them, a hold it doesn't list being no longer open), or names no state at all: never from the issue's prose, its `## Check` text, or an earlier comment, which go stale as holds close:
+
+```markdown
+The ## Check waits: `{the check}` returned {what came back}, and it must return {what the ## Check asks}. {Why it waits, such as "the deploy run for #{PR} is still going"}.
+
+{Only when `shipmill status --item {n}` in this pass lists conditions that keep it open; otherwise leave this out:}
+Still open, as `shipmill status --item {n}` reads it now:
+
+- {each condition it lists, with who clears it, as it prints it, but a login in a code span}
 ```
 
 ## Follow-ups

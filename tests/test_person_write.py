@@ -33,6 +33,7 @@ from .test_credit import (
     FakeCredit,
     approved,
     body_of,
+    credit_of,
     pull,
 )
 from .test_decider_token import (
@@ -178,7 +179,7 @@ def test_s051_11_a_merge_as_a_person_of_a_pull_request_the_app_opened_names_the_
     as_person(runner, "approved the pull request")
     [argv] = runner.calls
     assert "--author-email" not in argv  # GitHub refuses it with a user access token
-    body = body_of(argv)
+    body = credit_of(argv)
     # GitHub makes the App, the opener, the author (D-133): the decider always, then spec 049's other
     assert body.endswith(f"{OCTOCAT_TRAILER}\n{HUBOT_TRAILER}")
     assert BOT_TRAILER not in body and body.count("Co-authored-by: ") == 3  # with the commit's own
@@ -201,7 +202,7 @@ def test_s051_11_a_merge_as_a_person_of_a_pull_request_a_person_opened_names_the
     as_person(runner, "approved the pull request")
     [argv] = runner.calls
     assert "--author-email" not in argv
-    body = body_of(argv)
+    body = credit_of(argv)
     assert body.endswith(f"{OCTOCAT_TRAILER}\n{HUBOT_TRAILER}\n{BOT_TRAILER}")  # the deciders, then the App
     assert body.count("Co-authored-by: ") == 4
     # #1034: the bot read carries the App's token, never anonymous under the host's shared per-IP limit
@@ -220,7 +221,36 @@ def test_s051_11_a_pull_request_its_decider_opened_merges_as_them_naming_them_an
     as_person(runner, "filed #9")
     [argv] = runner.calls
     assert "--author-email" not in argv
-    assert body_of(argv).endswith(f"{OCTOCAT_TRAILER}\n{BOT_TRAILER}")
+    assert credit_of(argv).endswith(f"{OCTOCAT_TRAILER}\n{BOT_TRAILER}")
+
+
+@pytest.mark.parametrize(
+    ("method", "opener", "names_app"),
+    [
+        ("--merge", APP, True),  # GitHub makes the merging person a merge commit's author (#2254)
+        ("--squash", APP, False),  # a squash keeps the App, its opener, as the author (D-133)
+        ("--merge", Person("mona", False), True),  # named once, never twice
+    ],
+)
+def test_s051_11_a_merge_commit_as_a_person_names_the_apps_bot_whoever_opened_it(
+    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], method: str, opener: Person, names_app: bool
+) -> None:
+    key = connected(repo, tmp_path, ASSISTED)
+    store(tmp_path)
+    runner = EnvRunner(capsys)
+    reader = CreditReader(FakeCredit(record=pull(author=opener), reviews=[approved("octocat", "MEMBER")]))
+    api = UserApi()
+    assert gh(repo, tmp_path, key, ["pr", "merge", "7", method], runner, reader, api) == 0
+    as_person(runner, "approved the pull request")
+    [argv] = runner.calls
+    assert "--author-email" not in argv
+    body = credit_of(argv)
+    if names_app:
+        assert body.endswith(f"{OCTOCAT_TRAILER}\n{BOT_TRAILER}") and body.count(BOT_TRAILER) == 1
+        assert (BOT_PATH, APP_TOKEN) in api.calls
+    else:
+        assert body.endswith(OCTOCAT_TRAILER) and BOT_TRAILER not in body
+        assert (BOT_PATH, APP_TOKEN) not in api.calls
 
 
 def test_s051_11_an_author_email_given_is_dropped() -> None:
@@ -237,7 +267,7 @@ def test_s051_11_a_merge_that_falls_back_to_the_app_keeps_spec_049s_trailers_and
     assert gh(repo, tmp_path, key, MERGE, runner, reader) == 0
     [argv] = runner.calls
     assert "--author-email" not in argv
-    assert body_of(argv).endswith(OCTOCAT_TRAILER) and BOT_TRAILER not in body_of(argv)
+    assert credit_of(argv).endswith(OCTOCAT_TRAILER) and BOT_TRAILER not in body_of(argv)
 
 
 def test_s051_9_a_merge_that_falls_back_to_the_app_drops_the_opener_its_assisted_read_kept(
@@ -253,7 +283,7 @@ def test_s051_9_a_merge_that_falls_back_to_the_app_drops_the_opener_its_assisted
     )
     assert gh(repo, tmp_path, key, MERGE, runner, CreditReader(reads)) == 0
     [argv] = runner.calls
-    body = body_of(argv)
+    body = credit_of(argv)
     assert body.endswith(HUBOT_TRAILER) and OCTOCAT_TRAILER not in body and BOT_TRAILER not in body
     assert "credit: `@octocat`" not in runner.stderr[0]
 
@@ -267,7 +297,7 @@ def test_s051_11_autonomous_mode_merges_with_spec_049s_trailers_only(
     reader = CreditReader(FakeCredit(reviews=[approved("octocat", "MEMBER")]))
     assert gh(repo, tmp_path, key, MERGE, runner, reader) == 0
     [argv] = runner.calls
-    assert "--author-email" not in argv and body_of(argv).endswith(OCTOCAT_TRAILER)
+    assert "--author-email" not in argv and credit_of(argv).endswith(OCTOCAT_TRAILER)
 
 
 def test_s051_11_a_bot_id_that_cant_be_read_merges_as_the_app_with_autonomous_modes_trailer(
@@ -286,7 +316,7 @@ def test_s051_11_a_bot_id_that_cant_be_read_merges_as_the_app_with_autonomous_mo
            f"read: GitHub has no bot account {BOT} for app_id {APP_ID}")  # fmt: skip
     [argv] = runner.calls
     assert "--author-email" not in argv
-    assert body_of(argv).endswith(OCTOCAT_TRAILER) and BOT_TRAILER not in body_of(argv)
+    assert credit_of(argv).endswith(OCTOCAT_TRAILER) and BOT_TRAILER not in body_of(argv)
     assert "credit: `@octocat` approved the pull request" in runner.stderr[0]
 
 

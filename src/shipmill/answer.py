@@ -26,12 +26,14 @@ from shipmill.agent_marker import marked
 from shipmill.bundle import skills_dir
 from shipmill.decision_label import _asked, _settled_by, _triage
 from shipmill.errors import ReleaseError
+from shipmill.label_registry import GOAL_PLAN, NEEDS_DECISION, OPPORTUNITY, PLANNED, PROJECT
 
-DECISION_LABEL = "needs-decision"
-PLAN_LABEL = "goal-plan"
-PROJECT_LABEL = "project"
-OPPORTUNITY_LABEL = "opportunity"
-ACCEPTED_LABEL = "planned"
+# The labels' names are the registry's (spec 128)
+DECISION_LABEL = NEEDS_DECISION
+PLAN_LABEL = GOAL_PLAN
+PROJECT_LABEL = PROJECT
+OPPORTUNITY_LABEL = OPPORTUNITY
+ACCEPTED_LABEL = PLANNED
 MARKER = "Triage:"  # intake_state.py's default --marker, the prefix of a triage comment
 AGENT = "Claude Code"
 NEW_GOAL = "new"  # `--goal new`: `accept new goal`
@@ -352,8 +354,8 @@ def opportunity_line(item: Item, request: Request, open_goals: Callable[[], froz
     goal = goal.upper()
     if goal not in open_goals():
         raise ReleaseError(
-            f"{goal} is no open goal of kind goal in the direction (a measure, a goal of no kind, a met or dropped "
-            "goal, or an id it lacks), so the opportunity would read NEEDS_GOAL"
+            f"{goal} is no open goal of kind goal nor standing measure in the direction (a goal of no kind, a met "
+            "or dropped goal, or an id it lacks), so the opportunity would read NEEDS_GOAL"
         )
     return f"accept {goal}"
 

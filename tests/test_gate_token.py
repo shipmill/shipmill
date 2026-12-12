@@ -29,6 +29,7 @@ from shipmill.claude_token import (
     REJECTED_SHAPE,
     SCRUB,
     Credential,
+    KeySource,
     Kind,
     Token,
     TokenSource,
@@ -66,10 +67,10 @@ from tests.test_status_picture import checked, facts, job, lines
 from tests.test_status_picture import gate as status_gate
 
 from .test_app import REPO
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude
 from .test_gate_auth import FakeAuth, died, launched_at
 from .test_gate_headless import GATE_ENV, LOGIN, SESSION, Reads, checkout, headless, interactive
-from .test_gate_plugin import FakeRunner, markers_of, plugin_host
+from .test_gate_plugin import FakeRunner, plugin_host
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -162,7 +163,6 @@ def tick(
     found: Credential | None,
     reads: Reads | None = None,
     auth: FakeAuth | None = None,
-    notifier: FakeNotifier | None = None,
     dry_run: bool = False,
 ) -> tuple[Decision, str | None, list[str], dict[str, object]]:
     decision, launched, waiting, pruned = gate(
@@ -173,7 +173,6 @@ def tick(
         reads or Reads(),
         NOW,
         Hold,
-        notifier or FakeNotifier(),
         NO_PRUNE,
         dry_run=dry_run,
         login=lambda: LOGIN,
@@ -404,8 +403,8 @@ def test_s035_10_launchd_writes_the_flag_and_path_never_the_token(tmp_path: Path
     path = token_file(tmp_path / "home")
     given = path.parent / ".." / path.parent.name / path.name
     args = cli._parser().parse_args(["launchd", REPO, "--claude-token", str(given)])
-    resolved = TokenSource.of(args.claude_token, tmp_path).path  # as _launchd resolves it
-    assert resolved == path.resolve()
+    resolved = TokenSource.of(args.claude_token, tmp_path).path  # as _launchd makes it absolute
+    assert resolved == given and resolved.resolve() == path.resolve()
     made = build(REPO, tmp_path / "gate", 15, "x", [], tmp_path, str(folder), lambda _: False, claude_token=resolved)
     plist = plistlib.loads(made.document)
     program = plist["ProgramArguments"]
@@ -414,6 +413,39 @@ def test_s035_10_launchd_writes_the_flag_and_path_never_the_token(tmp_path: Path
     assert leaks(made.document.decode()) == set()
     # a job rewritten by the latest shipmill keeps its token file's path (#570)
     assert f"--claude-token {resolved}" in cli_fix(plist, REPO)
+
+
+def test_s035_10_s100_9_launchd_names_a_symlinked_token_and_keys_by_the_link_not_its_target(tmp_path: Path) -> None:
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    for name in ("claude", "gh", "git", "uvx"):
+        (folder / name).write_text("#!/bin/sh\n", encoding="utf-8")
+        (folder / name).chmod(0o755)
+    account = token_file(tmp_path / "accounts" / "one").parent  # a maintainer switches accounts by repointing links
+    home = tmp_path / "home"
+    home.mkdir()
+    links = {name: home / name for name in ("claude-token", "app.pem", "api-key")}
+    for name, link in links.items():
+        link.symlink_to(account / name)
+    argv = ["launchd", REPO, "--app-key", str(links["app.pem"]), "--claude-token", str(links["claude-token"])]
+    args = cli._parser().parse_args(argv)
+    key = cli._job_app_key(args.app_key)  # as _launchd makes them absolute
+    token = TokenSource.of(args.claude_token, tmp_path).path
+    assert (key, token) == (links["app.pem"], links["claude-token"])
+    assert KeySource.of(links["api-key"]).path == links["api-key"]
+    # `..` after a linked folder stays: collapsed as text it would name home's claude-token link
+    current = home / "current"
+    current.symlink_to(account)
+    dotted = current / ".." / "claude-token"
+    assert TokenSource.of(dotted, tmp_path).path == dotted != home / "claude-token"
+    # still absolute, as launchd needs: a relative path is taken from the current directory
+    assert KeySource.of(Path("rel") / "key").path == Path.cwd() / "rel" / "key"
+    made = build(
+        REPO, tmp_path / "gate", 15, "x", [], tmp_path, str(folder), lambda _: False, app_key=key, claude_token=token
+    )
+    program = plistlib.loads(made.document)["ProgramArguments"]
+    assert program[program.index("--app-key") + 1] == str(links["app.pem"])
+    assert program[program.index("--claude-token") + 1] == str(links["claude-token"])
 
 
 # S-035-11
@@ -437,7 +469,7 @@ def test_s035_11_claude_agents_stop_plugin_and_the_hooks_self_test_run_without_t
         seen.append(os.environ.get(OAUTH))
         return PASSED
 
-    host = replace(plugin_host(plugin, markers_of(checkout)), run=plugin_run)
+    host = replace(plugin_host(plugin), run=plugin_run)
     decision, launched, waiting, pruned = gate(
         checkout,
         REPO,
@@ -446,7 +478,6 @@ def test_s035_11_claude_agents_stop_plugin_and_the_hooks_self_test_run_without_t
         Reads(),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=lambda: LOGIN,
         started=lambda pid: None,
@@ -497,7 +528,6 @@ def test_s035_12_the_preflight_runs_with_the_token_and_refuses_another_method(
         Reads(),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=lambda: LOGIN,
         started=lambda pid: None,
@@ -555,17 +585,13 @@ def test_s035_14_a_tick_with_a_sentinel_token_writes_none_of_it_anywhere(checkou
     home = tmp_path / "home"
     token_file(home)
     runner = Launcher()
-    notifier = FakeNotifier()
     reads = Reads(rows=[ISSUES, Finding("NEEDS_DECISION", "items", "#7", False)])
     auth = FakeAuth([ClaudeAuth(None, token=home / DEFAULT)])
-    decision, launched, lines_, record = tick(
-        checkout, headless(), runner.claude(), credential_of(home), reads, auth, notifier
-    )
-    assert decision.action is Action.LAUNCH and launched == str(SESSION) and notifier.sent
+    decision, launched, lines_, record = tick(checkout, headless(), runner.claude(), credential_of(home), reads, auth)
+    assert decision.action is Action.LAUNCH and launched == str(SESSION)
     written = [p.read_text(encoding="utf-8", errors="replace") for p in state_dir(checkout).rglob("*") if p.is_file()]
     assert any(RECORD in str(p) for p in state_dir(checkout).rglob("*"))  # gate.json is among them
-    sent = [f"{title}\n{body}" for title, body in notifier.sent]
-    spoken = "\n".join([*lines_, json.dumps(record), *written, *sent, json.dumps([c for c, _ in runner.spawned])])
+    spoken = "\n".join([*lines_, json.dumps(record), *written, json.dumps([c for c, _ in runner.spawned])])
     assert leaks(spoken) == set()
     # a refused tick's text and record hold none of it either
     path = token_file(home, mode=0o644)
@@ -764,7 +790,6 @@ def test_s035_18_a_token_file_drops_the_api_key_and_auth_token_from_sessions_and
             Reads(),
             NOW,
             Hold,
-            FakeNotifier(),
             NO_PRUNE,
             login=lambda: LOGIN,
             started=lambda pid: None,

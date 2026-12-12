@@ -929,6 +929,7 @@ def test_the_issue_states_reported_are_the_ones_triage_state_acts_on(ws: ModuleT
     spec = importlib.util.spec_from_file_location("triage_state", ws.TRIAGE_STATE)
     assert spec is not None and spec.loader is not None
     triage_state = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = triage_state  # its dataclasses look their module up by name
     spec.loader.exec_module(triage_state)
     assert ws.TRIAGE_ACTION == triage_state.ACTION
 
@@ -1451,7 +1452,7 @@ def test_a_gate_job_whose_checkout_is_gone_is_an_action_for_a_person(ws: ModuleT
     cli = " ".join(ws.shipmill_cli())
     assert rows[0].fix == (
         f"clone acme/old, then write its job again from that checkout: {cli} --repo <its checkout> launchd acme/old"
-        " --every 30 --check-every 30 --app-key /k/app.pem --claude-arg=--model=opus"  # spec 103: its interval as both
+        " --every 30 --interval 30 --app-key /k/app.pem --claude-arg=--model=opus"  # spec 103: its interval as both
     )
     assert "GATE_CHECKOUT_MISSING" in ws.ACTION and "GATE_CHECKOUT_MISSING" not in ws.AGENT
     assert not any("GATE_CHECKOUT_MISSING" in states for states in ws.TIERS.values())  # D-58: never a tier's

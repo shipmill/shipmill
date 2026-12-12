@@ -343,7 +343,7 @@ def test_s080_7_a_checks_kinds(tmp_path: Path) -> None:
 def test_s080_7_this_repos_ci_check_proves() -> None:
     # proves: S-080-7
     text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    (job,) = jobs(text)
+    (job,) = (job for job in jobs(text) if job.id == "check")  # the context the ruleset requires
     reading = read(text, job, ROOT)
     assert str(coverage(reading.commands)) == "tests, type check, lint"
     assert "uv run --no-project python skills/github-issue-triage/scripts/specs.py check" in {

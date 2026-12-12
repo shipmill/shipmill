@@ -10,9 +10,7 @@ from dataclasses import dataclass, field, replace
 
 from shipmill import item_status
 from shipmill.item_links import Holds, ItemRef, Waiter, local_holds, merged, waiters
-from shipmill.item_list import Listed, Listing
 from shipmill.item_status import CHILDREN, WAIT, Condition, Holder, Kind, PullDetail, Ref, Step, bucket, explain
-from shipmill.label_reconcile import is_state
 from shipmill.land_window import LandWindow
 from shipmill.status import CLOSED_STATES, Facts, Issue, QuestionsRoom, questions_room
 
@@ -42,9 +40,6 @@ OPEN_PULL = re.compile(r"(?<![\w/])#(\d+):(?:open|draft)\b")
 DONE = frozenset({"closed", "merged", "not_planned"})
 RATE_LIMIT = re.compile(r"rate limit", re.IGNORECASE)  # S-094-12: GitHub's primary or secondary limit
 ON_IT = re.compile(r"\bon it\b")  # S-094-7: a clears that acts on the item, named for one placed through another
-LABELS_READ, FULL_READ = "labels", "full"  # S-123-9: what a queue read its items' state from
-LABELS_CLEARS = "the step its labels name; queue --full says why"  # S-123-9: a labels read knows no reason
-UNLABELLED = "not labelled yet"  # S-123-9: the line of the items with no holder label
 
 
 def own_holder(conditions: Sequence[Condition]) -> Holder:
@@ -224,19 +219,27 @@ def items(
     own = {n: own_holder(found) for n, found in conditions.items()}
     lines = placed(own, {n: links.get(n, ()) for n in conditions}, PRECEDENCE)
 
+    def carrier(n: int) -> int:
+        """S-094-7: the item whose own condition places it, at the end of its via links"""
+        via = lines[n][1]
+        return n if via is None else carrier(via)
+
     def deciding(n: int) -> Condition:
-        holder, via = lines[n]
-        if via is not None:
-            return deciding(via)
-        return next(c for c in conditions[n] if c.holder is holder)
+        on = carrier(n)
+        return next(c for c in conditions[on] if c.holder is lines[on][0])
 
     holds, buckets = local_links(facts) if held is None else held
     dates = item_status.answer_dates(facts)  # S-094-17: read once, from the rows the facts carry
+    # read only where explain read it already: an issue's conditions read the project heads
+    heads = item_status.projects(facts).heads if any(n in issues for n in conditions) else {}
     found = {}
     for n in sorted(conditions):
         holder, via = lines[n]
         issue = issues.get(n)
         decided = deciding(n)
+        head = heads.get(n)
+        # #2188: a closing head waits on what its check waits on, the items its why names
+        checks = () if issue is None or head is None else item_status.check_waits(facts, head)
         found[n] = Item(
             n,
             kinds[n],
@@ -244,11 +247,15 @@ def items(
             via,
             None if issue is None else item_status.accepts(facts, issue),
             decided.reason,
-            decided.clears,
+            named(decided.clears, via, carrier(n)),
             decided.step,
             tuple(
                 dict.fromkeys(
-                    (*(pull_waits.get(n, ()) if issue is None else waits_on(facts.repo, issue)), *idle.get(n, ()))
+                    (
+                        *(pull_waits.get(n, ()) if issue is None else waits_on(facts.repo, issue)),
+                        *checks,
+                        *idle.get(n, ()),
+                    )
                 )
             ),
             conditions[n],
@@ -278,8 +285,6 @@ class Queue:
     holds: Holds = field(default_factory=dict)  # S-094-15: its BLOCKED issues' holds, for the fleet
     buckets: Mapping[int, str] = field(default_factory=dict)  # and their buckets
     questions: QuestionsRoom | None = None  # S-120-10: [agents] questions against what waits; None without the key
-    read: str | None = None  # S-123-9: labels or full with [agents] state_labels = true; None without the key
-    unlabelled: tuple[int, ...] = ()  # S-123-9: a labels read's items with no holder label, ascending
 
     def linked(self, fleet: Holds) -> Queue:
         """S-094-15: its records with what waits on each across the fleet's repos, its own
@@ -301,17 +306,12 @@ class Queue:
         }
         if self.questions is not None:  # S-120-10: an added key, there only with [agents] questions
             found["questions"] = self.questions.record()
-        if self.read is not None:  # S-123-9: added keys, there only with [agents] state_labels = true
-            found["read"] = self.read
-        if self.read == LABELS_READ:
-            found["unlabelled"] = list(self.unlabelled)
         return found
 
     def text(self) -> str:
         """S-094-7: each holder's label with its items, an item others wait behind first (most
         waiting first, then by number), the rest ascending; an item placed through another names
         it, and the waits on you label counts the items to act on once it holds such an item"""
-        by_number = {i.number: i for i in self.items}
         behind = waiting_behind(self.repo, self.items)
         lines = [f"{self.repo}: {counted(self.issues, 'open issue')}, {counted(self.pulls, 'pull request')}"]
         if self.questions is not None:  # S-120-10
@@ -327,18 +327,14 @@ class Queue:
             else:
                 lines.append(f"  {label}")
             ordered = [*lead, *(i for i in held if not behind[i.number])]
-            lines += [f"    {item_line(i, carrier(i, by_number), behind[i.number])}" for i in ordered]
-        if self.unlabelled:  # S-123-9
-            shown = ", ".join(f"#{n}" for n in self.unlabelled)
-            lines.append(f"  {UNLABELLED}: {shown} (shipmill labels places them)")
+            lines += [f"    {item_line(i, behind[i.number])}" for i in ordered]
         return "\n".join(lines) + "\n"
 
 
-def carrier(item: Item, by_number: Mapping[int, Item]) -> int:
-    """S-094-7: the item whose own condition places it, at the end of its via links"""
-    while item.via is not None:
-        item = by_number[item.via]
-    return item.number
+def named(clears: str, via: int | None, on: int) -> str:
+    """S-094-7, #2551: the clears of an item placed through another names the item it acts on,
+    `on` the carrier at the end of its via links, in the text and the JSON alike"""
+    return clears if via is None else ON_IT.sub(f"on #{on}", clears)
 
 
 def waiting_behind(repo: str, found: Sequence[Item]) -> dict[int, tuple[str, ...]]:
@@ -364,13 +360,12 @@ def waiting_behind(repo: str, found: Sequence[Item]) -> dict[int, tuple[str, ...
     }
 
 
-def item_line(item: Item, on: int, behind: Sequence[str]) -> str:
+def item_line(item: Item, behind: Sequence[str]) -> str:
     """S-094-7: `#N <kind>: [via #M: ]<why> (clears: <clears>)[ [K wait behind it: #a, #b]]`;
-    the clears of an item placed through another says which item it acts on"""
+    the clears of an item placed through another already says which item it acts on (named)"""
     via = "" if item.via is None else f"via #{item.via}: "
-    clears = item.clears if item.via is None else ON_IT.sub(f"on #{on}", item.clears)
     waiting = f" [{len(behind)} wait{'s' if len(behind) == 1 else ''} behind it: {', '.join(behind)}]" if behind else ""
-    return f"#{item.number} {item.kind.value}: {via}{item.why} (clears: {clears}){waiting}"
+    return f"#{item.number} {item.kind.value}: {via}{item.why} (clears: {item.clears}){waiting}"
 
 
 def counted(count: int, what: str) -> str:
@@ -398,38 +393,3 @@ def rate_limited(error: str) -> bool:
 def not_read(repo: str) -> dict[str, object]:
     """S-094-12: a fleet entry left unread once GitHub's rate limit was reached"""
     return {"schema": SCHEMA, "repo": repo, "error": "not read: GitHub's rate limit was reached on an earlier repo"}
-
-
-def labelled_holder(item: Listed) -> Holder | None:
-    """S-123-9: the holder its one holder: label names; None for none, several, or a value no
-    holder has"""
-    return None if item.holder is None or item.holder not in Holder else Holder(item.holder)
-
-
-def labelled_step(item: Listed) -> Step | None:
-    return None if item.step is None or item.step not in Step else Step(item.step)
-
-
-def from_labels(repo: str, listing: Listing, questions: int | None = None) -> Queue:
-    """S-123-9: the open items placed by their state labels alone, from one list read: each on
-    its label's holder with its step kind and open blockers, and with no holder label apart;
-    with [agents] questions, its limit against the open items labelled needs-decision, as a
-    walk that skips tier 4 counts them (S-120-10, S-123-5)"""
-    found: list[Item] = []
-    unlabelled: list[int] = []
-    for n in sorted(listing.items):
-        item = listing.items[n]
-        holder = labelled_holder(item)
-        if holder is None:
-            unlabelled.append(n)
-            continue
-        state = " ".join(sorted(name for name in item.labels if is_state(name)))
-        kind = Kind.PULL if item.pull else Kind.ISSUE
-        waits = tuple(b.named for b in item.waits_on)
-        found.append(
-            Item(n, kind, holder, None, None, f"labelled {state}", LABELS_CLEARS, labelled_step(item), waits, ())
-        )
-    pulls = sum(1 for i in listing.items.values() if i.pull)
-    issues = len(listing.items) - pulls
-    room = None if questions is None else QuestionsRoom(questions, sum(1 for i in listing.items.values() if i.asked))
-    return Queue(repo, issues, pulls, tuple(found), questions=room, read=LABELS_READ, unlabelled=tuple(unlabelled))

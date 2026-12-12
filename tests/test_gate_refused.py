@@ -30,7 +30,7 @@ from shipmill.gate import (
 )
 from shipmill.gitrepo import Git
 from shipmill.refused import PLUGIN_UPDATE
-from tests.test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, bg, host
+from tests.test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host
 from tests.test_gate_tick_report import AT, SINCE, gate_line, ticked
 
 REPO = "romamo/demo"
@@ -67,7 +67,6 @@ def run(git: Git, claude: FakeClaude, hold: Hold = NO_HOLD, **flags: Any) -> tup
         lambda _: [ISSUES],
         NOW,
         lambda: hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=host,
         **flags,

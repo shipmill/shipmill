@@ -203,6 +203,66 @@ def test_s106_22_accepted_reads_the_label_time_and_parent(ist: ModuleType) -> No
     }
 
 
+class LabelWindows:
+    """A GraphQL runner that answers each issue's label events as GitHub windows them: the
+    newest `last: N`, older ones only by `before: $cursor`, with the window's pageInfo"""
+
+    def __init__(self, events: dict[int, list[str]]) -> None:
+        self.events = {
+            number: [
+                {"createdAt": f"2026-11-28T{i // 60:02d}:{i % 60:02d}:00Z", "label": {"name": name}}
+                for i, name in enumerate(names)
+            ]
+            for number, names in events.items()
+        }
+        self.asked: list[str] = []
+
+    def window(self, query: str, number: int, before: int) -> dict[str, Any]:
+        last = int(query.split("timelineItems(itemTypes: [LABELED_EVENT], last: ", 1)[1].split(")", 1)[0].split(",")[0])
+        start = max(0, before - last)
+        info = {"hasPreviousPage": start > 0, "startCursor": str(start)}
+        return {"pageInfo": info, "nodes": self.events[number][start:before]}
+
+    def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        self.asked.append(query)
+        if "before: $cursor" in query:
+            number = int(variables["number"])
+            items = self.window(query, number, int(variables["cursor"]))
+            return {"data": {"repository": {"issue": {"timelineItems": items}}}}
+        nodes = [
+            {"number": n, "parent": None, "timelineItems": self.window(query, n, len(e))}
+            for n, e in self.events.items()
+        ]
+        return {"data": {"repository": {"issues": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}}}}
+
+
+def test_2554_the_accept_label_older_than_the_window_still_names_its_goal(ist: ModuleType) -> None:
+    """#2554: state labels add label events after the accept, so `planned` falls out of the
+    newest 10; it still reads its time, and an accept naming a goal no longer open reads
+    NEEDS_GOAL, not a plain ACCEPTED handed to the spec gate"""
+    churn = ["holder:agent", "step:triage", "zone:intake"] * 4  # 12 label events after the accept
+    run = LabelWindows({2168: ["opportunity", "planned", *churn]})
+    reads = ist.accepted_reads("o/r", "planned", run)
+    assert reads[2168].at == dt.datetime(2026, 11, 28, 0, 1, tzinfo=dt.UTC)
+    assert len(run.asked) == 1  # inside the window: no call more
+    assert classify(ist, [opp(2168, "accept G-9")], reads)[2168] == (
+        "NEEDS_GOAL",
+        "G-9 is no goal still open: answer `accept G-<n>` or `accept new goal`",
+    )
+
+
+def test_2554_an_accept_older_than_any_window_pages_its_issue_back(ist: ModuleType) -> None:
+    """#2554: past GraphQL's widest window, only the issue that has no accept event in it pages
+    its label events back; an issue with no accept event at all reads None"""
+    churn = ["holder:agent", "step:triage", "zone:intake"] * 80
+    run = LabelWindows({40: ["planned", *churn], 41: ["opportunity", *churn], 42: [*churn, "planned"]})
+    reads = ist.accepted_reads("o/r", "planned", run)
+    assert reads[40].at == dt.datetime(2026, 11, 28, 0, 0, tzinfo=dt.UTC)
+    assert reads[41].at is None
+    assert reads[42].at == dt.datetime(2026, 11, 28, 4, 0, tzinfo=dt.UTC)
+    assert classify(ist, [opp(40, "accept G-9")], reads)[40][0] == "NEEDS_GOAL"
+
+
 # -- S-106-10 -------------------------------------------------------------------------------
 
 

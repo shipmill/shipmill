@@ -30,7 +30,9 @@ from .test_app_gh_merge import (
     connected,
     gh,
     pinned_to,
+    sent_to_gh,
     verdict,
+    with_origin_body,
 )
 from .test_credit import APP_LOGIN, NoSlugApi
 
@@ -94,9 +96,7 @@ def test_s055_1_a_branch_auto_and_a_pinned_merge_run_the_gate_too(repo: Repo, tm
         ("DRAFT", 8, ["  draft: left to its author until marked ready (D-67)"]),
     ],
 )
-@pytest.mark.parametrize(
-    "args", [["pr", "merge", "7", "--squash"], ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge"]]
-)
+@pytest.mark.parametrize("args", [["pr", "merge", "7", "--squash"]])  # the API's PUT: S-119-9
 def test_s055_1_any_verdict_but_ready_exits_2_printing_the_gates_lines(
     repo: Repo, tmp_path: Path, args: list[str], label: str, code: int, reasons: list[str]
 ) -> None:
@@ -154,7 +154,7 @@ def test_s055_2_an_unpinned_merge_runs_gh_pinned_to_the_ready_head(repo: Repo, t
     runner, refused = run(repo, tmp_path, args, FakeGate(verdict(head=head) + "\n"))
     assert refused is None
     [argv] = runner.calls
-    assert argv[1:] == pinned_to(args, head)
+    assert argv[1:] == sent_to_gh(args, head)  # and a squash or merge commit with its origin (S-119-7)
 
 
 @pytest.mark.parametrize(
@@ -162,15 +162,13 @@ def test_s055_2_an_unpinned_merge_runs_gh_pinned_to_the_ready_head(repo: Repo, t
     [
         ["pr", "merge", "7", "--squash", "--match-head-commit", FULL],
         ["pr", "merge", "7", f"--match-head-commit={FULL.upper()}"],
-        ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge", "-f", f"sha={FULL}"],
-        ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge", f"--raw-field=sha={FULL}", "-f", "merge_method=squash"],
     ],
 )
 def test_s055_2_a_merge_pinned_to_the_ready_head_runs_as_given(repo: Repo, tmp_path: Path, args: list[str]) -> None:
     runner, refused = run(repo, tmp_path, args, FakeGate())
     assert refused is None
     [argv] = runner.calls
-    assert argv[1:] == args
+    assert argv[1:] == with_origin_body(args)  # a squash gets its origin (S-119-7)
 
 
 @pytest.mark.parametrize(
@@ -178,7 +176,6 @@ def test_s055_2_a_merge_pinned_to_the_ready_head_runs_as_given(repo: Repo, tmp_p
     [
         ["pr", "merge", "7", "--squash", "--match-head-commit", OTHER],
         ["pr", "merge", "--match-head-commit", FULL, "--match-head-commit", OTHER, "7"],
-        ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge", "-f", f"sha={OTHER}"],
     ],
 )
 def test_s055_2_a_merge_pinned_to_another_head_exits_2_naming_both(repo: Repo, tmp_path: Path, args: list[str]) -> None:
@@ -193,7 +190,8 @@ def test_s055_2_a_merge_api_put_with_input_is_refused_before_the_gate(repo: Repo
     gate = FakeGate()
     args = ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge", "--input", "body.json"]
     _, refused = run(repo, tmp_path, args, gate)
-    assert refused is not None and "with --input its sha can't be read" in refused
+    # with app_id the merge API's PUT is refused before any token, --input or not (S-119-9)
+    assert refused is not None and "can't write its Shipmill-Session and Shipmill-Origin trailers" in refused
     assert gate.calls == []
 
 
@@ -230,9 +228,7 @@ def test_s055_2_a_ready_line_without_a_full_head_fails_closed(repo: Repo, tmp_pa
 # -- S-055-3: the merge fails closed ------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "args", [["pr", "merge", "7", "--squash"], ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/merge"]]
-)
+@pytest.mark.parametrize("args", [["pr", "merge", "7", "--squash"]])  # the API's PUT: S-119-9
 def test_s055_3_a_gate_that_exits_2_refuses_the_merge(repo: Repo, tmp_path: Path, args: list[str]) -> None:
     gate = FakeGate("", 2, "pr_gate: `uvx shipmill==0.1.0 ...` failed for #7: no such version\n")
     _, refused = run(repo, tmp_path, args, gate)

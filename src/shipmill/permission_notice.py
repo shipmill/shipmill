@@ -24,7 +24,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from shipmill import cli_command
+from shipmill import cli_command, label_registry
 from shipmill.agents import MAINTAINER
 from shipmill.app import (
     OPTIONAL_PERMISSIONS,
@@ -48,8 +48,8 @@ from shipmill.config import CONFIG_PATH, loads
 from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
 
-LABEL = "shipmill-permission"  # the label the gate finds the item by
-ROLE_LABEL = f"role:{MAINTAINER}"  # a person's item, the maintainer role's (spec 036)
+LABEL = label_registry.PERMISSION  # the label the gate finds the item by
+ROLE_LABEL = label_registry.ROLE + MAINTAINER  # a person's item, the maintainer role's (spec 036)
 VERIFIED = "<!-- shipmill:verified -->"  # the check's comment, first line (spec 017)
 PAGE = 100  # GitHub's largest page
 
@@ -375,8 +375,9 @@ def _first(exc: ReleaseError) -> str:
 def sweep_permissions(
     seams: Seams, identity: Identity | None, repo: str, maintainers: Sequence[str], dry_run: bool
 ) -> SweptPermissions:
-    """Spec 060 on a tick that sweeps: without the App it reads and writes nothing (D-54); a
-    shipmill error, a refused token, read, or write, is the result's, never the tick's"""
+    """Spec 060 on the first tick after the gate's version changed (D-171): without the App it
+    reads and writes nothing (D-54); a shipmill error, a refused token, read, or write, is the
+    result's, never the tick's"""
     if identity is None:
         return SweptPermissions(NO_APP, None)
     try:

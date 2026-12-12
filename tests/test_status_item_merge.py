@@ -131,6 +131,17 @@ def test_s104_4_land_at_propose_or_a_hold_is_the_maintainers_once_labelled_ready
     assert "(land is act)" not in reads
 
 
+def test_s104_4_land_at_observe_is_the_maintainers_with_no_label_step(tmp_path: Path) -> None:
+    """#2548: under observe no session reviews or labels, so merge: names no shipmill-ready step;
+    a hold leaves observe as it is, so the effective level reads the same line under one"""
+    root = checkout(tmp_path / "repo", config=AGENTS + '[autonomy]\nland = "observe"\n')
+    reads = f"the maintainer (@amy, @bo) (land is observe): {SQUASH}"
+    for found in (at(root), at(root, Row("HOLD", "#77", "hold", False))):
+        said = who_merges(found, 97, False, (), reading(root, NOTIFY))
+        assert (said.who, said.reads, said.command) == (Who.MAINTAINER, reads, SQUASH)
+        assert "shipmill-ready" not in json.dumps(said.merger())
+
+
 def test_s104_4_land_at_act_with_no_zone_above_notify_is_a_gate_sessions(tmp_path: Path) -> None:
     root = checkout(tmp_path / "repo", config=AGENTS + LAND_ACT)
     said = (Who.AGENT, "a gate session, through shipmill gh pr merge (land is act)")

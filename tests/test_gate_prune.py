@@ -40,7 +40,7 @@ from shipmill.status import host_checks, report
 from shipmill.worktrees import Judged, LiveSession, Verdict
 
 from .test_factory import fake_host, run_checks, tree
-from .test_gate import ISSUES, FakeClaude, FakeNotifier, bg, cfg, host, on_hold
+from .test_gate import ISSUES, FakeClaude, bg, cfg, host, on_hold
 from .test_status_picture import facts
 from .test_status_picture import gate as status_gate
 from .test_worktrees import CHANGELOG, Checkout, branches, run
@@ -66,8 +66,7 @@ KEYS = {
     "mode",
     "decisions",  # "plugin", the daily plugin update, went with plugin_update (S-031-21)
     "loaded",
-    "pypi",  # spec 031's PyPI answer for the version sessions load
-    "plugin_notice",  # spec 031's once-per-release notification
+    "switched",  # D-164: the tick's re-exec on the plugin's version, in place of spec 031's PyPI answer
     "detached",
     "hooks",
     "auth",  # spec 035's kind: token-file or login
@@ -118,7 +117,6 @@ def tick(
         rows or (lambda _: list(findings)),
         now,
         hold,
-        FakeNotifier(),
         pruner(git, c.github, c.sessions),
         refresh_checkout=refresh,
         dry_run=dry_run,
@@ -328,7 +326,7 @@ def test_s045_6_any_other_exception_still_ends_the_tick(repo: Checkout) -> None:
         raise KeyError("a bug")
 
     with pytest.raises(KeyError):
-        gate(git, REPO, lambda: cfg(), FakeClaude(), lambda _: [], dt.datetime.now(dt.UTC), Hold, FakeNotifier(), buggy)
+        gate(git, REPO, lambda: cfg(), FakeClaude(), lambda _: [], dt.datetime.now(dt.UTC), Hold, buggy)
 
 
 def test_s045_7_json_prints_whether_the_prune_ran_and_its_error(repo: Checkout) -> None:

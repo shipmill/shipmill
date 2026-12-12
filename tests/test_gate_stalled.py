@@ -41,7 +41,7 @@ from shipmill.gitrepo import Git
 from shipmill.walk import CURSOR, HANDED, End
 
 from .test_app import REPO
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, bg
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate_headless import (
     PID,
     SESSION,
@@ -252,7 +252,6 @@ def test_s048_20_a_stalled_tick_runs_neither_preflight_and_still_prunes(checkout
         unread,
         NOW + 40 * MINUTE,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=login,
         started=same(STARTED),

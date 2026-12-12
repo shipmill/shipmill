@@ -13,15 +13,17 @@ passed, and a breaking change waits for the maintainer's hand start.
 Run the tool with:
 
 ```bash
-CR="uvx shipmill==0.263.0"
+CR="uvx shipmill==0.304.0"
 ```
 
 the release this plugin pins, from PyPI (spec 031), in every session, a headless gate's
 included, whose allowlist has `Bash(uvx *)`: the commands below are the ones this release
 runs. uv keeps the release in its cache ([install.md](https://github.com/shipmill/shipmill/blob/main/docs/install.md#clean-up-old-builds)
-says how to clean up old ones). For the user's own shell, recommend
-`uv tool install shipmill` (upgraded with `uv tool upgrade shipmill`), which puts a bare
-`shipmill` on PATH.
+says how to clean up old ones). For the user's own shell, recommend the same form, `uvx
+shipmill==<plugin version> <command>`, with no global install (the README's "Running the CLI"
+also has a wrapper for the terminal); `uv tool install shipmill` (upgraded with `uv tool
+upgrade shipmill`), which puts a bare `shipmill` on PATH, is for use without the plugin. In a
+session the plugin's delivery hook refuses a bare `shipmill` in every repo (D-160).
 
 Work on a branch and finish with a pull request. Never set `mode = "release"` in the
 first change: the bot starts in `dry-run`.
@@ -43,7 +45,7 @@ repo:
 | CI workflow | `.github/workflows/*.yml` with the test jobs | must run on `workflow_call` with a `ref` input and check out `${{ inputs.ref }}` |
 | Publish workflow | the one that uploads to PyPI, npm, or similar | must run on `workflow_dispatch` with a `tag` input and build `refs/tags/<tag>` |
 | Existing release automation | release scripts, a release bot, tag-triggered workflows | replaced or disabled in the same pull request, so two tools never tag |
-| Branch protection | `gh api repos/{owner}/{repo}/rules/branches/<branch>`, `.../branches/<branch>/protection`; once the release workflow exists, `shipmill doctor`'s `landing` row, which reads those, each ruleset's bypass list, and `release/<series>` with a hotfix lane | the landing identity must be able to push main and `release/*`, and `github-actions[bot]` the `v*` tags; on an organization repository GitHub can't exempt `github-actions[bot]` from a rule, so a rule on main requiring a pull request or a status check (the release commit's CI reports as `ci / checks`, not `checks`) blocks landing. When the default branch has such rules, or the user wants them, offer the opt-in to land as the App ([Protected default branch](https://github.com/shipmill/shipmill/blob/main/docs/release-lanes.md#protected-default-branch)): `[agents] app_id`, the `shipmill-land` environment limited to the default branch with its `SHIPMILL_LAND_KEY` secret, `shipmill init --caller --land-as-app --force`, and the ruleset `shipmill ruleset` prints, which the user creates with admin rights; without it, protect main only against force pushes and deletion |
+| Branch protection | `gh api repos/{owner}/{repo}/rules/branches/<branch>`, `.../branches/<branch>/protection`; once the release workflow exists, `shipmill doctor`'s `landing` row, which reads those, each ruleset's bypass list, and `release/<series>` with a hotfix lane | the landing identity must be able to push main and `release/*`, and `github-actions[bot]` the `v*` tags; on an organization repository GitHub can't exempt `github-actions[bot]` from a rule, so a rule on main requiring a pull request or a status check (the release commit's CI reports as `ci / checks`, not `checks`) blocks landing. When the default branch has such rules, or the user wants them, offer the opt-in to land as the App, to a repository of any owner ([Protected default branch](https://github.com/shipmill/shipmill/blob/main/docs/release-lanes.md#protected-default-branch)): `[agents] app_id`, the `shipmill-land` environment limited to the default branch with its `SHIPMILL_LAND_KEY` secret, `shipmill init --caller --land-as-app --force` (for an owner other than `shipmill` it also writes the local land job, `.github/workflows/shipmill-land.yml`, which the same command refreshes when doctor's `landing` row asks), and the ruleset `shipmill ruleset` prints, which the user creates with admin rights; without it, protect main only against force pushes and deletion |
 | Python package basics | `pyproject.toml`, `src/`, the repo root | see [Python packages](#python-packages); a release ships whatever the build picks up |
 
 ## 2. Fix the prerequisites
@@ -362,7 +364,7 @@ or the tags are wrong; fix those, not the version.
    release commit in the run summary
 3. Run the checklist: `uv run --no-project python <skill>/scripts/setup_state.py <owner/repo>`.
    It reports releases, the `[agents]` section, where the plugin loads, and
-   the labels (`postponed`, `blocked`, `shipmill-hold`, the blocker label, and with an
+   the labels (`postponed`, `blocked`, `shipmill-hold`, `text-wait`, the blocker label, and with an
    `[agents]` section, in either mode, `needs-decision`, `role:maintainer` and
    `role:<name>` for each role `[agents.roles]` defines, a role's item (spec 036), `human`,
    the older label for a person's item in a chain (spec 017), `shipmill-upgrade-later`, a config upgrade's "not now",
@@ -496,11 +498,13 @@ A tick pre-checks first (spec 103): conditional REST reads (`If-None-Match`) of 
 newest updated issue or pull request, the default head, the latest release, each watched
 workflow's 10 newest runs, and the repo's 10 newest Actions runs, each kept as a digest in
 `precheck.json` in the state directory; a 304, or a 200 with the kept digest, is no move. The
-launchd job runs a tick every `--check-every` minutes (default 5), and the change check below
+launchd job runs a tick every `--interval` minutes (default 5), and the change check below
 runs at most once in any `--every` minutes (default 15), when the pre-check moved, a move is
-pending, a gate-side change is due, or 60 minutes passed since the last one. A tick that runs
-no change check reads nothing else from GitHub: it decides HELD from the hold `precheck.json`
-keeps, or QUIET, `no change since <cursor>; pre-check unchanged`, or, while a move waits its
+pending, or a gate-side change is due. The sweep is the floor, every `[agents] sweep_hours`
+(default 6), save while the last change check found a pull request or an idle hand waiting on
+another repo's item, whose close no pre-check read sees: then it also runs 60 minutes after the
+last one (D-156). A tick that runs no change check reads nothing else from GitHub: it decides
+HELD from the hold `precheck.json` keeps, or QUIET, `no change since <cursor>; pre-check unchanged`, or, while a move waits its
 turn, `change seen at <HH:MM>; the change check runs at <HH:MM> (--every <N>)`. So the change
 check runs at most once in any `--every` minutes save on a trusted person's comment while no
 session of the gate works, which runs it on the next tick (D-146): when the newest issue or pull
@@ -523,11 +527,13 @@ last session ended dead, it walks the work tiers in order and stops at the first
 session was handed within `retry_hours` (`handed.json`): 1 production (INCIDENT_OPEN,
 OPERATE_FAILED), 2 the release lane, 3 open PRs to land, 4 vetoes and decided items, 5
 upgrades and upstream reports, 6 the other issues triage owes, one item per triage state, and 7
-direction, plans, direction proposals, accepted opportunities, and handed-over requests (D-69 retired tier 8, notices). It reads a tier only when every tier above it is empty or
+direction, plans, accepted opportunities, and handed-over requests (D-69 retired tier 8, notices). It reads a tier only when every tier above it is empty or
 handed, and hands the session that one item, with its tier and its fix line, so a stuck
 item never holds back the next. The timed sections (BOT_STALLED, UPGRADE_PENDING,
-UPSTREAM_DUE, DIRECTION_PENDING, PLANS, DIRECTION_DUE, SPEC_DUE, FEEDBACK_DUE) come from a sweep every
-`[agents] sweep_hours` (default 6, `sweep.json`). The
+UPSTREAM_DUE, DIRECTION_PENDING, PLANS, SPEC_DUE, FEEDBACK_DUE) come from a sweep every
+`[agents] sweep_hours` (default 6, `sweep.json`). The sweep builds no goal report (D-165):
+Direction proposals and goals' plan proposals come from github-ship-watch's weekly retro,
+which a repo whose direction lists goals schedules. The
 decision line says how far the walk went (`read tiers 1-3`), and `--json` adds `walk` and
 `item`. `--walk` walks and `--sweep` sweeps whether or not they are due, for a run by hand;
 `--dry-run` writes none of these files. `shipmill status` still reads the full report.
@@ -553,6 +559,15 @@ outlast the tick interval (`shipmill doctor` warns when it isn't more than the l
 The claims are the repo's, not a gate's: two gates on one repo, or a gate and a session
 started by hand, share them, and a subject another holder claims is taken until its claim is
 released or lapses. `$CR claim --list` prints the live claims with their holders.
+
+A gate runs up to `[agents] max_sessions` sessions at once (spec 116; default 1, 1 to 8).
+It applies in headless mode only (`mode = "headless"`), where the gate tracks each session
+by its own process; in interactive mode the gate reads it as 1, and `shipmill doctor` warns
+naming the key. At 1 nothing changes. Above 1, a tick under the cap starts one session per
+untaken item, each in its own worktree, `.claude/worktrees/gate-<session id>`, so no session
+runs in the gate's checkout, and the gate removes each clean one on the tick that records
+its session's end. M sessions spend the account's usage together, so a usage limit then
+drains up to M times faster.
 
 Parked work wakes by itself (spec 092, D-111), by two `[agents]` keys, each an integer from
 0 to 90, one value per repo. `idle_days` (default 3, 0 never): an idle subject whose newest
@@ -673,9 +688,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    retry_hours = 24   # unchanged findings start a new session after this
    idle_days = 3      # an idle subject naming nothing to wait on is handed once more after this; 0..90, 0: never
    parked_days = 7    # an issue triaged with nothing new goes back to triage after this; 0..90, 0: never
-   notify = true      # a desktop notification when a session waits on you
-   remind_hours = 4   # repeat it while the session still waits
-   max_wait_minutes = 15 # stop a session that waited this long; 0: never
+   max_wait_minutes = 15 # interactive only: stop a session that waited this long; 0: never
    app_id = 123456    # replace with the App ID step 3 prints; sessions write as its bot
    mode = "interactive" # step 4's answer: sessions ask you; "headless": they ask on GitHub
    # wip = 3          # at most 3 issues in progress at once (1..100); unset: no limit
@@ -704,16 +717,33 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    connected, run `$CR doctor` and read its `hooks` block: one line per rule, on or off,
    and a passing self-test
 
+   **Pull-request CI** (#2269, Q-3). Agents land a pull request only on CI that proves it:
+   `pr_gate.py` reads one with no checks as PENDING, and the App can't set a commit status,
+   so its first merge would be refused (`no checks: none ran on <sha7>`). In a repo with
+   `[agents]`, `$CR doctor`'s `ci` line FAILs when no workflow under `.github/workflows/`
+   runs on `pull_request`, `pull_request_target`, or `merge_group` (a `workflow_call`-only
+   workflow doesn't count). When it fails, name the missing step to the user: a workflow
+   that runs the repo's tests, type check, or lint on `pull_request`, on a self-hosted runner
+   for a private repository (`runs-on: [self-hosted, ...]`, step 3's runner question), never
+   a GitHub-hosted one there. Write it with them in the setup's PR when they agree, running
+   the checks the repo already uses; never write text into the repo's own docs for it
+   (D-42). The agent side isn't connected until that `ci` line passes: report
+   it as the step left, not as done
+
    Every time you set up the gate, ask two questions together, before writing the
    section: who should own the gate's GitHub App (step 3), and whether anyone watches
    this machine, which picks `mode` (step 4); the Product step's question below joins
    that round, and so does step 3's identity question when the checklist reads
    `IDENTITY_UNCHOSEN`. Write both answers into `[agents]`: `app_id`
    and `mode = "interactive"` or `mode = "headless"`, never left to the default (D-20).
-   A session that waits on a question holds the repo, so by default the gate stops it
-   after 15 minutes. Ask whether the user answers questions sooner or later than that; set
-   `max_wait_minutes` (0..10080) to match, or 0 to never stop one. `app_id` is a
-   placeholder until step 3 replaces it; never merge `123456` itself
+   In interactive mode a session that waits on a question holds the repo, so by default
+   the gate stops it after 15 minutes. Ask whether the user answers questions sooner or
+   later than that; set `max_wait_minutes` (0..10080) to match, or 0 to never stop one. A
+   headless section writes none of `max_wait_minutes`, `notify`, and `remind_hours`: a
+   headless session never waits on the user, so `doctor` warns that `max_wait_minutes`
+   does nothing there, and `notify` and `remind_hours` are deprecated everywhere, as the gate
+   sends no desktop notification (D-161); in a config that has them, delete them. `app_id`
+   is a placeholder until step 3 replaces it; never merge `123456` itself
 
    **Authoring (spec 051).** A merge the App makes is authored by its bot, so the
    maintainer's contribution graph loses the changes they decided to land. `[agents]
@@ -1113,11 +1143,20 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    login, and the `needs-decision` label. The item waits on GitHub, out of the gate's work,
    until an OWNER, MEMBER, or COLLABORATOR replies; the rest of the repo keeps moving. Tell
    the user:
+   - **The settings it loads** (spec 139): the repo's settings alone
+     (`--setting-sources project,local`). From the user's `~/.claude/settings.json` the gate
+     carries only `hooks` and `permissions.deny` unchanged, `model`, and the
+     `shipmill@shipmill` entry of `enabledPlugins`, and puts `env` into the session's process
+     environment, never an argument (D-176). The user's allow rules, other plugins,
+     own `CLAUDE.md`, skills, agents, commands, and auto-memory don't reach the session
    - **The allowlist** is `HEADLESS_TOOLS` in `src/shipmill/gate.py`: `Read Edit Write
      Glob Grep Skill Agent SendMessage ListAgents TodoWrite Bash(gh *) Bash(git *) Bash(uv
-     *) Bash(uvx *)`. A call outside it is denied, and the session posts a needs-decision
-     comment naming the tool. To widen it, pass `--claude-arg=--allowedTools --claude-arg
-     "Bash(npm *)"` (the `=` matters: `--claude-arg --allowedTools` is an argument error)
+     *) Bash(uvx *)`. Beside it, `HEADLESS_DENIED` is always denied, sandboxed or not
+     (D-162): `AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger
+     PushNotification Workflow`. A call outside the allowlist is denied, and the session
+     posts a needs-decision comment naming the tool. To widen it, pass
+     `--claude-arg=--allowedTools --claude-arg "Bash(npm *)"` (the `=` matters:
+     `--claude-arg --allowedTools` is an argument error)
      to `gate`, and to `launchd` again so the job gets it. It is not a sandbox: `git`, `gh`,
      and `uv run` run code. `--sandbox` (spec 087) runs each session in Claude Code's
      sandbox, and when offering it say: `--sandbox is experimental: a session under it can't
@@ -1142,15 +1181,13 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      proposed rule for a recurring finding, spec 077); it
      reads `LABELS_MISSING` until then. Without `[agents]` none is wanted
    - **Notifications:** with `app_id`, the question is `<slug>[bot]`'s, so its mention
-     notifies the user on GitHub and the gate sends no desktop notification. Without it,
-     the comment is the user's own and GitHub doesn't notify anyone of their own mention:
-     `setup_state.py` reads `AGENTS_NO_APP` (an action, D-98; with `identity = "host"`
-     it reads `AGENTS_OK` naming the host's login), a launch prints `no app_id:
-     needs-decision comments post as <login>, so GitHub won't notify you`, and with
-     `notify = true` the gate sends a desktop notification, `#<n> waits on your decision:
-     <url>`, at once and every `remind_hours` while the item waits. Either way it records
-     waiting items in `shipmill/needs-decision.json`, and `gate --json` reports `mode` (null
-     on a HELD, WAITING, RUNNING, or STALLED tick) and `decisions`
+     notifies the user on GitHub. Without it, the comment is the user's own and GitHub
+     doesn't notify anyone of their own mention: `setup_state.py` reads `AGENTS_NO_APP` (an
+     action, D-98; with `identity = "host"` it reads `AGENTS_OK` naming the host's login),
+     and a launch prints `no app_id: needs-decision comments post as <login>, so GitHub
+     won't notify you`. The gate sends no desktop notification (D-161). Either way it
+     records waiting items in `shipmill/needs-decision.json`, and `gate --json` reports
+     `mode` (null on a HELD, WAITING, RUNNING, or STALLED tick) and `decisions`
    - **A silent session** (spec 048): a headless session whose log hasn't grown for
      `[agents] stall_minutes` (30 by default, 0..1440; 0 never) is hung. The tick reads
      `STALLED`, sends SIGTERM to the session's process group while its start time still
@@ -1189,8 +1226,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    `$CR worktrees --prune --dry-run` lists them anytime
 7. **Schedule it.** `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> launchd <owner/repo> --every 15` writes
    `~/Library/LaunchAgents/dev.shipmill.gate.<owner>.<repo>.plist`, loads it, and runs
-   it once now. The job pre-checks every `--check-every` minutes (1 to `--every`, default 5;
-   its `StartInterval`) and passes `--every` (5 to 1440, default 15) to the gate, the least
+   it once now. The job pre-checks every `--interval` minutes (1 to `--every`, default 5;
+   its `StartInterval`; `--check-every`, its old name, is still accepted) and passes `--every` (5 to 1440, default 15) to the gate, the least
    time between two change checks (spec 103). Running it again writes an existing job over
    with these, which is how a job written before spec 103 speeds up. Leave `~` unquoted so the shell expands it: launchd expands no `~`, and
    shipmill writes the absolute path as the job's `WorkingDirectory`. Its log is under `~/Library/Logs/shipmill/`. `--remove` unloads it; on
@@ -1222,8 +1259,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    doctor`'s `claude auth` line should read `API key file <path> (--anthropic-api-key)`
 8. **Hand over.** Tell the user how to see a session (`claude agents`, `claude attach
    <id>`), that a session waiting on a question holds the repo until they answer, that
-   such a session sends a desktop notification at once and every `remind_hours` while it
-   waits (`osascript` on macOS, `notify-send` elsewhere), that `max_wait_minutes` (15 by
+   the gate sends no notification for it (`claude agents` and `shipmill/waiting.json` show
+   it, D-161), that `max_wait_minutes` (15 by
    default; 0 never stops) stops it with `claude stop` so the repo moves again (`claude attach <id>` still
    shows its question), that with an App a session's work is `<slug>[bot]`'s, which they
    can approve and github-ship-watch's metrics count as a bot, that an open `shipmill-hold` issue stops every launch as well as
@@ -1246,12 +1283,12 @@ AskUserQuestion, and run it only once the person agrees:
    the person opens `claude` in it once and accepts the trust prompt
 2. **The job again.** Read the job's options from its plist, `plutil -p
    ~/Library/LaunchAgents/dev.shipmill.gate.<owner>.<repo>.plist`: `StartInterval` (seconds,
-   so `--check-every` is it divided by 60), and in `ProgramArguments` the gate's `--every
+   so `--interval` is it divided by 60), and in `ProgramArguments` the gate's `--every
    <minutes>`, any `--app-key <path>`, `--claude-token <path>` or `--sandbox
    --anthropic-api-key <path>`, any other `--sandbox`, and each `--claude-arg=<flag>`. A job with no `--every` there predates spec 103:
-   its `StartInterval` divided by 60 is its `--every`, and leaving `--check-every` out gives
+   its `StartInterval` divided by 60 is its `--every`, and leaving `--interval` out gives
    the 5-minute pre-check. Then `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo>
-   launchd <owner/repo> --every <minutes> --check-every <minutes>` with each of those kept,
+   launchd <owner/repo> --every <minutes> --interval <minutes>` with each of those kept,
    which writes the job over the old one, loads it, and runs it once now
 3. **The old checkout, last.** Once the new job ticks with exit 0 (`launchctl print
    gui/$(id -u)/dev.shipmill.gate.<owner>.<repo>` reads `last exit code = 0`, and its log

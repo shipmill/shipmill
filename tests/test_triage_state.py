@@ -197,7 +197,7 @@ def test_open_issues_past_the_first_100_are_classified(ts: ModuleType) -> None:
 
 
 def test_a_verdict_and_hold_older_than_50_comments_are_read(ts: ModuleType) -> None:
-    hold = comment("Triage: implement\n\nOn hold: waits on other/lib#5", "2026-08-01T10:00:00Z")
+    hold = {**comment("Triage: implement\n\nOn hold: waits on other/lib#5", "2026-08-01T10:00:00Z"), **MAINTAINER}
     newest = chatter(ts.COMMENTS_CAP)
     gh = FakeGitHub(
         ts,
@@ -646,7 +646,8 @@ def spec_built(spec: str, *builds: int) -> dict[str, Any]:
     each of ``builds`` a merged build PR saying it is part of #12"""
     item = issue(SPEC_HELD, BUILD_DUE, body="Serve it.\n\n## Check\n\nRun it.\n")
     item["number"] = 12
-    pulls = [{"number": 21, "state": "MERGED", "title": "Spec 099", "body": spec, "mergedAt": "2026-11-02T10:00:00Z"}]
+    spec_pull = {"number": 21, "state": "MERGED", "title": "Spec 099", "body": spec, "mergedAt": "2026-11-02T10:00:00Z"}
+    pulls = [{**spec_pull, **MAINTAINER}]
     pulls += [
         {"number": n, "state": "MERGED", "title": "Build", "body": "Part of #12", "mergedAt": "2026-11-05T10:00:00Z"}
         for n in builds
@@ -685,6 +686,181 @@ def test_2248_a_spec_line_elsewhere_keeps_the_pr_the_issue_s_own_work(ts: Module
     states, closes = SPEC_MERGED
     found = ts.classify_open(spec_built(spec), "Triage:", "postponed", states, None, REPO, BOT, closes)
     assert found == ("VERIFY_DUE", "#21:merged(part): run its ## Check")
+
+
+FEATURED = ("2026-11-01T10:00:00Z", "Triage: **feature**. Serves: G-1. The spec comes first.")
+
+
+def spec_pr_item(*prs: dict[str, Any], comments: tuple[tuple[str, str], ...] = (FEATURED,)) -> dict[str, Any]:
+    """Issue #7 with ``comments`` and no hold sentence, cross-referenced by each of ``prs``"""
+    item = issue(*comments)
+    item["timelineItems"] = {
+        "nodes": [
+            {
+                "willCloseTarget": False,
+                "isCrossRepository": pr.get("cross", False),
+                "source": {k: v for k, v in pr.items() if k != "cross"},
+            }
+            for pr in prs
+        ]
+    }
+    return item
+
+
+def spec_pr(
+    number: int,
+    state: str,
+    body: str = "Spec for #7",
+    closed: str | None = None,
+    author: dict[str, Any] = MAINTAINER,
+) -> dict[str, Any]:
+    return {"number": number, "state": state, "title": "Spec 099", "body": body, "closedAt": closed, **author}
+
+
+OUTSIDER = {"author": {"__typename": "User", "login": "mallory"}, "authorAssociation": "NONE"}
+IMPLEMENT = ("2026-11-01T10:00:00Z", "Triage: **implement**")
+
+
+# #2478: an outsider's item moves no trusted issue's state, save a fixing PR (decided at notify)
+@pytest.mark.parametrize(
+    "pr",
+    [
+        pytest.param(spec_pr(21, "OPEN", author=OUTSIDER), id="open"),
+        pytest.param(spec_pr(21, "CLOSED", closed="2026-11-02T10:00:00Z", author=OUTSIDER), id="closed-unmerged"),
+    ],
+)
+def test_2478_an_outsider_s_spec_pr_holds_nothing(ts: ModuleType, pr: dict[str, Any]) -> None:
+    item = spec_pr_item(pr, comments=(IMPLEMENT,))
+    assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT) == ("NEEDS_PR", "")
+
+
+def test_2478_the_bot_login_s_spec_pr_holds_its_issue(ts: ModuleType) -> None:
+    app = {"author": {"__typename": "Bot", "login": "shipmill-app"}, "authorAssociation": "NONE"}
+    item = spec_pr_item(spec_pr(21, "OPEN", author=app), comments=(IMPLEMENT,))
+    assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT) == ("BLOCKED", "o/r#21:open")
+    assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO) == ("NEEDS_PR", "")
+
+
+@pytest.mark.parametrize(
+    ("author", "expected"),
+    [
+        pytest.param(OUTSIDER, ("NEEDS_PR", ""), id="outsider"),
+        pytest.param(MAINTAINER, ("BLOCKED", "o/r#50:open"), id="member"),
+    ],
+)
+def test_2478_a_hold_sentence_counts_only_from_a_trusted_author(
+    ts: ModuleType, author: dict[str, Any], expected: tuple[str, str]
+) -> None:
+    item = issue(IMPLEMENT)
+    item["comments"]["nodes"].append(
+        {"createdAt": "2026-11-02T10:00:00Z", "body": "This is on hold until #50.", **author}
+    )
+    states = {("o", "r", 50): "OPEN"}
+    assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT) == expected
+
+
+@pytest.mark.parametrize(
+    ("author", "expected"),
+    [
+        pytest.param(OUTSIDER, ("NEEDS_PR", ""), id="outsider"),
+        pytest.param(MAINTAINER, ("HOLD_UNLINKED", "unlinked o/r#50 | o/r#50:open"), id="member"),
+    ],
+)
+def test_2478_an_agent_marked_hold_asks_for_a_link_only_from_a_trusted_author(
+    ts: ModuleType, author: dict[str, Any], expected: tuple[str, str]
+) -> None:
+    item = issue(IMPLEMENT)
+    said = "This waits on #50.\n\n<!-- shipmill:agent -->"
+    item["comments"]["nodes"].append({"createdAt": "2026-11-02T10:00:00Z", "body": said, **author})
+    states = {("o", "r", 50): "OPEN"}
+    found = ts.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT, issues=frozenset(states))
+    assert found == expected
+
+
+def test_2478_an_outsider_s_fixing_pr_still_reads_in_progress(ts: ModuleType) -> None:
+    pr = {"number": 31, "state": "OPEN", "title": "A fix", "body": "Fixes #7", "isDraft": False, **OUTSIDER}
+    item = issue(IMPLEMENT)
+    item["timelineItems"] = {"nodes": [{"willCloseTarget": True, "isCrossRepository": False, "source": pr}]}
+    assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT) == ("IN_PROGRESS", "#31:open")
+
+
+def test_2478_the_timeline_reads_each_cross_referenced_pr_s_author_association(ts: ModuleType) -> None:
+    assert "source { ... on PullRequest { number state title body mergedAt closedAt authorAssociation" in (
+        ts.OPEN_TIMELINE
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("Spec for #7", id="plain"),
+        pytest.param("Spec for o/r#7\n\nPart of #7", id="own-repo-and-part-of"),
+    ],
+)
+def test_s126_13_an_open_spec_pr_holds_its_triaged_issue_with_no_hold_sentence(ts: ModuleType, body: str) -> None:
+    found = ts.classify_open(spec_pr_item(spec_pr(21, "OPEN", body)), "Triage:", "postponed", {}, None, REPO, BOT)
+    assert found == ("BLOCKED", "o/r#21:open")
+
+
+def test_s126_13_every_open_spec_pr_of_the_issue_holds_it(ts: ModuleType) -> None:
+    item = spec_pr_item(spec_pr(21, "OPEN"), spec_pr(23, "OPEN"))
+    found = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)
+    assert found == ("BLOCKED", "o/r#21:open o/r#23:open")
+
+
+@pytest.mark.parametrize(
+    "pr",
+    [
+        pytest.param({**spec_pr(21, "OPEN"), "cross": True}, id="another-repo-s-pr"),
+        pytest.param(spec_pr(21, "OPEN", "Spec for #8"), id="names-another-issue"),
+        pytest.param(spec_pr(21, "OPEN", "Spec for other/repo#7"), id="names-another-repo-s-issue"),
+        pytest.param(spec_pr(21, "OPEN", "A change\n\nSpec for #7"), id="not-the-first-line"),
+    ],
+)
+def test_s126_13_a_pr_that_is_not_the_issue_s_spec_holds_nothing(ts: ModuleType, pr: dict[str, Any]) -> None:
+    found = ts.classify_open(spec_pr_item(pr), "Triage:", "postponed", {}, None, REPO, BOT)
+    assert found == ("TRIAGED", "")
+
+
+def test_s126_13_an_untriaged_issue_is_not_held_by_its_spec_pr(ts: ModuleType) -> None:
+    item = spec_pr_item(spec_pr(21, "OPEN"), comments=())
+    assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT) == ("NEW", "")
+
+
+def test_s126_13_a_hold_sentence_naming_the_spec_pr_spells_the_same_hold(ts: ModuleType) -> None:
+    said = ("2026-11-01T10:00:00Z", "Triage: **feature**. On hold: the build waits on #21, the spec PR.")
+    item = spec_pr_item(spec_pr(21, "OPEN"), comments=(said,))
+    assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT) == ("BLOCKED", "o/r#21:open")
+
+
+def test_s126_13_a_spec_pr_merged_after_the_newest_verdict_unblocks_the_build(ts: ModuleType) -> None:
+    item = spec_pr_item(spec_pr(21, "MERGED", closed="2026-11-02T10:00:00Z"))
+    found = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)
+    assert found == ("UNBLOCKED", "o/r#21:merged")
+    built = ("2026-11-03T10:00:00Z", "Triage: **implement**. The spec merged.")
+    redecided = spec_pr_item(spec_pr(21, "MERGED", closed="2026-11-02T10:00:00Z"), comments=(FEATURED, built))
+    assert ts.classify_open(redecided, "Triage:", "postponed", {}, None, REPO, BOT) == ("NEEDS_PR", "")
+
+
+def test_s126_14_a_spec_pr_closed_unmerged_reads_spec_refused_until_a_newer_verdict(ts: ModuleType) -> None:
+    refused = spec_pr(21, "CLOSED", closed="2026-11-02T10:00:00Z")
+    found = ts.classify_open(spec_pr_item(dict(refused)), "Triage:", "postponed", {}, None, REPO, BOT)
+    assert found == ("SPEC_REFUSED", "o/r#21:closed_unmerged")
+    # a note that is no triage comment decides nothing
+    noted = (FEATURED, ("2026-11-03T10:00:00Z", "The spec PR was closed: wrong layer"))
+    item = spec_pr_item(dict(refused), comments=noted)
+    assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)[0] == "SPEC_REFUSED"
+    # a triage comment after its close decides again: the issue reads by that verdict
+    redecided = (FEATURED, ("2026-11-03T10:00:00Z", "Triage: **implement**. Build it without a spec."))
+    item = spec_pr_item(dict(refused), comments=redecided)
+    assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT) == ("NEEDS_PR", "")
+
+
+def test_s126_14_a_verdict_naming_a_spec_pr_refused_before_it_decides_again(ts: ModuleType) -> None:
+    # the hold sentence is display: the newest verdict came after the close, so it holds nothing
+    said = ("2026-11-03T10:00:00Z", "Triage: **implement**. The spec PR #21 was refused; build it as is.")
+    item = spec_pr_item(spec_pr(21, "CLOSED", closed="2026-11-02T10:00:00Z"), comments=(FEATURED, said))
+    assert ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT) == ("NEEDS_PR", "")
 
 
 def test_416_github_s_link_still_links_and_a_mid_line_part_of_does_not(ts: ModuleType) -> None:

@@ -40,7 +40,7 @@ def test_s103_9_gate_every_takes_5_to_1440_and_defaults_to_15() -> None:
 def test_s103_9_launchd_refuses_every_outside_5_to_1440_and_check_every_outside_1_to_every(
     tmp_path: Path, every: int, check: int
 ) -> None:
-    with pytest.raises(ReleaseError, match="--every|--check-every"):
+    with pytest.raises(ReleaseError, match="--every|--interval"):
         job(tmp_path, every, check)
 
 
@@ -55,7 +55,7 @@ def test_s103_9_the_job_runs_every_check_every_and_passes_every_to_the_gate(tmp_
 
 def test_s103_9_with_neither_flag_the_job_runs_every_5_minutes_with_every_15(tmp_path: Path) -> None:
     parsed = _parser().parse_args(["launchd", REPO])
-    found = job(tmp_path, parsed.every, parsed.check_every)
+    found = job(tmp_path, parsed.every, parsed.interval)
     args = found["ProgramArguments"]
     assert isinstance(args, list)
     assert found["StartInterval"] == 300 and args[args.index("--every") + 1] == "15"
@@ -71,13 +71,13 @@ def written(home: Path, document: dict[str, object]) -> dict[str, object] | None
 def test_s103_10_cli_fix_writes_a_job_again_with_its_every_and_check_every(tmp_path: Path) -> None:
     found = written(tmp_path, job(tmp_path, 30, 10))
     assert cli_fix(found, REPO) == (
-        f"uvx shipmill@latest --repo {tmp_path / 'gate'} launchd {REPO} --every 30 --check-every 10"
+        f"uvx shipmill@latest --repo {tmp_path / 'gate'} launchd {REPO} --every 30 --interval 10"
     )
     defaults = written(tmp_path, job(tmp_path / "defaults"))
     assert cli_fix(defaults, REPO) == f"uvx shipmill@latest --repo {tmp_path / 'defaults' / 'gate'} launchd {REPO}"
 
 
-@pytest.mark.parametrize(("interval", "flags"), [(900, " --check-every 15"), (1800, " --every 30 --check-every 30")])
+@pytest.mark.parametrize(("interval", "flags"), [(900, " --interval 15"), (1800, " --every 30 --interval 30")])
 def test_s103_10_a_job_with_no_every_in_its_gates_arguments_keeps_its_start_interval(
     tmp_path: Path, interval: int, flags: str
 ) -> None:

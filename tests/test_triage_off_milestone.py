@@ -136,6 +136,10 @@ def test_s022_12_the_script_reports_off_milestone_and_exits_1(tmp_path: Path) ->
             "state": "OFF_MILESTONE",
             "title": "issue 7",
             "note": "parent #3 is in milestone 1.5.0, this is in no milestone",
+            "tier": 6,  # spec 127: its state's row
+            "place": 9,
+            "holder": "agent",
+            "step": "triage",
         }
     ]
 

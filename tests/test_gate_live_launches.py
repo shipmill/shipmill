@@ -43,7 +43,7 @@ from shipmill.sandbox import Sandbox
 from shipmill.walk import HANDED, End, Hand, Handed
 
 from .test_claims import FakeHub
-from .test_gate import NO_PRUNE, FakeClaude, FakeNotifier, bg
+from .test_gate import NO_PRUNE, FakeClaude, bg
 from .test_gate_ended_hands import ENDS
 from .test_gate_headless import STARTED, Reads
 from .test_gate_walk import NOW, REPO
@@ -167,7 +167,6 @@ def run(
         Reads(),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         dry_run=dry_run,
         login=lambda: "amy",

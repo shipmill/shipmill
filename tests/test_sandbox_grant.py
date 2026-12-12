@@ -35,7 +35,7 @@ from shipmill.sandbox import (
     Where,
     launch,
 )
-from tests.test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, host
+from tests.test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, host
 from tests.test_gate_headless import LOGIN, NAME, SESSION, Spawned
 from tests.test_gate_refused import REPO, checkout, tick_json
 
@@ -318,7 +318,6 @@ def test_s087_26_on_linux_the_tick_launches_without_it_and_names_it(tmp_path: Pa
         lambda _: [ISSUES],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=host,
     )

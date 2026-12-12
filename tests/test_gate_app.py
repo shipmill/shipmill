@@ -49,7 +49,7 @@ from shipmill.gitrepo import Git
 from shipmill.launchd import build
 
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, CHECKS, REPO, FakeApi, FakeSigner, app_cfg, key_file
-from .test_gate import HOST, ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, bg
+from .test_gate import HOST, ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate import host as gh_login
 
 EMAIL = f"{BOT_ID}+{BOT}@users.noreply.github.com"
@@ -111,7 +111,6 @@ def launch_as_app(
         lambda _: [ISSUES],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         dry_run=dry_run,
         app=check,
@@ -312,7 +311,6 @@ def test_s004_6_helpers_that_cant_be_written_stop_and_start_nothing(checkout: Gi
             lambda _: [ISSUES],
             NOW,
             Hold,
-            FakeNotifier(),
             NO_PRUNE,
             app=check,
             app_env=Prepared(checkout, str(tmp_path / "empty")),
@@ -334,7 +332,6 @@ def test_s004_6_with_app_id_set_and_no_session_env_nothing_starts(checkout: Git,
             lambda _: [ISSUES],
             NOW,
             Hold,
-            FakeNotifier(),
             NO_PRUNE,
             app=check,
             login=gh_login,
@@ -409,7 +406,6 @@ def test_s004_7_with_app_id_unset_the_launch_is_todays(checkout: Git, tmp_path: 
         lambda _: [ISSUES],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         app=unchecked,
         app_env=unprepared,
@@ -442,7 +438,6 @@ def test_s004_11_with_app_id_unset_identity_is_null(checkout: Git) -> None:
         lambda _: [ISSUES],
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=gh_login,
     )
@@ -506,7 +501,6 @@ def test_s093_3_the_gates_own_environment_stays_the_hosts_across_launches_as_the
             findings,
             at,
             hold,
-            FakeNotifier(),
             NO_PRUNE,
             app=check,
             app_env=Prepared(checkout, gh_path(tmp_path)),
@@ -534,7 +528,6 @@ def test_s093_3_with_app_id_unset_the_gates_own_environment_stays_the_hosts(chec
         findings,
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=gh_login,
     )

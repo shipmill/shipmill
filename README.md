@@ -69,15 +69,36 @@ switch them on.
 Then ask what needs you:
 
 ```bash
-uv tool install shipmill  # once; `uv tool upgrade shipmill` after each plugin update
-shipmill status
+uvx shipmill==<plugin version> status
 ```
 
-`uv tool install shipmill` is the one way to put the CLI on your `PATH`. The plugin runs its
-own pinned release, so run `uv tool upgrade shipmill` after each plugin update to keep the
-two the same; `shipmill doctor` and `shipmill status` report a `shipmill` on `PATH` whose
-version differs from the plugin's. Without the install, `uvx shipmill status` runs the
-latest release from PyPI.
+### Running the CLI
+
+1. **With the plugin, no global install.** The plugin pins its CLI: its skills and hooks run
+   `uvx shipmill==<plugin version> <command>`, the version in its `.claude-plugin/plugin.json`,
+   and in a terminal you run it the same way: `uvx shipmill==<plugin version> <command>`, the
+   form `shipmill doctor`'s fixes print (`claude plugin list` shows the version). In a Claude
+   session the plugin's delivery hook refuses a bare `shipmill` and gives that line instead,
+   and a session start says when a `shipmill` on your `PATH` is another version
+2. **A wrapper for the terminal, by hand.** For a shorter command, put a small script named
+   `shipmill` on your `PATH` that runs the plugin's own install. Its caveat: it reads
+   `~/.claude/plugins/installed_plugins.json`, a Claude Code internal file, not a contract,
+   so a Claude Code update may change its shape. In a Claude session the hook's refusal still
+   stands, so a session always names its version:
+
+   ```sh
+   #!/bin/sh
+   # shipmill: the CLI of the shipmill plugin installed at user scope
+   root=$(uv run --no-project python -c 'import json, pathlib
+   d = json.loads((pathlib.Path.home() / ".claude/plugins/installed_plugins.json").read_text())
+   print(next(e["installPath"] for e in d["plugins"]["shipmill@shipmill"] if e["scope"] == "user"))') || exit 1
+   exec uvx --from "$root" shipmill "$@"
+   ```
+
+3. **Without the plugin.** For the release lanes alone, or the CLI without agents,
+   `uv tool install shipmill` puts it on your `PATH` (`uv tool upgrade shipmill` updates it).
+   With the plugin installed too, `shipmill doctor` and `shipmill status` warn when that
+   `shipmill`'s version differs from the plugin's
 
 It answers STUCK, WAITS ON YOU, WORKING, or IDLE, with a link to each item that waits on you.
 One `factory` line sums up the machinery on this machine; `shipmill factory` prints it a line
@@ -129,6 +150,8 @@ has the details.
 |---|---|
 | [Install](https://github.com/shipmill/shipmill/blob/main/docs/install.md) | Prerequisites, every setup step, and how to pause or remove shipmill |
 | [Flow](https://github.com/shipmill/shipmill/blob/main/docs/flow.md) | What to say to run each stage, alone or all at once |
+| [Gate walk](https://github.com/shipmill/shipmill/blob/main/docs/gate-walk.md) | How a gate tick picks the next item: the checks before the walk, the change check, the tiers and their order, why a row is skipped, and the decision |
+| [Retry policy](https://github.com/shipmill/shipmill/blob/main/docs/retry-policy.md) | What every command, tick, and session does when a call fails: which failures run again, the waits, and what follows when they run out |
 | [Direction](https://github.com/shipmill/shipmill/blob/main/docs/direction.md) | The `docs/product.md` you write when agents implement: what it holds, what the agents do with it, and how you change it |
 | [Goals](https://github.com/shipmill/shipmill/blob/main/docs/goals.md) | One goal from written to met: the plan intake proposes, your answers, the projects it files, the `[agents] projects` limit, and how a goal is met or dropped |
 | [Release lanes](https://github.com/shipmill/shipmill/blob/main/docs/release-lanes.md) | The policy file, environments, operate, autonomy, versions, the CLI, and limits |

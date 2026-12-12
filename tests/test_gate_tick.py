@@ -41,7 +41,7 @@ from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
 from shipmill.worktrees import Judged
 
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, cfg, checkout, host, on_hold
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host, on_hold
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -76,7 +76,6 @@ def tick(
         findings,
         now,
         hold,
-        FakeNotifier(),
         worktrees,
         dry_run=dry_run,
         login=host,
@@ -136,7 +135,12 @@ def test_s048_7_a_real_tick_writes_tick_json_and_a_dry_run_none(checkout: Git) -
     tick(checkout, hold=on_hold, dry_run=True)
     assert not (state_dir(checkout) / TICK).exists()
     decision = tick(checkout, hold=on_hold)
-    assert written(checkout) == {
+    found = written(checkout)
+    # #2484: whether it swept, the phases it timed on the real clock, and what ran after the decision
+    phases = found.pop("phases")
+    assert found.pop("sweep") is False and isinstance(phases, dict) and set(phases) == {"prune"}
+    assert (found.pop("prune"), found.pop("catch_up")) == ({"ran": True, "error": None}, None)
+    assert found == {
         "at": NOW.isoformat(),
         "action": "HELD",
         "reason": decision.reason,
@@ -216,7 +220,7 @@ def test_s048_8_a_malformed_tick_json_fails_the_tick_before_it_launches(checkout
     path.write_text("[]\n", encoding="utf-8")
     claude = FakeClaude()
     with pytest.raises(ReleaseError, match="tick.json is malformed"):
-        gate(checkout, REPO, cfg, claude, issues, NOW, Hold, FakeNotifier(), NO_PRUNE, login=host)
+        gate(checkout, REPO, cfg, claude, issues, NOW, Hold, NO_PRUNE, login=host)
     assert (claude.launched, claude.started) == ([], [])
     assert not (state_dir(checkout) / RECORD).exists()
 
@@ -285,7 +289,7 @@ def test_s048_9_the_tick_paths_errors_carry_their_fix(checkout: Git) -> None:
         require_dedicated(checkout, "main")
     assert raised.value.fix == f"git -C {checkout.root} switch --detach origin/main"
     with pytest.raises(ReleaseError, match="sets no app_id") as keyless:
-        gate(checkout, REPO, cfg, FakeClaude(), issues, NOW, Hold, FakeNotifier(), NO_PRUNE, app_key_named=True)
+        gate(checkout, REPO, cfg, FakeClaude(), issues, NOW, Hold, NO_PRUNE, app_key_named=True)
     assert keyless.value.fix is not None and "app_id" in keyless.value.fix
     assert written(checkout)["fix"] == keyless.value.fix
 

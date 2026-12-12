@@ -152,7 +152,9 @@ A headless tick (spec 005) records and notifies the items waiting on a decision
 (`needs-decision.json`, S-005-12) from tier 4's read. When a walk stops above tier 4, the tick
 still runs tier 4's read if the change check shows an updated item labelled `needs-decision`;
 otherwise it keeps `needs-decision.json` as it is and sends the reminders due from it
-(`remind_hours`) without reading.
+(`remind_hours`) without reading. **Replaced by D-161 (#2487) as to the notification:** the
+tick records the waiting items and sends no notification or reminder, as S-005-12 and S-046-17
+now say; the reads are unchanged.
 
 ### Output
 
@@ -184,7 +186,7 @@ without `--tier` or `--sweep`, every section, and is not changed by this spec.
 - S-046-1: a tick with a `cursor.json` whose signature matches, no issue or pull request
   updated since its cursor, no `handed.json` entry past `retry_hours`, no dead last session,
   and no sweep due runs no `watch_state.py` and reads QUIET `no change since <cursor>`
-  - Amended by spec 103 (#1952): a pre-check of conditional REST reads runs before the change check, which runs only when the pre-check moved, a move is pending, a gate-side change is due, or 60 minutes passed, and at most once in any `--every` minutes; a tick that runs no change check reuses the hold read the last one made and reads QUIET `no change since <cursor>; pre-check unchanged` (S-103-1, S-103-7)
+  - Amended by spec 103 (#1952): a pre-check of conditional REST reads runs before the change check, which runs only when the pre-check moved, a move is pending, or a gate-side change is due, the sweep the floor (and 60 minutes after the last while it found a wait on another repo's item, amended in #2483), and at most once in any `--every` minutes; a tick that runs no change check reuses the hold read the last one made and reads QUIET `no change since <cursor>; pre-check unchanged` (S-103-1, S-103-7)
 - S-046-2: each of an updated issue, a new pull request head, a changed check rollup, a moved
   default head, a new release tag, a new open incident, a finished release or operate run, a
   handed item past `retry_hours`, and a dead last session counts as a change and makes the
@@ -227,8 +229,9 @@ without `--tier` or `--sweep`, every section, and is not changed by this spec.
 - S-046-16: with `--trusted-only`, an untrusted author's issue and a pull request whose head is
   not in the repo are never items, and an item waiting on a reply is never one
 - S-046-17: a headless walk that stops above tier 4 runs tier 4's read when the change check
-  shows an updated `needs-decision` item, and otherwise sends the reminders due from
-  `needs-decision.json` without reading
+  shows an updated `needs-decision` item, and otherwise takes the waiting items from
+  `needs-decision.json` without reading. Its reminders part (sending the reminders due from
+  `needs-decision.json`) is replaced by D-161 (#2487): no reminder is sent
 - S-046-18: `shipmill gate --json` prints `walk` and `item`, and the decision line names how
   far the walk went
 - S-046-19: `shipmill gate --dry-run` writes no `cursor.json`, `sweep.json`, or `handed.json`,

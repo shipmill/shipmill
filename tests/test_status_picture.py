@@ -22,7 +22,6 @@ from shipmill.gate import skills_dir
 from shipmill.launchd import label
 from shipmill.status import (
     CLOSED_STATES,
-    ISSUE_LINES,
     Described,
     Facts,
     Gate,
@@ -42,6 +41,8 @@ from shipmill.status import (
     read_login,
     report,
 )
+from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
+from shipmill.triage_states import states as table
 from tests import test_app
 
 REPO = "acme/web"
@@ -943,6 +944,6 @@ def test_s030_15_a_closed_vetoed_issue_says_closed_and_is_not_counted_open() -> 
 
 
 def test_status_places_every_state_triage_state_acts_on() -> None:
-    placed = {s for _, states in ISSUE_LINES for s in states} | CLOSED_STATES
+    placed = {s for s in table() if issue_bucket(s) in ISSUE_BUCKETS} | CLOSED_STATES
     assert placed >= triage_state().ACTION
     assert "WITH_PERSON" in placed

@@ -7,6 +7,13 @@ Usage: triage_state.py <owner/repo> [--marker "Triage:"] [--postponed-label post
                        [--bot-login LOGIN] [--trusted-only] [--home OWNER/NAME]
                        [--role NAME=FILLER[,FILLER...] ...] [--label LABEL ...]
                        [--patch FILE]
+       triage_state.py --states [--json]
+
+--states prints the state table, STATES (spec 127): one line per state, or with --json one
+object per state with every column, with no repo and no GitHub read. Each --json issue line
+carries its state's tier, place, holder and step from that table, save that a WITH_PERSON
+line assigned to one of the --role maintainer= fillers (its assignees or teams) is held by
+maintainer, not people (S-094-4, computed here alone, #2485).
 
 For each open issue:
   NEW              no comment starts with the triage marker; or it has the postponed
@@ -124,8 +131,11 @@ For each open issue:
   SPEC_REFUSED    a pull request it waits on (such as its spec PR) closed without
                    merging, and no triage comment came after the hold: decide again
                    (revise the spec in a new PR, postpone, or won't fix). A newer
-                   triage comment is that decision, and the refused PR stops counting
-  UNBLOCKED        every upstream issue it waits on has closed, and every pull
+                   triage comment is that decision, and the refused PR stops counting;
+                   for its spec PR (first body line `Spec for #N`, which holds a triaged
+                   issue with or without a hold sentence, spec 126), one posted after
+                   the PR's close
+  UNBLOCKED       every upstream issue it waits on has closed, and every pull
                    request merged: resume it. One closed as not planned shows as
                    owner/repo#N:not_planned in the note: its work never landed, so
                    decide whether the issue still makes sense before resuming. A hold
@@ -383,6 +393,16 @@ Without the section it reads as before:
                    or on its author. Its note is "check waiting
                    on @login since <date>", then the progress and its holds; with --json, its
                    line's "assignees" is that login alone, and it has no "teams"
+  BLOCKED          where it would read VERIFY_DUE or CHECK_FAILED, a check-after comment
+                   counts whose time is later than now: the check can't run before a
+                   time it names (spec 133), not an action. A check-after comment's first
+                   line is <!-- shipmill:check-after YYYY-MM-DDTHH:MM:SSZ -->, by the same
+                   authors, after that close, with no check-failed, verified, or
+                   check-waiting comment after it; of several, the newest. Its note is
+                   "check waits until <time>", then the progress and its holds. Once the
+                   time passed it reads VERIFY_DUE (CHECK_FAILED only on a check-failed
+                   comment after it). A first line with no one such UTC time counts as
+                   none, and VERIFY_DUE's note then ends "check-after unreadable"
 
 For the N most recently closed issues (default 20):
   SUSPECT_CLOSE    closed by a commit whose message names "#N" after a closing
@@ -484,7 +504,8 @@ uvx, or a broken plugin.json, when a read is due exits 2.
 --patch FILE (spec 103, Part 3; with --json, never with --label or --wip) is the gate's tier 6
 read: FILE is its snapshot.json, whose "triage" keeps each open issue's reading by number (its
 --json row, "links": the repo's numbers the reading depends on, "due": when the clock alone
-changes it (a veto window's end, or a TRIAGED issue's --parked-days), or null, "updated": its
+changes it (the earliest of a veto window's end, a TRIAGED issue's --parked-days, and a
+BLOCKED `check waits until <time>` reading's time, spec 133), or null, "updated": its
 updatedAt), with "inputs" (a digest of the newest stable tag, the milestones, the roles,
 --home, the markers, --parked-days, and the newest direction commit),
 "reconciled" (the last read in full), and "read" (the last read at all). With a "triage" read
@@ -537,20 +558,22 @@ import sys
 import threading
 from collections.abc import Callable, Container, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
 from urllib.parse import quote
 
-# An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work
+# An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work;
+# a cross-referenced PR's authorAssociation tells a trusted spec PR from an outsider's (#2478)
 PR_DRAFT = "isDraft author { __typename login } labels(first: 10) { nodes { name } }"
 OPEN_TIMELINE = (
     """
           nodes {
             ... on CrossReferencedEvent {
               willCloseTarget isCrossRepository
-              source { ... on PullRequest { number state title body mergedAt """
+              source { ... on PullRequest { number state title body mergedAt closedAt authorAssociation """
     + PR_DRAFT
     + """ } }
             }
@@ -1052,6 +1075,14 @@ CHECK_FAILED_MARKER = "<!-- shipmill:check-failed -->"
 # A trusted comment saying a person runs a parent's ## Check by hand, on the needs-decision answer
 # "leave it open" (#740): it reads WITH_PERSON until a hold closes or a check-failed or verified comment follows
 CHECK_WAITING_MARKER = "<!-- shipmill:check-waiting -->"
+# A trusted comment saying a ## Check can't run before a time it names (spec 133): its first line
+# is the marker and one UTC time with seconds; it reads BLOCKED until that time
+CHECK_AFTER_MARKER = "<!-- shipmill:check-after"
+CHECK_AFTER_LINE = re.compile(r"<!-- shipmill:check-after (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z) -->")
+CHECK_AFTER_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+CHECK_AFTER_UNREADABLE = "check-after unreadable"
+# parent_check's BLOCKED note, whose time --patch keeps as the reading's due (spec 133)
+CHECK_WAITS_UNTIL = re.compile(r"check waits until (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)(?: |$)")
 # A comment after a person's item's parent closed saying the item still waits on its person: it
 # stops reading STALE_HANDOFF (#1313); by the --bot-login, or a trusted person without the agent marker (D-62)
 STILL_WAITS_MARKER = "<!-- shipmill:still-waits -->"
@@ -1064,34 +1095,6 @@ DECISION_BY = re.compile(
 )
 RELAYED = "relayed"  # the end of a DECIDED note read from a relay, which tier 6 of the watch keeps
 CHECK = re.compile(r"^[ \t]*##[ \t]+Check[ \t]*$", re.MULTILINE)  # how a person's result is checked
-ACTION = {
-    "NEW",
-    "NEEDS_PR",
-    "UNBLOCKED",
-    "UNFILLED",
-    "MALFORMED_DEPENDS",
-    "HOLD_UNLINKED",
-    "CYCLE",
-    "SPEC_REFUSED",
-    "REVISIT",
-    "DONE_NOT_CLOSED",
-    "DECIDED",
-    "RELAY_REFUSED",  # #1302: a relay out of its grammar with the label off: a session asks again
-    "VETOED",
-    "SUSPECT_CLOSE",
-    "HANDOFF_DUE",
-    "VERIFY_DUE",
-    "CHECK_FAILED",
-    "NO_ASSIGNEE",
-    "ASSIGN_DUE",
-    "VERIFY_CLOSED",
-    "OFF_MILESTONE",
-    "STALE_HANDOFF",  # #1313: a person's item whose sub-issue parent closed: close it or say why it waits
-    "AGENT_DRAFT",  # D-67 (#914): the App's own draft, nothing open on it: a session resumes it
-    "DECLINE_RECHECK",  # spec 111: a closed Won't fix whose non-goal the direction no longer lists
-    "PARKED_DUE",  # spec 092: TRIAGED with nothing new for --parked-days: plan, postpone, or close
-    "OPPORTUNITY_CLOSED",  # #2054: a request grouped into an opportunity that closed: close it
-}
 # Spec 088: the bold words a triage comment the skills write starts with, past the marker
 # (references/comments.md), as a TRIAGED line's verdict; a word outside them names none, so no
 # comment text reaches a line (D-16). shipmill's status.TRIAGE_VERDICTS keeps the same set
@@ -1845,20 +1848,27 @@ def linked_prs(issue: dict[str, Any]) -> list[tuple[int, str, bool]]:
     return sorted((n, s, w) for n, (s, w) in found.items())
 
 
-def spec_prs(issue: dict[str, Any], repo: tuple[str, str]) -> set[int]:
+def spec_prs(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> dict[int, tuple[str, str | None]]:
     """#2248: the same-repo linked PRs that are the issue's spec, not its fix: the body's first
     line is `Spec for #N` naming the issue, as a plain #N or the repo's own owner/repo#N. A
-    `Spec for` line further down, or naming another issue, makes none"""
-    found: set[int] = set()
+    `Spec for` line further down, or naming another issue, makes none. Each with its state as
+    ref_state reads a PR's (OPEN, MERGED, CLOSED_UNMERGED) and when it closed (None while open
+    or unread): spec 126 holds the issue on it by that line, with or without a hold sentence.
+    Only a trusted author's PR (D-16: an OWNER, MEMBER, COLLABORATOR, or the --bot-login) is
+    one: an outsider's `Spec for #N` neither holds the issue nor refuses its spec (#2478)"""
+    found: dict[int, tuple[str, str | None]] = {}
     for node in issue["timelineItems"]["nodes"]:
         if "source" not in node or node.get("isCrossRepository"):
             continue
         pr = node["source"] or {}
+        if not trusted(login(pr.get("author")), str(pr.get("authorAssociation") or "NONE"), bot_login):
+            continue
         named = SPEC_FOR.match(first_line(str(pr.get("body") or "")))
         if named is None or int(named.group(2)) != issue["number"] or "number" not in pr:
             continue
         if named.group(1) is None or named.group(1).lower() == "/".join(repo).lower():
-            found.add(int(pr["number"]))
+            state = ref_state({**pr, "__typename": "PullRequest"})
+            found[int(pr["number"])] = (state, pr.get("closedAt"))
     return found
 
 
@@ -1966,6 +1976,14 @@ def hold_refs(issue: dict[str, Any], repo: tuple[str, str]) -> dict[tuple[str, s
     return {r: i for r, i in refs.items() if fold(r) != own}
 
 
+def trusted_holds(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> dict[Ref, int]:
+    """hold_refs over the comments a trusted author wrote (D-16: an OWNER, MEMBER, COLLABORATOR,
+    or the --bot-login), each index still the comment's own: an outsider's "on hold until #50"
+    holds nothing (#2478)"""
+    nodes = [c if by_trusted(c, bot_login) else {**c, "body": ""} for c in issue["comments"]["nodes"]]
+    return hold_refs({"number": issue["number"], "comments": {"nodes": nodes}}, repo)
+
+
 def unlinked_holds(
     issue: dict[str, Any],
     repo: tuple[str, str],
@@ -1985,11 +2003,13 @@ def unlinked_holds(
     counts: a pull request takes no link from an issue (S-017-9), so a hold on one, such as a
     spec pull request's, stays its comment. In a component (home names another repo), only an
     issue of the repo itself, the only link chains.py writes there (S-038-11). A person's
-    comment is theirs to word: never unlinked"""
+    comment is theirs to word: never unlinked. An outsider's comment carrying the agent marker
+    is no agent's word: only a trusted author's counts (D-16, #2478)"""
     agents = [
         c
         for c in issue["comments"]["nodes"]
         if (by_agent(c["body"]) or (bot_login is not None and same_login(login(c.get("author")), bot_login)))
+        and by_trusted(c, bot_login)
         and first_line(c["body"]) not in (STATUS_MARKER, DECISION_MARKER)
         and DECISION_BY.match(first_line(c["body"])) is None
     ]
@@ -3186,6 +3206,7 @@ def classify_open(
     issues: Container[Ref] = frozenset(),
     project: str | None = None,
     started: Started | None = None,
+    now: dt.datetime | None = None,
 ) -> tuple[str, str]:
     """An open issue's state once gated found none; ``issues`` are the holds read as issues,
     the only ones HOLD_UNLINKED names (#1645); ``closes`` says when each closed hold
@@ -3205,14 +3226,16 @@ def classify_open(
     ``project``, the issue's note in held_projects, reads BLOCKED with it after that (spec 106).
     ``started``, the started project the issue heads or checks (started_projects, #1802): its
     check issue never reads NEW, but BLOCKED until the project's work is done and then by its
-    ## Check; its head is never held on its check issue, and reads BLOCKED on it once done"""
+    ## Check; its head is never held on its check issue, and reads BLOCKED on it once done.
+    ``now``, the time a check-after comment's is read against (spec 133), is the clock's when None"""
+    moment = now if now is not None else dt.datetime.now(UTC)
     stale = stale_handoff(issue, bot_login)
     if stale is not None:
         return stale
     if project is not None:  # S-106-16: a held project is not split into issues
         return "BLOCKED", project
     if started is not None and int(issue["number"]) == started.check:
-        return project_check(issue, started, states, repo, bot_login)
+        return project_check(issue, started, states, repo, bot_login, moment)
     if started is not None and started.done:  # #1802: the head waits on its check
         return "BLOCKED", started.head_note()
     missed = off_milestone(issue, repo) if milestone else None
@@ -3240,7 +3263,11 @@ def classify_open(
     # work on the issue, open or merged
     undoing = {r for r, _ in standing.values()}
     prs = [p for p in linked_prs(issue) if p[0] not in undoing]
-    open_prs = [n for n, s, _ in prs if s == "OPEN"]
+    # Spec 126: a triaged issue's spec PR (`Spec for #N` first) holds it below, and is no work
+    # on it even when it also says "Part of #N", so an open one reads BLOCKED, not IN_PROGRESS
+    specs = spec_prs(issue, repo, bot_login)
+    spec_held = specs if triage or human else {}
+    open_prs = [n for n, s, _ in prs if s == "OPEN" and n not in spec_held]
     merged = [n for n, s, whole in prs if s == "MERGED" and whole and n not in standing]
     note = " ".join(
         f"#{n}:{'reverted' if s == 'MERGED' and n in standing else s.lower()}" + ("" if whole else "(part)")
@@ -3272,7 +3299,7 @@ def classify_open(
     # untriaged one with "Depends on #48", a blockedBy issue, or a sub-issue still reads NEW
     held = bool(triage) or human
     body = dependency_refs(issue, repo) if held else []
-    named = {**dict.fromkeys(body, -1), **hold_refs(issue, repo)}
+    named = {**dict.fromkeys(body, -1), **trusted_holds(issue, repo, bot_login)}
     native = native_holds(issue) if held else {}
     own_check = fold((*repo, started.check)) if started is not None else None
     if own_check is not None:
@@ -3299,6 +3326,16 @@ def classify_open(
             children.append(state)
         elif fold(ref) not in texts:
             marks[key] = "(native)"
+    # Spec 126 (S-126-13): the spec PR's `Spec for #N` line is the spec gate hold's source; a
+    # hold sentence naming the PR is display, spelling the same hold
+    spec_refs: set[Ref] = set()
+    for number, (state, closed) in spec_held.items():
+        key = texts.get(fold((*repo, number)), (*repo, number))
+        named.setdefault(key, -1)
+        states.setdefault(key, state)
+        if closed is not None:
+            closes.setdefault(key, closed)
+        spec_refs.add(key)
     comments = issue["comments"]["nodes"]
     verdict = max((i for i, c in enumerate(comments) if c["body"].lstrip().startswith(marker)), default=-1)
     # A refused PR named before the newest triage comment was decided again: it holds nothing.
@@ -3316,8 +3353,17 @@ def classify_open(
         and r in closes
         and timestamp(closes[r]) < decided
     }
+
+    def refused_holds(ref: Ref, i: int) -> bool:
+        """S-126-14: a refused spec PR holds (SPEC_REFUSED) until a triage comment after its
+        close decides again; any other refused PR, or one whose close wasn't read, holds while
+        the newest triage comment or a later one names it"""
+        if ref in spec_refs and ref in closes and verdict >= 0:
+            return timestamp(closes[ref]) > timestamp(comments[verdict]["createdAt"])
+        return i >= verdict
+
     waits = sorted(
-        r for r, i in named.items() if (states.get(r) != "CLOSED_UNMERGED" or i >= verdict) and r not in taken
+        r for r, i in named.items() if (states.get(r) != "CLOSED_UNMERGED" or refused_holds(r, i)) and r not in taken
     )
     shown = " ".join(f"{o}/{n}#{k}:{states.get((o, n, k), '?').lower()}{marks.get((o, n, k), '')}" for o, n, k in waits)
     if children:
@@ -3330,7 +3376,6 @@ def classify_open(
     # work to build (#1027). Its comments are dated against its closed holds' closes and those
     # PRs' merges. Its spec PR (`Spec for #N` first, #2248) is no such PR either, though it
     # says "Part of #N": until a build merges, it reads by its newest triage verdict
-    specs = spec_prs(issue, repo)
     built = [n for n, s, _ in prs if s == "MERGED" and n not in standing and n not in specs]
     own_work = checked and not human and not children and bool(built)
     own_ends = [
@@ -3342,11 +3387,11 @@ def classify_open(
         # #1492: a merged closer finishes the issue only once no hold is still open; a parent
         # with a ## Check runs it first (spec 042), with a hold open it reads as its holds say
         if children and checked:
-            return parent_check(comments, bot_login, [closes[r] for r in waits if r in closes], shown)
+            return parent_check(comments, bot_login, [closes[r] for r in waits if r in closes], shown, moment)
         if own_work:
             if reasoned:
                 return postponed_state(triaged, stable, note, revisits, bot_login)
-            return parent_check(comments, bot_login, own_ends, told)
+            return parent_check(comments, bot_login, own_ends, told, moment)
         return "DONE_NOT_CLOSED", note
     unfilled = unfilled_dependencies(issue)
     if unfilled:
@@ -3390,11 +3435,11 @@ def classify_open(
             # triage's with the parent's close comment, nor run as a ## Check
             return "TRIAGED", PLAN_WORK_CLOSED
         if not human and children and checked:
-            return parent_check(comments, bot_login, [closes[r] for r in waits if r in closes], shown)
+            return parent_check(comments, bot_login, [closes[r] for r in waits if r in closes], shown, moment)
         if own_work:
             if reasoned:
                 return postponed_state(triaged, stable, note, revisits, bot_login)
-            return parent_check(comments, bot_login, own_ends, told)
+            return parent_check(comments, bot_login, own_ends, told, moment)
         if not human:
             return "UNBLOCKED", shown
     if reasoned:
@@ -3418,7 +3463,7 @@ def classify_open(
     if own_work:
         # #1671: nothing holds it and no PR is open, and a "Part of #N" PR merged: its ## Check
         # is due, its comments dated against those merges
-        return parent_check(comments, bot_login, own_ends, told)
+        return parent_check(comments, bot_login, own_ends, told, moment)
     if labelled:
         # #1766: nobody trusted said why it waits, so a session triages it
         return "NEW", f"{POSTPONED_UNTRIAGED} {note}" if note else POSTPONED_UNTRIAGED
@@ -4008,16 +4053,37 @@ def still_waits(comments: list[dict[str, Any]], bot_login: str | None, since: dt
     return False
 
 
-def parent_check(comments: list[dict[str, Any]], bot_login: str | None, ends: list[str], shown: str) -> tuple[str, str]:
+def parent_check(
+    comments: list[dict[str, Any]],
+    bot_login: str | None,
+    ends: list[str],
+    shown: str,
+    now: dt.datetime | None = None,
+) -> tuple[str, str]:
     """A parent with a ## Check whose holds all closed (spec 042), or an issue with one and no
     sub-issue whose own work merged (#1671): WITH_PERSON while a check waits on a person
-    (check_waiting, #740), else CHECK_FAILED when a trusted check-failed comment came after
-    the newest close among its holds or merge among those PRs (``ends``), else VERIFY_DUE.
-    ``shown`` is its holds' note, starting with the children's progress, or its PRs'"""
+    (check_waiting, #740), else BLOCKED `check waits until <time>` while a counting
+    check-after comment's time is later than ``now`` (check_after, spec 133), else
+    CHECK_FAILED when a trusted check-failed comment came after the newest close among its
+    holds or merge among those PRs (``ends``), else VERIFY_DUE, its note ending
+    `check-after unreadable` when a trusted check-after comment's time can't be read.
+    ``shown`` is its holds' note, starting with the children's progress, or its PRs'.
+    Without ``now`` no check-after comment is read: upstream_state.py's report reads its
+    check as before (spec 133, Out of scope)"""
     newest = max((timestamp(e) for e in ends), default=None)
     waits = check_waiting(comments, bot_login, newest)
     if waits is not None:
         return "WITH_PERSON", f"check waiting on @{waits[0]} since {waits[1]} {shown}"
+    after = CheckAfter(None, False) if now is None else check_after(comments, bot_login, newest)
+    due = f"{shown}: run its ## Check"
+    if after.unreadable:
+        due = f"{due}, {CHECK_AFTER_UNREADABLE}"
+    if now is not None and after.at is not None:
+        # S-133-2: a trusted check-failed comment after it would have ended it, so once its time
+        # passed the check is due again whatever failed before it
+        if after.at > now:
+            return "BLOCKED", f"check waits until {after.at.strftime(CHECK_AFTER_FORMAT)} {shown}"
+        return "VERIFY_DUE", due
     failed = [
         c
         for c in comments
@@ -4027,11 +4093,60 @@ def parent_check(comments: list[dict[str, Any]], bot_login: str | None, ends: li
     ]
     if failed:
         return "CHECK_FAILED", f"check failed {failed[-1]['createdAt']} {shown}"
-    return "VERIFY_DUE", f"{shown}: run its ## Check"
+    return "VERIFY_DUE", due
+
+
+@dataclass(frozen=True)
+class CheckAfter:
+    """A ## Check's counting check-after comment (spec 133): ``at``, the time it names (None
+    when none counts), and ``unreadable``, whether a trusted one whose time can't be read came
+    after it (or, with none counting, after the newest end) with nothing ending it since"""
+
+    at: dt.datetime | None
+    unreadable: bool
+
+
+def check_after_time(line: str) -> dt.datetime | None:
+    """The UTC time a check-after comment's first line names, or None when it isn't one
+    `YYYY-MM-DDTHH:MM:SSZ` time and nothing else (a date alone, an offset, trailing text)"""
+    found = CHECK_AFTER_LINE.fullmatch(line)
+    if found is None:
+        return None
+    try:
+        return dt.datetime.strptime(found.group(1), CHECK_AFTER_FORMAT).replace(tzinfo=UTC)
+    except ValueError:  # the shape of a time but no such time, as 2026-13-40T25:00:00Z
+        return None
+
+
+def check_after(comments: list[dict[str, Any]], bot_login: str | None, newest: dt.datetime | None) -> CheckAfter:
+    """When a ## Check can run (spec 133): of the trusted check-after comments (D-16) after
+    ``newest`` (the newest close among its holds or merge among its PRs; None reads them all)
+    with no trusted check-failed, verified, or check-waiting comment after it, the newest one's
+    time. One whose time can't be read counts as none, and marks the reading unreadable"""
+    at: dt.datetime | None = None
+    unreadable = False
+    for c in comments:  # oldest first
+        if not by_trusted(c, bot_login) or (newest is not None and timestamp(c["createdAt"]) <= newest):
+            continue
+        line = first_line(c["body"])
+        if line.startswith(CHECK_AFTER_MARKER):
+            named = check_after_time(line)
+            if named is None:
+                unreadable = True
+            else:
+                at, unreadable = named, False
+        elif line in (CHECK_FAILED_MARKER, VERIFIED_MARKER, CHECK_WAITING_MARKER):
+            at, unreadable = None, False
+    return CheckAfter(at, unreadable)
 
 
 def project_check(
-    issue: dict[str, Any], started: Started, states: dict[Ref, str], repo: tuple[str, str], bot_login: str | None
+    issue: dict[str, Any],
+    started: Started,
+    states: dict[Ref, str],
+    repo: tuple[str, str],
+    bot_login: str | None,
+    now: dt.datetime,
 ) -> tuple[str, str]:
     """#1802: a started project's check issue is no work to triage. BLOCKED `project #<head>:
     check waits on its work` until the project's work is done (Started), then BLOCKED on any
@@ -4046,7 +4161,7 @@ def project_check(
     if still:
         shown = " ".join(f"{r[0]}/{r[1]}#{r[2]}:{read.get(r, '?').lower()}" for r in still)
         return "BLOCKED", f"{shown} project #{started.head}"
-    return parent_check(issue["comments"]["nodes"], bot_login, started.ends, f"project #{started.head}")
+    return parent_check(issue["comments"]["nodes"], bot_login, started.ends, f"project #{started.head}", now)
 
 
 def check_waiting(
@@ -4539,45 +4654,307 @@ def wip_room(
 
 # -- the patched read (spec 103, Part 3) ------------------------------------------------------
 
-# the rows each open issue's reading prints in, then by number, newest first
-ORDER = [
-    "SUSPECT_CLOSE",
-    "VERIFY_CLOSED",
-    "DONE_NOT_CLOSED",
-    "DECIDED",
-    "RELAY_REFUSED",
-    "VETOED",
-    "OFF_MILESTONE",
-    "VERIFY_DUE",
-    "CHECK_FAILED",
-    "ASSIGN_DUE",
-    "HANDOFF_DUE",
-    "STALE_HANDOFF",  # #1871: it had no place here, so a line of it failed the sort
-    "NO_ASSIGNEE",
-    "UNBLOCKED",
-    "UNFILLED",
-    "MALFORMED_DEPENDS",
-    "HOLD_UNLINKED",
-    "CYCLE",
-    "SPEC_REFUSED",
-    "REVISIT",
-    PARKED_DUE,
-    DECLINE_RECHECK,
-    OPPORTUNITY_CLOSED,
-    "NEW",
-    "NEEDS_PR",
-    "AGENT_DRAFT",
-    "IN_PROGRESS",
-    "AGENT_DRAFT_HELD",
-    "WITH_PERSON",
-    "BLOCKED",
-    "TRIAGED",
-    "POSTPONED",
-    "UPSTREAM_UNOWNED",
-    "UPSTREAM",
-    "NEEDS_DECISION",
-    "UNTRUSTED",
-]
+
+@dataclass(frozen=True)
+class StateRow:
+    """Spec 127: one state this script reads, open or closed, and what reads from it. tier is
+    the walk tier that hands it and place its place among that tier's triage states, the hand
+    order (None for a state the gate never hands); row the watch row that hands it; holder a
+    Holder value of shipmill's item_status.py, who takes its next step when nothing else holds
+    the item, and step a Step value, the kind of that step; refined whether its note or verdict
+    may change the holder; fact the fact on GitHub that produces it and writer who writes that
+    fact (session, person, event, or clock). A state is read from facts, never stored and moved:
+    fact and writer are its transitions"""
+
+    name: str
+    tier: int | None
+    place: int | None
+    row: str | None
+    holder: str
+    step: str | None
+    refined: bool
+    fact: str
+    writer: str
+
+
+ISSUES_ROW = "ISSUES"  # watch_state.py's row of the issue states it hands
+
+
+def _row(
+    name: str,
+    tier: int | None,
+    place: int | None,
+    row: str | None,
+    holder: str,
+    step: str | None,
+    fact: str,
+    writer: str,
+    refined: bool = False,
+) -> StateRow:
+    return StateRow(name, tier, place, row, holder, step, refined, fact, writer)
+
+
+# Spec 127: every state, in the order its lines print (ORDER reads it from here)
+STATES = (
+    _row(
+        "SUSPECT_CLOSE",
+        6,
+        4,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "closed as completed with no merged closer, or a closer naming it only mid-line",
+        "person",
+    ),
+    _row(
+        "VERIFY_CLOSED", 6, 5, ISSUES_ROW, "agent", "triage", "a person's item closed, its `## Check` not run", "person"
+    ),
+    _row(
+        "DONE_NOT_CLOSED",
+        6,
+        7,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a merged pull request that fixes it, the issue still open",
+        "event",
+    ),
+    _row(
+        "DECIDED",
+        4,
+        1,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a trusted answer, or a relay, to its needs-decision question",
+        "person",
+    ),
+    _row(
+        "RELAY_REFUSED",
+        6,
+        21,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a relay out of its grammar with the label off",
+        "session",
+    ),
+    _row("VETOED", 4, None, "VETOED", "agent", "triage", "a trusted veto of a decision taken at notify", "person"),
+    _row(
+        "OFF_MILESTONE", 6, 9, ISSUES_ROW, "agent", "triage", "a build issue outside its feature's milestone", "person"
+    ),
+    _row(
+        "VERIFY_DUE",
+        6,
+        10,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "done reported on a person's item, or a parent with a `## Check` whose children closed",
+        "person",
+    ),
+    _row("CHECK_FAILED", 6, 11, ISSUES_ROW, "agent", "triage", "a failed `## Check` on a parent", "person"),
+    _row(
+        "ASSIGN_DUE", 6, 13, ISSUES_ROW, "agent", "triage", "a `role:` item not assigned to its role's users", "session"
+    ),
+    _row(
+        "HANDOFF_DUE",
+        6,
+        14,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a person's item whose waits closed, with no hand-off yet",
+        "event",
+    ),
+    _row(
+        "STALE_HANDOFF",
+        6,
+        12,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a person's item whose parent closed or whose pull requests merged after the hand-off",
+        "event",
+    ),
+    _row("NO_ASSIGNEE", 6, 15, ISSUES_ROW, "agent", "triage", "a person's item with no assignee and no role", "person"),
+    _row("UNBLOCKED", 6, 2, ISSUES_ROW, "agent", "build", "an implement verdict whose every wait closed", "event"),
+    _row(
+        "UNFILLED", 6, 16, ISSUES_ROW, "agent", "triage", "a `Depends on` line with an unfilled placeholder", "session"
+    ),
+    _row(
+        "MALFORMED_DEPENDS",
+        6,
+        17,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a `Depends on` line outside the strict shape",
+        "person",
+    ),
+    _row(
+        "HOLD_UNLINKED", 6, 18, ISSUES_ROW, "agent", "triage", "an agent's hold comment that no link records", "session"
+    ),
+    _row("CYCLE", 6, 19, ISSUES_ROW, "agent", "triage", "a cycle of the repo's open waits with no breaker", "person"),
+    _row(
+        "SPEC_REFUSED",
+        6,
+        20,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a feature verdict whose spec pull request closed unmerged",
+        "person",
+    ),
+    _row(
+        "REVISIT",
+        6,
+        22,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a postponed issue whose revisit paths, direction or release changed",
+        "event",
+    ),
+    _row(
+        PARKED_DUE, 6, 23, ISSUES_ROW, "agent", "triage", "triaged with nothing new for `[agents] parked_days`", "clock"
+    ),
+    _row(
+        DECLINE_RECHECK,
+        6,
+        6,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a closed won't fix whose non-goal the direction no longer lists",
+        "person",
+    ),
+    _row(
+        OPPORTUNITY_CLOSED,
+        6,
+        8,
+        ISSUES_ROW,
+        "agent",
+        "triage",
+        "a request grouped into an opportunity that closed",
+        "person",
+    ),
+    _row("NEW", 6, 1, ISSUES_ROW, "agent", "triage", "an open issue with no triage verdict", "person"),
+    _row("NEEDS_PR", 6, 3, ISSUES_ROW, "agent", "build", "an implement verdict with no linked pull request", "session"),
+    _row(
+        "AGENT_DRAFT",
+        3,
+        None,
+        "AGENT_DRAFT",
+        "agent",
+        "land",
+        "the App's own draft that closes it, nothing it waits on open",
+        "session",
+    ),
+    _row("IN_PROGRESS", None, None, None, "nobody", "build", "an open pull request that closes it", "session"),
+    _row(
+        "AGENT_DRAFT_HELD",
+        None,
+        None,
+        None,
+        "nobody",
+        "build",
+        "the App's own draft that closes it, with a wait still open",
+        "session",
+    ),
+    _row(
+        "WITH_PERSON",
+        None,
+        None,
+        None,
+        "people",
+        "person",
+        "a person's item handed off, or its check waiting on a person",
+        "session",
+        refined=True,
+    ),
+    _row(
+        "BLOCKED",
+        None,
+        None,
+        None,
+        "nobody",
+        None,
+        "an open wait: a `Depends on`, a hold, sub-issues, a veto window, a held project",
+        "session",
+        refined=True,
+    ),
+    _row("TRIAGED", None, None, None, "nobody", None, "a triage verdict with nothing pending", "session", refined=True),
+    _row("POSTPONED", None, None, None, "postponed", None, "a postponed verdict or label", "session"),
+    _row(
+        "UPSTREAM_UNOWNED",
+        None,
+        None,
+        None,
+        "maintainer",
+        "decide",
+        "an upstream report nobody linked or took",
+        "person",
+    ),
+    _row("UPSTREAM", None, None, None, "elsewhere", None, "an upstream report linked to the owning repo", "session"),
+    _row("NEEDS_DECISION", None, None, None, "maintainer", "decide", "the needs-decision label", "session"),
+    _row(
+        "UNTRUSTED",
+        None,
+        None,
+        None,
+        "maintainer",
+        "triage",
+        "an issue opened by an author D-16 doesn't trust",
+        "person",
+    ),
+)
+STATE_ROWS = {r.name: r for r in STATES}
+# S-127-3: read from STATES, never kept by hand. ACTION: the states a walk tier hands, which
+# make the script exit 1; ORDER: the order the lines print in, then by number, newest first
+ACTION = {r.name for r in STATES if r.tier is not None}
+ORDER = [r.name for r in STATES]
+
+
+def row_fields(state: str) -> dict[str, Any]:
+    """Spec 127: the tier, place, holder and step of a state's row, for its --json issue line"""
+    found = STATE_ROWS[state]
+    return {"tier": found.tier, "place": found.place, "holder": found.holder, "step": found.step}
+
+
+def held_by(row: Mapping[str, Any], roles: Roles | None) -> str:
+    """#2485, S-094-4, computed here alone: an issue line's holder is its state's, save a line
+    held by people (WITH_PERSON) whose assignees or teams include one of the --role maintainer=
+    fillers, a login or a team compared case-blind, which is held by the maintainer. Without
+    --role flags no maintainer is resolved, so it stays people"""
+    found = str(STATE_ROWS[row["state"]].holder)
+    if found != "people" or roles is None:
+        return found
+    users, teams = roles[MAINTAINER]
+    mine = {name.lower() for name in (*users, *teams)}
+    waits = [*row.get("assignees", []), *row.get("teams", [])]
+    return MAINTAINER if any(str(name).lower() in mine for name in waits) else found
+
+
+def print_states(as_json: bool) -> None:
+    """triage_state.py --states: every row of STATES, one line each, or one JSON object each
+    with every column; no repo, no GitHub read"""
+    if as_json:
+        for r in STATES:
+            print(json.dumps(asdict(r), sort_keys=True))
+        return
+
+    def cell(value: object) -> str:
+        return "-" if value is None else "yes" if value is True else "no" if value is False else str(value)
+
+    widths = (18, 4, 5, 11, 10, 7, 7, 7)
+    header = ("STATE", "TIER", "PLACE", "ROW", "HOLDER", "STEP", "REFINED", "WRITER")
+    print(" ".join(h.ljust(w) for h, w in zip(header, widths, strict=True)) + " FACT")
+    for r in STATES:
+        cells = (r.name, r.tier, r.place, r.row, r.holder, r.step, r.refined, r.writer)
+        print(" ".join(cell(c).ljust(w) for c, w in zip(cells, widths, strict=True)) + " " + r.fact)
+
+
 TRIAGE_KEY = "triage"  # snapshot.json's tier 6 reading of each open issue, by number
 INPUTS_KEY = "inputs"  # a digest of the repo-wide inputs those readings read
 RECONCILED_KEY = "reconciled"  # when tier 6 was last read in full
@@ -4873,6 +5250,18 @@ def parked_at(issue: dict[str, Any], state: str, marker: str, days: int, bot_log
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def check_after_due(state: str, note: str) -> str | None:
+    """Spec 133: when a BLOCKED `check waits until <time>` reading (parent_check's) turns
+    VERIFY_DUE by the clock alone, that time; None for any other reading"""
+    found = CHECK_WAITS_UNTIL.match(note) if state == "BLOCKED" else None
+    return None if found is None else found.group(1)
+
+
+def kept_due(dues: Sequence[str | None]) -> str | None:
+    """A kept reading's due (spec 103): the earliest of the times the clock alone changes it at"""
+    return min((d for d in dues if d is not None), default=None)
+
+
 def printed_row(row: Mapping[str, Any]) -> dict[str, Any]:
     """A kept reading as --json prints it, without what triage keeps beside it"""
     return {k: v for k, v in row.items() if k not in KEPT}
@@ -4997,10 +5386,11 @@ def main() -> int:
             "NO_ASSIGNEE ASSIGN_DUE HANDOFF_DUE WITH_PERSON VERIFY_DUE; "
             "for a closed issue "
             "SUSPECT_CLOSE VERIFY_CLOSED VETOED DECLINE_RECHECK; for a parent with a ## Check VERIFY_DUE CHECK_FAILED "
-            "WITH_PERSON, closed VERIFY_CLOSED. The module docstring defines each."
+            "WITH_PERSON BLOCKED (check waits until a time it names), closed VERIFY_CLOSED. The module docstring "
+            "defines each."
         ),
     )
-    parser.add_argument("repo", help="owner/name")
+    parser.add_argument("repo", nargs="?", help="owner/name; none with --states")
     parser.add_argument("--marker", default="Triage:", help="prefix of a triage comment")
     parser.add_argument("--postponed-label", default="postponed")
     parser.add_argument(
@@ -5063,7 +5453,23 @@ def main() -> int:
             " readings it keeps, keep the rest, and write them back; with --json, never with --label or --wip"
         ),
     )
+    parser.add_argument(
+        "--states",
+        action="store_true",
+        help=(
+            "print the state table (spec 127): each state's tier, place, watch row, holder, step, whether its"
+            " holder is refined, the fact that produces it and who writes it; with --json one object per state."
+            " Takes no repo and reads nothing of GitHub"
+        ),
+    )
     args = parser.parse_args()
+    if args.states:
+        if args.repo is not None:
+            parser.error("--states takes no repo")
+        print_states(args.json)
+        return 0
+    if args.repo is None:
+        parser.error("the repo owner/name is required, except with --states")
     if args.patch is not None and (not args.json or args.label or args.wip is not None):
         parser.error("--patch goes with --json, and without --label and --wip")
     roles: Roles | None = None
@@ -5201,6 +5607,7 @@ def main() -> int:
             issues=read_issues | frozenset(native),
             project=held.get(issue["number"]),
             started=started.get(issue["number"]),
+            now=now,
         )
         revisited = direction_revisit(issue, found, args.marker, args.bot_login, ids)
         # #2054: a request whose opportunity closed is triage's to close
@@ -5235,6 +5642,7 @@ def main() -> int:
                 closes,
                 False,
                 revisits=revisits,
+                now=now,
             )
             if usual[0] in IN_FLIGHT:
                 busy.add(issue["number"])
@@ -5285,8 +5693,9 @@ def main() -> int:
                 started.get(number),
                 held.get(number),
             )
-            dues = [window_due(window), parked_at(issue, state, args.marker, args.parked_days, args.bot_login)]
-            due = min((d for d in dues if d is not None), default=None)
+            parked = parked_at(issue, state, args.marker, args.parked_days, args.bot_login)
+            # spec 133: a check waiting until a time is read again then, with nothing changed on GitHub
+            due = kept_due([window_due(window), parked, check_after_due(state, note)])
             kept[number] = {**row, "links": links, "due": due, "updated": issue.get("updatedAt")}
     if patch is not None:  # every open issue's reading, the kept ones' beside those read now
         rows = patch.rows(kept, sys.stderr.write)
@@ -5299,8 +5708,8 @@ def main() -> int:
 
     rows.sort(key=lambda r: (ORDER.index(r["state"]), -r["number"]))
     for r in rows:
-        if args.json:
-            print(json.dumps(r, sort_keys=True))
+        if args.json:  # spec 127: with its state's tier, place, holder and step; #2485: S-094-4's holder
+            print(json.dumps({**r, **row_fields(r["state"]), "holder": held_by(r, roles)}, sort_keys=True))
         else:
             print(f"#{r['number']:<5} {r['state']:<16} {r['title'][:70]}" + (f"  [{r['note']}]" if r["note"] else ""))
     if args.wip is not None:

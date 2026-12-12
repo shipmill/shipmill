@@ -2,10 +2,13 @@
 gate's launchd job and log, its live sessions, the GitHub App, the shipmill installs, the
 local checkout, the worktrees, and the gate's last prune (spec 045). Each check runs on its
 own: one that fails to run prints `ERROR: <its first line>` and the checks after it still
-run (D-55). Read-only"""
+run (D-55). Read-only. `--only <check>` runs that check alone, reading only what it needs
+(#2592)"""
 
 import dataclasses
 import datetime as dt
+import enum
+import functools
 import json
 import sys
 from collections.abc import Callable, Sequence
@@ -56,6 +59,23 @@ STALE = dt.timedelta(days=7)  # a kept shipmill worktree older than this is a pr
 NOT_SHIPMILL = frozenset({"main checkout", "current checkout", "not a shipmill worktree"})
 UNLANDED = "commit(s) not landed"  # the end of its reason for commits not landed, after their count
 UNCOMMITTED = "uncommitted changes"
+
+
+class CheckName(enum.StrEnum):
+    """The factory's checks, in the order it prints them (S-044-6); `--only` takes one (#2592)"""
+
+    GATE = "gate"
+    SESSIONS = "sessions"
+    GITHUB_APP = "github app"
+    SHIPMILL = "shipmill"
+    CHECKOUT = "checkout"
+    WORKTREES = "worktrees"
+    PRUNE = "prune"
+
+    @property
+    def reads_app(self) -> bool:
+        """Whether the check needs the App check, which asks GitHub"""
+        return self is CheckName.GITHUB_APP
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,21 +183,31 @@ def worktrees_check(found: Worktrees, command: str, sessions: Sequence[Detail] =
     return Check("worktrees", not stale, value, fixes=fixes, details=tuple(sessions))
 
 
-def checks(repo: str, host: Host, cli: str, checkout: Path, now: dt.datetime, command: str) -> list[Check]:
-    """S-044-6: every check in its order, each on its own (S-044-8); the gate and the App
-    checks share the gate's read, so its failure is both checks' error"""
-    gate: Gate | None = None
-    error = ""
-    try:
-        gate = host.gate()
-    except CHECK_FAILURES as exc:
-        error = first_line(exc)
+def checks(
+    repo: str,
+    host: Host,
+    cli: str,
+    checkout: Path,
+    now: dt.datetime,
+    command: str,
+    only: CheckName | None = None,
+) -> list[Check]:
+    """S-044-6: every check in its order, each on its own (S-044-8), or the one only names,
+    which reads nothing the others need (#2592); the gate and the App checks share the gate's
+    read, so its failure is both checks' error"""
+
+    @functools.cache
+    def read_gate() -> tuple[Gate | None, str]:
+        try:
+            return host.gate(), ""
+        except CHECK_FAILURES as exc:
+            return None, first_line(exc)
 
     def with_gate(check: str, build: Callable[[Gate], Check]) -> Check:
+        gate, error = read_gate()
         if gate is None:
             return failed_check(check, error, command)
-        found = gate
-        return guarded(check, command, lambda: build(found))
+        return guarded(check, command, lambda: build(gate))
 
     def shipmill() -> Check:
         rows = host.rows("shipmill")
@@ -201,15 +231,22 @@ def checks(repo: str, host: Host, cli: str, checkout: Path, now: dt.datetime, co
         found = host.worktrees()
         return worktrees_check(found, command, sessions_kept(found, now))
 
-    return [
-        with_gate("gate", lambda g: gate_check(g, repo, now, command)),
-        guarded("sessions", command, lambda: sessions_check(host.rows("sessions"), gate, now)),
-        with_gate("github app", lambda g: github_app_check(g, repo, command)),
-        guarded("shipmill", command, shipmill),
-        guarded("checkout", command, lambda: checkout_check(host.main(), checkout)),
-        guarded("worktrees", command, worktrees),
-        guarded("prune", command, lambda: prune_check(host.prune(), command)),
-    ]
+    builds: dict[CheckName, Callable[[], Check]] = {
+        CheckName.GATE: lambda: with_gate(CheckName.GATE.value, lambda g: gate_check(g, repo, now, command)),
+        CheckName.SESSIONS: lambda: guarded(
+            CheckName.SESSIONS.value, command, lambda: sessions_check(host.rows("sessions"), read_gate()[0], now)
+        ),
+        CheckName.GITHUB_APP: lambda: with_gate(
+            CheckName.GITHUB_APP.value, lambda g: github_app_check(g, repo, command)
+        ),
+        CheckName.SHIPMILL: lambda: guarded(CheckName.SHIPMILL.value, command, shipmill),
+        CheckName.CHECKOUT: lambda: guarded(
+            CheckName.CHECKOUT.value, command, lambda: checkout_check(host.main(), checkout)
+        ),
+        CheckName.WORKTREES: lambda: guarded(CheckName.WORKTREES.value, command, worktrees),
+        CheckName.PRUNE: lambda: guarded(CheckName.PRUNE.value, command, lambda: prune_check(host.prune(), command)),
+    }
+    return [builds[name]() for name in (list(CheckName) if only is None else [only])]
 
 
 def text(found: Sequence[Check]) -> str:

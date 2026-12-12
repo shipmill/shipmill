@@ -265,11 +265,17 @@ that exists.
 - S-026-17: `tests/fixtures/hooks/` holds the inputs the hook tests use, each in the shape Claude Code sends, with a refused and an allowed case for each rule and a PostToolUse case for each check
 - S-026-18: `skills/github-pr-triage/SKILL.md` rule 8, `skills/github-pr-triage/references/landing.md`, `skills/shipmill-setup/SKILL.md`, `docs/release-lanes.md`, and `docs/install.md` name the hooks as the Behaviour's Docs list says, and a comment above `HEADLESS_TOOLS` in `src/shipmill/gate.py` points to `hooks/delivery.py`
 - S-026-19: `hooks/hooks.json` declares a PreToolUse hook matching `Bash` and a PostToolUse hook matching `Edit|Write|MultiEdit`, each running `hooks/delivery.py` under `${CLAUDE_PLUGIN_ROOT}` with a Python 3.11 or newer that uv finds or installs, and the file each names exists; run with no such Python (uv offline with none installed, or `python-downloads = "never"`), with no `uv` on PATH, or with the script missing, each hook command exits 1 with one stderr line naming `shipmill doctor`, never 2, and a refused fixture through the same command still exits 2
+  - Amended by D-160 (#2498): `hooks/hooks.json` also declares a `SessionStart` hook matching `startup|resume`, which runs `hooks/delivery.py start` with a Python 3.11 or newer that uv finds (never installs) and, with no such Python, no `uv`, or the script missing, exits 0; the exit-1 line above holds for the PreToolUse, PostToolUse, and Stop hooks
 
 Spec 062 added a third hook, `Stop` with no matcher, which runs `hooks/delivery.py stop` through
 the same start snippet and refuses once a headless gate session's stop whose final message asks
 the maintainer while the session put no request on GitHub; the self-test of S-026-15 and
 S-026-16 runs its two cases too (S-062-12).
+
+D-160 (#2498) added a fourth, `SessionStart` matching `startup|resume`, which runs
+`hooks/delivery.py start`: when a `shipmill` on PATH answers `shipmill --version` with another
+version than the plugin's, it prints both and the command to run. It installs nothing, reads
+no network, and always exits 0, so its launcher only finds a Python and never installs one.
 
 ## Out of scope
 
@@ -327,4 +333,4 @@ S-026-16 runs its two cases too (S-062-12).
 - S-026-16: `test_s026_16_*` pass: a headless gate whose self-test fails starts no session and reports it, an interactive gate reports it and starts the session
 - S-026-17: `tests/fixtures/hooks/` holds a refused and an allowed Bash fixture for each of the five rules and `post-product-check.json` and `post-review-check.json`, and `test_s026_17_*` pass
 - S-026-18: read the five files and the comment above `HEADLESS_TOOLS` in `src/shipmill/gate.py`; each names the hooks as the Docs list says, and `test_s026_18_*` in `tests/test_hooks_docs.py` pass
-- S-026-19: read `hooks/hooks.json`: a PreToolUse `Bash` and a PostToolUse `Edit|Write|MultiEdit` hook each run `${CLAUDE_PLUGIN_ROOT}/hooks/delivery.py` with a Python 3.11 or newer from uv, and otherwise print `shipmill hook: can't start hooks/delivery.py (...); this command runs unchecked, see shipmill doctor` and exit 1; `test_s026_19_*` pass
+- S-026-19: read `hooks/hooks.json`: a PreToolUse `Bash` and a PostToolUse `Edit|Write|MultiEdit` hook each run `${CLAUDE_PLUGIN_ROOT}/hooks/delivery.py` with a Python 3.11 or newer from uv, and otherwise print `shipmill hook: can't start hooks/delivery.py (...); this command runs unchecked, see shipmill doctor` and exit 1; `test_s026_19_*` pass; as amended by D-160 (#2498), `test_s026_19_hooks_json_declares_both_hooks` counts the `SessionStart` hook, and `tests/test_bare_shipmill_hook.py`'s SessionStart tests show its command exits 0 with no `uv` on PATH, passing

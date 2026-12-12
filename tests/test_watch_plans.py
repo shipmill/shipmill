@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from shipmill import walk as gate_walk
 from shipmill.gate import Action, decide, parse_findings
 
 from .test_intake_plans import Fake, issue, plan
@@ -107,6 +108,22 @@ def test_s028_13_shipmill_gate_starts_a_session_for_plans(ws: ModuleType) -> Non
     findings = parse_findings(json.dumps(row.json(), sort_keys=True))
     decision = decide(findings, [], None, NOW, dt.timedelta(hours=6))
     assert decision.action is Action.LAUNCH and [f.state for f in decision.work] == ["PLANS"]
+
+
+def test_s028_13_the_sweeps_plans_row_carries_no_plan_due(ws: ModuleType) -> None:
+    """Amended by D-165 (#2488): PLANS stays in tier 7 and the sweep, which runs intake without
+    the goal triggers, so its row takes up the plans' replies and carries no goal's PLAN_DUE,
+    which the weekly retro's full report hands"""
+    assert "PLANS" in ws.TIERS[7] and ws.TIERS[7] == gate_walk.TIERS[7]
+    assert "PLANS" in ws.SWEPT and "PLANS" in gate_walk.SWEPT
+    swept = ws.intake_command("o/r", True, None, BOT, None, goals=ws.report_goals(False))
+    assert "--no-goal-triggers" in swept and "--goals" not in swept
+    # intake_state.py --no-goal-triggers prints no goal row (#1866): the plan issues' rows alone
+    text = intake_lines(plan_row(21, "PLAN_ANSWERED", note="edit"), plan_row(22, "PLAN_ACCEPTED", note="W-2"))
+    (row,) = ws.plans_rows(text, "o/r", BOT, trusted_only=True).rows
+    assert row.detail == "PLAN_ANSWERED #21; PLAN_ACCEPTED #22" and "PLAN_DUE" not in row.detail
+    (found,) = parse_findings(json.dumps(row.json(), sort_keys=True))
+    assert gate_walk.tier_of(found) == 7
 
 
 def test_s028_13_trusted_only_starts_none_for_a_plan_the_bot_login_did_not_open(ws: ModuleType) -> None:

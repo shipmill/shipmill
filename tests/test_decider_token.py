@@ -40,7 +40,7 @@ from shipmill.leaks import PRIVATE_FILE
 
 from .conftest import POLICY, Repo, guarded_home
 from .test_app import APP_ID, REPO, FakeSigner
-from .test_app_gh_merge import CODE, FakeGate, FakeReads, Reader, connected, pinned_to
+from .test_app_gh_merge import CODE, FakeGate, FakeReads, Reader, connected
 from .test_app_token import FAKE_GH, MintApi, executable
 from .test_credit import (
     APP,
@@ -49,7 +49,7 @@ from .test_credit import (
     CreditReader,
     FakeCredit,
     approved,
-    body_of,
+    credit_of,
     refusing,
 )
 
@@ -236,7 +236,7 @@ def test_s051_7_pr_merge_runs_with_the_stored_token_of_the_pull_requests_decider
     reader = CreditReader(FakeCredit(reviews=[approved("octocat", "MEMBER")]))
     assert gh(repo, tmp_path, key, MERGE, runner, reader, api) == 0
     as_person(runner, "approved the pull request")
-    assert body_of(runner.calls[0]).endswith(OCTOCAT_TRAILER)  # a co-author, whoever authors it (S-051-11)
+    assert credit_of(runner.calls[0]).endswith(OCTOCAT_TRAILER)  # a co-author, whoever authors it (S-051-11)
     assert ("/user", ACCESS) in api.calls  # GitHub took the token before the write
     assert all(env["GH_TOKEN"] == APP_TOKEN for env in reader.envs)  # the records are read as the App
 
@@ -521,7 +521,7 @@ def test_s051_8_a_client_secret_too_open_or_empty_writes_as_the_app_and_keeps_th
     assert secret.stat().st_mode & 0o777 == mode  # shipmill never fixes or rewrites it
     said = "".join(runner.stdout + runner.stderr)
     assert CLIENT not in said
-    assert body_of(runner.calls[0]).endswith(OCTOCAT_TRAILER)  # as autonomous mode merges it
+    assert credit_of(runner.calls[0]).endswith(OCTOCAT_TRAILER)  # as autonomous mode merges it
 
 
 @pytest.mark.parametrize(
@@ -571,7 +571,7 @@ def test_s051_8_a_refused_refresh_deletes_the_stored_file_and_writes_as_the_app(
     as_app(runner, f"GitHub refused to refresh `@octocat`'s token ({why}), so its stored file is deleted; "
            f"`@octocat` runs `{cli_command()} app-login` again to write as themselves")  # fmt: skip
     assert not path.exists()
-    assert body_of(runner.calls[0]).endswith(OCTOCAT_TRAILER)  # autonomous mode's trailer
+    assert credit_of(runner.calls[0]).endswith(OCTOCAT_TRAILER)  # autonomous mode's trailer
 
 
 def test_s051_8_a_token_with_no_live_refresh_token_is_deleted_and_the_app_writes(
@@ -690,7 +690,8 @@ def test_s051_9_a_merge_no_record_decided_goes_as_the_app_saying_so(
     runner = EnvRunner(capsys)
     assert gh(repo, tmp_path, key, MERGE, runner, CreditReader(FakeCredit())) == 0
     as_app(runner, "no trusted person decided pull request #7")
-    assert runner.calls[0][1:] == pinned_to(MERGE)  # as autonomous mode merges it: no decider, no trailer
+    # as autonomous mode merges it: no decider, no credit trailer, the origin alone (S-119-7)
+    assert credit_of(runner.calls[0]) == "The change.\n\nFixes #9\n\nCo-authored-by: A <a@x>"
 
 
 @pytest.mark.parametrize(
@@ -750,7 +751,7 @@ def test_s051_9_a_decider_with_no_stored_token_goes_as_the_app_naming_them_in_a_
     reader = CreditReader(FakeCredit(reviews=[approved("octocat", "MEMBER")]))
     assert gh(repo, tmp_path, key, MERGE, runner, reader) == 0
     as_app(runner, f"`@octocat` has not run {cli_command()} app-login")
-    assert body_of(runner.calls[0]).endswith(OCTOCAT_TRAILER)  # autonomous mode's trailer
+    assert credit_of(runner.calls[0]).endswith(OCTOCAT_TRAILER)  # autonomous mode's trailer
 
 
 @pytest.mark.parametrize("status", [401, 403])

@@ -20,44 +20,33 @@ relay grammar (D-93), each read by pr_gate.py's and retro.py's own readers (`hol
 #1922, D-130: in a checkout whose config has [agents], `shipmill gh` posts no needs-decision
 question, as a comment, an issue, a pull request, or a review, without a zone line naming a known
 zone id among its marker lines at the top (`hold_zone`).
+
+#2708, D-177: in such a checkout it posts no `Triage: **implement**` or `Proposed plan:` verdict
+holding a `Files:` line pr_gate.py can't read for the issue's allowed files (`hold_files_line`).
 """
 
-import functools
-import importlib.util
 import json
 import re
-import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 
-from shipmill import cli_command
+from shipmill import cli_command, triage_states
 from shipmill.app_gh import DECISION_LABEL, GhCapture, LabelEdit, posted_comment, written_body
-from shipmill.bundle import skills_dir
 from shipmill.decide import ReleaseZone, zones
 from shipmill.errors import ReleaseError
 from shipmill.pr_plan import _gate as _pr_gate
 
 QUESTION_MARKER = "<!-- shipmill:needs-decision -->"  # triage_state.py's DECISION_MARKER
 WITHDRAWN_MARKER = "<!-- shipmill:withdrawn -->"  # the first line of a comment taking a question back
-_TRIAGE = ("github-issue-triage", "scripts", "triage_state.py")
-_NAME = "shipmill_triage_state"
 # every page of an item's comments, one JSON line each: (login, author association, body)
 COMMENTS_JQ = '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // "")] | @json'
 Comment = tuple[str, str, str]  # (login, author association, body), as triage_state.py reads a comment
 
 
-@functools.cache
 def _triage() -> ModuleType:
-    """The wheel's triage_state.py, loaded once"""
-    script = skills_dir().joinpath(*_TRIAGE)
-    found = importlib.util.spec_from_file_location(_NAME, script)
-    if found is None or found.loader is None:
-        raise ReleaseError(f"can't load {script}")
-    module = importlib.util.module_from_spec(found)
-    sys.modules[_NAME] = module  # its dataclasses look their module up by name
-    found.loader.exec_module(module)
-    return module
+    """The wheel's triage_state.py, through the package's one loader of it (S-127-11)"""
+    return triage_states.script()
 
 
 def read_comments(
@@ -399,4 +388,43 @@ def hold_zone(args: Sequence[str], agents: bool) -> None:
         f"it is (D-130). Put `{ZONE_LINE}` right under the `{QUESTION_MARKER}` line, naming the zone the decision "
         "falls in, `unknown` when none fits (github-issue-triage's needs-decision.md, The zone line); zone ids: "
         f"{', '.join(sorted(known))}"
+    )
+
+
+# -- #2708, D-177: a verdict's `Files:` line is one pr_gate.py can read -----------------------------
+
+FILES_FORM = "- Files: `{path}`, `{glob}`"  # comments.md's form of the allowed files
+
+
+def files_line_problem(body: str) -> str | None:
+    """#2708: why pr_gate.py can't read the allowed files of body, a verdict that would count for
+    them (its allowing_line starts one of ALLOWING), as files_problem words it; None when body is
+    no such verdict, has no `Files:` line, or every `Files:` line reads. pr_gate.py's own
+    allowing_line and files_lines are the reading, so the two never drift (spec 085)"""
+    gate = _pr_gate()
+    if not gate.allowing_line(body).startswith(gate.ALLOWING):
+        return None
+    why: str = gate.files_lines(body)[1]
+    return why or None
+
+
+def hold_files_line(args: Sequence[str], agents: bool) -> None:
+    """#2708, D-177: exit 2, before any token or gh, for a comment, issue, pull request, or review
+    body gh's args create (once `marked_args` made them, D-130's bodies) that is a `Triage:
+    **implement**` or `Proposed plan:` verdict holding a `Files:` line pr_gate.py can't read, in a
+    checkout whose config has [agents] (agents): the gate would hold its pull request (spec 085).
+    Without [agents] every call passes; an edit of an existing record is not read"""
+    if not agents:
+        return
+    written = written_body(args)
+    if written is None:
+        return
+    problem = files_line_problem(written.body)
+    if problem is None:
+        return
+    raise ReleaseError(
+        f"{written.what} is refused: it is a verdict whose {problem}, so pr_gate.py can't read the issue's allowed "
+        "files and holds its pull request (spec 085, D-177). Write the paths on the `Files:` line itself, each in "
+        f"backticks and relative to the repo's root, as `{FILES_FORM}` (github-issue-triage's comments.md, The "
+        "allowed files); a list under a bare `Files:` line isn't read"
     )

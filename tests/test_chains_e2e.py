@@ -31,7 +31,9 @@ def doc(*parts: str) -> str:
 
 
 def test_s017_22_the_triage_docs_document_links_a_person_s_item_and_parents() -> None:
-    skill = doc("skills", "github-issue-triage", "SKILL.md")
+    skill = doc("skills", "github-issue-triage", "references", "chains.md") + doc(
+        "skills", "github-issue-triage", "references", "flags.md"
+    )
     rubric = doc("skills", "github-issue-triage", "references", "triage-rubric.md")
     comments = doc("skills", "github-issue-triage", "references", "comments.md")
     gate = doc("skills", "github-issue-triage", "references", "spec-gate.md")

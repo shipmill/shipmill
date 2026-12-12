@@ -1,6 +1,7 @@
 """Spec 110, the session and the docs: github-ship-watch's SKILL.md gives DIRECTION_DUE's step and
-says the watch, not a scheduled retro, opens the direction proposals (S-110-9), and docs/flow.md
-gives the GOALS and DIRECTION_DUE rows and the change to spec 027's choice (S-110-10)"""
+says the weekly retro opens the direction proposals (S-110-9, amended by D-165), and docs/flow.md
+gives the GOALS and DIRECTION_DUE rows and the change to spec 027's choice (S-110-10, amended by
+D-165)"""
 
 import re
 from pathlib import Path
@@ -81,17 +82,23 @@ def test_s110_9_the_step_writes_nothing_else() -> None:
     assert "shipmill/direction" not in STEP
 
 
-def test_s110_9_the_retro_leaves_the_direction_proposals_to_the_watch() -> None:
+def test_s110_9_the_retro_opens_the_direction_proposals_and_hands_the_plans() -> None:
+    """Amended by D-165 (#2488): the gate builds no goal report, so the weekly retro runs the full
+    report and takes up its DIRECTION_DUE and a goal's PLAN_DUE, while the gate keeps the replies"""
     for said in (
-        "The watch reads the goal report and opens the direction proposals on its own "
-        "([Direction proposals](#direction-proposals), spec 110), so a repo needs no scheduled retro for them",
-        "The rest of the retro (the metrics beside last week's, the rule proposals, the decision-policy "
-        "proposals, the review records) is an option the user schedules, never a default",
-        "A scheduled retro still reports the Goals section in its tracking comment, and its step 4 finds "
-        "the watch's issue through `retro.py dedupe`",
+        "the gate builds no goal report, so its step 4 opens each due Direction proposal and hands each "
+        "goal due for a plan to product intake",
+        "The gate still takes up the replies (an answered plan, an accepted plan's items, a project's start "
+        "or stop) from its sweep's PLANS row",
+        "A repo whose direction lists goals schedules the retro",
+        "Then run the full report, `scripts/watch_state.py <owner/repo> --json` with the `--bot-login` "
+        "(no `--tier` or `--sweep`: only the full report reads the goals whole, D-165)",
+        "**DIRECTION_DUE**: follow [Direction proposals](#direction-proposals) for each goal it names",
+        "**PLANS**: run product-intake on the repo",
     ):
         assert said in RETRO, said
-    assert "The retro is an option the user schedules" not in RETRO
+    assert "so a repo needs no scheduled retro for them" not in RETRO
+    assert "no gate tick does (D-165)" in STEP
 
 
 def test_s110_10_flow_gives_the_goals_and_direction_due_rows() -> None:
@@ -102,16 +109,28 @@ def test_s110_10_flow_gives_the_goals_and_direction_due_rows() -> None:
     assert "The DIRECTION_DUE row names each goal due for a direction proposal" in goals
     assert "`G-1 met for 4 weeks; G-6 stalled for 3 weeks`" in goals
     assert "`Direction: G-n met for 4 weeks` or `Direction: G-n stalled for 3 weeks`" in goals
-    assert "in tier 7, right after PLANS" in goals
     assert "opens that issue as the App and nothing else: the direction changes only by you (D-34)" in goals
+    # amended by D-165 (#2488): no gate row; the weekly retro takes it and a goal's PLAN_DUE up
+    assert "in tier 7, right after PLANS" not in goals
+    assert (
+        "No gate tick builds the goal report (D-165), so DIRECTION_DUE is no gate row, and the gate's PLANS"
+        " row carries no goal's plan proposal (PLAN_DUE)" in goals
+    )
+    assert (
+        "while the gate still takes up an answered plan, an accepted plan's items, and a project's start or stop"
+        in goals
+    )
 
 
 def test_s110_10_flow_states_the_change_to_spec_027s_choice() -> None:
+    """Amended by D-165 (#2488): the change names the goals' plan proposals too, and the retro is
+    scheduled for a repo whose direction lists goals"""
     goals = section(FLOW, "## Goals, plans, and projects")
     assert (
         "This changes spec 027's choice that the weekly retro is an option you schedule, "
-        "for the goal report and the direction proposals only" in goals
+        "for the goal report, the direction proposals, and the goals' plan proposals only" in goals
     )
-    assert "the watch, which the gate runs on every sweep, reads the report and opens the proposals" in goals
+    assert "the weekly retro reads the report, opens the proposals" in goals
+    assert "a repo whose direction lists goals schedules it" in goals
     assert "the rest of the retro (the metrics beside last week's, rule proposals" in goals
-    assert "stays an option you schedule" in goals
+    assert "the watch, which the gate runs on every sweep, reads the report" not in goals

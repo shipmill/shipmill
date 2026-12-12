@@ -3,11 +3,12 @@ over the gate's repo and the product's repos the watch reads there under its own
 gate tick's own GitHub reads run with instead of the maintainer's login.
 
 It is cached in the gate's state folder as `app-token-tick.json` (mode 0600 from creation),
-apart from the session's `app-token.json` and every other token's file. A gate's tick never
-reuses it: each tick mints its own, valid an hour, since a tick can run longer than the 10
-minutes a cached one is reused with (#1980). A person's read command (spec 112) reuses it while
-the same App minted it, it covers the same repos, and it has at least 10 minutes left. A dry run
-writes none. The token is only ever returned: nothing here prints it,
+apart from the session's `app-token.json` and every other token's file. A gate's tick reuses it
+while the same App minted it, it covers the same repos, and it has at least TICK_REUSE_FOR (30
+minutes) left, so no tick starts on a token that may expire under it (#1980) and the
+pre-check's ETags, which GitHub keys on the token, answer 304 (#2482); a token GitHub refuses is
+minted anew at once (TickReads.refused). A person's read command (spec 112) reuses it with at
+least 10 minutes left. A dry run writes none. The token is only ever returned: nothing here prints it,
 logs it, writes it to a session's helpers or environment, or passes it in a process's
 arguments, and a refusal never quotes it.
 
@@ -16,11 +17,12 @@ branch, with the cached token when it covers the gate's repo and the home, else 
 over those two; the home's list widens the token only while it lists the component (D-84).
 
 A tick's reads take it through TickReads (S-093-1 to S-093-3): settled once, at the tick's
-first GitHub read, as the App with a token minted for that tick or as the host saying why, each read command gets
-its own environment from it, and the gate's own `os.environ` never holds the token."""
+first GitHub read, as the App with the cached token or one minted for that tick, or as the host saying why, each read
+command gets its own environment from it, and the gate's own `os.environ` never holds the token."""
 
 import datetime as dt
 import os
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -43,6 +45,9 @@ from shipmill.app import (
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 
+# #2482: a tick reuses the cached read token while it has at least this long left: an hour's
+# token serves the ticks of its first half, and no tick starts on one that may expire under it
+TICK_REUSE_FOR = dt.timedelta(minutes=30)
 NO_APP = "no [agents] app_id"  # the why of a tick that reads as the host because no App is configured
 READS_AS_KEYS = {"identity", "why"}
 
@@ -104,14 +109,15 @@ class TickReads:
     with GH_TOKEN the tick's read token; as the host, None, the gate's own as it is. With shim
     given, its folder goes first on PATH, so every gh a read runs is spec 114's budget's
     (S-114-3), as the host too. The token lives here alone: no repr, record, or message shows
-    it, and os.environ is never changed"""
+    it, and os.environ is never changed. Reads that run at once settle it once (#2482)"""
 
-    __slots__ = ("_environ", "_reads_as", "_settle", "_shim", "_token")
+    __slots__ = ("_environ", "_lock", "_reads_as", "_settle", "_shim", "_token")
 
     def __init__(self, settle: Settle, environ: Mapping[str, str] = os.environ, shim: Shim | None = None) -> None:
         self._settle = settle
         self._environ = environ
         self._shim = shim
+        self._lock = threading.Lock()
         self._reads_as: ReadsAs | None = None
         self._token: str | None = None
 
@@ -124,15 +130,74 @@ class TickReads:
         return self._reads_as
 
     def env(self) -> dict[str, str] | None:
-        if self._reads_as is None:
-            self._reads_as, self._token = self._settle()
-        folder = None if self._shim is None else self._shim(self._reads_as)
-        if self._token is None and folder is None:
+        with self._lock:
+            if self._reads_as is None:
+                self._reads_as, self._token = self._settle()
+            reads_as, token = self._reads_as, self._token
+        folder = None if self._shim is None else self._shim(reads_as)
+        if token is None and folder is None:
             return None
-        env = dict(self._environ) if self._token is None else {**self._environ, "GH_TOKEN": self._token}
+        env = dict(self._environ) if token is None else {**self._environ, "GH_TOKEN": token}
         if folder is not None:
             env["PATH"] = os.pathsep.join(p for p in (str(folder), env.get("PATH", "")) if p)
         return env
+
+    def refused(self, env: Mapping[str, str] | None) -> bool:
+        """#2482: GitHub refused (401) a read that ran with env. When env's token is still the
+        tick's and the settle can mint (TickSettle), it mints anew, once however many reads were
+        refused at once, and the tick's next reads take the new token, or read as the host saying
+        why when that mint fails (S-093-9). Whether the read is worth running again: true once
+        the tick's reads moved on from env's token; false as the host, or with no way to mint"""
+        seen = None if env is None else env.get("GH_TOKEN")
+        with self._lock:
+            if self._token is None or seen is None:
+                return False
+            if seen != self._token:
+                return True  # another read was refused first and minted anew
+            if not isinstance(self._settle, TickSettle):
+                return False
+            self._reads_as, self._token = self._settle.again()
+            return True
+
+
+@dataclass(frozen=True, slots=True)
+class TickSettle:
+    """The CLI's TickReads settle, as settle builds it: called, the tick's read token, the
+    cached one while it has margin left; again, one minted anew once GitHub refused it (#2482)"""
+
+    root: Path
+    repo: str
+    state: Path
+    key: Path | None
+    home: Path
+    clock: Callable[[], dt.datetime]
+    signer: Signer
+    api: Api
+    write: bool
+    margin: dt.timedelta
+
+    def __call__(self) -> tuple[ReadsAs, str | None]:
+        return self._settled(reuse=True)
+
+    def again(self) -> tuple[ReadsAs, str | None]:
+        return self._settled(reuse=False)
+
+    def _settled(self, *, reuse: bool) -> tuple[ReadsAs, str | None]:
+        try:
+            app_id = app_id_of(self.root)
+            if app_id is None:
+                return WITHOUT_APP, None
+            product = ProductConfig.load(self.root)
+        except ReleaseError as exc:
+            return _host(exc), None
+        load_product_token(self.state / TICK_CACHE)  # Q-1: a malformed cache stops the tick, exit 2
+        try:
+            path = self.key if self.key is not None else default_key(app_id, self.home)
+            mint = (self.state, self.repo, product, app_id, path, self.clock(), self.signer, self.api, self.write)
+            found = tick_token(*mint, reuse=reuse, margin=self.margin)
+        except ReleaseError as exc:
+            return _host(exc), None
+        return AS_APP, found.value
 
 
 def settle(
@@ -148,31 +213,16 @@ def settle(
     *,
     reuse: bool = False,
 ) -> Settle:
-    """The CLI's TickReads settle: with the checkout's [agents] app_id, the tick's read token
-    (tick_token, minted for this tick; a person's read command passes reuse true) with the key
-    `shipmill gate` uses (key, else the App's default path under home), else the host,
+    """The CLI's TickReads settle, a TickSettle: with the checkout's [agents] app_id, the tick's read token
+    (tick_token: the cached one while it has TICK_REUSE_FOR left, #2482; a person's read command
+    passes reuse true and takes it with REUSE_FOR left, spec 112) with the key `shipmill gate`
+    uses (key, else the App's default path under home), else the host,
     `no [agents] app_id`. Any shipmill error on the way, reading the config included, reads as
     the host with its first line as why and never fails the tick (S-093-9); a dry run passes
     write false. A malformed `app-token-tick.json` is no failed mint: it raises naming its path
     (Q-1, as S-004-8's cache), since no tick would ever rewrite it"""
-
-    def settled() -> tuple[ReadsAs, str | None]:
-        try:
-            app_id = app_id_of(root)
-            if app_id is None:
-                return WITHOUT_APP, None
-            product = ProductConfig.load(root)
-        except ReleaseError as exc:
-            return _host(exc), None
-        load_product_token(state / TICK_CACHE)  # Q-1: a malformed cache stops the tick, exit 2
-        try:
-            path = key if key is not None else default_key(app_id, home)
-            found = tick_token(state, repo, product, app_id, path, clock(), signer, api, write, reuse=reuse)
-        except ReleaseError as exc:
-            return _host(exc), None
-        return AS_APP, found.value
-
-    return settled
+    margin = REUSE_FOR if reuse else TICK_REUSE_FOR
+    return TickSettle(root, repo, state, key, home, clock, signer, api, write, margin)
 
 
 def no_state(root: Path, why: str) -> Settle:
@@ -255,17 +305,19 @@ def tick_token(
     write: bool,
     *,
     reuse: bool = False,
+    margin: dt.timedelta = REUSE_FOR,
 ) -> ProductToken:
     """S-093-4 to S-093-7: the tick's read token for the gate's repo, minted (mint_tick) and,
-    when write, cached in state's `app-token-tick.json`; a dry run passes write false. A gate's
-    tick never reuses the cached one (#1980). With reuse, a person's read command, the cached one
-    is taken while the same App minted it, it covers the very repos asked, and it has at least
-    10 minutes left. A product naming a repo of another owner raises OtherOwner; any
+    when write, cached in state's `app-token-tick.json`; a dry run passes write false. With
+    reuse, the cached one is taken while the same App minted it, it covers the very repos asked,
+    and it has at least margin left: a gate's tick passes TICK_REUSE_FOR (#1980, #2482), a
+    person's read command REUSE_FOR. Without reuse, as for a token GitHub refused, it is minted
+    anew. A product naming a repo of another owner raises OtherOwner; any
     failure raises a ReleaseError, and a refused token is never returned or cached"""
     base = tick_repos(repo, product)
     cache = state / TICK_CACHE
     cached = load_product_token(cache) if reuse else None
-    usable = cached if cached is not None and cached.app_id == app_id and cached.expires - now >= REUSE_FOR else None
+    usable = cached if cached is not None and cached.app_id == app_id and cached.expires - now >= margin else None
     probe: ProductToken | None = None
     if product is not None and product.home is not None:
         probe = usable if usable is not None and _covers(usable, base) else None

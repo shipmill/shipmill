@@ -20,6 +20,7 @@ LONG = UVX  # `uvx shipmill==<the running release>`, the form the skills write o
 LATEST = "uvx shipmill"
 LATEST_FORM = re.compile(r"uvx shipmill(?![=\w-])")  # never the pinned form's `uvx shipmill==`
 GIT_FORM = "git+https://github.com/shipmill/shipmill@v0"  # the form S-031-30 drops for a person's CLI
+PLUGIN_FORM = "uvx shipmill==<plugin version>"  # the docs' form for a person's CLI with the plugin (#2498)
 
 
 def subcommands() -> set[str]:
@@ -163,13 +164,15 @@ def test_the_string_scan_skips_docstrings_and_reads_f_strings() -> None:
 def test_a_doc_that_runs_a_bare_shipmill_gives_the_uvx_form_too() -> None:
     """#236: a bare `shipmill <command>` needs `uv tool install shipmill`; the page or skill that
     shows one also names the uvx form, or defines $CR, for a reader without the install. A
-    skill names the pinned form (spec 031); a doc may name `uvx shipmill` instead (S-031-30)"""
+    skill names the pinned form (spec 031); a doc may name the plugin's form (#2498) or `uvx
+    shipmill` instead (S-031-30)"""
     subs = subcommands()
     skills = ROOT / "skills"
 
     def named(text: str, skill: bool) -> bool:
         folded = " ".join(text.split())
-        return LONG in folded or (not skill and LATEST_FORM.search(folded) is not None)
+        unpinned = LATEST_FORM.search(folded) is not None
+        return LONG in folded or (not skill and (PLUGIN_FORM in folded or unpinned))
 
     offenders = {
         str(path.relative_to(ROOT)): hits
@@ -233,29 +236,28 @@ def test_cli_command_under_uvx_names_the_uvx_form() -> None:
     assert out.stdout.strip() == LONG
 
 
-def test_install_md_recommends_the_tool_install_with_the_uvx_fallback() -> None:
+def test_install_md_defines_cr_as_the_plugins_release_and_the_tool_install_after_it() -> None:
+    """#2498 (D-160): $CR is the plugin's pinned release; `uv tool install` is for use without
+    the plugin, after it"""
     install = (ROOT / "docs" / "install.md").read_text(encoding="utf-8")
     first = install.index("$CR ")
-    assert install.index("uv tool install shipmill") < install.index("CR=shipmill\n") < first
-    assert install.index(f'CR="{LATEST}"') < first
+    assert install.index('CR="uvx shipmill==X.Y.Z"') < install.index("uv tool install shipmill") < first
     assert "uv tool upgrade shipmill" in install
     assert "Don't `uv tool install`" not in install and "alias shipmill=" not in install
 
 
-def test_s031_30_the_readme_and_install_md_give_one_tool_install_and_drop_the_git_form() -> None:
-    """S-031-30 (#583): `uv tool install shipmill` is the one way to a person's CLI, upgraded after
-    each plugin update; doctor and status report a shipmill on PATH that differs from the plugin;
-    the run without the install is `uvx shipmill <command>`, never the @v0 git form"""
+def test_s031_30_as_d159_amends_it_the_readme_and_install_md_lead_with_the_plugins_release() -> None:
+    """#2498 (D-160, superseding S-031-30): the CLI runs as `uvx shipmill==<plugin version>
+    <command>` with no global install; `uv tool install shipmill` is for use without the plugin,
+    where doctor and status still report a shipmill on PATH that differs from the plugin; never
+    the @v0 git form"""
     for name in ("README.md", "docs/install.md"):
         text = " ".join((ROOT / name).read_text(encoding="utf-8").split())
-        assert "uv tool install shipmill" in text and "the one way" in text, name
-        assert "uv tool upgrade shipmill" in text and "after each plugin update" in text, name
-        assert re.search(r"doctor`? and `?(?:shipmill )?status`? report a `shipmill` on `PATH`", text), name
+        assert text.index(PLUGIN_FORM) < text.index("uv tool install shipmill"), name
+        assert "the one way" not in text and "after each plugin update" not in text, name
+        assert "uv tool upgrade shipmill" in text, name
         assert "version differs from the plugin's" in text, name
-        assert LATEST_FORM.search(text) is not None, name
         assert GIT_FORM not in text, name
-    readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
-    assert "`uvx shipmill status`" in readme
 
 
 def test_install_md_says_how_to_clean_up_old_builds() -> None:

@@ -286,6 +286,15 @@ def test_s061_14_the_script_reads_the_compare_for_a_postponed_issue(tmp_path: Pa
     )
     assert proc.returncode == 1, proc.stderr
     assert [json.loads(line) for line in proc.stdout.splitlines()] == [
-        {"number": 7, "state": "REVISIT", "title": "issue 7", "note": "postponed before v1.3.0; src/a/x.py changed"}
+        {
+            "number": 7,
+            "state": "REVISIT",
+            "title": "issue 7",
+            "note": "postponed before v1.3.0; src/a/x.py changed",
+            "tier": 6,  # spec 127: its state's row
+            "place": 22,
+            "holder": "agent",
+            "step": "triage",
+        }
     ]
     assert log.read_text(encoding="utf-8") == "repos/o/r/compare/v1.2.0...v1.3.0?per_page=100&page=1\n"

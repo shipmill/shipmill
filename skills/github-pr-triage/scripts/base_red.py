@@ -338,8 +338,9 @@ def failed_check(gh: GitHub, entry: dict) -> Failed:
 
 
 def not_released(gh: GitHub, sha: str, failed: list[Failed]) -> list[Failed]:
-    """The failed checks but each job of a lane's release workflow dispatched, as pr_gate.py
-    leaves them out of the base (#1485): they test a tag, not the head. The config is read at the
+    """The failed checks but each job of a lane's release workflow or an environment's deploy
+    workflow dispatched, as pr_gate.py leaves them out of the base (#1485, #2198): they test or
+    deploy a tag, not the head, so none is counted or re-run. The config is read at the
     head, from GitHub, only when a failed job's run was dispatched; no config leaves none out"""
     if not any(f.run.get("event") == "workflow_dispatch" for f in failed):
         return failed

@@ -19,6 +19,7 @@ from shipmill.cli import _parser
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     GATE_SESSION,
+    HEADLESS_DENIED,
     HEADLESS_TOOLS,
     MAINTAINER,
     RECORD,
@@ -51,7 +52,7 @@ from shipmill.sandbox import (
 )
 
 from .test_app import APP_ID, REPO
-from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, FakeNotifier, bg
+from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate_headless import (
     LOGIN,
     NAME,
@@ -121,7 +122,6 @@ def tick(
         Reads(),
         NOW,
         Hold,
-        FakeNotifier(),
         NO_PRUNE,
         login=login,
         started=same(STARTED),
@@ -178,7 +178,7 @@ def test_s087_2_a_sandboxed_launch_passes_one_settings_json_with_the_env_and_the
     env = settings["env"]
     assert isinstance(env, dict)
     assert env[GATE_SESSION] == "1" and env[MAINTAINER] == LOGIN
-    assert set(settings) == {"env", "sandbox", "permissions"}
+    assert set(settings) == {"autoMemoryEnabled", "env", "sandbox", "permissions"}  # #2702
     told = prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout), flags=["--trusted-only"])  # S-103-13
     assert cmd[-1] == told + "\n\n" + headless_paragraph(LOGIN)
 
@@ -532,6 +532,13 @@ def test_s087_7_edit_and_write_are_narrowed_to_the_write_scope_and_the_memory_fo
     assert allowed.endswith(" Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)")
 
 
+def test_2496_a_sandboxed_launch_carries_the_same_deny_list(checkout: Git, home: Path) -> None:
+    cmd, _ = sandboxed_launch(checkout, home)
+    assert cmd.count("--disallowedTools") == 1
+    assert cmd[cmd.index("--disallowedTools") + 1] == HEADLESS_DENIED
+    assert cmd.index("--disallowedTools") < cmd.index("--session-id")
+
+
 # S-087-8
 
 
@@ -651,12 +658,14 @@ def test_s087_19_without_sandbox_a_headless_launch_is_the_one_before_this_spec(c
         "--allowedTools",
         "Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite"
         " Bash(gh *) Bash(git *) Bash(uv *) Bash(uvx *)",
-        "--disallowedTools",
-        "AskUserQuestion",
+        "--disallowedTools",  # #2496: the deny list
+        "AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow",
         "--session-id",
         str(SESSION),
+        "--setting-sources",  # spec 139
+        "project,local",
         "--settings",
-        json.dumps({"env": {GATE_SESSION: "1", MAINTAINER: LOGIN}}),
+        json.dumps({"autoMemoryEnabled": False, "env": {GATE_SESSION: "1", MAINTAINER: LOGIN}}),  # #2702
         "-n",
         NAME,
         "--allowedTools",
