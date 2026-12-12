@@ -1449,3 +1449,11 @@ entry that supersedes it, never by editing an old one.
 - Why: Spec 102 kept every claim ref ever written, so every claims read paged git/matching-refs and read each tip's message by GraphQL: shipmill/shipmill carried 272 claim refs, every one lapsed, growing about 68 a day since 2026-12-04 (#2495). The maintainer filed #2495 asking for the sweep to delete the lapsed claims of closed items; GitHub's updateRefs schema documents an all-zero afterOid as a delete conditioned on beforeOid, so the delete is a compare-and-swap like every other claim write
 - Applies to: docs/specs/102-issue-claim.md, src/shipmill/claims.py, src/shipmill/github.py, src/shipmill/gate.py, src/shipmill/walk.py, docs/gate-walk.md, sweep.json
 - Enforced by: tests/test_claims.py, tests/test_github_claims.py, tests/test_gate_claims.py (test_s102_18_*)
+
+## D-173: shipmill opportunity accept names an open goal or a standing measure the direction lists
+
+- Decided: 2026-12-11, in shipmill/shipmill#2425
+- Rule: Refines D-152, which stands otherwise, and carries it to the command that writes the accept: shipmill opportunity accept <n> G-<n> takes an open goal of kind goal or a standing measure the direction lists, and its accept G-<n> naming a measure is that measure's plan request as D-152 reads it; a met or dropped goal, a goal of no kind, and an id the direction lacks still exit 2 and write nothing. Amends S-107-7 and S-108-8, which refused a measure
+- Why: D-152 made intake_state.py read an accept naming a standing measure as that measure's plan request, while S-107-7 and S-108-8 still refused one, so a session could not relay the very accept the reader counts (#2404). Decided by `@romamo`'s answer on #2425 (option 1, amend both)
+- Applies to: src/shipmill/cli.py, src/shipmill/answer.py, docs/specs/107-relayed-answer.md, docs/specs/108-lifecycle-moves.md, docs/flow.md, docs/goals.md
+- Enforced by: tests/test_moves_accept_measure.py (test_s107_7_*, test_s108_8_*)

@@ -905,7 +905,8 @@ class Changes:
     let the next held merge through since the cursor (spec 056, window_change). pulls: every
     open pull request the query read, by number, with its head and updatedAt (spec 061). stamps:
     each updated item's updatedAt as the query read it, by number (spec 117); empty from a
-    source that reads none, as rows a test hands"""
+    source that reads none, as rows a test hands. closed: the repo's issues closed, or touched
+    while closed, at or after the cursor (S-092-19); empty without a cursor"""
 
     signature: str
     updated: tuple[int, ...] = ()
@@ -917,6 +918,7 @@ class Changes:
     window: bool = False
     pulls: Mapping[int, Pull] = field(default_factory=dict)
     stamps: Mapping[int, dt.datetime] = field(default_factory=dict)
+    closed: tuple[int, ...] = ()
 
 
 GraphQL = Callable[[str, Mapping[str, str]], dict[str, Any]]  # (query, variables) -> its data
@@ -959,6 +961,9 @@ CONNECTIONS = {
         f"number title createdAt author {{ login }} {LABELS}"
         " closedByPullRequestsReferences(first: 20) { nodes { number } }",
     ),
+    # S-092-19: the issues closed, or touched while closed, since the cursor, so a blocker's close
+    # wakes an open issue whose kept tier 6 reading links it, though the open issue isn't updated
+    "closed": ("issues(states: CLOSED, first: {page}{after}, filterBy: {{since: $since}})", "number"),
 }
 
 
@@ -995,7 +1000,7 @@ VARIABLES = {"owner": "String!", "name": "String!", "since": "DateTime!", "label
 def query_variables(names: Sequence[str]) -> tuple[str, ...]:
     """The variables a query over these connections uses: GitHub refuses one declared and
     unused, so a later page with no updated issues or incidents declares neither"""
-    used = {"since"} if "updated" in names else set()
+    used = {"since"} if {"updated", "closed"} & set(names) else set()
     used |= {"label"} if "incidents" in names else set()
     return ("owner", "name", *(v for v in ("since", "label") if v in used))
 
@@ -1244,7 +1249,8 @@ def changes_of(
         for p in pulls
     }
     flight = flight_of(pulls, default)
-    return Changes(signature, numbers, asked, tag, known, flight=flight, pulls=opened, stamps=stamps)
+    closed = () if since is None else tuple(sorted({int(n["number"]) for n in nodes["closed"]}))
+    return Changes(signature, numbers, asked, tag, known, flight=flight, pulls=opened, stamps=stamps, closed=closed)
 
 
 def issue_query(numbers: Sequence[int]) -> str:

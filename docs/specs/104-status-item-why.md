@@ -123,7 +123,8 @@ and the delivery hook, D-54), each with its `who` as spec 088's conditions name 
 | no `[agents]` at the base | `the maintainer (no gate): <command>` | maintainer |
 | a zone at `never` | `the maintainer only, by hand (<zone>: <reason>; ...): <command>` | maintainer |
 | labelled `needs-decision`, or a zone at `ask` | `a gate session, once you answer its question (<zone>: <reason>)` | maintainer |
-| `[autonomy] land` below `act`, or a hold | `the maintainer once it is labelled shipmill-ready (land is <level>): <command>` | maintainer |
+| `[autonomy] land` at `observe` | `the maintainer (land is observe): <command>` | maintainer |
+| `[autonomy] land` at `propose`, or a hold | `the maintainer once it is labelled shipmill-ready (land is <level>): <command>` | maintainer |
 | otherwise | `a gate session, through shipmill gh pr merge (land is act)` | agent |
 
 The zones and levels are `decide classify --pr P`'s (spec 030, `src/shipmill/classify.py`),
