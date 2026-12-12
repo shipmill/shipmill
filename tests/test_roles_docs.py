@@ -8,7 +8,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 TRIAGE = ROOT / "skills" / "github-issue-triage"
 TRIAGE_DOCS = (
-    TRIAGE / "SKILL.md",
+    TRIAGE / "references" / "chains.md",
     TRIAGE / "references" / "triage-rubric.md",
     TRIAGE / "references" / "comments.md",
     TRIAGE / "references" / "spec-gate.md",
@@ -60,7 +60,7 @@ def test_s036_16_the_rubric_reads_assign_due_the_fallback_and_teams() -> None:
 def test_s036_16_the_skill_names_assign_due_and_the_flags() -> None:
     skill = folded(TRIAGE / "SKILL.md")
     assert "ASSIGN_DUE" in skill and "`shipmill roles --flags`" in skill
-    chains = section(skill, "Chains")
+    chains = folded(TRIAGE / "references" / "chains.md")
     assert "ASSIGN_DUE assigns the users its note names" in chains
     assert "falls back to the maintainer" in chains and "host's `gh` login" in chains
     assert "a team can't be assigned" in chains
