@@ -157,7 +157,9 @@ rollback_after = 3
 
 # shipmill's own gate: a background session triages new issues and lands green PRs
 [agents]
-prompt = "/shipmill:github-issue-triage {repo} triage the new issues; merge when green"
+# Self-found work waits (#2683, Roman 2026-12-12): an issue an agent finds itself in shipmill's own code
+# goes under the held project #2683, so the gate works only on what the maintainer filed or accepted
+prompt = "/shipmill:github-issue-triage {repo} triage the new issues; merge when green. An issue you find yourself in shipmill's own code (a bug, a follow-up, an idea), which no connected repository's gate is blocked on, goes under #2683 as its sub-issue and is not worked on"
 retry_hours = 24
 app_id = 5209412   # gated sessions write as shipmill-romamo[bot] (spec 004)
 mode = "headless"  # what the gate runs; written out, not left to the default (D-20)
