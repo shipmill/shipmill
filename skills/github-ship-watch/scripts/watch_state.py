@@ -1290,11 +1290,13 @@ class ActiveRun:
 
 @dataclass(frozen=True)
 class Job:
-    """A job of an active run, as its RUNS_ACTIVE row names it (#1014)"""
+    """A job of an active run, as its RUNS_ACTIVE row names it (#1014), or of a failed release
+    run, whose conclusions say whether land itself failed (#2393)"""
 
     name: str
     status: str
     started: dt.datetime | None
+    conclusion: str = ""
 
 
 @dataclass(frozen=True)
@@ -1563,6 +1565,26 @@ def landed_tag(failed: Run, runs: list[Run], tags: Sequence[Tag]) -> Tag | None:
     return min(found, key=lambda t: t.created) if found else None
 
 
+# land.yml's jobs that need land: a rerun of the run's failed jobs reruns them alone, never land
+AFTER_LAND = frozenset({"close-proposal", "cleanup", "upgrade", "milestone"})
+
+
+def url_run_id(url: str) -> int:
+    found = RUN_ID.search(url)
+    if found is None:
+        raise Refused(f"error: {url!r} is not a workflow run's URL")
+    return int(found.group(1))
+
+
+def only_after_land(jobs: list[Job] | None) -> bool:
+    """Whether a failed release run's failed jobs are all land.yml's jobs after land, named
+    `<caller job> / <job>`; jobs unread (None) or none failed is never a guess that it is"""
+    if jobs is None:
+        return False
+    failed = [j for j in jobs if j.conclusion not in {"success", "skipped", "neutral"}]
+    return bool(failed) and all(j.name.rpartition(" / ")[2] in AFTER_LAND for j in failed)
+
+
 def landed_fix(repo: str, url: str, tag: str, publish: Row | None) -> str:
     """BOT_FAILED's fix for a release run whose land pushed tag and then failed (#2393): land
     refuses a rerun once the tag is on origin, so the fix names what is left, the tag's publish
@@ -1575,6 +1597,8 @@ def landed_fix(repo: str, url: str, tag: str, publish: Row | None) -> str:
         step = publish.fix
     elif publish is not None and publish.state == "PUBLISHED":
         step = "it is published"
+    elif publish is not None and publish.state == "PUBLISHING":
+        step = f"wait for its publish run, found with gh run list -R {repo} --branch {tag}"
     else:
         step = f"rerun its failed publish run, found with gh run list -R {repo} --branch {tag}"
     return (
@@ -1593,14 +1617,19 @@ def bot_rows(
     *,
     tags: Sequence[Tag] = (),
     publish: Mapping[str, Row] | None = None,
+    jobs: Callable[[int], list[Job] | None] | None = None,
 ) -> list[Row]:
     """Classify the bot from its recent runs, newest first, and a planned due release; tags are
     the version tags and publish the report's publish rows by tag, both already read, so a
-    failed run whose tag landed gets the landed fix, never a rerun land refuses (#2393)"""
+    failed run whose tag landed gets the landed fix, never a rerun land refuses (#2393). jobs
+    reads a run's jobs, asked only of a failed run whose tag landed: when only jobs after land
+    failed, the rerun reruns them alone and stays the fix"""
     rows = []
     failed = failed_run(runs)
     if failed is not None:
         landed = landed_tag(failed, runs, tags)
+        if landed is not None and jobs is not None and only_after_land(jobs(url_run_id(failed.url))):
+            landed = None
         fix = (
             rerun_fix(repo, failed.url)
             if landed is None
@@ -7306,7 +7335,15 @@ def fetch_jobs(
         if not isinstance(j, dict) or not isinstance(j.get("name"), str) or not isinstance(j.get("status"), str):
             raise Refused(f"error: {shown_command(cmd)} listed a job without a name and a status: {line}")
         started = j.get("started_at")
-        found.append(Job(j["name"], j["status"], parse_time(started) if isinstance(started, str) else None))
+        conclusion = j.get("conclusion")
+        found.append(
+            Job(
+                j["name"],
+                j["status"],
+                parse_time(started) if isinstance(started, str) else None,
+                conclusion if isinstance(conclusion, str) else "",
+            )
+        )
     return found
 
 
@@ -7806,7 +7843,15 @@ def lane_rows(
         branches = work_branches(repo_dir) if shipmill else {}
         runs = known_runs(known, workflow, args.repo)
         found = bot_rows(
-            runs, None, now, grace, workflow, args.repo, tags=tags, publish={r.subject: r for r in published}
+            runs,
+            None,
+            now,
+            grace,
+            workflow,
+            args.repo,
+            tags=tags,
+            publish={r.subject: r for r in published},
+            jobs=lambda i: fetch_jobs(args.repo, i),
         )
         rows += [r for r in found if r.state == "BOT_FAILED"]
         owners = fetch_unfinished(args.repo, workflow) if branches else []
@@ -8586,7 +8631,15 @@ def report_read(
         branches = work_branches(repo_dir) if shipmill else {}
         runs = fetch_runs(args.repo, workflow)
         rows += bot_rows(
-            runs, due, now, grace, workflow, args.repo, tags=tags, publish={r.subject: r for r in releases}
+            runs,
+            due,
+            now,
+            grace,
+            workflow,
+            args.repo,
+            tags=tags,
+            publish={r.subject: r for r in releases},
+            jobs=lambda i: fetch_jobs(args.repo, i),
         )
         # an older run can still own the branch behind newer finished ones, so the owners
         # are asked by status; only with a branch, so a normal pass makes no extra call
