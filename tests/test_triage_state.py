@@ -1891,6 +1891,29 @@ def test_s130_11_a_spec_pull_request_and_a_revert_are_holds_of_their_kind(ts: Mo
     assert unheld(ts, reverted, states, "app[bot]") == ("NEEDS_PR", [hold("revert", "o/r#21", "open")])
 
 
+# proves: S-130-11, S-130-3
+def test_s130_11_a_feature_issue_held_by_its_open_spec_pull_request_gets_a_start_record(
+    ts: ModuleType, tmp_path: Path
+) -> None:
+    # without its holds an open spec pull request reads as merged, so the feature issue reads
+    # UNBLOCKED, as it does once that pull request merges, never TRIAGED, which has no record
+    feature = issue()
+    feature["comments"]["nodes"] = [{**comment("Triage: feature"), **MAINTAINER}]
+    feature["timelineItems"]["nodes"] = [pull_ref(30, "OPEN", "Spec for #7\n\nThe spec.", author=MAINTAINER)]
+    assert ts.classify_open(feature, "Triage:", "postponed", {}, None, REPO) == ("BLOCKED", "o/r#30:open")
+    assert unheld(ts, feature, {}) == ("UNBLOCKED", [hold("spec", "o/r#30", "open")])
+    merged = issue()
+    merged["comments"]["nodes"] = feature["comments"]["nodes"]
+    merged["timelineItems"]["nodes"] = [pull_ref(30, "MERGED", "Spec for #7\n\nThe spec.", author=MAINTAINER)]
+    assert ts.classify_open(merged, "Triage:", "postponed", {}, None, REPO)[0] == "UNBLOCKED"
+    spec = pull_ref(30, "OPEN", "Spec for #7\n\nThe spec.", author=MAINTAINER)
+    held = open_issue(7, [{**comment("Triage: feature"), **MAINTAINER}], timeline=forward([spec]))
+    proc = run_script(tmp_path, [held])
+    rows = {r["number"]: r for r in map(json.loads, proc.stdout.splitlines())}
+    assert (rows[7]["state"], rows[7]["note"]) == ("BLOCKED", "o/r#30:open"), proc.stderr
+    assert rows[7]["start"] == {"unheld": "UNBLOCKED", "holds": [hold("spec", "o/r#30", "open")]}
+
+
 # proves: S-130-11
 def test_s130_11_a_veto_window_and_a_veto_are_held_on_the_spec_pull_request(ts: ModuleType) -> None:
     from .test_triage_veto_window import APP, DECIDED, FakeGitHub, app, at, build_issue, decided, note, pull
