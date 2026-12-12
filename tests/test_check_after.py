@@ -196,7 +196,7 @@ def test_s133_9_the_skill_says_when_to_post_a_check_after_comment() -> None:
     text = flat(comments)
     assert "only for a time the check names and the session worked out" in text and "never a guess" in text
     assert "`shipmill gh issue comment <n> --body-file <file>`" in text
-    skill = doc(TRIAGE / "SKILL.md")
+    skill = doc(TRIAGE / "references" / "flags.md")
     [line] = [
         x for x in skill.splitlines() if x.startswith("- **VERIFY_DUE, CHECK_FAILED, VERIFY_CLOSED on a parent**")
     ]

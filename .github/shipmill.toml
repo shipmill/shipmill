@@ -71,6 +71,21 @@ pattern = 'uvx shipmill==\d+\.\d+\.\d+'
 replace = 'uvx shipmill=={version}'
 
 [[version_lines]]
+file = "skills/github-issue-triage/references/flags.md"
+pattern = 'uvx shipmill==\d+\.\d+\.\d+'
+replace = 'uvx shipmill=={version}'
+
+[[version_lines]]
+file = "skills/github-issue-triage/references/chains.md"
+pattern = 'uvx shipmill==\d+\.\d+\.\d+'
+replace = 'uvx shipmill=={version}'
+
+[[version_lines]]
+file = "skills/github-issue-triage/references/upstream.md"
+pattern = 'uvx shipmill==\d+\.\d+\.\d+'
+replace = 'uvx shipmill=={version}'
+
+[[version_lines]]
 file = "skills/github-issue-resolve/SKILL.md"
 pattern = 'uvx shipmill==\d+\.\d+\.\d+(?= gh )'
 replace = 'uvx shipmill=={version}'

@@ -1,5 +1,7 @@
 # The flags of step 7
 
+Each `shipmill <command>` below runs as `uvx shipmill==0.299.0 <command>`, the release the plugin pins.
+
 What to do for each flag `triage_state.py` (or the gate's row) shows in step 7, Close the loop. Act on the entries of the flags the state shows; the rest don't apply.
 
 - **DONE_NOT_CLOSED:** close it, citing the PR. A rebase-merge doesn't always fire "Fixes #N"
