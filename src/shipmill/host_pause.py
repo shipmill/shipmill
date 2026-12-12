@@ -17,7 +17,13 @@ pause of each cause and bucket
 #2492 (D-167): a launch preflight that refuses for a cause of the host writes a pause beside
 them, which every tick of every gate reads before its first GitHub read: `hooks_failed.json`
 with the plugin version whose self-test failed, `claude_auth/<credential>.json` keyed as spec
-089's pauses are, and `github_auth/<bucket>.json` for an outage on a spec 114 bucket"""
+089's pauses are, and `github_auth/<bucket>.json` for an outage on a spec 114 bucket
+
+#2493: a session's end writes two more beside them, each naming that session, so the same end
+never writes it again: `network/<bucket>.json` for a `network` end, which lifts as
+`github_auth` does, once GitHub answers; and `claude_refused/<credential>.json` for Claude's API
+403, which lifts once one gate's probe session ends with no refusal, a probe started at most
+once every REFUSED_EVERY across the host and only after `claude auth status` passes"""
 
 import datetime as dt
 import enum
@@ -370,16 +376,24 @@ def bucket_held(seams: HostSeams, bucket: Bucket, now: dt.datetime, dry_run: boo
 
 class Preflight(enum.StrEnum):
     """The launch preflights whose refusal pauses the host, as their records and journal lines
-    name them"""
+    name them, and the session ends that pause it the same way (#2493)"""
 
     HOOKS = "hooks_failed"
     CLAUDE = "claude_auth"
     GITHUB = "github_auth"
+    NETWORK = "network"  # a session's network end, on the gate's bucket
+    REFUSED = "claude_refused"  # Claude's API 403 for a session, on its credential
 
 
 PREFLIGHT_LOCK = "preflight.lock"  # the flock every write of a preflight's pause takes
-PROBE_EVERY = dt.timedelta(minutes=5)  # a github_auth pause asks GitHub at most this often across the host
-PREFLIGHT_KEYS = frozenset({"cause", "at", "repo", "problem", "fix", "version", "checked", "lifted"})
+PROBE_EVERY = dt.timedelta(minutes=5)  # a github_auth or network pause asks GitHub at most this often across the host
+REFUSED_EVERY = dt.timedelta(minutes=30)  # a claude_refused pause starts a probe at most this often across the host
+ASKED = (Preflight.GITHUB, Preflight.NETWORK, Preflight.REFUSED)  # the pauses that record when they last asked
+BUCKETED = (Preflight.GITHUB, Preflight.NETWORK)  # the pauses keyed on a bucket, which lift once GitHub answers
+ENDED = (Preflight.NETWORK, Preflight.REFUSED)  # the pauses a session's end writes, naming it
+PREFLIGHT_KEYS = frozenset(
+    {"cause", "at", "repo", "problem", "fix", "version", "checked", "lifted", "session", "probe"}
+)
 PROBLEM_SHOWN = 300  # a problem is kept cut to this many characters
 PLUGIN_NAMED = "shipmill@shipmill"
 
@@ -389,8 +403,11 @@ class PreflightPause:
     """A preflight's pause of the host: its cause, what it is keyed on (none for hooks_failed,
     the credential's id for claude_auth, the bucket's name for github_auth), when and by which
     gate's repo it was written, the preflight's problem and fix, for hooks_failed the plugin
-    version whose self-test failed, for github_auth when GitHub was last asked, and when it
-    lifted, None while it holds. It never holds a token: a credential is named by its hash"""
+    version whose self-test failed, for github_auth, network, and claude_refused when it was last
+    asked, and when it lifted, None while it holds. A network or claude_refused pause names the
+    session whose end wrote it (#2493), and a claude_refused one the repo of the gate whose next
+    session probes it, None while no gate does. It never holds a token: a credential is named by
+    its hash"""
 
     cause: Preflight
     key: str | None
@@ -401,13 +418,19 @@ class PreflightPause:
     version: str | None = None
     checked: dt.datetime | None = None
     lifted: dt.datetime | None = None
+    session: str | None = None
+    probe: str | None = None
 
     def __post_init__(self) -> None:
         preflight_path(Path(), self.cause, self.key)  # the key its cause takes
         if (self.version is None) is (self.cause is Preflight.HOOKS):
             raise ValueError("only a hooks_failed pause names the plugin version, and it must")
-        if self.checked is not None and self.cause is not Preflight.GITHUB:
-            raise ValueError("only a github_auth pause records when GitHub was last asked")
+        if self.checked is not None and self.cause not in ASKED:
+            raise ValueError("only a github_auth, network, or claude_refused pause records when it last asked")
+        if (self.session is None) is (self.cause in ENDED):
+            raise ValueError("a network or claude_refused pause names the session whose end wrote it, the others none")
+        if self.probe is not None and self.cause is not Preflight.REFUSED:
+            raise ValueError("only a claude_refused pause names the gate that probes it")
         if not self.repo or not self.problem or not self.fix:
             raise ValueError("a preflight's pause names the gate's repo, the problem, and its fix")
         if self.at.tzinfo is None:
@@ -419,7 +442,11 @@ class PreflightPause:
 
     @property
     def bucket(self) -> Bucket | None:
-        return Bucket(self.key) if self.cause is Preflight.GITHUB and self.key is not None else None
+        return Bucket(self.key) if self.cause in BUCKETED and self.key is not None else None
+
+    def probing(self, repo: str | None, now: dt.datetime) -> bool:
+        """A claude_refused pause whose probe is the gate of repo, until its next ask is due"""
+        return self.probe is not None and self.probe == repo and now < self.asks_at()
 
     def record(self) -> dict[str, object]:
         found: dict[str, object] = {
@@ -435,12 +462,17 @@ class PreflightPause:
             found["checked"] = self.checked.isoformat()
         if self.lifted is not None:
             found["lifted"] = self.lifted.isoformat()
+        if self.session is not None:
+            found["session"] = self.session
+        if self.probe is not None:
+            found["probe"] = self.probe
         return found
 
     def asks_at(self) -> dt.datetime:
-        """When a github_auth pause asks GitHub next: PROBE_EVERY after it last did, or after it
-        was written"""
-        return (self.checked or self.at) + PROBE_EVERY
+        """When a github_auth or network pause asks GitHub next, PROBE_EVERY after it last did,
+        or after it was written; a claude_refused one starts its next probe REFUSED_EVERY after"""
+        every = REFUSED_EVERY if self.cause is Preflight.REFUSED else PROBE_EVERY
+        return (self.checked or self.at) + every
 
     def until(self) -> str:
         """What lifts it, as its PAUSED line and doctor name it"""
@@ -450,15 +482,21 @@ class PreflightPause:
             )
         if self.cause is Preflight.CLAUDE:
             return "claude auth status passes with this credential, asked by each tick"
-        probe = "gh api repos/<repo> as the host's login" if self.key == "host" else "the App check's GET /app"
         when = self.asks_at().isoformat(timespec="minutes")
+        if self.cause is Preflight.REFUSED:
+            probe = "" if self.probe is None else f", the gate of {self.probe} probing now"
+            return (
+                "one probe session ends with no refusal, started by one gate once claude auth status passes,"
+                f" at most once every 30 minutes across the host, next at {when}{probe}"
+            )
+        probe = "gh api repos/<repo> as the host's login" if self.key == "host" else "the App check's GET /app"
         return f"GitHub answers {probe}, asked at most once every 5 minutes across the host, next at {when}"
 
     def reason(self) -> str:
         """The PAUSED reason: the cause, the problem, the gate that found it, what lifts it, and
         the fix after "fix: " """
         scope = "" if self.cause is Preflight.HOOKS else " on this credential"
-        if self.cause is Preflight.GITHUB:
+        if self.cause in BUCKETED:
             scope = f" on {self.key}"
         found = self.at.isoformat(timespec="minutes")
         return (
@@ -479,9 +517,9 @@ def preflight_path(folder: Path, cause: Preflight, key: str | None) -> Path:
         return folder / f"{cause.value}.json"
     if key is None:
         raise ValueError(f"a {cause.value} pause is keyed on its credential or bucket")
-    if cause is Preflight.CLAUDE and NAMED.fullmatch(key) is None:
-        raise ValueError(f"a claude_auth pause is keyed on login or 16 hex digits, got {key!r}")
-    if cause is Preflight.GITHUB:
+    if cause in (Preflight.CLAUDE, Preflight.REFUSED) and NAMED.fullmatch(key) is None:
+        raise ValueError(f"a {cause.value} pause is keyed on login or 16 hex digits, got {key!r}")
+    if cause in BUCKETED:
         Bucket(key)
     return folder / cause.value / f"{key}.json"
 
@@ -499,11 +537,15 @@ def load_preflight(folder: Path, cause: Preflight, key: str | None = None) -> Pr
         if data["cause"] != cause.value:
             raise ValueError(f"cause must be {cause.value}, got {data['cause']!r}")
         repo, problem, fix, version = data["repo"], data["problem"], data["fix"], data.get("version")
-        if not all(isinstance(v, str) for v in (repo, problem, fix)) or not isinstance(version, str | None):
-            raise ValueError("repo, problem, fix, and version must be strings")
+        session, probe = data.get("session"), data.get("probe")
+        if not all(isinstance(v, str) for v in (repo, problem, fix)) or not all(
+            isinstance(v, str | None) for v in (version, session, probe)
+        ):
+            raise ValueError("repo, problem, fix, version, session, and probe must be strings")
         checked = moment(data["checked"], "checked") if "checked" in data else None
         lifted = moment(data["lifted"], "lifted") if "lifted" in data else None
-        return PreflightPause(cause, key, moment(data["at"], "at"), repo, problem, fix, version, checked, lifted)
+        at = moment(data["at"], "at")
+        return PreflightPause(cause, key, at, repo, problem, fix, version, checked, lifted, session, probe)
     except ValueError as exc:  # json.JSONDecodeError is a ValueError
         raise malformed(path, exc) from None
 
@@ -528,16 +570,18 @@ class _Locked:
 def start_preflight(folder: Path, pause: PreflightPause) -> bool:
     """The first gate a preflight refuses writes its pause and journals its start (S-115-9);
     a pause of the cause and key that already holds is kept, written by the gate that found it
-    first. A github_auth pause counts its refusal as GitHub's last ask. A hooks_failed pause's
-    fix names its record's removal too, since a fix that needs no new plugin, such as installing
-    uv, lifts nothing by itself. True when this one was written"""
+    first, and so is one, lifted or not, that the same session's end wrote (#2493), which
+    gate.json keeps naming until the next launch. A github_auth pause counts its refusal as
+    GitHub's last ask. A hooks_failed pause's fix names its record's removal too, since a fix
+    that needs no new plugin, such as installing uv, lifts nothing by itself. True when this
+    one was written"""
     problem = pause.problem[:PROBLEM_SHOWN]
     path = preflight_path(folder, pause.cause, pause.key)
     fix = f"{pause.fix}, then rm {path}" if pause.cause is Preflight.HOOKS else pause.fix
     pause = replace(pause, problem=problem, fix=fix, checked=pause.at if pause.cause is Preflight.GITHUB else None)
     with _Locked(folder):
         found = load_preflight(folder, pause.cause, pause.key)
-        if found is not None and found.holds:
+        if found is not None and (found.holds or (pause.session is not None and found.session == pause.session)):
             return False
         write(path, pause.record())
         journal_line(folder, PauseLine(pause.at, "start", pause.cause.value, pause.bucket, f"{problem} ({pause.repo})"))
@@ -553,6 +597,104 @@ def lift_preflight(folder: Path, pause: PreflightPause, now: dt.datetime, why: s
             return
         write(preflight_path(folder, pause.cause, pause.key), replace(found, lifted=now).record())
         journal_line(folder, PauseLine(now, "lift", pause.cause.value, pause.bucket, why))
+
+
+# -- a session's end that pauses the host (#2493) ------------------------------------------------
+
+NETWORK_FIX = "check the host's network connection; the gates launch again by themselves once GitHub answers"
+REFUSED_FIX = (
+    "ask the organization's admin to enable Claude Code for this account, or give the gate another credential;"
+    " a probe session lifts the pause once Claude's API accepts it"
+)
+
+
+def noted_network(
+    folder: Path, bucket: Bucket, session: str, ended: dt.datetime, repo: str, dry_run: bool
+) -> PreflightPause | None:
+    """#2493: a session that ended network pauses the host on the gate's bucket, as an outage
+    found by the preflight does (github_auth), lifted once GitHub answers; written once per
+    session, a pause that holds kept. A dry run writes nothing and returns the pause it would
+    write. None when nothing is written"""
+    pause = PreflightPause(
+        Preflight.NETWORK,
+        bucket.name,
+        ended,
+        repo,
+        f"a network failure stopped session {session}",
+        NETWORK_FIX,
+        session=session,
+    )
+    if dry_run:
+        found = load_preflight(folder, Preflight.NETWORK, bucket.name)
+        return None if found is not None and (found.holds or found.session == session) else pause
+    return pause if start_preflight(folder, pause) else None
+
+
+def noted_refused(
+    folder: Path,
+    credential: str,
+    session: str,
+    launched: dt.datetime,
+    ended: dt.datetime,
+    repo: str,
+    now: dt.datetime,
+    dry_run: bool,
+) -> PreflightPause | None:
+    """#2493: a session Claude's API refused with a 403 pauses the host on its credential. The
+    probe session of the gate of repo, launched at or after its probe began, refused again: the
+    pause stays, no gate probes, and the next probe starts REFUSED_EVERY after now. Else as
+    start_preflight writes it, once per session, a pause that holds kept. A dry run writes
+    nothing. The pause written, None when none is"""
+    pause = PreflightPause(
+        Preflight.REFUSED,
+        credential,
+        ended,
+        repo,
+        f"Claude's API refused session {session} (403)",
+        REFUSED_FIX,
+        session=session,
+    )
+    with _Locked(folder):
+        found = load_preflight(folder, Preflight.REFUSED, credential)
+        if found is not None and found.holds and found.probe == repo and launched >= (found.checked or found.at):
+            again = replace(found, session=session, checked=now, probe=None)
+            if not dry_run:
+                write(preflight_path(folder, Preflight.REFUSED, credential), again.record())
+            return again
+    if dry_run:
+        return None if found is not None and (found.holds or found.session == session) else pause
+    return pause if start_preflight(folder, pause) else None
+
+
+def probe_passed(
+    folder: Path, credential: str, repo: str, session: str, launched: dt.datetime, now: dt.datetime, dry_run: bool
+) -> bool:
+    """#2493: the gate of repo probes the credential's claude_refused pause, and its session
+    launched at or after the probe began ended with no refusal of Claude's API: the pause lifts.
+    A dry run lifts nothing. True when it lifted, or would"""
+    found = load_preflight(folder, Preflight.REFUSED, credential)
+    if found is None or not found.holds or found.probe != repo or found.checked is None or launched < found.checked:
+        return False
+    if not dry_run:
+        lift_preflight(folder, found, now, f"probe session {session} of {repo} ended with no refusal")
+    return True
+
+
+def ended_held(
+    folder: Path, credential: str | None, bucket: Bucket | None, repo: str, now: dt.datetime
+) -> HostHeld | None:
+    """#2493: the network pause of bucket, then the claude_refused pause of credential, that
+    holds this gate, read on the tick that recorded a session's end, with no probe or ask: a
+    claude_refused pause holds every gate but the one probing it. None when neither holds"""
+    if bucket is not None:
+        found = load_preflight(folder, Preflight.NETWORK, bucket.name)
+        if found is not None and found.holds:
+            return found.held()
+    if credential is not None:
+        found = load_preflight(folder, Preflight.REFUSED, credential)
+        if found is not None and found.holds and not found.probing(repo, now):
+            return found.held()
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -573,6 +715,7 @@ def preflight_held(
     now: dt.datetime,
     dry_run: bool,
     headless: bool = True,
+    repo: str | None = None,
 ) -> HostHeld | None:
     """#2492 (D-167): the host's hooks_failed pause, read by a headless gate alone, since a
     failed self-test pauses no interactive one (S-026-16), then the credential's claude_auth
@@ -581,8 +724,9 @@ def preflight_held(
     managed-scope install's version, so it holds a gate whose sessions load that version and
     lifts once one loads another; a gate with no such install read (a project or local install,
     none, or a failed read) is neither held by it nor lifts it. claude_auth lifts once `claude
-    auth status` passes. A lifted pause is kept, marked lifted; a dry run lifts nothing. The
-    first that still holds; None when none holds"""
+    auth status` passes. A lifted pause is kept, marked lifted; a dry run lifts nothing. Then
+    the credential's claude_refused pause (#2493, refused_held). The first that still holds;
+    None when none holds"""
     found = load_preflight(folder, Preflight.HOOKS) if headless else None
     if found is not None and found.holds:
         version = reads.version()
@@ -597,6 +741,45 @@ def preflight_held(
                 return found.held()
             if not dry_run:
                 lift_preflight(folder, found, now, "claude auth status passes")
+        return refused_held(folder, credential, reads.auth, repo, now, dry_run)
+    return None
+
+
+def refused_held(
+    folder: Path,
+    credential: str,
+    auth: Callable[[], bool] | None,
+    repo: str | None,
+    now: dt.datetime,
+    dry_run: bool,
+) -> HostHeld | None:
+    """#2493: the credential's claude_refused pause, which an organization's refusal can keep
+    while `claude auth status` passes, so it lifts only once a probe session ends with no
+    refusal (probe_passed). It holds every gate but the one probing it, until that probe's
+    REFUSED_EVERY runs out. The gate that finds the next probe due records the ask under the
+    flock, so a gate ticking meanwhile asks nothing, then asks `claude auth status`: when it
+    passes, that gate is the probe, and its next session probes. A dry run asks nothing"""
+    found = load_preflight(folder, Preflight.REFUSED, credential)
+    if found is None or not found.holds or found.probing(repo, now):
+        return None
+    if dry_run or auth is None or repo is None or now < found.asks_at():
+        return found.held()
+    path = preflight_path(folder, Preflight.REFUSED, credential)
+    with _Locked(folder):
+        found = load_preflight(folder, Preflight.REFUSED, credential)
+        if found is None or not found.holds or found.probing(repo, now):
+            return None
+        if now < found.asks_at():  # another gate asked meanwhile
+            return found.held()
+        found = replace(found, checked=now, probe=None)
+        write(path, found.record())
+    if not auth():
+        return found.held()
+    with _Locked(folder):
+        now_found = load_preflight(folder, Preflight.REFUSED, credential)
+        if now_found != found:  # lifted, written again, or asked by another gate meanwhile
+            return None if now_found is None or not now_found.holds else now_found.held()
+        write(path, replace(found, probe=repo).record())
     return None
 
 
@@ -604,23 +787,40 @@ def github_held(
     folder: Path, bucket: Bucket, answers: Callable[[], bool] | None, now: dt.datetime, dry_run: bool
 ) -> HostHeld | None:
     """#2492 (D-167), before a tick's first GitHub read, right after the bucket's own pause: the
-    bucket's github_auth pause, which lifts once GitHub answers, asked at most once every
-    PROBE_EVERY across the host. The gate that finds the ask due records it under the flock
-    before it asks, so a gate ticking meanwhile asks nothing, then lifts the pause when GitHub
-    answered; a dry run asks GitHub nothing"""
-    found = load_preflight(folder, Preflight.GITHUB, bucket.name)
+    bucket's github_auth pause, then its network pause (#2493), each of which lifts once GitHub
+    answers, asked at most once every PROBE_EVERY across the host. The gate that finds the ask
+    due records it under the flock before it asks, so a gate ticking meanwhile asks nothing,
+    then lifts the pause when GitHub answered; a dry run asks GitHub nothing. The first that
+    still holds"""
+    for cause in BUCKETED:
+        held = bucket_answered(folder, cause, bucket, answers, now, dry_run)
+        if held is not None:
+            return held
+    return None
+
+
+def bucket_answered(
+    folder: Path,
+    cause: Preflight,
+    bucket: Bucket,
+    answers: Callable[[], bool] | None,
+    now: dt.datetime,
+    dry_run: bool,
+) -> HostHeld | None:
+    """github_held for one cause"""
+    found = load_preflight(folder, cause, bucket.name)
     if found is None or not found.holds:
         return None
     if dry_run or answers is None or now < found.asks_at():
         return found.held()
     with _Locked(folder):
-        found = load_preflight(folder, Preflight.GITHUB, bucket.name)
+        found = load_preflight(folder, cause, bucket.name)
         if found is None or not found.holds:
             return None
         if now < found.asks_at():  # another gate asked meanwhile
             return found.held()
         found = replace(found, checked=now)
-        write(preflight_path(folder, Preflight.GITHUB, bucket.name), found.record())
+        write(preflight_path(folder, cause, bucket.name), found.record())
     if not answers():
         return found.held()
     lift_preflight(folder, found, now, f"GitHub answered on {bucket}")
@@ -631,11 +831,12 @@ def preflight_pauses(
     folder: Path, credential: str | None, bucket: Bucket | None, headless: bool = True
 ) -> list[PreflightPause]:
     """The preflight pauses that hold a gate on credential and bucket, as doctor names them,
-    hooks_failed for a headless gate alone, as preflight_held reads it; reads the records,
-    never writes one"""
+    hooks_failed for a headless gate alone, as preflight_held reads it, and the pauses a
+    session's end wrote (#2493); reads the records, never writes one"""
     found = [load_preflight(folder, Preflight.HOOKS) if headless else None]
     if credential is not None:
         found.append(load_preflight(folder, Preflight.CLAUDE, credential))
+        found.append(load_preflight(folder, Preflight.REFUSED, credential))
     if bucket is not None:
-        found.append(load_preflight(folder, Preflight.GITHUB, bucket.name))
+        found.extend(load_preflight(folder, cause, bucket.name) for cause in BUCKETED)
     return [p for p in found if p is not None and p.holds]
