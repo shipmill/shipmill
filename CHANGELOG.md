@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.297.0] - 2026-12-12
+
+### Changed
+
+- Specs 129 and 130 list their build issues: spec 129 (how often each triage state is read and handed) in #2651 to #2654, spec 130 (the gate's start predicate) in #2655 to #2660 (#2352, #2356)
+
+### Fixed
+
+- product-intake's opportunity reference no longer says `shipmill opportunity accept` refuses a measure: the triage line still names only an open goal of kind goal, and the maintainer's accept may name a standing measure, which becomes that measure's plan request (D-152) (#2429)
+- A gate tick no longer ends `ERROR` on one dropped connection: shipmill's `git fetch` and `git ls-remote` run once more after 5 s when git reports a transient network failure (an unresolved host, a reset, refused, or timed-out connection, the remote hanging up, a 5xx), and still fail at once on refused auth or a missing ref, as `docs/retry-policy.md` says; the page now also says what a gate does when `uvx` can't reach the package index (#2491)
+
 ## [0.296.0] - 2026-12-12
 
 ### Added
@@ -4659,7 +4670,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.296.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.297.0...HEAD
+[0.297.0]: https://github.com/shipmill/shipmill/compare/v0.296.0...v0.297.0
 [0.296.0]: https://github.com/shipmill/shipmill/compare/v0.295.0...v0.296.0
 [0.295.0]: https://github.com/shipmill/shipmill/compare/v0.294.0...v0.295.0
 [0.294.0]: https://github.com/shipmill/shipmill/compare/v0.293.1...v0.294.0

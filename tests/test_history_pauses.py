@@ -263,7 +263,7 @@ def test_s115_11_the_text_view_prints_each_pause_line_in_time_order(
     args = ["--repo", str(repo.root / GATE), "history", "--since", at(0).isoformat()]
     assert main(args, now=at(60), environ=environ) == 0
     lines = capsys.readouterr().out.splitlines()
-    t = history.local
+    t = history.utc
     assert lines == [
         f"{t(at(0))}-{t(at(1))} QUIET no change",
         f"{t(at(10))} PAUSE start disk: start of disk",
