@@ -178,7 +178,7 @@ as `shipmill status` exits 2.
 - S-091-12: with `tick.json` there or unreadable, the summary reads no launchd job: it runs no `launchctl`, and `no_tick_reason` and `no_tick_fix` are null
 - S-091-13: `--json` carries `text`, the exact output `status --summary` prints for the same read at the same time
 - S-091-14: a `SESSION_DEAD` tick's gate line ends with `; cause: <cause>`, the outside cause its reason records or else its log's last line, cut to 80 characters with an ellipsis and with what looks like a secret redacted; `--json`'s `gate` carries it whole and redacted as `cause`, null when the reason records none; every other key and value is unchanged
-- S-091-15: a `PAUSED` tick's gate line names the pause's cause, its end, and whom it holds from the first `GATE_PAUSED` row (`by a usage limit until <when>, or once /usage shows room`, `by a refused credential until the token changes`), and `--json`'s `gate` carries it as `pause`, `cause` and `until`, null on any other tick or without the row
+- S-091-15: while a `GATE_PAUSED` row holds, the gate line names the pause's cause, its end, and whom it holds from the first such row (`by a usage limit until <when>, or once /usage shows room`, `by a refused credential until the token changes`), whatever the last tick's action, and `--json`'s `gate` carries it as `pause`, `cause` and `until`, null without the row (amended by D-179: it named the pause only on a `PAUSED` tick, and a `QUIET` tick between two `PAUSED` ones read as an idle gate)
 
 ## Out of scope
 
@@ -192,6 +192,7 @@ as `shipmill status` exits 2.
 - D-55
 - D-87
 - D-100
+- D-179
 
 ## Issues
 

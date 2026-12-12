@@ -1511,3 +1511,11 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/gate.py, src/shipmill/launchd.py, src/shipmill/cli.py, docs/specs/103-gate-fast-change.md, docs/specs/136-session-wait.md, docs/gate-walk.md, docs/install.md, skills/shipmill-setup/SKILL.md, skills/github-ship-watch/SKILL.md, shipmill gate, shipmill launchd, precheck.json
 - Enforced by: tests/test_gate_precheck_move.py (S-138-12 to S-138-14, S-138-16, S-138-17), tests/test_launchd_precheck.py (S-138-15)
 - Supersedes: D-146
+
+## D-179: status --summary names a pause that still holds whatever the last tick
+
+- Decided: 2026-12-12, in shipmill/shipmill#2515
+- Rule: Refines S-091-15: status --summary's gate line and --json's gate pause, cause and until name the pause from the first GATE_PAUSED row whenever that row is there, whatever the last tick's action (PAUSED, QUIET, LAUNCH, or another); without the row they are null as before. watch_state.py gives the row only while the pause holds, so a lifted pause or one whose time has passed names none
+- Why: A QUIET tick falls between two PAUSED ticks while a pause holds, and S-091-15's tick condition showed the gate as idle on it (#2509). The GATE_PAUSED row is the pause's own record, so it alone says whether the pause holds. With state_labels = true, status --summary reads labels and runs no watch_state.py, so the fix lands as Part of #2509 until D-154's facts move. Zone rule-departure, decided by `@romamo`'s answer on #2515 (option 1, Take the departure, relayed 2026-12-12)
+- Applies to: src/shipmill/status_summary.py, docs/specs/091-status-summary.md
+- Enforced by: tests/test_status_summary.py (test_s091_15_*)

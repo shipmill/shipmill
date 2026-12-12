@@ -424,7 +424,7 @@ def summarize(facts: Facts, gate: GateState, found: Split) -> Summary:
     """The summary; the gate names its pause from the first GATE_PAUSED row, the one `shipmill
     queue` and `status --item` read (#1672), whatever its last tick was: a QUIET tick falls
     between two PAUSED ones while the pause holds, and the row is there only while it holds,
-    since watch_state.py gives none for a lifted pause or one whose time has passed (#2509)"""
+    since watch_state.py gives none for a lifted pause or one whose time has passed (#2509, D-179)"""
     issues = sum(1 for i in facts.issues if i.state not in CLOSED_STATES and not i.closed)
     if gate.tick is not None:
         paused = next((r for r in facts.rows if r.state == GATE_PAUSED), None)
