@@ -118,7 +118,7 @@ the tick doesn't walk: it ends `QUIET` with `walk skipped: #N changed, each a ha
 in the list above, any other pre-check read that moved (a runs list, the head, the release),
 any other reason the pre-check named (a sweep, an ended session, a pending move, a trusted
 person's comment, a new version), an issue closed since the cursor, an updated item labelled
-`needs-decision`, or an updated item that isn't such a hand walks as before. A row the skip
+`needs-decision` or held in `needs-decision.json` (its answer), or an updated item that isn't such a hand walks as before. A row the skip
 misses (a subject an update moved to another state) waits at most until the hand's
 `retry_hours`, its session's end, or the next sweep, which always walks (D-156).
 

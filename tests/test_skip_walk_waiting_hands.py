@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from shipmill.findings import Finding
-from shipmill.gate import RECORD, TICK, Action, Decision, load_tick, state_dir
+from shipmill.gate import DECISIONS, RECORD, TICK, Action, Decision, load_tick, state_dir
 from shipmill.gitrepo import Git
 from shipmill.history import TICKS
 from shipmill.walk import CURSOR, CURSOR_OVERLAP, Changes, Cursor, Head, Pull, Waited, WaitedItem
@@ -127,6 +127,19 @@ def test_2501_an_updated_item_that_isnt_handed_still_walks(tmp_path: Path) -> No
 
     skips(tmp_path)
     _, source, decision = ticked(tmp_path, "unhanded", another)
+    assert walked(decision, source)
+
+
+def test_2501_an_updated_item_that_waited_on_a_decision_still_walks(tmp_path: Path) -> None:
+    """needs-decision.json holds #3 and its update carries no needs-decision label: the answer
+    that took it off, whose item's next row only a walk reads (G-22)"""
+
+    def answered(git: Git, source: Linked, forge: Forge) -> None:
+        waited = {"3": {"since": at(1).isoformat(), "notified": None}}
+        (state_dir(git) / DECISIONS).write_text(json.dumps(waited), encoding="utf-8")
+
+    skips(tmp_path)
+    _, source, decision = ticked(tmp_path, "answered", answered)
     assert walked(decision, source)
 
 
