@@ -101,4 +101,6 @@ every merge passed that job, so no release ships a refused form.
 
 ## Issues
 
+- shipmill/shipmill#2643: S-132-1, S-132-2, S-132-3, S-132-4, S-132-5, S-132-6, S-132-7, S-132-8
+
 ## Verification
