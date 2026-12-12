@@ -780,7 +780,7 @@ def test_s075_1_the_open_pr_report_lists_each_unfixed_finding_with_an_id() -> No
 
 def test_s075_2_the_verify_a_refusal_brief_marks_each_finding_by_the_code() -> None:
     verify = section(BRIEF, "## Verify a refusal")
-    assert 'a fresh agent (`subagent_type: general-purpose`, `isolation: "worktree"`)' in verify
+    assert 'a fresh agent (`subagent_type: shipmill:worker`, `isolation: "worktree"`)' in verify
     assert "never the first reviewer and never the landing session itself" in verify
     assert "the PR, the reviewed head, and each blocking finding's id, file and line, and claim" in verify
     assert "never the first reviewer's verdict or the rest of its report" in verify
