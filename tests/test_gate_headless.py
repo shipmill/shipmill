@@ -394,6 +394,8 @@ def test_s005_3_headless_runs_claude_p_with_the_allowlist(checkout: Git) -> None
         HEADLESS_DENIED,
         "--session-id",
         str(SESSION),
+        "--setting-sources",  # S-139-1: the repo's settings alone
+        "project,local",
         "--settings",  # D-82: the hook reads the session as the gate's; spec 062: and whom it may not ask
         json.dumps({"env": {GATE_SESSION: "1", MAINTAINER: LOGIN}}),
         "-n",
@@ -464,7 +466,8 @@ def test_s005_3_with_an_app_the_settings_env_goes_before_the_name(checkout: Git,
     tick(checkout, headless(APP_ID), claude, Reads(), app=app_check_for(tmp_path), app_env=prepared)
     [(cmd, _, _)] = spawned.commands
     at = cmd.index("--settings")
-    assert cmd[at - 2 : at] == ["--session-id", str(SESSION)] and cmd[at + 2 : at + 4] == ["-n", NAME]
+    assert cmd[at - 4 : at] == ["--session-id", str(SESSION), "--setting-sources", "project,local"]
+    assert cmd[at + 2 : at + 4] == ["-n", NAME]
     assert json.loads(cmd[at + 1])["env"]["GIT_AUTHOR_NAME"] == BOT
 
 
