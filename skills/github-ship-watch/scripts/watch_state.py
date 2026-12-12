@@ -5975,8 +5975,8 @@ HANDED = "handed.json"  # shipmill's walk.HANDED: the gate's hands, in its state
 HAND_KEYS = frozenset({"session", "at"})
 PULL_KEYS = frozenset({"head", "rollup"})
 SUBJECT_KEY = re.compile(r"[A-Z][A-Z_]*(?: [A-Z][A-Z_]*)? #\d+")
-# shipmill's walk.End: how a hand's session ended (spec 089, spec 095)
-ENDS = ("ok", "limit", "auth", "error", "github_limit", "disk", "no_github")
+# shipmill's walk.End: how a hand's session ended (spec 089, spec 095, #2493)
+ENDS = ("ok", "limit", "auth", "error", "github_limit", "disk", "no_github", "network")
 HAND_EXTRA = frozenset({"idle", "waits", "wake", "ended", "errors", "until"})  # walk.HAND_EXTRA; errors, until: backoff
 # shipmill's walk.WAITED: the item an idle hand waits on, `<owner/repo>#<N>` (spec 092)
 WAITED_ITEM = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+#[1-9]\d*")

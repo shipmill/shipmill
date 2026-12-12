@@ -47,9 +47,9 @@ SESSIONS_JOURNAL = "sessions.jsonl"  # one line per ended session (S-113-3)
 PAUSES = "pauses.jsonl"  # the host's pauses, a start and a lift line each, in the host folder (S-115-9)
 PAUSE_KEYS = ("at", "event", "cause", "bucket", "reason")
 PAUSE_EVENTS = ("start", "lift")
-# spec 095's, then a preflight's (#2492, D-167)
-PAUSE_CAUSES = ("github_limit", "disk", "hooks_failed", "claude_auth", "github_auth")
-BUCKETED = ("github_limit", "github_auth")  # the causes whose pause names its bucket
+# spec 095's, then a preflight's (#2492, D-167), then a session end's (#2493)
+PAUSE_CAUSES = ("github_limit", "disk", "hooks_failed", "claude_auth", "github_auth", "network", "claude_refused")
+BUCKETED = ("github_limit", "github_auth", "network")  # the causes whose pause names its bucket
 APP_BUCKET = re.compile(r"app-[1-9]\d*-(.+)")  # an App bucket's owner (S-114-1)
 RETENTION = dt.timedelta(days=30)  # how long the journals keep a record and a session log stays (S-113-5)
 TICK_REQUIRED = ("at", "ended", "action", "reason")
@@ -697,7 +697,7 @@ class PauseLine:
         if self.cause not in PAUSE_CAUSES:
             raise ValueError(f"cause must be one of {', '.join(PAUSE_CAUSES)}, got {self.cause!r}")
         if (self.bucket is None) is (self.cause in BUCKETED):
-            raise ValueError("a github_limit or github_auth pause names its bucket, and the others none")
+            raise ValueError("a github_limit, github_auth, or network pause names its bucket, and the others none")
         if not self.reason:
             raise ValueError("reason must be a non-empty string")
 
