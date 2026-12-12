@@ -5888,6 +5888,8 @@ def _history_follow(
             if not isinstance(checkout, str):
                 raise ReleaseError(f"the launchd job for {repo} has no WorkingDirectory")
             gates.append((history_mod.Journals(state_dir(Git(Path(checkout))), repo), repo.partition("/")[0]))
+        if not gates:  # else it would wait for SIGINT printing nothing, as no journal can gain a line
+            raise ReleaseError("--fleet found no gate job on this host to follow")
 
     def write(text: str) -> None:
         sys.stdout.write(text)

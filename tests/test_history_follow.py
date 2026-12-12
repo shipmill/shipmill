@@ -159,6 +159,15 @@ def test_s138_7_fleet_starts_each_line_with_its_repo(
     ]
 
 
+def test_s138_7_fleet_with_no_gate_job_fails_instead_of_following_nothing(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    (home / "Library" / "LaunchAgents").mkdir(parents=True)
+    pace, slept = paced(lambda: pytest.fail("it followed no journal"))
+    with pytest.raises(ReleaseError, match="--fleet found no gate job on this host to follow"):
+        main(["history", "--follow", "--fleet"], home=home, now=NOW, pace=pace)
+    assert slept == []
+
+
 def test_s138_7_a_malformed_line_while_following_fails_naming_it(repo: Checkout) -> None:
     state = gate_state(repo)
     quiet_at(state, NOW)
