@@ -73,6 +73,11 @@
                   repo's config on its default branch and its shipmill-upgrade issues; the repos of
                   this host's gate jobs, or --repo owner/name (repeatable) and --fleet FILE, with
                   --host adding the gate jobs' back; <id> for one deprecation; --json for one object
+  states          read-only: how often each triage state was handed and read over --since <N>d|<N>h
+                  (default 30d, the journals' retention), one row per triage state and tier 6 kind,
+                  from each gate's ticks.jsonl and sessions.jsonl on this host (spec 129); the repos
+                  as deprecations reaches them, one with no gate state directory here listed under
+                  "no records on this host"
   upgrade         list the config upgrades this repo hasn't decided or declined (spec 014); --apply <id>
                   makes one's edit in the checkout and commits nothing; --propose opens or updates
                   one shipmill-upgrade issue per pending upgrade, as land.yml runs it after a release
@@ -221,6 +226,7 @@ from shipmill import (
     review_record,
     roles,
     spec_open,
+    state_counts,
     status,
     status_summary,
 )
@@ -1046,6 +1052,27 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--fleet", type=Path, metavar="FILE", help="github-ship-watch's fleet file: the repos to read")
     p.add_argument("--host", action="store_true", help="read this host's gate jobs' repos too, with --repo or --fleet")
     p.add_argument("--json", action="store_true", help="print the report as one JSON object")
+
+    p = sub.add_parser(
+        "states",
+        help="print how often each triage state was handed and read, from this host's gate journals (spec 129)",
+    )
+    p.add_argument(
+        "--since",
+        default=state_counts.DEFAULT_SINCE,
+        metavar="SPAN",
+        help=f"<N>d or <N>h back from now, 1h to 30d, the journals' retention (default {state_counts.DEFAULT_SINCE})",
+    )
+    p.add_argument(
+        "--repo",
+        dest="repos",
+        action="append",
+        default=[],
+        metavar="owner/name",
+        help="a repo to count, repeatable; with --fleet, instead of this host's gate jobs' repos",
+    )
+    p.add_argument("--fleet", type=Path, metavar="FILE", help="github-ship-watch's fleet file: the repos to count")
+    p.add_argument("--host", action="store_true", help="count this host's gate jobs' repos too, with --repo or --fleet")
 
     for verb, about in (
         ("link", "record a hold between issues and pull requests: a native relation and a Depends on line (spec 041)"),
@@ -1919,6 +1946,8 @@ def main(
         reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         hub_of = claims or functools.partial(_claims_gh, environ=env, home=user_home, hub=reach)
         return _claim(root, args, env, now or dt.datetime.now(dt.UTC), hub_of)
+    if args.command == "states":  # spec 129: this host's gate journals alone, no GitHub read, no write
+        return _states(args, user_home, now or dt.datetime.now(dt.UTC))
     # spec 112: a person's read commands read as the App, with the read token in their reads alone
     person = _person_reads(state, read_runner, env, user_home, api or UrllibApi(), signer or Openssl())
     if args.command == "goals" or (args.command == "product" and args.product == "plans"):
@@ -6055,6 +6084,44 @@ def _deprecations(args: argparse.Namespace, reads: deprecations_report.Reads, ho
     found = deprecations_report.report(named, asked, reads)
     sys.stdout.write(found.json() if args.json else found.text(today))
     return found.code
+
+
+def _states(args: argparse.Namespace, home: Path, now: dt.datetime) -> int:
+    """Spec 129: how often each triage state was handed and read over --since, ending now. The
+    repos are --repo's and --fleet's, with this host's gate jobs' under --host, else the gate
+    jobs' alone, as `deprecations` reaches them; each is read from its gate's state directory on
+    this host. It reads no GitHub and writes nothing; a window out of range, a malformed journal
+    line, or no repo to read raises (exit 2) before any table prints"""
+    window = state_counts.Window.parse(args.since)
+    named = [deprecations_report.RepoName(r) for r in args.repos]
+    if args.fleet is not None:
+        named += deprecations_report.fleet_repos(args.fleet)
+    if args.host or not named:
+        named += [deprecations_report.RepoName(r) for r in gate_repos(home)]
+    repos = deprecations_report.unique(named)
+    if not repos:
+        raise ReleaseError(
+            "no repo to read: this host has no gate job; name one with --repo owner/name or --fleet FILE"
+        )
+    found = state_counts.report(window, now, [(repo, _gate_state(repo, home)) for repo in repos])
+    sys.stdout.write(found.text())
+    return 0
+
+
+def _gate_state(repo: deprecations_report.RepoName, home: Path) -> Path | None:
+    """S-129-7: the state directory of repo's gate on this host, from its launchd job's
+    WorkingDirectory; None when this host has no gate job for it, or its checkout or state
+    directory is gone"""
+    job = read_job(str(repo), home)
+    if job is None:
+        return None
+    checkout = job.get("WorkingDirectory")
+    if not isinstance(checkout, str):
+        raise ReleaseError(f"the launchd job for {repo} has no WorkingDirectory")
+    if not Path(checkout).is_dir():
+        return None
+    state = state_dir(Git(Path(checkout)))
+    return state if state.is_dir() else None
 
 
 def _refused_or_none(root: Path) -> tuple[refused.Refusal, ...]:
