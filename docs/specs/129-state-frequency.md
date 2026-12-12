@@ -1,6 +1,6 @@
 # S-129: How often each triage state is read and handed
 
-status: approved
+status: built
 serves: G-23
 
 ## Problem
@@ -147,3 +147,16 @@ reads the section and checks that each zero-hand row has a verdict naming an exi
 - shipmill/shipmill#2654: S-129-12
 
 ## Verification
+
+- S-129-1: tests/test_gate_states.py's `test_s129_1_*`; on 2026-12-12 `shipmill states` read `states` keys from the real ticks of the gates on one host as counts per state, and parses a key holding anything else as a malformed line; holds
+- S-129-2: tests/test_state_counts.py's `test_s129_2_*`; the real run on 2026-12-12 counted hands per kind, subjects only for a line's own session (DIRECTION_DUE and SPEC_UNSPLIT hands have none); holds
+- S-129-3: `test_s129_3_lines_other_than_launch_add_no_hand_though_their_findings_name_an_item`; holds
+- S-129-4: `test_s129_4_a_session_no_launch_line_started_is_one_hand_without_subjects_and_a_started_one_counts_once`; holds
+- S-129-5: `test_s129_5_*`; the real run marked three repos' reads `one sample at <time>`, as no tick line in their window kept `states`; holds
+- S-129-6: `test_s129_6_*`; `shipmill states --since 31d` exited 2 naming the journals' 30-day retention (D-122), and the default run reported 30d with each repo's first and last record; holds
+- S-129-7: `test_s129_7_*`; `shipmill states --repo shipmill/no-such-repo` listed it under "no records on this host" and counted it in no row; holds
+- S-129-8: `test_s129_8_*`; the real run printed all 36 triage states, SPEC_UNSPLIT and the unplaced DIRECTION_DUE, zero rows showing 0; holds
+- S-129-9: `test_s129_9_*`; the real `--json` output held only repo and host names, windows and counts, no issue number, session id or path; holds
+- S-129-10: `test_s129_10_*`; `shipmill states --add <a markdown file>` exited 2 naming it as not `--json` output; holds
+- S-129-11: `test_s129_11_*`; holds
+- S-129-12: tests/test_state_model_frequency.py's `test_s129_12_*`; `docs/state-model.md` 1.2 holds the table of 2026-12-12 with its window, host and repo set, the 20 private repos summed into one column, and a verdict for each of the 21 rows with no hand; holds
