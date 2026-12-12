@@ -28,6 +28,7 @@ below.
   measure: human_touch <= 20%
 - G-23: Every fact the gate starts work from has one source in code, read alike by the gate, the skills and status, so the gate starts only what can start and wakes a waiting hand when its cause clears. Check: the Success lines of #2363 hold on main. By: 2027-01-31
 - G-24: Held: CI on a pull request stays fast enough for an agent to wait on it. Threshold: median at most 3 minutes and p90 at most 10 minutes over the last 14 days, per head commit from its first run's start to its last run's end. Source: pull-request runs of the CI workflow, read by the portfolio's morning brief
+- G-25: A repository its maintainer owns, not shipmill's, runs the loop end to end. Check: an issue filed in that repository reaches a release its gate cut, with no step by shipmill's maintainer in that repository. By: 2027-02-28
 
 ## Non-goals
 
