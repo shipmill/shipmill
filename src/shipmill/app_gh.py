@@ -10,7 +10,9 @@ create` is taken out (spec 051, `decided_in`), and so is its `--status` of `issu
 which turns the comment into a create or an edit of the item's one status comment (spec 090,
 `status_write`). A write's text gh would read from stdin is read
 first by the leak check and fed to gh's stdin, its args unchanged (spec 081, `sent_texts`,
-`feed_gh`). The token goes to gh in GH_TOKEN, never to output.
+`feed_gh`). The token goes to gh in GH_TOKEN, never to output. gh runs by docs/retry-policy.md
+(D-174): a read through gh_call.run, a write once, saying when it may have gone through
+(`run_gh`, #2490).
 """
 
 import datetime as dt
@@ -18,13 +20,15 @@ import io
 import json
 import re
 import subprocess
+import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, TextIO
+from typing import Protocol, TextIO, cast
 from urllib.parse import unquote
 
-from shipmill import cli_command
+from shipmill import cli_command, gh_call
 from shipmill.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, marked, stripped
 from shipmill.agents import MergeMethod
 from shipmill.classify import Pulls
@@ -32,6 +36,7 @@ from shipmill.config import CONFIG_PATH, read_unchecked
 from shipmill.credit import DECISION_BY, first_line
 from shipmill.errors import ReleaseError
 from shipmill.github import MergeMethods
+from shipmill.github_budget import reads_stdin, run_relayed
 from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
 
@@ -41,11 +46,117 @@ _REPO_FLAGS = ("-R", "--repo")
 _REPO = re.compile(r"(?:github\.com/)?([A-Za-z0-9-]+/[A-Za-z0-9._-]+)", re.IGNORECASE)
 
 
-def run_gh(argv: Sequence[str], env: Mapping[str, str]) -> int:
-    """Run gh with the terminal's stdin, stdout, and stderr; a signal's death is 128 + its number,
-    as a shell reports it"""
-    code = subprocess.run(list(argv), env=dict(env), check=False).returncode
+def on_terminal() -> bool:
+    """Whether shipmill's stdin, stdout, or stderr is a terminal, where gh prints its tables,
+    colours, and prompts, so its stdio is left alone"""
+    return any(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr))
+
+
+def _code(code: int) -> int:
+    """gh's exit code, a signal's death as 128 + its number, as a shell reports it"""
     return code if code >= 0 else 128 - code
+
+
+def run_gh(
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    *,
+    pause: Callable[[float], None] = time.sleep,
+    terminal: Callable[[], bool] = on_terminal,
+) -> int:
+    """Run gh by docs/retry-policy.md (D-174, #2490); its exit code. From a terminal, and for a
+    read `retried` leaves out (a `--paginate` read, one of stdin, `run watch`, `pr checks
+    --watch`), with the terminal's stdin, stdout, and stderr, as before. A read `retried` takes
+    runs through gh_call.run, its output captured and written once it is done, so a read run
+    again prints once (`read_gh`). A write runs once, its stderr relayed line by line as it
+    comes (`github_budget.run_relayed`), and one that failed on a transient error ends with
+    WRITE_UNSURE (`unsure`)"""
+    if terminal():
+        return _code(subprocess.run(list(argv), env=dict(env), check=False).returncode)
+    if retried(argv):
+        return read_gh(argv, env, pause)
+    if is_read(argv[1:]):
+        return _code(subprocess.run(list(argv), env=dict(env), check=False).returncode)
+    ran = run_relayed(argv, env)
+    _say_unsure(argv, ran.code, ran.stderr or "")
+    return ran.code
+
+
+# -- #2490: a read run again by gh_call.run, a write that may have gone through -----------------
+
+WRITE_UNSURE = (
+    "shipmill gh: {command} failed on a transient GitHub or network error and was not run again, since it may "
+    "have gone through; read the item before you retry it (`gh issue view <n> --comments`, `gh pr view <n> "
+    "--comments`, or `gh api repos/<owner>/<repo>/issues/<n>/comments`), and if the network is down wait a "
+    "minute first (docs/retry-policy.md)"
+)
+_STREAMS = ("--paginate", "--watch")  # flags whose output comes as it goes, so it is never captured
+
+
+def retried(argv: Sequence[str]) -> bool:
+    """Whether gh's argv is a read gh_call.run runs again (its `gh_read`: a list or view, a GET
+    through gh api, a GraphQL query), save one whose output streams (`--paginate`, `--watch`) and
+    one that reads its stdin, which went to the first run (`github_budget.reads_stdin`)"""
+    words = list(argv)
+    if any(word == flag or word.startswith(f"{flag}=") for word in words for flag in _STREAMS):
+        return False
+    return bool(gh_call.module().gh_read(words)) and not reads_stdin(words[1:])
+
+
+def _spawn(argv: list[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
+    """gh run once as gh_call.py's spawn runs it (a single-page gh api read with --include, its
+    status and headers taken off the body), no stdin, its output kept byte for byte: what isn't
+    UTF-8 is held as surrogates and written back as it came"""
+    script = gh_call.module()
+    done = subprocess.run(
+        script.included(argv), env=dict(env), stdin=subprocess.DEVNULL, capture_output=True, check=False
+    )
+    out = done.stdout.decode("utf-8", errors="surrogateescape")
+    err = done.stderr.decode("utf-8", errors="surrogateescape")
+    if not script.includes(argv):
+        return subprocess.CompletedProcess(argv, done.returncode, out, err)
+    status, headers, body = script.split_response(out)
+    return cast(subprocess.CompletedProcess[str], script.Response(argv, done.returncode, body, err, status, headers))
+
+
+def _write(stream: TextIO, text: str) -> None:
+    """text on stream, its bytes as gh wrote them where the stream has a buffer"""
+    if not text:
+        return
+    raw = getattr(stream, "buffer", None)
+    if raw is None:
+        stream.write(text)
+        return
+    stream.flush()
+    raw.write(text.encode("utf-8", errors="surrogateescape"))
+    raw.flush()
+
+
+def read_gh(argv: Sequence[str], env: Mapping[str, str], pause: Callable[[float], None] = time.sleep) -> int:
+    """A read run through gh_call.run: once more after GH_PAUSE on a transient failure, after
+    GitHub's wait up to GH_LIMIT_WAIT on a rate limit, never after the budget shim waited
+    (S-011-23); the last run's stdout and stderr written once it is done"""
+    done = gh_call.run(argv, execute=lambda words: _spawn(words, env), pause=pause)
+    _write(sys.stdout, done.stdout)
+    _write(sys.stderr, done.stderr)
+    return _code(done.returncode)
+
+
+def unsure(argv: Sequence[str], code: int, stderr: str) -> bool:
+    """Whether a write gh ran failed on a transient error (a 5xx, a timeout, a reset or refused
+    connection, a cut-off response), after which it may have gone through; never a read, a
+    success, or a failure GitHub answered with a 4xx"""
+    script = gh_call.module()
+    if code == 0 or is_read(argv[1:]) or script.GH_CLIENT_ERROR.search(stderr):
+        return False
+    return script.GH_TRANSIENT.search(stderr) is not None
+
+
+def _say_unsure(argv: Sequence[str], code: int, stderr: str) -> None:
+    """WRITE_UNSURE on stderr when the write `unsure` reads may have gone through"""
+    if unsure(argv, code, stderr):
+        words = [word for word in argv[1:3] if not word.startswith("-")]
+        print(WRITE_UNSURE.format(command=" ".join(["gh", *words])), file=sys.stderr)
 
 
 def named_repo(args: Sequence[str]) -> str | None:
@@ -1655,11 +1766,21 @@ def stdin_bytes(stdin: TextIO) -> bytes:
     return stdin.read().encode("utf-8")
 
 
-def feed_gh(argv: Sequence[str], env: Mapping[str, str], stdin: bytes) -> int:
-    """Run gh as `run_gh` does, but with stdin fed the bytes shipmill read from its own stdin
-    for the leak check (spec 081), so gh reads the very bytes that were checked"""
-    code = subprocess.run(list(argv), env=dict(env), input=stdin, check=False).returncode
-    return code if code >= 0 else 128 - code
+def feed_gh(
+    argv: Sequence[str], env: Mapping[str, str], stdin: bytes, *, terminal: Callable[[], bool] = on_terminal
+) -> int:
+    """Run gh with stdin fed the bytes shipmill read from its own stdin for the leak check (spec
+    081), so gh reads the very bytes that were checked. It is a write, so it runs once: from a
+    terminal with its stdout and stderr, else its stderr written once it is done, and one that
+    failed on a transient error ends with WRITE_UNSURE (#2490)"""
+    if terminal():
+        return _code(subprocess.run(list(argv), env=dict(env), input=stdin, check=False).returncode)
+    done = subprocess.run(list(argv), env=dict(env), input=stdin, stderr=subprocess.PIPE, check=False)
+    stderr = done.stderr.decode("utf-8", errors="surrogateescape")
+    _write(sys.stderr, stderr)
+    code = _code(done.returncode)
+    _say_unsure(argv, code, stderr)
+    return code
 
 
 def has_agents(top: Path | None) -> bool:
