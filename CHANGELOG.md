@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.302.0] - 2026-12-12
+
+### Added
+
+- `shipmill states --json` prints each host's counts apart, holding only repo and host names, windows, and each kind's hand, subject, read and peak counts, never an issue number, title, note, item text, session id or path; `--add FILE`, repeatable, sums another host's `--json` output into the table, naming each repo's hosts, and a file that isn't `--json` output exits 2 naming it, as spec 129 says (#2653)
+
 ## [0.301.0] - 2026-12-12
 
 ### Changed
@@ -4726,7 +4732,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.301.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.302.0...HEAD
+[0.302.0]: https://github.com/shipmill/shipmill/compare/v0.301.0...v0.302.0
 [0.301.0]: https://github.com/shipmill/shipmill/compare/v0.300.0...v0.301.0
 [0.300.0]: https://github.com/shipmill/shipmill/compare/v0.299.1...v0.300.0
 [0.299.1]: https://github.com/shipmill/shipmill/compare/v0.299.0...v0.299.1
