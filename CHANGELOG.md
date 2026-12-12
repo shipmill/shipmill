@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.299.1] - 2026-12-12
+
+### Fixed
+
+- A write that failed on a transient error through `shipmill gh` in a gate session says once that it may have gone through: `shipmill gh` leaves its own line out when the session's gh helper already said it for that command (#2681)
+
 ## [0.299.0] - 2026-12-12
 
 ### Added
@@ -4695,7 +4701,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.299.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.299.1...HEAD
+[0.299.1]: https://github.com/shipmill/shipmill/compare/v0.299.0...v0.299.1
 [0.299.0]: https://github.com/shipmill/shipmill/compare/v0.298.0...v0.299.0
 [0.298.0]: https://github.com/shipmill/shipmill/compare/v0.297.0...v0.298.0
 [0.297.0]: https://github.com/shipmill/shipmill/compare/v0.296.0...v0.297.0
