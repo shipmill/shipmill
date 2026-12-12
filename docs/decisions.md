@@ -1483,3 +1483,12 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/gate.py, docs/specs/139-headless-project-settings.md, headless sessions
 - Enforced by: the spec 139 tests (with the implementing PR)
 - Supersedes: D-175
+
+## D-177: shipmill gh refuses a verdict whose Files: line pr_gate.py can't read
+
+- Decided: 2026-12-12, in shipmill/shipmill#2708
+- Rule: In a repo whose .github/shipmill.toml has [agents], shipmill gh refuses with exit 2, before any token or gh, a comment, issue, pull request, or review body (D-130's bodies; an edit of a posted record is not read) whose first line past its leading shipmill marker lines (pr_gate.py's allowing_line) starts Triage: **implement** or Proposed plan:, and one of whose lines outside a fence that pr_gate.py counts as a Files: line names no path in backticks, an empty path, an absolute path, or a path holding '..'; the message names the form - Files: `{path}`, `{glob}`. The check reads the body with pr_gate.py's own allowing_line and files_lines, so the two can't drift; a body with no Files: line, or that is no such verdict, passes. pr_gate.py's reading of an allowance is unchanged (S-085-1, S-085-8): a list under a bare Files: line is still not read
+- Why: #2705's verdict listed its allowed files as bullets under a bare Files: line, so pr_gate.py read them as unreadable and held #2706 after its review and CI passed (spec 085 fails closed). Catching the form when the verdict is written, as D-130 refuses a question without a zone line, keeps S-085's fail-closed reading; reading list items under a bare Files: line would widen what a stored comment allows
+- Applies to: src/shipmill/decision_label.py, src/shipmill/cli.py, skills/github-pr-triage/scripts/pr_gate.py, skills/github-issue-triage/references/comments.md
+- Enforced by: tests/test_files_line_refusal.py
+- Zone: contract-change (notify, veto until 2026-12-13T14:25:00Z)

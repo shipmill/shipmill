@@ -418,7 +418,7 @@ from shipmill.credit import (
     with_parents,
     without_origin,
 )
-from shipmill.decision_label import hold_label, hold_question, hold_zone
+from shipmill.decision_label import hold_files_line, hold_label, hold_question, hold_zone
 from shipmill.doctor import (
     CALLER,
     DOWNSTREAM_CALLER,
@@ -2985,7 +2985,9 @@ def _gh(
     person bare exits 2 before any token or gh (#1491, D-61, `hold_relay_mention`), as do a
     needs-decision question on a pull request without its head line and a relay out of the relay
     grammar (#1484, D-93, `hold_question`), and, in a checkout with [agents], a needs-decision
-    question whose marker lines name no known zone (#1922, D-130, `hold_zone`); a write whose
+    question whose marker lines name no known zone (#1922, D-130, `hold_zone`) and a `Triage:
+    **implement**` or `Proposed plan:` verdict whose `Files:` line pr_gate.py can't read (#2708,
+    D-177, `hold_files_line`); a write whose
     text holds a private term (to a public repo), a secret's value, or a known token format
     exits 2 right before gh would run
     (spec 081, `_leak_check`). In every mode a comment holding the decided marker exits 2 before
@@ -3083,6 +3085,7 @@ def _gh(
         hold_relay_mention(gh_args)  # #1491: once its body is read, before gh runs
         hold_question(gh_args)  # #1484: once its body is read, before gh runs
         hold_zone(gh_args, has_agents(top))  # #1922, D-130: before gh runs
+        hold_files_line(gh_args, has_agents(top))  # #2708, D-177: before gh runs
         binary, env = find_gh(environ), as_host(environ)
         origin = _known_origin(top) if top is not None and readable else None
         if edit is not None:
@@ -3138,6 +3141,7 @@ def _gh(
     hold_relay_mention(gh_args)  # #1491: once its body is read, before any token
     hold_question(gh_args)  # #1484: once its body is read, before any token
     hold_zone(gh_args, has_agents(top))  # #1922, D-130: before any token
+    hold_files_line(gh_args, has_agents(top))  # #2708, D-177: before any token
     hold_plan(top, gh_args, repo)  # S-055-17: `pr create` and the api's create, before any token, so gh never runs
     labelled = label_edit(gh_args)  # #1312: read from the args before any token, checked once it is had
     if token is None:
@@ -3687,6 +3691,7 @@ def _gh_product(
     hold_relay_mention(gh_args)  # #1491: once its body is read, before any token
     hold_question(gh_args)  # #1484: once its body is read, before any token
     hold_zone(gh_args, has_agents(top))  # #1922, D-130: the coordinator's checkout has [agents]
+    hold_files_line(gh_args, has_agents(top))  # #2708, D-177: as the zone line
     # In the coordinator's session the session's gh helper comes first on PATH, and would put
     # the session's token over the product token: skip it, as the helper itself does
     binary = resolve_gh(state_dir(Git(top)) / HELPERS, environ.get("PATH", ""))
