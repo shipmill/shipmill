@@ -21,13 +21,16 @@ Spec 138: a session's line also keeps summary, the first line of its last result
 touched, the numbers of the gate repo's items its `shipmill gh` writes named; a line without
 both reads as both null. `shipmill history` ends a session with its summary and the touched
 numbers its LAUNCH didn't hand, and a LAUNCH tick that started several sessions prints one line
-per session, each with its own end."""
+per session, each with its own end. `shipmill history --follow` prints the history, then each
+tick and session end appended to the journals, each once, until SIGINT or SIGTERM; history and
+--waits print every time in UTC, and only the chart keeps the host's local zone."""
 
 import datetime as dt
 import enum
 import json
 import os
 import re
+import signal
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -35,6 +38,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
+from types import FrameType
 
 from shipmill.errors import ReleaseError
 from shipmill.findings import ISSUES, Finding
@@ -180,12 +184,16 @@ def moment(value: object, what: str) -> dt.datetime:
     return found
 
 
-def _lines(path: Path) -> Iterator[tuple[int, dict[str, object]]]:
-    """Each line's object, numbered from 1; a line that isn't a JSON object fails, naming it"""
+def _lines(path: Path, complete: bool = False) -> Iterator[tuple[int, dict[str, object]]]:
+    """Each line's object, numbered from 1; a line that isn't a JSON object fails, naming it. With
+    complete, as --follow reads a journal a tick may be appending to, a last line with no newline
+    yet is left for the next read (S-138-7)"""
     if not path.is_file():
         return
     with path.open(encoding="utf-8") as handle:
         for number, line in enumerate(handle, 1):
+            if complete and not line.endswith("\n"):
+                return
             if not line.strip():
                 continue
             try:
@@ -430,10 +438,10 @@ def _starts(data: Mapping[str, object]) -> dict[str, dt.datetime] | None:
     return {k: moment(v, f"starts.{k}") for k, v in found.items()}
 
 
-def load_ticks(path: Path) -> list[TickLine]:
-    """ticks.jsonl, in the order the ticks wrote it"""
+def load_ticks(path: Path, complete: bool = False) -> list[TickLine]:
+    """ticks.jsonl, in the order the ticks wrote it; with complete, its whole lines alone (_lines)"""
     found = []
-    for number, data in _lines(path):
+    for number, data in _lines(path, complete):
         try:
             missing = [k for k in TICK_REQUIRED if k not in data]
             if missing:
@@ -522,27 +530,37 @@ class SessionEnd:
         return self.end or self.subtype or "no result"
 
     def line(self) -> str:
-        """`ended 10:42 after 28 min, ok, $1.23: Landed #12`, in the reader's local time, with its
-        summary when it has one (S-138-5)"""
+        """`ended 10:42 after 28 min, ok, $1.23: Landed #12`, in UTC (S-138-9), with its summary
+        when it has one (S-138-5)"""
         if self.ended is None:
             return "its end is unknown: it left no log"
-        parts = [f"ended {local(self.ended)}"]
-        if self.seconds is not None:
-            parts[0] += f" after {self.seconds // 60} min"
-        parts.append(self.how())
+        return f"ended {utc(self.ended)}{self._after()}"
+
+    def followed(self) -> str:
+        """S-138-7: its own line as --follow prints it once it is appended, `07:45 session 2de3451e
+        ended after 22 min, ok, $15.70: Landed #2522`; one with no log at its launch"""
+        who = f"session {self.session[:8]}"
+        if self.ended is None:
+            return f"{utc(self.launched)} {who} {self.line()}"
+        return f"{utc(self.ended)} {who} ended{self._after()}"
+
+    def _after(self) -> str:
+        """` after 28 min, ok, $1.23: Landed #12`: its run, how it ended, its cost, its summary"""
+        parts = ["" if self.seconds is None else f" after {self.seconds // 60} min", self.how()]
         if self.cost_usd is not None:
             parts.append(f"${self.cost_usd:.2f}")
         said = "" if self.summary is None else f": {self.summary}"
         return ", ".join(parts) + said
 
 
-def load_sessions(path: Path) -> dict[str, SessionEnd]:
+def load_sessions(path: Path, complete: bool = False) -> dict[str, SessionEnd]:
     """sessions.jsonl by session; a session recorded twice keeps its first line. Each pair of
-    later keys, SESSION_LATER and SESSION_DID, is on a line whole or not at all"""
+    later keys, SESSION_LATER and SESSION_DID, is on a line whole or not at all. With complete,
+    its whole lines alone (_lines)"""
     found: dict[str, SessionEnd] = {}
     pairs = (set(SESSION_LATER), set(SESSION_DID))
     later = set().union(*pairs)
-    for number, data in _lines(path):
+    for number, data in _lines(path, complete):
         try:
             keys = set(data)
             if keys - later != set(SESSION_KEYS) or any(len(pair & keys) == 1 for pair in pairs):
@@ -723,8 +741,8 @@ class PauseLine:
         return self.cause if self.bucket is None else f"{self.cause} on {self.bucket}"
 
     def line(self) -> str:
-        """`03:25 PAUSE start github_limit on host: ...`, in the reader's local time (S-115-11)"""
-        return f"{local(self.at)} PAUSE {self.event} {self.what()}: {self.reason}"
+        """`03:25 PAUSE start github_limit on host: ...`, in UTC (S-115-11, S-138-9)"""
+        return f"{utc(self.at)} PAUSE {self.event} {self.what()}: {self.reason}"
 
 
 def load_pauses(path: Path) -> list[PauseLine]:
@@ -825,14 +843,16 @@ def prune_logs(folder: Path, now: dt.datetime, named: Iterable[str], keep: dt.ti
 # -- shipmill history --------------------------------------------------------------------------
 
 
-def local(when: dt.datetime) -> str:
-    return when.astimezone().strftime("%H:%M")
+def utc(when: dt.datetime) -> str:
+    """A time as history prints it, `HH:MM` in UTC, as the gate's text log and decision text (S-138-9)"""
+    return when.astimezone(dt.UTC).strftime("%H:%M")
 
 
-def since_of(text: str, now: dt.datetime, flag: str = "--since") -> dt.datetime:
-    """--since, or --until in the same forms (S-136-10): `today` (the local midnight), `<N>h` or
-    `<N>d` back from now, a date (YYYY-MM-DD, its local midnight), or an ISO time with its offset"""
-    here = now.astimezone()
+def since_of(text: str, now: dt.datetime, flag: str = "--since", local: bool = False) -> dt.datetime:
+    """--since, or --until in the same forms (S-136-10): `today` (UTC midnight), `<N>h` or `<N>d`
+    back from now, a date (YYYY-MM-DD, its UTC midnight), or an ISO time with its offset; with
+    local, as --chart reads them, `today` and a date are the host's local midnight (S-138-9)"""
+    here = now.astimezone() if local else now.astimezone(dt.UTC)
     if text == "today":
         return here.replace(hour=0, minute=0, second=0, microsecond=0)
     span = SINCE_SPAN.fullmatch(text)
@@ -873,7 +893,7 @@ class Entry:
         findings name (#1972), its session, and its end, with the numbers its session touched
         that it didn't hand (S-138-5); one line per session it started, each later one indented
         under the first, with its own item and end (S-138-6)"""
-        span = f"{local(self.tick.at)}-{local(self.tick.ended)}"
+        span = f"{utc(self.tick.at)}-{utc(self.tick.ended)}"
         why = self.tick.why
         checked = f"; checked: {', '.join(why)}" if why else ""  # #2484: as the gate's decision line ends
         if self.tick.session is None:
@@ -916,14 +936,13 @@ def history(
     LAUNCH with its session's end and the end of each session it started (S-138-6)"""
     found = [t for t in ticks if _within(t.at, since, until)]
     found.sort(key=lambda t: t.at)
-    return [
-        Entry(
-            t,
-            None if t.session is None else ends.get(t.session),
-            tuple(ends.get(o.session) for o in t.started()),
-        )
-        for t in found
-    ]
+    return [entry_of(t, ends) for t in found]
+
+
+def entry_of(tick: TickLine, ends: Mapping[str, SessionEnd]) -> Entry:
+    """A tick with its session's end and the end of each session it started, those that ended"""
+    first = None if tick.session is None else ends.get(tick.session)
+    return Entry(tick, first, tuple(ends.get(o.session) for o in tick.started()))
 
 
 def read(state: Path, since: dt.datetime, until: dt.datetime | None = None) -> list[Entry]:
@@ -948,6 +967,141 @@ def text(entries: Sequence[Entry], repo: str | None = None, pauses: Sequence[Pau
     timed = [(e.tick.at, line) for e in entries for line in e.lines()] + [(p.at, p.line()) for p in pauses]
     timed.sort(key=lambda t: t[0])  # stable: a tick's lines stay in launch order
     return "".join(f"{lead}{line}\n" for _, line in timed)
+
+
+# -- shipmill history --follow (spec 138) --------------------------------------------------------
+
+POLL = 1.0  # the seconds between two looks at the journals while following (S-138-7)
+Stamp = tuple[int, int] | None  # a journal's size and modification time in ns; None while it doesn't exist
+
+
+def stamp(path: Path) -> Stamp:
+    try:
+        found = path.stat()
+    except FileNotFoundError:  # not written yet, or between a rewrite's steps: read as absent
+        return None
+    return (found.st_size, found.st_mtime_ns)
+
+
+class Stop:
+    """S-138-7: whether --follow was asked to stop; handle is the SIGINT and SIGTERM handler
+    trapped installs, and a test calls it itself"""
+
+    def __init__(self) -> None:
+        self.asked = False
+
+    def handle(self, signum: int, frame: FrameType | None) -> None:
+        self.asked = True
+
+
+@contextmanager
+def trapped(stop: Stop) -> Iterator[None]:
+    """SIGINT and SIGTERM ask stop while it holds; each signal's handler before is put back after"""
+    before = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
+    for s in before:
+        signal.signal(s, stop.handle)
+    try:
+        yield
+    finally:
+        for s, handler in before.items():
+            if handler is not None:  # None: a handler not installed from Python, which can't be put back
+                signal.signal(s, handler)
+
+
+@dataclass(frozen=True, slots=True)
+class Pace:
+    """S-138-7: how --follow waits between two looks, and the stop that ends it; the CLI's sleeps
+    for real, a test's returns at once and asks the stop when it is done"""
+
+    sleep: Callable[[float], None]
+    stop: Stop
+
+
+class Journals:
+    """S-138-7: one gate's ticks.jsonl and sessions.jsonl as --follow reads them, and what it
+    printed: each tick by its at, each session end by its session, so a journal the retention
+    step rewrote prints nothing again. Each read takes whole lines alone, so a line a tick is
+    still appending is printed once it is whole, and a journal that doesn't exist yet reads empty"""
+
+    def __init__(self, state: Path, repo: str | None = None) -> None:
+        self.state = state
+        self.repo = repo
+        self._stamps: tuple[Stamp, Stamp] | None = None
+        self._ticks: set[dt.datetime] = set()
+        self._ends: set[str] = set()
+
+    def _read(self) -> tuple[list[TickLine], dict[str, SessionEnd]] | None:
+        """Both journals when either's size or modification time changed since the last read; None
+        when neither did. The stamps are taken before the read, so a line appended while it reads
+        changes them for the next look"""
+        stamps = (stamp(self.state / TICKS), stamp(self.state / SESSIONS_JOURNAL))
+        if stamps == self._stamps:
+            return None
+        self._stamps = stamps
+        return load_ticks(self.state / TICKS, True), load_sessions(self.state / SESSIONS_JOURNAL, True)
+
+    def begin(self, since: dt.datetime) -> list[Entry]:
+        """The history since since, as `shipmill history` reads it; every tick and session end the
+        journals hold now counts as printed"""
+        ticks, ends = self._read() or ([], {})
+        self._ticks.update(t.at for t in ticks)
+        self._ends.update(ends)
+        return history(ticks, ends, since)
+
+    def new(self) -> list[Entry | SessionEnd]:
+        """What the journals gained since the last read, each once, in time order: each tick with
+        the ends its sessions have, and each session end at its end (one with no log at its launch)"""
+        read = self._read()
+        if read is None:
+            return []
+        ticks, ends = read
+        found: list[tuple[dt.datetime, Entry | SessionEnd]] = []
+        for tick in ticks:
+            if tick.at not in self._ticks:
+                self._ticks.add(tick.at)
+                found.append((tick.at, entry_of(tick, ends)))
+        for session, end in ends.items():
+            if session not in self._ends:
+                self._ends.add(session)
+                found.append((end.ended or end.launched, end))
+        found.sort(key=lambda f: f[0])
+        return [item for _, item in found]
+
+
+def begun(entries: Sequence[Entry], pauses: Sequence[PauseLine], repo: str | None, as_json: bool) -> str:
+    """The history --follow starts with: as `shipmill history` prints it, or with as_json one
+    object per line, `{"tick": ...}` or `{"pause": ...}` in time order, with repo when given"""
+    if not as_json:
+        return text(entries, repo, pauses)
+    head: dict[str, object] = {} if repo is None else {"repo": repo}
+    timed = [(e.tick.at, head | {"tick": e.record()}) for e in entries]
+    timed += [(p.at, head | {"pause": p.record()}) for p in pauses]
+    timed.sort(key=lambda t: t[0])
+    return "".join(json.dumps(o) + "\n" for _, o in timed)
+
+
+def followed(item: Entry | SessionEnd, repo: str | None, as_json: bool) -> str:
+    """S-138-7: an item --follow prints as it comes: a tick's lines or a session end's line, each
+    starting with repo when given, or with as_json one object, `{"tick": ...}` or `{"session_end": ...}`"""
+    if as_json:
+        key = "tick" if isinstance(item, Entry) else "session_end"
+        return json.dumps(({} if repo is None else {"repo": repo}) | {key: item.record()}) + "\n"
+    lead = "" if repo is None else f"{repo} "
+    lines = item.lines() if isinstance(item, Entry) else [item.followed()]
+    return "".join(f"{lead}{line}\n" for line in lines)
+
+
+def follow(gates: Sequence[Journals], as_json: bool, write: Callable[[str], None], pace: Pace) -> int:
+    """S-138-7: until pace's stop is asked, look at each gate's journals every POLL seconds and
+    write what they gained; 0 once it stops. A malformed line fails it as history fails"""
+    while not pace.stop.asked:
+        pace.sleep(POLL)
+        if pace.stop.asked:
+            break
+        for gate in gates:
+            for item in gate.new():
+                write(followed(item, gate.repo, as_json))
+    return 0
 
 
 # -- shipmill history --waits (spec 136) ---------------------------------------------------------
@@ -1006,10 +1160,10 @@ class TimedWait:
         return self.wait.record() | {"at": self.at.isoformat()}
 
     def line(self) -> str:
-        """`  12-01 09:20 #12 waited 3 min 5 s (updated), session 1a2b3c4d`, in local time"""
+        """`  12-01 09:20 #12 waited 3 min 5 s (updated), session 1a2b3c4d`, in UTC (S-138-9)"""
         subject = self.wait.subject
         what = f"#{subject}" if subject is not None else (self.item or "an item")
-        when = self.at.astimezone().strftime("%m-%d %H:%M")
+        when = self.at.astimezone(dt.UTC).strftime("%m-%d %H:%M")
         said = f"waited {minutes(self.wait.seconds)} ({self.wait.source}), session {self.wait.session[:8]}"
         return f"  {when} {what} {said}"
 

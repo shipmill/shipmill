@@ -335,7 +335,7 @@ def test_s113_6_history_prints_a_line_per_tick_with_the_sessions_end(
     assert lines[0].endswith("QUIET no change")
     assert lines[1].endswith(
         "LAUNCH ISSUES NEW romamo/demo: session abc, ended "
-        f"{history.local(NOW + dt.timedelta(minutes=33))} after 28 min, success, $1.23"
+        f"{history.utc(NOW + dt.timedelta(minutes=33))} after 28 min, success, $1.23"
     )
 
 

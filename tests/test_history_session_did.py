@@ -274,7 +274,7 @@ def test_s138_5_history_ends_a_session_with_its_summary_and_the_numbers_it_wasnt
     assert main(["--repo", str(repo.root / GATE), "history", "--since", NOW.isoformat()]) == 0
     [printed] = capsys.readouterr().out.splitlines()
     assert printed.endswith(
-        f"LAUNCH PRS_OPEN {REPO} #2507 #2517 #2522: session abc, ended {history.local(NOW + dt.timedelta(minutes=22))}"
+        f"LAUNCH PRS_OPEN {REPO} #2507 #2517 #2522: session abc, ended {history.utc(NOW + dt.timedelta(minutes=22))}"
         " after 22 min, ok, $15.70: Landed #2522; fixed #2540; also #2526 #2540"
     )
 
@@ -307,8 +307,8 @@ def test_s138_6_a_launch_of_several_sessions_prints_a_line_each_and_json_gives_s
     gate = ["--repo", str(repo.root / GATE), "history", "--since", NOW.isoformat()]
     assert main(gate) == 0
     first, second, third = capsys.readouterr().out.splitlines()
-    span = f"{history.local(NOW)}-{history.local(NOW)}"
-    said = f"ended {history.local(NOW + dt.timedelta(minutes=22))} after 22 min, ok, $15.70"
+    span = f"{history.utc(NOW)}-{history.utc(NOW)}"
+    said = f"ended {history.utc(NOW + dt.timedelta(minutes=22))} after 22 min, ok, $15.70"
     assert first == f"{span} LAUNCH ISSUES NEW #5 #8: session abc, {said}: Triaged #5 and #8"
     indent = " " * len(f"{span} LAUNCH ")
     assert second == f"{indent}PRS_OPEN #6: session def, {said}: Landed #6; also #11"
