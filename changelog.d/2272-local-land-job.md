@@ -1,0 +1,3 @@
+### Added
+
+- A repository whose owner isn't `shipmill` can land as the App: `shipmill init --caller --land-as-app` writes it a local land job, `.github/workflows/shipmill-land.yml`, generated from the `land.yml` the wheel now ships, and points the release workflow's `land` job at it, where `secrets: inherit` reaches the environment's `SHIPMILL_LAND_KEY`. `shipmill doctor`'s `landing` row fails on a stale or hand-edited copy, naming the refresh, `shipmill init --caller --land-as-app --force`, and warns on a copy from a newer shipmill; the `workflow`, `ci`, and land-grant rows and `shipmill ruleset` take the local land job as the land job (spec 121) (#2272)

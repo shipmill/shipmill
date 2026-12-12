@@ -95,6 +95,7 @@ from shipmill.item_links import ItemRef, strict_refs
 from shipmill.label_registry import DECIDED, REGISTRY, ROLE, ConfigKey, Label, LabelName, Prefix, Registry, Wanted
 from shipmill.label_waits import BLOCKED, TEXT_WAIT
 from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
+from shipmill.land_job import LOCAL_LAND, calls_local_land, copy_check
 from shipmill.landing import ROW as LANDING
 from shipmill.landing import Branch, Landing, RulesReader, land_environment, landing_checks, opts_in_to_bot_land
 from shipmill.launchd import EVERY_FLAG
@@ -527,17 +528,21 @@ def doctor(
         add(False, "workflow", f"no {CALLER}; `{cli_command()} init` writes one")
     else:
         text = caller.read_text(encoding="utf-8")
-        uses_bot = all(re.search(rf"uses:\s*\S*/\.github/workflows/{name}\b", text) for name in _BOT_WORKFLOWS)
-        add(uses_bot, "workflow", f"{CALLER} calls prepare.yml and land.yml")
+        # S-121-10: the local land job, .github/workflows/shipmill-land.yml, is a land job too
+        calls_copy = calls_local_land(_uncommented(text))
+        lands = calls_copy or re.search(r"uses:\s*\S*/\.github/workflows/land\.yml\b", text) is not None
+        prepares = re.search(r"uses:\s*\S*/\.github/workflows/prepare\.yml\b", text) is not None
+        land_name = f"{LOCAL_LAND.name}, the local land job" if calls_copy else "land.yml"
+        add(prepares and lands, "workflow", f"{CALLER} calls prepare.yml and {land_name}")
         checks.append(_schedule(policy, text, today or dt.datetime.now(dt.UTC).date()))
         for m in _LOCAL_USES.finditer(text):
-            if m["file"] in _BOT_WORKFLOWS:  # the bot's own, when a repository hosts it
+            if m["file"] in _BOT_WORKFLOWS or m["file"] == LOCAL_LAND.name:  # the bot's own, or its local copy
                 continue
             ci = root / ".github" / "workflows" / m["file"]
             ok = ci.is_file() and _takes_input(ci.read_text(encoding="utf-8"), "workflow_call", "ref")
             add(ok, "ci", f"{m['file']} runs on workflow_call with a 'ref' input to check out")
         if rules is not None and policy.mode is not Mode.OFF:  # spec 054, D-9: only where land pushes
-            checks.extend(_landing(policy, text, stable, repo, rules()))
+            checks.extend(_landing(root, policy, text, stable, repo, rules()))
     for rule in policy.lanes.values():
         for key, workflows in (("dispatch", rule.dispatch), ("after_publish", rule.after_publish)):
             for workflow in workflows:
@@ -2333,7 +2338,13 @@ def _land_grant(policy: Policy, upgrades: int, caller: Path) -> Check | None:
     candidate (spec 029), proposing the upgrades pending under propose or act (spec 014), and
     closing the milestone of a lane that sets close_milestone (spec 068)"""
     # None, no land job at all, is the workflow check's failure, not this one's
-    if not caller.is_file() or _job_grants(caller.read_text("utf-8"), "land.yml", "issues") is not False:
+    if not caller.is_file():
+        return None
+    text = caller.read_text("utf-8")
+    grants = _job_grants(text, "land.yml", "issues")
+    if grants is None:  # S-121-10: the job calling the local land job
+        grants = _job_grants(text, LOCAL_LAND.name, "issues")
+    if grants is not False:
         return None
     reasons = []
     if policy.autonomy.release is Autonomy.PROPOSE:
@@ -2458,19 +2469,21 @@ def _job_grants(text: str, workflow: str, permission: str) -> bool | None:
 
 
 def _landing(
-    policy: Policy, caller: str, stable: list[Version], repo: str | None, reader: RulesReader | None
+    root: Path, policy: Policy, caller: str, stable: list[Version], repo: str | None, reader: RulesReader | None
 ) -> list[Check]:
     """Spec 054's landing row: the default branch, and release/<series> of the newest stable
     tag with a hotfix lane, read for rules that refuse land's push, and the tag rulesets that
-    match the next release tag; a failed read is a WARN, never a crash"""
+    match the next release tag; a failed read is a WARN, never a crash. Before them, the local
+    land job's copy when the release workflow calls it (spec 121)"""
     branches = [Branch(policy.branch, release=False)]
     if Lane.HOTFIX in policy.lanes and stable:
         branches.append(Branch(f"release/{max(stable).series}", release=True))
     next_tag = max(stable).bump(Part.PATCH).tag if stable else Version(0, 1, 0).tag
     app_id = None if policy.agents is None else policy.agents.app_id
     text = _uncommented(caller)
+    copy = copy_check(root) if calls_local_land(text) else None
     found = Landing(
-        repo, policy.branch, tuple(branches), next_tag, land_environment(text), app_id, opts_in_to_bot_land(text)
+        repo, policy.branch, tuple(branches), next_tag, land_environment(text), app_id, opts_in_to_bot_land(text), copy
     )
     return [Check(status, LANDING, detail) for status, detail in landing_checks(found, reader)]
 

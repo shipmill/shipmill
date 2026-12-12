@@ -49,6 +49,7 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel.force-include]
 "skills" = "shipmill/skills" # the gate runs the skills' state scripts
 ".claude-plugin/plugin.json" = "shipmill/.claude-plugin/plugin.json" # the scripts read the plugin's version (spec 031)
+".github/workflows/land.yml" = "shipmill/workflows/land.yml" # init writes the local land job from it (spec 121)
 
 [dependency-groups]
 dev = ["mypy>=1.18", "pytest>=8.4", "pytest-xdist>=3.8", "ruff>=0.13"]
