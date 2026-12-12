@@ -75,7 +75,7 @@ Amended by D-175 (#2501): a change need not walk. When spec 103's pre-check ran 
 check for a move of its issues read alone, and the only change is items updated since the
 cursor, each the subject of hands that all still wait (within `retry_hours`, not idle, not
 released by spec 137), with no sweep due, no issue closed since the cursor, and no updated
-item labelled needs-decision, the tick skips the walk and decides QUIET, `walk skipped: #N
+item labelled needs-decision or held in needs-decision.json, the tick skips the walk and decides QUIET, `walk skipped: #N
 changed, each a hand still waiting (D-175)`, and moves the cursor as a walk does.
 
 Spec 048 changed the change check's query and the QUIET line: the query also reads the

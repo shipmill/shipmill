@@ -4708,7 +4708,10 @@ def tick_walk(
         return Ticked(quiet, changes, None, noted, handed, (), None)
     # #2501 (D-175): a change only on items whose hands still wait, with nothing else due, skips the walk
     mapped = cursor is not None and not (unmapped or sweeping or ran or fresh or changes.closed or changes.asked)
-    skipped = waiting_hands(changes, handed, now, retry, cleared) if mapped and moved_issues(prechecked, repo) else ()
+    mapped = mapped and moved_issues(prechecked, repo)
+    # an updated item needs-decision.json holds is a decision's answer, its next row a walk's (G-22)
+    mapped = mapped and set(changes.updated).isdisjoint(load_decisions(state / DECISIONS))
+    skipped = waiting_hands(changes, handed, now, retry, cleared) if mapped else ()
     if cursor is not None and skipped:
         kept_limit = questions_kept(state, questions)
         line = f"walk skipped: {', '.join(f'#{n}' for n in skipped)} changed, each a hand still waiting (D-175)"
