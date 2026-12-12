@@ -4448,7 +4448,7 @@ def handed_to_intake(issue: dict[str, Any], marker: str, bot_login: str | None) 
 
 # #2266: an opportunity the maintainer answered "keep it open until <condition>" carries this line
 # in a trusted triage comment; its TRIAGED line's note says KEPT_NOTE, which shipmill status reads
-KEPT_LINE = re.compile(r"^Kept open until:[ \t]*(\S.*?)[ \t]*$", re.MULTILINE)
+KEPT_LINE = re.compile(r"^Kept open until:[ \t]*(\S.*?)\s*$", re.MULTILINE)  # \s: a web comment's CRLF
 KEPT_NOTE = "kept open until: "
 
 

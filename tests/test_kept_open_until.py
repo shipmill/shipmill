@@ -115,6 +115,14 @@ def test_2266_a_patched_read_notes_a_kept_opportunity_as_a_full_read_does(tmp_pa
     same_as_full(forge, patched)
 
 
+def test_2266_a_comment_written_on_the_web_notes_the_condition_without_its_carriage_return(tmp_path: Path) -> None:
+    """A comment written in GitHub's web editor ends its lines with CRLF"""
+    issues = [opportunity(21, PROPOSED, KEPT.replace("\n", "\r\n"))]
+    proc, _ = run(tmp_path, issues, {})
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["note"] == f"kept open until: {CONDITION}"
+
+
 def issue_line(issue: Issue) -> str:
     """triage_state.py's --json line of a TRIAGED opportunity issue"""
     line = {"number": issue.number, "state": issue.state, "title": "t", "note": issue.note}
