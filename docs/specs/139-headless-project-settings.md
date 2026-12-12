@@ -1,6 +1,6 @@
 # S-139: A headless gate session loads the repo's settings, and carries only the user's hooks, deny rules, model, env and plugin entry
 
-status: approved
+status: built
 serves: G-1
 
 ## Problem
@@ -114,3 +114,18 @@ person's own `claude`.
 - shipmill/shipmill#2690: S-139-1, S-139-2, S-139-3, S-139-4, S-139-5, S-139-6, S-139-7
 
 ## Verification
+
+Checked on the pull request closing shipmill/shipmill#2690 (#2694) over main with D-176. The
+tests naming each criterion pass (`tests/test_headless_user_settings.py`, with
+`tests/test_gate_headless.py` and `tests/test_sandbox_launch.py` updated to the new command). A
+probe on the host ran `claude -p --setting-sources project,local --settings
+'{"enabledPlugins":{"shipmill@shipmill":true}}'`: its init message listed the `shipmill` plugin
+from the user's install and its six skills, so the plugin and its hooks load with that entry alone.
+
+- S-139-1: read `ClaudeCli.start`, which adds `SETTING_SOURCES` once and builds one `--settings`; `test_s139_1_*`, passing; holds
+- S-139-2: read `UserCarried.read` and `into` and the process environment `start` builds; `test_s139_2_*`, including a user `env` holding a token that reaches the process environment and no argument, passing; holds
+- S-139-3: `test_s139_3_*`, the carried keys exactly `env`, `hooks`, `model`, `permissions` (deny alone) and the `shipmill@shipmill` entry, passing; holds
+- S-139-4: `test_s139_4_*`, with no file, an unreadable file, a file that isn't JSON or an object, and each carried key of the wrong type, passing; holds
+- S-139-5: read `verify.Headless.allowlist`; `test_s139_5_*`, passing; holds
+- S-139-6: `test_s139_6_*`, the `claude --bg` command unchanged, passing; holds
+- S-139-7: read `docs/install.md` and shipmill-setup's SKILL.md; `test_s139_7_*`, passing; holds
