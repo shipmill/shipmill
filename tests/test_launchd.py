@@ -61,7 +61,7 @@ def test_the_job_runs_the_gate_with_a_stable_path(tmp_path: Path) -> None:
     brew = tools(tmp_path / "brew", "gh", "git")
     path = os.pathsep.join([str(local), str(brew)])
     checkout = tmp_path / "treaty-gate"
-    job = build("romamo/treaty", checkout, 15, "git+x@v0", ["--permission-mode=auto"], tmp_path, path, nothing)
+    job = build("romamo/treaty", checkout, "git+x@v0", ["--permission-mode=auto"], tmp_path, path, nothing)
     data = plistlib.loads(job.document)
     assert data["Label"] == job.label == "dev.shipmill.gate.romamo.treaty"
     assert data["ProgramArguments"] == [
@@ -74,11 +74,9 @@ def test_the_job_runs_the_gate_with_a_stable_path(tmp_path: Path) -> None:
         "gate",
         "romamo/treaty",
         "--refresh",
-        "--every",
-        "15",
         "--claude-arg=--permission-mode=auto",
     ]
-    # spec 103: the job runs the pre-check every 5 minutes, the change check at most every --every
+    # spec 103: the job runs the pre-check every 5 minutes; spec 138: it passes the gate no --every
     assert data["StartInterval"] == 300 and data["WorkingDirectory"] == str(checkout)
     assert data["EnvironmentVariables"]["PATH"].split(os.pathsep) == [str(local), str(brew), *BASE_PATH]
     assert job.plist == tmp_path / "Library" / "LaunchAgents" / "dev.shipmill.gate.romamo.treaty.plist"
@@ -89,7 +87,7 @@ def test_848_the_job_gives_uv_a_minute_of_retries_for_the_network(tmp_path: Path
     """#848: the first tick after a FileVault login runs before DNS is back; uv's default 3
     retries end in about 7 s, so the job asks for 8, about a minute of backoff"""
     path = str(tools(tmp_path / "bin", "claude", "gh", "git", "uvx"))
-    job = build("romamo/treaty", tmp_path / "treaty-gate", 15, "shipmill@latest", [], tmp_path, path, nothing)
+    job = build("romamo/treaty", tmp_path / "treaty-gate", "shipmill@latest", [], tmp_path, path, nothing)
     assert plistlib.loads(job.document)["EnvironmentVariables"]["UV_HTTP_RETRIES"] == "8"
 
 
@@ -100,15 +98,15 @@ def test_launchd_claude_args_parse_back_as_the_gates(tmp_path: Path, extra: list
     """#192: each --claude-arg reaches the job's gate as the same flag. A `--claude-arg`
     followed by a separate dash-led value is an argparse error, which failed every tick"""
     path = tools(tmp_path / "bin", "claude", "uvx", "gh", "git")
-    job = build("romamo/treaty", tmp_path / "gate", 15, "x", extra, tmp_path, str(path), nothing)
+    job = build("romamo/treaty", tmp_path / "gate", "x", extra, tmp_path, str(path), nothing)
     args = plistlib.loads(job.document)["ProgramArguments"]
     parsed = _parser().parse_args(args[args.index("--repo") :])
     assert parsed.command == "gate" and parsed.claude_arg == extra
 
 
 def test_the_interval_is_bounded(tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match="5..1440"):
-        build("romamo/treaty", tmp_path, 1, "x", [], tmp_path, "", nothing)
+    with pytest.raises(ReleaseError, match="1..1440"):
+        build("romamo/treaty", tmp_path, "x", [], tmp_path, "", nothing, check_minutes=0)
 
 
 def test_s031_18_the_job_runs_shipmill_at_latest_unless_tool_names_another(tmp_path: Path) -> None:
@@ -117,28 +115,30 @@ def test_s031_18_the_job_runs_shipmill_at_latest_unless_tool_names_another(tmp_p
     assert parser.parse_args(["launchd", "romamo/treaty"]).tool == "shipmill@latest"
     assert parser.parse_args(["launchd", "romamo/treaty", "--tool", "shipmill==0.50.0"]).tool == "shipmill==0.50.0"
     path = tools(tmp_path / "bin", "claude", "uvx", "gh", "git")
-    job = build("romamo/treaty", tmp_path / "gate", 15, DEFAULT_TOOL, [], tmp_path, str(path), nothing)
+    job = build("romamo/treaty", tmp_path / "gate", DEFAULT_TOOL, [], tmp_path, str(path), nothing)
     args = plistlib.loads(job.document)["ProgramArguments"]
     assert args[1:4] == ["--from", "shipmill@latest", "shipmill"]
     assert job_tool(plistlib.loads(job.document)) == "shipmill@latest"
 
 
 def written(
-    tmp_path: Path, tool: str, every: int = 15, extra: list[str] | None = None, key: Path | None = None
+    tmp_path: Path, tool: str, interval: int = 5, extra: list[str] | None = None, key: Path | None = None
 ) -> Path:
     """The repo's job, written where launchd reads it under tmp_path as home"""
     path = tools(tmp_path / "bin", "claude", "uvx", "gh", "git")
-    job = build("romamo/treaty", tmp_path / "gate", every, tool, extra or [], tmp_path, str(path), nothing, key)
+    job = build(
+        "romamo/treaty", tmp_path / "gate", tool, extra or [], tmp_path, str(path), nothing, key, check_minutes=interval
+    )
     job.plist.parent.mkdir(parents=True)
     job.plist.write_bytes(job.document)
     return tmp_path / "gate"
 
 
 def test_s031_17_a_job_on_the_old_v0_source_is_written_again_by_the_latest(tmp_path: Path) -> None:
-    gate = written(tmp_path, OLD_TOOL, every=30, extra=["--model", "opus"], key=Path("/k/app.pem"))
+    gate = written(tmp_path, OLD_TOOL, interval=30, extra=["--model", "opus"], key=Path("/k/app.pem"))
     assert OLD_TOOL == "git+https://github.com/shipmill/shipmill@v0"
     assert cli_fix(read_job("romamo/treaty", tmp_path), "romamo/treaty") == (
-        f"uvx shipmill@latest --repo {gate} launchd romamo/treaty --every 30 --app-key /k/app.pem"
+        f"uvx shipmill@latest --repo {gate} launchd romamo/treaty --interval 30 --app-key /k/app.pem"
         " --claude-arg=--model --claude-arg=opus"
     )
 

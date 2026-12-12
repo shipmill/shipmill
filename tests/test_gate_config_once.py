@@ -11,7 +11,7 @@ from types import ModuleType
 import pytest
 
 from shipmill.autonomy import Hold
-from shipmill.gate import CONFIG_COPY, Action, Every, Finding, Prechecker, StateRead, gate, state_dir, watch_command
+from shipmill.gate import CONFIG_COPY, Action, Finding, Prechecker, StateRead, gate, state_dir, watch_command
 
 from .test_gate import ISSUES, FakeClaude, cfg, host
 from .test_gate_catch_up import GATE, REPO, Repo, no_prune
@@ -51,7 +51,7 @@ def test_2502_a_walk_tick_reads_the_config_once_and_hands_that_read_to_watch_sta
         login=host,
         started=lambda pid: None,
         catch_up=lambda: True,
-        precheck=Prechecker(forge, Every(15), lambda: (), lambda: "main"),
+        precheck=Prechecker(forge, lambda: (), lambda: "main"),
     )
     assert decision.action is Action.LAUNCH
     assert git.config_reads() == 1 and git.count("fetch") == 1
@@ -90,7 +90,7 @@ def test_2502_a_dry_run_walk_writes_no_config_copy(repo: Repo) -> None:
         login=host,
         started=lambda pid: None,
         catch_up=lambda: True,
-        precheck=Prechecker(forge, Every(15), lambda: (), lambda: "main"),
+        precheck=Prechecker(forge, lambda: (), lambda: "main"),
     )
     (read,) = reads
     assert read.fetched == "main" and read.config is None

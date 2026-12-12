@@ -33,9 +33,11 @@ DEFAULT_TOOL = "shipmill@latest"
 OLD_TOOL = "git+https://github.com/shipmill/shipmill@v0"
 FLOATING = (OLD_TOOL, "git+https://github.com/romamo/shipmill@v0")  # the @v0 sources, the pre-org URL too
 UPGRADE = "uv tool upgrade shipmill"  # the fix for a lagging `uv tool install shipmill`
-DEFAULT_EVERY = 15  # least minutes between two change checks, `shipmill launchd --every`'s default (spec 103)
 DEFAULT_CHECK_EVERY = 5  # minutes between runs, the pre-check's, `shipmill launchd --interval`'s default
-EVERY_MIN, EVERY_MAX = 5, 24 * 60  # --every's range, the gate's and the job's
+INTERVAL_MAX = 24 * 60  # S-138-15: --interval's range is 1..INTERVAL_MAX
+# `shipmill gate --every`'s range: accepted and read by nothing, so a job written before spec 138
+# keeps running (S-138-15); `shipmill launchd` writes it into no job
+EVERY_MIN, EVERY_MAX = 5, 24 * 60
 EVERY_FLAG = "--every"
 # #2571: the job's StartInterval in minutes; --check-every, its old name, stays an alias
 INTERVAL_FLAG = "--interval"
@@ -87,18 +89,15 @@ def job_path(tools: Sequence[Path]) -> str:
     return os.pathsep.join(folders)
 
 
-def check_every(every: int, check: int) -> None:
-    """S-103-9: --every within 5..1440 minutes, and --interval (--check-every) within 1..--every"""
-    if not EVERY_MIN <= every <= EVERY_MAX:
-        raise ReleaseError(f"--every must be {EVERY_MIN}..{EVERY_MAX} minutes, got {every}")
-    if not 1 <= check <= every:
-        raise ReleaseError(f"{INTERVAL_FLAG} must be 1..{every} minutes (--every), got {check}")
+def check_interval(check: int) -> None:
+    """S-138-15: --interval (--check-every) within 1..1440 minutes"""
+    if not 1 <= check <= INTERVAL_MAX:
+        raise ReleaseError(f"{INTERVAL_FLAG} must be 1..{INTERVAL_MAX} minutes, got {check}")
 
 
 def build(
     repo: str,
     checkout: Path,
-    every_minutes: int,
     tool: str,
     claude_args: Sequence[str],
     home: Path,
@@ -115,9 +114,10 @@ def build(
     into the gate's arguments. Never the token or the key itself: the gate reads the file on
     each tick, and the plist has no CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. sandbox puts
     --sandbox after --refresh (spec 087); without it the arguments are as before. Spec 103:
-    the job runs every check_minutes, its StartInterval, the pre-check's interval, and passes
-    --every every_minutes to the gate, the least time between two change checks"""
-    check_every(every_minutes, check_minutes)
+    the job runs every check_minutes, its StartInterval, the pre-check's interval; its gate
+    runs the change check on the tick that sees a move, so the job passes it no --every
+    (S-138-15)"""
+    check_interval(check_minutes)
     found = [find_tool(t, path, skip) for t in TOOLS]
     name = label(repo)
     log = home / "Library" / "Logs" / "shipmill" / f"{name}.log"
@@ -125,7 +125,6 @@ def build(
     args += ["--refresh"]
     if sandbox:
         args += [SANDBOX_FLAG]
-    args += [EVERY_FLAG, str(every_minutes)]
     if app_key is not None:
         args += ["--app-key", str(app_key)]
     if claude_token is not None:
@@ -252,10 +251,9 @@ def cli_fix(job: dict[str, object] | None, repo: str) -> str:
     release up on each run, so it is run again now. A job on any other source (the old
     floating tag, a pinned --tool) is written again by the latest shipmill, whose job runs
     shipmill@latest, keeping its checkout, intervals, App key, Claude token file or Console API
-    key file (S-100-9), and Claude Code flags (#570). S-103-10: a job whose gate has --every
-    keeps it and its StartInterval as --interval (#2571; --check-every before it); a job written
-    before spec 103, with no --every, keeps its StartInterval as both, so its pre-check runs no
-    more often than its gate ran"""
+    key file (S-100-9), and Claude Code flags (#570). S-138-15: the job keeps its StartInterval
+    as --interval (#2571; --check-every before it), named only when it isn't the default, and
+    is written without --every, which its gate no longer reads, whether or not it had one"""
     if job is None:
         return UPGRADE
     args = job_arguments(job)
@@ -267,15 +265,7 @@ def cli_fix(job: dict[str, object] | None, repo: str) -> str:
     command = ["uvx", DEFAULT_TOOL, "--repo", checkout, "launchd", repo]
     interval = job.get("StartInterval")
     minutes = interval // 60 if isinstance(interval, int) and not isinstance(interval, bool) else None
-    if EVERY_FLAG in args[:-1]:
-        every = args[args.index(EVERY_FLAG) + 1]
-        if every != str(DEFAULT_EVERY):
-            command += [EVERY_FLAG, every]
-        if minutes is not None and minutes != DEFAULT_CHECK_EVERY:
-            command += [INTERVAL_FLAG, str(minutes)]
-    elif minutes is not None:
-        if minutes != DEFAULT_EVERY:
-            command += [EVERY_FLAG, str(minutes)]
+    if minutes is not None and minutes != DEFAULT_CHECK_EVERY:
         command += [INTERVAL_FLAG, str(minutes)]
     if "--app-key" in args[:-1]:
         command += ["--app-key", args[args.index("--app-key") + 1]]

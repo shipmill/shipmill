@@ -19,9 +19,7 @@ REPO = "romamo/treaty"
 def start_interval(tmp_path: Path, argv: list[str]) -> object:
     parsed = _parser().parse_args(["launchd", REPO, *argv])
     path = tools(tmp_path / "bin", "claude", "uvx", "gh", "git")
-    made = build(
-        REPO, tmp_path / "gate", parsed.every, OLD_TOOL, [], tmp_path, str(path), nothing, check_minutes=parsed.interval
-    )
+    made = build(REPO, tmp_path / "gate", OLD_TOOL, [], tmp_path, str(path), nothing, check_minutes=parsed.interval)
     return plistlib.loads(made.document)["StartInterval"]
 
 
@@ -32,9 +30,9 @@ def test_both_names_write_the_same_start_interval(tmp_path: Path, flag: str) -> 
 
 
 @pytest.mark.parametrize("flag", ["--interval", "--check-every"])
-@pytest.mark.parametrize("minutes", ["0", "16", "-1"])
+@pytest.mark.parametrize("minutes", ["0", "1441", "-1"])
 def test_both_names_refuse_the_same_out_of_range_values(tmp_path: Path, flag: str, minutes: str) -> None:
-    with pytest.raises(ReleaseError, match="--interval must be 1..15 minutes"):
+    with pytest.raises(ReleaseError, match="--interval must be 1..1440 minutes"):
         start_interval(tmp_path, [flag, minutes])
 
 
@@ -50,4 +48,4 @@ def test_the_fix_line_names_interval(tmp_path: Path) -> None:
     args = ["/u/bin/uvx", "--from", OLD_TOOL, "shipmill", "--repo", "/g", "gate", REPO, "--every", "30"]
     job: dict[str, object] = {"ProgramArguments": args, "WorkingDirectory": "/g", "StartInterval": 600}
     fix = cli_fix(job, REPO)
-    assert fix.endswith(f"launchd {REPO} --every 30 --interval 10") and "--check-every" not in fix
+    assert fix.endswith(f"launchd {REPO} --interval 10") and "--check-every" not in fix

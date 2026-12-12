@@ -1,7 +1,7 @@
 """Spec 103, Part 1: a gate tick first runs a cheap pre-check, conditional REST reads each
 reduced to a digest, and runs the GraphQL change check only on a move, a change due on the
 gate's side (the sweep the floor), or, while the last change check found a wait on another
-repo's item, 60 minutes after it (#2483), at most once every --every minutes. A fake forge answers
+repo's item, 60 minutes after it (#2483), on the tick that sees it (spec 138). A fake forge answers
 the pre-check's reads with ETags and counts them; the fake source of test_gate_walk logs the
 change check and every tier read, each a GraphQL request or a watch_state.py run"""
 
@@ -17,8 +17,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.agents import AgentsConfig, Mode, WriteAs
-from shipmill.app import Identity
+from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.claude_pause import LOGIN, Pause, save_pause
 from shipmill.errors import ReleaseError
@@ -28,7 +27,6 @@ from shipmill.gate import (
     TICK,
     Action,
     Decision,
-    Every,
     Prechecker,
     gate,
     load_tick,
@@ -57,7 +55,7 @@ from shipmill.walk import (
     item_key,
 )
 
-from .test_gate import HOST, NO_PRUNE, FakeClaude, bg, checkout, host
+from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_parked_holds import BEFORE, HEAD, SHA, Bodies
 from .test_gate_parked_holds import pr as parked_pr
 from .test_gate_probe import Probe
@@ -148,8 +146,8 @@ class Holds:
         return Hold(tuple(self.issues))
 
 
-def prechecker(forge: Forge, every: int = 15, queued: Any = never) -> Prechecker:
-    return Prechecker(forge, Every(every), lambda: (WORKFLOW,), lambda: "main", queued)
+def prechecker(forge: Forge, queued: Any = never) -> Prechecker:
+    return Prechecker(forge, lambda: (WORKFLOW,), lambda: "main", queued)
 
 
 def tick(
@@ -159,7 +157,6 @@ def tick(
     now: dt.datetime,
     holds: Holds | None = None,
     agents: AgentsConfig | None = None,
-    every: int = 15,
     queued: Any = never,
     claude: FakeClaude | None = None,
     **flags: Any,
@@ -176,7 +173,7 @@ def tick(
         login=host,
         started=lambda pid: None,
         new_session=lambda: ONE,
-        precheck=prechecker(forge, every, queued),
+        precheck=prechecker(forge, queued),
         **flags,
     )
     return decision
@@ -311,33 +308,7 @@ def test_precheck_py_runs_on_python_3_10() -> None:
     assert ran.returncode == 0, ran.stderr
 
 
-# -- when the change check runs
-
-
-def test_s103_4_a_move_seen_too_early_waits_for_every_and_then_runs(checkout: Git) -> None:
-    source, forge = Source(), Forge()
-    first(checkout, source, forge)
-    forge.updated(at(4))
-    early = tick(checkout, source, forge, at(5))
-    line = "change seen at 12:05; the change check runs at 12:15 (--every 15)"
-    assert (early.action, early.reason, source.reads) == (Action.QUIET, line, [])
-    assert kept(checkout)["pending"] == at(5).isoformat()
-    record = load_tick(state_dir(checkout) / TICK)
-    assert record is not None and record.precheck is not None and record.precheck.due == at(15)
-    still = tick(checkout, source, forge, at(10))  # every answer 304 now: the move is pending
-    assert (still.reason, source.reads) == (line, [])
-    tick(checkout, source, forge, at(15))
-    assert source.reads[0] == "changes"
-    assert (kept(checkout)["checked"], kept(checkout)["pending"]) == (at(15).isoformat(), None)
-
-
-def test_s103_4_every_sets_the_spacing(checkout: Git) -> None:
-    source, forge = Source(), Forge()
-    first(checkout, source, forge)
-    forge.head = "h2"
-    assert tick(checkout, source, forge, at(4), every=5).reason.endswith("runs at 12:05 (--every 5)")
-    tick(checkout, source, forge, at(5), every=5)
-    assert "changes" in source.reads
+# -- when the change check runs (spec 138 took the --every window out: tests/test_gate_precheck_move.py)
 
 
 def hand_past_retry(git: Git) -> None:
@@ -467,86 +438,24 @@ def test_s103_8_a_precheck_json_without_outside_keeps_the_floor_until_a_change_c
     assert source.reads[0] == "changes" and kept(checkout)["outside"] is False
 
 
-# -- GraphQL over an hour
-
-
-@dataclass
-class Live(Source):
-    """The forge's issue #1 updated at each of updates, as the change check reads it at the
-    simulated now; checks logs when each change check ran"""
-
-    updates: list[dt.datetime] = field(default_factory=list)
-    now: dt.datetime = NOW
-    checks: list[dt.datetime] = field(default_factory=list)
-
-    def changes(self, since: dt.datetime | None) -> Changes:
-        self.reads.append("changes")
-        self.checks.append(self.now)
-        seen = [u for u in self.updates if u <= self.now and (since is None or u >= since)]
-        return Changes(self.signature, (1,) if seen else ())
-
-
-def simulate(git: Git, updates: list[dt.datetime], cadence: int | None) -> tuple[int, list[dt.datetime]]:
-    """60 simulated minutes of ticks every cadence minutes with the pre-check, or with None
-    today's ticks every 15 minutes without it: the GraphQL requests (the change check, each tier
-    and sweep read, each hold read) and when each change check ran"""
-    source, forge, holds = Live(updates=updates), Forge(), Holds()
-    step = cadence or 15
-    for minute in range(0, 60, step):
-        now = at(minute)
-        source.now = now
-        done = [u for u in updates if u <= now]
-        if done:
-            forge.updated(max(done))
-        if cadence is None:
-            gate(git, REPO, cfg, FakeClaude(), lambda _: source, now, holds, NO_PRUNE, login=host)
-        else:
-            tick(git, source, forge, now, holds)
-    return len(source.reads) + holds.calls, source.checks
-
-
-def fresh(tmp_path: Path, name: str) -> Git:
-    root = tmp_path / name
-    root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    git = Git(root)
-    git.run("remote", "add", "origin", "https://github.com/romamo/demo.git")
-    return git
-
-
-SCENARIOS = {
-    "nothing changes": [],
-    "one issue updated at minute 7": [at(7)],
-    "an issue updated every minute": [at(m) for m in range(1, 60)],
-}
-
-
-@pytest.mark.parametrize("scenario", list(SCENARIOS))
-def test_s103_6_ticks_every_5_or_1_minutes_make_no_more_graphql_requests_than_todays(
-    tmp_path: Path, scenario: str
-) -> None:
-    updates = SCENARIOS[scenario]
-    today, _ = simulate(fresh(tmp_path, "today"), updates, None)
-    for cadence in (5, 1):
-        made, checks = simulate(fresh(tmp_path, f"every-{cadence}"), updates, cadence)
-        assert made <= today, (cadence, made, today)
-        assert all(b - a >= dt.timedelta(minutes=15) for a, b in zip(checks, checks[1:], strict=False)), checks
-
-
 # -- the hold
 
 
 def test_s103_7_a_tick_without_a_change_check_decides_held_from_the_kept_hold(checkout: Git) -> None:
-    source, forge, holds = Source(), Forge(), Holds(["#9 freeze"])
-    held = tick(checkout, source, forge, NOW, holds)
-    assert held.action is Action.HELD and holds.calls == 1  # read first, before the change check
-    assert kept(checkout)["hold"] == ["#9 freeze"]
-    again = tick(checkout, source, forge, at(5), holds)
-    assert (again.action, holds.calls) == (Action.HELD, 1)  # no hold read from GitHub
+    source, forge, holds = Source(), Forge(), Holds()
+    first(checkout, source, forge, holds)
+    holds.issues.append("#9 freeze")
+    forge.updated(at(3))  # opening the hold issue moves the issues read
+    held = tick(checkout, source, forge, at(5), holds)
+    assert held.action is Action.HELD and holds.calls == 2  # read first, before the change check
+    assert kept(checkout)["hold"] == ["#9 freeze"] and source.reads == []
+    again = tick(checkout, source, forge, at(10), holds)
+    assert (again.action, holds.calls) == (Action.HELD, 2)  # no move: no hold read from GitHub
     assert again.reason.startswith("held by shipmill-hold #9")
-    assert tick(checkout, source, forge, at(10), holds).action is Action.HELD and holds.calls == 1
-    tick(checkout, source, forge, at(15), holds)  # --every after the last read: read again, no oftener
-    assert holds.calls == 2
+    holds.issues.clear()
+    forge.updated(at(14))  # closing it moves the issues read again
+    assert tick(checkout, source, forge, at(15), holds).action is not Action.HELD
+    assert holds.calls == 3 and source.reads[0] == "changes"
 
 
 def test_s103_7_no_launch_follows_a_tick_that_read_no_hold(checkout: Git) -> None:
@@ -569,35 +478,33 @@ def test_s103_7_no_launch_follows_a_tick_that_read_no_hold(checkout: Git) -> Non
 # -- what it keeps
 
 
-def test_s103_8_a_change_check_sets_checked_and_clears_pending(checkout: Git) -> None:
+@dataclass
+class Failing(Source):
+    """A source whose change check fails while fail is set"""
+
+    fail: bool = False
+
+    def changes(self, since: dt.datetime | None) -> Changes:
+        if self.fail:
+            raise ReleaseError("gh api graphql failed")
+        return super().changes(since)
+
+
+def test_s103_8_a_change_check_sets_checked(checkout: Git) -> None:
     source, forge = Source(), Forge()
     first(checkout, source, forge)
-    assert (kept(checkout)["checked"], kept(checkout)["pending"]) == (NOW.isoformat(), None)
+    assert kept(checkout)["checked"] == NOW.isoformat()
 
 
 def test_s103_8_a_failed_change_check_changes_neither(checkout: Git) -> None:
-    @dataclass
-    class Failing(Source):
-        fail: bool = False
-
-        def changes(self, since: dt.datetime | None) -> Changes:
-            if self.fail:
-                raise ReleaseError("gh api graphql failed")
-            return super().changes(since)
-
     source, forge = Failing(), Forge()
     first(checkout, source, forge)
+    before = kept(checkout)
     forge.head = "h2"
-    tick(checkout, source, forge, at(5))
     source.fail = True
     with pytest.raises(ReleaseError, match="graphql failed"):
-        tick(checkout, source, forge, at(15))
-    assert (kept(checkout)["checked"], kept(checkout)["pending"]) == (NOW.isoformat(), at(5).isoformat())
-    source.fail = False
-    wait = tick(checkout, source, forge, at(16))  # the next tick that may tries again, --every after the try
-    assert wait.reason == "change seen at 12:05; the change check runs at 12:30 (--every 15)"
-    tick(checkout, source, forge, at(30))  # every answer 304, the move still pending
-    assert (kept(checkout)["checked"], kept(checkout)["pending"]) == (at(30).isoformat(), None)
+        tick(checkout, source, forge, at(5))
+    assert (kept(checkout)["checked"], kept(checkout)["reads"]) == (NOW.isoformat(), before["reads"])
 
 
 def test_s103_8_a_dry_run_writes_no_precheck_json(checkout: Git) -> None:
@@ -613,22 +520,20 @@ def stopped_by(stop: str, git: Git, passing: bool) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("stop", ["HOOKS_FAILED"])
-def test_2200_a_walk_whose_launch_a_preflight_stopped_leaves_the_change_pending(checkout: Git, stop: str) -> None:
+def test_2200_a_walk_whose_launch_a_preflight_stopped_leaves_the_change_unread(checkout: Git, stop: str) -> None:
     source, forge = Source(), Forge()
     first(checkout, source, forge)
+    before = kept(checkout)
     forge.updated(at(14))
     source.tiers[1] = [INCIDENT]
     source.signature = "s2"
     held = tick(checkout, source, forge, at(15), **stopped_by(stop, checkout, passing=False))
     assert held.action is Action[stop] and source.reads[0] == "changes"
-    assert (kept(checkout)["checked"], kept(checkout)["pending"]) == (at(15).isoformat(), at(15).isoformat())
+    assert (kept(checkout)["checked"], kept(checkout)["reads"]) == (NOW.isoformat(), before["reads"])  # S-138-13
     source.reads.clear()
-    between = tick(checkout, source, forge, at(20), **stopped_by(stop, checkout, passing=False))  # every answer 304
-    line = "change seen at 12:15; the change check runs at 12:30 (--every 15)"
-    assert (between.action, between.reason, source.reads) == (Action.QUIET, line, [])
-    again = tick(checkout, source, forge, at(30), **stopped_by(stop, checkout, passing=True))
+    again = tick(checkout, source, forge, at(20), **stopped_by(stop, checkout, passing=True))  # the same move
     assert again.action is Action.LAUNCH and source.reads[0] == "changes"
-    assert (kept(checkout)["checked"], kept(checkout)["pending"]) == (at(30).isoformat(), None)
+    assert kept(checkout)["checked"] == at(20).isoformat()
 
 
 def test_2200_a_dry_run_whose_launch_a_preflight_stopped_writes_no_precheck_json(checkout: Git) -> None:
@@ -666,13 +571,10 @@ def test_s103_11_tick_json_and_json_record_the_pre_check(checkout: Git) -> None:
     decision = tick(checkout, source, forge, at(5))
     record = load_tick(state_dir(checkout) / TICK)
     assert record is not None and record.precheck is not None
-    expected = {"moved": [paths()[1]], "requests": 5, "not_modified": 4, "due": at(15).isoformat()}
+    expected = {"moved": [paths()[1]], "requests": 5, "not_modified": 4, "why": ["moved"]}
     assert record.record()["precheck"] == expected
     printed = tick_record(decision, None, (), (), False)["walk"]
     assert isinstance(printed, dict) and printed["precheck"] == expected
-    tick(checkout, source, forge, at(15))
-    found = json.loads((state_dir(checkout) / TICK).read_text())
-    assert found["precheck"]["due"] is None
 
 
 @pytest.mark.parametrize("flag", ["walk_now", "sweep_now"])
@@ -704,273 +606,3 @@ def test_s103_11_a_tick_without_a_change_check_runs_no_usage_probe_and_no_host_c
     forge.head = "h2"
     paused = tick(checkout, source, forge, at(15), pauses=pauses, usage=probe, host_seams=seams)
     assert paused.action is Action.PAUSED and probe.tokens == [None]
-
-
-# -- spec 103 amended in #2209: a trusted person's comment on an idle gate runs it at once
-
-APP = Identity(7, "demo-agent", 99, Path("/k.pem"))
-AS_HOST = cfg(identity=WriteAs.HOST)  # the gate's writer is the host's gh login, HOST
-ANSWERER = "bob"  # a trusted person other than the writer
-ATTRIBUTION = f"repos/{REPO}/issues/comments?sort=updated&direction=desc&per_page=1"
-WAITS = "change seen at 12:03; the change check runs at 12:15 (--every 15)"
-
-
-def answered(
-    forge: Forge,
-    minute: float,
-    login: str = ANSWERER,
-    association: str = "OWNER",
-    number: int = 1,
-    before: dt.timedelta = dt.timedelta(0),
-) -> None:
-    """Issue #1 updated at minute by a comment on number, stamped before ahead of the item"""
-    forge.updated(at(minute))
-    forge.comment = (number, stamp(at(minute) - before), login, association)
-
-
-def first_as_host(git: Git, source: Source, forge: Forge, holds: Holds | None = None) -> None:
-    """The first tick, at NOW, under identity = "host": it runs the change check and keeps the writer"""
-    tick(git, source, forge, NOW, holds, agents=AS_HOST)
-    assert "changes" in source.reads and kept(git)["writer"] == HOST
-    source.reads.clear()
-    forge.requests.clear()
-
-
-@pytest.mark.parametrize(("association", "before"), [("OWNER", 0), ("MEMBER", 5), ("COLLABORATOR", 2)])
-def test_s103_25_a_trusted_persons_comment_on_an_idle_gate_runs_the_change_check_at_once(
-    checkout: Git, association: str, before: int
-) -> None:
-    source, forge, holds = Source(), Forge(), Holds()
-    first_as_host(checkout, source, forge, holds)
-    answered(forge, 3, association=association, before=dt.timedelta(seconds=before))
-    decision = tick(checkout, source, forge, at(3), holds, agents=AS_HOST)
-    assert decision.reason != WAITS
-    assert holds.calls == 2  # the hold read first (S-103-7)
-    assert source.reads[0] == "changes"  # then the change check and the walk
-    assert (kept(checkout)["checked"], kept(checkout)["pending"]) == (at(3).isoformat(), None)
-    assert kept(checkout)["tried"] == at(3).isoformat()
-
-
-def answered_failing(forge: Forge, read: str) -> None:
-    """A trusted answer at minute 3 whose read named by read answers 500"""
-    answered(forge, 3)
-    forge.failing.add(read)
-
-
-def answered_garbled(forge: Forge) -> None:
-    """A trusted answer at minute 3 whose attribution read answers 200 with another shape"""
-    answered(forge, 3)
-    forge.garbled = True
-
-
-def commented_quietly(forge: Forge, head: str | None = None) -> None:
-    """A trusted comment at minute 3 that the issues read doesn't see move; head moves the
-    default head"""
-    forge.comment = (1, stamp(at(3)), ANSWERER, "OWNER")
-    if head is not None:
-        forge.head = head
-
-
-WINDOW_KEPT: dict[str, Callable[[Forge], None]] = {
-    "a comment by the kept writer": lambda f: answered(f, 3, login=HOST),
-    "an untrusted author (CONTRIBUTOR)": lambda f: answered(f, 3, association="CONTRIBUTOR"),
-    "an untrusted author (NONE)": lambda f: answered(f, 3, association="NONE"),
-    "a comment on another item": lambda f: answered(f, 3, number=2),
-    "a comment 6 seconds before the item": lambda f: answered(f, 3, before=dt.timedelta(seconds=6)),
-    # a comment stamped after the item it moved (an edit the item's updated_at didn't take) isn't before it
-    "a comment a minute after the item": lambda f: answered(f, 3, before=dt.timedelta(seconds=-60)),
-    "a failed attribution read": lambda f: answered_failing(f, "/issues/comments"),
-    "an unreadable attribution read": answered_garbled,
-    "a repo with no comment": lambda f: f.updated(at(3)),
-}
-
-
-@pytest.mark.parametrize("case", list(WINDOW_KEPT))
-def test_s103_26_every_other_move_keeps_the_window(checkout: Git, case: str) -> None:
-    source, forge, holds = Source(), Forge(), Holds()
-    first_as_host(checkout, source, forge, holds)
-    WINDOW_KEPT[case](forge)
-    decision = tick(checkout, source, forge, at(3), holds, agents=AS_HOST)
-    assert (decision.action, decision.reason, source.reads, holds.calls) == (Action.QUIET, WAITS, [], 1)
-    assert kept(checkout)["pending"] == at(3).isoformat()
-    assert ATTRIBUTION in forge.requests  # the read was made, and couldn't tell or told otherwise
-
-
-def test_s103_26_no_writer_kept_keeps_the_window(checkout: Git) -> None:
-    source, forge = Source(), Forge()
-    first(checkout, source, forge)  # identity = "app" with no app_id: no writer
-    assert kept(checkout)["writer"] is None
-    answered(forge, 3)
-    decision = tick(checkout, source, forge, at(3))
-    assert (decision.action, decision.reason, source.reads) == (Action.QUIET, WAITS, [])
-    assert kept(checkout)["pending"] == at(3).isoformat()
-
-
-def test_s103_27_the_attribution_read_is_one_rest_request_counted_in_requests(checkout: Git) -> None:
-    source, forge = Source(), Forge()
-    first_as_host(checkout, source, forge)
-    answered(forge, 3)
-    decision = tick(checkout, source, forge, at(3), agents=AS_HOST)
-    *prechecks, last = forge.requests  # the pre-check's reads run at once (#2482), in any order
-    assert (sorted(prechecks), last) == (sorted(paths()), ATTRIBUTION)  # one REST read, unconditional, after them
-    assert decision.walk is not None and decision.walk.precheck is not None
-    assert decision.walk.precheck.requests == 6
-    assert decision.walk.precheck.moved == (paths()[0],)  # not a move of its own
-
-
-NO_ATTRIBUTION: dict[str, Callable[[Forge], None]] = {
-    "nothing moved (S-103-1)": commented_quietly,
-    "only the default head moved": lambda f: commented_quietly(f, head="h2"),
-    "the issues read failed": lambda f: answered_failing(f, "/issues?"),
-}
-
-
-@pytest.mark.parametrize("case", list(NO_ATTRIBUTION))
-def test_s103_27_a_tick_whose_issues_read_didnt_move_makes_no_attribution_read(checkout: Git, case: str) -> None:
-    source, forge = Source(), Forge()
-    first_as_host(checkout, source, forge)
-    NO_ATTRIBUTION[case](forge)
-    decision = tick(checkout, source, forge, at(3), agents=AS_HOST)
-    assert ATTRIBUTION not in forge.requests and source.reads == []
-    assert decision.walk is not None and decision.walk.precheck is not None
-    assert decision.walk.precheck.requests == 5
-
-
-@pytest.mark.parametrize(("status", "state"), [("busy", "working"), ("idle", "blocked")])
-def test_s103_27_a_tick_whose_session_works_or_waits_makes_no_attribution_read(
-    checkout: Git, status: str, state: str
-) -> None:
-    source, forge = Source(), Forge()
-    first_as_host(checkout, source, forge)
-    answered(forge, 3)
-    claude = FakeClaude([bg("s9", status, state)])
-    decision = tick(checkout, source, forge, at(3), agents=AS_HOST, claude=claude)
-    assert decision.action in (Action.RUNNING, Action.WAITING)
-    assert ATTRIBUTION not in forge.requests and source.reads == []
-
-
-def test_s103_27_a_change_check_due_anyway_makes_no_attribution_read(checkout: Git) -> None:
-    source, forge = Source(), Forge()
-    first_as_host(checkout, source, forge)
-    answered(forge, 15)
-    tick(checkout, source, forge, at(15), agents=AS_HOST)
-    assert "changes" in source.reads and ATTRIBUTION not in forge.requests
-
-
-def test_s103_28_a_change_check_keeps_the_writer_the_sessions_write_as(checkout: Git) -> None:
-    source, forge = Source(), Forge()
-    tick(checkout, source, forge, NOW, agents=cfg(app_id=7), app=lambda app_id: APP)
-    assert kept(checkout)["writer"] == "demo-agent[bot]"  # the App's login with app_id
-    forge.head = "h2"  # a move runs each change check: no 60-minute floor (#2483)
-    tick(checkout, source, forge, at(60), agents=AS_HOST)
-    assert kept(checkout)["writer"] == HOST  # the host's gh login under identity = "host"
-    forge.head = "h3"
-    tick(checkout, source, forge, at(120), agents=cfg(identity=WriteAs.NONE))
-    assert kept(checkout)["writer"] is None  # null under identity = "none"
-
-
-def test_s103_28_a_precheck_json_without_writer_loads_with_writer_null(checkout: Git) -> None:
-    source, forge = Source(), Forge()
-    first_as_host(checkout, source, forge)
-    path = state_dir(checkout) / PRECHECK
-    old = kept(checkout)
-    del old["writer"]  # as a gate before #2209 wrote it
-    path.write_text(json.dumps(old))
-    answered(forge, 3)
-    decision = tick(checkout, source, forge, at(3), agents=AS_HOST)  # no malformed error
-    assert (decision.reason, source.reads) == (WAITS, [])  # no writer kept: the window holds
-    assert ATTRIBUTION not in forge.requests
-    assert kept(checkout)["writer"] is None
-
-
-def test_s103_28_a_dry_run_writes_no_writer(checkout: Git) -> None:
-    tick(checkout, Source(), Forge(), NOW, agents=AS_HOST, dry_run=True)
-    assert not (state_dir(checkout) / PRECHECK).exists()
-
-
-# the newest comment's (login, association) on issue #1 as it moves at a minute; None: no comment
-Comments = Callable[[float], tuple[str, str] | None]
-
-
-def simulate_comments(
-    git: Git, updates: list[dt.datetime], cadence: int, comments: Comments
-) -> tuple[int, list[dt.datetime], int]:
-    """S-103-6's simulation under identity = "host", the newest comment on issue #1 as comments
-    gives its author at each update: the GraphQL requests, when each change check ran, and the
-    most any one tick made"""
-    source, forge, holds = Live(updates=updates), Forge(), Holds()
-    most = 0
-    for minute in range(0, 60, cadence):
-        now = at(minute)
-        source.now = now
-        done = [u for u in updates if u <= now]
-        if done:
-            newest = max(done)
-            forge.updated(newest)
-            author = comments((newest - NOW) / MINUTE)
-            forge.comment = None if author is None else (1, stamp(newest), *author)
-        before = len(source.reads) + holds.calls
-        tick(git, source, forge, now, holds, agents=AS_HOST)
-        most = max(most, len(source.reads) + holds.calls - before)
-    return len(source.reads) + holds.calls, source.checks, most
-
-
-UNTRUSTED_SCENARIOS: dict[str, Comments] = {
-    "every comment by the writer": lambda minute: (HOST, "OWNER"),
-    "every comment by an untrusted author": lambda minute: ("eve", "NONE"),
-    "every move other than a comment": lambda minute: None,
-}
-
-
-@pytest.mark.parametrize("comments", list(UNTRUSTED_SCENARIOS))
-@pytest.mark.parametrize("scenario", list(SCENARIOS))
-def test_s103_29_moves_the_window_keeps_make_no_more_graphql_requests_than_s103_6_allows(
-    tmp_path: Path, scenario: str, comments: str
-) -> None:
-    updates = SCENARIOS[scenario]
-    today, _ = simulate(fresh(tmp_path, "today"), updates, None)
-    for cadence in (5, 1):
-        made, checks, _ = simulate_comments(
-            fresh(tmp_path, f"every-{cadence}"), updates, cadence, UNTRUSTED_SCENARIOS[comments]
-        )
-        assert made <= today, (cadence, made, today)
-        assert all(b - a >= dt.timedelta(minutes=15) for a, b in zip(checks, checks[1:], strict=False)), checks
-
-
-def test_s103_29_a_trusted_comment_at_minute_7_runs_the_change_check_on_the_next_tick(tmp_path: Path) -> None:
-    def trusted(minute: float) -> tuple[str, str]:
-        return (ANSWERER, "MEMBER")
-
-    def writer(minute: float) -> tuple[str, str]:
-        return (HOST, "OWNER")
-
-    for cadence in (5, 1):
-        made, checks, most = simulate_comments(fresh(tmp_path, f"trusted-{cadence}"), [at(7)], cadence, trusted)
-        without, _, _ = simulate_comments(fresh(tmp_path, f"writer-{cadence}"), [at(7)], cadence, writer)
-        first_tick = next(at(m) for m in range(0, 60, cadence) if at(m) >= at(7))
-        assert first_tick in checks, (cadence, checks)
-        assert made - without <= most, (cadence, made, without, most)  # at most one change check's
-
-
-def test_s103_29_a_trusted_comment_on_every_tick_runs_the_change_check_at_most_once_a_tick(tmp_path: Path) -> None:
-    for cadence in (5, 1):
-        updates = [at(m) for m in range(1, 60)]
-        _, checks, _ = simulate_comments(
-            fresh(tmp_path, f"every-{cadence}"), updates, cadence, lambda m: (ANSWERER, "OWNER")
-        )
-        assert len(checks) == len(set(checks)) and len(checks) <= len(range(0, 60, cadence))
-
-
-def test_s103_30_the_docs_say_a_trusted_comment_on_an_idle_gate_runs_the_change_check_on_the_next_tick() -> None:
-    root = Path(__file__).resolve().parents[1]
-    line = (
-        "runs at most once in any `--every` minutes save on a trusted person's comment while no session of"
-        " the gate works, which runs it on the next tick"
-    )
-    for doc in (
-        ("skills", "shipmill-setup", "SKILL.md"),
-        ("docs", "install.md"),
-        ("skills", "github-ship-watch", "SKILL.md"),
-    ):
-        text = " ".join(root.joinpath(*doc).read_text(encoding="utf-8").split())
-        assert line in text, doc
