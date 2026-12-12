@@ -128,6 +128,16 @@ def test_2455_an_untrusted_author_s_closed_issue_gains_no_decision_row_with_trus
     assert "author { __typename login } authorAssociation" in fields
 
 
+def test_2455_a_closed_upstream_report_never_reads_a_decision(ts: ModuleType) -> None:
+    """As gated reads UPSTREAM before the needs-decision label (spec 038), a closed upstream
+    report reads as before, never DECIDED, a tier 4 hand of the coordinator's report"""
+    reply = comment("1")
+    for comments in ((asked(ts),), (asked(ts), reply)):
+        issue = closed(*comments, labels=("upstream", "needs-decision"))
+        issue["timelineItems"]["nodes"][0]["closer"] = None
+        assert rows(ts, issue) == []
+
+
 def test_2455_a_closed_issue_both_vetoed_and_asked_gets_one_row(ts: ModuleType) -> None:
     veto = comment("Veto: keep it open")
     issue = closed(asked(ts), labels=("needs-decision", "decided"))

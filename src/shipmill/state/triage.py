@@ -453,8 +453,8 @@ For the N most recently closed issues (default 20):
   DECIDED          session couldn't run: read as an open issue's NEEDS_DECISION and DECIDED
                    read, before VETOED and every other state here, so it reads nothing
                    else, VERIFY_CLOSED included; its line carries "closed": true (with
-                   --json). With --trusted-only, one whose author an open issue's
-                   UNTRUSTED would name reads as if unlabelled
+                   --json). An upstream report, and with --trusted-only one whose
+                   author an open issue's UNTRUSTED would name, reads as if unlabelled
 
 For each closed issue labelled decided and updated in the last 14 days (a veto comment
 updates it), read in the first query and paged past 50:
@@ -6209,9 +6209,11 @@ def decision(comments: list[tuple[str, str, str]], bot_login: str | None) -> tup
 def closed_decision(issue: dict[str, Any], bot_login: str | None, trusted_only: bool) -> tuple[str, str] | None:
     """#2455: a closed issue labelled needs-decision reads as an open one does (decision), so a
     question about its check waits on the maintainer instead of reading VERIFY_CLOSED; None
-    without the label, or with trusted_only for an author gated reads as UNTRUSTED (D-16),
-    whose issue reads as classify_closed says"""
-    if DECISION_LABEL not in {n["name"] for n in issue["labels"]["nodes"]}:
+    without the label, for an upstream report, which gated reads as UPSTREAM before its label
+    (spec 038), or with trusted_only for an author gated reads as UNTRUSTED (D-16), whose issue
+    reads as classify_closed says"""
+    labels = {n["name"] for n in issue["labels"]["nodes"]}
+    if DECISION_LABEL not in labels or UPSTREAM_LABEL in labels:
         return None
     author, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
     if trusted_only and not trusted(author, association, bot_login) and not workflow_upgrade(issue):
