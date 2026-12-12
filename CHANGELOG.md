@@ -7,6 +7,25 @@ bot.
 
 ## [Unreleased]
 
+## [0.300.0] - 2026-12-12
+
+### Added
+
+- `shipmill states [--since 30d] [--repo owner/name ...] [--fleet FILE] [--host]`: a read-only table of how often each triage state was handed and read on this host's gates, one row per triage state and tier 6 kind with its hands, the hands without subjects, subjects, reads and peak, counted from each gate's `ticks.jsonl` and `sessions.jsonl` (with the current `snapshot.json` readings as one marked sample when no tick line kept `states`); a repo with no gate state directory here is listed under "no records on this host", and a window above the journals' 30-day retention or a malformed journal line exits 2 (spec 129) (#2652)
+- Spec 139 and D-175: a headless gate session loads the repo's settings alone (`--setting-sources project,local`), and the gate carries the user's hooks, deny rules, model, env and `shipmill@shipmill` plugin entry into its own `--settings`, so no thread loads the person's own skills, `CLAUDE.md` or memory (#2690)
+- Spec 140: the subagents github-issue-triage and github-pr-triage dispatch run as the plugin's lean `shipmill:worker` agent (`Bash Read Edit Write Grep Glob Skill`) in place of `general-purpose`, so each starts with about half the fixed context (#2692)
+
+### Fixed
+
+- The three github-issue-triage references split out in #2688 pin the plugin's release, 0.299.1, like the rest of the skills (#2688)
+
+### Changed
+
+- github-issue-triage keeps step 7's per-flag handbook, Chains, and Reports from other repos in `references/flags.md`, `references/chains.md`, and `references/upstream.md`, read only when a session acts on them, so every gate session loads about 10k fewer tokens of skill text (#2688)
+- D-176 supersedes D-175 and amends spec 139: a headless gate session gets the user's `env` in its process environment, never in the `--settings` argument `ps` shows, and an unreadable user settings file stops the launch with exit 2 (#2690)
+- Spec 140 (shipmill's subagents run as the lean `shipmill:worker` agent) is `built`, its Verification naming how each criterion was checked (#2692)
+- The subagents github-issue-triage and github-pr-triage dispatch (implementer, reviewer, second look, spec reader) run as the plugin's `shipmill:worker` agent, with the tools `Bash Read Edit Write Grep Glob Skill` and a short prompt, in place of `general-purpose`: each starts with about 18k tokens of context instead of about 37k (spec 140, #2692)
+
 ## [0.299.1] - 2026-12-12
 
 ### Fixed
@@ -4701,7 +4720,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.299.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.300.0...HEAD
+[0.300.0]: https://github.com/shipmill/shipmill/compare/v0.299.1...v0.300.0
 [0.299.1]: https://github.com/shipmill/shipmill/compare/v0.299.0...v0.299.1
 [0.299.0]: https://github.com/shipmill/shipmill/compare/v0.298.0...v0.299.0
 [0.298.0]: https://github.com/shipmill/shipmill/compare/v0.297.0...v0.298.0
