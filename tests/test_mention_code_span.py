@@ -98,10 +98,8 @@ FORMER = {
     ],
     NEEDS_DECISION: ["   Decision by @<login>, relayed by <agent>\n"],
     WATCH: ["Accepted by @<login> in #<issue>", "Direction from @<login> in #<issue>"],
-    SKILLS / "github-issue-triage" / "SKILL.md": [
-        "Closed unchecked on @{login}'s answer",
-        "`Decision by @<login>, relayed by <agent>`, stays as S-012-6",
-    ],
+    SKILLS / "github-issue-triage" / "SKILL.md": ["`Decision by @<login>, relayed by <agent>`, stays as S-012-6"],
+    SKILLS / "github-issue-triage" / "references" / "upstream.md": ["Closed unchecked on @{login}'s answer"],
 }
 NOW = {
     COMMENTS: [
@@ -116,10 +114,8 @@ NOW = {
     ],
     NEEDS_DECISION: ["   Decision by `@<login>`, relayed by <agent>\n"],
     WATCH: ["Accepted by `@<login>` in #<issue>", "Direction from `@<login>` in #<issue>"],
-    SKILLS / "github-issue-triage" / "SKILL.md": [
-        "Closed unchecked on `@{login}`'s answer",
-        "``Decision by `@<login>`, relayed by <agent>``, S-012-6",
-    ],
+    SKILLS / "github-issue-triage" / "SKILL.md": ["``Decision by `@<login>`, relayed by <agent>``, S-012-6"],
+    SKILLS / "github-issue-triage" / "references" / "upstream.md": ["Closed unchecked on `@{login}`'s answer"],
 }
 
 

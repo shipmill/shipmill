@@ -393,7 +393,7 @@ def test_s053_14_the_skills_list_the_row() -> None:
     assert "| ISSUES `SPEC_UNSPLIT` |" in watch
     assert "spec-gate.md#an-approved-spec-nobody-split" in watch
     triage = folded(SKILLS / "github-issue-triage" / "SKILL.md")
-    close_the_loop = triage.split("### 7. Close the loop", 1)[1].split("## Chains", 1)[0]
-    assert "- **SPEC_UNSPLIT**" in close_the_loop and "An approved spec nobody split" in close_the_loop
+    flags = folded(SKILLS / "github-issue-triage" / "references" / "flags.md")
+    assert "- **SPEC_UNSPLIT**" in flags and "An approved spec nobody split" in flags
     assert "`shipmill spec open docs/specs/NNN-<slug>.md --issue N`" in triage
     assert "SPEC_UNSPLIT" in WATCH.read_text(encoding="utf-8").split('"""', 2)[1]  # the script's help
