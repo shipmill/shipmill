@@ -225,8 +225,10 @@ def graphql_answer(
     more: bool = False,
     landed: Sequence[tuple[int, str | None]] = (),
     base: str | None = "SUCCESS",
+    closed: Sequence[int] = (),
 ) -> dict[str, Any]:
-    """landed: the default branch's last commits' pull requests, each its number and mergedAt
+    """closed: the repo's issues closed, or touched while closed, since the cursor (S-092-19);
+    landed: the default branch's last commits' pull requests, each its number and mergedAt
     (None for one not merged), as the change check's history reads them (spec 048); base: the
     default head's check rollup state, None for a head with no checks (spec 079)"""
 
@@ -251,6 +253,7 @@ def graphql_answer(
                 "updated": page([{"number": n, "updatedAt": UPDATED, "labels": {"nodes": []}} for n in updated]),
                 "pulls": page(list(pulls), more),
                 "incidents": page([{"number": n, **issue} for n in incidents]),
+                "closed": page([{"number": n} for n in closed]),
             }
         }
     }
@@ -370,6 +373,17 @@ def test_s046_3_the_change_check_is_one_query_and_one_runs_read_per_watched_work
     assert "pullRequests(states: OPEN, first: 20" in gh.queries[0] and "latestRelease" in gh.queries[0]
     assert [p["number"] for p in prs_of(found)] == [3]
     assert json.loads(json.dumps(found.known))["runs"][0]["workflow"] == "release.yml"
+
+
+def test_s092_19_the_change_check_lists_the_issues_closed_since_the_cursor_in_its_one_query() -> None:
+    gh = Gh([graphql_answer(closed=[40, 12])], runs())
+    found = check(REPO, NOW, "incident", (), gh.graphql, gh.read, NOW)
+    assert found.closed == (12, 40)
+    assert len(gh.queries) == 1
+    assert re.search(r"closed: issues\(states: CLOSED, first: \d+, filterBy: \{since: \$since\}\)", gh.queries[0])
+    first = Gh([graphql_answer(closed=[40])], runs())
+    # no cursor: every item is new, and none is read as closed since
+    assert check(REPO, None, "incident", (), first.graphql, first.read, NOW).closed == ()
 
 
 @pytest.mark.parametrize(

@@ -4,7 +4,8 @@ import datetime as dt
 import os
 import re
 import subprocess
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +17,28 @@ REMOTE = "origin"
 WORKFLOWS = ".github/workflows/"  # the CI a run resolves at its own commit, not at the tree it releases
 _SQUASHED = re.compile(r" \(#([1-9][0-9]*)\)$")  # a squash merge's subject ends with its number (D-96)
 _MERGED = re.compile(r"^Merge pull request #([1-9][0-9]*)\b")  # a merge commit's subject (D-96)
+# #2491, docs/retry-policy.md: git's network reads run once more after GIT_PAUSE seconds when
+# their stderr reads a transient network failure, and never after an auth or missing-ref one
+GIT_READS = frozenset({"fetch", "ls-remote"})  # the only commands Git.read runs: a push may have landed
+GIT_PAUSE = 5.0  # seconds before the one rerun, as gh_call.GH_PAUSE
+GIT_TRANSIENT = re.compile(
+    r"could not resolve host|connection (?:reset|refused|timed out)|operation timed out|failed to connect to"
+    r"|the remote end hung up|early EOF|unexpected disconnect|returned error: 5\d\d|\bHTTP 5\d\d\b",
+    re.IGNORECASE,
+)
+GIT_REFUSED = re.compile(  # never transient, whatever else git printed beside it
+    r"authentication failed|invalid username or password|permission denied|could not read (?:username|password)"
+    r"|terminal prompts disabled|repository not found|couldn't find remote ref|not found"
+    r"|returned error: 4\d\d|\bHTTP 4\d\d\b",
+    re.IGNORECASE,
+)
+
+
+def transient(stderr: str) -> bool:
+    """Whether a failed git network read's stderr reads a transient network failure (an
+    unresolved host, a reset, refused, or timed-out connection, the remote hanging up, a 5xx),
+    and no refused auth or missing repository or ref"""
+    return GIT_TRANSIENT.search(stderr) is not None and GIT_REFUSED.search(stderr) is None
 
 
 def pull_numbers(subjects: list[str]) -> list[int]:
@@ -41,8 +64,11 @@ class Tag:
 
 
 class Git:
-    def __init__(self, root: Path, name: str = "", email: str = "") -> None:
+    def __init__(
+        self, root: Path, name: str = "", email: str = "", sleep: Callable[[float], None] = time.sleep
+    ) -> None:
         self.root = root
+        self._sleep = sleep  # the wait before a network read's rerun (#2491); a test passes its own
         self._identity = ("-c", f"user.name={name}", "-c", f"user.email={email}") if name else ()
         self.env: dict[str, str] = {}  # extra environment for git, such as GIT_COMMITTER_DATE
         self._common: Path | None = None  # common_dir's answer, read once per instance (#2512)
@@ -72,12 +98,34 @@ class Git:
             env={**os.environ, **added} if added else None,
         )
 
-    def run(self, *args: str, stdin: bytes | None = None) -> str:
+    def _attempt(self, args: tuple[str, ...], stdin: bytes | None) -> tuple[subprocess.CompletedProcess[bytes], bool]:
+        """git run once, and whether it ran again: a network read (GIT_READS) follows
+        docs/retry-policy.md's read rule, so a failure whose stderr reads a transient network
+        failure runs once more after GIT_PAUSE seconds (#2491); anything else runs once"""
         proc = self._proc(args, stdin)
+        if proc.returncode == 0 or not args or args[0] not in GIT_READS:
+            return proc, False
+        if not transient(proc.stderr.decode(errors="replace")):
+            return proc, False
+        self._sleep(GIT_PAUSE)
+        return self._proc(args, stdin), True
+
+    def run(self, *args: str, stdin: bytes | None = None) -> str:
+        """git's stdout; a failure raises, naming git's error, and for a network read whether it
+        was run again (#2491)"""
+        proc, again = self._attempt(args, stdin)
         if proc.returncode != 0:
             err = proc.stderr.decode(errors="replace").strip()
-            raise ReleaseError(f"git {' '.join(args)} failed: {err}")
+            rerun = f", run again after {GIT_PAUSE:g} s" if again else ""
+            raise ReleaseError(f"git {' '.join(args)} failed{rerun}: {err}")
         return proc.stdout.decode()
+
+    def read(self, *args: str) -> str:
+        """`git fetch` or `git ls-remote` through run, which runs it again once after a transient
+        network failure (#2491); anything else is refused, since a write may have landed"""
+        if not args or args[0] not in GIT_READS:
+            raise ValueError(f"git {' '.join(args[:1])} is not a network read: only {sorted(GIT_READS)} run again")
+        return self.run(*args)
 
     def run_bytes(self, *args: str) -> bytes:
         proc = self._proc(args)
@@ -91,7 +139,8 @@ class Git:
         return "" if proc.returncode == 0 else proc.stderr.decode(errors="replace").strip()
 
     def ok(self, *args: str, stdin: bytes | None = None) -> bool:
-        return self._proc(args, stdin).returncode == 0
+        """Whether git succeeded; a network read runs again once after a transient failure (#2491)"""
+        return self._attempt(args, stdin)[0].returncode == 0
 
     def sha(self, rev: str = "HEAD") -> str:
         return self.run("rev-parse", "--verify", f"{rev}^{{commit}}").strip()
@@ -153,7 +202,7 @@ class Git:
         """origin's default branch, as `git ls-remote --symref origin HEAD` names it; asked once
         per instance (#2502)"""
         if self._default is None:
-            head = self.run("ls-remote", "--symref", REMOTE, "HEAD")
+            head = self.read("ls-remote", "--symref", REMOTE, "HEAD")
             found = re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", head, re.MULTILINE)
             if found is None:
                 raise ReleaseError(f"origin of {self.root} names no default branch")
@@ -167,7 +216,7 @@ class Git:
         refs/heads/ refspec, never as an option (#889)"""
         if branch in self._tracked:
             return
-        self.run("fetch", "-q", "--force", "--tags", REMOTE, f"+refs/heads/{branch}:refs/remotes/{REMOTE}/{branch}")
+        self.read("fetch", "-q", "--force", "--tags", REMOTE, f"+refs/heads/{branch}:refs/remotes/{REMOTE}/{branch}")
         self._tracked.add(branch)
 
     def settled(self, branch: str) -> None:
@@ -206,14 +255,14 @@ class Git:
         return self._landing if self._landing is not None and self._landing in self._tracked else None
 
     def remote_branch(self, branch: str) -> str | None:
-        out = self.run("ls-remote", "--heads", REMOTE, f"refs/heads/{branch}").split()
+        out = self.read("ls-remote", "--heads", REMOTE, f"refs/heads/{branch}").split()
         return out[0] if out else None
 
     def remote_tag(self, tag: str) -> bool:
-        return bool(self.run("ls-remote", "--tags", REMOTE, f"refs/tags/{tag}").strip())
+        return bool(self.read("ls-remote", "--tags", REMOTE, f"refs/tags/{tag}").strip())
 
     def fetch(self, *refspecs: str) -> None:
-        self.run("fetch", "-q", "--tags", REMOTE, *refspecs)
+        self.read("fetch", "-q", "--tags", REMOTE, *refspecs)
 
     def push(self, *refspecs: str, config: tuple[tuple[str, str], ...] = ()) -> str:
         """Push to origin; git's error when the remote rejected it (such as a ref that

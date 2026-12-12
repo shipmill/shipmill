@@ -234,7 +234,7 @@ def test_s061_19_the_docs_say_what_spec_061s_docs_list_says(ws: ModuleType) -> N
     # a wait on an issue goes through chains.py link, which writes the line too (#1205)
     assert "which writes the blocked-by relation and the body's `Depends on` line" in comments
     assert "put the `Depends on #N` line in the issue's body by hand" in comments
-    for path in ((*triage, "SKILL.md"), (*triage, "references", "triage-rubric.md")):
+    for path in ((*triage, "references", "flags.md"), (*triage, "references", "triage-rubric.md")):
         text = folded(*path)
         assert "changed a path its postpone comment's `Revisit on:` line names" in text, path
         assert "without that line, any stable release did (spec 061)" in text, path

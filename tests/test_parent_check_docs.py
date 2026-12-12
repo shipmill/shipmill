@@ -105,8 +105,7 @@ def test_s042_9_comments_has_a_parent_s_check_templates() -> None:
 
 
 def test_s042_9_triage_skill_says_the_same_in_chains_and_reports() -> None:
-    skill = doc(TRIAGE / "SKILL.md")
-    chains = flat(section(skill, "## Chains"))
+    chains = flat(doc(TRIAGE / "references" / "chains.md"))
     parent = chains.split("**A parent's check.**", 1)[1].split("- **", 1)[0]
     assert f"`{VERIFIED}`" in parent and f"`{CHECK_FAILED}`" in parent
     assert "close the parent as completed, then post the verified comment with the check and what came back" in parent
@@ -115,7 +114,7 @@ def test_s042_9_triage_skill_says_the_same_in_chains_and_reports() -> None:
     assert "never writes to production" in parent
     for option in OPTIONS:
         assert f'"{option}"' in parent, option
-    reports = flat(section(skill, "## Reports from other repos"))
+    reports = flat(doc(TRIAGE / "references" / "upstream.md"))
     upstream = reports.split("**VERIFY_DUE, CHECK_FAILED:**", 1)[1].split("- **", 1)[0]
     assert "never writes to production" in upstream
     assert "the summary comment as CLOSE_DUE says, with the check and what came back, then close" in upstream
@@ -130,8 +129,7 @@ def test_s042_9_triage_skill_says_the_same_in_chains_and_reports() -> None:
 def test_s042_9_the_coordinator_takes_up_a_check_question_s_answer_without_routing() -> None:
     # upstream_state.py reads the question ASKED, then ANSWERED, before the check; the only
     # other ANSWERED line says "route it by the answer", which a check question's answer isn't
-    skill = doc(TRIAGE / "SKILL.md")
-    reports = flat(section(skill, "## Reports from other repos"))
+    reports = flat(doc(TRIAGE / "references" / "upstream.md"))
     upstream = reports.split("**VERIFY_DUE, CHECK_FAILED:**", 1)[1].split("- **", 1)[0]
     asked = upstream.split("The coordinator can't run it:", 1)[1]
     assert "It reads ASKED until a trusted reply, then ANSWERED: remove the label, never route it" in asked
@@ -159,10 +157,9 @@ def test_s042_13_leave_it_open_posts_the_check_waiting_comment() -> None:
     rubric = flat(section(doc(TRIAGE / "references" / "triage-rubric.md"), "## A parent's check"))
     assert f"`{CHECK_WAITING}`" in rubric and "| WITH_PERSON |" in rubric
     assert 'on "leave it open", post the check-waiting comment naming who answered' in rubric
-    skill = doc(TRIAGE / "SKILL.md")
-    parent = flat(section(skill, "## Chains")).split("**A parent's check.**", 1)[1].split("- **", 1)[0]
+    parent = flat(doc(TRIAGE / "references" / "chains.md")).split("**A parent's check.**", 1)[1].split("- **", 1)[0]
     assert f'on "leave it open", post the `{CHECK_WAITING}` comment naming who answered' in parent
-    reports = flat(section(skill, "## Reports from other repos"))
+    reports = flat(doc(TRIAGE / "references" / "upstream.md"))
     upstream = reports.split("**VERIFY_DUE, CHECK_FAILED:**", 1)[1].split("- **", 1)[0]
     assert f'on "leave it open", the `{CHECK_WAITING}` comment naming who answered' in upstream
     assert "nothing more" not in upstream and "nothing more" not in parent

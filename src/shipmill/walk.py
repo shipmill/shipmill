@@ -15,13 +15,14 @@ import hashlib
 import json
 import os
 import re
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import label_registry
+from shipmill import label_registry, triage_states
 from shipmill.claims import Claim
 from shipmill.errors import ReleaseError
 from shipmill.findings import ISSUES, PRS_OPEN, Finding, fingerprint, waiting_items
@@ -198,10 +199,18 @@ def item_key(item: Finding) -> str:
 
 
 def span(tiers: Sequence[int]) -> str:
-    """The tiers a walk read, as the decision line names them: `1-3`, or `1`"""
+    """The tiers a walk read, ascending, as the decision line names them: each run of consecutive
+    tiers as `1-3`, a lone tier as `5`, a gap as `, ` (#2665): `1-3, 5, 7` when the walk skipped
+    tiers 4 and 6 by its list read (D-154)"""
     if not tiers:
         return "none"
-    return str(tiers[0]) if len(tiers) == 1 else f"{tiers[0]}-{tiers[-1]}"
+    runs: list[list[int]] = []
+    for tier in tiers:
+        if runs and tier == runs[-1][-1] + 1:
+            runs[-1].append(tier)
+        else:
+            runs.append([tier])
+    return ", ".join(str(run[0]) if len(run) == 1 else f"{run[0]}-{run[-1]}" for run in runs)
 
 
 def moment(value: object, what: str) -> dt.datetime:
@@ -277,13 +286,15 @@ class Swept:
     check read then (kept for the file's form; D-69 retired the UNANNOUNCED it once covered),
     and what its config-upgrade proposal did (spec 047), None when it ran none, and its
     permission notice (spec 060), None when it ran none; a file written before spec 047 has no
-    upgrades, one before spec 060 no permissions"""
+    upgrades, one before spec 060 no permissions. claims: the line of its delete of the lapsed
+    claims of closed items (S-102-18), None when it deleted none and none failed"""
 
     at: dt.datetime
     rows: tuple[Finding, ...]
     tag: str | None
     upgrades: Proposals | None = None
     permissions: Notice | None = None
+    claims: str | None = None
 
     @classmethod
     def load(cls, path: Path) -> Swept | None:
@@ -291,8 +302,8 @@ class Swept:
             return None
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or set(data) - {"upgrades", "permissions"} != {"at", "rows", "tag"}:
-                raise ValueError("expected exactly at, rows, and tag, and upgrades and permissions or not")
+            if not isinstance(data, dict) or set(data) - {"upgrades", "permissions", "claims"} != {"at", "rows", "tag"}:
+                raise ValueError("expected exactly at, rows, and tag, and upgrades, permissions, and claims or not")
             if data["tag"] is not None and not isinstance(data["tag"], str):
                 raise ValueError("tag must be a string or null")
             if not isinstance(data["rows"], list):
@@ -300,7 +311,10 @@ class Swept:
             rows = tuple(row_of(r) for r in data["rows"])
             upgrades = Proposals.of(data["upgrades"]) if "upgrades" in data else None
             permissions = Notice.of(data["permissions"]) if "permissions" in data else None
-            return cls(moment(data["at"], "at"), rows, data["tag"], upgrades, permissions)
+            claims = data.get("claims")
+            if claims is not None and (not isinstance(claims, str) or not claims):
+                raise ValueError("claims must be a line")
+            return cls(moment(data["at"], "at"), rows, data["tag"], upgrades, permissions, claims)
         except (KeyError, TypeError, ValueError) as exc:
             raise malformed(path, exc) from None
 
@@ -314,6 +328,8 @@ class Swept:
             data["upgrades"] = self.upgrades.record()
         if self.permissions is not None:
             data["permissions"] = self.permissions.record()
+        if self.claims is not None:
+            data["claims"] = self.claims
         write(path, data)
 
     def due(self, now: dt.datetime, hours: int, repo: str) -> bool:
@@ -897,7 +913,8 @@ class Changes:
     let the next held merge through since the cursor (spec 056, window_change). pulls: every
     open pull request the query read, by number, with its head and updatedAt (spec 061). stamps:
     each updated item's updatedAt as the query read it, by number (spec 117); empty from a
-    source that reads none, as rows a test hands"""
+    source that reads none, as rows a test hands. closed: the repo's issues closed, or touched
+    while closed, at or after the cursor (S-092-19); empty without a cursor"""
 
     signature: str
     updated: tuple[int, ...] = ()
@@ -909,6 +926,7 @@ class Changes:
     window: bool = False
     pulls: Mapping[int, Pull] = field(default_factory=dict)
     stamps: Mapping[int, dt.datetime] = field(default_factory=dict)
+    closed: tuple[int, ...] = ()
 
 
 GraphQL = Callable[[str, Mapping[str, str]], dict[str, Any]]  # (query, variables) -> its data
@@ -951,6 +969,9 @@ CONNECTIONS = {
         f"number title createdAt author {{ login }} {LABELS}"
         " closedByPullRequestsReferences(first: 20) { nodes { number } }",
     ),
+    # S-092-19: the issues closed, or touched while closed, since the cursor, so a blocker's close
+    # wakes an open issue whose kept tier 6 reading links it, though the open issue isn't updated
+    "closed": ("issues(states: CLOSED, first: {page}{after}, filterBy: {{since: $since}})", "number"),
 }
 
 
@@ -987,7 +1008,7 @@ VARIABLES = {"owner": "String!", "name": "String!", "since": "DateTime!", "label
 def query_variables(names: Sequence[str]) -> tuple[str, ...]:
     """The variables a query over these connections uses: GitHub refuses one declared and
     unused, so a later page with no updated issues or incidents declares neither"""
-    used = {"since"} if "updated" in names else set()
+    used = {"since"} if {"updated", "closed"} & set(names) else set()
     used |= {"label"} if "incidents" in names else set()
     return ("owner", "name", *(v for v in ("since", "label") if v in used))
 
@@ -1236,7 +1257,8 @@ def changes_of(
         for p in pulls
     }
     flight = flight_of(pulls, default)
-    return Changes(signature, numbers, asked, tag, known, flight=flight, pulls=opened, stamps=stamps)
+    closed = () if since is None else tuple(sorted({int(n["number"]) for n in nodes["closed"]}))
+    return Changes(signature, numbers, asked, tag, known, flight=flight, pulls=opened, stamps=stamps, closed=closed)
 
 
 def issue_query(numbers: Sequence[int]) -> str:
@@ -1746,6 +1768,165 @@ class Questions:
 
     def save(self, path: Path) -> None:
         write(path, self.record())
+
+
+# -- the open issues a walk can't take (#2486) ---------------------------------------------------
+
+NOT_TAKEN = "not_taken"  # tick.json's, `shipmill gate --json`'s, and a walk's ticks.jsonl line's key
+NOT_TAKEN_NAMED = 5  # the issues on the maintainer a decision line names before it counts the rest
+NOT_TAKEN_JOURNAL = 50  # the not-taken issues a ticks.jsonl line keeps, so a walk's line stays near 2 KB
+NOT_TAKEN_ISSUE = frozenset({"number", "state", "holder", "step"})
+NOT_TAKEN_KEYS = frozenset({"at", "count", "issues"})
+
+
+@dataclass(frozen=True, slots=True)
+class Waits:
+    """#2486: one open issue a walk can't take: its number, its triage state, one the state
+    table places in no tier, so no tier's read prints a row the walk may hand, the holder
+    triage_state.py's one rule gives it (#2485, S-094-4), and its state's step"""
+
+    number: int
+    state: str
+    holder: triage_states.Holder
+    step: triage_states.Step | None
+
+    def record(self) -> dict[str, object]:
+        step = None if self.step is None else str(self.step)
+        return {"number": self.number, "state": self.state, "holder": str(self.holder), "step": step}
+
+    @classmethod
+    def of(cls, data: object) -> Waits | None:
+        """One issue as record writes it; ValueError on any other shape. None for one whose
+        state, holder, or step this shipmill no longer reads as a not-taken issue's (a state
+        renamed or given a tier since, a holder or step value changed): the list is a report no
+        walk reads back, so a tick.json written before an upgrade never fails every later tick"""
+        if not isinstance(data, dict) or set(data) != NOT_TAKEN_ISSUE:
+            raise ValueError(f"each issue holds exactly {', '.join(sorted(NOT_TAKEN_ISSUE))}")
+        number, state, holder, step = data["number"], data["state"], data["holder"], data["step"]
+        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+            raise ValueError("an issue's number must be a positive whole number")
+        if not all(isinstance(v, str) for v in (state, holder)) or (step is not None and not isinstance(step, str)):
+            raise ValueError(f"#{number}'s state and holder must be strings and its step a string or null")
+        holders = {h.value: h for h in triage_states.Holder}
+        steps = {s.value: s for s in triage_states.Step}
+        if not waiting_state(state) or holder not in holders or (step is not None and step not in steps):
+            return None
+        return cls(number, state, holders[holder], None if step is None else steps[step])
+
+
+def waiting_state(state: str) -> bool:
+    """A state of the table that places it in no tier: no tier's read prints a row of it"""
+    found = triage_states.states().get(state)
+    return found is not None and found.tier is None
+
+
+def ago(span: dt.timedelta) -> str:
+    """How long ago, as a decision line says it: `15 min`, `3 h`, `2 d`"""
+    minutes = max(0, int(span.total_seconds() // 60))
+    if minutes < 120:
+        return f"{minutes} min"
+    hours = minutes // 60
+    return f"{hours} h" if hours < 48 else f"{hours // 24} d"
+
+
+@dataclass(frozen=True, slots=True)
+class NotTaken:
+    """#2486: the open issues a walk can't take, from the newest tier 6 read's readings
+    (snapshot.json, spec 103 Part 3), each with its state, holder, and step, by number, and at,
+    when that read was made. A report: no walk reads it, so it never decides a hand (D-154)"""
+
+    at: dt.datetime
+    issues: tuple[Waits, ...]
+
+    def record(self) -> dict[str, object]:
+        """tick.json's and `--json`'s not_taken: every issue, count saying how many"""
+        return {"at": self.at.isoformat(), "count": len(self.issues), "issues": [w.record() for w in self.issues]}
+
+    def journal(self) -> dict[str, object]:
+        """A walk's ticks.jsonl line's not_taken: record with the first NOT_TAKEN_JOURNAL issues
+        alone, count saying how many there are, so a line stays bounded"""
+        shown = self.issues[:NOT_TAKEN_JOURNAL]
+        return {"at": self.at.isoformat(), "count": len(self.issues), "issues": [w.record() for w in shown]}
+
+    def line(self, now: dt.datetime) -> str | None:
+        """What a decision line ends with: `waiting: 2 on you (#12, #15), 1 blocked`, the issues
+        the maintainer holds named, up to NOT_TAKEN_NAMED, and the rest counted by state; with
+        `, read <age> ago` after `waiting` when the read is older than the tick (now). None
+        when no issue waits"""
+        if not self.issues:
+            return None
+        yours = [w.number for w in self.issues if w.holder is triage_states.Holder.MAINTAINER]
+        parts = []
+        if yours:
+            named = ", ".join(f"#{n}" for n in yours[:NOT_TAKEN_NAMED])
+            more = f", and {len(yours) - NOT_TAKEN_NAMED} more" if len(yours) > NOT_TAKEN_NAMED else ""
+            parts.append(f"{len(yours)} on you ({named}{more})")
+        rest = Counter(w.state for w in self.issues if w.holder is not triage_states.Holder.MAINTAINER)
+        parts += [f"{count} {state.lower().replace('_', ' ')}" for state, count in sorted(rest.items())]
+        read = "" if self.at >= now else f", read {ago(now - self.at)} ago"
+        return f"waiting{read}: {', '.join(parts)}"
+
+    @classmethod
+    def of(cls, data: object) -> NotTaken:
+        """tick.json's not_taken, as record writes it with every issue, less those Waits.of no
+        longer reads; ValueError on any other shape"""
+        if not isinstance(data, dict) or set(data) != NOT_TAKEN_KEYS:
+            raise ValueError(f"{NOT_TAKEN}: expected exactly {', '.join(sorted(NOT_TAKEN_KEYS))}")
+        issues = data["issues"]
+        if not isinstance(issues, list) or data["count"] != len(issues):
+            raise ValueError(f"{NOT_TAKEN}: issues must be a list of count issues")
+        try:
+            read = [Waits.of(w) for w in issues]
+            return cls(moment(data["at"], f"{NOT_TAKEN}.at"), tuple(w for w in read if w is not None))
+        except ValueError as exc:
+            raise ValueError(f"{NOT_TAKEN}: {exc}") from None
+
+
+def role_values(flags: Sequence[str]) -> list[str]:
+    """The values of the --role flags in a state read's flags, in their order"""
+    return [flags[i + 1] for i, flag in enumerate(flags[:-1]) if flag == "--role"]
+
+
+def not_taken(path: Path) -> NotTaken | None:
+    """#2486: the open issues a walk can't take, read from the tier 6 readings snapshot.json at
+    path keeps (spec 103, Part 3) as of their read: each reading whose state has no tier, with
+    the holder triage_state.py's held_by gives it under the --role flags the readings were read
+    with (#2485), and its state's step. It reads the file alone, never GitHub, so a tick whose
+    walk skipped tiers 4 and 6 (D-154) or ran none reports the list of the newest read. None
+    when the file keeps no readings or not as triage_state.py writes them: like the rest of the
+    snapshot it is a cache, which the next tier 6 read writes whole (N-2)"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:  # a missing file too; a JSON or UTF-8 error is a ValueError
+        return None
+    if not isinstance(data, dict):
+        return None
+    flags, readings = data.get("flags"), data.get("triage")
+    if not isinstance(flags, list) or not all(isinstance(f, str) for f in flags) or not isinstance(readings, dict):
+        return None
+    script = triage_states.script()
+    found = []
+    try:
+        at = moment(data.get("read"), "read")
+        values = role_values(flags)
+        roles = script.parse_roles(values) if values else None
+        for key, row in readings.items():
+            if not isinstance(row, dict) or not isinstance(row.get("state"), str) or str(row.get("number")) != key:
+                return None
+            number = row["number"]  # a whole number, as tick.json's Waits.of reads it back
+            if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+                return None
+            if any(not isinstance(row.get(k, []), list) for k in ("assignees", "teams")):
+                return None
+            state = triage_states.states().get(row["state"])
+            if state is None:
+                return None
+            if state.tier is None:
+                holder = triage_states.Holder(script.held_by(row, roles))  # #2485's one rule
+                found.append(Waits(row["number"], state.name, holder, state.step))
+    except ValueError:
+        return None
+    return NotTaken(at, tuple(sorted(found, key=lambda w: w.number)))
 
 
 @dataclass(frozen=True, slots=True)

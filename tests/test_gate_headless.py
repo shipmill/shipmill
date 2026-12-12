@@ -394,8 +394,10 @@ def test_s005_3_headless_runs_claude_p_with_the_allowlist(checkout: Git) -> None
         HEADLESS_DENIED,
         "--session-id",
         str(SESSION),
+        "--setting-sources",  # S-139-1: the repo's settings alone
+        "project,local",
         "--settings",  # D-82: the hook reads the session as the gate's; spec 062: and whom it may not ask
-        json.dumps({"env": {GATE_SESSION: "1", MAINTAINER: LOGIN}}),
+        json.dumps({"autoMemoryEnabled": False, "env": {GATE_SESSION: "1", MAINTAINER: LOGIN}}),  # #2702
         "-n",
         NAME,
         "--allowedTools",
@@ -464,7 +466,8 @@ def test_s005_3_with_an_app_the_settings_env_goes_before_the_name(checkout: Git,
     tick(checkout, headless(APP_ID), claude, Reads(), app=app_check_for(tmp_path), app_env=prepared)
     [(cmd, _, _)] = spawned.commands
     at = cmd.index("--settings")
-    assert cmd[at - 2 : at] == ["--session-id", str(SESSION)] and cmd[at + 2 : at + 4] == ["-n", NAME]
+    assert cmd[at - 4 : at] == ["--session-id", str(SESSION), "--setting-sources", "project,local"]
+    assert cmd[at + 2 : at + 4] == ["-n", NAME]
     assert json.loads(cmd[at + 1])["env"]["GIT_AUTHOR_NAME"] == BOT
 
 
@@ -636,6 +639,8 @@ def test_s005_6_the_headless_prompt_ends_with_the_paragraph_naming_the_login(che
         " Leave the files under tmp/ in place (no rm) and create files with Write, not mkdir. Wait with one"
         " blocking command (gh run watch, pr_gate.py --wait) or Bash's run_in_background, never Monitor or a"
         " shell loop."  # #2219
+        " Start your final message with one line saying what you did, naming each item by #N (for example"
+        " `Landed #2522; fixed and pushed #2540, #2541; asked nothing`)."  # spec 138
         " Before you end, every request to @amy in your final message is an issue or a needs-decision question"
         " on GitHub."  # spec 062
     )

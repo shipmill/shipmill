@@ -189,8 +189,8 @@ def test_s100_20_a_gate_without_a_key_file_keeps_its_settings_as_they_were(check
     assert token is not None and token.value == SENTINEL and token.path == saved == home / DEFAULT
     for credential in (None, token):
         _, plain = started(tmp_path, credential)
-        assert set(plain) == {"env"}
+        assert set(plain) == {"autoMemoryEnabled", "env"}  # #2702: the gate's own
         sandbox = sandboxer(checkout, home)
         _, boxed = started(tmp_path, credential, sandbox)
-        expected = {"env": boxed["env"], **sandbox(None).settings}
+        expected = {"autoMemoryEnabled": False, "env": boxed["env"], **sandbox(None).settings}
         assert json.dumps(boxed) == json.dumps(expected)

@@ -354,8 +354,8 @@ def opportunity_line(item: Item, request: Request, open_goals: Callable[[], froz
     goal = goal.upper()
     if goal not in open_goals():
         raise ReleaseError(
-            f"{goal} is no open goal of kind goal in the direction (a measure, a goal of no kind, a met or dropped "
-            "goal, or an id it lacks), so the opportunity would read NEEDS_GOAL"
+            f"{goal} is no open goal of kind goal nor standing measure in the direction (a goal of no kind, a met "
+            "or dropped goal, or an id it lacks), so the opportunity would read NEEDS_GOAL"
         )
     return f"accept {goal}"
 

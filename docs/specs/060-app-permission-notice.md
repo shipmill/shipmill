@@ -43,6 +43,14 @@ repo of the installation, open or closed. The pattern is spec 014's proposal iss
 issue per id, found by the marker on its first line and its label, and a close by the
 maintainer ends it.
 
+**The trigger changed in #2503 (D-171).** The notice no longer runs on every sweep: it runs
+on the first tick, a sweep or not, after the gate's version changed from the one
+`proposed.json` in its state directory says it last ran at, once, still right after the
+upgrade proposal and still with its own installation-wide read token (D-86), and again on the
+next sweep after one that failed. A permission an owner grants, or another repo adding
+`[environments]`, is seen at the next version change rather than within `sweep_hours`; a
+config edit alone runs no notice (S-060-16). "A sweep" below means such a tick.
+
 ### The carrier
 
 Every gate of the installation picks the same carrier from the same reads, so only one of
@@ -139,7 +147,7 @@ no longer needs to carry the owner's steps: the item does.
 - S-060-4: A later sweep with the permission still missing files no second issue while one with the marker is open, closed as completed, or closed as not planned in any repo of the installation, the carrier's or another's
 - S-060-5: A sweep whose installation lacks Deployments: read while no repo of the installation has a config with `[environments]` files nothing
 - S-060-6: A sweep whose installation grants the permission while its issue is open in the gate's own repo posts a comment whose first line is `<!-- shipmill:verified -->` and closes the issue as completed, whether or not that repo is still the carrier; a gate whose repo doesn't hold the issue writes nothing
-- S-060-7: A tick that doesn't sweep reads no installation and writes nothing for this; a gate without `[agents] app_id` writes nothing and its line says so; a dry run writes nothing and its line names what it would file
+- S-060-7: dropped in #2503, see D-171 and S-060-16: A tick that doesn't sweep reads no installation and writes nothing for this; a gate without `[agents] app_id` writes nothing and its line says so; a dry run writes nothing and its line names what it would file
 - S-060-8: The sweep's decision line and `sweep.json` carry the notice's part; a GitHub refusal of the write ends up in that part, and the tick goes on to its walk as without it
 - S-060-9: `shipmill doctor`'s `app` row and the gate preflight's `warning:` line still name each optional permission the installation lacks, needed or not
 - S-060-10: `setup_state.py` reports `LABELS_MISSING` naming `shipmill-permission` for a config with `[agents] app_id` whose repo lacks it, and doesn't want it without `app_id`
@@ -148,6 +156,7 @@ no longer needs to carry the owner's steps: the item does.
 - S-060-13: A repo of the installation whose `.github/shipmill.toml` is missing, doesn't parse, sets no `[agents] app_id` or another App's, or doesn't need the permission is no candidate
 - S-060-14: The notice's installation-wide token asks only metadata, contents, and issues read; it is never written to a session's environment, and every write the notice makes goes through the gate's token limited to its repo
 - S-060-15: A sweep whose installation-wide token or read is refused files nothing and names the failure in the line, and the tick goes on to its walk as without it
+- S-060-16: The notice runs on the first tick, a sweep or not, whose gate version differs from the one `proposed.json` says it last ran at, once, reading the installation with its own token (D-86); a tick with the same version, sweeping or not, or after a config edit alone, reads no installation and writes nothing for this; a failed notice runs again on the next sweep; a gate without `[agents] app_id` writes nothing and its line says so; a dry run writes nothing and its line names what it would file (D-171)
 
 ## Out of scope
 
@@ -174,11 +183,13 @@ no longer needs to carry the owner's steps: the item does.
 - D-63: a required permission stays out of this; a new one goes to the optional table
 - D-79 (superseding D-76): an issue with a `## Check` closed as completed with no verified comment reads VERIFY_CLOSED, so its check runs
 - D-77: the optional table names what each permission serves, and the warnings stay
+- D-171: the notice runs once per gate version, not on every sweep, with its own installation read (#2503)
 
 ## Issues
 
 - shipmill/shipmill#1160: S-060-1, S-060-9, S-060-10
 - shipmill/shipmill#1166: S-060-2, S-060-3, S-060-4, S-060-5, S-060-6, S-060-7, S-060-8, S-060-11, S-060-12, S-060-13, S-060-14, S-060-15
+- shipmill/shipmill#2503: S-060-16
 
 ## Verification
 
@@ -188,7 +199,7 @@ no longer needs to carry the owner's steps: the item does.
 - S-060-4: read `notice()`: any issue with the marker in any repo of the installation, open or closed, files nothing; ran the open, closed, own-repo, and other-repo cases and a second sweep, holds
 - S-060-5: ran the notice for an installation whose repos declare no `[environments]`: nothing filed, the line says `needed by no repo`, holds
 - S-060-6: ran a granted installation with the issue open in the gate's repo, carrier and not: a comment whose first line is `<!-- shipmill:verified -->` then the close (`gh issue close`, GitHub's default reason completed); a gate whose repo doesn't hold it wrote nothing, holds
-- S-060-7: read `tick_walk`: the notice runs only when sweeping; ran the non-sweeping, no-`app_id`, and dry-run ticks: no read or write, `permissions: none read, [agents] sets no app_id`, and `permissions: would file Deployments: read`, holds
+- S-060-7: dropped in #2503
 - S-060-8: ran a sweeping tick: the first line ends `; permissions: filed #<n> Deployments: read` and `sweep.json` keeps `permissions`; a 403 on the write is `permissions failed: ...` there and the tick's action, work, and walk match a tick without the notice, holds
 - S-060-9: read `doctor.optional_permission_checks` and `Installation.notices`, which read no config; ran doctor and a gate tick with a config needing no optional permission: both still name Deployments: read, holds
 - S-060-10: ran `setup_state.py`'s `wanted_labels` and `labels_row` for configs with and without `[agents] app_id`: `LABELS_MISSING` names `shipmill-permission` only with it, holds
@@ -197,3 +208,4 @@ no longer needs to carry the owner's steps: the item does.
 - S-060-13: ran the notice with a first-by-name repo whose config is missing, doesn't parse, has no `[agents]`, no `app_id`, another App's, or no `[environments]`: none is a candidate; and with an archived first-by-name repo needing it: no candidate, while an item already in it still counts, holds
 - S-060-14: read `app.mint_installation` and `ApiReads`: the token asks `metadata`, `contents`, `issues` read with no repositories, a broader answer is refused, it is cached nowhere and `ApiReads` has no write; ran a sweeping LAUNCH: the token is in no session env and no state file, and writes go through `Seams.writer`, the gate's repo-limited token in `cli._gate`, holds
 - S-060-15: ran a sweep whose token mint answered 403 and one whose repo list was refused: nothing filed, `permissions failed: ...` names it, and the tick launched its item as without it, holds
+- S-060-16: `tests/test_permission_notice.py` runs ticks at one version, sweeping and not, that read no installation, the no-`app_id` and dry-run ticks; `tests/test_proposed_on_change.py` runs the first tick after a version change, which reads it once, a config edit that runs the proposal and not the notice, and a refused notice run again on the next sweep

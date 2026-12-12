@@ -68,7 +68,10 @@ a CLI older than the latest release only when it is itself that CLI (S-011-15), 
 S-031-17 covers the gate's CLI, not the person's. The maintainer decided on #583
 (2026-10-25) to report the lag: `doctor`, `status`, and `watch_state.py` compare the
 `shipmill` on PATH with the plugin's version and name `uv tool upgrade shipmill` when they
-differ, as S-031-17 does for the gate's CLI (S-031-25 to S-031-30).
+differ, as S-031-17 does for the gate's CLI (S-031-25 to S-031-30). D-160 (#2498) later made
+the plugin's own pin the way to run it, `uvx shipmill==<plugin version> <command>`, and the
+plugin's hook refuses a bare `shipmill`; `uv tool install shipmill` stays for use without the
+plugin (S-031-30 as amended).
 
 ## Behaviour
 
@@ -150,7 +153,7 @@ The 44 matches of `git+https://github.com/shipmill/shipmill@v0` on main split as
 | `skills/`, `hooks/`, `src/shipmill/__init__.py` | The pinned form above; a test fails on any `@v0` left under `skills/` or `hooks/` |
 | `src/shipmill/launchd.py` (`DEFAULT_TOOL`) | `shipmill@latest` from PyPI (below) |
 | `docs/install.md`, `docs/release-lanes.md`, `README.md`, `docs/design/ephemeral-mode.md` | The pinned form for the plugin's commands, `uv tool install shipmill` for a person's CLI |
-| `README.md`, `docs/install.md` (#583) | `uv tool install shipmill` is the one way to get a person's CLI, with `uv tool upgrade shipmill` after each plugin update; a reader without it runs `uvx shipmill <command>` (the latest release from PyPI, the fallback #236 asks for) in place of `uvx --from git+https://github.com/shipmill/shipmill@v0 shipmill` (S-031-30) |
+| `README.md`, `docs/install.md` (#583) | `uv tool install shipmill` is the one way to get a person's CLI, with `uv tool upgrade shipmill` after each plugin update; a reader without it runs `uvx shipmill <command>` (the latest release from PyPI, the fallback #236 asks for) in place of `uvx --from git+https://github.com/shipmill/shipmill@v0 shipmill` (S-031-30). **Replaced by D-160 (#2498):** they give the CLI as `uvx shipmill==<plugin version> <command>` with no global install, and `uv tool install shipmill` only for use without the plugin |
 | `.github/workflows/prepare.yml`, `land.yml`, `operate.yml` (`tool` input default) | Unchanged: outside users' CI, which the floating tag serves (D-31) |
 | `CHANGELOG.md`, `docs/specs/0*.md`, tests and fixtures quoting the old form | Unchanged history; tests change only where they assert the new form |
 
@@ -366,6 +369,7 @@ It follows the path D-32 set for `[roadmap]`:
 - S-031-28: With no `shipmill` on PATH outside that environment, or no install a session in the checkout loads (claude isn't on PATH, or none applies), `watch_state.py` prints no `shipmill on PATH` row, and `doctor` and `status` report nothing about the person's CLI
 - S-031-29: `doctor` shows the `shipmill on PATH` row as a WARN naming the path, both versions, and its fix, and that WARN alone leaves `doctor`'s exit code 0; `shipmill status` lists it among the reasons that wait on the person with its fix, and when the `shipmill` running `status` is that one and lags the latest release, `uv tool upgrade shipmill` appears once in its output; no gate holds a session on it
 - S-031-30: `README.md` and `docs/install.md` give `uv tool install shipmill` as the one way to get a person's CLI, say to run `uv tool upgrade shipmill` after each plugin update, and say `doctor` and `status` report a `shipmill` on PATH whose version differs from the plugin's; the run without the install they name is `uvx shipmill <command>`, and neither contains `git+https://github.com/shipmill/shipmill@v0`
+  - Amended by D-160 (#2498): `README.md` and `docs/install.md` give the CLI as `uvx shipmill==<plugin version> <command>`, the version in the plugin's `plugin.json`, with no global install, ahead of `uv tool install shipmill`, which is only for use without the plugin and is upgraded with `uv tool upgrade shipmill`; neither calls it the one way nor says to upgrade it after each plugin update; they still say `doctor` and `status` report a `shipmill` on PATH whose version differs from the plugin's, and neither contains `git+https://github.com/shipmill/shipmill@v0`
 - S-031-31: the gate's `claude -p` and `claude --bg` commands carry no `--plugin-dir` (S-031-24's second part, kept when D-164 dropped the rest in #2497)
 
 ## Out of scope
@@ -436,5 +440,5 @@ S-031-25 to S-031-30 checked on main at v0.71.0 plus #583's pull request, on 202
 - S-031-27: a fake `shipmill` exiting 2 gives the `predates shipmill --version` row, held; as amended in #628 (checked on main at v0.75.0 plus #628's pull request, on 2026-10-26), one printing `0.40.0`, `shipmill v0.40.0`, or nothing on exit 0 gives the `answers shipmill --version with '<output>'` row with `uv tool upgrade shipmill`, no `Refused`; a 200-character first line shows 80 and `...`, a second line not at all, an escape byte as `\x1b`, and bytes that aren't UTF-8 as U+FFFD, held
 - S-031-28: `plugin_rows` calls the PATH read only when a session loads an install, so claude off PATH or no install gives no row, and `path_cli` gives none without a `shipmill` outside the environment; doctor's and status's lines then name no `shipmill on PATH`, held
 - S-031-29: `doctor.plugin_checks` turns the row into a WARN (doctor exits 1 only on a FAIL); `status.YOURS_ROWS` holds `SHIPMILL_OUTDATED`, and `shipmill_lines` names `uv tool upgrade shipmill` once when S-011-15's line says it too; the row isn't in `AGENT`, so no gate starts or holds a session on it, and a `--version` that times out (10 s) or can't start is the same row (`doesn't answer shipmill --version: <reason>`, `uv tool upgrade shipmill`), never an exit 2 that would stop the gate's tick, held
-- S-031-30: `README.md` and `docs/install.md` give `uv tool install shipmill` as the one way, `uv tool upgrade shipmill` after each plugin update, doctor and status reporting the drift, and `uvx shipmill <command>` (`CR="uvx shipmill"`); neither contains `git+https://github.com/shipmill/shipmill@v0` (grep, 0 matches), held
+- S-031-30: `README.md` and `docs/install.md` give `uv tool install shipmill` as the one way, `uv tool upgrade shipmill` after each plugin update, doctor and status reporting the drift, and `uvx shipmill <command>` (`CR="uvx shipmill"`); neither contains `git+https://github.com/shipmill/shipmill@v0` (grep, 0 matches), held; as amended by D-160 (#2498), `test_s031_30_as_d159_amends_it_the_readme_and_install_md_lead_with_the_plugins_release` and `test_install_md_defines_cr_as_the_plugins_release_and_the_tool_install_after_it` in `tests/test_cli_docs.py` show the plugin's pinned form ahead of `uv tool install shipmill`, passing
 - S-031-31: split from S-031-24 in #2594; `test_s031_31_the_gates_claude_commands_carry_no_plugin_dir` shows neither the `claude --bg` nor the `claude -p` command carries `--plugin-dir`, and no `--plugin-dir` in `src/` (grep), held

@@ -1,18 +1,16 @@
 """#1967: landing as the App (spec 054) across owners. GitHub passes `secrets: inherit` only to
 a reusable workflow in the caller's own organization or enterprise, so a repository whose owner
 isn't `shipmill` that opts in to `shipmill/shipmill`'s land.yml gets an empty SHIPMILL_LAND_KEY.
-doctor's landing row fails for it, `init --land-as-app` refuses it, and land.yml's empty-key
-error names the owner rule. The owner is read from origin, never from the network"""
+doctor's landing row fails for it, and land.yml's empty-key error names the owner rule; `init
+--land-as-app` writes such a repository the local land job instead (spec 121,
+tests/test_land_job.py). The owner is read from origin, never from the network"""
 
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
 from shipmill.cli import main
 from shipmill.doctor import CALLER, Check, doctor
-from shipmill.errors import ReleaseError
 
 from .conftest import Repo
 from .test_doctor_landing import CALLER_TEXT, OPTED_IN, WITH_APP, FakeRules, rule, ruleset
@@ -57,23 +55,6 @@ def test_doctor_leaves_shipmills_own_owner_a_local_land_yml_and_no_opt_in_alone(
 
 def _origin(repo: Repo, slug: str) -> None:
     repo.git.run("remote", "set-url", "origin", f"https://github.com/{slug}.git")
-
-
-def test_init_land_as_app_from_another_owner_exits_2_and_writes_nothing(repo: Repo) -> None:
-    assert main(["--repo", str(repo.root), "init", "--force"]) == 0
-    repo.write(repo.policy_file, repo.read(repo.policy_file) + APP_POLICY)
-    before = (repo.root / CALLER).read_bytes()
-    _origin(repo, OTHER)
-    with pytest.raises(ReleaseError, match=r"someone.*organization or enterprise.*Nothing was written"):
-        main(["--repo", str(repo.root), "init", "--caller", "--force", "--land-as-app"])
-    assert (repo.root / CALLER).read_bytes() == before
-    # the full init too, before any write, exit 2
-    (repo.root / CALLER).unlink()
-    (repo.root / ".github" / "shipmill.toml").unlink()
-    argv = [sys.executable, "-m", "shipmill", "--repo", str(repo.root), "init", "--land-as-app"]
-    out = subprocess.run(argv, capture_output=True, text=True, check=False)
-    assert out.returncode == 2
-    assert not (repo.root / CALLER).exists() and not (repo.root / ".github" / "shipmill.toml").exists()
 
 
 def test_init_land_as_app_under_the_shipmill_owner_in_any_case_is_allowed(repo: Repo) -> None:

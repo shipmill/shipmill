@@ -148,7 +148,7 @@ shipmill leaks check --to acme/widgets --field body tmp/pr-body.md
 
 ## Check the setup
 
-`shipmill doctor` (`uvx shipmill doctor` without the install), in a repo with `[agents]`,
+`shipmill doctor` (`uvx shipmill==<plugin version> doctor`, D-160), in a repo with `[agents]`,
 prints a `leaks` block:
 
 ```

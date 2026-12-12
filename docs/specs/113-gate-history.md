@@ -46,9 +46,16 @@ Amended in #2484, `tick.json`, and so each line, also holds
   stands, as before, and again after the prune and the catch-up with them and every phase,
   and only then does the tick's line go in `ticks.jsonl`
 
+A tick whose walk read a tier (#2486) adds `rows`, every row the walk read in the same
+`{"kind", "numbers"}` form, and `not_taken`, the open issues the walk can't take: `{"at", "count",
+"issues"}`, `at` the time of the tier 6 read the list comes from and each issue `{"number",
+"state", "holder", "step"}`, the first 50 of `count`. A tick that walked nothing leaves both out,
+`not_taken` too, which `tick.json` carries in full on any tick whose `snapshot.json` keeps tier
+6's readings.
+
 A tick a shipmill error ends appends its ERROR record the same way, with no session and no
 findings, its phases those it ran before it failed. A dry run appends nothing. A line written
-before #2484, without these keys, reads as before.
+before #2484 or #2486, without these keys, reads as before.
 
 ### The session's end
 

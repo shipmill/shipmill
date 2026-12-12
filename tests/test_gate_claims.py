@@ -29,14 +29,15 @@ from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, gate, load_launch, save_launch, state_dir
 from shipmill.github import RefTip
 from shipmill.gitrepo import Git
-from shipmill.walk import CURSOR, HANDED, Cursor, End, Hand, Handed
+from shipmill.walk import CURSOR, HANDED, SWEEP, Cursor, End, Hand, Handed, Swept
 
-from .test_claims import FakeHub
+from .test_claims import Commit, FakeHub
 from .test_gate import NO_PRUNE, FakeClaude, bg, checkout, host
 from .test_gate_ended_hands import ENDS, logged
 from .test_gate_headless import PID, STARTED
 from .test_gate_walk import INCIDENT, NOW, ONE, REPO, Source, cfg
 from .test_github_claims import Repo, endpoint
+from .test_state_from_labels import Listed4, item, listing
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -504,3 +505,117 @@ def test_s102_8_a_factory_that_gives_no_hub_reads_and_writes_no_claim(checkout: 
     assert env is None or HOLDER_ENV not in env
     launch = load_launch(state_dir(checkout) / RECORD)
     assert launch is not None and launch.claims is None
+
+
+# -- S-102-18: a sweep deletes the lapsed claims of closed items
+
+
+CLOSED_LAPSED = "refs/shipmill/claims/10"
+KEPT = {f"refs/shipmill/claims/{n}" for n in (11, 12, 13, 14)}
+
+
+def five_claims(hub: FakeHub) -> None:
+    """#10 lapsed and closed, #11 lapsed and open, #12 live and open, #13 unreadable and closed,
+    #14 live and closed; its writes left out of hub.calls"""
+    claimed(hub, 10, minutes=-5)
+    claimed(hub, 11, minutes=-5)
+    claimed(hub, 12)
+    claimed(hub, 14)
+    hub.commits["a" * 40] = Commit("not a claim", ())
+    hub.refs["refs/shipmill/claims/13"] = "a" * 40
+
+
+def open_items() -> Listed4:
+    """Tier 6 hands #12, which another holder's live claim takes; #11 and #12 are open"""
+    return Listed4({6: [issue(12)]}, listed=listing(item(11), item(12)))
+
+
+def swept(git: Git) -> Swept:
+    found = Swept.load(state_dir(git) / SWEEP)
+    assert found is not None
+    return found
+
+
+def test_s102_18_a_sweep_deletes_the_lapsed_claims_of_closed_items_and_keeps_the_rest(checkout: Git) -> None:
+    hub = FakeHub()
+    five_claims(hub)
+    source = open_items()
+
+    decision = run(checkout, source, hub)  # no sweep.json: the sweep is due
+
+    assert decision.action is Action.UNCHANGED and decision.walk is not None and decision.walk.sweep
+    assert set(hub.refs) == KEPT
+    assert hub.calls == ["matching-refs", "messages", "delete"]  # the walk's one claims read, then the delete
+    assert source.reads.count("list") == 1  # the walk's own list read, nothing more
+    assert swept(checkout).claims == "deleted 1 of 1 lapsed claim of closed items"
+
+
+def test_s102_18_a_tick_that_doesnt_sweep_deletes_no_claim(checkout: Git) -> None:
+    hub = FakeHub()
+    five_claims(hub)
+    Swept(NOW, (), None).save(state_dir(checkout) / SWEEP)  # swept this minute: none is due
+    source = open_items()
+
+    decision = run(checkout, source, hub)
+
+    assert decision.walk is not None and not decision.walk.sweep and "sweep" not in source.reads
+    assert hub.calls == ["matching-refs", "messages"] and CLOSED_LAPSED in hub.refs
+
+
+def test_s102_18_a_dry_run_sweep_deletes_no_claim(checkout: Git) -> None:
+    hub = FakeHub()
+    five_claims(hub)
+
+    decision = run(checkout, open_items(), hub, dry_run=True)
+
+    assert decision.walk is not None and decision.walk.sweep
+    assert hub.calls == ["matching-refs", "messages"] and CLOSED_LAPSED in hub.refs
+
+
+def test_s102_18_a_sweep_whose_walk_reads_no_claims_reads_none_to_delete(checkout: Git) -> None:
+    hub = FakeHub()
+    five_claims(hub)
+    source = Listed4({1: [INCIDENT]}, listed=listing(item(11), item(12)))
+
+    decision = run(checkout, source, hub)
+
+    assert decision.action is Action.LAUNCH and decision.walk is not None and decision.walk.sweep
+    assert hub.calls == [] and CLOSED_LAPSED in hub.refs
+    assert swept(checkout).claims is None
+
+
+def test_s102_18_a_failed_delete_is_a_line_in_sweep_json_and_fails_nothing(checkout: Git) -> None:
+    hub = FakeHub(delete_refused=frozenset({CLOSED_LAPSED}))
+    five_claims(hub)
+
+    decision = run(checkout, open_items(), hub)
+
+    assert decision.action is Action.UNCHANGED
+    assert CLOSED_LAPSED in hub.refs
+    line = swept(checkout).claims
+    assert line is not None and line.startswith(
+        f"deleted 0 of 1 lapsed claim of closed items; not deleted: #10: updateRefs deleting {CLOSED_LAPSED} failed"
+    )
+
+
+def test_s102_18_a_repo_with_no_writer_of_claims_deletes_none(checkout: Git) -> None:
+    hub = FakeHub()
+    five_claims(hub)
+
+    decision, _, _, _ = gate(
+        checkout,
+        REPO,
+        headless,
+        FakeClaude(),
+        lambda _: open_items(),
+        NOW,
+        Hold,
+        NO_PRUNE,
+        login=host,
+        new_session=lambda: ONE,
+        claims=lambda: None,
+    )
+
+    assert decision.walk is not None and decision.walk.sweep
+    assert hub.calls == [] and CLOSED_LAPSED in hub.refs
+    assert swept(checkout).claims is None

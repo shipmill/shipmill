@@ -89,7 +89,8 @@ def test_s097_10_the_skill_lists_plan_done_and_its_step() -> None:
 def test_s097_10_plan_md_gives_the_outcome_template(ist: ModuleType) -> None:
     section = flat(outcome_section())
     assert "close it as completed first, then post the outcome" in section
-    assert "shipmill gh issue close {P} -R {owner/repo} --reason completed" in outcome_section()
+    # the plugin's pinned CLI, never a bare shipmill the hook refuses (D-160, #2530)
+    assert "uvx shipmill==<version> gh issue close {P} -R {owner/repo} --reason completed" in outcome_section()
     assert "trusted text only (D-16)" in section
     assert "never a decision: it changes no goal, adds no measure (D-34), never calls the goal met" in section
     body = outcome_template()

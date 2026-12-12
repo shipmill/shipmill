@@ -22,8 +22,8 @@ The five facts:
 Where a rule lives is one of: **code** (`src/shipmill/`, tested, strict mypy), **script** (a
 skill's `scripts/`, tested, Python 3.10, run by sessions and by the gate through
 `watch_state.py`), or **prose** (a skill's `SKILL.md` or `references/`, which a session reads
-and may not follow). A command named here as `shipmill <command>` runs as `uvx shipmill
-<command>` without an install.
+and may not follow). A command named here as `shipmill <command>` runs as `uvx
+shipmill==<plugin version> <command>`, the plugin's release (D-160).
 
 ## Part 1: Inventory
 
@@ -79,6 +79,98 @@ The gate's state directory also holds `cursor.json`, `known.json`, `sweep.json`,
 `sweep-failed.json`, `listed.json` and `questions.json`. D-87 and D-142 make each a cache of
 what the gate read, save `handed.json`, which records the gate's own launches. A `labels.json`
 an earlier release left there is read by nothing (D-154).
+
+#### How often each state is read and handed (spec 129)
+
+`shipmill states` counted it over the gates' own records (S-129-2 to S-129-8): a hand is a
+session a gate started for the state, its subjects the issues those sessions named, a read a
+walk whose `states` key had the state, and the peak the most open issues one walk read in it.
+
+- Window: 30 days, 2026-11-12 14:25 UTC to 2026-12-12 14:25 UTC. Every repo's first record is
+  from 2026-12-01 and its last from 2026-12-12, so the hands cover about 11 days. Reads come
+  only from ticks written since the `states` key (S-129-1), so they are few; three private
+  repos' reads are one sample of their `snapshot.json` (S-129-5)
+- Hosts: one gate host only, the one these gates run on. Another host's counts are added by
+  running `shipmill states --json` there and `shipmill states --add <that file>` here
+  (S-129-10)
+- Repos: 26, every repo whose gate job runs on that host. 6 are public and named:
+  cli-agent-spec/cli-agent-spec, cloudfall-dev/cloudfall, romamo/appstorespy-api-docs,
+  romamo/treaty, romamo/ydtb, shipmill/shipmill. 20 are private (D-107) and summed into the
+  `private repos (20)` column, which gives how many of them had the state and their hands and
+  reads; one of them has no record in the window
+
+| State | Hands | No subjects | Subjects | Reads | Peak | Public repos | private repos (20) |
+|---|---|---|---|---|---|---|---|
+| SUSPECT_CLOSE | 3 | 0 | 3 | 0 | 0 | shipmill/shipmill | 2 repos: 2 hands, 0 reads |
+| VERIFY_CLOSED | 4 | 0 | 4 | 0 | 0 | shipmill/shipmill | 1 repo: 3 hands, 0 reads |
+| DONE_NOT_CLOSED | 0 | 0 | 0 | 0 | 0 | - | - |
+| DECIDED | 27 | 0 | 50 | 0 | 0 | romamo/ydtb, shipmill/shipmill | 6 repos: 8 hands, 0 reads |
+| RELAY_REFUSED | 1 | 0 | 1 | 0 | 0 | - | 1 repo: 1 hand, 0 reads |
+| VETOED | 0 | 0 | 0 | 0 | 0 | - | - |
+| OFF_MILESTONE | 0 | 0 | 0 | 0 | 0 | - | - |
+| VERIFY_DUE | 43 | 1 | 57 | 2 | 1 | romamo/ydtb, shipmill/shipmill | 5 repos: 25 hands, 0 reads |
+| CHECK_FAILED | 0 | 0 | 0 | 0 | 0 | - | - |
+| ASSIGN_DUE | 0 | 0 | 0 | 0 | 0 | - | - |
+| HANDOFF_DUE | 8 | 0 | 11 | 0 | 0 | shipmill/shipmill | 3 repos: 7 hands, 0 reads |
+| STALE_HANDOFF | 0 | 0 | 0 | 0 | 0 | - | - |
+| NO_ASSIGNEE | 0 | 0 | 0 | 0 | 0 | - | - |
+| UNBLOCKED | 54 | 1 | 99 | 1 | 1 | cloudfall-dev/cloudfall, romamo/ydtb, shipmill/shipmill | 5 repos: 9 hands, 0 reads |
+| UNFILLED | 0 | 0 | 0 | 0 | 0 | - | - |
+| MALFORMED_DEPENDS | 0 | 0 | 0 | 0 | 0 | - | - |
+| HOLD_UNLINKED | 3 | 0 | 5 | 0 | 0 | - | 1 repo: 3 hands, 0 reads |
+| CYCLE | 0 | 0 | 0 | 0 | 0 | - | - |
+| SPEC_REFUSED | 1 | 0 | 1 | 0 | 0 | - | 1 repo: 1 hand, 0 reads |
+| REVISIT | 12 | 0 | 30 | 0 | 0 | shipmill/shipmill | 2 repos: 3 hands, 0 reads |
+| PARKED_DUE | 8 | 0 | 18 | 0 | 0 | cloudfall-dev/cloudfall | 4 repos: 7 hands, 0 reads |
+| DECLINE_RECHECK | 0 | 0 | 0 | 0 | 0 | - | - |
+| OPPORTUNITY_CLOSED | 2 | 0 | 2 | 0 | 0 | cloudfall-dev/cloudfall, shipmill/shipmill | - |
+| NEW | 79 | 0 | 147 | 8 | 2 | cloudfall-dev/cloudfall, romamo/treaty, romamo/ydtb, shipmill/shipmill | 13 repos: 44 hands, 6 reads |
+| NEEDS_PR | 34 | 0 | 102 | 0 | 0 | shipmill/shipmill | 3 repos: 5 hands, 0 reads |
+| AGENT_DRAFT | 20 | 0 | 20 | 0 | 0 | cli-agent-spec/cli-agent-spec, romamo/treaty, romamo/ydtb, shipmill/shipmill | 8 repos: 9 hands, 0 reads |
+| IN_PROGRESS | 0 | 0 | 0 | 44 | 19 | cli-agent-spec/cli-agent-spec, cloudfall-dev/cloudfall, romamo/appstorespy-api-docs, romamo/treaty, shipmill/shipmill | 13 repos: 0 hands, 36 reads |
+| AGENT_DRAFT_HELD | 0 | 0 | 0 | 0 | 0 | - | - |
+| WITH_PERSON | 0 | 0 | 0 | 29 | 34 | cloudfall-dev/cloudfall, romamo/appstorespy-api-docs, romamo/treaty, shipmill/shipmill | 11 repos: 0 hands, 24 reads |
+| BLOCKED | 0 | 0 | 0 | 41 | 127 | cli-agent-spec/cli-agent-spec, cloudfall-dev/cloudfall, romamo/appstorespy-api-docs, romamo/treaty, romamo/ydtb, shipmill/shipmill | 14 repos: 0 hands, 31 reads |
+| TRIAGED | 0 | 0 | 0 | 24 | 49 | cli-agent-spec/cli-agent-spec, cloudfall-dev/cloudfall, romamo/treaty, shipmill/shipmill | 8 repos: 0 hands, 17 reads |
+| POSTPONED | 0 | 0 | 0 | 23 | 11 | cloudfall-dev/cloudfall, romamo/ydtb, shipmill/shipmill | 8 repos: 0 hands, 18 reads |
+| UPSTREAM_UNOWNED | 0 | 0 | 0 | 4 | 6 | cloudfall-dev/cloudfall, romamo/treaty | 1 repo: 0 hands, 2 reads |
+| UPSTREAM | 0 | 0 | 0 | 12 | 6 | romamo/appstorespy-api-docs | 4 repos: 0 hands, 11 reads |
+| NEEDS_DECISION | 0 | 0 | 0 | 59 | 9 | cli-agent-spec/cli-agent-spec, cloudfall-dev/cloudfall, romamo/appstorespy-api-docs, romamo/treaty, shipmill/shipmill | 18 repos: 0 hands, 51 reads |
+| UNTRUSTED | 0 | 0 | 0 | 0 | 0 | - | - |
+| SPEC_UNSPLIT | 4 | 4 | 0 | 0 | 0 | shipmill/shipmill | - |
+| DIRECTION_DUE | 23 | 23 | 0 | 0 | 0 | romamo/appstorespy-api-docs, shipmill/shipmill | 8 repos: 12 hands, 0 reads |
+
+Verdicts for the rows with no hand, which feed the one state table (#2350) and change no code
+now. `merge into <STATE>` names a neighbour the state differs from only in the prompt it gives
+the session; `keep:` names the case it covers. A zero here is no evidence a state can go: none
+of these repos had a person's item without an assignee, a milestone, or a veto in the window.
+
+Action states no gate handed:
+
+- DONE_NOT_CLOSED: keep: a merged pull request fixed the issue and the issue stayed open, which no other state reads
+- VETOED: keep: a trusted veto of a decision taken at notify, which the session takes up (spec 030)
+- OFF_MILESTONE: keep: a build issue outside its feature's milestone, in a repo that uses milestones (spec 022)
+- CHECK_FAILED: keep: a parent's `## Check` failed after its children closed, and the session files the fix as a new issue, where VERIFY_DUE only runs the check (spec 042)
+- ASSIGN_DUE: keep: a `role:` item not assigned to its role's users, in a repo whose `[agents.roles]` resolve them (spec 036)
+- STALE_HANDOFF: keep: a person's item whose parent closed or whose pull request merged after the hand-off, which a new hand-off would wrongly repeat (#1313)
+- NO_ASSIGNEE: merge into ASSIGN_DUE: both read a person's item with no assignee at the same tier and step; only whether the repo defines roles changes what the session is told to do
+- UNFILLED: merge into MALFORMED_DEPENDS: both read a `Depends on` line the link tools can't resolve, and the session rewrites the line in either; a `{Bk}` placeholder becomes one note of that state
+- MALFORMED_DEPENDS: keep: a `Depends on` line outside spec 041's strict shape, which no reader of waits can follow
+- CYCLE: keep: a loop of open waits with no breaker, which only a person can cut
+- DECLINE_RECHECK: keep: a closed won't fix whose non-goal the direction no longer lists (spec 111); REVISIT reads open issues only
+
+Report-only states, which no tier hands by design:
+
+- IN_PROGRESS: keep: an open pull request does the issue's work
+- AGENT_DRAFT_HELD: keep: the App's own draft waits on an open item, where AGENT_DRAFT would land it
+- WITH_PERSON: keep: a person's item handed off, or its check waiting on a person
+- BLOCKED: keep: an open wait of any form (1.1)
+- TRIAGED: keep: a triage verdict with nothing pending
+- POSTPONED: keep: a postponed verdict, revisited through REVISIT
+- UPSTREAM_UNOWNED: keep: an upstream report nobody linked or took, which waits on the maintainer
+- UPSTREAM: keep: an upstream report linked to the owning repo, which tier 5 follows
+- NEEDS_DECISION: keep: a question waiting on the maintainer, which DECIDED takes up once answered
+- UNTRUSTED: keep: an issue whose author D-16 doesn't trust, which no session may act on
 
 ### 1.3 Labels
 

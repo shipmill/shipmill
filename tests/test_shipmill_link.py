@@ -485,7 +485,8 @@ def test_s041_24_the_skills_record_a_hold_with_shipmill_link() -> None:
         return ROOT.joinpath("skills", *parts).read_text(encoding="utf-8")
 
     assert "`shipmill link #N --blocked-by #R`" in doc("github-issue-resolve", "SKILL.md")
-    triage = doc("github-issue-triage", "SKILL.md")
+    triage = doc("github-issue-triage", "references", "chains.md")
+    triage += doc("github-issue-triage", "references", "flags.md")
     assert "`shipmill link <owner/repo#N> --blocked-by <owner/repo#M>`" in triage and "shipmill unlink" in triage
     assert "**HOLD_UNLINKED:**" in triage
     rubric = doc("github-issue-triage", "references", "triage-rubric.md")

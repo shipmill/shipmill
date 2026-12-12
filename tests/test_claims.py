@@ -9,13 +9,16 @@ from dataclasses import dataclass, field
 import pytest
 
 from shipmill.claims import (
+    PREFIX,
     Claim,
     ClaimNumber,
     ClaimRead,
     CommitSha,
     Holder,
+    Pruned,
     Until,
     Written,
+    delete_lapsed,
     read_claims,
     release,
     renew,
@@ -56,6 +59,7 @@ class FakeHub:
     commit_fails: bool = False
     create_fails: bool = False
     tip_missing: bool = False
+    delete_refused: frozenset[str] = frozenset()  # S-102-18: refs whose delete GitHub refuses, whatever their tip
 
     def create_commit(self, message: str, parents: Sequence[str]) -> str:
         self.calls.append("commit")
@@ -98,6 +102,14 @@ class FakeHub:
     def commit_messages(self, shas: Sequence[str]) -> dict[str, str]:
         self.calls.append("messages")
         return {sha: self.commits[sha].message for sha in shas}
+
+    def delete_refs(self, tips: Sequence[RefTip]) -> None:
+        """S-102-18: updateRefs deleting each ref at its tip, all or none: refused when any tip moved"""
+        self.calls.append("delete")
+        if any(t.ref in self.delete_refused or self.refs.get(t.ref) != t.sha for t in tips):
+            raise RefNotMoved(f"updateRefs deleting {', '.join(t.ref for t in tips)} failed: Something went wrong")
+        for t in tips:
+            del self.refs[t.ref]
 
 
 def held(hub: FakeHub, c: Claim) -> ClaimRead:
@@ -307,3 +319,80 @@ def test_a_ref_under_the_prefix_naming_no_number_is_refused() -> None:
 
     with pytest.raises(ReleaseError, match="names no issue or pull request number"):
         read_claims(hub)
+
+
+# -- S-102-18: a sweep deletes the lapsed claims of closed items
+
+
+def taken(hub: FakeHub, *claims: Claim) -> list[ClaimRead]:
+    """The hub with each claim taken, read back, its calls cleared"""
+    for c in claims:
+        assert take(hub, c) is Written.WRITTEN
+    reads = read_claims(hub)
+    hub.calls.clear()
+    return reads
+
+
+def test_s102_18_deletes_the_lapsed_claims_of_numbers_not_open_in_one_call() -> None:
+    hub = FakeHub()
+    reads = taken(
+        hub,
+        claim(OTHER, -5, number=10),  # lapsed, closed
+        claim(OTHER, -5, number=11),  # lapsed, open
+        claim(GATE, 30, number=12),  # live, closed
+        claim(OTHER, -1, number=13),  # lapsed this minute, closed
+    )
+
+    done = delete_lapsed(hub, reads, {11}, NOW)
+
+    assert done == Pruned((10, 13))
+    assert done.line() == "deleted 2 of 2 lapsed claims of closed items"
+    assert hub.calls == ["delete"]
+    assert set(hub.refs) == {f"{PREFIX}11", f"{PREFIX}12"}
+
+
+def test_s102_18_an_unreadable_claim_is_kept_and_with_nothing_to_delete_nothing_is_called() -> None:
+    hub = FakeHub()
+    hub.commits["a" * 40] = Commit("not a claim", ())
+    hub.refs[f"{PREFIX}14"] = "a" * 40
+    reads = taken(hub, claim(number=15))
+
+    assert delete_lapsed(hub, reads, set(), NOW) is None
+    assert hub.calls == [] and set(hub.refs) == {f"{PREFIX}14", f"{PREFIX}15"}
+
+
+def test_s102_18_a_claim_moved_since_the_read_is_never_deleted_and_the_others_still_are() -> None:
+    hub = FakeHub()
+    reads = taken(hub, *(claim(OTHER, -5, number=n) for n in (10, 11, 12)))
+    assert take_over(hub, reads[1], claim(GATE, 60, number=11), NOW) is Written.WRITTEN  # after the read
+    moved = hub.refs[f"{PREFIX}11"]
+    hub.calls.clear()
+
+    done = delete_lapsed(hub, reads, set(), NOW)
+
+    refused = f"updateRefs deleting {PREFIX}11 failed: Something went wrong"
+    assert done == Pruned((10, 12), (11,), refused)
+    assert done.line() == f"deleted 2 of 3 lapsed claims of closed items; not deleted: #11: {refused}"
+    assert hub.calls == ["delete", "delete", "delete", "delete"]  # the batch refused, then one ref a call
+    assert hub.refs == {f"{PREFIX}11": moved}
+
+
+def test_s102_18_a_delete_github_refuses_is_a_line_and_raises_nothing() -> None:
+    hub = FakeHub(delete_refused=frozenset({f"{PREFIX}10"}))
+    reads = taken(hub, claim(OTHER, -5, number=10))
+
+    done = delete_lapsed(hub, reads, set(), NOW)
+
+    assert done is not None and (done.deleted, done.failed) == ((), (10,))
+    assert done.line().startswith("deleted 0 of 1 lapsed claim of closed items; not deleted: #10: updateRefs")
+    assert f"{PREFIX}10" in hub.refs
+
+
+def test_s102_18_deletes_100_refs_a_call() -> None:
+    hub = FakeHub()
+    reads = taken(hub, *(claim(OTHER, -5, number=n) for n in range(1, 102)))
+
+    done = delete_lapsed(hub, reads, set(), NOW)
+
+    assert done is not None and len(done.deleted) == 101 and not done.failed
+    assert hub.calls == ["delete", "delete"] and hub.refs == {}
