@@ -941,11 +941,13 @@ the gate's own environment to choose another ceiling.
 A headless session reads the repo's settings alone (`--setting-sources project,local`, spec
 139): the project's `.claude/settings.json` and the checkout's `.claude/settings.local.json`.
 From your user settings, `~/.claude/settings.json`, the gate carries only your `hooks` and
-`permissions.deny` rules, unchanged, your `model`, your `env` (the gate's own keys win), and
-the `shipmill@shipmill` entry of `enabledPlugins`. The rest of your user settings doesn't
+`permissions.deny` rules, unchanged, your `model`, and the `shipmill@shipmill` entry of
+`enabledPlugins`, in its `--settings`; your `env` goes into the session's process environment,
+never an argument `ps` shows (D-176), and the gate's own keys win. The rest of your user settings doesn't
 reach the session: your allow and ask rules, other plugins, and interface keys. Nor do your
 own `CLAUDE.md`, skills, agents, commands, or auto-memory, so no thread spends its context
-on them. A malformed carried key in that file stops the launch with exit 2 naming it.
+on them. A file that can't be read, or a malformed carried key in it, stops the launch with exit 2
+naming it.
 
 1. **Create the label.** The setup checklist wants `needs-decision` whenever the config
    has an `[agents]` section, in either mode; `setup_state.py <owner/repo> --fix` creates it

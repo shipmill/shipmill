@@ -1,5 +1,6 @@
 """Spec 139: a headless session loads the repo's settings alone and carries only the user's hooks,
-deny rules, model, env, and shipmill@shipmill entry"""
+deny rules, model, and shipmill@shipmill entry, and puts the user's env into the session's process
+environment, never an argument (D-176)"""
 
 import json
 import uuid
@@ -13,6 +14,7 @@ from shipmill.verify import Headless
 
 from .test_gate_headless import Spawned
 
+SECRET = "ghp_user_env_secret_value"
 SESSION = uuid.UUID("0b8f3c52-6a3e-4d55-9a8e-6d1f3f0b2a11")
 HOOKS = {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "refuse-python3"}]}]}
 USER = {
@@ -25,7 +27,7 @@ USER = {
         "additionalDirectories": ["/elsewhere"],
     },
     "model": "opus",
-    "env": {"CLAUDE_CODE_SHELL": "/bin/bash", GATE_SESSION: "0"},
+    "env": {"CLAUDE_CODE_SHELL": "/bin/bash", GATE_SESSION: "0", "GITHUB_TOKEN": SECRET},
     "enabledPlugins": {"shipmill@shipmill": True, "other@market": True},
     "extraKnownMarketplaces": {"market": {}},
     "theme": "light",
@@ -39,12 +41,18 @@ def home_with(tmp_path: Path, settings: object) -> Path:
     return tmp_path
 
 
-def launched(tmp_path: Path, home: Path | None) -> list[str]:
+def started(tmp_path: Path, home: Path | None) -> tuple[list[str], dict[str, str]]:
+    """The headless launch's command and its process environment"""
     spawned = Spawned()
-    claude = ClaudeCli([], run=spawned.runner, spawn=spawned, home=home)
+    claude = ClaudeCli([], run=spawned.runner, spawn=spawned, environ={"PATH": "/usr/bin"}, home=home)
     claude.start(tmp_path, "n", "go", SESSION, tmp_path / "log", {"K": "v"}, maintainer="m")
     [(cmd, _, _)] = spawned.commands
-    return cmd
+    [env] = spawned.envs
+    return cmd, env
+
+
+def launched(tmp_path: Path, home: Path | None) -> list[str]:
+    return started(tmp_path, home)[0]
 
 
 def settings_of(cmd: list[str]) -> dict[str, object]:
@@ -62,13 +70,22 @@ def test_s139_1_a_headless_launch_reads_the_repos_settings_alone(tmp_path: Path)
     assert cmd.count("--settings") == 1
 
 
-def test_s139_2_the_user_hooks_deny_model_and_env_are_carried(tmp_path: Path) -> None:
+def test_s139_2_the_user_hooks_deny_and_model_are_carried(tmp_path: Path) -> None:
     settings = settings_of(launched(tmp_path / "w", home_with(tmp_path, USER)))
     assert settings["hooks"] == HOOKS
     assert settings["model"] == "opus"
     assert settings["permissions"] == {"deny": ["Read(~/.ssh/**)"]}
-    # the user's env first, the gate's own keys over it
-    assert settings["env"] == {"CLAUDE_CODE_SHELL": "/bin/bash", "K": "v", GATE_SESSION: "1", MAINTAINER: "m"}
+    # the --settings env holds the gate's own keys alone, which Claude Code applies over the
+    # process environment, so they win over the user's
+    assert settings["env"] == {"K": "v", GATE_SESSION: "1", MAINTAINER: "m"}
+
+
+def test_s139_2_the_user_env_goes_into_the_process_environment_never_an_argument(tmp_path: Path) -> None:
+    cmd, env = started(tmp_path / "w", home_with(tmp_path, USER))
+    assert env["CLAUDE_CODE_SHELL"] == "/bin/bash"
+    assert env["GITHUB_TOKEN"] == SECRET
+    assert env["PATH"] == "/usr/bin"
+    assert not any(SECRET in arg or "CLAUDE_CODE_SHELL" in arg for arg in cmd)
 
 
 def test_s139_2_the_users_deny_rules_come_before_a_sandboxs() -> None:
@@ -108,6 +125,16 @@ def test_s139_4_a_malformed_carried_key_starts_no_session(tmp_path: Path, settin
         claude.start(tmp_path, "n", "go", SESSION, tmp_path / "log", maintainer="m")
     assert str(home / ".claude" / "settings.json") in str(raised.value)
     assert spawned.commands == []
+
+
+def test_s139_4_a_file_that_cant_be_read_starts_no_session(tmp_path: Path) -> None:
+    path = home_with(tmp_path, {}) / ".claude" / "settings.json"
+    path.chmod(0)
+    try:
+        with pytest.raises(ReleaseError, match="can't be read"):
+            UserCarried.read(tmp_path)
+    finally:
+        path.chmod(0o600)
 
 
 def test_s139_4_a_file_that_isnt_json_starts_no_session(tmp_path: Path) -> None:

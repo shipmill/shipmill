@@ -1145,8 +1145,9 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    the user:
    - **The settings it loads** (spec 139): the repo's settings alone
      (`--setting-sources project,local`). From the user's `~/.claude/settings.json` the gate
-     carries only `hooks` and `permissions.deny` unchanged, `model`, `env`, and the
-     `shipmill@shipmill` entry of `enabledPlugins`. The user's allow rules, other plugins,
+     carries only `hooks` and `permissions.deny` unchanged, `model`, and the
+     `shipmill@shipmill` entry of `enabledPlugins`, and puts `env` into the session's process
+     environment, never an argument (D-176). The user's allow rules, other plugins,
      own `CLAUDE.md`, skills, agents, commands, and auto-memory don't reach the session
    - **The allowlist** is `HEADLESS_TOOLS` in `src/shipmill/gate.py`: `Read Edit Write
      Glob Grep Skill Agent SendMessage ListAgents TodoWrite Bash(gh *) Bash(git *) Bash(uv

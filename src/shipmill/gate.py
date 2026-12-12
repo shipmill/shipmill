@@ -281,9 +281,10 @@ HEADLESS_TOOLS = (
 # (a cron, a wakeup, a remote trigger, a push notification, a workflow). A name a Claude Code
 # build doesn't ship matches no tool. SendMessage and ListAgents stay allowed (#2496's answer)
 HEADLESS_DENIED = "AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow"
-# Spec 139 (D-175): a headless session reads the project's and the checkout's settings alone, so
+# Spec 139 (D-176): a headless session reads the project's and the checkout's settings alone, so
 # no thread loads the person's own skills, CLAUDE.md, or memory; the gate carries what the
-# session still needs from the user's settings file (USER_CARRIED) into its own --settings
+# session still needs from the user's settings file (UserCarried) into its own --settings, and
+# the user's env into the session's process environment, never an argument `ps` shows
 SETTING_SOURCES = ("--setting-sources", "project,local")
 USER_SETTINGS = Path(".claude") / "settings.json"  # under the gate process's home
 PLUGIN_ENTRY = "shipmill@shipmill"  # the one enabledPlugins entry carried (D-50)
@@ -293,7 +294,8 @@ PLUGIN_ENTRY = "shipmill@shipmill"  # the one enabledPlugins entry carried (D-50
 class UserCarried:
     """S-139-2, S-139-3: what a headless session keeps of the user's settings file. settings holds
     hooks as they are, model, and the shipmill@shipmill entry of enabledPlugins; deny, the
-    permissions.deny rules as they are; env, the user's env, which the gate's own keys override"""
+    permissions.deny rules as they are; env, the user's env, which goes into the session's process
+    environment and never into an argument (D-176), and which the gate's own keys override"""
 
     settings: Mapping[str, object]
     deny: tuple[str, ...]
@@ -302,13 +304,15 @@ class UserCarried:
     @classmethod
     def read(cls, home: Path | None) -> UserCarried:
         """home's ~/.claude/settings.json; nothing with home None or without the file (S-139-4).
-        A file that isn't a JSON object, or a carried key of the wrong type, exits 2 naming both,
-        and no session starts"""
+        A file that can't be read or isn't a JSON object, or a carried key of the wrong type, exits
+        2 naming both, and no session starts"""
         path = None if home is None else home / USER_SETTINGS
         if path is None or not path.is_file():
             return cls({}, (), {})
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise ReleaseError(f"{path} can't be read ({exc}); no headless session starts") from None
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise ReleaseError(f"{path} is not JSON ({exc}); no headless session starts") from None
         if not isinstance(data, dict):
@@ -1888,9 +1892,9 @@ class ClaudeCli:
         user = UserCarried.read(self._home)
         carried: dict[str, object]
         if sandbox is None:
-            carried = {"env": {**user.env, **(env or {}), **gate_env}}
+            carried = {"env": {**(env or {}), **gate_env}}
         else:
-            carried = {"env": {**user.env, **(env or {}), **sandbox.env, **gate_env}, **sandbox.settings}
+            carried = {"env": {**(env or {}), **sandbox.env, **gate_env}, **sandbox.settings}
             allowed = sandbox.tools(HEADLESS_TOOLS)
         carried = user.into(carried)
         if isinstance(token, ApiKey):
@@ -1904,7 +1908,10 @@ class ClaudeCli:
         head = ["claude", "-p", "--permission-prompts", "none", *stream, *tools, "--session-id", str(session)]
         head += SETTING_SOURCES
         cmd = [*head, *settings, "-n", name, *self.args, "--", text]
-        return self._spawn(cmd, workspace, log, headless_env(session_env(self._environ, token)))
+        # the user's env under the token's keys, and under the --settings env, which Claude Code
+        # applies over its process environment: the gate's own keys win (D-176)
+        process = headless_env(session_env({**self._environ, **user.env}, token))
+        return self._spawn(cmd, workspace, log, process)
 
     def stop(self, session: str) -> None:
         self._run(["claude", "stop", session], Path.cwd())
