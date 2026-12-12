@@ -166,7 +166,7 @@ LINES: list[dict[str, Any]] = [
     {"number": 11, "state": "DONE_NOT_CLOSED", "title": "issue 11", "note": "#20:merged"},
     {"number": 12, "state": "REVISIT", "title": "issue 12", "note": "postponed before v1.3.0; src/a/x.py changed"},
     {"number": 14, "state": "NEW", "title": "issue 14", "note": "", "specs": ["docs/specs/001-x.md"]},
-    {"number": 10, "state": "NEEDS_PR", "title": "issue 10", "note": ""},
+    {"number": 10, "state": "NEEDS_PR", "title": "issue 10", "note": "", "start": {"unheld": "NEEDS_PR", "holds": []}},
     {"number": 13, "state": "POSTPONED", "title": "issue 13", "note": "waits on docs/**"},
 ]
 EXPECTED = [{**line, **ROWS[line["state"]]} for line in LINES]

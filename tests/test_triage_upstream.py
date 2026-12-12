@@ -402,6 +402,12 @@ def test_773_the_script_prints_the_coordinator_note_with_home(tmp_path: Path) ->
             "place": None,
             "holder": "nobody",
             "step": None,
+            "start": {  # S-130-11
+                "unheld": "NEEDS_PR",
+                "holds": [
+                    {"kind": "blocker", "on": f"{HOME}#11", "state": "open", "until": None, "vetoed": None, "pr": None}
+                ],
+            },
         }
     ]
     assert "needs-decision" not in proc.stdout

@@ -356,9 +356,9 @@ def test_s111_11_without_docs_product_md_triage_reads_no_direction_and_prints_as
     proc, calls = run_triage(tmp_path, bare)
     assert proc.returncode == 1, proc.stderr
     assert proc.stdout == (
-        '{"holder": "agent", "note": "", "number": 8, "place": 3, "state": "NEEDS_PR", "step": "build", "tier": 6, '
-        '"title": "issue 8"}\n'
-        '{"holder": "agent", "note": "", "number": 7, "place": 3, "state": "NEEDS_PR", "step": "build", "tier": 6, '
-        '"title": "issue 7"}\n'
+        '{"holder": "agent", "note": "", "number": 8, "place": 3, "start": {"holds": [], "unheld": "NEEDS_PR"}, '
+        '"state": "NEEDS_PR", "step": "build", "tier": 6, "title": "issue 8"}\n'
+        '{"holder": "agent", "note": "", "number": 7, "place": 3, "start": {"holds": [], "unheld": "NEEDS_PR"}, '
+        '"state": "NEEDS_PR", "step": "build", "tier": 6, "title": "issue 7"}\n'
     )
     assert "search" not in calls and not any(c.startswith("uvx") for c in calls)
