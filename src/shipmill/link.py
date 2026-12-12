@@ -116,6 +116,8 @@ type Graphql = Callable[[str, Variables], dict[str, Any]]
 type Labeller = Callable[[LinkRef, bool], None]
 
 RELATED = "pageInfo { hasNextPage } nodes { number repository { nameWithOwner } }"
+# A comment's body and who wrote it, so a hold sentence counts only from a trusted author (#2531)
+SAID = "nodes { body author { __typename login } authorAssociation }"
 OPEN_ISSUES = f"""
 query($owner: String!, $name: String!, $cursor: String) {{
   repository(owner: $owner, name: $name) {{
@@ -126,7 +128,7 @@ query($owner: String!, $name: String!, $cursor: String) {{
         labels(first: {LINKS}) {{ pageInfo {{ hasNextPage }} nodes {{ name }} }}
         blockedBy(first: {LINKS}) {{ {RELATED} }}
         subIssues(first: {LINKS}) {{ {RELATED} }}
-        comments(first: {LINKS}) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ body }} }}
+        comments(first: {LINKS}) {{ pageInfo {{ hasNextPage endCursor }} {SAID} }}
       }}
     }}
   }}
@@ -136,7 +138,7 @@ COMMENTS = f"""
 query($owner: String!, $name: String!, $number: Int!, $cursor: String) {{
   repository(owner: $owner, name: $name) {{
     issue(number: $number) {{
-      comments(first: {LINKS}, after: $cursor) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ body }} }}
+      comments(first: {LINKS}, after: $cursor) {{ pageInfo {{ hasNextPage endCursor }} {SAID} }}
     }}
   }}
 }}
@@ -164,16 +166,36 @@ class Found(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class Comment:
+    """A comment on an open issue: its author's login as REST and --bot-login spell it (a Bot's
+    with "[bot]", a deleted account's as ghost), its author association (NONE when GitHub gave
+    none), and its body"""
+
+    author: str
+    association: str
+    body: str
+
+    @classmethod
+    def read(cls, ts: ModuleType, node: Mapping[str, Any]) -> Comment:
+        """One comment node of the GraphQL read, its login spelled by triage_state.py's login"""
+        return cls(ts.login(node.get("author")), str(node.get("authorAssociation") or "NONE"), str(node["body"] or ""))
+
+    def node(self) -> dict[str, Any]:
+        """The comment as triage_state.py reads a GraphQL comment node"""
+        return {"body": self.body, "author": {"login": self.author}, "authorAssociation": self.association}
+
+
+@dataclass(frozen=True, slots=True)
 class OpenIssue:
     """An open issue of the checkout's repo: its body, labels, the items its blocked-by relations
-    and sub-issues record (each as LinkRef.key), and its comments' bodies, oldest first"""
+    and sub-issues record (each as LinkRef.key), and its comments, oldest first"""
 
     ref: LinkRef
     body: str
     labels: frozenset[str]
     blockers: frozenset[Key]
     children: frozenset[Key]
-    comments: tuple[str, ...]
+    comments: tuple[Comment, ...]
 
 
 class MigrateHub(Protocol):
@@ -249,21 +271,23 @@ class GhMigrateHub:
         ref = LinkRef(self.repo, int(node["number"]))
         labels = frozenset(str(n["name"]) for n in _connection(node, "labels", ref))
         comments = node["comments"]
-        bodies = [str(c["body"] or "") for c in comments["nodes"]]
+        ts = triage_states.script()
+        said = [Comment.read(ts, c) for c in comments["nodes"]]
         if comments["pageInfo"]["hasNextPage"]:
-            bodies += self._more_comments(ref, str(comments["pageInfo"]["endCursor"]))
+            said += self._more_comments(ref, str(comments["pageInfo"]["endCursor"]))
         return OpenIssue(
             ref,
             str(node["body"] or ""),
             labels,
             _keys(_connection(node, "blockedBy", ref)),
             _keys(_connection(node, "subIssues", ref)),
-            tuple(bodies),
+            tuple(said),
         )
 
-    def _more_comments(self, ref: LinkRef, cursor: str) -> list[str]:
+    def _more_comments(self, ref: LinkRef, cursor: str) -> list[Comment]:
         owner, name = self._owner_name()
-        bodies: list[str] = []
+        ts = triage_states.script()
+        said: list[Comment] = []
         seen = {cursor}
         while True:
             variables: dict[str, str | int] = {"owner": owner, "name": name, "number": ref.number, "cursor": cursor}
@@ -272,9 +296,9 @@ class GhMigrateHub:
             page = (((response.get("data") or {}).get("repository") or {}).get("issue") or {}).get("comments")
             if not isinstance(page, dict):
                 raise ReleaseError(f"reading the comments of {ref}: GitHub answered no comments")
-            bodies += [str(c["body"] or "") for c in page["nodes"]]
+            said += [Comment.read(ts, c) for c in page["nodes"]]
             if not page["pageInfo"]["hasNextPage"]:
-                return bodies
+                return said
             cursor = str(page["pageInfo"]["endCursor"])
             if cursor in seen:
                 raise ReleaseError(f"reading the comments of {ref}: the page cursor did not advance")
@@ -380,12 +404,13 @@ def _line_keys(ts: ModuleType, issue: OpenIssue) -> set[Key]:
     return {(f"{o}/{n}".lower(), k) for o, n, k in ts.dependency_refs({"body": issue.body}, (owner, name))}
 
 
-def _prose(ts: ModuleType, issue: OpenIssue) -> list[LinkRef]:
+def _prose(ts: ModuleType, issue: OpenIssue, bot_login: str | None) -> list[LinkRef]:
     """S-126-4: the items a hold sentence of the issue's comments names (W3, triage_state.py's
-    hold_refs) that neither a Depends on line nor a relation of it records"""
+    trusted_holds: an OWNER's, MEMBER's, or COLLABORATOR's or the bot_login's alone, D-16, #2531)
+    that neither a Depends on line nor a relation of it records"""
     owner, _, name = issue.ref.repo.partition("/")
-    comments = {"nodes": [{"body": body} for body in issue.comments]}
-    named = ts.hold_refs({"number": issue.ref.number, "comments": comments}, (owner, name))
+    comments = {"nodes": [c.node() for c in issue.comments]}
+    named = ts.trusted_holds({"number": issue.ref.number, "comments": comments}, (owner, name), bot_login)
     recorded = _line_keys(ts, issue) | issue.blockers | issue.children
     found = {ref.key: ref for ref in (LinkRef(f"{o}/{n}", k) for o, n, k in named) if ref.key not in recorded}
     return sorted(found.values(), key=lambda ref: ref.key)
@@ -431,19 +456,20 @@ def _spelled(key: Key, refs: Mapping[Key, LinkRef]) -> str:
     return str(refs[key]) if key in refs else f"{key[0]}#{key[1]}"
 
 
-def migrate(hub: MigrateHub, dry_run: bool) -> int:
+def migrate(hub: MigrateHub, dry_run: bool, bot_login: str | None = None) -> int:
     """Spec 126: for each strict Depends on line of an open issue naming an issue no blocked-by
     relation of it records, `chains.py link <issue> --blocked-by <target>`, which finds the line
     there and adds the relation (S-126-1); `text only:` when the forge refuses it (S-126-2);
     `skipped:` for the lines it can't carry and a link that closes a cycle (S-126-3); `prose only:`
-    for a hold sentence no line or relation records, with no write (S-126-4); then text-wait set
+    for a trusted author's hold sentence (an OWNER, MEMBER, or COLLABORATOR or bot_login, D-16)
+    no line or relation records, with no write (S-126-4); then text-wait set
     from what is left on each issue it read (S-126-7), and the summary. With dry_run it reads the
     same and writes nothing (S-126-5). Exit 0, or 1 at the first write that failed for a reason
     other than a refusal of the relation, naming it (S-126-6)"""
     ts = triage_states.script()
     issues = sorted(hub.open_issues(), key=lambda issue: issue.ref.number)
     plans = {issue.ref.key: _lines(ts, issue) for issue in issues}
-    prose = {issue.ref.key: _prose(ts, issue) for issue in issues}
+    prose = {issue.ref.key: _prose(ts, issue, bot_login) for issue in issues}
     asked = [p.target for plan in plans.values() for p in plan if isinstance(p, _Pair)]
     kinds = hub.kinds([*asked, *(ref for refs in prose.values() for ref in refs)])
     open_keys = {issue.ref.key for issue in issues}
