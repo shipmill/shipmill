@@ -3,11 +3,17 @@ its output captured and written once; a write runs once, and one that failed on 
 error says it may have gone through. A stand-in gh on disk fails its first FAILS runs with
 ERROR on stderr, counting every run"""
 
+import sys
 from pathlib import Path
 
 import pytest
 
 from shipmill.app_gh import feed_gh, run_gh
+from shipmill.github_budget import Priority, write_shim
+
+from .test_github_budget import APP
+from .test_github_budget_retry import GH as BUDGETED_GH
+from .test_github_budget_retry import env as budgeted_env
 
 GH = """#!/bin/sh
 n=$(cat "$RECORD/count" 2>/dev/null || echo 0)
@@ -179,3 +185,67 @@ def test_2490_from_a_terminal_a_read_runs_once_as_before(tmp_path: Path, gh: Pat
         [str(gh), "issue", "view", "7"], env(tmp_path, 1, "HTTP 502"), pause=waits.append, terminal=lambda: True
     )
     assert (code, runs(tmp_path), waits) == (1, 1, [])
+
+
+# -- #2681: through the session's gh helper, which says it itself, the line comes once -----------
+
+
+@pytest.fixture
+def helper(tmp_path: Path) -> Path:
+    """The session's gh helper as a gate writes it (spec 114): the stand-in gh run through
+    `python -m shipmill.github_budget run`, which runs it by the retry policy (#2670)"""
+    stand_in = tmp_path / "real" / "gh"
+    stand_in.parent.mkdir()
+    stand_in.write_text(BUDGETED_GH, encoding="utf-8")
+    stand_in.chmod(0o700)
+    folder = write_shim(tmp_path / "helpers", Path(sys.executable), stand_in, APP, Priority.SESSION)
+    return folder / "gh"
+
+
+def test_2681_a_write_through_the_session_helper_says_it_may_have_gone_through_once(
+    tmp_path: Path, helper: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = run_gh(
+        [str(helper), "issue", "comment", "7", "--body", "done"],
+        budgeted_env(tmp_path, 1, "HTTP 502: Bad Gateway"),
+        terminal=no_terminal,
+    )
+    assert code == 1  # gh's own exit code
+    assert runs(tmp_path) == 1  # never run twice
+    err = capsys.readouterr().err
+    assert "HTTP 502: Bad Gateway" in err  # gh's error, as it came
+    assert err.count(UNSURE) == 1
+
+
+def test_2681_a_write_fed_its_stdin_through_the_session_helper_says_it_once(
+    tmp_path: Path, helper: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = [str(helper), "issue", "comment", "7", "--body-file", "-"]
+    code = feed_gh(args, budgeted_env(tmp_path, 1, "unexpected EOF"), b"done", terminal=no_terminal)
+    assert (code, runs(tmp_path)) == (1, 1)
+    err = capsys.readouterr().err
+    assert "unexpected EOF" in err
+    assert err.count(UNSURE) == 1
+
+
+def test_2681_a_write_with_no_helper_still_gets_shipmill_ghs_own_line(
+    tmp_path: Path, gh: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = run_gh([str(gh), "issue", "comment", "7", "--body", "x"], env(tmp_path, 1, "HTTP 502"), terminal=no_terminal)
+    assert (code, runs(tmp_path)) == (1, 1)
+    lines = [line for line in capsys.readouterr().err.splitlines() if UNSURE in line]
+    assert len(lines) == 1 and lines[0].startswith("shipmill gh: gh issue comment failed")
+
+
+def test_2681_a_helper_line_for_another_command_does_not_silence_shipmill_ghs(
+    tmp_path: Path, gh: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only the very line the helper says for this write counts, never a loose 'may have gone through'"""
+    other = "shipmill: gh pr merge failed on a transient GitHub or network error and was not run again, since it may"
+    code = run_gh(
+        [str(gh), "issue", "comment", "7", "--body", "x"],
+        env(tmp_path, 1, f"HTTP 502\n{other} have gone through"),
+        terminal=no_terminal,
+    )
+    assert code == 1
+    assert "shipmill gh: gh issue comment failed" in capsys.readouterr().err
