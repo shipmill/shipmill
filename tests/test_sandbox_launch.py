@@ -662,6 +662,8 @@ def test_s087_19_without_sandbox_a_headless_launch_is_the_one_before_this_spec(c
         "AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow",
         "--session-id",
         str(SESSION),
+        "--setting-sources",  # spec 139
+        "project,local",
         "--settings",
         json.dumps({"env": {GATE_SESSION: "1", MAINTAINER: LOGIN}}),
         "-n",
