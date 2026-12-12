@@ -18,7 +18,7 @@ form = "git stash -q && <run tests excluding the new test file>; git stash pop -
 reason = "the placeholder stands for the repo's own test command, which no skill can name"
 
 [[exempt]]
-file = "skills/github-issue-triage/SKILL.md"
+file = "skills/github-issue-triage/references/flags.md"
 form = "gh issue close --comment"
 reason = "quotes the close the text forbids, which posts the comment before the close"
 
