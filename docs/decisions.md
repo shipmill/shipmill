@@ -1234,7 +1234,7 @@ entry that supersedes it, never by editing an old one.
 - Why: Spec 103's window held a maintainer's answer for up to 15 minutes after the last change check, the delay #1626 set out to remove (#2209). Most moves the window holds back are the gate's own session writing, and an answer while the gate is idle is the move the maintainer waits on; the REST issue carries its author, never its last actor, so one REST read, no GraphQL point, tells who commented, and D-16's trusted associations keep an outsider from spending the change check's points
 - Applies to: src/shipmill/gate.py, skills/github-ship-watch/scripts/precheck.py, skills/github-ship-watch/SKILL.md, skills/shipmill-setup/SKILL.md, docs/install.md, docs/specs/103-*, shipmill gate, precheck.json
 - Enforced by: spec 103's S-103-25 to S-103-30, with the implementing pull request
-- Superseded by: D-175
+- Superseded by: D-179
 
 ## D-147: A session whose every GitHub call failed ends no_github, save a GitHub rate limit's github_limit
 
