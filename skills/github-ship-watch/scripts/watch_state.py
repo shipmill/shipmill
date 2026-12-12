@@ -495,7 +495,10 @@ Agents (all reported, never an action by itself):
                   it changes on GitHub; and, before a walk past retry_hours marks it so, per
                   hand whose session ended ok and whose subject GitHub shows unchanged since
                   the hand (its updatedAt, a pull request's head and check rollup; one query
-                  per 50 such hands, none without one, #2085). Read from handed.json in the state directory of the
+                  per 50 such hands, none without one, #2085). None for a pull request GitHub
+                  reads CONFLICTING with its base, which the walk never reads idle (D-168):
+                  the same query reads its mergeable state, for a pull request's idle hand too
+                  (#2608); UNKNOWN is no conflict. Read from handed.json in the state directory of the
                   gate's folder (launchd's working directory, else
                   ~/.local/share/shipmill/gates/<owner>/<name>, else tmp/shipmill-gate beside
                   the main checkout, else the checkout), <git rev-parse --git-common-dir>/
@@ -6081,16 +6084,25 @@ def idle_hand(path: Path, key: object, entry: object) -> IdleHand | None:
 
 CURSOR_OVERLAP = dt.timedelta(minutes=5)  # shipmill's walk.CURSOR_OVERLAP: an update GitHub indexed late
 SUBJECTS_CHUNK = 50  # subjects one query of their updatedAt reads, as shipmill's walk.PAGE
+MERGEABLE_STATES = ("CONFLICTING", "MERGEABLE", "UNKNOWN")  # GitHub's MergeableState
 
 
 @dataclass(frozen=True)
 class Subject:
     """A handed subject as GitHub has it now (#2085): when it was last updated, and a pull
-    request's head SHA and its check rollup state (None with no checks); head None for an issue"""
+    request's head SHA, its check rollup state (None with no checks), and its mergeable state
+    (#2608, D-168); head and mergeable None for an issue"""
 
     updated: dt.datetime
     head: str | None = None
     rollup: str | None = None
+    mergeable: str | None = None
+
+    @property
+    def conflicting(self) -> bool:
+        """D-168: a pull request GitHub reads CONFLICTING with its base, never read idle;
+        UNKNOWN, a state GitHub hasn't computed yet, is no conflict"""
+        return self.mergeable == "CONFLICTING"
 
 
 def hands_of(path: Path) -> dict[str, Any]:
@@ -6120,6 +6132,20 @@ def ended_subjects(path: Path) -> list[int]:
     """#2085: the numbers of handed.json's ended hands (ended_hand), each once, ascending: the
     subjects whose updatedAt idle_rows reads"""
     return sorted({int(key.rsplit("#", 1)[1]) for key, entry in hands_of(path).items() if ended_hand(key, entry)})
+
+
+def read_subjects(path: Path) -> list[int]:
+    """The subjects gate_wait_rows reads in subject_reads' one query, each once, ascending: the
+    ended hands' (ended_subjects), and #2608's pull requests a walk marked idle (their hand
+    holds a head), whose mergeable state drops their row when it is CONFLICTING (D-168). An
+    issue's idle hand has no mergeable state, and is never read"""
+    return sorted(
+        {
+            int(key.rsplit("#", 1)[1])  # idle_hand checked an idle hand's key
+            for key, entry in hands_of(path).items()
+            if ended_hand(key, entry) or (entry.get("idle", False) and "head" in entry)
+        }
+    )
 
 
 def subject_answer(cmd: list[str]) -> str:
@@ -6157,12 +6183,13 @@ def gone_only(stdout: str) -> bool:
 def subject_reads(
     repo: str, numbers: Sequence[int], read: Callable[[list[str]], str] = subject_answer
 ) -> dict[int, Subject]:
-    """#2085: each subject's updatedAt, and a pull request's head and check rollup, in one
-    GraphQL query per SUBJECTS_CHUNK of them; no query without a number. One GitHub answers
-    null for (gone) is left out, so it reads changed, as shipmill's walk reads it"""
+    """#2085: each subject's updatedAt, and a pull request's head, check rollup, and mergeable
+    state (#2608), in one GraphQL query per SUBJECTS_CHUNK of them; no query without a number.
+    One GitHub answers null for (gone) is left out, so it reads changed, as shipmill's walk
+    reads it"""
     owner, _, name = repo.partition("/")
     wanted = sorted(set(numbers))
-    pull = "updatedAt headRefOid commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
+    pull = "updatedAt headRefOid mergeable commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
     found: dict[int, Subject] = {}
     for start in range(0, len(wanted), SUBJECTS_CHUNK):
         chunk = wanted[start : start + SUBJECTS_CHUNK]
@@ -6194,17 +6221,19 @@ def subject_of(repo: str, number: int, item: object) -> Subject:
         raise Refused(f"{where}, not its updatedAt")
     if "headRefOid" not in item:
         return Subject(updated)
-    head, commits = item["headRefOid"], item.get("commits")
+    head, commits, mergeable = item["headRefOid"], item.get("commits"), item.get("mergeable")
     nodes = commits.get("nodes") if isinstance(commits, dict) else None
     if not isinstance(head, str) or not head or not isinstance(nodes, list):
         raise Refused(f"{where}, not a pull request's head and commits")
+    if mergeable not in MERGEABLE_STATES:
+        raise Refused(f"{where}, not a pull request's mergeable state")
     commit = nodes[0].get("commit") if nodes and isinstance(nodes[0], dict) else None
     if nodes and (not isinstance(commit, dict) or "statusCheckRollup" not in commit):
         raise Refused(f"{where}, not its head commit's check rollup")
     status = commit["statusCheckRollup"] if isinstance(commit, dict) else None
     if status is not None and (not isinstance(status, dict) or not isinstance(status.get("state"), str)):
         raise Refused(f"{where}, not a check rollup state")
-    return Subject(updated, head, None if status is None else status["state"])
+    return Subject(updated, head, None if status is None else status["state"], mergeable)
 
 
 def unchanged(entry: dict[str, Any], subject: Subject | None) -> bool:
@@ -6228,13 +6257,18 @@ def idle_rows(
     read by subject_reads), also one per ended hand whose subject is unchanged since the hand,
     before a walk past retry_hours marks it idle: its session ended ok and wrote nothing on it.
     Reported, never an action: the subject waits on someone or something outside the gate. Its
-    end is spec 092's for the config's [agents] idle_days (IdleHand.ending). A file that isn't
-    the JSON object of hands the gate writes is refused, naming its path"""
+    end is spec 092's for the config's [agents] idle_days (IdleHand.ending). #2608 (D-168): no
+    row for a subject reads show conflicting with its base, which the walk never reads idle,
+    whether a walk marked its hand idle or it ended ok. A file that isn't the JSON object of
+    hands the gate writes is refused, naming its path"""
     found = reads or {}
     idle = []
     for key, entry in hands_of(path).items():
         hand = idle_hand(path, key, entry)
-        if hand is None and ended_hand(key, entry) and unchanged(entry, found.get(int(key.rsplit("#", 1)[1]))):
+        subject = found.get(int(key.rsplit("#", 1)[1])) if SUBJECT_KEY.fullmatch(key) else None
+        if subject is not None and subject.conflicting:
+            continue
+        if hand is None and ended_hand(key, entry) and unchanged(entry, subject):
             at = dt.datetime.fromisoformat(entry["at"])  # hands_of checked it
             # no waits on a hand not marked idle (idle_hand); wake on the one idle_days handed (spec 092)
             hand = IdleHand(entry["session"], at.astimezone(dt.timezone.utc), None, "wake" in entry)  # noqa: UP017 (dt.UTC needs 3.11)
@@ -6611,7 +6645,8 @@ def gate_wait_rows(repo: str, repo_dir: Path, now: dt.datetime, given: Path | No
         else paused_rows(pauses, key, retry_hours(repo_dir, given), now, key=True)
     )
     hosted = host_paused_rows(pauses.parent.parent / HOST_PAUSES)  # spec 095: the host's, after the credential's
-    reads = subject_reads(repo, ended_subjects(state / HANDED))  # #2085: no query without an ended hand
+    # #2085: no query without an ended hand or (#2608) a pull request's idle hand
+    reads = subject_reads(repo, read_subjects(state / HANDED))
     idle = idle_rows(state / HANDED, now, idle_days(repo_dir, given), reads=reads)
     retry = retry_rows(state / HANDED, state / "gate.json", now)
     return [*idle, *paused, *hosted, *retry, *no_github_rows(state / HANDED, state / "gate.json")]
