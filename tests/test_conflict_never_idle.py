@@ -5,6 +5,7 @@ in the same place still reads idle (D-87, spec 092), and GitHub's UNKNOWN (not c
 no conflict. `status --item` on a conflicting pull request names that hand, never an idle wait"""
 
 import datetime as dt
+from pathlib import Path
 
 import pytest
 
@@ -19,7 +20,7 @@ from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull, Swept, walk
 from .test_gate import checkout
 from .test_gate_walk import NOW, REPO, Source, cfg, changed, graphql_answer, handed, pull, tick
 from .test_status_item import whos
-from .test_status_picture import facts
+from .test_status_picture import facts, gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
@@ -131,3 +132,46 @@ def test_2590_status_item_on_a_clean_pull_request_still_reads_the_idle_wait() ->
     found = reasons("CLEAN")
     assert any(why.startswith(WROTE_NOTHING) for why, _ in found)
     assert not any("(D-168)" in why for why, _ in found)
+
+
+# -- #2608: the watch prints no GATE_IDLE row for a conflicting pull request, so status --item
+# reads its hand's time from the gate's handed.json (D-168)
+
+HANDED_AT = dt.datetime(2026, 10, 7, 9, 5, tzinfo=dt.UTC)  # facts' NOW is 2026-10-07 12:00 UTC
+
+
+def handed_reasons(checkout: Git, home: Path, merge: str, at: dt.datetime = HANDED_AT) -> list[tuple[str, Who]]:
+    """#41's reasons with no GATE_IDLE row, its hand (session ended ok) in the checkout's handed.json"""
+    Handed({"PRS_OPEN #41": Hand(SESSION, at, Head(HEAD, "SUCCESS"), ended=End.OK)}).save(state_dir(checkout) / HANDED)
+    found = facts(
+        Row("PRS_OPEN", REPO, "#41", False),
+        pulls=[StatusPull(41, False, merge, "main")],
+        checkout=checkout.root,
+        gate=gate(home=home),  # no launchd job nor gate folder in this home: the checkout is the gate's
+    )
+    return whos(found, 41)
+
+
+def test_2608_status_item_reads_a_conflicting_pull_requests_next_hand_from_handed_json(
+    checkout: Git, tmp_path: Path
+) -> None:
+    assert (
+        "the gate hands it to a session again after 2026-10-08 09:05 UTC, [agents] retry_hours after its last hand:"
+        " a pull request that conflicts with main is never read idle (D-168)",
+        Who.AGENT,
+    ) in handed_reasons(checkout, tmp_path / "home", "DIRTY")
+
+
+def test_2608_status_item_on_a_conflicting_pull_request_whose_hand_is_past_names_a_coming_tick(
+    checkout: Git, tmp_path: Path
+) -> None:
+    found = handed_reasons(checkout, tmp_path / "home", "DIRTY", HANDED_AT - dt.timedelta(days=2))
+    assert (
+        "the gate hands it to a session again on a coming tick, its last hand past [agents] retry_hours:"
+        " a pull request that conflicts with main is never read idle (D-168)",
+        Who.AGENT,
+    ) in found
+
+
+def test_2608_status_item_on_a_clean_pull_request_reads_no_hand_from_handed_json(checkout: Git, tmp_path: Path) -> None:
+    assert not any("(D-168)" in why for why, _ in handed_reasons(checkout, tmp_path / "home", "CLEAN"))
