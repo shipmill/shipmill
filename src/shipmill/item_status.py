@@ -446,12 +446,24 @@ def closed_opportunity_waits(note: str) -> Condition:
     )
 
 
+def kept_waits(condition: str) -> Condition:
+    """#2266: an opportunity issue the maintainer answered "keep it open until <condition>" waits
+    on that condition, an event, never on the maintainer's accept or decline, until a request
+    product intake groups into it edits its body (triage_state.py then drops the note)"""
+    return Condition(
+        f"triaged as opportunity: waits until {condition}",
+        Who.EVENT,
+        "the condition being met: product intake grouping a request into it brings it back to you to accept or decline",
+    )
+
+
 def accepts(facts: Facts, issue: Issue) -> str | None:
     """S-094-6: the verdict the maintainer accepts or declines on the issue: a plan, or an
     opportunity issue itself (labelled opportunity or goal-plan, #1643); None for any other,
     and for an opportunity accepted by the goal its accept names (#2009, #2068): its goal, or
-    its goal proposal, holds it, as explain reads it"""
-    if issue.state != "TRIAGED" or issue.verdict not in ("opportunity", "plan"):
+    its goal proposal, holds it, as explain reads it; #2266: and for one kept open on a
+    condition, which holds it"""
+    if issue.state != "TRIAGED" or issue.verdict not in ("opportunity", "plan") or issue.kept is not None:
         return None
     if issue.verdict == "opportunity" and issue.number in opportunity_states(facts):
         return None
@@ -494,6 +506,8 @@ def grouped_state(facts: Facts, number: int) -> tuple[str, str]:
     if goal_state is not None:
         return f"was {opportunity_condition(facts, goal_state).reason.removeprefix(OPPORTUNITY_PREFIX)}", "moving on"
     own = next((i for i in facts.issues if i.number == number), None)
+    if own is not None and own.kept is not None:  # #2266: kept open on a condition
+        return f"waits until {own.kept}", "meeting its condition"
     if own is None or (own.state == "TRIAGED" and own.verdict == "opportunity"):
         return "waits on the maintainer's answer", "accepted or declined"
     if own.state == "TRIAGED" and own.verdict == "won't fix":
@@ -1894,6 +1908,8 @@ def read_state(facts: Facts, issue: Issue) -> list[Condition]:
             return [answered_waits(facts)]
         if issue.verdict == "opportunity" and not issue.proposal:  # #1643: a request handed to intake
             return grouped_waits(facts, issue) or [INTAKE_WAITS]
+        if issue.kept is not None:  # #2266: the maintainer answered "keep it open until ..."
+            return [kept_waits(issue.kept)]
         reason, who, clears, step = VERDICT_WAITS[issue.verdict]
         return [
             Condition(

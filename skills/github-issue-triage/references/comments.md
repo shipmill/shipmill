@@ -74,6 +74,18 @@ A request for a new capability that no accepted opportunity covers goes to produ
 Triage: **opportunity**.{ Serves: G-n.} {What the request asks for, in one sentence}: a new capability, not a bug fix or a contract tweak. It goes to product intake, which groups it with the requests for the same outcome into one opportunity issue{, likely #{open opportunity}}; the maintainer accepts or declines that opportunity, and an accepted one gets a spec before anything is built. Follow this issue for the link to the opportunity.
 ```
 
+### Kept open until
+
+When the maintainer answers an opportunity issue (labelled `opportunity`) "keep it open until {condition}", neither accepting nor declining it, record the answer in a new triage comment on it with one `Kept open until:` line (#2266):
+
+```markdown
+Triage: **opportunity**.{ Serves: G-n.} The maintainer keeps it open, neither accepted nor declined, until {condition}{, on `@login`'s answer}. Product intake still groups requests into it; a request grouped in after this comment brings it back to the maintainer's accept or decline.
+
+Kept open until: {condition, in one line}
+```
+
+`triage_state.py` notes the condition on its TRIAGED line (`kept open until: {condition}`) while this is the newest triage comment by a trusted author (D-16) and the opportunity's body was not edited after it; `shipmill status --item` and `queue` then read it as waiting until the condition, off the maintainer's lists. Product intake's Evidence update for a grouped request (any body edit) brings it back to the maintainer, and a later triage comment without the line ends the hold. As in any opportunity verdict, put no hold phrase ("waits on", "blocked by", "on hold") and no issue reference in the comment, or `triage_state.py` would read BLOCKED.
+
 ### A grouped request's close
 
 `triage_state.py` reads OPPORTUNITY_CLOSED once the opportunity a request was grouped into closed (#2054). Post the comment, then close the request: as completed for `closed planned` (`gh issue close <n> --reason completed`), as not planned for `closed declined` (`gh issue close <n> --reason "not planned"`). The maintainer decided the opportunity (D-10); this comment only tells the filer. Name the opportunity, and no hold phrase.
