@@ -176,6 +176,7 @@ from shipmill.walk import (
     NOT_TAKEN,
     QUESTIONS,
     ROLE_PREFIX,
+    SUBJECT_KEY,
     SWEEP,
     SWEEP_FAILED,
     WAITED_REPO,
@@ -692,6 +693,106 @@ def counted_pulls(numbers: Sequence[int], one: str, many: str) -> str:
     return f"{len(numbers)} {one if len(numbers) == 1 else many} ({', '.join(f'#{n}' for n in numbers)})"
 
 
+class HandWhy(enum.StrEnum):
+    """S-138-11: why a handed pull request waits: its hand's retry_hours or backoff (retry), its
+    session still runs (running), or its hand is idle (idle, D-111)"""
+
+    RETRY = "retry"
+    RUNNING = "running"
+    IDLE = "idle"
+
+
+@dataclass(frozen=True, slots=True)
+class HandedPull:
+    """Spec 138 (S-138-10, S-138-11): an open pull request a QUIET line lists that handed.json
+    holds a hand for, and when that hand falls due: until, its backoff's until or its at plus
+    retry_hours (retry), its at plus idle_days for an idle hand not handed on time yet (idle),
+    None while its session runs or for an idle hand that waits for a change. waits: the item an
+    idle hand waits on, which the line names; tick.json keeps number, until and why alone"""
+
+    number: int
+    until: dt.datetime | None
+    why: HandWhy
+    waits: Waited | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.number, bool) or not isinstance(self.number, int) or self.number < 1:
+            raise ValueError(f"a handed pull request's number must be positive, got {self.number!r}")
+        if self.until is not None and self.until.tzinfo is None:
+            raise ValueError("a handed pull request's until must carry its offset")
+        if self.why is HandWhy.RETRY and self.until is None:
+            raise ValueError("a hand held for retry falls due at a time")
+        if self.why is HandWhy.RUNNING and self.until is not None:
+            raise ValueError("a hand whose session runs falls due at no time")
+        if self.waits is not None and (self.why is not HandWhy.IDLE or self.until is not None):
+            raise ValueError("only an idle hand with no time waits on an item")
+
+    @property
+    def due(self) -> str:
+        """`until 06:08 UTC`, `while its session runs`, `until <owner/repo>#<N> changes`, `until it changes`"""
+        if self.until is not None:
+            return f"until {self.until.astimezone(dt.UTC):%H:%M} UTC"
+        if self.why is HandWhy.RUNNING:
+            return "while its session runs"
+        return "until it changes" if self.waits is None else f"until {self.waits.named} changes"
+
+    def order(self) -> tuple[int, dt.datetime, str]:
+        """Timed hands first, by when they fall due; then running ones, those that wait on an
+        item by its name, and those that wait for a change"""
+        far = dt.datetime.max.replace(tzinfo=dt.UTC)
+        if self.until is not None:
+            return 0, self.until.astimezone(dt.UTC).replace(second=0, microsecond=0), ""
+        if self.why is HandWhy.RUNNING:
+            return 1, far, ""
+        return (2, far, self.waits.named) if self.waits is not None else (3, far, "")
+
+    def record(self) -> dict[str, object]:
+        until = None if self.until is None else self.until.isoformat()
+        return {"number": self.number, "until": until, "why": self.why.value}
+
+
+def hand_held(
+    number: int, hand: Hand, live: Collection[str], now: dt.datetime, retry: dt.timedelta, idle_days: int
+) -> HandedPull | None:
+    """S-138-10: when the hand of pull request number falls due: while its session runs, when
+    live names it; for an idle hand (D-111), until the item its waits names changes, else its at
+    plus idle_days (not 0) until it was handed on time (wake, S-092-5), and until it changes
+    after; else its backoff's until (D-100) or its at plus retry_hours, as Hand.retried reads
+    it. None for a hand that no longer holds its pull request, its time passed"""
+    if hand.session in live:
+        return HandedPull(number, None, HandWhy.RUNNING)
+    if hand.idle:
+        if hand.waits is not None:
+            return HandedPull(number, None, HandWhy.IDLE, hand.waits)
+        if hand.wake or idle_days == 0:
+            return HandedPull(number, None, HandWhy.IDLE)
+        return HandedPull(number, hand.at + dt.timedelta(days=idle_days), HandWhy.IDLE)
+    due = hand.retried(retry)
+    return HandedPull(number, due, HandWhy.RETRY) if now < due else None
+
+
+def handed_pulls(
+    numbers: Iterable[int],
+    handed: Handed,
+    live: Collection[str],
+    now: dt.datetime,
+    retry: dt.timedelta,
+    idle_days: int,
+) -> tuple[HandedPull, ...]:
+    """S-138-10: the pull requests of numbers that a subject's hand in handed holds, ascending,
+    each with when it falls due (hand_held); of several hands on one, the newest. Read from
+    handed.json and the config alone: no GitHub read"""
+    hands: dict[int, Hand] = {}
+    for key, hand in handed.hands.items():
+        if SUBJECT_KEY.fullmatch(key) is None:
+            continue
+        number = int(key.rsplit("#", 1)[1])
+        if number not in hands or hand.at > hands[number].at:
+            hands[number] = hand
+    found = (hand_held(n, hands[n], live, now, retry, idle_days) for n in sorted(set(numbers)) if n in hands)
+    return tuple(h for h in found if h is not None)
+
+
 @dataclass(frozen=True, slots=True)
 class InFlight:
     """What a QUIET tick says is in flight (spec 048), from the change check and the state
@@ -699,7 +800,9 @@ class InFlight:
     last landed pull request, and the last session that ended with a result. with_person: a
     person's pull requests, each with the logins it waits on (#853). drafts: the open drafts
     (#914). decision: those labelled needs-decision, conflicting: those that conflict with
-    default_branch, the default branch's name, which a tick.json written before #2131 lacks"""
+    default_branch, the default branch's name, which a tick.json written before #2131 lacks.
+    handed: those failing CI, conflicting, or waiting to land that handed.json holds a hand for,
+    with when each falls due (spec 138, S-138-10), which a tick.json written before it lacks"""
 
     ci: tuple[int, ...]
     landing: tuple[int, ...]
@@ -711,10 +814,32 @@ class InFlight:
     decision: tuple[int, ...] = ()
     conflicting: tuple[int, ...] = ()
     default_branch: str | None = None
+    handed: tuple[HandedPull, ...] = ()
 
     def __post_init__(self) -> None:
         if self.conflicting and self.default_branch is None:
             raise ValueError("in_flight.conflicting needs default_branch, the branch they conflict with")
+        numbers = [h.number for h in self.handed]
+        if len(set(numbers)) < len(numbers):
+            raise ValueError("in_flight.handed names a pull request twice")
+
+    def holding(
+        self, handed: Handed, live: Collection[str], now: dt.datetime, retry: dt.timedelta, idle_days: int
+    ) -> InFlight:
+        """S-138-10: with the hands handed.json holds on the pull requests failing CI,
+        conflicting, or waiting to land; live, the ids of the gate's sessions still running"""
+        numbers = (*self.failing, *self.conflicting, *self.landing)
+        return replace(self, handed=handed_pulls(numbers, handed, live, now, retry, idle_days))
+
+    def held(self) -> str | None:
+        """`handed: #2521, #2523 until 06:08 UTC; #2540 until 09:12 UTC`, grouped by when each
+        hand falls due and ordered by it; None with no hand"""
+        groups: dict[str, list[HandedPull]] = {}
+        for found in sorted(self.handed, key=lambda h: (h.order(), h.number)):
+            groups.setdefault(found.due, []).append(found)
+        if not groups:
+            return None
+        return "handed: " + "; ".join(f"{', '.join(f'#{h.number}' for h in hs)} {due}" for due, hs in groups.items())
 
     @classmethod
     def of(cls, flight: Flight, result: LastResult | None) -> InFlight:
@@ -752,7 +877,8 @@ class InFlight:
             )
             if numbers
         ]
-        pulls = ", ".join(groups) or "no open pull request"
+        held = self.held()  # S-138-10: after the pull-request groups
+        pulls = ", ".join([*groups, *(() if held is None else (held,))]) or "no open pull request"
         landed = (
             f"no landed pull request in the last {LANDED} commits"
             if self.landed is None
@@ -779,6 +905,7 @@ class InFlight:
             "decision": list(self.decision),
             "conflicting": list(self.conflicting),
             "default_branch": self.default_branch,
+            "handed": [h.record() for h in self.handed],  # S-138-11
         }
 
 
@@ -1311,8 +1438,9 @@ def headless_paragraph(login: str, product_gh: str | None = None) -> str:
     the person who decides. #2219: what Claude Code denies headless, and its way round: tmp/
     files stay, folders come from Write, a wait is one blocking command; and in a product's
     repo, product_gh, `uvx shipmill==<pin> gh --product`, reads its other repos, which the
-    session's token doesn't reach (D-84). Its last sentence is spec 062's: the final message is
-    read by no one"""
+    session's token doesn't reach (D-84). Spec 138 (S-138-1): the final message starts with one
+    line saying what the session did, which the gate records as the session's summary. Its last
+    sentence is spec 062's: the final message is read by no one"""
     product = (
         ""
         if product_gh is None
@@ -1326,6 +1454,8 @@ def headless_paragraph(login: str, product_gh: str | None = None) -> str:
         " Leave the files under tmp/ in place (no rm) and create files with Write, not mkdir. Wait with one"
         " blocking command (gh run watch, pr_gate.py --wait) or Bash's run_in_background, never Monitor or a"
         f" shell loop.{product}"
+        " Start your final message with one line saying what you did, naming each item by #N (for example"
+        " `Landed #2522; fixed and pushed #2540, #2541; asked nothing`)."
         f" Before you end, every request to @{login} in your final message is an issue or a needs-decision"
         " question on GitHub."
     )
@@ -3028,8 +3158,8 @@ GITHUB_CALL = re.compile(
 )
 
 
-def runs_github(command: str) -> bool:
-    """A Bash command that runs gh or shipmill gh in one of its parts (S-095-9)"""
+def without_heredocs(command: str) -> str:
+    """A Bash command with each heredoc's body left out, its opening line kept (S-095-9)"""
     kept: list[str] = []
     body_end: str | None = None
     for line in command.split("\n"):
@@ -3039,8 +3169,136 @@ def runs_github(command: str) -> bool:
         kept.append(line)
         if (opened := HEREDOC.search(line)) is not None:
             body_end = opened.group(2)
-    bare = QUOTED.sub('""', "\n".join(kept))
+    return "\n".join(kept)
+
+
+def runs_github(command: str) -> bool:
+    """A Bash command that runs gh or shipmill gh in one of its parts (S-095-9)"""
+    bare = QUOTED.sub('""', without_heredocs(command))
     return any(GITHUB_CALL.match(part) is not None for part in COMMAND_PARTS.split(bare))
+
+
+# Spec 138 (S-138-3): a part that runs shipmill gh, plain or through uvx, as GITHUB_CALL reads one
+SHIPMILL_GH = re.compile(
+    rf"\s*(?:(?:then|do|else|!)\s+)?(?:{ASSIGNED})*"
+    rf"(?:env(?:\s+-\S+)*\s+(?:{ASSIGNED})*|timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+\d\S*\s+(?:{ASSIGNED})*)*"
+    r"(?:(?:\S*/)?uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?(?:\S*/)?shipmill(?:[=@]\S*)?\s+gh(?:\s|$)"
+)
+WRITE_VERBS = frozenset({"comment", "edit", "close", "reopen", "merge", "review", "ready"})
+GH_NOUNS = frozenset({"issue", "pr"})
+CREATE = "create"
+HELD_QUOTE = re.compile(r"\x00(\d+)\x00")  # a quoted word set aside while a command is split
+ITEM_URL = re.compile(r"https?://github\.com/([^/\s]+/[^/\s]+)/(?:issues|pull)/([1-9]\d*)", re.IGNORECASE)
+REPO_NAMED = re.compile(r"(?:https?://)?(?:github\.com/)?([^/\s]+/[^/\s]+?)(?:\.git)?/?")
+
+
+@dataclass(frozen=True, slots=True)
+class GhWrite:
+    """Spec 138 (S-138-3): a `shipmill gh issue|pr` write a Bash command runs on the gate's repo:
+    the number it names, None for a create, whose number its result prints"""
+
+    number: int | None
+
+
+def same_repo(named: str, repo: str) -> bool:
+    """A `-R`/`--repo` value or a URL's repo names repo: OWNER/REPO, HOST/OWNER/REPO, or its URL,
+    in any case"""
+    found = REPO_NAMED.fullmatch(named)
+    return found is not None and found.group(1).lower() == repo.lower()
+
+
+def gh_write(words: Sequence[str], repo: str) -> GhWrite | None:
+    """The write a `shipmill gh` call's words (after `gh`) make on repo: an issue or pr write verb
+    with the number its first selector names (a number or the item's URL), or a create; None for a
+    read verb, a write with no number, or one whose `-R`/`--repo` or URL names another repo"""
+    named: list[str] = []
+    positional: list[str] = []
+    given = iter(words)
+    for word in given:
+        if word in ("-R", "--repo"):
+            named.append(next(given, ""))
+        elif word.startswith("--repo="):
+            named.append(word.removeprefix("--repo="))
+        elif word.startswith("-R") and not word.startswith("--"):
+            named.append(word[2:])
+        elif not word.startswith("-"):
+            positional.append(word)
+    if any(not same_repo(n, repo) for n in named):
+        return None
+    if len(positional) < 2 or positional[0] not in GH_NOUNS:
+        return None
+    verb = positional[1]
+    if verb == CREATE:
+        return GhWrite(None)
+    if verb not in WRITE_VERBS:
+        return None
+    for word in positional[2:]:
+        if word.isascii() and word.isdigit() and int(word) > 0:
+            return GhWrite(int(word))
+        url = ITEM_URL.fullmatch(word)
+        if url is not None:
+            return GhWrite(int(url.group(2))) if same_repo(url.group(1), repo) else None
+    return None
+
+
+def gh_writes(command: str, repo: str) -> list[GhWrite]:
+    """Spec 138 (S-138-3): the `shipmill gh issue|pr` writes a Bash command runs on repo, read
+    without a shell as runs_github reads one: a heredoc's body is no command, and a quoted word
+    is one word, never a command part"""
+    quoted: list[str] = []
+
+    def held(found: re.Match[str]) -> str:
+        quoted.append(found.group(0)[1:-1])
+        return f"\x00{len(quoted) - 1}\x00"
+
+    bare = QUOTED.sub(held, without_heredocs(command))
+    writes: list[GhWrite] = []
+    for part in COMMAND_PARTS.split(bare):
+        called = SHIPMILL_GH.match(part)
+        if called is None:
+            continue
+        words = [HELD_QUOTE.sub(lambda q: quoted[int(q.group(1))], w) for w in part[called.end() :].split()]
+        write = gh_write(words, repo)
+        if write is not None:
+            writes.append(write)
+    return writes
+
+
+def session_touched(log: Path, session: str, repo: str) -> tuple[int, ...]:
+    """Spec 138 (S-138-3): the numbers of repo's issues and pull requests a session's
+    `shipmill gh` writes named, read from its stream-json log whole and line by line, as
+    github_end reads it: each Bash tool use whose command writes (gh_writes) and whose tool_result
+    has is_error false adds the number it names, and a create the numbers of repo's item URLs its
+    result prints. Each number once, ascending; none for a log not stream-json. A malformed event
+    fails the step, its fix reading the log"""
+    if not is_stream_json(log):
+        return ()
+    calls: dict[str, list[GhWrite]] = {}
+    found: set[int] = set()
+    with log.open(encoding="utf-8", errors="replace") as lines:
+        for line in lines:
+            event = stream_event(line)
+            if event is None:
+                continue
+            try:
+                checked_event(event)
+            except ValueError as exc:
+                raise unreadable_end(log, session, exc) from None
+            for block in content_blocks(event):
+                if event["type"] == "assistant" and (called := github_call(block)) is not None:
+                    given = block.get("input")
+                    command = given.get("command") if isinstance(given, dict) else None
+                    writes = gh_writes(command, repo) if isinstance(command, str) else []
+                    if writes:
+                        calls[called] = writes
+                elif event["type"] == "user" and block.get("type") == "tool_result" and block.get("is_error") is False:
+                    for write in calls.get(str(block.get("tool_use_id")), []):
+                        if write.number is not None:
+                            found.add(write.number)
+                            continue
+                        printed = ITEM_URL.finditer(result_text(block))
+                        found |= {int(u.group(2)) for u in printed if same_repo(u.group(1), repo)}
+    return tuple(sorted(found))
 
 
 def github_call(block: Mapping[str, object]) -> str | None:
@@ -4883,7 +5141,10 @@ IN_FLIGHT_KEYS = {"ci", "landing", "failing", "landed", "result"}
 WITH_PERSON = "with_person"  # #853: in_flight's key a tick.json written before it lacks
 DRAFTS = "drafts"  # #914: another such key
 DECISION_KEY, CONFLICTING_KEY, DEFAULT_BRANCH = "decision", "conflicting", "default_branch"  # #2131: three more
-IN_FLIGHT_LATER = {WITH_PERSON, DRAFTS, DECISION_KEY, CONFLICTING_KEY, DEFAULT_BRANCH}
+HANDED_KEY = "handed"  # S-138-11: one more
+IN_FLIGHT_LATER = {WITH_PERSON, DRAFTS, DECISION_KEY, CONFLICTING_KEY, DEFAULT_BRANCH, HANDED_KEY}
+HANDED_PULL_KEYS = {"number", "until", "why"}
+HAND_WHYS = ", ".join(w.value for w in HandWhy)
 
 
 def _number(value: object, what: str) -> int:
@@ -4927,7 +5188,25 @@ def _in_flight(value: object) -> InFlight | None:
         _numbers(value.get(DECISION_KEY, []), "in_flight.decision"),
         _numbers(value.get(CONFLICTING_KEY, []), "in_flight.conflicting"),
         None if base is None else _text(base, "in_flight.default_branch"),
+        _handed_pulls(value.get(HANDED_KEY, [])),
     )
+
+
+def _handed_pulls(value: object) -> tuple[HandedPull, ...]:
+    """in_flight.handed (S-138-11): each pull request's number, until (an ISO time or null) and why"""
+    what = "in_flight.handed"
+    if not isinstance(value, list):
+        raise ValueError(f"{what} must be a list of handed pull requests")
+    found = []
+    for entry in value:
+        if not isinstance(entry, dict) or set(entry) != HANDED_PULL_KEYS:
+            raise ValueError(f"{what}: expected exactly number, until, and why")
+        why = entry["why"]
+        if not isinstance(why, str) or why not in HandWhy:
+            raise ValueError(f"{what}.why must be one of {HAND_WHYS}, got {why!r}")
+        until = None if entry["until"] is None else _moment(entry["until"], f"{what}.until")
+        found.append(HandedPull(_number(entry["number"], f"{what}.number"), until, HandWhy(why)))
+    return tuple(found)
 
 
 def _with_person(value: object) -> tuple[tuple[int, tuple[str, ...]], ...]:
@@ -6073,10 +6352,17 @@ class Prechecked:
         check and runs it once --every is due"""
         replace(self, kept=replace(self.kept, pending=now)).save(state, dry_run)
 
-    def quiet(self, now: dt.datetime, result: LastResult | None, questions: Questions | None = None) -> Decision:
+    def quiet(
+        self,
+        now: dt.datetime,
+        result: LastResult | None,
+        questions: Questions | None = None,
+        hands: Callable[[InFlight], InFlight] | None = None,
+    ) -> Decision:
         """The QUIET of a tick that runs no change check (S-103-1, S-103-4). questions, the
         [agents] questions limit the last walk found reached (questions.json, spec 120), is
-        named on a tick with no change seen (S-120-7)"""
+        named on a tick with no change seen (S-120-7). hands adds to what was in flight the
+        hands handed.json holds on it (S-138-10); None adds none"""
         walk = WalkRun(False, (), False, self.run)
         if self.wanted:
             seen, runs_at = self.kept.pending, self.run.due
@@ -6093,6 +6379,8 @@ class Prechecked:
         if questions is not None:
             reason = f"{reason}; {questions.line()}"
         flight = None if self.kept.flight is None else replace(self.kept.flight, result=result)
+        if flight is not None and hands is not None:
+            flight = hands(flight)
         if flight is not None:
             reason = f"{reason}; {flight.line(now)}"
         return Decision(Action.QUIET, reason, (), walk=walk, in_flight=flight, questions=questions)
@@ -6709,7 +6997,8 @@ def gate(
         recorded = replace(recorded, phases=timing.phases(), after=After(run, caught))
         save_tick(tick, recorded)
         decision = replace(
-            decision, history_error=history_step(state_dir(git), recorded, clock(), decision, launched, started)
+            decision,
+            history_error=history_step(state_dir(git), recorded, clock(), decision, launched, started, repo),
         )
     return decision, launched, waiting, pruned
 
@@ -6730,14 +7019,19 @@ SETTLED = frozenset(
 )
 
 
-def session_close(state: Path, launch: journal.Launched, stopped: bool = False) -> journal.SessionEnd:
+def session_close(
+    state: Path, launch: journal.Launched, stopped: bool = False, repo: str | None = None
+) -> journal.SessionEnd:
     """Spec 113 (S-113-3): a journalled session's end, read once from its log: the log's last
     write is its end, and its last `result` event gives its subtype, is_error, and cost. A
     session with no log, an interactive one's, ended at a time no one recorded. A field of a
     type Claude Code doesn't write fails, its fix reading the log. #2484: launched, and so its
     seconds, count from the session's own start where its LAUNCH line keeps it, else from that
     tick's start, as before; end is how the gate reads it ended (session_end), stopped for a
-    session the gate stopped as stalled, whatever its log says"""
+    session the gate stopped as stalled, whatever its log says. Spec 138 (S-138-2, S-138-3):
+    summary, the first line of its last result's text (result_end), and touched, the numbers of
+    repo's items its `shipmill gh` writes named (session_touched); touched is None for a session
+    with no log, and with repo None, a caller that names no gate repo"""
     session = launch.session
     begun = launch.at if launch.start is None else launch.start
     log = session_log(state, session)
@@ -6747,7 +7041,8 @@ def session_close(state: Path, launch: journal.Launched, stopped: bool = False) 
     try:
         events = log_events(log, session, tail_lines(log)) if is_stream_json(log) else []
         end = journal.STOPPED if stopped else session_end(state, None, session).value
-        return journal.result_end(session, launch.item, begun, ended, events, end)
+        touched = None if repo is None else session_touched(log, session, repo)
+        return journal.result_end(session, launch.item, begun, ended, events, end, touched)
     except ValueError as exc:
         raise ReleaseError(f"session {session}'s log {log} is malformed: {exc}", f"tail -n 20 {log}") from None
 
@@ -6775,6 +7070,7 @@ def history_step(
     decision: Decision | None,
     launched: str | None,
     started: StartTime | None = None,
+    repo: str | None = None,
 ) -> str | None:
     """Spec 113, after tick.json: the tick's line goes in ticks.jsonl, tick.json's record with
     its end, the session it launched and its item, its tier, and its findings (S-113-1); then,
@@ -6788,7 +7084,8 @@ def history_step(
     LAUNCH tick's line lists under launches each session it started with its item, and the logs
     kept are those of every launch gate.json holds, live included (S-116-18). Spec 136: a LAUNCH
     tick's line keeps under waits, in launch order, when each subject its sessions were handed
-    became ready and the whole seconds from then to its session's start (tick_waits, S-136-1)"""
+    became ready and the whole seconds from then to its session's start (tick_waits, S-136-1).
+    Spec 138: repo, the gate's, is the repo a session's touched numbers are read for (session_close)"""
     try:
         ticks, ends_path = state / journal.TICKS, state / journal.SESSIONS_JOURNAL
         launches = load_launches(state / RECORD)
@@ -6830,7 +7127,7 @@ def history_step(
                 # the sessions this tick started have only just started; a live one still runs (spec 116);
                 # each session a tick started gets its end, not only its first (#2340)
                 if ending.session not in own and ending.session not in running:
-                    closed = session_close(state, ending, ending.session in stopped)
+                    closed = session_close(state, ending, ending.session in stopped, repo)
                     journal.append(ends_path, closed.record())
         journal.prune_journal(ticks, "at", ended)
         journal.prune_journal(ends_path, "launched", ended)
@@ -7136,8 +7433,19 @@ def decided(
             paused = naming_live(Decision(Action.PAUSED, host_held.reason, ()), running_now, now)
             return replace(paused, dead=dead, credential=kind), None, waiting
     if pre is not None and not pre.runs:  # S-103-1, S-103-4: nothing else from GitHub
+        live_ids = frozenset(() if running_now is None else (o.session for o in running_now.own))
+
+        def hands(flight: InFlight) -> InFlight:
+            """S-138-10: handed.json's hands on what was in flight, with the config's retry_hours
+            and idle_days, both local; the config is read only when one could hold a pull request"""
+            if not (flight.failing or flight.conflicting or flight.landing):
+                return flight
+            agents_now = config()
+            retry_now = dt.timedelta(hours=agents_now.retry_hours)
+            return flight.holding(Handed.load(state / HANDED), live_ids, now, retry_now, agents_now.idle_days)
+
         # spec 120: nothing moved since the last walk, so the limit it found reached still holds
-        quiet = beside(pre.quiet(now, result, Questions.load(state / QUESTIONS)), running_now, now)
+        quiet = beside(pre.quiet(now, result, Questions.load(state / QUESTIONS), hands), running_now, now)
         return replace(quiet, credential=kind), None, waiting
     detached = refresh(git, detach=True, clock=lambda: now) if refresh_checkout and not dry_run else None
     agents = config()
@@ -7305,7 +7613,10 @@ def decided(
         rows=ticked.rows,  # #2486: for the tick's ticks.jsonl line
     )
     if decision.action is Action.QUIET and ticked.changes.flight is not None:  # spec 048: from no other read
-        flight = InFlight.of(ticked.changes.flight, result)
+        # S-138-10: with the hands handed.json holds on them, from the walk's own handed.json and the config
+        flight = InFlight.of(ticked.changes.flight, result).holding(
+            ticked.handed, frozenset(alive.at), now, retry, agents.idle_days
+        )
         decision = replace(decision, reason=f"{decision.reason}; {flight.line(now)}", in_flight=flight)
     if dead is not None and ticked.hand is not None and decision.action is Action.UNCHANGED:
         again = ticked.hand.retried(retry).isoformat(timespec="minutes")

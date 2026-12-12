@@ -7,6 +7,28 @@ bot.
 
 ## [Unreleased]
 
+## [0.295.0] - 2026-12-12
+
+### Changed
+
+- Spec 132's Issues section names its build issue, #2643 (#2041)
+- Spec 130 is approved and follows spec 131: its build no longer touches `[agents] state_labels` or a labels read, `queue` evaluates the start predicate from its own read, and the spec names D-149 and D-154 where it named the decisions they superseded (#2352)
+- Spec 129 names the gate's records under its state directory (`<state>/ticks.jsonl`), so `specs.py split` no longer reads them as missing repo paths
+- A gate's sweep now deletes the lapsed claims of closed items: each `refs/shipmill/claims/<N>` whose lease has passed on a number its walk's list read doesn't name among the open issues and pull requests, from the claims and the list the tick already read, with GraphQL `updateRefs` at the tip read, so a ref moved since is kept; a live claim and a lapsed claim of an open item are kept, a failed delete is a line in `sweep.json` and fails nothing, and the claim reads no longer grow with every claim ever written (#2495)
+
+### Added
+
+- Spec 135: `[agents] wip` is deprecated in favour of `[agents] questions` and the gate's start predicate: `doctor` warns, a `drop-agents-wip` upgrade removes it, the `--wip` flags of `triage_state.py` and `intake_state.py` name the gate on stderr, the skills stop telling a session to read room, and a goal plan's `no-work` and `stalled` triggers wait on the questions limit instead; refusing the key stays its own later decision (#2354)
+- `shipmill history` says what each gate session did: the headless prompt asks a session to start its final message with one line naming each item by `#N`, and its `sessions.jsonl` line keeps that line as `summary` and, as `touched`, the numbers of the repo's issues and pull requests its successful `shipmill gh` writes named. A session's end reads `ended 07:45 after 22 min, ok, $15.70: Landed #2522; also #2526`, a LAUNCH tick that started several sessions prints a line for each with its own end, and `--json` adds `session_ends`, one per session in launch order. Lines written before read as before (#2632)
+- `shipmill gate`'s QUIET line says which of the pull requests it lists as failing CI, conflicting, or waiting to land the gate holds a hand on, and until when: `handed: #2521, #2523 until 06:08 UTC; #2540 while its session runs; #2541 until other/lib#5 changes`, grouped and ordered by when each hand falls due (its backoff's until, else its handing plus `retry_hours`; an idle one's handing plus `idle_days`, or `until it changes` once handed on time). `tick.json`'s `in_flight` carries `handed`, each pull request's `number`, `until` and `why` (`retry`, `running` or `idle`). The tick reads them from `handed.json` and the config alone, with no GitHub read (#2633)
+
+### Fixed
+
+- `shipmill opportunity accept <n> G-<n>` takes a standing measure the direction lists, whose accept is that measure's plan request (D-152, D-173), instead of exiting 2; a met, dropped, or unlisted goal and a goal of no kind are still refused (#2404)
+- The gate wakes an open issue parked on another issue of its repo on the first change check after that issue closes, instead of on the next sweep: the change check lists the issues closed since its cursor in its one query, and one that an open issue's kept tier 6 reading links is a change, so the walk reads the parked issue again (S-092-19, S-092-20) (#2457)
+- `shipmill status --item` under `[autonomy] land = "observe"` no longer tells the maintainer to wait for the `shipmill-ready` label before merging: no session reviews or labels a pull request there, so `merge:` names the maintainer and the merge command alone (#2548)
+- `shipmill queue --json` (with `--fleet` too) and `status --item N --json` give a record placed through another item the clears its text line shows, naming the item at the end of its via links (`answer the question on #M`) instead of the carrier's literal `on it`; `why` and `via` keep their values (#2551)
+
 ## [0.294.0] - 2026-12-11
 
 ### Added
@@ -4631,7 +4653,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.294.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.295.0...HEAD
+[0.295.0]: https://github.com/shipmill/shipmill/compare/v0.294.0...v0.295.0
 [0.294.0]: https://github.com/shipmill/shipmill/compare/v0.293.1...v0.294.0
 [0.293.1]: https://github.com/shipmill/shipmill/compare/v0.293.0...v0.293.1
 [0.293.0]: https://github.com/shipmill/shipmill/compare/v0.292.1...v0.293.0
