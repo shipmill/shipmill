@@ -494,7 +494,9 @@ class End(enum.StrEnum):
     calls first: github_limit, GitHub's rate limit stopped them; disk, the disk was full. A denied
     tool call is no end (D-113), save no_github: the log holds a GitHub call, each answered one
     failed and none reading GitHub's rate limit, read after github_limit and before disk
-    (S-095-9, D-147)"""
+    (S-095-9, D-147). #2493: network, a session whose result is an error, or that has none,
+    with a network failure among the failed tool results of its tail; one whose result is ok
+    retried it, and reads ok"""
 
     OK = "ok"
     LIMIT = "limit"
@@ -503,6 +505,7 @@ class End(enum.StrEnum):
     GITHUB_LIMIT = "github_limit"
     DISK = "disk"
     NO_GITHUB = "no_github"
+    NETWORK = "network"
 
 
 # spec 089 (S-089-11): an item whose session ended error is handed again after these delays, one
@@ -603,8 +606,8 @@ WAKE = "idle"  # a hand's wake in handed.json: why the gate handed its subject o
 PULL_KEYS = frozenset({"head", "rollup"})
 ENDS = ", ".join(e.value for e in End)
 # ends that drop their hand and count no attempt: the wait is the credential's pause (S-089-4), the
-# host's (S-095-4)
-CAUSED = frozenset({End.LIMIT, End.AUTH, End.GITHUB_LIMIT, End.DISK})
+# host's (S-095-4), or the host's network pause (#2493)
+CAUSED = frozenset({End.LIMIT, End.AUTH, End.GITHUB_LIMIT, End.DISK, End.NETWORK})
 
 
 def hand_of(key: str, entry: object) -> Hand:
@@ -674,7 +677,7 @@ class Handed:
     otherwise, and on every hand without idle); `"wake": "idle"` on a subject's hand when the
     gate handed it because its idle hand was due after [agents] idle_days (spec 092; absent
     otherwise, and kept when it turns idle); and `ended`, how its session ended (ok,
-    limit, auth, error, github_limit, disk, or no_github), once a tick found the session gone
+    limit, auth, error, github_limit, disk, no_github, or network), once a tick found the session gone
     (absent while it runs, spec 089, spec 095).
     It is a cache of the gate's own launches: deleted, every subject reads not taken and is
     handed once more"""
