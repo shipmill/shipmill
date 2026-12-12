@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.296.0] - 2026-12-12
+
+### Added
+
+- `docs/retry-policy.md`: one retry policy for every command, tick, and session, with the failure classes by operation kind, the retries, waits and longest wait for each, what follows when they run out, how a session's end maps to a pause or backoff, and where each rule is built, each gap linking its issue; D-174 makes it binding, and the gate walk, install, README, the skills, and `shipmill.gh_call` point at it (#2489)
+
 ## [0.295.0] - 2026-12-12
 
 ### Changed
@@ -4653,7 +4659,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.295.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.296.0...HEAD
+[0.296.0]: https://github.com/shipmill/shipmill/compare/v0.295.0...v0.296.0
 [0.295.0]: https://github.com/shipmill/shipmill/compare/v0.294.0...v0.295.0
 [0.294.0]: https://github.com/shipmill/shipmill/compare/v0.293.1...v0.294.0
 [0.293.1]: https://github.com/shipmill/shipmill/compare/v0.293.0...v0.293.1
