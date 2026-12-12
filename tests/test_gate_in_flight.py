@@ -306,6 +306,7 @@ def test_s048_25_json_prints_in_flight_on_quiet_and_null_otherwise(checkout: Git
         "decision": [],
         "conflicting": [],
         "default_branch": "main",
+        "handed": [],  # S-138-11: no hand in handed.json
     }
     written = json.loads((state_dir(checkout) / TICK).read_text(encoding="utf-8"))
     assert written["in_flight"] == tick_record(quiet, None, (), (), dry_run=False)["in_flight"]

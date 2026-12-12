@@ -1,0 +1,3 @@
+### Added
+
+- `shipmill gate`'s QUIET line says which of the pull requests it lists as failing CI, conflicting, or waiting to land the gate holds a hand on, and until when: `handed: #2521, #2523 until 06:08 UTC; #2540 while its session runs; #2541 until other/lib#5 changes`, grouped and ordered by when each hand falls due (its backoff's until, else its handing plus `retry_hours`; an idle one's handing plus `idle_days`, or `until it changes` once handed on time). `tick.json`'s `in_flight` carries `handed`, each pull request's `number`, `until` and `why` (`retry`, `running` or `idle`). The tick reads them from `handed.json` and the config alone, with no GitHub read (#2633)
