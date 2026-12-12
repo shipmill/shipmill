@@ -2796,7 +2796,7 @@ OUTSIDE_WHY = {
     End.GITHUB_LIMIT: ", its tool calls hit GitHub's rate limit",
     End.DISK: ", its tool calls found no space left on device",
     End.NO_GITHUB: ", it never reached GitHub: each of its gh calls was refused or failed",  # S-095-9
-    End.NETWORK: ", its tool calls failed on the network before it ended without a result",  # #2493
+    End.NETWORK: ", the network failed it before it ended with an error or no result",  # #2493
 }
 AUTH_WHY = ", its log shows an authentication failure"
 REFUSED_WHY = ", Claude's API refused its account (403)"  # #2493
@@ -3110,8 +3110,9 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
     tail reads GitHub's rate limit, which S-095-1 reads (github_end, S-095-9, D-147); ok, the
     last `result` event has is_error false and outside_end reads no
     outside cause in its failed tool results, which otherwise names the end (spec 095); network,
-    a result with is_error true or none, with a network failure among the failed tool results of
-    its tail (#2493); error, anything else: a
+    a result with is_error true or none, with a network failure as network_failed reads it: in a
+    failed git, gh, or shipmill call of its tail, or in Claude Code's own error (#2493, D-179);
+    error, anything else: a
     result with is_error true, no result at all however long it ran (DEAD_WITHIN decides
     nothing here), no log, a log not stream-json (save an authentication failure in its text,
     auth as ended_dead reads it), or the last launch, when a STALLED tick stopped it. A
@@ -3145,8 +3146,8 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
     if last is not None and last.session == session and last.stopped is not None:
         return End.ERROR
     results = [e for e in events if e["type"] == "result"]
-    if not results or results[-1]["is_error"] is not False:  # #2493: network, when its tool calls failed on it
-        return End.NETWORK if any(NETWORK.search(result_text(b)) for b in failed_results(events)) else End.ERROR
+    if not results or results[-1]["is_error"] is not False:  # #2493: network, when the network stopped it
+        return End.NETWORK if network_failed(events, lines) else End.ERROR
     return outside_end(events) or End.OK
 
 
@@ -3449,6 +3450,37 @@ def github_call(block: Mapping[str, object]) -> str | None:
         return None
     command = given.get("command") if isinstance(given, dict) else None
     return called if isinstance(command, str) and runs_github(command) else None
+
+
+# #2493 (D-179): a part that runs git, gh, or shipmill (plain or through uvx), read as GITHUB_CALL
+# reads one: the calls whose network failure is the host's, never a project's own command's output
+NETWORK_CALL = re.compile(
+    rf"\s*(?:(?:then|do|else|!)\s+)?(?:{ASSIGNED})*"
+    rf"(?:env(?:\s+-\S+)*\s+(?:{ASSIGNED})*|timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+\d\S*\s+(?:{ASSIGNED})*)*"
+    r"(?:(?:\S*/)?uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?(?:\S*/)?(?:git|gh|shipmill(?:[=@]\S*)?)(?:\s|$)"
+)
+
+
+def network_failed(events: Sequence[Mapping[str, object]], lines: Sequence[str]) -> bool:
+    """#2493 (D-179): the network stopped a session: NETWORK in Claude Code's own error, on stderr
+    or in a failed result as stream_says reads it, or in a failed tool result of its tail that
+    answers a Bash call one of whose parts runs git, gh, or shipmill (NETWORK_CALL). Any other
+    command's output, a test run's included, is the project's, never the network's"""
+    if stream_says(lines, NETWORK, failed=True):
+        return True
+    calls: set[str] = set()
+    for event in events:
+        for block in content_blocks(event) if event["type"] == "assistant" else []:
+            given, called = block.get("input"), block.get("id")
+            command = given.get("command") if isinstance(given, dict) else None
+            if block.get("type") == "tool_use" and block.get("name") == "Bash" and isinstance(command, str):
+                bare = QUOTED.sub('""', without_heredocs(command))
+                if any(NETWORK_CALL.match(part) for part in COMMAND_PARTS.split(bare)):
+                    calls.add(str(called))
+    return any(
+        str(b.get("tool_use_id")) in calls and NETWORK.search(result_text(b)) is not None
+        for b in failed_results(events)
+    )
 
 
 def github_end(log: Path, session: str) -> End | None:
