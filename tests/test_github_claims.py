@@ -11,7 +11,7 @@ import pytest
 
 from shipmill.claims import Claim, ClaimNumber, Holder, Until, Written, read_claims, release, renew, take, take_over
 from shipmill.errors import ReleaseError
-from shipmill.github import EMPTY_TREE, MESSAGES_PER_QUERY, GhCli, RefNotMoved, parse_commit_messages
+from shipmill.github import EMPTY_TREE, MESSAGES_PER_QUERY, GhCli, RefNotMoved, RefTip, parse_commit_messages
 
 NOW = dt.datetime(2026, 12, 1, 10, 30, tzinfo=dt.UTC)
 GATE = Holder("gate 5f1c0d2e")
@@ -73,6 +73,14 @@ elif "/git/matching-refs/" in path:
     for ref, sha in state["refs"].items():
         if ref.startswith(prefix):
             print(json.dumps({"ref": ref, "object": {"sha": sha, "type": "commit"}}))
+elif args[:2] == ["api", "graphql"] and "--input" in args and '"afterOid": "' + "0" * 40 in stdin:
+    deletes = json.loads(stdin)["variables"]["input"]["refUpdates"]  # S-102-18: all or none
+    if state.get("refuse") or any(state["refs"].get(d["name"]) != d["beforeOid"] for d in deletes):
+        fail("gh: Something went wrong", json.dumps(REFUSED))
+    for d in deletes:
+        del state["refs"][d["name"]]
+    save()
+    print(json.dumps({"data": {"updateRefs": {"clientMutationId": None}}}))
 elif args[:2] == ["api", "graphql"] and "--input" in args:
     body = json.loads(stdin)
     (move,) = body["variables"]["input"]["refUpdates"]
@@ -350,3 +358,47 @@ def test_a_malformed_messages_answer_is_refused(answer: Any) -> None:
 
 def test_an_object_that_isnt_a_commit_has_no_message() -> None:
     assert parse_commit_messages({"data": {"repository": {"c0": {}}}}, ["a" * 40]) == {}
+
+
+# -- S-102-18: a lapsed claim's ref is deleted at its tip, with updateRefs
+
+
+def two_lapsed(repo: Repo) -> list[RefTip]:
+    """Claims #12 and #13, lapsed, as the read gives their tips, the calls forgotten"""
+    take(repo.hub, claim(OTHER, -5))
+    lapsed = Claim(ClaimNumber(13), OTHER, Until.at(NOW - dt.timedelta(minutes=5)))
+    repo.hub.create_ref(lapsed.number.ref, repo.hub.create_commit(lapsed.message, []))
+    tips = [RefTip(r.number.ref, str(r.tip)) for r in read_claims(repo.hub)]
+    repo.forget()
+    return tips
+
+
+def test_s102_18_delete_refs_deletes_each_ref_at_its_tip_in_one_update_refs(repo: Repo) -> None:
+    tips = two_lapsed(repo)
+
+    repo.hub.delete_refs(tips)
+
+    calls = repo.calls()
+    assert [endpoint(c) for c in calls] == ["graphql repository id", "graphql updateRefs"]
+    body = json.loads(calls[1]["stdin"])
+    assert "updateRefs(input: $input)" in body["query"]
+    assert body["variables"]["input"] == {
+        "repositoryId": "R_kgDOclaims",
+        "refUpdates": [{"name": t.ref, "beforeOid": t.sha, "afterOid": "0" * 40} for t in tips],
+    }
+    assert repo.state()["refs"] == {}
+    for call in calls:  # S-102-16: no issue, comment, label, or pull request endpoint
+        said = " ".join(call["args"]) + call["stdin"]
+        for word in ("issue", "comment", "label", "pull"):
+            assert word not in said.lower()
+
+
+def test_s102_18_a_delete_with_a_tip_that_moved_is_refused_and_deletes_nothing(repo: Repo) -> None:
+    tips = two_lapsed(repo)
+    before = repo.state()["refs"]
+    moved = [tips[0], RefTip(tips[1].ref, "f" * 40)]
+
+    with pytest.raises(RefNotMoved, match="Something went wrong"):
+        repo.hub.delete_refs(moved)
+
+    assert repo.state()["refs"] == before
