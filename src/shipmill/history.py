@@ -629,7 +629,8 @@ def summary_of(text: str) -> str | None:
     `>`, `-` or `*`, each followed by a space) dropped, and cut to SUMMARY_CUT characters, `…` the
     last; None for a text with no such line"""
     for raw in text.split("\n"):
-        shown = CONTROL.sub("", re.sub(r"\s+", " ", raw)).strip()
+        # a tab or other whitespace control is a space; the rest go, and the spaces they leave are one
+        shown = re.sub(r"\s+", " ", CONTROL.sub("", re.sub(r"\s", " ", raw))).strip()
         if not shown:
             continue
         marker = SUMMARY_MARKER.match(shown)

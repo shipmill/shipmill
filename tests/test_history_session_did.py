@@ -73,6 +73,7 @@ def test_s138_1_the_headless_paragraph_asks_for_a_first_line_naming_each_item_an
         ("-- not a marker", "-- not a marker"),
         ("- - one marker only", "- one marker only"),
         ("bell\x07 and\x9b csi", "bell and csi"),
+        ("Landed \x1b #12 \x00 and #13", "Landed #12 and #13"),  # a control char between spaces leaves one
         ("", None),
         ("\n \t\n", None),
         ("x" * 200, "x" * 200),
