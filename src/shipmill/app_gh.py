@@ -95,12 +95,14 @@ _STREAMS = ("--paginate", "--watch")  # flags whose output comes as it goes, so 
 
 def retried(argv: Sequence[str]) -> bool:
     """Whether gh's argv is a read gh_call.run runs again (its `gh_read`: a list or view, a GET
-    through gh api, a GraphQL query), save one whose output streams (`--paginate`, `--watch`) and
-    one that reads its stdin, which went to the first run (`github_budget.reads_stdin`)"""
+    through gh api, a GraphQL query) that `is_read` takes for a read too, so a GraphQL query from
+    a file or one naming a mutation past its first word is never run twice; save one whose output
+    streams (`--paginate`, `--watch`) and one that reads its stdin, which went to the first run
+    (`github_budget.reads_stdin`)"""
     words = list(argv)
     if any(word == flag or word.startswith(f"{flag}=") for word in words for flag in _STREAMS):
         return False
-    return bool(gh_call.module().gh_read(words)) and not reads_stdin(words[1:])
+    return bool(gh_call.module().gh_read(words)) and is_read(words[1:]) and not reads_stdin(words[1:])
 
 
 def _spawn(argv: list[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:

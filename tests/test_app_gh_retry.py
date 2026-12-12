@@ -92,6 +92,8 @@ def test_2490_a_read_refused_for_a_bad_query_is_not_run_again(
         ["issue", "comment", "7", "--body", "done"],
         ["api", "repos/o/r/issues/7/comments", "-f", "body=done"],
         ["pr", "merge", "7", "--squash"],
+        ["api", "graphql", "-F", "query=@add-comment.graphql"],  # a mutation from a file
+        ["api", "graphql", "-f", "query=# add a comment\nmutation { addComment }"],
     ],
 )
 def test_2490_a_write_meeting_a_transient_error_runs_once_and_says_it_may_have_gone_through(
