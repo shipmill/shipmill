@@ -154,11 +154,22 @@ def unsure(argv: Sequence[str], code: int, stderr: str) -> bool:
     return script.GH_TRANSIENT.search(stderr) is not None
 
 
+_SPEAKER = "shipmill gh: "  # WRITE_UNSURE's opening; the session's gh helper says it as `shipmill: `
+
+
 def _say_unsure(argv: Sequence[str], code: int, stderr: str) -> None:
-    """WRITE_UNSURE on stderr when the write `unsure` reads may have gone through"""
-    if unsure(argv, code, stderr):
-        words = [word for word in argv[1:3] if not word.startswith("-")]
-        print(WRITE_UNSURE.format(command=" ".join(["gh", *words])), file=sys.stderr)
+    """WRITE_UNSURE on stderr when the write `unsure` reads may have gone through, unless gh's
+    stderr already ends a line with it for this command: the session's gh helper, which a gate
+    session's `shipmill gh` runs as its gh, says it itself since #2670, so a write says it once
+    (#2681)"""
+    if not unsure(argv, code, stderr):
+        return
+    words = [word for word in argv[1:3] if not word.startswith("-")]
+    line = WRITE_UNSURE.format(command=" ".join(["gh", *words]))
+    said = line.removeprefix(_SPEAKER)
+    if any(given.endswith(said) for given in stderr.splitlines()):
+        return
+    print(line, file=sys.stderr)
 
 
 def named_repo(args: Sequence[str]) -> str | None:
