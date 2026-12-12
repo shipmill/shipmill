@@ -65,8 +65,10 @@ pauses, or ends the tick `ERROR` as the [retry policy](retry-policy.md) says (D-
 
 ## 2. The change check
 
-**How often.** The change check runs at most once every `--every` minutes (default 15), unless
-forced (spec 103), and only for a pre-check move or a gate-side change: elapsed time alone runs
+**How often.** A tick with no session of the gate working runs the change check whenever its
+pre-check moved or a gate-side change is due: a pre-check move runs the change check on the same
+tick, with no window between two change checks (spec 138, D-175), and `--walk` or `--sweep`
+forces it (spec 103). It runs only for a pre-check move or a gate-side change: elapsed time alone runs
 it only through the sweep, every `[agents] sweep_hours` (default 6), the floor (D-156). One
 exception keeps an hourly floor: while the last change check found an open pull request's
 `Depends on` line or an idle hand's `waits` naming another repo's item (`outside` in
@@ -74,12 +76,11 @@ exception keeps an hourly floor: while the last change check found an open pull 
 pre-check read (D-135). What the pre-check can't see, such as an outside App's check run on a
 pull request, waits for the next change check, up to `sweep_hours`; a repo that relies on such
 checks lowers `sweep_hours`, or asks for its own pre-check read, one more conditional REST read
-in `precheck.py`'s `paths()`. A move the pre-check sees inside that window waits
-for it: the tick ends `QUIET` with `change seen at HH:MM; the change check runs at HH:MM
-(--every N)`. So a change can wait up to `--every` minutes before any walk sees it. One move
-skips the wait: when the issues read moved, no session of the gate works, and the newest issue
-comment is a trusted person's (not the gate's writer), one attribution read runs the change
-check on that tick (S-103-25, S-103-26).
+in `precheck.py`'s `paths()`. `precheck.json` keeps the reads the last change check that went
+through started from: a tick whose change check failed, or whose walk stopped before it settled,
+leaves them as it found them, so the next tick's pre-check reads the same move and runs the
+change check again (S-138-13). `shipmill gate --every` is still accepted, so a launchd job
+written before spec 138 keeps running, and is read by nothing.
 
 **What it reads.** One GraphQL query plus one read of each watched workflow's newest runs
 (D-58). It reads a change when any of these holds (S-046-2):
@@ -107,7 +108,7 @@ With no change and no sweep due the tick ends `QUIET`: `no change since <cursor>
 change since <cursor>; pre-check unchanged` when the pre-check ended it. Either line may add the
 questions limit and what is in flight.
 
-`shipmill gate --walk` runs the change check whatever `--every` says and walks the tiers
+`shipmill gate --walk` runs the change check whatever the pre-check read and walks the tiers
 whether or not anything changed. `--sweep` does the same and forces a sweep.
 
 **The sweep** reads the timed sections whole: `BOT_STALLED`, `UPGRADE_PENDING`,
@@ -273,8 +274,9 @@ under `--sandbox`, and the claims: each subject is claimed as `gate <session id>
 already claimed is cut, and when another holder won every claim the tick ends `QUIET`. A
 `HANDOFF_DUE` item is read again first and cut to the subjects still due; with none left the
 tick ends `QUIET` (S-061-12). Only then does the session start. A tick whose launch stops
-before any session starts (a preflight, a withdrawn item, claims lost) writes no cursor, so its
-change stays pending and the next change check, once `--every` is due, walks again (#2200).
+before any session starts (a preflight, a withdrawn item, claims lost) writes no cursor and
+leaves `precheck.json` as it found it, so the next tick reads its change again and walks again
+(#2200, S-138-13).
 
 **A preflight's cause of the host pauses the host (D-167).** The first gate a preflight refuses
 for a cause that isn't its repo's writes one record in `$XDG_STATE_HOME/shipmill/host/`, and

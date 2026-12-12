@@ -30,7 +30,6 @@ from shipmill.gate import (
     Action,
     ClaudeCli,
     Decision,
-    Every,
     Finding,
     KeptRead,
     Prechecker,
@@ -480,7 +479,7 @@ def precheck_at(
     key = key_file(git.root.parent)
     settled = settle(git.root, REPO, state_dir(git), key, git.root.parent, lambda: at, FakeSigner(), api, True)
     reads = TickReads(settled, environ)
-    prechecker = Prechecker(gh_precheck(git.root, reads), Every(15), lambda: (), lambda: "main")
+    prechecker = Prechecker(gh_precheck(git.root, reads), lambda: (), lambda: "main")
     return read_prechecks(REPO, "main", prechecker, kept), reads
 
 
@@ -543,7 +542,7 @@ def test_2482_the_prechecks_reads_run_concurrently(tmp_path: Path) -> None:
         started.wait()
         return 0, None, "no answer"
 
-    prechecker = Prechecker(transport, Every(15), lambda: (), lambda: "main")
+    prechecker = Prechecker(transport, lambda: (), lambda: "main")
     found = read_prechecks(REPO, "main", prechecker, ())
     assert len(found.moved) == 4  # each failed read is a move, as before (S-103-3)
 

@@ -227,7 +227,7 @@ spec:
 - D-111: an idle hand waits for a change, so it reads `until it changes`
 - D-118: the pre-check and the hold read before every change check stand; its `--every` window is superseded by the `D-n` above
 - D-122: the journals keep 30 days and their rewrite is what `--follow` must not print again
-- D-146: superseded by the `D-n` above, as its window is gone
+- D-175: the `D-n` above, recorded in #2635; it supersedes D-146, as its window is gone
 - D-156: the sweep floor and the outside wait stand; its "a move is pending" is superseded by the `D-n` above
 - D-157: a tick whose session works at `max_sessions` 1 reads nothing, so the gate's own session's writes run no change check
 - D-158: the pre-check's head read still settles the default branch's fetch

@@ -498,26 +498,21 @@ A tick pre-checks first (spec 103): conditional REST reads (`If-None-Match`) of 
 newest updated issue or pull request, the default head, the latest release, each watched
 workflow's 10 newest runs, and the repo's 10 newest Actions runs, each kept as a digest in
 `precheck.json` in the state directory; a 304, or a 200 with the kept digest, is no move. The
-launchd job runs a tick every `--interval` minutes (default 5), and the change check below
-runs at most once in any `--every` minutes (default 15), when the pre-check moved, a move is
-pending, or a gate-side change is due. The sweep is the floor, every `[agents] sweep_hours`
+launchd job runs a tick every `--interval` minutes (default 5), and a tick with no session of
+the gate working runs the change check below when the pre-check moved or a gate-side change is
+due: a pre-check move runs the change check on the same tick, with no window between two change
+checks (spec 138, D-175). The sweep is the floor, every `[agents] sweep_hours`
 (default 6), save while the last change check found a pull request or an idle hand waiting on
 another repo's item, whose close no pre-check read sees: then it also runs 60 minutes after the
 last one (D-156). A tick that runs no change check reads nothing else from GitHub: it decides
-HELD from the hold `precheck.json` keeps, or QUIET, `no change since <cursor>; pre-check unchanged`, or, while a move waits its
-turn, `change seen at <HH:MM>; the change check runs at <HH:MM> (--every <N>)`. So the change
-check runs at most once in any `--every` minutes save on a trusted person's comment while no
-session of the gate works, which runs it on the next tick (D-146): when the newest issue or pull
-request moved and no session of the gate is running, waiting, or still working, the tick makes
-one REST read of the repo's newest comment, and a comment on that item by an `OWNER`, `MEMBER`,
-or `COLLABORATOR` other than the gate's own writer (the App's login, or the host's under
-`identity = "host"`, kept in `precheck.json` as `writer`) runs the change check at once; every
-other move waits its turn. A launch only
+HELD from the hold `precheck.json` keeps, or QUIET, `no change since <cursor>; pre-check unchanged`.
+A tick whose change check failed, or whose walk stopped before it settled (a preflight stop, or a
+launch withdrawn), keeps in `precheck.json` the reads it started with, so the next tick reads the
+same move and runs the change check again. A launch only
 ever follows a change check, which reads the hold first. `tick.json` and `--json`'s `walk`
-record `precheck`: the reads that moved, the requests, how many answered 304, and when a
-pending change check runs. A job written before spec 103 has no `--every` in its gate's
-arguments: it keeps its old `StartInterval` and runs the change check at most every 15
-minutes, and speeds up only once `$CR launchd` writes it again (step 7 below).
+record `precheck`: the reads that moved, the requests, how many answered 304, and why the change
+check ran. `shipmill gate --every` is still accepted, so a job written before spec 138 keeps
+running, and is read by nothing; `$CR launchd` writes a job without it (step 7 below).
 
 The change check (spec 046, D-58) is one GraphQL query and one read of each
 watched workflow's 10 newest runs (the release workflow and each `[operate]` workflow),
@@ -555,7 +550,7 @@ Before it works an issue or pull request, a session claims it (spec 102): a ref 
 `[agents] claim_minutes` (default 60, 15 to 1440). The gate claims each subject before it
 launches and renews the claim on its ticks while the session works, so `claim_minutes` must
 outlast the tick interval (`shipmill doctor` warns when it isn't more than the launchd job's
-`--every`); github-issue-resolve and github-issue-triage take theirs with `$CR claim <N>`.
+interval, or the `--every` a job written before spec 138 carries); github-issue-resolve and github-issue-triage take theirs with `$CR claim <N>`.
 The claims are the repo's, not a gate's: two gates on one repo, or a gate and a session
 started by hand, share them, and a subject another holder claims is taken until its claim is
 released or lapses. `$CR claim --list` prints the live claims with their holders.
@@ -1218,12 +1213,13 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    step 7 until `app_id` is set and one of the two has passed. For the prune it follows
    the tick's schedule: `prune due at <time>` when not due, else the `would prune` lines;
    `$CR worktrees --prune --dry-run` lists them anytime
-7. **Schedule it.** `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> launchd <owner/repo> --every 15` writes
+7. **Schedule it.** `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> launchd <owner/repo>` writes
    `~/Library/LaunchAgents/dev.shipmill.gate.<owner>.<repo>.plist`, loads it, and runs
-   it once now. The job pre-checks every `--interval` minutes (1 to `--every`, default 5;
-   its `StartInterval`; `--check-every`, its old name, is still accepted) and passes `--every` (5 to 1440, default 15) to the gate, the least
-   time between two change checks (spec 103). Running it again writes an existing job over
-   with these, which is how a job written before spec 103 speeds up. Leave `~` unquoted so the shell expands it: launchd expands no `~`, and
+   it once now. The job pre-checks every `--interval` minutes (1 to 1440, default 5;
+   its `StartInterval`; `--check-every`, its old name, is still accepted), and its gate runs
+   the change check on the tick that sees a move (spec 138). The job passes the gate no
+   `--every`, and `launchd` accepts and ignores its own `--every`. Running it again writes an
+   existing job over with these, dropping the `--every` a job written before spec 138 carries. Leave `~` unquoted so the shell expands it: launchd expands no `~`, and
    shipmill writes the absolute path as the job's `WorkingDirectory`. Its log is under `~/Library/Logs/shipmill/`. `--remove` unloads it; on
    Linux, run the same `gate` command from a systemd timer. With an App whose key isn't at
    the default path, add `--app-key <path>`: the job's gate gets it, made absolute, and
@@ -1277,12 +1273,11 @@ AskUserQuestion, and run it only once the person agrees:
    the person opens `claude` in it once and accepts the trust prompt
 2. **The job again.** Read the job's options from its plist, `plutil -p
    ~/Library/LaunchAgents/dev.shipmill.gate.<owner>.<repo>.plist`: `StartInterval` (seconds,
-   so `--interval` is it divided by 60), and in `ProgramArguments` the gate's `--every
-   <minutes>`, any `--app-key <path>`, `--claude-token <path>` or `--sandbox
-   --anthropic-api-key <path>`, any other `--sandbox`, and each `--claude-arg=<flag>`. A job with no `--every` there predates spec 103:
-   its `StartInterval` divided by 60 is its `--every`, and leaving `--interval` out gives
-   the 5-minute pre-check. Then `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo>
-   launchd <owner/repo> --every <minutes> --interval <minutes>` with each of those kept,
+   so `--interval` is it divided by 60), and in `ProgramArguments` any `--app-key <path>`,
+   `--claude-token <path>` or `--sandbox --anthropic-api-key <path>`, any other `--sandbox`,
+   and each `--claude-arg=<flag>`; a gate's `--every` there is read by nothing and is left out
+   (spec 138). Then `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo>
+   launchd <owner/repo> --interval <minutes>` with each of those kept,
    which writes the job over the old one, loads it, and runs it once now
 3. **The old checkout, last.** Once the new job ticks with exit 0 (`launchctl print
    gui/$(id -u)/dev.shipmill.gate.<owner>.<repo>` reads `last exit code = 0`, and its log

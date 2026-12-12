@@ -293,7 +293,7 @@ def job(tmp_path: Path, tool: str) -> dict[str, object] | None:
     for name in ("claude", "uvx", "gh", "git"):
         (folder / name).write_text("#!/bin/sh\n", encoding="utf-8")
         (folder / name).chmod(0o755)
-    built = build(REPO, tmp_path / "gate", 30, tool, ["--model", "opus"], tmp_path, str(folder), lambda f: False)
+    built = build(REPO, tmp_path / "gate", tool, ["--model", "opus"], tmp_path, str(folder), lambda f: False)
     built.plist.parent.mkdir(parents=True)
     built.plist.write_bytes(built.document)
     return read_job(REPO, tmp_path)
@@ -304,7 +304,7 @@ LATEST = Version.parse("0.66.0")
 
 def test_a_job_on_v0_owes_its_rewrite_while_its_cli_is_current(tmp_path: Path) -> None:
     cli = gate_cli(LATEST, job(tmp_path, OLD_TOOL), REPO)
-    rewrite = f"uvx shipmill@latest --repo {tmp_path / 'gate'} launchd {REPO} --every 30"
+    rewrite = f"uvx shipmill@latest --repo {tmp_path / 'gate'} launchd {REPO}"
     rewrite += " --claude-arg=--model --claude-arg=opus"
     assert cli.fix == rewrite and not cli.lags(LATEST) and cli.owes(LATEST)
     assert cli.line(LATEST) == (

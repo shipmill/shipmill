@@ -1016,5 +1016,5 @@ def test_s005_21_launchd_abandons_the_process_group(tmp_path: Path) -> None:
     for name in ("claude", "gh", "git", "uvx"):
         (folder / name).write_text("#!/bin/sh\n", encoding="utf-8")
         (folder / name).chmod(0o755)
-    job = build(REPO, tmp_path / "gate", 15, "x", [], tmp_path, str(folder), lambda _: False)
+    job = build(REPO, tmp_path / "gate", "x", [], tmp_path, str(folder), lambda _: False)
     assert plistlib.loads(job.document)["AbandonProcessGroup"] is True

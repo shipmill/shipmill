@@ -1234,6 +1234,7 @@ entry that supersedes it, never by editing an old one.
 - Why: Spec 103's window held a maintainer's answer for up to 15 minutes after the last change check, the delay #1626 set out to remove (#2209). Most moves the window holds back are the gate's own session writing, and an answer while the gate is idle is the move the maintainer waits on; the REST issue carries its author, never its last actor, so one REST read, no GraphQL point, tells who commented, and D-16's trusted associations keep an outsider from spending the change check's points
 - Applies to: src/shipmill/gate.py, skills/github-ship-watch/scripts/precheck.py, skills/github-ship-watch/SKILL.md, skills/shipmill-setup/SKILL.md, docs/install.md, docs/specs/103-*, shipmill gate, precheck.json
 - Enforced by: spec 103's S-103-25 to S-103-30, with the implementing pull request
+- Superseded by: D-175
 
 ## D-147: A session whose every GitHub call failed ends no_github, save a GitHub rate limit's github_limit
 
@@ -1465,3 +1466,12 @@ entry that supersedes it, never by editing an old one.
 - Why: Retries were decided in several places (gh_call.py's transient read rerun and rate-limit wait, spec 114's budget waits, the session-end pauses and error backoff of specs 089 and 095) while shipmill gh, the tick's git fetch and ls-remote, and uvx had none; on one host 6 ticks ended ERROR in 5 days on a single network failure (#2489). One page, checked against the code's constants, keeps the paths from drifting apart (G-15)
 - Applies to: docs/retry-policy.md, skills/github-ship-watch/scripts/gh_call.py, src/shipmill/gh_call.py, src/shipmill/github_budget.py, src/shipmill/claims.py, src/shipmill/app_gh.py, src/shipmill/gate.py, src/shipmill/walk.py, src/shipmill/claude_pause.py, src/shipmill/host_pause.py, src/shipmill/gitrepo.py, src/shipmill/land.py, src/shipmill/launchd.py, src/shipmill/plugin.py, src/shipmill/tick_read.py, skills/github-ship-watch/scripts/metrics.py, skills/github-ship-watch/scripts/retro.py
 - Enforced by: review: a pull request that changes a retry, a wait, or a session end's mapping without changing docs/retry-policy.md is refused
+
+## D-175: A pre-check move runs the change check on the same tick, with no window
+
+- Decided: 2026-12-12, in shipmill/shipmill#2568
+- Rule: Supersedes D-118's clause that the change check runs at most once in any --every minutes, D-146, and D-156's "a move is pending"; the rest of D-118 (the pre-check, the hold read before every change check, a launch only after a change check), D-58's reads and walk, D-156's sweep floor and outside wait, and D-157 stand. A gate tick with no session of the gate working runs the change check whenever its pre-check moved or a gate-side change is due. A tick whose change check failed or whose walk didn't settle keeps the pre-check reads it started with, so the next pre-check sees the move again. precheck.json keeps no pending, tried or writer; shipmill gate --every is accepted and read by nothing
+- Why: The pre-check already gates the change check, so the window only delayed a seen move, by up to --every minutes (07:53 seen, 08:06 launch on 2026-12-10, #2568); the change check's cost now follows the moves, at most one per tick. Recorded from spec 138, which the maintainer approved
+- Applies to: src/shipmill/gate.py, src/shipmill/launchd.py, src/shipmill/cli.py, docs/specs/103-gate-fast-change.md, docs/specs/136-session-wait.md, docs/gate-walk.md, docs/install.md, skills/shipmill-setup/SKILL.md, skills/github-ship-watch/SKILL.md, shipmill gate, shipmill launchd, precheck.json
+- Enforced by: tests/test_gate_precheck_move.py (S-138-12 to S-138-14, S-138-16, S-138-17), tests/test_launchd_precheck.py (S-138-15)
+- Supersedes: D-146
