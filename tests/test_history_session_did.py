@@ -187,7 +187,10 @@ def test_s138_3_touched_is_empty_with_no_write_and_null_with_no_log(tmp_path: Pa
 
 
 def test_s138_3_a_malformed_tool_result_fails_naming_the_log(tmp_path: Path) -> None:
-    bad = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "a", "is_error": "no"}]}}
+    bad: dict[str, object] = {
+        "type": "user",
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "a", "is_error": "no"}]},
+    }
     with pytest.raises(ReleaseError, match="is malformed"):
         touched(tmp_path, use("a", "shipmill gh issue close 3"), bad)
 
