@@ -1,0 +1,3 @@
+### Added
+
+- `shipmill history` says what each gate session did: the headless prompt asks a session to start its final message with one line naming each item by `#N`, and its `sessions.jsonl` line keeps that line as `summary` and, as `touched`, the numbers of the repo's issues and pull requests its successful `shipmill gh` writes named. A session's end reads `ended 07:45 after 22 min, ok, $15.70: Landed #2522; also #2526`, a LAUNCH tick that started several sessions prints a line for each with its own end, and `--json` adds `session_ends`, one per session in launch order. Lines written before read as before (#2632)
