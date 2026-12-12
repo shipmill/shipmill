@@ -220,11 +220,12 @@ def test_s129_5_without_a_states_line_the_snapshot_is_one_sample_marked_in_the_t
 def test_s129_6_a_window_above_30_days_exits_2_naming_the_retention_and_the_default_is_30_days(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    for text in ("31d", "721h", "99999999999d"):  # the last too long for a timedelta
+    for text in ("31d", "721h", "99999999999d", "1" * 5000 + "d"):  # too long for a timedelta, then for int()
         with pytest.raises(ReleaseError, match=r"retention: ticks.jsonl and sessions.jsonl keep 30 days \(D-122\)"):
             state_counts.Window.parse(text)
-    with pytest.raises(ReleaseError, match="<N>d or <N>h"):
-        state_counts.Window.parse("today")
+    for text in ("today", "1٠d"):  # the last a non-ASCII digit, never read as 10 days
+        with pytest.raises(ReleaseError, match="<N>d or <N>h"):
+            state_counts.Window.parse(text)
     assert state_counts.Window.parse("720h").span == history.RETENTION
     assert state_counts.Window.parse("1h").span == dt.timedelta(hours=1)
     home = with_job(tmp_path, checkout(tmp_path))

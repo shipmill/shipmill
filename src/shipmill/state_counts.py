@@ -27,7 +27,7 @@ from shipmill.snapshot import SNAPSHOT, TIER_6_KEYS, state_counts
 from shipmill.walk import TIERS
 
 DEFAULT_SINCE = "30d"  # the journals' retention, D-122
-SPAN = re.compile(r"([1-9]\d*)([hd])")
+SPAN = re.compile(r"([1-9][0-9]*)([hd])")  # ASCII digits alone: \d takes `1٠d` as 10 days
 READ_KEY = TIER_6_KEYS[3]  # snapshot.json's `read`: when tier 6 was last read, in full or patched
 LAUNCH = Action.LAUNCH.value
 TIER_6 = 6  # the tier that hands triage states, and the one a kind no tier names falls to
@@ -54,8 +54,11 @@ class Window:
         found = SPAN.fullmatch(text)
         if found is None:
             raise ReleaseError(f"--since {text!r} is not a span: use <N>d or <N>h, from 1h to 30d")
+        most = history.RETENTION // dt.timedelta(hours=1)
+        if len(found.group(1)) > len(str(most)):  # refused before int() meets its digit limit
+            raise _past_retention(text)
         hours = int(found.group(1)) * (1 if found.group(2) == "h" else 24)
-        if hours > history.RETENTION // dt.timedelta(hours=1):  # refused before a timedelta of it can overflow
+        if hours > most:  # refused before a timedelta of it can overflow
             raise _past_retention(text)
         return cls(text, dt.timedelta(hours=hours))
 
