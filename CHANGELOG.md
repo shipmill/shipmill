@@ -7,6 +7,26 @@ bot.
 
 ## [Unreleased]
 
+## [0.303.0] - 2026-12-12
+
+### Added
+
+- `docs/state-model.md` section 1.2 records how often each triage state was read and handed across the connected repos' gates over 30 days, as `shipmill states` counted it, with private repos summed into one column and a `merge into` or `keep:` verdict for every state no gate handed (#2654)
+
+### Fixed
+
+- The skills' `fleet.py` and `specs.py split --repo` refuse a repo name with a trailing newline, such as `repo = "owner/name\n"` in a fleet file, as they refuse any malformed owner/name, instead of accepting it (#2707)
+
+### Changed
+
+- `shipmill gh` refuses, with exit 2 before gh runs, a `Triage: **implement**` or `Proposed plan:` verdict whose `Files:` line `pr_gate.py` can't read for the issue's allowed files (no path in backticks, as a list under a bare `Files:` line, or an empty, absolute, or `..` path), in a repo whose config has `[agents]`, so the gate no longer holds the pull request on it after review and CI pass (D-177) (#2708)
+
+## [0.302.0] - 2026-12-12
+
+### Added
+
+- `shipmill states --json` prints each host's counts apart, holding only repo and host names, windows, and each kind's hand, subject, read and peak counts, never an issue number, title, note, item text, session id or path; `--add FILE`, repeatable, sums another host's `--json` output into the table, naming each repo's hosts, and a file that isn't `--json` output exits 2 naming it, as spec 129 says (#2653)
+
 ## [0.301.0] - 2026-12-12
 
 ### Changed
@@ -4726,7 +4746,9 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.301.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.303.0...HEAD
+[0.303.0]: https://github.com/shipmill/shipmill/compare/v0.302.0...v0.303.0
+[0.302.0]: https://github.com/shipmill/shipmill/compare/v0.301.0...v0.302.0
 [0.301.0]: https://github.com/shipmill/shipmill/compare/v0.300.0...v0.301.0
 [0.300.0]: https://github.com/shipmill/shipmill/compare/v0.299.1...v0.300.0
 [0.299.1]: https://github.com/shipmill/shipmill/compare/v0.299.0...v0.299.1
