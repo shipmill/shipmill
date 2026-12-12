@@ -2442,7 +2442,7 @@ def allowance(node: object, issue: int, opened: datetime, bot_login: str | None)
     null, never edited) holds it with FILES_EDITED, whatever the edit says (S-085-13, D-106)"""
     if not isinstance(node, dict) or node.get("__typename") != "Issue":
         return Allowance(issue)
-    rt, mt = retro(), metrics()
+    rt = retro()
     bots = frozenset({bot_login}) if bot_login else frozenset()
     comments, whole = comments_of(node, f"#{issue}")
     counting = [
@@ -2456,19 +2456,32 @@ def allowance(node: object, issue: int, opened: datetime, bot_login: str | None)
         return Allowance(issue) if whole else Allowance(issue, unread=FILES_CUT_OFF.format(issue=issue))
     if any(edited_since(c, issue, opened) for c in counting):
         return Allowance(issue, unread=FILES_EDITED.format(issue=issue))
+    paths, why = files_lines(counting[-1]["body"])
+    if why:
+        return Allowance(issue, unread=FILES_UNREAD.format(issue=issue, why=why))
+    return Allowance(issue, paths)
+
+
+def files_lines(body: str) -> tuple[tuple[str, ...] | None, str]:
+    """The allowed files a counting comment's body names, and why they can't be read ("" when
+    they can): each of its lines outside a fence that starts `Files:`, after an optional list
+    bullet (metrics.py's FILES_LINE), adds its backticked paths (BACKTICKED); the first such line
+    files_problem refuses gives the why. None with no `Files:` line. shipmill gh's write-side check
+    reads a verdict by it too, before it is posted (#2708)"""
+    mt = metrics()
     paths: list[str] = []
-    files_lines = 0
-    for line in unfenced(counting[-1]["body"]):
+    count = 0
+    for line in unfenced(body):
         found = mt.FILES_LINE.match(line)
         if found is None:
             continue
-        files_lines += 1
+        count += 1
         named = mt.BACKTICKED.findall(found.group("paths"))
         why = files_problem(named)
         if why:
-            return Allowance(issue, unread=FILES_UNREAD.format(issue=issue, why=why))
+            return None, why
         paths += named
-    return Allowance(issue, tuple(paths) if files_lines else None)
+    return (tuple(paths) if count else None), ""
 
 
 def allowing_line(body: str) -> str:
