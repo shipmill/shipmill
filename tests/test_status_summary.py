@@ -631,7 +631,7 @@ def test_s091_15_a_paused_gate_line_names_the_pauses_cause_and_end(row: Row, sai
 
 @pytest.mark.parametrize("tick", ["QUIET", "LAUNCH"])
 def test_s091_15_a_pause_that_holds_is_named_whatever_the_last_tick(tick: str) -> None:
-    """#2509, D-179: a QUIET tick that falls between two PAUSED ticks still names the pause while its
+    """#2509, D-180: a QUIET tick that falls between two PAUSED ticks still names the pause while its
     GATE_PAUSED row says it holds, on the line and in --json's pause"""
     row = Row(
         "GATE_PAUSED",

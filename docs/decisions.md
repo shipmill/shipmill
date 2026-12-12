@@ -1512,7 +1512,7 @@ entry that supersedes it, never by editing an old one.
 - Enforced by: tests/test_gate_precheck_move.py (S-138-12 to S-138-14, S-138-16, S-138-17), tests/test_launchd_precheck.py (S-138-15)
 - Supersedes: D-146
 
-## D-179: status --summary names a pause that still holds whatever the last tick
+## D-180: status --summary names a pause that still holds whatever the last tick
 
 - Decided: 2026-12-12, in shipmill/shipmill#2515
 - Rule: Refines S-091-15: status --summary's gate line and --json's gate pause, cause and until name the pause from the first GATE_PAUSED row whenever that row is there, whatever the last tick's action (PAUSED, QUIET, LAUNCH, or another); without the row they are null as before. watch_state.py gives the row only while the pause holds, so a lifted pause or one whose time has passed names none
