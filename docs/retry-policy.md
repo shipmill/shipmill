@@ -132,5 +132,5 @@ for the reports' reads (S-112-10), which are reads and so safe to run again.
 
 | Path | Today | Issue |
 |---|---|---|
-| bare `gh` in a session, which the session's gh helper runs through the budget (`github_budget.call`) | the budget's waits only: a transient read fails at once, and a failed write doesn't say it may have gone through; `shipmill gh` follows the rules above since #2490 | #2490 |
+| bare `gh` in a session, which the session's gh helper runs through the budget (`github_budget.call`) | the budget's waits only: a transient read fails at once, and a failed write doesn't say it may have gone through; `shipmill gh` follows the rules above since #2490 | #2670 |
 | a session's network failure, and Claude's account 403 | a network failure is read as `error`, a dead session, even when the session retried and ended ok; Claude's API 403 for an account refusal reads `error`, not `auth`, so nothing pauses and the next session meets the same 403 | #2493 |
