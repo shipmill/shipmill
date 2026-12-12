@@ -47,19 +47,25 @@ class Window:
 
     def __post_init__(self) -> None:
         if not dt.timedelta(hours=1) <= self.span <= history.RETENTION:
-            raise ReleaseError(
-                f"--since {self.text} reaches past the journals' retention: ticks.jsonl and sessions.jsonl keep"
-                f" {_days(history.RETENTION)} days (D-122), so the records it asks for are gone; pass at most"
-                f" {_days(history.RETENTION)}d"
-            )
+            raise _past_retention(self.text)
 
     @classmethod
     def parse(cls, text: str) -> Window:
         found = SPAN.fullmatch(text)
         if found is None:
             raise ReleaseError(f"--since {text!r} is not a span: use <N>d or <N>h, from 1h to 30d")
-        unit = dt.timedelta(hours=1) if found.group(2) == "h" else dt.timedelta(days=1)
-        return cls(text, int(found.group(1)) * unit)
+        hours = int(found.group(1)) * (1 if found.group(2) == "h" else 24)
+        if hours > history.RETENTION // dt.timedelta(hours=1):  # refused before a timedelta of it can overflow
+            raise _past_retention(text)
+        return cls(text, dt.timedelta(hours=hours))
+
+
+def _past_retention(text: str) -> ReleaseError:
+    return ReleaseError(
+        f"--since {text} reaches past the journals' retention: ticks.jsonl and sessions.jsonl keep"
+        f" {_days(history.RETENTION)} days (D-122), so the records it asks for are gone; pass at most"
+        f" {_days(history.RETENTION)}d"
+    )
 
 
 @dataclass(frozen=True, slots=True)
