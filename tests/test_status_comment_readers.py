@@ -543,7 +543,22 @@ def test_s090_7_no_reader_asks_github_for_a_comments_edit_time(name: str) -> Non
         assert text.count("edited_since(") == 3
         assert "any(edited_since(c, issue, opened) for c in counting)" in text
         assert "if not retro().trusted(node, bots) or edited_since(node, n, opened):" in text
+    elif name == "triage_state.py":
+        # save #2266: kept_open_until reads the open issue's own lastEditedAt, its body's edit
+        # time, once. S-090-7 is about a comment's edit (the status comment is edited in place),
+        # so the issue's own field is outside it; issue_fields asks for it at issue level only,
+        # before its comments' selection, and a comment (COMMENT) never names it
+        assert text.count('.get("lastEditedAt")') == 1
+        assert 'edited = issue.get("lastEditedAt")' in text
+        fields = text[text.index("def issue_fields(") :]
+        fields = fields[: fields.index("\ndef ")]
+        selection = fields[fields.index('return (\n        """') :]
+        assert selection.count("lastEditedAt") == 1
+        assert selection.index("number title body updatedAt lastEditedAt ") < selection.index("comments(")
+        comment = re.search(r"^COMMENT = (?P<fields>.*)$", text, re.MULTILINE)
+        assert comment is not None and "lastEditedAt" not in comment["fields"]
+        assert "updatedAt" not in comment["fields"]
     else:
         assert "lastEditedAt" not in text
     selections = [m["fields"] for m in COMMENT_NODES.finditer(text)]
-    assert all("updatedAt" not in fields for fields in selections), selections
+    assert all("updatedAt" not in fields and "lastEditedAt" not in fields for fields in selections), selections
