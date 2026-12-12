@@ -84,7 +84,8 @@
                   adding rollback and each deploy.<env> to the existing policy's [autonomy];
                   --downstream: only the downstream tests workflow, for a policy with [downstream];
                   --caller: only the calling workflow, from the existing policy; --runs-on: the
-                  release jobs' runner, a label or a JSON list of labels); the calling workflow's
+                  release jobs' runner, or with --operate the operate job's, a label or a JSON
+                  list of labels); the calling workflow's
                   schedule is the one the policy's triggers need
   gate            start a Claude Code session for the repo only when its state needs one; each tick,
                   held or not, prunes the worktrees that landed, as `worktrees --prune` does
@@ -1114,8 +1115,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--runs-on",
         metavar="RUNNER",
-        help=f"the runner shipmill's release jobs run on, written into {CALLER}: a label, such as self-hosted,"
-        ' or a JSON list of labels, such as \'["self-hosted", "linux"]\' (default: ubuntu-latest)',
+        help=f"the runner shipmill's release jobs run on, written into {CALLER} (with --operate, the operate"
+        f" job's, written into {OPERATE_CALLER}): a label, such as self-hosted, or a JSON list of labels,"
+        ' such as \'["self-hosted", "linux"]\' (default: ubuntu-latest)',
     )
 
     p = sub.add_parser(
@@ -2043,16 +2045,11 @@ def main(
                 print(f"next: run `{cli_command()} doctor`")
             return 0
         if args.operate:
-            if runs_on is not None:
-                raise ReleaseError(
-                    f"--runs-on sets {CALLER}'s runner; --operate leaves {CALLER} alone and writes"
-                    f" {OPERATE_CALLER}, which takes no runner"
-                )
             if args.land_as_app:
                 raise ReleaseError(
                     f"--land-as-app sets {CALLER}'s land job; --operate leaves {CALLER} alone; drop --land-as-app"
                 )
-            for path in init_operate(root, args.force):
+            for path in init_operate(root, args.force, runs_on):
                 print(f"wrote {path.relative_to(root)}")
             print(f"next: run `{cli_command()} doctor`")
             return 0

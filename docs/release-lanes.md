@@ -401,6 +401,13 @@ The runner needs:
 
 Your own CI workflow, which `release.yml`'s `ci` job calls, picks its runner itself.
 
+`operate.yml` takes the same `runs-on` input for its one job, with the same default.
+`shipmill init --operate --runs-on <runner>` writes it under `with:` in the `operate` job of
+`.github/workflows/operate.yml`; without `--runs-on` that file is the one it wrote before.
+The runner needs what the list above names; when the caller passes `SHIPMILL_OPERATE_KEY`
+([Operate](#operate-health-bake-promotion-and-rollback)), also `python3` 3.11 or newer on
+the path, which reads `[agents] app_id` before the App's token is minted.
+
 A runner takes one job at a time. After each push the `settle` job holds the runner for up
 to `quiet_minutes` while it waits, so a deploy started on the same runner meanwhile queues
 behind it. Give shipmill a runner of its own (another label, or another instance), or drop
@@ -1365,7 +1372,7 @@ The workflows call these; you can run them locally too.
 
 | Command | What it does |
 |---|---|
-| `init` | Write the policy and the calling workflow; `--caller` rewrites the calling workflow alone from the policy, `--runs-on` names the runner, `--operate` writes the operate one and adds `rollback` and each `deploy.<env>` to `[autonomy]`, `init --downstream` the downstream tests one, `--land-as-app` sets the land job's `land-environment` ([Protected default branch](#protected-default-branch)) |
+| `init` | Write the policy and the calling workflow; `--caller` rewrites the calling workflow alone from the policy, `--runs-on` names the runner (the operate job's with `--operate`), `--operate` writes the operate one and adds `rollback` and each `deploy.<env>` to `[autonomy]`, `init --downstream` the downstream tests one, `--land-as-app` sets the land job's `land-environment` ([Protected default branch](#protected-default-branch)) |
 | `ruleset` | Print a branch ruleset that protects the default branch and lets the App land, for `gh api -X POST repos/<owner>/<repo>/rulesets --input -` |
 | `operate` | Check environment health, promote after the bake, roll back; `--approve <env>`, `--approve-rollback <env>`, `--dry-run` |
 | `doctor` | Check the repository is ready; exit 1 on a failure; `--app-key` checks the `[downstream]` App's installations |
