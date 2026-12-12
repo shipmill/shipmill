@@ -61,7 +61,7 @@ the session ended wants the change check, as a dead session does. Above `max_ses
 116) the order is as the table shows.
 
 A call that fails along the way (a GitHub read, `git fetch`, a session's end) runs again, waits,
-pauses, or ends the tick `ERROR` as the [retry policy](retry-policy.md) says (D-173).
+pauses, or ends the tick `ERROR` as the [retry policy](retry-policy.md) says (D-174).
 
 ## 2. The change check
 
