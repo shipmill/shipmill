@@ -2,7 +2,7 @@
 
 One page for what every shipmill command, tick, and session does when a call fails: which
 failures run again, how long they wait, and what follows when the retries run out. It is
-binding (D-172): a command that calls GitHub, git, or the package index follows it, and a
+binding (D-173): a command that calls GitHub, git, or the package index follows it, and a
 change to a retry, a wait, or what follows changes this page in the same pull request.
 
 Every number below is a constant on the default branch, named beside it. When this page and
