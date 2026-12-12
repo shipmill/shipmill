@@ -14,14 +14,14 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from shipmill import doctor, label_registry
+from shipmill import doctor, label_registry, launchd
 from shipmill.agents import Filler, Login
 from shipmill.autonomy import HOLD_LABEL, Autonomy, Source, StageKind, StageLevel
 from shipmill.classify import DEFAULT_REF, Detected
 from shipmill.config import CONFIG_PATH
 from shipmill.decide import Level
 from shipmill.errors import ReleaseError
-from shipmill.gate import StateRunner, check_checkout
+from shipmill.gate import StateRunner, check_checkout, state_dir
 from shipmill.gitrepo import Git
 from shipmill.item_links import (
     FAILED,
@@ -60,6 +60,7 @@ from shipmill.triage_states import Holder as Holder  # spec 127: the state table
 from shipmill.triage_states import Step as Step
 from shipmill.triage_states import issue_bucket, stage_of
 from shipmill.version import PATTERN, TAG_PREFIX, Version
+from shipmill.walk import HANDED, SUBJECT_KEY, Hand, Handed
 
 NUMBER = re.compile(r"[1-9]\d*")
 URL = re.compile(
@@ -1447,6 +1448,9 @@ IDLE_WAITS = re.compile(
 
 # D-168: a GATE_IDLE row's start, the hand's at in UTC to the minute (watch_state.py's idle_rows)
 IDLE_SINCE = re.compile(r"idle since (?P<at>\d{4}-\d\d-\d\d \d\d:\d\d) UTC \(")
+# #2608: where the gate's checkout is, as watch_state.py's GATES (#1156) and GATE_CHECKOUT find it
+GATES = Path(".local/share/shipmill/gates")
+GATE_CHECKOUT = Path("tmp/shipmill-gate")
 
 
 def conflicting(facts: Facts, number: int) -> str | None:
@@ -1456,16 +1460,54 @@ def conflicting(facts: Facts, number: int) -> str | None:
     return next((p.base for p in facts.pulls if p.number == number and p.merge == "DIRTY"), None)
 
 
-def rehanded(facts: Facts, row: Row, base: str) -> Condition:
-    """D-168: what a pull request that conflicts with base says when the watch reads its hand
-    idle: the walk never does, so the gate hands it to a session again once [agents]
-    retry_hours pass after its hand, at the time the row's hand gives, or on a coming tick once
-    that time is past"""
+def gate_folder(facts: Facts, home: Path) -> Path:
+    """#2608: the folder the gate starts its sessions in, as watch_state.py's gate_folder finds
+    it: its launchd job's working directory, else the gate home shipmill-setup puts it in
+    (~/.local/share/shipmill/gates/<owner>/<name>, #1156) when it exists, else the
+    tmp/shipmill-gate beside the main checkout when that exists, else the checkout"""
+    job = launchd.read_job(facts.repo, home)
+    workdir = None if job is None else job.get("WorkingDirectory")
+    if isinstance(workdir, str):
+        return Path(workdir)
+    owner, _, name = facts.repo.partition("/")
+    outside = home / GATES / owner / name
+    if outside.is_dir():
+        return outside
+    if not facts.checkout.is_dir() or not Git(facts.checkout).ok("rev-parse", "--git-common-dir"):
+        return facts.checkout
+    beside = Git(facts.checkout).common_dir().resolve().parent / GATE_CHECKOUT
+    return beside if beside.is_dir() else facts.checkout
+
+
+def last_hand(facts: Facts, number: int) -> Hand | None:
+    """#2608 (D-168): the newest hand the gate's handed.json holds on subject number, which
+    holds it for retry_hours and is then handed again; None without one, or with no gate
+    folder in git, where no gate keeps one. It reads no GitHub"""
+    folder = gate_folder(facts, facts.gate.home or Path.home())
+    if not folder.is_dir() or not Git(folder).ok("rev-parse", "--git-common-dir"):
+        return None
+    hands = [
+        h
+        for key, h in Handed.load(state_dir(Git(folder)) / HANDED).hands.items()
+        if SUBJECT_KEY.fullmatch(key) and key.endswith(f" #{number}")
+    ]
+    return max(hands, key=lambda h: h.at, default=None)
+
+
+def idle_since(row: Row) -> dt.datetime:
+    """D-168: the hand's at a GATE_IDLE row gives, in UTC to the minute"""
     found = IDLE_SINCE.match(row.detail)
-    if found is None or facts.gate.agents is None:
+    if found is None:
         raise ReleaseError(f"a GATE_IDLE row without its hand's time: {row.text()[:200]}")
-    at = dt.datetime.strptime(found["at"], "%Y-%m-%d %H:%M").replace(tzinfo=dt.UTC)
-    again = at + dt.timedelta(hours=facts.gate.agents.retry_hours)
+    return dt.datetime.strptime(found["at"], "%Y-%m-%d %H:%M").replace(tzinfo=dt.UTC)
+
+
+def rehanded(facts: Facts, retry: dt.timedelta, at: dt.datetime, base: str) -> Condition:
+    """D-168: what a pull request that conflicts with base says when it has a hand: the walk
+    never reads it idle, so the gate hands it to a session again once [agents] retry_hours
+    (retry) pass after its hand, at, or on a coming tick once that time is past. Its hand's
+    time comes from a GATE_IDLE row an older watch prints for it, else (#2608) from handed.json"""
+    again = (at + retry).astimezone(dt.UTC)
     if again > facts.now:
         when = f"after {again:%Y-%m-%d %H:%M} UTC, [agents] retry_hours after its last hand"
     else:
@@ -1526,7 +1568,8 @@ def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) ->
     A pull request parked for the maintainer's merge reads no GATE_IDLE: the maintainer's merge,
     its own condition, is what clears it, and the gate hands it to no session (#2313). One that
     conflicts with its base reads no GATE_IDLE either: the gate hands it again after retry_hours
-    (D-168, rehanded)"""
+    from its hand, which the watch prints no row for, so it is read from the gate's handed.json
+    (D-168, #2608, rehanded)"""
     if facts.gate.agents is None or any(r.state == "HOLD" for r in facts.rows):
         return []
     never = next((r for r in facts.rows if r.state == GATE_NO_GITHUB and names(r, number)), None)
@@ -1538,8 +1581,13 @@ def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) ->
     parked_merge = kind is Kind.PULL and parked_for_maintainer(facts, number) is not None
     idle = [] if parked_merge else [r for r in facts.rows if r.state == GATE_IDLE and names(r, number)]
     base = conflicting(facts, number)
-    if idle and base is not None:  # D-168: a conflicting pull request is never read idle
-        return [rehanded(facts, idle[0], base)]
+    if base is not None:  # D-168: a conflicting pull request is never read idle
+        hold = dt.timedelta(hours=facts.gate.agents.retry_hours)
+        if idle:  # a watch from before #2608, which printed its row
+            return [rehanded(facts, hold, idle_since(idle[0]), base)]
+        hand = None if parked_merge else last_hand(facts, number)  # #2608: the watch prints none for it
+        if hand is not None:
+            return [rehanded(facts, hold, hand.at, base)]
     on = idle_waits(facts, number)
     if on is not None:
         return [idle_wait(facts, on)]
