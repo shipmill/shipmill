@@ -111,9 +111,10 @@ def triage_rows() -> tuple[str, ...]:
 
 def row_of(item: str | None) -> str | None:
     """S-129-2: the row a hand of item counts in: its triage state, or tier 6 kind's name, for an
-    `ISSUES <STATE> ...` item, or the whole kind of an item no tier names, which fell to tier 6;
-    None for an item of another tier, a watch row such as `VETOED #12` included (G-23's check
-    names triage states alone), or none"""
+    `ISSUES <STATE> ...` item, or the kind of an item no tier names, which fell to tier 6: its
+    state's name for an ISSUES one, so a state merged away keeps one row for its hands and its
+    reads; None for an item of another tier, a watch row such as `VETOED #12` included (G-23's
+    check names triage states alone), or none"""
     if item is None or not item.strip():
         return None
     words = item.split()
@@ -121,7 +122,9 @@ def row_of(item: str | None) -> str | None:
     kind = f"{ISSUES} {words[1]}" if issues else words[0]
     if issues and (words[1] in triage_states.states() or kind in TIERS[TIER_6]):
         return words[1]
-    return None if any(kind in kinds for kinds in TIERS.values()) else kind
+    if any(kind in kinds for kinds in TIERS.values()):
+        return None
+    return words[1] if issues else kind
 
 
 @dataclass(frozen=True, slots=True)
