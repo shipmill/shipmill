@@ -82,6 +82,7 @@ PHASES = (  # #2484: a tick's phases, in the order a tick runs them
 )
 WAITS = "waits"  # spec 136: a LAUNCH tick's line, when each subject it handed became ready
 WAIT_KEYS = frozenset({"session", "subject", "ready", "from", "seconds"})
+STATES = "states"  # S-129-1: a tier 6 walk's line, the open issues each triage state held
 NUMBER = re.compile(r"#([1-9]\d*)")
 ONLY_NUMBERS = re.compile(r"#[1-9]\d*(?: #[1-9]\d*)*")  # a detail that is only `#N` tokens, as PRS_OPEN's (#1972)
 SINCE_SPAN = re.compile(r"([1-9]\d*)([hd])")
@@ -380,6 +381,7 @@ class TickLine:
     starts: Mapping[str, dt.datetime] | None = None  # #2484: when each session it started began
     why: tuple[str, ...] = ()  # #2484: why its change check ran; (): it ran none, or the line predates the key
     waits: tuple[Wait, ...] = ()  # spec 136: a LAUNCH tick's waits; (): none, or the line predates the key
+    states: Mapping[str, int] | None = None  # S-129-1: None: its walk read no tier 6, or the line predates the key
 
     def started(self) -> tuple[Launched, ...]:
         """Every session the tick launched, each once: its session first, then those its launches
@@ -438,6 +440,19 @@ def _starts(data: Mapping[str, object]) -> dict[str, dt.datetime] | None:
     return {k: moment(v, f"starts.{k}") for k, v in found.items()}
 
 
+def _states(data: Mapping[str, object]) -> dict[str, int] | None:
+    """S-129-1: a line's states key, strictly: an object of positive whole counts by state
+    name; None without the key, on a line whose walk read no tier 6 or written before it"""
+    if STATES not in data:
+        return None
+    found = data[STATES]
+    if not isinstance(found, dict) or not all(isinstance(k, str) and k for k in found):
+        raise ValueError("states must be an object of counts by triage state")
+    if not all(type(v) is int and v > 0 for v in found.values()):
+        raise ValueError("each state's count must be a positive whole number")
+    return dict(found)
+
+
 def load_ticks(path: Path, complete: bool = False) -> list[TickLine]:
     """ticks.jsonl, in the order the ticks wrote it; with complete, its whole lines alone (_lines)"""
     found = []
@@ -468,7 +483,7 @@ def load_ticks(path: Path, complete: bool = False) -> list[TickLine]:
                 _starts(data),
                 _why(data),
             )
-            line = replace(line, waits=_waits(data, (o.session for o in line.started())))
+            line = replace(line, waits=_waits(data, (o.session for o in line.started())), states=_states(data))
         except ValueError as exc:
             raise _malformed(path, number, str(exc)) from None
         found.append(line)

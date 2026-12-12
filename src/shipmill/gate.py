@@ -156,7 +156,7 @@ from shipmill.sandbox import (
 )
 from shipmill.sandbox import launch as sandbox_launch
 from shipmill.sandbox_grant import Grant, GrantReads, granted
-from shipmill.snapshot import SNAPSHOT, kept_links, save_snapshot
+from shipmill.snapshot import SNAPSHOT, kept_links, save_snapshot, state_counts
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.upgrades import Proposals, offers, propose
 from shipmill.upgrades import pending as pending_upgrades
@@ -7085,7 +7085,9 @@ def history_step(
     kept are those of every launch gate.json holds, live included (S-116-18). Spec 136: a LAUNCH
     tick's line keeps under waits, in launch order, when each subject its sessions were handed
     became ready and the whole seconds from then to its session's start (tick_waits, S-136-1).
-    Spec 138: repo, the gate's, is the repo a session's touched numbers are read for (session_close)"""
+    Spec 138: repo, the gate's, is the repo a session's touched numbers are read for (session_close).
+    Spec 129: a tick whose walk read tier 6 keeps under states how many open issues each triage
+    state held in snapshot.json's readings after that read, full or patched (S-129-1)"""
     try:
         ticks, ends_path = state / journal.TICKS, state / journal.SESSIONS_JOURNAL
         launches = load_launches(state / RECORD)
@@ -7108,6 +7110,10 @@ def history_step(
             line["rows"] = journal.noted(decision.rows)  # every row the walk read, kind and numbers
             if decision.not_taken is not None:
                 line[NOT_TAKEN] = decision.not_taken.journal()
+            if PATCHED_TIER in decision.walk.tiers:  # S-129-1: what its tier 6 read read, counts alone
+                counted = state_counts(state / SNAPSHOT)
+                if counted is not None:
+                    line[journal.STATES] = counted
         own = {launched}
         if launches is not None and launches.live is not None and record.action == Action.LAUNCH.value:
             # S-116-18: above max_sessions 1, each session the tick started with its item, in launch order
