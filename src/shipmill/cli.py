@@ -4790,8 +4790,19 @@ def _link_migrate(root: Path, args: argparse.Namespace, path: _GhPath, chains: l
         if code != 0:
             raise ReleaseError(f"gh api -X {'POST' if add else 'DELETE'} {route} exited {code}: {out.strip()[:200]}")
 
+    def bot_login(app_id: int, key: Path) -> str | None:
+        try:
+            return app_login(path.reach.signer, path.reach.api)(app_id, key)
+        except ReleaseError as exc:  # the App's hold sentences then count as no hold, as status reads them
+            print(f"shipmill: the App's bot login is unknown, so its holds count as none: {exc}", file=sys.stderr)
+            return None
+
+    # #2531: the App's comments carry CONTRIBUTOR or NONE, so its hold sentences are trusted
+    # through its bot login alone (D-16), read as `shipmill status` reads it: None without
+    # [agents] app_id or without the App's key on this host
+    bot = status.read_login(repo, top, path.home, sys.platform, bot_login)
     hub = link.GhMigrateHub(repo, top, graphql, chains, labeller)
-    return link.migrate(hub, args.dry_run)
+    return link.migrate(hub, args.dry_run, bot)
 
 
 # What `claim` reads and writes the claim refs through, given the checkout, its repo, and whether
