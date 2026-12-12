@@ -124,6 +124,16 @@ def test_s129_2_a_kind_that_fell_to_tier_6_unplaced_gets_its_own_row(tmp_path: P
     assert counted(state)["SOMETHING_NEW"] == state_counts.Tally(hands=1, subjects=1)
 
 
+def test_s129_2_a_hand_of_a_state_no_tier_names_shares_the_row_its_reads_have(tmp_path: Path) -> None:
+    """A state merged away inside the window: its hands and its reads count in one row by its name"""
+    state = gate(
+        tmp_path, [line(at(10), "LAUNCH", "s1", "ISSUES RETIRED_STATE romamo/demo", states={"RETIRED_STATE": 2})]
+    )
+    names = state_counts.report(state_counts.Window.parse("30d"), NOW, [(REPO, state)]).names()
+    assert names.count("RETIRED_STATE") == 1 and "ISSUES RETIRED_STATE" not in names
+    assert counted(state)["RETIRED_STATE"] == state_counts.Tally(hands=1, bare=1, reads=1, peak=2)
+
+
 def test_s129_3_lines_other_than_launch_add_no_hand_though_their_findings_name_an_item(tmp_path: Path) -> None:
     state = gate(
         tmp_path,
