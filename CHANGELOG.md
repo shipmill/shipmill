@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.299.0] - 2026-12-12
+
+### Added
+
+- A gate tick whose walk read tier 6, in full or patched, now keeps under `states` in its `ticks.jsonl` line how many open issues each triage state held, counts alone with no issue number, title or note; `shipmill history` reads lines with or without the key (#2651)
+
+### Fixed
+
+- A headless session's bare `gh` follows the retry policy as `shipmill gh` does: the session's gh helper (and a tick's gh shim) runs a read that meets a 5xx or a cut connection once more after 5 s and prints its output once, and a write that fails on a transient error runs once and says it may have gone through, naming the read to check first; a `--paginate` or `--watch` read, a read of stdin, and a command from a terminal run as before (#2670)
+
 ## [0.298.0] - 2026-12-12
 
 ### Fixed
@@ -4685,7 +4695,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.298.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.299.0...HEAD
+[0.299.0]: https://github.com/shipmill/shipmill/compare/v0.298.0...v0.299.0
 [0.298.0]: https://github.com/shipmill/shipmill/compare/v0.297.0...v0.298.0
 [0.297.0]: https://github.com/shipmill/shipmill/compare/v0.296.0...v0.297.0
 [0.296.0]: https://github.com/shipmill/shipmill/compare/v0.295.0...v0.296.0

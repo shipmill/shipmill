@@ -43,7 +43,7 @@ test "$(git rev-list --count origin/<default>.."$sha")" -gt 0
 Once the reviewer's head is the PR's head (its fixes pushed, as above), record the reviewer's verdict on it, with its report as the body, through the App:
 
 ```bash
-uvx shipmill==0.298.0 review record <n> --head <reviewed head> --verdict merge|refuse --writer <session id> --body-file <report>
+uvx shipmill==0.299.0 review record <n> --head <reviewed head> --verdict merge|refuse --writer <session id> --body-file <report>
 ```
 
 `--writer` is the recording session's id, the one the delivery hook's refusal names (spec 118), and every commit carries it as `--trailer "Shipmill-Session: <session id>"`. A session that pushed a commit to the PR, a reviewer's fix included, records no review of it: `review record` exits 2 writing nothing when a commit names its writer. Push the fix, leave the PR UNREVIEWED with its `unreviewed:` line, and another session reviews and records it; a MERGE AFTER SMALL FIX is recorded by the next session's review of the fixed head. `pr_gate.py` counts a merge record only when it names a writer, the PR has fewer than 250 commits, no commit names the writer, and every commit but a merge commit names a session; otherwise the `unreviewed:` line says which, and a trusted person's approval of the head still lands it.
@@ -108,7 +108,7 @@ scripts/changelog_guard.py check --base origin/<default>
 scripts/changelog_guard.py move --base origin/<default>
 scripts/changelog_guard.py check --base origin/<default>
 git commit --amend --no-edit --trailer "Shipmill-Session: <session id>" CHANGELOG.md  # the planner reads the committed CHANGELOG, not the working tree
-# then the release planner's dry run, where the repo has one (shipmill: `uvx shipmill==0.298.0 plan --dry-run`, the release this plugin pins, in every session)
+# then the release planner's dry run, where the repo has one (shipmill: `uvx shipmill==0.299.0 plan --dry-run`, the release this plugin pins, in every session)
 awk '/^## \[Unreleased\]/{p=1; print; next} /^## \[/{p=0} p' CHANGELOG.md
 ```
 
