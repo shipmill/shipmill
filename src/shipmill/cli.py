@@ -2529,7 +2529,7 @@ def _gate(
         git,
         args.slug,
         lambda: AgentsConfig.load(root, args.slug),
-        ClaudeCli(args.claude_arg),
+        ClaudeCli(args.claude_arg, home=Path.home()),
         tick_state(args.slug, root, state_dir(git), now, reads),
         now,
         tick_hold(root, reads),

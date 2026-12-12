@@ -281,6 +281,84 @@ HEADLESS_TOOLS = (
 # (a cron, a wakeup, a remote trigger, a push notification, a workflow). A name a Claude Code
 # build doesn't ship matches no tool. SendMessage and ListAgents stay allowed (#2496's answer)
 HEADLESS_DENIED = "AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTrigger PushNotification Workflow"
+# Spec 139 (D-175): a headless session reads the project's and the checkout's settings alone, so
+# no thread loads the person's own skills, CLAUDE.md, or memory; the gate carries what the
+# session still needs from the user's settings file (USER_CARRIED) into its own --settings
+SETTING_SOURCES = ("--setting-sources", "project,local")
+USER_SETTINGS = Path(".claude") / "settings.json"  # under the gate process's home
+PLUGIN_ENTRY = "shipmill@shipmill"  # the one enabledPlugins entry carried (D-50)
+
+
+@dataclass(frozen=True, slots=True)
+class UserCarried:
+    """S-139-2, S-139-3: what a headless session keeps of the user's settings file. settings holds
+    hooks as they are, model, and the shipmill@shipmill entry of enabledPlugins; deny, the
+    permissions.deny rules as they are; env, the user's env, which the gate's own keys override"""
+
+    settings: Mapping[str, object]
+    deny: tuple[str, ...]
+    env: Mapping[str, str]
+
+    @classmethod
+    def read(cls, home: Path | None) -> UserCarried:
+        """home's ~/.claude/settings.json; nothing with home None or without the file (S-139-4).
+        A file that isn't a JSON object, or a carried key of the wrong type, exits 2 naming both,
+        and no session starts"""
+        path = None if home is None else home / USER_SETTINGS
+        if path is None or not path.is_file():
+            return cls({}, (), {})
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise ReleaseError(f"{path} is not JSON ({exc}); no headless session starts") from None
+        if not isinstance(data, dict):
+            raise ReleaseError(f"{path} is not a JSON object; no headless session starts")
+
+        def wrong(key: str, kind: str) -> ReleaseError:
+            return ReleaseError(f"{path}: {key} is not {kind}; no headless session starts")
+
+        settings: dict[str, object] = {}
+        hooks = data.get("hooks", {})
+        if not isinstance(hooks, dict):
+            raise wrong("hooks", "an object")
+        if hooks:
+            settings["hooks"] = hooks
+        model = data.get("model")
+        if model is not None and not isinstance(model, str):
+            raise wrong("model", "a string")
+        if model is not None:
+            settings["model"] = model
+        plugins = data.get("enabledPlugins", {})
+        if not isinstance(plugins, dict):
+            raise wrong("enabledPlugins", "an object")
+        if PLUGIN_ENTRY in plugins:
+            settings["enabledPlugins"] = {PLUGIN_ENTRY: plugins[PLUGIN_ENTRY]}
+        perms = data.get("permissions", {})
+        if not isinstance(perms, dict):
+            raise wrong("permissions", "an object")
+        deny = perms.get("deny", [])
+        if not isinstance(deny, list) or not all(isinstance(rule, str) for rule in deny):
+            raise wrong("permissions.deny", "a list of strings")
+        env = data.get("env", {})
+        if not isinstance(env, dict) or not all(isinstance(v, str) for v in env.values()):
+            raise wrong("env", "an object of strings")
+        return cls(settings, tuple(deny), env)
+
+    def into(self, settings: Mapping[str, object]) -> dict[str, object]:
+        """settings, the gate's --settings JSON, with these keys beside it and the user's deny
+        rules before any it holds (a sandbox's); settings' own keys win"""
+        merged: dict[str, object] = {**self.settings, **settings}
+        if not self.deny:
+            return merged
+        found = settings.get("permissions", {})
+        if not isinstance(found, dict):
+            raise ReleaseError(f"the session's settings hold permissions as {type(found).__name__}, not an object")
+        held = found.get("deny", [])
+        if not isinstance(held, list):
+            raise ReleaseError(f"the session's settings hold permissions.deny as {held!r}, not a list")
+        return {**merged, "permissions": {**found, "deny": [*self.deny, *held]}}
+
+
 # Set to "1" in every headless session's --settings env; the delivery hook reads it from its own
 # environment to tell a gate session from a person's (D-82)
 GATE_SESSION = "SHIPMILL_GATE"
@@ -1747,8 +1825,10 @@ class ClaudeCli:
         spawn: Spawner = spawn_detached,
         environ: Mapping[str, str] = os.environ,
         run_in: EnvRunner = run_command,
+        home: Path | None = None,
     ) -> None:
         self.args = tuple(args)  # extra flags for the launched session, such as --permission-mode
+        self._home = home  # whose ~/.claude/settings.json a headless session carries from (spec 139)
         self._run = run  # the gate's own env: `claude agents`, `claude stop`, a launch without a token
         self._spawn = spawn
         self._environ = environ  # the gate's own env, which a headless session inherits
@@ -1805,12 +1885,14 @@ class ClaudeCli:
         # may not ask without a request on GitHub (spec 062)
         gate_env = {GATE_SESSION: "1", MAINTAINER: maintainer}
         allowed = HEADLESS_TOOLS
+        user = UserCarried.read(self._home)
         carried: dict[str, object]
         if sandbox is None:
-            carried = {"env": {**(env or {}), **gate_env}}
+            carried = {"env": {**user.env, **(env or {}), **gate_env}}
         else:
-            carried = {"env": {**(env or {}), **sandbox.env, **gate_env}, **sandbox.settings}
+            carried = {"env": {**user.env, **(env or {}), **sandbox.env, **gate_env}, **sandbox.settings}
             allowed = sandbox.tools(HEADLESS_TOOLS)
+        carried = user.into(carried)
         if isinstance(token, ApiKey):
             # the path as named, which a launchd job keeps a link (#2560), then the file it
             # resolves to, last, so neither name reads the key (S-100-20)
@@ -1820,6 +1902,7 @@ class ClaudeCli:
         tools = ["--allowedTools", allowed, "--disallowedTools", HEADLESS_DENIED]
         stream = ["--output-format", "stream-json", "--verbose"]
         head = ["claude", "-p", "--permission-prompts", "none", *stream, *tools, "--session-id", str(session)]
+        head += SETTING_SOURCES
         cmd = [*head, *settings, "-n", name, *self.args, "--", text]
         return self._spawn(cmd, workspace, log, headless_env(session_env(self._environ, token)))
 

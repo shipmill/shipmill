@@ -1,0 +1,147 @@
+"""Spec 139: a headless session loads the repo's settings alone and carries only the user's hooks,
+deny rules, model, env, and shipmill@shipmill entry"""
+
+import json
+import uuid
+from pathlib import Path
+
+import pytest
+
+from shipmill.errors import ReleaseError
+from shipmill.gate import GATE_SESSION, MAINTAINER, SETTING_SOURCES, ClaudeCli, UserCarried
+from shipmill.verify import Headless
+
+from .test_gate_headless import Spawned
+
+SESSION = uuid.UUID("0b8f3c52-6a3e-4d55-9a8e-6d1f3f0b2a11")
+HOOKS = {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "refuse-python3"}]}]}
+USER = {
+    "hooks": HOOKS,
+    "permissions": {
+        "allow": ["Bash(rm *)"],
+        "ask": ["Bash(curl *)"],
+        "deny": ["Read(~/.ssh/**)"],
+        "defaultMode": "acceptEdits",
+        "additionalDirectories": ["/elsewhere"],
+    },
+    "model": "opus",
+    "env": {"CLAUDE_CODE_SHELL": "/bin/bash", GATE_SESSION: "0"},
+    "enabledPlugins": {"shipmill@shipmill": True, "other@market": True},
+    "extraKnownMarketplaces": {"market": {}},
+    "theme": "light",
+    "statusLine": {"type": "command", "command": "x"},
+}
+
+
+def home_with(tmp_path: Path, settings: object) -> Path:
+    (tmp_path / ".claude").mkdir(parents=True)
+    (tmp_path / ".claude" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+    return tmp_path
+
+
+def launched(tmp_path: Path, home: Path | None) -> list[str]:
+    spawned = Spawned()
+    claude = ClaudeCli([], run=spawned.runner, spawn=spawned, home=home)
+    claude.start(tmp_path, "n", "go", SESSION, tmp_path / "log", {"K": "v"}, maintainer="m")
+    [(cmd, _, _)] = spawned.commands
+    return cmd
+
+
+def settings_of(cmd: list[str]) -> dict[str, object]:
+    assert cmd.count("--settings") == 1
+    found = json.loads(cmd[cmd.index("--settings") + 1])
+    assert isinstance(found, dict)
+    return found
+
+
+def test_s139_1_a_headless_launch_reads_the_repos_settings_alone(tmp_path: Path) -> None:
+    cmd = launched(tmp_path, None)
+    assert SETTING_SOURCES == ("--setting-sources", "project,local")
+    assert cmd.count("--setting-sources") == 1
+    assert cmd[cmd.index("--setting-sources") + 1] == "project,local"
+    assert cmd.count("--settings") == 1
+
+
+def test_s139_2_the_user_hooks_deny_model_and_env_are_carried(tmp_path: Path) -> None:
+    settings = settings_of(launched(tmp_path / "w", home_with(tmp_path, USER)))
+    assert settings["hooks"] == HOOKS
+    assert settings["model"] == "opus"
+    assert settings["permissions"] == {"deny": ["Read(~/.ssh/**)"]}
+    # the user's env first, the gate's own keys over it
+    assert settings["env"] == {"CLAUDE_CODE_SHELL": "/bin/bash", "K": "v", GATE_SESSION: "1", MAINTAINER: "m"}
+
+
+def test_s139_2_the_users_deny_rules_come_before_a_sandboxs() -> None:
+    user = UserCarried({}, ("Read(~/.ssh/**)",), {})
+    merged = user.into({"env": {}, "sandbox": {}, "permissions": {"deny": ["Read(/key)"], "allow": ["Edit(/w/**)"]}})
+    assert merged["permissions"] == {"deny": ["Read(~/.ssh/**)", "Read(/key)"], "allow": ["Edit(/w/**)"]}
+
+
+def test_s139_3_nothing_else_of_the_user_settings_is_carried(tmp_path: Path) -> None:
+    settings = settings_of(launched(tmp_path / "w", home_with(tmp_path, USER)))
+    assert settings["enabledPlugins"] == {"shipmill@shipmill": True}
+    assert set(settings) == {"env", "hooks", "model", "permissions", "enabledPlugins"}
+    assert settings["permissions"] == {"deny": ["Read(~/.ssh/**)"]}
+
+
+def test_s139_4_without_the_file_only_the_gates_keys_go(tmp_path: Path) -> None:
+    assert settings_of(launched(tmp_path / "w", tmp_path)) == {"env": {"K": "v", GATE_SESSION: "1", MAINTAINER: "m"}}
+
+
+@pytest.mark.parametrize(
+    ("settings", "key"),
+    [
+        ([], "is not a JSON object"),
+        ({"hooks": []}, "hooks is not an object"),
+        ({"permissions": {"deny": "Read(x)"}}, "permissions.deny is not a list of strings"),
+        ({"permissions": []}, "permissions is not an object"),
+        ({"model": 4}, "model is not a string"),
+        ({"env": {"A": 1}}, "env is not an object of strings"),
+        ({"enabledPlugins": []}, "enabledPlugins is not an object"),
+    ],
+)
+def test_s139_4_a_malformed_carried_key_starts_no_session(tmp_path: Path, settings: object, key: str) -> None:
+    home = home_with(tmp_path, settings)
+    spawned = Spawned()
+    claude = ClaudeCli([], run=spawned.runner, spawn=spawned, home=home)
+    with pytest.raises(ReleaseError, match=key) as raised:
+        claude.start(tmp_path, "n", "go", SESSION, tmp_path / "log", maintainer="m")
+    assert str(home / ".claude" / "settings.json") in str(raised.value)
+    assert spawned.commands == []
+
+
+def test_s139_4_a_file_that_isnt_json_starts_no_session(tmp_path: Path) -> None:
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / "settings.json").write_text("{", encoding="utf-8")
+    with pytest.raises(ReleaseError, match="is not JSON"):
+        UserCarried.read(tmp_path)
+
+
+def test_s139_5_verify_counts_the_users_deny_rules_not_its_allow_rules(tmp_path: Path) -> None:
+    home = home_with(tmp_path / "home", USER)
+    worktree, checkout = tmp_path / "wt", tmp_path / "co"
+    worktree.mkdir()
+    checkout.mkdir()
+    session = Headless.of([], {"PATH": "/usr/bin"}, home)
+    rules = session.allowlist(worktree, checkout)
+    assert rules.deny == (*session.disallowed, "Read(~/.ssh/**)")
+    assert rules.allow == session.allowed
+
+
+def test_s139_6_an_interactive_launch_is_unchanged(tmp_path: Path) -> None:
+    spawned = Spawned()
+    claude = ClaudeCli([], run=spawned.runner, spawn=spawned, home=home_with(tmp_path, USER))
+    claude.launch(tmp_path, "n", "go", {"K": "v"})
+    [cmd] = spawned.run
+    assert cmd == ["claude", "--bg", "-n", "n", "--settings", json.dumps({"env": {"K": "v"}}), "go"]
+
+
+def test_s139_7_the_docs_say_what_a_headless_session_loads() -> None:
+    root = Path(__file__).parents[1]
+    for path in (root / "docs" / "install.md", root / "skills" / "shipmill-setup" / "SKILL.md"):
+        text = " ".join(path.read_text(encoding="utf-8").split())
+        assert "`--setting-sources project,local`" in text and "spec 139" in text, path
+        assert "`hooks` and `permissions.deny`" in text and "`shipmill@shipmill` entry of `enabledPlugins`" in text, (
+            path
+        )
+        assert "own `CLAUDE.md`, skills, agents, commands" in text, path

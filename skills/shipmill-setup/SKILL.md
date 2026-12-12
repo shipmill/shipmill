@@ -1143,6 +1143,11 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    login, and the `needs-decision` label. The item waits on GitHub, out of the gate's work,
    until an OWNER, MEMBER, or COLLABORATOR replies; the rest of the repo keeps moving. Tell
    the user:
+   - **The settings it loads** (spec 139): the repo's settings alone
+     (`--setting-sources project,local`). From the user's `~/.claude/settings.json` the gate
+     carries only `hooks` and `permissions.deny` unchanged, `model`, `env`, and the
+     `shipmill@shipmill` entry of `enabledPlugins`. The user's allow rules, other plugins,
+     own `CLAUDE.md`, skills, agents, commands, and auto-memory don't reach the session
    - **The allowlist** is `HEADLESS_TOOLS` in `src/shipmill/gate.py`: `Read Edit Write
      Glob Grep Skill Agent SendMessage ListAgents TodoWrite Bash(gh *) Bash(git *) Bash(uv
      *) Bash(uvx *)`. Beside it, `HEADLESS_DENIED` is always denied, sandboxed or not
