@@ -7,6 +7,20 @@ bot.
 
 ## [Unreleased]
 
+## [0.303.0] - 2026-12-12
+
+### Added
+
+- `docs/state-model.md` section 1.2 records how often each triage state was read and handed across the connected repos' gates over 30 days, as `shipmill states` counted it, with private repos summed into one column and a `merge into` or `keep:` verdict for every state no gate handed (#2654)
+
+### Fixed
+
+- The skills' `fleet.py` and `specs.py split --repo` refuse a repo name with a trailing newline, such as `repo = "owner/name\n"` in a fleet file, as they refuse any malformed owner/name, instead of accepting it (#2707)
+
+### Changed
+
+- `shipmill gh` refuses, with exit 2 before gh runs, a `Triage: **implement**` or `Proposed plan:` verdict whose `Files:` line `pr_gate.py` can't read for the issue's allowed files (no path in backticks, as a list under a bare `Files:` line, or an empty, absolute, or `..` path), in a repo whose config has `[agents]`, so the gate no longer holds the pull request on it after review and CI pass (D-177) (#2708)
+
 ## [0.302.0] - 2026-12-12
 
 ### Added
@@ -4732,7 +4746,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.302.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.303.0...HEAD
+[0.303.0]: https://github.com/shipmill/shipmill/compare/v0.302.0...v0.303.0
 [0.302.0]: https://github.com/shipmill/shipmill/compare/v0.301.0...v0.302.0
 [0.301.0]: https://github.com/shipmill/shipmill/compare/v0.300.0...v0.301.0
 [0.300.0]: https://github.com/shipmill/shipmill/compare/v0.299.1...v0.300.0
