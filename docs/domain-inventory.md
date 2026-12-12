@@ -142,6 +142,7 @@ Writes to an item:
 | `status_summary.Holder` | `maintainer`, `agent`, `attention`, `nobody` (spec 091) | `status_summary` (`FOLD`) | `status_summary` |
 | `status_summary.Split` | each `status_summary.Holder`'s issues and pull requests | `status_summary` | `status_summary` |
 | `item_status.Who` | `maintainer`, `agent`, `person`, `event`: who clears a condition, mapped to a `Holder` | `item_status` | `queue`, `status_summary` |
+| `item_status.Merger` | `who: Who` (None when unread), `reads`, `zones`, `command`, `error`: who may merge a pull request, the holder of its merge step (spec 104) | `item_status` (`who_merges`, `unread_merge`) | `item_status` (an item's `merge:` line) |
 | `item_status.Condition` | `reason`, `who`, `clears`, `held`, `where: Holder`, `step: Step` of one condition that places an item | `item_status` | `queue`, `status_summary` |
 | `str` holder of a goal | `maintainer`, `agent`, `projects`, `none` | `intake_state.GoalRow` (None for none), `watch_state.py` (GOAL_STATE text, `none`) | `item_status.GoalState` |
 | `str` holder of a project head | the same words as a goal's | `intake_state.ProjectRow` | `moves.Head`, `item_status.HeadState` (neither keeps it) |
