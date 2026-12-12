@@ -220,7 +220,7 @@ def test_s129_5_without_a_states_line_the_snapshot_is_one_sample_marked_in_the_t
 def test_s129_6_a_window_above_30_days_exits_2_naming_the_retention_and_the_default_is_30_days(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    for text in ("31d", "721h"):
+    for text in ("31d", "721h", "99999999999d"):  # the last too long for a timedelta
         with pytest.raises(ReleaseError, match=r"retention: ticks.jsonl and sessions.jsonl keep 30 days \(D-122\)"):
             state_counts.Window.parse(text)
     with pytest.raises(ReleaseError, match="<N>d or <N>h"):
