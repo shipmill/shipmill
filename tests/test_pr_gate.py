@@ -2608,6 +2608,11 @@ def test_2712_park_leaves_a_pr_without_a_counting_review_record(
         ("ci.yaml", "name: CI\non: [push, pull_request_target]\n"),
         ("ci.yml", "on:\n  - push\n  - merge_group\n"),
         ("ci.yml", "'on':\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened]\n"),
+        # shapes the trigger reading doesn't parse: a mention of the event is read as running (Q-1)
+        ("ci.yml", "on: {pull_request: {branches: [main]}, push: {}}\n"),
+        ("ci.yml", 'on:\n  "pull_request":\n    branches: [main]\n'),
+        ("ci.yml", "on: [\n  push,\n  merge_group\n]\n"),
+        ("ci.yml", "﻿on: pull_request_target\n"),
     ],
 )
 def test_2712_park_leaves_a_pr_with_no_checks_in_a_repo_with_pr_ci(tmp_path: Path, name: str, text: str) -> None:

@@ -1534,6 +1534,9 @@ _WF_ITEM = re.compile(r"^-(?:[ \t]|$)")  # a block sequence's item at column 0
 _WF_TOP = re.compile(r"^[^\s#]")  # a top-level key, or anything else at column 0 but a comment
 _WF_COMMENT = re.compile(r"[ \t]+#.*$")
 _WF_KEY = re.compile(r"^(?P<key>[\w-]+):(?:[ \t]+(?P<value>.*))?$")
+# a pull-request event named anywhere in a workflow, in a shape the reading above may miss (a flow
+# mapping, a quoted key, a flow list over lines, a BOM): --park reads it as running, never parking on a guess
+_WF_MENTION = re.compile(r"\b(?:pull_request(?:_target)?|merge_group)\b")
 
 
 def _wf_content(lines: list[str]) -> list[str]:
@@ -1584,8 +1587,9 @@ def workflow_events(text: str) -> frozenset[str]:
 def runs_pr_ci(checkout: str, ref: str) -> bool:
     """#2712: whether a workflow under .github/workflows/ at ref (the base the gate reads, not the
     PR) runs on pull_request, pull_request_target, or merge_group, as doctor's ci row tests the
-    checkout; a reusable-only one (workflow_call) doesn't count. A workflow that isn't UTF-8 reads
-    as running, so the gate parks nothing it can't read"""
+    checkout; a reusable-only one (workflow_call) doesn't count. A workflow that isn't UTF-8, or
+    that names one of those events anywhere the reading doesn't find it, reads as running, so the
+    gate parks nothing it can't read"""
     folder = f"{ref}:{WORKFLOWS_DIR}"
     if quiet(checkout, "cat-file", "-t", folder) != "tree":
         return False  # no such folder at ref
@@ -1600,7 +1604,7 @@ def runs_pr_ci(checkout: str, ref: str) -> bool:
             text = raw.stdout.decode("utf-8")
         except UnicodeDecodeError:
             return True
-        if workflow_events(text) & PULL_REQUEST_EVENTS:
+        if workflow_events(text) & PULL_REQUEST_EVENTS or _WF_MENTION.search(text):
             return True
     return False
 
