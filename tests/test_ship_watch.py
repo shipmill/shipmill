@@ -2155,7 +2155,7 @@ def test_s011_4_a_failed_runs_fix_reruns_the_run_its_detail_links(ws: ModuleType
         ws.rerun_fix("o/r", "run-5")  # a URL that names no run is refused, never guessed
 
 
-def test_a_failed_release_run_whose_tag_landed_names_what_is_left(ws: ModuleType) -> None:
+def test_s011_4_a_failed_release_run_whose_tag_landed_names_what_is_left(ws: ModuleType) -> None:
     """#2393: land pushed v0.259.0 and then failed on its publish run, so a rerun of the
     release run is refused (`v0.259.0 exists on origin already`): the fix names what is left,
     from the tags and publish rows the report already read, never a rerun of the release run"""
@@ -2200,6 +2200,54 @@ def test_a_failed_release_run_whose_tag_landed_names_what_is_left(ws: ModuleType
     newer = [ws.Run("in_progress", "", NOW - dt.timedelta(minutes=40), "https://github.com/o/r/actions/runs/40"), *runs]
     [row] = ws.bot_rows(newer, None, NOW, GRACE, "release.yml", "o/r", tags=tags, publish={"v0.259.0": missing})
     assert row.fix == "gh run rerun 60 --failed -R o/r"
+
+
+def test_s011_4_a_landed_run_whose_only_failed_jobs_follow_land_keeps_the_rerun(ws: ModuleType) -> None:
+    """#2393: land.yml's close-proposal, cleanup, upgrade and milestone jobs each need land, so
+    when only they failed the rerun reruns them alone and is safe; when land itself failed the
+    rerun is refused. The run's jobs are read only for a failed run whose tag landed"""
+    failed = run(ws, "completed", "failure", 60)
+    runs = [failed, run(ws, "completed", "success", 300)]
+    tags = [ws.Tag("v0.259.0", NOW - dt.timedelta(minutes=30))]
+    publish = {"v0.259.0": ws.Row("PUBLISHED", "v0.259.0", "shipmill 0.259.0 on PyPI")}
+    read: list[int] = []
+
+    def jobs(*listed: tuple[str, str]) -> object:
+        def of(run_id: int) -> list[object]:
+            read.append(run_id)
+            return [ws.Job(name, "completed", None, conclusion) for name, conclusion in listed]
+
+        return of
+
+    after = jobs(("prepare / prepare", "success"), ("land / land", "success"), ("land / upgrade", "failure"))
+    [row] = ws.bot_rows(runs, None, NOW, GRACE, "release.yml", "o/r", tags=tags, publish=publish, jobs=after)
+    assert row.fix == "gh run rerun 60 --failed -R o/r"
+    assert read == [60]
+
+    # land failed, and cleanup (if: always()) with it: the rerun is refused, so the landed fix
+    at_land = jobs(("land / land", "failure"), ("land / cleanup", "failure"), ("land / upgrade", "skipped"))
+    [row] = ws.bot_rows(runs, None, NOW, GRACE, "release.yml", "o/r", tags=tags, publish=publish, jobs=at_land)
+    assert row.fix is not None and row.fix.startswith("v0.259.0 is on origin already, so land refuses a rerun")
+
+    # jobs GitHub wouldn't show: never a guess that the rerun is safe
+    [row] = ws.bot_rows(runs, None, NOW, GRACE, "release.yml", "o/r", tags=tags, publish=publish, jobs=lambda _: None)
+    assert row.fix is not None and row.fix.startswith("v0.259.0 is on origin already")
+
+    # a run whose tag never landed reads no jobs
+    read.clear()
+    [row] = ws.bot_rows(runs, None, NOW, GRACE, "release.yml", "o/r", tags=[], publish={}, jobs=after)
+    assert (row.fix, read) == ("gh run rerun 60 --failed -R o/r", [])
+
+
+def test_s011_4_a_landed_runs_fix_waits_while_its_publish_may_still_run(ws: ModuleType) -> None:
+    """Within the publish grace period the tag's publish may still be running: wait, not rerun"""
+    runs = [run(ws, "completed", "failure", 60)]
+    tags = [ws.Tag("v0.259.0", NOW - dt.timedelta(minutes=5))]
+    publish = {"v0.259.0": ws.Row("PUBLISHING", "v0.259.0", "tagged 5 min ago")}
+    [row] = ws.bot_rows(runs, None, NOW, GRACE, "release.yml", "o/r", tags=tags, publish=publish)
+    assert row.fix is not None
+    assert "wait for its publish run, found with gh run list -R o/r --branch v0.259.0" in row.fix
+    assert "rerun its failed publish run" not in row.fix
 
 
 def test_the_skill_never_reruns_a_failed_release_run_whose_tag_landed() -> None:
