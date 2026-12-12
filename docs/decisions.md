@@ -1450,7 +1450,15 @@ entry that supersedes it, never by editing an old one.
 - Applies to: docs/specs/102-issue-claim.md, src/shipmill/claims.py, src/shipmill/github.py, src/shipmill/gate.py, src/shipmill/walk.py, docs/gate-walk.md, sweep.json
 - Enforced by: tests/test_claims.py, tests/test_github_claims.py, tests/test_gate_claims.py (test_s102_18_*)
 
-## D-173: docs/retry-policy.md is the one retry policy every command follows
+## D-173: shipmill opportunity accept names an open goal or a standing measure the direction lists
+
+- Decided: 2026-12-11, in shipmill/shipmill#2425
+- Rule: Refines D-152, which stands otherwise, and carries it to the command that writes the accept: shipmill opportunity accept <n> G-<n> takes an open goal of kind goal or a standing measure the direction lists, and its accept G-<n> naming a measure is that measure's plan request as D-152 reads it; a met or dropped goal, a goal of no kind, and an id the direction lacks still exit 2 and write nothing. Amends S-107-7 and S-108-8, which refused a measure
+- Why: D-152 made intake_state.py read an accept naming a standing measure as that measure's plan request, while S-107-7 and S-108-8 still refused one, so a session could not relay the very accept the reader counts (#2404). Decided by `@romamo`'s answer on #2425 (option 1, amend both)
+- Applies to: src/shipmill/cli.py, src/shipmill/answer.py, docs/specs/107-relayed-answer.md, docs/specs/108-lifecycle-moves.md, docs/flow.md, docs/goals.md
+- Enforced by: tests/test_moves_accept_measure.py (test_s107_7_*, test_s108_8_*)
+
+## D-174: docs/retry-policy.md is the one retry policy every command follows
 
 - Decided: 2026-12-08, in shipmill/shipmill#2489
 - Rule: docs/retry-policy.md is binding on every shipmill command, tick, and session that calls GitHub, git, or the package index: for each failure class (transient network, 5xx, rate limit, refused auth, client 4xx, disk) and operation kind (read, conditional write, plain write) it names the retries, the waits and the longest wait, and what follows when they run out, and it maps a headless session's end to its pause or backoff. A read may run again. A write is never run again after a failure after which it may have landed; it runs again only after a failure that proves it did not land: GitHub's secondary-limit refusal of a one-request write (`gh api` without --paginate, its stdin unread), or a read of origin that shows it absent (a release tag's push, a release's sync commit rebuilt on a fresh fetch of its branch). A conditional write reads its outcome back. One implementation runs gh for shipmill, gh_call.py under spec 114's budget entry point, and a path that retries on its own joins it rather than adding a second mechanism. A change to a retry, a wait, or what follows a failure changes the page in the same pull request, and every path the page lists as a gap links its own issue
