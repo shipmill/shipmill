@@ -67,7 +67,7 @@ pauses, or ends the tick `ERROR` as the [retry policy](retry-policy.md) says (D-
 
 **How often.** A tick with no session of the gate working runs the change check whenever its
 pre-check moved or a gate-side change is due: a pre-check move runs the change check on the same
-tick, with no window between two change checks (spec 138, D-175), and `--walk` or `--sweep`
+tick, with no window between two change checks (spec 138, D-176), and `--walk` or `--sweep`
 forces it (spec 103). It runs only for a pre-check move or a gate-side change: elapsed time alone runs
 it only through the sweep, every `[agents] sweep_hours` (default 6), the floor (D-156). One
 exception keeps an hourly floor: while the last change check found an open pull request's

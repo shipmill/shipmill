@@ -501,7 +501,7 @@ workflow's 10 newest runs, and the repo's 10 newest Actions runs, each kept as a
 launchd job runs a tick every `--interval` minutes (default 5), and a tick with no session of
 the gate working runs the change check below when the pre-check moved or a gate-side change is
 due: a pre-check move runs the change check on the same tick, with no window between two change
-checks (spec 138, D-175). The sweep is the floor, every `[agents] sweep_hours`
+checks (spec 138, D-176). The sweep is the floor, every `[agents] sweep_hours`
 (default 6), save while the last change check found a pull request or an idle hand waiting on
 another repo's item, whose close no pre-check read sees: then it also runs 60 minutes after the
 last one (D-156). A tick that runs no change check reads nothing else from GitHub: it decides

@@ -6619,7 +6619,6 @@ def gate_wait_rows(repo: str, repo_dir: Path, now: dt.datetime, given: Path | No
 
 GATE_PREFIX = "dev.shipmill.gate."  # shipmill's launchd.LABEL_PREFIX: each gate job's label and plist name
 GATE_OPTIONS = ("--repo", "--from")  # shipmill's launchd.OPTIONS: options before gate whose value could read "gate"
-DEFAULT_EVERY = 15  # shipmill's launchd.DEFAULT_EVERY: the least minutes between two change checks
 DEFAULT_CHECK_EVERY = 5  # shipmill's launchd.DEFAULT_CHECK_EVERY: the minutes `shipmill launchd` runs the gate every
 GATE_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")  # owner/name, matched whole
 SOME_CHECKOUT = "<its checkout>"  # the checkout a person clones, named in the fix unquoted
@@ -6649,21 +6648,14 @@ def gate_job(path: Path) -> tuple[str, dict[str, object], list[str]]:
 
 def relaunch_fix(repo: str, job: dict[str, object], args: list[str]) -> str:
     """The job written again from a checkout a person clones, as shipmill's launchd.cli_fix
-    writes it: its intervals, App key, Claude token file, and Claude Code flags kept. Spec 103:
-    a job whose gate has --every keeps it and its StartInterval as --interval (#2571; --check-every
-    before it); one written before, with no --every, keeps its StartInterval as both"""
+    writes it: its interval, App key, Claude token file, and Claude Code flags kept. Spec 138
+    (S-138-15): the job keeps its StartInterval as --interval (#2571; --check-every before it),
+    named only when it isn't the default, and is written without --every, which its gate no
+    longer reads, whether or not it had one"""
     command = [*shipmill_cli(), "--repo", SOME_CHECKOUT, "launchd", repo]
     interval = job.get("StartInterval")
     minutes = interval // 60 if isinstance(interval, int) and not isinstance(interval, bool) else None
-    if "--every" in args[:-1]:
-        every = args[args.index("--every") + 1]
-        if every != str(DEFAULT_EVERY):
-            command += ["--every", every]
-        if minutes is not None and minutes != DEFAULT_CHECK_EVERY:
-            command += ["--interval", str(minutes)]
-    elif minutes is not None:
-        if minutes != DEFAULT_EVERY:
-            command += ["--every", str(minutes)]
+    if minutes is not None and minutes != DEFAULT_CHECK_EVERY:
         command += ["--interval", str(minutes)]
     for option in ("--app-key", "--claude-token"):
         if option in args[:-1]:
