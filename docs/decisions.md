@@ -1492,3 +1492,12 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/decision_label.py, src/shipmill/cli.py, skills/github-pr-triage/scripts/pr_gate.py, skills/github-issue-triage/references/comments.md
 - Enforced by: tests/test_files_line_refusal.py
 - Zone: contract-change (notify, veto until 2026-12-13T14:25:00Z)
+
+## D-178: A reviewed pull request held only by missing pull-request CI is parked for the maintainer too
+
+- Decided: 2026-12-12, in shipmill/shipmill#2712
+- Rule: Refines D-153, which stands otherwise: the park it reads has a second source. github-pr-triage's pr_gate.py --park also labels role:maintainer and assigns the maintainer a pull request whose verdict is PENDING only for zero checks on its head (mergeable, no base check rerunning), whose review is recorded as the gate counts it (spec 055, spec 118), when no workflow under .github/workflows/ at the base ref the gate reads runs on pull_request, pull_request_target, or merge_group (doctor's ci row, its trigger reading re-implemented in the script); its parked: line names the missing pull-request CI. The verdict and the exit code stay PENDING (#1776), --wait is unchanged, and the park is the final render's. An unreviewed pull request, one with a check pending or failed, and one in a repository with pull-request CI are not parked. watch_state.py then lists it in PRS_PARKED as WITH_PERSON, and status --summary and queue read it under waits on you by D-153 with no new read; status --item alone reads the checkout's workflows, and on such a parked pull request without checks names the cause in doctor's words and both clears: add pull-request CI, or merge it by hand (S-094-10 holds)
+- Why: In a gated repository with no pull-request CI, a pull request whose review recorded MERGE read PENDING forever, the gate kept handing it to sessions that had nothing to do on it, and status read it needs attention though only the maintainer could move it (#2712). Not taken: a fact row in watch_state.py for repositories without pull-request CI, which adds a per-walk read of the workflows and a second path to the same reading
+- Applies to: skills/github-pr-triage/scripts/pr_gate.py, skills/github-pr-triage/SKILL.md, src/shipmill/item_status.py, src/shipmill/doctor.py
+- Enforced by: tests/test_pr_gate.py (test_2712_*), tests/test_maintainer_merge_waits.py (test_2712_*)
+- Zone: contract-change (notify, veto until 2026-12-13T15:46:00Z)
