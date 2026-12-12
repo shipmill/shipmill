@@ -5675,7 +5675,8 @@ def _read_open(
         branch = pool.submit(status.landing_branch, slug, top, run)
         bot = login.result()
         parked = 0 if gate.agents is None else gate.agents.parked_days  # S-092-15: as --item reads them
-        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked)
+        # #1995: every open issue, those past the first page read beside each other, as watch_state.py's
+        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked, by_number=open_items)
         read = StateRead(bot_login=bot, roles=resolved)
         proc = run(watch_command(slug, top, read, json=True, host=False, open_items=open_items))
         sys.stderr.write(proc.stderr)  # S-008-10, as the picture writes it
