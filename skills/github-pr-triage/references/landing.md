@@ -28,12 +28,12 @@ Push an explicit commit (`<sha>:<branch>`) with `git -C <worktree>`, never a bar
 gh pr view <n> --json state,headRefOid,commits --jq '"\(.state) \(.headRefOid[0:7]) commits=\(.commits|length)"'
 ```
 
-Guard the push itself, before it runs. A push chained after `&&` checks whose output was piped through `| tail` ran anyway, because a pipe's exit status is the `tail`'s. A rebase had stopped on a code conflict, so the "HEAD" it pushed was the rebase's onto-commit, already on main. GitHub closed the PR as empty within seconds. A closed PR whose branch was force-pushed afterwards can't be reopened, so it took a replacement PR. Run the checks with `set -euo pipefail`, and push only when all of these hold:
+Guard the push itself, before it runs. A push chained after `&&` checks whose output was piped through `| tail` ran anyway, because a pipe's exit status is the `tail`'s. A rebase had stopped on a code conflict, so the "HEAD" it pushed was the rebase's onto-commit, already on main. GitHub closed the PR as empty within seconds. A closed PR whose branch was force-pushed afterwards can't be reopened, so it took a replacement PR. Run each check as its own command, and push only when all of these hold:
 
 ```bash
-test ! -d "$(git rev-parse --git-path rebase-merge)" && test ! -d "$(git rev-parse --git-path rebase-apply)"
-git merge-base --is-ancestor origin/<default> "$sha"
-test "$(git rev-list --count origin/<default>.."$sha")" -gt 0
+git status                                            # says no rebase is in progress
+git merge-base --is-ancestor origin/<default> <sha>    # exits 0
+git rev-list --count origin/<default>..<sha>           # prints more than 0
 ```
 
 ## Recording the review
@@ -56,16 +56,16 @@ It posts a COMMENT review at that head whose first line is `<!-- shipmill:review
 
 ## Merge style
 
-- **The method is `[agents] merge`** (D-96) in the default branch's `.github/shipmill.toml`: `"squash"`, the default and the method with no key, lands with `gh pr merge <n> --squash`, so main reads one commit per pull request with its number in the subject; `"merge"` lands with `gh pr merge <n> --merge`, a merge commit, so each of the branch's commits reaches the default branch, an agent's in-between commits ("fix lint", "address review") too. Never a rebase merge: it rewrites the PR's SHAs and keeps neither benefit.
+- **The method is `[agents] merge`** (D-96) in the default branch's `.github/shipmill.toml`: `"squash"`, the default and the method with no key, lands with `shipmill gh pr merge <n> --squash`, so main reads one commit per pull request with its number in the subject; `"merge"` lands with `shipmill gh pr merge <n> --merge`, a merge commit, so each of the branch's commits reaches the default branch, an agent's in-between commits ("fix lint", "address review") too. Never a rebase merge: it rewrites the PR's SHAs and keeps neither benefit.
 - **A method the repo doesn't allow is reported, never swapped.** Where the repo's settings don't allow the method the setting names (`allow_squash_merge` or `allow_merge_commit`, Settings > General > Pull Requests), `shipmill gh pr merge` exits 2 naming both; report it for the maintainer to allow the method or change `[agents] merge`, and never land with the other method. `shipmill doctor`'s `merge` row warns about it ahead of time
 - In a repo with `[agents]`, the plugin's delivery hook refuses a rebase merge (`gh pr merge --rebase` or `-r`, a `gh api` call with `merge_method=rebase`, or a `gh api graphql` `mergePullRequest` or `enablePullRequestAutoMerge` with `mergeMethod: REBASE`, or one whose method the hook can't read) with exit 2 and the setting's method to run instead (spec 026), and under `"merge"` refuses `--squash` (or `merge_method=squash`) with the `--merge` command (the `merge-method` rule, spec 072)
 - `shipmill gh pr merge` (and its merge API `PUT`) exits 2 without merging, as the App, for a `never` zone and for a pull request still labelled `needs-decision`: take up the answer and remove the label first (spec 030). In every mode it refuses a `--match-head-commit` (or `sha` field) that isn't the full 40-character SHA; pass the `head=` of the `pr_gate.py` verdict line you merge on, the full head the gate judged (#1017), or read it with `gh pr view <n> --json headRefOid -q .headRefOid`
-- **Stacked PRs:** under either value of `[agents] merge`, merge the base with a merge commit (`--merge`), then `gh pr edit <next> --base <default>`, check the gate again, and merge the next with the setting's method. A rebase-merge of the base rewrites its SHAs, so the next PR shows duplicate commits. Don't rely on branch deletion to retarget.
+- **Stacked PRs:** under either value of `[agents] merge`, merge the base with a merge commit (`--merge`), then `shipmill gh pr edit <next> --base <default>`, check the gate again, and merge the next with the setting's method. A rebase-merge of the base rewrites its SHAs, so the next PR shows duplicate commits. Don't rely on branch deletion to retarget.
   - If the retarget restarts CI, the gate waits for the new run.
   - If the base PR changed after the child was cut (review fixes), rebase the child onto it before merging.
   - Under `"squash"` in a repo that doesn't allow merge commits, land the base with `--squash`, the setting's own method, then rebase the child onto the default branch. That's a force-push of the child's branch, so it needs the user's OK. Under `"merge"`, a repo that doesn't allow merge commits lands nothing: report it as above
-- **Deleting a stacked base branch closes the child PR** instead of retargeting it when the base merged by rebase or squash. To recover, push the default branch to the deleted name (`git push origin origin/<default>:refs/heads/<base>`), then `gh pr reopen <child>`, `gh pr edit <child> --base <default>`, and delete the branch again. Then rebase the child with `--onto origin/<default> <old-base-tip>`, so the base's pre-merge commits drop out.
-- `gh pr merge --delete-branch` also deletes the local branch, and a worktree that has it checked out loses its branch. Omit the flag for branches checked out in worktrees you still use, and delete them after removing the worktree.
+- **Deleting a stacked base branch closes the child PR** instead of retargeting it when the base merged by rebase or squash. To recover, push the default branch to the deleted name (`git push origin origin/<default>:refs/heads/<base>`), then `shipmill gh pr reopen <child>`, `shipmill gh pr edit <child> --base <default>`, and delete the branch again. Then rebase the child with `--onto origin/<default> <old-base-tip>`, so the base's pre-merge commits drop out.
+- `shipmill gh pr merge --delete-branch` also deletes the local branch, and a worktree that has it checked out loses its branch. Omit the flag for branches checked out in worktrees you still use, and delete them after removing the worktree.
 - **A merge watcher outlives its decision.** A background "merge when green" job keeps running across turns. When a PR's scope changes after you started one (a trim, a split, a hold), stop the watcher (`ps aux | grep merge-when-green`, then kill it) and start a new one only on the user's go for the new scope. One watcher merged a PR hours later, after it had been trimmed.
 - **Land serially when PRs share a CHANGELOG spot**, in a repo without changelog fragments. When `.github/shipmill.toml` sets `[changelog] fragments`, each PR adds its own file in that folder instead, two PRs never touch the same lines, and PRs that only shared a CHANGELOG spot land in parallel with no union; still run `changelog_guard.py check` after a rebase, which then fails a line added under Unreleased and a fragment that doesn't read. Parallel "merge when green" jobs cascade: each merge turns every other PR's CHANGELOG entry into a conflict, and their gates stop at CONFLICTING. With more than two such PRs, run one loop that, per PR, rebases onto origin/main (union the CHANGELOG with `changelog_guard.py union`, stop on any other conflict), runs `changelog_guard.py check` (on exit 1, `move`, `check` again, and the planner's dry run, as in [New entries in a released section](#conflicts)), pushes with a lease, waits for `pr_gate.py --wait`, and merges before touching the next. A PR stacked on an already-merged PR is retargeted to the default branch first; git drops the base's commits from the rebase because the merge commit kept their SHAs.
 - To queue a second landing run after the first, wait on the first run's PID (`while kill -0 <pid>; do sleep 60; done; ...`). `pgrep -f "<script> ..."` also matches the waiting shell, whose own command line holds that text, so the waiter waits on itself forever.
@@ -103,13 +103,13 @@ In a library whose `.github/shipmill.toml` has `[downstream]` (spec 032), each p
 **New entries in a released section:** when a release lands on the default branch between your commit and the rebase, git applies your hunk by context and can drop your entries into the new release's section, with no conflict. A union next to the release heading does the same: after 0.5.2 one put `### Added` and its entry inside `## [0.5.2]`. After every rebase, before the push, run:
 
 ```bash
-scripts/changelog_guard.py check --base origin/<default>
+uv run --no-project python <skill>/scripts/changelog_guard.py check --base origin/<default>
 # on exit 1:
-scripts/changelog_guard.py move --base origin/<default>
-scripts/changelog_guard.py check --base origin/<default>
+uv run --no-project python <skill>/scripts/changelog_guard.py move --base origin/<default>
+uv run --no-project python <skill>/scripts/changelog_guard.py check --base origin/<default>
 git commit --amend --no-edit --trailer "Shipmill-Session: <session id>" CHANGELOG.md  # the planner reads the committed CHANGELOG, not the working tree
 # then the release planner's dry run, where the repo has one (shipmill: `uvx shipmill==0.296.0 plan --dry-run`, the release this plugin pins, in every session)
-awk '/^## \[Unreleased\]/{p=1; print; next} /^## \[/{p=0} p' CHANGELOG.md
+# then read CHANGELOG.md's Unreleased section with the Read tool
 ```
 
 `check` exits 1 on a line added outside Unreleased, on a bullet under Unreleased with no `###` heading above it, and on the same `###` heading twice under Unreleased. When `[bump] from = "headings"` sets a `major` list, it also exits 1 on an entry whose text starts with `**Breaking**`, `**Breaking:**`, or `Breaking:` (any case) under a `###` heading that list doesn't name, under Unreleased, or in a fragment the PR added or changed when `[changelog] fragments` is set (D-78): it prints `<file>:<line>: a Breaking entry under ### Changed; [bump] major lists ### Breaking: move it under ### Breaking`. Move the entry there; never drop the marker to pass, since the entry would release as a minor. `move` carries each misplaced entry, continuation lines included, under its own heading in Unreleased: it appends to the heading when Unreleased has it, and otherwise creates it in Keep a Changelog order (Added, Changed, Deprecated, Removed, Fixed, Security, then any other heading). An entry right under a release heading, with no `###` heading of its own, is the shape a union leaves when git moved the PR's heading line, identical to the other side's, out of the conflict block: `move` files it under the nearest `###` heading above it. The released section ends up as the base has it. `move` exits 2 and changes nothing when an added line isn't a whole entry (a line added to a released entry, loose text, a bullet with no `###` heading anywhere above it) or a line was removed from a released section; move those by hand, and merge a duplicate heading by hand too. Amend before the planner's dry run, then re-run the checks that read the CHANGELOG (docs checks, doc tests), and the full suite if code also changed during the rebase. When you stack several fixes, give their entries one shared `### Fixed` heading, not one heading each.
@@ -125,10 +125,8 @@ Read the printed Unreleased section before pushing. The tools place entries but 
 **Numbers both sides changed** (finding counts, rule totals, versions): an auto-merge can collapse "10→11" on both sides into a single "11" when the truth is 12. Read each side's baseline and recompute:
 
 ```bash
-for r in <base> origin/<default> <pr-commit>; do git show "${r}:tests/x.py" | grep -n 'failed ==' ; done
+git grep -n 'failed ==' <base> origin/<default> <pr-commit> -- tests/x.py
 ```
-
-Use `"${r}:path"`: in zsh, `"$r:tests"` applies the `:t` history modifier and silently corrupts the ref.
 
 ## Closing keywords
 
@@ -165,10 +163,10 @@ Otherwise, only when the user asks (`tag X`):
 
    Name each in the report as in or out of X. A peer's claim that the release is ready isn't this check.
    - Run the gate on its own and read its output; never chain the tag push onto it (`gate && git tag ... && git push`). If a check fails only because the repo never followed that convention (e.g. no CHANGELOG compare links in any past release), ask the user before skipping it with a flag such as `--no-changelog`: the push publishes
-5. `git tag -a vX -m "<pkg> X" <sha>`, then `git push origin vX`. Read the publish workflow first: if it runs CI before uploading, a flaky failure blocks the upload rather than shipping a bad build. Then `gh run rerun <id> --failed` is enough, with no new tag.
+5. `git tag -a vX -m "<pkg> X" <sha>`, then `git push origin vX`. Read the publish workflow first: if it runs CI before uploading, a flaky failure blocks the upload rather than shipping a bad build. Then `shipmill gh run rerun <id> --failed` is enough, with no new tag.
 6. Verify that the registry lists X and that a clean install of X runs, using the commands in [Ecosystems](#ecosystems). The first install right after the upload can fail on index lag; retry once before calling it broken. A repo that publishes nowhere stops at the tag.
 7. **Post nothing on the fixed issues.** shipmill comments on no fixed issue (D-69): the issue's subscribers hear of its close and the fixing pull request from GitHub, and of the release from Watch → Releases and the release notes. When the user asks which issues the release fixed, run `scripts/shipped.py <repo> v<prev> vX` (or with `--json`, one object per issue: `number`, `tag`, `stage`, `source`) and report it. It finds them from commit trailers and the release's PRs, and a stable tag that promotes an rc reports every issue the rc fixed.
-8. **GitHub Release page.** If the repo already publishes them (`gh release list -L 3` shows any), create one: `gh release create vX --title "<pkg> X" --notes-file <the CHANGELOG section>`, adding `--prerelease` for a pre-release. If it has never published one, don't start without asking.
+8. **GitHub Release page.** If the repo already publishes them (`gh release list -L 3` shows any), create one: `shipmill gh release create vX --title "<pkg> X" --notes-file <the CHANGELOG section>`, adding `--prerelease` for a pre-release. If it has never published one, don't start without asking.
 9. Record the release state where the project keeps it (memory, HANDOFF).
 
 ## Ecosystems

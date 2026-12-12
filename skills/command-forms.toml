@@ -1,0 +1,160 @@
+# The command forms a skill writes that the check of spec 132 doesn't judge: one [[exempt]]
+# table each, with the file, the form as the file writes it, and why. An entry whose file no
+# longer holds its form fails the check (tests/test_command_forms.py)
+
+[[exempt]]
+file = "skills/github-issue-resolve/SKILL.md"
+form = "uv run --env-file tmp/<name>.env <command>"
+reason = "<command> stands for a command the hook allows, as the sentence says; with x in its place the uv-run rule refuses it"
+
+[[exempt]]
+file = "skills/github-issue-resolve/SKILL.md"
+form = "uv run env"
+reason = "quotes the form the hook refuses (D-82), which the text forbids"
+
+[[exempt]]
+file = "skills/github-issue-resolve/SKILL.md"
+form = "git stash -q && <run tests excluding the new test file>; git stash pop -q"
+reason = "the placeholder stands for the repo's own test command, which no skill can name"
+
+[[exempt]]
+file = "skills/github-issue-triage/SKILL.md"
+form = "gh issue close --comment"
+reason = "quotes the close the text forbids, which posts the comment before the close"
+
+[[exempt]]
+file = "skills/github-issue-triage/references/comments.md"
+form = "gh issue close --comment"
+reason = "quotes the close the text forbids, which posts the comment before the close"
+
+[[exempt]]
+file = "skills/github-issue-triage/references/needs-decision.md"
+form = "uv run --env-file tmp/<name>.env <command>"
+reason = "<command> stands for a command the hook allows, as the sentence says; with x in its place the uv-run rule refuses it"
+
+[[exempt]]
+file = "skills/github-issue-triage/references/needs-decision.md"
+form = "uv run env"
+reason = "quotes the form the hook refuses (D-82), which the text forbids"
+
+[[exempt]]
+file = "skills/github-pr-triage/SKILL.md"
+form = "gh run rerun --failed"
+reason = "quotes the rerun the text says not to use on the release bot's flake"
+
+[[exempt]]
+file = "skills/github-pr-triage/references/landing.md"
+form = "gh pr merge --rebase"
+reason = "quotes the rebase merge the hook refuses (D-96), which the text forbids"
+
+[[exempt]]
+file = "skills/github-ship-watch/SKILL.md"
+form = "gh workflow run operate.yml -f approve=<environment> -f dry-run=false"
+reason = "the approve command a person runs; the text says never to run it"
+
+[[exempt]]
+file = "skills/github-ship-watch/SKILL.md"
+form = "gh repo edit <repo> --delete-branch-on-merge"
+reason = "the settings change a person runs; the watch never changes repo settings"
+
+# gh writes whose sentence runs them through `shipmill gh`, so the form prescribed is that one;
+# the file names no pinned `uvx shipmill==<version>`, so it writes no bare `shipmill gh` span
+
+[[exempt]]
+file = "skills/github-pr-triage/references/ci-failures.md"
+form = "gh run rerun <id> --failed"
+reason = "the sentence runs it through `shipmill gh`"
+
+[[exempt]]
+file = "skills/github-pr-triage/references/ci-failures.md"
+form = "gh run rerun <id>"
+reason = "the sentence runs it through `shipmill gh`"
+
+[[exempt]]
+file = "skills/github-pr-triage/references/ci-failures.md"
+form = "gh run cancel <id>"
+reason = "the sentence runs it through `shipmill gh`"
+
+[[exempt]]
+file = "skills/github-pr-triage/references/ci-failures.md"
+form = "gh pr create --label"
+reason = "the sentence runs it through `shipmill gh`"
+
+[[exempt]]
+file = "skills/github-pr-triage/references/ci-failures.md"
+form = "gh pr close <R> --comment \"<why>\""
+reason = "the sentence runs it through `shipmill gh`"
+
+[[exempt]]
+file = "skills/github-pr-triage/references/ci-failures.md"
+form = "gh issue close <Q> --comment \"<branch>@<sha7> is green again\""
+reason = "the sentence runs it through `shipmill gh`"
+
+[[exempt]]
+file = "skills/github-ship-watch/SKILL.md"
+form = "gh issue close <n> --reason \"not planned\""
+reason = "the sentence runs it through `shipmill gh`"
+
+[[exempt]]
+file = "skills/github-ship-watch/SKILL.md"
+form = "gh issue close <n> --reason \"not planned\" --comment \"<pull request> closed unmerged: shipmill won't propose <id> again\""
+reason = "the sentence runs it through `shipmill gh`"
+
+[[exempt]]
+file = "skills/github-ship-watch/SKILL.md"
+form = "gh label create shipmill-direction --description \"shipmill's question for the product's direction\""
+reason = "the sentence runs it through `shipmill gh`"
+
+[[exempt]]
+file = "skills/github-issue-triage/references/comments.md"
+form = "gh issue close <n> --reason completed"
+reason = "github-issue-triage's rule 12 runs every write through `shipmill gh`, as the file's other closes write it"
+
+[[exempt]]
+file = "skills/github-pr-triage/references/landing.md"
+form = "gh workflow run downstream.yml -f pr=<N> -f sha=<head SHA>"
+reason = "the sentence runs it through `shipmill gh`; a fork's maintainer runs the same command as a person"
+
+# Synopses: `|` separates the alternatives, each of which is a form of its own, as the CLI's
+# own hint writes them. A pin is written uvx shipmill==<version>, which matches whatever
+# version the release wrote into the file
+
+[[exempt]]
+file = "skills/github-pr-triage/references/landing.md"
+form = "uvx shipmill==<version> review record <n> --head <reviewed head> --verdict merge|refuse --writer <session id> --body-file <report>"
+reason = "a synopsis of the two verdicts, `|` between them"
+
+[[exempt]]
+file = "skills/github-issue-triage/references/needs-decision.md"
+form = "shipmill project add|focus|unfocus|hold|resume <n> --by <login>"
+reason = "a synopsis of five moves, `|` between them"
+
+[[exempt]]
+file = "skills/github-issue-triage/references/needs-decision.md"
+form = "shipmill opportunity accept <n> G-<n>|new --by <login>"
+reason = "a synopsis: a goal id or new, `|` between them"
+
+[[exempt]]
+file = "skills/product-intake/SKILL.md"
+form = "shipmill opportunity accept <n> G-<n>|new --by <login>"
+reason = "a synopsis: a goal id or new, `|` between them"
+
+[[exempt]]
+file = "skills/product-intake/SKILL.md"
+form = "shipmill goal-plan answer <plan> accept|decline|hold|send-back --by <login>"
+reason = "a synopsis of the four answers, `|` between them"
+
+[[exempt]]
+file = "skills/product-intake/SKILL.md"
+form = "shipmill project continue|hold|stop <head>"
+reason = "a synopsis of three moves, `|` between them"
+
+[[exempt]]
+file = "skills/product-intake/SKILL.md"
+form = "shipmill project add|focus|unfocus|resume <n> --by <login>"
+reason = "a synopsis of four moves, `|` between them"
+
+[[exempt]]
+file = "skills/product-intake/references/plan.md"
+form = "shipmill goal-plan answer <plan> accept [--only W-1,W-3 | --except W-2]"
+reason = "a synopsis: [...] holds the optional flags, `|` between them"
