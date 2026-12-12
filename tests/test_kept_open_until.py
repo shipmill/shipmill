@@ -16,6 +16,8 @@ from shipmill.status_summary import Holder, split
 from .test_opportunity_closed import request, run, said
 from .test_status_item import NONE
 from .test_status_picture import facts
+from .test_triage_patch import Forge, backlog, comment, same_as_full
+from .test_triage_patch import issue as patch_issue
 
 CONDITION = "a team that plans with OpenSpec asks"
 PROPOSED = "Triage: **opportunity**. 3 requests ask for this outcome; it waits for the maintainer's call."
@@ -94,6 +96,23 @@ def test_2266_a_request_grouped_into_a_kept_opportunity_reads_its_condition() ->
     found = facts(issues=parse_issues(issue_line(kept)) + [Issue(6, "TRIAGED", verdict="opportunity", grouped=(21,))])
     reasons = [c.reason for c in explain(found, Ref("6", 6, None), lambda _: NONE, None).conditions]
     assert reasons == [f"triaged as opportunity: grouped into #21, which waits until {CONDITION}"]
+
+
+def test_2266_a_patched_read_notes_a_kept_opportunity_as_a_full_read_does(tmp_path: Path) -> None:
+    """The gate's --patch read (spec 103) keeps each reading by number; an opportunity issue,
+    kept or not, reads there as in a full read"""
+    data = backlog()
+    for number, comments in ((16, [comment(KEPT)]), (17, [comment(PROPOSED)])):
+        data["issues"][str(number)] = patch_issue(number, "## Evidence\n\n- none yet\n", comments)
+        data["issues"][str(number)]["labels"] = {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": "opportunity"}]}
+        data["issues"][str(number)]["lastEditedAt"] = None
+    forge = Forge(tmp_path, data)
+    patched = forge.run()
+    assert "Traceback" not in patched.stderr, patched.stderr
+    notes = {r["number"]: r["note"] for r in map(json.loads, patched.stdout.splitlines())}
+    assert (notes[16], notes[17]) == (f"kept open until: {CONDITION}", "")
+    assert forge.stored()["triage"]["16"]["note"] == f"kept open until: {CONDITION}"
+    same_as_full(forge, patched)
 
 
 def issue_line(issue: Issue) -> str:

@@ -5688,9 +5688,11 @@ def main() -> int:
                 row["verdict"] = verdict
             if verdict in ("opportunity", "plan") and proposal(issue):  # #1643: the maintainer's to accept
                 row["proposal"] = True
-                kept = kept_open_until(issue, args.marker, args.bot_login) if verdict == "opportunity" else None
-                if kept is not None:  # #2266: held on the condition the maintainer named, last in its note
-                    row["note"] = f"{note}; {KEPT_NOTE}{kept}" if note else f"{KEPT_NOTE}{kept}"
+                # #2266: held on the condition the maintainer named, last in its note; not `kept`,
+                # which holds the --patch readings below
+                held_on = kept_open_until(issue, args.marker, args.bot_login) if verdict == "opportunity" else None
+                if held_on is not None:
+                    row["note"] = f"{note}; {KEPT_NOTE}{held_on}" if note else f"{KEPT_NOTE}{held_on}"
             elif verdict == "opportunity" and issue["number"] in grouped:  # #1643: intake grouped it
                 row["grouped"] = grouped[issue["number"]]
             returns = parked_returns(issue, (state, note), args.marker, args.parked_days, args.bot_login)
