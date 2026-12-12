@@ -17,7 +17,7 @@ def folded(path: Path) -> str:
 def test_s099_12_the_reader_brief_names_the_four_kinds_the_reads_and_the_report() -> None:
     brief = folded(BRIEF)
     # a fresh agent, never the spec's writer, given only the path and the base
-    assert '`subagent_type: general-purpose`, `isolation: "worktree"`' in brief
+    assert '`subagent_type: shipmill:worker`, `isolation: "worktree"`' in brief
     assert "never the spec's writer" in brief and "you did not write the spec" in brief
     assert "never the writer's reasoning" in brief
     # the reads
