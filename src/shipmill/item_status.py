@@ -2176,6 +2176,8 @@ def who_merges(facts: Facts, number: int, draft: bool, labels: Sequence[str], re
         return Merger(Who.MAINTAINER, f"a gate session, once you answer its question ({why})", asks)
     levels = stage_levels(base.policy.autonomy, facts.environments, facts.rows)
     land = next(level for level in levels if level.stage == StageKind.LAND)
+    if land.effective is Autonomy.OBSERVE:  # #2548: no session reviews or labels it, so no label step
+        return Merger(Who.MAINTAINER, f"{maintainer} (land is {land.effective}): {command}", command=command)
     if land.effective is not Autonomy.ACT or land.source is Source.HOLD:
         reads = f"{maintainer} once it is labelled {READY_LABEL} (land is {land.effective}): {command}"
         return Merger(Who.MAINTAINER, reads, command=command)
