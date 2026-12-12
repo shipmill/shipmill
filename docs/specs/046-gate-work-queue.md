@@ -199,6 +199,7 @@ without `--tier` or `--sweep`, every section, and is not changed by this spec.
   handed item past `retry_hours`, and a dead last session counts as a change and makes the
   tick walk
   - Amended by spec 061 (#1161): the gate hands an item of tier 3, 4, or 6 by its subjects, one by one, and keeps an idle subject's hand past `retry_hours`; a hand past `retry_hours` is a change on the first tick after it runs out, and once a walk marks it idle it is no change on later ticks, since a change to its subject shows in the change check itself (S-061-8)
+  - Amended by D-179 (#2501): an updated item is still a change, but when spec 103's pre-check ran the change check for its issues read's move alone and every updated item is the subject of hands that all still wait, with nothing else changed, the tick skips the walk and reads QUIET `walk skipped: #N changed, each a hand still waiting (D-179)`
 - S-046-3: the change check is one GraphQL query, paged only past 20 open issues or pull
   requests, and one `gh api .../actions/workflows/<file>/runs` read per watched workflow,
   each with `per_page` of at most 10, and no repo-wide `actions/runs` read (revised in #762,
