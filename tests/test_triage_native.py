@@ -252,7 +252,7 @@ def test_s017_5_the_script_classifies_on_text_holds_and_notes_it_once(tmp_path: 
             "holder": "nobody",
             "step": None,
             "start": {  # S-130-11
-                "unheld": "NEEDS_PR",
+                "unheld": "UNBLOCKED",
                 "holds": [
                     {"kind": "blocker", "on": "other/lib#5", "state": "open", "until": None, "vetoed": None, "pr": None}
                 ],

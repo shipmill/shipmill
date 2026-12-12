@@ -3351,8 +3351,10 @@ def classify_open(
     ## Check; its head is never held on its check issue, and reads BLOCKED on it once done.
     ``now``, the time a check-after comment's is read against (spec 133), is the clock's when None.
     ``holds``, a list, makes the read the issue's without its holds (spec 130, S-130-11): a
-    standing revert and every open blocker or spec pull request hold nothing, each appended to
-    ``holds`` as start_hold gives it (a closed one too), and the caller passes no ``window``"""
+    standing revert holds nothing and every open blocker or spec pull request reads as cleared
+    (closed, or merged), as once it clears, so a feature issue held by its open spec pull request
+    reads UNBLOCKED; each is appended to ``holds`` as start_hold gives it (a closed one too), and
+    the caller passes no ``window``"""
     moment = now if now is not None else dt.datetime.now(UTC)
     stale = stale_handoff(issue, bot_login)
     if stale is not None:
@@ -3492,9 +3494,13 @@ def classify_open(
     waits = sorted(
         r for r, i in named.items() if (states.get(r) != "CLOSED_UNMERGED" or refused_holds(r, i)) and r not in taken
     )
-    if holds is not None:  # S-130-11: an open blocker or spec pull request holds nothing here
+    if holds is not None:
+        # S-130-11: an open blocker or spec pull request reads as cleared, closed or merged, so the
+        # read is the one once it clears (a feature issue's spec PR merging reads it UNBLOCKED)
         holds += [start_hold("spec" if r in spec_refs else "blocker", r, states.get(r)) for r in waits]
-        waits = [r for r in waits if states.get(r) in (*CLOSED_STATES, "CLOSED_UNMERGED")]
+        for r in waits:
+            if states.get(r) not in (*CLOSED_STATES, "CLOSED_UNMERGED"):
+                states[r] = "MERGED" if r in spec_refs else "CLOSED"
     shown = " ".join(f"{o}/{n}#{k}:{states.get((o, n, k), '?').lower()}{marks.get((o, n, k), '')}" for o, n, k in waits)
     if children:
         closed = sum(1 for s in children if s in ("CLOSED", "NOT_PLANNED"))

@@ -1871,7 +1871,8 @@ def test_s130_11_a_blocked_issue_reads_as_today_and_its_read_without_holds_names
     assert holds == [hold("blocker", "o/r#5", "open"), hold("blocker", "other/lib#9", "closed")]
     assert ts.start_record("BLOCKED", state, holds) == {"unheld": "UNBLOCKED", "holds": holds}
     alone = issue(("2026-09-01T10:00:00Z", "Triage: implement"), body="Depends on #5\n")
-    assert unheld(ts, alone, states) == ("NEEDS_PR", [hold("blocker", "o/r#5", "open")])
+    # an open hold reads as cleared: once #5 closes, triage reads it UNBLOCKED
+    assert unheld(ts, alone, states) == ("UNBLOCKED", [hold("blocker", "o/r#5", "open")])
 
 
 # proves: S-130-11
@@ -1880,7 +1881,7 @@ def test_s130_11_a_spec_pull_request_and_a_revert_are_holds_of_their_kind(ts: Mo
     spec["comments"]["nodes"] = [VERDICT]
     spec["timelineItems"]["nodes"] = [pull_ref(30, "OPEN", "Spec for #7\n\nThe spec.", author=MAINTAINER)]
     assert ts.classify_open(spec, "Triage:", "postponed", {}, None, REPO) == ("BLOCKED", "o/r#30:open")
-    assert unheld(ts, spec, {}) == ("NEEDS_PR", [hold("spec", "o/r#30", "open")])
+    assert unheld(ts, spec, {}) == ("UNBLOCKED", [hold("spec", "o/r#30", "open")])
     reverted = issue()
     marker = {**comment("<!-- shipmill:reverted #20 by #21 -->"), "author": {"__typename": "Bot", "login": "app"}}
     reverted["comments"]["nodes"] = [VERDICT, marker]
@@ -1994,7 +1995,7 @@ def test_s130_11_the_json_lines_carry_the_start_record_and_keep_states_and_notes
         (9, "IN_PROGRESS", "#20:open"),
     ]
     blocker = {**hold("blocker", "o/r#9", "open"), "pr": "#20"}
-    assert rows[7]["start"] == {"unheld": "NEEDS_PR", "holds": [blocker]}
+    assert rows[7]["start"] == {"unheld": "UNBLOCKED", "holds": [blocker]}
     assert rows[8]["start"] == {"unheld": "NEEDS_PR", "holds": []}
     assert "start" not in rows[9] and "start" not in rows[6]
 
