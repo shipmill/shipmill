@@ -9,7 +9,9 @@ tick's `gh` shim run `python -m shipmill.github_budget run --bucket B --priority
 and `shipmill gh` calls it in process. A call is refused while a resource it spends is at its
 priority's reserve with its reset ahead; it waits out a reset at most WAIT_MAX away and exits
 REFUSED_EXIT for a later one. A write holds the bucket's lock while gh runs, a second after the
-last, and a call that GitHub's secondary limit refused runs again after SECONDARY_WAITS"""
+last, and a call that GitHub's secondary limit refused runs again after SECONDARY_WAITS. The
+helper and the shim run gh by docs/retry-policy.md (D-174): a read once more after a transient
+failure, a write once, saying when it may have gone through (`run_by_policy`, #2670)"""
 
 import argparse
 import datetime as dt
@@ -30,6 +32,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TextIO
 
+from shipmill import gh_call
 from shipmill.claude_pause import pauses_dir
 from shipmill.errors import ReleaseError
 
@@ -520,6 +523,68 @@ def run_relayed(argv: Sequence[str], env: Mapping[str, str]) -> Ran:
     return Ran(code if code >= 0 else 128 - code, b"".join(kept).decode("utf-8", errors="replace"))
 
 
+def run_by_policy(
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    *,
+    pause: Callable[[float], None] = time.sleep,
+    terminal: Callable[[], bool] | None = None,
+) -> Ran:
+    """gh run by docs/retry-policy.md (D-174, #2670), as `shipmill gh` runs it (#2490): the
+    session's gh helper's and a tick's shim's runner. A read `app_gh.retried` takes runs through
+    gh_call.run with its output captured, once more after GH_PAUSE on a transient failure, and
+    its last run's stdout and stderr written once it is done; it runs without --include, so the
+    budget's secondary-limit waits stay the only rate-limit waits (S-011-23). Any other command
+    runs as `run_relayed` runs it, from a terminal (`app_gh.on_terminal`) a read too, and a
+    write that failed on a transient error ends its stderr saying it may have gone through, in
+    `app_gh.WRITE_UNSURE`'s words"""
+    from shipmill.app_gh import on_terminal, retried  # here: app_gh imports this module
+
+    if not (terminal or on_terminal)() and retried(argv):
+        done = gh_call.run(argv, execute=lambda words: _captured(words, env), pause=pause)
+        _emit(sys.stdout, done.stdout)
+        _emit(sys.stderr, done.stderr)
+        code = done.returncode
+        return Ran(code if code >= 0 else 128 - code, done.stderr)
+    ran = run_relayed(argv, env)
+    _say_unsure(argv, ran)
+    return ran
+
+
+def _captured(argv: list[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
+    """gh run once, no stdin, its output kept byte for byte: what isn't UTF-8 is held as
+    surrogates and written back as it came"""
+    done = subprocess.run(argv, env=dict(env), stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    out = done.stdout.decode("utf-8", errors="surrogateescape")
+    err = done.stderr.decode("utf-8", errors="surrogateescape")
+    return subprocess.CompletedProcess(argv, done.returncode, out, err)
+
+
+def _emit(stream: TextIO, text: str) -> None:
+    """text on stream, its bytes as gh wrote them where the stream has a buffer"""
+    if not text:
+        return
+    raw = getattr(stream, "buffer", None)
+    if raw is None:
+        stream.write(text)
+        return
+    stream.flush()
+    raw.write(text.encode("utf-8", errors="surrogateescape"))
+    raw.flush()
+
+
+def _say_unsure(argv: Sequence[str], ran: Ran) -> None:
+    """`app_gh.WRITE_UNSURE` on stderr, said by shipmill rather than `shipmill gh`, when the
+    write ran failed on a transient error, after which it may have gone through"""
+    from shipmill.app_gh import WRITE_UNSURE, unsure  # here: app_gh imports this module
+
+    if ran.stderr is None or not unsure(argv, ran.code, ran.stderr):
+        return
+    words = [word for word in argv[1:3] if not word.startswith("-")]
+    line = WRITE_UNSURE.format(command=" ".join(["gh", *words])).removeprefix("shipmill gh: ")
+    print(f"shipmill: {line}", file=sys.stderr)
+
+
 def gh_probe(gh: str, env: Mapping[str, str]) -> Probe:
     """`gh api rate_limit` with env and BUDGET_ENV set, so a gh shim runs it as given; None when
     gh is missing, doesn't answer in 60 s, or exits non-zero"""
@@ -560,8 +625,15 @@ def write_shim(folder: Path, python: Path, gh: Path, bucket: Bucket, priority: P
     return folder
 
 
-def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = None) -> int:
-    """`python -m shipmill.github_budget run --bucket B --priority P -- GH ARGS`"""
+def main(
+    argv: Sequence[str] | None = None,
+    environ: Mapping[str, str] | None = None,
+    *,
+    pause: Callable[[float], None] = time.sleep,
+    terminal: Callable[[], bool] | None = None,
+) -> int:
+    """`python -m shipmill.github_budget run --bucket B --priority P -- GH ARGS`: gh run by the
+    retry policy (`run_by_policy`), save inside another call, whose runner already does (S-114-3)"""
     parser = argparse.ArgumentParser(prog="python -m shipmill.github_budget", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", allow_abbrev=False, help="run gh through a bucket's budget")
@@ -575,7 +647,12 @@ def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = 
     env = os.environ if environ is None else environ
     try:
         ledger = Ledger(ledger_dir(env, Path.home()))
-        return call(ledger, args.bucket, args.priority, gh, env, run_relayed, gh_probe(gh[0], env))
+
+        def ruled(words: Sequence[str], given: Mapping[str, str]) -> Ran:
+            return run_by_policy(words, given, pause=pause, terminal=terminal)
+
+        runner: GhRun = run_relayed if env.get(BUDGET_ENV) else ruled
+        return call(ledger, args.bucket, args.priority, gh, env, runner, gh_probe(gh[0], env))
     except ReleaseError as exc:
         print(f"shipmill: {exc}", file=sys.stderr)
         return 2
