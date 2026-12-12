@@ -1831,3 +1831,167 @@ def test_2047_a_goal_proposal_never_reads_parked_due(ts: ModuleType) -> None:
     found = read_proposal(ts, item)
     assert found[0] == "TRIAGED"
     assert ts.parked_due(item, found, "Triage:", 7, now, BOT) == found
+
+
+# Spec 130 (#2655): each candidate's start record, the holds the gate's start predicate reads
+
+
+VERDICT: dict[str, Any] = {**comment("Triage: implement"), **MAINTAINER}
+
+
+def hold(kind: str, on: str, state: str, until: str | None = None, vetoed: str | None = None) -> dict[str, Any]:
+    return {"kind": kind, "on": on, "state": state, "until": until, "vetoed": vetoed, "pr": None}
+
+
+def pull_ref(
+    number: int, state: str, body: str, draft: bool = False, author: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """A same-repo pull request's cross-reference on an issue's timeline, by author when given"""
+    source = {"number": number, "state": state, "title": "Change", "body": body, "isDraft": draft, **(author or {})}
+    return {"willCloseTarget": False, "isCrossRepository": False, "source": source}
+
+
+def unheld(ts: ModuleType, item: dict[str, Any], states: dict[Any, str], bot: str | None = None) -> Any:
+    holds: list[dict[str, Any]] = []
+    found = ts.classify_open(item, "Triage:", "postponed", states, None, REPO, bot, holds=holds)
+    return found[0], holds
+
+
+# proves: S-130-11
+def test_s130_11_a_blocked_issue_reads_as_today_and_its_read_without_holds_names_each(ts: ModuleType) -> None:
+    item = issue(("2026-09-01T10:00:00Z", "Triage: implement"), body="Depends on #5, other/lib#9\n")
+    states = {("o", "r", 5): "OPEN", ("other", "lib", 9): "CLOSED"}
+    # the state and note stay exactly as without the start record
+    assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO) == (
+        "BLOCKED",
+        "o/r#5:open other/lib#9:closed",
+    )
+    state, holds = unheld(ts, item, states)
+    assert state == "UNBLOCKED"  # its closed hold stays: without the open one it reads UNBLOCKED
+    assert holds == [hold("blocker", "o/r#5", "open"), hold("blocker", "other/lib#9", "closed")]
+    assert ts.start_record("BLOCKED", state, holds) == {"unheld": "UNBLOCKED", "holds": holds}
+    alone = issue(("2026-09-01T10:00:00Z", "Triage: implement"), body="Depends on #5\n")
+    assert unheld(ts, alone, states) == ("NEEDS_PR", [hold("blocker", "o/r#5", "open")])
+
+
+# proves: S-130-11
+def test_s130_11_a_spec_pull_request_and_a_revert_are_holds_of_their_kind(ts: ModuleType) -> None:
+    spec = issue()
+    spec["comments"]["nodes"] = [VERDICT]
+    spec["timelineItems"]["nodes"] = [pull_ref(30, "OPEN", "Spec for #7\n\nThe spec.", author=MAINTAINER)]
+    assert ts.classify_open(spec, "Triage:", "postponed", {}, None, REPO) == ("BLOCKED", "o/r#30:open")
+    assert unheld(ts, spec, {}) == ("NEEDS_PR", [hold("spec", "o/r#30", "open")])
+    reverted = issue()
+    marker = {**comment("<!-- shipmill:reverted #20 by #21 -->"), "author": {"__typename": "Bot", "login": "app"}}
+    reverted["comments"]["nodes"] = [VERDICT, marker]
+    reverted["timelineItems"]["nodes"] = [{**pull_ref(20, "MERGED", "Fixes #7"), "willCloseTarget": True}]
+    states = {("o", "r", 21): "OPEN"}
+    found = ts.classify_open(reverted, "Triage:", "postponed", states, None, REPO, "app[bot]")
+    assert found == ("BLOCKED", "revert #21 of #20 open")
+    assert unheld(ts, reverted, states, "app[bot]") == ("NEEDS_PR", [hold("revert", "o/r#21", "open")])
+
+
+# proves: S-130-11
+def test_s130_11_a_veto_window_and_a_veto_are_held_on_the_spec_pull_request(ts: ModuleType) -> None:
+    from .test_triage_veto_window import APP, DECIDED, FakeGitHub, app, at, build_issue, decided, note, pull
+
+    def vetoes(now: str, *pulls: dict[str, Any]) -> Any:
+        gh = FakeGitHub(ts, {("DECIDED_PRS_PAGE", None, None): decided(*pulls)})
+        return ts.veto_holds("o/r", [build_issue()], APP, at(now), gh)
+
+    assert vetoes("2026-11-16T11:59:00Z", pull()) == {7: [(50, "2026-11-16T12:00:00Z", None)]}
+    assert vetoes("2026-11-16T12:00:00Z", pull()) == {}  # the window ended: nothing holds
+    veto = note("Veto: keep it in scope", "2026-11-15T15:00:00Z")
+    assert vetoes("2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), veto])) == {7: [(50, None, "amy")]}
+    # the BLOCKED note reads as before
+    assert ts.window_notes({7: [(50, "2026-11-16T12:00:00Z", None)]}) == {
+        7: "veto window of #50 until 2026-11-16T12:00:00Z"
+    }
+    assert ts.start_hold("veto", ("o", "r", 50), "MERGED", "2026-11-16T12:00:00Z") == hold(
+        "veto", "o/r#50", "merged", "2026-11-16T12:00:00Z"
+    )
+    assert ts.start_hold("veto", ("o", "r", 50), "MERGED", None, "amy") == hold("veto", "o/r#50", "merged", None, "amy")
+
+
+# proves: S-130-11
+@pytest.mark.parametrize(
+    ("state", "without", "record"),
+    [
+        ("NEEDS_PR", "NEEDS_PR", True),
+        ("UNBLOCKED", "UNBLOCKED", True),
+        ("BLOCKED", "NEEDS_PR", True),
+        ("BLOCKED", "UNBLOCKED", True),
+        ("BLOCKED", "BLOCKED", False),  # labelled blocked, a cycle, a held project: no candidate
+        ("BLOCKED", "TRIAGED", False),
+        ("IN_PROGRESS", "IN_PROGRESS", False),
+        ("TRIAGED", "TRIAGED", False),
+        ("POSTPONED", "POSTPONED", False),
+        ("WITH_PERSON", "WITH_PERSON", False),
+        ("NEEDS_DECISION", "NEEDS_DECISION", False),
+    ],
+)
+def test_s130_11_only_a_candidate_has_a_start_record(ts: ModuleType, state: str, without: str, record: bool) -> None:
+    holds = [hold("blocker", "o/r#5", "open")]
+    assert (ts.start_record(state, without, holds) is not None) is record
+
+
+# proves: S-130-11
+def test_s130_11_the_stack_base_is_the_one_open_non_draft_closer(ts: ModuleType) -> None:
+    def base(*refs: dict[str, Any]) -> Any:
+        item = open_issue(9, timeline=forward(list(refs)))
+        return ts.stack_base(item, REPO, None)
+
+    assert base(pull_ref(20, "OPEN", "Fixes #9")) == 20
+    assert base(pull_ref(20, "OPEN", "Fixes #9"), pull_ref(21, "OPEN", "Part of #9")) == 20  # a part closes nothing
+    assert base(pull_ref(20, "OPEN", "Fixes #9", draft=True)) is None
+    assert base(pull_ref(20, "OPEN", "Fixes #9"), pull_ref(21, "OPEN", "Closes #9")) is None
+    assert base(pull_ref(20, "MERGED", "Fixes #9")) is None
+    row: dict[str, Any] = {"number": 7, "start": {"unheld": "NEEDS_PR", "holds": [hold("blocker", "O/R#9", "open")]}}
+    row["start"]["holds"] += [hold("blocker", "other/lib#9", "open"), hold("spec", "o/r#9", "open")]
+    pr = [h["pr"] for h in ts.stacked(row, {9: 20}, REPO)["start"]["holds"]]
+    assert pr == ["#20", None, None]  # a blocker of the repo only, in any spelling
+    assert row["start"]["holds"][0]["pr"] is None  # the row read is left as it was
+    assert ts.stacked({"number": 8}, {9: 20}, REPO) == {"number": 8}
+
+
+# proves: S-130-11
+def test_s130_11_the_json_lines_carry_the_start_record_and_keep_states_and_notes(tmp_path: Path) -> None:
+    blocked = open_issue(7, [VERDICT])
+    blocked["blockedBy"] = forward([ref_node("o/r#9")])
+    ready = open_issue(8, [VERDICT])
+    working = open_issue(9, [VERDICT], timeline=forward([pull_ref(20, "OPEN", "Fixes #9")]))
+    asked = open_issue(6, [{**comment("Triage: clarify, which flag?"), **MAINTAINER}])
+    proc = run_script(tmp_path, [blocked, ready, working, asked])
+    assert proc.returncode == 1, proc.stderr  # NEEDS_PR
+    rows = {r["number"]: r for r in map(json.loads, proc.stdout.splitlines())}
+    assert sorted(read_rows(proc)) == [
+        (6, "TRIAGED", ""),
+        (7, "BLOCKED", "o/r#9:open(native)"),
+        (8, "NEEDS_PR", ""),
+        (9, "IN_PROGRESS", "#20:open"),
+    ]
+    blocker = {**hold("blocker", "o/r#9", "open"), "pr": "#20"}
+    assert rows[7]["start"] == {"unheld": "NEEDS_PR", "holds": [blocker]}
+    assert rows[8]["start"] == {"unheld": "NEEDS_PR", "holds": []}
+    assert "start" not in rows[9] and "start" not in rows[6]
+
+
+# proves: S-130-11
+def test_s130_11_a_patched_read_names_the_stack_base_of_a_kept_reading(ts: ModuleType, tmp_path: Path) -> None:
+    now = dt.datetime(2026, 12, 12, 10, 0, tzinfo=dt.UTC)
+    kept = {"number": 9, "state": "IN_PROGRESS", "title": "issue 9", "note": "#20:open"}
+    kept |= {"links": [20], "due": None, "updated": "2026-12-12T09:00:00Z", "base": 20}
+    assert ts.stored_row("9", kept) == (9, kept)
+    with pytest.raises(ValueError, match="base"):
+        ts.stored_row("9", {**kept, "base": "#20"})
+    stored = ts.Stored([], {9: kept}, "abc", now, now)
+    patch = ts.Patch(tmp_path / "snapshot.json", {}, stored, [], "abc", {7}, set(), now)
+    start = {"unheld": "NEEDS_PR", "holds": [hold("blocker", "o/r#9", "open")]}
+    fresh = {"number": 7, "state": "BLOCKED", "title": "issue 7", "note": "o/r#9:open", "start": start}
+    rows = patch.rows({7: {**fresh, "links": [9], "due": None, "updated": "2026-12-12T09:30:00Z"}}, print)
+    assert patch.bases == {9: 20}
+    assert all("base" not in r for r in rows)  # kept beside the row, never printed
+    (row,) = [ts.stacked(r, patch.bases, REPO) for r in rows if r["number"] == 7]
+    assert row["start"]["holds"][0]["pr"] == "#20"
+    saved = ts.load_stored(tmp_path / "snapshot.json")[1]
+    assert saved.triage[9]["base"] == 20 and saved.triage[7]["start"] == start  # kept as read, its pr unfilled
