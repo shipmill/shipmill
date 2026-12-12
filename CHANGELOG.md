@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.303.1] - 2026-12-12
+
+### Fixed
+
+- A headless gate session no longer loads the user's own `CLAUDE.md` files or auto-memory: the gate's `--settings` sets `claudeMdExcludes` for the home's `.claude/**` and `CLAUDE*.md` and `autoMemoryEnabled: false`, since a gate's workspace under the home reached `~/.claude/CLAUDE.md` through the parent-folder walk and `--setting-sources` doesn't switch auto-memory off (#2702)
+
 ## [0.303.0] - 2026-12-12
 
 ### Added
@@ -4746,7 +4752,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.303.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.303.1...HEAD
+[0.303.1]: https://github.com/shipmill/shipmill/compare/v0.303.0...v0.303.1
 [0.303.0]: https://github.com/shipmill/shipmill/compare/v0.302.0...v0.303.0
 [0.302.0]: https://github.com/shipmill/shipmill/compare/v0.301.0...v0.302.0
 [0.301.0]: https://github.com/shipmill/shipmill/compare/v0.300.0...v0.301.0
