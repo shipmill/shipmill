@@ -7,6 +7,21 @@ bot.
 
 ## [Unreleased]
 
+## [0.298.0] - 2026-12-12
+
+### Fixed
+
+- `shipmill gh` follows the retry policy: a read that meets a 5xx or a cut connection runs once more after 5 s and prints its output once, a rate-limited single-page `gh api` read waits up to 60 s, and a write that fails on a transient error runs once and says it may have gone through, naming the read to check first; from a terminal, and for a `--paginate` or `--watch` read, gh runs as before (#2490)
+- The gate's decision line names the tiers a walk actually read: a walk that skipped tiers 4 and 6 by its list read now says `read tiers 1-3, 5, 7`, not `read tiers 1-7` (#2665)
+
+### Added
+
+- `shipmill history --follow` prints the history since `--since`, then each tick line and session end the journals gain, each once, as they come, a journal the retention step rewrote printing nothing again; `--json` prints one object per line and `--fleet` starts each line with its repo; it reads no GitHub, writes nothing, exits 0 on SIGINT or SIGTERM, and refuses `--chart`, `--waits` and `--until` (spec 138) (#2634)
+
+### Changed
+
+- `shipmill history`, its pause lines and `--waits` print every time in UTC, as the gate's log and decision text do, and `--since`/`--until` read `today` and `YYYY-MM-DD` as UTC midnight; `--json` keeps each time's offset, and `--chart` keeps the host's local zone and local midnight (spec 138) (#2634)
+
 ## [0.297.0] - 2026-12-12
 
 ### Changed
@@ -4670,7 +4685,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.297.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.298.0...HEAD
+[0.298.0]: https://github.com/shipmill/shipmill/compare/v0.297.0...v0.298.0
 [0.297.0]: https://github.com/shipmill/shipmill/compare/v0.296.0...v0.297.0
 [0.296.0]: https://github.com/shipmill/shipmill/compare/v0.295.0...v0.296.0
 [0.295.0]: https://github.com/shipmill/shipmill/compare/v0.294.0...v0.295.0
