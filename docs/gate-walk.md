@@ -60,6 +60,9 @@ naming the session; the hold stops the next launch, which always follows a fresh
 the session ended wants the change check, as a dead session does. Above `max_sessions` 1 (spec
 116) the order is as the table shows.
 
+A call that fails along the way (a GitHub read, `git fetch`, a session's end) runs again, waits,
+pauses, or ends the tick `ERROR` as the [retry policy](retry-policy.md) says (D-174).
+
 ## 2. The change check
 
 **How often.** The change check runs at most once every `--every` minutes (default 15), unless

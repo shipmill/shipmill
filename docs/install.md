@@ -866,7 +866,9 @@ Everything after `gh` goes to `gh` unchanged. With `app_id` set in the checkout'
 `origin`'s, runs `gh` with it, and exits with `gh`'s code. The key is a leading `--app-key`,
 else `SHIPMILL_APP_KEY`, else the default path; a missing key (with a second line saying
 the App isn't available here), a key others can read, an App not installed on the repo, or
-a missing permission exits 2 naming the fix, and `gh` never runs.
+a missing permission exits 2 naming the fix, and `gh` never runs. What it does when GitHub
+fails or limits a call, and what it doesn't do yet, is on the
+[retry policy](retry-policy.md) page (D-174).
 
 As the App, `shipmill gh` also refuses, with exit 2 before `gh` runs, a few writes the
 agents' protocols forbid: a `pr merge` of a pull request with a `never` zone or still
