@@ -4,9 +4,11 @@ each gate keeps in its state directory on this host"""
 import datetime as dt
 import json
 import plistlib
+import re
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -331,6 +333,260 @@ def test_s129_8_the_table_has_a_row_for_every_triage_state_and_tier_6_kind_zero_
     assert len(shown) == len(set(shown))
     [unsplit] = [row for row in table[1:] if row.startswith("SPEC_UNSPLIT ")]
     assert unsplit.split()[1:] == ["0", "0", "0", "0", "0", "-"]
+
+
+# -- S-129-9: --json holds counts alone ------------------------------------------------------------
+
+SECRET = 4242  # an issue number, a session id's digits: in the journals, never in --json
+
+
+def leaky(tmp_path: Path) -> Path:
+    """A home whose gate's journals and snapshot hold issue numbers, titles, notes, session ids and
+    item text, and a second repo with no records here"""
+    top = checkout(tmp_path)
+    state = state_dir(Git(top))
+    gate(
+        state,
+        [
+            line(
+                at(40),
+                "LAUNCH",
+                f"sess-{SECRET}",
+                f"ISSUES REVISIT romamo/demo #{SECRET} secret title",
+                (SECRET, 7),
+                launches=[
+                    {"session": f"sess-{SECRET}", "item": f"ISSUES REVISIT romamo/demo #{SECRET}"},
+                    {"session": "sess-other", "item": f"VETOED #{SECRET}"},
+                ],
+            ),
+            line(at(30), "UNCHANGED", None, f"ISSUES NEW #{SECRET}", (SECRET,), states={"NEW": 2, "BLOCKED": 1}),
+        ],
+        [ended("sess-old", f"ISSUES UNBLOCKED romamo/demo #{SECRET}", at(300))],
+    )
+    snapshot(state, at(5), "NEW", "TRIAGED")
+    return with_job(tmp_path, top)
+
+
+def walk(value: object, at: str = "") -> Iterator[tuple[str, object]]:
+    """Every key path and leaf value of a JSON document"""
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            yield from walk(inner, f"{at}.{key}")
+    elif isinstance(value, list):
+        for inner in value:
+            yield from walk(inner, f"{at}[]")
+    else:
+        yield at, value
+
+
+def test_s129_9_json_holds_only_repo_and_host_names_windows_and_counts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = leaky(tmp_path)
+    assert main(["states", "--json", "--repo", OTHER, "--host"], home=home, now=NOW) == 0
+    out = capsys.readouterr().out
+    data = json.loads(out)
+    host = str(state_counts.Host.local())
+    kinds = {"NEW", "REVISIT", "VETOED", "UNBLOCKED", "BLOCKED"}
+    times = {"since", "until", "first", "last"}
+    for path, value in walk(data):
+        leaf = path.rsplit(".", 1)[-1]
+        if path in (".sources[].host",):
+            assert value == host
+        elif path == ".sources[].window":
+            assert value == "30d"
+        elif path in (".sources[].repos[].repo", ".sources[].missing[]"):
+            assert value in (str(REPO), OTHER)
+        elif path.startswith(".sources[].repos[].kinds."):
+            kind, key = path.removeprefix(".sources[].repos[].kinds.").split(".")
+            assert kind in kinds and key in state_counts.TALLY_KEYS
+            assert isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 10
+        elif path.rsplit(".", 1)[0] == ".sources[]" and leaf in times:
+            assert isinstance(value, str) and dt.datetime.fromisoformat(value).tzinfo is not None
+        elif path.rsplit(".", 1)[0] == ".sources[].repos[]" and leaf in {*times, "sample"}:
+            assert value is None or (isinstance(value, str) and dt.datetime.fromisoformat(value).tzinfo is not None)
+        else:
+            raise AssertionError(f"--json wrote {path} = {value!r}")
+    assert str(SECRET) not in out and "sess" not in out and "secret" not in out and "a note" not in out
+    assert str(tmp_path) not in out and "#" not in out and "/" not in out.replace(str(REPO), "").replace(OTHER, "")
+    [source] = data["sources"]
+    assert source["missing"] == [OTHER] and source["since"] == SINCE.isoformat() and source["until"] == NOW.isoformat()
+    [repo] = source["repos"]
+    assert repo["sample"] is None  # a states line in the window: no sample
+    assert repo["kinds"]["REVISIT"] == {"hands": 1, "no_subjects": 0, "subjects": 2, "reads": 0, "peak": 0}
+    assert repo["kinds"]["VETOED"] == {"hands": 1, "no_subjects": 1, "subjects": 0, "reads": 0, "peak": 0}
+    assert repo["kinds"]["NEW"] == {"hands": 1, "no_subjects": 0, "subjects": 1, "reads": 2, "peak": 4}
+
+
+def test_s129_9_json_refuses_a_row_named_by_no_kind(tmp_path: Path) -> None:
+    """A row is named by its kind, and anything else might be an item's text, so it never prints"""
+    state = gate(tmp_path, [line(at(10), "LAUNCH", "s1", f"#{SECRET} secret", (SECRET,))])
+    found = state_counts.report(state_counts.Window.parse("30d"), NOW, [(REPO, state)], state_counts.Host("mac-a"))
+    with pytest.raises(ReleaseError, match="no kind name"):
+        found.json()
+
+
+# -- S-129-10: --add sums another host's --json ----------------------------------------------------
+
+ELSEWHERE = state_counts.Host("mac-b")
+
+
+def other_host(tmp_path: Path) -> Path:
+    """mac-b's --json output: the same repo, its gate moved there inside the window, and a repo
+    counted only there"""
+    moved = gate(
+        tmp_path / "b" / "demo",
+        [
+            line(at(2000), "LAUNCH", "b1", "ISSUES NEW romamo/demo", (3, 4), states={"NEW": 9}),
+            line(at(1900), "LAUNCH", "b2", "ISSUES REVISIT romamo/demo"),
+        ],
+    )
+    only = gate(tmp_path / "b" / "only", [], [ended("b3", "ISSUES UNBLOCKED o/r", at(500))])
+    snapshot(only, at(600), "NEW")
+    there = state_counts.report(
+        state_counts.Window.parse("30d"),
+        NOW - dt.timedelta(hours=1),
+        [(RepoName("ROMAMO/demo"), moved), (RepoName("romamo/only"), only), (RepoName("romamo/gone"), None)],
+        ELSEWHERE,
+    )
+    path = tmp_path / "mac-b.json"
+    path.write_text(there.json(), encoding="utf-8")
+    return path
+
+
+def test_s129_10_add_sums_another_hosts_json_into_the_table_naming_both_hosts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = with_job(tmp_path, checkout(tmp_path))  # here: NEW 1 hand, 1 subject, 1 read of 4
+    added = other_host(tmp_path)
+    here = state_counts.Host.local()
+    assert main(["states", "--add", str(added)], home=home, now=NOW) == 0
+    out = capsys.readouterr().out
+    head, table = out.split("\n\n", 1)
+    assert "\nadded from mac-b: states over 30d, 2026-11-12 08:15 UTC to 2026-12-12 08:15 UTC\n" in head
+    assert f"\n{REPO} (on {here}, mac-b): records 2026-12-10 23:55 UTC to 2026-12-12 08:15 UTC\n" in head
+    assert "\nromamo/only (on mac-b): records 2026-12-12 00:55 UTC to 2026-12-12 00:55 UTC; reads from" in head
+    assert head.endswith("\nno records on mac-b: romamo/gone") and "this host" not in head
+    rows = {row.split()[0]: row for row in table.splitlines()[1:]}
+    assert rows["NEW"].split()[1:6] == ["2", "0", "3", "3", "9"]  # hands, bare, subjects, reads, peak summed
+    sampled = "romamo/only (on mac-b) (one sample on mac-b at 2026-12-11 23:15 UTC)"
+    assert rows["NEW"].endswith(f"{REPO} (on {here}, mac-b), {sampled}")
+    assert rows["REVISIT"].split()[1:6] == ["1", "1", "0", "0", "0"]
+    assert rows["UNBLOCKED"].split()[1:6] == ["1", "1", "0", "0", "0"]
+    assert main(["states", "--json", "--add", str(added)], home=home, now=NOW) == 0  # each host apart
+    both = tmp_path / "both.json"
+    both.write_text(capsys.readouterr().out, encoding="utf-8")
+    assert [str(s.host) for s in state_counts.load(both)] == [str(here), "mac-b"]
+
+
+VALID = {
+    "sources": [
+        {
+            "host": "mac-b",
+            "window": "1d",
+            "since": "2026-12-11T09:15:00+00:00",
+            "until": "2026-12-12T09:15:00+00:00",
+            "repos": [
+                {
+                    "repo": "romamo/demo",
+                    "first": "2026-12-11T10:00:00+00:00",
+                    "last": "2026-12-12T09:00:00+00:00",
+                    "sample": None,
+                    "kinds": {"NEW": {"hands": 2, "no_subjects": 1, "subjects": 3, "reads": 1, "peak": 4}},
+                }
+            ],
+            "missing": ["romamo/gone"],
+        }
+    ]
+}
+
+
+def broken(change: Callable[[dict[str, Any]], object]) -> str:
+    data = json.loads(json.dumps(VALID))
+    change(data)
+    return json.dumps(data)
+
+
+def kind(data: dict[str, Any]) -> dict[str, Any]:
+    tally: dict[str, Any] = data["sources"][0]["repos"][0]["kinds"]["NEW"]
+    return tally
+
+
+BROKEN: dict[str, str | bytes] = {
+    "not JSON": "{not json",
+    "not UTF-8": b'{"sources": "\xff"}',
+    "a list": "[]",
+    "a key twice": '{"sources": [], "sources": []}',
+    "another top key": broken(lambda d: d.update(more=1)),
+    "no sources": broken(lambda d: d.update(sources=[])),
+    "a source without its host": broken(lambda d: d["sources"][0].pop("host")),
+    "a repo with a title": broken(lambda d: d["sources"][0]["repos"][0].update(title="secret")),
+    "a tally with a session": broken(lambda d: kind(d).update(session="s1")),
+    "a count as a string": broken(lambda d: kind(d).update(hands="2")),
+    "a count as a bool": broken(lambda d: kind(d).update(reads=True)),
+    "a count as a float": broken(lambda d: kind(d).update(peak=4.0)),
+    "a negative count": broken(lambda d: kind(d).update(subjects=-1)),
+    "more bare hands than hands": broken(lambda d: kind(d).update(no_subjects=3)),
+    "a kind named by an issue": broken(lambda d: d["sources"][0]["repos"][0].update(kinds={"#12": kind(d)})),
+    "a host that is a path": broken(lambda d: d["sources"][0].update(host="/Users/me")),
+    "a window past retention": broken(lambda d: d["sources"][0].update(window="31d")),
+    "a window its times disagree with": broken(lambda d: d["sources"][0].update(window="2d")),
+    "a time without its offset": broken(lambda d: d["sources"][0].update(until="2026-12-12T09:15:00")),
+    "a record outside the window": broken(
+        lambda d: d["sources"][0]["repos"][0].update(first="2026-12-01T00:00:00+00:00")
+    ),
+    "a repo that is no owner/name": broken(lambda d: d["sources"][0]["repos"][0].update(repo="demo")),
+    "a repo twice": broken(lambda d: d["sources"][0].update(missing=["romamo/demo"])),
+    "a host twice": broken(lambda d: d["sources"].append(d["sources"][0])),
+}
+
+
+@pytest.mark.parametrize("text", BROKEN.values(), ids=BROKEN.keys())
+def test_s129_10_an_add_file_that_isnt_json_output_exits_2_naming_it_and_prints_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str | bytes
+) -> None:
+    home = with_job(tmp_path, checkout(tmp_path))
+    good = tmp_path / "good.json"
+    good.write_text(json.dumps(VALID), encoding="utf-8")
+    assert [s.host for s in state_counts.load(good)] == [ELSEWHERE]
+    bad = tmp_path / "bad.json"
+    bad.write_bytes(text if isinstance(text, bytes) else text.encode())
+    for args in (["--add", str(bad)], ["--add", str(good), "--add", str(bad), "--json"]):
+        with pytest.raises(
+            ReleaseError, match=rf"--add {re.escape(str(bad))} is not the states command's --json output: "
+        ):
+            main(["states", *args], home=home, now=NOW)
+        assert capsys.readouterr().out == ""
+
+
+def test_s129_10_an_add_file_of_a_host_already_counted_or_missing_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = with_job(tmp_path, checkout(tmp_path))
+    good = tmp_path / "good.json"
+    good.write_text(json.dumps(VALID), encoding="utf-8")
+    with pytest.raises(ReleaseError, match=rf"--add {good}: host mac-b is counted already"):
+        main(["states", "--add", str(good), "--add", str(good)], home=home, now=NOW)
+    with pytest.raises(ReleaseError, match=rf"--add {tmp_path / 'none.json'}: no such file"):
+        main(["states", "--add", str(tmp_path / "none.json")], home=home, now=NOW)
+    assert capsys.readouterr().out == ""
+
+
+def test_s129_10_add_alone_sums_on_a_host_without_a_gate(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    good = tmp_path / "good.json"
+    good.write_text(json.dumps(VALID), encoding="utf-8")
+    assert main(["states", "--add", str(good)], home=tmp_path / "home", now=NOW) == 0
+    out = capsys.readouterr().out
+    assert "\nromamo/demo (on mac-b): records" in out and "\nno records on mac-b: romamo/gone\n" in out
+
+
+def test_s129_11_json_and_add_write_no_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    home = with_job(tmp_path, checkout(tmp_path))
+    added = other_host(tmp_path)
+    before = tree(tmp_path)
+    assert main(["states", "--json", "--add", str(added)], home=home, now=NOW) == 0
+    assert main(["states", "--add", str(added)], home=home, now=NOW) == 0
+    assert capsys.readouterr().out and tree(tmp_path) == before
 
 
 # -- S-129-11: malformed lines, no write, no GitHub --------------------------------------------------
