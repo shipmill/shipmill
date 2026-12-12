@@ -444,6 +444,7 @@ def test_split_refuses_a_bad_graph(tmp_path: Path) -> None:
         ("7", "--group", "1,2", "--group", "3,4", "--after", "2:3"): "numbered 1 to 2",
         ("7", "--after", "2-1"): "--after is B:A",
         ("7", "--repo", "r"): "--repo must be owner/repo",
+        ("7", "--repo", "owner/name\n"): "--repo must be owner/repo, got 'owner/name\\n'",  # 2707
         ("7", "--group", "S-008-1"): "named k or S-007-k",
     }
     for args, message in cases.items():

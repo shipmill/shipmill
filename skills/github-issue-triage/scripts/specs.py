@@ -889,7 +889,7 @@ def task_graph(
     and carries the feature issue's milestone when one is given"""
     if spec.status != "approved":
         raise SpecError(f"{spec.id} is {spec.status or 'without a status'}; only an approved spec is split")
-    if repo is not None and REPO.match(repo) is None:
+    if repo is not None and REPO.fullmatch(repo) is None:
         raise SpecError(f"--repo must be owner/repo, got {repo!r}")
     if milestone is not None and (not milestone.strip() or milestone != milestone.strip() or "\n" in milestone):
         raise SpecError(f"--milestone must be a milestone's title, one line without outer spaces, got {milestone!r}")
