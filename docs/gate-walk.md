@@ -362,3 +362,12 @@ check's entry has it. Its values:
 A dry-run walk answers "what does the gate take now". For an item in a waiting state, which
 was never a row, its `not_taken` entry says its state, holder, and step; why it waits, and what
 clears it, read with `queue` or `status --item`.
+
+`status --summary` and `queue` can list a spec pull request under `to land` while its spec is
+being revised. When your answer on a spec pull request doesn't take every recommendation (an
+`own:` answer, D-49), the session revises the spec in the pull request and asks again;
+`status --item` reads that answer from the pull request's comments and says so. `status
+--summary` and `queue` read the open pull requests in one list read with no comment read per
+item (S-094-10), and `decision answer` adds no label they could see, so they list it
+under `to land` until the revised spec is asked again and `needs-decision` returns. For such a
+pull request, `status --item` is the authority (#2473).

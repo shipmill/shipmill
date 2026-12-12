@@ -220,6 +220,11 @@ repo was read, 2 when one was not. `--fleet` with a repo named exits 2 naming th
 - Anything about the maintainer beyond the gated repos: their own priorities, trackers, repos without a gate (shipmill/shipmill#1620)
 - Gates on other hosts: the fleet form reads this host's launchd jobs only
 - A new item state in `triage_state.py`: the holders read the states and notes it gives today
+- A spec pull request being revised after an answer that didn't take every recommendation (an
+  `own:` answer, D-49): `status --item` reads that answer from the pull request's comments,
+  but `queue` and `status --summary` read no comment per item (S-094-10), so they list it
+  under `to land` until the revised spec is asked again and `needs-decision` returns;
+  `status --item` is the authority for such a pull request (shipmill/shipmill#2473)
 - Releases (branch sync, the release bot, tags, publish), chains (progress, stalled chains), the agents' sessions in `factory` (live, dead, idle hand-offs), and one shared snapshot of facts the commands read: a later spec each
 
 ## Decisions relied on
