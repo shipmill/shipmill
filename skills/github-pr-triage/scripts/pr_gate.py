@@ -4248,7 +4248,7 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
             heads: dict[str, tuple[str, list[dict]]] = {}  # each base branch's head, read once a pass (D-75)
             windows = Windows(bases.checkout, args.tool)  # each base's land window, read once a pass (spec 056)
             incidents = Incidents(args.repo)  # the latest deploys and open incidents, read once a pass (#1481)
-            read: dict[int, tuple[dict, Base]] = {}  # each PR's read and base, for --park (#2712)
+            judged_reads: dict[int, tuple[dict, Base]] = {}  # each PR's read and base, for --park (#2712)
             for number in args.prs:
                 data = fetch(number, args.repo)
                 base = bases.base(str(data["baseRefName"]))
@@ -4361,12 +4361,12 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
                         now = datetime.now(timezone.utc)  # noqa: UP017 (3.10)
                         judged = replace(judged, queued=window.queued(labels_of(number, args.repo), now))
                 gates.append(judged)
-                read[number] = (data, base)
+                judged_reads[number] = (data, base)
             worst = max((g.verdict for g in gates), key=RANK.index)
             if not args.wait or not polls(gates) or time.monotonic() >= deadline:
                 if args.park:  # the maintainer's hand merge: parked as WITH_PERSON, so no session is handed it (#2341)
                     parker = Parker(bases.checkout, args.repo, args.tool)
-                    unready = NoCi(bases, args.repo, args.bot_login, read, pushed)  # #2712
+                    unready = NoCi(bases, args.repo, args.bot_login, judged_reads, pushed)  # #2712
                     gates = [
                         replace(g, parked=parker.park(g.number))
                         if g.verdict == MAINTAINER_ONLY
