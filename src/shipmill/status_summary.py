@@ -242,7 +242,7 @@ class GateState:
     no_tick: NoTick | None = None  # S-091-10: read only when tick.json is absent
     dead: Session | None = None  # #1668: the session a SESSION_DEAD tick names, with its item when gate.json's
     cause: str | None = None  # #1672: why dead died, as its tick recorded it, redacted; None: none recorded
-    pause: Pause | None = None  # #1672: what pauses a PAUSED tick's gate, from its GATE_PAUSED row
+    pause: Pause | None = None  # #1672, #2509: what pauses the gate while it holds, from its GATE_PAUSED row
     live: LiveRecord | None = None  # S-116-17: the live sessions tick.json names above max_sessions 1; None: none
 
     @property
@@ -421,10 +421,12 @@ def counted(count: int, what: str) -> str:
 
 
 def summarize(facts: Facts, gate: GateState, found: Split) -> Summary:
-    """The summary; a PAUSED tick's gate names its pause from the first GATE_PAUSED row, the
-    one `shipmill queue` and `status --item` read (#1672)"""
+    """The summary; the gate names its pause from the first GATE_PAUSED row, the one `shipmill
+    queue` and `status --item` read (#1672), whatever its last tick was: a QUIET tick falls
+    between two PAUSED ones while the pause holds, and the row is there only while it holds,
+    since watch_state.py gives none for a lifted pause or one whose time has passed (#2509)"""
     issues = sum(1 for i in facts.issues if i.state not in CLOSED_STATES and not i.closed)
-    if gate.tick is not None and gate.tick.action == Action.PAUSED.value:
+    if gate.tick is not None:
         paused = next((r for r in facts.rows if r.state == GATE_PAUSED), None)
         gate = gate if paused is None else replace(gate, pause=Pause.of(paused))
     return Summary(facts.repo, gate, issues, len(facts.pulls), found)

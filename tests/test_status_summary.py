@@ -629,10 +629,32 @@ def test_s091_15_a_paused_gate_line_names_the_pauses_cause_and_end(row: Row, sai
     assert summary.record(NOW)["gate"]["pause"] == pause  # type: ignore[index]
 
 
-def test_s091_15_no_pause_row_or_another_tick_adds_nothing() -> None:
+@pytest.mark.parametrize("tick", ["QUIET", "LAUNCH"])
+def test_2509_a_pause_that_holds_is_named_whatever_the_last_tick(tick: str) -> None:
+    """#2509: a QUIET tick that falls between two PAUSED ticks still names the pause while its
+    GATE_PAUSED row says it holds, on the line and in --json's pause"""
+    row = Row(
+        "GATE_PAUSED",
+        "limit",
+        "until 2026-11-25 14:50 UTC, or once /usage shows room: a usage limit stopped session abc",
+        False,
+    )
+    found = facts(row)
+    summary = summarize(found, GateState(True, TickRecord(PAUSED_AT, tick, "r", None, None)), holders(found))
+    said = "by a usage limit until 2026-11-25 14:50 UTC, or once /usage shows room"
+    assert summary.gate.text(NOW).startswith(f"{tick} 12 min ago {said} (every gate on this host on this credential):")
+    assert summary.record(NOW)["gate"]["pause"] == {  # type: ignore[index]
+        "cause": "limit",
+        "until": "2026-11-25 14:50 UTC, or once /usage shows room",
+    }
+
+
+def test_s091_15_no_pause_row_adds_nothing_whatever_the_tick() -> None:
+    """#2509: a lifted or expired pause leaves no GATE_PAUSED row (watch_state.py's paused_rows
+    gives none once its time has passed), so no tick names one"""
     row = Row("GATE_PAUSED", "auth", "until the token changes: its token was refused for session abc", False)
-    for tick, rows in (("PAUSED", ()), ("QUIET", (row,))):
-        found = facts(*rows)
+    for tick in ("PAUSED", "QUIET"):
+        found = facts()
         state = GateState(True, TickRecord(PAUSED_AT, tick, "r", None, None))
         summary = summarize(found, state, holders(found))
         assert summary.gate.text(NOW).startswith(f"{tick} 12 min ago: no session runs;")
