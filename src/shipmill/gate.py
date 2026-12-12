@@ -288,6 +288,19 @@ HEADLESS_DENIED = "AskUserQuestion CronCreate CronDelete ScheduleWakeup RemoteTr
 SETTING_SOURCES = ("--setting-sources", "project,local")
 USER_SETTINGS = Path(".claude") / "settings.json"  # under the gate process's home
 PLUGIN_ENTRY = "shipmill@shipmill"  # the one enabledPlugins entry carried (D-50)
+# #2702: --setting-sources alone doesn't keep these out. A gate's workspace is under the home, so
+# Claude Code's walk up the parent folders loads the home's CLAUDE.md files as the project's, and
+# auto-memory has its own switch; every headless session's --settings sets both
+HOME_INSTRUCTIONS = (".claude/**", "CLAUDE*.md")  # under the home, in claudeMdExcludes
+
+
+def unloaded(home: Path | None) -> dict[str, object]:
+    """The --settings keys that keep the user's own CLAUDE.md files and auto-memory out of a
+    headless session (spec 139, #2702); the repo's own CLAUDE.md still loads"""
+    keys: dict[str, object] = {"autoMemoryEnabled": False}
+    if home is not None:
+        keys["claudeMdExcludes"] = [str(home / pattern) for pattern in HOME_INSTRUCTIONS]
+    return keys
 
 
 @dataclass(frozen=True, slots=True)
@@ -1896,7 +1909,7 @@ class ClaudeCli:
         else:
             carried = {"env": {**(env or {}), **sandbox.env, **gate_env}, **sandbox.settings}
             allowed = sandbox.tools(HEADLESS_TOOLS)
-        carried = user.into(carried)
+        carried = user.into({**unloaded(self._home), **carried})
         if isinstance(token, ApiKey):
             # the path as named, which a launchd job keeps a link (#2560), then the file it
             # resolves to, last, so neither name reads the key (S-100-20)
