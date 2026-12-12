@@ -56,7 +56,9 @@
                   2 days, a row per gate with --fleet, a heatmap beyond (spec 115); --until WHEN
                   ends the window (default now), and --waits prints each ready item's wait for
                   its session (count, p50, p90, max, by source, one line each) and the sessions
-                  running at once (peak, time at each count) instead (spec 136)
+                  running at once (peak, time at each count) instead (spec 136); --follow then
+                  prints each tick and session end the journals gain, each once, until SIGINT or
+                  SIGTERM; every time is UTC, the chart's alone the host's local zone (spec 138)
   factory         read-only: this host's machinery for the repo, one line per check (gate,
                   sessions, github app, shipmill, checkout, worktrees), each run on its own;
                   --json for one JSON object (spec 044)
@@ -960,12 +962,26 @@ def _parser() -> argparse.ArgumentParser:
         help="read the repo's facts, as without it; kept so a script that passes it works (spec 131)",
     )
 
-    p = sub.add_parser("history", help="print what the gate did, one line per tick, with each session's end (spec 113)")
+    p = sub.add_parser(
+        "history",
+        help="print what the gate did, one line per tick, with each session's end, its times in UTC (specs 113, 138)",
+    )
     p.add_argument(
         "--since",
         default="today",
         metavar="WHEN",
-        help="today (the default), <N>h, <N>d, YYYY-MM-DD, or an ISO time with its offset",
+        help=(
+            "today (the default), <N>h, <N>d, YYYY-MM-DD, or an ISO time with its offset;"
+            " today and a date are UTC midnight, the local one with --chart"
+        ),
+    )
+    p.add_argument(
+        "--follow",
+        action="store_true",
+        help=(
+            "then keep printing each tick and session end as the journals gain them, until SIGINT or SIGTERM;"
+            " --json prints one object per line (spec 138)"
+        ),
     )
     p.add_argument(
         "--until",
@@ -983,7 +999,10 @@ def _parser() -> argparse.ArgumentParser:
         "--chart",
         metavar="FILE",
         type=Path,
-        help="write the load as an SVG: lanes up to 2 days, a row per gate with --fleet, a heatmap beyond (spec 115)",
+        help=(
+            "write the load as an SVG, in the host's local zone: lanes up to 2 days, a row per gate with --fleet,"
+            " a heatmap beyond (spec 115)"
+        ),
     )
 
     p = sub.add_parser("factory", help="print this host's machinery for the repo, one line per check (spec 044)")
@@ -1777,8 +1796,10 @@ def main(
     job_loaded: Callable[[str], bool] | None = None,
     claims: _ClaimsOf | None = None,
     execute: Exec | None = None,
+    pace: history_mod.Pace | None = None,
 ) -> int:
-    """execute stands in for the exec that replaces a gate tick with the plugin's version, and
+    """pace stands in for how `history --follow` waits between two looks and the stop SIGINT and
+    SIGTERM ask (spec 138); execute stands in for the exec that replaces a gate tick with the plugin's version, and
     claude also for the plugin read and the uvx probe before it (D-164); github stands in for
     gh, http for the health checks, sessions for `claude agents`, api for GitHub's REST API,
     signer for openssl, stdin for git's credential request, state for watch_state.py (and
@@ -1949,6 +1970,7 @@ def main(
             now or dt.datetime.now(dt.UTC),
             job_loaded or loaded,
             env,
+            pace or history_mod.Pace(time.sleep, history_mod.Stop()),
         )
     if args.command == "queue":
         host = login or (lambda: host_login(root))
@@ -5746,6 +5768,7 @@ def _history(
     now: dt.datetime,
     job_loaded: Callable[[str], bool],
     environ: Mapping[str, str],
+    pace: history_mod.Pace,
 ) -> int:
     """Spec 113: the gate's journal since --since, read from the checkout's state folder; with
     --fleet, every gate job's on this host, in plist order, each from its job's WorkingDirectory.
@@ -5753,12 +5776,19 @@ def _history(
     SVG instead, asking launchd with --fleet whether each job is loaded; every form reads the
     host's pause journal beside them, the pauses that hold the gate (S-115-10, S-115-11). Spec
     136: --until ends the window of the tick lines and of --waits, which prints each gate's waits
-    and sessions at once instead"""
+    and sessions at once instead. Spec 138: --follow then prints what the journals gain at pace,
+    and every time printed is UTC, `today` and a date UTC midnight, but the chart's"""
+    if args.follow:
+        others = (("--chart", args.chart is not None), ("--waits", args.waits), ("--until", args.until is not None))
+        for flag, on in others:
+            if on:
+                raise ReleaseError(f"--follow prints up to now as it goes and takes no {flag}: pass one of them")
+        return _history_follow(root, args, home, now, environ, pace)
     if args.chart is not None:
         for flag, given in (("--until", args.until is not None), ("--waits", args.waits)):
             if given:
                 raise ReleaseError(f"--chart draws up to now and takes no {flag}: pass --chart without it")
-    since = history_mod.since_of(args.since, now)
+    since = history_mod.since_of(args.since, now, local=args.chart is not None)
     until = now if args.until is None else history_mod.since_of(args.until, now, "--until")
     if args.until is not None and until <= since:
         raise ReleaseError(f"--until {until.isoformat()} is not after --since {since.isoformat()}")
@@ -5828,6 +5858,48 @@ def _history(
     else:
         sys.stdout.write("".join(out))
     return 0
+
+
+def _history_follow(
+    root: Path,
+    args: argparse.Namespace,
+    home: Path,
+    now: dt.datetime,
+    environ: Mapping[str, str],
+    pace: history_mod.Pace,
+) -> int:
+    """S-138-7: the history since --since as `shipmill history` prints it (one object per line
+    with --json), then each tick and session end the journals gain, each once, every gate job's
+    with --fleet, each line starting with its repo; it reads no GitHub, writes nothing, and ends
+    0 once SIGINT or SIGTERM asks pace's stop"""
+    since = history_mod.since_of(args.since, now)
+    paused = history_mod.load_pauses(host_dir(environ, home) / history_mod.PAUSES)
+    gates: list[tuple[history_mod.Journals, str | None]] = []  # each with its owner, whose pauses hold it
+    if not args.fleet:
+        git = Git(root)
+        if not git.ok("rev-parse", "--show-toplevel"):
+            raise ReleaseError(f"{root} is not a git checkout; run history in the gate's checkout, or pass --repo PATH")
+        origin = _origin_repo(git.root) if git.ok("remote", "get-url", "origin") else None
+        gates.append((history_mod.Journals(state_dir(git)), None if origin is None else origin.partition("/")[0]))
+    else:
+        for repo in gate_repos(home):
+            job = read_job(repo, home)
+            checkout = None if job is None else job.get("WorkingDirectory")
+            if not isinstance(checkout, str):
+                raise ReleaseError(f"the launchd job for {repo} has no WorkingDirectory")
+            gates.append((history_mod.Journals(state_dir(Git(Path(checkout))), repo), repo.partition("/")[0]))
+        if not gates:  # else it would wait for SIGINT printing nothing, as no journal can gain a line
+            raise ReleaseError("--fleet found no gate job on this host to follow")
+
+    def write(text: str) -> None:
+        sys.stdout.write(text)
+        sys.stdout.flush()  # a reader on a pipe sees each line as it comes
+
+    with history_mod.trapped(pace.stop):
+        for journals, owner in gates:
+            held = history_mod.held_pauses(paused, owner, since)
+            write(history_mod.begun(journals.begin(since), held, journals.repo, args.json))
+        return history_mod.follow([j for j, _ in gates], args.json, write, pace)
 
 
 def _waits_report(state: Path, since: dt.datetime, until: dt.datetime) -> history_mod.WaitReport:
