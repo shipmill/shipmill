@@ -307,7 +307,7 @@ def entry(table: object, index: int, path: Path) -> Entry:
     if "repo" not in table:
         raise Refused(f"{where} has no repo")
     repo = table["repo"]
-    if not isinstance(repo, str) or not REPO.match(repo):
+    if not isinstance(repo, str) or not REPO.fullmatch(repo):
         raise Refused(f"{where}: repo {repo!r} is not in owner/name form")
     label = table.get("incident_label")
     if label is not None and (not isinstance(label, str) or not label.strip()):

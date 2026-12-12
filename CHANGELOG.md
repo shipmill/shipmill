@@ -7,6 +7,45 @@ bot.
 
 ## [Unreleased]
 
+## [0.304.0] - 2026-12-12
+
+### Changed
+
+- Spec 138's QUIET `handed:` part names the date of a time on another UTC day than the tick's, and `tick.json`'s `handed` entries carry `waits`, so `shipmill status` prints the same `until <owner/repo>#<N> changes` as the gate (#2641)
+- shipmill's own repository works only on what its maintainer filed or accepted: an issue an agent finds itself in shipmill's code, which no connected repository's gate is blocked on, goes under the held project #2683 and no session starts on it; in the week to 2026-12-12 such issues were about 90 of the 216 the App filed (#2683)
+
+## [0.303.2] - 2026-12-12
+
+### Fixed
+
+- In a repository with no workflow on `pull_request`, `pull_request_target`, or `merge_group`, a reviewed pull request that ran no checks no longer reads `needs attention` while the gate hands it to sessions with nothing to do: `pr_gate.py --park` parks it for the maintainer as it parks exit 7, its `parked:` line naming the missing pull-request CI and its verdict still PENDING, so `status --summary` and `queue` count it under `waits on you`, and `status --item` names the cause in `doctor`'s words with both clears, add pull-request CI or merge it by hand (D-178) (#2712)
+
+## [0.303.1] - 2026-12-12
+
+### Fixed
+
+- A headless gate session no longer loads the user's own `CLAUDE.md` files or auto-memory: the gate's `--settings` sets `claudeMdExcludes` for the home's `.claude/**` and `CLAUDE*.md` and `autoMemoryEnabled: false`, since a gate's workspace under the home reached `~/.claude/CLAUDE.md` through the parent-folder walk and `--setting-sources` doesn't switch auto-memory off (#2702)
+
+## [0.303.0] - 2026-12-12
+
+### Added
+
+- `docs/state-model.md` section 1.2 records how often each triage state was read and handed across the connected repos' gates over 30 days, as `shipmill states` counted it, with private repos summed into one column and a `merge into` or `keep:` verdict for every state no gate handed (#2654)
+
+### Fixed
+
+- The skills' `fleet.py` and `specs.py split --repo` refuse a repo name with a trailing newline, such as `repo = "owner/name\n"` in a fleet file, as they refuse any malformed owner/name, instead of accepting it (#2707)
+
+### Changed
+
+- `shipmill gh` refuses, with exit 2 before gh runs, a `Triage: **implement**` or `Proposed plan:` verdict whose `Files:` line `pr_gate.py` can't read for the issue's allowed files (no path in backticks, as a list under a bare `Files:` line, or an empty, absolute, or `..` path), in a repo whose config has `[agents]`, so the gate no longer holds the pull request on it after review and CI pass (D-177) (#2708)
+
+## [0.302.0] - 2026-12-12
+
+### Added
+
+- `shipmill states --json` prints each host's counts apart, holding only repo and host names, windows, and each kind's hand, subject, read and peak counts, never an issue number, title, note, item text, session id or path; `--add FILE`, repeatable, sums another host's `--json` output into the table, naming each repo's hosts, and a file that isn't `--json` output exits 2 naming it, as spec 129 says (#2653)
+
 ## [0.301.0] - 2026-12-12
 
 ### Changed
@@ -4726,7 +4765,12 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.301.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.304.0...HEAD
+[0.304.0]: https://github.com/shipmill/shipmill/compare/v0.303.2...v0.304.0
+[0.303.2]: https://github.com/shipmill/shipmill/compare/v0.303.1...v0.303.2
+[0.303.1]: https://github.com/shipmill/shipmill/compare/v0.303.0...v0.303.1
+[0.303.0]: https://github.com/shipmill/shipmill/compare/v0.302.0...v0.303.0
+[0.302.0]: https://github.com/shipmill/shipmill/compare/v0.301.0...v0.302.0
 [0.301.0]: https://github.com/shipmill/shipmill/compare/v0.300.0...v0.301.0
 [0.300.0]: https://github.com/shipmill/shipmill/compare/v0.299.1...v0.300.0
 [0.299.1]: https://github.com/shipmill/shipmill/compare/v0.299.0...v0.299.1

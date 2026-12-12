@@ -26,8 +26,11 @@ that guard secrets or paths. Dropping the scope must not drop those without nami
 `ClaudeCli`'s headless launch in `src/shipmill/gate.py` adds `--setting-sources project,local`,
 so a session reads the project's `.claude/settings.json` and the checkout's
 `.claude/settings.local.json`, and not the user's `~/.claude/settings.json`. Without the user
-source, Claude Code also skips the user's `CLAUDE.md`, `~/.claude/skills`, `~/.claude/agents`,
-`~/.claude/commands`, and auto-memory. A gate session's working directory holds the repo's own
+source, Claude Code also skips `~/.claude/skills`, `~/.claude/agents`, and `~/.claude/commands`.
+The user's `CLAUDE.md` and auto-memory need two more keys in the gate's `--settings`
+(shipmill/shipmill#2702): a gate's workspace is under the home, so the walk up the parent folders
+would load the home's `CLAUDE.md` files as the project's; `claudeMdExcludes` names them (the
+home's `.claude/**` and `CLAUDE*.md`), and `autoMemoryEnabled` is `false`. A gate session's working directory holds the repo's own
 `CLAUDE.md`, and the session still loads it.
 
 The gate reads the user's settings file (`~/.claude/settings.json` in the gate process's

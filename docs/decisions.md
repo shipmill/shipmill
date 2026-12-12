@@ -1483,3 +1483,21 @@ entry that supersedes it, never by editing an old one.
 - Applies to: src/shipmill/gate.py, docs/specs/139-headless-project-settings.md, headless sessions
 - Enforced by: the spec 139 tests (with the implementing PR)
 - Supersedes: D-175
+
+## D-177: shipmill gh refuses a verdict whose Files: line pr_gate.py can't read
+
+- Decided: 2026-12-12, in shipmill/shipmill#2708
+- Rule: In a repo whose .github/shipmill.toml has [agents], shipmill gh refuses with exit 2, before any token or gh, a comment, issue, pull request, or review body (D-130's bodies; an edit of a posted record is not read) whose first line past its leading shipmill marker lines (pr_gate.py's allowing_line) starts Triage: **implement** or Proposed plan:, and one of whose lines outside a fence that pr_gate.py counts as a Files: line names no path in backticks, an empty path, an absolute path, or a path holding '..'; the message names the form - Files: `{path}`, `{glob}`. The check reads the body with pr_gate.py's own allowing_line and files_lines, so the two can't drift; a body with no Files: line, or that is no such verdict, passes. pr_gate.py's reading of an allowance is unchanged (S-085-1, S-085-8): a list under a bare Files: line is still not read
+- Why: #2705's verdict listed its allowed files as bullets under a bare Files: line, so pr_gate.py read them as unreadable and held #2706 after its review and CI passed (spec 085 fails closed). Catching the form when the verdict is written, as D-130 refuses a question without a zone line, keeps S-085's fail-closed reading; reading list items under a bare Files: line would widen what a stored comment allows
+- Applies to: src/shipmill/decision_label.py, src/shipmill/cli.py, skills/github-pr-triage/scripts/pr_gate.py, skills/github-issue-triage/references/comments.md
+- Enforced by: tests/test_files_line_refusal.py
+- Zone: contract-change (notify, veto until 2026-12-13T14:25:00Z)
+
+## D-178: A reviewed pull request held only by missing pull-request CI is parked for the maintainer too
+
+- Decided: 2026-12-12, in shipmill/shipmill#2712
+- Rule: Refines D-153, which stands otherwise: the park it reads has a second source. github-pr-triage's pr_gate.py --park also labels role:maintainer and assigns the maintainer a pull request whose verdict is PENDING only for zero checks on its head (mergeable, no base check rerunning), whose review is recorded as the gate counts it (spec 055, spec 118), when no workflow under .github/workflows/ at the base ref the gate reads runs on pull_request, pull_request_target, or merge_group (doctor's ci row, its trigger reading re-implemented in the script); its parked: line names the missing pull-request CI. The verdict and the exit code stay PENDING (#1776), --wait is unchanged, and the park is the final render's. An unreviewed pull request, one with a check pending or failed, and one in a repository with pull-request CI are not parked. watch_state.py then lists it in PRS_PARKED as WITH_PERSON, and status --summary and queue read it under waits on you by D-153 with no new read; status --item alone reads the checkout's workflows, and on such a parked pull request without checks names the cause in doctor's words and both clears: add pull-request CI, or merge it by hand (S-094-10 holds)
+- Why: In a gated repository with no pull-request CI, a pull request whose review recorded MERGE read PENDING forever, the gate kept handing it to sessions that had nothing to do on it, and status read it needs attention though only the maintainer could move it (#2712). Not taken: a fact row in watch_state.py for repositories without pull-request CI, which adds a per-walk read of the workflows and a second path to the same reading
+- Applies to: skills/github-pr-triage/scripts/pr_gate.py, skills/github-pr-triage/SKILL.md, src/shipmill/item_status.py, src/shipmill/doctor.py
+- Enforced by: tests/test_pr_gate.py (test_2712_*), tests/test_maintainer_merge_waits.py (test_2712_*)
+- Zone: contract-change (notify, veto until 2026-12-13T15:46:00Z)

@@ -397,7 +397,7 @@ def test_s005_3_headless_runs_claude_p_with_the_allowlist(checkout: Git) -> None
         "--setting-sources",  # S-139-1: the repo's settings alone
         "project,local",
         "--settings",  # D-82: the hook reads the session as the gate's; spec 062: and whom it may not ask
-        json.dumps({"env": {GATE_SESSION: "1", MAINTAINER: LOGIN}}),
+        json.dumps({"autoMemoryEnabled": False, "env": {GATE_SESSION: "1", MAINTAINER: LOGIN}}),  # #2702
         "-n",
         NAME,
         "--allowedTools",
