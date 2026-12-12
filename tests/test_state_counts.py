@@ -295,6 +295,20 @@ def test_s129_7_a_named_repo_without_a_gate_state_directory_here_is_listed_and_c
     assert str(tmp_path) not in out  # no path reaches the output
 
 
+def test_s129_7_a_gate_job_whose_checkout_is_no_git_checkout_is_listed_and_counted_nowhere(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Its gate has no state directory here, so it reads as one whose checkout is gone, never as
+    a bare git error for the whole command"""
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    home = with_job(tmp_path, checkout(tmp_path))
+    with_job(tmp_path, plain, OTHER)
+    assert main(["states"], home=home, now=NOW) == 0
+    out = capsys.readouterr().out
+    assert f"no records on this host: {OTHER}\n" in out and f"{REPO}: records" in out
+
+
 def test_s129_7_no_repo_to_read_exits_2(tmp_path: Path) -> None:
     with pytest.raises(ReleaseError, match="no repo to read"):
         main(["states"], home=tmp_path / "home", now=NOW)

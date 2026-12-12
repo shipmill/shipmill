@@ -6110,17 +6110,18 @@ def _states(args: argparse.Namespace, home: Path, now: dt.datetime) -> int:
 
 def _gate_state(repo: deprecations_report.RepoName, home: Path) -> Path | None:
     """S-129-7: the state directory of repo's gate on this host, from its launchd job's
-    WorkingDirectory; None when this host has no gate job for it, or its checkout or state
-    directory is gone"""
+    WorkingDirectory; None when this host has no gate job for it, its checkout is gone or is no
+    git checkout, or its state directory is gone"""
     job = read_job(str(repo), home)
     if job is None:
         return None
     checkout = job.get("WorkingDirectory")
     if not isinstance(checkout, str):
         raise ReleaseError(f"the launchd job for {repo} has no WorkingDirectory")
-    if not Path(checkout).is_dir():
+    git = Git(Path(checkout))
+    if not Path(checkout).is_dir() or not git.ok("rev-parse", "--git-common-dir"):
         return None
-    state = state_dir(Git(Path(checkout)))
+    state = state_dir(git)
     return state if state.is_dir() else None
 
 
