@@ -216,6 +216,7 @@ from shipmill.walk import (
     not_taken,
     pushed,
     queued,
+    released,
     save_listed,
     subject_key,
     sweep_due,
@@ -4339,13 +4340,16 @@ def config_digest(upgrader: Upgrader, identity: Identity | None) -> ConfigDigest
 class WalkRun:
     """How far a tick's walk went (spec 046): whether the change check found a change, the
     tiers it read, in order, and whether it swept; and what its pre-check did (spec 103), None
-    when it ran none, which `--json` prints only when it ran one"""
+    when it ran none, which `--json` prints only when it ran one. skipped: the updated items
+    whose waiting hands let the tick skip the walk (#2501, D-175), () when it didn't, which
+    `--json` prints only when it did"""
 
     change: bool
     tiers: tuple[int, ...]
     sweep: bool
     precheck: PrecheckRun | None = None
     backoff: Backoff | None = None  # S-112-16: a due sweep it skipped for the back-off
+    skipped: tuple[int, ...] = ()
 
     def record(self) -> dict[str, object]:
         backoff = None if self.backoff is None else self.backoff.record()
@@ -4357,6 +4361,8 @@ class WalkRun:
         }
         if self.precheck is not None:
             found["precheck"] = self.precheck.record()  # S-103-11
+        if self.skipped:
+            found["skipped"] = list(self.skipped)  # #2501
         return found
 
 
@@ -4471,6 +4477,33 @@ def waits_outside(ticked: Ticked, repo: str) -> bool:
     return any(w.repo.lower() != repo.lower() for w in items)
 
 
+def moved_issues(run: PrecheckRun | None, repo: str) -> bool:
+    """#2501 (D-175): the pre-check ran the change check for one reason, a move of its issues
+    read alone, the read the change check's updated items answer for; any other read that moved
+    (a runs list, the head, the release) or any other reason names no item the tick can map"""
+    if run is None or run.why != (WHY_MOVED,) or not run.moved:
+        return False
+    return all(path.startswith(f"repos/{repo}/issues?") for path in run.moved)
+
+
+def waiting_hands(
+    changes: Changes, handed: Handed, now: dt.datetime, retry: dt.timedelta, cleared: Mapping[int, dt.datetime]
+) -> tuple[int, ...]:
+    """#2501 (D-175): the items the change check lists updated since the cursor when each is
+    the subject of hands that all still wait: within retry_hours, not idle (an idle subject's
+    update is its change, spec 061), and not released by what they waited on (spec 137), so the
+    walk would find each taken; () when one isn't, as an item handed by its fingerprint, or by
+    nobody, or when none is listed"""
+    for number in changes.updated:
+        hands = [h for k, h in handed.hands.items() if SUBJECT_KEY.fullmatch(k) and k.endswith(f" #{number}")]
+        waits = all(
+            h.within(now, retry) and not h.idle and not released(h, number, changes.pulls, cleared) for h in hands
+        )
+        if not hands or not waits:
+            return ()
+    return changes.updated
+
+
 def tick_walk(
     source: Source,
     state: Path,
@@ -4496,6 +4529,7 @@ def tick_walk(
     live: Live | None = None,
     room: int = 1,
     one_each: bool = False,
+    prechecked: PrecheckRun | None = None,
 ) -> Ticked:
     """The change check, then the sweep when due, at repo's phase points and past a failed
     sweep's back-off (spec 112), then the walk (spec 046). A sweep whose read fails raises
@@ -4552,7 +4586,14 @@ def tick_walk(
     keyed by fingerprint (S-123-5).
     Spec 116: live, the gate's sessions still running on a tick under [agents] max_sessions, room
     and one_each, are the walk's (S-116-7 to S-116-9); a live session's hands record no end, are
-    no change past retry_hours, and stay in handed.json whatever the walk keeps"""
+    no change past retry_hours, and stay in handed.json whatever the walk keeps.
+    #2501 (D-175): prechecked, the tick's pre-check (None: none ran, and the tick walks on any
+    change as before). When it ran the change check for a move of its issues read alone, and the
+    only change is items updated since the cursor, each the subject of a hand still waiting
+    (waiting_hands), with no sweep, no end recorded on a hand this tick, no issue closed since
+    the cursor, no updated item labelled needs-decision, and no upgrade proposal or permission
+    notice run, the tick skips the walk: QUIET, `walk skipped: #N changed, each a hand still
+    waiting`, the cursor moved as a walk moves it, and handed.json as the change check left it"""
     alive = Live() if live is None else live
     if ends is not None and alive.at:
         ends = partial(live_end, frozenset(alive.at), ends)
@@ -4621,12 +4662,12 @@ def tick_walk(
     due, backoff = sweep_due(known, failed, now, sweep_hours, repo)
     sweeping = sweep_now or due  # S-112-15: --sweep sweeps whatever sweep-failed.json says
     backoff = None if sweeping else backoff
-    change = (
+    # every change but an updated item's, which #2501 (D-175) may map to waiting hands
+    unmapped = (
         walk_now
         or changes.forced
         or cursor is None
         or changes.signature != cursor.signature
-        or bool(changes.updated)
         or changes.window  # spec 056: the land window opened, or its spacing passed, with a queue
         or alive.without(handed).expired(now, retry)  # spec 116: a live session's hand holds past it
         or unseen  # a capped one holds its item: its expiry is the change
@@ -4639,6 +4680,7 @@ def tick_walk(
         or handed.due(now, idle_days, waited)  # S-092-5: an idle subject handed once after idle_days
         or (cursor is not None and cursor.lapsed(now))  # S-102-7: a claim the last walk honoured lapsed
     )
+    change = unmapped or bool(changes.updated)
     # D-171: each on its own trigger, a sweep or not, before the sweep's read (S-047-1); the notice after the proposal
     proposal = None if upgrades is None else upgrades(sweeping)
     noticed = None if permissions is None else permissions(sweeping)
@@ -4664,6 +4706,28 @@ def tick_walk(
             permissions=noticed_line,
         )
         return Ticked(quiet, changes, None, noted, handed, (), None)
+    # #2501 (D-175): a change only on items whose hands still wait, with nothing else due, skips the walk
+    mapped = cursor is not None and not (unmapped or sweeping or ran or fresh or changes.closed or changes.asked)
+    mapped = mapped and moved_issues(prechecked, repo)
+    # an updated item needs-decision.json holds is a decision's answer, its next row a walk's (G-22)
+    mapped = mapped and set(changes.updated).isdisjoint(load_decisions(state / DECISIONS))
+    skipped = waiting_hands(changes, handed, now, retry, cleared) if mapped else ()
+    if cursor is not None and skipped:
+        kept_limit = questions_kept(state, questions)
+        line = f"walk skipped: {', '.join(f'#{n}' for n in skipped)} changed, each a hand still waiting (D-175)"
+        line += "" if kept_limit is None else f"; {kept_limit.line()}"
+        skip = Decision(
+            Action.QUIET,
+            line,
+            (),
+            walk=WalkRun(True, (), False, backoff=backoff, skipped=skipped),
+            questions=kept_limit,
+            upgrades=proposed_line,
+            permissions=noticed_line,
+        )
+        # the cursor moves as a walk's does, so the same update is read once
+        after = Cursor(now - CURSOR_OVERLAP, changes.signature, cursor.base_red, cursor.claims_until)
+        return Ticked(skip, changes, after, noted, handed, (), None)
     if sweeping:
         try:
             rows = tuple(source.sweep(changes))
@@ -4896,6 +4960,7 @@ LIVE_KEYS = {LIVE, MAX_SESSIONS}
 # PYPI_WAIT: no tick decides it since D-164, but a tick.json a release before it wrote still reads
 TICK_ACTIONS = frozenset({a.value for a in Action} | {ERROR, "PYPI_WAIT"})
 SWITCHED_KEY = "switched"  # tick.json's re-exec on the plugin's version (D-164), only on a tick that had one
+WALK_SKIPPED = "walk_skipped"  # #2501 (D-175): tick.json's and ticks.jsonl's, only on a tick that skipped its walk
 # #2484: whether the tick swept, and the seconds of its phases, written by every real tick that
 # reached its decision; its prune and catch-up, both or neither, once they ran after it
 SWEPT_KEY, PHASES_KEY, PRUNE_KEY, CATCH_UP_KEY = "sweep", "phases", "prune", "catch_up"
@@ -5009,6 +5074,7 @@ class TickRecord:
     after: After | None = None
     switched: Switch | None = None  # D-164: the tick's re-exec on the plugin's version, or its failure
     not_taken: NotTaken | None = None  # #2486: written only when snapshot.json keeps tier 6's readings
+    skipped: tuple[int, ...] = ()  # #2501: the items whose waiting hands skipped the walk, written only then
 
     def __post_init__(self) -> None:
         if self.action not in TICK_ACTIONS:
@@ -5037,6 +5103,8 @@ class TickRecord:
             found[PATCH_DRIFTED] = list(self.patch_drift)
         if self.not_taken is not None:
             found[NOT_TAKEN] = self.not_taken.record()
+        if self.skipped:
+            found[WALK_SKIPPED] = list(self.skipped)
         if self.sweep is not None:
             found[SWEPT_KEY] = self.sweep.record()
         if self.phases is not None and self.phases.seconds:  # a tick that timed no phase writes none
@@ -5263,7 +5331,8 @@ def load_tick(path: Path) -> TickRecord | None:
                 f" {SANDBOX_GRANT} with a sandbox grant, {PATCH_DRIFTED} after a patch drift,"
                 f" {SWITCHED_KEY} after a re-exec on the plugin's version,"
                 f" {LIVE} with {MAX_SESSIONS} above max_sessions 1, {SWEPT_KEY} and {PHASES_KEY},"
-                f" {PRUNE_KEY} with {CATCH_UP_KEY} once they ran, and {NOT_TAKEN} with tier 6's readings"
+                f" {PRUNE_KEY} with {CATCH_UP_KEY} once they ran, {NOT_TAKEN} with tier 6's readings,"
+                f" and {WALK_SKIPPED} after a skipped walk"
             )
         if len(LIVE_KEYS & set(data)) == 1:
             raise ValueError(f"{LIVE} and {MAX_SESSIONS} go together")
@@ -5275,6 +5344,11 @@ def load_tick(path: Path) -> TickRecord | None:
             raise ValueError(f"{PATCH_DRIFTED} must be a list of issue numbers, written only with one")
         if not all(isinstance(n, int) and not isinstance(n, bool) and n > 0 for n in drift):
             raise ValueError(f"{PATCH_DRIFTED} must be a list of issue numbers")
+        skipped = data.get(WALK_SKIPPED, [])  # #2501: absent unless the tick skipped its walk
+        if not isinstance(skipped, list) or (not skipped and WALK_SKIPPED in data):
+            raise ValueError(f"{WALK_SKIPPED} must be a list of item numbers, written only with one")
+        if not all(isinstance(n, int) and not isinstance(n, bool) and n > 0 for n in skipped):
+            raise ValueError(f"{WALK_SKIPPED} must be a list of item numbers")
         run = data["failing"]
         if run is not None and (not isinstance(run, dict) or set(run) != {"since", "count"}):
             raise ValueError("failing: expected exactly since and count, or null")
@@ -5300,6 +5374,7 @@ def load_tick(path: Path) -> TickRecord | None:
             after,
             Switch.of(data[SWITCHED_KEY]) if SWITCHED_KEY in data else None,  # D-164: absent with no re-exec
             not_taken=NotTaken.of(data[NOT_TAKEN]) if NOT_TAKEN in data else None,  # #2486: absent without them
+            skipped=tuple(skipped),
         )
     except ValueError as exc:  # json.JSONDecodeError is one
         raise malformed(path, exc) from None
@@ -5339,6 +5414,7 @@ def record_tick(
     phases: journal.Phases | None = None,
     switched: Switch | None = None,
     not_taken: NotTaken | None = None,
+    skipped: tuple[int, ...] = (),
 ) -> TickRecord:
     """Spec 048: write this tick's tick.json after previous, the one load_tick read when the
     tick started. A failing tick after a failing one keeps its since and counts one more; one
@@ -5348,7 +5424,8 @@ def record_tick(
     the issues its tier 6 reconciliation found patched wrong (S-103-21); live, the gate's live
     sessions above max_sessions 1 (S-116-16); sweep and phases, whether it swept and the seconds
     of the phases it ran so far (#2484); switched, the tick's re-exec on the plugin's version or why
-    it didn't happen (D-164); not_taken, the open issues a walk can't take (#2486)"""
+    it didn't happen (D-164); not_taken, the open issues a walk can't take (#2486); skipped, the
+    items whose waiting hands skipped the walk (#2501)"""
     run = None
     if fails:
         before = None if previous is None else previous.failing
@@ -5372,6 +5449,7 @@ def record_tick(
         phases,
         switched=switched,
         not_taken=not_taken,
+        skipped=skipped,
     )
     save_tick(path, record)
     return record
@@ -6979,6 +7057,7 @@ def gate(
             timing.phases(),
             switched,
             not_taken=decision.not_taken,
+            skipped=() if decision.walk is None else decision.walk.skipped,  # #2501
         )
     hours = (lambda: 0) if prune_hours is None else prune_hours
     with timing.timed("prune"):
@@ -7578,6 +7657,7 @@ def decided(
             live=alive,
             room=room,
             one_each=cap > 1,
+            prechecked=None if pre is None else pre.run,  # #2501: why the change check ran
         )
     except SweepError as exc:  # S-112-13, S-112-15: a dry run writes no sweep-failed.json
         # no proposed.json: sweep.json keeps no outcome of this tick, so what ran runs again (D-171)

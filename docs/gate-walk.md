@@ -22,7 +22,8 @@ runs inside the session the tick starts.
 2. It asks GitHub whether anything changed since the last walk. No change and no sweep due:
    the tick ends `QUIET`
 3. On a change it **walks the work tiers** 1 to 7 in order. Each tier reads rows of work, sorts
-   them, and drops what is not an agent's or already taken
+   them, and drops what is not an agent's or already taken. A change only on items whose hands
+   still wait skips the walk and ends `QUIET` (D-175)
 4. The first row nobody holds is the item. The session gets that item, its tier, and its fix
    line. A walk never reads the whole queue to sort it: the order of the checks is the queue
    (spec 046)
@@ -106,6 +107,20 @@ check on that tick (S-103-25, S-103-26).
 With no change and no sweep due the tick ends `QUIET`: `no change since <cursor>`, or `no
 change since <cursor>; pre-check unchanged` when the pre-check ended it. Either line may add the
 questions limit and what is in flight.
+
+**A change only on waiting hands skips the walk (D-175).** When the pre-check ran the change
+check for a move of its issues read alone, and the only change is items updated after the
+cursor, each the subject of hands in `handed.json` that all still wait (within `retry_hours`,
+not idle, not released by what they waited on), the walk would find every one of them taken, so
+the tick doesn't walk: it ends `QUIET` with `walk skipped: #N changed, each a hand still waiting
+(D-175)`, moves the cursor as a walk would, and writes the numbers as `walk_skipped` in
+`tick.json` and its `ticks.jsonl` line (and `skipped` in `--json`'s `walk`). Any other change
+in the list above, any other pre-check read that moved (a runs list, the head, the release),
+any other reason the pre-check named (a sweep, an ended session, a pending move, a trusted
+person's comment, a new version), an issue closed since the cursor, an updated item labelled
+`needs-decision` or held in `needs-decision.json` (its answer), or an updated item that isn't such a hand walks as before. A row the skip
+misses (a subject an update moved to another state) waits at most until the hand's
+`retry_hours`, its session's end, or the next sweep, which always walks (D-156).
 
 `shipmill gate --walk` runs the change check whatever `--every` says and walks the tiers
 whether or not anything changed. `--sweep` does the same and forces a sweep.
