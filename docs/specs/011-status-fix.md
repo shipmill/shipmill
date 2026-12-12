@@ -65,6 +65,20 @@ null.
 | `UNTRUSTED` | review them in an interactive session: `/shipmill:github-issue-triage <repo>` for issues, `/shipmill:github-pr-triage <repo>` for pull requests |
 | `PRS_OPEN`, by the effective `[autonomy] land` (S-040-9, S-040-11; it replaced the deprecated `[agents] prs`) | with no `[agents]`: `add [agents] to .github/shipmill.toml for a gate to land them, or land them by hand: /shipmill:github-pr-triage <repo>`; under `observe`: `set land = "propose" or "act" in [autonomy], or land them by hand: /shipmill:github-pr-triage <repo>`; under `propose`: `merge each pull request labelled shipmill-ready once you have read it, or set land = "act" in [autonomy] in .github/shipmill.toml`; under `act`, none |
 
+Amended by #2393: a `BOT_FAILED` row for a failed release run whose version tag already
+landed (a tag created at or after the run started and before any newer run of the workflow
+started) no longer gets `gh run rerun <id> --failed -R <repo>`, which land refuses with
+`<tag> exists on origin already`. Its fix names what is left: `<tag> is on origin already, so
+land refuses a rerun of run <id>: <step>, then start what land's error leaves (the lane's
+after_publish workflows), named in gh run view <id> --log-failed -R <repo>`, where the step is
+the tag's `NOT_PUBLISHED` fix when the report built one, `it is published` when PyPI lists the
+version, `wait for its publish run, found with gh run list -R <repo> --branch <tag>` within the
+publish grace period, and otherwise `rerun its failed publish run, found with gh run list -R
+<repo> --branch <tag>`. The failed run's jobs are read for such a run alone; when its only
+failed jobs are land.yml's jobs after land (`close-proposal`, `cleanup`, `upgrade`,
+`milestone`), the rerun reruns them alone and stays the fix. A run whose jobs can't be read
+gets the landed fix. A release run that failed before its tag reached origin keeps the rerun.
+
 The other consumers of the rows:
 
 - `src/shipmill/gate.py` keeps its fingerprint (state, subject, detail) and its session
@@ -184,6 +198,7 @@ waiting it is unchanged.
   code and finds the fix the table under Behaviour names
 - S-011-4: a `BOT_FAILED` or `OPERATE_FAILED` row's fix is `gh run rerun <id> --failed -R
   <repo>` with the id of the run its detail links
+  - Amended by #2393: a failed release run whose version tag landed gets the landed-tag fix the Behaviour table's amendment names, never a rerun land refuses, unless its only failed jobs come after land (`close-proposal`, `cleanup`, `upgrade`, `milestone`), read from the run's jobs for such a run alone, which keep the rerun
 - S-011-5: a `NOT_PUBLISHED` row's fix is `gh run rerun <id> --failed -R <repo>` when the
   newest finished run on the tag failed, and the `gh run list -R <repo> --branch <tag>`
   decision otherwise
@@ -303,7 +318,7 @@ test for every criterion.
 - S-011-1: `test_s011_1_every_json_line_adds_a_fix_and_keeps_the_rest`, passing; `Row.json()` adds `fix` beside the four keys
 - S-011-2: `test_s011_2_every_action_state_is_fixed_and_a_fixed_row_needs_its_fix`, passing; `FIXED = ACTION | {"HOLD", "WORKTREE_STALE", "UNTRUSTED"}` and `Row.__post_init__` raises without a fix
 - S-011-3: `test_s011_3_each_fixed_state_carries_the_fix_behaviour_names`, passing
-- S-011-4: `test_s011_4_a_failed_runs_fix_reruns_the_run_its_detail_links`, passing; `rerun_fix` reads the id from the run URL
+- S-011-4: `test_s011_4_a_failed_runs_fix_reruns_the_run_its_detail_links`, passing; `rerun_fix` reads the id from the run URL. Amended by #2393: `test_s011_4_a_failed_release_run_whose_tag_landed_names_what_is_left`, `test_s011_4_a_landed_run_whose_only_failed_jobs_follow_land_keeps_the_rerun`, and `test_s011_4_a_landed_runs_fix_waits_while_its_publish_may_still_run` prove the landed-tag fix
 - S-011-5: `test_s011_5_a_missing_releases_fix_reruns_a_failed_publish_or_says_where_to_look`, passing
 - S-011-6: dropped in #731; `test_s044_12_the_worktrees_line_counts_kept_shipmill_ones_with_one_fix` checks the fix that replaced it in #1674, one pointing at `shipmill worktrees`
 - S-011-7: `test_s011_7_open_prs_carry_a_fix_by_the_land_level`, passing (amended by #693 after #691 moved the fix to `[autonomy] land`)
