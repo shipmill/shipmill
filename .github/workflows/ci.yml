@@ -107,6 +107,22 @@ jobs:
           uv run python -c "from shipmill.init import operate_caller_text; print(operate_caller_text())" \
             > "$RUNNER_TEMP/operate.yml"
           actionlint "$RUNNER_TEMP/operate.yml"
+          # the local land job init --caller --land-as-app writes (spec 121), beside a release
+          # workflow calling it; S-121-4's test skips where actionlint isn't on PATH (#2472)
+          land="$RUNNER_TEMP/land/.github/workflows"
+          mkdir -p "$land"
+          uv run python -c "
+          import sys
+          from pathlib import Path
+          from shipmill import land_job
+          from shipmill.init import Detected, caller_text
+          from shipmill.policy import Style, VersionFiles
+          d = Detected('demo', 'main', Style.KEEP_A_CHANGELOG, VersionFiles.NONE)
+          out = Path(sys.argv[1])
+          (out / 'release.yml').write_text(caller_text(d, 'ci.yml', land_environment='shipmill-land', local_land=True))
+          (out / 'shipmill-land.yml').write_text(land_job.text())
+          " "$land"
+          actionlint -ignore 'ci.yml' "$land/release.yml" "$land/shipmill-land.yml"
 
   pytest-2:
     runs-on: ubuntu-latest
