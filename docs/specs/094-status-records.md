@@ -109,7 +109,9 @@ most waited behind first, then by number, each saying how many wait behind it an
 rest follow ascending. Once one of its items is placed through another, the waits on you label
 counts the things to act on, the items its own conditions place there, beside the total:
 `waits on you: 19 to act on, 47 items`. The JSON carries the same through `via`, `why`,
-`clears`, and `blocks`, unchanged.
+`clears`, and `blocks`: `why` and `via` unchanged, and the `clears` of an item placed through
+another names the carrier at the end of its via links as the text does, in `queue --json`,
+`queue --fleet --json`, and `status --item N --json` alike (shipmill/shipmill#2551).
 
 ### Finer holders
 

@@ -58,6 +58,7 @@ from shipmill.claims import (
     Holder,
     Until,
     claim_each,
+    delete_lapsed,
     others,
     read_claims,
     release_each,
@@ -155,7 +156,7 @@ from shipmill.sandbox import (
 )
 from shipmill.sandbox import launch as sandbox_launch
 from shipmill.sandbox_grant import Grant, GrantReads, granted
-from shipmill.snapshot import SNAPSHOT, save_snapshot
+from shipmill.snapshot import SNAPSHOT, kept_links, save_snapshot
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.upgrades import Proposals, offers, propose
 from shipmill.upgrades import pending as pending_upgrades
@@ -428,6 +429,45 @@ class ClaimsOnce:
         if self._reads is None:
             self._reads = read_claims(self.hub())
         return self._reads
+
+    def read(self) -> list[ClaimRead] | None:
+        """The claims as this tick already read them, None when nothing read them: S-102-18's
+        delete starts from them and never reads them itself"""
+        return None if self._reads is None else list(self._reads)
+
+    def forget(self, numbers: Collection[int]) -> None:
+        """Drop the reads of the claims whose refs were deleted, so a launch later in the tick
+        takes such a number with a create, not a move of a ref that is gone"""
+        if self._reads is not None:
+            self._reads = [r for r in self._reads if r.number.value not in numbers]
+
+
+def pruned_claims(
+    ticked: Ticked,
+    claims: ClaimsOnce | None,
+    listings: Sequence[item_list.Listing],
+    timing: journal.PhaseClock,
+    now: dt.datetime,
+    dry_run: bool,
+) -> Ticked:
+    """S-102-18: a sweep tick deletes each claim whose until has passed on a number the walk's
+    list read (every open issue and pull request, spec 123) doesn't name, from the claims and
+    the list the tick already read: a tick that didn't sweep, a dry run, a repo with no writer
+    of claims, and a walk that read no claims or no list delete none and read nothing more.
+    Each delete is updateRefs at the tip read, so a ref moved since is kept; a failed one is
+    sweep.json's claims line and fails nothing. Its deletes are timed in the claims phase"""
+    walked = ticked.decision.walk
+    if claims is None or dry_run or ticked.swept is None or walked is None or not walked.sweep or not listings:
+        return ticked
+    reads = claims.read()
+    if reads is None:
+        return ticked
+    with timing.timed("claims"):
+        done = delete_lapsed(claims.hub(), reads, frozenset(listings[-1].items), now)
+    if done is None:
+        return ticked
+    claims.forget(done.deleted)
+    return replace(ticked, swept=replace(ticked.swept, claims=done.line()))
 
 
 def renewing(
@@ -4365,7 +4405,10 @@ def tick_walk(
     the walk reads tier 3 again (S-092-17, S-092-18). From that same read, each open pull
     request whose lines name only closed items gives the walk its latest close (cleared_pulls),
     which ends a hand older than it (spec 137); a hand whose ok end this tick records, on a
-    pull request whose new head's checks finished, is a change once (S-137-10).
+    pull request whose new head's checks finished, is a change once (S-137-10). An issue the
+    change check lists closed since the cursor, that an open issue's kept tier 6 reading in
+    snapshot.json links, is a change, so the walk reads tier 6 and its patched read reads the
+    open issue again (S-092-19, #2457).
     Spec 102: the walk takes a subject another holder's live claim holds, as claimed reads them
     (None: no claims), and the cursor records the earliest until of those claims, claims_until;
     a tick at or after it is a change (S-102-7).
@@ -4375,7 +4418,7 @@ def tick_walk(
     Spec 123: with listing, the list read of a source that can list, whatever [agents]
     state_labels says (S-131-1), the walk reads tiers 4 and 6
     only when it names an item due since listed.json's at (Pick), always on a sweep tick, a
-    forced change check, or a lapsed claim; Ticked.listed is the walk's start less
+    forced change check, a lapsed claim, or a linked issue's close (S-092-19); Ticked.listed is the walk's start less
     CURSOR_OVERLAP and the numbers its list read open when it read both and handed from neither,
     for listed.json, Ticked.unlisted that it handed an item of either, which deletes it, and the
     hands of a walk that skipped them keep their tier 4 and 6 subjects of open items and those
@@ -4444,6 +4487,9 @@ def tick_walk(
         for k, h in handed.hands.items()
         if k in fresh
     )
+    # S-092-19: an issue closed since the cursor that an open issue's kept tier 6 reading links,
+    # so the walk reads that issue again; snapshot.json is read only when the change check lists one
+    freed = bool(changes.closed) and not kept_links(state / SNAPSHOT).isdisjoint(changes.closed)
     failed = SweepFailed.load(state / SWEEP_FAILED)
     due, backoff = sweep_due(known, failed, now, sweep_hours, repo)
     sweeping = sweep_now or due  # S-112-15: --sweep sweeps whatever sweep-failed.json says
@@ -4462,6 +4508,7 @@ def tick_walk(
         or bool(stirred)  # spec 092: an item an idle subject waits on changed
         or moved  # S-092-18: an item an open pull request's Depends on line names changed
         or reviewed  # S-137-10: a pushed pull request's session ended ok with its checks finished
+        or freed  # S-092-19: an issue an open issue's tier 6 reading links closed
         or handed.due(now, idle_days, waited)  # S-092-5: an idle subject handed once after idle_days
         or (cursor is not None and cursor.lapsed(now))  # S-102-7: a claim the last walk honoured lapsed
     )
@@ -4502,7 +4549,8 @@ def tick_walk(
     lapsed = cursor is not None and cursor.lapsed(now)
     pick = None
     if listing is not None:
-        always = sweeping or changes.forced or lapsed
+        # S-092-19: a wake by a linked issue's close reads tier 6, whatever the list read names due
+        always = sweeping or changes.forced or lapsed or freed
         pick = Pick(listing, load_listed(state / LISTED), always)
     found: Walked = walk(
         source,
@@ -7368,6 +7416,7 @@ def decided(
         if not dry_run:
             exc.failed.save(state / SWEEP_FAILED)
         raise
+    ticked = pruned_claims(ticked, hub, listings, timing, now, dry_run)  # S-102-18: before sweep.json is saved
     proposed_step()
     questions_step(state, agents.questions, ticked.decision, dry_run)  # spec 120
     after_check = None  # the pre-check as the change check kept it

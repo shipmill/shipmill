@@ -219,11 +219,14 @@ def items(
     own = {n: own_holder(found) for n, found in conditions.items()}
     lines = placed(own, {n: links.get(n, ()) for n in conditions}, PRECEDENCE)
 
+    def carrier(n: int) -> int:
+        """S-094-7: the item whose own condition places it, at the end of its via links"""
+        via = lines[n][1]
+        return n if via is None else carrier(via)
+
     def deciding(n: int) -> Condition:
-        holder, via = lines[n]
-        if via is not None:
-            return deciding(via)
-        return next(c for c in conditions[n] if c.holder is holder)
+        on = carrier(n)
+        return next(c for c in conditions[on] if c.holder is lines[on][0])
 
     holds, buckets = local_links(facts) if held is None else held
     dates = item_status.answer_dates(facts)  # S-094-17: read once, from the rows the facts carry
@@ -244,7 +247,7 @@ def items(
             via,
             None if issue is None else item_status.accepts(facts, issue),
             decided.reason,
-            decided.clears,
+            named(decided.clears, via, carrier(n)),
             decided.step,
             tuple(
                 dict.fromkeys(
@@ -309,7 +312,6 @@ class Queue:
         """S-094-7: each holder's label with its items, an item others wait behind first (most
         waiting first, then by number), the rest ascending; an item placed through another names
         it, and the waits on you label counts the items to act on once it holds such an item"""
-        by_number = {i.number: i for i in self.items}
         behind = waiting_behind(self.repo, self.items)
         lines = [f"{self.repo}: {counted(self.issues, 'open issue')}, {counted(self.pulls, 'pull request')}"]
         if self.questions is not None:  # S-120-10
@@ -325,15 +327,14 @@ class Queue:
             else:
                 lines.append(f"  {label}")
             ordered = [*lead, *(i for i in held if not behind[i.number])]
-            lines += [f"    {item_line(i, carrier(i, by_number), behind[i.number])}" for i in ordered]
+            lines += [f"    {item_line(i, behind[i.number])}" for i in ordered]
         return "\n".join(lines) + "\n"
 
 
-def carrier(item: Item, by_number: Mapping[int, Item]) -> int:
-    """S-094-7: the item whose own condition places it, at the end of its via links"""
-    while item.via is not None:
-        item = by_number[item.via]
-    return item.number
+def named(clears: str, via: int | None, on: int) -> str:
+    """S-094-7, #2551: the clears of an item placed through another names the item it acts on,
+    `on` the carrier at the end of its via links, in the text and the JSON alike"""
+    return clears if via is None else ON_IT.sub(f"on #{on}", clears)
 
 
 def waiting_behind(repo: str, found: Sequence[Item]) -> dict[int, tuple[str, ...]]:
@@ -359,13 +360,12 @@ def waiting_behind(repo: str, found: Sequence[Item]) -> dict[int, tuple[str, ...
     }
 
 
-def item_line(item: Item, on: int, behind: Sequence[str]) -> str:
+def item_line(item: Item, behind: Sequence[str]) -> str:
     """S-094-7: `#N <kind>: [via #M: ]<why> (clears: <clears>)[ [K wait behind it: #a, #b]]`;
-    the clears of an item placed through another says which item it acts on"""
+    the clears of an item placed through another already says which item it acts on (named)"""
     via = "" if item.via is None else f"via #{item.via}: "
-    clears = item.clears if item.via is None else ON_IT.sub(f"on #{on}", item.clears)
     waiting = f" [{len(behind)} wait{'s' if len(behind) == 1 else ''} behind it: {', '.join(behind)}]" if behind else ""
-    return f"#{item.number} {item.kind.value}: {via}{item.why} (clears: {clears}){waiting}"
+    return f"#{item.number} {item.kind.value}: {via}{item.why} (clears: {item.clears}){waiting}"
 
 
 def counted(count: int, what: str) -> str:
