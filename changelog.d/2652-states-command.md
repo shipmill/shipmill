@@ -1,0 +1,3 @@
+### Added
+
+- `shipmill states [--since 30d] [--repo owner/name ...] [--fleet FILE] [--host]`: a read-only table of how often each triage state was handed and read on this host's gates, one row per triage state and tier 6 kind with its hands, the hands without subjects, subjects, reads and peak, counted from each gate's `ticks.jsonl` and `sessions.jsonl` (with the current `snapshot.json` readings as one marked sample when no tick line kept `states`); a repo with no gate state directory here is listed under "no records on this host", and a window above the journals' 30-day retention or a malformed journal line exits 2 (spec 129) (#2652)
