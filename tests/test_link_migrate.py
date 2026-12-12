@@ -7,7 +7,7 @@ import datetime as dt
 import io
 import json
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -21,8 +21,8 @@ from shipmill.errors import ReleaseError
 from shipmill.link import Comment, Found, LinkRef, OpenIssue
 
 from .conftest import guarded_home
-from .test_app import FakeSigner
-from .test_app_gh import Host, checkout
+from .test_app import APP_ID, FakeSigner
+from .test_app_gh import WITH_APP, Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
 from .test_chains import Forge
 from .test_chains import ch as ch  # noqa: F401  (the fixture)
@@ -544,7 +544,9 @@ class FakeGh:
         raise AssertionError(f"unexpected gh {args}")
 
 
-def cli(root: Path, host: Host, gh: FakeGh, chains: Any, *args: str) -> int:
+def cli(
+    root: Path, host: Host, gh: Callable[[Sequence[str], Mapping[str, str]], tuple[int, str]], chains: Any, *args: str
+) -> int:
     return main(
         ["--repo", str(root), "link", "--migrate", *args],
         api=MintApi(expires_from=dt.datetime.now(dt.UTC)),
@@ -601,3 +603,44 @@ def test_s126_1_the_command_links_through_chains_py_and_labels_through_shipmill_
         "migrated: 1 linked, 0 text only, 0 skipped, 0 prose only, 0 text-wait",
     ]
     assert gh.calls[-1] == ["api", "--silent", "-X", "DELETE", "repos/o/r/issues/6/labels/text-wait"]
+
+
+@dataclass
+class AppGh:
+    """gh as `shipmill gh` runs it as the App: one open issue of romamo/demo whose one comment is
+    the App's hold sentence, which GitHub gives the association CONTRIBUTOR"""
+
+    calls: list[list[str]] = field(default_factory=list)
+
+    def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
+        args = list(argv[1:])
+        self.calls.append(args)
+        query = next((a.removeprefix("query=") for a in args if a.startswith("query=")), "")
+        if query == linking.OPEN_ISSUES:
+            app = {"__typename": "Bot", "login": "demo-agent"}
+            said = [{"body": "On hold: waits on #18.", "author": app, "authorAssociation": "CONTRIBUTOR"}]
+            nodes = [node(5, "Plain", page(said, None))]
+            return 0, json.dumps({"data": {"repository": {"issues": page(nodes, None)}}})
+        if query == linking.kinds_query(1):
+            return 0, json.dumps({"data": {"r0": {"issueOrPullRequest": {"__typename": "Issue", "state": "OPEN"}}}})
+        raise AssertionError(f"unexpected gh {args}")
+
+
+def test_s126_4_the_command_counts_the_apps_own_hold_sentence(
+    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#2531: `link --migrate` reads the App's bot login as `shipmill status` does and passes it,
+    so the App's hold sentence, association CONTRIBUTOR, is trusted (D-16) and prose only"""
+    root = checkout(tmp_path, WITH_APP)
+    key = host.home / ".config" / "shipmill" / f"app-{APP_ID}.pem"
+    key.parent.mkdir(parents=True, exist_ok=True)
+    key.write_text("not a real key\n", encoding="utf-8")
+    key.chmod(0o600)
+    gh = AppGh()
+    assert cli(root, host, gh, no_chains, "--dry-run") == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "prose only: romamo/demo#5 on romamo/demo#18",
+        "would unlabel: romamo/demo#5",
+        "would migrate: 0 linked, 0 text only, 0 skipped, 1 prose only, 0 text-wait",
+    ]
+    assert all(call[:2] == ["api", "graphql"] for call in gh.calls)
