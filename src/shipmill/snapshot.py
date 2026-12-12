@@ -91,6 +91,28 @@ def tier_6_readings(path: Path, flags: Sequence[str]) -> dict[str, object]:
     return {key: data[key] for key in TIER_6_KEYS if key in data}
 
 
+def state_counts(path: Path) -> dict[str, int] | None:
+    """S-129-1: how many open issues each triage state holds in the tier 6 readings
+    snapshot.json at path keeps, every open issue's after the last read, full or patched (spec
+    103, Part 3), by state name, only the states that hold one: counts alone, never a number,
+    title or note. None from a file that is missing, isn't JSON, or keeps no readings or a
+    reading without a state, as a cache of the forge (N-2)"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, UnicodeDecodeError, ValueError:  # a missing file too; json.JSONDecodeError is a ValueError
+        return None
+    readings = data.get(TIER_6_KEYS[0]) if isinstance(data, dict) else None
+    if not isinstance(readings, dict):
+        return None
+    found: dict[str, int] = {}
+    for reading in readings.values():
+        state = reading.get("state") if isinstance(reading, dict) else None
+        if not isinstance(state, str) or not state:
+            return None
+        found[state] = found.get(state, 0) + 1
+    return dict(sorted(found.items()))
+
+
 def kept_links(path: Path) -> frozenset[int]:
     """S-092-19: the repo's numbers that the open issues' kept tier 6 readings link (spec 103,
     triage_state.py's links), the reverse index its patched read reads a dependent again by;
