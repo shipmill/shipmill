@@ -82,7 +82,7 @@ def skips(tmp_path: Path) -> None:
 def test_2501_an_update_only_on_waiting_hands_skips_the_walk_and_says_so(tmp_path: Path) -> None:
     git, source, decision = ticked(tmp_path, "waiting", nothing)
     assert decision.action is Action.QUIET
-    assert decision.reason == f"{SKIPPED} (D-175)"  # no flight: the fake change check reads none
+    assert decision.reason == f"{SKIPPED} (D-179)"  # no flight: the fake change check reads none
     assert source.reads == ["changes", f"waited items {TARGET.named}"]  # no tier, no sweep
     assert decision.walk is not None and decision.walk.tiers == () and decision.walk.skipped == (3,)
     assert decision.walk.precheck is not None and decision.walk.precheck.why == ("moved",)
