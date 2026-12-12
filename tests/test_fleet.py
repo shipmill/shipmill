@@ -104,6 +104,7 @@ def test_the_plain_form_refuses_anything_else(fl: ModuleType, tmp_path: Path, te
         ('[[repos]]\nrepo = "o/r"\n\n[[repos]]\nrepo = "shipmill"\n', "repos[1]: repo 'shipmill' is not in owner/name"),
         ('[[repos]]\nrepo = "o/r/x"\n', "not in owner/name form"),
         ('[[repos]]\nrepo = "o/.."\n', "not in owner/name form"),
+        ('[[repos]]\nrepo = "romamo/demo\\n"\n', "repo 'romamo/demo\\n' is not in owner/name form"),  # 2707
         ('[[repos]]\nrepo = "o/r"\nincident_label = ""\n', "incident_label must be a non-empty string"),
     ],
 )
