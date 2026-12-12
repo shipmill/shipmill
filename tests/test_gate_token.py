@@ -405,7 +405,7 @@ def test_s035_10_launchd_writes_the_flag_and_path_never_the_token(tmp_path: Path
     args = cli._parser().parse_args(["launchd", REPO, "--claude-token", str(given)])
     resolved = TokenSource.of(args.claude_token, tmp_path).path  # as _launchd makes it absolute
     assert resolved == given and resolved.resolve() == path.resolve()
-    made = build(REPO, tmp_path / "gate", 15, "x", [], tmp_path, str(folder), lambda _: False, claude_token=resolved)
+    made = build(REPO, tmp_path / "gate", "x", [], tmp_path, str(folder), lambda _: False, claude_token=resolved)
     plist = plistlib.loads(made.document)
     program = plist["ProgramArguments"]
     assert program[program.index("--claude-token") + 1] == str(resolved)
@@ -441,7 +441,7 @@ def test_s035_10_s100_9_launchd_names_a_symlinked_token_and_keys_by_the_link_not
     # still absolute, as launchd needs: a relative path is taken from the current directory
     assert KeySource.of(Path("rel") / "key").path == Path.cwd() / "rel" / "key"
     made = build(
-        REPO, tmp_path / "gate", 15, "x", [], tmp_path, str(folder), lambda _: False, app_key=key, claude_token=token
+        REPO, tmp_path / "gate", "x", [], tmp_path, str(folder), lambda _: False, app_key=key, claude_token=token
     )
     program = plistlib.loads(made.document)["ProgramArguments"]
     assert program[program.index("--app-key") + 1] == str(links["app.pem"])

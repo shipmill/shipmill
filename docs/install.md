@@ -439,7 +439,8 @@ modes](design/agent-modes.md) has the details.
    GitHub, `refs/shipmill/claims/<N>`, naming its holder, with a lease of `claim_minutes`
    that lapses by itself. The gate claims each subject before it launches and renews the
    claim on its ticks, so `claim_minutes` must outlast the tick interval (`doctor` warns when
-   it isn't more than the launchd job's `--every`); github-issue-resolve and
+   it isn't more than the launchd job's interval, or the `--every` a job written before spec
+   138 carries); github-issue-resolve and
    github-issue-triage take theirs with `$CR claim <N>`. The claims are the repo's, so two
    gates on one repo, or a gate and a session you start by hand, share them: an issue
    another holder claims is left alone until its claim is released or lapses. `$CR claim
@@ -571,7 +572,7 @@ modes](design/agent-modes.md) has the details.
 4. **Schedule it.** On a Mac:
 
    ```bash
-   $CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> launchd <owner/repo> --every 15
+   $CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> launchd <owner/repo>
    ```
 
    This writes `~/Library/LaunchAgents/dev.shipmill.gate.<owner>.<repo>.plist`, loads it,
@@ -580,31 +581,28 @@ modes](design/agent-modes.md) has the details.
    `$CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> gate <owner/repo> --refresh`
    from a systemd timer, whose interval plays `--interval`'s part below
 
-   The job runs a tick every `--interval` minutes (1 to `--every`, default 5; the job's
+   The job runs a tick every `--interval` minutes (1 to 1440, default 5; the job's
    `StartInterval`, and `--check-every` is the same option), and the
    tick's first GitHub read is a pre-check (spec 103): a few conditional REST reads (the
    newest updated issue or pull request, the default head, the latest release, the watched
    workflows' runs, and the repo's newest Actions runs) that GitHub answers 304 when nothing
    moved, kept in the state directory's `precheck.json`. The change check, the GraphQL query
-   that decides whether to walk, runs at most once in any `--every` minutes (5 to 1440,
-   default 15): when the pre-check moved, or when a gate-side change is due. Elapsed time alone
+   that decides whether to walk, runs on a tick with no session of the gate working when the
+   pre-check moved, or when a gate-side change is due: a pre-check move runs the change check on
+   the same tick (spec 138). Elapsed time alone
    runs it only through the sweep, every `[agents] sweep_hours` (default 6), save while the last
    change check found a pull request or an idle hand waiting on another repo's item, whose
    close no pre-check read sees: then it also runs 60 minutes after the last one. What the
    pre-check can't see, such as an outside App's check run on a pull request, is read on the
    next change check, up to `sweep_hours` later; if your pull requests wait on such checks,
    lower `sweep_hours`, or ask for a pre-check read of them (one more conditional REST read in
-   `precheck.py`). So a change is seen within `--interval` minutes, and read as
-   soon as `--every` minutes have passed since the last change check, at no more GraphQL
-   points than a tick every `--every` minutes. The change check runs at most once in any
-   `--every` minutes save on a trusted person's comment while no session of the gate works,
-   which runs it on the next tick: an answer by an owner, member, or collaborator other than
-   the gate's own writer (the App, or your login under `identity = "host"`) is read within
-   `--interval` minutes, at the cost of one more REST read. Between change checks a tick
-   reads no hold from GitHub and decides from the one the last change check read; a launch
-   always follows a change check, which reads the hold first. A job written before spec 103
-   keeps its old interval and runs the change check at most every 15 minutes; it speeds up
-   once you run the `launchd` command above again, which writes it over
+   `precheck.py`). So a change is seen and read within `--interval` minutes, at most one
+   change check a tick; a tick whose change check failed, or whose walk stopped before it
+   settled, keeps the reads it started with, so the next tick reads the same move again.
+   Between change checks a tick reads no hold from GitHub and decides from the one the last
+   change check read; a launch always follows a change check, which reads the hold first. The
+   gate still accepts `--every`, which a job written before spec 138 passes it, and reads it
+   for nothing; running the `launchd` command above again writes the job over without it
 
    `$CR factory` checks this machine's side, one line per check: the launchd job and its
    log, the gate's sessions, the App, the shipmill installs, the checkout, and the
@@ -818,7 +816,7 @@ to a path of your choosing; `~/.config/shipmill/anthropic-api-key` is a good one
 mkdir -p ~/.config/shipmill
 install -m 600 /dev/null ~/.config/shipmill/anthropic-api-key
 $EDITOR ~/.config/shipmill/anthropic-api-key # paste the key on one line
-shipmill launchd <owner/repo> --every 15 --sandbox --anthropic-api-key ~/.config/shipmill/anthropic-api-key
+shipmill launchd <owner/repo> --sandbox --anthropic-api-key ~/.config/shipmill/anthropic-api-key
 ```
 
 `--sandbox --anthropic-api-key <path>` go together (D-144): only the sandbox keeps the key
@@ -964,7 +962,7 @@ the gate's own environment to choose another ceiling.
 
    ```bash
    $CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> gate <owner/repo> --dry-run --claude-arg=--allowedTools --claude-arg "Bash(npm *)"
-   $CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> launchd <owner/repo> --every 15 --claude-arg=--allowedTools --claude-arg "Bash(npm *)"
+   $CR --repo ~/.local/share/shipmill/gates/<owner>/<repo> launchd <owner/repo> --claude-arg=--allowedTools --claude-arg "Bash(npm *)"
    ```
 
    A headless gate refuses a `--claude-arg` of `--permission-mode`, `--permission-prompts`,

@@ -358,11 +358,10 @@ def test_s100_9_launchd_writes_the_flag_and_the_absolute_path_never_the_key(tmp_
     assert resolved == given and resolved.is_absolute() and resolved.resolve() == path.resolve()
     assert KeySource.of(Path("~") / "key").path == Path.home() / "key"  # `~` expanded, a linked home kept
     folder = tools(tmp_path / "bin")
-    plain = build(REPO, tmp_path / "gate", 15, "x", ["--model=x"], tmp_path, folder, lambda _: False, sandbox=True)
+    plain = build(REPO, tmp_path / "gate", "x", ["--model=x"], tmp_path, folder, lambda _: False, sandbox=True)
     made = build(
         REPO,
         tmp_path / "gate",
-        15,
         "x",
         ["--model=x"],
         tmp_path,
@@ -653,7 +652,6 @@ def test_s100_22_launchd_with_the_sandbox_writes_both_flags_and_cli_fix_keeps_bo
     made = build(
         REPO,
         tmp_path / "gate",
-        15,
         "x",
         [],
         tmp_path,

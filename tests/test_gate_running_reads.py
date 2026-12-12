@@ -18,7 +18,7 @@ import pytest
 from shipmill.agents import AgentsConfig
 from shipmill.app import TICK_CACHE, ProductToken, save_product_token
 from shipmill.claims import Claim, ClaimNumber, ClaimsHub, Holder, Until
-from shipmill.gate import RECORD, Action, Claimed, Decision, Every, Launch, Prechecker, Process, gate, save_launch
+from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Prechecker, Process, gate, save_launch
 from shipmill.gate import state_dir as gate_state
 from shipmill.gitrepo import Git
 from shipmill.tick_read import Reader, ReadsAs, Settle, TickReads, settle
@@ -98,7 +98,7 @@ def tick(
         login=host,
         started=lambda pid: STARTED if running else None,
         new_session=lambda: ONE,
-        precheck=Prechecker(transport, Every(15), lambda: (WORKFLOW,), lambda: "main"),
+        precheck=Prechecker(transport, lambda: (WORKFLOW,), lambda: "main"),
         claims=claims,
         stop=stop,
         **seams,

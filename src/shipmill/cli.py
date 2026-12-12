@@ -513,11 +513,11 @@ from shipmill.landing import GhRules, RulesReader
 from shipmill.launchd import (
     CHECK_EVERY_FLAG,
     DEFAULT_CHECK_EVERY,
-    DEFAULT_EVERY,
     DEFAULT_TOOL,
     EVERY_MAX,
     EVERY_MIN,
     INTERVAL_FLAG,
+    INTERVAL_MAX,
     SANDBOX_FLAG,
     build,
     gate_cli,
@@ -1159,10 +1159,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--every",
         type=_every,
-        default=str(DEFAULT_EVERY),  # argparse passes a string default through type
         help=(
-            f"the least minutes between two change checks, {EVERY_MIN}..{EVERY_MAX} (default: {DEFAULT_EVERY});"
-            " every tick first runs a cheap pre-check (spec 103)"
+            f"accepted and ignored, {EVERY_MIN}..{EVERY_MAX}, so a launchd job written before spec 138 keeps"
+            " running: every tick runs a cheap pre-check, and the change check on the tick that sees a move"
         ),
     )
     p.add_argument(
@@ -1687,11 +1686,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--every",
         type=int,
-        default=DEFAULT_EVERY,
-        help=(
-            f"the least minutes between two change checks, passed to the job's gate, {EVERY_MIN}..{EVERY_MAX}"
-            f" (default: {DEFAULT_EVERY})"
-        ),
+        help="accepted and ignored: the job's gate runs the change check on the tick that sees a move (spec 138)",
     )
     p.add_argument(
         INTERVAL_FLAG,
@@ -1700,8 +1695,8 @@ def _parser() -> argparse.ArgumentParser:
         type=int,
         default=DEFAULT_CHECK_EVERY,
         help=(
-            f"minutes between runs, the job's StartInterval, each run a cheap pre-check, 1..--every"
-            f" (default: {DEFAULT_CHECK_EVERY}); {CHECK_EVERY_FLAG} is the same option"
+            f"minutes between runs, the job's StartInterval, each run a cheap pre-check and the change check"
+            f" on a move, 1..{INTERVAL_MAX} (default: {DEFAULT_CHECK_EVERY}); {CHECK_EVERY_FLAG} is the same option"
         ),
     )
     p.add_argument("--tool", default=DEFAULT_TOOL, help=f"where uvx gets shipmill (default: {DEFAULT_TOOL})")
@@ -2550,7 +2545,7 @@ def _gate(
             rate_probe(bucket_env, real_gh, None if args.dry_run else Ledger(ledger_dir(os.environ, Path.home()))),
         ),
         reads=reads,
-        precheck=gate_precheck(git, args.slug, state_dir(git), args.every, reads),  # spec 103
+        precheck=gate_precheck(git, args.slug, state_dir(git), reads),  # spec 103; --every is read by nothing
         # spec 087, Per item: a sandboxed launch's item's labels, read as the tick reads (spec 093)
         grants=Deferred(lambda: GhCli(root, env=reads.env())) if args.sandbox else None,
         # spec 102: the claim refs, read as the tick reads (#2201) and written as `shipmill claim`
@@ -6745,10 +6740,9 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
     key = _job_app_key(args.app_key)
     token: Path | None = None if args.claude_token is None else TokenSource.of(args.claude_token, home).path
     path = os.environ.get("PATH", "")
-    job = build(
+    job = build(  # S-138-15: args.every is accepted and ignored
         args.slug,
         root,
-        args.every,
         args.tool,
         args.claude_arg,
         home,
@@ -6772,8 +6766,8 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         read_token(TokenSource(token, named=True))
     install(job)
     print(
-        f"installed {job.plist}: a pre-check every {args.interval} min, the change check at most every"
-        f" {args.every} min, log {job.log}"
+        f"installed {job.plist}: a pre-check every {args.interval} min, the change check on the tick that"
+        f" sees a move, log {job.log}"
     )
     print(f"prompt: {agents.prompt}")
     return 0

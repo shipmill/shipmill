@@ -696,15 +696,15 @@ def test_s087_14_a_launch_without_the_sandbox_records_no_sandboxed(checkout: Git
 
 def test_s087_19_launchd_sandbox_writes_the_flag_into_the_job(tmp_path: Path) -> None:
     path = str(tools(tmp_path / "bin", "claude", "uvx", "gh", "git"))
-    job = build(REPO, tmp_path / "gate", 15, "shipmill@latest", [], tmp_path, path, nothing, sandbox=True)
+    job = build(REPO, tmp_path / "gate", "shipmill@latest", [], tmp_path, path, nothing, sandbox=True)
     args = plistlib.loads(job.document)["ProgramArguments"]
     assert args[args.index("--refresh") + 1] == "--sandbox"
     parsed = _parser().parse_args(args[args.index("--repo") :])
     assert parsed.command == "gate" and parsed.sandbox is True
-    plain = build(REPO, tmp_path / "gate", 15, "shipmill@latest", [], tmp_path, path, nothing)
+    plain = build(REPO, tmp_path / "gate", "shipmill@latest", [], tmp_path, path, nothing)
     assert "--sandbox" not in plistlib.loads(plain.document)["ProgramArguments"]
     assert _parser().parse_args(["launchd", REPO, "--sandbox"]).sandbox is True
-    pinned = build(REPO, tmp_path / "gate", 15, "shipmill==0.1.0", [], tmp_path, path, nothing, sandbox=True)
+    pinned = build(REPO, tmp_path / "gate", "shipmill==0.1.0", [], tmp_path, path, nothing, sandbox=True)
     pinned.plist.parent.mkdir(parents=True)
     pinned.plist.write_bytes(pinned.document)
     fix = cli_fix(read_job(REPO, tmp_path), REPO)  # a rewrite keeps the sandbox
