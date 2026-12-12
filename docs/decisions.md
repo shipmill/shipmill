@@ -1473,3 +1473,13 @@ entry that supersedes it, never by editing an old one.
 - Why: Every thread of a headless session loaded the person's own skill listing, global CLAUDE.md and memory, about 6k tokens a thread and about 4.9% of shipmill/shipmill's gate week of 2026-12-05..12; nothing protective is dropped unnamed: hooks and deny rules carry over, on the maintainer's condition
 - Applies to: src/shipmill/gate.py, src/shipmill/verify.py, docs/specs/005-headless-mode.md, docs/install.md, skills/shipmill-setup/SKILL.md, headless sessions
 - Enforced by: the spec 139 tests (with the implementing PR)
+- Superseded by: D-176
+
+## D-176: A headless gate session gets the user's env in its process environment, never in an argument
+
+- Decided: 2026-12-12, in shipmill/shipmill#2694
+- Rule: Every headless gate session starts with --setting-sources project,local. The gate carries, from the user's ~/.claude/settings.json, the hooks and permissions.deny unchanged, the model, and the enabledPlugins entry of shipmill@shipmill alone into its own --settings, and the user's env into the session's process environment over the gate's own, under the gate's own keys (a token, SHIPMILL_GATE, the maintainer, a sandbox's), which win; no user env value is ever a process argument. Every other user key, and the user's CLAUDE.md, skills, agents, commands and auto-memory, is not loaded. A user settings file that can't be read or is malformed in a carried key stops the launch with exit 2. shipmill verify reads the user's deny rules and not its allow rules. An interactive session is unchanged (spec 139). This supersedes D-175, whose rule it keeps but for where env goes
+- Why: D-175 put the user's env into the --settings JSON, a process argument ps shows to every process on the host, so a token in a user's env would leak while a gate session runs, against spec 004; review of #2694 found it with a probe. The process environment over a 0600 settings file, because the gate already builds the session's process environment (spec 035 puts the token there) and a file would have to be written, removed, and could be left holding a secret when the gate is killed. The maintainer chose to amend first on #2694
+- Applies to: src/shipmill/gate.py, docs/specs/139-headless-project-settings.md, headless sessions
+- Enforced by: the spec 139 tests (with the implementing PR)
+- Supersedes: D-175
