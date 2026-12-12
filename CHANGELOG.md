@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.303.2] - 2026-12-12
+
+### Fixed
+
+- In a repository with no workflow on `pull_request`, `pull_request_target`, or `merge_group`, a reviewed pull request that ran no checks no longer reads `needs attention` while the gate hands it to sessions with nothing to do: `pr_gate.py --park` parks it for the maintainer as it parks exit 7, its `parked:` line naming the missing pull-request CI and its verdict still PENDING, so `status --summary` and `queue` count it under `waits on you`, and `status --item` names the cause in `doctor`'s words with both clears, add pull-request CI or merge it by hand (D-178) (#2712)
+
 ## [0.303.1] - 2026-12-12
 
 ### Fixed
@@ -4752,7 +4758,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.303.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.303.2...HEAD
+[0.303.2]: https://github.com/shipmill/shipmill/compare/v0.303.1...v0.303.2
 [0.303.1]: https://github.com/shipmill/shipmill/compare/v0.303.0...v0.303.1
 [0.303.0]: https://github.com/shipmill/shipmill/compare/v0.302.0...v0.303.0
 [0.302.0]: https://github.com/shipmill/shipmill/compare/v0.301.0...v0.302.0
