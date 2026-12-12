@@ -1,4 +1,4 @@
-# S-139: queue and status --item print the gate's own walk of every open item
+# S-141: queue and status --item print the gate's own walk of every open item
 
 status: approved
 serves: G-23
@@ -22,8 +22,9 @@ this spec's design: `queue` and `status --item` are derived from the gate's own 
 `gate --dry-run --walk` lists every open item, the blocked ones, the handed ones with their
 retry time, and the pull requests `pr_gate.py` holds (an incident, behind), each with the
 reason the gate takes or skips it, and `queue` prints that. Without a gate on the host, `queue`
-says it shows the GitHub facts alone. `queue --fleet` is dropped: a read is scoped to one repo,
-never to the host's launchd jobs.
+says it shows the GitHub facts alone. `queue --fleet` stays, the one command that shows what
+waits on the maintainer across every gated repo of the host: each repo's entry is that repo's
+`queue`, read from its gate's walk.
 
 ## Behaviour
 
@@ -139,9 +140,15 @@ item. The text's first line after the repo says `no gate of owner/name on this h
 facts alone, without the gate's hands or the merge gate's verdicts`, and each item line reads
 `#N <kind>: <state or row>: <note>`.
 
-`queue --fleet` is gone: it exits 2 with `--fleet is gone (spec 139): a queue reads one repo;
-run it in each`. A read is scoped to one repo: `queue` never reads every gate job of the host,
-and reads the host's launchd jobs only to find the one gate of the repo it reads.
+**`queue --fleet`** stays spec 094's fleet form (S-094-11, S-094-12, S-094-15): it reads every
+gate job `launchd.gate_repos` lists, in plist order, one repo at a time, and each entry of
+`{"schema": 2, "repos": [...]}` is that repo's `queue --json` object of this section. Per repo,
+that is this host's gate's walk of it, the listing of section 1 run in that job's checkout and
+state directory, or, when a repo's gate is not seen there, the GitHub facts alone as above,
+with its `gate` `{"seen": false, ...}`. A repo whose read fails is its `error` entry, and a read
+that fails on GitHub's rate limit stops the reads after it, as S-094-12 says; each item's
+`blocks` still lists the open issues of every repo the fleet read that wait on it (S-094-15).
+The text prints each repo's `queue` text in turn.
 
 ### 3. `status --item` prints the walk's record of the item
 
@@ -171,10 +178,11 @@ S-104-4 says.
   `session`, `holder`, `verdict`, `verdict_error`, `gate`, `waits_on`, `accept`, `parent`, and
   `answer_by`; it keeps `conditions`, which `queue` no longer carries, and no `via`, `why`, or
   `clears`
-- S-094-9: the schema of `queue --json` and `status --item --json` is 2
+- S-094-9: the schema of `queue --json`, `queue --fleet --json`, and `status --item --json` is
+  2, so the fleet object S-094-11 prints carries `"schema": 2`; S-094-11's form, order, and
+  one-at-a-time read, S-094-12, and S-094-15 hold
 - S-094-10: on a host with a gate, `queue` makes the walk's reads and one `pr_gate.py` run;
   without one, its one read of the facts stays as S-094-10 says
-- S-094-11, S-094-12, S-094-15: `queue --fleet` is gone
 - S-104-4: the ask row of `merge:` reads the verdict once it is read
 
 ### Decision to record
@@ -194,7 +202,7 @@ approves this spec:
   Without such a job they print the GitHub facts alone and say so, with each item's holder its
   own row's. No command keeps a second rule for who holds an item. A real tick still walks as
   D-58, D-87, and D-154 say; D-55 and D-154 stand otherwise, and `status --summary` keeps reading
-  the facts. `queue` reads one repo; `queue --fleet` is gone
+  the facts. `queue --fleet` prints each gated repo's `queue`, so it reads every gate's walk
 - Why: Two algorithms for who holds an item drifted: `queue` and `status --item` put a pull
   request on the maintainer while the gate held it for an incident, then `behind:`, then a hand
   retried the next day (#2407). The maintainer refused a second reading of the gate's facts on
@@ -207,29 +215,29 @@ approves this spec:
 
 ## Acceptance criteria
 
-- S-139-1: `gate --dry-run --walk --json` on fixture facts prints `items`, one record per open issue and pull request, ascending, each with `number`, `kind`, `row`, `tier`, `state`, `walk`, `reason`, `until`, `session`, `holder`, `verdict`, and `verdict_error`; its `action`, `reason`, `work`, and exit code equal those `gate --dry-run --walk` gives on main before this spec on the same facts and state, the walk forced as today; a real tick and a dry run without `--walk` print no `items` and make no read the listing needs
-- S-139-2: on fixture state, each `walk` status of the table is given to its case with its `holder` and `until`: a hand within `retry_hours = 24` at 09:12 that ended ok reads `handed` until the next day's 09:12, one that ended in an error's backoff reads `backoff` until the backoff's `until`, a live session's item `running`, an idle hand `idle` with its waits, another holder's claim `claimed` until its `until`, a build row the questions limit holds `held`, a land-stage row under land observe `observe`, the item the tick hands `hand`, and the next item the walk would hand `due`
-- S-139-3: the listing reads tiers 4 and 6 and every open issue's triage_state.py reading even when the list read shows no item due, and the decision it prints still skips them as D-154 says
-- S-139-4: a `waiting` issue's `holder` is triage_state.py's `held_by` of its state, a person's item assigned the maintainer `maintainer`; a `waiting` pull request's `holder` follows section 1's row table, a pull request labelled `role:maintainer` and assigned the maintainer `maintainer` (D-153)
-- S-139-5: the listing runs `pr_gate.py` once, with every open pull request's number, the arguments `merge_gate.gate_command` builds, and neither `--park` nor `--wait`; each pull request's `verdict` carries its verdict word, head, and lines, so a pull request `pr_gate.py` reads BLOCKED for an open incident and for `behind:` carries both lines; a run that exits 2 leaves `verdict` null with `verdict_error` set on each pull request and the listing still prints
-- S-139-6: the text of `gate --dry-run --walk` prints `open items: <n>` and one `#N <kind> <walk>: <reason>` line per record, with `merge gate: <VERDICT> at <sha7>` and its lines under each pull request whose verdict was read
-- S-139-7: on a host whose launchd jobs include a gate of the repo, `queue --json` prints `"schema": 2`, `gate.seen` true with the gate's checkout and decision line, and records equal to that gate's `gate --dry-run --walk --json` `items` on the same facts, each with `waits_on`, `accept`, `parent`, `blocks`, and `answer_by` as spec 094 reads them, and none with `via`, `why`, `clears`, or `conditions`; `split` puts each item on its record's `holder`
-- S-139-8: `queue` reads with the host's `gh` login, mints no token, and writes nothing: no `gh` write, no `shipmill gh`, and no file in the gate's state directory or elsewhere
-- S-139-9: on a host with no gate job of the repo, `queue --json` prints `gate` `{"seen": false, "why": ...}`, every record's `walk`, `reason`, `until`, `session`, and `verdict` null and its `holder` the `waiting` holder of its row, and the text says `no gate of owner/name on this host: the GitHub facts alone, without the gate's hands or the merge gate's verdicts`; it runs no `pr_gate.py` and keeps S-094-10's one read
-- S-139-10: the text of `queue` prints the repo, its totals, and the gate's decision line, then spec 094's holder labels in order with one `#N <kind> <walk>: <reason>` line per item, the verdict's `merge gate:` line under a pull request, and S-094-7's `[K wait behind it: ...]` order
-- S-139-11: `queue --fleet` exits 2 naming that it is gone and reads nothing
-- S-139-12: `status --item N` prints `walk:` with the record's status, reason, and holder after its first line, and for a pull request `verdict:` with its lines; its `--json` carries `"schema": 2` and the same `walk`, `reason`, `until`, `session`, `holder`, `verdict`, `verdict_error`, and `gate` as `queue --json`'s record of N, and no `via`, `why`, or `clears`; without a gate it prints `walk:    unseen: no gate of owner/name on this host` and exits 0
-- S-139-13: with the verdict read, a pull request with a zone at `ask`, no `needs-decision` label, and a verdict that prints no `needs-decision:` line reads the `merge:` row after the ask row that applies; labelled `needs-decision` or with a `needs-decision:` line, the ask row; with the verdict unread, as S-104-4 says
-- S-139-14: on the fixture of shipmill/shipmill#2407's evidence (a spec pull request answered, the label off, an open incident on production's latest deploy, the head behind `origin/main`, and a hand that ended ok at 09:12 with `retry_hours = 24`), `queue` and `status --item` both read it `handed` until the next day's 09:12 with holder `agent`, under `agent takes it`, never under `waits on you`, and both print its verdict's incident and `behind:` lines
+- S-141-1: `gate --dry-run --walk --json` on fixture facts prints `items`, one record per open issue and pull request, ascending, each with `number`, `kind`, `row`, `tier`, `state`, `walk`, `reason`, `until`, `session`, `holder`, `verdict`, and `verdict_error`; its `action`, `reason`, `work`, and exit code equal those `gate --dry-run --walk` gives on main before this spec on the same facts and state, the walk forced as today; a real tick and a dry run without `--walk` print no `items` and make no read the listing needs
+- S-141-2: on fixture state, each `walk` status of the table is given to its case with its `holder` and `until`: a hand within `retry_hours = 24` at 09:12 that ended ok reads `handed` until the next day's 09:12, one that ended in an error's backoff reads `backoff` until the backoff's `until`, a live session's item `running`, an idle hand `idle` with its waits, another holder's claim `claimed` until its `until`, a build row the questions limit holds `held`, a land-stage row under land observe `observe`, the item the tick hands `hand`, and the next item the walk would hand `due`
+- S-141-3: the listing reads tiers 4 and 6 and every open issue's triage_state.py reading even when the list read shows no item due, and the decision it prints still skips them as D-154 says
+- S-141-4: a `waiting` issue's `holder` is triage_state.py's `held_by` of its state, a person's item assigned the maintainer `maintainer`; a `waiting` pull request's `holder` follows section 1's row table, a pull request labelled `role:maintainer` and assigned the maintainer `maintainer` (D-153)
+- S-141-5: the listing runs `pr_gate.py` once, with every open pull request's number, the arguments `merge_gate.gate_command` builds, and neither `--park` nor `--wait`; each pull request's `verdict` carries its verdict word, head, and lines, so a pull request `pr_gate.py` reads BLOCKED for an open incident and for `behind:` carries both lines; a run that exits 2 leaves `verdict` null with `verdict_error` set on each pull request and the listing still prints
+- S-141-6: the text of `gate --dry-run --walk` prints `open items: <n>` and one `#N <kind> <walk>: <reason>` line per record, with `merge gate: <VERDICT> at <sha7>` and its lines under each pull request whose verdict was read
+- S-141-7: on a host whose launchd jobs include a gate of the repo, `queue --json` prints `"schema": 2`, `gate.seen` true with the gate's checkout and decision line, and records equal to that gate's `gate --dry-run --walk --json` `items` on the same facts, each with `waits_on`, `accept`, `parent`, `blocks`, and `answer_by` as spec 094 reads them, and none with `via`, `why`, `clears`, or `conditions`; `split` puts each item on its record's `holder`
+- S-141-8: `queue` reads with the host's `gh` login, mints no token, and writes nothing: no `gh` write, no `shipmill gh`, and no file in the gate's state directory or elsewhere
+- S-141-9: on a host with no gate job of the repo, `queue --json` prints `gate` `{"seen": false, "why": ...}`, every record's `walk`, `reason`, `until`, `session`, and `verdict` null and its `holder` the `waiting` holder of its row, and the text says `no gate of owner/name on this host: the GitHub facts alone, without the gate's hands or the merge gate's verdicts`; it runs no `pr_gate.py` and keeps S-094-10's one read
+- S-141-10: the text of `queue` prints the repo, its totals, and the gate's decision line, then spec 094's holder labels in order with one `#N <kind> <walk>: <reason>` line per item, the verdict's `merge gate:` line under a pull request, and S-094-7's `[K wait behind it: ...]` order
+- S-141-11: on a host with two gate jobs, `queue --fleet --json` prints `{"schema": 2, "repos": [...]}` in plist order, each entry equal to that repo's `queue --json` on the same facts, its records from that job's `gate --dry-run --walk` listing, read one repo at a time; a repo whose gate is not seen is the GitHub facts alone with `gate.seen` false, a failed read its `error` entry with exit 2, and each item's `blocks` lists another repo's waiting issues as S-094-15 says
+- S-141-12: `status --item N` prints `walk:` with the record's status, reason, and holder after its first line, and for a pull request `verdict:` with its lines; its `--json` carries `"schema": 2` and the same `walk`, `reason`, `until`, `session`, `holder`, `verdict`, `verdict_error`, and `gate` as `queue --json`'s record of N, and no `via`, `why`, or `clears`; without a gate it prints `walk:    unseen: no gate of owner/name on this host` and exits 0
+- S-141-13: with the verdict read, a pull request with a zone at `ask`, no `needs-decision` label, and a verdict that prints no `needs-decision:` line reads the `merge:` row after the ask row that applies; labelled `needs-decision` or with a `needs-decision:` line, the ask row; with the verdict unread, as S-104-4 says
+- S-141-14: on the fixture of shipmill/shipmill#2407's evidence (a spec pull request answered, the label off, an open incident on production's latest deploy, the head behind `origin/main`, and a hand that ended ok at 09:12 with `retry_hours = 24`), `queue` and `status --item` both read it `handed` until the next day's 09:12 with holder `agent`, under `agent takes it`, never under `waits on you`, and both print its verdict's incident and `behind:` lines
 
 ## Out of scope
 
 - `status --summary`: its split keeps spec 094's placement from the facts (S-094-4, S-094-5, S-094-13) until a later spec moves it onto the walk
-- Reads of more than one repo: a product's repos or one installation's in one `queue` read are a later spec; this spec reads one repo
+- Reads of more than one repo beyond `queue --fleet`'s gate jobs: a product's repos or one installation's in one `queue` read are a later spec
 - Changing what the walk hands, or when: the listing reads; whether a closed incident counts as a change for the change check (#2407's last point) is the walk's own question (D-87), for its own issue
 - Changing what `pr_gate.py` decides or prints: the listing reads its verdict only
 - A gate run outside launchd (by hand, or from another job runner): `queue` reads only the gates `launchd.gate_repos` lists
-- The reads' cost: a `queue` on a gated host makes a dry run's walk and one `pr_gate.py` run, more than S-094-10's one read; a cheaper read of the walk is a later spec
+- The reads' cost: a `queue` on a gated host makes a dry run's walk and one `pr_gate.py` run, more than S-094-10's one read, and `queue --fleet` that per gated repo; a cheaper read of the walk is a later spec
 
 ## Decisions relied on
 
