@@ -38,7 +38,7 @@ The first line names the goal of the direction the outcome serves (SKILL.md, rul
 `intake_state.py` reads members only from the Evidence section, so link every request there and nowhere else counts. Other sections may link issues freely.
 
 ```bash
-gh issue create -R {owner/repo} --title "{outcome}" --label opportunity --body-file tmp/opportunity-{slug}.md
+uvx shipmill==<version> gh issue create -R {owner/repo} --title "{outcome}" --label opportunity --body-file tmp/opportunity-{slug}.md
 ```
 
 ## Intake's triage line on the opportunity

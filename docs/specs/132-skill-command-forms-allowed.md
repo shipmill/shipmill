@@ -1,6 +1,6 @@
 # S-132: Every command form a skill prescribes to a headless session passes the gate's allowlist and the delivery hook
 
-status: approved
+status: built
 serves: G-2
 
 ## Problem
@@ -104,3 +104,12 @@ every merge passed that job, so no release ships a refused form.
 - shipmill/shipmill#2643: S-132-1, S-132-2, S-132-3, S-132-4, S-132-5, S-132-6, S-132-7, S-132-8
 
 ## Verification
+
+- S-132-1: `command_forms.read` on a file with `bash`, `sh`, nested `markdown`, and `text` fences, a code span across a line break, an escaped backtick, and spans of one word or another program, and `forms` over a tree with `references/`, `agents/`, and `skills/shipmill-setup/`; the forms and lines read match, and the setup skill's are left out (`test_s132_1_*`)
+- S-132-2: `Form.runnable` turns `<n>` and `{owner/repo}` into `x` and drops `...`, and `shipmill claim <n> --holder <holder>` reads `uvx shipmill==<version> claim x --holder x` with the `pyproject.toml` version; a `shipmill gh` form passes the hook's bare-shipmill rule (`test_s132_2_*`)
+- S-132-3: `cd <dir> && gh issue view <n>` fails naming its file, line 2, the form as written, and `no allow rule matches` for `cd x` (`test_s132_3_*`)
+- S-132-4: `uv run env x` fails naming the hook's uv-run rule and its Instead line, and `gh issue comment <n> --body-file <file>` the app-writes rule with `Instead: uvx shipmill==<version> gh issue comment x --body-file x`; the hook runs with `SHIPMILL_GATE=1` and `SHIPMILL_APP_KEY` in a temporary `git init` checkout whose config sets `[agents] app_id`, gone after the check (`test_s132_4_*`)
+- S-132-5: `git init <tmp>/made` and `gh issue list > <tmp>/written.txt` both pass the check and neither path exists after it (`test_s132_5_*`)
+- S-132-6: a listed form isn't checked while the same file unlisted fails it; an entry whose form left its file, and one missing `file`, `form`, or `reason`, each fail naming the entry; an entry written `uvx shipmill==<version>` matches the form at any pinned version (`test_s132_6_*`)
+- S-132-7: `check(ROOT)` over the repository's 630 skill forms returns no failure, after this build rewrote the refused forms in the skills and listed the rest in `skills/command-forms.toml` (`test_s132_7_*`)
+- S-132-8: the hook refuses `git push -u origin x` with its leaks rule in the temporary checkout, and the form passes the check (`test_s132_8_*`)
