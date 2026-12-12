@@ -26,8 +26,9 @@ Write the line with `shipmill product add goals "<outcome>"`, then give it its k
 so the direction still lands through a pull request you merge. Run each command on this
 page as `uvx shipmill==<plugin version> ...`, the plugin's release (D-160).
 
-Only a goal has the states below. A standing measure gets a plan only when you ask for one,
-and a goal written in neither form (one from before spec 105) has no state and can't be
+Only a goal has the states below. A standing measure gets a plan only when you ask for one:
+a `goal-plan` issue naming it, or an opportunity you accept naming it (`accept G-<n>`, or
+`shipmill opportunity accept <n> G-<n>`, D-152). A goal written in neither form (one from before spec 105) has no state and can't be
 recorded met or dropped: `product met` and `product drop` refuse it. Give it a kind with
 `product goal` or `product held` first.
 
