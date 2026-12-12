@@ -7,6 +7,18 @@ bot.
 
 ## [Unreleased]
 
+## [0.305.0] - 2026-12-12
+
+### Added
+
+- A repository whose owner isn't `shipmill` can land as the App: `shipmill init --caller --land-as-app` writes it a local land job, `.github/workflows/shipmill-land.yml`, generated from the `land.yml` the wheel now ships, and points the release workflow's `land` job at it, where `secrets: inherit` reaches the environment's `SHIPMILL_LAND_KEY`. `shipmill doctor`'s `landing` row fails on a stale or hand-edited copy, naming the refresh, `shipmill init --caller --land-as-app --force`, and warns on a copy from a newer shipmill; the `workflow`, `ci`, and land-grant rows and `shipmill ruleset` take the local land job as the land job (spec 121) (#2272)
+
+### Fixed
+
+- `pr_gate.py` no longer reads `requirements.txt`, `constraints.txt`, `CMakeLists.txt`, or a markdown file under a `tests`, `test`, `fixtures`, or `fixture` folder as documentation: a `.txt` counts only under `docs/`, so such a PR needs its review record and a base that gained such a file keeps the `behind:` line; a base that set a spec to `status: built` keeps that line too, as a docs-only PR setting one needs a record (#2406)
+- Specs 030, 055, 056 and 119 and the landing reference no longer describe the merge API's `PUT` as a merge route of `shipmill gh` as the App: S-030-13, S-030-23, S-055-1 and S-055-2 now say S-119-9 replaces their `PUT` part, and spec 119 names them (#2627)
+- A repo name ending in a newline, in a `shipmill states --add` file or a fleet file, now exits 2 naming it instead of passing as another repo and splitting the table's row (#2705)
+
 ## [0.304.0] - 2026-12-12
 
 ### Changed
@@ -4765,7 +4777,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.304.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.305.0...HEAD
+[0.305.0]: https://github.com/shipmill/shipmill/compare/v0.304.0...v0.305.0
 [0.304.0]: https://github.com/shipmill/shipmill/compare/v0.303.2...v0.304.0
 [0.303.2]: https://github.com/shipmill/shipmill/compare/v0.303.1...v0.303.2
 [0.303.1]: https://github.com/shipmill/shipmill/compare/v0.303.0...v0.303.1
