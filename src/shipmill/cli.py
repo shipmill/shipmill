@@ -59,7 +59,7 @@
                   running at once (peak, time at each count) instead (spec 136); --follow then
                   prints each tick and session end the journals gain, each once, until SIGINT or
                   SIGTERM; every time is UTC, the chart's alone the host's local zone (spec 138)
-  factory        read-only: this host's machinery for the repo, one line per check (gate,
+  factory         read-only: this host's machinery for the repo, one line per check (gate,
                   sessions, github app, shipmill, checkout, worktrees), each run on its own;
                   --json for one JSON object (spec 044)
   milestones      read-only: with a lane that sets milestone = true, print MILESTONE_WAITING for a goal's
