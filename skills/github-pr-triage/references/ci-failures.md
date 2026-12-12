@@ -5,7 +5,7 @@
 A run's logs exist only once the whole run has completed; `--log-failed` refuses while jobs are still running. Then:
 
 ```bash
-scripts/failed_tests.py <run-id>        # failing tests, assertion lines, and the summary, per job
+uv run --no-project python <skill>/scripts/failed_tests.py <run-id>        # failing tests, assertion lines, and the summary, per job
 gh run list --branch <branch> --limit 3 --json databaseId,conclusion,headSha
 ```
 
@@ -29,8 +29,8 @@ Since the evals stopped (D-74), no pull request gets an `evals` check, a fork's 
 ## Act
 
 - **Caused by the PR:** it's a finding. Fix it or send it back to the author, and don't merge.
-- **Unrelated:** `gh run rerun <id> --failed`, then merge on a green rerun. In the report, name the test and why it's unrelated.
-- **Rerun only the current head's run.** A PR's CI often cancels in-progress runs in its concurrency group (`cancel-in-progress` on `pull_request`). If the PR is rebased and pushed after you rerun a failed job on the old head, the stale rerun can cancel the new head's run, and the gate then sees CANCELLED jobs on the current head. Before rerunning, check that the run's `headSha` is the PR's `headRefOid`. If a stale rerun is going, cancel it (`gh run cancel <id>`), then rerun the current head's run in full (`gh run rerun <id>`).
+- **Unrelated:** `gh run rerun <id> --failed` through `shipmill gh`, then merge on a green rerun. In the report, name the test and why it's unrelated.
+- **Rerun only the current head's run.** A PR's CI often cancels in-progress runs in its concurrency group (`cancel-in-progress` on `pull_request`). If the PR is rebased and pushed after you rerun a failed job on the old head, the stale rerun can cancel the new head's run, and the gate then sees CANCELLED jobs on the current head. Before rerunning, check that the run's `headSha` is the PR's `headRefOid`. If a stale rerun is going, cancel it (`gh run cancel <id>` through `shipmill gh`), then rerun the current head's run in full (`gh run rerun <id>` through `shipmill gh`).
 - **A recurring flake (seen twice or more):** open an issue before it blocks a release. Include:
   - a table of runs (link, branch, the exact assertion or exit codes)
   - what's unknown; if the test swallows the child's stderr, the first step is printing it on failure
@@ -47,7 +47,7 @@ Since the evals stopped (D-74), no pull request gets an `evals` check, a fork's 
 
 Run the gate in the background (Bash with `run_in_background`), or wait with its one blocking `--wait` call; never a sleep loop or Monitor, which a headless session is denied.
 
-A label added after the PR opens (`full-ci`) starts a second run that cancels the first. The gate then counts the first run's CANCELLED jobs as failed and exits 1 while the new run is still pending. Before calling the PR red, check `gh pr checks <n>`: if each cancelled job has a passing or pending twin from the newer run, wait on that run (`gh run watch <id>`) and treat it as the gate. Better, add the label in `gh pr create --label`, which starts one run.
+A label added after the PR opens (`full-ci`) starts a second run that cancels the first. The gate then counts the first run's CANCELLED jobs as failed and exits 1 while the new run is still pending. Before calling the PR red, check `gh pr checks <n>`: if each cancelled job has a passing or pending twin from the newer run, wait on that run (`gh run watch <id>`) and treat it as the gate. Better, add the label in `gh pr create --label` through `shipmill gh`, which starts one run.
 
 ## A red default branch
 
