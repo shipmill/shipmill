@@ -337,4 +337,10 @@ let post ends, since `decision veto` writes it.
 
 ## Issues
 
+- shipmill/shipmill#2793: S-150-1, S-150-2, S-150-3, S-150-4, S-150-5, S-150-11
+- shipmill/shipmill#2794: S-150-6, S-150-7, S-150-8
+- shipmill/shipmill#2795: S-150-9, S-150-10
+- shipmill/shipmill#2796: S-150-12, S-150-13, S-150-14, S-150-15
+- shipmill/shipmill#2797: S-150-16, S-150-17
+
 ## Verification
