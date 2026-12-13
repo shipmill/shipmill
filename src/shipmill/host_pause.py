@@ -567,21 +567,33 @@ class _Locked:
             self.lock.close()
 
 
+def kept_out(found: PreflightPause | None, pause: PreflightPause) -> bool:
+    """Whether found keeps pause from being written: found holds; or pause is a session's end
+    (#2493) and found, lifted, was written by the same session or lifted at or after that end,
+    whichever session it names, since each tick reads its gate's last end again until the next
+    launch, and two gates on one bucket would otherwise pause it anew for each other for ever"""
+    if found is None:
+        return False
+    if found.holds:
+        return True
+    if pause.session is None:
+        return False
+    return found.session == pause.session or (found.lifted is not None and found.lifted >= pause.at)
+
+
 def start_preflight(folder: Path, pause: PreflightPause) -> bool:
     """The first gate a preflight refuses writes its pause and journals its start (S-115-9);
     a pause of the cause and key that already holds is kept, written by the gate that found it
-    first, and so is one, lifted or not, that the same session's end wrote (#2493), which
-    gate.json keeps naming until the next launch. A github_auth pause counts its refusal as
-    GitHub's last ask. A hooks_failed pause's fix names its record's removal too, since a fix
-    that needs no new plugin, such as installing uv, lifts nothing by itself. True when this
-    one was written"""
+    first, and a session's end writes none over one that session wrote or that lifted after
+    it (kept_out). A github_auth pause counts its refusal as GitHub's last ask. A hooks_failed
+    pause's fix names its record's removal too, since a fix that needs no new plugin, such as
+    installing uv, lifts nothing by itself. True when this one was written"""
     problem = pause.problem[:PROBLEM_SHOWN]
     path = preflight_path(folder, pause.cause, pause.key)
     fix = f"{pause.fix}, then rm {path}" if pause.cause is Preflight.HOOKS else pause.fix
     pause = replace(pause, problem=problem, fix=fix, checked=pause.at if pause.cause is Preflight.GITHUB else None)
     with _Locked(folder):
-        found = load_preflight(folder, pause.cause, pause.key)
-        if found is not None and (found.holds or (pause.session is not None and found.session == pause.session)):
+        if kept_out(load_preflight(folder, pause.cause, pause.key), pause):
             return False
         write(path, pause.record())
         journal_line(folder, PauseLine(pause.at, "start", pause.cause.value, pause.bucket, f"{problem} ({pause.repo})"))
@@ -613,8 +625,8 @@ def noted_network(
 ) -> PreflightPause | None:
     """#2493: a session that ended network pauses the host on the gate's bucket, as an outage
     found by the preflight does (github_auth), lifted once GitHub answers; written once per
-    session, a pause that holds kept. A dry run writes nothing and returns the pause it would
-    write. None when nothing is written"""
+    session and never over a pause lifted after its end (kept_out), a pause that holds kept. A
+    dry run writes nothing and returns the pause it would write. None when nothing is written"""
     pause = PreflightPause(
         Preflight.NETWORK,
         bucket.name,
@@ -625,8 +637,7 @@ def noted_network(
         session=session,
     )
     if dry_run:
-        found = load_preflight(folder, Preflight.NETWORK, bucket.name)
-        return None if found is not None and (found.holds or found.session == session) else pause
+        return None if kept_out(load_preflight(folder, Preflight.NETWORK, bucket.name), pause) else pause
     return pause if start_preflight(folder, pause) else None
 
 
@@ -662,7 +673,7 @@ def noted_refused(
                 write(preflight_path(folder, Preflight.REFUSED, credential), again.record())
             return again
     if dry_run:
-        return None if found is not None and (found.holds or found.session == session) else pause
+        return None if kept_out(found, pause) else pause
     return pause if start_preflight(folder, pause) else None
 
 
