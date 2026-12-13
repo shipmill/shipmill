@@ -123,7 +123,7 @@ For each PR, check:
 
 Then comment the PR link on the issue, with what it does and any trade-off. When a PR is replaced (a peer's rebase with fixes), point the issue at the new one. A PR covering part of an issue says "Part of #N" at the start of a line or a sentence of its body; the script counts that as a link.
 
-- **An agent finds an unrelated bug** (a stress test exposing a secret leak in a CI PR): file it as its own issue, and have the agent split the fix into its own PR. Stack the original PR on it if it depends on the fix. A fix hidden in an unrelated PR gets no review of its own
+- **An agent finds an unrelated bug** (a stress test exposing a secret leak in a CI PR): file it as its own issue, and have the agent split the fix into its own PR. Stack the original PR on it if it depends on the fix: an open pull request rebased onto a split-off fix starts no new build, so the start predicate's `Stack on:` rule doesn't apply. A fix hidden in an unrelated PR gets no review of its own
 - **An agent can't be resumed** (SendMessage reports no transcript, or its worktree was removed): brief a fresh agent with the PR number, its branch, and the change. Don't redo the work in your own context
 - **A spec limit an agent reports** (a schema that rejects a key): keep the PR within the schema, and file the gap as an upstream report in this repo with the requirement IDs and a proposed shape ([comments.md](references/comments.md), Upstream report). When that report closes, the issue shows UNBLOCKED; implement the rest then
 
