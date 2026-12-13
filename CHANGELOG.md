@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.307.1] - 2026-12-13
+
+### Fixed
+
+- An opportunity the maintainer answered "keep it open until ..." no longer reads as waiting on their accept or decline: a `Kept open until: <condition>` line in its newest trusted triage comment makes `shipmill status --item` and `shipmill queue` read it as waiting until that condition, off the maintainer's lists, until its body is edited after that comment (product intake grouping a request into it), which brings it back (#2266)
+- The merge gate no longer reads a relay about something else, such as the lifting of a hold, as the newest answer to its open question, so it no longer asks a question the maintainer already answered (D-180). `shipmill decision answer` ends each relay with a hidden `<!-- shipmill:answers <id> -->` line naming the question comment it answers; `pr_gate.py`, the retro's count, and `status --item` skip a relay naming another comment, and the relay grammar leaves the line out. A relay without the line reads as before, and `status --item` names the answer the merge gate counts on a pull request's question (#2625)
+
 ## [0.307.0] - 2026-12-12
 
 ### Added
@@ -4793,7 +4800,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.307.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.307.1...HEAD
+[0.307.1]: https://github.com/shipmill/shipmill/compare/v0.307.0...v0.307.1
 [0.307.0]: https://github.com/shipmill/shipmill/compare/v0.306.0...v0.307.0
 [0.306.0]: https://github.com/shipmill/shipmill/compare/v0.305.0...v0.306.0
 [0.305.0]: https://github.com/shipmill/shipmill/compare/v0.304.0...v0.305.0
