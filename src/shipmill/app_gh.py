@@ -33,7 +33,7 @@ from shipmill.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, 
 from shipmill.agents import MergeMethod
 from shipmill.classify import Pulls
 from shipmill.config import CONFIG_PATH, read_unchecked
-from shipmill.credit import DECISION_BY, NO_SESSION, ORIGIN_KEY, SESSION_KEY, Origin, first_line
+from shipmill.credit import DECISION_BY, NO_SESSION, ORIGIN_KEY, SESSION_ID, SESSION_KEY, Origin, first_line
 from shipmill.errors import ReleaseError
 from shipmill.github import MergeMethods
 from shipmill.github_budget import reads_stdin, run_relayed
@@ -1558,10 +1558,24 @@ def _api_edit(args: Sequence[str], read: BodyRead) -> BodyEdit | None:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class CurrentRecord:
+    """The record an edit changes, as read before it: its body, and whether it is a pull request"""
+
+    body: str
+    pull: bool  # its path is pulls/<n>, or issues/<n> whose record carries GitHub's pull_request key
+
+
 def current_body(capture: GhCapture, binary: Path, env: Mapping[str, str], record: str, what: str) -> str:
+    """S-050-3: the current body of the record at REST path record, as `current_record` reads it"""
+    return current_record(capture, binary, env, record, what).body
+
+
+def current_record(capture: GhCapture, binary: Path, env: Mapping[str, str], record: str, what: str) -> CurrentRecord:
     """S-050-3: the current body of the record at REST path record, read through gh with env,
     the identity the edit writes with; GitHub's null, a record written with no body, is empty.
-    A body that can't be read exits 2, so the edit doesn't run"""
+    A body that can't be read exits 2, so the edit doesn't run. The same read tells a pull
+    request at the issues path, which edits its body too (#2744)"""
 
     def refused(why: str) -> ReleaseError:
         return ReleaseError(
@@ -1579,11 +1593,11 @@ def current_body(capture: GhCapture, binary: Path, env: Mapping[str, str], recor
     if not isinstance(found, dict) or "body" not in found:
         raise refused("gh's answer has no body")
     body = found["body"]
-    if body is None:
-        return ""
-    if not isinstance(body, str):
+    if body is not None and not isinstance(body, str):
         raise refused(f"its body is {type(body).__name__}, not text")
-    return body
+    path = _RECORD_PATH.search(record)
+    pull = path is not None and (path.group(1) == "pulls" or found.get("pull_request") is not None)
+    return CurrentRecord(body or "", pull)
 
 
 def edited_args(
@@ -1599,9 +1613,9 @@ def edited_args(
     the repo gh works on when the args name none. keep_origin: a pull request's body edit keeps
     the origin lines its current body carries, or exits 2 for lines naming others (S-119-6)"""
     record = edit.record(default)
-    current = current_body(capture, binary, env, record, edit.what)
+    current = current_record(capture, binary, env, record, edit.what)
     added = kept_origin(edit, current) if keep_origin else None
-    return edit.args(carries(current), added)
+    return edit.args(carries(current.body), added)
 
 
 # -- Spec 119: a pull request's body carries its origin -------------------------------------------
@@ -1611,10 +1625,9 @@ SESSION_ENV = "SHIPMILL_SESSION"  # the id `shipmill gate` started its headless 
 # its key read without case, as credit.carried_origin reads a merge's, so a body reads alike at create and merge
 _ORIGIN_LINE = re.compile(rf"({SESSION_KEY}|{ORIGIN_KEY}):(.*)", re.IGNORECASE)
 _ORIGIN_KEYS = {SESSION_KEY.lower(): SESSION_KEY, ORIGIN_KEY.lower(): ORIGIN_KEY}
-_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-_NONE = NO_SESSION
 _WRITTEN = frozenset({Origin.GATE, Origin.STEERED, Origin.HAND})  # a body names these; unknown only a merge writes
-_PULL_PATH = re.compile(r"pulls/[0-9]+")  # a pull request's REST path past its repo, as `BodyEdit.path` holds it
+# the end of an issue's or a pull request's REST path, `repos/<owner>/<name>/<kind>/<n>`, as `BodyEdit.record` gives it
+_RECORD_PATH = re.compile(r"/(issues|pulls)/[0-9]+\Z")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1624,8 +1637,8 @@ class SessionId:
     value: str | None
 
     def __post_init__(self) -> None:
-        if self.value is not None and _UUID.fullmatch(self.value) is None:
-            raise ReleaseError(f"{self.value!r} is no session id: a lowercase UUID (8-4-4-4-12 hex) or {_NONE}")
+        if self.value is not None and SESSION_ID.fullmatch(self.value) is None:
+            raise ReleaseError(f"{self.value!r} is no session id: a lowercase UUID (8-4-4-4-12 hex) or {NO_SESSION}")
 
     @classmethod
     def of_env(cls, environ: Mapping[str, str]) -> SessionId:
@@ -1634,14 +1647,14 @@ class SessionId:
         given = environ.get(SESSION_ENV)
         if given is None:
             return cls(None)
-        if _UUID.fullmatch(given.lower()) is None:
+        if SESSION_ID.fullmatch(given.lower()) is None:
             raise ReleaseError(
                 f"{SESSION_ENV} is {given!r}, no session id; shipmill gate sets it to its session's UUID (spec 119)"
             )
         return cls(given.lower())
 
     def __str__(self) -> str:
-        return _NONE if self.value is None else self.value
+        return NO_SESSION if self.value is None else self.value
 
 
 @dataclass(frozen=True, slots=True)
@@ -1694,8 +1707,8 @@ def read_origin(body: str) -> tuple[OriginLines | None, list[str]]:
     origin: Origin | None = None
     if len(found[SESSION_KEY]) == 1:
         value = found[SESSION_KEY][0]
-        if value == _NONE or _UUID.fullmatch(value) is not None:
-            session = SessionId(None if value == _NONE else value)
+        if value == NO_SESSION or SESSION_ID.fullmatch(value) is not None:
+            session = SessionId(None if value == NO_SESSION else value)
         else:
             problems.append(
                 f"{SESSION_KEY}: {value!r} is out of form; write the session's id as a lowercase UUID, or none"
@@ -1788,15 +1801,16 @@ def origin_args(args: Sequence[str], environ: Mapping[str, str]) -> list[str]:
     return [*kept, "--body", text, *tail]
 
 
-def kept_origin(edit: BodyEdit, current: str) -> OriginLines | None:
+def kept_origin(edit: BodyEdit, current: CurrentRecord) -> OriginLines | None:
     """S-119-6: the origin lines a pull request's body edit adds back: the current body's, when
     it carries a well-formed pair and the new body names neither key; None when there is
     nothing to add, for an edit of any other record, and for a pull request whose current body
-    carries no pair (opened before spec 119). A new body whose lines aren't the current body's
-    pair exits 2"""
-    if _PULL_PATH.fullmatch(edit.path) is None:
+    carries no pair (opened before spec 119). A pull request's body edited at the issues path
+    is a pull request's edit too (#2744). A new body whose lines aren't the current body's pair
+    exits 2"""
+    if not current.pull:
         return None
-    was, _ = read_origin(current)
+    was, _ = read_origin(current.body)
     if was is None:
         return None
     if not carries_origin(edit.body):
