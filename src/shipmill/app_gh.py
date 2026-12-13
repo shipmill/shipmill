@@ -39,6 +39,7 @@ from shipmill.github import MergeMethods
 from shipmill.github_budget import reads_stdin, run_relayed
 from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
+from shipmill.operations import Code, refuse
 
 GhRunner = Callable[[Sequence[str], Mapping[str, str]], int]  # argv and env in, gh's exit code out
 
@@ -2166,7 +2167,8 @@ def write_repo(args: Sequence[str], default: str | None) -> str | None:
 DECIDED_MARK = re.compile(r"<!-- shipmill:decided(?:\s[^>]*)?-->")  # spec 030's decided marker, as veto.py reads it
 # a CVE or GitHub advisory id, in any case: GHSA's three groups of four use GitHub's 32 letters and digits
 ADVISORY = re.compile(r"\b(?:CVE-\d{4}-\d{4,}|GHSA(?:-[23456789cfghjmpqrvwx]{4}){3})\b", re.IGNORECASE)
-_COMMENT_EDIT = re.compile(r"issues/comments/([0-9]+)")  # a BodyEdit's path of an issue's or a pull request's comment
+# a BodyEdit's path of an issue's or a pull request's comment, in any case, as _API_EDITS reads it
+_COMMENT_EDIT = re.compile(r"issues/comments/([0-9]+)", re.IGNORECASE)
 _ISSUE_OF = re.compile(r".*/repos/[^/]+/[^/]+/issues/([1-9][0-9]*)")  # a comment's issue_url
 _API_ITEM_COMMENTS = re.compile(r"repos/([^/]+/[^/]+)/issues/([0-9]+)/comments/?", re.IGNORECASE)
 
@@ -2333,6 +2335,44 @@ def relay_comment(args: Sequence[str]) -> RelayComment | None:
     return RelayComment(comment.what, repo, number, branch, comment.body)
 
 
+def hold_relay_by_operation(args: Sequence[str], composed_relay: bool, edit: BodyEdit | None = None) -> None:
+    """S-143-8: exit 2, before any token, thread read, or gh, for a relay gh's args post by hand:
+    a comment whose first line is a `Decision by` header with an answer line past it, or lines
+    the relay grammar refuses. A relay is written by its operation, which composes it in the
+    grammar and reads its item first (spec 143), so composed_relay (an operation's own route)
+    passes, as does a veto relay, which D-120 lets post after a decided marker and whose own
+    holds follow; a header alone, with nothing to answer, passes as before. edit, `body_edit`'s
+    read of the args, is an edit that makes a comment one when it rewrites a comment's body"""
+    if composed_relay:
+        return
+    comment = posted_comment(args)
+    if edit is not None and _COMMENT_EDIT.fullmatch(edit.path) is not None:
+        comment = PostedComment(edit.what, edit.body)
+    if comment is None or DECISION_BY.match(first_line(comment.body)) is None:
+        return
+    from shipmill import answer  # as in relay_comment
+    from shipmill.decision_label import _triage  # decision_label imports this module
+
+    if not answer.answers(comment.body) and answer.relay_refused(comment.body) is None:
+        return
+    ts = _triage()
+    if ts.VETO.match(ts.retro_module().parse_relay(comment.body).answer or "") is not None:
+        return
+    number = None if edit is not None else _posted_on(args, comment)[1]
+    n = "<n>" if number is None else str(number)
+    cli = cli_command()
+    raise refuse(
+        Code.RELAY_BY_OPERATION,
+        f"{comment.what} is refused: a relay is written by its operation, which composes it in the relay grammar and "
+        f"reads its item first (spec 143), never by hand. Record the maintainer's answer with `{cli} decision answer "
+        f"{n} <option> --by <login>` (or `--own <text>`) on an open question, `{cli} decision note {n} --by <login> "
+        f'--text "<choice>"` on an item with none, `{cli} decision veto {n} --by <login>` for a veto, and '
+        f"`{cli} goal-plan answer {n} accept|decline|hold|send-back --by <login>`, `{cli} project`, or "
+        f"`{cli} opportunity` for a plan, a project, or an opportunity",
+        f"{cli} decision answer {n} <option> --by <login>",
+    )
+
+
 def _told(bot_login: Callable[[], str], refused: str) -> Callable[[], str]:
     """bot_login, its failure refusing the write with the reason it couldn't be read"""
 
@@ -2398,6 +2438,19 @@ def hold_relay_question(
         comments.append((row[0], row[1], row[2]))
     if not answer.unasked(relay.body, comments, None if bot_login is None else _told(bot_login, f"{head}: {why}")):
         return
+    from shipmill.decision_label import _triage  # decision_label imports this module
+
+    ts = _triage()
+    if ts.VETO.match(ts.retro_module().parse_relay(relay.body).answer or "") is not None:
+        cli = cli_command()
+        raise refuse(  # S-143-8: a veto answers a decided marker; a question's answer is decision answer's
+            Code.NO_DECIDED_COMMENT,
+            f"{head}: a veto relay answers only a decided comment (`<!-- shipmill:decided ... -->`) by the App or an "
+            f"OWNER, MEMBER, or COLLABORATOR, and {item} carries none (D-103). Record a veto of a decision with "
+            f"`{cli} decision veto {number} --by <login>`; the answer to an open needs-decision question with "
+            f"`{cli} decision answer {number} <option> --by <login>` (or `--own <text>`)",
+            f"{cli} decision answer {number} <option> --by <login>",
+        )
     raise ReleaseError(
         f"{head}: {item} carries no needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR for its "
         "relay to answer, and pr_gate.py counts only an answer after its question (S-055-5), so the gate would ask "

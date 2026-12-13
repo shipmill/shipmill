@@ -37,7 +37,7 @@ def note(text: str = "keep the incremental way", until: str | None = "the module
 
 def run(hub: FakeHub, request: NoteRequest) -> list[str]:
     out: list[str] = []
-    assert decision_note.run(request, hub, MAINTAINERS, out.append) == 0
+    assert decision_note.run(request, hub, MAINTAINERS, out.append).dry_run is request.dry_run
     return out
 
 
@@ -202,7 +202,8 @@ def test_s144_4_intake_rows_carry_the_newest_note() -> None:
 
 # -- S-144-5 ---------------------------------------------------------------------------------
 
-REFUSED = r"no needs-decision question.*S-055-5.*decision note 41 --by <login> --text <choice>"
+# S-143-8 refines S-144-5: a relay by hand is refused once, before any read, naming `decision note`
+REFUSED = r"a relay is written by its operation.*decision note 41 --by <login> --text \"<choice>\""
 OUT_OF_GRAMMAR = f"{HEADER}\n\nAnswered in the session: 1\n\nThanks, and rename the flag later."
 
 
@@ -216,22 +217,22 @@ def test_s144_5_a_relay_on_an_item_with_no_question_is_refused_once_naming_decis
     assert runner.calls == []  # gh never ran
 
 
-def test_s144_5_on_an_item_with_a_question_a_relay_out_of_grammar_is_refused_for_its_grammar(
+def test_s144_5_on_an_item_with_a_question_a_relay_out_of_grammar_is_refused_naming_its_operation(
     tmp_path: Path, host: Host
 ) -> None:
     question = "<!-- shipmill:needs-decision -->\n@romamo Decision needed: rename?\n\n1. Rename\n2. Keep"
     reads, runner = ItemReads([("romamo", "OWNER", question)], kind="Issue"), Runner()
-    with pytest.raises(ReleaseError, match=r"relay grammar.*relay not counted: format"):
+    with pytest.raises(ReleaseError, match=REFUSED):  # S-143-8: its operation, whatever the thread holds
         as_app_1484(tmp_path, host, ["issue", "comment", "41", "--body", OUT_OF_GRAMMAR], reads, runner=runner)
     assert runner.calls == []
 
 
-def test_s144_5_as_the_host_the_question_is_read_before_the_grammar_too(tmp_path: Path, host: Host) -> None:
+def test_s144_5_as_the_host_a_relay_by_hand_is_refused_too(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, HOST_CONFIG)
     runner = Runner(code=0)
     with pytest.raises(ReleaseError, match=REFUSED):
         _as_host(root, host, ["issue", "comment", "41", "--body", OUT_OF_GRAMMAR], ItemReads([], kind="Issue"), runner)
-    with pytest.raises(ReleaseError, match=r"relay grammar.*relay not counted: format"):
+    with pytest.raises(ReleaseError, match=REFUSED):
         reads = ItemReads([("romamo", "OWNER", QUESTION)], kind="Issue")
         _as_host(root, host, ["issue", "comment", "41", "--body", OUT_OF_GRAMMAR], reads, runner)
     assert runner.calls == []
