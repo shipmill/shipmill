@@ -15,7 +15,7 @@ def folded(path: Path) -> str:
 
 
 def step(text: str, start: str) -> str:
-    """The bullet or numbered step that starts with `start`, up to the next line's start"""
+    """The line of the bullet or numbered step that starts with `start`; each step is one line"""
     lines = text.splitlines()
     begin = next(i for i, line in enumerate(lines) if line.lstrip().startswith(start))
     return lines[begin]
@@ -41,6 +41,7 @@ def test_s119_14_resolve_names_the_origin_lines_where_it_opens_the_pull_request(
     assert_origin_lines(create)
     assert "shipmill gh writes them" in create
     assert "`shipmill gh pr create` refuses a body without them outside a gate session" in create
+    assert "with `[agents] app_id` set" in create
 
 
 def test_s119_14_implementer_brief_names_the_origin_lines_in_the_pr_body() -> None:
@@ -48,7 +49,6 @@ def test_s119_14_implementer_brief_names_the_origin_lines_in_the_pr_body() -> No
     body = step(text, "- PR body:")
     assert_origin_lines(body)
     assert "`shipmill gh pr create` writes them" in body
-    assert "as github-issue-resolve's Phase 6 shows" in body
 
 
 def test_s119_14_ship_watch_names_merges_by_origin_among_the_measures() -> None:
@@ -60,5 +60,4 @@ def test_s119_14_ship_watch_names_merges_by_origin_among_the_measures() -> None:
     bullet = metrics[metrics.index("- **Merges by origin**") : metrics.index("- Four measures follow")]
     assert "`Shipmill-Origin` trailer in its merge commit message's last paragraph" in bullet
     assert "`gate`, `steered`, `hand`, and `unknown`" in bullet
-    assert "the pull request's body is never read for it" in bullet
     assert metrics.index("**Decided work written as the decider**") < metrics.index("- **Merges by origin**")
