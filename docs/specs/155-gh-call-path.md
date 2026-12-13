@@ -199,7 +199,9 @@ time. A sweep's read that ends either way does not count toward the sweep's back
 The bucket's record (`host/github/<bucket>.json`, S-114-2) is updated from every answer's
 `X-RateLimit-Remaining`, `X-RateLimit-Limit`, and `X-RateLimit-Reset` for the resource the call
 spent, at no cost; its `graphql` budget is read from GraphQL's `rateLimit` when probed, never from
-REST `/rate_limit`'s `graphql`.
+REST `/rate_limit`'s `graphql`. A missing record is no longer probed before a call: the call runs,
+and its answer's headers seed the record; a stale record is probed as before, and so is the
+bucket after a failed call.
 
 Each call `gh_call.run` makes, whichever path, appends one JSON line to
 `host/github/calls/<bucket>/<YYYY-MM-DD>.jsonl` (`src/shipmill/call_ledger.py`, the UTC day of its
@@ -239,8 +241,9 @@ the page and the code change together).
 - S-011-21, S-011-22, S-011-23: `--include` now goes on GraphQL calls too, the 60 s
   `GH_LIMIT_WAIT` gives way to `WAIT_MAX`, and the no-double-wait rule holds by `_attempts`
   owning every wait
-- S-114-2, S-114-6: the record is also filled from each answer's headers, and its `graphql` is
-  probed by GraphQL; a primary refusal is waited out as above, its reset still recorded
+- S-114-2, S-114-6: the record is also filled from each answer's headers, a missing record is
+  seeded by them rather than probed, and its `graphql` is probed by GraphQL; a primary refusal is
+  waited out as above, its reset still recorded
 - S-112-10: `metrics.patient`'s waits move into the budget as `REPORT_SECONDARY_WAITS`
 - S-112-13: a sweep that fails on a GitHub limit ends the tick `PAUSED`, not `ERROR`; any other
   failed sweep read still ends it `ERROR`
@@ -291,7 +294,8 @@ the page and the code change together).
   threads writing at once leave whole lines; a day's first line removes files older than 7 days;
   an unwritable ledger prints one line and gh still runs
 - S-155-11: each answer's `X-RateLimit-*` headers update the bucket's record for the resource it
-  spent; a stale record's `graphql` is probed with the GraphQL probe, and REST `/rate_limit`'s
+  spent, and a missing record is seeded by them with no probe run; a stale record's `graphql` is
+  probed with the GraphQL probe, and REST `/rate_limit`'s
   `graphql` is never saved; a `github_limit` pause whose REST `graphql` shows room while the
   GraphQL probe answers `RATE_LIMITED` holds until the probe's reset
 - S-155-12: a tick whose read ends `GH_SPENT` or refused by admission ends `PAUSED` naming the
