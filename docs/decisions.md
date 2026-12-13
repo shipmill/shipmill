@@ -1543,3 +1543,11 @@ entry that supersedes it, never by editing an old one.
 - Why: One session retried a reset connection, finished with is_error false, and was read error: SESSION_DEAD, a DEAD_STREAK count, and its item handed again (#2493). A network failure that stops a session belongs to the host, not the item, so counting it as a dead session holds the item for nothing while every other gate meets the same failure. An organization that disabled Claude Code's access answered 403, which read error, so nothing paused and the next session met the same 403; a new token can't lift that refusal and claude auth status can pass through it, so only a session that Claude's API accepts proves it lifted, and one probe on the host at a time keeps the cost to one session per 30 minutes
 - Applies to: src/shipmill/gate.py, src/shipmill/walk.py, src/shipmill/host_pause.py, src/shipmill/history.py, src/shipmill/status.py, skills/github-ship-watch/scripts/watch_state.py, docs/retry-policy.md, handed.json
 - Enforced by: tests/test_session_network_end.py, tests/test_gate_outside_ends.py
+
+## D-184: A pool review closes a duplicate at notify, never asking
+
+- Decided: 2026-12-13, in shipmill/shipmill#2745
+- Rule: shipmill pool take closes a duplicate the pool review proposed as the App whenever the triage-verdict zone is at act, notify, or ask: at act with the duplicate verdict alone, at notify or ask with the decided comment and the decided label too (D-48's notify), and the pool review's record reports the close. It posts no needs-decision question for a duplicate. At never it closes nothing and the duplicate stays a proposal. A person's reopen is the veto: the next run records the proposal declined (undone). This departs from spec 030's ask for this one move; every other triage-verdict decision at ask still asks
+- Why: Closing a duplicate is reversible, so a question per duplicate costs the maintainer more than a wrong close does, against G-22; the App filed 216 issues in a week (#2683). The maintainer chose notify over ask in a session on 2026-12-13 when approving spec 145
+- Applies to: src/shipmill/pool.py, docs/specs/145-pool-review.md, pool take
+- Enforced by: the spec 145 tests (S-145-9)
