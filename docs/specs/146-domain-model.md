@@ -122,17 +122,30 @@ each lives" names the module in place of "it doesn't exist yet".
 
 ## Out of scope
 
-- The record's title and state: added when `queue` and the walk read the record, #2649, which
-  also brings the walk onto it, and #2667
+- What #2649 and #2667 add on top of this record, each in their own spec: `Item` stays the
+  facts record, read from GitHub's facts alone, so `queue` on a host with no gate prints it as
+  it is (spec 141's S-141-9); the walk's reading (its status, reason, until, session, the tier
+  it read the item in and why it passed it, and the holder it gives) is a separate type that
+  wraps an `Item`, never fields of it. The facts fields they need (title, state, note, watch
+  row, tier, a pull request's verdict, since) are added to `Item` there, as is each plan that
+  waits on the maintainer's accept read as an open item
+- The chain stays one function: `model.placed` takes any holder per item, the facts holder or
+  the walk's, and `model.carrier` names the item at the chain's end, whose holder is the first
+  that can act; #2649 and #2667 compute the chain over their records with these two and add no
+  second chain rule
+- The holder table spec 141 adds (its `waiting` table, which it puts in `src/shipmill/walk.py`,
+  #2637): #2649 moves it into `model`, refining spec 141's sentence that it lives in `walk.py`
+- Moving the state scripts' logic into the package: #2645, whose `src/shipmill/state/` readers
+  import from `model` and never the other way; when its slice moves `triage_state.py`'s logic,
+  `STATES` and the holder rule `held_by` move into `model` too, and the script copy goes
 - A goal's and a project head's holder (`projects`, `none` as text in `item_status.GoalState`,
   inventory 2.3's second case): #2756
 - One item reference in place of `link.LinkRef`, `milestones.IssueRef`, `chains.Ref`,
   `walk.Waited` and `owner/repo#N` text (inventory 2.2, 2.6): #2757
 - A label's spelling (inventory 2.1, Part 5's first step): #2755
-- The rest of Part 5 (the hand-off step `item_links.Step`, hand, wait, watch row, state name, session, pull request): later
-  specs under #2646
+- The rest of Part 5 (the hand-off step `item_links.Step`, hand, wait, watch row, state name,
+  session, pull request): later specs under #2646
 - `claims.Holder`, which only shares the name (inventory Part 3): it stays
-- Moving the state scripts' logic into the package: #2645
 
 ## Decisions relied on
 
