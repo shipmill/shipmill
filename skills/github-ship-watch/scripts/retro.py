@@ -1288,6 +1288,7 @@ DECIDED_MARK = re.compile(r"^<!-- shipmill:decided zone=([a-z][a-z-]*) until=\S+
 VETO_HANDLED_MARK = re.compile(r"^<!-- shipmill:veto-handled zone=([a-z][a-z-]*) -->$")
 NEEDS_DECISION_MARK = "<!-- shipmill:needs-decision -->"
 WITHDRAWN_MARK = "<!-- shipmill:withdrawn -->"  # a comment taking the newest question back (D-182)
+QUESTION_HEAD = re.compile(r"(?m)^\s*<!-- shipmill:head ([0-9a-f]{40}) -->\s*$")  # pr_gate.py's ASKED_AT
 ASKED_FOR = "Asked for:"  # a question's line naming an ask the gate holds the pull request on
 ZONE_MARK = re.compile(r"^<!-- shipmill:zone ([a-z][a-z-]*)(?: answer=(recommended|other))? -->$")
 # A question's option (needs-decision.md, Asking): "1. <option> (recommended): <why>"
@@ -1731,11 +1732,27 @@ def zone_of(question: str) -> str | None:
     return None if found is None else found.group(1)
 
 
+def head_of(question: str) -> str | None:
+    """The full head a question on a pull request names on its `<!-- shipmill:head <sha> -->`
+    line, as pr_gate.py's asked_at reads it; None without one"""
+    found = QUESTION_HEAD.search(question)
+    return None if found is None else found.group(1)
+
+
 def repeats(newer: str, older: str) -> bool:
     """Whether the question newer asks again what older asked (D-182, #2737): both name the same
-    zone on their zone line, and each ask newer names on an `Asked for:` line older names too"""
+    zone on their zone line, and either newer names its asks on `Asked for:` lines and older names
+    each of them too, or newer names none and both name the same head on their head line (the
+    gate's asks at one head are one set). A question naming no ask on an issue, which names no
+    head, is never a repeat, since a zone holds many asks"""
     zone = zone_of(newer)
-    return zone is not None and zone == zone_of(older) and asked_for(newer) <= asked_for(older)
+    if zone is None or zone != zone_of(older):
+        return False
+    asks = asked_for(newer)
+    if asks:
+        return asks <= asked_for(older)
+    head = head_of(newer)
+    return head is not None and head == head_of(older)
 
 
 def answered_before(
@@ -1745,7 +1762,8 @@ def answered_before(
     newest trusted question before it that it repeats and whose newest answer (newest_answer_at, a
     relay naming another comment skipped) takes that question's recommended option: the answer the
     maintainer already gave to the same ask (D-182, #2737). The look stops at the first question
-    it doesn't repeat, so an answer to another ask never stands for it. None when an answer follows
+    it doesn't repeat, so an answer to another ask never stands for it, and at the first repeat
+    with an answer, so the maintainer's newest answer to the ask decides. None when an answer follows
     asked, or no such question stands before it; a relay out of the grammar (relay_refusal) counts
     as none"""
     if newest_answer_at(comments[asked + 1 :], bots, maintainers, comment_id(comments[asked])) is not None:
@@ -1764,10 +1782,8 @@ def answered_before(
         reply = later[found[0]]
         relayed = bool(login_names(reply.get("author")) & {b.lower() for b in bots})
         if relayed and relay_refusal(older, parse_relay(str(reply.get("body") or ""))) is not None:
-            continue
-        if takes_recommended(older, found[1]):
-            return i
-    return None
+            return None  # its newest answer isn't counted: the ask stands open, not an older answer
+        return i if takes_recommended(older, found[1]) else None  # the newest answer to the ask decides
 
 
 def plain(text: str) -> str:

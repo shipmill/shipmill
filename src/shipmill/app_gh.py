@@ -2192,7 +2192,6 @@ def hold_relay_question(
 # -- #2737, D-182: a session never asks again what the maintainer already answered ---------------
 
 QUESTION_FIRST = "<!-- shipmill:needs-decision -->"  # a needs-decision question's first line
-_HEAD_MARK = re.compile(r"(?m)^\s*<!-- shipmill:head ([0-9a-f]{40}) -->\s*$")  # pr_gate.py's ASKED_AT
 # every page of an item's comments with their URLs, whose end a relay's answers line names (#2625)
 _URL_THREAD_JQ = (
     '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // ""), (.html_url // "")] | @json'
@@ -2214,11 +2213,6 @@ def question_comment(args: Sequence[str]) -> RelayComment | None:
         return None
     repo, number, branch = _posted_on(args, comment)
     return RelayComment(comment.what, repo, number, branch, comment.body)
-
-
-def _head_named(body: str) -> str | None:
-    found = _HEAD_MARK.search(body)
-    return None if found is None else found.group(1)
 
 
 def hold_repeat_question(
@@ -2291,7 +2285,7 @@ def hold_repeat_question(
     asking = {"author": {"login": "", "__typename": "User"}, "authorAssociation": "OWNER", "body": question.body}
     comments = [*rt.live(nodes, bots), asking]
     before = rt.answered_before(comments, len(comments) - 1, bots, _Everyone())
-    if before is None or _head_named(str(comments[before]["body"])) != _head_named(question.body):
+    if before is None or rt.head_of(str(comments[before]["body"])) != rt.head_of(question.body):
         return
     asked = comments[before].get("url") or "an earlier question"
     raise ReleaseError(

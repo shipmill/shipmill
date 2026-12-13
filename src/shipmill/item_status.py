@@ -279,9 +279,11 @@ def _gate_answer(
     if asked is None:
         return None
     mine = frozenset(f.key for f in maintainers if isinstance(f, Login))
-    # D-182, #2737: a repeat of an answered question is read by that question's answer
+    # D-182, #2737: a repeat of an answered question at the same head is read by that question's
+    # answer; at another head the gate judges coverage, which this read can't, so it names none
     before = rt.answered_before(comments, asked, bots, mine)
-    asked = asked if before is None else before
+    if before is not None and rt.head_of(str(comments[before]["body"])) == rt.head_of(str(comments[asked]["body"])):
+        asked = before  # at the same head the gate's coverage of the answer is the repeat's own
     later = comments[asked + 1 :]
     answer = rt.newest_answer_at(later, bots, mine, rt.comment_id(comments[asked]))
     if answer is None:

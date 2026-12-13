@@ -112,6 +112,12 @@ CASES: list[tuple[str, tuple[dict[str, Any], ...], list[str] | None, str | None]
         None,
         url(2),
     ),
+    (
+        "a newer answer to the ask decides",
+        (*ANSWERED, asking(3, at(12)), relayed("2", 3, at(12, 30), 4), asking(5, at(13))),
+        [],
+        None,
+    ),
     ("the only question is withdrawn", (asking(1, at(11)), withdrawn(at(11, 30), 2)), [], None),
     (
         "what the withdrawn question collected goes with it",
@@ -166,6 +172,12 @@ def test_2737_live_leaves_out_each_withdrawn_question() -> None:
     assert rt.live([q1, outsider], bots) == [q1, outsider]
 
 
+ISSUE_ASK = (
+    "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone contract-change -->\n@romamo Decision needed: rename X?\n\n"
+    "1. Rename it (recommended): clearer\n2. Keep it\n"
+)
+
+
 @pytest.mark.parametrize(
     ("newer", "older", "same"),
     [
@@ -174,7 +186,11 @@ def test_2737_live_leaves_out_each_withdrawn_question() -> None:
         (zoned(asks=(ASK,)), zoned(), False),
         (zoned("security"), zoned(), False),
         (question(), question(), False),  # no zone line: a free question is never a repeat
+        (zoned(), zoned(head="b" * 40), False),  # no ask named: a repeat only at the same head
+        (zoned(asks=(ASK,), head="b" * 40), zoned(asks=(ASK,)), True),  # asks named: the gate judges the head
+        (ISSUE_ASK, ISSUE_ASK, False),  # an issue's question names no head: naming no ask, never a repeat
     ],
+    ids=["no ask", "same ask", "a new ask", "another zone", "no zone", "another head", "asks at another head", "issue"],
 )
 def test_2737_repeats_compares_zone_and_asks(newer: str, older: str, same: bool) -> None:
     assert gate.retro().repeats(newer, older) is same
