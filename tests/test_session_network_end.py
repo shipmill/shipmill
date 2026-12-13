@@ -190,6 +190,13 @@ PRE_PUSH = (
     f"{REFUSED_IN_TESTS}\n"
     "error: failed to push some refs to 'https://github.com/shipmill/shipmill.git'"
 )
+# a pre-push hook's script logging through Python's default format: ERROR:<logger>:<message>,
+# a line D-181's lowercase `error:` of git's own doesn't start
+PRE_PUSH_LOGGED = (
+    "Running the pre-push hook\n"
+    "ERROR:root:fetching http://localhost:8080/health: [Errno 61] Connection refused\n"
+    "error: failed to push some refs to 'https://github.com/shipmill/shipmill.git'"
+)
 
 
 @pytest.mark.parametrize(
@@ -197,6 +204,7 @@ PRE_PUSH = (
     [
         ('git commit -m "Fix the retry"', REFUSED_IN_TESTS),  # a pre-commit hook's test run
         ("git push -u origin fix/9", PRE_PUSH),  # a pre-push hook's test run
+        ("git push -u origin fix/9", PRE_PUSH_LOGGED),  # a pre-push hook's script logging
         ("git -c core.hooksPath=.githooks commit -am wip", REFUSED_IN_TESTS),
         ("git bisect run uv run pytest -q", REFUSED_IN_TESTS),
     ],
