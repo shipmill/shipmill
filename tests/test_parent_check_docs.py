@@ -173,7 +173,7 @@ def test_2474_a_check_run_that_waits_states_its_holds_from_status_item() -> None
     waits = comments.split("**A check run that waits**", 1)
     assert len(waits) == 2, "comments.md has no template for a check run that waits"
     rule = flat(waits[1].split("```markdown\n", 1)[0])
-    assert "`shipmill gh issue comment <n> --status --body-file <file>`" in rule
+    assert "`shipmill progress <n> --body-file <file>`" in rule  # spec 147
     assert "only as `shipmill status --item <n>` prints it in the same pass" in rule
     assert "or names no state at all" in rule
     assert "never from the issue's prose" in rule and "an earlier comment" in rule

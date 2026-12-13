@@ -172,6 +172,8 @@ from shipmill.walk import (
     CURSOR,
     CURSOR_OVERLAP,
     HANDED,
+    HELD,
+    HELD_TIER,
     HUMAN_LABEL,
     KNOWN,
     LANDED,
@@ -204,6 +206,7 @@ from shipmill.walk import (
     Questions,
     Rows,
     Source,
+    StartHeld,
     SweepFailed,
     Swept,
     Waited,
@@ -1104,6 +1107,8 @@ class Decision:
     questions: Questions | None = None
     # S-130-13: the [agents] wip room, when the tick's walk found its clause holding every candidate it met
     wip: Room | None = None
+    # S-130-14: the candidates the tick's walk held, with their clauses; None: it held none or walked none
+    held: StartHeld | None = None
     # the items after the first a LAUNCH under [agents] max_sessions starts a session each for, in
     # walk order (spec 116, S-116-8); (): one item
     more: tuple[Picked, ...] = ()
@@ -1266,10 +1271,14 @@ def walked_decision(found: Walked, sessions: Sequence[Session], retry: dt.timede
     found, UNCHANGED naming the first item when every one was handed within retry (when idle,
     its subject handed last and that hand's session, #2602), else QUIET.
     At the [agents] questions limit (spec 120) each line ends with what the limit holds and how
-    many answers free it (S-120-4), and the decision carries the limit"""
+    many answers free it (S-120-4), and the decision carries the limit. When the walk held a
+    candidate each line ends, after that, with `start held: #a (<clause>)`, and the decision
+    carries the pairs (S-130-14)"""
     limit = found.questions
+    held = StartHeld.of(found.held)
     read = f"read tiers {tier_span(found.tiers)}" + ("" if limit is None else f"; {limit.line()}")
-    return replace(walked_only(found, sessions, retry, land, limit, read), wip=found.wip)  # S-130-13
+    read += "" if held is None else f"; {held.line()}"
+    return replace(walked_only(found, sessions, retry, land, limit, read), wip=found.wip, held=held)  # S-130-13
 
 
 def walked_only(
@@ -1571,8 +1580,9 @@ def idle_line(number: int, days: int) -> str:
     was due, from the digits the gate parsed and computed alone (D-16)"""
     return (
         f"#{int(number)} waited {int(days)} d with nothing changed since a session wrote nothing on it:"
-        " act on it if you can; else post its hold with the waits-on marker naming the open item it waits"
-        " on, or ask the maintainer one needs-decision question naming the one step that clears it."
+        " act on it if you can; else record its wait, which posts the waits-on marker"
+        " naming the open item it waits on, or ask the maintainer one needs-decision question naming the one"
+        " step that clears it."
     )
 
 
@@ -4350,6 +4360,7 @@ STATE_FILES = (
     HELPERS,
     BUDGET_SHIMS,
     QUESTIONS,  # spec 120
+    HELD,  # S-130-14
     LISTED,  # spec 123
 )
 # [agents.sandbox.grant] as the launch reads it (None without it) -> the kinds its item was granted
@@ -4682,6 +4693,25 @@ def questions_step(state: Path, questions: int | None, decision: Decision, dry_r
     if WAITING_TIER in walked and decision.questions is not None:
         decision.questions.save(path)
     elif walked or questions_kept(state, questions) is None:
+        path.unlink(missing_ok=True)
+
+
+def held_step(state: Path, decision: Decision, now: dt.datetime, dry_run: bool) -> None:
+    """S-130-14: held.json after a tick's walk, a cache for queue, status, and people that decides
+    no hand (D-87). The file is read first, so a malformed one fails the tick naming its path,
+    as questions.json does. A walk that read tier 6 writes the candidates it held, at now, or
+    removes the file when it held none; one that skipped tier 6 (spec 123), or a tick that
+    walked nothing, keeps it as it is. A dry run writes and removes nothing"""
+    path = state / HELD
+    StartHeld.load(path)
+    if dry_run:
+        return
+    walked = decision.walk.tiers if decision.walk is not None else ()
+    if HELD_TIER not in walked:
+        return
+    if decision.held is not None:
+        decision.held.save(path, now)
+    else:
         path.unlink(missing_ok=True)
 
 
@@ -7738,8 +7768,11 @@ def decided(
             return flight.holding(Handed.load(state / HANDED), live_ids, now, retry_now, agents_now.idle_days)
 
         # spec 120: nothing moved since the last walk, so the limit it found reached still holds
+        StartHeld.load(state / HELD)  # S-130-14: a malformed held.json fails the tick here too, kept as it is
         quiet = beside(pre.quiet(now, result, Questions.load(state / QUESTIONS), hands), running_now, now)
         return replace(quiet, credential=kind), None, waiting
+    # S-130-14: a malformed held.json fails the tick before it writes anything, on GitHub or here
+    StartHeld.load(state / HELD)
     detached = refresh(git, detach=True, clock=lambda: now) if refresh_checkout and not dry_run else None
     agents = config()
     if app_key_named and agents.app_id is None:  # read after the refresh, so a stale checkout can't stall it
@@ -7882,6 +7915,7 @@ def decided(
     ticked = pruned_claims(ticked, hub, listings, timing, now, dry_run)  # S-102-18: before sweep.json is saved
     proposed_step()
     questions_step(state, agents.questions, ticked.decision, dry_run)  # spec 120
+    held_step(state, ticked.decision, now, dry_run)  # S-130-14
     if pre is not None:  # S-103-8: the change check's reads went through
         pre.checked(ticked.changes, now, state, dry_run, waits_outside(ticked, repo))
 
@@ -8261,7 +8295,8 @@ def tick_record(
     on, as tick.json records it (spec 093), null when it read nothing. The CLI adds refused, the
     checkout's refused keys (S-052-11); tick.json's refused is the tick's own (S-052-10).
     questions, the [agents] questions limit, is there only on a tick that found it reached
-    (S-120-6), so the record without the key is as it was"""
+    (S-120-6), so the record without the key is as it was; held, the candidates the walk held
+    with their clauses, likewise only on a tick whose walk held one (S-130-14)"""
     record: dict[str, object] = {
         "action": decision.action.value,
         "reason": decision.reason,
@@ -8291,6 +8326,8 @@ def tick_record(
     }
     if decision.questions is not None:
         record["questions"] = decision.questions.record()
+    if decision.held is not None:  # S-130-14: only when the walk held a candidate, as questions
+        record["held"] = decision.held.record()
     if decision.not_taken is not None:  # #2486: only when snapshot.json keeps tier 6's readings, as tick.json
         record[NOT_TAKEN] = decision.not_taken.record()
     return record | live_keys(decision.live)  # S-116-16: only above max_sessions 1, as tick.json

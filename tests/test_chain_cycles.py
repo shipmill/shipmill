@@ -245,7 +245,7 @@ def test_s041_11_link_blocked_by_refuses_a_link_that_closes_a_cycle(
         link(ch, forge, "o/r#1", "--blocked-by", "o/r#2", *(["--no-text"] if no_text else []))
     assert exit_.value.code == 2
     err = capsys.readouterr().err
-    assert err == "error: linking o/r#1 to o/r#2 closes a cycle: o/r#1 -> o/r#2 -> o/r#3 -> o/r#1\n"
+    assert err == "error: CYCLE: linking o/r#1 to o/r#2 closes a cycle: o/r#1 -> o/r#2 -> o/r#3 -> o/r#1\n"
     assert no_writes(forge) and forge.body("o/r#1") == "Body\n"
 
 
@@ -279,8 +279,9 @@ def test_s041_11_link_blocked_by_refuses_a_part_held_on_its_own_parent(
     assert no_writes(forge) and forge.body("o/r#6") == "A part\n"
     # and the Hold section says what to do then: no hold line, which would deadlock it too
     comments = " ".join((SCRIPTS.parent / "references" / "comments.md").read_text(encoding="utf-8").split())
-    assert "When it exits 2 with `closes a cycle:`, the issue would wait on itself" in comments
-    assert "post no hold line either" in comments
+    # S-147-12: `shipmill wait` refuses it with CYCLE before any write, the hold included
+    assert "`CYCLE` when the issue would wait on itself" in comments
+    assert "nothing is posted" in comments
 
 
 def test_s041_11_both_halves_in_place_on_a_cycle_are_refused_too(

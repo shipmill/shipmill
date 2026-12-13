@@ -1,6 +1,6 @@
 # S-147: A session's progress and its waits as operations with coded refusals
 
-status: approved
+status: built
 serves: G-23
 
 ## Problem
@@ -225,4 +225,23 @@ as before: `walk.py`, `gate.py`, and `src/shipmill/item_status.py` are unchanged
 
 ## Issues
 
+- shipmill/shipmill#2730: S-147-1, S-147-2, S-147-3, S-147-4, S-147-5, S-147-6, S-147-7, S-147-8, S-147-9, S-147-10, S-147-11, S-147-12, S-147-13
+
 ## Verification
+
+Checked on main at 0460e0d3 plus the build's pull request, with the tests in
+`tests/test_progress_wait.py` (one or more per criterion, each naming its id) and the suites the
+change touches (`test_status_comment*`, `test_chain*`, `test_shipmill_link`, `test_link_migrate`,
+`test_operations`, `test_command_forms`, `test_idle_wake`).
+
+- S-147-1, S-147-2: `shipmill progress` runs one create then edits, its `--json` object carries
+  `created`; the text rules refuse together, before any write, with stderr empty
+- S-147-3: `shipmill gh ... --status` runs the same `status_write`, whose refusals carry codes;
+  spec 090's leak tests now read `LEAK`
+- S-147-4, S-147-5, S-147-6, S-147-7, S-147-8, S-147-13: `shipmill wait` against a stand-in gh and chains.py: link, then
+  one hold, `walk.py`'s `WAITS_ON` reading its marker; a `CYCLE` from chains.py's walk comes
+  alone, since it needs the link's walk, still before any write
+- S-147-9: `chains.py link --json` against the forge stand-in; `shipmill link --migrate` strips
+  the code from the stderr line it reads
+- S-147-10: each route, as the App and as the host, refused before any read
+- S-147-11, S-147-12: `test_operations.py`'s code table, and the skills' and state model's text

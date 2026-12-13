@@ -11,7 +11,7 @@ The walk imports this module, so it imports neither the walk nor the gate.
 
 import datetime as dt
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -57,6 +57,13 @@ ELSEWHERE = "elsewhere"  # the holder of what another repo's item or another hol
 NOBODY = "nobody"  # the veto window's holder: the clock
 MAINTAINER = "maintainer"
 AGENT = "agent"  # the wip clause's holder: an in-progress pull request of the agents' landing
+# spec 130: a head branch a Stack on: line may name, a git ref-safe token: no `..`, `//`, `@{`,
+# leading `-` or `/`, trailing `/`, `.` or `.lock`, and nothing but letters, digits, `._/-`
+BRANCH = re.compile(r"(?!-)(?!/)(?!.*\.\.)(?!.*//)[A-Za-z0-9._/-]+")
+
+
+def safe_branch(name: str) -> bool:
+    return BRANCH.fullmatch(name) is not None and not name.endswith(("/", ".", ".lock"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,6 +260,39 @@ class Facts:
     opened: frozenset[int] = frozenset()
     asked_items: frozenset[int] = frozenset()
     wip: Room | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OpenPull:
+    """An open pull request as the clauses read it: its number, its head branch (None: not
+    read), whether its head is in another repo, and whether it is labelled needs-decision"""
+
+    number: int
+    branch: str | None
+    fork: bool
+    asked: bool
+
+
+def gather(
+    repo: str,
+    pulls: Iterable[OpenPull],
+    asked: Iterable[int],
+    *,
+    blockers: Mapping[int, tuple[Blocker, ...]] | None = None,
+    claim: Claim | None = None,
+    questions: int | None = None,
+    waiting: Sequence[int] = (),
+    wip: Room | None = None,
+) -> Facts:
+    """Spec 130: the facts the clauses read, built one way for the walk, `status` and `queue`:
+    a stack can branch from an open pull request whose head is no fork's and a ref-safe branch
+    (D-16); the items asked are the open pull requests labelled needs-decision and the items
+    given; the questions limit (None: no key) is reached by that many waiting items or more"""
+    found = tuple(pulls)
+    branched = frozenset(p.number for p in found if not p.fork and p.branch is not None and safe_branch(p.branch))
+    asked_items = frozenset(p.number for p in found if p.asked) | frozenset(asked)
+    reached = Asked(questions, tuple(waiting)) if questions is not None and len(waiting) >= questions else None
+    return Facts(repo, {} if blockers is None else blockers, claim, reached, branched, asked_items, wip)
 
 
 @dataclass(frozen=True, slots=True)
