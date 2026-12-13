@@ -4691,6 +4691,12 @@ class _PoolHub:
         if code != 0 and name.lower() not in {label.lower() for label in self.repo_labels()}:
             raise ReleaseError(f"gh label create {name} exited {code}: {out.strip()[:200]}; nothing was written")
 
+    def thread(self, number: int) -> str:
+        route = f"repos/{self._repo}/issues/{number}"
+        body = self._run(["api", route, "--jq", '.body // ""'], f"api {route}")
+        comments = self._run(["api", "--paginate", f"{route}/comments", "--jq", '.[] | (.body // "")'], "api comments")
+        return body + "\n" + comments
+
     def link(self, member: pool_mod.Ref, root: pool_mod.Ref) -> None:
         pool_mod.chains_link(self._chains, self._top, member, root)
 

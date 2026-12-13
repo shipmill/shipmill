@@ -577,6 +577,11 @@ class Hub:
         self.rest_calls += 1
         return frozenset(self.forge.labels)
 
+    def thread(self, number: int) -> str:
+        self.rest_calls += 1
+        node = self.forge.issues[number]
+        return "\n".join([node["body"], *(c["body"] for c in node["comments"]["nodes"])])
+
     def create_label(self, name: str, color: str, description: str) -> None:
         self.wrote("create-label", name)
         self.forge.labels.add(name)
@@ -596,10 +601,13 @@ def settings(
     *,
     triage: str = "act",
     verdict: str | None = None,
+    implementation: str | None = None,
     direction: pool.Direction | None = None,
     product: tuple[str, ...] = (),
 ) -> pool.Settings:
     configured = {} if verdict is None else {Zone.TRIAGE_VERDICT: Level(verdict)}
+    if implementation is not None:
+        configured[Zone.IMPLEMENTATION] = Level(implementation)
     return pool.Settings(
         repo,
         AutonomyPolicy(triage=Autonomy(triage)),
@@ -1420,3 +1428,57 @@ def test_s145_5_the_case_is_quoted_so_no_written_text_mentions_anyone() -> None:
     texts += [c["body"] for c in forge.record_comments]
     assert any("`@bob saw it first`" in x for x in texts)
     assert [x for x in texts if bare_mention(x) is not None] == []  # D-61
+
+
+def test_s145_9_a_failure_after_the_close_finds_the_take_already_recorded() -> None:
+    forge = dup_forge()
+    run_review(forge, Hub(forge))
+    hub = Hub(forge, fail="label")
+    error = refused(lambda: pool.take(settings(verdict="notify"), reader(forge), hub, dup_id(), False))
+    assert codes(error) == ["FAILED"] and "close: #2 as a duplicate" in str(error) and "record" in str(error)
+    assert forge.record is not None and dup_id() not in forge.record["body"]
+    assert f"- taken {dup_id()} " in forge.record_comments[-1]["body"]
+
+
+def test_s145_9_a_decided_comment_on_an_item_naming_a_cve_is_refused_before_any_write() -> None:
+    forge = dup_forge()
+    run_review(forge, Hub(forge))
+    forge.issues[2]["comments"]["nodes"].append(
+        {
+            "author": {"login": "bob", "__typename": "User"},
+            "authorAssociation": "NONE",
+            "body": "see CVE-2026-12345",
+            "createdAt": forge.stamp(),
+        }
+    )
+    hub = Hub(forge)
+    for at in ("notify", "ask"):
+        error = refused(lambda at=at: pool.take(settings(verdict=at), reader(forge), hub, dup_id(), False))
+        assert codes(error) == ["LEVEL_PROPOSES"] and "CVE-2026-12345" in str(error) and "D-104" in str(error)
+    assert hub.writes == [] and 2 in forge.issues
+    pool.take(settings(verdict="act"), reader(forge), hub, dup_id(), False)  # act posts no decided comment
+    assert 2 not in forge.issues
+
+
+def test_s145_9_a_cluster_take_follows_the_implementation_zones_level() -> None:
+    def take_at(at: str) -> tuple[Hub, dict[str, Any] | Refused]:
+        forge = cluster_forge()
+        hub = Hub(forge)
+        pid = propose(forge, hub, "1", "2")["proposal"]["id"]
+        hub.writes.clear()
+        try:
+            return hub, pool.take(settings(implementation=at), reader(forge), hub, pid, False)
+        except Refused as exc:
+            return hub, exc
+
+    for at in ("ask", "never"):
+        hub, outcome = take_at(at)
+        assert isinstance(outcome, Refused) and codes(outcome) == ["LEVEL_PROPOSES"] and hub.writes == [], at
+    hub, _ = take_at("act")
+    on_root = [w for w in item_writes(hub) if w[1] == 1]
+    assert [w[0] for w in on_root] == ["comment"]
+    hub, _ = take_at("notify")
+    on_root = [w for w in item_writes(hub) if w[1] == 1]
+    assert [w[0] for w in on_root] == ["comment", "comment", "label"]
+    assert on_root[1][2].startswith("<!-- shipmill:decided zone=implementation until=2026-12-14T10:00:00Z -->\n@romamo")
+    assert on_root[2] == ("label", 1, "decided")

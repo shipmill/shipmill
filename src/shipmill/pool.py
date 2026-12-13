@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from shipmill import agent_marker, cli_command, item_list, link, triage_states
+from shipmill.app_gh import ADVISORY
 from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
 from shipmill.decide import DecisionPolicy, Level, Zone
 from shipmill.errors import ReleaseError
@@ -1266,6 +1267,11 @@ class Hub(Protocol):
 
     def create_label(self, name: str, color: str, description: str) -> None: ...
 
+    def thread(self, number: int) -> str:
+        """An item's body and every comment of it, the text `shipmill gh` reads before a decided
+        comment posts (D-104)"""
+        ...
+
     def link(self, member: Ref, root: Ref) -> None:
         """member's blocked-by link to root, through `shipmill link`'s path; LinkRefused when
         chains.py refuses it"""
@@ -1455,14 +1461,16 @@ class Writer:
     dry: bool
     lines: list[str] = field(default_factory=list)
 
-    def steps(self, steps: Sequence[tuple[str, Callable[[], object]]]) -> None:
-        """Each write in order, its line kept even when dry. A refused first link is LINK_REFUSED;
-        a write that fails after others landed is FAILED, its message naming what is already
-        written, so the caller knows what stands half done"""
+    def steps(self, steps: Sequence[tuple[str | None, Callable[[], object]]]) -> None:
+        """Each write in order, its line kept even when dry; a step with no line is the record's,
+        which keeps its own lines and runs dry too. A refused first link is LINK_REFUSED; a write
+        that fails after others landed is FAILED, its message naming what is already written, so
+        the caller knows what stands half done"""
         done: list[str] = []
         for line, do in steps:
-            self.lines.append(line)
-            if self.dry:
+            if line is not None:
+                self.lines.append(line)
+            if self.dry and line is not None:
                 continue
             try:
                 do()
@@ -1472,7 +1480,7 @@ class Writer:
                 if isinstance(exc, LinkRefused):
                     raise refuse(Code.LINK_REFUSED, str(exc), rule="S-145-10") from None
                 raise
-            done.append(line)
+            done.append("the record's taken event" if line is None else line)
 
     def ensure_label(self) -> None:
         if POOL_REVIEW.lower() in {name.lower() for name in self.hub.repo_labels()}:
@@ -1763,26 +1771,51 @@ def take(settings: Settings, reader: Reader, hub: Hub, pid_text: str, dry_run: b
         else None,
         Refusal(
             Code.LEVEL_PROPOSES,
-            f"[decisions] {zone} is never, so the maintainer takes {pid} by hand",
+            f"[decisions] {zone} is {at}, so the maintainer takes {pid} by hand",
             next=Next.MAINTAINER,
         )
-        if at is Level.NEVER
+        if at is Level.NEVER or (found.kind is Kind.CLUSTER and at is Level.ASK)
         else None,
     )
     assert now is not None
+    decided = at in DECIDED_AT[now.kind]
+    target = now.items[0]  # the duplicate closed, or the cluster's root
+    named = _advisory(hub.thread(target.number), decided_comment(now, settings, zone)) if decided else None
+    if named is not None:
+        raise refuse(
+            Code.LEVEL_PROPOSES,
+            f"{target.short(home)} names {named}, and a decision on a known vulnerability is asked whatever its "
+            f"zone's level (D-104), so the maintainer takes {pid} by hand",
+            next=Next.MAINTAINER,
+        )
     writer = Writer(hub, settings.repo, dry_run or stage is Autonomy.OBSERVE)
-    wrote = _take_cluster(now, pool, writer) if now.kind is Kind.CLUSTER else _take_duplicate(now, settings, at, writer)
     proposals = [p for p in record.proposals if p.id != pid]
-    number = writer.record(record, proposals)
     digests = (
         (record.runs[-1].open_digest or "0" * 8, record.runs[-1].direction or "none")
         if record.runs
         else ("0" * 8, "none")
     )
-    writer.add_to_run(record, number, [event_line(Event.TAKEN, now, f"{BY_APP} ({wrote})")], settings.now, digests)
+    numbers: list[int | None] = []
+
+    def recorded(wrote: str) -> Callable[[], object]:
+        """The record's write of the take, right after the write that makes it one, so a later
+        failure still finds the take recorded and a reopen reads as undone"""
+
+        def do() -> None:
+            number = writer.record(record, proposals)
+            event = event_line(Event.TAKEN, now, f"{BY_APP} ({wrote})")
+            writer.add_to_run(record, number, [event], settings.now, digests)
+            numbers.append(number)
+
+        return do
+
+    if now.kind is Kind.CLUSTER:
+        _take_cluster(now, pool, writer, settings, decided, recorded)
+    else:
+        _take_duplicate(now, settings, decided, writer, recorded)
     return {
         "proposal": now.record(home, "taken"),
-        "record": number,
+        "record": numbers[0] if numbers else record.number,
         "level": stage.value,
         "zone": {"zone": zone.value, "level": at.value},
         "dry_run": writer.dry,
@@ -1790,7 +1823,16 @@ def take(settings: Settings, reader: Reader, hub: Hub, pid_text: str, dry_run: b
     }
 
 
-def _take_cluster(p: Proposal, pool: Pool, writer: Writer) -> str:
+def _take_cluster(
+    p: Proposal,
+    pool: Pool,
+    writer: Writer,
+    settings: Settings,
+    decided: bool,
+    recorded: Callable[[str], Callable[[], object]],
+) -> None:
+    """The links, then the record, then the root's comment; at notify in `implementation` the
+    decided comment and the `decided` label on the root too"""
     root, members = p.items[0], p.items[1:]
     home = pool.home
     linking = [m for m in members if root not in pool.items[m].blockers]
@@ -1798,19 +1840,18 @@ def _take_cluster(p: Proposal, pool: Pool, writer: Writer) -> str:
         f"Pool review {p.id}: {', '.join(m.short(home) for m in members)} wait on this issue as their root cause, "
         f"each now blocked by it.\n\nCase: {quoted(p.evidence['case'])}\n"
     )
-    writer.steps(
-        [
-            *(
-                (
-                    f"link: {m.short(home)} --blocked-by {root.short(home)}",
-                    lambda m=m: writer.hub.link(m, root),
-                )
-                for m in linking
-            ),
-            (f"comment: {root.short(home)}: {text.splitlines()[0]}", lambda: writer.hub.comment(root.number, text)),
-        ]
-    )
-    return f"linked {', '.join(m.short(home) for m in linking)} to {root.short(home)}"
+    wrote = f"linked {', '.join(m.short(home) for m in linking)} to {root.short(home)}"
+    steps: list[tuple[str | None, Callable[[], object]]] = [
+        *(
+            (f"link: {m.short(home)} --blocked-by {root.short(home)}", lambda m=m: writer.hub.link(m, root))
+            for m in linking
+        ),
+        (None, recorded(wrote + (", decided at notify" if decided else ""))),
+        (f"comment: {root.short(home)}: {text.splitlines()[0]}", lambda: writer.hub.comment(root.number, text)),
+    ]
+    if decided:
+        steps += _decided_steps(p, settings, Zone.IMPLEMENTATION, root, writer)
+    writer.steps(steps)
 
 
 def verdict_comment(p: Proposal, home: str) -> str:
@@ -1835,52 +1876,80 @@ def quoted(line: str) -> str:
     return f"{ticks}{line}{ticks}" if len(ticks) == 1 else f"{ticks} {line} {ticks}"
 
 
-def decided_comment(p: Proposal, settings: Settings) -> str:
-    """D-184: the decided comment a duplicate's close carries at notify and at ask
-    (needs-decision.md, A decided comment)"""
+DECIDED_AT = {  # the levels at which a take posts the decided comment (D-184; spec 145, cluster)
+    Kind.DUPLICATE: frozenset({Level.NOTIFY, Level.ASK}),
+    Kind.CLUSTER: frozenset({Level.NOTIFY}),
+}
+
+
+def decided_comment(p: Proposal, settings: Settings, zone: Zone) -> str:
+    """D-184: the decided comment a duplicate's close carries at notify and at ask, and a
+    cluster's links at notify (needs-decision.md, A decided comment)"""
     until = settings.now.astimezone(dt.UTC) + dt.timedelta(hours=int(settings.decisions.veto_hours))
     mention = f"@{settings.maintainer} " if settings.maintainer else ""
     home = settings.home
+    e = p.evidence
+    if p.kind is Kind.CLUSTER:
+        did = f"linked {', '.join(e['members'])} to {e['root']} as their root cause"
+        why = f"the session's case, {quoted(e['case'])} (S-145-4)"
+        instead = "leave the members unlinked, so each is worked as its own cause"
+    else:
+        did = f"closed {p.items[0].short(home)} as a duplicate of {p.items[1].short(home)}"
+        why = f"the two share {e['shared']} eight-word phrases no other open item holds (S-145-9, D-184)"
+        instead = "keep both open, so the same report is worked twice"
     return (
-        f"<!-- shipmill:decided zone={Zone.TRIAGE_VERDICT} until={until.strftime('%Y-%m-%dT%H:%M:%SZ')} -->\n"
-        f"{mention}Decided without waiting: closed {p.items[0].short(home)} as a duplicate of {p.items[1].short(home)} "
-        f"({p.id})\n\n"
-        f"Why: the two share {p.evidence['shared']} eight-word phrases no other open item holds (S-145-9, D-184)\n"
-        f"Not taken: keep both open, so the same report is worked twice\n\n"
+        f"<!-- shipmill:decided zone={zone} until={until.strftime('%Y-%m-%dT%H:%M:%SZ')} -->\n"
+        f"{mention}Decided without waiting: {did} ({p.id})\n\n"
+        f"Why: {why}\n"
+        f"Not taken: {instead}\n\n"
         f"Reply with a comment starting with `veto` before {until.strftime('%Y-%m-%d %H:%M')} UTC to reverse it, "
         "adding what you want instead if you like. A later veto still counts and gets a follow-up.\n"
     )
 
 
-def _take_duplicate(p: Proposal, settings: Settings, at: Level, writer: Writer) -> str:
+def _take_duplicate(
+    p: Proposal, settings: Settings, decided: bool, writer: Writer, recorded: Callable[[str], Callable[[], object]]
+) -> None:
     """S-145-9, D-184: at act the close, then its verdict; at notify and at ask the decided
-    comment and the `decided` label too; never a needs-decision question. The close goes first,
-    so a failed comment leaves the duplicate closed, never a verdict on an open issue"""
+    comment and the `decided` label too; never a needs-decision question. The close goes first
+    and the record right after it, so a failed write later leaves the duplicate closed and the
+    take recorded, never a verdict on an open issue"""
     close = p.items[0]
     home = settings.home
-    steps: list[tuple[str, Callable[[], object]]] = [
+    wrote = f"closed {close.short(home)} as a duplicate of {p.items[1].short(home)}"
+    steps: list[tuple[str | None, Callable[[], object]]] = [
         (f"close: {close.short(home)} as a duplicate", lambda: writer.hub.close_duplicate(close.number)),
+        (None, recorded(wrote + (f", decided at {settings.decisions.level(Zone.TRIAGE_VERDICT)}" if decided else ""))),
         (
             f"comment: {close.short(home)}: Triage: **duplicate** of {p.items[1].short(home)}.",
             lambda: writer.hub.comment(close.number, verdict_comment(p, home)),
         ),
     ]
-    if at in (Level.NOTIFY, Level.ASK):
-        steps.append(
-            (
-                f"comment: {close.short(home)}: decided zone={Zone.TRIAGE_VERDICT}",
-                lambda: writer.hub.comment(close.number, decided_comment(p, settings)),
-            )
-        )
-        if DECIDED.lower() not in {n.lower() for n in writer.hub.repo_labels()}:
-            steps.append((f"label: create `{DECIDED}`", lambda: writer.hub.create_label(DECIDED, *look(DECIDED))))
-        steps.append(
-            (f"label: {close.short(home)} add `{DECIDED}`", lambda: writer.hub.add_label(close.number, DECIDED))
-        )
+    if decided:
+        steps += _decided_steps(p, settings, Zone.TRIAGE_VERDICT, close, writer)
     writer.steps(steps)
-    return f"closed {close.short(home)} as a duplicate of {p.items[1].short(home)}" + (
-        f", decided at {at}" if at in (Level.NOTIFY, Level.ASK) else ""
-    )
+
+
+def _decided_steps(
+    p: Proposal, settings: Settings, zone: Zone, on: Ref, writer: Writer
+) -> list[tuple[str | None, Callable[[], object]]]:
+    """The decided comment on the item and its `decided` label, the label made first if missing"""
+    home = settings.home
+    steps: list[tuple[str | None, Callable[[], object]]] = [
+        (
+            f"comment: {on.short(home)}: decided zone={zone}",
+            lambda: writer.hub.comment(on.number, decided_comment(p, settings, zone)),
+        )
+    ]
+    if DECIDED.lower() not in {n.lower() for n in writer.hub.repo_labels()}:
+        steps.append((f"label: create `{DECIDED}`", lambda: writer.hub.create_label(DECIDED, *look(DECIDED))))
+    steps.append((f"label: {on.short(home)} add `{DECIDED}`", lambda: writer.hub.add_label(on.number, DECIDED)))
+    return steps
+
+
+def _advisory(*texts: str) -> str | None:
+    """The first CVE or GHSA id the texts name, as `shipmill gh`'s D-104 hold reads them"""
+    return next((m.group(0) for m in map(ADVISORY.search, texts) if m is not None), None)
 
 
 def as_json(operation: str, item: str, outcome: Mapping[str, Any] | ReleaseError) -> str:
