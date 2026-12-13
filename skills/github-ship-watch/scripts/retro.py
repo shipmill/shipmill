@@ -1287,6 +1287,8 @@ CONFIG = ".github/shipmill.toml"
 DECIDED_MARK = re.compile(r"^<!-- shipmill:decided zone=([a-z][a-z-]*) until=\S+ -->$")
 VETO_HANDLED_MARK = re.compile(r"^<!-- shipmill:veto-handled zone=([a-z][a-z-]*) -->$")
 NEEDS_DECISION_MARK = "<!-- shipmill:needs-decision -->"
+WITHDRAWN_MARK = "<!-- shipmill:withdrawn -->"  # a comment taking the newest question back (D-182)
+ASKED_FOR = "Asked for:"  # a question's line naming an ask the gate holds the pull request on
 ZONE_MARK = re.compile(r"^<!-- shipmill:zone ([a-z][a-z-]*)(?: answer=(recommended|other))? -->$")
 # A question's option (needs-decision.md, Asking): "1. <option> (recommended): <why>"
 OPTION = re.compile(r"^\s*([1-9][0-9]*)\.\s+(.+)$")
@@ -1694,6 +1696,78 @@ def newest_answer_at(
     for answer in answers_at(later, bots, maintainers, question):
         found = answer
     return found
+
+
+def live(comments: list[dict[str, Any]], bots: frozenset[str]) -> list[dict[str, Any]]:
+    """The comments with each withdrawn question left out (D-182, #2737): a trusted comment whose
+    first line is WITHDRAWN_MARK takes back the newest trusted question before it that no other
+    withdrawn marker took back, and that question, what came after it, and the marker go, so every
+    reader of the open question skips it alike. A marker with no question before it takes back
+    nothing and stays"""
+    kept: list[dict[str, Any]] = []
+    asked: list[int] = []  # the indexes in kept of the trusted questions still standing
+    for comment in comments:
+        body = str(comment.get("body") or "")
+        if first_line(body) == WITHDRAWN_MARK and trusted(comment, bots) and asked:
+            del kept[asked.pop() :]
+            continue
+        if first_line(body) == NEEDS_DECISION_MARK and trusted(comment, bots):
+            asked.append(len(kept))
+        kept.append(comment)
+    return kept
+
+
+def asked_for(question: str) -> frozenset[str]:
+    """The asks a question names on its `Asked for: <ask>` lines (needs-decision.md, Asking)"""
+    return frozenset(
+        line.strip()[len(ASKED_FOR) :].strip() for line in question.splitlines() if line.strip().startswith(ASKED_FOR)
+    )
+
+
+def zone_of(question: str) -> str | None:
+    """The zone a question's zone line (its second line) names; None without one"""
+    lines = question.lstrip().splitlines()
+    found = ZONE_MARK.match(lines[1].strip()) if len(lines) > 1 else None
+    return None if found is None else found.group(1)
+
+
+def repeats(newer: str, older: str) -> bool:
+    """Whether the question newer asks again what older asked (D-182, #2737): both name the same
+    zone on their zone line, and each ask newer names on an `Asked for:` line older names too"""
+    zone = zone_of(newer)
+    return zone is not None and zone == zone_of(older) and asked_for(newer) <= asked_for(older)
+
+
+def answered_before(
+    comments: list[dict[str, Any]], asked: int, bots: frozenset[str], maintainers: Container[str]
+) -> int | None:
+    """For the question at asked in comments (live's), while no answer follows it, the index of the
+    newest trusted question before it that it repeats and whose newest answer (newest_answer_at, a
+    relay naming another comment skipped) takes that question's recommended option: the answer the
+    maintainer already gave to the same ask (D-182, #2737). The look stops at the first question
+    it doesn't repeat, so an answer to another ask never stands for it. None when an answer follows
+    asked, or no such question stands before it; a relay out of the grammar (relay_refusal) counts
+    as none"""
+    if newest_answer_at(comments[asked + 1 :], bots, maintainers, comment_id(comments[asked])) is not None:
+        return None
+    newer = str(comments[asked]["body"])
+    for i in range(asked - 1, -1, -1):
+        older = str(comments[i]["body"])
+        if first_line(older) != NEEDS_DECISION_MARK or not trusted(comments[i], bots):
+            continue
+        if not repeats(newer, older):
+            return None  # another ask stands between: its answer is that question's, not this one's
+        later = comments[i + 1 : asked]
+        found = newest_answer_at(later, bots, maintainers, comment_id(comments[i]))
+        if found is None:
+            continue
+        reply = later[found[0]]
+        relayed = bool(login_names(reply.get("author")) & {b.lower() for b in bots})
+        if relayed and relay_refusal(older, parse_relay(str(reply.get("body") or ""))) is not None:
+            continue
+        if takes_recommended(older, found[1]):
+            return i
+    return None
 
 
 def plain(text: str) -> str:

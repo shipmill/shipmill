@@ -98,6 +98,27 @@ def _asked(comments: list[Comment], bot_login: str) -> int | None:
     return found
 
 
+def live_indexes(comments: list[Comment], bot_login: str | None) -> list[int]:
+    """D-182, #2737: the indexes of the comments every reader of the open question reads,
+    retro.py's `live`, the one reading: each withdrawn question, what came after it, and its
+    withdrawn marker left out. A login with "[bot]" is the App's when bot_login names it"""
+    rt = _triage().retro_module()
+    bots = frozenset() if bot_login is None else frozenset({bot_login, bot_login.removesuffix("[bot]")})
+    nodes = [
+        {
+            "author": {
+                "login": login.removesuffix("[bot]"),
+                "__typename": "Bot" if login.endswith("[bot]") else "User",
+            },
+            "authorAssociation": association,
+            "body": body,
+            "index": i,
+        }
+        for i, (login, association, body) in enumerate(comments)
+    ]
+    return [int(node["index"]) for node in rt.live(nodes, bots)]
+
+
 def _settled_by(comments: list[Comment], bot_login: str, asked: int) -> str | None:
     """What came after the question at asked that answers or touches it, or None: a person's
     reply, a relay by the App, counted or not, or a withdrawn marker by the App or a trusted author"""

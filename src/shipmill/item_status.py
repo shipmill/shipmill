@@ -264,7 +264,9 @@ def _gate_answer(
     """The answer pr_gate.py's acceptance counts on the pull request's newest needs-decision
     question, and that question's body: retro.py's newest_answer_at after its newest_question, a
     relay naming another comment than the question skipped (#2625), a relay of the bot's it
-    refuses (relay_refusal) not counted; None while the question has no counted answer"""
+    refuses (relay_refusal) not counted, a withdrawn question skipped and a repeat read by the
+    answer to the question it repeats (retro.py's live and answered_before, D-182); None while
+    the question has no counted answer"""
     gate = _pr_gate()
     rt = gate.retro()
     try:
@@ -272,11 +274,15 @@ def _gate_answer(
     except gate.GateError as exc:
         raise ReleaseError(str(exc)) from None
     bots = frozenset({bot_login}) if bot_login else frozenset()
+    comments = rt.live(comments, bots)  # D-182: a withdrawn question is skipped
     asked = gate.newest_question(comments, bots)
     if asked is None:
         return None
-    later = comments[asked + 1 :]
     mine = frozenset(f.key for f in maintainers if isinstance(f, Login))
+    # D-182, #2737: a repeat of an answered question is read by that question's answer
+    before = rt.answered_before(comments, asked, bots, mine)
+    asked = asked if before is None else before
+    later = comments[asked + 1 :]
     answer = rt.newest_answer_at(later, bots, mine, rt.comment_id(comments[asked]))
     if answer is None:
         return None

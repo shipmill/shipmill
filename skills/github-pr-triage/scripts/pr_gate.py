@@ -3002,11 +3002,14 @@ def open_questions(
         if label not in label_names(node, f"#{n}"):
             continue
         comments, whole = comments_of(node, f"#{n}")
+        comments = rt.live(comments, bots)
         asked = newest_question(comments, bots)
         if asked is None:
             if not whole:
                 found.append(WAITS_ON_QUESTION.format(issue=n))
             continue
+        if rt.answered_before(comments, asked, bots, maintainers) is not None:
+            continue  # D-182: it asks again what the maintainer already answered
         if rt.newest_answer_at(comments[asked + 1 :], bots, maintainers, rt.comment_id(comments[asked])) is None:
             found.append(WAITS_ON_QUESTION.format(issue=n))
     return tuple(found)
@@ -3028,6 +3031,7 @@ def issue_question(
         if not isinstance(node, dict) or node.get("__typename") != "Issue":
             continue
         comments, _ = comments_of(node, f"#{n}")
+        comments = retro().live(comments, bots)
         asked = newest_question(comments, bots)
         if asked is None:
             continue
@@ -3624,12 +3628,15 @@ def acceptance(
     head the question names in full (its `<!-- shipmill:head <sha> -->` line) or one whose own
     change is the judged head's, or carried over from that head when the change since it is only
     main's (main_change_only, S-055-20, D-108), the covered answer's line then CARRIED. Anything
-    else leaves the question open. thread is the pull
+    else leaves the question open. A withdrawn question is skipped (retro.py's live), and a
+    question with no answer that asks again what an earlier one asked (retro.py's answered_before)
+    is judged by that question's answer when it covers the head (D-182, #2737). thread is the pull
     request's, and issues the threads of the issues it names, when this pass already read them"""
     rt = retro()
     bots = frozenset({bot_login}) if bot_login else frozenset()
     thread = pr_thread(number, repo) if thread is None else thread
     comments, whole = comments_of(thread, f"#{number}")
+    comments = rt.live(comments, bots)  # D-182: a withdrawn question is skipped
     asked = newest_question(comments, bots)
     on_issue = False
     if asked is None:
@@ -3641,6 +3648,32 @@ def acceptance(
         if found is None:
             return Answer(False)
         (comments, asked), on_issue = found, True
+    # D-182, #2737: a question asking again what the maintainer already answered, with no answer of
+    # its own, is judged by that answer when it covers the head; else the open question stands
+    before = rt.answered_before(comments, asked, bots, maintainers)
+    if before is not None:
+        judged = answer_to(data, number, repo, checkout, thread, comments, before, on_issue, bot_login, maintainers)
+        if judged.covered:
+            return judged
+    return answer_to(data, number, repo, checkout, thread, comments, asked, on_issue, bot_login, maintainers)
+
+
+def answer_to(
+    data: dict,
+    number: int,
+    repo: str | None,
+    checkout: str,
+    thread: dict,
+    comments: list[dict],
+    asked: int,
+    on_issue: bool,
+    bot_login: str | None,
+    maintainers: Maintainers,
+) -> Answer:
+    """acceptance's reading of the answer to the question at asked in comments (live's, on the
+    pull request, or on the issue it names when on_issue), as acceptance says"""
+    rt = retro()
+    bots = frozenset({bot_login}) if bot_login else frozenset()
     later = comments[asked + 1 :]
     # #2625: a relay naming another comment than the question, by its answers line, answers it not
     answer = rt.newest_answer_at(later, bots, maintainers, rt.comment_id(comments[asked]))
