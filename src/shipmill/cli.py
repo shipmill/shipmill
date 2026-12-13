@@ -3487,11 +3487,13 @@ def _queue(held: _Held, refused: Queued, binary: Path, env: Mapping[str, str], c
     if label is None or held.carried is not None:
         return
     code, _ = current([str(binary), *label_args(held.repo, held.number, label)], env)
-    if code != 0:
-        raise ReleaseError(
+    if code != 0:  # still GATE_QUEUED (S-154-3), now with the label's step the caller's own
+        add = f"{cli_command()} gh pr edit {held.number} -R {held.repo} --add-label {label}"
+        raise operations.refuse(
+            operations.Code.GATE_QUEUED,
             f"{refused}\nand adding {label} to #{held.number} failed (gh exited {code}), so the land window's "
-            f"queue doesn't list it; add it with `{cli_command()} gh pr edit {held.number} -R {held.repo} "
-            f"--add-label {label}`"
+            f"queue doesn't list it; add it with `{add}`",
+            add,
         ) from None
 
 
@@ -3626,9 +3628,10 @@ def _gate_login(merge: Merge, login: Callable[[], str]) -> str:
     can't be read, so the merge fails closed"""
     try:
         return login()
-    except ReleaseError as exc:
-        raise ReleaseError(
-            f"{merge.command} is refused: pr_gate.py needs the App's bot login, which can't be read: {exc}"
+    except ReleaseError as exc:  # S-154-3: a read that failed (S-143-5)
+        raise operations.refuse(
+            operations.Code.FAILED,
+            f"{merge.command} is refused: pr_gate.py needs the App's bot login, which can't be read: {exc}",
         ) from None
 
 
@@ -3797,7 +3800,10 @@ def _hold_never(
     base's [land.window] (spec 056)"""
     origin = _origin_repo(top)
     if origin is None:
-        raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so {merge.command}'s pull request can't be classified")
+        raise operations.refuse(  # S-154-3
+            operations.Code.LEVELS_UNREADABLE,
+            f"{top}'s origin isn't a GitHub repo, so {merge.command}'s pull request can't be classified",
+        )
     gh_repo = env.get("GH_REPO")  # [HOST/]OWNER/REPO, as gh reads it
     target = merge.target(origin if not gh_repo else named_repo(["-R", gh_repo]) or origin)
     reads: MergeReads = reader(top, binary, {**env, "GH_REPO": target})
@@ -3805,37 +3811,51 @@ def _hold_never(
     if number is None:
         target, number = pull_url(reads.pull_of(merge.selector))
     if target.lower() != origin.lower():
-        raise ReleaseError(
+        raise operations.refuse(  # S-154-3
+            operations.Code.MERGE_OTHER_REPO,
             f"{merge.command} names a pull request in {target}, and the levels that decide who merges it are "
-            f"{target}'s: merge it from a checkout of {target}, whose origin it is (spec 030); this one's is {origin}"
+            f"{target}'s: merge it from a checkout of {target}, whose origin it is (spec 030); this one's is {origin}",
         )
     git = Git(top)
     if not git.ok("rev-parse", "--verify", "--quiet", f"{DEFAULT_REF}^{{commit}}"):
-        raise ReleaseError(
+        set_head = f"git -C {top} remote set-head origin --auto"
+        raise operations.refuse(  # S-154-3
+            operations.Code.LEVELS_UNREADABLE,
             f"{DEFAULT_REF} is not set in {top}, so the levels that decide who merges #{number} can't be read: run "
-            f"`git -C {top} remote set-head origin --auto`"
+            f"`{set_head}`",
+            set_head,
         )
     if git.show(DEFAULT_REF, CONFIG_PATH.as_posix()) is None:
-        raise ReleaseError(
+        raise operations.refuse(  # S-154-3: the config lands only through the maintainer's merge
+            operations.Code.LEVELS_UNREADABLE,
             f"{DEFAULT_REF} has no {CONFIG_PATH}, so the levels that decide who merges #{number} can't be read: land "
             f"the config on the default branch through a pull request the maintainer merges, then run "
-            f"`git -C {top} fetch origin`"
+            f"`git -C {top} fetch origin`",
+            None,
+            operations.Next.MAINTAINER,
         )
     change = reads.pull_change(number)
     if DECISION_LABEL in (label.lower() for label in change.labels):  # S-030-23, D-21, D-49
-        raise ReleaseError(
+        raise operations.refuse(  # S-154-3
+            operations.Code.DECISION_LABELLED,
             f"{merge.command} is refused: #{number} in {target} is labelled {DECISION_LABEL}, so its question still "
-            "waits on an answer; answer its question and remove the label first, then merge (D-21, D-49)"
+            "waits on an answer; answer its question and remove the label first, then merge (D-21, D-49)",
+            None,
+            operations.Next.MAINTAINER,
         )
     base = Base.read(git, DEFAULT_REF)
     found = classify_change(base, reads, change)
     never = [z for z in found.zones if z.level is decide.Level.NEVER]
     if never:
         zones = "; ".join(f"{z.zone.value}: {z.reason}" for z in never)
-        raise ReleaseError(
+        raise operations.refuse(  # S-154-3
+            operations.Code.ZONE_NEVER,
             f"{merge.command} is refused: #{number} in {target} has a never zone ({zones}), so only the maintainer "
             "merges it, by hand; an approval in chat doesn't change that (spec 030, D-48). Assign it to the "
-            "maintainer and leave it"
+            "maintainer and leave it",
+            None,
+            operations.Next.MAINTAINER,
+            "S-030-13",
         )
     if named_method(gh_args) is not None:  # S-072-6: the repo's settings read only for a named method
         hold_method(merge, gh_args, reads.merge_methods(), setting)

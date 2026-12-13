@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Protocol, TextIO, cast
 from urllib.parse import unquote
 
-from shipmill import cli_command, gh_call, triage_states
+from shipmill import UVX, cli_command, gh_call, triage_states
 from shipmill.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, marked, stripped
 from shipmill.agents import MergeMethod
 from shipmill.classify import Pulls
@@ -39,7 +39,7 @@ from shipmill.github import MergeMethods
 from shipmill.github_budget import reads_stdin, run_relayed
 from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
-from shipmill.operations import Code, Refusal, collect, refuse
+from shipmill.operations import Code, Next, Refusal, collect, refuse
 
 GhRunner = Callable[[Sequence[str], Mapping[str, str]], int]  # argv and env in, gh's exit code out
 
@@ -461,9 +461,12 @@ def hold_short_head(args: Sequence[str]) -> None:
         return
     pull = merge.number if merge.number is not None else merge.selector
     view = "gh pr view" if pull is None else f"gh pr view {pull}"
-    raise ReleaseError(
+    fix = f"{view} --json headRefOid -q .headRefOid"
+    raise refuse(  # S-154-2
+        Code.SHORT_HEAD,
         f"{merge.command} is refused: GitHub matches the head commit only by its full 40-character SHA, got "
-        f"{short!r} for {flag}; `{view} --json headRefOid -q .headRefOid` prints it (spec 030)"
+        f"{short!r} for {flag}; `{fix}` prints it (spec 030)",
+        fix,
     )
 
 
@@ -608,21 +611,40 @@ def hold_method(merge: Merge, args: Sequence[str], allowed: MergeMethods, settin
     key, what = _ALLOWS[method]
     where = f"{key}, Settings > General > Pull Requests"
     other = MergeMethod.MERGE if method is MergeMethod.SQUASH else MergeMethod.SQUASH
-    if setting is method:
-        raise ReleaseError(
+    if setting is method:  # S-154-2: only a setting clears it (D-96)
+        raise refuse(
+            Code.METHOD_NOT_ALLOWED,
             f'{merge.command} is refused: [agents] merge = "{method}" in {CONFIG_PATH}, but the repo doesn\'t allow '
-            f'{what} ({where}); allow them, or set [agents] merge = "{other}" (D-96)'
+            f'{what} ({where}); allow them, or set [agents] merge = "{other}" (D-96)',
+            None,
+            Next.MAINTAINER,
         )
+    landed: str | None = None  # the other method's merge, when one lands it
+    step = Next.YOU  # the other method lands it
     if (setting or MergeMethod.SQUASH) is method:  # no key: the default, squash
         fix = f'allow them, or set [agents] merge = "{other}" in {CONFIG_PATH}'
+        step = Next.MAINTAINER
     elif method is MergeMethod.MERGE:  # a stack's base under "squash"
         fix = f"allow them, or land the stack's base with {method_flag(args, other)} and rebase its child"
+        landed = _other_merge(merge, other)
     else:
         fix = f'allow them, or land with {method_flag(args, other)}, which [agents] merge = "{other}" names'
-    raise ReleaseError(
+        landed = _other_merge(merge, other)
+    raise refuse(
+        Code.METHOD_NOT_ALLOWED,
         f"{merge.command} is refused: {method_flag(args, method)} needs {what}, which the repo doesn't allow "
-        f"({where}); {fix} (D-96)"
+        f"({where}); {fix} (D-96)",
+        landed,
+        step,
     )
+
+
+def _other_merge(merge: Merge, other: MergeMethod) -> str | None:
+    """S-154-2: the pinned `shipmill gh pr merge <n> --<other>` that lands a merge refused for its
+    method; None when the merge names no pull request by number"""
+    if merge.number is None:
+        return None
+    return f"{UVX} gh pr merge {merge.number} --{other}"
 
 
 def with_body(args: Sequence[str], body: str) -> list[str]:

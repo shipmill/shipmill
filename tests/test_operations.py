@@ -145,6 +145,7 @@ TRIGGERS: dict[Code, Callable[[], None]] = {
     Code.NO_DECIDED_COMMENT: _no_decided_comment,
 }
 # the codes proved elsewhere, by the test that names them
+CODED = "tests/test_coded_gh_refusals.py::"  # spec 154
 ELSEWHERE = {
     Code.RELAY_BY_OPERATION: "tests/test_app_gh_relay_question.py::test_s143_8_a_relay_by_hand_exits_2_before_any_read",
     Code.FAILED: "tests/test_operations.py::test_s143_5_a_failed_read_is_refused_as_failed",
@@ -176,6 +177,16 @@ ELSEWHERE = {
     Code.ISSUE_ON_PULL_REQUEST: "tests/test_progress_wait.py::test_s147_9_chains_link_json_prints_the_state_and_codes",
     Code.WAITS_ON_ITSELF: "tests/test_progress_wait.py::test_s147_7_each_rule_refuses_before_any_write",
     Code.WAITED_CLOSED: "tests/test_progress_wait.py::test_s147_7_each_rule_refuses_before_any_write",
+    Code.SHORT_HEAD: CODED + "test_s154_2_a_short_head_is_short_head_before_any_token",
+    Code.METHOD_NOT_ALLOWED: CODED + "test_s154_2_a_method_only_a_setting_clears_is_the_maintainers",
+    Code.LEVELS_UNREADABLE: CODED + "test_s154_3_an_unset_origin_head_is_levels_unreadable_naming_set_head",
+    Code.MERGE_OTHER_REPO: CODED + "test_s154_3_a_pull_request_in_another_repo_is_merge_other_repo",
+    Code.DECISION_LABELLED: CODED + "test_s154_3_the_needs_decision_label_is_decision_labelled",
+    Code.ZONE_NEVER: CODED + "test_s154_3_a_never_zone_is_zone_never_naming_s030_13",
+    Code.GATE_NO_VERDICT: CODED + "test_s154_3_a_gate_with_no_verdict_is_gate_no_verdict",
+    Code.GATE_NOT_READY: CODED + "test_s154_3_a_verdict_but_ready_is_gate_not_ready_with_the_gates_lines",
+    Code.GATE_QUEUED: CODED + "test_s154_3_queued_is_gate_queued_and_still_labelled",
+    Code.HEAD_MOVED: CODED + "test_s154_3_a_pin_to_another_head_is_head_moved",
 }
 
 
