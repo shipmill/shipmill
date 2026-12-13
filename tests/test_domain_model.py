@@ -9,12 +9,14 @@ from pathlib import Path
 from shipmill import model, status_summary
 from shipmill.model import PRECEDENCE, Condition, Holder, Who, carrier, own_holder, placed
 from shipmill.queue import items, queue
-from shipmill.status import Facts, Issue
+from shipmill.status import Facts, Issue, parse_issues
 from shipmill.status_summary import split
-from tests.test_one_holder_rule import read
+from tests.test_one_holder_rule import ROLES, handed
 from tests.test_queue_via_and_order import ACT, QUESTION
 from tests.test_status_item import NONE
 from tests.test_status_picture import REPO, facts
+from tests.test_triage_human import run_script
+from tests.test_triage_state import first_page
 
 SRC = Path(model.__file__).parent
 MOVED = {"Holder", "Step", "Kind", "Who", "Condition", "ItemRef", "Waiter", "Item"}
@@ -37,7 +39,7 @@ def test_s146_1_model_declares_the_concepts_and_no_former_module_does() -> None:
         classes = {n.name for n in body if isinstance(n, ast.ClassDef)} - {c for m, c in OTHER_CONCEPT if m == name}
         assert not classes & MOVED, (name, classes & MOVED)
         bound = {t.id for n in body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
-        assert not bound & {"FOLD", "PRECEDENCE"}, (name, bound)
+        assert not bound & (MOVED | {"FOLD", "PRECEDENCE"}), (name, bound)
         aliased = {
             a.name
             for n in ast.walk(tree(name))
@@ -112,14 +114,22 @@ def test_s146_4_placing_then_line_is_placing_the_folded_holders() -> None:
             assert status_summary.resolve({n: h.line for n, h in own.items()}, links) == folded
 
 
-def test_s146_5_a_persons_item_reads_people_in_queue_and_nobody_in_the_summary(tmp_path: Path) -> None:
-    found = read(tmp_path)  # #7 assigned to the maintainer, #8 to someone else, #9 to a role's team
-    record = items(found, lambda _: NONE, None)
-    queued = {n: json.loads(json.dumps(record[n].record()))["holder"] for n in (7, 8, 9)}
-    assert queued == {7: "maintainer", 8: "people", 9: "people"}
+def assigned(tmp_path: Path, people: tuple[str, ...]) -> tuple[str, tuple[int, ...] | None, tuple[int, ...] | None]:
+    """#8, a person's item assigned people: its holder in queue's JSON, and the summary's lines
+    holding it"""
+    tmp_path.mkdir()
+    proc = run_script(tmp_path, first_page([handed(8, people)]), *ROLES)
+    assert proc.returncode in (0, 1), proc.stderr
+    text = "".join(line + "\n" for line in proc.stdout.splitlines() if '"number": 8' in line)
+    found = facts(issues=parse_issues(text), maintainer=())
+    queued = json.loads(json.dumps(items(found, lambda _: NONE, None)[8].record()))["holder"]
     summary = split(found, lambda _: NONE, None).issues
-    assert summary == {Holder.MAINTAINER: (7,), Holder.NOBODY: (8, 9)}
-    assert all(record[n].holder.line in summary and n in summary[record[n].holder.line] for n in (7, 8, 9))
+    return queued, summary.get(Holder.MAINTAINER), summary.get(Holder.NOBODY)
+
+
+def test_s146_5_a_persons_item_reads_people_in_queue_and_nobody_in_the_summary(tmp_path: Path) -> None:
+    assert assigned(tmp_path / "ana", ("ana",)) == ("people", None, (8,))
+    assert assigned(tmp_path / "maria", ("maria",)) == ("maintainer", (8,), None)
 
 
 def blocked() -> Facts:

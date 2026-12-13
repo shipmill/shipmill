@@ -323,6 +323,9 @@ the trust of the read where every other declaration carries the item's kind.
 
 ### 2.3 A holder's vocabulary
 
+Since spec 146 (#2648) `model.Holder` is the one item holder, with spec 091's fold as its `line`:
+`status_summary.Holder` and `FOLD` are gone. A goal's holder is still text (#2756).
+
 Three vocabularies name who holds an item, and a fourth names who holds a goal:
 
 - `triage_states.Holder`, seven values, which `queue` and `status --item` print

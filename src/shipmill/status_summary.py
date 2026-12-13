@@ -70,7 +70,8 @@ PAUSE_SCOPE = {
 
 def own_holder(conditions: Sequence[Condition]) -> Holder:
     """S-091-5, S-091-6: attention when the gate's record holds it, else the maintainer, else
-    an agent, else nobody (a person or an event), folded from queue's holder (S-094-13)"""
+    an agent, else nobody (a person or an event): model.own_holder's holder, folded by its line
+    (S-094-13)"""
     return model.own_holder(conditions).line
 
 
