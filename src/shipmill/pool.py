@@ -1068,7 +1068,8 @@ class Record:
 
 
 _COMMENTS = (
-    f"pageInfo {{ hasPreviousPage startCursor }} nodes {{ databaseId {AUTHOR} authorAssociation body createdAt }}"
+    "pageInfo { hasPreviousPage startCursor }"
+    f" nodes {{ databaseId {AUTHOR} editor {{ login __typename }} authorAssociation body createdAt }}"
 )
 RECORD_QUERY = (
     "query($owner: String!, $name: String!) { viewer { login } repository(owner: $owner, name: $name) {"
@@ -1165,6 +1166,9 @@ def read_record(repo: str, graphql: GraphQL) -> Record:
             run = _RUN.fullmatch(ts.first_line(said))
             if run is None or not ts.same_login(author(c.get("author")), bot):
                 continue
+            edited = c.get("editor")
+            if edited is not None and not ts.same_login(author(edited), bot):
+                continue  # D-16: a run comment someone else edited last is no run of the App's
             state = _STATE.search(said)
             at = dt.datetime.strptime(run.group(1), "%Y-%m-%dT%H:%MZ").replace(tzinfo=dt.UTC)
             ident = c.get("databaseId")

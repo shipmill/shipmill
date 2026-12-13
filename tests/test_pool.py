@@ -1388,3 +1388,11 @@ def test_s145_13_a_judged_cluster_at_the_cap_lapses_the_lowest_ranked_kept_one_w
     assert new["proposal"]["id"] in forge.record["body"] and last not in forge.record["body"]
     run = forge.record_comments[-1]["body"]
     assert f"- lapsed {last} " in run and f"- proposed {new['proposal']['id']} " in run
+
+
+def test_s145_11_a_run_comment_someone_else_edited_last_is_ignored() -> None:
+    forge = dup_forge()
+    run_review(forge, Hub(forge))
+    assert len(pool.read_record(REPO, pool.Meter(forge.graphql)).runs) == 1
+    forge.record_comments[-1]["editor"] = {"login": "mallory", "__typename": "User"}  # D-16
+    assert pool.read_record(REPO, pool.Meter(forge.graphql)).runs == ()
