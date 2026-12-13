@@ -659,7 +659,7 @@ SESSION_KEY = "Shipmill-Session"
 ORIGIN_KEY = "Shipmill-Origin"
 NO_SESSION = "none"
 ORIGIN_METHODS = frozenset({"squash", "merge"})  # the methods whose merge gets a body (S-119-7)
-_SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 class Origin(StrEnum):
@@ -701,7 +701,7 @@ def carried_origin(body: str) -> Provenance | None:
     session, origin = sessions[0], origins[0]
     if origin not in {Origin.GATE, Origin.STEERED, Origin.HAND}:
         return None
-    if session != NO_SESSION and not _SESSION_ID.fullmatch(session):
+    if session != NO_SESSION and not SESSION_ID.fullmatch(session):
         return None
     if (origin == Origin.STEERED and session == NO_SESSION) or (origin == Origin.HAND and session != NO_SESSION):
         return None

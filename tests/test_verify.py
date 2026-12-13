@@ -16,9 +16,10 @@ from pathlib import Path
 import pytest
 
 from shipmill.agents import AgentsConfig
+from shipmill.app_gh import SessionId
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.errors import ReleaseError
-from shipmill.gate import GATE_SESSION, HEADLESS_DENIED, HEADLESS_TOOLS, run_command
+from shipmill.gate import GATE_SESSION, HEADLESS_DENIED, HEADLESS_TOOLS, SESSION_ENV, run_command
 from shipmill.verify import (
     PREFIX,
     TIMEOUT,
@@ -462,3 +463,11 @@ def test_a_command_that_passes_leaves_no_child_behind_and_never_waits_on_one(tmp
     while alive(pid) and time.monotonic() < deadline:
         time.sleep(0.05)
     assert not alive(pid)
+
+
+def test_s119_3_the_checked_session_env_names_a_session_as_a_gate_session_does(tmp_path: Path) -> None:
+    """#2744: ClaudeCli.start sets SHIPMILL_SESSION beside SHIPMILL_GATE, so the env the check
+    runs commands in carries a session id too, a lowercase UUID, as a gate session's does"""
+    env = Headless.of((), {"PATH": "/usr/bin"}, tmp_path / "home").env
+    assert env[GATE_SESSION] == "1"
+    assert SessionId.of_env(env).value == env[SESSION_ENV]
