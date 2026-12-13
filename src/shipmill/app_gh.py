@@ -747,6 +747,15 @@ def api_endpoint(args: Sequence[str]) -> str:
     return _API_HOST.sub("", positional[0]).strip("/").lower() if positional else ""
 
 
+def api_flags(args: Sequence[str]) -> tuple[str | None, list[str], bool]:
+    """`gh api`'s args (those after `api`) as gh reads them: its last -X/--method (None without
+    one), its fields as given (`name=value`), and whether it passes --input"""
+    _, flags = _scan(args, _API_LONG, _API_SHORT)
+    methods = [value for name, value in flags if name in _METHOD_FLAGS]
+    fields = [value for name, value in flags if name in _API_FIELDS]
+    return (methods[-1] if methods else None), fields, any(name == "--input" for name, _ in flags)
+
+
 def _api_read(args: Sequence[str]) -> bool:
     """`gh api`: GET or HEAD, given with -X/--method or implied (no field and no --input, which
     make gh POST); graphql only with every query given inline and none holding a mutation, since
