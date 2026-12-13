@@ -254,3 +254,17 @@ def test_s154_3_a_bot_login_that_cant_be_read_is_failed(repo: Repo, tmp_path: Pa
     assert (found.code, found.source, found.next) == (Code.FAILED, None, Next.YOU)
     assert "pr_gate.py needs the App's bot login, which can't be read" in found.message
     assert gate.calls == []
+
+
+def test_s154_2_a_method_refused_on_a_merge_by_branch_names_no_merge_but_is_yours(repo: Repo, tmp_path: Path) -> None:
+    reads = FakeReads((CODE,), allowed=MergeMethods(True, False))
+    found = refused(repo, tmp_path, ["pr", "merge", "feat/x", "--merge"], reads=reads)
+    assert (found.code, found.fix, found.next) == (Code.METHOD_NOT_ALLOWED, None, Next.YOU)
+
+
+def test_s154_3_an_origin_off_github_is_levels_unreadable(repo: Repo, tmp_path: Path) -> None:
+    key = connected(repo, tmp_path)
+    repo.git.run("remote", "set-url", "origin", "https://gitlab.com/romamo/demo.git")
+    found = refused(repo, tmp_path, ["pr", "merge", "7", "-R", "romamo/demo"], key=key)  # -R: the App's token
+    assert (found.code, found.source, found.fix, found.next) == (Code.LEVELS_UNREADABLE, "S-030-13", None, Next.YOU)
+    assert found.message.endswith("origin isn't a GitHub repo, so gh pr merge's pull request can't be classified")
