@@ -117,7 +117,7 @@ the direction doesn't list as open. A plan serving `quality bar` is never `no-go
 | Proposal | `pool take` writes, when | Otherwise |
 | --- | --- | --- |
 | `cluster` | Each member's blocked-by link to the root, through `shipmill link`'s path (chains.py link, spec 126), and one comment on the root naming the members, the case and the proposal's id. The decision is work order, zone `implementation`, at `[autonomy] triage = "act"` | It stays a proposal |
-| `duplicate` | The close of the duplicate, as GitHub's `duplicate` state reason, with a triage verdict comment whose first line is `Triage: **duplicate** of #<n>.` and whose next lines give the proposal's id and evidence. Zone `triage-verdict` (spec 030): at `act` it closes, at `notify` it also posts the decided comment and the `decided` label (needs-decision.md, A decided comment), and at `ask` it closes nothing and asks on the duplicate with the needs-decision protocol, closing as a duplicate its recommendation | At `never` it stays a proposal |
+| `duplicate` | The close of the duplicate, as GitHub's `duplicate` state reason, with a triage verdict comment whose first line is `Triage: **duplicate** of #<n>.` and whose next lines give the proposal's id and evidence. Zone `triage-verdict`, at most `notify` for this move (D-184): at `act` it closes, and at `notify` or `ask` it closes and also posts the decided comment and the `decided` label (needs-decision.md, A decided comment). The record reports each close. It asks no question per duplicate, since a close is reversible: a person's reopen is the veto | At `never` it stays a proposal |
 | `focus`, `no-goal`, `idle-goal` | Never: a focus, hold or close is the maintainer's move (spec 108). `pool take` refuses `MAINTAINER_MOVE`, whose `fix` is the spec 108 command | The maintainer takes it with `project focus`, `project hold`, or by hand |
 
 `pool take` checks before any write and refuses with spec 143's codes:
@@ -234,10 +234,10 @@ with `<!-- shipmill:pool-review -->` as its body's first line:
   `MAINTAINER_MOVE` with the spec 108 command as its `fix` and `next` `maintainer`, and writes
   nothing
 - S-145-9: `pool take` of a `duplicate` closes it with the duplicate comment and the
-  `duplicate` state reason at `triage-verdict = "act"`, adds the decided comment and label at
-  `notify`, at `ask` closes nothing and posts a needs-decision question on the duplicate
-  recommending the close, and at `never` refuses `LEVEL_PROPOSES`. `pool take` of a `cluster`
-  refuses `LEVEL_PROPOSES` under `[autonomy] triage = "propose"`
+  `duplicate` state reason at `triage-verdict = "act"`, closes it the same way and adds the
+  decided comment and label at `notify` and at `ask` (D-184), posts no needs-decision question
+  at any level, and at `never` refuses `LEVEL_PROPOSES`. `pool take` of a `cluster` refuses
+  `LEVEL_PROPOSES` under `[autonomy] triage = "propose"`
 - S-145-10: `pool take` refuses `PROPOSAL_UNKNOWN`, `PROPOSAL_STALE`, `PROPOSAL_DECLINED`,
   `OTHER_REPO`, and `LINK_REFUSED`, each with exit 2 and nothing written, and a failed write
   as `FAILED`
@@ -295,6 +295,7 @@ with `<!-- shipmill:pool-review -->` as its body's first line:
 - D-154
 - D-174
 - D-181
+- D-184
 
 ## Issues
 
