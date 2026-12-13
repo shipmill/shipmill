@@ -236,6 +236,11 @@ def test_s145_6_a_held_head_takes_a_free_slot_or_holds_the_active_head_holding_f
     assert focus(*items)[0]["slot"] == {"free": True}
 
 
+def test_s145_6_with_no_slot_and_no_active_head_to_hold_no_focus_is_proposed() -> None:
+    items = project(1, 2, (10, 11, 12), labels=("held",))
+    assert focus(*items, slots=0) == []
+
+
 def test_s145_6_items_inside_the_project_dont_count() -> None:
     inside = [
         issue(10, parent=1, blockers=(2,)),

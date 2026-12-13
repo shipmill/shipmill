@@ -731,7 +731,10 @@ def focus(pool: Pool, slots: int | None) -> list[Proposal]:
     elif slots is None or len(active) < slots:
         slot = {"free": True}
     else:
-        fewest = min((r for r in active if r != best), key=lambda r: (held[r], r))
+        others = [r for r in active if r != best]
+        if not others:  # no free slot and no active head to hold for one: nothing to focus on
+            return []
+        fewest = min(others, key=lambda r: (held[r], r))
         slot = {"hold": fewest.short(pool.home)}
     home = pool.home
     evidence = {
