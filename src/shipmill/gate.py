@@ -3111,7 +3111,7 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
     last `result` event has is_error false and outside_end reads no
     outside cause in its failed tool results, which otherwise names the end (spec 095); network,
     a result with is_error true or none, with a network failure as network_failed reads it: in a
-    failed git, gh, or shipmill call of its tail, or in Claude Code's own error (#2493, D-179);
+    failed git, gh, or shipmill call of its tail, or in Claude Code's own error (#2493, D-181);
     error, anything else: a
     result with is_error true, no result at all however long it ran (DEAD_WITHIN decides
     nothing here), no log, a log not stream-json (save an authentication failure in its text,
@@ -3452,7 +3452,7 @@ def github_call(block: Mapping[str, object]) -> str | None:
     return called if isinstance(command, str) and runs_github(command) else None
 
 
-# #2493 (D-179): a part that runs git, gh, or shipmill (plain or through uvx), read as GITHUB_CALL
+# #2493 (D-181): a part that runs git, gh, or shipmill (plain or through uvx), read as GITHUB_CALL
 # reads one: the calls whose network failure is the host's, never a project's own command's output
 NETWORK_CALL = re.compile(
     rf"\s*(?:(?:then|do|else|!)\s+)?(?:{ASSIGNED})*"
@@ -3462,7 +3462,7 @@ NETWORK_CALL = re.compile(
 
 
 def network_failed(events: Sequence[Mapping[str, object]], lines: Sequence[str]) -> bool:
-    """#2493 (D-179): the network stopped a session: NETWORK in Claude Code's own error, on stderr
+    """#2493 (D-181): the network stopped a session: NETWORK in Claude Code's own error, on stderr
     or in a failed result as stream_says reads it, or in a failed tool result of its tail that
     answers a Bash call one of whose parts runs git, gh, or shipmill (NETWORK_CALL). Any other
     command's output, a test run's included, is the project's, never the network's"""

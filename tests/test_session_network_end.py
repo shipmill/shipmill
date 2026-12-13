@@ -133,7 +133,7 @@ def test_an_error_result_with_no_network_failure_or_a_stopped_session_stays_erro
 def test_the_projects_own_output_naming_a_network_failure_is_no_network_end(
     tmp_path: Path, lines: tuple[object, ...]
 ) -> None:
-    # #2493 (D-179): a test run that prints a refused connection is the project's failure, not the
+    # #2493 (D-181): a test run that prints a refused connection is the project's failure, not the
     # host's network; read as network, the item would be handed again without limit
     logged(tmp_path, *lines)
     assert session_end(tmp_path, launch(), SESSION) is End.ERROR
