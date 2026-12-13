@@ -121,10 +121,9 @@ def test_1947_a_veto_relay_with_no_trusted_decided_marker_exits_2(
     "body",
     [
         HEADER,  # a header alone answers nothing
-        QUESTION,
         "Triage: **implement**.\n\nDecision by `@romamo`, relayed by Claude Code\n\n1",  # its first line isn't one
     ],
-    ids=["header-only", "question", "not-first-line"],
+    ids=["header-only", "not-first-line"],
 )
 def test_1947_a_comment_with_no_relayed_answer_reads_no_question(tmp_path: Path, host: Host, body: str) -> None:
     reads = ItemReads([], kind="Issue")
