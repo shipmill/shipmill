@@ -91,3 +91,35 @@ def test_s119_14_product_intake_reverts_on_stop_with_the_session_flag() -> None:
     stop = step(INTAKE.read_text(encoding="utf-8"), "**PROJECT_STOP_DUE: stop the project.**")
     assert "`shipmill revert open` (spec 079), with `--session ${CLAUDE_SESSION_ID}` outside a gate session" in stop
     assert "no `--session` in one" in stop
+
+
+# #2744: the remaining steps that open a pull request, or a spec pull request, name the lines too
+LANDING = SKILLS / "github-pr-triage" / "references" / "landing.md"
+TRIAGE = SKILLS / "github-issue-triage" / "SKILL.md"
+
+
+def test_s119_14_ship_watch_opens_the_upgrade_pull_request_with_the_origin_lines() -> None:
+    upgrade = step(WATCH.read_text(encoding="utf-8"), "6. **The pull request.** In a new worktree")
+    assert_origin_lines(upgrade)
+
+
+def test_s119_14_ship_watch_opens_the_direction_pull_request_with_the_origin_lines() -> None:
+    direction = step(WATCH.read_text(encoding="utf-8"), "4. **The pull request.** Write `docs/product.md`")
+    assert_origin_lines(direction)
+
+
+def test_s119_14_product_intake_opens_the_goal_met_pull_request_with_the_origin_lines() -> None:
+    goal = step(INTAKE.read_text(encoding="utf-8"), "3. For a goal of kind goal, give the outcome")
+    assert_origin_lines(goal)
+
+
+def test_s119_14_landing_opens_the_replacement_pull_request_with_its_own_origin_lines() -> None:
+    replaced = step(LANDING.read_text(encoding="utf-8"), "3. **You can't force-push:**")
+    assert_origin_lines(replaced)
+    assert "not the old body's" in replaced
+
+
+def test_s119_14_the_spec_gate_summary_opens_the_spec_pr_with_the_session_flag() -> None:
+    text = folded(TRIAGE)
+    summary = text[text.index("### 2b. Design gate and spec gate") : text.index("For each **implement** that changes")]
+    assert "`--session ${CLAUDE_SESSION_ID}` outside a gate session and no `--session` in one (S-119-5)" in summary

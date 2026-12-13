@@ -360,3 +360,50 @@ def test_s119_6_an_issue_edit_keeps_no_lines(tmp_path: Path, host: Host) -> None
     current = Current(body=f"old\n\n{STEERED}\n\n{MARKER}")
     runner, _, code = run(connected(tmp_path), host, ["issue", "edit", "7", "--body", "new"], current=current)
     assert code == 7 and body_sent(runner.calls[0][0]) == f"new\n\n{MARKER}"
+
+
+# #2744: the issues path edits a pull request's body too, so its edit keeps the lines as well
+ISSUES = f"repos/{REPO}/issues"
+
+
+def pull_record(body: str) -> Current:
+    """The current record of issue 7 that is a pull request, as GitHub's issues endpoint gives it"""
+    pull = {"url": f"https://api.github.com/{PULLS}/7"}
+    return Current(out=json.dumps({"id": 1, "body": body, "pull_request": pull}))
+
+
+def test_s119_6_an_issues_path_edit_of_a_pull_request_gets_the_current_lines_back(tmp_path: Path, host: Host) -> None:
+    current = pull_record(f"old\n\n{STEERED}\n\n{MARKER}")
+    edit = ["api", "-X", "PATCH", f"{ISSUES}/7", "-f", "body=new"]
+    runner, _, code = run(connected(tmp_path), host, edit, current=current)
+    assert code == 7
+    [(argv, _)] = runner.calls
+    assert body_sent(argv) == f"new\n\n{STEERED}\n\n{MARKER}"
+
+
+def test_s119_6_an_issues_path_edit_naming_another_session_exits_2_without_running_gh(
+    tmp_path: Path, host: Host
+) -> None:
+    current = pull_record(f"old\n\n{STEERED}\n\n{MARKER}")
+    lines = f"Shipmill-Session: {OTHER}\nShipmill-Origin: steered"
+    edit = ["api", "-X", "PATCH", f"{ISSUES}/7", "-f", f"body=new\n\n{lines}"]
+    runner = Runner()
+    with pytest.raises(ReleaseError, match="an edit keeps its origin"):
+        main(
+            ["--repo", str(connected(tmp_path)), "gh", "--app-key", str(tmp_path / "app.pem"), *edit],
+            api=MintApi(),
+            signer=FakeSigner(),
+            stdin=io.StringIO(""),
+            environ=host.env(),
+            home=host.home,
+            gh_runner=runner,
+            gh_capture=current,
+        )
+    assert runner.calls == [] and len(current.calls) == 1
+
+
+def test_s119_6_an_issues_path_edit_of_an_issue_keeps_no_lines(tmp_path: Path, host: Host) -> None:
+    current = Current(body=f"old\n\n{STEERED}\n\n{MARKER}")  # no pull_request key: a plain issue
+    edit = ["api", "-X", "PATCH", f"{ISSUES}/7", "-f", "body=new"]
+    runner, _, code = run(connected(tmp_path), host, edit, current=current)
+    assert code == 7 and body_sent(runner.calls[0][0]) == f"new\n\n{MARKER}"
