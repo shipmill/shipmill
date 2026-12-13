@@ -4,12 +4,14 @@ version, `uvx shipmill==<plugin.json's version>`, in the repo's layout and in th
 import datetime as dt
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tomllib
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 
@@ -275,11 +277,14 @@ def uv() -> str:
     return found
 
 
-def writers(root: Path, checkout: Path, only: str = "all") -> subprocess.CompletedProcess[str]:
-    """The scripts' writing gh, from the plugin at root, with this Python and the package beside them, as
-    each script's guard runs it (S-148-2)"""
-    command = [sys.executable, "-c", WRITERS, str(root), str(checkout), only]
-    return subprocess.run(command, capture_output=True, text=True, check=False)
+def writers(
+    root: Path, checkout: Path, only: str = "all", python: Sequence[str] = (sys.executable,)
+) -> subprocess.CompletedProcess[str]:
+    """The scripts' writing gh, from the plugin at root, run by python (this one by default) with
+    the package beside them, as each script's guard runs it (S-148-2)"""
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    command = [*python, "-c", WRITERS, str(root), str(checkout), only]
+    return subprocess.run(command, capture_output=True, text=True, check=False, env=env)
 
 
 def app_checkout(tmp_path: Path) -> Path:
@@ -395,27 +400,40 @@ def test_s050_7_a_dotted_or_inline_agents_table_writes_through_shipmill_gh(tmp_p
 
 
 BROKEN = [
-    (None, "is missing"),
-    ("{not json", "is not JSON"),
-    ('{"name": "shipmill"}', "version must be X.Y.Z, got None"),
-    ('{"version": "0.57"}', "version must be X.Y.Z, got '0.57'"),
-    ('{"version": 57}', "version must be X.Y.Z, got 57"),
+    (None, "FileNotFoundError"),
+    ("{not json", "JSONDecodeError"),
+    ('{"name": "shipmill"}', "version None"),
+    ('{"version": "0.57"}', "version '0.57'"),
+    ('{"version": 57}', "version 57"),
 ]
+PROGRAMS = {
+    "watch_state": "github-ship-watch/scripts/watch_state.py",
+    "setup_state": "shipmill-setup/scripts/setup_state.py",
+    "chains": "github-issue-triage/scripts/chains.py",
+}
 
 
 @pytest.mark.parametrize(("text", "said"), BROKEN)
 def test_s031_4_a_broken_plugin_json_exits_2_naming_the_path(tmp_path: Path, text: str | None, said: str) -> None:
+    """With no package beside the scripts, their guard reads plugin.json for the pinned release
+    (S-148-2): a missing or broken one exits 2 naming its path, run as a program, and raises
+    ImportError naming it, loaded as a module"""
     plugin = tmp_path / "plugin"
     shutil.copytree(ROOT / "skills", plugin / "skills")
-    (plugin / "src").symlink_to(ROOT / "src")  # the package beside the scripts, which their guard runs them with
     path = plugin / ".claude-plugin" / "plugin.json"
     if text is not None:
         path.parent.mkdir()
         path.write_text(text, encoding="utf-8")
     checkout = app_checkout(tmp_path)
     for script in SCRIPTS:
+        ran = subprocess.run(
+            [sys.executable, str(plugin / "skills" / PROGRAMS[script])], capture_output=True, text=True, check=False
+        )
+        assert ran.returncode == 2, (script, ran.stdout, ran.stderr)
+        assert f"{path.resolve()}: " in ran.stderr and said in ran.stderr, (script, ran.stderr)
+        assert "Traceback" not in ran.stderr, (script, ran.stderr)
         done = writers(plugin, checkout, script)
-        assert done.returncode == 2, (script, done.stdout, done.stderr)
+        assert done.returncode != 0 and "ImportError" in done.stderr, (script, done.stderr)
         assert str(path.resolve()) in done.stderr and said in done.stderr, (script, done.stderr)
 
 
@@ -447,8 +465,10 @@ def test_s031_4_the_scripts_run_the_pinned_cli_from_the_wheel(wheel: Path, tmp_p
     with zipfile.ZipFile(wheel) as archive:
         archive.extractall(site)
     checkout = app_checkout(tmp_path)
-    done = writers(site / "shipmill", checkout)
+    # a Python with no shipmill installed, so the guard imports the wheel's package beside the scripts
+    bare = [uv(), "run", "--no-project", "--isolated", "--python", ">=3.14", "python"]
+    done = writers(site / "shipmill", checkout, python=bare)
     assert done.returncode == 0, done.stderr
     found = json.loads(done.stdout)
-    assert found.pop("python") == list(sys.version_info[:2])
+    assert found.pop("python") >= [3, 14]
     assert found == dict.fromkeys(SCRIPTS, ["uvx", f"shipmill=={version()}", "--repo", str(checkout), "gh"])

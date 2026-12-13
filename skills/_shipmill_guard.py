@@ -12,6 +12,7 @@ This file and the few lines in each script stay Python 3.10 compatible and stand
 
 import json
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -19,6 +20,7 @@ from pathlib import Path
 
 PACKAGE_PYTHON = (3, 14)  # the package's requires-python
 UV_INSTALL = "https://docs.astral.sh/uv/"
+VERSION = re.compile(r"\d+\.\d+\.\d+")
 
 
 def package_beside(skills):
@@ -31,19 +33,40 @@ def package_beside(skills):
 
 
 def imports(package):
-    """Whether `import shipmill` gives package, imported now from its parent folder at the front of
-    sys.path unless a shipmill is already imported; never on an interpreter older than the package's"""
+    """Whether `import shipmill` gives package: the shipmill the path already finds, else the
+    package's parent folder added after the standard library's entries, so it shadows none of
+    them; never on an interpreter older than the package's"""
     if sys.version_info < PACKAGE_PYTHON:
         return False
     if "shipmill" not in sys.modules:
-        sys.path.insert(0, str(package.parent))
         try:
             import shipmill  # noqa: F401
         except ImportError:
-            sys.path.remove(str(package.parent))
-            return False
+            sys.path.append(str(package.parent))
+            try:
+                import shipmill  # noqa: F401
+            except ImportError:
+                sys.path.remove(str(package.parent))
+                return False
     found = getattr(sys.modules["shipmill"], "__file__", None)
     return found is not None and Path(found).resolve().parent == package.resolve()
+
+
+def plugin_version(plugin, script, main):
+    """The X.Y.Z version in plugin.json; a missing or unreadable file, or another version, stops
+    the script naming the path: exit 2 as a program, ImportError as a module"""
+    try:
+        version = json.loads(plugin.read_text(encoding="utf-8")).get("version")
+        problem = None if isinstance(version, str) and VERSION.fullmatch(version) else f"version {version!r}"
+    except (OSError, ValueError, AttributeError) as exc:
+        problem = f"{type(exc).__name__}: {exc}"
+    if problem is None:
+        return version
+    said = f"{Path(script).name} needs the shipmill package or an X.Y.Z version in {plugin}: {problem}"
+    if not main:
+        raise ImportError(said)
+    sys.stderr.write(said + "\n")
+    raise SystemExit(2)
 
 
 def check(script, command, main):
@@ -53,7 +76,7 @@ def check(script, command, main):
     if package is not None and imports(package):
         return
     plugin = skills.parent / ".claude-plugin" / "plugin.json"
-    pinned = ["uvx", "shipmill==" + json.loads(plugin.read_text(encoding="utf-8"))["version"], *command]
+    pinned = ["uvx", "shipmill==" + plugin_version(plugin, script, main), *command]
     if not main:
         raise ImportError(f"{Path(script).name} needs the shipmill package beside it: run `{shlex.join(pinned)}`")
     uvx = shutil.which("uvx")

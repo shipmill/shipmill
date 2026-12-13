@@ -247,6 +247,39 @@ def test_s148_2_loaded_as_a_module_with_no_package_it_raises_import_error(plugin
     assert f"run `uvx shipmill=={VERSION} state watch`" in ran.stdout
 
 
+@pytest.mark.parametrize(
+    ("text", "said"), [(None, "FileNotFoundError"), ("{", "JSONDecodeError"), ('{"version": "1.2"}', "version '1.2'")]
+)
+def test_s148_2_a_missing_or_broken_plugin_json_exits_2_naming_it(
+    plugin: Path, tmp_path: Path, text: str | None, said: str
+) -> None:
+    path = plugin / ".claude-plugin" / "plugin.json"
+    if text is None:
+        path.unlink()
+    else:
+        path.write_text(text, encoding="utf-8")
+    script = plugin / "skills" / COMMANDS[STATE]["triage"]
+    ran = subprocess.run([sys.executable, str(script)], env=on_path(fake_uvx(tmp_path)), capture_output=True, text=True)
+    assert (ran.returncode, ran.stdout) == (2, "")  # uvx never ran
+    assert f"{path.resolve()}: {said}" in ran.stderr and "Traceback" not in ran.stderr
+
+
+def test_s148_2_the_package_is_found_after_the_standard_library_never_ahead_of_it() -> None:
+    """With no shipmill installed, the guard adds the package's parent at the end of sys.path"""
+    uv = shutil.which("uv")
+    assert uv is not None
+    source = ROOT / "src"
+    code = (
+        "import sys\nfrom pathlib import Path\n"
+        "sys.path.insert(0, sys.argv[1])\nimport _shipmill_guard as guard\nbefore = list(sys.path)\n"
+        "print(guard.imports(Path(sys.argv[2]) / 'shipmill'), sys.path == [*before, sys.argv[2]])\n"
+    )
+    bare = [uv, "run", "--no-project", "--isolated", "--python", ">=3.14", "python", "-c", code]
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    ran = subprocess.run([*bare, str(SKILLS), str(source)], env=env, capture_output=True, text=True, cwd="/")
+    assert (ran.returncode, ran.stdout.strip()) == (0, "True True"), ran.stderr
+
+
 def test_s148_2_beside_the_checkouts_package_a_script_runs_as_it_did(tmp_path: Path) -> None:
     """A script the gate and the tests run with sys.executable keeps running itself, with no uvx"""
     script = SKILLS / COMMANDS[STATE]["triage"]
@@ -258,7 +291,7 @@ def test_s148_2_beside_the_checkouts_package_a_script_runs_as_it_did(tmp_path: P
 
 # -- S-148-3: the skills, the prompt lines, and the docs name the commands -----------------------
 
-RUNS_A_SCRIPT = re.compile(r"(?:python3|uv run --no-project python)\s+\S*scripts/\w+\.py")
+RUNS_A_SCRIPT = re.compile(r"(?:python3?|uv run(?: --no-project)? python)\s+\S*scripts/[\w<>]+\.py")
 
 
 def named_docs() -> list[Path]:
@@ -275,6 +308,7 @@ def test_s148_3_no_skill_or_doc_runs_a_script_with_python() -> None:
     assert found == {}
     assert RUNS_A_SCRIPT.search("uv run --no-project python <skill>/scripts/triage_state.py <owner/repo>")
     assert RUNS_A_SCRIPT.search("python3 $S/github-pr-triage/scripts/shipped.py")
+    assert RUNS_A_SCRIPT.search("Run them with `uv run python <skill>/scripts/<name>.py`")
     flow = (ROOT / "docs" / "flow.md").read_text(encoding="utf-8")
     assert "`uvx shipmill==<plugin version> state triage <owner/repo>`" in flow
     triage = (SKILLS / "github-issue-triage" / "SKILL.md").read_text(encoding="utf-8")

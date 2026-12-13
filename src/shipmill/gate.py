@@ -1388,11 +1388,13 @@ class StateScripts:
     pin: str
 
     @classmethod
-    def of(cls, found: Loaded | None) -> StateScripts:
-        """At the plugin the session loads, as its skills pin the CLI, else at the gate's own
-        version, as product_gh pins its command"""
+    def of(cls, found: Loaded | None, running: Version | None = None) -> StateScripts:
+        """At the plugin the session loads, as its skills pin the CLI; at the gate's own version,
+        running (the running release when None), when no install was read or the install is older,
+        since a release before spec 148 has no `state` command"""
+        own = running_version() if running is None else running
         install = None if found is None or found.error is not None else found.install
-        return cls(str(running_version() if install is None else install.version))
+        return cls(str(own if install is None or install.version < own else install.version))
 
     def _argv(self, name: str) -> list[str]:
         return ["uvx", f"shipmill=={self.pin}", "state", name]

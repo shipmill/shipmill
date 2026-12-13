@@ -1963,26 +1963,16 @@ def _python_script(words: Sequence[str], at: int) -> int | None:
     return i if i < len(words) else None
 
 
-def _shipmill_proof(words: Sequence[str]) -> int | None:
-    """The index of `test-proof` in a call of its CLI command, `shipmill script test-proof`, as
-    `uvx shipmill==<version>`, `uv run shipmill` or a path to shipmill writes it (spec 148)"""
-    for i, word in enumerate(words[:-2]):
-        named = os.path.basename(word) == "shipmill" or word.startswith("shipmill==")
-        if named and tuple(words[i + 1 : i + 3]) == SHIPMILL_PROOF:
-            return i + 2
-    return None
-
-
 def _proof_words(cmd: Simple) -> list[str] | None:
     """The words after a test_proof.py call's first `--`, as the call wrote them: run directly,
     through python or python3, through uv run either way, or as `shipmill script test-proof`. None
     for any other command, and for a call with no `--`, which test_proof.py refuses running nothing"""
     words = cmd.words
-    at: int | None = _shipmill_proof(words)
-    if at is not None:
-        rest = words[at + 1 :]
+    after = shipmill_call(cmd, SHIPMILL_PROOF)  # spec 148: shipmill, uvx or uv run with any shipmill spec
+    if after is not None:
+        rest = words[after:]
         return list(rest[rest.index("--") + 1 :]) if "--" in rest else None
-    at = 0
+    at: int | None = 0
     found = uv_run(cmd)
     if found is not None:
         at = found.at

@@ -28,7 +28,7 @@ from shipmill.gate import (
     state_dir,
 )
 from shipmill.gitrepo import Git
-from shipmill.plugin import CACHE, READ_MARKETPLACE, GateCli, PluginHost
+from shipmill.plugin import CACHE, READ_MARKETPLACE, GateCli, Listed, Loaded, PluginHost, Scope
 from shipmill.requires import running
 from shipmill.snapshot import SNAPSHOT
 from shipmill.version import Version
@@ -129,23 +129,38 @@ def details_argv(text: str) -> list[str]:
 
 
 @pytest.mark.parametrize("mode", [Mode.HEADLESS, Mode.INTERACTIVE])
-def test_2219_the_prompt_names_watch_state_as_the_plugins_pinned_command(
-    checkout: Git, tmp_path: Path, mode: Mode
-) -> None:
-    # proves: S-148-3 (the command a session copies as it is, at the release its skills pin)
+def test_2219_the_prompt_names_watch_state_as_a_pinned_command(checkout: Git, tmp_path: Path, mode: Mode) -> None:
+    # proves: S-148-3 (the command a session copies as it is); the install, VERSION, is older than
+    # the gate, so the line names the gate's own release, which has the command
+    assert Version.parse(VERSION) < running()
     root = plugin_root(tmp_path / "Claude Code" / "shipmill" / VERSION)
     text = launch(checkout, mode, host(Listing(root), tmp_path / "home"))
     snapshot = str(state_dir(checkout).absolute() / SNAPSHOT)
     flags = ["--trusted-only"] if mode is Mode.HEADLESS else []
-    assert details_argv(text) == [*pinned("watch"), REPO, "--snapshot", snapshot, *flags]
+    assert details_argv(text) == [*pinned("watch", running()), REPO, "--snapshot", snapshot, *flags]
     assert "watch_state.py" not in text and "python" not in text
 
 
-def test_2219_without_an_install_path_the_plugins_version_is_named(checkout: Git, tmp_path: Path) -> None:
+def test_2219_without_an_install_path_the_gates_version_is_named_over_an_older_install(
+    checkout: Git, tmp_path: Path
+) -> None:
     home = tmp_path / "home"
     plugin_root(home / CACHE / VERSION)
     text = launch(checkout, Mode.HEADLESS, host(Listing(), home))
-    assert details_argv(text)[:4] == pinned("watch")
+    assert details_argv(text)[:4] == pinned("watch", running())
+
+
+def loaded(version: str) -> Loaded:
+    return Loaded(Path("/w"), Listed(Scope.USER, None, Version.parse(version)), None)
+
+
+def test_s148_3_the_pin_is_the_plugins_unless_it_is_older_than_the_gate() -> None:
+    gate_version = Version.parse("0.310.0")
+    assert StateScripts.of(loaded("0.311.0"), gate_version) == StateScripts("0.311.0")  # the skills' pin
+    assert StateScripts.of(loaded("0.310.0"), gate_version) == StateScripts("0.310.0")
+    # a plugin older than the gate may predate `state`: the gate's own release has it
+    assert StateScripts.of(loaded("0.300.0"), gate_version) == StateScripts("0.310.0")
+    assert StateScripts.of(None, gate_version) == StateScripts("0.310.0")
 
 
 @pytest.mark.parametrize("case", ["read failed", "no plugin read"])
