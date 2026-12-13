@@ -8550,6 +8550,13 @@ def arguments() -> argparse.ArgumentParser:
         " OPPORTUNITY_STATE (#2098), and without the PLANS row's goal parts, as no goal's trigger is read (#1866)",
     )
     parser.add_argument(
+        "--triage-out",
+        type=Path,
+        metavar="FILE",
+        help="with --item or --open-items: write the triage_state.py --json lines this read ran to FILE,"
+        " so `shipmill status` takes its issues from them instead of running triage_state.py again (#2789)",
+    )
+    parser.add_argument(
         "--snapshot",
         type=Path,
         metavar="FILE",
@@ -9122,8 +9129,11 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
 
     def triage() -> tuple[int, str]:
         home = None if policy is None or text is None else triage_home(text, policy, args.repo)
+        # #2789: for --triage-out, read as `shipmill status` reads the issues, with [agents] wip
+        # (S-130-9), whose room line the rows below never read
+        wip = None if args.triage_out is None or table is None else plan_wip(table, POLICY)
         # #1995: --open-items reads every open issue, so it reads those past the first page at once
-        return triage_run(
+        code, lines = triage_run(
             args.repo,
             args.bot_login,
             args.trusted_only,
@@ -9131,7 +9141,11 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
             args.role,
             parked=parked_days(table),
             by_number=args.open_items,
+            wip=wip,
         )
+        if args.triage_out is not None:  # #2789: the caller's issues, from this one run
+            args.triage_out.write_text(lines, encoding="utf-8")
+        return code, in_flight(lines, wip)[0]
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         # with --trusted-only, PyPI's wait for the plans' shipmill leaves the issues and the pull
@@ -9259,6 +9273,8 @@ def main() -> int:
         parser.error("--item reads the full report's rows: it goes without --tier, --sweep, and --host")
     if args.open_items and (args.item is not None or args.tier is not None or args.sweep or args.host is not None):
         parser.error("--open-items reads the full report's rows: it goes without --item, --tier, --sweep, and --host")
+    if args.triage_out is not None and args.item is None and not args.open_items:
+        parser.error("--triage-out goes with --item or --open-items")
     if args.snapshot is not None and (
         args.item is not None or args.open_items or args.tier is not None or args.sweep or args.host is not None
     ):

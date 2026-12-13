@@ -2044,6 +2044,7 @@ def watch_command(
     item: int | str | None = None,
     open_items: bool = False,
     patch: Path | None = None,
+    triage_out: Path | None = None,
 ) -> list[str]:
     """The gate reads JSON lines; `shipmill status` prints the table unless asked (S-008-7).
     Without host the host's sessions and shipmill rows are left out, for status's picture to
@@ -2052,7 +2053,8 @@ def watch_command(
     103); status passes neither and reads every section,
     and `status --item` its item, the rows it can be named in alone (#1469): a number, or a
     goal id (S-106-25); `status --summary` the sections every open item's rows come from,
-    open_items (#1855)"""
+    open_items (#1855); with either, triage_out names the file its triage_state.py read is
+    written to, which status then reads its issues from (#2789)"""
     script = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
     return [
         sys.executable,
@@ -2068,6 +2070,7 @@ def watch_command(
         *(["--sweep"] if sweep else []),
         *([] if item is None else ["--item", str(item)]),
         *(["--open-items"] if open_items else []),
+        *([] if triage_out is None else ["--triage-out", str(triage_out)]),
         *read.flags(),
         *([] if read.fetched is None else ["--fetched", read.fetched]),
         *([] if read.config is None else ["--config", str(read.config)]),
