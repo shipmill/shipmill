@@ -17,7 +17,23 @@ from shipmill.agents import Mode
 from shipmill.claude_auth import ClaudeAuth
 from shipmill.claude_pause import LOGIN, load_pause
 from shipmill.claude_token import Token
-from shipmill.gate import DEAD_STREAK, RECORD, Action, Decision, load_launch, session_end, session_log, state_dir
+from shipmill.gate import (
+    DEAD_STREAK,
+    RECORD,
+    Action,
+    Dead,
+    Deaths,
+    Decision,
+    EndSeams,
+    Launch,
+    LiveNoted,
+    Process,
+    end_step,
+    load_launch,
+    session_end,
+    session_log,
+    state_dir,
+)
 from shipmill.github_budget import HOST
 from shipmill.gitrepo import Git
 from shipmill.history import PauseLine
@@ -35,7 +51,7 @@ from shipmill.host_pause import (
     preflight_pauses,
 )
 from shipmill.status import HOST_PREFLIGHT
-from shipmill.walk import CAUSED, End, Hand, Handed, write
+from shipmill.walk import CAUSED, End, Hand, Handed, item_key, write
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_ends import INIT, OK, SESSION, launch, logged
@@ -223,6 +239,37 @@ def test_a_network_end_pauses_the_host_and_counts_toward_no_dead_streak(checkout
         assert decision.action is Action.SESSION_DEAD and decision.work == (INCIDENT,)
         found_launch = load_launch(state_dir(checkout) / RECORD)
         assert found_launch is not None and found_launch.deaths is None
+
+
+def test_two_gates_on_one_bucket_never_pause_again_from_ends_a_lift_came_after(tmp_path: Path) -> None:
+    # #2493: each tick reads its gate's last end again; a lifted pause written by the other
+    # gate's session must not let this stale end pause the bucket anew, or the two gates hand
+    # the pause back and forth for ever while GitHub answers
+    host = tmp_path / "host"
+    gates = {
+        repo: (tmp_path / repo, Launch(item_key(INCIDENT), session, NOW + dt.timedelta(minutes=n), Process(1, "x")))
+        for n, (repo, session) in enumerate((("a/one", "sa"), ("a/two", "sb")))
+    }
+
+    def gate_tick(repo: str, now: dt.datetime) -> bool:
+        """One tick of the gate of repo: the bucket's pause read first, then its last end; True when held"""
+        state, last = gates[repo]
+        if github_held(host, HOST, lambda: True, now, False) is not None:
+            return True
+        dead = Dead(last.session, None, 60, False, "", Deaths(1, last.at), end=End.NETWORK)
+        seams = EndSeams(host, HOST, repo, LOGIN)
+        return end_step(seams, state, last, dead, LiveNoted(), now, False) is not None
+
+    assert gate_tick("a/one", NOW + dt.timedelta(minutes=2))  # a/one's network end pauses the bucket
+    assert gate_tick("a/two", NOW + dt.timedelta(minutes=3))  # a/two's is kept out while it holds
+    held = [
+        gate_tick(repo, NOW + dt.timedelta(minutes=10 + 2 * n + i))
+        for n in range(5)
+        for i, repo in enumerate(("a/two", "a/one"))
+    ]
+    assert held == [False] * 10  # GitHub answers: the pause lifts and stays lifted
+    found = load_preflight(host, Preflight.NETWORK, HOST.name)
+    assert found is not None and not found.holds
 
 
 def network_pause(at: dt.datetime) -> PreflightPause:
