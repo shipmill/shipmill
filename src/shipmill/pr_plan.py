@@ -7,36 +7,25 @@ plan never opens. The wheel's `pr_gate.py` is the one reading:
 nothing here parses a plan or the direction itself.
 """
 
-import functools
-import importlib.util
+import importlib
 import re
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 
 from shipmill.app_gh import PR_CREATE, created_body, created_pull_body, other_body, write_command
-from shipmill.bundle import skills_dir
 from shipmill.classify import DEFAULT_REF
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import REMOTE, Git
 
-_GATE = ("github-pr-triage", "scripts", "pr_gate.py")
-_NAME = "shipmill_pr_gate"
+_GATE = "shipmill.scripts.pr_gate"  # pr_gate.py's logic (spec 148, S-148-9)
 _SYMREF = re.compile(r"^ref: refs/heads/(\S+)\tHEAD$", re.MULTILINE)  # `git ls-remote --symref origin HEAD`
 
 
-@functools.cache
 def _gate() -> ModuleType:
-    """The wheel's pr_gate.py, loaded once"""
-    script = skills_dir().joinpath(*_GATE)
-    found = importlib.util.spec_from_file_location(_NAME, script)
-    if found is None or found.loader is None:
-        raise ReleaseError(f"can't load {script}")
-    module = importlib.util.module_from_spec(found)
-    sys.modules[_NAME] = module  # its dataclasses look their module up by name
-    found.loader.exec_module(module)
-    return module
+    """pr_gate.py's logic, imported on first use, as the file was loaded only then: no load from a
+    file (S-148-9)"""
+    return importlib.import_module(_GATE)
 
 
 def _commit(git: Git, ref: str) -> bool:

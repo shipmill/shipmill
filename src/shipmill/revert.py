@@ -17,12 +17,10 @@ stay as they were. The wheel's `base_red.py` and its `pr_gate.py` are the one re
 head and of a revertable merge: nothing here judges a check or a merge on its own.
 """
 
-import functools
-import importlib.util
+import importlib
 import json
 import re
 import subprocess
-import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,7 +29,6 @@ from typing import Protocol
 
 from shipmill.app_gh import OriginLines, pull_url, with_origin
 from shipmill.autonomy import Autonomy
-from shipmill.bundle import skills_dir
 from shipmill.classify import policy_at
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
@@ -40,8 +37,7 @@ from shipmill.label_registry import REVERT, look
 from shipmill.model import Labels
 from shipmill.spec_open import Leaks, SessionFlag
 
-_SCRIPT = ("github-pr-triage", "scripts", "base_red.py")
-_NAME = "shipmill_base_red"
+_MODULE = "shipmill.scripts.base_red"  # base_red.py's logic (spec 148, S-148-9)
 LABEL = REVERT
 LABEL_COLOR, LABEL_DESCRIPTION = look(LABEL)  # spec 128: the registry's
 LIMIT = 100  # the newest first-parent commits a reverted merge commit is looked for in
@@ -62,17 +58,10 @@ query($owner: String!, $name: String!, $number: Int!) {
 """
 
 
-@functools.cache
 def _base_red() -> ModuleType:
-    """The wheel's base_red.py, loaded once; it loads its pr_gate.py beside it"""
-    script = skills_dir().joinpath(*_SCRIPT)
-    found = importlib.util.spec_from_file_location(_NAME, script)
-    if found is None or found.loader is None:
-        raise ReleaseError(f"can't load {script}")
-    module = importlib.util.module_from_spec(found)
-    sys.modules[_NAME] = module  # its dataclasses look their module up by name
-    found.loader.exec_module(module)
-    return module
+    """base_red.py's logic, imported on first use, as the file was loaded only then; it imports
+    pr_gate.py's as its gate: no load from a file (S-148-9)"""
+    return importlib.import_module(_MODULE)
 
 
 class Reads(Protocol):
