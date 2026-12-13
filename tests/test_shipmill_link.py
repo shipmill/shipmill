@@ -492,5 +492,5 @@ def test_s041_24_the_skills_record_a_hold_with_shipmill_link() -> None:
     assert "**HOLD_UNLINKED:**" in triage
     rubric = doc("github-issue-triage", "references", "triage-rubric.md")
     assert "A hold is recorded only as a link" in rubric and "| HOLD_UNLINKED |" in rubric
-    assert "shipmill link #<pr> --blocked-by" in doc("github-pr-triage", "SKILL.md")
+    assert "shipmill wait <pr> --on <owner/repo#N>" in doc("github-pr-triage", "SKILL.md")  # S-147-12
     assert "WAITS_ON #N (owner/repo#M)" in doc("github-ship-watch", "SKILL.md")

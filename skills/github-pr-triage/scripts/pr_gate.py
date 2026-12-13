@@ -357,7 +357,11 @@ exit code and its ranking stay as above. A base check is pending only while it r
 (#1310), a PR with no checks has none pending, and every other verdict, UNREVIEWED and QUEUED
 too, stops the wait. A PR whose head ran no checks at all reads PENDING with a `no checks: none
 ran on <sha7>` line (#1776): a repository that runs no CI on pull requests stays PENDING, so
---wait polls it until its timeout.
+--wait polls it until its timeout. Between its judgments it polls cheaply (#2790): a conditional
+read (If-None-Match) of each PR, its head's check runs and commit statuses, and each base branch
+head's, which GitHub answers 304 Not Modified while nothing changed, spending no rate limit. The
+next judgment, every read above, runs only once one of them moved, or at the timeout, so the
+verdict it prints is always a full judgment's.
 """
 
 from __future__ import annotations
@@ -4207,6 +4211,71 @@ def render(gate: Gate) -> str:
     return "\n".join(lines)
 
 
+# --wait's cheap poll (#2790): GitHub answers a conditional read of an unchanged resource 304
+# Not Modified, which spends no rate limit
+NOT_MODIFIED = 304
+PROBE_PAGE = 100  # a list of check runs or statuses longer than its page always reads as moved
+
+
+class Probe:
+    """--wait's poll between judgments (#2790): a conditional GET of each PR, its head's check
+    runs and commit statuses, and each base branch head's, with the ETag of the last answer.
+    moved says whether any of them changed since the last call; the call before each judgment
+    takes the ETags it is compared with, so no change after it is missed. An answer that is no
+    304 to a held ETag reads as moved: a change, a failed read (which the judgment then reads and
+    reports), or a list longer than one page, whose ETag covers its first page alone"""
+
+    def __init__(self, repo: str | None) -> None:
+        self.repo = repo
+        self.etags: dict[str, str] = {}
+        self.pulls: dict[int, tuple[str, str]] = {}  # each PR's head sha and base branch, from its read
+
+    def read(self, path: str) -> tuple[bool, object]:
+        """Whether path moved since its held ETag, and its answer's body when it was read whole"""
+        etag = self.etags.pop(path, None)
+        cmd, env = api([*(["-H", f"If-None-Match: {etag}"] if etag is not None else []), path], self.repo)
+        proc = gh_run(cmd, env)
+        status = getattr(proc, "status", None)  # gh_call's Response: a single-page read runs with --include
+        if etag is not None and status == NOT_MODIFIED:
+            self.etags[path] = etag
+            return False, None
+        if status != 200:
+            return True, None
+        try:
+            body = json.loads(proc.stdout)
+        except ValueError:
+            return True, None
+        listed = body.get("check_runs", body.get("statuses")) if isinstance(body, dict) else None
+        whole = not isinstance(listed, list) or len(listed) >= int(body.get("total_count") or 0)
+        found = getattr(proc, "headers", {}).get("etag")
+        if whole and isinstance(found, str) and found:
+            self.etags[path] = found
+        return True, body
+
+    def moved(self, numbers: Iterable[int]) -> bool:
+        """Whether any PR, or a head or base branch head's checks, changed since the last call:
+        every one is read, so each holds its newest ETag for the next"""
+        changed = False
+        for number in numbers:
+            moved, body = self.read(f"repos/{{owner}}/{{repo}}/pulls/{number}")
+            changed = changed or moved
+            head = body.get("head") if isinstance(body, dict) else None
+            base = body.get("base") if isinstance(body, dict) else None
+            sha = head.get("sha") if isinstance(head, dict) else None
+            ref = base.get("ref") if isinstance(base, dict) else None
+            if isinstance(sha, str) and isinstance(ref, str):
+                self.pulls[number] = (sha, ref)
+            elif moved:
+                self.pulls.pop(number, None)
+        commits = {sha for sha, _ in self.pulls.values()} | {ref for _, ref in self.pulls.values()}
+        for commit in sorted(commits):
+            at = urllib.parse.quote(commit, safe="")
+            for listing in ("check-runs", "status"):
+                moved, _ = self.read(f"repos/{{owner}}/{{repo}}/commits/{at}/{listing}?per_page={PROBE_PAGE}")
+                changed = changed or moved
+        return changed
+
+
 def polls(gates: list[Gate]) -> bool:
     """Whether --wait polls again: while the worst verdict is PENDING, or is NEEDS_DECISION and a
     NEEDS_DECISION PR has a check still pending on its own head, so the question waits for its CI
@@ -4268,7 +4337,8 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
     parser.add_argument(
         "--wait",
         action="store_true",
-        help="poll until no check is pending, on a NEEDS_DECISION PR's head too, so its question waits for CI",
+        help="poll until no check is pending, on a NEEDS_DECISION PR's head too, so its question waits for CI;"
+        " between judgments, conditional reads that spend no rate limit while nothing moved (#2790)",
     )
     parser.add_argument("--interval", type=int, default=30, help="seconds between polls (default 30)")
     parser.add_argument("--timeout", type=int, default=1800, help="seconds before --wait gives up (default 1800)")
@@ -4311,6 +4381,9 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
         edits: dict[tuple[int, str], tuple[str, ...]] = {}  # the approved specs each head changes (#1311)
         maintainers: dict[frozenset[str], Maintainers] = {}  # who a relayed answer may name (spec 055)
         pushed: dict[tuple[int, str], tuple[PullCommit, ...]] = {}  # each head's commits, read once (S-118-15)
+        probe = Probe(args.repo)  # #2790: --wait's next judgment runs once what it reads moved
+        if args.wait:
+            probe.moved(args.prs)  # the ETags the first poll compares with, read before the first judgment
         while True:
             gates = []
             heads: dict[str, tuple[str, list[dict]]] = {}  # each base branch's head, read once a pass (D-75)
@@ -4445,7 +4518,10 @@ def gate_main(argv: list[str] | None, cwd: str | None, out: TextIO, err: TextIO 
                     ]
                 print("\n".join(render(g) for g in gates), file=out)
                 return worst
-            time.sleep(args.interval)
+            while True:  # #2790: the next judgment waits until something it reads moved, or the timeout
+                time.sleep(args.interval)
+                if time.monotonic() >= deadline or probe.moved(args.prs):
+                    break
     except GateError as exc:
         print(f"pr_gate: {exc}", file=err or sys.stderr)
         return 2

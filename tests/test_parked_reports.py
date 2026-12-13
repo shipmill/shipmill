@@ -180,8 +180,10 @@ class ParkedFake(Fake):
 def test_s092_15_status_item_reads_agents_parked_days(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root = configured(repo_with_release(tmp_path / "repo"))
     fake = ParkedFake()
-    assert main(["--repo", str(root), "status", "--item", "4"], state=fake, login=host) == 0
-    assert "triaged with nothing pending; it goes back to triage on 2026-11-27" in capsys.readouterr().out
+    # #2789: --json reads the issues itself, before watch_state.py; the text form takes them from
+    # watch_state.py's own triage read, which reads [agents] parked_days as its own config
+    assert main(["--repo", str(root), "status", "--item", "4", "--json"], state=fake, login=host) == 0
+    assert "it goes back to triage on 2026-11-27" in capsys.readouterr().out
     (triage,) = [c for c in fake.seen if c[1].endswith("triage_state.py")]
     at = triage.index("--parked-days")
     assert triage[at + 1] == "7"  # the default, with an [agents] table

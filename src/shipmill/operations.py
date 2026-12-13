@@ -38,6 +38,26 @@ class Code(StrEnum):
     MAINTAINER_MOVE = "MAINTAINER_MOVE"
     LEVEL_PROPOSES = "LEVEL_PROPOSES"
     LINK_REFUSED = "LINK_REFUSED"
+    WAIT_BY_OPERATION = "WAIT_BY_OPERATION"
+    MENTION = "MENTION"
+    MARKER_IN_TEXT = "MARKER_IN_TEXT"
+    TOO_LONG = "TOO_LONG"
+    LEAK = "LEAK"
+    CYCLE = "CYCLE"
+    CROSS_REPO = "CROSS_REPO"
+    ISSUE_ON_PULL_REQUEST = "ISSUE_ON_PULL_REQUEST"
+    WAITS_ON_ITSELF = "WAITS_ON_ITSELF"
+    WAITED_CLOSED = "WAITED_CLOSED"
+    SHORT_HEAD = "SHORT_HEAD"
+    METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
+    LEVELS_UNREADABLE = "LEVELS_UNREADABLE"
+    MERGE_OTHER_REPO = "MERGE_OTHER_REPO"
+    DECISION_LABELLED = "DECISION_LABELLED"
+    ZONE_NEVER = "ZONE_NEVER"
+    GATE_NO_VERDICT = "GATE_NO_VERDICT"
+    GATE_NOT_READY = "GATE_NOT_READY"
+    GATE_QUEUED = "GATE_QUEUED"
+    HEAD_MOVED = "HEAD_MOVED"
     FAILED = "FAILED"
 
 
@@ -66,6 +86,26 @@ RULES: dict[Code, str | None] = {
     Code.MAINTAINER_MOVE: "S-145-8",
     Code.LEVEL_PROPOSES: "S-145-9",
     Code.LINK_REFUSED: "S-145-10",
+    Code.WAIT_BY_OPERATION: "S-147-10",
+    Code.MENTION: "D-61",
+    Code.MARKER_IN_TEXT: "S-090-4",
+    Code.TOO_LONG: "S-050-5",
+    Code.LEAK: "D-94",
+    Code.CYCLE: "S-041-11",
+    Code.CROSS_REPO: "S-038-11",
+    Code.ISSUE_ON_PULL_REQUEST: "S-017-9",
+    Code.WAITS_ON_ITSELF: "S-041-11",
+    Code.WAITED_CLOSED: "D-111",
+    Code.SHORT_HEAD: "S-030-24",
+    Code.METHOD_NOT_ALLOWED: "S-072-6",
+    Code.LEVELS_UNREADABLE: "S-030-13",
+    Code.MERGE_OTHER_REPO: "S-030-13",
+    Code.DECISION_LABELLED: "S-030-23",
+    Code.ZONE_NEVER: "D-48",
+    Code.GATE_NO_VERDICT: "S-055-3",
+    Code.GATE_NOT_READY: "S-055-1",
+    Code.GATE_QUEUED: "S-056-8",
+    Code.HEAD_MOVED: "S-055-2",
     Code.FAILED: None,
 }
 
@@ -140,18 +180,21 @@ def collect(*refusals: Refusal | None) -> None:
 @dataclass(frozen=True, slots=True)
 class Done:
     """An operation's result: the comment it wrote (None on a dry run), whether needs-decision
-    came off, and on a dry run the lines it would write"""
+    came off, on a dry run the lines it would write, and the keys one operation adds, such as
+    progress's `created` and wait's `link` (spec 147)"""
 
     comment: str | None
     dry_run: bool
     label_removed: bool
     lines: tuple[str, ...] = ()
+    extra: tuple[tuple[str, object], ...] = ()
 
     def as_dict(self) -> dict[str, object]:
         result: dict[str, object] = {
             "comment": self.comment,
             "dry_run": self.dry_run,
             "label_removed": self.label_removed,
+            **dict(self.extra),
         }
         if self.dry_run:
             result["lines"] = list(self.lines)

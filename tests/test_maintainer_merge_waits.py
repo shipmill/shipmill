@@ -24,6 +24,7 @@ from tests.test_queue_idle_waits import row_json
 from tests.test_status_item import NONE
 from tests.test_status_picture import REPO, VERSION_JSON, facts, host, repo_with_release
 from tests.test_status_summary import SummaryFake, configured, run_summary
+from tests.triage_out import answer_triage_out
 
 WROTE_NOTHING = "the gate handed it to a session that wrote nothing on it; it waits for a change"
 NOTHING = "idle since 2026-12-06 10:00 UTC (1 d ago): session s1 wrote nothing on it; waits for a change"
@@ -74,6 +75,7 @@ class ParkedFake(SummaryFake):
     labels: dict[int, list[dict[str, str]]] = {PARKED: [{"name": "role:maintainer"}]}
 
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        answer_triage_out(self, cmd)
         if cmd[1].endswith("watch_state.py") and "--host" not in cmd:
             self.seen.append(cmd)
             rows = [*(row_json(r) for r in ROWS), VERSION_JSON]

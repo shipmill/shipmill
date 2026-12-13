@@ -19,7 +19,7 @@ from urllib.parse import quote
 
 from shipmill.app_gh import Merge, merge_pins, pinned
 from shipmill.bundle import skills_dir
-from shipmill.errors import ReleaseError
+from shipmill.operations import Code, Next, Refusal, Refused, refuse
 
 _GATE = ("github-pr-triage", "scripts", "pr_gate.py")
 _READY = "READY"
@@ -28,9 +28,13 @@ _QUEUED_EXIT = 10  # pr_gate.py's exit for a held pull request the land window w
 _HEAD = re.compile(r"[0-9a-fA-F]{40}")
 
 
-class Queued(ReleaseError):
+class Queued(Refused):
     """S-056-8: pr_gate.py reads the pull request QUEUED, so the merge is refused like any other
-    verdict but READY, and `shipmill gh` labels it queued_label before exiting 2"""
+    verdict but READY, and `shipmill gh` labels it queued_label before exiting 2; its one refusal
+    is GATE_QUEUED, a step the gate takes (S-154-3)"""
+
+    def __init__(self, message: str) -> None:
+        super().__init__([Refusal(Code.GATE_QUEUED, message, None, Next.GATE)])
 
 
 # the command and gh's env in, its exit code, stdout, and stderr out; OSError when it can't start
@@ -83,33 +87,41 @@ def hold_gate(
     try:
         proc = run(cmd, env)
     except OSError as exc:
-        raise ReleaseError(
-            f"{refused}: pr_gate.py can't be started ({exc}), so the merge fails closed (spec 055)"
+        raise refuse(
+            Code.GATE_NO_VERDICT,
+            f"{refused}: pr_gate.py can't be started ({exc}), so the merge fails closed (spec 055)",
         ) from None
     found = _verdict(proc.stdout, number)
     if found is None:
         said = proc.stderr.strip() or proc.stdout.strip() or "nothing"
-        raise ReleaseError(
+        raise refuse(
+            Code.GATE_NO_VERDICT,
             f"{refused}: pr_gate.py printed no verdict for #{number} (exit {proc.returncode}), so the merge fails "
-            f"closed (spec 055); it said:\n{said}"
+            f"closed (spec 055); it said:\n{said}",
         )
     line, verdict, reasons = found
     shown = "\n".join([line, *reasons])
     if proc.returncode == _QUEUED_EXIT and verdict == _QUEUED:  # S-056-8
         raise Queued(f"{refused}: pr_gate.py reads #{number} {verdict} (exit {proc.returncode})\n{shown}")
     if proc.returncode != 0 or verdict != _READY:
-        raise ReleaseError(f"{refused}: pr_gate.py reads #{number} {verdict} (exit {proc.returncode})\n{shown}")
+        # S-154-3: until pr_gate.py prints --json, its refusals' fix and next can't be read
+        raise refuse(
+            Code.GATE_NOT_READY, f"{refused}: pr_gate.py reads #{number} {verdict} (exit {proc.returncode})\n{shown}"
+        )
     head = _head(line)
     if head is None:
-        raise ReleaseError(
+        raise refuse(
+            Code.GATE_NO_VERDICT,
             f"{refused}: pr_gate.py reads #{number} READY but names no full head SHA, so the head it judged can't "
-            f"be pinned and the merge fails closed (spec 055)\n{shown}"
+            f"be pinned and the merge fails closed (spec 055)\n{shown}",
         )
     other = next((pin for pin in pins if pin.lower() != head), None)
     if other is not None:
-        raise ReleaseError(
+        raise refuse(
+            Code.HEAD_MOVED,
             f"{refused}: it pins #{number}'s head to {other}, and pr_gate.py reads #{number} READY at {head}: the "
-            "head moved since it was read; read the pull request again, and merge the head the gate judged (spec 055)"
+            "head moved since it was read; read the pull request again, and merge the head the gate judged (spec 055)",
+            f"gh pr view {number} --json headRefOid -q .headRefOid",
         )
     return gh_args if pins else pinned(gh_args, head)
 

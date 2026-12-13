@@ -45,7 +45,7 @@ KEPT = {
     "answer_by",
     "zone",
 }
-ADDED = {"warnings", "pulls", "blocks_unread"}
+ADDED = {"warnings", "pulls", "blocks_unread", "start"}  # start: S-130-15
 
 
 def json_of(root: Path, capsys: pytest.CaptureFixture[str], fake: Fake, number: str) -> dict[str, object]:

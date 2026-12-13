@@ -42,6 +42,7 @@ from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
 from shipmill.triage_states import states as table
 from tests import test_app
 from tests.test_status_picture import REPO, VERSION_JSON, facts, gate, host, repo_with_release
+from tests.triage_out import answer_triage_out
 
 NONE = PullDetail((), "", ())
 ITEM = re.compile(r"repos/[^/]+/[^/]+/issues/(\d+)")  # #1469: the item's own state, read first
@@ -121,6 +122,7 @@ class Fake:
         self.answer = answer if answer is not None else spec_thread(files=[])  # #2271: #9's files and comments
 
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        answer_triage_out(self, cmd)
         self.seen.append(cmd)
         if cmd[1].endswith("chains.py"):  # #1473: the walk of what waits on the item
             return subprocess.CompletedProcess(cmd, 0, json.dumps({"rows": self.chain}), "")
@@ -576,6 +578,7 @@ def test_s088_11_json_is_one_object(tmp_path: Path, capsys: pytest.CaptureFixtur
         "parent": None,  # S-094-16
         "answer_by": None,  # S-094-17: not an open goal plan
         "zone": None,  # S-131-8: no needs-decision label, so no question's zone
+        "start": {"candidate": False},  # S-130-15: a triaged issue is no candidate for build work
     }
 
 

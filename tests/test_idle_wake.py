@@ -29,8 +29,9 @@ PAIR = Finding("ISSUES", REPO, "NEW #5 #6", True, (), "triage")
 PARKED = Finding("ISSUES", REPO, "PARKED_DUE #12", True, (), "triage")
 UPSTREAM = Waited("o/r", 5)
 WAKE_LINE = (
-    "#5 waited 3 d with nothing changed since a session wrote nothing on it: act on it if you can; else post"
-    " its hold with the waits-on marker naming the open item it waits on, or ask the maintainer one"
+    "#5 waited 3 d with nothing changed since a session wrote nothing on it: act on it if you can; else record"
+    " its wait, which posts the waits-on marker naming the open item it waits on, or ask"
+    " the maintainer one"
     " needs-decision question naming the one step that clears it."
 )
 
