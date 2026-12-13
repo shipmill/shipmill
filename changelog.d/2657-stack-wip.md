@@ -1,3 +1,0 @@
-### Changed
-
-- The gate's start predicate gains the `stack` and `wip` clauses (spec 130): a candidate whose only open blockers are issues in progress through one open pull request is handed as `ISSUES UNBLOCKED #N stack on #P`, its session's prompt naming `Stack on: #P (branch <head>)`, unless that pull request or its issue waits on the maintainer's answer; with `[agents] wip = N`, the walk hands no build row once N of the agents' issues are in progress, counting the ones it hands, and still hands triage, decided and pull-request work, with a `WIP limit:` line in the prompt of a session started while the limit holds every candidate (#2657, #2312)

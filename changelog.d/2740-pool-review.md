@@ -1,3 +1,0 @@
-### Added
-
-- `shipmill pool review`, `pool propose cluster` and `pool take` read a repository's open issues and pull requests as a whole and propose duplicates to close, root-cause clusters a session judged, focus moves, pull requests serving no open goal and open goals no work serves; the record lives in one issue labelled `shipmill-pool-review`, a decision note declines a proposal until its evidence changes, `pool take` writes a cluster's links or closes a duplicate under `[autonomy] triage`, and github-issue-triage's "Review the pool" workflow runs them from github-ship-watch's Weekly retro (spec 145) (#2740)
