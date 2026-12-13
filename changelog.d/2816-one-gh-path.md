@@ -1,0 +1,3 @@
+### Changed
+
+- Every gh call shipmill's own code makes now runs through one function, `shipmill.gh_call.run`, and spec 114's budget exactly once: retried by its kind (a read, an idempotent write, or a once write), waited for GitHub's primary limit from the answer's headers or GraphQL's own `rateLimit` (never REST `/rate_limit`'s `graphql`), a `session` call's waits capped at 90 s, a reset beyond the bound ending `GitHub's <resource> limit of <bucket> is spent until <time>` with exit 75, and one line per call written to the host's call ledger under `host/github/calls/`; a report's secondary-limit waits (60, 120, 240 s) move from `metrics.py` into the budget, and a `github_limit` pause lifts on GraphQL's own probe (spec 155, #2816)

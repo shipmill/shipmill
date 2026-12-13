@@ -209,7 +209,8 @@ The bucket's record (`host/github/<bucket>.json`, S-114-2) is updated from every
 spent, at no cost; its `graphql` budget is read from GraphQL's `rateLimit` when probed, never from
 REST `/rate_limit`'s `graphql`. A missing record is no longer probed before a call: the call runs,
 and its answer's headers seed the record; a stale record is probed as before, and so is the
-bucket after a failed call.
+bucket after a call that failed on a limit (another failure says nothing of the budget, and its
+answer's headers are already saved).
 
 Each call `gh_call.run` makes, whichever path, appends one JSON line to
 `host/github/calls/<bucket>/<YYYY-MM-DD>.jsonl` (`src/shipmill/call_ledger.py`, the UTC day of its

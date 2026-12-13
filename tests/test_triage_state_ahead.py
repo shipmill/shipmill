@@ -188,6 +188,7 @@ def fake_gh(tmp_path: Path, data: dict[str, Any]) -> tuple[Path, Path, Path]:
 def run_script(fakes: Path, answers_file: Path, log: Path, seed: str) -> subprocess.CompletedProcess[str]:
     env = {
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],  # the test's own host state (spec 155)
         "FAKE_GH_DATA": str(answers_file),
         "FAKE_GH_LOG": str(log),
         "FAKE_GH_SEED": seed,

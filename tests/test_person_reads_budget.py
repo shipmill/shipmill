@@ -3,6 +3,7 @@ through spec 114's budget at `report` priority, so it stops at the 20% reserve a
 rest of the installation's budget to the gate's ticks, sessions and writes"""
 
 import datetime as dt
+import json
 import os
 import subprocess
 import sys
@@ -11,7 +12,17 @@ from pathlib import Path
 import pytest
 
 from shipmill.cli import main
-from shipmill.github_budget import REFUSED_EXIT, Bucket, Ledger, Priority, shim_text, write_shim
+from shipmill.github_budget import (
+    REFUSED_EXIT,
+    STALE,
+    Bucket,
+    Budget,
+    Ledger,
+    Priority,
+    Record,
+    shim_text,
+    write_shim,
+)
 
 from .test_app import APP_ID, FakeSigner
 from .test_github_budget import APP, FAKE_GH, rate_text
@@ -81,10 +92,18 @@ def test_2801_the_report_shim_stops_at_its_reserve_where_a_tick_read_still_runs(
     rate.write_text(rate_text(4000, 750, dt.datetime.now(dt.UTC) + dt.timedelta(hours=1)), encoding="utf-8")
     ledger = Ledger(tmp_path / "state" / "shipmill" / "host" / "github")
     codes = {}
+    an_hour = dt.datetime.now(dt.UTC) + dt.timedelta(hours=1)
+    gql = tmp_path / "gql"  # spec 155: GraphQL's own rateLimit gives the graphql budget
+    rate_limit = {"limit": 5000, "remaining": 750, "used": 4250, "resetAt": an_hour.isoformat()}
+    gql.write_text("HTTP/2.0 200 OK\n\n" + json.dumps({"data": {"rateLimit": rate_limit}}), encoding="utf-8")
     for priority in (Priority.REPORT, Priority.TICK):
         folder = write_shim(tmp_path / "shim" / priority.value, Path(sys.executable), real, APP, priority)
         env = {**os.environ, "PATH": f"{folder}:/usr/bin:/bin", "XDG_STATE_HOME": str(tmp_path / "state")}
-        env |= {"RATE": str(rate), "CALLS": str(calls), "GH_TOKEN": "t"}
+        env |= {"RATE": str(rate), "CALLS": str(calls), "GH_TOKEN": "t", "GQL": str(gql)}
+        stale = dt.datetime.now(dt.UTC) - 2 * STALE  # a stale record is read again before the call (S-155-11)
+        ledger.save(
+            Record(APP, {"core": Budget(4000, 5000, an_hour, stale), "graphql": Budget(4000, 5000, an_hour, stale)})
+        )
         done = subprocess.run(["gh", "issue", "list"], env=env, capture_output=True, text=True, check=False)
         codes[priority] = (done.returncode, done.stderr)
         if ledger.path(APP).exists():

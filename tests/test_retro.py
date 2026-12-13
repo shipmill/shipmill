@@ -2804,17 +2804,17 @@ def test_s112_9_a_killed_holder_frees_the_lock_at_once(rt: ModuleType, tmp_path:
     assert slept == []
 
 
-Read = Callable[[Callable[[list[str]], Any], Callable[[float], None]], Any]
+Read = Callable[[Callable[[list[str]], Any]], Any]
 
 
 def retro_reads(rt: ModuleType) -> list[Read]:
-    """retro.py's two gh readers, each run with a fake gh and a fake sleep"""
+    """retro.py's two gh readers, each run with a fake gh"""
 
-    def output(run: Callable[[list[str]], Any], sleep: Callable[[float], None]) -> Any:
-        return rt.gh_output(["api", "x"], run=run, sleep=sleep)
+    def output(run: Callable[[list[str]], Any]) -> Any:
+        return rt.gh_output(["api", "x"], run=run)
 
-    def graphql(run: Callable[[list[str]], Any], sleep: Callable[[float], None]) -> Any:
-        return rt.findings_graphql("query { x }", {}, run=run, sleep=sleep)
+    def graphql(run: Callable[[list[str]], Any]) -> Any:
+        return rt.findings_graphql("query { x }", {}, run=run)
 
     return [output, graphql]
 
@@ -2834,40 +2834,22 @@ def refused(stderrs: list[str], answer: str) -> tuple[Callable[[list[str]], Any]
     return run, ran
 
 
-def test_s112_10_retro_reads_wait_out_the_secondary_limit(rt: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
-    run, ran = refused([SECONDARY, SECONDARY], "[1]")
-    waits: list[float] = []
-    assert rt.gh_output(["api", "x"], run=run, sleep=waits.append) == "[1]"
-    assert (waits, len(ran)) == ([60, 120], 3)
-    run, ran = refused([SECONDARY] * 3, '{"data": {}}')
-    assert rt.findings_graphql("query { x }", {}, run=run, sleep=waits.append) == {"data": {}}
-    assert waits == [60, 120, 60, 120, 240]
-    assert capsys.readouterr().err.count("GitHub's secondary rate limit: waiting") == 5
-
-
-def test_s112_10_a_fourth_secondary_refusal_of_a_retro_read_fails(
-    rt: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
-    for read in retro_reads(rt):
-        run, ran = refused([SECONDARY] * 4, "[]")
-        waits: list[float] = []
-        with pytest.raises(SystemExit) as raised:
-            read(run, waits.append)
-        assert (raised.value.code, waits, len(ran)) == (2, [60, 120, 240], 4)
-    assert "secondary rate limit" in capsys.readouterr().err
-
-
 @pytest.mark.parametrize(
     "stderr",
-    ["gh: API rate limit exceeded for user ID 1. (HTTP 403)\n", "gh: API rate limit already exceeded for user ID 1.\n"],
+    [
+        "gh: API rate limit exceeded for user ID 1. (HTTP 403)\n",
+        "gh: API rate limit already exceeded for user ID 1.\n",
+        SECONDARY,
+    ],
 )
-def test_s112_11_a_retro_read_refused_by_the_primary_limit_is_not_retried(rt: ModuleType, stderr: str) -> None:
+def test_s112_11_a_retro_read_refused_by_a_limit_is_not_retried_by_retro(rt: ModuleType, stderr: str) -> None:
+    """Spec 155: the budget the read's gh_call.run goes through owns every wait (S-112-10 moved
+    there); what reaches retro failed for good"""
     for read in retro_reads(rt):
         run, ran = refused([stderr], "[]")
-        waits: list[float] = []
         with pytest.raises(SystemExit):
-            read(run, waits.append)
-        assert (len(ran), waits) == (1, [])
+            read(run)
+        assert len(ran) == 1
 
 
 def test_retro_and_metrics_parse_as_python_3_10() -> None:

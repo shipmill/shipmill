@@ -222,7 +222,11 @@ def run_script(tmp_path: Path, errors: list[dict[str, Any]]) -> subprocess.Compl
     hold = open_issue(7, said)
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"errors": errors, "first": first_page([hold])}), encoding="utf-8")
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+    env = {
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "FAKE_GH_DATA": str(data),
+    }
     cmd = [sys.executable, str(SCRIPT), "o/r", "--json"]
     # a checkout without docs/product.md: spec 111's reads stay off
     return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)

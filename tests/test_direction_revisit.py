@@ -210,6 +210,7 @@ def run_script(tmp_path: Path, cwd: Path, at: str) -> tuple[list[dict[str, Any]]
     log.write_text("", encoding="utf-8")
     env = {
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],  # the test's own host state (spec 155)
         "FAKE_GH_DATA": str(data),
         "FAKE_GH_HISTORY": str(direction),
         "FAKE_GH_LOG": str(log),

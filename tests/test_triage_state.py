@@ -1582,7 +1582,11 @@ def run_script(tmp_path: Path, nodes: list[dict[str, Any]], *args: str) -> subpr
     fake.chmod(0o700)
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"data": {"repository": first_page(nodes)}}), encoding="utf-8")
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+    env = {
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "FAKE_GH_DATA": str(data),
+    }
     cmd = [sys.executable, str(SCRIPT), "o/r", "--json", *args]
     # a checkout without docs/product.md: spec 111's reads stay off
     return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)

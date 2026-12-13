@@ -403,6 +403,7 @@ def run_gate(
     env = {
         **os.environ,
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],  # the test's own host state (spec 155)
         "FAKE_GH_DATA": str(data),
         "FAKE_GH_CALLS": str(tmp_path / "gh-calls"),
         "GIT_CEILING_DIRECTORIES": str(tmp_path),  # so no checkout above tmp_path counts

@@ -384,7 +384,11 @@ def test_s094_14_triage_state_prints_an_open_parent(tmp_path: Path, state: str, 
     item["parent"] = {"number": 3, "state": state, "repository": {"nameWithOwner": "Acme/Home"}, "milestone": None}
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"data": {"repository": first_page([item])}}), encoding="utf-8")
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+    env = {
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "FAKE_GH_DATA": str(data),
+    }
     # a checkout without docs/product.md: spec 111's reads stay off
     proc = subprocess.run(
         [sys.executable, str(TRIAGE_STATE), "o/r", "--json"],
@@ -518,7 +522,11 @@ def test_s094_6_triage_state_marks_proposals_and_the_requests_an_opportunity_nam
     requests = [open_issue(n, said) for n in (11, 12, 13, 14, 15)]
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"data": {"repository": first_page([opportunity, plan, *requests])}}), encoding="utf-8")
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+    env = {
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "FAKE_GH_DATA": str(data),
+    }
     # a checkout without docs/product.md: spec 111's reads stay off
     proc = subprocess.run(
         [sys.executable, str(TRIAGE_STATE), "o/r", "--json"],

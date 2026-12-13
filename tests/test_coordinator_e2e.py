@@ -415,7 +415,11 @@ class Product:
     ws: ModuleType
 
     def environ(self) -> dict[str, str]:
-        return {"PATH": os.pathsep.join([str(self.fakes), "/usr/bin", "/bin"]), "RECORD": str(self.fakes)}
+        return {
+            "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+            "PATH": os.pathsep.join([str(self.fakes), "/usr/bin", "/bin"]),
+            "RECORD": str(self.fakes),
+        }
 
     def shipmill(self, repo: str, *argv: str) -> int:
         """`shipmill --repo <repo's checkout> <argv>`, in process"""
@@ -480,7 +484,11 @@ class Product:
         if not bin_dir.exists():
             bin_dir.mkdir()
             executable(bin_dir / "gh", FAKE_GH.format(python=sys.executable))
-        env = {"PATH": os.pathsep.join([str(bin_dir), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+        env = {
+            "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+            "PATH": os.pathsep.join([str(bin_dir), "/usr/bin", "/bin"]),
+            "FAKE_GH_DATA": str(data),
+        }
         cmd = self.ws.triage_command(repo, BOT, True, home)
         # its checkout, which has no docs/product.md: spec 111's reads stay off
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=self.checkouts[repo])

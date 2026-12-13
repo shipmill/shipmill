@@ -247,7 +247,11 @@ class World:
             gh = fakes / "gh"
             gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
             gh.chmod(0o700)
-        env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+        env = {
+            "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+            "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+            "FAKE_GH_DATA": str(data),
+        }
         cmd = [sys.executable, str(TRIAGE), repo, "--json", "--bot-login", f"{BOT}[bot]", "--trusted-only"]
         # a checkout without docs/product.md: spec 111's reads stay off
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=self.tmp)

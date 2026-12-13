@@ -5,6 +5,7 @@ the exit code, and a failed read's message are the serial run's. Run as a sessio
 a fake gh and a fake uvx on PATH that record their calls"""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -146,7 +147,7 @@ def run_intake(
     for name, body in (("gh", FAKE_GH), ("uvx", FAKE_UVX)):
         (fakes / name).write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
         (fakes / name).chmod(0o755)
-    env = {"PATH": f"{fakes}:/usr/bin:/bin"}
+    env = {"XDG_STATE_HOME": os.environ["XDG_STATE_HOME"], "PATH": f"{fakes}:/usr/bin:/bin"}
     cmd = [sys.executable, str(SCRIPT), "o/r", "--bot-login", BOT, *flags]
     proc = subprocess.run(cmd, cwd=checkout, env=env, capture_output=True, text=True, check=False)
     log = fakes / "calls.log"

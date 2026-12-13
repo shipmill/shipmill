@@ -85,6 +85,7 @@ def run(
     log.unlink(missing_ok=True)
     env = {
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],  # the test's own host state (spec 155)
         "FAKE_GH_DATA": str(data),
         "FAKE_UVX_PLAN": str(plan_file),
         "FAKE_UVX_LOG": str(log),
