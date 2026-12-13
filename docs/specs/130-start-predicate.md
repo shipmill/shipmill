@@ -258,5 +258,5 @@ The build's pull request also closes shipmill/shipmill#2312, whose answer the `w
 - S-130-16: tests/test_queue_start.py's `test_s130_16_*`, built in shipmill/shipmill#2782 (#2659); holds
 - S-130-17: dropped in #2395, see S-131-1
 - S-130-18: dropped in #2395, see S-131-11
-- S-130-19: tests/test_skill_start_prose.py's `test_s130_19_*`, built in shipmill/shipmill#2660's pull request; holds
+- S-130-19: tests/test_skill_start_prose.py's `test_s130_19_*`, built in shipmill/shipmill#2784 (#2660); holds
 - S-130-20: tests/test_item_status_start.py and tests/test_queue_start.py's `test_s130_20_*`, built in shipmill/shipmill#2782 (#2659); holds
