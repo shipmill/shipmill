@@ -152,6 +152,8 @@ WAITING_TIER = 4  # the tier whose read holds the items waiting on a decision
 # spec 120: the build work a gate at its [agents] questions limit starts none of (S-120-2)
 BUILD = frozenset({f"{ISSUES} NEEDS_PR", f"{ISSUES} UNBLOCKED"})
 QUESTIONS = "questions.json"  # spec 120: the last walk's questions limit, when it was reached
+HELD = "held.json"  # S-130-14: the candidates the last walk that read tier 6 held, with their clauses
+HELD_TIER = 6  # S-130-14: the tier whose read writes or removes held.json
 LISTED_TIERS = (WAITING_TIER, 6)  # spec 123: the tiers a walk reads only when its list read shows an item due
 
 # the release workflow's caller, as watch_state.py's bot_workflow finds it, and an operate caller
@@ -1831,6 +1833,88 @@ class Questions:
 
     def save(self, path: Path) -> None:
         write(path, self.record())
+
+
+# -- the candidates the start predicate held (spec 130) ------------------------------------------
+
+HELD_KEYS = frozenset({"at", "held"})
+CLAUSE_ORDER = tuple(Clause)
+
+
+def in_clause_order(found: Iterable[Clause]) -> tuple[Clause, ...]:
+    """Each clause once, in the order the enum declares them (S-130-1)"""
+    return tuple(sorted(set(found), key=CLAUSE_ORDER.index))
+
+
+@dataclass(frozen=True, slots=True)
+class StartHeld:
+    """S-130-14: the candidates a walk's start predicate held, each once, by number, in walk
+    order, with the clauses that hold it, each once, in clause order; every number is one the
+    gate parsed and every clause an enum value (D-16). A cache, held.json, that decides no hand
+    (D-87)"""
+
+    held: tuple[tuple[int, tuple[Clause, ...]], ...]
+
+    def __post_init__(self) -> None:
+        numbers = [n for n, _ in self.held]
+        if not self.held:
+            raise ValueError("held names at least one candidate")
+        if len(set(numbers)) != len(numbers):
+            raise ValueError("held names each candidate once")
+        for n, found in self.held:
+            if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+                raise ValueError(f"a held candidate's number must be a positive whole number, not {n!r}")
+            if not found or in_clause_order(found) != found:
+                raise ValueError(f"#{n}'s clauses must be at least one, each once, in clause order")
+
+    @classmethod
+    def of(cls, found: Sequence[tuple[int, tuple[Held, ...]]]) -> StartHeld | None:
+        """Walked.held's pairs with their clauses alone; None when the walk held none"""
+        pairs = tuple((n, in_clause_order(clauses(h))) for n, h in found)
+        return cls(pairs) if pairs else None
+
+    def line(self) -> str:
+        """What a decision line ends with: `start held: #12 (blocker), #15 (spec, wip)`"""
+        named = ", ".join(f"#{n} ({', '.join(c.value for c in found)})" for n, found in self.held)
+        return f"start held: {named}"
+
+    def record(self) -> dict[str, list[str]]:
+        """`shipmill gate --json`'s held, and held.json's: number strings to clause lists"""
+        return {str(n): [c.value for c in found] for n, found in self.held}
+
+    def save(self, path: Path, at: dt.datetime) -> None:
+        """held.json, as write writes a file but with its keys unsorted, so the candidates keep
+        their walk order"""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_name(f".{path.name}.tmp")
+        temp.write_text(json.dumps({"at": at.isoformat(), "held": self.record()}, indent=2) + "\n", encoding="utf-8")
+        os.replace(temp, path)
+
+    @classmethod
+    def load(cls, path: Path) -> tuple[dt.datetime, StartHeld] | None:
+        """held.json as save writes it, with its time; None without the file. Any other shape
+        fails naming its path, as questions.json does"""
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or set(data) != HELD_KEYS:
+                raise ValueError("expected exactly at and held")
+            at = moment(data["at"], "at")
+            held = data["held"]
+            if not isinstance(held, dict):
+                raise ValueError("held must be an object of issue numbers to clause lists")
+            values = {c.value: c for c in Clause}
+            pairs = []
+            for key, found in held.items():
+                if not key.isascii() or not key.isdigit() or str(int(key)) != key:
+                    raise ValueError(f"held's key {key!r} is no issue number")
+                if not isinstance(found, list) or not all(isinstance(c, str) and c in values for c in found):
+                    raise ValueError(f"#{key}'s clauses must be a list of {', '.join(values)}")
+                pairs.append((int(key), tuple(values[c] for c in found)))
+            return at, cls(tuple(pairs))
+        except (TypeError, ValueError) as exc:  # json.JSONDecodeError is one
+            raise malformed(path, exc) from None
 
 
 # -- the open issues a walk can't take (#2486) ---------------------------------------------------
