@@ -7,11 +7,13 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from shipmill.errors import ReleaseError
+from shipmill.start import Start, parse_start
 
 NEEDS_DECISION = "NEEDS_DECISION"  # watch_state.py's items waiting on a reply, `#N` only (S-005-9)
 PRS_OPEN = "PRS_OPEN"  # watch_state.py's open pull requests: work unless [autonomy] land is observe (S-040-9)
 HEAD_SHA = re.compile(r"[0-9a-f]{40}")  # a PRS_OPEN row's head SHA, as --json prints it (#546)
 ISSUES = "ISSUES"  # triage's work; in a tier read, one row per triage state, `STATE #N ...` (spec 046)
+HELD_ISSUES = "ISSUES_OPEN"  # S-130-11: tier 6's row of the candidates triage reads BLOCKED, no action
 TRIAGE_STATE = re.compile(r"[A-Z][A-Z_]*")
 
 
@@ -25,7 +27,10 @@ class Finding:
     requests closing one (S-070-3), which the walk takes before the tier's standard rows; it
     joins no fingerprint, so a row hashes as it did before spec 070. impact is (number, held)
     for each of the row's issues that holds open issues (spec 086), most held first, which
-    orders tiers 4 and 6; () without, and it joins no fingerprint either (S-046-13, D-87)"""
+    orders tiers 4 and 6; () without, and it joins no fingerprint either (S-046-13, D-87).
+    start is (number, Start) for each of a tier 6 ISSUES or ISSUES_OPEN row's issues that is a
+    candidate for build work (spec 130, S-130-11), which the start predicate reads; () without,
+    and it joins no fingerprint"""
 
     state: str
     subject: str
@@ -35,6 +40,11 @@ class Finding:
     fix: str | None = None
     expedite: bool = False
     impact: tuple[tuple[int, int], ...] = ()
+    start: tuple[tuple[int, Start], ...] = ()
+
+    def started(self, number: int) -> Start | None:
+        """The start record of one of its issues, None without one (S-130-11)"""
+        return next((record for n, record in self.start if n == number), None)
 
     @property
     def held(self) -> int:
@@ -97,7 +107,12 @@ def parse_findings(text: str) -> list[Finding]:
         if not isinstance(expedite, bool):
             raise ReleaseError(f"watch_state.py printed {line[:200]!r}: a row's expedite must be true or false")
         impact = parse_impact(row["impact"], line) if "impact" in row else ()
-        found = Finding(row["state"], row["subject"], row["detail"], row["agent"], heads, fix, expedite, impact)
+        if "start" in row and row["state"] not in (ISSUES, HELD_ISSUES):
+            raise ReleaseError(
+                f"watch_state.py printed {line[:200]!r}: only an {ISSUES} or {HELD_ISSUES} row has start"
+            )
+        start = parse_start(row["start"]) if "start" in row else ()
+        found = Finding(row["state"], row["subject"], row["detail"], row["agent"], heads, fix, expedite, impact, start)
         findings.append(found)
     return findings
 

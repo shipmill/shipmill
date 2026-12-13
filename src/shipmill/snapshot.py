@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from shipmill.findings import ISSUES, Finding
+from shipmill.start import start_json
 from shipmill.walk import SWEPT, write
 
 SNAPSHOT = "snapshot.json"
@@ -26,7 +27,8 @@ TIER_6_KEYS = ("triage", "inputs", "reconciled", "read")  # triage_state.py's PA
 
 def printed(row: Finding) -> dict[str, object]:
     """A row as `watch_state.py --json` printed it: heads on a PRS_OPEN row that has some,
-    expedite when set, and impact on every ISSUES row, as each tier 4 and 6 read prints it"""
+    expedite when set, impact on every ISSUES row, as each tier 4 and 6 read prints it, and the
+    start records of a tier 6 row that has some (S-130-11)"""
     found: dict[str, object] = {
         "state": row.state,
         "subject": row.subject,
@@ -40,6 +42,8 @@ def printed(row: Finding) -> dict[str, object]:
         found["expedite"] = True
     if row.state == ISSUES:
         found["impact"] = [[number, held] for number, held in row.impact]
+    if row.start:  # S-130-11: a tier 6 row's start records
+        found["start"] = start_json(row.start)
     return found
 
 

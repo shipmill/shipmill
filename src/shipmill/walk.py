@@ -25,10 +25,11 @@ from typing import Any, Protocol
 from shipmill import label_registry, model, triage_states
 from shipmill.claims import Claim
 from shipmill.errors import ReleaseError
-from shipmill.findings import ISSUES, PRS_OPEN, Finding, fingerprint, waiting_items
+from shipmill.findings import HELD_ISSUES, ISSUES, PRS_OPEN, Finding, fingerprint, waiting_items
 from shipmill.item_list import Listing
 from shipmill.land_window import LandWindow
 from shipmill.permission_notice import Notice
+from shipmill.start import Asked, Candidate, Clause, Facts, Held, Start, clauses, holds
 from shipmill.upgrades import Proposals
 
 CURSOR = "cursor.json"  # the last walk's cursor and the change check's signature
@@ -470,7 +471,18 @@ def cut(item: Finding, numbers: Sequence[int]) -> Finding:
     state = f"{item.detail.split(' ', 1)[0]} " if item.state == ISSUES else ""
     heads = tuple((n, sha) for n, sha in item.heads if n in numbers)
     impact = tuple((n, held) for n, held in item.impact if n in numbers)
-    return replace(item, detail=state + " ".join(f"#{n}" for n in numbers), heads=heads, impact=impact)
+    records = tuple((n, record) for n, record in item.start if n in numbers)
+    return replace(item, detail=state + " ".join(f"#{n}" for n in numbers), heads=heads, impact=impact, start=records)
+
+
+def candidate(item: Finding, number: int) -> Candidate:
+    """Spec 130: one of a build row's issues, or of tier 6's BLOCKED candidates, as the start
+    predicate reads it: its start record, or, on a build row without one, a record of no holds
+    that reads unheld as the row's triage state"""
+    record = item.started(number)
+    if record is None:
+        record = Start(item.kind.split(" ", 1)[1], ())
+    return Candidate(number, record)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1986,6 +1998,8 @@ class Walked:
     102), hand then None. claims_until: the earliest until of the claims that took a subject
     this walk met (S-102-7), None when none did. questions: the [agents] questions limit, when
     the walk read the waiting tier and found it reached (spec 120), with the build work it held.
+    held: each candidate the start predicate held (spec 130), by number, with the clauses that
+    hold it, in walk order.
     kept: the hand keys of tier 4 and 6 subjects of open items, and those keyed by fingerprint,
     when the walk skipped those tiers (spec 123), which a tick keeps as they are. listed: the
     numbers the walk's list read open, None when it read no list. more: the items after the
@@ -2009,6 +2023,7 @@ class Walked:
     listed: frozenset[int] | None = None  # spec 123: the numbers its list read open, when it read one
     more: tuple[Picked, ...] = ()  # spec 116: the items after the first, when the walk had room for more
     checks: str | None = None  # S-137-11: the new head (sha7) whose checks the first taken subject waits on
+    held: tuple[tuple[int, tuple[Held, ...]], ...] = ()  # spec 130: the held candidates, by number
 
 
 def idle(
@@ -2141,7 +2156,14 @@ def walk(
     request's latest close of the items its strict lines name, when every one closed) or by a
     push whose checks finished after its session ended ok, holds it neither within retry nor
     as idle: it is handed as a changed subject is. One that waits on a new head's checks names
-    that head in Walked.checks when it is the first taken"""
+    that head in Walked.checks when it is the first taken.
+    Spec 130: a build row's subject (a candidate) is handed only when start.holds holds nothing
+    for it (S-130-12): the questions limit above, its open blockers on the list read and its
+    start record's holds are read once its tier is, and a held subject is no item, never handed
+    nor taken, its idle hand kept or dropped as a subject the questions limit holds. Its claim
+    clause is read where a subject would be handed (S-102-10), and a claimed candidate is taken
+    as spec 102 says. Walked.held names every held candidate, tier 6's BLOCKED ones too, with
+    its clauses"""
     if room < 1:
         raise ValueError(f"room must be at least 1, got {room}")
     alive = Live() if live is None else live
@@ -2178,6 +2200,44 @@ def walk(
     freed: set[str] = set()  # and the held subjects whose idle hand was due, by key: their hands drop
     ended_waits = dict(cleared or {})  # spec 137: each pull request's latest close of what it waited on
     checks: dict[str, str] = {}  # S-137-11: the held subjects waiting on a new head's checks, by key
+    held: dict[int, tuple[Held, ...]] = {}  # spec 130: the candidates the start predicate held
+    listing_read: Listing | None = None  # spec 123: the list read, once read: the blocker clause's waits
+
+    def facts(item: Finding, claim: Claim | None = None) -> Facts:
+        """Spec 130: what the predicate reads beside a candidate's record: the list read's waits,
+        the questions limit once reached, and a claim the walk read"""
+        listed = {} if listing_read is None else {n: i.blockers for n, i in listing_read.items.items()}
+        reached = None if questions is None or asked is None else Asked(questions, asked)
+        return Facts(item.subject, listed, claim, reached)
+
+    def predicate(item: Finding) -> Finding | None:
+        """Spec 130: a build row less the subjects the start predicate holds, None when it holds
+        every one; each held subject's idle hand keeps its mark, save one due after idle_days,
+        whose hand drops (S-130-12, as S-120-2 says)"""
+        numbers = subjects(item)
+        if not numbers:  # a build row naming no issue: none can be asked, so none starts
+            return None
+        free = []
+        for n in numbers:
+            found = holds(candidate(item, n), facts(item), now)
+            if not found:
+                free.append(n)
+                continue
+            held[n] = found
+            if Clause.QUESTIONS in clauses(found):
+                back.add(n)
+            key = subject_key(item, n)
+            given = handed.hands.get(key)
+            # an idle hand due after idle_days would be handed (S-092-5): held, its hand drops, as
+            # a claimed subject's does, or its being due would make every tick walk; any other
+            # subject stays met, so an idle hand of one keeps its mark
+            if given is not None and given.due(now, idle_days, waited):
+                freed.add(key)
+            else:
+                met.add(key)
+        if len(free) == len(numbers):
+            return item
+        return cut(item, free) if free else None
 
     def limit() -> Questions | None:
         return None if questions is None or asked is None else Questions(questions, asked, tuple(sorted(back)))
@@ -2216,11 +2276,13 @@ def walk(
             kept=skipped,
             listed=opened,
             more=tuple(rest),
+            held=tuple(held.items()),
         )
 
     for number in TIERS:
         if pick is not None and number == WAITING_TIER:
             listing = pick.read()
+            listing_read = listing
             opened = frozenset(listing.items)
             skip = not due_items(listing, pick, handed, now, retry, idle_days, waited) and not prints_due(
                 handed, now, retry
@@ -2249,22 +2311,14 @@ def walk(
         mine = [f for f in found if tier_of(f) == number or (f in own and tier_of(f) < number)]
         if questions is not None and number == WAITING_TIER and len(waiting := waiting_items(rows)) >= questions:
             asked = tuple(waiting)
-        if asked is not None:  # S-120-2: at the limit a build row is no item
-            for f in mine:
-                if f.kind not in BUILD:
-                    continue
-                back.update(subjects(f) or ())
-                for n in subjects(f) or ():
-                    key = subject_key(f, n)
-                    given = handed.hands.get(key)
-                    # an idle hand due after idle_days would be handed (S-092-5): held, its hand
-                    # drops, as a claimed subject's does, or its being due would make every tick
-                    # walk; any other subject stays met, so an idle hand of one keeps its mark
-                    if given is not None and given.due(now, idle_days, waited):
-                        freed.add(key)
-                    else:
-                        met.add(key)
-            mine = [f for f in mine if f.kind not in BUILD]
+        # spec 130: a build row is an item only for the subjects the start predicate holds nothing
+        # for (S-130-12), the questions limit's S-120-2 among its clauses
+        mine = [kept for f in mine if (kept := predicate(f) if f.kind in BUILD else f) is not None]
+        for f in own:  # tier 6's BLOCKED candidates, no item: named with what holds them
+            if f.state == HELD_ISSUES:
+                for n, record in f.start:
+                    if by_record := holds(Candidate(n, record), facts(f), now):
+                        held.setdefault(n, by_record)
         items = order(f for f in mine if (f.agent and f.state not in LANDING) or (lands and f.state in LANDING))
         issues = source.issues(past) if (past := past_issues(items, changes, handed, now, retry)) else {}
         woke = source.waited(late) if (late := past_subjects(items, handed, now, retry)) else {}
@@ -2318,10 +2372,16 @@ def walk(
                         continue
                     days = (now - given.at).days  # spec 092: handed once more, on time
                 # else changed since its hand: handed again, its hand replaced
-                held = claim_on(n)
-                if held is not None:  # S-102-4: another holder works it
-                    holding[key] = held
-                    first = first or (key, None, held)
+                claimed_by = claim_on(n)
+                if item.kind in BUILD and claimed_by is not None:
+                    # S-130-8: the start predicate's claim clause, read where a subject would be handed
+                    by_claim = holds(candidate(item, n), facts(item, claimed_by), now)
+                    claimed_by = claimed_by if Clause.CLAIM in clauses(by_claim) else None
+                    if claimed_by is not None:
+                        held[n] = by_claim
+                if claimed_by is not None:  # S-102-4: another holder works it
+                    holding[key] = claimed_by
+                    first = first or (key, None, claimed_by)
                     continue
                 left.append(n)
                 if days is not None:
@@ -2361,6 +2421,7 @@ def walk(
         skipped,
         opened,
         checks=None if taken_key is None else checks.get(taken_key),
+        held=tuple(held.items()),
     )
 
 
