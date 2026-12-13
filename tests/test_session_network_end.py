@@ -49,6 +49,7 @@ from shipmill.host_pause import (
     preflight_held,
     preflight_path,
     preflight_pauses,
+    probe_passed,
 )
 from shipmill.status import HOST_PREFLIGHT
 from shipmill.walk import CAUSED, End, Hand, Handed, item_key, write
@@ -354,6 +355,41 @@ def test_one_probe_gate_lifts_a_refused_pause_once_its_session_passes(checkout: 
     ended(checkout, INIT, OK, at=again + dt.timedelta(minutes=2))  # this probe passed
     assert gate.tick(again + dt.timedelta(minutes=5)).action is not Action.PAUSED
     found = load_preflight(gate.host, Preflight.REFUSED, LOGIN)
+    assert found is not None and not found.holds
+
+
+def test_2668_a_probe_session_ending_ok_after_30_minutes_lifts_the_refused_pause(
+    checkout: Git, tmp_path: Path
+) -> None:
+    # #2668's review: the tick that records the probe's end asks claude auth status again first
+    # once REFUSED_EVERY has run, and that ask must not void the probe it launched before
+    gate = Gate(checkout, tmp_path)
+    gate.tick(NOW)
+    ended(checkout, INIT, FORBIDDEN, at=NOW + dt.timedelta(minutes=1))
+    assert gate.tick(NOW + dt.timedelta(minutes=10)).action is Action.PAUSED
+    due = NOW + dt.timedelta(minutes=1) + REFUSED_EVERY
+    assert gate.tick(due).action is Action.SESSION_DEAD and len(gate.claude.started) == 2  # this gate probes
+    ended(checkout, INIT, OK, at=due + dt.timedelta(minutes=35))  # the probe passed, 35 minutes on
+    gate.tick(due + dt.timedelta(minutes=36))
+    found = load_preflight(gate.host, Preflight.REFUSED, LOGIN)
+    assert found is not None and not found.holds
+
+
+def test_2668_a_probe_session_ending_ok_after_another_gate_took_the_probe_lifts_the_refused_pause(
+    tmp_path: Path,
+) -> None:
+    pause = PreflightPause(
+        Preflight.REFUSED, LOGIN, NOW, "a/one", "Claude's API refused session s (403)", "ask", session="s"
+    )
+    write(preflight_path(tmp_path, Preflight.REFUSED, LOGIN), pause.record())
+    passes = PreflightReads(lambda: None, lambda: True)
+    due = NOW + REFUSED_EVERY
+    assert preflight_held(tmp_path, LOGIN, passes, due, False, repo="a/one") is None  # a/one probes, and launches
+    later = due + REFUSED_EVERY + dt.timedelta(minutes=1)
+    assert preflight_held(tmp_path, LOGIN, passes, later, False, repo="a/two") is None  # a/two takes the probe
+    ok = later + dt.timedelta(minutes=5)  # a/one's probe session, launched at due, ends ok
+    assert probe_passed(tmp_path, LOGIN, "a/one", "p1", due, ok, False)
+    found = load_preflight(tmp_path, Preflight.REFUSED, LOGIN)
     assert found is not None and not found.holds
 
 
