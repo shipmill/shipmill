@@ -344,7 +344,7 @@ def test_s030_13_a_merge_in_another_repo_is_refused(repo: Repo, tmp_path: Path) 
     [
         ["pr", "view", "7"],
         ["pr", "comment", "7", "--body", "pr merge 7"],
-        ["pr", "create", "--title", "merge", "--body", "x"],
+        ["pr", "create", "--title", "merge", "--body", f"x\n\n{HAND}"],
         ["api", f"repos/{REPO}/pulls/7/merge"],
         ["api", "-X", "GET", f"repos/{REPO}/pulls/7/merge"],
         ["api", "-X", "PUT", f"repos/{REPO}/pulls/7/requested_reviewers"],

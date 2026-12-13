@@ -1,0 +1,93 @@
+"""Spec 119 in the skills (#2206): the skills that open a pull request with `shipmill gh pr create`
+name its origin lines, and github-ship-watch names Merges by origin among metrics.py's measures"""
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILLS = ROOT / "skills"
+RESOLVE = SKILLS / "github-issue-resolve" / "SKILL.md"
+BRIEF = SKILLS / "github-issue-triage" / "references" / "implementer-brief.md"
+WATCH = SKILLS / "github-ship-watch" / "SKILL.md"
+
+
+def folded(path: Path) -> str:
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+def step(text: str, start: str) -> str:
+    """The line of the bullet or numbered step that starts with `start`; each step is one line"""
+    lines = text.splitlines()
+    begin = next(i for i, line in enumerate(lines) if line.lstrip().startswith(start))
+    return lines[begin]
+
+
+def assert_origin_lines(where: str) -> None:
+    assert "Shipmill-Session:" in where
+    assert "Shipmill-Origin:" in where
+    assert "spec 119" in where
+    # a person's session writes its own id with steered
+    assert "in a person's session write `Shipmill-Session: ${CLAUDE_SESSION_ID}`" in where
+    assert "`Shipmill-Origin: steered`" in where
+    # a gate session leaves them to shipmill gh
+    assert "in a gate session" in where
+    assert "writes them" in where
+    assert "so leave them out" in where
+
+
+def test_s119_14_resolve_names_the_origin_lines_where_it_opens_the_pull_request() -> None:
+    text = RESOLVE.read_text(encoding="utf-8")
+    phase6 = text[text.index("## Phase 6:") : text.index("## Phase 7:")]
+    create = step(phase6, "3. `shipmill gh pr create --body-file <file>`")
+    assert_origin_lines(create)
+    assert "shipmill gh writes them" in create
+    assert "`shipmill gh pr create` refuses a body without them outside a gate session" in create
+    assert "with `[agents] app_id` set" in create
+
+
+def test_s119_14_implementer_brief_names_the_origin_lines_in_the_pr_body() -> None:
+    text = BRIEF.read_text(encoding="utf-8")
+    body = step(text, "- PR body:")
+    assert_origin_lines(body)
+    assert "`shipmill gh pr create` writes them" in body
+
+
+def test_s119_14_ship_watch_names_merges_by_origin_among_the_measures() -> None:
+    text = folded(WATCH)
+    metrics = text[text.index("## Metrics") : text.index("The weekly metrics post")]
+    summary = metrics[: metrics.index("The script's docstring defines each measure")]
+    assert summary.index("decided work written as the decider") < summary.index("merges by origin")
+    assert summary.index("merges by origin") < summary.index("four measures of how")
+    bullet = metrics[metrics.index("- **Merges by origin**") : metrics.index("- Four measures follow")]
+    assert "`Shipmill-Origin` trailer in its merge commit message's last paragraph" in bullet
+    assert "`gate`, `steered`, `hand`, and `unknown`" in bullet
+    assert metrics.index("**Decided work written as the decider**") < metrics.index("- **Merges by origin**")
+
+
+SPEC_GATE = SKILLS / "github-issue-triage" / "references" / "spec-gate.md"
+CI_FAILURES = SKILLS / "github-pr-triage" / "references" / "ci-failures.md"
+INTAKE = SKILLS / "product-intake" / "SKILL.md"
+
+
+def assert_session_flag(where: str) -> None:
+    assert "`--session ${CLAUDE_SESSION_ID}`" in where
+    assert "outside a gate session" in where
+    assert "Shipmill-Origin: steered" in where
+    assert "leave `--session` out" in where
+    assert "refuses the flag" in where
+
+
+def test_s119_14_spec_gate_opens_the_spec_pr_with_the_session_flag() -> None:
+    # spec open refuses outside a gate session without --session (S-119-5, #2205)
+    text = SPEC_GATE.read_text(encoding="utf-8")
+    assert_session_flag(step(text, "4. **Open the spec PR with `shipmill spec open`.**"))
+
+
+def test_s119_14_ci_failures_opens_the_revert_with_the_session_flag() -> None:
+    text = CI_FAILURES.read_text(encoding="utf-8")
+    assert_session_flag(step(text, "3. **CULPRIT, or CANDIDATES"))
+
+
+def test_s119_14_product_intake_reverts_on_stop_with_the_session_flag() -> None:
+    stop = step(INTAKE.read_text(encoding="utf-8"), "**PROJECT_STOP_DUE: stop the project.**")
+    assert "`shipmill revert open` (spec 079), with `--session ${CLAUDE_SESSION_ID}` outside a gate session" in stop
+    assert "no `--session` in one" in stop

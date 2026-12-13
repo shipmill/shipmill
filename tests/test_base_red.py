@@ -665,7 +665,8 @@ def test_s079_14_ci_failures_holds_the_four_steps_for_a_red_default_branch() -> 
     usage = subprocess.run(
         [sys.executable, "-m", "shipmill", "revert", "open", "--help"], capture_output=True, text=True, check=True
     ).stdout
-    assert "--run RUN PR [PR ...]" in usage
+    folded_usage = " ".join(usage.split())  # argparse wraps the usage line
+    assert "--run RUN [--session UUID|none] PR [PR ...]" in folded_usage
 
 
 def test_s079_14_pr_triage_and_the_watch_name_the_steps_and_the_row() -> None:

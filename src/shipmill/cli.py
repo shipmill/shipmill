@@ -334,6 +334,7 @@ from shipmill.app_gh import (
     merge_of,
     named_method,
     named_repo,
+    origin_args,
     person_args,
     probe_gh,
     probe_through,
@@ -1656,6 +1657,12 @@ def _parser() -> argparse.ArgumentParser:
         help="another file for the same commit, such as docs/decisions.md (repeatable)",
     )
     q.add_argument("--body-file", type=Path, help="text for the pull request's body, after its `Spec for #N` line")
+    q.add_argument(
+        "--session",
+        metavar="UUID|none",
+        help="outside a gate session, the pull request's origin (spec 119): your Claude Code session's id writes "
+        "Shipmill-Origin: steered, none writes hand; required there, refused in a gate session",
+    )
 
     p = sub.add_parser("revert", help="back out the merges that turned the default branch red (spec 079)")
     reverting = p.add_subparsers(dest="revert", required=True)
@@ -1665,6 +1672,12 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
     q.add_argument("pulls", metavar="PR", type=int, nargs="+", help="a merged pull request's number to revert")
     q.add_argument("--run", required=True, help="the URL of the failed run on the default branch's head it repairs")
+    q.add_argument(
+        "--session",
+        metavar="UUID|none",
+        help="outside a gate session, the pull request's origin (spec 119): your Claude Code session's id writes "
+        "Shipmill-Origin: steered, none writes hand; required there, refused in a gate session",
+    )
 
     p = sub.add_parser("leaks", help="check what would leave the machine for private terms and secrets (spec 081)")
     leaking = p.add_subparsers(dest="leaks", required=True)
@@ -2994,7 +3007,10 @@ def _gh(
     current body can't be read exits 2 and gh never edits (spec 050). As the App, a `pr create`,
     or `api`'s POST on `repos/<owner>/<repo>/pulls`, whose body's plan pr_gate.py's
     plan_problems refuses, by the default branch's docs/product.md, exits 2 before any token
-    (S-055-17, `hold_plan`). As the App, a merge runs the wheel's pr_gate.py after those holds,
+    (S-055-17, `hold_plan`); so does one whose body's `Shipmill-Session:` and `Shipmill-Origin:`
+    lines don't hold, and in a gate session a body with neither gets both (S-119-1, S-119-2,
+    S-119-4, `origin_args`), and a pull request's body edit keeps its current lines (S-119-6).
+    As the App, a merge runs the wheel's pr_gate.py after those holds,
     exits 2 unless it reads READY, and merges only the head it judged (S-055-1 to S-055-3,
     `hold_gate`); on QUEUED it first adds the base's [land.window] queued_label as the App, and
     a merge gh ran that exited 0 removes that label, as the App, when the pull request carries
@@ -3165,12 +3181,14 @@ def _gh(
     hold_zone(gh_args, has_agents(top))  # #1922, D-130: before any token
     hold_files_line(gh_args, has_agents(top))  # #2708, D-177: before any token
     hold_plan(top, gh_args, repo)  # S-055-17: `pr create` and the api's create, before any token, so gh never runs
+    gh_args = origin_args(gh_args, environ)  # S-119-1, S-119-2, S-119-4: before any token, so gh never runs
     labelled = label_edit(gh_args)  # #1312: read from the args before any token, checked once it is had
     if token is None:
         token = _gh_token(cache, repo, app_id, path, hub)
     if edit is not None:
         default = _gh_default(environ, _known_origin(top))
-        gh_args = edited_args(edit, default, binary, as_app(environ, token), readers.current)
+        # S-119-6: a pull request's body edit keeps its origin lines
+        gh_args = edited_args(edit, default, binary, as_app(environ, token), readers.current, keep_origin=True)
     closing = issue_close(gh_args)
     if closing is not None:  # #1313: as the App, no parent closes over a person's open sub-issue
         hold_close(closing, _gh_default(environ, _known_origin(top)), binary, as_app(environ, token), readers.current)
@@ -4169,7 +4187,8 @@ def _spec_open(root: Path, args: argparse.Namespace, path: _GhPath, checkout: sp
     repo = _origin_repo(top)
     if repo is None:
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so spec open has no repo to open the pull request in")
-    request = spec_open.Request(args.path, args.issue, tuple(args.with_paths), args.body_file)
+    session = spec_open.SessionFlag.of(args.session, path.environ)  # S-119-5
+    request = spec_open.Request(args.path, args.issue, session, tuple(args.with_paths), args.body_file)
     hub = _SpecHub(top, repo, path)
     leaks = _SpecLeaks(top, repo, _through_vet(top, path))
     url = spec_open.open_spec(
@@ -4855,7 +4874,9 @@ def _revert_open(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
         raise ReleaseError(
             f"{top}'s origin isn't a GitHub repo, so revert open has no repo to open the pull request in"
         )
-    request = revert.Request(tuple(args.pulls), args.run)
+    request = revert.Request(
+        tuple(args.pulls), args.run, spec_open.SessionFlag.of(args.session, path.environ)
+    )  # S-119-5
     hub = _RevertHub(top, repo, path)
     leaks = _RevertLeaks(top, repo, _through_vet(top, path))
     opened = revert.open_revert(top, repo, request, hub, hub, lambda: _revert_app(top, path), leaks)
