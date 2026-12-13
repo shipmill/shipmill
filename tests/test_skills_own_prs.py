@@ -12,7 +12,7 @@ PR_TRIAGE = SKILLS / "github-pr-triage" / "SKILL.md"
 LANDING = SKILLS / "github-pr-triage" / "references" / "landing.md"
 REVIEWER = SKILLS / "github-pr-triage" / "references" / "reviewer-brief.md"
 RULE = "a pull request this session's agents opened or pushed to is left for another session's review"
-STATUS = "`shipmill gh pr comment <n> --status --body-file <file>`"
+STATUS = "`shipmill progress <n> --body-file <file>`"  # spec 147
 
 
 def folded(path: Path) -> str:
