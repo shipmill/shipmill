@@ -479,10 +479,12 @@ class PluginHost:
 # can't loop
 SWITCHED = "SHIPMILL_GATE_SWITCHED"
 SWITCH_KEYS = {"from", "to", "error"}  # tick.json's switched, as Switch.record writes it
-# The oldest release the gate re-executes into: the first whose load_tick ignores a tick.json key
-# it doesn't know. Every release before it refuses one (switched, and sweep and phases up to
-# 0.277.x), so a re-exec into it would fail every tick after the first that wrote such a key
-SWITCH_FLOOR = Version(0, 286, 0)
+# The oldest release the gate re-executes into: the first that reads the tick.json this one
+# writes. Every release before 0.286.0 refuses a top-level key it doesn't know (switched, and
+# sweep and phases up to 0.277.x), and 0.295.0 to 0.307.0 refuse any in_flight.handed key but
+# number, until and why, so the waits key #2641 writes needs the release that ships it: a re-exec
+# into an older one would fail every tick after the first that wrote such a key
+SWITCH_FLOOR = Version(0, 308, 0)
 
 Exec = Callable[[list[str], dict[str, str]], None]  # replaces the process with argv and env; never returns
 
@@ -571,7 +573,7 @@ def switch(
         return Switch(
             source,
             wanted,
-            f"{wanted} is below {SWITCH_FLOOR}, the first release that reads tick.json leniently,"
+            f"{wanted} is below {SWITCH_FLOOR}, the first release that reads tick.json as this one writes it,"
             " so it could refuse the tick.json this one writes",
         )
     pinned = f"shipmill=={wanted}"
