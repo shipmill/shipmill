@@ -138,6 +138,15 @@ class Done:
         return result
 
 
+class Written(ReleaseError):
+    """A step after the relay failed: the comment is on the item, so a retry must not write it
+    again; --json names it as `written` beside the FAILED refusal"""
+
+    def __init__(self, message: str, comment: str) -> None:
+        super().__init__(message)
+        self.comment = comment
+
+
 def failure(error: ReleaseError) -> Refused:
     """A failure that is no rule's, such as a GitHub read that failed, as the refusal FAILED
     (S-143-5); a Refused as it is"""
@@ -146,11 +155,20 @@ def failure(error: ReleaseError) -> Refused:
     return Refused([Refusal(Code.FAILED, str(error), None, Next.YOU)])
 
 
-def as_json(operation: str, item: str, outcome: Done | ReleaseError) -> str:
-    """The one JSON object every operation's --json prints (S-143-2, S-143-3)"""
+def as_json(operation: str, item: str, outcome: Done | ReleaseError, written: str | None = None) -> str:
+    """The one JSON object every operation's --json prints (S-143-2, S-143-3). written, or a
+    Written outcome's comment, is the relay a failure after it left on the item: the object then
+    carries `written`, its URL, so a caller doesn't post the relay again"""
     if isinstance(outcome, Done):
         return json.dumps({"ok": True, "operation": operation, "item": item, "result": outcome.as_dict()})
     refused = failure(outcome)
-    return json.dumps(
-        {"ok": False, "operation": operation, "item": item, "refusals": [r.as_dict() for r in refused.refusals]}
-    )
+    found: dict[str, object] = {
+        "ok": False,
+        "operation": operation,
+        "item": item,
+        "refusals": [r.as_dict() for r in refused.refusals],
+    }
+    comment = outcome.comment if isinstance(outcome, Written) else written
+    if comment is not None:
+        found["written"] = comment
+    return json.dumps(found)

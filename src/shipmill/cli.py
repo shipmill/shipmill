@@ -1974,7 +1974,7 @@ def main(
             # spec 143: with --json the operation prints one JSON object, its result or its refusal
             as_json = bool(getattr(args, "json", False))
             say: Callable[[str], None] = (lambda _line: None) if as_json else print
-            operation, item = f"{args.command} {args.move}", f"{_origin_repo(root) or '<repo>'}#{args.number}"
+            operation, item = f"{args.command} {args.move}", f"{_known_origin(root) or '<repo>'}#{args.number}"
             try:
                 if args.command == "opportunity":
                     relayed = _opportunity(root, args, through, reader, env, say)
@@ -1988,7 +1988,7 @@ def main(
                     relayed = _answer(root, args, through, reader, env, say)
             except moves.StepFailed as exc:  # S-108-12: the relay is written, a step after it failed
                 if as_json:
-                    print(operations.as_json(operation, item, ReleaseError(str(exc))))
+                    print(operations.as_json(operation, item, ReleaseError(str(exc)), exc.written))
                 else:
                     print(f"shipmill: {exc}", file=sys.stderr)
                 return exc.code

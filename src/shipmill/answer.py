@@ -29,7 +29,7 @@ from shipmill.bundle import skills_dir
 from shipmill.decision_label import _asked, _settled_by, _triage, live_indexes
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import GOAL_PLAN, NEEDS_DECISION, OPPORTUNITY, PLANNED, PROJECT
-from shipmill.operations import Code, Done, Next, Refusal, collect, refuse
+from shipmill.operations import Code, Done, Next, Refusal, Written, collect, refuse
 
 # The labels' names are the registry's (spec 128)
 DECISION_LABEL = NEEDS_DECISION
@@ -257,8 +257,9 @@ def unasked(body: str, comments: list[tuple[str, str, str]], bot_login: Callable
     comments are (login, author association, body), oldest first: the item carries no
     needs-decision question by an OWNER, MEMBER, or COLLABORATOR, nor by the App's bot_login when
     one is given, read by triage_state.py's `question`, so pr_gate.py counts it as no answer
-    (S-055-5). A veto relay (`own: veto ...`) after a decided marker by such an author answers
-    that decision instead (D-103). bot_login is asked only when no person's comment settles it"""
+    (S-055-5). A veto relay (`own: veto ...`) answers only a decided marker by such an author
+    (D-103): under a question alone it answers nothing, since `decision answer` writes that
+    question's answer (S-143-8). bot_login is asked only when no person's comment settles it"""
     ts = _triage()
     vetoing = ts.VETO.match(ts.retro_module().parse_relay(body).answer) is not None
     decided = [
@@ -268,9 +269,9 @@ def unasked(body: str, comments: list[tuple[str, str, str]], bot_login: Callable
     ]
 
     def settled(login: str | None) -> bool:
-        if ts.question(comments, login) is not None:
-            return True
-        return vetoing and any(ts.trusted(author, association, login) for author, association in decided)
+        if vetoing:  # S-143-8: a veto answers a decided marker; a question's answer is decision answer's
+            return any(ts.trusted(author, association, login) for author, association in decided)
+        return ts.question(comments, login) is not None
 
     if settled(None):
         return False
@@ -616,6 +617,6 @@ def run(
         try:
             hub.unlabel(item)
         except ReleaseError as exc:
-            raise ReleaseError(f"the answer is posted at {url}, but {DECISION_LABEL} is still on: {exc}") from None
+            raise Written(f"the answer is posted at {url}, but {DECISION_LABEL} is still on: {exc}", url) from None
     say(url)
     return Done(url, False, composed.unlabel)

@@ -247,7 +247,9 @@ the tests named:
 - S-143-2: ran `decision answer`, `decision note`, `decision veto`, `project focus` with
   `--json` against a fake gh: one JSON object each, `ok` true, exit 0
 - S-143-3: ran a refused `decision answer --json`: one object listing both refusals, empty
-  stderr, no write, exit 2; without `--json`, `run()` prints `shipmill: <CODE>: <message>`
+  stderr, no write, exit 2; without `--json`, `run()` prints `shipmill: <CODE>: <message>`. A
+  failure after the relay posted (a label or a close) adds `written`, the relay's URL, beside
+  `FAILED`, so a caller doesn't post it again
 - S-143-4: `decision answer` with `--by zed` on an item with no question names
   `NOT_MAINTAINER` and `NO_OPEN_QUESTION` together; `decision note` and `decision veto` too
 - S-143-5: an item read that fails gives `FAILED` with `rule`, `fix` null and `next` `you`
@@ -257,7 +259,8 @@ the tests named:
   grammar by `retro.py`'s `parse_relay`; refused `NO_DECIDED_COMMENT` without a decided marker
 - S-143-8: a relay by hand through `issue comment`, `pr comment`, `pr close --comment`,
   `gh api` POST and `gh api -X PATCH` on a comment is refused before any read, as the App, as
-  the host, and under `--product`; a composed relay and a veto after a decided marker post
+  the host, and under `--product`; a composed relay and a veto after a decided marker post; a
+  veto by hand under a question alone is refused, the question's answer being `decision answer`'s
 - S-143-9: `hold_relay_question` and the relay grammar check are reached only by a veto relay;
   a bare-login header is refused by `hold_relay_mention` first, with or without an answer line
 - S-143-10: `comments.md` and `needs-decision.md` name the three commands and

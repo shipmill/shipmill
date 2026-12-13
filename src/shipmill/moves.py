@@ -62,9 +62,10 @@ class StepFailed(Exception):
     """A step after the first write failed: the CLI exits with gh's code, saying which step and
     the URL of what it wrote (S-108-12)"""
 
-    def __init__(self, message: str, code: int) -> None:
+    def __init__(self, message: str, code: int, written: str | None = None) -> None:
         super().__init__(message)
         self.code = code
+        self.written = written  # the relay's URL, when the failed step came after it
 
 
 @dataclass(frozen=True, slots=True)
@@ -334,9 +335,9 @@ def write(step: Step, item: answer.Item, hub: Hub, dry_run: bool, say: Callable[
         elif step.add is not None or step.remove is not None:
             hub.label(item, step.add, step.remove)
     except StepFailed as exc:
-        raise StepFailed(f"the relay is posted at {url}, but {_next_step(step)} failed: {exc}", exc.code) from None
+        raise StepFailed(f"the relay is posted at {url}, but {_next_step(step)} failed: {exc}", exc.code, url) from None
     except ReleaseError as exc:
-        raise StepFailed(f"the relay is posted at {url}, but the next step failed: {exc}", 2) from None
+        raise StepFailed(f"the relay is posted at {url}, but the next step failed: {exc}", 2, url) from None
     say(url)
     return Done(url, False, step.unlabel)
 

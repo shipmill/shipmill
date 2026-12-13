@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.app_gh import BodyEdit, hold_relay_by_operation
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.operations import Code, Refused
@@ -97,6 +98,24 @@ def test_s143_8_an_edit_that_makes_a_relay_is_refused(tmp_path: Path, host: Host
             runner=runner,
         )
     assert runner.calls == []
+
+
+def test_s143_8_a_veto_relay_by_hand_under_a_question_alone_is_refused(tmp_path: Path, host: Host) -> None:
+    # a question's answer is decision answer's: a hand veto answers only a decided marker
+    reads, runner = ItemReads([("romamo", "OWNER", QUESTION)], kind="Issue"), Runner()
+    with pytest.raises(ReleaseError, match=REFUSED):
+        as_app_1484(tmp_path, host, _posting("issue", VETO_RELAY), reads, runner=runner)
+    assert runner.calls == []
+
+
+def test_s143_8_a_pull_request_review_comment_edit_is_no_relay() -> None:
+    # no relay reader reads a review comment, so only an issue comment's edit can make a relay
+    argv = ["api", "-X", "PATCH", "repos/romamo/demo/pulls/comments/9", "-f", f"body={RELAY}"]
+    review = BodyEdit("gh api", "romamo/demo", "pulls/comments/9", RELAY, tuple(argv), (), (), True, True)
+    hold_relay_by_operation(argv, False, review)
+    issue = BodyEdit("gh api", "romamo/demo", "issues/comments/9", RELAY, tuple(argv), (), (), True, True)
+    with pytest.raises(Refused, match=r"a relay is written by its operation"):
+        hold_relay_by_operation(argv, False, issue)
 
 
 def test_s143_9_a_bare_login_header_is_refused_by_the_mention_hold_first(tmp_path: Path, host: Host) -> None:

@@ -37,7 +37,7 @@ def note(text: str = "keep the incremental way", until: str | None = "the module
 
 def run(hub: FakeHub, request: NoteRequest) -> list[str]:
     out: list[str] = []
-    assert decision_note.run(request, hub, MAINTAINERS, out.append).dry_run in (True, False)
+    assert decision_note.run(request, hub, MAINTAINERS, out.append).dry_run is request.dry_run
     return out
 
 

@@ -2345,7 +2345,7 @@ def hold_relay_by_operation(args: Sequence[str], composed_relay: bool, edit: Bod
     if composed_relay:
         return
     comment = posted_comment(args)
-    if edit is not None and "comments/" in edit.path:
+    if edit is not None and _COMMENT_EDIT.fullmatch(edit.path) is not None:
         comment = PostedComment(edit.what, edit.body)
     if comment is None or DECISION_BY.match(first_line(comment.body)) is None:
         return

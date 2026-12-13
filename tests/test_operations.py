@@ -359,6 +359,26 @@ def test_s143_3_without_json_each_refusal_line_starts_with_its_code(
     assert _writes(gh) == []
 
 
+def test_s143_3_a_failure_after_the_relay_names_what_it_wrote() -> None:
+    found = json.loads(operations.as_json("project focus", "o/r#7", ReleaseError("label failed"), "https://x/1"))
+    assert (found["ok"], found["written"], found["refusals"][0]["code"]) == (False, "https://x/1", "FAILED")
+    written = operations.Written("needs-decision is still on", "https://x/2")
+    assert json.loads(operations.as_json("decision answer", "o/r#7", written))["written"] == "https://x/2"
+    assert "written" not in json.loads(operations.as_json("decision answer", "o/r#7", ReleaseError("read failed")))
+
+
+def test_s143_3_decision_answer_raises_written_when_the_label_stays() -> None:
+    @dataclass
+    class StuckHub(FakeHub):
+        def unlabel(self, found: answer.Item) -> None:
+            raise ReleaseError("HTTP 502")
+
+    hub = StuckHub(item(["needs-decision"], [asked()]))
+    with pytest.raises(operations.Written) as raised:
+        answer.run(decision("1"), hub, MAINTAINERS, lambda: GOALS, lambda _line: None)
+    assert raised.value.comment == "https://github.com/o/r/issues/7#issuecomment-1"
+
+
 def test_s143_5_a_failed_read_is_refused_as_failed(
     tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
 ) -> None:

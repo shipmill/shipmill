@@ -101,7 +101,8 @@ class FakeHub:
 
 def run(hub: FakeHub, verb: Verb, by: str = "amy", **flags: Any) -> list[str]:
     said: list[str] = []
-    assert moves.run(Request(verb, 7, by, **flags), hub, MAINTAINERS, said.append).dry_run in (True, False)
+    req = Request(verb, 7, by, **flags)
+    assert moves.run(req, hub, MAINTAINERS, said.append).dry_run is req.dry_run
     return said
 
 
@@ -635,7 +636,7 @@ def opportunity_issue(
 def run_opportunity(hub: FakeHub, verb: str, by: str = "amy", **flags: Any) -> list[str]:
     said: list[str] = []
     request = moves.OpportunityRequest(verb, 7, by, **flags)
-    assert moves.run_opportunity(request, hub, MAINTAINERS, lambda: GOALS, said.append).dry_run in (True, False)
+    assert moves.run_opportunity(request, hub, MAINTAINERS, lambda: GOALS, said.append).dry_run is request.dry_run
     return said
 
 
