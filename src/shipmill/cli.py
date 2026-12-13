@@ -203,6 +203,7 @@ from shipmill import (
     decide,
     decision_label,
     decision_note,
+    decision_veto,
     deprecations,
     deprecations_report,
     earned,
@@ -217,6 +218,7 @@ from shipmill import (
     link,
     merge_checks,
     moves,
+    operations,
     plugin_clean,
     product,
     refused,
@@ -324,6 +326,7 @@ from shipmill.app_gh import (
     has_agents,
     hold_decided,
     hold_method,
+    hold_relay_by_operation,
     hold_relay_mention,
     hold_relay_question,
     hold_repeat_question,
@@ -1562,6 +1565,9 @@ def _parser() -> argparse.ArgumentParser:
         q.add_argument("--note", help="a Note: line after the answer, which no reader reads")
         q.add_argument("--relayed-by", default=answer.AGENT, help=f"the relaying agent (default: {answer.AGENT})")
         q.add_argument("--dry-run", action="store_true", help="print the comment and the label step; write nothing")
+        q.add_argument(
+            "--json", action="store_true", help="print the result or the refusal as one JSON object (spec 143)"
+        )
 
     p = sub.add_parser(
         "decision", help="relay the maintainer's answer to a question (spec 107), or note a choice with none (spec 144)"
@@ -1590,6 +1596,11 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("--until", help="the condition under which the choice may be looked at again, on one line")
     q.add_argument("--relayed-by", default=answer.AGENT, help=f"the recording agent (default: {answer.AGENT})")
     q.add_argument("--dry-run", action="store_true", help="print the comment; write nothing")
+    q.add_argument("--json", action="store_true", help="print the result or the refusal as one JSON object (spec 143)")
+    q = deciding.add_parser("veto", help="relay the maintainer's veto of a decision taken at notify (D-103, spec 143)")
+    q.add_argument("number", type=int, help="the issue or pull request carrying the decided comment")
+    q.add_argument("--text", help="what the maintainer wants instead, on one line")
+    relay_args(q)
 
     p = sub.add_parser("goal-plan", help="relay the maintainer's answer to a goal's plan (spec 107)")
     q = p.add_subparsers(dest="move", required=True).add_parser("answer", help="accept, decline, hold, or send back")
@@ -1957,16 +1968,40 @@ def main(
             if args.command == "project" and args.move == "check":
                 check_reads = (_intake_runner(state), chains or link.run_chains)
                 code = _project_check(root, args, through, reader, env, check_reads)
-            elif args.command == "opportunity":
-                code = _opportunity(root, args, through, reader, env)
-            elif args.command == "project" and args.move in tuple(moves.Verb):
-                code = _move(root, args, through, reader, env, _intake_runner(state))
-            elif args.command == "decision" and args.move == "note":
-                code = _note(root, args, through, reader, env)
-            else:
-                code = _answer(root, args, through, reader, env)
-            if code != 0 or args.dry_run:
-                return code
+                if code != 0 or args.dry_run:
+                    return code
+                return _say_state(root, args.number, False, item_state or _status_item_read)
+            # spec 143: with --json the operation prints one JSON object, its result or its refusal
+            as_json = bool(getattr(args, "json", False))
+            say: Callable[[str], None] = (lambda _line: None) if as_json else print
+            operation, item = f"{args.command} {args.move}", f"{_origin_repo(root) or '<repo>'}#{args.number}"
+            try:
+                if args.command == "opportunity":
+                    relayed = _opportunity(root, args, through, reader, env, say)
+                elif args.command == "project" and args.move in tuple(moves.Verb):
+                    relayed = _move(root, args, through, reader, env, _intake_runner(state), say)
+                elif args.command == "decision" and args.move == "note":
+                    relayed = _note(root, args, through, reader, env, say)
+                elif args.command == "decision" and args.move == "veto":
+                    relayed = _veto(root, args, through, reader, env, say)
+                else:
+                    relayed = _answer(root, args, through, reader, env, say)
+            except moves.StepFailed as exc:  # S-108-12: the relay is written, a step after it failed
+                if as_json:
+                    print(operations.as_json(operation, item, ReleaseError(str(exc))))
+                else:
+                    print(f"shipmill: {exc}", file=sys.stderr)
+                return exc.code
+            except ReleaseError as exc:
+                if not as_json:
+                    raise
+                print(operations.as_json(operation, item, exc))
+                return 2
+            if as_json:
+                print(operations.as_json(operation, item, relayed))
+                return 0
+            if args.dry_run:
+                return 0
             closed = args.command == "opportunity" and args.move == "decline"
             return _say_state(root, args.number, closed, item_state or _status_item_read)
         return _spec_open(root, args, through, spec_checkout)
@@ -3122,6 +3157,7 @@ def _gh(
         edit = body_edit(gh_args, read)
         gh_args = marked_args(gh_args, read) if edit is None else gh_args
         hold_relay_mention(gh_args)  # #1491: once its body is read, before gh runs
+        hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8: a relay goes through its operation
         hold_question(gh_args)  # #1484: once its body is read, before gh runs
         hold_zone(gh_args, has_agents(top))  # #1922, D-130: before gh runs
         hold_files_line(gh_args, has_agents(top))  # #2708, D-177: before gh runs
@@ -3182,6 +3218,7 @@ def _gh(
     edit = body_edit(gh_args, read)
     gh_args = marked_args(gh_args, read) if edit is None else gh_args
     hold_relay_mention(gh_args)  # #1491: once its body is read, before any token
+    hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8: a relay goes through its operation
     hold_question(gh_args)  # #1484: once its body is read, before any token
     hold_zone(gh_args, has_agents(top))  # #1922, D-130: before any token
     hold_files_line(gh_args, has_agents(top))  # #2708, D-177: before any token
@@ -3738,6 +3775,7 @@ def _gh_product(
     edit = body_edit(gh_args, read)  # spec 050: before any token
     gh_args = marked_args(gh_args, read) if edit is None else gh_args
     hold_relay_mention(gh_args)  # #1491: once its body is read, before any token
+    hold_relay_by_operation(gh_args, False, edit)  # S-143-8: a relay goes through its operation
     hold_question(gh_args)  # #1484: once its body is read, before any token
     hold_zone(gh_args, has_agents(top))  # #1922, D-130: the coordinator's checkout has [agents]
     hold_files_line(gh_args, has_agents(top))  # #2708, D-177: as the zone line
@@ -4310,8 +4348,13 @@ _RELAYS = {
 
 
 def _answer(
-    root: Path, args: argparse.Namespace, path: _GhPath, login: Callable[[], str], environ: Mapping[str, str]
-) -> int:
+    root: Path,
+    args: argparse.Namespace,
+    path: _GhPath,
+    login: Callable[[], str],
+    environ: Mapping[str, str],
+    say: Callable[[str], None],
+) -> operations.Done:
     """Spec 107: `decision answer`, `goal-plan answer`, `project`, and `opportunity accept`, in the
     checkout's own repo, its GitHub reads and writes through
     `shipmill gh`'s path; prints the comment's URL"""
@@ -4345,12 +4388,17 @@ def _answer(
         relayed_by=args.relayed_by,
         dry_run=args.dry_run,
     )
-    return answer.run(request, _AnswerHub(top, repo, path), maintainers, lambda: _open_goals(top), print)
+    return answer.run(request, _AnswerHub(top, repo, path), maintainers, lambda: _open_goals(top), say)
 
 
 def _note(
-    root: Path, args: argparse.Namespace, path: _GhPath, login: Callable[[], str], environ: Mapping[str, str]
-) -> int:
+    root: Path,
+    args: argparse.Namespace,
+    path: _GhPath,
+    login: Callable[[], str],
+    environ: Mapping[str, str],
+    say: Callable[[str], None],
+) -> operations.Done:
     """Spec 144: `decision note`, in the checkout's own repo, through `shipmill gh`'s path as
     spec 107's commands are; prints the comment's URL"""
     if not root.is_dir():
@@ -4369,7 +4417,36 @@ def _note(
     request = decision_note.NoteRequest(
         args.number, args.by.removeprefix("@"), args.text, args.until, args.relayed_by, args.dry_run
     )
-    return decision_note.run(request, _AnswerHub(top, repo, path), maintainers, print)
+    return decision_note.run(request, _AnswerHub(top, repo, path), maintainers, say)
+
+
+def _veto(
+    root: Path,
+    args: argparse.Namespace,
+    path: _GhPath,
+    login: Callable[[], str],
+    environ: Mapping[str, str],
+    say: Callable[[str], None],
+) -> operations.Done:
+    """Spec 143: `decision veto`, in the checkout's own repo, through `shipmill gh`'s path as
+    spec 107's commands are; prints the comment's URL"""
+    if not root.is_dir():
+        raise ReleaseError(f"--repo {root} is not a folder")
+    git = Git(root)
+    if not git.ok("rev-parse", "--show-toplevel"):
+        raise ReleaseError(
+            f"decision veto runs in the repo's checkout, and git can't read {root}: `git -C {root} status`"
+        )
+    top = Path(git.run("rev-parse", "--show-toplevel").strip())
+    repo = _origin_repo(top)
+    if repo is None:
+        raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so decision veto has no item to write on")
+    resolved = roles.resolve(roles.configured(top), login, environ.get(roles.GATE_MAINTAINER, ""))
+    maintainers = frozenset(str(user).lower() for user in resolved[0].users)
+    request = decision_veto.VetoRequest(
+        args.number, args.by.removeprefix("@"), args.text, args.note, args.relayed_by, args.dry_run
+    )
+    return decision_veto.run(request, _AnswerHub(top, repo, path), maintainers, say)
 
 
 def _open_goals(top: Path) -> frozenset[str]:
@@ -4610,7 +4687,8 @@ def _move(
     login: Callable[[], str],
     environ: Mapping[str, str],
     intake: _IntakeRunner,
-) -> int:
+    say: Callable[[str], None],
+) -> operations.Done:
     """Spec 108: `project add`, `focus`, `unfocus`, `hold`, and `resume`, in the checkout's own
     repo: the relay, then the label, through `shipmill gh`'s path; a failed label step exits
     with gh's code, naming the step and the relay's URL"""
@@ -4634,16 +4712,17 @@ def _move(
         dry_run=args.dry_run,
     )
     hub = _MoveHub(top, repo, path, resolved, intake)
-    try:
-        return moves.run(request, hub, maintainers, print)
-    except moves.StepFailed as exc:
-        print(f"shipmill: {exc}", file=sys.stderr)
-        return exc.code
+    return moves.run(request, hub, maintainers, say)
 
 
 def _opportunity(
-    root: Path, args: argparse.Namespace, path: _GhPath, login: Callable[[], str], environ: Mapping[str, str]
-) -> int:
+    root: Path,
+    args: argparse.Namespace,
+    path: _GhPath,
+    login: Callable[[], str],
+    environ: Mapping[str, str],
+    say: Callable[[str], None],
+) -> operations.Done:
     """Specs 107, 108: `opportunity accept` and `decline`: the relay, then `planned` or the close
     as not planned, through `shipmill gh`'s path"""
     if not root.is_dir():
@@ -4670,11 +4749,7 @@ def _opportunity(
         dry_run=args.dry_run,
     )
     hub = _MoveHub(top, repo, path, resolved, _intake_runner(None))
-    try:
-        return moves.run_opportunity(request, hub, maintainers, lambda: _accept_goals(top), print)
-    except moves.StepFailed as exc:
-        print(f"shipmill: {exc}", file=sys.stderr)
-        return exc.code
+    return moves.run_opportunity(request, hub, maintainers, lambda: _accept_goals(top), say)
 
 
 class _MoveHub(_AnswerHub):
@@ -7033,6 +7108,10 @@ def run() -> None:
         code = main(sys.argv[1:])
     except LeakRefused as exc:  # spec 081: the refusal block names its own command
         print(exc, file=sys.stderr)
+        code = 2
+    except operations.Refused as exc:  # spec 143: each refusal's line starts with its code
+        for line in exc.lines():
+            print(f"shipmill: {line}", file=sys.stderr)
         code = 2
     except ReleaseError as exc:
         print(f"shipmill: {exc}", file=sys.stderr)

@@ -1,0 +1,156 @@
+"""Spec 143: what every domain operation shares. An operation checks every rule before any
+write and returns a `Done`, or raises `Refused` naming each rule that failed with its stable
+`Code`. The CLI renders either as text or, with `--json`, as one JSON object (`as_json`); the
+gate and later adapters call the operations in process. Nothing here knows one family of
+operations: the relay family lives in `answer.py`, `decision_note.py`, and `moves.py`"""
+
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+
+from shipmill.errors import ReleaseError
+
+
+class Code(StrEnum):
+    """Every refusal's stable code (S-143-1): never renamed, and a retired one never reused"""
+
+    NOT_MAINTAINER = "NOT_MAINTAINER"
+    NO_OPEN_QUESTION = "NO_OPEN_QUESTION"
+    OPEN_QUESTION = "OPEN_QUESTION"
+    NO_SUCH_OPTION = "NO_SUCH_OPTION"
+    BAD_ARGUMENTS = "BAD_ARGUMENTS"
+    NOT_THIS_KIND = "NOT_THIS_KIND"
+    ITEM_CLOSED = "ITEM_CLOSED"
+    UNCLEAR_ANSWER = "UNCLEAR_ANSWER"
+    GOAL_NOT_OPEN = "GOAL_NOT_OPEN"
+    MOVE_CONFLICT = "MOVE_CONFLICT"
+    NOT_READ_BACK = "NOT_READ_BACK"
+    NO_DECIDED_COMMENT = "NO_DECIDED_COMMENT"
+    RELAY_BY_OPERATION = "RELAY_BY_OPERATION"
+    FAILED = "FAILED"
+
+
+# each code's rule source; a refusal may name a narrower one of the same rule. FAILED alone has none
+RULES: dict[Code, str | None] = {
+    Code.NOT_MAINTAINER: "D-68",
+    Code.NO_OPEN_QUESTION: "S-055-5",
+    Code.OPEN_QUESTION: "S-144-2",
+    Code.NO_SUCH_OPTION: "S-107-3",
+    Code.BAD_ARGUMENTS: "S-107-8",
+    Code.NOT_THIS_KIND: "S-107-8",
+    Code.ITEM_CLOSED: "S-108-3",
+    Code.UNCLEAR_ANSWER: "S-107-5",
+    Code.GOAL_NOT_OPEN: "D-173",
+    Code.MOVE_CONFLICT: "S-108-4",
+    Code.NOT_READ_BACK: "D-93",
+    Code.NO_DECIDED_COMMENT: "D-103",
+    Code.RELAY_BY_OPERATION: "S-143-8",
+    Code.FAILED: None,
+}
+
+
+class Next(StrEnum):
+    """Who takes the next step after a refusal (#2622)"""
+
+    YOU = "you"  # the caller runs the fix
+    MAINTAINER = "maintainer"  # only the maintainer can clear it
+    GATE = "gate"  # a gate session clears it
+
+
+@dataclass(frozen=True, slots=True)
+class Refusal:
+    """One rule that failed: its code, the reason in prose, the command that clears it (None when
+    nothing the caller runs does), who takes the next step, and the rule's source when narrower
+    than its code's"""
+
+    code: Code
+    message: str
+    fix: str | None = None
+    next: Next = Next.YOU
+    rule: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.code, Code):
+            raise ReleaseError(f"a refusal's code is a Code; got {self.code!r}")
+        if self.rule is not None and self.code is Code.FAILED:
+            raise ReleaseError("a FAILED refusal names no rule")
+
+    @property
+    def source(self) -> str | None:
+        return self.rule if self.rule is not None else RULES[self.code]
+
+    def as_dict(self) -> dict[str, str | None]:
+        return {
+            "code": self.code.value,
+            "rule": self.source,
+            "message": self.message,
+            "fix": self.fix,
+            "next": self.next.value,
+        }
+
+
+class Refused(ReleaseError):
+    """An operation's refusal: every rule that failed, in one call. A ReleaseError, so the CLI
+    exits 2 and the gate's tick record keeps the first refusal's fix (spec 048)"""
+
+    def __init__(self, refusals: Sequence[Refusal]) -> None:
+        if not refusals:
+            raise ReleaseError("a refusal names at least one rule")
+        self.refusals = tuple(refusals)
+        super().__init__("; ".join(r.message for r in self.refusals), self.refusals[0].fix)
+
+    def lines(self) -> list[str]:
+        """Each refusal as its stderr line reads without --json: `<CODE>: <message>`"""
+        return [f"{r.code.value}: {r.message}" for r in self.refusals]
+
+
+def refuse(code: Code, message: str, fix: str | None = None, next: Next = Next.YOU, rule: str | None = None) -> Refused:
+    """One refusal, ready to raise"""
+    return Refused([Refusal(code, message, fix, next, rule)])
+
+
+def collect(*refusals: Refusal | None) -> None:
+    """Raise every refusal given, in one Refused; nothing when all are None"""
+    found = [r for r in refusals if r is not None]
+    if found:
+        raise Refused(found)
+
+
+@dataclass(frozen=True, slots=True)
+class Done:
+    """An operation's result: the comment it wrote (None on a dry run), whether needs-decision
+    came off, and on a dry run the lines it would write"""
+
+    comment: str | None
+    dry_run: bool
+    label_removed: bool
+    lines: tuple[str, ...] = ()
+
+    def as_dict(self) -> dict[str, object]:
+        result: dict[str, object] = {
+            "comment": self.comment,
+            "dry_run": self.dry_run,
+            "label_removed": self.label_removed,
+        }
+        if self.dry_run:
+            result["lines"] = list(self.lines)
+        return result
+
+
+def failure(error: ReleaseError) -> Refused:
+    """A failure that is no rule's, such as a GitHub read that failed, as the refusal FAILED
+    (S-143-5); a Refused as it is"""
+    if isinstance(error, Refused):
+        return error
+    return Refused([Refusal(Code.FAILED, str(error), None, Next.YOU)])
+
+
+def as_json(operation: str, item: str, outcome: Done | ReleaseError) -> str:
+    """The one JSON object every operation's --json prints (S-143-2, S-143-3)"""
+    if isinstance(outcome, Done):
+        return json.dumps({"ok": True, "operation": operation, "item": item, "result": outcome.as_dict()})
+    refused = failure(outcome)
+    return json.dumps(
+        {"ok": False, "operation": operation, "item": item, "refusals": [r.as_dict() for r in refused.refusals]}
+    )

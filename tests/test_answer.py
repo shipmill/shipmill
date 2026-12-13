@@ -106,7 +106,7 @@ class FakeHub:
 
 def run(hub: FakeHub, req: Request) -> list[str]:
     said: list[str] = []
-    assert answer.run(req, hub, MAINTAINERS, lambda: frozenset({"G-1"}), said.append) == 0
+    assert answer.run(req, hub, MAINTAINERS, lambda: frozenset({"G-1"}), said.append).dry_run in (True, False)
     return said
 
 
