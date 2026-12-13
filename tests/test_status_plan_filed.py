@@ -12,8 +12,8 @@ import pytest
 
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, decide, parse_findings
-from shipmill.item_status import Holder as ItemHolder
-from shipmill.item_status import Ref, Who, explain
+from shipmill.item_status import Ref, explain
+from shipmill.model import Holder, Who
 from shipmill.status import Issue, Row
 
 from .test_status_item import NONE, whos
@@ -89,7 +89,7 @@ def test_1724_an_accepted_plan_waits_on_its_open_item_with_another_parent(ws: Mo
         ("triaged as plan and accepted: waits on #212, an item with another parent, closing", Who.EVENT)
     ]
     (condition,) = explain(found, Ref("40", 40, None), lambda _: NONE, None).conditions
-    assert condition.holder is ItemHolder.POSTPONED  # as a plan moving through its children (S-094-4)
+    assert condition.holder is Holder.POSTPONED  # as a plan moving through its children (S-094-4)
     assert condition.clears == f"#212 closing; {found.command} status --item 212 says what holds it"
     # both open: each a condition of its own
     both = facts(*rows, issues=[plan, other, Issue(213, "TRIAGED", verdict="feature")])

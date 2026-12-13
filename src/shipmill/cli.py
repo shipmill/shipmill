@@ -218,6 +218,7 @@ from shipmill import (
     land_window,
     link,
     merge_checks,
+    model,
     moves,
     operations,
     plugin_clean,
@@ -5903,7 +5904,7 @@ def _status_item(
         issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked)
         # #1473: the item's hand-off and closing pull requests, and the walk of what waits on
         # it, beside the reads above, so they add no step to --item's wait (#1469)
-        item = item_links.ItemRef(slug, ref.number)
+        item = model.ItemRef(slug, ref.number)
         own = pool.submit(item_links.read_item, item, bot, run)
 
         def chain() -> tuple[item_links.Holds | None, str | None]:  # no walk starts from a pull request

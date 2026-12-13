@@ -10,7 +10,8 @@ import pytest
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
-from shipmill.item_links import ITEM_QUERY, ItemRead, ItemRef, parse_item_read
+from shipmill.item_links import ITEM_QUERY, ItemRead, parse_item_read
+from shipmill.model import ItemRef
 from tests.conftest import POLICY
 from tests.test_decide_cli import FakePulls
 from tests.test_status_item import AUTHORED, Fake, handoff, pull_ref

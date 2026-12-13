@@ -7,7 +7,7 @@ from types import ModuleType
 import pytest
 
 from shipmill import queue as queue_mod
-from shipmill.item_status import Holder
+from shipmill.model import Holder
 from shipmill.status import Issue, Pull, Row
 
 from .test_queue_plan_state import both, item_rows, plan, queue_rows, triaged_plan

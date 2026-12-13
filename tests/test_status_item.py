@@ -24,10 +24,8 @@ from shipmill.gate import skills_dir
 from shipmill.item_status import (
     REVISE,
     VERDICT_WAITS,
-    Kind,
     PullDetail,
     Ref,
-    Who,
     bucket,
     explain,
     parse_pull_detail,
@@ -36,9 +34,10 @@ from shipmill.item_status import (
 )
 from shipmill.land_window import LandWindow
 from shipmill.launchd import label
+from shipmill.model import Holder, Kind, Who
 from shipmill.moves import state_line
 from shipmill.status import CLOSED_STATES, TRIAGE_VERDICTS, Facts, Issue, Pull, Row, parse_issues, report
-from shipmill.status_summary import Holder, split
+from shipmill.status_summary import split
 from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
 from shipmill.triage_states import states as table
 from tests import test_app
@@ -839,7 +838,8 @@ def test_s088_13_a_steps_control_characters_never_reach_the_terminal() -> None:
 def test_s088_16_the_items_read_sends_its_repo_as_strings() -> None:
     """gh's -F would send a repo named 2048 or true as an Int or a Boolean, which the query's
     String! refuses"""
-    from shipmill.item_links import ItemRef, read_item
+    from shipmill.item_links import read_item
+    from shipmill.model import ItemRef
 
     seen: list[list[str]] = []
 
@@ -856,7 +856,8 @@ def test_s088_16_the_items_read_sends_its_repo_as_strings() -> None:
 
 
 def test_s088_16_a_failed_walks_error_has_no_control_characters() -> None:
-    from shipmill.item_links import ItemRef, read_chain
+    from shipmill.item_links import read_chain
+    from shipmill.model import ItemRef
 
     def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(cmd, 2, "", "error: can't read \x1b[31macme/web#4\x9b0m\n")
@@ -950,7 +951,8 @@ def test_s088_14_a_pull_request_starts_no_walk(tmp_path: Path, capsys: pytest.Ca
 
 
 def test_s088_15_closes_names_each_open_pull_request_and_its_open_issues() -> None:
-    from shipmill.item_links import ItemRef, parse_item_read
+    from shipmill.item_links import parse_item_read
+    from shipmill.model import ItemRef
 
     pulls = [
         pull_ref(12, closes=((REPO, 4, "OPEN"),)),

@@ -1430,6 +1430,16 @@ def test_s145_5_the_case_is_quoted_so_no_written_text_mentions_anyone() -> None:
     assert [x for x in texts if bare_mention(x) is not None] == []  # D-61
 
 
+def test_s145_5_a_case_with_a_carriage_return_is_refused_with_nothing_written() -> None:
+    # a record line split at a CR loses its hidden kind and items, so an undone link goes unseen
+    forge = cluster_forge()
+    hub = Hub(forge)
+    for case in ("one\rcause", "one\r\ncause", "one cause"):
+        error = refused(lambda case=case: pool.propose_cluster(settings(), reader(forge), hub, "1", ["2"], case, False))
+        assert codes(error) == ["BAD_ARGUMENTS"], repr(case)
+    assert hub.writes == [] and forge.record is None
+
+
 def test_s145_9_a_failure_after_the_close_finds_the_take_already_recorded() -> None:
     forge = dup_forge()
     run_review(forge, Hub(forge))

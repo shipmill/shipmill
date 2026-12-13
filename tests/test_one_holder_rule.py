@@ -11,10 +11,10 @@ import pytest
 
 from shipmill.agents import Login
 from shipmill.errors import ReleaseError
-from shipmill.item_status import Holder
+from shipmill.model import Holder
+from shipmill.model import Holder as SummaryHolder
 from shipmill.queue import items
 from shipmill.status import Facts, Issue, parse_issues
-from shipmill.status_summary import Holder as SummaryHolder
 from shipmill.status_summary import split
 from tests.test_status_item import NONE
 from tests.test_status_picture import facts
