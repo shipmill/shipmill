@@ -15,6 +15,7 @@ from types import ModuleType
 import pytest
 
 from shipmill.agent_marker import MARKER, marked
+from shipmill.app_gh import SessionId, origin_args
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
@@ -36,7 +37,9 @@ PULL = 41
 URL = f"https://github.com/{REPO}/pull/{PULL}"
 HOLD = f"On hold: the build waits on {REPO}#{PULL}, the spec PR."
 SESSION = "0b9e6a52-3c1f-4d8e-9a7b-2f5c8d1e4a60"
-IN_GATE = SessionFlag(None, gate=True)  # shipmill gh writes the origin lines (S-119-4)
+GATE = SessionId(SESSION)  # the id the gate put in SHIPMILL_SESSION
+IN_GATE = SessionFlag(None, gate=GATE)
+GATE_LINES = f"Shipmill-Session: {SESSION}\nShipmill-Origin: gate"
 
 
 def spec_text(status: str = "approved", serves: str | None = "G-1", title: str = "Dry run for the tool") -> str:
@@ -282,7 +285,7 @@ def test_s053_2_body_file_follows_the_spec_for_line_and_with_paths_share_the_com
     hub = FakeHub()
     ask = request(with_paths=("docs/decisions.md",), body_file=notes)
     open_spec(clone, REPO, ask, GitCheckout(clone), hub, available, NO_LEAKS)
-    assert hub.writes[0][2] == "Spec for #7\n\n## Decisions for you\n\n- None"
+    assert hub.writes[0][2] == f"Spec for #7\n\n## Decisions for you\n\n- None\n\n{GATE_LINES}"
     head = git(clone, "ls-remote", "--heads", "origin", BRANCH).split()[0]
     changed = git(clone, "diff-tree", "--no-commit-id", "--name-only", "-r", base, head).split()
     assert sorted(changed) == ["docs/decisions.md", SPEC]
@@ -621,25 +624,42 @@ def test_s119_5_outside_the_gate_session_writes_the_origin_lines_as_the_bodys_la
     root = tmp_path / "repo"
     repo_files(root, spec_text())
     hub = FakeHub()
-    ask = request(body_file=notes, session=SessionFlag(given, gate=False))
+    ask = request(body_file=notes, session=SessionFlag(given, gate=None))
     open_spec(root, REPO, ask, FakeCheckout(), hub, available, NO_LEAKS)
     body = hub.writes[0][2]
     assert body.split("\n\n") == ["Spec for #7", "## Decisions for you", "- None", "\n".join(lines)]
+    args = ["pr", "create", "--body", body]
+    assert origin_args(args, {}) == args  # the body S-119-1 accepts outside a gate session
 
 
-def test_s119_5_in_a_gate_session_the_body_is_left_for_shipmill_gh(tmp_path: Path) -> None:
+def test_s119_5_in_a_gate_session_the_body_ends_with_the_lines_shipmill_gh_would_write(tmp_path: Path) -> None:
     hub = FakeHub()
     open_spec(only_file(tmp_path), REPO, request(), FakeCheckout(), hub, available, NO_LEAKS)
-    assert hub.writes[0][2] == "Spec for #7"
+    body = hub.writes[0][2]
+    assert body == f"Spec for #7\n\n{GATE_LINES}"
+    gate_env = {"SHIPMILL_GATE": "1", "SHIPMILL_SESSION": SESSION}
+    args = ["pr", "create", "--body", body]
+    assert origin_args(args, gate_env) == args  # the body S-119-4 accepts as it is
+
+
+@pytest.mark.parametrize(("env", "id_"), [({}, "none"), ({"SHIPMILL_SESSION": SESSION.upper()}, SESSION)])
+def test_s119_5_the_gate_session_is_read_from_the_env(env: dict[str, str], id_: str) -> None:
+    lines = SessionFlag.of(None, {"SHIPMILL_GATE": "1", **env}).lines("spec open")
+    assert lines.text == f"Shipmill-Session: {id_}\nShipmill-Origin: gate"
+
+
+def test_s119_5_a_gate_session_id_out_of_form_exits_2_before_anything_runs() -> None:
+    with pytest.raises(ReleaseError, match="SHIPMILL_SESSION is 'abc', no session id"):
+        SessionFlag.of(None, {"SHIPMILL_GATE": "1", "SHIPMILL_SESSION": "abc"})
 
 
 @pytest.mark.parametrize(
     ("session", "said"),
     [
-        (SessionFlag(None, gate=False), "spec open needs --session outside a session shipmill gate started"),
-        (SessionFlag(SESSION, gate=True), "spec open --session is refused in a session shipmill gate started"),
-        (SessionFlag("me", gate=False), "spec open --session 'me' is no session id"),
-        (SessionFlag("None", gate=False), "spec open --session 'None' is no session id"),
+        (SessionFlag(None, gate=None), "spec open needs --session outside a session shipmill gate started"),
+        (SessionFlag(SESSION, gate=GATE), "spec open --session is refused in a session shipmill gate started"),
+        (SessionFlag("me", gate=None), "spec open --session 'me' is no session id"),
+        (SessionFlag("None", gate=None), "spec open --session 'None' is no session id"),
     ],
 )
 def test_s119_5_a_missing_or_misplaced_session_exits_2_before_any_write(
@@ -656,7 +676,7 @@ def test_s119_5_a_body_file_carrying_an_origin_line_is_refused_before_any_write(
     notes.write_text("Notes\n\nShipmill-Origin: hand\n", encoding="utf-8")
     root = tmp_path / "repo"
     repo_files(root, spec_text())
-    message = refused(root, request(body_file=notes, session=SessionFlag("none", gate=False)), FakeHub())
+    message = refused(root, request(body_file=notes, session=SessionFlag("none", gate=None)), FakeHub())
     assert "carries a Shipmill-Session: or Shipmill-Origin: line" in message
 
 

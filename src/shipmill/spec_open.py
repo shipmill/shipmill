@@ -158,29 +158,33 @@ SESSION_FLAG = "--session"
 @dataclass(frozen=True, slots=True)
 class SessionFlag:
     """S-119-5: the `--session` of a command of shipmill's own that opens a pull request
-    (`spec open`, `revert open`), and whether it runs in a session `shipmill gate` started
-    (GATE_ENV is `1`). Read with `lines` before the command's first write"""
+    (`spec open`, `revert open`), and, in a session `shipmill gate` started (GATE_ENV is `1`),
+    the session's id the gate put in SESSION_ENV; gate is None elsewhere. Read with `lines`
+    before the command's first write"""
 
     given: str | None
-    gate: bool
+    gate: SessionId | None
 
     @classmethod
     def of(cls, given: str | None, environ: Mapping[str, str]) -> SessionFlag:
-        return cls(given, environ.get(GATE_ENV) == "1")
+        """The flag as given, with the gate's session read from environ; an id in SESSION_ENV
+        that is no UUID exits 2 here, before any write, rather than in shipmill gh after the push"""
+        return cls(given, SessionId.of_env(environ) if environ.get(GATE_ENV) == "1" else None)
 
-    def lines(self, command: str) -> OriginLines | None:
-        """The origin lines the command writes into its body: None in a gate session, whose lines
-        shipmill gh writes from SESSION_ENV (S-119-4); elsewhere a UUID writes it with steered and
-        `none` writes none with hand. Exits 2 for a flag given in a gate session, none given
-        outside one, and a value neither a UUID nor none"""
-        if self.gate:
+    def lines(self, command: str) -> OriginLines:
+        """The origin lines the command writes as its body's last paragraph: in a gate session the
+        gate's id with gate, the lines shipmill gh would write (S-119-4), so the body holds them as
+        the App or as the host; elsewhere a UUID with steered and `none` with hand. Exits 2 for
+        a flag given in a gate session, none given outside one, and a value neither a UUID nor
+        none"""
+        if self.gate is not None:
             if self.given is not None:
                 raise ReleaseError(
                     f"{command} {SESSION_FLAG} is refused in a session shipmill gate started ({GATE_ENV}=1): "
-                    f"shipmill gh writes its origin lines from {SESSION_ENV} (spec 119); drop {SESSION_FLAG}. "
+                    f"its origin is the gate's, read from {SESSION_ENV} (spec 119); drop {SESSION_FLAG}. "
                     "Nothing was written"
                 )
-            return None
+            return OriginLines(self.gate, Origin.GATE)
         if self.given is None:
             raise ReleaseError(
                 f"{command} needs {SESSION_FLAG} outside a session shipmill gate started, to write its pull "
@@ -219,8 +223,8 @@ def open_spec(
     as `shipmill gh` would before a write, when the App isn't available. Any failure before
     the writes raises with nothing written: no branch, commit, push, or GitHub write. S-081-12:
     leaks checks --body-file's text before the first write, and the commit before its push.
-    S-119-5: the body ends with the origin lines --session names, or, in a gate session, gets
-    them from shipmill gh; outside one without --session it exits 2 before any write"""
+    S-119-5: the body ends with the origin lines --session names, or in a gate session the
+    gate's; outside one without --session it exits 2 before any write"""
     if request.issue is None:
         raise ReleaseError(NO_ISSUE)
     if request.issue < 1:
@@ -278,8 +282,7 @@ def open_spec(
         )
     checkout.publish(branch, base, paths, f"Spec {spec_path.number}: {lowered(spec.title)}", leaks.push)
     body = f"Spec for #{issue}\n\n{text}" if text else f"Spec for #{issue}"
-    if origin is not None:  # in a gate session shipmill gh writes them (S-119-4)
-        body = with_origin(body, origin)
+    body = with_origin(body, origin)
     try:
         url = hub.open_pull(f"Spec {spec_path.number}: {spec.title}", body, branch, base)
     except ReleaseError as exc:

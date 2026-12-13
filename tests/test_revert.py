@@ -13,11 +13,12 @@ from typing import Any
 
 import pytest
 
+from shipmill.app_gh import SessionId, origin_args
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
-from shipmill.revert import Opened, Request, _base_red, open_revert
+from shipmill.revert import LABEL, Opened, Request, _base_red, open_revert
 from shipmill.spec_open import SessionFlag
 
 from .conftest import POLICY
@@ -31,7 +32,8 @@ BOT = "shipmill-demo[bot]"
 RUN = "https://github.com/demo/app/actions/runs/900"
 PULL = 20
 SESSION = "0b9e6a52-3c1f-4d8e-9a7b-2f5c8d1e4a60"
-IN_GATE = SessionFlag(None, gate=True)  # shipmill gh writes the origin lines (S-119-4)
+GATE = SessionId(SESSION)  # the id the gate put in SHIPMILL_SESSION
+IN_GATE = SessionFlag(None, gate=GATE)
 URL = f"https://github.com/{REPO}/pull/{PULL}"
 PRODUCT = "# Demo\n\n## Goals\n\n- G-1: one\n- G-2: two\n\n## Quality bar\n\n- Q-1: fail fast\n"
 A_BODY = "Adds more.\n\n## Plan\n\n- Serves: G-2\n- Files: `a.txt`\n- Order: one\n- Proof: tests\n\nFixes #5\n"
@@ -517,36 +519,41 @@ def revert_body(gh: FakeGitHub) -> str:
         ("none", "Shipmill-Session: none\nShipmill-Origin: hand"),
     ],
 )
-def test_s119_5_outside_the_gate_session_writes_the_origin_lines_above_the_plan(
+def test_s119_5_outside_the_gate_session_writes_the_origin_lines_as_the_last_paragraph(
     tmp_path: Path, given: str, lines: str
 ) -> None:
     w = build(tmp_path)
     gh = github_for(w)
-    opened(w, gh, 11, 12, session=SessionFlag(given, gate=False))
+    opened(w, gh, 11, 12, session=SessionFlag(given, gate=None))
     body = revert_body(gh)
-    assert f"\n\n{lines}\n\n## Plan\n" in body
+    assert body.endswith(f"this pull request's head\n\n{lines}")
+    args = ["pr", "create", "--body", body, "--label", LABEL]
+    assert origin_args(args, {}) == args  # the body S-119-1 accepts outside a gate session
     gate = _base_red().gate
     ids = gate.direction_ids(lambda path: PRODUCT if path == gate.DIRECTION else None)
     assert gate.plan_problems(body, ids) == []
     assert gate.is_revert(body) and gate.repairs_of(body) == [RUN]
 
 
-def test_s119_5_in_a_gate_session_the_body_is_left_for_shipmill_gh(tmp_path: Path) -> None:
+def test_s119_5_in_a_gate_session_the_body_ends_with_the_lines_shipmill_gh_would_write(tmp_path: Path) -> None:
     w = build(tmp_path)
     gh = github_for(w)
     opened(w, gh, 11, 12)
-    assert "Shipmill-" not in revert_body(gh)
+    body = revert_body(gh)
+    assert body.endswith(f"\n\nShipmill-Session: {SESSION}\nShipmill-Origin: gate")
+    args = ["pr", "create", "--body", body, "--label", LABEL]
+    assert origin_args(args, {"SHIPMILL_GATE": "1", "SHIPMILL_SESSION": SESSION}) == args
 
 
 @pytest.mark.parametrize(
     ("session", "said"),
     [
-        (SessionFlag(None, gate=False), "revert open needs --session outside a session shipmill gate started"),
-        (SessionFlag(SESSION, gate=True), "revert open --session is refused in a session shipmill gate started"),
-        (SessionFlag("12345", gate=False), "revert open --session '12345' is no session id"),
+        (SessionFlag(None, gate=None), "revert open needs --session outside a session shipmill gate started"),
+        (SessionFlag(SESSION, gate=GATE), "revert open --session is refused in a session shipmill gate started"),
+        (SessionFlag("12345", gate=None), "revert open --session '12345' is no session id"),
     ],
 )
-def test_s119_5_a_missing_or_misplaced_session_exits_2_before_any_github_read(
+def test_s119_5_a_missing_or_misplaced_session_exits_2_before_any_write(
     tmp_path: Path, session: SessionFlag, said: str
 ) -> None:
     w = build(tmp_path)

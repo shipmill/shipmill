@@ -29,7 +29,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Protocol
 
-from shipmill.app_gh import OriginLines, pull_url
+from shipmill.app_gh import OriginLines, pull_url, with_origin
 from shipmill.autonomy import Autonomy
 from shipmill.bundle import skills_dir
 from shipmill.classify import policy_at
@@ -180,8 +180,8 @@ def open_revert(
     """S-079-8 to S-079-11: every check, then the writes. app returns the App's bot login, or
     raises when the App isn't available. Any failure before the push raises with nothing
     written: no branch pushed, no label, no pull request, no issue reopened. S-119-5: the body
-    carries the origin lines --session names, or, in a gate session, gets them from shipmill gh;
-    outside one without --session it exits 2 before any write"""
+    ends with the origin lines --session names, or in a gate session the gate's; outside one
+    without --session it exits 2 before any write"""
     git = Git(top)
     base = git.default_branch()
     tracking = f"refs/remotes/{REMOTE}/{base}"
@@ -234,7 +234,7 @@ def _prepare(
     base: str,
     tracking: str,
     bot: str,
-    origin: OriginLines | None,
+    origin: OriginLines,
 ) -> _Prepared:
     gate = module.gate
     head, entries = gate.head_checks(base, api.text)
@@ -451,14 +451,13 @@ def _body(
     head: str,
     files: Sequence[str],
     serves: str,
-    origin: OriginLines | None,
+    origin: OriginLines,
 ) -> str:
     """S-079-10: a `Reverts #N` line per pull request, `Repairs:`, and the plan; S-119-5: the
-    origin lines as their own paragraph above the plan, when given (in a gate session shipmill
-    gh writes them)"""
+    origin lines as its last paragraph, where shipmill gh and the merge read them"""
     merged = "it merged" if len(reverted) == 1 else "they merged"
     them = "it" if len(reverted) == 1 else "them, newest first"
-    return "\n".join(
+    text = "\n".join(
         [
             *(f"Reverts #{r.number}" for r in reverted),
             f"Repairs: {run}",
@@ -466,7 +465,6 @@ def _body(
             f"`{check}` failed on {base}@{head[:7]} after {merged}; this backs {them} out so {base} can go green "
             "again (spec 079). It adds no changelog entry: a reverted change's entry goes with it.",
             "",
-            *([origin.text, ""] if origin is not None else []),
             "## Plan",
             "",
             f"- Serves: {serves}",
@@ -475,6 +473,7 @@ def _body(
             f"- Proof: `{check}` green on this pull request's head",
         ]
     )
+    return with_origin(text, origin)
 
 
 def _write(
