@@ -156,6 +156,28 @@ def test_the_projects_own_output_naming_a_network_failure_is_no_network_end(
 
 
 @pytest.mark.parametrize(
+    ("command", "end"),
+    [
+        ("uv run pytest -q && git push", End.ERROR),
+        ("uv run pytest -q; git status", End.ERROR),
+        ("cd /repo && uv run pytest -q 2>&1 | tail -5 && git add -A", End.ERROR),
+        ("cat pytest.log; git status", End.ERROR),  # a filter reading a file prints the project's text
+        # a GitHub call with the shell's own parts beside it is still one
+        ("cd /repo && git push 2>&1 | tail -5", End.NETWORK),
+        ('git push -u origin fix/9 && echo "pushed"', End.NETWORK),
+        ("uvx shipmill==0.307.0 gh pr view 9 | jq .state", End.NETWORK),
+    ],
+)
+def test_2668_a_chained_test_run_with_git_reads_error_not_network(tmp_path: Path, command: str, end: End) -> None:
+    # #2668's review: a Bash call that chains a test run with a git call answers with the test
+    # run's output, so its refused connection is the project's, never the network's; a GitHub
+    # call answered first, so not every GitHub call failed (no_github, D-147)
+    listed = (used("Bash", "gh pr list", "g0"), answered("[]", "g0"))
+    logged(tmp_path, INIT, *listed, used("Bash", command), failed(REFUSED_IN_TESTS), MAX_TURNS)
+    assert session_end(tmp_path, launch(), SESSION) is end
+
+
+@pytest.mark.parametrize(
     "lines",
     [
         (INIT, FORBIDDEN),
