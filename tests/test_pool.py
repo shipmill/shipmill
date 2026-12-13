@@ -1396,3 +1396,14 @@ def test_s145_11_a_run_comment_someone_else_edited_last_is_ignored() -> None:
     assert len(pool.read_record(REPO, pool.Meter(forge.graphql)).runs) == 1
     forge.record_comments[-1]["editor"] = {"login": "mallory", "__typename": "User"}  # D-16
     assert pool.read_record(REPO, pool.Meter(forge.graphql)).runs == ()
+
+
+def test_s145_14_under_partial_an_unread_item_is_unknown_not_closed() -> None:
+    forge = dup_forge()
+    run_review(forge, Hub(forge))
+    record = pool.read_record(REPO, pool.Meter(forge.graphql))
+    items, _ = pool.read_full(REPO, pool.Meter(forge.graphql))
+    keep = {i.ref: i for i in items if i.ref.number == 1}  # the duplicate #2 fell outside the cap
+    for read in ({}, keep):
+        settled = pool.settle(record, pool.Pool(REPO, read, True), [])
+        assert [p.id.value for p in settled.open] == [dup_id()] and settled.lines == []

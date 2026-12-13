@@ -1408,6 +1408,9 @@ def settle(record: Record, pool: Pool, found: Sequence[Proposal]) -> Settled:
         lines.append(_undone(again))
     kept: list[Proposal] = []
     for prev in record.proposals:
+        if pool.partial and any(r not in pool.items for r in prev.items):
+            kept.append(prev)  # an item the capped read didn't reach is unknown, not closed
+            continue
         now = current(prev, pool) if prev.kind is Kind.CLUSTER else computed.get(prev.id)
         if _by_hand(prev, pool):
             lines.append(event_line(Event.TAKEN, now or prev, BY_HAND))
