@@ -8,6 +8,12 @@ Usage: intake_state.py <owner/repo> [--config PATH] [--label opportunity]
                        [--plans [--wip N] [--tool SPEC] [--role NAME=FILLER[,FILLER...]]...
                                 [--stable-tag-regex REGEX]]
 
+An opportunity's or a request's row whose issue carries a decision note (spec 144), read by
+triage_state.py's decided_note from the comments read here, gets `decided` on its --json line
+(by, choice, until, at) and "decided: <choice>; until <condition>" in its text note: the
+maintainer's choice with no question, whose declined or deferred work intake doesn't propose
+again before its condition holds.
+
 Feedback is an open issue, or an open discussion when the repo enables Discussions, that:
   - carries none of SKIP_LABELS (bug, roadmap, and shipmill's own labels, goal-plan,
     goal-proposal, and project among them, so a plan issue, a request for one, a proposed
@@ -1052,6 +1058,8 @@ class Item:
     # trusted triage comment, None without one; and whether a trusted `propose` reply is newer
     held: str | None = None
     asked: bool = False
+    # spec 144: the newest decision note on the issue, as triage_state.py's decided_note reads it
+    decided: dict[str, Any] | None = None
 
 
 def held_comment(issue: dict[str, Any], marker: str, bot_login: str | None) -> dict[str, Any] | None:
@@ -4543,6 +4551,8 @@ def show(row: Item) -> str:
         detail.append(f"+1 {row.thumbs}")
     if row.note:
         detail.append(row.note)
+    if row.decided is not None:  # S-144-4
+        detail.append(triage_module().decided_text(row.decided))
     return f"#{row.number:<5} {row.state:<16} {row.title[:70]}  [{'; '.join(detail)}]"
 
 
@@ -4565,7 +4575,21 @@ def json_row(row: Item) -> dict[str, Any]:
     }
     if row.state in PLACED:
         line.update(author=row.author, association=row.association, handed=row.handed)
+    if row.decided is not None:  # S-144-4: the maintainer's choice with no question, not proposed again
+        line["decided"] = row.decided
     return line
+
+
+def with_decided(found: list[Item], issues: list[dict[str, Any]], bot_login: str | None) -> list[Item]:
+    """S-144-4: each issue row with the newest decision note its issue carries, read by
+    triage_state.py's decided_note, the one reader of a note; a discussion's row as it is"""
+    nodes = {int(issue["number"]): issue for issue in issues}
+    out: list[Item] = []
+    for row in found:
+        issue = nodes.get(row.number) if row.kind != "discussion" else None
+        decided = None if issue is None else triage_module().decided_note(issue, bot_login)
+        out.append(row if decided is None else replace(row, decided=decided))
+    return out
 
 
 def plan_json(row: PlanRow) -> dict[str, Any]:
@@ -4862,6 +4886,7 @@ def main() -> int:
         found = direction_recheck(found, intake, DirectionIds(read_direction), args.bot_login)
     planned = planned if args.plans else []
     heads = heads if args.projects else []
+    found = with_decided(found, [*intake.opportunity_issues, *intake.open_issues], args.bot_login)
     shown = Shown(autonomy, outcomes, projects, overdue, found, planned, heads, goal_states, readings)
     for line in output(shown, args.json):
         print(line)

@@ -287,9 +287,8 @@ def hold_question(args: Sequence[str]) -> None:
     """#1484: exit 2, before any token or gh, for a comment gh's args post (once `marked_args`
     made them) that the gate would discard: a needs-decision question on a pull request (`gh pr
     comment`, `gh pr close|reopen --comment`) with no `shipmill:head` line pr_gate.py's asked_at
-    reads, or a relay whose first line is a `Decision by` header that retro.py's parse_relay,
-    the reading pr_gate.py and the retro share, refuses (D-93). Read from the args alone; a
-    question on an issue, which names no head, and every other call pass"""
+    reads. Read from the args alone; a question on an issue, which names no head, and every
+    other call pass. A relay's grammar is `hold_relay_grammar`'s, read after its question"""
     comment = posted_comment(args)
     if comment is None:
         return
@@ -301,6 +300,17 @@ def hold_question(args: Sequence[str]) -> None:
             "question's `CI on` line (needs-decision.md, Asking), as `gh pr view <n> --json headRefOid -q "
             ".headRefOid` prints it"
         )
+
+
+def hold_relay_grammar(args: Sequence[str]) -> None:
+    """#1484: exit 2, before gh, for a relay gh's args post whose first line is a `Decision by`
+    header that retro.py's parse_relay, the reading pr_gate.py and the retro share, refuses
+    (D-93). S-144-5: called after `hold_relay_question`, so a relay on an item with no question
+    is refused once, for the question, and never first for its format. Read from the args alone"""
+    comment = posted_comment(args)
+    if comment is None:
+        return
+    ts = _triage()
     rt = ts.retro_module()
     if rt.DECISION_BY.match(ts.first_line(comment.body)) is None:
         return

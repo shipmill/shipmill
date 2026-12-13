@@ -15,6 +15,14 @@ carries its state's tier, place, holder and step from that table, save that a WI
 line assigned to one of the --role maintainer= fillers (its assignees or teams) is held by
 maintainer, not people (S-094-4, computed here alone, #2485).
 
+An open issue carrying a decision note (spec 144: a comment whose first line is
+<!-- shipmill:decision-note -->, by an OWNER, MEMBER, or COLLABORATOR or the --bot-login, in
+`shipmill decision note`'s form) gets `decided` on its --json line, the newest note's by,
+choice, until (null without one), and at; the text output appends "decided: <choice>" and
+"until <condition>" to its note. The state is as it reads without it: whether the condition
+holds is the session's reading, and it doesn't propose the choice's declined or deferred work
+again before then.
+
 For each open issue:
   NEW              no comment starts with the triage marker; or it has the postponed
                    label and no triage comment by an OWNER, MEMBER, or COLLABORATOR or
@@ -3980,6 +3988,65 @@ def by_trusted(comment: dict[str, Any], bot_login: str | None) -> bool:
     return trusted(login(comment.get("author")), str(comment.get("authorAssociation") or "NONE"), bot_login)
 
 
+# Spec 144: a maintainer's choice recorded on an item with no needs-decision question, which
+# `shipmill decision note` writes and this module alone reads (the package loads it to read back)
+DECISION_NOTE_MARKER = "<!-- shipmill:decision-note -->"
+NOTE_BY = re.compile(r"^Decided by `@([A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38})`, recorded by (\S.*)$")
+NOTE_CHOICE = "Choice: "
+NOTE_UNTIL = "Until: "
+
+
+def decision_note(body: str) -> dict[str, Any] | None:
+    """S-144-3: a decision note's `by`, `choice`, and `until` (None without the line), read
+    from body: its first line the marker and past it exactly the `Decided by` line, one
+    `Choice:` line, and at most one `Until:` line, blank lines and the agent marker aside;
+    None for anything else, so a note out of its form counts for nothing"""
+    if first_line(body) != DECISION_NOTE_MARKER:
+        return None
+    lines = [ln.strip() for ln in body.lstrip().split("\n")[1:]]
+    lines = [ln for ln in lines if ln and AGENT_MARKER.fullmatch(ln) is None]
+    if not lines:
+        return None
+    by = NOTE_BY.fullmatch(lines[0])
+    if by is None:
+        return None
+    choice: str | None = None
+    until: str | None = None
+    for line in lines[1:]:
+        if line.startswith(NOTE_CHOICE) and choice is None:
+            choice = line[len(NOTE_CHOICE) :].strip()
+        elif line.startswith(NOTE_UNTIL) and until is None and choice is not None:
+            until = line[len(NOTE_UNTIL) :].strip()
+        else:
+            return None
+    if not choice or until == "":
+        return None
+    return {"by": by.group(1), "choice": choice, "until": until}
+
+
+def decision_notes(issue: dict[str, Any], bot_login: str | None) -> list[dict[str, Any]]:
+    """S-144-3: the item's decision notes, oldest first, each with its `at` (createdAt), from
+    the comments read: only a trusted author's (D-16), so an outsider's marker counts for nothing"""
+    found: list[dict[str, Any]] = []
+    for comment in issue["comments"]["nodes"]:
+        note = decision_note(comment["body"] or "")
+        if note is not None and by_trusted(comment, bot_login):
+            found.append({**note, "at": comment.get("createdAt")})
+    return found
+
+
+def decided_note(issue: dict[str, Any], bot_login: str | None) -> dict[str, Any] | None:
+    """S-144-4: the newest of decision_notes, a row's `decided`; None without one"""
+    notes = decision_notes(issue, bot_login)
+    return notes[-1] if notes else None
+
+
+def decided_text(decided: dict[str, Any]) -> str:
+    """S-144-4: what the text output appends to a row's note for its `decided`"""
+    until = decided.get("until")
+    return f"decided: {decided['choice']}" + (f"; until {until}" if until else "")
+
+
 def done_report(comment: dict[str, Any], people: list[str], bot_login: str | None) -> bool:
     """A comment whose first line starts with "done" in any case, by one of the item's
     assignees or a trusted author: the person says their part is finished"""
@@ -5879,6 +5946,9 @@ def main() -> int:
                 row["parked"] = returns.astimezone(UTC).date().isoformat()
         if direction_issue(issue, args.bot_login):  # spec 034: github-ship-watch's, never in its issue rows
             row["direction"] = True
+        decided = decided_note(issue, args.bot_login)
+        if decided is not None:  # S-144-4: the maintainer's choice with no question, not proposed again
+            row["decided"] = decided
         parent = open_parent(issue)
         if parent is not None:  # spec 094: shipmill queue's parent, with no read of its own
             row["parent"] = parent
@@ -5930,7 +6000,10 @@ def main() -> int:
         if args.json:  # spec 127: with its state's tier, place, holder and step; #2485: S-094-4's holder
             print(json.dumps({**r, **row_fields(r["state"]), "holder": held_by(r, roles)}, sort_keys=True))
         else:
-            print(f"#{r['number']:<5} {r['state']:<16} {r['title'][:70]}" + (f"  [{r['note']}]" if r["note"] else ""))
+            note = "; ".join(
+                part for part in (r["note"], decided_text(r["decided"]) if r.get("decided") else "") if part
+            )
+            print(f"#{r['number']:<5} {r['state']:<16} {r['title'][:70]}" + (f"  [{note}]" if note else ""))
     if args.wip is not None:
         # spec 070: the expedite outcomes' issues go first among the ready ones
         expedite = expedite_issues(issues, expedite_outcomes(args.repo, issues, args.bot_login), args.repo)

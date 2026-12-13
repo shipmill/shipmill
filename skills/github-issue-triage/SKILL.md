@@ -88,6 +88,7 @@ When the repo runs product intake (it has an `opportunity` label), also run `uv 
 
 Apply [references/triage-rubric.md](references/triage-rubric.md) to each issue. For each one:
 - Reproduce the claim on the current default branch, and grep for work already there
+- Read the row's `decided`, the maintainer's decision note on the issue (spec 144, written with `shipmill decision note` when the maintainer chose in a session with no question to answer): don't propose the work it declined or deferred again before its `Until:` condition holds, or, without one, until the maintainer says otherwise; a choice made in the chat on an item with no question is recorded the same way ([needs-decision.md](references/needs-decision.md#answered-in-the-session))
 - Pick a verdict: **implement**, **feature**, **opportunity**, **postpone**, **clarify**, **duplicate**, or **won't fix**. A **feature** is new behaviour beyond a bug fix or a contract tweak that the maintainer already wants; it waits for a merged spec (step 2b). A user's request for a new capability that no accepted opportunity covers is an **opportunity**: comment the hand-off and leave the grouping to product intake, which never builds anything itself
 - Group issues that are one mechanism, such as two env-alias issues, or a producer, a transport, and a consumer of one pipeline. Comment the shared plan on each
 - Split an issue when one part is a small fix and the rest is a feature. Ship the part and postpone the rest, saying so on the issue

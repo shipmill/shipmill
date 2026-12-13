@@ -238,6 +238,12 @@ def answers(body: str) -> bool:
     return bool(rt.parse_relay(body).answer)
 
 
+def relay_refused(body: str) -> str | None:
+    """S-144-5: why retro.py's parse_relay refuses the relay body (D-93), or None"""
+    reason: str | None = _triage().retro_module().parse_relay(body).refused
+    return reason
+
+
 def unasked(body: str, comments: list[tuple[str, str, str]], bot_login: Callable[[], str] | None) -> bool:
     """#1947: whether the relay body, which `answers`, would answer nothing on an item whose
     comments are (login, author association, body), oldest first: the item carries no
