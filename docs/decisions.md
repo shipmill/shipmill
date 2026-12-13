@@ -1551,3 +1551,11 @@ entry that supersedes it, never by editing an old one.
 - Why: Closing a duplicate is reversible, so a question per duplicate costs the maintainer more than a wrong close does, against G-22; the App filed 216 issues in a week (#2683). The maintainer chose notify over ask in a session on 2026-12-13 when approving spec 145
 - Applies to: src/shipmill/pool.py, docs/specs/145-pool-review.md, pool take
 - Enforced by: the spec 145 tests (S-145-9)
+
+## D-185: A skill script holds no logic; every rule is package code, and a script runs its CLI command
+
+- Decided: 2026-12-13, in shipmill/shipmill#2645
+- Rule: Replaces the rule in CLAUDE.md, docs/state-model.md ("Where a rule lives") and docs/flow.md that a skill script runs with no package, on Python 3.10 with no dependencies, and may hold a rule: each script's logic is a module of the package (src/shipmill/state/ for the state readers, src/shipmill/scripts/ for the rest), typed under strict mypy, and a command of the CLI (shipmill state <name>, shipmill script <name>); the file at the script's path keeps only a guard and a shim, Python 3.10 compatible and standard library only, that runs the package beside it or, where none is, replaces its process with uvx shipmill==<plugin.json version> and its command. No module under src/shipmill/ runs or loads a skill script once the move is done, and the gate reads its tiers in process. Skills and docs name the uvx shipmill==<version> command for every state read. A rule lives in code or in prose, no third place
+- Why: The package reached the rules through a subprocess per tier and stdout it parsed again, or by loading a script from a file, so a rule both sides needed was written in a script or copied (TRUSTED in five scripts and seven modules), and queue and the walk built separate views of one state (#2646). Every skill already runs the pinned CLI for its writes (D-160, D-164), so the no-package mode bought little; spec 148
+- Applies to: CLAUDE.md, docs/state-model.md, docs/flow.md, docs/domain-inventory.md, skills/*/scripts/*.py, skills/*/SKILL.md, skills/*/references/*.md, src/shipmill/state/, src/shipmill/scripts/, src/shipmill/gate.py, src/shipmill/triage_states.py, src/shipmill/bundle.py, shipmill state, shipmill script
+- Enforced by: the spec 148 tests (S-148-2, S-148-9, S-148-10)
