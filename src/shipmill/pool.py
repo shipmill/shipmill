@@ -1657,14 +1657,17 @@ def propose_cluster(
         else None,
     )
     writer = Writer(hub, settings.repo, dry_run or stage is Autonomy.OBSERVE)
-    proposals = ranked([*(p for p in record.proposals if p.id != proposal.id), proposal])[:OPEN_CAP]
+    kept = ranked(p for p in record.proposals if p.id != proposal.id)
+    dropped = kept[OPEN_CAP - 1 :]  # the judged cluster is recorded; the lowest-ranked kept one lapses
+    proposals = ranked([*kept[: OPEN_CAP - 1], proposal])
     number = writer.record(record, proposals)
     digests = (
         (record.runs[-1].open_digest or "0" * 8, record.runs[-1].direction or "none")
         if record.runs
         else ("0" * 8, "none")
     )
-    writer.add_to_run(record, number, [event_line(Event.PROPOSED, proposal)], settings.now, digests)
+    events = [event_line(Event.PROPOSED, proposal), *(event_line(Event.LAPSED, p) for p in dropped)]
+    writer.add_to_run(record, number, events, settings.now, digests)
     return {
         "proposal": proposal.record(home, "open"),
         "record": number,

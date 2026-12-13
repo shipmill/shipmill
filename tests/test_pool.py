@@ -1376,3 +1376,15 @@ def test_s145_9_the_cited_line_is_quoted_in_a_code_span_so_it_mentions_no_one() 
     (verdict,) = [w[2] for w in item_writes(hub) if w[0] == "comment"]
     assert "The line that names the other: ``` cc @bob: this is ``#1`` again ```" in verdict
     assert bare_mention(verdict) is None  # D-61
+
+
+def test_s145_13_a_judged_cluster_at_the_cap_lapses_the_lowest_ranked_kept_one_with_an_event() -> None:
+    forge = Forge(REPO, [gnode(n) for n in range(1, 63)], [])
+    hub = Hub(forge)
+    ids = [propose(forge, hub, str(2 * k - 1), str(2 * k))["proposal"]["id"] for k in range(1, 31)]
+    last = sorted(ids)[-1]  # the same kind and score: the highest id ranks lowest
+    new = propose(forge, hub, "61", "62")
+    assert forge.record is not None
+    assert new["proposal"]["id"] in forge.record["body"] and last not in forge.record["body"]
+    run = forge.record_comments[-1]["body"]
+    assert f"- lapsed {last} " in run and f"- proposed {new['proposal']['id']} " in run
