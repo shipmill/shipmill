@@ -80,7 +80,10 @@ UV_CAUSE = re.compile(r"^\s+Caused by: (.*)$")  # the chain uv prints under its 
 # #848: uv couldn't reach the index: its fetch failed on DNS or on the connection itself
 UV_OFFLINE = re.compile(r"^(?:dns error\b|client error \(Connect\)$)")
 # #2492: a PAUSED line of a preflight's pause of the host, as host_pause.PreflightPause.reason writes it
-HOST_PREFLIGHT = re.compile(r"^PAUSED: (hooks_failed|claude_auth|github_auth): .*? reads GitHub until (.*)$")
+# #2492's preflight pauses, and #2493's that a session's end writes
+HOST_PREFLIGHT = re.compile(
+    r"^PAUSED: (hooks_failed|claude_auth|github_auth|network|claude_refused): .*? reads GitHub until (.*)$"
+)
 # spec 100: the fixes the gate writes after "; fix: " for an API key file, as claude_token
 # writes them: KEY_REJECTED a key's authentication failure (key_rejected_fix: the preflight's,
 # a dead session's, an auth pause's), and KEY_FIX every CLAUDE_AUTH fix a key file brings

@@ -1,6 +1,6 @@
 # S-119: Every merge carries its origin as Shipmill-Session and Shipmill-Origin trailers, and the metrics split merges by origin
 
-status: approved
+status: built
 serves: G-1
 
 ## Problem
@@ -207,5 +207,59 @@ line, naming the criteria that issue delivers. Each criterion belongs to exactly
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+Checked on main at d3edfbec, where #2329 landed the last three build issues (#2202, #2205,
+#2206), and again at fc2ba430, which changes no code these criteria read. `specs.py coverage
+--spec 119` names a test for every criterion, and the 177 tests matching `s119` pass. The checks
+below ran the command or read the file and output; `shipmill gh pr create` ran with gh's
+`--dry-run` and the spec PR and revert refusals exit before any write, so nothing was written to
+GitHub.
+
+- S-119-1: outside a gate session, `shipmill gh pr create --dry-run --body-file <file>` with a
+  body holding a valid `## Plan` and no origin lines exits 2 listing `Shipmill-Session: missing`
+  and `Shipmill-Origin: missing`, and one giving `Shipmill-Origin` twice exits 2 with
+  `Shipmill-Origin: given 2 times`, gh never running; holds
+- S-119-2: the same create with `Shipmill-Session: none` and `Shipmill-Origin: gate` exits 2
+  saying `gate` is written only by a session shipmill gate started; holds
+- S-119-3: read `ClaudeCli.start` in `src/shipmill/gate.py`: `gate_env` holds `SHIPMILL_GATE`,
+  the maintainer, and `SHIPMILL_SESSION: str(session)`, the same `uuid` it passes as
+  `--session-id`; holds
+- S-119-4: with `SHIPMILL_GATE=1` and a `SHIPMILL_SESSION` UUID, the dry-run create of a body with
+  neither line sends `Shipmill-Session: <that UUID>` and `Shipmill-Origin: gate`, each on a line
+  of its own, as the text's last paragraph above `<!-- shipmill:agent -->`; a body naming another
+  session with `steered` exits 2 naming both pairs; holds
+- S-119-5: outside a gate session, `shipmill spec open docs/specs/119-merge-origin.md --issue
+  2039` and `shipmill revert open 2329 --run <URL>` without `--session` each exit 2 naming
+  `--session` with "Nothing was written", and `--session nope` exits 2 as no session id; no
+  `spec/119*` or `revert/*` branch reached origin. The UUID and `none` cases read through the
+  tests' scripted hub, `test_s119_5_*`; holds
+- S-119-6: the body edits of #2738 and #2329 through `shipmill gh pr edit --body-file` on
+  2026-12-13 kept #2738's pair as given and let #2329, opened before spec 119 with no pair, gain
+  one; the dropped-lines and other-pair cases read through `test_s119_6_*`, passing; holds
+- S-119-7: every merge on main's first-parent line since #2623 (50d4e707 to fc2ba430) has
+  exactly one `Shipmill-Session` and one `Shipmill-Origin` in `git interpret-trailers --parse`;
+  #2329's d3edfbec carries `Shipmill-Session: dd962fe8-…` and `Shipmill-Origin: steered`, from
+  its body. Release commits carry none, being no merge (Out of scope); holds
+- S-119-8: the App's pull requests opened before spec 119 without a pair, such as #2741
+  (fc2ba430) and #2736 (01bed71f), merged with `Shipmill-Origin: unknown` and
+  `Shipmill-Session: none`, none refused; the `hand` case and the stderr line read through
+  `test_s119_8_*`; holds
+- S-119-9: `shipmill gh api -X PUT repos/shipmill/shipmill/pulls/2329/merge` exits 2 naming
+  `shipmill gh pr merge 2329 --squash`, before any token; holds
+- S-119-10: `metrics.py shipmill/shipmill --days 2 --json` lists Merges by origin right after
+  Decided work written as the decider, unit `ratio`, value 0.0 (0 gate of 71), with `merges`,
+  `gate`, `steered`, `hand`, `unknown` and `pulls`; the empty window reads through
+  `test_s119_10_*`; holds
+- S-119-11: over those 71 merges, each `pulls` entry's origin equals what `git log
+  --format='%(trailers:key=Shipmill-Origin,valueonly)'` reads on its merge commit (one valid
+  value, else `unknown`): 0 mismatches, 3 steered (#2329, #2738, #2739) and 68 unknown; holds
+- S-119-12: `pulls` has 71 entries sorted by number, each `{"number", "sha", "origin",
+  "session"}`, the steered ones naming their `Shipmill-Session`; the text and markdown rows read
+  `0 gate, 3 steered, 0 by hand, 68 unknown of 71 merges`; holds
+- S-119-13: read `metrics.py`: the merge commit's `message` is asked in the `decided` fragment of
+  the batched `pullRequest(number:)` query, for the pull requests merged in the window only, and
+  every read goes through `gh api graphql`; it runs no git; holds
+- S-119-14: `skills/github-issue-resolve/SKILL.md` Phase 6 step 3 and
+  `skills/github-issue-triage/references/implementer-brief.md` name `Shipmill-Session:
+  ${CLAUDE_SESSION_ID}` and `Shipmill-Origin: steered` for a person's session and leave the lines
+  to shipmill gh in a gate session; `skills/github-ship-watch/SKILL.md` names merges by origin
+  among metrics.py's measures; holds

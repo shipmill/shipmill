@@ -118,10 +118,14 @@ from shipmill.host_pause import (
     PreflightPause,
     PreflightReads,
     bucket_held,
+    ended_held,
     github_held,
     host_paused,
     noted_host,
+    noted_network,
+    noted_refused,
     preflight_held,
+    probe_passed,
     start_preflight,
 )
 from shipmill.land_window import LandWindow
@@ -263,6 +267,9 @@ AUTH_FAILURE = re.compile(
 # spec 100 (S-100-13): what the API answers a Console API key whose credit ran out; a session
 # whose log holds it ended limit, as on a usage limit
 CREDIT_EXHAUSTED = re.compile(r"credit balance is too low", re.IGNORECASE)
+# #2493: what Claude's API answers an account it refuses, such as an organization that disabled
+# Claude Code's access, on stderr or in a failed result; the session ended auth and pauses the host
+CLAUDE_REFUSED = re.compile(r"API Error: 403\b|organization has disabled Claude", re.IGNORECASE)
 LOG_TAIL = 64 * 1024  # how much of a session's log the gate reads, from its end
 STREAM_HEAD = 256 * 1024  # how much of a session's log's start tells stream-json from text (S-048-17)
 
@@ -2793,8 +2800,10 @@ OUTSIDE_WHY = {
     End.GITHUB_LIMIT: ", its tool calls hit GitHub's rate limit",
     End.DISK: ", its tool calls found no space left on device",
     End.NO_GITHUB: ", it never reached GitHub: each of its gh calls was refused or failed",  # S-095-9
+    End.NETWORK: ", the network failed it before it ended with an error or no result",  # #2493
 }
 AUTH_WHY = ", its log shows an authentication failure"
+REFUSED_WHY = ", Claude's API refused its account (403)"  # #2493
 LAST_LINE_SAID = "its log's last line: "
 # #1672: the last line Dead.summary writes with !r, ended by the reason's next part or its end
 SAID_LINE = re.compile("; " + re.escape(LAST_LINE_SAID) + r"""('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")(?:; |$)""")
@@ -2834,9 +2843,12 @@ class Dead:
     token: Path | None = None  # the token or key file the gate's sessions use (spec 035, 100); None: the login
     end: End | None = None  # a headless session's end, as session_end reads it (spec 089); None: interactive
     credential: Kind = Kind.TOKEN_FILE  # what token names: a token file, or an API key file (spec 100)
+    refused: bool = False  # #2493: an auth end that is Claude's API 403, not a refused credential
 
     @property
     def fix(self) -> str:
+        if self.refused and self.log is not None:  # #2493: a new login or token can't help; its log says why
+            return f"tail -n 20 {self.log}"
         if self.auth:  # S-035-13: with a token, logging in can't help; S-100-12: nor with a key
             if self.token is None:
                 return AUTH_FIX
@@ -2851,7 +2863,7 @@ class Dead:
         if self.state is not None:
             within = "" if self.seconds is None else f", within {self.seconds} s of its launch"
             return f"session {self.session} ended {self.state} in claude agents{within}{streak}"
-        why = AUTH_WHY if self.auth else ""
+        why = (REFUSED_WHY if self.refused else AUTH_WHY) if self.auth else ""
         why = OUTSIDE_WHY.get(self.end, why) if self.end is not None else why
         said = f"{LAST_LINE_SAID}{self.last_line!r}" if self.last_line else "its log is empty"
         lead = f"session {self.session} ended {self.seconds} s after its launch{why}"
@@ -2882,7 +2894,7 @@ def dead_cause(reason: str) -> str | None:
     reason holds escaped, read as spaces. A quoted line that isn't a string literal is a
     ReleaseError"""
     lead = reason.partition("; ")[0]  # the session, its end, and its run: no log text
-    for why in (AUTH_WHY, *OUTSIDE_WHY.values()):
+    for why in (AUTH_WHY, REFUSED_WHY, *OUTSIDE_WHY.values()):
         if why in lead:
             return why.removeprefix(", ")
     found = SAID_LINE.search(reason)
@@ -3017,11 +3029,30 @@ def ended_dead(last: Launch | None, state: Path) -> Dead | None:
     shown = ""
     if log.is_file():
         shown = stream_last_line(tail_lines(log)) if is_stream_json(log) else last_line(log_tail(log))
-    return Dead(last.session, log, seconds, end is End.AUTH, shown, counted(last), end=end)
+    refused = end is End.AUTH and account_refused(state, last.session)
+    return Dead(last.session, log, seconds, end is End.AUTH, shown, counted(last), end=end, refused=refused)
 
 
 LIMITED = 429  # a stream-json event's api_error_status when a usage limit refused the request
 UNAUTHORIZED = 401  # and when the credential was refused
+FORBIDDEN = 403  # and when Claude's API refused the account, such as an organization's disabled access (#2493)
+
+
+def refused_by_claude(events: Sequence[Mapping[str, object]], lines: Sequence[str]) -> bool:
+    """#2493: Claude's API refused the session's account: an event holds an api_error_status of
+    403, or CLAUDE_REFUSED shows on stderr or in a failed result, as stream_says reads it. A
+    tool's result, GitHub's 403 among them, never counts"""
+    return any(e.get("api_error_status") == FORBIDDEN for e in events) or stream_says(lines, CLAUDE_REFUSED, True)
+
+
+def account_refused(state: Path, session: str) -> bool:
+    """#2493: whether the session's log reads as refused_by_claude; False for no log, or one not
+    stream-json"""
+    log = session_log(state, session)
+    if not log.is_file() or not is_stream_json(log):
+        return False
+    lines = tail_lines(log)
+    return refused_by_claude(log_events(log, session, lines), lines)
 
 
 def checked_event(event: Mapping[str, object]) -> Mapping[str, object]:
@@ -3076,13 +3107,16 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
     as stream_says reads it on stderr or a failed result (S-100-13), whatever its result says
     and however long it ran;
     auth, an api_error_status of 401 or an authentication failure as stream_auth_failed reads
-    one (#822); github_limit, its whole log holds a GitHub call answered by a failed result and
+    one (#822), or Claude's API refusing the account as refused_by_claude reads it (#2493);
+    github_limit, its whole log holds a GitHub call answered by a failed result and
     none that succeeded, and one of those failed results reads GitHub's rate limit, whatever its
     result says; no_github, the same without the rate limit, unless a failed tool result in its
     tail reads GitHub's rate limit, which S-095-1 reads (github_end, S-095-9, D-147); ok, the
     last `result` event has is_error false and outside_end reads no
-    outside cause in its failed tool results, which otherwise names the end (spec 095); error,
-    anything else: a
+    outside cause in its failed tool results, which otherwise names the end (spec 095); network,
+    a result with is_error true or none, with a network failure as network_failed reads it: in a
+    failed git, gh, or shipmill call of its tail, or in Claude Code's own error (#2493, D-183);
+    error, anything else: a
     result with is_error true, no result at all however long it ran (DEAD_WITHIN decides
     nothing here), no log, a log not stream-json (save an authentication failure in its text,
     auth as ended_dead reads it), or the last launch, when a STALLED tick stopped it. A
@@ -3098,7 +3132,11 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
     events = log_events(log, session, lines)
     if any(limited(e) for e in events) or stream_says(lines, CREDIT_EXHAUSTED, failed=True):
         return End.LIMIT
-    if any(e.get("api_error_status") == UNAUTHORIZED for e in events) or stream_auth_failed(lines):
+    if (
+        any(e.get("api_error_status") == UNAUTHORIZED for e in events)
+        or stream_auth_failed(lines)
+        or refused_by_claude(events, lines)
+    ):
         return End.AUTH
     # S-095-9 (D-147): a session whose GitHub calls all failed ends github_limit when one of them
     # read GitHub's rate limit, in the tail or out of it, and whatever the result says; else
@@ -3112,8 +3150,8 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
     if last is not None and last.session == session and last.stopped is not None:
         return End.ERROR
     results = [e for e in events if e["type"] == "result"]
-    if not results or results[-1]["is_error"] is not False:
-        return End.ERROR
+    if not results or results[-1]["is_error"] is not False:  # #2493: network, when the network stopped it
+        return End.NETWORK if network_failed(events, lines) else End.ERROR
     return outside_end(events) or End.OK
 
 
@@ -3163,15 +3201,14 @@ def failed_results(events: Sequence[Mapping[str, object]]) -> list[Mapping[str, 
 def outside_end(events: Sequence[Mapping[str, object]]) -> End | None:
     """Spec 095 (S-095-1): an outside cause read from the failed tool results of a
     session whose result is ok, in this order: github_limit, a result reads GitHub's rate limit;
-    disk, `No space left on device`; error, a network failure. None for any other failure, a
-    denied permission too, so the session ends ok as spec 089 reads it"""
+    disk, `No space left on device`. None for any other failure, a denied permission too, so the
+    session ends ok as spec 089 reads it, and a network failure, which the session retried on
+    its way to its result (#2493, replacing D-112's error)"""
     texts = [result_text(b) for b in failed_results(events)]
     if any(GITHUB_LIMITED.search(t) for t in texts):
         return End.GITHUB_LIMIT
     if any(DISK_FULL.search(t) for t in texts):
         return End.DISK
-    if any(NETWORK.search(t) for t in texts):
-        return End.ERROR
     return None
 
 
@@ -3417,6 +3454,105 @@ def github_call(block: Mapping[str, object]) -> str | None:
         return None
     command = given.get("command") if isinstance(given, dict) else None
     return called if isinstance(command, str) and runs_github(command) else None
+
+
+# #2493 (D-183): a part that runs git, gh, or shipmill (plain or through uvx), read as GITHUB_CALL
+# reads one: the calls whose network failure is the host's, never a project's own command's output;
+# a git part counts only when its subcommand talks to a remote (git_remote)
+NETWORK_CALL = re.compile(
+    rf"\s*(?:(?:then|do|else|!)\s+)?(?:{ASSIGNED})*"
+    rf"(?:env(?:\s+-\S+)*\s+(?:{ASSIGNED})*|timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+\d\S*\s+(?:{ASSIGNED})*)*"
+    r"(?:(?:\S*/)?uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?(?:\S*/)?(?P<program>git|gh|shipmill(?:[=@]\S*)?)(?:\s|$)"
+)
+# #2668: git's global options that take the next word as their value, skipped to find its subcommand
+GIT_VALUED = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"})
+# #2668: the git subcommands that talk to a remote; every other one (commit, bisect, rebase, ...)
+# is local, and what it prints, a hook's or a test run's, is the project's
+GIT_REMOTE = frozenset({"fetch", "pull", "push", "clone", "ls-remote", "remote update", "submodule update"})
+# #2668: git's own remote failure, a line git or ssh prints itself (fatal:, error:, ssh:) that names
+# a network failure; a hook's output inside a push or pull prints its lines otherwise, so a refused
+# connection in its test run is the project's; the prefix is git's and ssh's own lowercase, so a
+# hook's ERROR:root: log line isn't one
+GIT_NETWORK = re.compile(
+    rf"^(?-i:fatal|error|ssh):.*(?:{NETWORK.pattern}|Failed to connect to|Couldn't connect to server)",
+    re.IGNORECASE | re.MULTILINE,
+)
+# #2493 (D-183): the parts beside a network call that print none of the project's text: the
+# shell's own builtins, anywhere, and filters of the output piped into them
+SHELL_PART = frozenset({"cd", "pushd", "popd", "echo", "printf", "true", ":", "set"})
+PIPED_FILTER = frozenset(
+    {"head", "tail", "grep", "egrep", "tee", "wc", "jq", "sort", "uniq", "cut", "tr", "sed", "awk", "cat"}
+)
+PART_RESIDUE = re.compile(r"[\s\d<>&)}]*")  # what a redirection like 2>&1, or a closing ) or }, leaves of a part
+
+
+def git_remote(words: Sequence[str]) -> bool:
+    """#2668 (D-183): a git call's words after git talk to a remote: its subcommand, found past
+    git's global options (-C <dir>, -c k=v, --git-dir=<dir>, --no-pager, ...), is one of GIT_REMOTE"""
+    at = 0
+    while at < len(words) and words[at].startswith("-"):
+        at += 2 if words[at] in GIT_VALUED else 1
+    named = words[at : at + 2]
+    return bool(named) and (named[0] in GIT_REMOTE or " ".join(named) in GIT_REMOTE)
+
+
+def network_call(command: str) -> re.Pattern[str] | None:
+    """#2493 (D-183): how a Bash call's failed output reads as the network's, None when its output
+    is not a network call's alone. One of its parts runs gh or shipmill, or git with a subcommand
+    that talks to a remote (NETWORK_CALL, git_remote), and each other part is a shell builtin of
+    SHELL_PART, a filter of PIPED_FILTER reading a pipe, or what a redirection leaves. A call that
+    runs any other program, a local git call (whose hooks run the project's commands) or a test
+    run chained with a push among them, answers with that program's output too, which is the
+    project's. NETWORK reads a gh or shipmill call's output; GIT_NETWORK, git's own failure lines
+    alone, reads one with a git part, since a push's or pull's hooks print the project's text"""
+    bare = QUOTED.sub('""', without_heredocs(command))
+    found: re.Pattern[str] | None = None
+    piped, start = False, 0
+    for split in [*COMMAND_PARTS.finditer(bare), None]:
+        part = bare[start : len(bare) if split is None else split.start()]
+        words = part.split()
+        called = NETWORK_CALL.match(part)
+        if called is not None and called.group("program") != "git":
+            found = found or NETWORK
+        elif called is not None and git_remote(part[called.end() :].split()):
+            found = GIT_NETWORK
+        elif PART_RESIDUE.fullmatch(part) is None and not (
+            words[0] in SHELL_PART or (piped and words[0] in PIPED_FILTER)
+        ):
+            return None
+        if split is None:
+            break
+        piped, start = split.group() == "|", split.end()
+    return found
+
+
+def network_failed(events: Sequence[Mapping[str, object]], lines: Sequence[str]) -> bool:
+    """#2493 (D-183): the network stopped a session: NETWORK in Claude Code's own error, on stderr
+    or in a failed result as stream_says reads it, or a Bash call of its tail that network_call
+    reads as a network call's alone whose last run's result failed with the network failure it
+    reads: a call run again with the same command that then went through, or failed otherwise,
+    was not stopped by the network. Any other command's output, a test run's included, is the
+    project's, never the network's"""
+    if stream_says(lines, NETWORK, failed=True):
+        return True
+    calls: dict[str, tuple[str, re.Pattern[str]]] = {}
+    stopped: set[str] = set()  # the commands whose last run failed on the network
+    for event in events:
+        for block in content_blocks(event):
+            given, called = block.get("input"), str(block.get("id"))
+            command = given.get("command") if isinstance(given, dict) else None
+            bash = event["type"] == "assistant" and block.get("type") == "tool_use" and block.get("name") == "Bash"
+            if bash and isinstance(command, str) and (reads := network_call(command)) is not None:
+                calls[called] = (command, reads)
+            answers = calls.get(str(block.get("tool_use_id")))
+            if event["type"] != "user" or block.get("type") != "tool_result" or answers is None:
+                continue
+            ran, reads = answers
+            if block.get("is_error") is True and reads.search(result_text(block)) is not None:
+                stopped.add(ran)
+            else:
+                stopped.discard(ran)
+    return bool(stopped)
 
 
 def github_end(log: Path, session: str) -> End | None:
@@ -5649,8 +5785,11 @@ def noted_pause(folder: Path, state: Path, last: Launch | None, dead: Dead | Non
 
 def noted_end(folder: Path, state: Path, launch: Launch | None, end: End | None, dry_run: bool) -> Pause | None:
     """noted_pause for one launch and its end, as read from its own log: the newest launch's, or
-    one of gate.json's live launches' (S-116-13)"""
+    one of gate.json's live launches' (S-116-13). #2493: an auth end that is Claude's API 403
+    writes none, since no new token lifts it: it pauses the host (noted_by_end)"""
     if end not in CAUSES or launch is None or launch.credential is None:
+        return None
+    if end is End.AUTH and account_refused(state, launch.session):
         return None
     found = load_pause(folder, launch.credential)
     if found is not None and found.session == launch.session:
@@ -5673,11 +5812,45 @@ class LiveNoted:
 
     credentials: tuple[tuple[str, Pause], ...] = ()
     host: HostPause | None = None
+    ended: tuple[PreflightPause, ...] = ()  # #2493: the network and claude_refused pauses written
 
     def credential(self, named: str) -> Pause | None:
         """The pause a live launch's end wrote for the credential named, the last one written"""
         found = [pause for credential, pause in self.credentials if credential == named]
         return found[-1] if found else None
+
+
+@dataclass(frozen=True, slots=True)
+class EndSeams:
+    """#2493: what a session's end needs to pause the host: the host's folder, the gate's
+    bucket and repo, and the credential its sessions run with now, for a launch gate.json
+    recorded none for"""
+
+    folder: Path
+    bucket: Bucket
+    repo: str
+    credential: str
+
+
+def noted_by_end(
+    seams: EndSeams, state: Path, launch: Launch, end: End | None, now: dt.datetime, dry_run: bool
+) -> PreflightPause | None:
+    """#2493: a network end pauses the host on the gate's bucket (noted_network), and an auth end
+    that is Claude's API 403 on the launch's credential (noted_refused); an ok end of a headless
+    session launched after the refusal the credential's claude_refused pause holds for, which
+    only a probe gate starts, lifts it (probe_passed). The pause written, which a dry run didn't write"""
+    if end is End.OK and launch.process is not None:
+        credential = launch.credential or seams.credential
+        probe_passed(seams.folder, credential, seams.repo, launch.session, launch.at, now, dry_run)
+        return None
+    if end is End.NETWORK:
+        died = log_written(session_log(state, launch.session), launch)
+        return noted_network(seams.folder, seams.bucket, launch.session, died, seams.repo, dry_run)
+    if end is End.AUTH and account_refused(state, launch.session):
+        died = log_written(session_log(state, launch.session), launch)
+        credential = launch.credential or seams.credential
+        return noted_refused(seams.folder, credential, launch.session, launch.at, died, seams.repo, now, dry_run)
+    return None
 
 
 def noted_live(
@@ -5687,13 +5860,17 @@ def noted_live(
     host_seams: HostSeams | None,
     bucket: Bucket | None,
     dry_run: bool,
+    by_end: EndSeams | None = None,
+    now: dt.datetime | None = None,
 ) -> LiveNoted:
     """S-116-13: a limit or auth end of a live launch, not only the newest, writes its
     credential's pause as noted_pause writes the newest's, and a github_limit or disk end writes
     the host's or the bucket's pause as noted_host does, on the tick that records the end; the
-    launch then leaves live, so no later tick reads that end again"""
+    launch then leaves live, so no later tick reads that end again. #2493: a network end, or
+    Claude's API 403, pauses the host as noted_by_end does, given by_end"""
     credentials: list[tuple[str, Pause]] = []
     host: HostPause | None = None
+    by_ends: list[PreflightPause] = []
     for launch, end in ended:
         if pauses is not None and launch.credential is not None:
             pause = noted_end(pauses, state, launch, end, dry_run)
@@ -5703,7 +5880,10 @@ def noted_live(
             died = log_written(session_log(state, launch.session), launch)
             wrote = noted_host(host_seams, end, launch.session, died, dry_run, bucket)
             host = wrote if host is None else host
-    return LiveNoted(tuple(credentials), host)
+        if by_end is not None and now is not None:
+            noted = noted_by_end(by_end, state, launch, end, now, dry_run)
+            by_ends += [] if noted is None else [noted]
+    return LiveNoted(tuple(credentials), host, tuple(by_ends))
 
 
 def pause_step(
@@ -5722,12 +5902,14 @@ def pause_step(
     now: dt.datetime,
     dry_run: bool,
     usage: UsageProbe | None,
+    by_end: EndSeams | None = None,
 ) -> Decision | None:
     """Spec 089: a limit or auth end pauses its credential, and a paused credential starts
     nothing; spec 095: a github_limit or disk end pauses the host, and a paused host starts
     nothing, as above. The newest launch's end is noted here, and the pauses the live launches'
-    ends wrote this tick (S-116-13) hold as its own do. The PAUSED decision, None when no pause
-    holds"""
+    ends wrote this tick (S-116-13) hold as its own do. #2493: given by_end, a network end or
+    Claude's API 403 pauses the host (noted_by_end), and the network or claude_refused pause
+    that holds this gate stops it too. The PAUSED decision, None when no pause holds"""
     if pauses is not None and current is not None:
         noted = noted_pause(pauses, state, last, dead, dry_run)
         mine = noted if last is not None and last.credential == current else None
@@ -5743,7 +5925,29 @@ def pause_step(
         held_by = host_paused(host_seams, noted_by or live.host, checkout, now, dry_run, bucket)
         if held_by is not None:
             return Decision(Action.PAUSED, held_by.reason, ())
-    return None
+    return None if by_end is None else end_step(by_end, state, last, dead, live, now, dry_run)
+
+
+def end_step(
+    by_end: EndSeams,
+    state: Path,
+    last: Launch | None,
+    dead: Dead | None,
+    live: LiveNoted,
+    now: dt.datetime,
+    dry_run: bool,
+) -> Decision | None:
+    """#2493: the newest launch's end noted as noted_by_end notes it, an ok one being a headless
+    launch with no dead end, then the network or claude_refused pause that holds this gate: the
+    one written now, which a dry run didn't write, else the one on disk. The PAUSED decision,
+    None when none holds"""
+    wrote = None
+    if last is not None and (dead is not None or last.process is not None):
+        wrote = noted_by_end(by_end, state, last, End.OK if dead is None else dead.end, now, dry_run)
+    if dry_run and (wrote is not None or live.ended):  # the pause a real tick would write holds it
+        return Decision(Action.PAUSED, (wrote or live.ended[0]).held().reason, ())
+    held = ended_held(by_end.folder, by_end.credential, by_end.bucket, by_end.repo, now)
+    return None if held is None else Decision(Action.PAUSED, held.reason, ())
 
 
 def plugin_version(git: Git, plugin: PluginHost | None) -> Callable[[], str | None]:
@@ -7313,7 +7517,8 @@ def decided(
         after its running sessions' decision, which renews their claims (S-102-9, S-116-15), and
         after a STALLED session is stopped and the last launch's end is recorded (spec 048)"""
         reads = PreflightReads(plugin_version(git, plugin), auth_passes(auth, token))
-        return preflight_held(folder, credential_id(token), reads, now, dry_run, config().mode is Mode.HEADLESS)
+        headless_now = config().mode is Mode.HEADLESS
+        return preflight_held(folder, credential_id(token), reads, now, dry_run, headless_now, repo)
 
     preflight_later: Path | None = None  # above max_sessions 1: the host's folder, read after the live sessions
     if host_seams is not None and bucket is not None:
@@ -7382,7 +7587,13 @@ def decided(
         () if launches is None else launches.others, state, started, stop, now, lambda: config().stall_minutes, dry_run
     )
     # S-116-13: a live launch's limit, auth, github_limit, or disk end writes its pause on the tick that records it
-    noted_by_live = noted_live(live.ended, state, pauses, host_seams, bucket, dry_run)
+    # #2493: a network end, or Claude's API 403, pauses the host on the tick that records it
+    by_end = (
+        None
+        if host_seams is None or bucket is None
+        else EndSeams(host_seams.folder, bucket, repo, credential_id(token))
+    )
+    noted_by_live = noted_live(live.ended, state, pauses, host_seams, bucket, dry_run, by_end, now)
     if launches is not None and launches.others and not dry_run:
         ended_live(live, state, hub, lambda: dt.timedelta(hours=config().retry_hours), now)
         if live.live != launches.others:
@@ -7499,6 +7710,7 @@ def decided(
         now,
         dry_run,
         usage,
+        by_end,
     )
     if pause is not None:  # S-116-14: under the cap, naming the live sessions it leaves running
         pause = naming_live(pause, running_now, now)
