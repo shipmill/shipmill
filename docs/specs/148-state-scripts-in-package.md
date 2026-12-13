@@ -249,4 +249,13 @@ A slice that touches a file another session is changing waits for that one to la
 
 ## Issues
 
+- shipmill/shipmill#2765: S-148-1, S-148-2, S-148-3
+- shipmill/shipmill#2766: S-148-4
+- shipmill/shipmill#2767: S-148-5
+- shipmill/shipmill#2768: S-148-6
+- shipmill/shipmill#2769: S-148-7
+- shipmill/shipmill#2770: S-148-8
+- shipmill/shipmill#2771: S-148-9
+- shipmill/shipmill#2772: S-148-10, S-148-11, S-148-12, S-148-13
+
 ## Verification
