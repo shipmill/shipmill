@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.313.0] - 2026-12-13
+
+### Added
+
+- Spec 141: `shipmill gate --dry-run --walk` is to list every open item with the walk's reason, holder, retry time, and the merge gate's verdict, grouped by holder or in walk order (`--view tier`); `shipmill queue` becomes an alias of it, running the same walk with no gate job too, `status --item` prints its record, and `queue --fleet` is removed (#2407)
+- Spec 149: `queue` and the gate's walk read one open item record, placing each item's holder through its chain with the model's one rule, and the walk's record says what the gate takes and what an answer frees (#2649, #2667)
+
 ## [0.312.0] - 2026-12-13
 
 ### Changed
@@ -4880,7 +4887,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.312.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.313.0...HEAD
+[0.313.0]: https://github.com/shipmill/shipmill/compare/v0.312.0...v0.313.0
 [0.312.0]: https://github.com/shipmill/shipmill/compare/v0.311.0...v0.312.0
 [0.311.0]: https://github.com/shipmill/shipmill/compare/v0.310.0...v0.311.0
 [0.310.0]: https://github.com/shipmill/shipmill/compare/v0.309.0...v0.310.0
