@@ -1448,6 +1448,25 @@ class Writer:
     dry: bool
     lines: list[str] = field(default_factory=list)
 
+    def steps(self, steps: Sequence[tuple[str, Callable[[], object]]]) -> None:
+        """Each write in order, its line kept even when dry. A refused first link is LINK_REFUSED;
+        a write that fails after others landed is FAILED, its message naming what is already
+        written, so the caller knows what stands half done"""
+        done: list[str] = []
+        for line, do in steps:
+            self.lines.append(line)
+            if self.dry:
+                continue
+            try:
+                do()
+            except ReleaseError as exc:
+                if done:
+                    raise refuse(Code.FAILED, f"{exc}; already written: {'; '.join(done)}") from None
+                if isinstance(exc, LinkRefused):
+                    raise refuse(Code.LINK_REFUSED, str(exc), rule="S-145-10") from None
+                raise
+            done.append(line)
+
     def ensure_label(self) -> None:
         if POOL_REVIEW.lower() in {name.lower() for name in self.hub.repo_labels()}:
             return
@@ -1701,6 +1720,8 @@ def take(settings: Settings, reader: Reader, hub: Hub, pid_text: str, dry_run: b
     gone = [r for r in found.items if r not in pool.items]
     now = current(found, pool)
     done = now is not None and found.kind is Kind.CLUSTER and linked(pool, found.items[0], found.items[1:])
+    root = found.items[0]
+    cycle = [m for m in found.items[1:] if m in waits_on(pool, root)] if found.kind is Kind.CLUSTER and not gone else []
     collect(
         Refusal(Code.OTHER_REPO, f"{pid} names {', '.join(map(str, others))}, another repository's", rule="S-145-10")
         if others
@@ -1709,6 +1730,12 @@ def take(settings: Settings, reader: Reader, hub: Hub, pid_text: str, dry_run: b
         if gone and not others
         else None,
         Refusal(Code.PROPOSAL_STALE, f"every member of {pid} already waits on its root") if done else None,
+        Refusal(
+            Code.LINK_CYCLE,
+            f"{root.short(home)} now waits on {', '.join(m.short(home) for m in cycle)}: linking would cycle",
+        )
+        if cycle
+        else None,
         Refusal(
             Code.PROPOSAL_DECLINED,
             f"the maintainer declined {pid} and its evidence is unchanged",
@@ -1757,20 +1784,22 @@ def _take_cluster(p: Proposal, pool: Pool, writer: Writer) -> str:
     root, members = p.items[0], p.items[1:]
     home = pool.home
     linking = [m for m in members if root not in pool.items[m].blockers]
-    for member in linking:
-        writer.lines.append(f"link: {member.short(home)} --blocked-by {root.short(home)}")
-        if not writer.dry:
-            try:
-                writer.hub.link(member, root)
-            except LinkRefused as exc:
-                raise refuse(Code.LINK_REFUSED, str(exc), rule="S-145-10") from None
     text = (
         f"Pool review {p.id}: {', '.join(m.short(home) for m in members)} wait on this issue as their root cause, "
         f"each now blocked by it.\n\nCase: {p.evidence['case']}\n"
     )
-    writer.lines.append(f"comment: {root.short(home)}: {text.splitlines()[0]}")
-    if not writer.dry:
-        writer.hub.comment(root.number, text)
+    writer.steps(
+        [
+            *(
+                (
+                    f"link: {m.short(home)} --blocked-by {root.short(home)}",
+                    lambda m=m: writer.hub.link(m, root),
+                )
+                for m in linking
+            ),
+            (f"comment: {root.short(home)}: {text.splitlines()[0]}", lambda: writer.hub.comment(root.number, text)),
+        ]
+    )
     return f"linked {', '.join(m.short(home) for m in linking)} to {root.short(home)}"
 
 
@@ -1814,11 +1843,13 @@ def decided_comment(p: Proposal, settings: Settings) -> str:
 
 
 def _take_duplicate(p: Proposal, settings: Settings, at: Level, writer: Writer) -> str:
-    """S-145-9, D-184: at act the close and its verdict; at notify and at ask the decided comment
-    and the `decided` label too; never a needs-decision question"""
+    """S-145-9, D-184: at act the close, then its verdict; at notify and at ask the decided
+    comment and the `decided` label too; never a needs-decision question. The close goes first,
+    so a failed comment leaves the duplicate closed, never a verdict on an open issue"""
     close = p.items[0]
     home = settings.home
     steps: list[tuple[str, Callable[[], object]]] = [
+        (f"close: {close.short(home)} as a duplicate", lambda: writer.hub.close_duplicate(close.number)),
         (
             f"comment: {close.short(home)}: Triage: **duplicate** of {p.items[1].short(home)}.",
             lambda: writer.hub.comment(close.number, verdict_comment(p, home)),
@@ -1836,11 +1867,7 @@ def _take_duplicate(p: Proposal, settings: Settings, at: Level, writer: Writer) 
         steps.append(
             (f"label: {close.short(home)} add `{DECIDED}`", lambda: writer.hub.add_label(close.number, DECIDED))
         )
-    steps.append((f"close: {close.short(home)} as a duplicate", lambda: writer.hub.close_duplicate(close.number)))
-    for line, do in steps:
-        writer.lines.append(line)
-        if not writer.dry:
-            do()
+    writer.steps(steps)
     return f"closed {close.short(home)} as a duplicate of {p.items[1].short(home)}" + (
         f", decided at {at}" if at in (Level.NOTIFY, Level.ASK) else ""
     )

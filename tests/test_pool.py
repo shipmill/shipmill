@@ -411,6 +411,7 @@ class Forge:
         self.viewer = viewer
         self.record: dict[str, Any] | None = None
         self.record_comments: list[dict[str, Any]] = []
+        self.closed: dict[int, dict[str, Any]] = {}  # the issues a close took out of the pool
         self.labels: set[str] = set()
         self.calls: list[str] = []
         self.costs: list[tuple[str, int]] = []
@@ -556,7 +557,7 @@ class Hub:
         if number == RECORD:
             self.forge.record_comments.append({**said, "databaseId": 500 + len(self.forge.record_comments)})
         else:
-            self.forge.issues[number]["comments"]["nodes"].append(said)
+            (self.forge.issues.get(number) or self.forge.closed[number])["comments"]["nodes"].append(said)
         return f"https://github.com/{REPO}/issues/{number}#issuecomment-1"
 
     def edit_comment(self, comment_id: str, text: str) -> None:
@@ -567,7 +568,7 @@ class Hub:
 
     def close_duplicate(self, number: int) -> None:
         self.wrote("close", number)
-        del self.forge.issues[number]
+        self.forge.closed[number] = self.forge.issues.pop(number)
 
     def add_label(self, number: int, label: str) -> None:
         self.wrote("label", number, label)
@@ -826,8 +827,8 @@ def item_writes(hub: Hub) -> list[tuple[Any, ...]]:
 def test_s145_9_at_act_it_closes_with_the_duplicate_verdict() -> None:
     hub, forge, _ = take_duplicate("act")
     found = item_writes(hub)
-    assert [w[0] for w in found] == ["comment", "close"] and found[1] == ("close", 2)
-    assert found[0][2].splitlines()[0] == "Triage: **duplicate** of #1." and dup_id() in found[0][2]
+    assert [w[0] for w in found] == ["close", "comment"] and found[0] == ("close", 2)
+    assert found[1][2].splitlines()[0] == "Triage: **duplicate** of #1." and dup_id() in found[1][2]
     assert 2 not in forge.issues
 
 
@@ -835,10 +836,10 @@ def test_s145_9_at_notify_and_at_ask_it_closes_with_the_decided_comment_and_labe
     for at in ("notify", "ask"):
         hub, _, _ = take_duplicate(at)
         found = item_writes(hub)
-        assert [w[0] for w in found] == ["comment", "comment", "create-label", "label", "close"], at
-        decided = found[1][2]
+        assert [w[0] for w in found] == ["close", "comment", "comment", "create-label", "label"], at
+        decided = found[2][2]
         assert decided.startswith("<!-- shipmill:decided zone=triage-verdict until=2026-12-14T10:00:00Z -->\n@romamo")
-        assert found[3] == ("label", 2, "decided")
+        assert found[4] == ("label", 2, "decided")
         assert all("needs-decision" not in str(w) for w in hub.writes), at
 
 
@@ -917,6 +918,30 @@ def test_s145_10_a_refused_link_is_link_refused_and_a_failed_write_is_failed() -
         pool.take(settings(), reader(forge), hub, dup_id(), False)
     printed = json.loads(pool.as_json("pool take", dup_id(), caught.value))
     assert [r["code"] for r in printed["refusals"]] == ["FAILED"]
+
+
+def test_s145_10_a_cycle_that_appeared_since_the_proposal_is_refused_before_any_link() -> None:
+    forge = cluster_forge()
+    hub = Hub(forge)
+    pid = propose(forge, hub, "1", "2", "5")["proposal"]["id"]
+    hub.link(pool.Ref(REPO, 1), pool.Ref(REPO, 5))  # the root now waits on a member
+    hub.writes.clear()
+    error = refused(lambda: pool.take(settings(), reader(forge), hub, pid, False))
+    assert codes(error) == ["LINK_CYCLE"] and [w for w in hub.writes if w[0] == "link"] == []
+
+
+def test_s145_10_a_write_that_fails_after_others_landed_names_them() -> None:
+    forge = cluster_forge()
+    hub = Hub(forge, refuse_links=frozenset({5}))
+    pid = propose(forge, hub, "1", "2", "5")["proposal"]["id"]
+    error = refused(lambda: pool.take(settings(), reader(forge), hub, pid, False))
+    assert codes(error) == ["FAILED"] and "already written: link: #2 --blocked-by #1" in str(error)
+    forge = dup_forge()
+    hub = Hub(forge, fail="comment")
+    run_review(forge, Hub(forge))
+    error = refused(lambda: pool.take(settings(), reader(forge), hub, dup_id(), False))
+    assert codes(error) == ["FAILED"] and "already written: close: #2 as a duplicate" in str(error)
+    assert 2 not in forge.issues  # the close landed before the verdict
 
 
 # -- S-145-11: the record --------------------------------------------------------------------------
