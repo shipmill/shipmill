@@ -3413,6 +3413,27 @@ def _status_leak(status: StatusWrite | None, check: Callable[[], bytes | None]) 
         ) from None
 
 
+def _vetted(top: Path, path: _GhPath, gh_args: list[str], repo: str, what: str) -> list[operations.Refusal]:
+    """S-147-2, S-147-7: the leak check `shipmill gh` would run on gh_args, a comment an
+    operation composed, run before the operation's first write: LEAK naming the kinds of leak
+    alone (D-94), none when the text may go"""
+    readers = path.readers
+    sent = _Sent(gh_args, body_reader(readers.stdin), readers.stdin, top, repo)
+    reach = _Reach(find_gh(path.environ), as_host(path.environ), readers.current, readers.probe)
+    try:
+        _leak_check(sent, reach, readers.private_home)
+    except LeakRefused as exc:
+        kinds = ", ".join(exc.kinds) or "a leak"
+        return [
+            operations.Refusal(
+                operations.Code.LEAK,
+                f"{what} is refused: the leak check found {kinds} in the comment it would write (D-94); nothing was "
+                f"written. Run `{cli_command()} leaks check` on the text to see where",
+            )
+        ]
+    return []
+
+
 def _gh_token(cache: Path, repo: str, app_id: int, path: Path, hub: _GhHub) -> str:
     """The App's installation token for repo (spec 012); one not installed there exits 2 naming
     the install command"""
@@ -5524,6 +5545,10 @@ class _ProgressHub:
     def viewer(self) -> str:
         return _AnswerHub(self._top, self._repo, self._path).viewer()
 
+    def vet(self, number: int, body: str) -> list[operations.Refusal]:
+        argv = ["issue", "comment", str(number), "-R", self._repo, "--body", body]
+        return _vetted(self._top, self._path, argv, self._repo, f"shipmill progress {number}")
+
     def comments(self, number: int) -> list[tuple[int, str, str]]:
         path = f"repos/{self._repo}/issues/{number}/comments"
         jq = '.[] | [.id, (.user.login // "ghost"), (.body // "")] | @json'
@@ -5577,6 +5602,10 @@ class _WaitHub:
         if not isinstance(data, dict) or data.get("state") not in ("open", "closed") or not isinstance(spelled, str):
             raise ReleaseError(f"gh api answered no state and repo for {what}")
         return wait_mod.Facts(spelled, number, data["state"] == "open", "pull_request" in data)
+
+    def vet(self, subject: wait_mod.Facts, body: str) -> list[operations.Refusal]:
+        argv = ["pr" if subject.pull else "issue", "comment", str(subject.number), "-R", self._repo, "--body", body]
+        return _vetted(self._top, self._path, argv, self._repo, f"shipmill wait {subject.number}")
 
     def link(self, subject: str, on: str) -> str:
         request = link.LinkRequest(False, link.LinkRef.parse(subject, None), link.LinkRef.parse(on, None), False)

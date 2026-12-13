@@ -5,7 +5,8 @@ refusals, and `--json` printing its one object.
 The write itself goes through `shipmill gh issue comment <n> --status`, the route spec 090 built:
 its `status_write` checks the text (`status_refusals`), finds the writer's status comment, and
 creates or edits it, so the operation and the adapter check every rule once, in one place. A
-dry run checks the same rules, reads the item's comments, and prints the body it would write."""
+dry run checks the same rules and the leak check, reads the item's comments, and prints the body
+it would write."""
 
 import datetime as dt
 from collections.abc import Callable, Sequence
@@ -13,7 +14,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from shipmill.app_gh import own_status, status_body, status_refusals
-from shipmill.operations import Done, collect
+from shipmill.operations import Done, Refusal, collect
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +34,10 @@ class ProgressHub(Protocol):
         """The login shipmill gh writes as"""
         ...
 
+    def vet(self, number: int, body: str) -> list[Refusal]:
+        """The leak check `shipmill gh` would run on body, as LEAK (D-94)"""
+        ...
+
     def comments(self, number: int) -> Sequence[tuple[int, str, str]]:
         """The item's comments, oldest first, as (id, author's login, body)"""
         ...
@@ -48,8 +53,12 @@ def run(
     write. A refusal raises `Refused` before any write"""
     if request.dry_run:
         collect(*status_refusals(f"shipmill progress {request.number}", request.text))
-        created = own_status(hub.comments(request.number), hub.viewer()) is None
         body = status_body(request.text, now())
+        collect(*hub.vet(request.number, body))
+        login = hub.viewer()
+        logins = {login, login if login.endswith("[bot]") else f"{login}[bot]"}  # GraphQL's viewer or REST's login
+        comments = hub.comments(request.number)
+        created = all(own_status(comments, one) is None for one in logins)
         say(body)
         return Done(None, True, False, (body,), (("created", created),))
     url, created = hub.write(request.number, request.text)

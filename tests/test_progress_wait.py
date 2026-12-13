@@ -55,6 +55,7 @@ class Item:
     items: dict[tuple[str, int], tuple[bool, bool]] = field(default_factory=dict)
     spelled: dict[str, str] = field(default_factory=lambda: {REPO: REPO})
     code: int = 0
+    viewer: str = BOT
     reads: list[list[str]] = field(default_factory=list)
     writes: list[list[str]] = field(default_factory=list)
 
@@ -70,7 +71,7 @@ class Item:
         if args[-2:] == ["--jq", ".visibility"]:
             return 0, "public\n"
         if args[:2] == ["api", "graphql"] and "viewer" in args[3]:
-            return 0, f"{BOT}\n"
+            return 0, f"{self.viewer}\n"
         edited = re.fullmatch(rf"repos/{REPO}/issues/comments/([0-9]+)", args[1]) if len(args) == 2 else None
         if edited is not None:  # an edit's current body (spec 050)
             return 0, json.dumps({"body": next(b for i, _, b in self.comments if i == int(edited.group(1)))})
@@ -241,6 +242,35 @@ def test_s147_2_a_leak_refuses_naming_its_kind_and_never_the_term(
     assert item.writes == []
 
 
+def test_s147_2_a_dry_run_runs_the_leak_check_too(
+    host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, key = as_app
+    private = host.home / PRIVATE_FILE
+    private.parent.mkdir(parents=True, exist_ok=True)
+    private.write_text('terms = ["Acme Rocket"]\n', encoding="utf-8")
+    item = Item()
+    args = ["progress", "5", "--text", "acme rocket is pending", "--dry-run", "--json"]
+    assert shipmill(root, host, item, args, key) == 2
+    refusals = said(capsys)["refusals"]
+    assert isinstance(refusals, list) and [r["code"] for r in refusals] == ["LEAK"]
+    assert item.writes == []
+
+
+def test_s147_1_a_dry_run_finds_the_status_comment_by_the_rest_login(
+    host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GraphQL's viewer drops the `[bot]` REST's comment author carries: the comment is still found"""
+    root, key = as_app
+    bare = BOT.removesuffix("[bot]")
+    for author, created in ((BOT, False), ("someone", True)):
+        old = f"{STATUS_MARKER}\nUpdated 2026-12-01 10:00 UTC\n\nOld\n\n{MARKER}"
+        item = Item(comments=[(7, author, old)], viewer=bare)
+        assert shipmill(root, host, item, ["progress", "5", "--text", "New", "--dry-run", "--json"], key) == 0
+        result = said(capsys)["result"]
+        assert isinstance(result, dict) and result["created"] is created, author
+
+
 def test_s147_2_comments_that_cant_be_read_refuse_as_failed(
     host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -379,6 +409,34 @@ def test_s147_7_another_repos_item_in_a_component_refuses_cross_repo(
     assert chains.calls == [] and item.writes == []
 
 
+def test_s147_7_a_leak_in_why_refuses_before_the_link_and_the_hold(
+    host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, key = as_app
+    private = host.home / PRIVATE_FILE
+    private.parent.mkdir(parents=True, exist_ok=True)
+    private.write_text('terms = ["Acme Rocket"]\n', encoding="utf-8")
+    item, chains = wait_item(n5=(True, False), n7=(True, False)), Chains({"ok": True, "link": "linked"})
+    args = ["wait", "5", "--on", f"{REPO}#7", "--why", "acme rocket ships first", "--json"]
+    assert shipmill(root, host, item, args, key, chains) == 2
+    refusals = said(capsys)["refusals"]
+    assert isinstance(refusals, list) and [r["code"] for r in refusals] == ["LEAK"]
+    assert "acme" not in refusals[0]["message"].lower()
+    assert chains.calls == [] and item.writes == []
+
+
+def test_s147_7_a_subject_that_cant_be_read_still_reports_the_arguments_refusals(
+    host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, key = as_app
+    item, chains = Item(code=1), Chains()
+    args = ["wait", "5", "--on", f"{REPO}#7", "--why", "cc @amy", "--json"]
+    assert shipmill(root, host, item, args, key, chains) == 2
+    refusals = said(capsys)["refusals"]
+    assert isinstance(refusals, list) and [r["code"] for r in refusals] == ["MENTION"]
+    assert chains.calls == [] and item.writes == []
+
+
 def test_s147_8_run_twice_it_reads_already_linked_and_posts_a_second_hold(
     host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -503,6 +561,23 @@ def test_s147_9_shipmill_link_json_prints_spec_143s_object_from_chains_object(
 # -- S-147-10: shipmill gh refuses a waits-on marker by hand ------------------------------------
 
 HOLD = f"<!-- shipmill:waits-on {REPO}#7 -->\nOn hold: waits on {REPO}#7, the parser."
+
+
+@pytest.mark.parametrize("form", ["body-file", "field-file"])
+def test_s147_10_a_marker_read_from_a_file_is_refused_too(tmp_path: Path, host: Host, form: str) -> None:
+    root, key = checkout(tmp_path, WITH_APP), key_file(tmp_path)
+    hold = tmp_path / "hold.md"
+    hold.write_text(HOLD, encoding="utf-8")
+    args = (
+        ["issue", "comment", "5", "--body-file", str(hold)]
+        if form == "body-file"
+        else ["api", COMMENTS, "-F", f"body=@{hold}"]
+    )
+    item = Item()
+    with pytest.raises(Refused) as refused:
+        shipmill(root, host, item, ["gh", *args], key)
+    assert [r.code for r in refused.value.refusals] == [Code.WAIT_BY_OPERATION]
+    assert item.writes == []
 
 
 @pytest.mark.parametrize(

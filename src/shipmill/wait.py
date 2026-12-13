@@ -58,6 +58,11 @@ class WaitHub(Protocol):
 
     def facts(self, repo: str, number: int) -> Facts: ...
 
+    def vet(self, subject: Facts, body: str) -> list[Refusal]:
+        """The checks `shipmill gh` would run on the hold before it posts, run before any write:
+        LEAK (D-94) when the leak check refuses it"""
+        ...
+
     def link(self, subject: str, on: str) -> str:
         """chains.py link `subject --blocked-by on`: the link's state, "linked", "already
         linked", or "text only"; a refusal raises `Refused` with its code before any write"""
@@ -113,7 +118,11 @@ def run(request: WaitRequest, hub: WaitHub, say: Callable[[str], None]) -> Done:
     which chains.py's walk finds, comes from the link, still before any write"""
     found = _argument_refusals(request)
     parsed = REF.fullmatch(request.on.strip())
-    subject = hub.facts(hub.repo, request.number)
+    try:
+        subject = hub.facts(hub.repo, request.number)
+    except ReleaseError:
+        collect(*found)  # the arguments' refusals first, when a read of a bad subject fails too
+        raise
     if not subject.open:
         found.append(
             Refusal(
@@ -155,11 +164,13 @@ def run(request: WaitRequest, hub: WaitHub, say: Callable[[str], None]) -> Done:
                         f"shipmill wait is refused: {waited} is closed, so its closing would never wake {subject}",
                     )
                 )
+    comment = None if waited is None else body(waited, request)
+    if waited is not None and comment is not None:  # the hold's leak check, before the link writes anything
+        found.extend(hub.vet(subject, comment))
     collect(*found)
-    if waited is None:  # collect raised for every --on that names no item to read
+    if waited is None or comment is None:  # collect raised for every --on that names no item to read
         raise ReleaseError(f"shipmill wait read no item for --on {request.on!r}")
     linking = not request.turn and (subject.pull or not waited.pull)  # S-017-9: an issue on a pull request
-    comment = body(waited, request)
     if request.dry_run:
         lines = (f"link: {subject} --blocked-by {waited}" if linking else "link: none", comment)
         for line in lines:
