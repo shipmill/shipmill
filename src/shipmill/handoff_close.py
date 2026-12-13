@@ -15,6 +15,7 @@ from pathlib import Path
 from shipmill import cli_command, label_registry
 from shipmill.app_gh import GhCapture, IssueClose, issue_close
 from shipmill.errors import ReleaseError
+from shipmill.model import LabelName
 
 __all__ = ["hold_close", "issue_close"]
 
@@ -28,7 +29,8 @@ _ISSUE_URL = re.compile(r"https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/is
 def person_labels(labels: list[str]) -> list[str]:
     """The labels that make an issue a person's item, in label order, compared
     case-insensitively as triage_state.py's item_roles reads them; empty for any other issue"""
-    return [name for name in labels if name.lower() == HUMAN_LABEL or name.lower().startswith(ROLE_PREFIX)]
+    human = LabelName(HUMAN_LABEL)
+    return [name for name in labels if name and (LabelName(name) == human or LabelName(name).starts(ROLE_PREFIX))]
 
 
 def open_person_items(

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
-from shipmill import answer, cli_command
+from shipmill import answer, cli_command, model
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import FOCUS as FOCUS_LABEL
@@ -316,8 +316,8 @@ def write(step: Step, item: answer.Item, hub: Hub, dry_run: bool, say: Callable[
     """Create the label the move adds when the repository lacks it (#1828), then post the relay,
     then take needs-decision off when it answered a question, then the label or the close; with
     dry_run print each step and write nothing"""
-    names = {name.lower() for name in hub.repo_labels()} if step.add is not None else set()
-    missing = step.add if step.add is not None and step.add.lower() not in names else None  # GitHub ignores case
+    names = model.Labels.of(hub.repo_labels()) if step.add is not None else model.Labels()
+    missing = step.add if step.add is not None and step.add not in names else None  # GitHub ignores case
     if dry_run:
         lines = [f"label: create `{missing}`"] if missing is not None else []
         lines.append(step.body)

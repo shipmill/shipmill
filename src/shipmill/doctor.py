@@ -92,7 +92,7 @@ from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest
 from shipmill.host_pause import preflight_pauses
 from shipmill.item_links import strict_refs
-from shipmill.label_registry import DECIDED, REGISTRY, ROLE, ConfigKey, Label, LabelName, Prefix, Registry, Wanted
+from shipmill.label_registry import DECIDED, REGISTRY, ROLE, ConfigKey, Label, Prefix, Registry, Wanted
 from shipmill.label_waits import BLOCKED, TEXT_WAIT
 from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
 from shipmill.land_job import LOCAL_LAND, calls_local_land, copy_check
@@ -100,7 +100,7 @@ from shipmill.landing import ROW as LANDING
 from shipmill.landing import Branch, Landing, RulesReader, land_environment, landing_checks, opts_in_to_bot_land
 from shipmill.launchd import EVERY_FLAG
 from shipmill.leaks import PRIVATE_FILE, Private, Visibility, checkout_dotenvs, secrets
-from shipmill.model import ItemRef
+from shipmill.model import ItemRef, LabelName
 from shipmill.plugin import PLUGIN, USER_UPDATE, Fetch, GateCli, PyPI, publish_fix
 from shipmill.plugin import pypi as ask_pypi
 from shipmill.policy import BumpFrom, Lane, Mode, Policy, VersionFiles
@@ -905,7 +905,7 @@ def label_checks(policy: Policy, github: GitHub | None, registry: Registry = REG
     if github is None:
         return []
     try:
-        have = {label.name.lower(): label for label in github.described_labels()}
+        have = {LabelName(label.name): label for label in github.described_labels()}
     except ReleaseError as exc:
         return [Check("WARN", LABELS_ROW, f"can't read the labels: {exc}")]
     app = policy.agents is not None and policy.agents.app_id is not None
@@ -913,7 +913,7 @@ def label_checks(policy: Policy, github: GitHub | None, registry: Registry = REG
     checks: list[Check] = []
     wanted = [(name, label) for name, label in wanted_labels(policy, registry) if name != DECIDED_LABEL]
     for name, label in wanted:
-        if name.lower() in have:
+        if LabelName(name) in have:
             continue
         create = shlex.join(
             [
@@ -932,7 +932,7 @@ def label_checks(policy: Policy, github: GitHub | None, registry: Registry = REG
             " or run shipmill-setup's setup_state.py --fix"
         )
         checks.append(Check("WARN", LABELS_ROW, detail))
-    for held in sorted(have.values(), key=lambda h: h.name.lower()):
+    for held in sorted(have.values(), key=lambda h: LabelName(h.name).key):
         record = registry.covering(held.name)
         if record is None or isinstance(record.identity, Prefix):
             continue

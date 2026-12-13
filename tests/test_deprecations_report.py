@@ -27,6 +27,7 @@ from shipmill.deprecations_report import (
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LATER_LABEL, Issue, PullRequest
 from shipmill.launchd import DEFAULT_TOOL, build, gate_repos, label
+from shipmill.model import Labels
 from shipmill.upgrades import Upgrade, UpgradeId, body
 from shipmill.upgrades import find as find_upgrade
 from shipmill.walk import DECISION_LABEL
@@ -47,7 +48,7 @@ CREDIT = PLAIN + 'credit = "off"\n'  # agents-credit, an entry with no migrating
 
 def proposal(number: int, *labels: str, closed: bool = False, upgrade: Upgrade = UPGRADE) -> Issue:
     """The upgrade's shipmill-upgrade issue, as upgrade --propose writes it"""
-    return Issue(number, "t", body(upgrade), CLOSED if closed else None, ("shipmill-upgrade", *labels))
+    return Issue(number, "t", body(upgrade), CLOSED if closed else None, Labels.of(("shipmill-upgrade", *labels)))
 
 
 @dataclass
@@ -171,7 +172,9 @@ def test_s047_13_an_entry_with_no_upgrade_reads_not_proposed_without_reading_iss
 
 def test_s047_13_the_first_open_issue_counts_and_another_upgrades_issue_doesnt() -> None:
     autonomy = find_upgrade(UpgradeId("agent-autonomy"))
-    other = Issue(5, "t", "<!-- shipmill-upgrade: changelog-fragments 0.37.0 -->\n", None, ("shipmill-upgrade",))
+    other = Issue(
+        5, "t", "<!-- shipmill-upgrade: changelog-fragments 0.37.0 -->\n", None, Labels.of(["shipmill-upgrade"])
+    )
     raw = {"agents": {"prompt": "/t", "prs": True}}
     issues = [other, proposal(14, DECISION_LABEL, upgrade=autonomy), proposal(12, upgrade=autonomy)]
     assert upgrade_state(autonomy, raw, issues, []) == UpgradeState(StateKind.ISSUE_OPEN, 12)

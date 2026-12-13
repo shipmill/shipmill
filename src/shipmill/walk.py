@@ -1128,8 +1128,10 @@ def nodes_of(data: Mapping[str, Any], name: str) -> list[dict[str, Any]]:
     return list(found["nodes"])
 
 
-def label_names(node: Mapping[str, Any]) -> list[str]:
-    return sorted(str(label["name"]) for label in node["labels"]["nodes"])
+def label_names(node: Mapping[str, Any]) -> model.Labels:
+    """A node's labels in the order GitHub listed them (spec 151); what the walk prints or signs
+    takes their names sorted, as GitHub spells them"""
+    return model.Labels.of(str(label["name"]) for label in node["labels"]["nodes"])
 
 
 def assignee_logins(node: Mapping[str, Any]) -> list[str]:
@@ -1158,7 +1160,8 @@ def pr_author(node: Mapping[str, Any]) -> dict[str, object] | None:
 def person_item(node: Mapping[str, Any]) -> bool:
     """#853: a pull request that is a person's item, as triage_state.py reads an issue: labelled
     human or role:<name>, compared case-insensitively"""
-    return any(n.lower() == HUMAN_LABEL or n.lower().startswith(ROLE_PREFIX) for n in label_names(node))
+    labels = label_names(node)
+    return HUMAN_LABEL in labels or bool(labels.prefixed(ROLE_PREFIX))
 
 
 def rollup(node: Mapping[str, Any]) -> str | None:
@@ -1253,7 +1256,14 @@ def changes_of(
         "head": default["target"]["oid"],
         "tag": tag,
         "pulls": [
-            [p["number"], p["headRefOid"], p["isDraft"], rollup(p), label_names(p), p["isCrossRepository"]]
+            [
+                p["number"],
+                p["headRefOid"],
+                p["isDraft"],
+                rollup(p),
+                sorted(label_names(p).names),
+                p["isCrossRepository"],
+            ]
             for p in pulls
         ],
         "incidents": [i["number"] for i in incidents],
@@ -1278,7 +1288,7 @@ def changes_of(
                 "number": p["number"],
                 "isDraft": p["isDraft"],
                 "isCrossRepository": p["isCrossRepository"],
-                "labels": [{"name": n} for n in label_names(p)],
+                "labels": [{"name": n} for n in sorted(label_names(p).names)],
                 "headRefOid": p["headRefOid"],
                 "assignees": [{"login": login} for login in assignee_logins(p)],
                 "author": pr_author(p),
@@ -1292,7 +1302,7 @@ def changes_of(
                 "title": i["title"],
                 "createdAt": i["createdAt"],
                 "author": (i["author"] or {}).get("login", "ghost"),
-                "labels": label_names(i),
+                "labels": sorted(label_names(i).names),
                 "closing_prs": [c["number"] for c in i["closedByPullRequestsReferences"]["nodes"]],
             }
             for i in incidents
@@ -1488,7 +1498,7 @@ def queued(changes: Changes, label: str) -> bool:
     prs = changes.known.get("prs", [])
     if not isinstance(prs, list):
         raise ReleaseError(f"the change check's pull requests are {str(prs)[:200]}, not a list")
-    return any(not p["isDraft"] and any(x["name"] == label for x in p["labels"]) for p in prs)
+    return any(not p["isDraft"] and label in model.Labels.of(x["name"] for x in p["labels"]) for p in prs)
 
 
 def window_change(

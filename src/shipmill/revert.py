@@ -37,6 +37,7 @@ from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.label_registry import REVERT, look
+from shipmill.model import Labels
 from shipmill.spec_open import Leaks, SessionFlag
 
 _SCRIPT = ("github-pr-triage", "scripts", "base_red.py")
@@ -284,7 +285,7 @@ def _prepare(
         if problems:
             raise ReleaseError("the revert's plan doesn't hold:\n" + "\n".join(f"  {p}" for p in problems))
     labels = api.lines("repos/{owner}/{repo}/labels?per_page=100", ".[]")
-    missing = not any(str(label.get("name") or "").lower() == LABEL for label in labels)
+    missing = LABEL not in Labels.of(name for label in labels if (name := str(label.get("name") or "")))
     return _Prepared(head, check, branch, commit, title, body, missing, reverted, closes)
 
 

@@ -46,6 +46,7 @@ from shipmill.label_registry import description as label_description
 from shipmill.label_waits import QUERY as LABEL_WAITS_QUERY
 from shipmill.label_waits import LabelWaits
 from shipmill.label_waits import parse as parse_label_waits
+from shipmill.model import LabelName, Labels
 
 # The labels' names are the registry's (spec 128)
 PROPOSAL_LABEL = PROPOSAL  # on every issue proposing a release or a deploy
@@ -226,7 +227,7 @@ class SpecIssue:
 
     number: int
     state: str | None  # open or closed, as GitHub's REST API spells it
-    labels: tuple[str, ...] | None
+    labels: Labels | None
     login: str | None  # the author's; None for a deleted account
     bot: bool | None  # whether the author is a Bot account, such as an App
     association: str | None  # the author's: OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE, ...
@@ -242,7 +243,7 @@ def spec_issue_of(found: Any, number: int) -> SpecIssue:
     state = found.get("state")
     raw = found.get("labels")
     labels = (
-        tuple(str(x["name"]) for x in raw)
+        Labels.of(str(x["name"]) for x in raw)
         if isinstance(raw, list) and all(isinstance(x, dict) and isinstance(x.get("name"), str) for x in raw)
         else None
     )
@@ -272,7 +273,7 @@ class IssueParent:
     number: int
     repo: str | None
     state: str | None
-    labels: tuple[str, ...] | None
+    labels: Labels | None
 
 
 # The issue's parent through GraphQL's sub-issues field (as intake_state.py's existing_parents reads it)
@@ -303,7 +304,7 @@ def issue_parent_of(found: Any, number: int) -> IssueParent | None:
     nodes = raw.get("nodes") if isinstance(raw, dict) else None
     more = raw.get("pageInfo", {}).get("hasNextPage") if isinstance(raw, dict) else None
     labels = (
-        tuple(str(x["name"]) for x in nodes)
+        Labels.of(str(x["name"]) for x in nodes)
         if more is False
         and isinstance(nodes, list)
         and all(isinstance(x, dict) and isinstance(x.get("name"), str) for x in nodes)
@@ -419,7 +420,7 @@ class OpenIssue:
 
     number: int
     title: str
-    labels: frozenset[str]
+    labels: Labels
 
 
 @dataclass(frozen=True, slots=True)
@@ -519,7 +520,7 @@ class Outcome:
     each sub-issue closed"""
 
     issue: Closing
-    labels: frozenset[str]
+    labels: Labels
     counted: frozenset[str]  # of EXPEDITE_LABEL and FIXED_DATE_LABEL, those a person added
     subs: tuple[Closing, ...]
 
@@ -531,7 +532,7 @@ class Outcome:
     def expedite(self) -> bool:
         """An accepted opportunity of class expedite: labelled opportunity and planned, its
         expedite label a person's, and no fixed-date a person added beside it (S-070-1, S-070-2)"""
-        accepted = {OPPORTUNITY_LABEL, PLANNED_LABEL} <= self.labels
+        accepted = OPPORTUNITY_LABEL in self.labels and PLANNED_LABEL in self.labels
         return accepted and EXPEDITE_LABEL in self.counted and FIXED_DATE_LABEL not in self.counted
 
     @property
@@ -557,7 +558,7 @@ class Issue:
     title: str
     body: str
     closed_at: dt.datetime | None = None  # None while open
-    labels: tuple[str, ...] = ()  # read by labelled_issues; empty where a call doesn't read them
+    labels: Labels = Labels()  # read by labelled_issues; empty where a call doesn't read them
 
     @property
     def closed(self) -> bool:
@@ -961,7 +962,7 @@ def parse_labelled(text: str) -> list[Issue]:
             i["title"],
             i["body"],
             None if i["state"] == "OPEN" else _time(i["closedAt"]),
-            tuple(str(label["name"]) for label in i["labels"]),
+            Labels.of(str(label["name"]) for label in i["labels"]),
         )
         for i in found
     ]
@@ -1206,9 +1207,9 @@ class GhCli:
         another run created meanwhile (GitHub's 422, "already exists") is there: success"""
         if not labels:
             return
-        have = self.label_names()
+        have = {LabelName(name) for name in self.label_names()}
         for label in labels:
-            if label not in have:
+            if LabelName(label) not in have:
                 described = created_description(label)
                 proc = self._run("label", "create", label, "--description", described)
                 if proc.returncode != 0 and "already exists" not in proc.stderr:
@@ -1423,7 +1424,7 @@ class GhCli:
         return [
             None if e["actor"] is None else Person.parse(e["actor"])
             for e in found
-            if e["event"] == "labeled" and str(e["label"]["name"]).lower() == label.lower()
+            if e["event"] == "labeled" and LabelName(str(e["label"]["name"])) == LabelName(label)
         ]
 
     def item_labels(self, number: int) -> tuple[str, ...]:
@@ -1801,7 +1802,14 @@ def _person_added(events: list[Any], label: str) -> bool:
     """Whether the newest labeled event adding label names a User as its actor, as
     triage_state.py's added_by_person reads it: a Bot (the App), a login ending in [bot], an
     actor that can't be read, or no such event read counts as no label (N-3, D-10)"""
-    adding = [e for e in events if isinstance(e, dict) and (e.get("label") or {}).get("name") == label]
+    adding = [
+        e
+        for e in events
+        if isinstance(e, dict)
+        and isinstance(name := (e.get("label") or {}).get("name"), str)
+        and bool(name)
+        and LabelName(name) == LabelName(label)
+    ]
     if not adding:
         return False
     actor = adding[-1].get("actor")
@@ -1819,7 +1827,7 @@ def _outcome(node: Any, here: str, refuse: Callable[[str], ReleaseError]) -> Out
         raise refuse(f"#{issue.number} without its labels")
     if labels["totalCount"] > LABELS_READ:
         raise refuse(f"#{issue.number} with more than {LABELS_READ} labels")
-    found = frozenset(str(n["name"]) for n in names if isinstance(n, dict) and isinstance(n.get("name"), str))
+    found = Labels.of(str(n["name"]) for n in names if isinstance(n, dict) and isinstance(n.get("name"), str))
     labelled = node.get("labelled")
     events = labelled.get("nodes") if isinstance(labelled, dict) else None
     if not isinstance(events, list) or not all(
@@ -2137,7 +2145,7 @@ def parse_milestone_issues(found: Any, title: str) -> MilestoneIssues:
         repos.add(link.group(1))
         issues.append((int(i["number"]), str(i["body"])))
         if i["state"] == "OPEN":
-            opened.append(OpenIssue(int(i["number"]), str(i["title"]), frozenset(str(x["name"]) for x in labels)))
+            opened.append(OpenIssue(int(i["number"]), str(i["title"]), Labels.of(str(x["name"]) for x in labels)))
     if len(repos) > 1:
         raise ReleaseError(f"milestone {title} lists issues of several repositories: {sorted(repos)}")
     return MilestoneIssues(

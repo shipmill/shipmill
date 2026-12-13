@@ -15,13 +15,13 @@ from shipmill.label_registry import (
     ConfigKey,
     Description,
     Label,
-    LabelName,
     Prefix,
     Registry,
     Wanted,
     Writer,
     WriterKind,
 )
+from shipmill.model import LabelName
 
 # The spec's survey table ("What is on main today"): each row's names, prefixes and config keys
 SURVEY_NAMES = (
@@ -160,7 +160,7 @@ def test_a_description_fits_github_limit() -> None:
 
 def test_names_prefixes_and_keys_are_validated() -> None:
     with pytest.raises(ValueError, match="no label name"):
-        LabelName("x" * 51)
+        label("x" * 51)  # S-151-3: the limit is the record's, not the model's name
     with pytest.raises(ValueError, match="no label prefix"):
         Prefix("role")
     with pytest.raises(ValueError, match="no config key"):

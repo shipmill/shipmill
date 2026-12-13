@@ -9,13 +9,16 @@ deprecated (D-63). The records follow the spec's survey of main ("What is on mai
 
 Every module in `src/shipmill/` that names a label takes its name, color and description from
 here (S-128-2): the names below, and `description` and `look` for what a writer creates a
-label with. This module imports nothing of shipmill's, so any module may import it.
+label with. This module imports only `shipmill.model`, whose `LabelName` its records hold (spec
+151), so any module may import it.
 """
 
 import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
+
+from shipmill.model import LabelName
 
 DESCRIPTION_LIMIT = 100  # GitHub's limit on a label's description, in characters
 NAME_LIMIT = 50  # GitHub's limit on a label's name, in characters
@@ -81,20 +84,6 @@ class Wanted(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class LabelName:
-    """A label's name as GitHub holds it: 1 to 50 characters, no surrounding whitespace"""
-
-    value: str
-
-    def __post_init__(self) -> None:
-        if not self.value or self.value != self.value.strip() or len(self.value) > NAME_LIMIT:
-            raise ValueError(f"{self.value!r} is no label name: 1 to {NAME_LIMIT} characters, no surrounding spaces")
-
-    def __str__(self) -> str:
-        return self.value
-
-
-@dataclass(frozen=True, slots=True)
 class Prefix:
     """The start every name of a label group shares, ending with a colon (`role:`)"""
 
@@ -104,9 +93,9 @@ class Prefix:
         if not self.value.endswith(":") or len(self.value) < 2 or self.value != self.value.strip():
             raise ValueError(f"{self.value!r} is no label prefix: a name start ending with ':'")
 
-    def covers(self, name: str) -> bool:
+    def covers(self, name: str | LabelName) -> bool:
         """Whether the name is one of the group's, compared as GitHub compares names: ignoring case"""
-        return name.lower().startswith(self.value.lower()) and len(name) > len(self.value)
+        return (name if isinstance(name, LabelName) else LabelName(name)).starts(self.value)
 
     def __str__(self) -> str:
         return self.value
@@ -208,6 +197,9 @@ class Label:
     example: bool = False
 
     def __post_init__(self) -> None:
+        for name in self.names:  # S-151-3: GitHub's limit, checked on the names a record declares
+            if name != name.strip() or len(name) > NAME_LIMIT:
+                raise ValueError(f"{name!r} is no label name: 1 to {NAME_LIMIT} characters, no surrounding spaces")
         if not self.meaning.strip():
             raise ValueError(f"{self.identity}: a label's meaning is one sentence, not empty")
         if self.description in self.former:
@@ -238,14 +230,16 @@ class Registry:
         seen: set[str] = set()
         for label in self.labels:
             if not isinstance(label.identity, LabelName):
-                claimed = str(label.identity).lower() if isinstance(label.identity, Prefix) else str(label.identity)
+                identity = label.identity
+                claimed = LabelName(identity.value).key if isinstance(identity, Prefix) else str(identity)
                 if claimed in seen:
                     raise ValueError(f"{claimed} has two records")
                 seen.add(claimed)
             for name in label.names:
-                if name.lower() in by_name:  # GitHub compares label names case-insensitively
+                key = LabelName(name).key  # GitHub compares label names case-insensitively
+                if key in by_name:
                     raise ValueError(f"{name} has two records")
-                by_name[name.lower()] = label
+                by_name[key] = label
         object.__setattr__(self, "_by_name", by_name)
 
     def __iter__(self) -> Iterator[Label]:
@@ -254,9 +248,9 @@ class Registry:
     def __len__(self) -> int:
         return len(self.labels)
 
-    def by_name(self, name: str) -> Label:
+    def by_name(self, name: str | LabelName) -> Label:
         """The record holding this name outright, or its config key's default; KeyError when none"""
-        found = self._by_name.get(name.lower())
+        found = self._by_name.get(_key(name))
         if found is None:
             raise KeyError(f"no label record holds the name {name!r}")
         return found
@@ -264,7 +258,7 @@ class Registry:
     def by_prefix(self, prefix: str) -> Label:
         """The record of a prefix (`role:`); KeyError when none"""
         for label in self.labels:
-            if isinstance(label.identity, Prefix) and label.identity.value.lower() == prefix.lower():
+            if isinstance(label.identity, Prefix) and LabelName(label.identity.value) == LabelName(prefix):
                 return label
         raise KeyError(f"no label record has the prefix {prefix!r}")
 
@@ -275,16 +269,23 @@ class Registry:
                 return label
         raise KeyError(f"no label record has the config key [{section}] {key}")
 
-    def covering(self, name: str) -> Label | None:
+    def covering(self, name: str | LabelName) -> Label | None:
         """The record that covers a name: by the name or a config key's default first, then by
         a prefix; None when no record does"""
-        found = self._by_name.get(name.lower())
+        found = self._by_name.get(_key(name))
         if found is not None:
             return found
         return next(
             (label for label in self.labels if isinstance(label.identity, Prefix) and label.identity.covers(name)),
             None,
         )
+
+
+def _key(name: str | LabelName) -> str:
+    """A name's key; an empty name, which no record holds, keys as itself"""
+    if isinstance(name, LabelName):
+        return name.key
+    return LabelName(name).key if name else name
 
 
 def _writer(kinds: Iterable[WriterKind], *by: str) -> Writer:

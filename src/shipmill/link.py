@@ -20,7 +20,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol
 
-from shipmill import cli_command, label_registry, triage_states
+from shipmill import cli_command, label_registry, model, triage_states
 from shipmill.bundle import skills_dir
 from shipmill.errors import ReleaseError
 from shipmill.operations import Code, refuse
@@ -214,7 +214,7 @@ class OpenIssue:
 
     ref: LinkRef
     body: str
-    labels: frozenset[str]
+    labels: model.Labels
     blockers: frozenset[Key]
     children: frozenset[Key]
     comments: tuple[str, ...]
@@ -291,7 +291,7 @@ class GhMigrateHub:
 
     def _issue(self, node: dict[str, Any]) -> OpenIssue:
         ref = LinkRef(self.repo, int(node["number"]))
-        labels = frozenset(str(n["name"]) for n in _connection(node, "labels", ref))
+        labels = model.Labels.of(str(n["name"]) for n in _connection(node, "labels", ref))
         comments = node["comments"]
         bodies = [str(c["body"] or "") for c in comments["nodes"]]
         if comments["pageInfo"]["hasNextPage"]:

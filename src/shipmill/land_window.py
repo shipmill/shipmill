@@ -4,12 +4,12 @@ zone, when a pull request of a held class may merge, and the spacing between suc
 import datetime as dt
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from shipmill import label_registry
+from shipmill import label_registry, model
 from shipmill.config import Table
 from shipmill.errors import ReleaseError
 from shipmill.schedule import weekdays
@@ -159,12 +159,13 @@ class LandWindow:
                 high = middle
         return [high.replace(microsecond=0)]
 
-    def held(self, labels: Sequence[str]) -> tuple[str, ...]:
+    def held(self, labels: Iterable[str | model.LabelName]) -> tuple[str, ...]:
         """A pull request's held labels: those of `labels` it carries, none when it carries a
-        bypass label"""
-        if any(label in self.bypass_labels for label in labels):
+        bypass label; compared case-blind, as the config spells them (S-151-8)"""
+        carried = model.Labels.of(labels)
+        if any(label in carried for label in self.bypass_labels):
             return ()
-        return tuple(label for label in self.labels if label in labels)
+        return tuple(label for label in self.labels if label in carried)
 
     def next_merge(self, last_held_merge: dt.datetime | None, now: dt.datetime) -> dt.datetime:
         """When the spacing allows the next held merge: the last one plus spacing_minutes, or

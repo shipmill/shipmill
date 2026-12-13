@@ -17,6 +17,7 @@ from shipmill.app_gh import LabelEdit
 from shipmill.cli import main
 from shipmill.decision_label import _triage, removing_refusal
 from shipmill.errors import ReleaseError
+from shipmill.model import Labels
 
 from .conftest import guarded_home
 from .test_app import FakeSigner
@@ -40,7 +41,7 @@ def at(minute: int) -> str:
 def item(
     labels: Sequence[str] = (), comments: Sequence[Comment] = (), body: str = "", open_: bool = True, number: int = 7
 ) -> Item:
-    return Item(number, False, open_, frozenset(labels), body, at(0), tuple(comments))
+    return Item(number, False, open_, Labels.of(labels), body, at(0), tuple(comments))
 
 
 def asked(body: str = QUESTION) -> Comment:

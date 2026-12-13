@@ -238,13 +238,14 @@ def test_s092_19_with_state_labels_the_wake_reads_tier_6_though_no_listed_item_i
     # review of #2457: spec 123's list read names no item due when #39's hold is a Depends on
     # line alone (no native blocked-by), and the walk would skip tier 6 and lose the wake
     from shipmill.item_list import Listed, Listing
+    from shipmill.model import Labels
     from shipmill.walk import LISTED, ListedMark, save_listed
 
     @dataclass
     class Listing39(Closing):
         def listing(self) -> Listing:
             self.reads.append("list")
-            return Listing({39: Listed(39, False, "parked", CURSOR_AT - dt.timedelta(hours=1), frozenset())})
+            return Listing({39: Listed(39, False, "parked", CURSOR_AT - dt.timedelta(hours=1), Labels())})
 
     source = Listing39({6: []})
     tick(checkout, source, NOW, cfg(sweep_hours=48, state_labels=True))

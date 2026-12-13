@@ -36,6 +36,7 @@ from shipmill.github import (
 from shipmill.gitrepo import Git
 from shipmill.label_waits import LabelWaits
 from shipmill.leaks import PRIVATE_FILE
+from shipmill.model import Labels
 from shipmill.policy import Policy
 
 from .shards import Shard
@@ -293,7 +294,7 @@ class FakeGitHub:
 
     def labelled_issues(self, label: str) -> list[Issue]:
         found = [
-            replace(i, labels=self.labels.get(i.number, ()))
+            replace(i, labels=Labels.of(self.labels.get(i.number, ())))
             for i in (*self.issues.values(), *self.closed_issues.values())
         ]
         return sorted((i for i in found if label in i.labels), key=lambda i: -i.number)

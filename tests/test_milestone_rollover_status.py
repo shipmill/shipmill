@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.github import Milestone, MilestoneIssues, OpenIssue, OpenMilestone, parse_milestone_issues
+from shipmill.model import Labels
 from shipmill.status import MilestoneRow
 
 from .conftest import Repo, Repos, at_day
@@ -91,8 +92,8 @@ def held(repo: Repo, *issues: OpenIssue) -> None:
     repo.github.open = [OpenMilestone(3, "1.1.0", len(issues))]
 
 
-PARKED = OpenIssue(11, "Park the release", frozenset({"shipmill-hold"}))
-ASKED = OpenIssue(12, "Which way?", frozenset({"needs-decision", "bug"}))
+PARKED = OpenIssue(11, "Park the release", Labels.of(["shipmill-hold"]))
+ASKED = OpenIssue(12, "Which way?", Labels.of(["needs-decision", "bug"]))
 REASONS = (
     "milestone 1.1.0: #11 holds it (shipmill-hold): Park the release;"
     " milestone 1.1.0: #12 waits on a decision: Which way?"
@@ -112,10 +113,10 @@ def test_s068_10_a_milestone_whose_open_issues_are_each_a_hold_reads_waiting_one
 
 def test_s068_10_a_milestone_with_any_other_open_issue_reads_no_waiting_row(repos: Repos, tmp_path: Path) -> None:
     repo, _ = repos.after(tmp_path, rc_cut)
-    held(repo, PARKED, ASKED, OpenIssue(13, "Build it", frozenset({"bug"})))
+    held(repo, PARKED, ASKED, OpenIssue(13, "Build it", Labels.of(["bug"])))
     assert read(repo, at_day(5)) == ([], None)
     assert "milestone" not in plan_stable(repo).reason
-    held(repo, OpenIssue(13, "Build it", frozenset()))
+    held(repo, OpenIssue(13, "Build it", Labels()))
     assert read(repo, at_day(5)) == ([], None)
 
 

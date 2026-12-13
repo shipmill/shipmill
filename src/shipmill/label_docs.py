@@ -13,7 +13,8 @@ from collections.abc import Callable, Sequence
 from enum import StrEnum
 from pathlib import Path
 
-from shipmill.label_registry import REGISTRY, ConfigKey, Label, LabelName, Prefix, Registry, Wanted, WriterKind
+from shipmill.label_registry import REGISTRY, ConfigKey, Label, Prefix, Registry, Wanted, WriterKind
+from shipmill.model import LabelName
 
 COMMAND = "uv run python -m shipmill.label_registry docs"
 DOC_FILES = ("docs/state-model.md", "docs/install.md")

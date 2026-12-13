@@ -17,7 +17,7 @@ from shipmill.github import FileChange, PullChange
 from shipmill.gitrepo import Git
 from shipmill.item_links import ItemRead, Reach, parse_item_read
 from shipmill.item_status import MergeBase, MergeRead, Ref, explain, who_merges
-from shipmill.model import ItemRef, Who
+from shipmill.model import ItemRef, Labels, Who
 from shipmill.status import Facts, Issue, Pull, Row
 from tests.conftest import POLICY
 from tests.test_decide_cli import BASE, HEAD, FakePulls, patch
@@ -76,7 +76,7 @@ def never_read(number: int) -> MergeBase:
 
 
 def merge(found: Facts, read: MergeRead, draft: bool = False, labels: tuple[str, ...] = ()) -> tuple[Who | None, str]:
-    said = who_merges(found, 97, draft, labels, read)
+    said = who_merges(found, 97, draft, Labels.of(labels), read)
     return said.who, said.reads
 
 
@@ -96,7 +96,7 @@ def test_s104_4_a_never_zone_is_the_maintainers_by_hand_with_each_zone_and_the_c
     tmp_path: Path, setting: str, method: str
 ) -> None:
     root = checkout(tmp_path / "repo", config=AGENTS + setting + LAND_ACT)
-    said = who_merges(at(root), 97, False, (), reading(root, PROTECTED, SCOPE, SECURITY))
+    said = who_merges(at(root), 97, False, Labels(), reading(root, PROTECTED, SCOPE, SECURITY))
     command = f"gh pr merge 97 -R {REPO} {method}"
     assert said.who is Who.MAINTAINER
     assert said.reads == (
@@ -138,7 +138,7 @@ def test_s104_4_land_at_observe_is_the_maintainers_with_no_label_step(tmp_path: 
     root = checkout(tmp_path / "repo", config=AGENTS + '[autonomy]\nland = "observe"\n')
     reads = f"the maintainer (@amy, @bo) (land is observe): {SQUASH}"
     for found in (at(root), at(root, Row("HOLD", "#77", "hold", False))):
-        said = who_merges(found, 97, False, (), reading(root, NOTIFY))
+        said = who_merges(found, 97, False, Labels(), reading(root, NOTIFY))
         assert (said.who, said.reads, said.command) == (Who.MAINTAINER, reads, SQUASH)
         assert "shipmill-ready" not in json.dumps(said.merger())
 
@@ -166,7 +166,7 @@ def test_s104_5_a_protected_area_at_never_reads_at_origin_head_even_where_the_pu
         base = Base.read(Git(root), DEFAULT_REF)
         return MergeBase(base.policy, classify_change(base, pulls, pulls.pull_change(number)).zones)
 
-    said = who_merges(at(root), 97, False, (), read)
+    said = who_merges(at(root), 97, False, Labels(), read)
     assert said.who is Who.MAINTAINER
     assert said.reads.startswith("the maintainer (@amy, @bo) only, by hand (")
     assert "protected: db/1.sql matches `db/**` (REVIEW.md): the ledger's migrations" in said.reads

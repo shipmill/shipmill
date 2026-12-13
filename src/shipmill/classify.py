@@ -710,7 +710,7 @@ def accepted_issue(issue: SpecIssue) -> tuple[bool, str]:
         return False, "has labels that can't be read"
     if issue.login is None or issue.bot is None or issue.association is None:
         return False, "has an author that can't be read"
-    labels = {label.lower() for label in issue.labels}
+    labels = issue.labels
     if all(label in labels for label in OPPORTUNITY):
         return True, "is an accepted opportunity"
     author = f"{issue.login} ({issue.association})"
@@ -762,7 +762,7 @@ def planned_work(
     if repo is None or parent.repo.lower() != repo.lower():
         here = repo or "its repository"
         return False, f"{why}, and its parent {parent.repo}#{parent.number} is not an issue of {here}"
-    labels = {label.lower() for label in parent.labels}
+    labels = parent.labels
     if all(label in labels for label in OPPORTUNITY):
         if parent.state != OPEN:
             return False, f"{why}, and its parent #{parent.number} is an accepted opportunity that is not open"

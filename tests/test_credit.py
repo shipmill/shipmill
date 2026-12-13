@@ -43,6 +43,7 @@ from shipmill.credit import (
 )
 from shipmill.errors import ReleaseError
 from shipmill.github import FileChange, GhCli
+from shipmill.model import Labels
 
 from .conftest import POLICY, Repo, guarded_home
 from .test_app import APP_ID, REPO, FakeSigner
@@ -675,7 +676,7 @@ def issue(
     parent: Filed | None = None,
     agent: bool = False,
 ) -> Filed:
-    return Filed(number, author, association, frozenset(labels), parent, agent)
+    return Filed(number, author, association, Labels.of(labels), parent, agent)
 
 
 def named(found: list[Named]) -> list[tuple[str, bool, str]]:
@@ -941,11 +942,11 @@ def test_s049_5_closing_references_parse_with_parents_in_the_repo_only() -> None
             9,
             OCTO,
             "OWNER",
-            frozenset({"opportunity"}),
-            Filed(3, Person("renovate[bot]", True), "OWNER", frozenset(), None, False),
+            Labels.of(["Opportunity"]),
+            Filed(3, Person("renovate[bot]", True), "OWNER", Labels(), None, False),
             False,
         ),
-        Filed(10, None, "OWNER", frozenset(), None, False),
+        Filed(10, None, "OWNER", Labels(), None, False),
     ]
 
 
@@ -1043,7 +1044,7 @@ def test_s049_4_gh_reads_the_comments_closing_issues_label_events_and_permission
     script.chmod(0o755)
     hub = GhCli(tmp_path, gh=str(script))
     assert hub.credit_comments(7) == [Comment(OCTO, "OWNER", "", True)]  # a null body can't be read: an agent's
-    assert hub.credit_closes(7) == [Filed(9, OCTO, "OWNER", frozenset(), None, False)]
+    assert hub.credit_closes(7) == [Filed(9, OCTO, "OWNER", Labels(), None, False)]
     assert hub.credit_labelers(9, "planned") == [OCTO, None]
     assert hub.credit_permission("octocat") == "write"
 

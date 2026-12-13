@@ -15,6 +15,7 @@ from shipmill.agents import Login
 from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.asking import Row, repeat_of
 from shipmill.errors import ReleaseError
+from shipmill.model import Labels
 
 from .test_app_gh import host
 from .test_pr_gate import (
@@ -204,7 +205,7 @@ OPTIONS = "1. Take every recommendation (recommended): it lands\n2. Keep it open
 
 
 def item_of(*comments: Comment, labels: frozenset[str] = frozenset()) -> Item:
-    return Item(7, True, True, labels, "", "2026-11-20T10:00:00Z", comments)
+    return Item(7, True, True, Labels.of(sorted(labels)), "", "2026-11-20T10:00:00Z", comments)
 
 
 def app_question(when: str, number: str, zone: str = "scope") -> Comment:

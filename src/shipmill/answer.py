@@ -23,7 +23,7 @@ from enum import StrEnum
 from types import ModuleType
 from typing import Any, Protocol
 
-from shipmill import cli_command
+from shipmill import cli_command, model
 from shipmill.agent_marker import marked
 from shipmill.bundle import skills_dir
 from shipmill.decision_label import _asked, _settled_by, _triage, live_indexes
@@ -116,7 +116,7 @@ class Item:
     number: int
     pull: bool
     open: bool
-    labels: frozenset[str]
+    labels: model.Labels
     body: str
     created_at: str
     comments: tuple[Comment, ...]
@@ -430,7 +430,7 @@ def _entity(item: Item, request: Request, question: str | None) -> Refusal | Non
             rule="S-107-3",
         )
     label = LABELS[request.kind]
-    if label <= item.labels:
+    if all(name in item.labels for name in label):
         return None
     names = " and ".join(f"`{name}`" for name in sorted(label))
     return Refusal(

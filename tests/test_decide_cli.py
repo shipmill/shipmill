@@ -22,6 +22,7 @@ from shipmill.github import (
     SpecIssue,
     spec_issue_of,
 )
+from shipmill.model import Labels
 
 from .conftest import POLICY, Repo
 from .gh_fakes import SH_DROP
@@ -466,7 +467,7 @@ def issue(
     body: str | None = "Build the thing",
     pull: bool = False,
 ) -> SpecIssue:
-    return SpecIssue(number, state, labels, login, bot, association, body, pull)
+    return SpecIssue(number, state, None if labels is None else Labels.of(labels), login, bot, association, body, pull)
 
 
 def opportunity(number: int = 12, *labels: str) -> SpecIssue:
@@ -728,7 +729,9 @@ def test_s067_4_gh_reads_a_spec_for_issue_with_its_state_labels_author_and_body(
     )
     script.chmod(0o755)
     read = GhCli(tmp_path, gh=str(script)).spec_issue(12)
-    assert read == SpecIssue(12, "open", ("opportunity", "planned"), "shipmill-romamo[bot]", True, "NONE", "")
+    assert read == SpecIssue(
+        12, "open", Labels.of(["opportunity", "planned"]), "shipmill-romamo[bot]", True, "NONE", ""
+    )
     assert (tmp_path / "args").read_text(encoding="utf-8").splitlines() == ["api -X GET repos/{owner}/{repo}/issues/12"]
 
 

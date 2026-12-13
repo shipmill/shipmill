@@ -15,6 +15,7 @@ import pytest
 from shipmill import item_list
 from shipmill.errors import ReleaseError
 from shipmill.item_list import Blocker, Listed, Source
+from shipmill.model import Labels
 
 REPO = "romamo/demo"
 CLOSED_AT = "2026-10-27T09:00:00Z"
@@ -201,10 +202,10 @@ def test_s126_11_an_item_of_another_shape_is_refused(answer: object) -> None:
 
 def test_s126_12_a_line_blocker_closed_since_the_last_walk_frees_the_issue() -> None:
     after = T0 + dt.timedelta(minutes=30)
-    freed = Listed(4, False, "t", T0, frozenset({"text-wait"}), (Blocker("acme/web", 9, True, after, Source.LINE),))
+    freed = Listed(4, False, "t", T0, Labels.of(["text-wait"]), (Blocker("acme/web", 9, True, after, Source.LINE),))
     assert freed.freed(T0) and not freed.freed(after + dt.timedelta(seconds=1))
     assert freed.waits_on == ()
-    unknown = Listed(4, False, "t", T0, frozenset({"text-wait"}), (Blocker(REPO, None, False, None, Source.LINE, "x"),))
+    unknown = Listed(4, False, "t", T0, Labels.of(["text-wait"]), (Blocker(REPO, None, False, None, Source.LINE, "x"),))
     assert not unknown.freed(T0) and unknown.waits_on == unknown.blockers
 
 

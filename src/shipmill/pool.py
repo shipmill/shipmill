@@ -24,7 +24,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import agent_marker, cli_command, item_list, link, triage_states
+from shipmill import agent_marker, cli_command, item_list, link, model, triage_states
 from shipmill.app_gh import ADVISORY
 from shipmill.asking import decided_body
 from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
@@ -222,7 +222,7 @@ class Item:
     created: dt.datetime
     updated: dt.datetime
     edited: str | None  # lastEditedAt as GitHub wrote it, None when never edited
-    labels: frozenset[str]
+    labels: model.Labels
     parent: Ref | None = None
     blockers: tuple[Ref, ...] = ()  # the open items it is blocked by
     comments: tuple[Said, ...] = ()
@@ -486,7 +486,7 @@ def duplicates(pool: Pool, joined: Mapping[Ref, set[Ref]]) -> list[Proposal]:
     for (a, b), shared in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
         if shared < SHARED or b in joined.get(a, set()) or a in taken or b in taken:
             continue
-        if not ACCEPTED.isdisjoint(pool.items[a].labels | pool.items[b].labels):
+        if any(name in pool.items[r].labels for name in ACCEPTED for r in (a, b)):
             continue  # S-145-19: an accepted opportunity or a goal plan, and what it groups
         taken |= {a, b}
         older, newer = sorted((pool.items[a], pool.items[b]), key=lambda i: (i.created, i.ref))
@@ -824,7 +824,7 @@ def digest(
                 "kind": "pull" if item.pull else "issue",
                 "title": item.title,
                 "serves": [] if said is None else [*said.goals, *([QUALITY_BAR] if said.quality else [])],
-                "labels": sorted(item.labels),
+                "labels": sorted(item.labels.names),
                 "project": None if head is None else head.short(home),
                 "joins": [j.short(home) for j in sorted(joined.get(ref, set()))],
                 "pulls": [p.short(home) for p in pulls.get(ref, [])],
@@ -1484,7 +1484,7 @@ class Writer:
             done.append("the record's taken event" if line is None else line)
 
     def ensure_label(self) -> None:
-        if POOL_REVIEW.lower() in {name.lower() for name in self.hub.repo_labels()}:
+        if POOL_REVIEW in model.Labels.of(self.hub.repo_labels()):
             return
         self.lines.append(f"label: create `{POOL_REVIEW}`")
         if not self.dry:
@@ -1934,7 +1934,7 @@ def _decided_steps(
             lambda: writer.hub.comment(on.number, decided_comment(p, settings, zone)),
         )
     ]
-    if DECIDED.lower() not in {n.lower() for n in writer.hub.repo_labels()}:
+    if DECIDED not in model.Labels.of(writer.hub.repo_labels()):
         steps.append((f"label: create `{DECIDED}`", lambda: writer.hub.create_label(DECIDED, *look(DECIDED))))
     steps.append((f"label: {on.short(home)} add `{DECIDED}`", lambda: writer.hub.add_label(on.number, DECIDED)))
     return steps

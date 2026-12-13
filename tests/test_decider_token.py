@@ -37,6 +37,7 @@ from shipmill.cli import main
 from shipmill.credit import MARKER, Comment, Filed, Person, closed_by, issue_of
 from shipmill.errors import ReleaseError
 from shipmill.leaks import PRIVATE_FILE
+from shipmill.model import Labels
 
 from .conftest import POLICY, Repo, guarded_home
 from .test_app import APP_ID, REPO, FakeSigner
@@ -211,7 +212,7 @@ def gh(
 
 
 def filed(number: int, author: Person | None = OCTO, association: str = "OWNER", agent: bool = False) -> Filed:
-    return Filed(number, author, association, frozenset(), None, agent)
+    return Filed(number, author, association, Labels(), None, agent)
 
 
 def as_person(runner: EnvRunner, why: str) -> None:
@@ -437,9 +438,9 @@ def test_s051_7_one_issue_parses_with_its_parent_or_reads_as_a_pull_request() ->
     def answer(found: object) -> dict[str, object]:
         return {"data": {"repository": {"nameWithOwner": REPO, "issueOrPullRequest": found}}}
 
-    parent = Filed(3, OCTO, "OWNER", frozenset({"planned"}), None, False)
+    parent = Filed(3, OCTO, "OWNER", Labels.of(["planned"]), None, False)
     assert issue_of(answer({"__typename": "Issue", **node(9, parent=node(3))}), 9) == Filed(
-        9, OCTO, "OWNER", frozenset({"planned"}), parent, False
+        9, OCTO, "OWNER", Labels.of(["planned"]), parent, False
     )
     assert issue_of(answer({"__typename": "PullRequest"}), 7) is None
     with pytest.raises(ReleaseError, match="no issue or pull request"):

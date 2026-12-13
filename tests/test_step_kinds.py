@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.item_status import Check, PullDetail
-from shipmill.model import Condition, Holder, Step, Who
+from shipmill.model import Condition, Holder, Labels, Step, Who
 from shipmill.queue import items
 from shipmill.status import Facts, Issue, Pull, Row
 from tests.test_status_item import NONE, run_item
@@ -17,6 +17,7 @@ from tests.test_status_records import run_queue
 from tests.test_status_summary import configured
 
 OTHER = "other/lib"
+NO = Labels()  # a pull request with no labels
 
 
 def placed(found: Facts, number: int, detail: PullDetail = NONE) -> tuple[Holder, Step | None]:
@@ -76,11 +77,11 @@ def test_s117_2_an_issues_condition_carries_the_kind_of_the_table(
     [
         (Pull(9, False, "DIRTY", "main"), NONE, (Holder.AGENT, Step.LAND)),  # a session rebases it
         (Pull(9, False, "BEHIND", "main"), NONE, (Holder.AGENT, Step.LAND)),
-        (Pull(9, False, "CLEAN", "main"), PullDetail((Check("check", "FAILURE"),), "", ()), (Holder.AGENT, Step.LAND)),
-        (Pull(9, False, "CLEAN", "main"), PullDetail((), "CHANGES_REQUESTED", ()), (Holder.AGENT, Step.LAND)),
+        (Pull(9, False, "CLEAN", "main"), PullDetail((Check("check", "FAILURE"),), "", NO), (Holder.AGENT, Step.LAND)),
+        (Pull(9, False, "CLEAN", "main"), PullDetail((), "CHANGES_REQUESTED", NO), (Holder.AGENT, Step.LAND)),
         # the maintainer's own review and merge
-        (Pull(9, False, "CLEAN", "main"), PullDetail((), "REVIEW_REQUIRED", ()), (Holder.MAINTAINER, Step.LAND)),
-        (Pull(9, False, "CLEAN", "main"), PullDetail((Check("check", "PENDING"),), "", ()), (Holder.NOBODY, None)),
+        (Pull(9, False, "CLEAN", "main"), PullDetail((), "REVIEW_REQUIRED", NO), (Holder.MAINTAINER, Step.LAND)),
+        (Pull(9, False, "CLEAN", "main"), PullDetail((Check("check", "PENDING"),), "", NO), (Holder.NOBODY, None)),
     ],
 )
 def test_s117_2_a_pull_requests_condition_carries_land(

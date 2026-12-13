@@ -22,6 +22,7 @@ from shipmill.github import (
     ShippedPull,
     parse_expedite_outcomes,
 )
+from shipmill.model import Labels
 from shipmill.planner import BREAKING, Decision, Event
 from shipmill.walk import EXPEDITED, TIERS, order, tier_of
 
@@ -50,7 +51,7 @@ def outcome(
     issue: Closing | None = None,
 ) -> Outcome:
     """The expedite opportunity #40, open, its label a person's, with the sub-issues"""
-    return Outcome(issue or closing(number, None, None), labels, counted, subs)
+    return Outcome(issue or closing(number, None, None), Labels.of(sorted(labels)), counted, subs)
 
 
 def _stable(repo: Repo, policy: str, heading: str) -> str:
@@ -110,7 +111,7 @@ def test_s070_7_a_milestone_parked_on_holds_does_not_stop_the_expedite_trigger(t
     gate: quiet time releases over it, and so does an expedite outcome"""
     repo, merge = repos.after(tmp_path, _stable, STABLE + "milestone = true\n" + AGENTS, "Fixed")
     repo.github.milestones["1.0.1"] = Milestone(1, 1)
-    parked = OpenIssue(7, "Pick a name", frozenset({"needs-decision"}))
+    parked = OpenIssue(7, "Pick a name", Labels.of(["needs-decision"]))
     repo.github.milestone_lists["1.0.1"] = MilestoneIssues("o/demo", ((7, ""),), (parked,))
     assert "milestone" in _plan(repo).reason  # the hold is named while nothing is due
     _due(repo, merge)

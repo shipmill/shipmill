@@ -25,7 +25,7 @@ from shipmill.item_list import FENCE as FENCE
 from shipmill.item_list import REFERENCE as REFERENCE
 from shipmill.item_list import STRICT_DEPENDS as STRICT_DEPENDS
 from shipmill.item_list import STRICT_REF as STRICT_REF
-from shipmill.model import ItemRef, Waiter
+from shipmill.model import ItemRef, Labels, Waiter
 from shipmill.status import gh_read
 from shipmill.triage_states import issue_bucket
 
@@ -163,7 +163,7 @@ class OpenPull:
     draft: bool
     merge_state: str
     base: str
-    labels: tuple[str, ...]
+    labels: Labels
     files: tuple[str, ...]
     checks: tuple[tuple[str, str], ...]
 
@@ -430,7 +430,7 @@ def _open_pull(node: dict[str, Any]) -> OpenPull:
         draft,
         state,
         base,
-        tuple(str(label["name"]) for label in node["labels"]["nodes"]),
+        Labels.of(str(label["name"]) for label in node["labels"]["nodes"]),
         tuple(str(f["path"]) for f in node["files"]["nodes"]),
         tuple(check_of(c) for c in contexts),
     )

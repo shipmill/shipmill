@@ -192,7 +192,7 @@ def test_s131_9_the_list_read_gives_an_item_no_holder_step_kind_or_zone() -> Non
     labels = ("holder:agent", "step:build", "zone:scope", "bug")
     found = item_list.read(REPO, Pages([page([node(4, labels=labels, blockedBy={"nodes": []})], [])]))
     four = found.items[4]
-    assert four.labels == frozenset(labels)
+    assert four.labels.names == labels
     for attribute in ("holder", "step", "zone"):
         assert not hasattr(four, attribute), attribute
 
