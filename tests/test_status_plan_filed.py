@@ -12,8 +12,9 @@ import pytest
 
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, decide, parse_findings
-from shipmill.item_status import Holder as ItemHolder
-from shipmill.item_status import Ref, Who, explain
+from shipmill.item_status import Ref, explain
+from shipmill.model import Holder as ItemHolder
+from shipmill.model import Who
 from shipmill.status import Issue, Row
 
 from .test_status_item import NONE, whos

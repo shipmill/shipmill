@@ -15,7 +15,8 @@ import pytest
 from shipmill import link as linking
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.item_status import Holder, Kind, Ref, explain
+from shipmill.item_status import Ref, explain
+from shipmill.model import Holder, Kind
 from shipmill.queue import items
 from shipmill.status import Issue, Pull, Row, parked
 

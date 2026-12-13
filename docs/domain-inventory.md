@@ -562,10 +562,11 @@ A module that holds one family's model and that family's operations (`answer.py`
 
 ### Where each lives
 
-- **The model**: in the domain types module #2648 builds, one concept at a time in Part 5's
-  order. It doesn't exist yet. Until then a concept lives where Part 1 finds it; `triage_states`
-  (spec 127) and `label_registry` (spec 128) are the two already in one place, and
-  `docs/state-model.md` maps the facts the model reads
+- **The model**: in `src/shipmill/model.py` ([spec 146](specs/146-domain-model.md), #2648), one
+  concept at a time in Part 5's order. It holds the one `Holder`, the open item record (`Item`)
+  and the rules that fill its holder and chain (`own_holder`, `placed`, `carrier`). A concept not
+  moved yet lives where Part 1 finds it; `triage_states` (spec 127) and `label_registry` (spec
+  128) keep theirs in one place too, and `docs/state-model.md` maps the facts the model reads
 - **The operations**: as [spec 143](specs/143-domain-operations.md) says, the relay family first
   (#2729), then a session's progress and waits (#2730), asking and deciding (#2731), and coded
   refusals for the remaining holds (#2732), all under #2727
@@ -658,6 +659,7 @@ the issue that splits it.
 | `merge_checks` | Model | what the checks gating a merge prove (spec 080) |
 | `merge_gate` | Guardrails | runs `pr_gate.py` inside `shipmill gh pr merge` and merges only the head it read READY (spec 055) |
 | `milestones` | Model | whether a milestone's goal is done (spec 022) |
+| `model` | Model | the one `Holder`, the open item record, and the rules that fill its holder and chain (spec 146) |
 | `moves` | Operations | a project head's add, focus, unfocus, resume, and hold (spec 108) |
 | `operate` | Reconciler | environments: promotes, records health, rolls back |
 | `permission_notice` | Operations | files the notice for a missing App permission, from the sweep (spec 060) |
@@ -687,7 +689,7 @@ the issue that splits it.
 | `stamp` | Operations | writes a release into a checkout |
 | `state_counts` | Adapter | a report: how often each triage state is read and handed (spec 129) |
 | `status` | Mixed: Adapter and Model, #2648 | `shipmill status`'s report, with its own item and pull request records (`status.Issue`, `status.Pull`) |
-| `status_summary` | Mixed: Adapter and Model, #2648 | `status --summary`'s report, with a second `Holder` |
+| `status_summary` | Adapter | `status --summary`'s report, its four lines `model.Holder`'s `line` (spec 146) |
 | `tick_read` | Adapter | the tick's read-only token (spec 093) |
 | `ticks` | Adapter | the release workflow's scheduled ticks, from the policy (spec 015) |
 | `triage_states` | Model | the state table, typed (spec 127) |
@@ -755,9 +757,10 @@ from the package; #2645 moves the state scripts' logic into the package:
   parses their stdout: #2645 moves their logic into the package, and #2733 has the gate call
   the operations in process
 - **The model is computed in several places.** The holder rule is in `triage_state.py`
-  (`held_by`), and `item_status`, `queue`, `walk` and `status_summary` each build their own
-  record on it, so two readers can name different holders: #2648 gives one module, #2649 and
-  #2667 make `queue` and the walk read it
+  (`held_by`), and `queue` and `walk` each build their own record on it, so two readers can name
+  different holders: #2648 gave one module, `model` (spec 146), with one `Holder`, the record and
+  the chain rules, which `queue` and `status_summary` read; #2649 and #2667 make the walk read it
+  too, and #2645 moves `held_by` and `STATES` into it
 - **The start rule is decided in several places.** Blockers in `triage_state.py`, `[agents]
   questions` in the walk, and `wip` and the stack rule in skill prose: #2352 puts them in one
   predicate the walk reads

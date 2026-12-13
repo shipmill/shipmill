@@ -16,10 +16,10 @@ from types import ModuleType
 import pytest
 
 from shipmill.autonomy import Autonomy, AutonomyPolicy
-from shipmill.item_status import Holder
+from shipmill.model import Holder
+from shipmill.model import Holder as Line
 from shipmill.queue import queue
 from shipmill.status import Facts, Issue, Pull, Row
-from shipmill.status_summary import Holder as Line
 from shipmill.status_summary import split
 from shipmill.walk import HANDED, End, Hand, Handed, Head
 from tests.test_status_item import GATE_TURN, NONE, whos

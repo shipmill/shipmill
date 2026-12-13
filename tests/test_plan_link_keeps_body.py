@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.item_status import Who
+from shipmill.model import Who
 
 from .test_chains import COORDINATOR, Forge, link, run_link
 from .test_chains import ch as ch  # noqa: F401  (the fixture)

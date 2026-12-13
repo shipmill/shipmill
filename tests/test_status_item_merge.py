@@ -15,8 +15,9 @@ from shipmill.decide import Level, Zone
 from shipmill.errors import ReleaseError
 from shipmill.github import FileChange, PullChange
 from shipmill.gitrepo import Git
-from shipmill.item_links import ItemRead, ItemRef, Reach, parse_item_read
-from shipmill.item_status import MergeBase, MergeRead, Ref, Who, explain, who_merges
+from shipmill.item_links import ItemRead, Reach, parse_item_read
+from shipmill.item_status import MergeBase, MergeRead, Ref, explain, who_merges
+from shipmill.model import ItemRef, Who
 from shipmill.status import Facts, Issue, Pull, Row
 from tests.conftest import POLICY
 from tests.test_decide_cli import BASE, HEAD, FakePulls, patch

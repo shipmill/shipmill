@@ -8,10 +8,11 @@ from types import ModuleType
 import pytest
 
 from shipmill.errors import ReleaseError
-from shipmill.item_status import Holder as ItemHolder
-from shipmill.item_status import Ref, Who, explain
+from shipmill.item_status import Ref, explain
+from shipmill.model import Holder, Who
+from shipmill.model import Holder as ItemHolder
 from shipmill.status import Issue, Row, Verdict, report
-from shipmill.status_summary import Holder, split
+from shipmill.status_summary import split
 
 from .test_status_item import NONE, whos
 from .test_status_picture import REPO, facts

@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from shipmill import queue as queue_mod
-from shipmill.item_status import Holder
+from shipmill.model import Holder
 from shipmill.status import Facts, Issue, Row
 
 from .test_status_item import NONE

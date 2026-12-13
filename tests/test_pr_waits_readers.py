@@ -15,7 +15,8 @@ import pytest
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRead, WatchState, state_dir
 from shipmill.gitrepo import Git
-from shipmill.item_status import Kind, Ref, explain
+from shipmill.item_status import Ref, explain
+from shipmill.model import Kind
 from shipmill.status import Pull, Row
 from shipmill.walk import PAGE, Waited, WaitedItem, waited_items, waited_query
 

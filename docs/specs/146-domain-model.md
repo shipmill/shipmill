@@ -1,6 +1,6 @@
 # S-146: One domain model module: one holder and the open item record with its chain
 
-status: approved
+status: built
 serves: G-23
 
 ## Problem
@@ -155,10 +155,29 @@ each lives" names the module in place of "it doesn't exist yet".
 
 ## Issues
 
-The build issues, filled in once they are filed: one `- owner/repo#N: S-NNN-1, S-NNN-2` per
-line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
+- shipmill/shipmill#2773: S-146-1, S-146-2, S-146-3, S-146-4, S-146-5, S-146-6
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+Checked on main at 0d5ff3cb plus the build's pull request. Besides the tests, `shipmill queue
+--json`, `status --summary --json` and `status --item 2649 --json` were run on
+shipmill/shipmill from both: the queue's 159 records and the item's JSON were byte for byte the
+same, and the summary differed only in its "last landed ... min ago" clock.
+
+- S-146-1: read `src/shipmill/model.py` and the five former modules: the eight classes are
+  declared in `model` alone (`item_links.Step`, the hand-off sentence, stays), no `FOLD` or
+  `PRECEDENCE` is left outside it, no alias of a moved name remains, and `model` imports only
+  `shipmill.errors` from the package; `test_s146_1_*` reads the same from the syntax trees
+- S-146-2: `[h.value for h in Holder]` printed the seven values in spec 094's order, and
+  `Holder.line` folded `people`, `elsewhere`, `postponed` and `nobody` to `nobody`
+- S-146-3: `test_s146_3_*` places an item two links from the maintainer's item with that item as
+  its chain's end, and a two-item cycle by each item's own holder; `queue.items` now calls
+  `model.carrier` where its closure was
+- S-146-4: `test_s146_4_*` compares the two placings on every link graph of three items and every
+  holder of each (21,952 cases), and `status_summary.resolve` with them; the live summary's
+  `split` was the same as main's
+- S-146-5: `test_s146_5_*` reads a person's item as `people` in the queue's JSON and on waits on
+  nobody in the summary, and the maintainer's assigned item as `maintainer` in both
+- S-146-6: `test_s146_6_*` reads #12, blocked by #13's question, as `maintainer` via 13 with
+  #13's why; on the live repo `status --item 2649 --json` read `maintainer` via 2762 with the
+  question's why, as main did

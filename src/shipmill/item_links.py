@@ -25,6 +25,7 @@ from shipmill.item_list import FENCE as FENCE
 from shipmill.item_list import REFERENCE as REFERENCE
 from shipmill.item_list import STRICT_DEPENDS as STRICT_DEPENDS
 from shipmill.item_list import STRICT_REF as STRICT_REF
+from shipmill.model import ItemRef, Waiter
 from shipmill.status import gh_read
 from shipmill.triage_states import issue_bucket
 
@@ -33,7 +34,6 @@ TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # triage_state.py's TR
 STEP_LIMIT = 200  # a step longer than this is cut, with an ellipsis
 TITLE_LIMIT = 80  # S-104-7: a waiter's title longer than this is cut, with an ellipsis
 CLOSING_LIMIT = 50  # the closing references read per pull request
-REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
 # #2259: the mentions of a waiter that don't say the step needs it first (needed()): the references
 # right after a body's `Part of`, one followed by `waits on` or `then takes ... up`, and a check's
 REFERENCE_SHAPE = r"(?:(?:https://github\.com/)?[\w.-]+/[\w.-]+(?:#|/issues/|/pull/)|(?<![\w/])#)\d+\b"
@@ -111,32 +111,6 @@ query($owner: String!, $name: String!, $number: Int!) {
 """.replace("CLOSING_FIELDS", CLOSING).replace("PULL_FIELDS", PULL_FIELDS)
 
 
-@dataclass(frozen=True, slots=True, order=True)
-class ItemRef:
-    """An issue or pull request as owner/name#N; compared case-blind on its repo"""
-
-    repo: str
-    number: int
-
-    @classmethod
-    def parse(cls, text: str) -> ItemRef:
-        found = REF.fullmatch(text)
-        if found is None:
-            raise ReleaseError(f"{text!r} is no owner/name#N reference")
-        return cls(found["repo"], int(found["number"]))
-
-    @property
-    def key(self) -> tuple[str, int]:
-        return self.repo.casefold(), self.number
-
-    def __str__(self) -> str:
-        return f"{self.repo}#{self.number}"
-
-    def shown(self, home: ItemRef) -> str:
-        """#N in home's repo, else owner/name#N"""
-        return f"#{self.number}" if self.repo.casefold() == home.repo.casefold() else str(self)
-
-
 # each open issue held by an open item: its reference, chains.py's state, what holds it, and
 # its title as blocks: shows it (S-104-7), None when no read gave one
 Holds = dict[tuple[str, int], tuple[ItemRef, str, tuple[ItemRef, ...], str | None]]
@@ -164,25 +138,6 @@ class Closing:
 
     def record(self) -> dict[str, object]:
         return {"pull": str(self.pull), "issues": [str(i) for i in self.issues]}
-
-
-@dataclass(frozen=True, slots=True)
-class Waiter:
-    """S-088-14: an open issue that waits on the item, its bucket, and the open items it waits on;
-    S-104-7: its title from a read already made, None without one"""
-
-    ref: ItemRef
-    bucket: str
-    waits_on: tuple[ItemRef, ...]
-    title: str | None = None
-
-    def record(self) -> dict[str, object]:
-        return {
-            "ref": str(self.ref),
-            "bucket": self.bucket,
-            "waits_on": [str(r) for r in self.waits_on],
-            "title": self.title,
-        }
 
 
 class MergeSaid(Protocol):
