@@ -534,7 +534,8 @@ read: FILE is its snapshot.json, whose "triage" keeps each open issue's reading 
 changes it (the earliest of a veto window's end, a TRIAGED issue's --parked-days, and a
 BLOCKED `check waits until <time>` reading's time, spec 133), or null, "updated": its
 updatedAt, on an IN_PROGRESS reading "base": the pull request a start record's pr names, or
-none, and "flight": true on an agents' issue --wip counts in progress), with "inputs" (a digest of the newest stable tag, the milestones, the roles,
+none, and "flight": true on an agents' issue --wip counts in progress), with "inputs" (a
+digest of the newest stable tag, the milestones, the roles,
 --home, the markers, --parked-days, the newest direction commit, and the start record's shape),
 "reconciled" (the last read in full), and "read" (the last read at all). With a "triage" read
 with this run's flags (--role, --trusted-only, --bot-login), the same inputs, "reconciled"

@@ -725,7 +725,8 @@ triage_state.py gives it (spec 130, S-130-11), and its candidates triage reads B
 ISSUES_OPEN row `BLOCKED #N ...` with theirs, no action and no agent's, so the walk neither
 hands nor takes it. With [agents] wip it runs triage_state.py --wip N and adds one
 ISSUES_IN_PROGRESS row `#N ...` (maybe empty), no action: the agents' issues triage_state.py
-counts in progress, which the gate's wip clause counts (spec 130, S-130-9); tiers 5 and 7 read as --sweep does, below. No --tier or --sweep read builds spec
+counts in progress, which the gate's wip clause counts (spec 130, S-130-9); tiers 5 and 7 read
+as --sweep does, below. No --tier or --sweep read builds spec
 027's goal report (D-165, superseding D-125): with --trusted-only, tiers 4 and 6 read the plan
 issues with intake_state.py --no-goal-triggers, and tiers 5 and 7 and the sweep run it with
 --plans --projects --no-goal-triggers, so no gate tick runs retro.py gather --goals or takes
