@@ -1407,3 +1407,16 @@ def test_s145_14_under_partial_an_unread_item_is_unknown_not_closed() -> None:
     for read in ({}, keep):
         settled = pool.settle(record, pool.Pool(REPO, read, True), [])
         assert [p.id.value for p in settled.open] == [dup_id()] and settled.lines == []
+
+
+def test_s145_5_the_case_is_quoted_so_no_written_text_mentions_anyone() -> None:
+    forge = cluster_forge()
+    hub = Hub(forge)
+    s = settings()
+    pid = pool.propose_cluster(s, reader(forge), hub, "1", ["2"], "@bob saw it first", False)["proposal"]["id"]
+    pool.take(s, reader(forge), hub, pid, False)
+    assert forge.record is not None
+    texts = [w[2] for w in hub.writes if w[0] == "comment"] + [forge.record["body"]]
+    texts += [c["body"] for c in forge.record_comments]
+    assert any("`@bob saw it first`" in x for x in texts)
+    assert [x for x in texts if bare_mention(x) is not None] == []  # D-61

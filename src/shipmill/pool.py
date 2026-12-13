@@ -927,7 +927,7 @@ def summary(p: Proposal) -> str:
             shared = f'{e["shared"]} shared phrases, such as "{e["phrase"]}"'
             return f"close {e['close']} as a duplicate of {e['keep']}: {shared}"
         case Kind.CLUSTER:
-            return f"{', '.join(e['members'])} wait on {e['root']} as their root cause: {e['case']}"
+            return f"{', '.join(e['members'])} wait on {e['root']} as their root cause: {quoted(e['case'])}"
         case Kind.FOCUS:
             slot = e["slot"]
             took = (
@@ -1796,7 +1796,7 @@ def _take_cluster(p: Proposal, pool: Pool, writer: Writer) -> str:
     linking = [m for m in members if root not in pool.items[m].blockers]
     text = (
         f"Pool review {p.id}: {', '.join(m.short(home) for m in members)} wait on this issue as their root cause, "
-        f"each now blocked by it.\n\nCase: {p.evidence['case']}\n"
+        f"each now blocked by it.\n\nCase: {quoted(p.evidence['case'])}\n"
     )
     writer.steps(
         [
