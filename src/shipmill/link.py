@@ -9,6 +9,7 @@ Spec 126 (#2377): `shipmill link --migrate [--dry-run]` gives every strict Depen
 repo's open issues the blocked-by relation it lacks, through the same chains.py link, and sets the
 `text-wait` label from what is left (D-149)."""
 
+import json
 import re
 import subprocess
 import sys
@@ -19,12 +20,14 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol
 
-from shipmill import label_registry, triage_states
+from shipmill import cli_command, label_registry, triage_states
 from shipmill.bundle import skills_dir
 from shipmill.errors import ReleaseError
+from shipmill.operations import Code, refuse
 
 OWN = re.compile(r"#(?P<number>[1-9]\d*)")
 FULL = re.compile(r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<number>[1-9]\d*)")
+CODED_LINE = re.compile(r"^[A-Z][A-Z_]*: ")  # chains.py's refusal line: `error: <CODE>: <message>`
 
 # Runs chains.py from the checkout, whose config decides whom its writes post as (D-14)
 ChainsRunner = Callable[[list[str], Path], subprocess.CompletedProcess[str]]
@@ -97,6 +100,47 @@ def run_link(request: LinkRequest, root: Path, runner: ChainsRunner = run_chains
     sys.stdout.write(proc.stdout)
     sys.stderr.write(proc.stderr)
     return proc.returncode
+
+
+# spec 147: chains.py's --json codes, as spec 143's
+_CODES = {
+    "CYCLE": Code.CYCLE,
+    "CROSS_REPO": Code.CROSS_REPO,
+    "ISSUE_ON_PULL_REQUEST": Code.ISSUE_ON_PULL_REQUEST,
+    "BAD_ARGUMENTS": Code.BAD_ARGUMENTS,
+    "FAILED": Code.FAILED,
+}
+LINK_STATES = frozenset({"linked", "already linked", "text only", "not linked"})
+
+
+def run_json(request: LinkRequest, root: Path, runner: ChainsRunner = run_chains) -> tuple[str, str | None]:
+    """S-147-9: chains.py's link or unlink with --json, read from its one object, never its
+    prose: the link's state and, beside `text only`, the forge's refusal; a refusal raises
+    `Refused` with chains.py's code. gh's own stderr passes on"""
+    if request.remove and (request.product or request.no_text):
+        raise refuse(Code.BAD_ARGUMENTS, "unlink takes neither --product nor --no-text", rule="S-147-9")
+    proc = runner([*request.command(sys.executable, chains_script()), "--json"], root)
+    sys.stderr.write(proc.stderr)
+    lines = [line for line in proc.stdout.splitlines() if line.strip()]
+    try:
+        found = json.loads(lines[-1]) if lines else None
+    except json.JSONDecodeError:
+        found = None
+    if not isinstance(found, dict) or not isinstance(found.get("ok"), bool):
+        raise ReleaseError(
+            f"chains.py {'unlink' if request.remove else 'link'} --json printed no object (exit {proc.returncode})"
+        )
+    if found["ok"]:
+        state, error = found.get("link"), found.get("error")
+        if state not in LINK_STATES or not (error is None or isinstance(error, str)) or proc.returncode != 0:
+            raise ReleaseError(f"chains.py --json printed an object shipmill can't read: {lines[-1][:120]!r}")
+        return str(state), error
+    code, message = _CODES.get(str(found.get("code"))), found.get("message")
+    if code is None or not isinstance(message, str):
+        raise ReleaseError(f"chains.py --json printed a refusal shipmill can't read: {lines[-1][:120]!r}")
+    if code is Code.FAILED:
+        raise refuse(code, message)
+    raise refuse(code, message, f"{cli_command()} link --help" if code is Code.BAD_ARGUMENTS else None)
 
 
 # -- spec 126: `shipmill link --migrate` --------------------------------------------------------
@@ -510,6 +554,7 @@ def migrate(hub: MigrateHub, dry_run: bool) -> int:
                 continue
             said_last = next((s for s in reversed(proc.stderr.splitlines()) if s.strip()), "")
             error = said_last.strip().removeprefix("error: ") or f"chains.py exited {proc.returncode}"
+            error = CODED_LINE.sub("", error, count=1)  # S-147-9: its refusal's code, then the message
             if " closes a cycle: " in error:  # chains.py's walk across repos found one before any write
                 skip(issue.ref, step.line, error)
                 continue

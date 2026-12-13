@@ -1571,8 +1571,9 @@ def idle_line(number: int, days: int) -> str:
     was due, from the digits the gate parsed and computed alone (D-16)"""
     return (
         f"#{int(number)} waited {int(days)} d with nothing changed since a session wrote nothing on it:"
-        " act on it if you can; else post its hold with the waits-on marker naming the open item it waits"
-        " on, or ask the maintainer one needs-decision question naming the one step that clears it."
+        " act on it if you can; else record its wait, which posts the waits-on marker"
+        " naming the open item it waits on, or ask the maintainer one needs-decision question naming the one"
+        " step that clears it."
     )
 
 
