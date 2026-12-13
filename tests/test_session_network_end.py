@@ -2,7 +2,7 @@
 way to an ok result reads ok; an error result, or none, after network failures in its tail reads
 network, which counts no dead session and pauses the host until GitHub answers; Claude's API
 403 for an account refusal reads auth and pauses the host until one probe session, at most every
-30 minutes across the host, ends with no refusal"""
+30 minutes across the host, ends ok"""
 
 import datetime as dt
 import json
@@ -438,6 +438,24 @@ def test_2668_a_probe_session_ending_ok_after_30_minutes_lifts_the_refused_pause
     gate.tick(due + dt.timedelta(minutes=36))
     found = load_preflight(gate.host, Preflight.REFUSED, LOGIN)
     assert found is not None and not found.holds
+
+
+def test_2668_a_refused_pause_names_an_ok_probe_end_as_its_lift_since_an_error_end_lifts_nothing(
+    checkout: Git, tmp_path: Path
+) -> None:
+    # #2668's review: only an ok end lifts it (D-182), so the PAUSED line names that, not "no
+    # refusal", which a probe ending error_max_turns also has
+    gate = Gate(checkout, tmp_path)
+    gate.tick(NOW)
+    ended(checkout, INIT, FORBIDDEN, at=NOW + dt.timedelta(minutes=1))
+    decision = gate.tick(NOW + dt.timedelta(minutes=10))
+    assert decision.action is Action.PAUSED and "until one probe session ends ok," in decision.reason
+    due = NOW + dt.timedelta(minutes=1) + REFUSED_EVERY
+    assert gate.tick(due).action is Action.SESSION_DEAD and len(gate.claude.started) == 2  # this gate probes
+    ended(checkout, INIT, MAX_TURNS, at=due + dt.timedelta(minutes=2))  # no refusal, and no ok end
+    gate.tick(due + dt.timedelta(minutes=5))
+    found = load_preflight(gate.host, Preflight.REFUSED, LOGIN)
+    assert found is not None and found.holds
 
 
 def test_2668_a_probe_session_ending_ok_after_another_gate_took_the_probe_lifts_the_refused_pause(

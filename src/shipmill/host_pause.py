@@ -22,7 +22,7 @@ with the plugin version whose self-test failed, `claude_auth/<credential>.json` 
 #2493: a session's end writes two more beside them, each naming that session, so the same end
 never writes it again: `network/<bucket>.json` for a `network` end, which lifts as
 `github_auth` does, once GitHub answers; and `claude_refused/<credential>.json` for Claude's API
-403, which lifts once one gate's probe session ends with no refusal, a probe started at most
+403, which lifts once one gate's probe session ends ok, a probe started at most
 once every REFUSED_EVERY across the host and only after `claude auth status` passes"""
 
 import datetime as dt
@@ -486,7 +486,7 @@ class PreflightPause:
         if self.cause is Preflight.REFUSED:
             probe = "" if self.probe is None else f", the gate of {self.probe} probing now"
             return (
-                "one probe session ends with no refusal, started by one gate once claude auth status passes,"
+                "one probe session ends ok, started by one gate once claude auth status passes,"
                 f" at most once every 30 minutes across the host, next at {when}{probe}"
             )
         probe = "gh api repos/<repo> as the host's login" if self.key == "host" else "the App check's GET /app"
@@ -689,7 +689,7 @@ def probe_passed(
     if found is None or not found.holds or launched < found.at:
         return False
     if not dry_run:
-        lift_preflight(folder, found, now, f"probe session {session} of {repo} ended with no refusal")
+        lift_preflight(folder, found, now, f"probe session {session} of {repo} ended ok")
     return True
 
 
