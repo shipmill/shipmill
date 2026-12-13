@@ -104,7 +104,8 @@ class Exempt:
 
 def _shell_lines(lines: Sequence[tuple[int, str]], file: str) -> list[Form]:
     """The forms of a bash or sh block's lines: past a leading `$ `, blank and # lines skipped, a
-    line ending in a backslash joined with the next"""
+    line ending in a backslash joined with the next; a # line ending in one continues nothing, as
+    in the shell"""
     found: list[Form] = []
     held: tuple[int, str] | None = None
     for number, raw in lines:
@@ -114,6 +115,8 @@ def _shell_lines(lines: Sequence[tuple[int, str]], file: str) -> list[Form]:
             held = None
         elif line.startswith("$ "):
             line = line[2:].strip()
+        if line.startswith("#"):
+            continue
         if line.endswith("\\"):
             held = (number, line[:-1].rstrip())
             continue

@@ -86,6 +86,11 @@ def test_s132_1_fenced_shell_lines_and_program_code_spans_are_forms_with_their_l
     ]
 
 
+def test_s132_1_a_comment_line_ending_in_a_backslash_continues_nothing() -> None:
+    text = "```bash\n# a note \\\ngh pr merge <n> --rebase\n```\n"
+    assert read(text, "skills/a/SKILL.md") == [Form("skills/a/SKILL.md", 3, "gh pr merge <n> --rebase")]
+
+
 def test_s132_1_every_skill_file_but_the_setup_skill_is_read(tmp_path: Path) -> None:
     for name in ("skills/a/SKILL.md", "skills/a/references/r.md", "skills/a/agents/brief.md"):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
