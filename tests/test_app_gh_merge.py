@@ -19,7 +19,6 @@ from shipmill.github import FileChange, IssueParent, MergeMethods, PullChange, R
 from .conftest import POLICY, Repo, guarded_home
 from .test_agent_marker import HOST_IDENTITY, sent
 from .test_app import APP_ID, REPO, FakeSigner, key_file
-from .test_app_gh import HAND
 from .test_app_token import FAKE_GH, MintApi, executable
 
 CONFIG = CONFIG_PATH.as_posix()
