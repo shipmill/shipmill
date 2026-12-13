@@ -95,7 +95,7 @@ def test_s028_15_the_commands_the_skill_names_exist() -> None:
     plans_doc = read(INTAKE / "scripts" / "plans.py")
     assert "plans.py items <owner/repo>#N [--bot-login LOGIN] [--json]" in plans_doc
     assert "plans.py check FILE [--root DIR]" in plans_doc
-    chains = read(ROOT / "skills" / "github-issue-triage" / "scripts" / "chains.py")
+    chains = read(ROOT / "src" / "shipmill" / "scripts" / "chains.py")  # chains.py's logic (spec 148)
     assert "chains.py link <owner/repo#N> --blocked-by <owner/repo#M>" in chains
     assert "chains.py link <owner/repo#P> --child <owner/repo#C> [--no-text]" in chains
     assert '"--no-text"' in chains

@@ -1371,7 +1371,7 @@ def test_s043_6_the_product_rows_only_read(ss: ModuleType, tmp_path: Path) -> No
     ss.product_rows("me/demo", product_repo(tmp_path), ss.watch_module(), gh)
     assert gh.calls and all(not WRITES & set(cmd) for cmd in gh.calls)
     assert "fix" not in ss.product_rows.__code__.co_varnames  # --fix never reaches the Product row
-    main = SCRIPT.read_text(encoding="utf-8")
+    main = Path(ss.main.__code__.co_filename).read_text(encoding="utf-8")  # src/shipmill/state/setup.py (spec 148)
     assert "*product_rows(args.repo, repo_dir, ws)," in main
 
 

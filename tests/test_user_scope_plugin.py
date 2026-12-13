@@ -248,7 +248,8 @@ def test_s039_4_only_shipmill_factory_reads_the_host_wide_row(ws: ModuleType) ->
     source = script.read_text(encoding="utf-8")
     calls = re.findall(r"shipmill_rows\(([^)]*)\)", source)  # its definition and every call name the scope
     assert len(calls) >= 3 and all("host_wide" in c for c in calls)
-    for path in (ROOT / "src" / "shipmill" / "doctor.py", SKILLS / "shipmill-setup" / "scripts" / "setup_state.py"):
+    # setup_state.py's logic is src/shipmill/state/setup.py since spec 148
+    for path in (ROOT / "src" / "shipmill" / "doctor.py", ROOT / "src" / "shipmill" / "state" / "setup.py"):
         assert re.search(r"shipmill_rows\([^)]*host_wide=False\)", path.read_text(encoding="utf-8")), path
 
 

@@ -3,12 +3,15 @@ between issues and pull requests, and removes it. It runs github-issue-triage's 
 unlink, the one implementation of a link's two forms (GitHub's native relation and a strict
 Depends on line), its cycle refusal, and the product's routing (spec 038), from the checkout, so a
 link written here and one a skill script writes are the same link. A reference is `#N`, the
-checkout's own repo, or `owner/repo#N`.
+checkout's own repo, or `owner/repo#N`. chains.py's logic is the package's
+shipmill.scripts.chains since spec 148, and run_chains calls it in process.
 
 Spec 126 (#2377): `shipmill link --migrate [--dry-run]` gives every strict Depends on line of the
 repo's open issues the blocked-by relation it lacks, through the same chains.py link, and sets the
 `text-wait` label from what is left (D-149)."""
 
+import contextlib
+import io
 import json
 import re
 import subprocess
@@ -20,7 +23,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol
 
-from shipmill import cli_command, label_registry, model, triage_states
+from shipmill import cli_command, label_registry, model, script_commands, triage_states
 from shipmill.bundle import skills_dir
 from shipmill.errors import ReleaseError
 from shipmill.operations import Code, refuse
@@ -84,10 +87,24 @@ class LinkRequest:
 
 
 def run_chains(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
+    """The command `python chains.py <words>` as LinkRequest.command spells it, run in process
+    (spec 148, S-148-9): shipmill.scripts.chains' main with the words after the script and cwd as
+    the checkout whose config its writes follow, what it printed and its exit code returned as the
+    process's were. No file is loaded, no process started for it, and the current folder stays"""
+    from shipmill.scripts import chains  # loads triage_state.py: only when a link runs
+
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            code = chains.main(cmd[2:], checkout=cwd)
+        except SystemExit as exc:
+            code = script_commands.exit_code(exc.code)
+    return subprocess.CompletedProcess(cmd, code, out.getvalue(), err.getvalue())
 
 
 def chains_script() -> Path:
+    """The script a link's command names, as `python chains.py` would run it: run_chains runs its
+    logic in process, and a runner given in its place gets the command as it was"""
     return skills_dir() / "github-issue-triage" / "scripts" / "chains.py"
 
 
