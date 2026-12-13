@@ -8,6 +8,15 @@ progress (its logs appear only once it completes); 2 bad arguments or a gh failu
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folder, holding the guard
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import _shipmill_guard
+
+_shipmill_guard.check(__file__, ("script", "failed-tests"), __name__ == "__main__")  # spec 148
+
 import argparse
 import importlib.util
 import re

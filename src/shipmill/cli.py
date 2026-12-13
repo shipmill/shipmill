@@ -114,6 +114,11 @@
                   in a component, with a read-only token over its product's other repos (D-84).
                   `issue|pr comment <n> --status` writes the item's one status comment, creating
                   it once and editing it after (spec 090)
+  state           run a skill's state reader with its arguments, untouched: `state triage|upstream|watch|
+                  intake|setup ...` prints what triage_state.py and the others print and exits with its
+                  code; --help is the script's usage (spec 148)
+  script          run any other skill script the same way, by its stem with - for _: `script pr-gate ...`,
+                  `script specs check`, `script chains link ...` (spec 148)
   claim           claim an issue or pull request for a session, as a ref on GitHub whose lease lapses by
                   itself (spec 102): `claim <N>` takes, takes over, or renews it for [agents] claim_minutes
                   (or --minutes) as --holder, else $SHIPMILL_CLAIM_HOLDER, else a new id, and exits 1
@@ -231,6 +236,7 @@ from shipmill import (
     review_history,
     review_record,
     roles,
+    script_commands,
     spec_open,
     state_counts,
     status,
@@ -1335,6 +1341,10 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
 
+    for group in script_commands.COMMANDS:  # spec 148: main hands both to script_commands before parsing
+        p = sub.add_parser(group, add_help=False, help=script_commands.HELP[group])
+        p.add_argument("words", nargs=argparse.REMAINDER)
+
     sub.add_parser(
         "gh",
         add_help=False,  # `shipmill gh --help` is gh's help: every argument after gh goes to gh
@@ -2017,8 +2027,13 @@ def main(
     whether the call writes (spec 102), as tests pass fakes; stdin is also a `shipmill gh` merge's --body-file -, and
     gh_capture also the gh whose output `spec open` reads"""
     refused.begin()  # each refused key is said once per command, however often it loads the config
+    direct = script_commands.split(argv)
+    if direct is not None:  # spec 148: every word after `state` or `script` is the script's, unparsed
+        return script_commands.run(*direct)
     head, passed = _split_gh(argv)
     args = _parser().parse_args(head)
+    if args.command in script_commands.COMMANDS:  # after an option, such as `--repo PATH state ...`
+        raise ReleaseError(f"{args.command} comes first, as in `shipmill {args.command} <name> <its arguments>`")
     root: Path = args.repo.resolve()
     env = environ if environ is not None else os.environ
     user_home = home if home is not None else Path.home()

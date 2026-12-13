@@ -9,7 +9,6 @@ import importlib.util
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tomllib
@@ -137,7 +136,7 @@ def test_s082_1_setup_state_refuses_the_same_input_with_exit_2(
     assert f"[agents] identity must be {VALUES}" in err or "and [agents] app_id can't both be set" in err
 
 
-def test_s082_1_setup_state_reads_and_refuses_on_python_310(tmp_path: Path) -> None:
+def test_s082_1_setup_state_reads_and_refuses_loaded_by_path(tmp_path: Path) -> None:
     cases = {
         "absent": AGENTS,
         "host": AGENTS + 'identity = "host"\n',
@@ -149,13 +148,11 @@ def test_s082_1_setup_state_reads_and_refuses_on_python_310(tmp_path: Path) -> N
     }
     for name, text in cases.items():
         config(tmp_path / name, text)
-    uv = shutil.which("uv")
-    assert uv is not None, "uv runs the skill scripts"
     code = (
         "import importlib.util, sys; from pathlib import Path\n"
         "spec = importlib.util.spec_from_file_location('setup_state', sys.argv[1])\n"
         "ss = importlib.util.module_from_spec(spec); sys.modules['setup_state'] = ss; spec.loader.exec_module(ss)\n"
-        "ws = ss.watch_module(); assert ws.tomllib is None, 'tomllib on 3.10'\n"
+        "ws = ss.watch_module()\n"
         "for name in sys.argv[3:]:\n"
         "    try:\n"
         "        found = ss.identity_of(Path(sys.argv[2]) / name, ws)\n"
@@ -163,7 +160,7 @@ def test_s082_1_setup_state_reads_and_refuses_on_python_310(tmp_path: Path) -> N
         "    except SystemExit as exc:\n"
         "        print(name, 'exit', exc.code)\n"
     )
-    command = [uv, "run", "--no-project", "--python", "3.10", "python", "-c", code, str(SCRIPT), str(tmp_path)]
+    command = [sys.executable, "-c", code, str(SCRIPT), str(tmp_path)]
     done = subprocess.run([*command, *cases], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
     assert done.stdout.splitlines() == [

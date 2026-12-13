@@ -46,6 +46,15 @@ authenticated. Python 3.10+, standard library only.
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folder, holding the guard
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import _shipmill_guard
+
+_shipmill_guard.check(__file__, ("script", "trends"), __name__ == "__main__")  # spec 148
+
 import argparse
 import datetime as dt
 import importlib.util

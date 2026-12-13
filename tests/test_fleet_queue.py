@@ -828,7 +828,7 @@ def test_s069_13_the_fleet_section_documents_the_queue_its_rows_and_a_routine(fl
     for kind in fl.ASKED:
         assert f"- `{kind}`: " in section, kind
     routine = re.findall(r"```text\n(.*?)```", section, re.DOTALL)
-    assert any("fleet.py queue --fleet" in block and "oldest first" in block for block in routine)
+    assert any("script fleet queue --fleet" in block and "oldest first" in block for block in routine)  # S-148-3
 
 
 def test_waited_text_reads_days_hours_and_minutes(fl: ModuleType) -> None:

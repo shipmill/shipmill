@@ -41,7 +41,7 @@ Turn a set of open PRs into verdicts, verified fixes, and safe merges. A reviewe
 
 ## Judgment versus scripts
 
-Judgment stays with you: which PRs to delegate, each PR's risks, whether a reviewer's fix is right, whether a red job is caused by the PR, the landing order, and what to ask the user. The deterministic checks are scripts. Run them with `uv run python <skill>/scripts/<name>.py`; each exits nonzero when the answer is "no":
+Judgment stays with you: which PRs to delegate, each PR's risks, whether a reviewer's fix is right, whether a red job is caused by the PR, the landing order, and what to ask the user. The deterministic checks are scripts, each a command of the CLI. Run one as `uvx shipmill==<version> script <name>`, its file's stem with `-` for `_` (`script pr-gate <PR>`); each exits nonzero when the answer is "no":
 
 | Script | Answers | Run it |
 |---|---|---|

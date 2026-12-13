@@ -362,7 +362,7 @@ or the tags are wrong; fix those, not the version.
 1. Open the pull request with the policy, the workflow, and the prerequisite changes
 2. After it merges: run the Release workflow by hand (lane empty, dry-run on) and read the
    release commit in the run summary
-3. Run the checklist: `uv run --no-project python <skill>/scripts/setup_state.py <owner/repo>`.
+3. Run the checklist, setup_state.py as its CLI command: `$CR state setup <owner/repo>`.
    It reports releases, the `[agents]` section, where the plugin loads, and
    the labels (`postponed`, `blocked`, `shipmill-hold`, `text-wait`, the blocker label, and with an
    `[agents]` section, in either mode, `needs-decision`, `role:maintainer` and

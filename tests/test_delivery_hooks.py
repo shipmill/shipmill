@@ -2151,6 +2151,12 @@ PROOF_CALLS = [
     f"uv run --no-project python -IX dev {PROOF} fix --base origin/main -- {{inner}}",
     f"uv run --no-project python -Wignore {PROOF} fix --base origin/main -- {{inner}}",
     f"uv run --no-project python --check-hash-based-pycs default {PROOF} fix --base origin/main -- {{inner}}",
+    # S-148-1: test_proof.py as its CLI command, which a session runs at the plugin's pin
+    "uvx shipmill==0.309.0 script test-proof fix --base origin/main -- {inner}",
+    "uvx shipmill@latest script test-proof fix --base origin/main -- {inner}",
+    "uvx 'shipmill[x]==0.3' script test-proof fix --base origin/main -- {inner}",
+    "uvx 'shipmill>=0.3' script test-proof fix --base origin/main -- {inner}",
+    "uv tool run shipmill@0.3 script test-proof fix --base origin/main -- {inner}",
 ]
 PROOF_REFUSED = ["uv run sh -c 'pytest {tests}'", "uv run env X=1 pytest {tests}", "env X=1 uv run sh -c ls"]
 PROOF_ALLOWED = ["uv run pytest tests/test_a.py", "uv run pytest -q {tests}", "uv run --no-project python -m pytest"]
@@ -2183,6 +2189,7 @@ def test_s076_11_a_test_proof_call_whose_command_would_pass_passes(box: Sandbox,
         f"uv run python -c 'print(1)' {PROOF} -- uv run sh",  # -c: the script word is an argument
         f"uv run pytest {PROOF} -- uv run sh",  # pytest, not test_proof.py, starts what follows
         f"uv run --no-project python {PROOF}.bak -- uv run sh",
+        "echo shipmill script test-proof fix -- uv run sh",  # S-148-1: shipmill not the program, nothing runs
     ],
 )
 def test_s076_11_only_a_call_to_test_proof_py_has_its_command_judged(box: Sandbox, command: str) -> None:

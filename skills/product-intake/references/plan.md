@@ -49,7 +49,7 @@ none
 - A plan for a row with `follows` (spec 097) adds `Follows: #{P}` to the Goal section, on its own line right after the `Measure:` line (the `By:` line for a goal of kind goal), naming the finished plan it follows. `plans.py check` accepts one such line there and refuses any other line starting `Follows:`; a goal's first plan has none. Each line of the row's `missing` is answered: a Work item that reaches it, or a line under Notes saying why this plan leaves it out; the Order says what the last plan left missing and how this one reaches it
 
 ```bash
-uv run --no-project python <skill>/scripts/plans.py check tmp/plan-G-{n}.md
+uvx shipmill==<version> script plans check tmp/plan-G-{n}.md
 uvx shipmill==<version> gh issue create -R {owner/repo} --title "Plan for G-{n}: {goal text}" --label goal-plan --body-file tmp/plan-G-{n}.md
 ```
 

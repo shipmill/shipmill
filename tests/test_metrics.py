@@ -701,8 +701,13 @@ def test_s066_6_comments_are_paged_only_until_the_first_agent_comment(mx: Module
     assert m.detail == "1 issues; 1 with no agent comment by their release left out"
 
 
+def logic() -> str:
+    """metrics.py's code after its guard, whose path finds the package beside it and reads nothing (S-148-2)"""
+    return SCRIPT.read_text().split("  # spec 148\n", 1)[1]
+
+
 def test_s066_6_metrics_reads_nothing_but_github_through_gh(mx: ModuleType) -> None:
-    source = SCRIPT.read_text()
+    source = logic()
     assert source.count("subprocess.run(") == 0 and source.count("gh_call.run(") == 1  # gh_call.py runs it (#2117)
     assert 'cmd = ["gh", "api", "graphql"' in source
     for other in ("open(", "os.environ", "getenv", "urllib", "http.client", "socket", "pathlib", "read_text"):
@@ -1261,7 +1266,7 @@ def test_s109_7_the_records_are_read_only_for_prs_merged_in_the_window(mx: Modul
 
 # proves: S-109-7
 def test_metrics_reads_github_only_through_gh_and_its_run_reads_the_deciders(mx: ModuleType) -> None:
-    source = SCRIPT.read_text()
+    source = logic()
     assert source.count("subprocess.run(") == 0 and source.count("gh_call.run(") == 1  # gh_call.py runs it (#2117)
     assert 'cmd = ["gh", "api", "graphql"' in source
     assert source.count("decided=True)") == 1  # main's fetch
@@ -1436,7 +1441,7 @@ def test_s119_13_merge_messages_are_read_only_for_prs_merged_in_the_window_throu
     # the merged-PR list reads each merge commit's oid alone; its message only DECIDED reads
     assert "mergeCommit { oid }" in mx.PULLS
     assert "message" in mx.DECIDED.split("mergeCommit", 1)[1].split("}", 1)[0]
-    source = SCRIPT.read_text()
+    source = logic()
     assert source.count("subprocess.run(") == 0 and source.count("gh_call.run(") == 1  # gh_call.py runs gh
     assert 'cmd = ["gh", "api", "graphql"' in source
     for other in ("open(", "os.environ", "getenv", "urllib", "http.client", "socket", "pathlib", "read_text"):

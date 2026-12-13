@@ -28,6 +28,7 @@ from shipmill.gate import (
     watch_command,
 )
 from shipmill.gitrepo import Git
+from shipmill.requires import running
 from shipmill.roles import resolve
 from shipmill.status import TEAM, Issue, parse_issues, read_issues, report
 
@@ -163,7 +164,8 @@ def test_s036_5_a_listed_maintainer_reads_no_login_on_a_quiet_tick(checkout: Git
 def test_s036_5_the_session_prompt_carries_the_role_line_in_both_modes() -> None:
     roles = resolve(RolesConfig.parse(TABLE), lambda: HOST)
     line = (
-        "Pass the same role flags to triage_state.py and watch_state.py when you read the state again:"
+        f"Pass the same role flags to uvx shipmill=={running()} state triage and uvx shipmill=={running()} state"
+        " watch when you read the state again:"
         f" --role maintainer={HOST} --role infra=ann,bo --role legal=@acme/legal --role accounting={HOST}"
     )
     assert role_line(roles) == line

@@ -4,7 +4,8 @@ Headless sessions shortened the state scripts' long versioned plugin path with `
 which Claude Code denies; they removed tmp/ drafts, made folders, waited with Monitor or shell
 loops, and read a product's other repos with plain gh. The prompt now names the scripts by their
 absolute path in the install the session loads, the headless paragraph says how to do the rest,
-and in a product it names `shipmill gh --product`"""
+and in a product it names `shipmill gh --product`. Spec 148 names each state read as its CLI
+command at the plugin's pin instead of a script's path"""
 
 import json
 import shlex
@@ -27,7 +28,7 @@ from shipmill.gate import (
     state_dir,
 )
 from shipmill.gitrepo import Git
-from shipmill.plugin import CACHE, READ_MARKETPLACE, GateCli, PluginHost
+from shipmill.plugin import CACHE, READ_MARKETPLACE, GateCli, Listed, Loaded, PluginHost, Scope
 from shipmill.requires import running
 from shipmill.snapshot import SNAPSHOT
 from shipmill.version import Version
@@ -114,8 +115,9 @@ def launch(git: Git, mode: Mode, plugin: PluginHost | None) -> str:
     return text
 
 
-def uv_run(script: Path) -> list[str]:
-    return ["uv", "run", "--no-project", "python", str(script)]
+def pinned(name: str, version: object = VERSION) -> list[str]:
+    """A state read's CLI command at the plugin's pin (spec 148)"""
+    return ["uvx", f"shipmill=={version}", "state", name]
 
 
 def details_argv(text: str) -> list[str]:
@@ -127,53 +129,61 @@ def details_argv(text: str) -> list[str]:
 
 
 @pytest.mark.parametrize("mode", [Mode.HEADLESS, Mode.INTERACTIVE])
-def test_2219_the_prompt_names_watch_state_by_its_install_path(checkout: Git, tmp_path: Path, mode: Mode) -> None:
+def test_2219_the_prompt_names_watch_state_as_a_pinned_command(checkout: Git, tmp_path: Path, mode: Mode) -> None:
+    # proves: S-148-3 (the command a session copies as it is); the install, VERSION, is older than
+    # the gate, so the line names the gate's own release, which has the command
+    assert Version.parse(VERSION) < running()
     root = plugin_root(tmp_path / "Claude Code" / "shipmill" / VERSION)
     text = launch(checkout, mode, host(Listing(root), tmp_path / "home"))
     snapshot = str(state_dir(checkout).absolute() / SNAPSHOT)
     flags = ["--trusted-only"] if mode is Mode.HEADLESS else []
-    # a command line a session copies as it is, the path's space quoted
-    assert details_argv(text) == [*uv_run(root / "skills" / WATCH), REPO, "--snapshot", snapshot, *flags]
-    assert "Run watch_state.py" not in text
+    assert details_argv(text) == [*pinned("watch", running()), REPO, "--snapshot", snapshot, *flags]
+    assert "watch_state.py" not in text and "python" not in text
 
 
-def test_2219_without_an_install_path_the_cache_folder_is_named(checkout: Git, tmp_path: Path) -> None:
+def test_2219_without_an_install_path_the_gates_version_is_named_over_an_older_install(
+    checkout: Git, tmp_path: Path
+) -> None:
     home = tmp_path / "home"
-    root = plugin_root(home / CACHE / VERSION)
+    plugin_root(home / CACHE / VERSION)
     text = launch(checkout, Mode.HEADLESS, host(Listing(), home))
-    assert details_argv(text)[:5] == uv_run(root / "skills" / WATCH)
+    assert details_argv(text)[:4] == pinned("watch", running())
 
 
-@pytest.mark.parametrize("case", ["no scripts there", "read failed", "no plugin read"])
-def test_2219_an_install_that_cant_be_resolved_keeps_the_bare_name(checkout: Git, tmp_path: Path, case: str) -> None:
-    plugin = {
-        "no scripts there": host(Listing(tmp_path / "empty"), tmp_path / "home"),
-        "read failed": host(Listing(error="not json"), tmp_path / "home"),
-        "no plugin read": None,
-    }[case]
+def loaded(version: str) -> Loaded:
+    return Loaded(Path("/w"), Listed(Scope.USER, None, Version.parse(version)), None)
+
+
+def test_s148_3_the_pin_is_the_plugins_unless_it_is_older_than_the_gate() -> None:
+    gate_version = Version.parse("0.310.0")
+    assert StateScripts.of(loaded("0.311.0"), gate_version) == StateScripts("0.311.0")  # the skills' pin
+    assert StateScripts.of(loaded("0.310.0"), gate_version) == StateScripts("0.310.0")
+    # a plugin older than the gate may predate `state`: the gate's own release has it
+    assert StateScripts.of(loaded("0.300.0"), gate_version) == StateScripts("0.310.0")
+    assert StateScripts.of(None, gate_version) == StateScripts("0.310.0")
+
+
+@pytest.mark.parametrize("case", ["read failed", "no plugin read"])
+def test_2219_an_install_that_cant_be_read_names_the_gates_own_version(
+    checkout: Git, tmp_path: Path, case: str
+) -> None:
+    plugin = {"read failed": host(Listing(error="not json"), tmp_path / "home"), "no plugin read": None}[case]
     text = launch(checkout, Mode.HEADLESS, plugin)  # the tick still starts the session
-    assert details_argv(text)[:3] == ["watch_state.py", REPO, "--snapshot"]
+    assert details_argv(text)[:6] == [*pinned("watch", running()), REPO, "--snapshot"]
 
 
-def test_2219_the_bot_and_role_lines_name_both_scripts_by_path(tmp_path: Path) -> None:
-    root = plugin_root(tmp_path / "a b")
-    scripts = StateScripts.of(root / "skills")
-    triage = shlex.join(uv_run(root / "skills" / TRIAGE))
-    watch = shlex.join(uv_run(root / "skills" / WATCH))
+def test_2219_the_bot_and_role_lines_name_both_commands(tmp_path: Path) -> None:
+    scripts = StateScripts(VERSION)
+    triage, watch = shlex.join(pinned("triage")), shlex.join(pinned("watch"))
     bot = bot_line("shipmill-amy[bot]", scripts)
     assert f"pass --bot-login 'shipmill-amy[bot]' to {triage} and {watch}, so" in bot
     assert f"to {triage} and {watch} when you read the state again" in role_line([], scripts)
     snapshot = Path("/w/snapshot.json")
     flags = ["--bot-login", "x[bot]"]
     line = details_line(REPO, snapshot, flags, scripts)
-    assert details_argv(line) == [*uv_run(root / "skills" / WATCH), REPO, "--snapshot", str(snapshot), *flags]
-    # none resolved: the lines as they were
-    bare = StateScripts.of(None)
-    assert StateScripts.of(tmp_path / "missing") == bare
-    assert "to triage_state.py and watch_state.py, so" in bot_line("b[bot]", bare)
-    assert details_line(REPO, snapshot, [], bare).startswith(
-        f"Run watch_state.py {REPO} --snapshot /w/snapshot.json for"
-    )
+    assert details_argv(line) == [*pinned("watch"), REPO, "--snapshot", str(snapshot), *flags]
+    # none read: the gate's own version
+    assert StateScripts.of(None) == StateScripts(str(running()))
 
 
 def test_2219_the_headless_paragraph_says_how_to_keep_files_and_wait() -> None:

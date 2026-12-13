@@ -341,10 +341,10 @@ fix the bump lists or the tags, not the version.
    others the skills read, and `--fix` creates them:
 
    ```bash
-   uv run --no-project python <skills>/shipmill-setup/scripts/setup_state.py <owner/repo> --fix
+   $CR state setup <owner/repo> --fix
    ```
 
-   `<skills>` is the plugin's `skills` folder, or a checkout's. `--fix` writes the plugin
+   `state setup` runs the setup skill's `setup_state.py` (spec 148). `--fix` writes the plugin
    into `.claude/settings.json` only with `plugin = "repo"`; commit that in a follow-up pull
    request. With the default, `plugin = "host"`, it never creates that file: the checklist
    reads `PLUGIN_OK` when an install applies to the repo's folder, `PLUGIN_MISSING` with the

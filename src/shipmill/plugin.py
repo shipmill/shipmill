@@ -307,13 +307,6 @@ class Loaded:
     error: str | None = None
     shadowing: tuple[Shadow, ...] = ()
 
-    def skills(self, home: Path) -> Path | None:
-        """#2219: the skills/ folder of the install a session loads, as Listed.files finds its
-        files; None when the read failed or no install applies"""
-        if self.error is not None or self.install is None:
-            return None
-        return self.install.files(home) / "skills"
-
     def lines(self) -> list[str]:
         """The tick's lines: a failed read, no install that applies, then each finding with its
         fix; a current user install says nothing"""
