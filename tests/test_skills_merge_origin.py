@@ -61,3 +61,33 @@ def test_s119_14_ship_watch_names_merges_by_origin_among_the_measures() -> None:
     assert "`Shipmill-Origin` trailer in its merge commit message's last paragraph" in bullet
     assert "`gate`, `steered`, `hand`, and `unknown`" in bullet
     assert metrics.index("**Decided work written as the decider**") < metrics.index("- **Merges by origin**")
+
+
+SPEC_GATE = SKILLS / "github-issue-triage" / "references" / "spec-gate.md"
+CI_FAILURES = SKILLS / "github-pr-triage" / "references" / "ci-failures.md"
+INTAKE = SKILLS / "product-intake" / "SKILL.md"
+
+
+def assert_session_flag(where: str) -> None:
+    assert "`--session ${CLAUDE_SESSION_ID}`" in where
+    assert "outside a gate session" in where
+    assert "Shipmill-Origin: steered" in where
+    assert "leave `--session` out" in where
+    assert "refuses the flag" in where
+
+
+def test_s119_14_spec_gate_opens_the_spec_pr_with_the_session_flag() -> None:
+    # spec open refuses outside a gate session without --session (S-119-5, #2205)
+    text = SPEC_GATE.read_text(encoding="utf-8")
+    assert_session_flag(step(text, "4. **Open the spec PR with `shipmill spec open`.**"))
+
+
+def test_s119_14_ci_failures_opens_the_revert_with_the_session_flag() -> None:
+    text = CI_FAILURES.read_text(encoding="utf-8")
+    assert_session_flag(step(text, "3. **CULPRIT, or CANDIDATES"))
+
+
+def test_s119_14_product_intake_reverts_on_stop_with_the_session_flag() -> None:
+    stop = step(INTAKE.read_text(encoding="utf-8"), "**PROJECT_STOP_DUE: stop the project.**")
+    assert "`shipmill revert open` (spec 079), with `--session ${CLAUDE_SESSION_ID}` outside a gate session" in stop
+    assert "no `--session` in one" in stop
