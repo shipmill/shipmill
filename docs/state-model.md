@@ -214,7 +214,7 @@ Workflow labels:
 | `shipmill-direction` | shipmill's question for the product's missing direction. | a session: github-ship-watch | triage_state.py | with [agents] | no |
 | `shipmill-hold` | While an issue carrying it is open, no lane releases except a hotfix started by hand. | a person | autonomy.py, the planner, operate.py, milestones.py, pr_gate.py, watch_state.py, doctor.py | always | yes |
 | `shipmill-permission` | The App's owner's item for a permission a release added, to grant and accept on the installation. | code: permission_notice.py | permission_notice.py | with [agents] app_id | yes |
-| `shipmill-pool-review` | The pool review's record: its open proposals in the body, its runs in the comments (spec 145). | code: pool.py (shipmill pool) | pool.py, triage_state.py | by its writer | no |
+| `shipmill-pool-review` | The pool review's record: its open proposals in the body, its runs in the comments (spec 145). | code: pool.py (shipmill pool) | triage_state.py, pool.py | by its writer | no |
 | `shipmill-proposal` | An issue shipmill opened proposing a release or a deploy that waits for a person. | code: propose.py through github.py | watch_state.py, intake_state.py (skip) | by its writer | no |
 | `shipmill-ready` | A pull request a session found ready under land = "propose", which a person may merge. | a session: github-pr-triage | status.py, item_status.py, watch_state.py, fleet.py | by its writer | no |
 | `shipmill-upgrade` | An issue shipmill opened proposing a config upgrade for the maintainer to decide. | code: the upgrade workflow, upgrades.py through github.py | triage_state.py, doctor.py | by its writer | yes |

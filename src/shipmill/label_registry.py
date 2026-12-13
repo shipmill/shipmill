@@ -570,7 +570,7 @@ REGISTRY = Registry(
             LabelName(POOL_REVIEW),
             "The pool review's record: its open proposals in the body, its runs in the comments (spec 145).",
             _writer([C], "pool.py (shipmill pool)"),
-            ("pool.py", "triage_state.py"),
+            ("triage_state.py", "pool.py"),
             public=False,
             color=Color("c5def5"),
             description=Description(f"The pool review's open proposals and run history ({WRITTEN})"),
