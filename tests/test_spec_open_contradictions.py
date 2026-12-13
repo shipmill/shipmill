@@ -131,7 +131,7 @@ def test_s099_9_through_the_cli_a_finding_exits_2_printing_each_and_writes_nothi
     findings = (f"{SPEC}:12: missing path: src/tool/gone.py: not in origin/trunk", f"{SPEC}:20: missing flag: --wet: x")
     gh, fake, api = FakeGh(), FakeCheckout(findings=findings), MintApi(expires_from=dt.datetime.now(dt.UTC))
     with pytest.raises(ReleaseError) as raised:  # the CLI's entry prints it and exits 2, as for every refusal
-        cli(root, host, gh, fake, api, SHIPMILL_APP_KEY=str(key_file(tmp_path)))
+        cli(root, host, gh, fake, api, "--session", "none", SHIPMILL_APP_KEY=str(key_file(tmp_path)))
     assert str(raised.value).splitlines()[-2:] == list(findings)
     assert [args[0] for args, _ in gh.calls] == ["api"]  # the issue's read, and no write
     assert fake.published == []

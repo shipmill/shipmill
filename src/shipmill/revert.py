@@ -29,7 +29,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Protocol
 
-from shipmill.app_gh import pull_url
+from shipmill.app_gh import OriginLines, pull_url, with_origin
 from shipmill.autonomy import Autonomy
 from shipmill.bundle import skills_dir
 from shipmill.classify import policy_at
@@ -37,7 +37,7 @@ from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.label_registry import REVERT, look
-from shipmill.spec_open import Leaks
+from shipmill.spec_open import Leaks, SessionFlag
 
 _SCRIPT = ("github-pr-triage", "scripts", "base_red.py")
 _NAME = "shipmill_base_red"
@@ -99,10 +99,12 @@ class Writes(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class Request:
-    """`revert open`'s arguments: the pull requests to revert, in the order given, and --run"""
+    """`revert open`'s arguments: the pull requests to revert, in the order given, --run, and
+    --session (S-119-5)"""
 
     pulls: tuple[int, ...]
     run: str
+    session: SessionFlag
 
     def __post_init__(self) -> None:
         if not self.pulls:
@@ -177,7 +179,9 @@ def open_revert(
 ) -> Opened:
     """S-079-8 to S-079-11: every check, then the writes. app returns the App's bot login, or
     raises when the App isn't available. Any failure before the push raises with nothing
-    written: no branch pushed, no label, no pull request, no issue reopened"""
+    written: no branch pushed, no label, no pull request, no issue reopened. S-119-5: the body
+    ends with the origin lines --session names, or in a gate session the gate's; outside one
+    without --session it exits 2 before any write"""
     git = Git(top)
     base = git.default_branch()
     tracking = f"refs/remotes/{REMOTE}/{base}"
@@ -189,11 +193,12 @@ def open_revert(
             "propose or act on the default branch to open reverts. Nothing was written"
         )
     bot = app()
+    origin = request.session.lines("revert open")  # S-119-5: once the App is known, before any write
     module = _base_red()
     gate = module.gate
     api = _Api(reads, repo)
     try:
-        prepared = _prepare(git, api, module, request, base, tracking, bot)
+        prepared = _prepare(git, api, module, request, base, tracking, bot, origin)
     except (ReleaseError, module.BaseRedError, gate.GateError, json.JSONDecodeError) as exc:
         raise ReleaseError(f"{exc}\nnothing was written") from None
     return _write(git, api, writes, leaks, prepared, repo, base, request.run, bot)
@@ -222,7 +227,14 @@ def _level(git: Git, ref: str, base: str) -> Autonomy:
 
 
 def _prepare(
-    git: Git, api: _Api, module: ModuleType, request: Request, base: str, tracking: str, bot: str
+    git: Git,
+    api: _Api,
+    module: ModuleType,
+    request: Request,
+    base: str,
+    tracking: str,
+    bot: str,
+    origin: OriginLines,
 ) -> _Prepared:
     gate = module.gate
     head, entries = gate.head_checks(base, api.text)
@@ -266,7 +278,7 @@ def _prepare(
         f'Revert "{ordered[0].title}"' if len(ordered) == 1 else "Revert " + ", ".join(f"#{n}" for n in request.pulls)
     )
     ids = _direction(git, gate, tracking)
-    body = _body(ordered, request.run, check, base, head, files, _serves(ordered, ids))
+    body = _body(ordered, request.run, check, base, head, files, _serves(ordered, ids), origin)
     if ids is not None:
         problems = gate.plan_problems(body, ids)
         if problems:
@@ -432,12 +444,20 @@ def _plan_lines(body: str) -> list[str]:
 
 
 def _body(
-    reverted: Sequence[Reverted], run: str, check: str, base: str, head: str, files: Sequence[str], serves: str
+    reverted: Sequence[Reverted],
+    run: str,
+    check: str,
+    base: str,
+    head: str,
+    files: Sequence[str],
+    serves: str,
+    origin: OriginLines,
 ) -> str:
-    """S-079-10: a `Reverts #N` line per pull request, `Repairs:`, and the plan"""
+    """S-079-10: a `Reverts #N` line per pull request, `Repairs:`, and the plan; S-119-5: the
+    origin lines as its last paragraph, where shipmill gh and the merge read them"""
     merged = "it merged" if len(reverted) == 1 else "they merged"
     them = "it" if len(reverted) == 1 else "them, newest first"
-    return "\n".join(
+    text = "\n".join(
         [
             *(f"Reverts #{r.number}" for r in reverted),
             f"Repairs: {run}",
@@ -453,6 +473,7 @@ def _body(
             f"- Proof: `{check}` green on this pull request's head",
         ]
     )
+    return with_origin(text, origin)
 
 
 def _write(
