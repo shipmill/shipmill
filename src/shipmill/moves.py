@@ -23,6 +23,7 @@ from shipmill.label_registry import OPPORTUNITY as OPPORTUNITY_LABEL
 from shipmill.label_registry import PLANNED as PLANNED_LABEL
 from shipmill.label_registry import PROJECT as PROJECT_LABEL
 from shipmill.label_registry import look
+from shipmill.operations import Code, Done, Refused, failed, joined, refuse
 
 CHECK_TITLE = "Check: "  # a check issue's title (spec 042, 106)
 STOP_DUE = "PROJECT_STOP_DUE"
@@ -163,13 +164,38 @@ class Hub(answer.Hub, Protocol):
         ...
 
 
-def _maintainer(by: str, maintainers: frozenset[str]) -> None:
-    if by.lower() not in maintainers:
-        names = ", ".join(sorted(maintainers)) or "nobody"
-        raise ReleaseError(
-            f"--by {by} is not the maintainer (`{cli_command()} roles` gives {names}), and no reader counts a relay "
-            "naming anyone else (D-68)"
-        )
+def _who(request: Request | OpportunityRequest, maintainers: frozenset[str]) -> Refused | None:
+    """The rules a move's request fails whatever its item: the maintainer and its flags' lines"""
+    return joined(
+        answer.maintainer_refusal(request.by, maintainers),
+        answer._lines(("note", request.note), ("relayed-by", request.relayed_by)),
+    )
+
+
+def _first[T](who: Refused | None, check: Callable[[], T]) -> T:
+    """Spec 143 (S-143-4): run check, then refuse with who, the request's own refusals, beside
+    whatever it refused, so every independent rule that failed is named in one refusal; check's
+    answer when nothing is refused"""
+    try:
+        found = check()
+    except Refused as exc:
+        raise Refused(*(() if who is None else who.refusals), *exc.refusals) from None
+    except ReleaseError:
+        if who is not None:  # a refusal with no code yet (a resume's): the maintainer's comes first
+            raise who from None
+        raise
+    if who is not None:
+        raise who
+    return found
+
+
+def _question_waits(item: answer.Item) -> Refused:
+    return refuse(
+        Code.QUESTION_WAITS,
+        f"#{item.number} has an open needs-decision question, which a relay here would answer: answer it with "
+        f"`decision answer {item.number}` first",
+        f"{cli_command()} decision answer {item.number} <option> --by <login>",
+    )
 
 
 def _relay(request: Request, line: str) -> str:
@@ -185,7 +211,55 @@ def _read_back(item: answer.Item, body: str, line: str, bot_login: str, maintain
     intake = answer._intake()
     read = intake.relayed_answer(answer.posted_node(posted), bot_login, answer.MARKER, maintainers)
     if read is None or intake.PLANS.first_line(read) != line:
-        raise ReleaseError(f"#{item.number}'s reader doesn't read `{line}` as the move; nothing was written")
+        raise refuse(Code.UNREAD, f"#{item.number}'s reader doesn't read `{line}` as the move; nothing was written")
+
+
+def _move_checks(
+    item: answer.Item,
+    verb: Verb,
+    bot_login: str,
+    projects: Callable[[], Projects],
+    is_open: Callable[[int], bool],
+) -> None:
+    """The item's rules for a move, refused (Refused) at the first that fails"""
+    where = f"project {verb}"
+    if item.pull:
+        raise refuse(Code.WRONG_KIND, f"#{item.number} is a pull request; {where} moves an issue")
+    if not item.open:
+        raise refuse(Code.ITEM_CLOSED, f"#{item.number} is closed, so {where} moves nothing")
+    # hold is spec 107's answer too, so it answers a head's idle question; the others refuse one
+    if verb is not Verb.HOLD and answer.DECISION_LABEL in item.labels and answer.open_question(item, bot_login):
+        raise _question_waits(item)
+    if verb is Verb.ADD:
+        if answer.PLAN_LABEL in item.labels:
+            raise refuse(
+                Code.WRONG_KIND, f"#{item.number} is a goal's plan (`{answer.PLAN_LABEL}`), which is no project head"
+            )
+        if item.title.startswith(CHECK_TITLE):
+            raise refuse(
+                Code.WRONG_KIND, f"#{item.number} is a check issue (its title starts `{CHECK_TITLE}`), not a head"
+            )
+        if PROJECT_LABEL in item.labels:
+            raise refuse(Code.LABELLED_ALREADY, f"#{item.number} is labelled `{PROJECT_LABEL}` already")
+        return
+    found = projects()
+    head = found.heads.get(item.number)
+    if head is None:
+        raise refuse(Code.NOT_A_HEAD, f"#{item.number} is no project head as `intake_state.py --projects` reads one")
+    if head.state == STOP_DUE:
+        raise refuse(Code.NOT_A_HEAD, f"project #{item.number} has a stop pending, which a newer relay would lift")
+    _labels(item, verb)
+    if verb is Verb.RESUME:
+        if head.check is None or not is_open(head.check):
+            raise ReleaseError(
+                f"project #{item.number} has no open check issue, so it would not read active: file it with "
+                f"`{cli_command()} project check {item.number}` first"
+            )
+        if found.room == 0:
+            raise ReleaseError(
+                f"no slot is free under [agents] projects ({found.active} of {found.limit} active), so "
+                f"#{item.number} starts in its turn"
+            )
 
 
 def compose(
@@ -196,47 +270,11 @@ def compose(
     projects: Callable[[], Projects],
     is_open: Callable[[int], bool],
 ) -> Step:
-    """The move's writes, refused (ReleaseError) for one its reader wouldn't count; is_open
-    reads whether an issue is open (the head's check issue, which intake names closed too)"""
+    """The move's writes, refused (Refused) for one its reader wouldn't count, the maintainer
+    named beside the item's rule (S-143-4); is_open reads whether an issue is open (the head's
+    check issue, which intake names closed too)"""
     verb = request.verb
-    _maintainer(request.by, maintainers)
-    where = f"project {verb}"
-    if item.pull:
-        raise ReleaseError(f"#{item.number} is a pull request; {where} moves an issue")
-    if not item.open:
-        raise ReleaseError(f"#{item.number} is closed, so {where} moves nothing")
-    # hold is spec 107's answer too, so it answers a head's idle question; the others refuse one
-    if verb is not Verb.HOLD and answer.DECISION_LABEL in item.labels and answer.open_question(item, bot_login):
-        raise ReleaseError(
-            f"#{item.number} has an open needs-decision question, which a relay here would answer: answer it with "
-            f"`{cli_command()} decision answer {item.number}` first"
-        )
-    if verb is Verb.ADD:
-        if answer.PLAN_LABEL in item.labels:
-            raise ReleaseError(f"#{item.number} is a goal's plan (`{answer.PLAN_LABEL}`), which is no project head")
-        if item.title.startswith(CHECK_TITLE):
-            raise ReleaseError(f"#{item.number} is a check issue (its title starts `{CHECK_TITLE}`), not a head")
-        if PROJECT_LABEL in item.labels:
-            raise ReleaseError(f"#{item.number} is labelled `{PROJECT_LABEL}` already")
-    else:
-        found = projects()
-        head = found.heads.get(item.number)
-        if head is None:
-            raise ReleaseError(f"#{item.number} is no project head as `intake_state.py --projects` reads one")
-        if head.state == STOP_DUE:
-            raise ReleaseError(f"project #{item.number} has a stop pending, which a newer relay would lift")
-        _labels(item, verb)
-        if verb is Verb.RESUME:
-            if head.check is None or not is_open(head.check):
-                raise ReleaseError(
-                    f"project #{item.number} has no open check issue, so it would not read active: file it with "
-                    f"`{cli_command()} project check {item.number}` first"
-                )
-            if found.room == 0:
-                raise ReleaseError(
-                    f"no slot is free under [agents] projects ({found.active} of {found.limit} active), so "
-                    f"#{item.number} starts in its turn"
-                )
+    _first(_who(request, maintainers), lambda: _move_checks(item, verb, bot_login, projects, is_open))
     add, remove = LABELS[verb]
     if verb is Verb.HOLD:  # spec 107's comment, which takes needs-decision off an idle question it answers
         held = answer.Request(
@@ -257,13 +295,19 @@ def compose(
 
 def _labels(item: answer.Item, verb: Verb) -> None:
     if verb is Verb.FOCUS and FOCUS_LABEL in item.labels:
-        raise ReleaseError(f"project #{item.number} is in focus already")
+        raise refuse(Code.LABELLED_ALREADY, f"project #{item.number} is in focus already")
     if verb is Verb.UNFOCUS and FOCUS_LABEL not in item.labels:
-        raise ReleaseError(f"project #{item.number} isn't labelled `{FOCUS_LABEL}`, so it has no focus to take off")
+        raise refuse(
+            Code.LABELLED_ALREADY,
+            f"project #{item.number} isn't labelled `{FOCUS_LABEL}`, so it has no focus to take off",
+        )
     if verb is Verb.HOLD and HELD_LABEL in item.labels:
-        raise ReleaseError(f"project #{item.number} is labelled `{HELD_LABEL}` already")
+        raise refuse(Code.LABELLED_ALREADY, f"project #{item.number} is labelled `{HELD_LABEL}` already")
     if verb is Verb.RESUME and HELD_LABEL not in item.labels:
-        raise ReleaseError(f"project #{item.number} isn't labelled `{HELD_LABEL}`, so there is no hold to lift")
+        raise refuse(
+            Code.LABELLED_ALREADY,
+            f"project #{item.number} isn't labelled `{HELD_LABEL}`, so there is no hold to lift",
+        )
 
 
 def _next_step(step: Step) -> str:
@@ -276,33 +320,52 @@ def _next_step(step: Step) -> str:
     return "nothing more"
 
 
-def run(request: Request, hub: Hub, maintainers: frozenset[str], say: Callable[[str], None]) -> int:
-    """Read the item, compose the move, post the relay, then move its label; print the URL"""
-    bot_login = hub.viewer()
-    item = hub.item(request.number)
+def _reading[T](call: Callable[[], T]) -> T:
+    """call's answer, a GitHub read that fails refused as FAILED (S-143-5)"""
+    try:
+        return call()
+    except ReleaseError as exc:
+        raise failed(exc) from None
+
+
+def operate(request: Request, hub: Hub, maintainers: frozenset[str]) -> Done:
+    """Spec 143's `project hold` (and spec 108's other moves): read the item, compose the move,
+    post the relay, then move its label"""
+    bot_login, item = answer.read(hub, request.number)
     step = compose(
-        item, request, bot_login, maintainers, lambda: hub.projects(bot_login), lambda number: hub.item(number).open
+        item,
+        request,
+        bot_login,
+        maintainers,
+        lambda: _reading(lambda: hub.projects(bot_login)),
+        lambda number: _reading(lambda: hub.item(number)).open,
     )
-    return write(step, item, hub, request.dry_run, say)
+    return apply(step, item, hub, request.dry_run)
 
 
-def write(step: Step, item: answer.Item, hub: Hub, dry_run: bool, say: Callable[[str], None]) -> int:
+def run(request: Request, hub: Hub, maintainers: frozenset[str], say: Callable[[str], None]) -> int:
+    """operate's text form: the URL, or each step with --dry-run"""
+    for line in operate(request, hub, maintainers).text:
+        say(line)
+    return 0
+
+
+def apply(step: Step, item: answer.Item, hub: Hub, dry_run: bool) -> Done:
     """Create the label the move adds when the repository lacks it (#1828), then post the relay,
     then take needs-decision off when it answered a question, then the label or the close; with
-    dry_run print each step and write nothing"""
-    names = {name.lower() for name in hub.repo_labels()} if step.add is not None else set()
+    dry_run each step it would take, writing nothing"""
+    names = {name.lower() for name in _reading(hub.repo_labels)} if step.add is not None else set()
     missing = step.add if step.add is not None and step.add.lower() not in names else None  # GitHub ignores case
     if dry_run:
-        if missing is not None:
-            say(f"label: create `{missing}`")
-        say(step.body)
+        said = [f"label: create `{missing}`"] if missing is not None else []
+        said.append(step.body)
         if step.unlabel:
-            say(f"{answer.DECISION_LABEL}: comes off")
-        say(_next_step(step))
-        return 0
+            said.append(f"{answer.DECISION_LABEL}: comes off")
+        said.append(_next_step(step))
+        return Done(None, True, False, step.body, tuple(said))
     if missing is not None:  # before the relay, so a label it can't make writes nothing
-        hub.create_label(missing, *LOOKS[missing])
-    url = hub.comment(item, step.body)
+        _reading(lambda: hub.create_label(missing, *LOOKS[missing]))
+    url = answer.post(hub, item, step.body)
     try:
         if step.unlabel:
             hub.unlabel(item)
@@ -314,8 +377,7 @@ def write(step: Step, item: answer.Item, hub: Hub, dry_run: bool, say: Callable[
         raise StepFailed(f"the relay is posted at {url}, but {_next_step(step)} failed: {exc}", exc.code) from None
     except ReleaseError as exc:
         raise StepFailed(f"the relay is posted at {url}, but the next step failed: {exc}", 2) from None
-    say(url)
-    return 0
+    return Done(url, False, step.unlabel, step.body, (url,))
 
 
 # -- `project check` (S-108-5, S-108-6): the session's own step of a start, no relay
@@ -438,15 +500,8 @@ def compose_opportunity(
     maintainers: frozenset[str],
     open_goals: Callable[[], frozenset[str]],
 ) -> Step:
-    """The opportunity move's writes, refused (ReleaseError) for one its reader wouldn't count"""
-    _maintainer(request.by, maintainers)
-    where = f"opportunity {request.verb}"
-    if OPPORTUNITY_LABEL not in item.labels:
-        raise ReleaseError(f"#{item.number} isn't labelled `{OPPORTUNITY_LABEL}`, so {where} moves nothing")
-    if item.pull or not item.open:
-        what = "a pull request" if item.pull else "closed"
-        raise ReleaseError(f"#{item.number} is {what}, so {where} moves nothing")
-    planned = PLANNED_LABEL in item.labels
+    """The opportunity move's writes, refused (Refused) for one its reader wouldn't count, the
+    maintainer named beside the item's rule (S-143-4)"""
     accepted = answer.Request(
         answer.Kind.OPPORTUNITY,
         item.number,
@@ -456,45 +511,83 @@ def compose_opportunity(
         note=request.note,
         relayed_by=request.relayed_by,
     )
-    if request.verb == "accept" and planned:  # spec 107's: the goal of an opportunity accepted already
+    line = _first(_who(request, maintainers), lambda: _opportunity_line(item, request, accepted, bot_login, open_goals))
+    if request.verb == "accept" and PLANNED_LABEL in item.labels:  # spec 107's: the goal of one accepted already
         composed = answer.compose(item, accepted, bot_login, maintainers, open_goals)
         return Step(composed.body, composed.unlabel, None, None)
-    if answer.DECISION_LABEL in item.labels and answer.open_question(item, bot_login):
-        raise ReleaseError(
-            f"#{item.number} has an open needs-decision question, which a relay here would answer: answer it with "
-            f"`{cli_command()} decision answer {item.number}` first"
-        )
     relay = Request(Verb.ADD, item.number, request.by, request.note, request.relayed_by)
     intake = answer._intake()
+    body = _relay(relay, line)
+    _read_back(item, body, line, bot_login, maintainers)
     if request.verb == "accept":
-        line = answer.opportunity_line(item, accepted, open_goals)
-        body = _relay(relay, line)
-        _read_back(item, body, line, bot_login, maintainers)
         posted = answer.Comment(bot_login, "NONE", marked(body), answer._after(item))
         expected = intake.NEW_GOAL if line == "accept new goal" else line.removeprefix("accept ")
         if intake.accept_goal(item.node([posted]), answer.MARKER, bot_login, maintainers) != expected:
-            raise ReleaseError(f"opportunity #{item.number}'s reader names no goal from `{line}`; nothing was written")
+            raise refuse(
+                Code.UNREAD, f"opportunity #{item.number}'s reader names no goal from `{line}`; nothing was written"
+            )
         return Step(body, False, PLANNED_LABEL, None)
-    if planned:
-        raise ReleaseError(
-            f"opportunity #{item.number} is accepted (`{PLANNED_LABEL}`): stop its project instead, with "
-            f"`{cli_command()} project stop`"
-        )
-    if request.reason is None:
-        raise ReleaseError("opportunity decline needs --reason, which intake keeps as why it was declined")
-    reason = answer._line("reason", request.reason)
-    line = f"decline: {reason}"
-    body = _relay(relay, line)
-    _read_back(item, body, line, bot_login, maintainers)
+    reason = line.removeprefix("decline: ")
     when = answer._after(item)
     posted = answer.Comment(bot_login, "NONE", marked(body), when)
     closed = {**item.node([posted]), "closedAt": when}
     if intake.decline_reason(closed, answer.MARKER, bot_login) != reason:
-        raise ReleaseError(
+        raise refuse(
+            Code.UNREAD,
             f"opportunity #{item.number}'s reader doesn't read `{reason}` as its reason: it takes the oldest comment "
-            "of the hour before the close, so a newer one there would be read instead; nothing was written"
+            "of the hour before the close, so a newer one there would be read instead; nothing was written",
         )
     return Step(body, False, None, None, close=True)
+
+
+def _opportunity_line(
+    item: answer.Item,
+    request: OpportunityRequest,
+    accepted: answer.Request,
+    bot_login: str,
+    open_goals: Callable[[], frozenset[str]],
+) -> str:
+    """The item's rules for an opportunity move, refused (Refused) at the first that fails; the
+    relay's line when none does"""
+    where = f"opportunity {request.verb}"
+    if OPPORTUNITY_LABEL not in item.labels:
+        raise refuse(Code.WRONG_KIND, f"#{item.number} isn't labelled `{OPPORTUNITY_LABEL}`, so {where} moves nothing")
+    if item.pull:
+        raise refuse(Code.WRONG_KIND, f"#{item.number} is a pull request, so {where} moves nothing")
+    if not item.open:
+        raise refuse(Code.ITEM_CLOSED, f"#{item.number} is closed, so {where} moves nothing")
+    planned = PLANNED_LABEL in item.labels
+    if request.verb == "accept":
+        if not planned and answer.DECISION_LABEL in item.labels and answer.open_question(item, bot_login):
+            raise _question_waits(item)
+        return answer.opportunity_line(item, accepted, open_goals)
+    if planned:
+        raise refuse(
+            Code.WRONG_KIND,
+            f"opportunity #{item.number} is accepted (`{PLANNED_LABEL}`): stop its project instead, with "
+            "`project stop`",
+            f'{cli_command()} project stop {item.number} --reason "<reason>" --by <login>',
+        )
+    if request.reason is None:
+        raise refuse(
+            Code.MISSING_FLAG,
+            "opportunity decline needs --reason, which intake keeps as why it was declined",
+            f'{cli_command()} opportunity decline {item.number} --reason "<reason>" --by <login>',
+        )
+    return f"decline: {answer._line('reason', request.reason)}"
+
+
+def operate_opportunity(
+    request: OpportunityRequest,
+    hub: Hub,
+    maintainers: frozenset[str],
+    open_goals: Callable[[], frozenset[str]],
+) -> Done:
+    """Spec 143's `opportunity accept` (and spec 108's decline): read the opportunity, compose the
+    move, post the relay, then add `planned` or close it"""
+    bot_login, item = answer.read(hub, request.number)
+    step = compose_opportunity(item, request, bot_login, maintainers, open_goals)
+    return apply(step, item, hub, request.dry_run)
 
 
 def run_opportunity(
@@ -504,11 +597,10 @@ def run_opportunity(
     open_goals: Callable[[], frozenset[str]],
     say: Callable[[str], None],
 ) -> int:
-    """Read the opportunity, compose the move, post the relay, then add `planned` or close it"""
-    bot_login = hub.viewer()
-    item = hub.item(request.number)
-    step = compose_opportunity(item, request, bot_login, maintainers, open_goals)
-    return write(step, item, hub, request.dry_run, say)
+    """operate_opportunity's text form"""
+    for line in operate_opportunity(request, hub, maintainers, open_goals).text:
+        say(line)
+    return 0
 
 
 # -- after a move (S-108-13): the item's state as `shipmill status --item <n>` reads it

@@ -1,0 +1,3 @@
+### Added
+
+- The relay commands are domain operations with coded refusals: `decision answer`, `decision note`, `goal-plan answer`, `project continue|hold|stop`, and `opportunity accept` take `--json`, which prints one object, the result or every rule that failed with its `code`, `rule`, `message`, `fix`, and `next`; without it a refusal's stderr line starts with its code. `shipmill decision veto <n> --by <login> [--text <what instead>]` relays the maintainer's veto of a decided item (D-103), and `shipmill gh` refuses a relay composed by hand that is no veto with `RELAY_BY_OPERATION` before any token or read (spec 143) (#2729)

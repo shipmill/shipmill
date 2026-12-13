@@ -12,6 +12,7 @@ import pytest
 
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
+from shipmill.operations import Code, Refused
 
 from .test_app import BOT, FakeSigner, key_file
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
@@ -34,7 +35,9 @@ DECIDED = (
 )
 HOST_CONFIG = '[agents]\nprompt = "/t"\nidentity = "host"\n'
 COMMENTS = "repos/romamo/demo/issues/41/comments"
-REFUSED = r"no needs-decision question.*S-055-5.*question first.*decision answer 41"
+# spec 143: only a veto relay reaches the question's read; it names `decision veto` and `decision note`
+REFUSED = r"no decided comment.*no needs-decision question.*S-055-5.*decision veto 41.*decision note 41"
+BY_OPERATION = r"relay composed by hand.*decision answer 41"
 
 
 def _posting(how: str, body: str) -> list[str]:
@@ -69,11 +72,13 @@ HOWS = ["issue", "pr", "close", "api"]
 def test_1947_a_relay_on_an_item_with_no_question_exits_2_before_gh(
     tmp_path: Path, host: Host, how: str, thread: list[tuple[str, str, str]]
 ) -> None:
+    # spec 143: a relay composed by hand ends at RELAY_BY_OPERATION, before the thread is read
     reads, runner = ItemReads(thread, kind="Issue"), Runner()
-    with pytest.raises(ReleaseError, match=REFUSED):
+    with pytest.raises(Refused, match=BY_OPERATION) as raised:
         as_app_1484(tmp_path, host, _posting(how, RELAY), reads, runner=runner)
+    assert raised.value.codes == [Code.RELAY_BY_OPERATION]
     assert runner.calls == []  # gh never ran
-    assert [read[2] for read in _thread_reads(reads)] == [COMMENTS]  # one read of the thread
+    assert _thread_reads(reads) == []  # and no read of the thread
 
 
 @pytest.mark.parametrize("how", HOWS)
@@ -86,11 +91,18 @@ def test_1947_a_relay_on_an_item_with_no_question_exits_2_before_gh(
     ],
     ids=["apps-question", "owners-question", "relayed-again"],
 )
-def test_1947_a_relay_after_its_question_posts(
+def test_1947_a_relay_after_its_question_is_written_by_its_operation(
     tmp_path: Path, host: Host, how: str, thread: list[tuple[str, str, str]]
 ) -> None:
-    runner = as_app_1484(tmp_path, host, _posting(how, RELAY), ItemReads(thread, kind="Issue"))
-    assert len(runner.calls) == 1
+    # spec 143: under its question too, `decision answer` writes the relay, not a hand
+    reads, runner = ItemReads(thread, kind="Issue"), Runner()
+    (tmp_path / "hand").mkdir()
+    with pytest.raises(Refused, match=BY_OPERATION):
+        as_app_1484(tmp_path / "hand", host, _posting(how, RELAY), reads, runner=runner)
+    assert runner.calls == []
+    (tmp_path / "veto").mkdir()
+    runner = as_app_1484(tmp_path / "veto", host, _posting(how, VETO_RELAY), ItemReads(thread, kind="Issue"))
+    assert len(runner.calls) == 1  # a veto relay under its question still posts
 
 
 @pytest.mark.parametrize("by", [(BOT, "NONE"), ("romamo", "OWNER")], ids=["app", "owner"])
@@ -154,10 +166,10 @@ def test_1947_it_is_refused_as_the_host_too(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, HOST_CONFIG)
     reads, runner = ItemReads([], kind="Issue"), Runner(code=0)
     with pytest.raises(ReleaseError, match=REFUSED):
-        _as_host(root, host, _posting("issue", RELAY), reads, runner)
+        _as_host(root, host, _posting("issue", VETO_RELAY), reads, runner)
     assert runner.calls == []
-    reads = ItemReads([("romamo", "OWNER", QUESTION)], kind="Issue")
-    assert _as_host(root, host, _posting("issue", RELAY), reads, runner) == 0
+    reads = ItemReads([("romamo", "OWNER", DECIDED)], kind="Issue")
+    assert _as_host(root, host, _posting("issue", VETO_RELAY), reads, runner) == 0
     assert len(runner.calls) == 1
 
 
@@ -176,9 +188,9 @@ def _envs(reads: EnvReads) -> list[tuple[list[str], dict[str, str]]]:
     return [(argv, env) for argv, env in reads.envs if argv[1:3] == ["api", "--paginate"]]
 
 
-def _product(tmp_path: Path, host: Host, reads: EnvReads, runner: Runner) -> int:
+def _product(tmp_path: Path, host: Host, reads: EnvReads, runner: Runner, body: str = VETO_RELAY) -> int:
     root = checkout(tmp_path, HOME)
-    args = ["--app-key", str(key_file(tmp_path)), "--product", "romamo/api", "issue", "comment", "41", "-b", RELAY]
+    args = ["--app-key", str(key_file(tmp_path)), "--product", "romamo/api", "issue", "comment", "41", "-b", body]
     return main(
         ["--repo", str(root), "gh", *args],
         api=ProductApi(),
@@ -192,7 +204,7 @@ def _product(tmp_path: Path, host: Host, reads: EnvReads, runner: Runner) -> int
 
 def test_1947_under_product_it_reads_the_thread_with_the_product_token(tmp_path: Path, host: Host) -> None:
     reads, runner = EnvReads([], kind="Issue"), Runner()
-    with pytest.raises(ReleaseError, match=r"romamo/api#41 carries no needs-decision question"):
+    with pytest.raises(ReleaseError, match=r"romamo/api#41 carries no decided comment"):
         _product(tmp_path, host, reads, runner)
     assert runner.calls == []
     [(argv, env)] = _envs(reads)
@@ -203,7 +215,7 @@ def test_1947_under_product_it_reads_the_thread_with_the_product_token(tmp_path:
 def test_1947_under_product_a_relay_after_the_apps_question_posts_with_the_same_token(
     tmp_path: Path, host: Host
 ) -> None:
-    reads = EnvReads([("demo-agent[bot]", "NONE", QUESTION)], kind="Issue")
+    reads = EnvReads([("demo-agent[bot]", "NONE", DECIDED)], kind="Issue")
     runner = Runner()
     assert _product(tmp_path, host, reads, runner) == 7
     [(_, written)] = runner.calls
@@ -218,7 +230,7 @@ def test_1947_a_relay_a_spec_108_command_composed_reads_no_question(tmp_path: Pa
     comment_reads = [call for call in gh.calls if call[:2] == ["api", "--paginate"] and call[2].endswith("/comments")]
     assert len(comment_reads) == 1  # the move's own read of its item, none by shipmill gh
     assert [call[:2] for call in gh.calls if call[0] == "issue"] == [["issue", "comment"], ["issue", "edit"]]
-    with pytest.raises(ReleaseError, match=r"no needs-decision question.*decision answer 7"):  # the same relay by hand
+    with pytest.raises(Refused, match=r"relay composed by hand.*project <move> 7"):  # the same relay by hand
         main(
             ["--repo", str(root), "gh", "issue", "comment", "7", "--body", f"{HEADER}\n\nfocus"],
             api=MintApi(),

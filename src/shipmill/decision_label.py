@@ -327,7 +327,9 @@ def hold_relay_grammar(args: Sequence[str]) -> None:
     """#1484: exit 2, before gh, for a relay gh's args post whose first line is a `Decision by`
     header that retro.py's parse_relay, the reading pr_gate.py and the retro share, refuses
     (D-93). S-144-5: called after `hold_relay_question`, so a relay on an item with no question
-    is refused once, for the question, and never first for its format. Read from the args alone"""
+    is refused once, for the question, and never first for its format. Read from the args alone.
+    Spec 143: past `hold_relay_by_operation` only a veto relay composed by hand meets it, and
+    an operation's relay, read back before it was posted"""
     comment = posted_comment(args)
     if comment is None:
         return

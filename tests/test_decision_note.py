@@ -201,28 +201,41 @@ def test_s144_4_intake_rows_carry_the_newest_note() -> None:
 
 
 # -- S-144-5 ---------------------------------------------------------------------------------
+# Spec 143 changes these: a relay composed by hand that is no veto ends at RELAY_BY_OPERATION
+# before the thread is read, so #2726's refusal of a relay on an item with no question is reached
+# only by a veto relay: refused on an item with no decided marker, posted after one (D-103, D-120)
 
 REFUSED = r"no needs-decision question.*S-055-5.*decision note 41 --by <login> --text <choice>"
 OUT_OF_GRAMMAR = f"{HEADER}\n\nAnswered in the session: 1\n\nThanks, and rename the flag later."
+VETO_OUT_OF_GRAMMAR = f"{HEADER}\n\nown: veto\n\nThanks, and rename the flag later."
+BY_OPERATION = r"relay composed by hand.*decision note 41 --by <login> --text <choice>"
 
 
 @pytest.mark.parametrize("body", [RELAY, OUT_OF_GRAMMAR], ids=["in-grammar", "out-of-grammar"])
-def test_s144_5_a_relay_on_an_item_with_no_question_is_refused_once_naming_decision_note(
+def test_s144_5_a_relay_by_hand_is_refused_once_naming_decision_note(tmp_path: Path, host: Host, body: str) -> None:
+    reads, runner = ItemReads([], kind="Issue"), Runner()
+    with pytest.raises(ReleaseError, match=BY_OPERATION):
+        as_app_1484(tmp_path, host, ["issue", "comment", "41", "--body", body], reads, runner=runner)
+    assert (runner.calls, reads.calls) == ([], [])  # gh never ran, nothing read
+
+
+@pytest.mark.parametrize("body", [VETO_RELAY, VETO_OUT_OF_GRAMMAR], ids=["in-grammar", "out-of-grammar"])
+def test_s144_5_a_veto_relay_on_an_item_with_no_decided_marker_is_refused_naming_decision_note(
     tmp_path: Path, host: Host, body: str
 ) -> None:
     reads, runner = ItemReads([], kind="Issue"), Runner()
     with pytest.raises(ReleaseError, match=REFUSED):
         as_app_1484(tmp_path, host, ["issue", "comment", "41", "--body", body], reads, runner=runner)
-    assert runner.calls == []  # gh never ran
+    assert runner.calls == []
 
 
-def test_s144_5_on_an_item_with_a_question_a_relay_out_of_grammar_is_refused_for_its_grammar(
+def test_s144_5_on_an_item_with_a_question_a_veto_relay_out_of_grammar_is_refused_for_its_grammar(
     tmp_path: Path, host: Host
 ) -> None:
     question = "<!-- shipmill:needs-decision -->\n@romamo Decision needed: rename?\n\n1. Rename\n2. Keep"
     reads, runner = ItemReads([("romamo", "OWNER", question)], kind="Issue"), Runner()
     with pytest.raises(ReleaseError, match=r"relay grammar.*relay not counted: format"):
-        as_app_1484(tmp_path, host, ["issue", "comment", "41", "--body", OUT_OF_GRAMMAR], reads, runner=runner)
+        as_app_1484(tmp_path, host, ["issue", "comment", "41", "--body", VETO_OUT_OF_GRAMMAR], reads, runner=runner)
     assert runner.calls == []
 
 
@@ -230,10 +243,11 @@ def test_s144_5_as_the_host_the_question_is_read_before_the_grammar_too(tmp_path
     root = checkout(tmp_path, HOST_CONFIG)
     runner = Runner(code=0)
     with pytest.raises(ReleaseError, match=REFUSED):
-        _as_host(root, host, ["issue", "comment", "41", "--body", OUT_OF_GRAMMAR], ItemReads([], kind="Issue"), runner)
+        reads = ItemReads([], kind="Issue")
+        _as_host(root, host, ["issue", "comment", "41", "--body", VETO_OUT_OF_GRAMMAR], reads, runner)
     with pytest.raises(ReleaseError, match=r"relay grammar.*relay not counted: format"):
         reads = ItemReads([("romamo", "OWNER", QUESTION)], kind="Issue")
-        _as_host(root, host, ["issue", "comment", "41", "--body", OUT_OF_GRAMMAR], reads, runner)
+        _as_host(root, host, ["issue", "comment", "41", "--body", VETO_OUT_OF_GRAMMAR], reads, runner)
     assert runner.calls == []
 
 

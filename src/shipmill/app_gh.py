@@ -1187,6 +1187,82 @@ def hold_relay_mention(args: Sequence[str]) -> None:
     )
 
 
+# -- spec 143: a relay goes through its operation, never composed by hand ---------------------------
+
+# Spec 143: the operation that writes a relay, by the start of its answer line, as the readers
+# read one: an opportunity's accept, a project head's move, a goal plan's answer; any other
+# line answers a needs-decision question
+_RELAY_OPERATIONS = (
+    (re.compile(r"accept (?:G-[0-9]+|new goal)$", re.IGNORECASE), "opportunity accept {n} <G-n|new> --by <login>"),
+    (
+        re.compile(r"(?:continue|hold|stop:.*|project|focus|unfocus|resume)$", re.IGNORECASE),
+        "project <move> {n} --by <login>",
+    ),
+    (
+        re.compile(r"(?:accept\b.*|decline:.*|hold until .*)$", re.IGNORECASE),
+        "goal-plan answer {n} accept|decline|hold|send-back --by <login>",
+    ),
+)
+
+
+def _relay_by_hand(args: Sequence[str], edit: BodyEdit | None) -> tuple[str, str, int | None] | None:
+    """The relay gh's args post, or the comment edit makes one, when it is no veto: the command
+    as a refusal names it, its body, and its item's number when the args name it; None for every
+    other call. A relay is a comment whose first line is a `Decision by` header with an answer
+    line past it, in the relay grammar or out of it, as `relay_comment` reads one"""
+    from shipmill import answer  # answer reads triage_state.py through decision_label, which imports this module
+
+    if edit is not None:
+        found = _COMMENT_EDIT.fullmatch(edit.path)
+        if found is None:
+            return None
+        what, body, number = edit.what, edit.body, None
+    else:
+        comment = posted_comment(args)
+        if comment is None:
+            return None
+        what, body = comment.what, comment.body
+        number = _posted_on(args, comment)[1] if DECISION_BY.match(first_line(body)) is not None else None
+    if DECISION_BY.match(first_line(body)) is None:
+        return None
+    if not answer.answers(body) and answer.relay_refused(body) is None:
+        return None  # a header alone answers nothing
+    if answer.vetoes(body):
+        return None  # D-120: a veto relay after a decided marker posts, held by the checks after
+    return what, body, number
+
+
+def hold_relay_by_operation(args: Sequence[str], edit: BodyEdit | None) -> None:
+    """Spec 143 (S-143-8): exit 2 with RELAY_BY_OPERATION, before any token, thread read, or gh,
+    for a relay gh's args post by hand, or an edit of a comment that makes one, that is no veto:
+    `issue|pr comment`, `issue|pr close --comment`, `gh api` on an item's comments, and `gh api -X
+    PATCH` on a comment. A relay is written by its operation, which reads it back first; the one
+    an operation composed takes its own route (`composed_relay`) and never reaches this. Called
+    after `hold_relay_mention` (D-61), so a header naming its login bare is refused for that first"""
+    found = _relay_by_hand(args, edit)
+    if found is None:
+        return
+    from shipmill import answer
+    from shipmill.operations import Code, refuse
+
+    what, body, number = found
+    n = "<n>" if number is None else str(number)
+    line = answer.relay_line(body)
+    template = next((form for pattern, form in _RELAY_OPERATIONS if pattern.match(line)), None)
+    fix = f"{cli_command()} " + (template or "decision answer {n} <option> --by <login>").format(n=n)
+    raise refuse(
+        Code.RELAY_BY_OPERATION,
+        f"{what} is refused: it posts a relay composed by hand, and a relay is written by its operation, which "
+        f"reads it back as its reader will before any write (spec 143). Run `{cli_command()} decision answer {n} "
+        f"<option> --by <login>` (or `--own <words>`) for an answer to a needs-decision question, `decision note "
+        f"{n} --by <login> --text <choice>` for a choice with no question, `decision veto {n} --by <login>` for a "
+        f"veto of a decided item, `goal-plan answer {n} accept|decline|hold|send-back --by <login>` for a goal plan, "
+        f"`project <move> {n} --by <login>` for a project head's move (continue, hold, stop, add, focus, unfocus, "
+        f"resume), or `opportunity accept {n} <G-n|new> --by <login>` for an opportunity",
+        fix,
+    )
+
+
 # -- S-051-7, S-051-12: the three writes assisted mode makes as the decider ----------------------
 
 DECIDED_IN = "--decided-in"  # shipmill's own flag of `gh issue create`, never passed to gh
@@ -2360,7 +2436,11 @@ def hold_relay_question(
     answer, read from the item's comments through gh with env in one call (one more for a pull
     request named by its branch): pr_gate.py counts only an answer after its question (S-055-5),
     so the gate would ask again. A veto relay after a decided marker passes (D-103). Fails
-    closed: an item or comments that can't be read refuse the relay"""
+    closed: an item or comments that can't be read refuse the relay.
+
+    Spec 143 (S-143-9): only a veto relay reaches it, D-120's own case: every other relay
+    composed by hand ends at `hold_relay_by_operation` before it, and a relay an operation
+    composed skips it (`composed_relay`)"""
     from shipmill import answer  # as in relay_comment
 
     head = f"{relay.what} is refused"
@@ -2399,15 +2479,11 @@ def hold_relay_question(
     if not answer.unasked(relay.body, comments, None if bot_login is None else _told(bot_login, f"{head}: {why}")):
         return
     raise ReleaseError(
-        f"{head}: {item} carries no needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR for its "
-        "relay to answer, and pr_gate.py counts only an answer after its question (S-055-5), so the gate would ask "
-        "again. Post the question first, a comment whose first line is `<!-- shipmill:needs-decision -->` "
-        f"(needs-decision.md, Asking), then relay the answer with `{cli_command()} decision answer {number} <option> "
-        f"--by <login>` (or `--own <text>`). A choice the maintainer made with no question to answer is recorded with "
-        f"`{cli_command()} decision note {number} --by <login> --text <choice>` (spec 144). A goal plan carries "
-        f"no question: relay its answer with `{cli_command()} "
-        f"goal-plan answer {number} accept|decline|hold|send-back --by <login>`, and a project's or an "
-        f"opportunity's move with `{cli_command()} project` or `{cli_command()} opportunity`"
+        f"{head}: {item} carries no decided comment by the App or an OWNER, MEMBER, or COLLABORATOR for its veto to "
+        "answer and no needs-decision question, and pr_gate.py counts only an answer after its question (S-055-5), "
+        f"so the gate would ask again. A veto of a decided item is relayed with `{cli_command()} decision veto "
+        f"{number} --by <login>` (D-103), and a choice the maintainer made with no question to answer is recorded "
+        f"with `{cli_command()} decision note {number} --by <login> --text <choice>` (spec 144)"
     )
 
 

@@ -411,6 +411,9 @@ def test_every_argument_after_gh_goes_to_gh(tmp_path: Path, host: Host, args: li
 BARE_RELAY = "Decision by @romamo, relayed by Claude Code\n\nAnswered in the session: 1. Take it"
 SPAN_RELAY = "Decision by `@romamo`, relayed by Claude Code\n\nAnswered in the session: 1. Take it"
 SPAN_LINE = "Decision by `@romamo`, relayed by Claude Code"
+# spec 143: a relay composed by hand that is no veto ends at RELAY_BY_OPERATION, so a veto relay
+# is the one a session still posts through shipmill gh (D-120)
+SPAN_VETO = f"{SPAN_LINE}\n\nown: veto keep the flag as it is"
 # #1947: the maintainer's needs-decision question on item 5, one comment as shipmill gh reads it
 ASKED_ROW = json.dumps(["romamo", "OWNER", "<!-- shipmill:needs-decision -->\n@romamo Decision needed: which one?"])
 
@@ -466,7 +469,7 @@ def test_1491_a_relay_naming_its_person_bare_is_refused_as_the_host_too(tmp_path
 @pytest.mark.parametrize(
     "body",
     [
-        SPAN_RELAY,
+        SPAN_VETO,
         # #1484: a question on a pull request names its head, or it is refused before the mention is read
         # #1922: and its zone line
         "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone scope -->\n@romamo Decision needed: which one?\n"
@@ -634,19 +637,19 @@ def test_1484_a_question_as_the_protocol_writes_it_still_posts(tmp_path: Path, h
     assert len(runner.calls) == 1
 
 
-# (3) a relay out of the relay grammar (D-93), read by retro.py's parse_relay
+# (3) a relay out of the relay grammar (D-93), read by retro.py's parse_relay; spec 143: only a
+# veto relay composed by hand reaches it, every other ending at RELAY_BY_OPERATION
 
 
 @pytest.mark.parametrize("group", ["issue", "pr"])
 @pytest.mark.parametrize(
     "lines",
     [
-        ["Answered in the session: 1", "Thanks, and rename the flag later."],  # a paragraph before Note:
-        ["Answered in the session: own:"],  # an empty own:
-        ["Answered in the session: 1", "Basis: everything"],  # a malformed Basis:
-        ["1", "<!-- a comment -->"],  # an HTML comment before Note:
+        ["Answered in the session: own: veto", "Thanks, and rename the flag later."],  # a paragraph before Note:
+        ["own: veto keep it", "Basis: everything"],  # a malformed Basis:
+        ["veto: keep it", "<!-- a comment -->"],  # an HTML comment before Note:
     ],
-    ids=["paragraph", "empty-own", "bad-basis", "html-comment"],
+    ids=["paragraph", "bad-basis", "html-comment"],
 )
 def test_1484_a_relay_out_of_its_grammar_exits_2(tmp_path: Path, host: Host, group: str, lines: list[str]) -> None:
     # S-144-5: on an item with a question for it to answer, read before the grammar
@@ -661,13 +664,13 @@ def test_1484_a_relay_out_of_its_grammar_exits_2(tmp_path: Path, host: Host, gro
 @pytest.mark.parametrize(
     "lines",
     [
-        ["Answered in the session: 1"],
-        ["Answered in the session: own: keep it, and document it"],
-        ["Answered in the session: 1", "Basis: item", "Note: checked against the diff"],
-        ["2"],  # a header and one line reads as before
+        ["Answered in the session: own: veto"],
+        ["Answered in the session: own: veto keep it, and document it"],
+        ["Answered in the session: own: veto", "Basis: item", "Note: checked against the diff"],
+        ["veto: keep it"],  # a header and one line reads as before
         [],  # a header alone
     ],
-    ids=["option", "own", "basis-and-note", "one-line", "header-only"],
+    ids=["veto", "veto-text", "basis-and-note", "one-line", "header-only"],
 )
 def test_1484_a_relay_in_its_grammar_still_posts(tmp_path: Path, host: Host, lines: list[str]) -> None:
     body = "\n\n".join([RELAY_HEADER, *lines])
