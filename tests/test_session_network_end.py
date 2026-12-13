@@ -358,9 +358,7 @@ def test_one_probe_gate_lifts_a_refused_pause_once_its_session_passes(checkout: 
     assert found is not None and not found.holds
 
 
-def test_2668_a_probe_session_ending_ok_after_30_minutes_lifts_the_refused_pause(
-    checkout: Git, tmp_path: Path
-) -> None:
+def test_2668_a_probe_session_ending_ok_after_30_minutes_lifts_the_refused_pause(checkout: Git, tmp_path: Path) -> None:
     # #2668's review: the tick that records the probe's end asks claude auth status again first
     # once REFUSED_EVERY has run, and that ask must not void the probe it launched before
     gate = Gate(checkout, tmp_path)

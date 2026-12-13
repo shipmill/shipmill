@@ -3503,9 +3503,9 @@ def network_failed(events: Sequence[Mapping[str, object]], lines: Sequence[str])
         for block in content_blocks(event) if event["type"] == "assistant" else []:
             given, called = block.get("input"), block.get("id")
             command = given.get("command") if isinstance(given, dict) else None
-            if block.get("type") == "tool_use" and block.get("name") == "Bash" and isinstance(command, str):
-                if network_call(command):
-                    calls.add(str(called))
+            bash = block.get("type") == "tool_use" and block.get("name") == "Bash"
+            if bash and isinstance(command, str) and network_call(command):
+                calls.add(str(called))
     return any(
         str(b.get("tool_use_id")) in calls and NETWORK.search(result_text(b)) is not None
         for b in failed_results(events)
