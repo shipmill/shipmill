@@ -14,10 +14,11 @@ import pytest
 from shipmill.agents import Login
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import main
-from shipmill.item_status import Holder, Ref, explain
+from shipmill.item_status import Ref, explain
+from shipmill.model import Holder
+from shipmill.model import Holder as SummaryHolder
 from shipmill.queue import items
 from shipmill.status import Facts, Pull, Row
-from shipmill.status_summary import Holder as SummaryHolder
 from shipmill.status_summary import split
 from tests.test_queue_idle_waits import row_json
 from tests.test_status_item import NONE

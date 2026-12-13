@@ -17,7 +17,7 @@ import pytest
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.claude_pause import Pause, credential_id, pause_path, save_pause
 from shipmill.claude_token import API_KEY, PREFIX, Token, TokenSource, inspect
-from shipmill.item_status import Who
+from shipmill.model import Who
 from shipmill.status import Pull, Row, Verdict, report
 from shipmill.walk import HANDED, End, Hand, Handed, Head
 

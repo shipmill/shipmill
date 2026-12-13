@@ -8,10 +8,10 @@ from types import ModuleType
 import pytest
 
 from shipmill.errors import ReleaseError
-from shipmill.item_status import Holder as ItemHolder
-from shipmill.item_status import Ref, Who, explain
+from shipmill.item_status import Ref, explain
+from shipmill.model import Holder, Who
 from shipmill.status import Issue, Row, Verdict, report
-from shipmill.status_summary import Holder, split
+from shipmill.status_summary import split
 
 from .test_status_item import NONE, whos
 from .test_status_picture import REPO, facts
@@ -82,7 +82,7 @@ def test_s098_13_a_held_plans_holder_is_postponed_then_the_agent_then_you(ws: Mo
 def test_s098_13_the_held_condition_is_cleared_by_an_event(ws: ModuleType, ist: ModuleType) -> None:
     found = facts(*rows_for(ws, ist), issues=[ist_issue(27)])
     (held,) = explain(found, Ref("27", 27, None), lambda _: NONE, None).conditions
-    assert held.reason == HELD and held.who is Who.EVENT and held.holder is ItemHolder.POSTPONED
+    assert held.reason == HELD and held.who is Who.EVENT and held.holder is Holder.POSTPONED
     assert held.clears == "the hold's condition met (release), then product intake re-checks the plan"
 
 

@@ -11,8 +11,8 @@ import pytest
 
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import main
-from shipmill.item_status import Holder
-from shipmill.queue import Item, items
+from shipmill.model import Holder, Item
+from shipmill.queue import items
 from shipmill.status import Facts, Issue, Pull, Row
 from tests.test_status_item import NONE
 from tests.test_status_picture import REPO, VERSION_JSON, facts, host, repo_with_release

@@ -54,6 +54,7 @@ from shipmill.gate import HOLDS_ON_MAINTAINER as MAINTAINER_PART
 from shipmill.github import UPGRADE_LABEL, GitHub, labelled_command, parse_labelled
 from shipmill.gitrepo import Git
 from shipmill.launchd import label
+from shipmill.model import Holder
 from shipmill.planner import (
     MilestoneFinding,
     MilestoneMissing,
@@ -66,7 +67,7 @@ from shipmill.plugin import GateCli
 from shipmill.policy import Policy
 from shipmill.refused import Refusal
 from shipmill.roles import ResolvedRole, arguments
-from shipmill.triage_states import HOLDERS, ISSUE_BUCKETS, Holder, issue_bucket
+from shipmill.triage_states import HOLDERS, ISSUE_BUCKETS, issue_bucket
 from shipmill.upgrades import Offer, Proposals, offers, pending
 from shipmill.version import Version
 

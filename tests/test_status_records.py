@@ -14,12 +14,11 @@ import pytest
 from shipmill.agents import Login, Team
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.item_links import ItemRef
-from shipmill.item_status import Condition, Holder, Who
 from shipmill.launchd import label
-from shipmill.queue import Item, items, own_holder
+from shipmill.model import Condition, Holder, Item, ItemRef, Who, own_holder
+from shipmill.model import Holder as SummaryHolder
+from shipmill.queue import items
 from shipmill.status import Facts, Issue, Pull, Row, parse_issues
-from shipmill.status_summary import Holder as SummaryHolder
 from shipmill.status_summary import split
 from shipmill.triage_states import script
 from tests.test_status_item import NONE, OPEN, WRITES

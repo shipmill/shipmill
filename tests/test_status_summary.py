@@ -27,12 +27,11 @@ from shipmill.gate import (
     save_launch,
 )
 from shipmill.gitrepo import Git
-from shipmill.item_status import Condition, Step, Who
 from shipmill.launchd import label
+from shipmill.model import Condition, Holder, Step, Who
 from shipmill.status import Facts, Issue, Pull, Row
 from shipmill.status_summary import (
     GateState,
-    Holder,
     NoTick,
     NoTickReason,
     Split,

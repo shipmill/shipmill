@@ -15,6 +15,7 @@ from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.item_links import ItemRead, ProductSearch, Reach, queries, strict_refs
 from shipmill.item_status import Ref, explain
+from shipmill.model import ItemRef
 from shipmill.status import Facts, Issue
 from tests.test_status_item import NONE, triage_state
 from tests.test_status_picture import REPO, facts, host, repo_with_release
@@ -172,7 +173,7 @@ def test_s104_9_a_failed_or_incomplete_search_keeps_what_it_found() -> None:
 
 
 def test_s104_9_a_query_is_split_at_githubs_operator_limit() -> None:
-    items = [item_links.ItemRef("acme/web", n) for n in range(1, 5)]
+    items = [ItemRef("acme/web", n) for n in range(1, 5)]
     found = queries(items, ("acme/api",))
     assert [len(named) for _, named in found] == [3, 1]  # six terms, five ORs, a query
     assert all(q.count(" OR ") <= 5 for q, _ in found)

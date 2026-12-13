@@ -6,7 +6,8 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.item_status import Holder, Ref, Who, explain
+from shipmill.item_status import Ref, explain
+from shipmill.model import Holder, Who
 from shipmill.queue import items
 from shipmill.status import Facts, Issue
 
