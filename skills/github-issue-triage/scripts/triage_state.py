@@ -1484,6 +1484,7 @@ def fetch(
     ahead: Ahead | None = None,
     numbers: Sequence[int] | None = None,
     more: Context | None = None,
+    by_number: bool = False,
 ) -> dict[str, Any]:
     """One query, plus follow-up pages only for the connections it reports as capped. When
     the forge refuses blockedBy or subIssues, one stderr note, then the text holds alone.
@@ -1492,13 +1493,26 @@ def fetch(
     ``numbers`` (spec 103, the patched read) reads only those, by number, of which the open
     issues stay, and then the ones ``more`` names of them. With ``ahead``, whose ``graphql``
     is ``run``, each page's follow-up pages start at once, on its threads, while the open
-    issues are still paged (#1469)"""
+    issues are still paged (#1469); with ``by_number`` too, the open issues past the first
+    page are read by number beside each other, from a list of their numbers read beside the
+    first query (#1995), the same issues in the same order"""
     owner, _, name = repo.partition("/")
     if not owner or not name or "/" in name:
         fail(f"repo must be owner/name, got {repo!r}")
     moment = now if now is not None else dt.datetime.now(UTC)
     since = (moment - VETO_WINDOW).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    pages = partial(fetch_pages, owner, name, closed, stable_pattern, run, since=since, labels=labels, ahead=ahead)
+    pages = partial(
+        fetch_pages,
+        owner,
+        name,
+        closed,
+        stable_pattern,
+        run,
+        since=since,
+        labels=labels,
+        ahead=ahead,
+        by_number=by_number,
+    )
     try:
         return pages(native=True, numbers=numbers, more=more)
     except NativeUnavailable as refused:
@@ -1567,6 +1581,150 @@ def open_nodes(nodes: Sequence[object]) -> list[dict[str, Any]]:
     return found
 
 
+# #1995: the open issues' numbers alone, a page of NUMBERS_PAGE, in the order the open issues'
+# pages read them (newest first), so the issues past the first query's page are read by number
+# beside each other rather than one cursor after another (--open-by-number). The oldest page
+# is read beside the newest, so up to twice NUMBERS_PAGE less one open issues are listed in one
+# round (the two pages must share a number to prove they meet)
+NUMBERS_PAGE = 100
+
+
+def numbers_query(labels: Sequence[str] = (), direction: str = "DESC") -> str:
+    return (
+        """
+query($owner: String!, $name: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    open: issues(states: OPEN"""
+        + label_filter(labels)
+        + f""", first: {NUMBERS_PAGE}, after: $cursor, orderBy: {{field: CREATED_AT, direction: {direction}}}) {{
+      totalCount
+      pageInfo {{ hasNextPage endCursor }}
+      nodes {{ number }}
+    }}
+  }}
+}}
+"""
+    )
+
+
+ListPage = tuple[list[int], str | None, int]  # a list page's numbers, the next page's cursor (None: last), the total
+
+
+class OpenListing:
+    """#1995: the open issues' numbers, listed on two of ahead's threads (the newest page by
+    page, and the oldest page beside its first) while the first query runs, each chunk of
+    OPEN_ISSUES_PAGE past the first page's started ahead as a numbered read once its numbers
+    are in hand. The list only chooses which reads start early and which numbers the run reads
+    by number: a list that fails in any way reads as none, and the run then pages the open
+    issues by cursor as without it, with that read's own errors"""
+
+    def __init__(self, ahead: Ahead, base: Variables, native: bool, labels: Sequence[str]) -> None:
+        self.ahead = ahead
+        self.base = base
+        self.native = native
+        self.newest = numbers_query(labels, "DESC")
+        self.future: Future[list[int] | None] = ahead.pool.submit(self.read)
+        self.oldest: Future[ListPage | None] = ahead.pool.submit(self.page, numbers_query(labels, "ASC"), None)
+
+    def start_chunks(self, numbers: list[int], done: int, final: bool) -> int:
+        """Start the numbered reads of numbers' chunks past the first page from done on, each
+        full one, and the last part too when final; the position read up to"""
+        while True:
+            chunk = numbers[OPEN_ISSUES_PAGE + done : OPEN_ISSUES_PAGE + done + OPEN_ISSUES_PAGE]
+            if not chunk or (len(chunk) < OPEN_ISSUES_PAGE and not final):
+                return done
+            self.ahead.start_graphql(numbered_query(self.native, chunk, False), self.base)
+            done += len(chunk)
+
+    def page(self, query: str, cursor: str | None) -> ListPage | None:
+        """One page of a list: its numbers, the next page's cursor (None on the last), and how
+        many open issues there are; None for any answer but such a page"""
+        variables: Variables = dict(self.base) if cursor is None else {**self.base, "cursor": cursor}
+        proc = self.ahead.execute(graphql_cmd(query, variables))
+        if proc.returncode != 0:
+            return None
+        try:
+            found = dig(json.loads(proc.stdout), "data", "repository", "open")
+        except ValueError:
+            return None
+        nodes = dig(found, "nodes")
+        numbers = [dig(n, "number") for n in nodes] if isinstance(nodes, list) else None
+        more, after = dig(found, "pageInfo", "hasNextPage"), dig(found, "pageInfo", "endCursor")
+        total = dig(found, "totalCount")
+        if numbers is None or not all(type(n) is int for n in numbers) or more not in (True, False):
+            return None
+        if type(total) is not int:
+            return None
+        if not more:
+            return numbers, None, total
+        return (numbers, after, total) if isinstance(after, str) and after else None
+
+    def met(self, numbers: list[int], total: int) -> list[int] | bool:
+        """The whole list, newest first, once the newest pages and the oldest page overlap: the
+        newest pages' oldest number is on the oldest page too. The two are read at different
+        moments, so a count alone proves nothing (a close in one and a reopen past the other
+        keep it); an overlap does, for every issue open through both reads is in one of them.
+        False while they hold too few to meet (or there is no oldest page), True when the totals
+        differ or they hold enough but don't overlap, which the run can't tell from a change
+        between the reads, so it pages by cursor"""
+        oldest = self.oldest.result()
+        if oldest is None or not numbers:  # no oldest page: the newest pages are read to the end
+            return False
+        if oldest[2] != total:
+            return True
+        if numbers[-1] not in oldest[0]:
+            return len(numbers) + len(oldest[0]) >= total
+        whole = numbers + oldest[0][: oldest[0].index(numbers[-1])][::-1]
+        return whole if len(set(whole)) == len(whole) else True
+
+    def read(self) -> list[int] | None:
+        numbers: list[int] = []
+        seen: set[str] = set()
+        cursor: str | None = None
+        done = 0
+        while True:
+            found = self.page(self.newest, cursor)
+            if found is None:
+                return None
+            numbers += found[0]
+            cursor, total = found[1], found[2]
+            whole = numbers if cursor is None else self.met(numbers, total)
+            if isinstance(whole, list):
+                self.start_chunks(whole, done, True)
+                return whole
+            if whole or cursor is None or cursor in seen:
+                return None
+            seen.add(cursor)
+            done = self.start_chunks(numbers, done, False)
+
+    def rest(self, run: Runner, first: object, sizes: Sizes, since: str) -> list[dict[str, Any]] | None:
+        """The open issues past the first page's, first, read by number OPEN_ISSUES_PAGE a query,
+        in the list's order, each chunk's follow-up calls started as it is read, as a page's
+        are; None when the list failed or GitHub's resource limits reject a read, for the run
+        to page by cursor instead"""
+        listed = self.future.result()
+        if listed is None:
+            return None
+        had = {n["number"] for n in numbered(first)}
+        # the chunks start_chunks started, by position past the first page, so a first page that
+        # differs from the list's reruns none of them; the list's first page's numbers the first
+        # query lacks are read first, in a chunk of their own
+        missed = [n for n in listed[:OPEN_ISSUES_PAGE] if n not in had]
+        later = listed[OPEN_ISSUES_PAGE:]
+        chunks = [missed] if missed else []
+        chunks += [later[i : i + OPEN_ISSUES_PAGE] for i in range(0, len(later), OPEN_ISSUES_PAGE)]
+        found: list[dict[str, Any]] = []
+        for chunk in chunks:
+            response = run(numbered_query(self.native, chunk, False), self.base)
+            if resource_limited(response):
+                return None
+            page = numbered_repository(lambda _q, _v, answer=response: answer, "", self.base)
+            nodes = open_nodes([page.get(f"i{n}") for n in chunk if n not in had])
+            self.ahead.follow_ups(self.base, sizes, nodes, None, None, since)
+            found += nodes
+        return found
+
+
 def fetch_pages(
     owner: str,
     name: str,
@@ -1579,6 +1737,7 @@ def fetch_pages(
     ahead: Ahead | None = None,
     numbers: Sequence[int] | None = None,
     more: Context | None = None,
+    by_number: bool = False,
 ) -> dict[str, Any]:
     base: Variables = {"owner": owner, "name": name}
     sizes = dict(SIZES)
@@ -1587,6 +1746,8 @@ def fetch_pages(
         sizes[first_query(native, labels)], sizes[open_page(native, labels)] = sizes[first], sizes[later]
         first, later = first_query(native, labels), open_page(native, labels)
     what = "the first query (open issues, tags, recent closes)"
+    # #1995: with by_number, the open issues' numbers are listed beside the first query
+    listing = OpenListing(ahead, base, native, labels) if by_number and ahead is not None and numbers is None else None
     if numbers is not None:
         data = numbered_open(run, base, closed, since, native, numbers, more)
     else:
@@ -1597,6 +1758,14 @@ def fetch_pages(
     sizes[later] = min(sizes[later], sizes[first])
     if ahead is not None:
         ahead.follow_ups(base, sizes, dig(issues, "nodes"), dig(data, "closed", "nodes"), dig(data, "vetoable"), since)
+    # #1995: the open issues past the first page read by number, beside each other, unless the
+    # first query had to shrink (a page of OPEN_ISSUES_PAGE may not fit) or the list failed
+    rest = None
+    if listing is not None and issues["pageInfo"]["hasNextPage"] and sizes[first] == OPEN_ISSUES_PAGE:
+        rest = listing.rest(run, issues["nodes"], sizes, since)
+    if rest is not None:
+        issues["nodes"] = issues["nodes"] + rest
+        issues["pageInfo"] = {"hasNextPage": False, "endCursor": None}
     seen: set[str] = set()
     while issues["pageInfo"]["hasNextPage"]:
         cursor = advance(issues["pageInfo"]["endCursor"], seen, "open issues")
@@ -5489,6 +5658,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--open-by-number",
+        action="store_true",
+        help=(
+            "list the open issues' numbers beside the first query and read those past its page by number,"
+            " beside each other, rather than page after page (#1995): the same output, sooner, for the list's"
+            " reads of 100 numbers each, its oldest page read beside its newest"
+        ),
+    )
+    parser.add_argument(
         "--states",
         action="store_true",
         help=(
@@ -5556,6 +5734,7 @@ def main() -> int:
         ahead=ahead,
         numbers=numbers,
         more=more,
+        by_number=args.open_by_number,
     )
     ids = DirectionIds(product_show()) if steered else None
     # a --label run reads only the open issues carrying one, so no closed request's search
