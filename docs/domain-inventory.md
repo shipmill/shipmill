@@ -5,7 +5,9 @@ module would either miss a concept or merge two that only share a name (shipmill
 part of #2646). This document lists, on `main` as of 2026-12-12 (85d241e0), every declaration
 of each concept in `src/shipmill/` and in `skills/*/scripts/`, who writes and reads each one,
 where two declarations of one concept disagree, with the case that shows it, and the
-declarations that only share a name. It ends with a proposed order for a domain types module.
+declarations that only share a name. It then proposes an order for a domain types module, and
+its last section, [Layers](#layers), names shipmill's layers and places every module in one
+(#2742).
 
 It changes no code and records no decision. Part 5 is a proposal: the module goes through the
 spec gate on its own, and any part that departs from a `D-n` entry needs a new entry the
@@ -501,3 +503,265 @@ reading the classes whose fields name an item, a pull request or a session (`ite
 `issues`, `session`): `walk.Flight`, `gate.InFlight`, `gate.Launch`, `item_links.Closing`,
 `status_summary.Split`, `walk.End` and the others there. A later main can add one the filter
 misses: the filter is the floor, not the whole list.
+
+## Layers
+
+shipmill has no written map of its own layers, so a change can't say which layer it belongs to
+(#2742, part of #2646). This section names four layers, states the rule between them, says where
+each lives, places every module under `src/shipmill/` and every skill script in one place, and
+lists where the rule breaks today. Its table was read on `main` at 01bed71f (2026-12-13). #2648
+and spec 143's slices move modules, so a later main can differ from it.
+
+The nearest known shape is a control plane: a resource model, an API over it, admission control
+at its door, and a reconciler driving the actual state toward the wanted one.
+
+### The four layers
+
+- **The model**: the entities and how they relate (goal, project, spec, issue, pull request,
+  holder, state, step, link, decision, and on the release side lane, version, changelog,
+  environment), and the rules that derive an entity's state from GitHub's facts, such as who
+  holds an item. It reads and never writes. Parts 1 to 5 above inventory its declarations
+- **The operations**: the moves the model allows (accept, answer, note, link, claim, hold,
+  land, release), each one function that takes typed inputs and changes state on GitHub or in
+  git. An operation's shape, its result, its refusal and its adapters are
+  [spec 143](specs/143-domain-operations.md)'s
+- **The guardrails**: the checks that refuse a move the model doesn't allow, such as an
+  independent review (D-132), green CI, the relay grammar, the allowed files (spec 085), the
+  command allowlist and the delivery hooks
+- **The policy**: who may make which move without the maintainer: the `[autonomy]` levels per
+  stage and the `[decisions]` zones, called the brakes in `docs/software-factory.md`. The
+  release policy (a lane's triggers and gates) and the `[agents]` scope, roles and sandbox say
+  the same for their moves. Policy is read, never written, by the code that acts
+
+Two places sit outside the four layers and call into them:
+
+- **The reconciler**: the gate (`shipmill gate`) reads the actual state, compares it with what
+  the model and the policy want, and starts a session or an operation to close the difference.
+  The release planner and `shipmill operate` do the same for lanes and environments
+- **The adapters**: the entry points (the CLI, `shipmill gh`'s passthrough to `gh`, a script's
+  `main`), the readers and writers of GitHub, git and the host, the config file's reader, the
+  setup commands, and the reports that print the model to a person. An adapter holds no rule of
+  its own (spec 143, "The adapters are thin")
+
+### The rule
+
+A guardrail lives inside the operation it guards: the operation checks it before its first
+write, so what the model doesn't allow can't be expressed, rather than being caught after the
+fact. A check outside an operation, one that reads text after a session wrote it, is a gap to
+close, not a design.
+
+Two kinds of check stay outside an operation by nature:
+
+- A check of a file in a pull request (a test, `changelog_guard.py`, `specs.py check`) is a
+  required CI check, and the merge, an operation, reads it
+- A delivery hook and the command allowlist guard a session's raw tool calls. Once every move
+  a session makes has an operation, they guard only that the session uses one
+
+A module that holds one family's model and that family's operations (`answer.py`, `product.py`,
+`review.py`, `chains.py`) keeps the rule: spec 143 keeps an operation in its family's module.
+
+### Where each lives
+
+- **The model**: in the domain types module #2648 builds, one concept at a time in Part 5's
+  order. It doesn't exist yet. Until then a concept lives where Part 1 finds it; `triage_states`
+  (spec 127) and `label_registry` (spec 128) are the two already in one place, and
+  `docs/state-model.md` maps the facts the model reads
+- **The operations**: as [spec 143](specs/143-domain-operations.md) says, the relay family first
+  (#2729), then a session's progress and waits (#2730), asking and deciding (#2731), and coded
+  refusals for the remaining holds (#2732), all under #2727
+- **The guardrails**: inside the operations above. Where an operation doesn't exist yet, the
+  check sits in `shipmill gh` or a script, listed under "Where the rule breaks today"
+- **The policy**: `[autonomy]` (`autonomy.py`) and `[decisions]` (`decide.py`, with `classify.py`
+  and `earned.py`), in `.github/shipmill.toml` (D-4). An operation or the reconciler reads the
+  level for its stage or zone and then acts, proposes, or asks
+- **The reconciler**: `gate.py` and its walk (`walk.py`). It reads the state through the state
+  scripts today and calls the operations in process once #2733 and #2645 land
+
+### Where each module sits
+
+**Place** is one of the four layers, the reconciler, or an adapter, read from what the module's
+code does, not from its name. **Mixed** names a module that does two places' work today, with
+the issue that splits it.
+
+`src/shipmill/`:
+
+| Module | Place | What its code does |
+|---|---|---|
+| `__init__` | Adapter | the package's entry |
+| `__main__` | Adapter | `python -m shipmill` |
+| `agent_as_person` | Adapter | a report: writes under a person's login that carry the agent marker (spec 012) |
+| `agent_marker` | Model | the agent marker that tells an agent's text from a person's (spec 050) |
+| `agents` | Policy | `[agents]`: what the gate starts a session for, and the scope its prompt grants |
+| `answer` | Operations | the relay family: `decision answer`, `goal-plan answer`, `project`, `opportunity accept` (spec 107, spec 143) |
+| `app` | Adapter | the App's key, JWT and installation checks |
+| `app_create` | Adapter | setup: creates the App (spec 006) |
+| `app_gh` | Mixed: Adapter and Guardrails, #2729, #2731, #2732 | `shipmill gh`'s passthrough to `gh` as the App, and the holds that read a write's arguments and body (`hold_relay_question`, `hold_relay_mention`, `hold_decided`, `hold_short_head`, `hold_method`) |
+| `app_install` | Adapter | setup: installs the App on more repos (spec 007) |
+| `app_login` | Adapter | setup: a person's consent to the App writing as them (spec 051) |
+| `area_record` | Model | an area's production record: failed releases and clean ones since (spec 083) |
+| `autonomy` | Policy | `[autonomy]` levels and the `shipmill-hold` stop switch |
+| `bundle` | Adapter | where the bundled skills live |
+| `catch_up` | Reconciler | the tick's fast-forward of the local default branch (D-66) |
+| `changelog` | Model | a CHANGELOG's entries and release sections, and the edit a stable release makes |
+| `claims` | Operations | take, renew and release a claim as a ref, each a compare-and-swap (spec 102) |
+| `classify` | Policy | the zones and levels a change falls in (spec 030) |
+| `claude_auth` | Adapter | whether Claude Code can authenticate on the host |
+| `claude_pause` | Reconciler | a credential's pause, read before every launch (spec 089) |
+| `claude_token` | Adapter | the Claude token a gate's sessions run with (spec 035) |
+| `cli` | Adapter | the parser and dispatcher; wires `shipmill gh`'s holds before `gh` runs |
+| `command_forms` | Guardrails | CI's check that every command form a skill prescribes passes the allowlist and the hook (spec 132) |
+| `config` | Adapter | the strict reader of `.github/shipmill.toml` |
+| `credit` | Operations | the merge's Co-authored-by trailers for its deciders (spec 049) |
+| `decide` | Policy | `[decisions]`: each zone's level (spec 030, D-48) |
+| `decision_label` | Guardrails | the needs-decision label's add and remove, the relay grammar, the zone and `Files:` lines, read from a write's body or the thread (`hold_label`, `hold_question`, `hold_relay_grammar`, `hold_zone`, `hold_files_line`) |
+| `decision_note` | Operations | `decision note`: a choice on an item with no question (spec 144) |
+| `deploy_runner` | Adapter | a doctor row on self-hosted deploy runners (spec 063) |
+| `deprecations` | Adapter | the catalogue of deprecated config keys (D-63) |
+| `deprecations_report` | Adapter | a report: which connected repos rely on a deprecated key (spec 047) |
+| `doctor` | Adapter | a report: whether a repo is ready |
+| `downstream` | Operations | `downstream start`: a check per downstream on a pull request, and its config section (spec 032) |
+| `earned` | Policy | the earned landing level of a protected change (spec 083, D-101) |
+| `environments` | Model | `[environments]`: where a lane's releases are wanted to run |
+| `errors` | Adapter | `ReleaseError`, raised by every layer |
+| `evals` | Guardrails | CI's check that `evals/` is well formed (spec 025) |
+| `factory` | Adapter | a report: the host's machinery for a repo (spec 044) |
+| `findings` | Model | a watch row as the gate reads it, and its fingerprint |
+| `fragments` | Model | the changelog fragments pending a stable release (spec 013) |
+| `gate` | Reconciler | the tick: reads the state, launches a session when there is work, sweeps |
+| `gh_call` | Adapter | the package's way to run `gh`, with the retry policy (D-174) |
+| `github` | Adapter | the reads and writes of GitHub, behind a protocol |
+| `github_auth` | Adapter | the launch's GitHub preflight (spec 048) |
+| `github_budget` | Adapter | the host's budget per GitHub rate limit (spec 114) |
+| `gitrepo` | Adapter | the git operations on a checkout |
+| `handoff_close` | Guardrails | refuses `shipmill gh issue close` over a person's open sub-issue (#1313) |
+| `history` | Reconciler | the gate's journals of ticks and sessions (spec 113) |
+| `history_chart` | Adapter | a report: the gate's load as an SVG (spec 115) |
+| `hooks` | Guardrails | the delivery hooks' self-test (spec 026) |
+| `host_pause` | Reconciler | the host's pause on a rate limit or a full disk (spec 095) |
+| `init` | Adapter | setup: writes a starting policy and workflow |
+| `item_links` | Model | an item's step, what waits on it, and the issues its pull requests close (spec 088) |
+| `item_list` | Model | the open items and their blockers in one list read (spec 123) |
+| `item_status` | Model | an item's conditions, bucket and holder (spec 088); #2649 moves its holder rule to #2648's module |
+| `label_docs` | Adapter | the docs' label tables, generated from the registry |
+| `label_registry` | Model | every label shipmill reads or writes (spec 128) |
+| `label_waits` | Model | the waits of `text-wait` and `blocked` items, as doctor reads them (spec 126) |
+| `land` | Operations | tags a release commit, puts it on its lane, publishes it |
+| `land_job` | Adapter | setup: the generated local land workflow (spec 121) |
+| `land_window` | Policy | `[land.window]`: when a held class may merge (spec 056) |
+| `landing` | Adapter | a doctor row: whether the rules refuse land's pushes (spec 054) |
+| `lanes` | Model | the release lanes |
+| `launchd` | Adapter | setup: the host's launchd job for the gate |
+| `leak_push` | Guardrails | what a push would send, for the leak check (spec 081) |
+| `leaks` | Guardrails | the leak check, run inside `shipmill gh`'s, `spec open`'s and `revert open`'s writes (spec 081) |
+| `lineedit` | Operations | the line edits of `docs/product.md` and `REVIEW.md` (spec 024) |
+| `link` | Operations | `shipmill link` and `unlink`, over `chains.py`'s link (spec 041) |
+| `merge_checks` | Model | what the checks gating a merge prove (spec 080) |
+| `merge_gate` | Guardrails | runs `pr_gate.py` inside `shipmill gh pr merge` and merges only the head it read READY (spec 055) |
+| `milestones` | Model | whether a milestone's goal is done (spec 022) |
+| `moves` | Operations | a project head's add, focus, unfocus, resume, and hold (spec 108) |
+| `operate` | Reconciler | environments: promotes, records health, rolls back |
+| `permission_notice` | Operations | files the notice for a missing App permission, from the sweep (spec 060) |
+| `planner` | Reconciler | whether a lane releases now: its candidate, triggers and gates |
+| `plugin` | Adapter | a report: the plugin install a session would load (spec 031) |
+| `plugin_clean` | Adapter | setup: removes shadowing plugin installs (spec 039) |
+| `policy` | Policy | the release policy: lanes, triggers, gates, what a release rewrites |
+| `pr_plan` | Guardrails | checks a pull request's plan inside `shipmill gh pr create`, before `gh` runs (S-055-17) |
+| `product` | Model | `docs/product.md`'s direction, with its edits |
+| `product_home` | Adapter | reads the home's direction through the read token (spec 071) |
+| `propose` | Operations | opens or updates the release proposal issue of a lane |
+| `queue` | Model | each open item's holder, why, and what clears it (spec 094); #2649 moves it onto #2648's record |
+| `refused` | Adapter | the catalogue of refused config keys (D-64) |
+| `requires` | Adapter | the config's oldest shipmill (spec 031) |
+| `revert` | Operations | `revert open`: every check before the first write (spec 079) |
+| `review` | Model | `REVIEW.md`'s rubric, with its edits (spec 024) |
+| `review_history` | Adapter | a report: the history of the files a pull request touches (spec 073) |
+| `review_record` | Operations | records a review of a pull request's head as the App (spec 055) |
+| `roadmap` | Adapter | the deprecated `[roadmap]` section (D-32) |
+| `roles` | Policy | `[agents.roles]`: who receives each step an agent can't do (spec 036) |
+| `ruleset` | Adapter | setup: the body of a branch ruleset (spec 054) |
+| `sandbox` | Policy | `[agents.sandbox]`: what a sandboxed session may reach (spec 087) |
+| `sandbox_grant` | Policy | the sandbox grants a trusted person gave one item (spec 087) |
+| `schedule` | Policy | release windows: when a lane's schedule is due |
+| `snapshot` | Reconciler | what the launching walk read, handed to its session (spec 103) |
+| `spec_open` | Operations | `spec open`: every check before the first write (spec 053) |
+| `stamp` | Operations | writes a release into a checkout |
+| `state_counts` | Adapter | a report: how often each triage state is read and handed (spec 129) |
+| `status` | Mixed: Adapter and Model, #2648 | `shipmill status`'s report, with its own item and pull request records (`status.Issue`, `status.Pull`) |
+| `status_summary` | Mixed: Adapter and Model, #2648 | `status --summary`'s report, with a second `Holder` |
+| `tick_read` | Adapter | the tick's read-only token (spec 093) |
+| `ticks` | Adapter | the release workflow's scheduled ticks, from the policy (spec 015) |
+| `triage_states` | Model | the state table, typed (spec 127) |
+| `upgrades` | Operations | proposes and applies config upgrades (spec 014) |
+| `verify` | Adapter | checks `[agents] verify` as a headless session would run it (spec 064) |
+| `version` | Model | the versions shipmill reads and cuts |
+| `veto` | Guardrails | the open veto windows, a gate the planner holds a lane on (spec 059) |
+| `walk` | Mixed: Reconciler and Model, #2649, #2352 | the change check and the walk of the tiers, with its own tiers and holders (`TIERS`, `walk.Waits`) and part of the start rule |
+| `workflows` | Adapter | a workflow's jobs, read from its text (spec 063) |
+| `worktrees` | Reconciler | which worktrees landed, and the gate's prune (spec 002) |
+
+`skills/*/scripts/`. A script runs on Python 3.10 with no dependencies, so it imports nothing
+from the package; #2645 moves the state scripts' logic into the package:
+
+| Script | Place | What its code does |
+|---|---|---|
+| `github-issue-triage/chains.py` | Operations | link and unlink, with the cycle refusal before the write, and `show`'s walk of a chain (spec 017) |
+| `github-issue-triage/decisions.py` | Model | the decisions log: check, find, add |
+| `github-issue-triage/specs.py` | Model | the specs: new, check, find, criteria, coverage |
+| `github-issue-triage/suite_lock.py` | Adapter | a machine-wide slot for a full test suite |
+| `github-issue-triage/triage_state.py` | Model | each issue's triage state, the state table and the holder rule; #2645, #2648 |
+| `github-issue-triage/upstream_state.py` | Model | a product's open upstream reports (spec 038); #2645 |
+| `github-pr-triage/base_red.py` | Model | a red default branch and the merges that may have turned it red (spec 079) |
+| `github-pr-triage/changelog_guard.py` | Guardrails | a CI and rebase check of the CHANGELOG and its fragments |
+| `github-pr-triage/failed_tests.py` | Adapter | a report: the failing tests of a run |
+| `github-pr-triage/landed.py` | Adapter | whether commits landed on a ref, by patch id |
+| `github-pr-triage/pr_gate.py` | Guardrails | the merge gate: CI, review, plan, allowed files, approved specs, questions |
+| `github-pr-triage/release_ready.py` | Guardrails | whether a release commit is ready to tag |
+| `github-pr-triage/shipped.py` | Adapter | a report: the closed issues a release fixed |
+| `github-pr-triage/test_proof.py` | Guardrails | whether a change's tests prove it, from its history (spec 076) |
+| `github-ship-watch/fleet.py` | Adapter | a report over many repos, with its own copies of rows and items |
+| `github-ship-watch/gh_call.py` | Adapter | the one way every script runs `gh` (D-174) |
+| `github-ship-watch/metrics.py` | Adapter | a report: DORA and factory measures |
+| `github-ship-watch/precheck.py` | Reconciler | the tick's conditional reads that tell whether anything moved (spec 103) |
+| `github-ship-watch/retro.py` | Adapter | a report: the weekly retro |
+| `github-ship-watch/trends.py` | Adapter | a report: CI and review drift (spec 078) |
+| `github-ship-watch/watch_state.py` | Model | what a repo's pipeline still owes, as rows the gate reads; #2645 |
+| `product-intake/intake_state.py` | Model | the state of feedback, opportunities, goals, plans and projects; #2645 |
+| `product-intake/plans.py` | Model | a goal plan's grammar and its items (spec 028) |
+| `shipmill-setup/setup_state.py` | Adapter | setup: what a repo still needs, and the fixes that need no decision |
+
+### Where the rule breaks today
+
+- **The relay checks read a comment after a session wrote it.** `shipmill gh` reads a relay's
+  body for its grammar, its question and its mention (`app_gh.hold_relay_question`,
+  `hold_relay_mention`, `decision_label.hold_question`, `hold_relay_grammar`). #2726 gave a
+  choice with no question its operation, `decision note`; #2729 builds spec 143's relay family,
+  which routes every relay to its operation
+- **Asking and deciding are free comments.** The needs-decision question and its label, the
+  decided comment, and the triage verdict's zone and `Files:` lines are checked from the body
+  (`decision_label.hold_label`, `hold_zone`, `hold_files_line`, `app_gh.hold_decided`): #2731
+- **A session's progress and a pull request's wait are comments.** The status comment (spec
+  090) and a pull request's wait (spec 137) have no operation: #2730
+- **The holds that read no body answer in prose.** `hold_short_head`, `hold_method`, the merge
+  gate (`merge_gate`), `handoff_close.hold_close` and `pr_gate.py`'s refusals sit in the write
+  path of a `gh` command `shipmill gh` passes through, and refuse with text a session reads:
+  #2732 gives them spec 143's coded shape, and #2727 makes each write an operation
+- **`pr_gate.py` reads a pull request's text after it was written.** Its review record, plan,
+  allowed files and questions are read when a session runs the script and at the merge.
+  `pr_plan` already checks the plan when the pull request opens; the rest waits on #2727's
+  operations and #2732's codes
+- **The gate reaches the model through subprocesses.** `gate.py` runs the state scripts and
+  parses their stdout: #2645 moves their logic into the package, and #2733 has the gate call
+  the operations in process
+- **The model is computed in several places.** The holder rule is in `triage_state.py`
+  (`held_by`), and `item_status`, `queue`, `walk` and `status_summary` each build their own
+  record on it, so two readers can name different holders: #2648 gives one module, #2649 and
+  #2667 make `queue` and the walk read it
+- **The start rule is decided in several places.** Blockers in `triage_state.py`, `[agents]
+  questions` in the walk, and `wip` and the stack rule in skill prose: #2352 puts them in one
+  predicate the walk reads
+- **Checks a session runs by the skill's prose, with no operation around them.**
+  `release_ready.py` before a tag, `plans.py check` before a goal plan is filed, and
+  `test_proof.py` by the reviewer. No open issue moves them into an operation yet
+- **A refusal doesn't say whose step is next.** Every command that ends or refuses a step
+  points to one caller-relative answer once #2622 lands; spec 143's `next` field is its first
+  part
