@@ -1,3 +1,0 @@
-### Changed
-
-- `shipmill gh`'s merge holds refuse with a code, as spec 143's operations do: the line reads `shipmill: <CODE>: <message>`, the message unchanged. A short head is `SHORT_HEAD`, a method the repo doesn't allow `METHOD_NOT_ALLOWED`, levels that can't be read `LEVELS_UNREADABLE`, another repo's pull request `MERGE_OTHER_REPO`, the `needs-decision` label `DECISION_LABELLED`, a never zone `ZONE_NEVER`, and the merge gate's outcomes `GATE_NO_VERDICT`, `GATE_NOT_READY`, `GATE_QUEUED` and `HEAD_MOVED`; each names its rule, its fix and whose step it is. A bot login that can't be read is `FAILED` (spec 154, #2732)
