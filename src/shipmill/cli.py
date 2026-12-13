@@ -6214,7 +6214,8 @@ def _status_item(
         labelled = pool.submit(_item_labels, slug, ref.number, run) if as_json else None
         bot = login.result()
         parked = 0 if gate.agents is None else gate.agents.parked_days  # S-092-15: as the watch reads them
-        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked)
+        wip = None if gate.agents is None else gate.agents.wip  # S-130-15: the wip clause's in-progress issues
+        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked, wip=wip)
         # #1473: the item's hand-off and closing pull requests, and the walk of what waits on
         # it, beside the reads above, so they add no step to --item's wait (#1469)
         item = model.ItemRef(slug, ref.number)
@@ -6276,7 +6277,8 @@ def _status_item(
     if record is None:
         sys.stdout.write(why.text())
     else:  # S-094-9: the schema first
-        placed = {"schema": queue_mod.SCHEMA, **why.record(), **record.placing(), "zone": zone}
+        start = item_status.NO_CANDIDATE if why.start is None else why.start  # S-130-15: the start predicate's answer
+        placed = {"schema": queue_mod.SCHEMA, **why.record(), **record.placing(), "zone": zone, "start": start.record()}
         sys.stdout.write(json.dumps(placed) + "\n")
     return 0
 
@@ -6388,8 +6390,9 @@ def _read_open(
         branch = pool.submit(status.landing_branch, slug, top, run)
         bot = login.result()
         parked = 0 if gate.agents is None else gate.agents.parked_days  # S-092-15: as --item reads them
+        wip = None if gate.agents is None else gate.agents.wip  # S-130-16: the wip clause's in-progress issues
         # #1995: every open issue, those past the first page read beside each other, as watch_state.py's
-        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked, by_number=open_items)
+        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked, by_number=open_items, wip=wip)
         read = StateRead(bot_login=bot, roles=resolved)
         proc = run(watch_command(slug, top, read, json=True, host=False, open_items=open_items))
         sys.stderr.write(proc.stderr)  # S-008-10, as the picture writes it

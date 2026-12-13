@@ -576,6 +576,7 @@ def test_s088_11_json_is_one_object(tmp_path: Path, capsys: pytest.CaptureFixtur
         "parent": None,  # S-094-16
         "answer_by": None,  # S-094-17: not an open goal plan
         "zone": None,  # S-131-8: no needs-decision label, so no question's zone
+        "start": {"candidate": False},  # S-130-15: a triaged issue is no candidate for build work
     }
 
 
