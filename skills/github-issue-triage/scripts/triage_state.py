@@ -1584,7 +1584,8 @@ def open_nodes(nodes: Sequence[object]) -> list[dict[str, Any]]:
 # #1995: the open issues' numbers alone, a page of NUMBERS_PAGE, in the order the open issues'
 # pages read them (newest first), so the issues past the first query's page are read by number
 # beside each other rather than one cursor after another (--open-by-number). The oldest page
-# is read beside the newest, so up to twice NUMBERS_PAGE open issues are listed in one round
+# is read beside the newest, so up to twice NUMBERS_PAGE less one open issues are listed in one
+# round (the two pages must share a number to prove they meet)
 NUMBERS_PAGE = 100
 
 
@@ -1658,15 +1659,23 @@ class OpenListing:
             return numbers, None, total
         return (numbers, after, total) if isinstance(after, str) and after else None
 
-    def met(self, numbers: list[int], total: int) -> list[int] | None:
-        """The whole list, newest first, once the newest pages and the oldest page together hold
-        every one of the total open issues; None while they don't"""
+    def met(self, numbers: list[int], total: int) -> list[int] | bool:
+        """The whole list, newest first, once the newest pages and the oldest page overlap: the
+        newest pages' oldest number is on the oldest page too. The two are read at different
+        moments, so a count alone proves nothing (a close in one and a reopen past the other
+        keep it); an overlap does, for every issue open through both reads is in one of them.
+        False while they hold too few to meet (or there is no oldest page), True when the totals
+        differ or they hold enough but don't overlap, which the run can't tell from a change
+        between the reads, so it pages by cursor"""
         oldest = self.oldest.result()
-        if oldest is None or oldest[2] != total:
-            return None
-        listed = set(numbers)
-        whole = numbers + [n for n in reversed(oldest[0]) if n not in listed]
-        return whole if len(whole) == total and len(set(whole)) == total else None
+        if oldest is None or not numbers:  # no oldest page: the newest pages are read to the end
+            return False
+        if oldest[2] != total:
+            return True
+        if numbers[-1] not in oldest[0]:
+            return len(numbers) + len(oldest[0]) >= total
+        whole = numbers + oldest[0][: oldest[0].index(numbers[-1])][::-1]
+        return whole if len(set(whole)) == len(whole) else True
 
     def read(self) -> list[int] | None:
         numbers: list[int] = []
@@ -1680,10 +1689,10 @@ class OpenListing:
             numbers += found[0]
             cursor, total = found[1], found[2]
             whole = numbers if cursor is None else self.met(numbers, total)
-            if whole is not None:
+            if isinstance(whole, list):
                 self.start_chunks(whole, done, True)
                 return whole
-            if cursor is None or cursor in seen:
+            if whole or cursor is None or cursor in seen:
                 return None
             seen.add(cursor)
             done = self.start_chunks(numbers, done, False)
@@ -1697,15 +1706,20 @@ class OpenListing:
         if listed is None:
             return None
         had = {n["number"] for n in numbered(first)}
-        numbers = [n for n in listed if n not in had]
+        # the chunks start_chunks started, by position past the first page, so a first page that
+        # differs from the list's reruns none of them; the list's first page's numbers the first
+        # query lacks are read first, in a chunk of their own
+        missed = [n for n in listed[:OPEN_ISSUES_PAGE] if n not in had]
+        later = listed[OPEN_ISSUES_PAGE:]
+        chunks = [missed] if missed else []
+        chunks += [later[i : i + OPEN_ISSUES_PAGE] for i in range(0, len(later), OPEN_ISSUES_PAGE)]
         found: list[dict[str, Any]] = []
-        for i in range(0, len(numbers), OPEN_ISSUES_PAGE):
-            chunk = numbers[i : i + OPEN_ISSUES_PAGE]
+        for chunk in chunks:
             response = run(numbered_query(self.native, chunk, False), self.base)
             if resource_limited(response):
                 return None
             page = numbered_repository(lambda _q, _v, answer=response: answer, "", self.base)
-            nodes = open_nodes([page.get(f"i{n}") for n in chunk])
+            nodes = open_nodes([page.get(f"i{n}") for n in chunk if n not in had])
             self.ahead.follow_ups(self.base, sizes, nodes, None, None, since)
             found += nodes
         return found

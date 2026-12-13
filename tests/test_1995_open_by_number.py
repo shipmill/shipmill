@@ -167,7 +167,7 @@ def newest_first(count: int) -> list[int]:
     return list(range(1000 + count, 1000, -1))
 
 
-@pytest.mark.parametrize("count", [47, 129, 200, 230])
+@pytest.mark.parametrize("count", [47, 129, 199, 230])
 @pytest.mark.parametrize("seed", ["a", "b"])
 def test_1995_the_open_issues_read_by_number_are_the_paged_reads_in_its_order(
     ts: ModuleType, count: int, seed: str
@@ -186,8 +186,8 @@ def test_1995_the_open_issues_read_by_number_are_the_paged_reads_in_its_order(
     assert forge.made("comments:") == alone.made("comments:")
 
 
-def test_1995_up_to_two_hundred_open_issues_are_listed_in_one_round(ts: ModuleType) -> None:
-    forge = Forge(newest_first(200))
+def test_1995_up_to_a_hundred_and_ninety_nine_open_issues_are_listed_in_one_round(ts: ModuleType) -> None:
+    forge = Forge(newest_first(199))
     by_number(ts, forge)
     assert forge.made("newest:") == ["newest:c0"] and forge.made("oldest:") == ["oldest:c0"]
     more = Forge(newest_first(230))
@@ -321,6 +321,14 @@ def test_1995_lists_that_do_not_overlap_are_not_taken_for_the_whole(ts: ModuleTy
     got = [i["number"] for i in by_number(ts, Shifting())["open"]["nodes"]]
     assert 1100 in got
     assert got == sorted(got, reverse=True) and len(got) == len(set(got))
+
+
+def test_1995_lists_that_only_abut_page_by_cursor_with_the_same_output(ts: ModuleType) -> None:
+    numbers = newest_first(200)  # two pages of 100 share no number, so they can't prove they meet
+    expected, _ = paged(ts, numbers)
+    forge = Forge(numbers)
+    assert by_number(ts, forge) == expected
+    assert forge.made("open:") != []
 
 
 class Opened(Forge):
