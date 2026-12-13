@@ -37,6 +37,7 @@ DECIDED = (
 )
 HOST_CONFIG = '[agents]\nprompt = "/t"\nidentity = "host"\n'
 COMMENTS = "repos/romamo/demo/issues/41/comments"
+NO_DECIDED = r"veto relay answers only a decided comment.*D-103.*decision veto 41.*decision answer 41"
 REFUSED = r"no needs-decision question.*S-055-5.*question first.*decision answer 41"
 BY_OPERATION = r"a relay is written by its operation.*decision answer 41.*decision note 41.*decision veto 41"
 
@@ -49,6 +50,8 @@ def _posting(how: str, body: str) -> list[str]:
         return ["pr", "comment", "https://github.com/romamo/demo/pull/41", "--body", body]
     if how == "close":
         return ["pr", "close", "41", "--comment", body]
+    if how == "issue-close":
+        return ["issue", "close", "41", "--comment", body]
     return ["api", COMMENTS, "-f", f"body={body}"]
 
 
@@ -56,7 +59,7 @@ def _thread_reads(reads: ItemReads) -> list[list[str]]:
     return [argv[1:] for argv in reads.calls if argv[1:3] == ["api", "--paginate"] and "author_association" in argv[-1]]
 
 
-HOWS = ["issue", "pr", "close", "api"]
+HOWS = ["issue", "pr", "close", "issue-close", "api"]
 
 
 @pytest.mark.parametrize("how", HOWS)
@@ -103,8 +106,9 @@ def test_s143_8_an_edit_that_makes_a_relay_is_refused(tmp_path: Path, host: Host
 def test_s143_8_a_veto_relay_by_hand_under_a_question_alone_is_refused(tmp_path: Path, host: Host) -> None:
     # a question's answer is decision answer's: a hand veto answers only a decided marker
     reads, runner = ItemReads([("romamo", "OWNER", QUESTION)], kind="Issue"), Runner()
-    with pytest.raises(ReleaseError, match=REFUSED):
+    with pytest.raises(Refused, match=NO_DECIDED) as refused:
         as_app_1484(tmp_path, host, _posting("issue", VETO_RELAY), reads, runner=runner)
+    assert [r.code for r in refused.value.refusals] == [Code.NO_DECIDED_COMMENT]
     assert runner.calls == []
 
 
@@ -116,6 +120,9 @@ def test_s143_8_a_pull_request_review_comment_edit_is_no_relay() -> None:
     issue = BodyEdit("gh api", "romamo/demo", "issues/comments/9", RELAY, tuple(argv), (), (), True, True)
     with pytest.raises(Refused, match=r"a relay is written by its operation"):
         hold_relay_by_operation(argv, False, issue)
+    shouted = BodyEdit("gh api", "romamo/demo", "Issues/Comments/9", RELAY, tuple(argv), (), (), True, True)
+    with pytest.raises(Refused, match=r"a relay is written by its operation"):  # gh api's path in any case
+        hold_relay_by_operation(argv, False, shouted)
 
 
 def test_s143_9_a_bare_login_header_is_refused_by_the_mention_hold_first(tmp_path: Path, host: Host) -> None:
@@ -148,7 +155,7 @@ def test_1947_a_veto_relay_with_no_trusted_decided_marker_exits_2(
     tmp_path: Path, host: Host, thread: list[tuple[str, str, str]]
 ) -> None:
     reads, runner = ItemReads(thread, kind="Issue"), Runner()
-    with pytest.raises(ReleaseError, match=REFUSED):
+    with pytest.raises(Refused, match=NO_DECIDED):
         as_app_1484(tmp_path, host, _posting("issue", VETO_RELAY), reads, runner=runner)
     assert runner.calls == []
 
@@ -193,7 +200,7 @@ def test_s143_8_it_is_refused_as_the_host_too(tmp_path: Path, host: Host) -> Non
         _as_host(root, host, _posting("issue", RELAY), reads, runner)
     assert runner.calls == []
     reads = ItemReads([], kind="Issue")
-    with pytest.raises(ReleaseError, match=REFUSED):  # #1947's hold, for a veto with no decided marker
+    with pytest.raises(Refused, match=NO_DECIDED):  # a veto with no decided marker
         _as_host(root, host, _posting("issue", VETO_RELAY), reads, runner)
     reads = ItemReads([("romamo", "OWNER", DECIDED)], kind="Issue")
     assert _as_host(root, host, _posting("issue", VETO_RELAY), reads, runner) == 0
@@ -238,7 +245,7 @@ def test_s143_8_under_product_a_relay_by_hand_is_refused_before_any_read(tmp_pat
 
 def test_1947_under_product_it_reads_the_thread_with_the_product_token(tmp_path: Path, host: Host) -> None:
     reads, runner = EnvReads([], kind="Issue"), Runner()
-    with pytest.raises(ReleaseError, match=r"romamo/api#41 carries no needs-decision question"):
+    with pytest.raises(Refused, match=r"romamo/api#41 carries none"):
         _product(tmp_path, host, reads, runner)
     assert runner.calls == []
     [(argv, env)] = _envs(reads)

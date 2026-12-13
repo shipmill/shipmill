@@ -2167,7 +2167,8 @@ def write_repo(args: Sequence[str], default: str | None) -> str | None:
 DECIDED_MARK = re.compile(r"<!-- shipmill:decided(?:\s[^>]*)?-->")  # spec 030's decided marker, as veto.py reads it
 # a CVE or GitHub advisory id, in any case: GHSA's three groups of four use GitHub's 32 letters and digits
 ADVISORY = re.compile(r"\b(?:CVE-\d{4}-\d{4,}|GHSA(?:-[23456789cfghjmpqrvwx]{4}){3})\b", re.IGNORECASE)
-_COMMENT_EDIT = re.compile(r"issues/comments/([0-9]+)")  # a BodyEdit's path of an issue's or a pull request's comment
+# a BodyEdit's path of an issue's or a pull request's comment, in any case, as _API_EDITS reads it
+_COMMENT_EDIT = re.compile(r"issues/comments/([0-9]+)", re.IGNORECASE)
 _ISSUE_OF = re.compile(r".*/repos/[^/]+/[^/]+/issues/([1-9][0-9]*)")  # a comment's issue_url
 _API_ITEM_COMMENTS = re.compile(r"repos/([^/]+/[^/]+)/issues/([0-9]+)/comments/?", re.IGNORECASE)
 
@@ -2437,6 +2438,19 @@ def hold_relay_question(
         comments.append((row[0], row[1], row[2]))
     if not answer.unasked(relay.body, comments, None if bot_login is None else _told(bot_login, f"{head}: {why}")):
         return
+    from shipmill.decision_label import _triage  # decision_label imports this module
+
+    ts = _triage()
+    if ts.VETO.match(ts.retro_module().parse_relay(relay.body).answer or "") is not None:
+        cli = cli_command()
+        raise refuse(  # S-143-8: a veto answers a decided marker; a question's answer is decision answer's
+            Code.NO_DECIDED_COMMENT,
+            f"{head}: a veto relay answers only a decided comment (`<!-- shipmill:decided ... -->`) by the App or an "
+            f"OWNER, MEMBER, or COLLABORATOR, and {item} carries none (D-103). Record a veto of a decision with "
+            f"`{cli} decision veto {number} --by <login>`; the answer to an open needs-decision question with "
+            f"`{cli} decision answer {number} <option> --by <login>` (or `--own <text>`)",
+            f"{cli} decision answer {number} <option> --by <login>",
+        )
     raise ReleaseError(
         f"{head}: {item} carries no needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR for its "
         "relay to answer, and pr_gate.py counts only an answer after its question (S-055-5), so the gate would ask "

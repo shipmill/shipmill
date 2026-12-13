@@ -239,7 +239,7 @@ behind its operations:
 
 ## Verification
 
-Checked on the build branch of shipmill/shipmill#2729 against `origin/main` at 01bed71, beyond
+Checked on the build branch of shipmill/shipmill#2729 against `origin/main` at fc2ba430, beyond
 the tests named:
 
 - S-143-1: read `src/shipmill/operations.py`: `RULES` covers every `Code`, only `FAILED` maps to
