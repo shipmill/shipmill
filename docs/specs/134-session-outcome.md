@@ -1,6 +1,6 @@
 # S-134: A session that leaves its subject unmoved ends with an outcome the gate reads
 
-status: draft
+status: approved
 serves: G-23
 
 ## Problem
