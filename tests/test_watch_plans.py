@@ -386,7 +386,8 @@ def test_s096_13_the_plans_row_lists_a_partial_and_an_unclear_accept_and_no_file
     )
     assert [r.detail for r in ws.plans_waiting(waiting, "o/r", BOT)] == ["#34"]
     # the note the watch skips is the one intake_state.py prints
-    assert f'"PLAN_OPEN", title, "{ws.UNCLEAR_ACCEPT_ASKED}"' in INTAKE_STATE.read_text(encoding="utf-8")
+    moved = ROOT / "src" / "shipmill" / "state" / "intake.py"  # intake_state.py's logic (S-148-6)
+    assert f'"PLAN_OPEN", title, "{ws.UNCLEAR_ACCEPT_ASKED}"' in moved.read_text(encoding="utf-8")
 
 
 def test_s096_13_shipmill_gate_starts_a_session_for_a_partial_accept(ws: ModuleType, ist: ModuleType) -> None:

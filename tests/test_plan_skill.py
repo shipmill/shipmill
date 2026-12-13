@@ -92,14 +92,14 @@ def test_s028_15_the_filed_item_template_carries_the_marker_plans_py_reads(plans
 
 
 def test_s028_15_the_commands_the_skill_names_exist() -> None:
-    plans_doc = read(INTAKE / "scripts" / "plans.py")
+    plans_doc = read(ROOT / "src" / "shipmill" / "scripts" / "plans.py")  # plans.py's logic (S-148-6)
     assert "plans.py items <owner/repo>#N [--bot-login LOGIN] [--json]" in plans_doc
     assert "plans.py check FILE [--root DIR]" in plans_doc
     chains = read(ROOT / "src" / "shipmill" / "scripts" / "chains.py")  # chains.py's logic (spec 148)
     assert "chains.py link <owner/repo#N> --blocked-by <owner/repo#M>" in chains
     assert "chains.py link <owner/repo#P> --child <owner/repo#C> [--no-text]" in chains
     assert '"--no-text"' in chains
-    intake = read(INTAKE / "scripts" / "intake_state.py")
+    intake = read(ROOT / "src" / "shipmill" / "state" / "intake.py")  # intake_state.py's logic (S-148-6)
     for flag in ("--plans", "--wip N", "--bot-login LOGIN"):
         assert flag in intake, flag
     # every plan state the skill's table lists is one the script prints, and the reverse

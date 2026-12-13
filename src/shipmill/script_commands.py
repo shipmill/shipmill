@@ -54,6 +54,7 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
 # calls its module's main in process, with the words after its name, and loads no file
 MOVED: Mapping[str, Mapping[str, str]] = {
     STATE: {
+        "intake": "shipmill.state.intake",
         "upstream": "shipmill.state.upstream",
         "setup": "shipmill.state.setup",
     },
@@ -61,6 +62,7 @@ MOVED: Mapping[str, Mapping[str, str]] = {
         "gh-call": "shipmill.scripts.gh_call",
         "chains": "shipmill.scripts.chains",
         "metrics": "shipmill.scripts.metrics",
+        "plans": "shipmill.scripts.plans",
         "retro": "shipmill.scripts.retro",
         "suite-lock": "shipmill.scripts.suite_lock",
         "trends": "shipmill.scripts.trends",

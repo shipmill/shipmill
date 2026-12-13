@@ -181,6 +181,7 @@ import dataclasses
 import datetime as dt
 import functools
 import hashlib
+import importlib
 import importlib.metadata
 import json
 import os
@@ -4974,11 +4975,17 @@ type _IntakeRunner = Callable[[list[str], Path], subprocess.CompletedProcess[str
 
 
 def _intake_runner(state: StateRunner | None) -> _IntakeRunner:
-    """intake_state.py run in the checkout, whose config and product it reads; state, a test's
-    runner, stands in for it"""
+    """intake_state.py run in the checkout, whose config and product it reads, in this process
+    (S-148-6); state, a test's runner, stands in for it"""
     if state is not None:
         return lambda cmd, cwd: state(cmd)
-    return lambda cmd, cwd: subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=cwd)
+
+    def run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        if _runs_intake(cmd):
+            return _intake_in_process(cmd, cwd, None)
+        return subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=cwd)
+
+    return run
 
 
 # shipmill.scripts.retro, run in a child process with the read token's environment (spec 112);
@@ -4991,7 +4998,25 @@ type _ReadRun = Callable[[list[str], Path | None, Mapping[str, str] | None], sub
 type _CwdRunner = Callable[[list[str], Path | None], subprocess.CompletedProcess[str]]  # (command, cwd)
 
 
+def _runs_intake(cmd: Sequence[str]) -> bool:
+    """S-148-6: the intake_state.py command a read builds (its stand-ins read it as it was), which
+    the package runs in process rather than as a child"""
+    return len(cmd) >= 2 and cmd[0] == sys.executable and cmd[1] == str(skills_dir().joinpath(*_INTAKE_STATE))
+
+
+def _intake_in_process(
+    cmd: Sequence[str], cwd: Path | None, env: Mapping[str, str] | None
+) -> subprocess.CompletedProcess[str]:
+    """S-148-6: shipmill.state.intake's run on the command's arguments, in the folder cwd and with
+    env for the children it runs, its output and exit code as the script's process gave them"""
+    intake = importlib.import_module("shipmill.state.intake")
+    proc: subprocess.CompletedProcess[str] = intake.in_process(list(cmd[2:]), cwd, env)
+    return proc
+
+
 def _run_read(cmd: list[str], cwd: Path | None, env: Mapping[str, str] | None) -> subprocess.CompletedProcess[str]:
+    if _runs_intake(cmd):
+        return _intake_in_process(cmd, cwd, env)
     return gh_call.run(cmd, cwd, env)
 
 

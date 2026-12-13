@@ -138,7 +138,9 @@ MOVED_AS_THEY_WERE = {
         "shipmill gh --product <the child's repo>",
         "shipmill gh",
     ],
+    "src/shipmill/scripts/plans.py": ["shipmill product check"] * 6,
     "src/shipmill/scripts/retro.py": ["shipmill product check --ref origin/HEAD --repo {}", "shipmill roles --flags"],
+    "src/shipmill/state/intake.py": ["shipmill roles --flags", "shipmill gh --product", "shipmill product show"],
     "src/shipmill/state/setup.py": ["shipmill app-create", "shipmill gate", "shipmill prepare"],
 }
 

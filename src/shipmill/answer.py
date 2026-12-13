@@ -14,9 +14,7 @@ naming another comment. Before any write, the comment is read back by the reader
 count it, so a drift fails here."""
 
 import datetime as dt
-import functools
-import importlib.util
-import sys
+import importlib
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -25,7 +23,6 @@ from typing import Any, Protocol
 
 from shipmill import cli_command, model
 from shipmill.agent_marker import marked
-from shipmill.bundle import skills_dir
 from shipmill.decision_label import _asked, _settled_by, _triage, live_indexes
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import GOAL_PLAN, NEEDS_DECISION, OPPORTUNITY, PLANNED, PROJECT
@@ -40,8 +37,6 @@ ACCEPTED_LABEL = PLANNED
 MARKER = "Triage:"  # intake_state.py's default --marker, the prefix of a triage comment
 AGENT = "Claude Code"
 NEW_GOAL = "new"  # `--goal new`: `accept new goal`
-_INTAKE = ("product-intake", "scripts", "intake_state.py")
-_INTAKE_NAME = "shipmill_intake_state"
 # A send-back is an edit: its text may not start as another answer would read (intake_state.py)
 _OTHER_ANSWERS = ("accept", "decline", "hold until", "answer by")
 # #2625: a relay's hidden line naming the question comment it answers, retro.py's ANSWERS_MARK
@@ -89,17 +84,10 @@ _FLAGS: dict[tuple[Kind, str], frozenset[str]] = {
 }
 
 
-@functools.cache
 def _intake() -> ModuleType:
-    """The wheel's intake_state.py, loaded once"""
-    script = skills_dir().joinpath(*_INTAKE)
-    found = importlib.util.spec_from_file_location(_INTAKE_NAME, script)
-    if found is None or found.loader is None:
-        raise ReleaseError(f"can't load {script}")
-    module = importlib.util.module_from_spec(found)
-    sys.modules[_INTAKE_NAME] = module  # its dataclasses look their module up by name
-    found.loader.exec_module(module)
-    return module
+    """intake_state.py's logic, the package's shipmill.state.intake (S-148-6): imported on first
+    use, as the script was loaded, and never from a file"""
+    return importlib.import_module("shipmill.state.intake")
 
 
 @dataclass(frozen=True, slots=True)
