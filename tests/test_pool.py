@@ -27,9 +27,12 @@ from shipmill.errors import ReleaseError
 from shipmill.operations import Refused
 from shipmill.pr_plan import _gate
 from tests.test_app import REPO as GH_REPO
-from tests.test_app import FakeSigner
+from tests.test_app import FakeSigner, key_file
 from tests.test_app_gh import Host, checkout, host
 from tests.test_app_token import MintApi
+from tests.test_product_token import HOME as PRODUCT_HOME
+from tests.test_product_token import LISTED as PRODUCT_LISTED
+from tests.test_product_token import ProductApi
 from tests.test_triage_state import open_issue as triage_issue
 from tests.test_triage_state import run_script as triage_run
 
@@ -1220,3 +1223,47 @@ def test_s145_18_triage_has_the_review_the_pool_workflow_and_the_weekly_retro_ru
     retro = watch.split("## Weekly retro\n", 1)[1].split("\n## ", 1)[0]
     assert "6. Review the pool: run github-issue-triage's [Review the pool]" in retro
     assert "shipmill pool review --json" in retro
+
+
+# -- S-145-17 through the CLI: a component's read goes through `shipmill gh --product` ----------
+
+
+class ProductGh:
+    """gh as the coordinator's `shipmill gh` runs it: each GraphQL read answered by the forge of
+    the repository its variables name, with the token and GH_REPO it ran with"""
+
+    def __init__(self, forges: Mapping[str, Forge]) -> None:
+        self.forges = forges
+        self.reads: list[tuple[str, str, str]] = []  # (the repo read, GH_TOKEN, GH_REPO)
+
+    def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
+        args = list(argv[1:])
+        assert args[:2] == ["api", "graphql"], args
+        flags = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in args if "=" in a}
+        query = flags.pop("query")
+        repo = f"{flags['owner']}/{flags['name']}"
+        self.reads.append((repo, env.get("GH_TOKEN", ""), env.get("GH_REPO", "")))
+        return 0, json.dumps(self.forges[repo].graphql(query, flags))
+
+
+def test_s145_17_through_the_cli_a_component_is_read_with_the_product_token(
+    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = checkout(tmp_path, 'name = "demo"\nmode = "off"\nbranch = "main"\n\n' + PRODUCT_HOME)
+    forges = {r: Forge(r, [], []) for r in (GH_REPO, *PRODUCT_LISTED)}
+    gh = ProductGh(forges)
+    code = main(
+        ["--repo", str(root), "pool", "review", "--product", "--dry-run", "--json"],
+        api=ProductApi(),
+        signer=FakeSigner(),
+        environ=host.env(SHIPMILL_APP_KEY=str(key_file(tmp_path))),
+        home=host.home,
+        gh_capture=gh,
+        login=lambda: "amy",
+        now=NOW,
+    )
+    assert code == 0, capsys.readouterr()
+    components = [(token, target) for repo, token, target in gh.reads if repo != GH_REPO]
+    assert {target for _, target in components} == set(PRODUCT_LISTED)  # `--product <repo>` sets GH_REPO
+    home_tokens = {token for repo, token, _ in gh.reads if repo == GH_REPO}
+    assert home_tokens.isdisjoint(token for token, _ in components)  # the product's token, not the home's

@@ -4547,7 +4547,9 @@ def _pool(
         hub = _PoolHub(top, repo, path, chains)
 
         def reader(target: str) -> ItemGraphQL:
-            return lambda query, variables: _pool_graphql(top, path, query, variables)
+            # S-145-17, D-84: a component is read with the product's read token, `shipmill gh --product`
+            lead = [] if target.lower() == repo.lower() else ["--product", target]
+            return lambda query, variables: _pool_graphql(top, path, query, variables, lead)
 
         if args.pool == "review":
             result = pool_mod.review(settings, reader, hub, args.dry_run)
@@ -4588,9 +4590,12 @@ def _pool_text(result: Mapping[str, Any]) -> list[str]:
     return lines
 
 
-def _pool_graphql(top: Path, path: _GhPath, query: str, variables: Mapping[str, str]) -> dict[str, Any]:
-    """One GraphQL read through `shipmill gh api graphql`; a failure with no GraphQL answer raises"""
-    argv = ["api", "graphql", "-f", f"query={query}"]
+def _pool_graphql(
+    top: Path, path: _GhPath, query: str, variables: Mapping[str, str], lead: Sequence[str] = ()
+) -> dict[str, Any]:
+    """One GraphQL read through `shipmill gh [lead] api graphql`, lead being `--product <repo>` for
+    a component; a failure with no GraphQL answer raises"""
+    argv = [*lead, "api", "graphql", "-f", f"query={query}"]
     for key, value in variables.items():
         argv += ["-f", f"{key}={value}"]
     code, out = _through_gh(top, path, argv)
