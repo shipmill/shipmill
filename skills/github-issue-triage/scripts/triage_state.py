@@ -207,8 +207,12 @@ For each open issue:
                    opportunity, a request handed to intake, carries "grouped", the
                    open opportunity issues (labelled opportunity) whose body's Evidence
                    section names it as #N, owner/name#N of the repo, or its URL,
-                   ascending, once one does (#1643)
-  PARKED_DUE       with --parked-days N not 0 (the config's [agents] parked_days, spec
+                   ascending, once one does (#1643). Such an opportunity issue whose
+                   newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the
+                   --bot-login is an opportunity verdict with a line "Kept open until:
+                   <condition>", its body not edited since (lastEditedAt), ends its note
+                   with "kept open until: <condition>" (#2266)
+  PARKED_DUE      with --parked-days N not 0 (the config's [agents] parked_days, spec
                    092), an issue that would read TRIAGED whose updatedAt is N days or
                    more ago: nothing happened on it since. Its note is "triaged
                    <YYYY-MM-DD>, nothing since (<n> d): plan, postpone, or close", the
@@ -641,10 +645,11 @@ def open_issue_fields(native: bool) -> str:
 
 def issue_fields(native: bool) -> str:
     """An open issue's own fields, as open_issue_fields' nodes and a numbered read (spec 103)
-    ask for them; updatedAt is what the patched tier 6 read keeps of it"""
+    ask for them; updatedAt is what the patched tier 6 read keeps of it, and lastEditedAt when
+    its body was last edited, which ends an opportunity's `Kept open until:` hold (#2266)"""
     return (
         """
-        number title body updatedAt """
+        number title body updatedAt lastEditedAt """
         + AUTHOR
         + """
         milestone { title }
@@ -4441,6 +4446,36 @@ def handed_to_intake(issue: dict[str, Any], marker: str, bot_login: str | None) 
     return bool(verdicts) and verdict_word(verdicts[-1], marker) == "opportunity"
 
 
+# #2266: an opportunity the maintainer answered "keep it open until <condition>" carries this line
+# in a trusted triage comment; its TRIAGED line's note says KEPT_NOTE, which shipmill status reads
+KEPT_LINE = re.compile(r"^Kept open until:[ \t]*(\S.*?)\s*$", re.MULTILINE)  # \s: a web comment's CRLF
+KEPT_NOTE = "kept open until: "
+
+
+def kept_open_until(issue: dict[str, Any], marker: str, bot_login: str | None) -> str | None:
+    """#2266: the condition an opportunity issue (labelled opportunity, goal-plan, or
+    goal-proposal) is kept open on: the first `Kept open until: <condition>` line of its newest
+    triage comment by a trusted author (D-16), when that verdict is opportunity and the issue's
+    body was not edited since (lastEditedAt), as product intake's Evidence update edits it for a
+    request grouped in; any other body edit ends it too, early, never late. None otherwise, so a
+    later verdict without the line ends it and an outsider's line counts for nothing"""
+    if not proposal(issue):
+        return None
+    newest = None
+    for c in issue["comments"]["nodes"]:
+        if c["body"].lstrip().startswith(marker) and by_trusted(c, bot_login):
+            newest = c
+    if newest is None or verdict_word(newest["body"], marker) != "opportunity":
+        return None
+    line = KEPT_LINE.search(newest["body"])
+    if line is None:
+        return None
+    edited = issue.get("lastEditedAt")
+    if edited and timestamp(edited) >= timestamp(newest["createdAt"]):
+        return None
+    return line.group(1)
+
+
 def parked_due(
     issue: dict[str, Any],
     found: tuple[str, str],
@@ -5653,6 +5688,11 @@ def main() -> int:
                 row["verdict"] = verdict
             if verdict in ("opportunity", "plan") and proposal(issue):  # #1643: the maintainer's to accept
                 row["proposal"] = True
+                # #2266: held on the condition the maintainer named, last in its note; not `kept`,
+                # which holds the --patch readings below
+                held_on = kept_open_until(issue, args.marker, args.bot_login) if verdict == "opportunity" else None
+                if held_on is not None:
+                    row["note"] = f"{note}; {KEPT_NOTE}{held_on}" if note else f"{KEPT_NOTE}{held_on}"
             elif verdict == "opportunity" and issue["number"] in grouped:  # #1643: intake grouped it
                 row["grouped"] = grouped[issue["number"]]
             returns = parked_returns(issue, (state, note), args.marker, args.parked_days, args.bot_login)

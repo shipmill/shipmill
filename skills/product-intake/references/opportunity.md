@@ -59,6 +59,18 @@ Triage: **opportunity**. Serves no goal{; hits N-n: "{the non-goal's words}"}. {
 
 A repo without `docs/product.md` leaves `{ Serves: G-n.}` out and uses the first template only. Never use the word "implement" here: `triage_state.py` reads the newest triage comment's verdict from it.
 
+## Kept open on a condition
+
+When the maintainer answers neither accept nor decline but "keep it open until {condition}", record the answer in a new triage comment on the opportunity, through `shipmill gh`, with the `Kept open until:` line on a line of its own (#2266):
+
+```markdown
+Triage: **opportunity**.{ Serves: G-n.} The maintainer keeps it open, neither accepted nor declined, until {condition}{, on `@login`'s answer}. Product intake still groups requests into it; a request grouped in after this comment brings it back to the maintainer's accept or decline.
+
+Kept open until: {condition, in one line}
+```
+
+`triage_state.py` reads the line only from the newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the `--bot-login` (D-16), and only while the opportunity's body was not edited after that comment: `shipmill status --item` and `queue` then read it as waiting until the condition, off the maintainer's lists. Editing its Evidence for a grouped request (any body edit) brings it back to the maintainer, and a later triage comment without the line ends the hold. Write the line again in a new comment only on the maintainer's new answer.
+
 ## On each grouped request
 
 ```markdown

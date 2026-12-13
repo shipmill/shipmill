@@ -328,6 +328,9 @@ class Issue:
     # #2485: its line's holder, S-094-4's included, which triage_state.py alone computes; None
     # on a line without one
     holder: Holder | None = None
+    # #2266: the condition a TRIAGED opportunity issue is kept open on, its note's last part
+    # "kept open until: <condition>"; None for any other
+    kept: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -491,10 +494,40 @@ def parse_issues(text: str) -> list[Issue]:
         number, state, note, closed = int(r["number"]), str(r["state"]), str(r["note"]), r.get("closed") is True
         parked = parked_of(r)
         holder = holder_of(r)
+        kept = kept_of(state, verdict, proposal, note)
         issues.append(
-            Issue(number, state, note, people, closed, teams, verdict, parent, proposal, grouped, title, parked, holder)
+            Issue(
+                number,
+                state,
+                note,
+                people,
+                closed,
+                teams,
+                verdict,
+                parent,
+                proposal,
+                grouped,
+                title,
+                parked,
+                holder,
+                kept,
+            )
         )
     return issues
+
+
+# #2266: triage_state.py's KEPT_NOTE, the last part of a kept opportunity issue's note
+KEPT_NOTE = re.compile(r"(?:^|; )kept open until: (?P<condition>\S.*)\Z", re.DOTALL)
+
+
+def kept_of(state: str, verdict: str | None, proposal: bool, note: str) -> str | None:
+    """#2266: the condition a TRIAGED opportunity issue (a proposal) is kept open on, from its
+    note's last part, which triage_state.py writes only from a trusted triage comment's line;
+    None for any other line, or a note without it"""
+    if state != "TRIAGED" or verdict != "opportunity" or not proposal:
+        return None
+    found = KEPT_NOTE.search(note)
+    return None if found is None else found["condition"]
 
 
 def holder_of(raw: Mapping[str, Any]) -> Holder | None:
