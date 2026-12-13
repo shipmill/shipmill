@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Protocol, TextIO, cast
 from urllib.parse import unquote
 
-from shipmill import cli_command, gh_call
+from shipmill import cli_command, gh_call, triage_states
 from shipmill.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, marked, stripped
 from shipmill.agents import MergeMethod
 from shipmill.classify import Pulls
@@ -2408,6 +2408,114 @@ def hold_relay_question(
         f"no question: relay its answer with `{cli_command()} "
         f"goal-plan answer {number} accept|decline|hold|send-back --by <login>`, and a project's or an "
         f"opportunity's move with `{cli_command()} project` or `{cli_command()} opportunity`"
+    )
+
+
+# -- #2737, D-182: a session never asks again what the maintainer already answered ---------------
+
+QUESTION_FIRST = "<!-- shipmill:needs-decision -->"  # a needs-decision question's first line
+# every page of an item's comments with their URLs, whose end a relay's answers line names (#2625)
+_URL_THREAD_JQ = (
+    '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // ""), (.html_url // "")] | @json'
+)
+
+
+class _Everyone:
+    """Every login: the relay's maintainer is the merge gate's to check, not this refusal's"""
+
+    def __contains__(self, login: object) -> bool:
+        return True
+
+
+def question_comment(args: Sequence[str]) -> RelayComment | None:
+    """#2737: the comment gh's args post once `marked_args` made them, when its first line is the
+    needs-decision marker, with the item it goes on; None for every other call"""
+    comment = posted_comment(args)
+    if comment is None or first_line(comment.body) != QUESTION_FIRST:
+        return None
+    repo, number, branch = _posted_on(args, comment)
+    return RelayComment(comment.what, repo, number, branch, comment.body)
+
+
+def hold_repeat_question(
+    question: RelayComment,
+    default: str | None,
+    binary: Path,
+    env: Mapping[str, str],
+    capture: GhCapture,
+    bot_login: Callable[[], str] | None,
+) -> None:
+    """#2737, D-182: exit 2 before gh runs when the question asks again what an earlier question
+    on its item asked, by retro.py's `answered_before` (the same zone, no new ask on an `Asked
+    for:` line, no other question between, withdrawn questions left out by `live`), whose answer
+    took the recommended option, at the head that question names (none on an issue): the merge
+    gate reads that answer for the repeat, so the maintainer would be asked twice. Read from the
+    item's comments through gh with env in one call (one more for a pull request named by its
+    branch); bot_login (None as the host) tells the App's questions and relays. A question with
+    no zone line, or at another head, passes: the gate judges whether the answer covers it.
+    Fails closed: an item or comments that can't be read refuse the question"""
+
+    head = f"{question.what} is refused"
+    why = "shipmill gh reads its item's comments for an answer to the same ask (#2737)"
+    repo = _filled(question.repo, default)
+    if repo is None:
+        raise ReleaseError(f"{head}: {why}, and can't tell the item's repo here; name it with -R owner/name")
+
+    def read(argv: list[str], what: str) -> str:
+        code, out = capture([str(binary), *argv], env)
+        if code != 0:
+            raise ReleaseError(f"{head}: {why}, and {what} can't be read (gh {' '.join(argv[:2])} exited {code})")
+        return out
+
+    rt = triage_states.script().retro_module()
+    if rt.zone_of(question.body) is None:
+        return
+    number = question.number
+    if number is None and question.branch is not None:
+        out = read(
+            ["pr", "view", question.branch, "-R", repo, "--json", "number", "--jq", ".number"], "its pull request"
+        )
+        if _NUMBER.fullmatch(out.strip()) is None:
+            raise ReleaseError(f"{head}: {why}, and gh named its pull request {out.strip()[:80]!r}, not a number")
+        number = int(out.strip())
+    if number is None:
+        raise ReleaseError(f"{head}: {why}, and the args name no item; name it by its number or URL")
+    item = f"{repo}#{number}"
+    login = None if bot_login is None else _told(bot_login, f"{head}: {why}")()
+    bots = frozenset() if login is None else frozenset({login, login.removesuffix("[bot]")})
+    nodes: list[dict[str, object]] = []
+    thread = read(["api", "--paginate", f"repos/{repo}/issues/{number}/comments", "--jq", _URL_THREAD_JQ], item)
+    for line in thread.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            raise ReleaseError(f"{head}: {why}, and {item}'s comments aren't JSON") from None
+        if not isinstance(row, list) or len(row) not in (3, 4) or not all(isinstance(part, str) for part in row):
+            raise ReleaseError(f"{head}: {why}, and gh printed {line[:80]!r}, not a comment of {item}")
+        author, association, body, url = (*row, "")[:4]  # a row without its url names no comment id (#2625)
+        typename = "Bot" if author.endswith("[bot]") else "User"
+        nodes.append(
+            {
+                "author": {"login": author.removesuffix("[bot]"), "__typename": typename},
+                "authorAssociation": association,
+                "body": body,
+                "url": url,
+            }
+        )
+    asking = {"author": {"login": "", "__typename": "User"}, "authorAssociation": "OWNER", "body": question.body}
+    comments = [*rt.live(nodes, bots), asking]
+    before = rt.answered_before(comments, len(comments) - 1, bots, _Everyone())
+    if before is None or rt.head_of(str(comments[before]["body"])) != rt.head_of(question.body):
+        return
+    asked = comments[before].get("url") or "an earlier question"
+    raise ReleaseError(
+        f"{head}: {item}'s question {asked} asked the same (its zone, and every ask on your `Asked for:` lines), at "
+        "the same head, and the maintainer's answer to it took the recommended option, so the merge gate reads that "
+        "answer for this question too and the maintainer would be asked twice (D-182). Run pr_gate.py again "
+        "instead; ask only when it still names a question open, such as at a head the answer doesn't cover "
+        "(needs-decision.md, Asking)"
     )
 
 

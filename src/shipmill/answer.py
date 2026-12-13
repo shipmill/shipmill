@@ -26,7 +26,7 @@ from typing import Any, Protocol
 from shipmill import cli_command
 from shipmill.agent_marker import marked
 from shipmill.bundle import skills_dir
-from shipmill.decision_label import _asked, _settled_by, _triage
+from shipmill.decision_label import _asked, _settled_by, _triage, live_indexes
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import GOAL_PLAN, NEEDS_DECISION, OPPORTUNITY, PLANNED, PROJECT
 
@@ -214,12 +214,15 @@ def _line(name: str, value: str) -> str:
 
 def open_asked(item: Item, bot_login: str) -> Comment | None:
     """The item's newest needs-decision question when nothing answers or touches it yet, as
-    `shipmill gh`'s label rule reads it (#1312, #1331); None otherwise"""
-    comments = item.triage_comments()
+    `shipmill gh`'s label rule reads it (#1312, #1331), each withdrawn question left out as every
+    reader leaves it out (`live_indexes`, D-182); None otherwise. The needs-decision label is no
+    part of it: the question comment and what follows it are the one source (#2737)"""
+    kept = live_indexes(item.triage_comments(), bot_login)
+    comments = [item.triage_comments()[i] for i in kept]
     asked = _asked(comments, bot_login)
     if asked is None or _settled_by(comments, bot_login, asked) is not None:
         return None
-    return item.comments[asked]
+    return item.comments[kept[asked]]
 
 
 def open_question(item: Item, bot_login: str) -> str | None:
@@ -392,7 +395,7 @@ def compose(
             f"--by {request.by} is not the maintainer (`{cli_command()} roles` gives {names}), and no reader "
             "counts a relay naming anyone else (D-68)"
         )
-    asked = open_asked(item, bot_login) if DECISION_LABEL in item.labels else None
+    asked = open_asked(item, bot_login)  # #2737: with or without the label
     question = None if asked is None else asked.body
     given = request.flags()
     kind = request.kind
@@ -458,7 +461,7 @@ def compose(
         # that names another comment; retro.py's parse_relay leaves it out of the grammar
         body += f"\n\n{ANSWERS_LINE.format(id=named)}"
     # the label comes off only after an open question, as shipmill gh's label rule allows (#1312)
-    composed = Composed(kind, body, question is not None)
+    composed = Composed(kind, body, question is not None and DECISION_LABEL in item.labels)
     read_back(item, composed, line, request, bot_login, maintainers)
     if named is not None and _triage().retro_module().parse_relay(marked(body)).answers != named:
         raise ReleaseError(f"#{item.number}'s relay doesn't name its question {named} (#2625); nothing was written")
@@ -470,9 +473,10 @@ def read_back(
 ) -> None:
     """Refuse a comment its reader wouldn't read as the answer composed (spec 107)"""
     posted = Comment(bot_login, "NONE", marked(composed.body), _after(item))
-    if composed.unlabel:
+    if composed.kind is Kind.QUESTION:  # #2737: a relay is read back with or without the label
         ts = _triage()
-        comments = item.triage_comments([posted])
+        every = item.triage_comments([posted])
+        comments = [every[i] for i in live_indexes(every, bot_login)]  # D-182: as open_asked reads it
         asked = _asked(comments, bot_login)
         relay = ts.relayed_after(comments, bot_login, asked) if asked is not None else None
         if relay is None or relay[0] != len(comments) - 1:

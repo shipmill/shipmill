@@ -326,6 +326,7 @@ from shipmill.app_gh import (
     hold_method,
     hold_relay_mention,
     hold_relay_question,
+    hold_repeat_question,
     hold_short_head,
     is_read,
     label_edit,
@@ -340,6 +341,7 @@ from shipmill.app_gh import (
     probe_through,
     product_refusal,
     pull_url,
+    question_comment,
     read_refusal,
     relay_comment,
     repo_value,
@@ -3130,6 +3132,9 @@ def _gh(
         relay = None if composed_relay or edit is not None else relay_comment(gh_args)
         if relay is not None:  # #1947: the host's login asks as a person, so no bot login tells its questions
             hold_relay_question(relay, _gh_default(environ, origin), binary, env, readers.current, None)
+        asking = None if edit is not None else question_comment(gh_args)
+        if asking is not None:  # #2737, D-182: never asks again what is answered
+            hold_repeat_question(asking, _gh_default(environ, origin), binary, env, readers.current, None)
         hold_relay_grammar(gh_args)  # S-144-5: after the question, so a relay with none is refused once
         deciding = decided_comment(gh_args, edit)
         if deciding is not None:  # S-030-25, D-104: a decision on a known vulnerability is asked
@@ -3196,6 +3201,9 @@ def _gh(
     relay = None if composed_relay or edit is not None else relay_comment(gh_args)
     if relay is not None:  # #1947: as the App, before gh runs
         hold_relay_question(relay, _gh_default(environ, _known_origin(top)), binary, env, readers.current, bot_login)
+    asking = None if edit is not None else question_comment(gh_args)
+    if asking is not None:  # #2737, D-182: as the App, before gh runs
+        hold_repeat_question(asking, _gh_default(environ, _known_origin(top)), binary, env, readers.current, bot_login)
     hold_relay_grammar(gh_args)  # S-144-5: after the question, as the App, before gh runs
     deciding = decided_comment(gh_args, edit)
     if deciding is not None:  # S-030-25, D-104: as the App, before gh runs
