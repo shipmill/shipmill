@@ -1,4 +1,4 @@
-# S-141: A maintainer's choice on an item with no question has a command, and the relay refusal names it
+# S-144: A maintainer's choice on an item with no question has a command, and the relay refusal names it
 
 status: approved
 serves: G-22
@@ -84,7 +84,8 @@ before the relay grammar: a comment whose first line is a `Decision by` header, 
 on an item with no needs-decision question exits 2 for the missing question, whether or not
 the relay is in the grammar, and the refusal names `decision note` for a choice with no
 question. On an item with a question, a relay out of the grammar still exits 2 for its
-grammar (D-93), as before. A veto relay (`own: veto ...`) after a decided marker by the App or
+grammar (D-93), as before, now after the item's comments are read (as the App, once its token
+is had), where it was refused before any token. A veto relay (`own: veto ...`) after a decided marker by the App or
 a trusted author answers that decision and posts, as D-103 and #1947 have it. A relay composed by a command of specs 107 and 108 keeps its own
 route.
 
@@ -98,12 +99,12 @@ before its `Until:` condition holds, or, without one, until the maintainer says 
 
 ## Acceptance criteria
 
-- S-141-1: `shipmill decision note <n> --by <maintainer> --text T --until C` on an item with no open needs-decision question posts one comment whose lines are the marker, ``Decided by `@<maintainer>`, recorded by Claude Code``, `Choice: T`, and `Until: C`, prints its URL and then the item's state line, and moves no label; without `--until` the comment has no `Until:` line
-- S-141-2: `decision note` with a `--by` that isn't the maintainer, an empty or multi-line `--text`, `--until`, or `--relayed-by`, or on an item with an open needs-decision question exits 2 and writes nothing, the last naming `decision answer`; `--dry-run` prints the comment and writes nothing
-- S-141-3: `triage_state.py`'s `decision_notes` reads the comment `decision note` composes as its by, choice, and until, and reads nothing from a note by an untrusted author, one whose first line isn't the marker, or one with a line outside its form
-- S-141-4: `triage_state.py --json` gives an open issue carrying a trusted note a `decided` with the newest note's `by`, `choice`, `until`, and `at`, and `intake_state.py --json` gives an opportunity's or a request's row the same; an item with no note has no `decided`
-- S-141-5: `shipmill gh issue comment` whose first line is a `Decision by` header, on an item with no needs-decision question, exits 2 naming `decision note` and the missing question, both for a relay in the grammar and for one out of it, and gh never runs; on an item with a question, a relay out of the grammar exits 2 for its grammar, and a veto relay after a decided marker posts (D-103)
-- S-141-6: the needs-decision protocol's Answered in the session, github-issue-triage's SKILL.md, and product-intake's SKILL.md name `decision note` and the `decided` field
+- S-144-1: `shipmill decision note <n> --by <maintainer> --text T --until C` on an item with no open needs-decision question posts one comment whose lines are the marker, ``Decided by `@<maintainer>`, recorded by Claude Code``, `Choice: T`, and `Until: C`, prints its URL and then the item's state line, and moves no label; without `--until` the comment has no `Until:` line
+- S-144-2: `decision note` with a `--by` that isn't the maintainer, an empty or multi-line `--text`, `--until`, or `--relayed-by`, or on an item with an open needs-decision question exits 2 and writes nothing, the last naming `decision answer`; `--dry-run` prints the comment and writes nothing
+- S-144-3: `triage_state.py`'s `decision_notes` reads the comment `decision note` composes as its by, choice, and until, and reads nothing from a note by an untrusted author, one whose first line isn't the marker, or one with a line outside its form
+- S-144-4: `triage_state.py --json` gives an open issue carrying a trusted note a `decided` with the newest note's `by`, `choice`, `until`, and `at`, and `intake_state.py --json` gives an opportunity's or a request's row the same; an item with no note has no `decided`
+- S-144-5: `shipmill gh issue comment` whose first line is a `Decision by` header, on an item with no needs-decision question, exits 2 naming `decision note` and the missing question, both for a relay in the grammar and for one out of it, and gh never runs; on an item with a question, a relay out of the grammar exits 2 for its grammar, and a veto relay after a decided marker posts (D-103)
+- S-144-6: the needs-decision protocol's Answered in the session, github-issue-triage's SKILL.md, and product-intake's SKILL.md name `decision note` and the `decided` field
 
 ## Out of scope
 
@@ -126,6 +127,6 @@ before its `Until:` condition holds, or, without one, until the maintainer says 
 
 ## Issues
 
-- shipmill/shipmill#2726: S-141-1, S-141-2, S-141-3, S-141-4, S-141-5, S-141-6
+- shipmill/shipmill#2726: S-144-1, S-144-2, S-144-3, S-144-4, S-144-5, S-144-6
 
 ## Verification
