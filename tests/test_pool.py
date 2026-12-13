@@ -1272,3 +1272,17 @@ def test_s145_17_through_the_cli_a_component_is_read_with_the_product_token(
     assert {target for _, target in components} == set(PRODUCT_LISTED)  # `--product <repo>` sets GH_REPO
     home_tokens = {token for repo, token, _ in gh.reads if repo == GH_REPO}
     assert home_tokens.isdisjoint(token for token, _ in components)  # the product's token, not the home's
+
+
+def test_s145_13_new_proposals_take_only_the_room_left_so_a_kept_one_is_never_cut() -> None:
+    def proposal(kind: pool.Kind, n: int) -> pool.Proposal:
+        items = (pool.Ref(GH_REPO, n),)
+        said = {"close": f"#{n}", "keep": "#1", "shared": 1, "phrase": "p", "goal": f"#{n}"}
+        return pool.Proposal(pool.proposal_id(kind, items), kind, items, said, pool.fingerprint(str(n)))
+
+    kept = [proposal(pool.Kind.IDLE_GOAL, n) for n in range(1, 26)]
+    better = [proposal(pool.Kind.DUPLICATE, n) for n in range(100, 110)]
+    record = pool.Record(1, "shipmill-app[bot]", tuple(kept))
+    settled = pool.settle(record, pool_of(), [*kept, *better])
+    assert {p.id for p in kept} <= {p.id for p in settled.open}
+    assert len(settled.open) == pool.OPEN_CAP and len(settled.proposed) == pool.OPEN_CAP - len(kept)

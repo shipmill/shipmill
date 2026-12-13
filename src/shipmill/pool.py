@@ -1334,7 +1334,8 @@ def settle(record: Record, pool: Pool, found: Sequence[Proposal]) -> Settled:
     """What became of each earlier proposal, and the new ones this run adds: a recorded one is
     taken by hand when its links, close or focus are there, lapses when its cause is gone or an
     item closed, and is declined by a note; an App's write that was undone declines it
-    (S-145-12); at most NEW_CAP new ones, the best evidenced first, and OPEN_CAP open in all"""
+    (S-145-12); at most NEW_CAP new ones, the best evidenced first, in the room OPEN_CAP leaves
+    beside the kept ones"""
     computed = {p.id: p for p in found}
     lines: list[str] = []
     undone: dict[ProposalId, Fingerprint] = {}
@@ -1362,9 +1363,9 @@ def settle(record: Record, pool: Pool, found: Sequence[Proposal]) -> Settled:
         else:
             kept.append(now)
     known = {p.id for p in record.proposals}
-    fresh = [p for p in found if p.id not in known and not record.declined(p, undone)][:NEW_CAP]
-    opened = ranked([*kept, *fresh])[:OPEN_CAP]
-    proposed = [p for p in opened if p.id not in known]
+    room = max(0, min(NEW_CAP, OPEN_CAP - len(kept)))  # a kept proposal is never cut for a new one
+    proposed = [p for p in found if p.id not in known and not record.declined(p, undone)][:room]
+    opened = ranked([*kept, *proposed])
     lines += [event_line(Event.PROPOSED, p) for p in proposed]
     return Settled(opened, lines, proposed)
 
