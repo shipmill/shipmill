@@ -1187,3 +1187,21 @@ def test_identity_none_exits_2_before_any_write(tmp_path: Path, host: Host) -> N
     with pytest.raises(ReleaseError):
         pool_cli(root, host, gh, "review")
     assert not any(call[0] in ("issue", "label") for call in gh.calls)
+
+
+# -- S-145-18: the skills ------------------------------------------------------------------------
+
+SKILLS = Path(__file__).resolve().parents[1] / "skills"
+
+
+def test_s145_18_triage_has_the_review_the_pool_workflow_and_the_weekly_retro_runs_it() -> None:
+    triage = (SKILLS / "github-issue-triage" / "SKILL.md").read_text(encoding="utf-8")
+    section = triage.split("## Review the pool\n", 1)[1].split("\n## ", 1)[0]
+    for named in ("shipmill pool review --json", "shipmill pool propose cluster", "shipmill pool take <P-id>"):
+        assert named in section, named
+    assert 'shipmill decision note <record> --by <login> --text "decline P-<id>: <why>"' in section
+    assert '--until "the evidence of P-<id> changes from <fingerprint>"' in section
+    watch = (SKILLS / "github-ship-watch" / "SKILL.md").read_text(encoding="utf-8")
+    retro = watch.split("## Weekly retro\n", 1)[1].split("\n## ", 1)[0]
+    assert "6. Review the pool: run github-issue-triage's [Review the pool]" in retro
+    assert "shipmill pool review --json" in retro
