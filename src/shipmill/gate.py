@@ -161,6 +161,7 @@ from shipmill.sandbox import (
 from shipmill.sandbox import launch as sandbox_launch
 from shipmill.sandbox_grant import Grant, GrantReads, granted
 from shipmill.snapshot import SNAPSHOT, kept_links, save_snapshot, state_counts
+from shipmill.start import Room
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.upgrades import Proposals, offers, propose
 from shipmill.upgrades import pending as pending_upgrades
@@ -220,7 +221,9 @@ from shipmill.walk import (
     not_taken,
     pushed,
     queued,
+    safe_branch,
     save_listed,
+    stack_on,
     subject_key,
     sweep_due,
     tier_of,
@@ -1099,6 +1102,8 @@ class Decision:
     sandbox_grant: tuple[str, ...] = ()
     # the [agents] questions limit, when the tick's walk, or the last one, found it reached (spec 120)
     questions: Questions | None = None
+    # S-130-13: the [agents] wip room, when the tick's walk found its clause holding every candidate it met
+    wip: Room | None = None
     # the items after the first a LAUNCH under [agents] max_sessions starts a session each for, in
     # walk order (spec 116, S-116-8); (): one item
     more: tuple[Picked, ...] = ()
@@ -1264,6 +1269,13 @@ def walked_decision(found: Walked, sessions: Sequence[Session], retry: dt.timede
     many answers free it (S-120-4), and the decision carries the limit"""
     limit = found.questions
     read = f"read tiers {tier_span(found.tiers)}" + ("" if limit is None else f"; {limit.line()}")
+    return replace(walked_only(found, sessions, retry, land, limit, read), wip=found.wip)  # S-130-13
+
+
+def walked_only(
+    found: Walked, sessions: Sequence[Session], retry: dt.timedelta, land: Autonomy, limit: Questions | None, read: str
+) -> Decision:
+    """walked_decision's decision before the wip room joins it"""
     if found.item is not None:
         finished = tuple(s.id for s in sessions if s.finished)
         heaviest = found.item.first_by_impact  # spec 086: why it came first, from the digits parsed (D-16)
@@ -1477,6 +1489,9 @@ def prompt(
     flags: Sequence[str] = (),
     questions: Questions | None = None,
     scripts: StateScripts = BARE_SCRIPTS,
+    *,
+    wip: Room | None = None,
+    stacks: Sequence[tuple[int, str]] = (),
 ) -> str:
     """The session's prompt lists each finding by state and subject only, never its detail
     (#114), with its tier and its fix line, built from trusted values only (spec 046); bot,
@@ -1489,7 +1504,11 @@ def prompt(
     followed by `, idle <n> d`, and each due one adds idle_line under the list. snapshot, the
     snapshot.json the gate wrote for the session (spec 103), is named in details_line with flags,
     the ones it was read with. questions, the [agents] questions limit the walk found reached
-    (spec 120), adds its line after the Autonomy: line, from the digits the gate parsed (S-120-8).
+    (spec 120), adds its line after the Autonomy: line, from the digits the gate parsed (S-120-8);
+    wip, the [agents] wip room when its clause held every candidate (S-130-13), adds its WIP
+    limit: line after that. stacks, each stack base of a handed stack row with its head branch
+    (S-130-6), adds a `Stack on: #P (branch <head>)` line under the list, from the digits the
+    gate parsed and the branch the change check read, refused unless ref-safe (D-16).
     scripts names the state scripts in those lines (#2219)"""
     days = {int(n): int(d) for n, d in idle}
 
@@ -1504,6 +1523,7 @@ def prompt(
     notes = [CUT_LINE] if subjects else []
     notes += [idle_line(n, d) for n, d in days.items()]
     notes += [line for f in work if (line := impact_line(f)) is not None]
+    notes += [stack_line(n, branch) for n, branch in stacks]
     cut_line = "".join(f"\n{line}" for line in notes)
     stamp = now.isoformat(timespec="minutes")
     head = template.replace("{repo}", repo)
@@ -1512,8 +1532,35 @@ def prompt(
     return (
         f"{head}\n\nThe shipmill gate found this at {stamp} (from code):\n{found}{cut_line}\n\n"
         f"{details_line(repo, snapshot, flags, scripts)}{app}{passed}"
-        f"\n\n{levels.line()}" + ("" if questions is None else f"\n\n{questions.prompt_line()}")
+        f"\n\n{levels.line()}"
+        + ("" if questions is None else f"\n\n{questions.prompt_line()}")
+        + ("" if wip is None else f"\n\n{wip.prompt_line()}")
     )
+
+
+def stack_line(number: int, branch: str) -> str:
+    """S-130-6: the line a prompt gains for a stack base, the pull request a handed stack row
+    branches from, from the digits the gate parsed and a ref-safe branch (D-16)"""
+    if not safe_branch(branch):
+        raise ReleaseError(
+            f"#{int(number)}'s head branch {branch[:100]!r} is no ref-safe name; no stack is handed on it"
+        )
+    return f"Stack on: #{int(number)} (branch {branch})"
+
+
+def stacked(item: Finding, pulls: Mapping[int, Pull]) -> tuple[tuple[int, str], ...]:
+    """S-130-6: each stack base a handed stack row notes, `stack on #P`, with the head branch the
+    change check read; a base it didn't read, or read without a branch, is refused: the walk
+    makes no stack on one"""
+    found = []
+    for number in stack_on(item):
+        pull = pulls.get(number)
+        if pull is None or pull.branch is None:
+            raise ReleaseError(
+                f"{item.brief()} is stacked on #{number}, whose head branch the change check didn't read"
+            )
+        found.append((number, pull.branch))
+    return tuple(found)
 
 
 CUT_LINE = "Work on the numbers named; the others were handed to an earlier session and nothing changed on them since."
@@ -1582,6 +1629,9 @@ def headless_prompt(
     questions: Questions | None = None,
     scripts: StateScripts = BARE_SCRIPTS,
     product_gh: str | None = None,
+    *,
+    wip: Room | None = None,
+    stacks: Sequence[tuple[int, str]] = (),
 ) -> str:
     """The mode 1 prompt with the headless paragraph at its end"""
     told = prompt(
@@ -1598,6 +1648,8 @@ def headless_prompt(
         flags,
         questions=questions,
         scripts=scripts,
+        wip=wip,
+        stacks=stacks,
     )
     return f"{told}\n\n{headless_paragraph(login, product_gh)}"
 
@@ -1642,6 +1694,9 @@ def interactive_prompt(
     flags: Sequence[str] = (),
     questions: Questions | None = None,
     scripts: StateScripts = BARE_SCRIPTS,
+    *,
+    wip: Room | None = None,
+    stacks: Sequence[tuple[int, str]] = (),
 ) -> str:
     """The mode 1 prompt with the gate paragraph at its end"""
     told = prompt(
@@ -1658,6 +1713,8 @@ def interactive_prompt(
         flags,
         questions=questions,
         scripts=scripts,
+        wip=wip,
+        stacks=stacks,
     )
     return f"{told}\n\n{gate_paragraph(login)}"
 
@@ -4741,6 +4798,7 @@ def tick_walk(
     live: Live | None = None,
     room: int = 1,
     one_each: bool = False,
+    wip: int | None = None,
 ) -> Ticked:
     """The change check, then the sweep when due, at repo's phase points and past a failed
     sweep's back-off (spec 112), then the walk (spec 046). A sweep whose read fails raises
@@ -4942,6 +5000,7 @@ def tick_walk(
         one_each=one_each,
         live=alive,
         cleared=cleared,
+        wip=wip,
     )
     decision = replace(
         walked_decision(found, sessions, retry, land),
@@ -7813,6 +7872,7 @@ def decided(
             live=alive,
             room=room,
             one_each=cap > 1,
+            wip=agents.wip,  # spec 130: the wip clause (S-130-9)
         )
     except SweepError as exc:  # S-112-13, S-112-15: a dry run writes no sweep-failed.json
         # no proposed.json: sweep.json keeps no outcome of this tick, so what ran runs again (D-171)
@@ -8016,14 +8076,25 @@ def decided(
         (item,) = one.work
         # built once the item is cut (spec 061); #2219: naming the scripts in the install the session loads
         told = (one.work, now, host, read.bot_login, read.roles, levels, one.subjects, one.idle)
+        # spec 130: the wip room's line (S-130-13), and each stack base's head (S-130-6)
+        bases = stacked(item, pulls)
         if headless:
             gh = product_gh(git.root, one.loaded)
             text = headless_prompt(
-                agents.prompt, repo, *told, snapshot, flags, questions=questions_limit, scripts=scripts, product_gh=gh
+                *(agents.prompt, repo, *told, snapshot, flags),
+                questions=questions_limit,
+                scripts=scripts,
+                product_gh=gh,
+                wip=decision.wip,
+                stacks=bases,
             )
         else:
             text = interactive_prompt(
-                agents.prompt, repo, *told, snapshot, flags, questions=questions_limit, scripts=scripts
+                *(agents.prompt, repo, *told, snapshot, flags),
+                questions=questions_limit,
+                scripts=scripts,
+                wip=decision.wip,
+                stacks=bases,
             )
         woke = [n for n, _ in one.idle]  # spec 092: their new hands record wake
         # the run of dead sessions is this item's: another item starts its own (S-046-15)

@@ -160,6 +160,7 @@ PLACED = {
     *TAG_ROWS,
     "ISSUES",
     "ISSUES_OPEN",
+    "ISSUES_IN_PROGRESS",  # S-130-9: tier 6's under [agents] wip, data for the gate's wip clause
     "PRS_OPEN",
     PRS_PARKED,  # #853: the parked line says it, with whom each waits on
     "NEEDS_DECISION",
