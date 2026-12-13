@@ -1,0 +1,351 @@
+"""Spec 130: the start predicate, the one rule that says whether build work starts.
+
+A candidate is an open issue the tier 6 read reads NEEDS_PR or UNBLOCKED, or reads BLOCKED where
+without its holds it would read one of them (its start record's `unheld`, S-130-11). `holds`
+returns every clause that holds a candidate, in the order CLAUSES names, each a `Held` with a
+one-line reason, what clears it, and the holder that clears it; a candidate may start when it
+returns nothing (S-130-1). No other code or prose decides whether build work starts (D-186).
+
+The walk imports this module, so it imports neither the walk nor the gate.
+"""
+
+import datetime as dt
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+from shipmill.claims import Claim
+from shipmill.errors import ReleaseError
+from shipmill.item_list import Blocker
+
+
+class Clause(StrEnum):
+    """A clause of the start predicate, in the order holds returns them (S-130-1)"""
+
+    BLOCKER = "blocker"
+    SPEC = "spec"
+    REVERT = "revert"
+    VETO = "veto"
+    CLAIM = "claim"
+    QUESTIONS = "questions"
+
+
+class Kind(StrEnum):
+    """A start record's hold kind, as triage_state.py --json gives it (S-130-11)"""
+
+    BLOCKER = "blocker"
+    SPEC = "spec"
+    REVERT = "revert"
+    VETO = "veto"
+
+
+class HoldState(StrEnum):
+    """The state of the item a hold is on (S-130-11)"""
+
+    OPEN = "open"
+    CLOSED = "closed"
+    MERGED = "merged"
+
+
+UNHELD = frozenset({"NEEDS_PR", "UNBLOCKED"})  # the states a candidate reads without its holds
+ITEM = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
+PULL = re.compile(r"#(?P<number>[1-9]\d*)")
+ELSEWHERE = "elsewhere"  # the holder of what another repo's item or another holder clears
+NOBODY = "nobody"  # the veto window's holder: the clock
+MAINTAINER = "maintainer"
+
+
+@dataclass(frozen=True, slots=True)
+class Hold:
+    """One hold of a start record: its kind, the item it is on as owner/repo#N, that item's
+    state, the veto window's end and the vetoing login (veto only), and the stack base's pull
+    request number (a blocker only)"""
+
+    kind: Kind
+    on: str
+    state: HoldState
+    until: dt.datetime | None = None
+    vetoed: str | None = None
+    pr: int | None = None
+
+    def __post_init__(self) -> None:
+        if ITEM.fullmatch(self.on) is None:
+            raise ValueError(f"a hold is on an owner/repo#N, not {self.on!r}")
+        if self.until is not None and self.until.tzinfo is None:
+            raise ValueError(f"a hold's until needs a time zone, got {self.until.isoformat()}")
+
+    @property
+    def repo(self) -> str:
+        return self.on.rsplit("#", 1)[0]
+
+    @property
+    def number(self) -> int:
+        return int(self.on.rsplit("#", 1)[1])
+
+
+@dataclass(frozen=True, slots=True)
+class Start:
+    """A candidate's start record (S-130-11): the state it reads without its holds, and each hold"""
+
+    unheld: str
+    holds: tuple[Hold, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.unheld not in UNHELD:
+            raise ValueError(f"a start record's unheld is NEEDS_PR or UNBLOCKED, not {self.unheld!r}")
+
+
+def refused(number: str, found: object, why: str) -> ReleaseError:
+    return ReleaseError(f"watch_state.py's start record of #{number} is {str(found)[:200]}: {why}")
+
+
+def moment(value: object, number: str) -> dt.datetime | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise refused(number, value, "a hold's until must be a UTC time or null")
+    try:
+        found = dt.datetime.fromisoformat(value)
+    except ValueError:
+        raise refused(number, value, "a hold's until must be a UTC time or null") from None
+    if found.tzinfo is None:
+        raise refused(number, value, "a hold's until has no time zone")
+    return found
+
+
+def hold_of(number: str, found: object) -> Hold:
+    """One hold as watch_state.py --json prints it; any other shape is refused"""
+    if not isinstance(found, dict) or set(found) != {"kind", "on", "state", "until", "vetoed", "pr"}:
+        raise refused(number, found, "a hold needs exactly kind, on, state, until, vetoed, and pr")
+    kind, on, state, vetoed, pr = (found[k] for k in ("kind", "on", "state", "vetoed", "pr"))
+    if kind not in set(Kind) or state not in set(HoldState):
+        raise refused(number, found, "a hold's kind or state is unknown")
+    if not isinstance(on, str) or ITEM.fullmatch(on) is None:
+        raise refused(number, found, "a hold is on an owner/repo#N")
+    if vetoed is not None and (not isinstance(vetoed, str) or not vetoed):
+        raise refused(number, found, "a hold's vetoed must be a login or null")
+    if pr is not None and (not isinstance(pr, str) or PULL.fullmatch(pr) is None):
+        raise refused(number, found, "a hold's pr must be #P or null")
+    return Hold(
+        Kind(kind), on, HoldState(state), moment(found["until"], number), vetoed, None if pr is None else int(pr[1:])
+    )
+
+
+def hold_json(hold: Hold) -> dict[str, object]:
+    """One hold as watch_state.py --json prints it"""
+    until = None if hold.until is None else hold.until.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    pr = None if hold.pr is None else f"#{hold.pr}"
+    return {
+        "kind": hold.kind.value,
+        "on": hold.on,
+        "state": hold.state.value,
+        "until": until,
+        "vetoed": hold.vetoed,
+        "pr": pr,
+    }
+
+
+def start_json(records: tuple[tuple[int, Start], ...]) -> dict[str, object]:
+    """A row's start records as watch_state.py --json prints them (S-130-11)"""
+    return {str(n): {"unheld": r.unheld, "holds": [hold_json(h) for h in r.holds]} for n, r in records}
+
+
+def parse_start(found: object) -> tuple[tuple[int, Start], ...]:
+    """A row's start records (S-130-11): an object mapping each candidate's number, as a string,
+    to {unheld, holds}; anything else is refused, never guessed"""
+    if not isinstance(found, dict):
+        raise ReleaseError(f"watch_state.py's start is {str(found)[:200]}, not an object of numbers to records")
+    records = []
+    for key, value in found.items():
+        if not isinstance(key, str) or re.fullmatch(r"[1-9]\d*", key) is None:
+            raise ReleaseError(f"watch_state.py's start names {str(key)[:50]!r}, not an issue number")
+        if not isinstance(value, dict) or set(value) != {"unheld", "holds"} or not isinstance(value["holds"], list):
+            raise refused(key, value, "a record needs exactly unheld and holds")
+        if value["unheld"] not in UNHELD:
+            raise refused(key, value, "unheld must be NEEDS_PR or UNBLOCKED")
+        records.append((int(key), Start(value["unheld"], tuple(hold_of(key, h) for h in value["holds"]))))
+    return tuple(sorted(records, key=lambda pair: pair[0]))
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    """An issue the predicate is asked about: its number, and its start record"""
+
+    number: int
+    start: Start
+
+
+@dataclass(frozen=True, slots=True)
+class Asked:
+    """The [agents] questions limit, reached (spec 120): the limit and the items waiting on the
+    maintainer's answer"""
+
+    limit: int
+    waiting: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        if self.limit < 1 or len(self.waiting) < self.limit:
+            raise ValueError(f"a questions limit of {self.limit} is not reached by {len(self.waiting)} waiting item(s)")
+
+
+@dataclass(frozen=True, slots=True)
+class Facts:
+    """What the clauses read beside the candidate's start record: the repo (owner/name); the
+    list read's blockers by issue number (spec 123, spec 126), each issue's waits of either
+    source; a live claim by another holder on the candidate (spec 102), None without one or
+    before the walk read claims; and the questions limit when reached (spec 120)"""
+
+    repo: str
+    blockers: Mapping[int, tuple[Blocker, ...]] = field(default_factory=dict)
+    claim: Claim | None = None
+    asked: Asked | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Held:
+    """A clause that holds a candidate: the clause, a one-line reason, what clears it, and the
+    holder that clears it"""
+
+    clause: Clause
+    reason: str
+    clears: str
+    holder: str
+
+
+def holder_of(item_repo: str, repo: str, named: str) -> str:
+    """As today's waits on condition: elsewhere for another repo's item, else the item's own"""
+    return named if item_repo.lower() == repo.lower() else ELSEWHERE
+
+
+def blocker(candidate: Candidate, facts: Facts) -> list[Held]:
+    """S-130-2: each open item the candidate waits on, from the list read's blocked-by relations
+    and text-wait lines, and the start record's open blocker holds; each named once"""
+    named: dict[str, Held] = {}
+    for b in facts.blockers.get(candidate.number, ()):
+        if b.closed:
+            continue
+        shown = b.named
+        named.setdefault(
+            shown.lower(),
+            Held(
+                Clause.BLOCKER,
+                f"waits on {shown} ({b.source.value})",
+                f"{shown} closing",
+                holder_of(b.repo, facts.repo, shown),
+            ),
+        )
+    for h in candidate.start.holds:
+        if h.kind is Kind.BLOCKER and h.state is HoldState.OPEN:
+            named.setdefault(
+                h.on.lower(),
+                Held(Clause.BLOCKER, f"waits on {h.on}", f"{h.on} closing", holder_of(h.repo, facts.repo, h.on)),
+            )
+    return list(named.values())
+
+
+def spec(candidate: Candidate, facts: Facts) -> list[Held]:
+    """S-130-3: its spec pull request (`Spec for #N`) is open"""
+    return [
+        Held(
+            Clause.SPEC,
+            f"its spec pull request {h.on} is open",
+            f"{h.on} merging (closing it unmerged refuses the spec)",
+            holder_of(h.repo, facts.repo, h.on),
+        )
+        for h in candidate.start.holds
+        if h.kind is Kind.SPEC and h.state is HoldState.OPEN
+    ]
+
+
+def revert(candidate: Candidate, facts: Facts) -> list[Held]:
+    """S-130-4: a revert of its merged pull request, named by the bot's `reverted #N by #R`
+    marker, stands open"""
+    return [
+        Held(
+            Clause.REVERT,
+            f"the revert {h.on} of its merged pull request is open",
+            f"{h.on} merging or closing",
+            holder_of(h.repo, facts.repo, h.on),
+        )
+        for h in candidate.start.holds
+        if h.kind is Kind.REVERT and h.state is HoldState.OPEN
+    ]
+
+
+def veto(candidate: Candidate, now: dt.datetime) -> list[Held]:
+    """S-130-5: an unanswered veto of its spec's approval, whenever it came, or the veto window
+    while now is before its until; at until with no veto, nothing"""
+    found = []
+    for h in candidate.start.holds:
+        if h.kind is not Kind.VETO:
+            continue
+        if h.vetoed is not None:
+            found.append(
+                Held(
+                    Clause.VETO,
+                    f"{h.on}'s approval carries a veto by `@{h.vetoed}`",
+                    "the veto's take-up, which closes the issue",
+                    MAINTAINER,
+                )
+            )
+        elif h.until is not None and now < h.until:
+            until = h.until.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+            found.append(
+                Held(
+                    Clause.VETO,
+                    f"the veto window of {h.on} is open until {until}",
+                    f"{until} passing with no veto",
+                    NOBODY,
+                )
+            )
+    return found
+
+
+def claim(candidate: Candidate, facts: Facts) -> list[Held]:
+    """S-130-8: a live claim by a holder other than the gate's own sessions holds it"""
+    held = facts.claim
+    if held is None or held.number.value != candidate.number:
+        return []
+    return [
+        Held(
+            Clause.CLAIM,
+            f"claimed by {held.holder} until {held.until}",
+            "the claim's release or lapse",
+            ELSEWHERE,
+        )
+    ]
+
+
+def questions(facts: Facts) -> list[Held]:
+    """S-130-10: the [agents] questions limit is reached, as S-120-2 says"""
+    asked = facts.asked
+    if asked is None:
+        return []
+    count = len(asked.waiting)
+    return [
+        Held(
+            Clause.QUESTIONS,
+            f"the questions limit holds build work: {count} item(s) wait on your answer, the limit is {asked.limit}",
+            f"{count - asked.limit + 1} answer(s)",
+            MAINTAINER,
+        )
+    ]
+
+
+def holds(candidate: Candidate, facts: Facts, now: dt.datetime) -> tuple[Held, ...]:
+    """Every clause that holds the candidate, in the order Clause names (S-130-1); empty: it may
+    start"""
+    return (
+        *blocker(candidate, facts),
+        *spec(candidate, facts),
+        *revert(candidate, facts),
+        *veto(candidate, now),
+        *claim(candidate, facts),
+        *questions(facts),
+    )
+
+
+def clauses(found: tuple[Held, ...]) -> tuple[Clause, ...]:
+    """The clauses that hold, each once, in their order"""
+    return tuple(dict.fromkeys(h.clause for h in found))
