@@ -196,7 +196,7 @@ def test_1331_adding_the_label_after_its_question_was_answered_exits_2(
         ADD,
         host,
         thread,
-        f"after .*newest needs-decision question, {found} came.*`{QUESTION_MARKER}`.* comment 41.*then add the label",
+        f"after .*newest needs-decision question, {found} came.*decision ask 41.*adds the label",  # spec 150
     )
 
 
@@ -228,9 +228,7 @@ def test_1331_adding_and_removing_after_an_uncounted_relay_names_both(tmp_path: 
 def test_1312_adding_the_label_without_a_question_exits_2(
     tmp_path: Path, host: Host, args: list[str], thread: list[tuple[str, str, str]]
 ) -> None:
-    refused_as_app(
-        tmp_path, args, host, thread, f"carries no needs-decision question.*`{QUESTION_MARKER}`.* comment 41"
-    )
+    refused_as_app(tmp_path, args, host, thread, "carries no needs-decision question.*decision ask 41.*adds the label")
 
 
 # -- removing the label ------------------------------------------------------------------------

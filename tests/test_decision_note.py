@@ -15,6 +15,7 @@ from shipmill.answer import Comment, _intake
 from shipmill.decision_label import _triage
 from shipmill.decision_note import NoteRequest
 from shipmill.errors import ReleaseError
+from shipmill.operations import Refused
 
 from .test_answer import BOT, MAINTAINERS, FakeHub, asked, at, item
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
@@ -238,10 +239,12 @@ def test_s144_5_as_the_host_a_relay_by_hand_is_refused_too(tmp_path: Path, host:
     assert runner.calls == []
 
 
-def test_s144_5_a_veto_relay_after_a_decided_marker_still_posts(tmp_path: Path, host: Host) -> None:
-    reads = ItemReads([("romamo", "OWNER", DECIDED)], kind="Issue")
-    runner = as_app_1484(tmp_path, host, ["issue", "comment", "41", "--body", VETO_RELAY], reads)
-    assert len(runner.calls) == 1  # D-103
+def test_s144_5_a_veto_relay_by_hand_after_a_decided_marker_is_refused(tmp_path: Path, host: Host) -> None:
+    # spec 150 amends S-144-5: `decision veto` writes the veto relay, and by hand it is refused
+    reads, runner = ItemReads([("romamo", "OWNER", DECIDED)], kind="Issue"), Runner()
+    with pytest.raises(Refused, match="a relay is written by its operation"):
+        as_app_1484(tmp_path, host, ["issue", "comment", "41", "--body", VETO_RELAY], reads, runner=runner)
+    assert runner.calls == []
 
 
 # -- S-144-6 ---------------------------------------------------------------------------------

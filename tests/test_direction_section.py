@@ -112,7 +112,10 @@ def test_s034_8_the_question_goes_through_the_protocol_under_watch_only() -> Non
     asking = step(2)
     assert asking.startswith("2. **`ask the maintainer`**")
     assert "needs-decision protocol](../github-issue-triage/references/needs-decision.md)" in asking
-    assert "a gate session posts the question on the issue as the App and adds the `needs-decision` label" in asking
+    assert (
+        "a gate session asks the question on the issue with `shipmill decision ask <n> --zone direction ...` "
+        "(spec 150), which posts it as the App and adds the `needs-decision` label"
+    ) in asking
     assert "the issue is in NEEDS_DECISION, which starts no session" in asking
     skill = " ".join(SKILL.read_text(encoding="utf-8").split())
     assert 'Under "status", report POSTMORTEM_DUE, UPGRADE_PENDING, and DIRECTION_PENDING and stop.' in skill

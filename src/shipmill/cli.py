@@ -205,6 +205,7 @@ from shipmill import (
     agent_as_person,
     answer,
     area_record,
+    asking,
     cli_command,
     decide,
     decision_label,
@@ -330,17 +331,13 @@ from shipmill.app_gh import (
     bundled_repo_flag,
     capture_gh,
     created_body,
-    decided_comment,
     decided_in,
     edited_args,
     feed_gh,
     has_agents,
-    hold_decided,
     hold_method,
+    hold_record_by_operation,
     hold_relay_by_operation,
-    hold_relay_mention,
-    hold_relay_question,
-    hold_repeat_question,
     hold_short_head,
     hold_wait_by_operation,
     is_read,
@@ -356,9 +353,7 @@ from shipmill.app_gh import (
     probe_through,
     product_refusal,
     pull_url,
-    question_comment,
     read_refusal,
-    relay_comment,
     repo_value,
     run_gh,
     sent_texts,
@@ -437,7 +432,7 @@ from shipmill.credit import (
     with_parents,
     without_origin,
 )
-from shipmill.decision_label import hold_files_line, hold_label, hold_question, hold_relay_grammar, hold_zone
+from shipmill.decision_label import hold_label
 from shipmill.doctor import (
     CALLER,
     DOWNSTREAM_CALLER,
@@ -523,6 +518,8 @@ from shipmill.hooks import HookTest, run_hook, self_test
 from shipmill.host_pause import HostSeams, host_dir, rate_probe
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
 from shipmill.item_list import GraphQL as ItemGraphQL
+from shipmill.label_registry import DECIDED
+from shipmill.label_registry import look as label_look
 from shipmill.land import (
     ActionsRun,
     AppPush,
@@ -1650,6 +1647,59 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("--text", help="what the maintainer wants instead, on one line")
     relay_args(q)
 
+    def record_args(q: argparse.ArgumentParser) -> None:  # spec 150's operations
+        q.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the item's repo (default: the checkout's)")
+        q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
+        q.add_argument("--dry-run", action="store_true", help="print the record it would write; write nothing")
+        q.add_argument("--json", action="store_true", help="print one JSON object: the result or its refusals")
+
+    q = deciding.add_parser(
+        "ask", help="post a needs-decision question from its parts, and add the needs-decision label (spec 150)"
+    )
+    q.add_argument("number", nargs="?", type=_item_number, help="the issue or pull request (or --new)")
+    q.add_argument("--new", metavar="TITLE", help="file a new issue whose body is the question, for one with no item")
+    q.add_argument("--label", action="append", default=[], help="with --new: another label for the issue (repeatable)")
+    q.add_argument("--to", required=True, metavar="LOGIN", help="the person the question waits on, mentioned bare")
+    q.add_argument("--question", help="the question, one sentence on one line")
+    q.add_argument("--option", action="append", default=[], help="an option, on one line (repeatable, two or more)")
+    q.add_argument("--recommended", type=int, default=1, help="the recommended option's number (default: 1)")
+    q.add_argument("--zone", help="the zone the decision falls in (D-130); `unknown` when none fits")
+    q.add_argument("--asked-for", action="append", default=[], help="an `Asked for:` line (repeatable, D-182)")
+    q.add_argument("--details-file", metavar="FILE", help="more text, after the options")
+    q.add_argument("--recheck", metavar="ID", help="a direction-recheck question on an id the direction dropped")
+    q.add_argument(
+        "--relay-refused", choices=tuple(asking.RelayRefused), help="a re-ask after a relay that wasn't counted"
+    )
+    q.add_argument(
+        "--proposal-file", metavar="FILE", help="a proposed verdict (`Proposed verdict: ...`) in place of a question"
+    )
+    record_args(q)
+    q = deciding.add_parser(
+        "decide", help="post the decided comment of a notify decision, and add the decided label (spec 150)"
+    )
+    q.add_argument("number", type=_item_number, help="the issue or pull request")
+    q.add_argument("--to", required=True, metavar="LOGIN", help="the person who may veto, mentioned bare")
+    q.add_argument("--zone", required=True, help="the decision's zone, at notify on the default branch")
+    q.add_argument("--text", required=True, help="the decision, one sentence on one line")
+    q.add_argument("--why", required=True, help="why, naming the D-n or S-NNN-k it rests on")
+    q.add_argument("--not-taken", required=True, help="the other option, and what it would have meant for users")
+    record_args(q)
+
+    p = sub.add_parser("triage", help="post a triage verdict as an operation (spec 150)")
+    triaging = p.add_subparsers(dest="move", required=True)
+    q = triaging.add_parser(
+        "verdict", help="post a `Triage: **implement**` or `Proposed plan:` verdict with its allowed files"
+    )
+    q.add_argument("number", type=_item_number, help="the issue")
+    q.add_argument("verdict", choices=tuple(asking.Verdict), help="implement, or plan (a proposed plan, fix=propose)")
+    q.add_argument("--plan-file", required=True, metavar="FILE", help="the plan's text, without its `Files:` line")
+    q.add_argument("--files", nargs="+", default=[], metavar="PATH", help="the allowed files, relative to the root")
+    q.add_argument("--to", metavar="LOGIN", help="with plan: the person whose `apply` builds it, mentioned bare")
+    q.add_argument("--serves", action="append", default=[], metavar="G-N", help="a goal it serves (repeatable)")
+    q.add_argument("--waits", action="store_true", help="with implement: `Waits on your decision below.`")
+    q.add_argument("--when", help="with implement: `for the next release candidate` or `after rcN`")
+    record_args(q)
+
     # spec 145: the pool review, triage's, under [autonomy] triage
     p = sub.add_parser("pool", help="review the open pool and propose its moves (spec 145)")
     pooling = p.add_subparsers(dest="pool", required=True)
@@ -2011,7 +2061,7 @@ def main(
         return _gh(root, passed, reach, env, user_home, gh_runner or run_gh, readers)
     migrating = args.command == "link" and _link_migrates(args)
     if (
-        args.command in ("spec", "revert", "pool", "progress", "wait", *_RELAYS)
+        args.command in ("spec", "revert", "pool", "progress", "wait", "triage", *_RELAYS)
         or (args.command == "review" and args.review_command == "record")
         or migrating
     ):
@@ -2034,6 +2084,8 @@ def main(
             return _pool(root, args, through, chains or link.run_chains, reader, env, now)
         if args.command in ("progress", "wait"):  # spec 147: through shipmill gh's path
             return _progress_or_wait(root, args, through, chains or link.run_chains)
+        if args.command == "triage" or (args.command == "decision" and args.move in ("ask", "decide")):
+            return _asking(root, args, through)  # spec 150: through shipmill gh's path
         if args.command == "review":
 
             def classify(top: Path) -> tuple[Pulls, area_record.Reads, RulesReader | None]:
@@ -3116,6 +3168,7 @@ def _gh(
     *,
     composed_relay: bool = False,
     composed_wait: bool = False,
+    composed_record: bool = False,
 ) -> int:
     """Spec 012: gh as the App when the checkout's config sets [agents] app_id; gh's exit code.
     With app_id set any failure to get the token exits 2 and gh never runs (D-14), and so does
@@ -3147,26 +3200,19 @@ def _gh(
     unless the item carries a question, and one that removes it unless a reply, a counted relay,
     or a withdrawn marker follows the newest question, read with the App's token before gh runs
     (#1312, `hold_label`); on a pull request it adds the label only under a question naming its
-    current head (#1484). In every mode a comment whose first line relays a decision naming its
-    person bare exits 2 before any token or gh (#1491, D-61, `hold_relay_mention`), as do a
-    needs-decision question on a pull request without its head line and a relay out of the relay
-    grammar (#1484, D-93, `hold_question`), and, in a checkout with [agents], a needs-decision
-    question whose marker lines name no known zone (#1922, D-130, `hold_zone`) and a `Triage:
-    **implement**` or `Proposed plan:` verdict whose `Files:` line pr_gate.py can't read (#2708,
-    D-177, `hold_files_line`); a write whose
+    current head (#1484). In every mode a body whose first line is the needs-decision marker or a
+    decided marker, an edit writing a decided marker into a comment, and an allowing verdict exit 2
+    before any token or gh, save the ones spec 150's operations composed, which pass
+    composed_record (S-150-12, `hold_record_by_operation`); a write whose
     text holds a private term (to a public repo), a secret's value, or a known token format
     exits 2 right before gh would run
-    (spec 081, `_leak_check`). In every mode a comment holding the decided marker exits 2 before
-    gh runs when its item's body or comments name a CVE or GHSA id, or can't be read (S-030-25,
-    D-104, `hold_decided`). shipmill's own `--status` of `issue|pr comment <n>` never reaches gh:
+    (spec 081, `_leak_check`). shipmill's own `--status` of `issue|pr comment <n>` never reaches gh:
     refused from the args alone before any token (S-090-4), it reads the item's comments as the
     identity the write goes out as and turns the comment into the create, or the PATCH, of the
     writer's one status comment, which then runs every hold and check above (spec 090). In every
-    mode a relay with an answer line (`Decision by ...`) on an item carrying no needs-decision
-    question by the App or an OWNER, MEMBER, or COLLABORATOR exits 2 before gh runs, its comments
-    read with the identity the write goes out as, save a veto relay after a decided marker (#1947,
-    `hold_relay_question`); composed_relay, which only `_through_gh` passes for the relay a
-    command of specs 107 and 108 composed and read back, skips that read. In every mode a comment
+    mode a comment whose first line is a `Decision by` header exits 2 with RELAY_BY_OPERATION
+    before any token or gh, save the relay an operation composed and read back, which passes
+    composed_relay (S-143-8, S-150-13). In every mode a comment
     whose first line is a waits-on marker exits 2 with WAIT_BY_OPERATION before any token or gh,
     save the one `shipmill wait` composed, which passes composed_wait (S-147-10). A status write's
     leak refusal is LEAK, naming the kinds of leak alone (S-147-2)"""
@@ -3202,6 +3248,7 @@ def _gh(
             readers.feed,
             readers.stdin,
             readers.probe,
+            composed_record=composed_record,
         )
     hold_short_head(gh_args)  # S-030-24: before any token, App or not; --product refuses a merge whole
     if not root.is_dir():  # a mistyped --repo must not read as a repo with no App
@@ -3251,26 +3298,13 @@ def _gh(
             gh_args = _status_args(status, _gh_default(environ, origin), binary, env, readers.current, login)
         edit = body_edit(gh_args, read)
         gh_args = marked_args(gh_args, read) if edit is None else gh_args
-        hold_relay_mention(gh_args)  # #1491: once its body is read, before gh runs
-        hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8: a relay goes through its operation
+        hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8, S-150-13: a relay goes through its operation
         hold_wait_by_operation(gh_args, composed_wait, edit)  # S-147-10: a wait goes through `shipmill wait`
-        hold_question(gh_args)  # #1484: once its body is read, before gh runs
-        hold_zone(gh_args, has_agents(top))  # #1922, D-130: before gh runs
-        hold_files_line(gh_args, has_agents(top))  # #2708, D-177: before gh runs
+        hold_record_by_operation(gh_args, composed_record, edit)  # S-150-12: a question, decided, or verdict too
         binary, env = find_gh(environ), as_host(environ)
         origin = _known_origin(top) if top is not None and readable else None
         if edit is not None:
             gh_args = edited_args(edit, _gh_default(environ, origin), binary, env, readers.current)
-        relay = None if composed_relay or edit is not None else relay_comment(gh_args)
-        if relay is not None:  # #1947: the host's login asks as a person, so no bot login tells its questions
-            hold_relay_question(relay, _gh_default(environ, origin), binary, env, readers.current, None)
-        asking = None if edit is not None else question_comment(gh_args)
-        if asking is not None:  # #2737, D-182: never asks again what is answered
-            hold_repeat_question(asking, _gh_default(environ, origin), binary, env, readers.current, None)
-        hold_relay_grammar(gh_args)  # S-144-5: after the question, so a relay with none is refused once
-        deciding = decided_comment(gh_args, edit)
-        if deciding is not None:  # S-030-25, D-104: a decision on a known vulnerability is asked
-            hold_decided(deciding, _gh_default(environ, origin), binary, env, readers.current)
         sent = _Sent(gh_args, read, readers.stdin, top if readable else None, _gh_default(environ, origin))
         fed = _status_leak(
             status, lambda: _leak_check(sent, _Reach(binary, env, readers.current, readers.probe), readers.private_home)
@@ -3315,12 +3349,9 @@ def _gh(
     # spec 050: before any token; a merge's args pass as given, and an edit's wait for its record
     edit = body_edit(gh_args, read)
     gh_args = marked_args(gh_args, read) if edit is None else gh_args
-    hold_relay_mention(gh_args)  # #1491: once its body is read, before any token
-    hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8: a relay goes through its operation
+    hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8, S-150-13: a relay goes through its operation
     hold_wait_by_operation(gh_args, composed_wait, edit)  # S-147-10: a wait goes through `shipmill wait`
-    hold_question(gh_args)  # #1484: once its body is read, before any token
-    hold_zone(gh_args, has_agents(top))  # #1922, D-130: before any token
-    hold_files_line(gh_args, has_agents(top))  # #2708, D-177: before any token
+    hold_record_by_operation(gh_args, composed_record, edit)  # S-150-12: a question, decided, or verdict too
     hold_plan(top, gh_args, repo)  # S-055-17: `pr create` and the api's create, before any token, so gh never runs
     gh_args = origin_args(gh_args, environ)  # S-119-1, S-119-2, S-119-4: before any token, so gh never runs
     labelled = label_edit(gh_args)  # #1312: read from the args before any token, checked once it is had
@@ -3334,16 +3365,6 @@ def _gh(
     if closing is not None:  # #1313: as the App, no parent closes over a person's open sub-issue
         hold_close(closing, _gh_default(environ, _known_origin(top)), binary, as_app(environ, token), readers.current)
     env = as_app(environ, token)
-    relay = None if composed_relay or edit is not None else relay_comment(gh_args)
-    if relay is not None:  # #1947: as the App, before gh runs
-        hold_relay_question(relay, _gh_default(environ, _known_origin(top)), binary, env, readers.current, bot_login)
-    asking = None if edit is not None else question_comment(gh_args)
-    if asking is not None:  # #2737, D-182: as the App, before gh runs
-        hold_repeat_question(asking, _gh_default(environ, _known_origin(top)), binary, env, readers.current, bot_login)
-    hold_relay_grammar(gh_args)  # S-144-5: after the question, as the App, before gh runs
-    deciding = decided_comment(gh_args, edit)
-    if deciding is not None:  # S-030-25, D-104: as the App, before gh runs
-        hold_decided(deciding, _gh_default(environ, _known_origin(top)), binary, env, readers.current)
     if labelled is not None:  # #1312: as the App, before gh runs, by triage_state.py's readers
         hold_label(labelled, _gh_default(environ, _known_origin(top)), binary, env, readers.current, bot_login)
     app = functools.partial(_app_login, bot_login, trailer) if trailer else None
@@ -3898,6 +3919,8 @@ def _gh_product(
     feed: GhFeed,
     stdin: TextIO,
     probe: GhProbe,
+    *,
+    composed_record: bool = False,
 ) -> int:
     """S-038-9: gh with the coordinator's token over the listed repos of coordinated's owner,
     and the home repo when it has that owner (S-038-8, #1032), so a write that names both a
@@ -3933,12 +3956,10 @@ def _gh_product(
         raise ReleaseError(f"{what} needs [agents] app_id in {CONFIG_PATH}; the product's token comes from that App")
     edit = body_edit(gh_args, read)  # spec 050: before any token
     gh_args = marked_args(gh_args, read) if edit is None else gh_args
-    hold_relay_mention(gh_args)  # #1491: once its body is read, before any token
-    hold_relay_by_operation(gh_args, False, edit)  # S-143-8: a relay goes through its operation
+    hold_relay_by_operation(gh_args, False, edit)  # S-143-8, S-150-13: a relay goes through its operation
     hold_wait_by_operation(gh_args, False, edit)  # S-147-10: a wait goes through `shipmill wait`
-    hold_question(gh_args)  # #1484: once its body is read, before any token
-    hold_zone(gh_args, has_agents(top))  # #1922, D-130: the coordinator's checkout has [agents]
-    hold_files_line(gh_args, has_agents(top))  # #2708, D-177: as the zone line
+    # S-150-12: a question, decided, or verdict too; `decision ask -R` on a listed repo's item composes its own
+    hold_record_by_operation(gh_args, composed_record, edit)
     # In the coordinator's session the session's gh helper comes first on PATH, and would put
     # the session's token over the product token: skip it, as the helper itself does
     binary = resolve_gh(state_dir(Git(top)) / HELPERS, environ.get("PATH", ""))
@@ -3952,14 +3973,6 @@ def _gh_product(
     env = {**as_app(environ, token), "GH_REPO": target}
     if edit is not None:
         gh_args = edited_args(edit, target, binary, env, current)
-    relay = None if edit is not None else relay_comment(gh_args)
-    if relay is not None:  # #1947: with the product's token, the App's bot login read only when needed
-        bot_login = functools.partial(app_login(signer, api), app_id, path)
-        hold_relay_question(relay, target, binary, env, current, bot_login)
-    hold_relay_grammar(gh_args)  # S-144-5: after the question
-    deciding = decided_comment(gh_args, edit)
-    if deciding is not None:  # S-030-25, D-104
-        hold_decided(deciding, target, binary, env, current)
     fed = _leak_check(_Sent(gh_args, read, stdin, top, target), _Reach(binary, env, current, probe), private_home)
     budget = _gh_budget(environ, home, Bucket.app(app_id, target.partition("/")[0]))  # spec 114
     return _run_checked(runner, feed, [str(binary), *gh_args], env, fed, budget)
@@ -4749,8 +4762,8 @@ class _PoolHub:
         self.rest_calls = 0
 
     def _run(self, gh_args: list[str], what: str) -> str:
-        self.rest_calls += 1
-        code, out = _through_gh(self._top, self._path, gh_args)
+        self.rest_calls += 1  # S-150-12: every write the pool makes is one it composed, its decided comment too
+        code, out = _through_gh(self._top, self._path, gh_args, composed_record=True)
         if code != 0:
             raise ReleaseError(f"gh {what} exited {code}: {out.strip()[:200]}")
         return out
@@ -5453,13 +5466,16 @@ def _through_gh(
     *,
     composed_relay: bool = False,
     composed_wait: bool = False,
+    composed_record: bool = False,
     ran: list[list[str]] | None = None,
 ) -> tuple[int, str]:
     """gh's exit code and output for gh_args, run as `shipmill gh` runs them (`_gh`), its output
     read through the capture. composed_relay: gh_args post the relay a command of specs 107 and
     108 composed and read back against its own reader, which answers a question, a plan, a
     project, or an opportunity, so `_gh` reads no needs-decision question for it (#1947).
-    composed_wait: gh_args post the hold `shipmill wait` composed (S-147-10). ran, when given,
+    composed_wait: gh_args post the hold `shipmill wait` composed (S-147-10). composed_record:
+    gh_args write the question, decided comment, or verdict an operation of spec 150 composed
+    (S-150-12). ran, when given,
     gets each argv gh ran, such as a status write's create or edit"""
     said: list[str] = []
     capture = path.readers.current
@@ -5481,6 +5497,7 @@ def _through_gh(
         path.readers,
         composed_relay=composed_relay,
         composed_wait=composed_wait,
+        composed_record=composed_record,
     )
     return code, "".join(said)
 
@@ -5510,6 +5527,230 @@ def _progress_or_wait(root: Path, args: argparse.Namespace, path: _GhPath, chain
     if as_json:
         print(operations.as_json(args.command, item, done))
     return 0
+
+
+def _asking(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
+    """Spec 150: `decision ask`, `decision decide`, and `triage verdict`, in the checkout's repo (or
+    -R's), their reads and writes through `shipmill gh`'s path; --json prints the operation's one
+    object, and a write that failed after the record posted names it as `written`"""
+    as_json = bool(args.json)
+    say: Callable[[str], None] = (lambda _line: None) if as_json else print
+    operation = f"{args.command} {args.move}"
+    number = "new" if args.number is None else str(args.number)
+    item = f"{args.item_repo or _known_origin(root) or '<repo>'}#{number}"
+    try:
+        top = _checkout_top(root, operation)
+        repo = args.item_repo or _origin_repo(top)
+        if repo is None:
+            raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the item's repo with -R owner/name")
+        item = f"{repo}#{number}"
+        hub = _AskingHub(top, repo, path)
+        if args.command == "triage":
+            request = asking.VerdictRequest(
+                args.number,
+                asking.Verdict(args.verdict),
+                _record_text(args.plan_file, "--plan-file"),
+                tuple(args.files),
+                args.to,
+                tuple(args.serves),
+                args.waits,
+                args.when,
+                args.dry_run,
+            )
+            done = asking.verdict(request, hub, say)
+        elif args.move == "decide":
+            decide_request = asking.DecideRequest(
+                args.number, args.to, args.zone, args.text, args.why, args.not_taken, args.dry_run
+            )
+            done = asking.decide(decide_request, hub, say)
+        else:
+            ask_request = asking.AskRequest(
+                args.number,
+                args.to,
+                args.question,
+                tuple(args.option),
+                args.recommended,
+                args.zone,
+                tuple(args.asked_for),
+                "" if args.details_file is None else _record_text(args.details_file, "--details-file"),
+                args.new,
+                tuple(args.label),
+                args.recheck,
+                None if args.relay_refused is None else asking.RelayRefused(args.relay_refused),
+                None if args.proposal_file is None else _record_text(args.proposal_file, "--proposal-file"),
+                args.dry_run,
+            )
+            done = asking.ask(ask_request, hub, say)
+    except ReleaseError as exc:
+        if not as_json:
+            if isinstance(exc, operations.Written):
+                print(f"shipmill: {exc}", file=sys.stderr)
+                return 2
+            raise
+        print(operations.as_json(operation, item, exc))
+        return 2
+    if as_json:
+        print(operations.as_json(operation, item, done))
+    return 0
+
+
+def _record_text(name: str, flag: str) -> str:
+    """A file's text for an operation of spec 150; BAD_ARGUMENTS when it can't be read"""
+    try:
+        return Path(name).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise operations.refuse(operations.Code.BAD_ARGUMENTS, f"{flag} {name} can't be read: {exc}") from None
+
+
+# the failed conclusions of a check run and the failed states of a status context (#1028)
+_CHECK_FAILED = frozenset({"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"})
+
+
+class _AskingHub:
+    """Spec 150's reads and writes, each one `shipmill gh`'s (`_through_gh`); the records the
+    operations compose go on the composed route (S-150-12)"""
+
+    _ROWS_JQ = (
+        '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // ""), (.html_url // "")] | @json'
+    )
+
+    def __init__(self, top: Path, repo: str, path: _GhPath) -> None:
+        self._top = top
+        self._repo = repo
+        self._path = path
+        # an item of another listed repo of the product goes through the coordinator's token, as
+        # `shipmill gh --product` does (S-038-9); the checkout's own repo through the session's
+        origin = _origin_repo(top)
+        self._lead = [] if origin is not None and origin.lower() == repo.lower() else ["--product", repo]
+
+    def _run(self, gh_args: list[str], what: str, *, composed: bool = False) -> str:
+        code, out = _through_gh(self._top, self._path, [*self._lead, *gh_args], composed_record=composed)
+        if code != 0:
+            raise ReleaseError(f"gh {what} exited {code}: {out.strip()[:200]}")
+        return out
+
+    def _json(self, gh_args: list[str], what: str) -> Any:
+        try:
+            return json.loads(self._run(gh_args, what))
+        except json.JSONDecodeError:
+            raise ReleaseError(f"gh {what} answered no JSON") from None
+
+    def facts(self, number: int) -> asking.Facts:
+        route = f"repos/{self._repo}/issues/{number}"
+        data = self._json(["api", route], f"api {route}")
+        if not isinstance(data, dict) or data.get("state") not in ("open", "closed"):
+            raise ReleaseError(f"gh api {route} answered no issue's state, so #{number} can't be read")
+        pull = "pull_request" in data
+        body = str(data.get("body") or "")
+        if not pull:
+            return asking.Facts(number, False, data["state"] == "open", body)
+        view = self._json(
+            ["pr", "view", str(number), "-R", self._repo, "--json", "headRefOid,statusCheckRollup"], "pr view"
+        )
+        head = view.get("headRefOid") if isinstance(view, dict) else None
+        if not isinstance(head, str) or len(head) != 40:
+            raise ReleaseError(f"gh pr view {number} named no head, so its question can't name one")
+        rollup = view.get("statusCheckRollup") or []
+        pending = failed = 0
+        for check in rollup:
+            if check.get("__typename") == "StatusContext":
+                state = str(check.get("state") or "")
+                pending += state in ("PENDING", "EXPECTED")
+                failed += state in _CHECK_FAILED
+            else:
+                pending += check.get("status") != "COMPLETED"
+                failed += check.get("status") == "COMPLETED" and str(check.get("conclusion") or "") in _CHECK_FAILED
+        checks = asking.Checks(len(rollup), pending, failed)
+        return asking.Facts(number, True, data["state"] == "open", body, head, checks)
+
+    def rows(self, number: int) -> list[asking.Row]:
+        route = f"repos/{self._repo}/issues/{number}/comments"
+        out = self._run(["api", "--paginate", route, "--jq", self._ROWS_JQ], f"api {route}")
+        rows: list[asking.Row] = []
+        for line in out.splitlines():
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                raise ReleaseError(f"{self._repo}#{number}'s comments aren't JSON") from None
+            if not (isinstance(row, list) and len(row) == 4 and all(isinstance(part, str) for part in row)):
+                raise ReleaseError(f"gh printed {line[:80]!r}, not a comment of {self._repo}#{number}")
+            rows.append(asking.Row(row[0], row[1], row[2], row[3]))
+        return rows
+
+    def bot_login(self) -> str | None:
+        if app_id_of(self._top) is None:
+            return None
+        login = _AnswerHub(self._top, self._repo, self._path).viewer()
+        return login if login.endswith("[bot]") else f"{login}[bot]"
+
+    def agents(self) -> bool:
+        return has_agents(self._top)
+
+    def zones(self) -> frozenset[str]:
+        return decision_label.known_zones()
+
+    def _policy(self) -> Policy:
+        return policy_at(Git(self._top), DEFAULT_REF)
+
+    def level(self, zone: str) -> decide.Level | None:
+        rows = decide.levels(self._policy().decisions, self._policy().autonomy)
+        found = next((row for row in rows if row.zone.value == zone), None)
+        if found is None:
+            raise ReleaseError(f"the zone {zone} has no level on {DEFAULT_REF}")
+        return found.level
+
+    def veto_hours(self) -> int:
+        return int(self._policy().decisions.veto_hours)
+
+    def goals(self) -> frozenset[str]:
+        return frozenset(str(item.id) for item in product.read(self._top).goals)
+
+    def vet(self, number: int, pull: bool, body: str) -> list[operations.Refusal]:
+        argv = ["pr" if pull else "issue", "comment", str(number), "-R", self._repo, "--body", body]
+        return _vetted(self._top, self._path, argv, self._repo, f"the record on {self._repo}#{number}")
+
+    def comment(self, number: int, pull: bool, body: str) -> str:
+        group = "pr" if pull else "issue"
+        written = _comment_file(self._top, body)
+        argv = [group, "comment", str(number), "-R", self._repo, "--body-file", str(written)]
+        try:
+            out = self._run(argv, f"{group} comment", composed=True)
+        finally:
+            written.unlink()
+        return _comment_url(out, f"gh {group} comment")
+
+    def create_issue(self, title: str, body: str, labels: Sequence[str]) -> str:
+        for label in labels:
+            self._ensure_label(label)
+        written = _comment_file(self._top, body)
+        argv = ["issue", "create", "-R", self._repo, "--title", title, "--body-file", str(written)]
+        for label in labels:
+            argv += ["--label", label]
+        try:
+            out = self._run(argv, "issue create", composed=True)
+        finally:
+            written.unlink()
+        return _comment_url(out, "gh issue create")
+
+    def _ensure_label(self, label: str) -> None:
+        route = f"repos/{self._repo}/labels"
+        out = self._run(["api", "--paginate", route, "--jq", ".[].name"], f"api {route}")
+        if label.lower() in {line.strip().lower() for line in out.splitlines()}:
+            return
+        color, description = label_look(label)
+        argv = ["label", "create", label, "-R", self._repo, "--color", color, "--description", description]
+        code, _ = _through_gh(self._top, self._path, [*self._lead, *argv])
+        again = self._run(["api", "--paginate", route, "--jq", ".[].name"], f"api {route}")
+        if code != 0 and label.lower() not in {line.strip().lower() for line in again.splitlines()}:
+            raise ReleaseError(f"gh label create {label} exited {code}")
+
+    def add_label(self, number: int, pull: bool, label: str) -> None:
+        if label == DECIDED:
+            self._ensure_label(label)
+        group = "pr" if pull else "issue"
+        self._run([group, "edit", str(number), "-R", self._repo, "--add-label", label], f"{group} edit")
 
 
 def _checkout_top(root: Path, command: str) -> Path:

@@ -26,6 +26,7 @@ from typing import Any, Protocol
 
 from shipmill import agent_marker, cli_command, item_list, link, triage_states
 from shipmill.app_gh import ADVISORY
+from shipmill.asking import decided_body
 from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
 from shipmill.decide import DecisionPolicy, Level, Zone
 from shipmill.errors import ReleaseError
@@ -1886,7 +1887,6 @@ def decided_comment(p: Proposal, settings: Settings, zone: Zone) -> str:
     """D-184: the decided comment a duplicate's close carries at notify and at ask, and a
     cluster's links at notify (needs-decision.md, A decided comment)"""
     until = settings.now.astimezone(dt.UTC) + dt.timedelta(hours=int(settings.decisions.veto_hours))
-    mention = f"@{settings.maintainer} " if settings.maintainer else ""
     home = settings.home
     e = p.evidence
     if p.kind is Kind.CLUSTER:
@@ -1897,14 +1897,7 @@ def decided_comment(p: Proposal, settings: Settings, zone: Zone) -> str:
         did = f"closed {p.items[0].short(home)} as a duplicate of {p.items[1].short(home)}"
         why = f"the two share {e['shared']} eight-word phrases no other open item holds (S-145-9, D-184)"
         instead = "keep both open, so the same report is worked twice"
-    return (
-        f"<!-- shipmill:decided zone={zone} until={until.strftime('%Y-%m-%dT%H:%M:%SZ')} -->\n"
-        f"{mention}Decided without waiting: {did} ({p.id})\n\n"
-        f"Why: {why}\n"
-        f"Not taken: {instead}\n\n"
-        f"Reply with a comment starting with `veto` before {until.strftime('%Y-%m-%d %H:%M')} UTC to reverse it, "
-        "adding what you want instead if you like. A later veto still counts and gets a follow-up.\n"
-    )
+    return decided_body(str(zone), until, settings.maintainer or None, f"{did} ({p.id})", why, instead)
 
 
 def _take_duplicate(

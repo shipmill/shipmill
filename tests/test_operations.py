@@ -146,6 +146,7 @@ TRIGGERS: dict[Code, Callable[[], None]] = {
 }
 # the codes proved elsewhere, by the test that names them
 CODED = "tests/test_coded_gh_refusals.py::"  # spec 154
+S150 = "tests/test_s150_ask_decide.py::"
 ELSEWHERE = {
     Code.RELAY_BY_OPERATION: "tests/test_app_gh_relay_question.py::test_s143_8_a_relay_by_hand_exits_2_before_any_read",
     Code.FAILED: "tests/test_operations.py::test_s143_5_a_failed_read_is_refused_as_failed",
@@ -187,6 +188,18 @@ ELSEWHERE = {
     Code.GATE_NOT_READY: CODED + "test_s154_3_a_verdict_but_ready_is_gate_not_ready_with_the_gates_lines",
     Code.GATE_QUEUED: CODED + "test_s154_3_queued_is_gate_queued_and_still_labelled",
     Code.HEAD_MOVED: CODED + "test_s154_3_a_pin_to_another_head_is_head_moved",
+    # spec 150: asking, deciding, and the allowing verdict, each triggered in tests/test_s150_ask_decide.py
+    Code.QUESTION_BY_OPERATION: S150 + "test_s150_12_a_record_by_hand_is_refused_before_any_read",
+    Code.DECIDED_BY_OPERATION: S150 + "test_s150_12_a_record_by_hand_is_refused_before_any_read",
+    Code.VERDICT_BY_OPERATION: S150 + "test_s150_12_a_record_by_hand_is_refused_before_any_read",
+    Code.UNKNOWN_ZONE: S150 + "test_s150_3_each_rule_refuses_before_any_write",
+    Code.ASKED_BEFORE: S150 + "test_s150_3_a_repeat_of_an_answered_question_refuses_naming_it",
+    Code.CHECKS_PENDING: S150 + "test_s150_2_a_pull_request_with_checks_running_or_failed_refuses",
+    Code.CHECKS_FAILED: S150 + "test_s150_2_a_pull_request_with_checks_running_or_failed_refuses",
+    Code.ADVISORY: S150 + "test_s150_8_an_advisory_and_an_unknown_zone_refuse_together",
+    Code.NOT_NOTIFY: S150 + "test_s150_8_a_zone_not_at_notify_refuses_naming_its_level",
+    Code.FILES_UNREADABLE: S150 + "test_s150_10_each_rule_refuses_before_any_write",
+    Code.RECORD_MARKER: S150 + "test_s150_11_mention_marker_too_long_and_leak_refuse_before_any_write",
 }
 
 

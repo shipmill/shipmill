@@ -314,9 +314,10 @@ def test_d21_the_interactive_prompt_ends_with_the_gate_paragraph_naming_the_logi
     [(_, text)] = claude.launched
     paragraph = (
         "Gate session: shipmill's gate started you, and nobody may be attached. Before you ask the user"
-        " anything, post the question with the needs-decision protocol (github-issue-triage's"
-        " references/needs-decision.md): mention @amy and label the item needs-decision. Then ask in"
-        " this session too. An answer here: post it on the item, remove the label, and go on."
+        " anything, ask it with shipmill's `decision ask`, the needs-decision protocol (github-issue-triage's"
+        " references/needs-decision.md), which mentions @amy and labels the item needs-decision. Then ask in"
+        " this session too. An answer here: record it with shipmill's `decision answer`, which removes the"
+        " label, and go on."
     )
     assert text == prompt("/t", REPO, [ISSUES], NOW, snapshot=snapshot(checkout)) + "\n\n" + paragraph
 

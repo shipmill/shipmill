@@ -178,7 +178,8 @@ def test_s111_14_both_skills_give_the_same_two_questions() -> None:
     assert len(questions(COMMENTS)) == 2
     for path in (COMMENTS, OPPORTUNITY):
         prose = " ".join(section(path).split())
-        assert "its zone `scope` on the zone line under the marker, above the recheck line" in prose
+        assert "--zone scope --recheck <id>" in prose  # spec 150: `decision ask` writes both lines
+        assert "under the marker, above the recheck line" in prose
         assert "`{sha7}` is the commit" in prose
         # the accept is taken up in the body: intake reads `accept G-m` only on an accept from spec 106 on
         assert "reply `accept {G-m}` and shipmill rewrites its `Serves:` line to {G-m}" in prose

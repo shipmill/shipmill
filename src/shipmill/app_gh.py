@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Protocol, TextIO, cast
 from urllib.parse import unquote
 
-from shipmill import UVX, cli_command, gh_call, triage_states
+from shipmill import UVX, cli_command, gh_call
 from shipmill.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, marked, stripped
 from shipmill.agents import MergeMethod
 from shipmill.classify import Pulls
@@ -1189,27 +1189,6 @@ def written_body(args: Sequence[str]) -> PostedComment | None:
     return None if _helped(flags) or not bodies else PostedComment(f"gh {' '.join(command)}", bodies[-1])
 
 
-def hold_relay_mention(args: Sequence[str]) -> None:
-    """#1491: a comment gh's args post, once `marked_args` made them, whose first line, past any
-    leading blank lines, is a relay header naming its person bare (`Decision by @<login>`) exits 2
-    before any token or gh, showing the line with the login in a code span: a bare mention from
-    the App emails them, and a relay records an answer they already gave (D-61). A question
-    (`@<login> Decision needed`) and a decided comment (`@<login> Decided without waiting`)
-    mention on purpose and aren't relays; every other call passes"""
-    comment = posted_comment(args)
-    if comment is None:
-        return
-    line = first_line(comment.body)
-    found = DECISION_BY.match(line)
-    if found is None or found["bare"] is None:
-        return
-    spanned = f"{line[: found.start('bare') - 1]}`@{found['bare']}`{line[found.end('bare') :]}"
-    raise ReleaseError(
-        f"{comment.what} is refused: its first line relays a decision naming @{found['bare']} bare, which emails them "
-        f"for an answer they already gave (D-61); write the login in a code span: {spanned}"
-    )
-
-
 # -- S-051-7, S-051-12: the three writes assisted mode makes as the decider ----------------------
 
 DECIDED_IN = "--decided-in"  # shipmill's own flag of `gh issue create`, never passed to gh
@@ -2198,30 +2177,14 @@ def write_repo(args: Sequence[str], default: str | None) -> str | None:
     return None if matched is None else matched.group(1)
 
 
-# -- S-030-25, D-104: a decision on a known vulnerability is asked, never decided -----------------
+# -- S-030-25, D-104: the decided marker, and the advisory ids decision decide reads ---------------
 
 DECIDED_MARK = re.compile(r"<!-- shipmill:decided(?:\s[^>]*)?-->")  # spec 030's decided marker, as veto.py reads it
 # a CVE or GitHub advisory id, in any case: GHSA's three groups of four use GitHub's 32 letters and digits
 ADVISORY = re.compile(r"\b(?:CVE-\d{4}-\d{4,}|GHSA(?:-[23456789cfghjmpqrvwx]{4}){3})\b", re.IGNORECASE)
 # a BodyEdit's path of an issue's or a pull request's comment, in any case, as _API_EDITS reads it
 _COMMENT_EDIT = re.compile(r"issues/comments/([0-9]+)", re.IGNORECASE)
-_ISSUE_OF = re.compile(r".*/repos/[^/]+/[^/]+/issues/([1-9][0-9]*)")  # a comment's issue_url
 _API_ITEM_COMMENTS = re.compile(r"repos/([^/]+/[^/]+)/issues/([0-9]+)/comments/?", re.IGNORECASE)
-
-
-@dataclass(frozen=True, slots=True)
-class DecidedComment:
-    """A comment holding spec 030's decided marker that gh's args post or edit in: the command as
-    a refusal names it, the item's repo as the args name it (None for the repo gh picks; gh
-    api's {owner} and {repo} kept), and how the item is found: its number, else a pull
-    request's branch, else the comment an edit names, whose item is read; and the comment's body"""
-
-    what: str
-    repo: str | None
-    number: int | None
-    branch: str | None
-    comment_id: int | None
-    body: str
 
 
 def _target(args: Sequence[str], flags: _Flags) -> tuple[str | None, int | None, str | None]:
@@ -2240,22 +2203,6 @@ def _target(args: Sequence[str], flags: _Flags) -> tuple[str | None, int | None,
     return named_repo(args), None, targets[0] if args[0] == "pr" else None
 
 
-def decided_comment(args: Sequence[str], edit: BodyEdit | None) -> DecidedComment | None:
-    """S-030-25: the decided comment gh's args post once `marked_args` made them (`issue|pr
-    comment`, `issue|pr close|reopen --comment`, `gh api`'s POST on an item's comments), or the
-    issue comment edit writes the marker into; None for every other call"""
-    if edit is not None:
-        found = _COMMENT_EDIT.fullmatch(edit.path)
-        if found is None or DECIDED_MARK.search(edit.body) is None:
-            return None
-        return DecidedComment(edit.what, edit.repo, None, None, int(found.group(1)), edit.body)
-    comment = posted_comment(args)
-    if comment is None or DECIDED_MARK.search(comment.body) is None:
-        return None
-    repo, number, branch = _posted_on(args, comment)
-    return DecidedComment(comment.what, repo, number, branch, None, comment.body)
-
-
 def _posted_on(args: Sequence[str], comment: PostedComment) -> tuple[str | None, int | None, str | None]:
     """The item the comment gh's args post goes on, as `_target` reads it: its repo as named,
     its number, or a pull request's branch"""
@@ -2270,115 +2217,16 @@ def _posted_on(args: Sequence[str], comment: PostedComment) -> tuple[str | None,
     return _target(args, _CLOSE_FLAGS if (args[0], sub) in _CLOSES else _COMMENT_FLAGS)
 
 
-def _filled(repo: str | None, default: str | None) -> str | None:
-    """repo with gh api's {owner} and {repo} filled from default, or default when it is None"""
-    if repo is None:
-        return default
-    owner, name = repo.split("/")
-    if PLACEHOLDER[0] not in (owner, name) and PLACEHOLDER[1] not in (owner, name):
-        return repo
-    if default is None:
-        return None
-    default_owner, default_name = default.split("/")
-    return f"{default_owner if owner == PLACEHOLDER[0] else owner}/{default_name if name == PLACEHOLDER[1] else name}"
-
-
-def hold_decided(
-    decided: DecidedComment, default: str | None, binary: Path, env: Mapping[str, str], capture: GhCapture
-) -> None:
-    """S-030-25, D-104: exit 2 before gh runs when the item the decided comment goes on names a
-    CVE or GHSA id in its body, its comments, or the decided comment itself, read through gh
-    with env: such a decision is asked, whatever its zone's level. default is the repo gh works
-    on when the args name none. Fails closed: an item or a thread that can't be read refuses"""
-    head = f"{decided.what} is refused"
-    why = (
-        "shipmill gh reads its item's body and comments for a CVE or GHSA id before a decided comment posts, since "
-        "a decision on a known vulnerability is asked (D-104)"
-    )
-    repo = _filled(decided.repo, default)
-    if repo is None:
-        raise ReleaseError(f"{head}: {why}, and can't tell the item's repo here; name it with -R owner/name")
-
-    def read(argv: list[str], what: str) -> str:
-        code, out = capture([str(binary), *argv], env)
-        if code != 0:
-            raise ReleaseError(f"{head}: {why}, and {what} can't be read (gh {' '.join(argv[:2])} exited {code})")
-        return out
-
-    number = decided.number
-    if decided.comment_id is not None:
-        url = read(["api", f"repos/{repo}/issues/comments/{decided.comment_id}", "--jq", ".issue_url"], "its comment")
-        found = _ISSUE_OF.fullmatch(url.strip())
-        if found is None:
-            raise ReleaseError(f"{head}: {why}, and its comment names no issue or pull request ({url.strip()[:80]!r})")
-        number = int(found.group(1))
-    elif number is None and decided.branch is not None:
-        out = read(
-            ["pr", "view", decided.branch, "-R", repo, "--json", "number", "--jq", ".number"], "its pull request"
-        )
-        if _NUMBER.fullmatch(out.strip()) is None:
-            raise ReleaseError(f"{head}: {why}, and gh named its pull request {out.strip()[:80]!r}, not a number")
-        number = int(out.strip())
-    if number is None:
-        raise ReleaseError(f"{head}: {why}, and the args name no item; name it by its number or URL")
-    item = f"{repo}#{number}"
-    body = read(["api", f"repos/{repo}/issues/{number}", "--jq", '.body // ""'], f"{item}'s body")
-    comments = read(
-        ["api", "--paginate", f"repos/{repo}/issues/{number}/comments", "--jq", '.[] | (.body // "")'],
-        f"{item}'s comments",
-    )
-    named = next((m.group(0) for m in map(ADVISORY.search, (body, comments, decided.body)) if m is not None), None)
-    if named is None:
-        return
-    raise ReleaseError(
-        f"{head}: {item} names {named}, and a decision on a known vulnerability is asked whatever its zone's level "
-        "(D-104, spec 030). Ask it instead: a comment whose first line is `<!-- shipmill:needs-decision -->`, then "
-        "the needs-decision label (github-issue-triage's needs-decision.md, Asking)"
-    )
-
-
-# -- #1947: a relay answers a needs-decision question the item already carries ---------------------
-
-# every page of an item's comments, one JSON line each: (login, author association, body)
-_THREAD_JQ = '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // "")] | @json'
-
-
-@dataclass(frozen=True, slots=True)
-class RelayComment:
-    """A relay with an answer line that gh's args post: the command as a refusal names it, the
-    item it goes on as `_target` reads it, and its body"""
-
-    what: str
-    repo: str | None
-    number: int | None
-    branch: str | None
-    body: str
-
-
-def relay_comment(args: Sequence[str]) -> RelayComment | None:
-    """#1947: the comment gh's args post once `marked_args` made them, when its first line is a
-    `Decision by` relay header with an answer line past it, as answer.answers reads it, or with
-    lines the relay grammar refuses (S-144-5: its question is read before its grammar); None for
-    a header alone, every other call, and an edit or a status comment, which posts no new relay"""
-    comment = posted_comment(args)
-    if comment is None or DECISION_BY.match(first_line(comment.body)) is None:
-        return None
-    from shipmill import answer  # answer reads triage_state.py through decision_label, which imports this module
-
-    if not answer.answers(comment.body) and answer.relay_refused(comment.body) is None:
-        return None
-    repo, number, branch = _posted_on(args, comment)
-    return RelayComment(comment.what, repo, number, branch, comment.body)
+# -- S-143-8, S-150-13: a relay is written by its operation ---------------------------------------
 
 
 def hold_relay_by_operation(args: Sequence[str], composed_relay: bool, edit: BodyEdit | None = None) -> None:
-    """S-143-8: exit 2, before any token, thread read, or gh, for a relay gh's args post by hand:
-    a comment whose first line is a `Decision by` header with an answer line past it, or lines
-    the relay grammar refuses. A relay is written by its operation, which composes it in the
-    grammar and reads its item first (spec 143), so composed_relay (an operation's own route)
-    passes, as does a veto relay, which D-120 lets post after a decided marker and whose own
-    holds follow; a header alone, with nothing to answer, passes as before. edit, `body_edit`'s
-    read of the args, is an edit that makes a comment one when it rewrites a comment's body"""
+    """S-143-8, S-150-13: exit 2, before any token, thread read, or gh, for a relay gh's args post
+    by hand: a comment whose first line is a `Decision by` header, with or without an answer line,
+    a veto relay included. A relay is written by its operation, which composes it in the relay
+    grammar, names the login in a code span (D-61), and reads its item first (specs 143, 150), so
+    composed_relay (an operation's own route) passes. edit, `body_edit`'s read of the args, is an
+    edit that makes a comment one when it rewrites a comment's body"""
     if composed_relay:
         return
     comment = posted_comment(args)
@@ -2386,23 +2234,15 @@ def hold_relay_by_operation(args: Sequence[str], composed_relay: bool, edit: Bod
         comment = PostedComment(edit.what, edit.body)
     if comment is None or DECISION_BY.match(first_line(comment.body)) is None:
         return
-    from shipmill import answer  # as in relay_comment
-    from shipmill.decision_label import _triage  # decision_label imports this module
-
-    if not answer.answers(comment.body) and answer.relay_refused(comment.body) is None:
-        return
-    ts = _triage()
-    if ts.VETO.match(ts.retro_module().parse_relay(comment.body).answer or "") is not None:
-        return
     number = None if edit is not None else _posted_on(args, comment)[1]
     n = "<n>" if number is None else str(number)
     cli = cli_command()
     raise refuse(
         Code.RELAY_BY_OPERATION,
         f"{comment.what} is refused: a relay is written by its operation, which composes it in the relay grammar and "
-        f"reads its item first (spec 143), never by hand. Record the maintainer's answer with `{cli} decision answer "
-        f"{n} <option> --by <login>` (or `--own <text>`) on an open question, `{cli} decision note {n} --by <login> "
-        f'--text "<choice>"` on an item with none, `{cli} decision veto {n} --by <login>` for a veto, and '
+        f"reads its item first (specs 143, 150), never by hand. Record the maintainer's answer with `{cli} decision "
+        f"answer {n} <option> --by <login>` (or `--own <text>`) on an open question, `{cli} decision note {n} --by "
+        f'<login> --text "<choice>"` on an item with none, `{cli} decision veto {n} --by <login>` for a veto, and '
         f"`{cli} goal-plan answer {n} accept|decline|hold|send-back --by <login>`, `{cli} project`, or "
         f"`{cli} opportunity` for a plan, a project, or an opportunity",
         f"{cli} decision answer {n} <option> --by <login>",
@@ -2438,203 +2278,65 @@ def hold_wait_by_operation(args: Sequence[str], composed_wait: bool, edit: BodyE
     )
 
 
-def _told(bot_login: Callable[[], str], refused: str) -> Callable[[], str]:
-    """bot_login, its failure refusing the write with the reason it couldn't be read"""
+# -- Spec 150: a question, a decided comment, and an allowing verdict go through their operations -
 
-    def login() -> str:
-        try:
-            return bot_login()
-        except ReleaseError as exc:
-            raise ReleaseError(
-                f"{refused}, and the App's bot login, which tells its questions, can't be read: {exc}"
-            ) from None
-
-    return login
+_QUESTION_FIRST = "<!-- shipmill:needs-decision -->"  # a needs-decision question's first line
 
 
-def hold_relay_question(
-    relay: RelayComment,
-    default: str | None,
-    binary: Path,
-    env: Mapping[str, str],
-    capture: GhCapture,
-    bot_login: Callable[[], str] | None,
-) -> None:
-    """#1947: exit 2 before gh runs when the relay's item carries no needs-decision question by
-    an OWNER, MEMBER, or COLLABORATOR, or by the App (bot_login, None as the host) for it to
-    answer, read from the item's comments through gh with env in one call (one more for a pull
-    request named by its branch): pr_gate.py counts only an answer after its question (S-055-5),
-    so the gate would ask again. A veto relay after a decided marker passes (D-103). Fails
-    closed: an item or comments that can't be read refuse the relay"""
-    from shipmill import answer  # as in relay_comment
-
-    head = f"{relay.what} is refused"
-    why = "shipmill gh reads its item's comments for the needs-decision question a relay answers (#1947)"
-    repo = _filled(relay.repo, default)
-    if repo is None:
-        raise ReleaseError(f"{head}: {why}, and can't tell the item's repo here; name it with -R owner/name")
-
-    def read(argv: list[str], what: str) -> str:
-        code, out = capture([str(binary), *argv], env)
-        if code != 0:
-            raise ReleaseError(f"{head}: {why}, and {what} can't be read (gh {' '.join(argv[:2])} exited {code})")
-        return out
-
-    number = relay.number
-    if number is None and relay.branch is not None:
-        out = read(["pr", "view", relay.branch, "-R", repo, "--json", "number", "--jq", ".number"], "its pull request")
-        if _NUMBER.fullmatch(out.strip()) is None:
-            raise ReleaseError(f"{head}: {why}, and gh named its pull request {out.strip()[:80]!r}, not a number")
-        number = int(out.strip())
-    if number is None:
-        raise ReleaseError(f"{head}: {why}, and the args name no item; name it by its number or URL")
-    item = f"{repo}#{number}"
-    comments: list[tuple[str, str, str]] = []
-    thread = read(["api", "--paginate", f"repos/{repo}/issues/{number}/comments", "--jq", _THREAD_JQ], item)
-    for line in thread.splitlines():
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            raise ReleaseError(f"{head}: {why}, and {item}'s comments aren't JSON") from None
-        if not isinstance(row, list) or len(row) != 3 or not all(isinstance(part, str) for part in row):
-            raise ReleaseError(f"{head}: {why}, and gh printed {line[:80]!r}, not a comment of {item}")
-        comments.append((row[0], row[1], row[2]))
-    if not answer.unasked(relay.body, comments, None if bot_login is None else _told(bot_login, f"{head}: {why}")):
+def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: BodyEdit | None = None) -> None:
+    """S-150-12: exit 2, before any token, thread read, or gh, for a record gh's args write by hand
+    that an operation of spec 150 writes, routed by its marker alone and checked for no rule: a
+    body whose first line is the needs-decision marker (QUESTION_BY_OPERATION), whose first line
+    is a decided marker, or an edit that writes one into a comment (DECIDED_BY_OPERATION), and
+    one whose first line past its leading marker lines starts `Triage: **implement**` or
+    `Proposed plan:` (VERDICT_BY_OPERATION), as a comment, an issue, a pull request, or a review
+    (`written_body`). composed_record, the operations' own route, passes; an edit of a posted
+    question or verdict, such as its zone line's `answer=` edit, reads nothing"""
+    if composed_record:
         return
-    from shipmill.decision_label import _triage  # decision_label imports this module
+    from shipmill.pr_plan import _gate  # pr_plan imports this module
 
-    ts = _triage()
-    if ts.VETO.match(ts.retro_module().parse_relay(relay.body).answer or "") is not None:
-        cli = cli_command()
-        raise refuse(  # S-143-8: a veto answers a decided marker; a question's answer is decision answer's
-            Code.NO_DECIDED_COMMENT,
-            f"{head}: a veto relay answers only a decided comment (`<!-- shipmill:decided ... -->`) by the App or an "
-            f"OWNER, MEMBER, or COLLABORATOR, and {item} carries none (D-103). Record a veto of a decision with "
-            f"`{cli} decision veto {number} --by <login>`; the answer to an open needs-decision question with "
-            f"`{cli} decision answer {number} <option> --by <login>` (or `--own <text>`)",
-            f"{cli} decision answer {number} <option> --by <login>",
+    cli = cli_command()
+    if edit is not None:
+        if _COMMENT_EDIT.fullmatch(edit.path) is None or DECIDED_MARK.search(edit.body) is None:
+            return
+        raise refuse(
+            Code.DECIDED_BY_OPERATION,
+            f"{edit.what} is refused: it writes a decided marker into a comment, and a decided comment is written by "
+            f"`{cli} decision decide`, which checks the zone's level and the item for a known vulnerability first "
+            "(spec 150, D-104), never by hand",
+            f'{cli} decision decide <n> --to <login> --zone <id> --text "<decision>" --why "<why>" --not-taken "<x>"',
         )
-    raise ReleaseError(
-        f"{head}: {item} carries no needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR for its "
-        "relay to answer, and pr_gate.py counts only an answer after its question (S-055-5), so the gate would ask "
-        "again. Post the question first, a comment whose first line is `<!-- shipmill:needs-decision -->` "
-        f"(needs-decision.md, Asking), then relay the answer with `{cli_command()} decision answer {number} <option> "
-        f"--by <login>` (or `--own <text>`). A choice the maintainer made with no question to answer is recorded with "
-        f"`{cli_command()} decision note {number} --by <login> --text <choice>` (spec 144). A goal plan carries "
-        f"no question: relay its answer with `{cli_command()} "
-        f"goal-plan answer {number} accept|decline|hold|send-back --by <login>`, and a project's or an "
-        f"opportunity's move with `{cli_command()} project` or `{cli_command()} opportunity`"
-    )
-
-
-# -- #2737, D-182: a session never asks again what the maintainer already answered ---------------
-
-QUESTION_FIRST = "<!-- shipmill:needs-decision -->"  # a needs-decision question's first line
-# every page of an item's comments with their URLs, whose end a relay's answers line names (#2625)
-_URL_THREAD_JQ = (
-    '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // ""), (.html_url // "")] | @json'
-)
-
-
-class _Everyone:
-    """Every login: the relay's maintainer is the merge gate's to check, not this refusal's"""
-
-    def __contains__(self, login: object) -> bool:
-        return True
-
-
-def question_comment(args: Sequence[str]) -> RelayComment | None:
-    """#2737: the comment gh's args post once `marked_args` made them, when its first line is the
-    needs-decision marker, with the item it goes on; None for every other call"""
-    comment = posted_comment(args)
-    if comment is None or first_line(comment.body) != QUESTION_FIRST:
-        return None
-    repo, number, branch = _posted_on(args, comment)
-    return RelayComment(comment.what, repo, number, branch, comment.body)
-
-
-def hold_repeat_question(
-    question: RelayComment,
-    default: str | None,
-    binary: Path,
-    env: Mapping[str, str],
-    capture: GhCapture,
-    bot_login: Callable[[], str] | None,
-) -> None:
-    """#2737, D-182: exit 2 before gh runs when the question asks again what an earlier question
-    on its item asked, by retro.py's `answered_before` (the same zone, no new ask on an `Asked
-    for:` line, no other question between, withdrawn questions left out by `live`), whose answer
-    took the recommended option, at the head that question names (none on an issue): the merge
-    gate reads that answer for the repeat, so the maintainer would be asked twice. Read from the
-    item's comments through gh with env in one call (one more for a pull request named by its
-    branch); bot_login (None as the host) tells the App's questions and relays. A question with
-    no zone line, or at another head, passes: the gate judges whether the answer covers it.
-    Fails closed: an item or comments that can't be read refuse the question"""
-
-    head = f"{question.what} is refused"
-    why = "shipmill gh reads its item's comments for an answer to the same ask (#2737)"
-    repo = _filled(question.repo, default)
-    if repo is None:
-        raise ReleaseError(f"{head}: {why}, and can't tell the item's repo here; name it with -R owner/name")
-
-    def read(argv: list[str], what: str) -> str:
-        code, out = capture([str(binary), *argv], env)
-        if code != 0:
-            raise ReleaseError(f"{head}: {why}, and {what} can't be read (gh {' '.join(argv[:2])} exited {code})")
-        return out
-
-    rt = triage_states.script().retro_module()
-    if rt.zone_of(question.body) is None:
+    written = written_body(args)
+    if written is None:
         return
-    number = question.number
-    if number is None and question.branch is not None:
-        out = read(
-            ["pr", "view", question.branch, "-R", repo, "--json", "number", "--jq", ".number"], "its pull request"
+    top = first_line(written.body).strip()
+    n = "<n>"
+    if top == _QUESTION_FIRST:
+        raise refuse(
+            Code.QUESTION_BY_OPERATION,
+            f"{written.what} is refused: a needs-decision question is written by `{cli} decision ask`, which names its "
+            "zone, a pull request's head and CI, and its options, and checks that it asks nothing already answered "
+            f"(spec 150, D-130, D-182), never by hand. A proposed plan is `{cli} triage verdict {n} plan`",
+            f'{cli} decision ask {n} --to <login> --zone <id> --question "<one sentence>" --option "<recommended>" '
+            '--option "<other>"',
         )
-        if _NUMBER.fullmatch(out.strip()) is None:
-            raise ReleaseError(f"{head}: {why}, and gh named its pull request {out.strip()[:80]!r}, not a number")
-        number = int(out.strip())
-    if number is None:
-        raise ReleaseError(f"{head}: {why}, and the args name no item; name it by its number or URL")
-    item = f"{repo}#{number}"
-    login = None if bot_login is None else _told(bot_login, f"{head}: {why}")()
-    bots = frozenset() if login is None else frozenset({login, login.removesuffix("[bot]")})
-    nodes: list[dict[str, object]] = []
-    thread = read(["api", "--paginate", f"repos/{repo}/issues/{number}/comments", "--jq", _URL_THREAD_JQ], item)
-    for line in thread.splitlines():
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            raise ReleaseError(f"{head}: {why}, and {item}'s comments aren't JSON") from None
-        if not isinstance(row, list) or len(row) not in (3, 4) or not all(isinstance(part, str) for part in row):
-            raise ReleaseError(f"{head}: {why}, and gh printed {line[:80]!r}, not a comment of {item}")
-        author, association, body, url = (*row, "")[:4]  # a row without its url names no comment id (#2625)
-        typename = "Bot" if author.endswith("[bot]") else "User"
-        nodes.append(
-            {
-                "author": {"login": author.removesuffix("[bot]"), "__typename": typename},
-                "authorAssociation": association,
-                "body": body,
-                "url": url,
-            }
+    if DECIDED_MARK.fullmatch(top) is not None:
+        raise refuse(
+            Code.DECIDED_BY_OPERATION,
+            f"{written.what} is refused: a decided comment is written by `{cli} decision decide`, which checks the "
+            "zone's level and the item for a known vulnerability first (spec 150, D-104), never by hand",
+            f'{cli} decision decide {n} --to <login> --zone <id> --text "<decision>" --why "<why>" --not-taken "<x>"',
         )
-    asking = {"author": {"login": "", "__typename": "User"}, "authorAssociation": "OWNER", "body": question.body}
-    comments = [*rt.live(nodes, bots), asking]
-    before = rt.answered_before(comments, len(comments) - 1, bots, _Everyone())
-    if before is None or rt.head_of(str(comments[before]["body"])) != rt.head_of(question.body):
-        return
-    asked = comments[before].get("url") or "an earlier question"
-    raise ReleaseError(
-        f"{head}: {item}'s question {asked} asked the same (its zone, and every ask on your `Asked for:` lines), at "
-        "the same head, and the maintainer's answer to it took the recommended option, so the merge gate reads that "
-        "answer for this question too and the maintainer would be asked twice (D-182). Run pr_gate.py again "
-        "instead; ask only when it still names a question open, such as at a head the answer doesn't cover "
-        "(needs-decision.md, Asking)"
-    )
+    gate = _gate()
+    if gate.allowing_line(written.body).startswith(gate.ALLOWING):
+        raise refuse(
+            Code.VERDICT_BY_OPERATION,
+            f"{written.what} is refused: a `Triage: **implement**` or `Proposed plan:` verdict is written by `{cli} "
+            "triage verdict`, which writes its `Files:` line so pr_gate.py reads the allowed files (spec 150, D-177), "
+            "never by hand",
+            f"{cli} triage verdict {n} implement --plan-file <file> --files <path>...",
+        )
 
 
 # -- Spec 090: a session's progress on an item goes in its one status comment ---------------------

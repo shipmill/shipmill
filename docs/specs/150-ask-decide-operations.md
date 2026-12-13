@@ -1,6 +1,6 @@
 # S-150: Asking, deciding, and the allowing verdict as operations, so shipmill gh parses no write's body
 
-status: approved
+status: built
 serves: G-23
 
 ## Problem
@@ -344,3 +344,36 @@ let post ends, since `decision veto` writes it.
 - shipmill/shipmill#2797: S-150-16, S-150-17
 
 ## Verification
+
+Checked on main at 3e3fcd7a plus the build's pull request, with the tests in
+`tests/test_s150_ask_decide.py` (one or more per criterion, each naming its id) and the suites the
+change touches (`test_app_gh*`, `test_answered_question`, `test_decision_note`,
+`test_needs_decision*`, `test_who_decides`, `test_operations`, `test_coordinator_e2e`).
+
+- S-150-1: `decision ask` composes the marker, zone line, question, options with `(recommended)`,
+  and closing line, then adds `needs-decision`; `retro.py`'s `zone_of` and `triage_state.py`'s
+  `marked` read it; `--json` prints one object; `--recheck`, `--relay-refused`, and
+  `--proposal-file` compose the skills' other question shapes
+- S-150-2: on a pull request the `CI on` and head lines come from the head and checks read, and
+  `pr_gate.py`'s `asked_at` reads that head; a running or failed check refuses before any write
+- S-150-3: each rule refuses before any write and independent ones together; `ASKED_BEFORE` names
+  the earlier question's URL, and `test_answered_question.py` runs #2737's cases through
+  `asking.repeat_of`
+- S-150-4, S-150-5: `--new` files one issue with the label; a failing label edit refuses `FAILED`
+  with `written`
+- S-150-6, S-150-7: the decided comment's first line reads by `veto.py`, `triage_state.py`, and
+  `pr_gate.py`; an `accepted-spec` decision on a pull request names the head `pr_gate.py` reads;
+  `shipmill pool take` composes with the same `decided_body`
+- S-150-8: `NOT_NOTIFY` per level, `ADVISORY` over the body, comments, and given text with its
+  `fix` naming `decision ask`; `test_app_gh_decided.py` holds S-030-25's id grammar against it
+- S-150-9, S-150-10: the implement verdict's `Files:` line reads by `pr_gate.py`'s `files_lines`,
+  the proposed plan by `allowing_line`; each refusal before any write
+- S-150-11: `MENTION`, `RECORD_MARKER`, `TOO_LONG`, and `LEAK` per operation, before any write
+- S-150-12, S-150-13: through eight routes, as the App and as the host, each record by hand is
+  refused before any read with gh never run, and the composed route passes; every relay header,
+  a veto's and a bare login's included, meets `RELAY_BY_OPERATION`
+- S-150-14: the eight holds are gone from `app_gh.py`, `decision_label.py`, and `cli.py`
+- S-150-15: `test_operations.py`'s table maps each new code to the test that triggers it
+- S-150-16: the four references name the commands, and no skill file says to post these records
+  by hand
+- S-150-17: D-187's Rule refines D-104, D-120, D-130, D-177, and D-182 and supersedes none
