@@ -9,8 +9,9 @@ from pathlib import Path
 import pytest
 
 from shipmill.cli import main
-from shipmill.item_links import ItemRef, ProductSearch, Reach, parse_item_read
+from shipmill.item_links import ProductSearch, Reach, parse_item_read
 from shipmill.item_status import Ref, explain
+from shipmill.model import ItemRef
 from shipmill.status import Issue
 from tests.test_decide_cli import FakePulls
 from tests.test_status_item import AUTHORED, NONE, Fake, handoff, pull_ref

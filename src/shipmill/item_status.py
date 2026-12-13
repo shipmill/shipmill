@@ -10,7 +10,6 @@ import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +26,6 @@ from shipmill.item_links import (
     FAILED,
     PENDING,
     Holds,
-    ItemRef,
     Links,
     OpenPull,
     Reach,
@@ -39,6 +37,7 @@ from shipmill.item_links import (
     waiters,
 )
 from shipmill.land_window import LandWindow
+from shipmill.model import Condition, Holder, ItemRef, Kind, Step, Who
 from shipmill.policy import Policy
 from shipmill.pr_plan import _gate as _pr_gate
 from shipmill.status import (
@@ -56,8 +55,6 @@ from shipmill.status import (
     to_merge,
     waiting,
 )
-from shipmill.triage_states import Holder as Holder  # spec 127: the state table's types, read here as before
-from shipmill.triage_states import Step as Step
 from shipmill.triage_states import issue_bucket, stage_of
 from shipmill.version import PATTERN, TAG_PREFIX, Version
 
@@ -85,39 +82,11 @@ PAUSE_CAUSES = {
 }
 
 
-class Kind(StrEnum):
-    ISSUE = "issue"
-    PULL = "pull"
-
-
 SAID = {Kind.ISSUE: "an issue", Kind.PULL: "a pull request"}
-
-
-class Who(StrEnum):
-    """Who clears a condition: the maintainer, an agent (a gate tick), a person (an assignee or
-    the reporter), or an event (a check finishing, the window opening, an item closing)"""
-
-    MAINTAINER = "maintainer"
-    AGENT = "agent"
-    PERSON = "person"
-    EVENT = "event"
-
-    @property
-    def text(self) -> str:
-        return {"maintainer": "the maintainer", "agent": "an agent", "person": "a person", "event": "an event"}[
-            self.value
-        ]
 
 
 # S-117-2: the kind of the step a gate session takes on an item of each stage it works
 STAGE_STEP = {StageKind.TRIAGE: Step.TRIAGE, StageKind.FIX: Step.BUILD, StageKind.LAND: Step.LAND}
-# S-094-4: a condition's holder from its who, unless the condition names another
-WHO_HOLDER = {
-    Who.MAINTAINER: Holder.MAINTAINER,
-    Who.AGENT: Holder.AGENT,
-    Who.PERSON: Holder.PEOPLE,
-    Who.EVENT: Holder.NOBODY,
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,41 +290,6 @@ def read_pull_answer(
     said = gh_read(cmd, run, f"gh api graphql for #{number}'s answer")
     departs = spec_answer_departs(said, number, bot_login, maintainers)
     return departs, counted_answer(said, number, bot_login, maintainers)
-
-
-@dataclass(frozen=True, slots=True)
-class Condition:
-    reason: str
-    who: Who
-    clears: str
-    held: bool = False  # spec 091: the gate's record holds it (GATE_RETRY, GATE_IDLE, GATE_PAUSED)
-    where: Holder | None = None  # S-094-4: a holder other than its who's
-    step: Step | None = None  # S-117-1: the kind of step that clears it
-
-    def __post_init__(self) -> None:
-        """S-117-1: a condition the maintainer, an agent or a person clears names its step kind,
-        and one an event clears or the gate's record holds names none"""
-        stepped = self.who is not Who.EVENT and not self.held
-        if stepped and self.step is None:
-            raise ValueError(f"a condition {self.who.text} clears needs its step kind: {self.reason!r}")
-        if not stepped and self.step is not None:
-            raise ValueError(f"a condition an event clears or the gate holds has no step kind: {self.reason!r}")
-
-    @property
-    def holder(self) -> Holder:
-        """S-094-4: attention when the gate's record holds it, else where, else its who's"""
-        if self.held:
-            return Holder.ATTENTION
-        return self.where if self.where is not None else WHO_HOLDER[self.who]
-
-    def record(self) -> dict[str, str | None]:
-        return {
-            "reason": self.reason,
-            "who": self.who.value,
-            "clears": self.clears,
-            "holder": self.holder.value,
-            "step_kind": None if self.step is None else self.step.value,  # S-117-3
-        }
 
 
 @dataclass(frozen=True, slots=True)

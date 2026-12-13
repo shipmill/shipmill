@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import label_registry, triage_states
+from shipmill import label_registry, model, triage_states
 from shipmill.claims import Claim
 from shipmill.errors import ReleaseError
 from shipmill.findings import HELD_ISSUES, ISSUES, PRS_OPEN, Finding, fingerprint, waiting_items
@@ -1802,8 +1802,8 @@ class Waits:
 
     number: int
     state: str
-    holder: triage_states.Holder
-    step: triage_states.Step | None
+    holder: model.Holder
+    step: model.Step | None
 
     def record(self) -> dict[str, object]:
         step = None if self.step is None else str(self.step)
@@ -1822,8 +1822,8 @@ class Waits:
             raise ValueError("an issue's number must be a positive whole number")
         if not all(isinstance(v, str) for v in (state, holder)) or (step is not None and not isinstance(step, str)):
             raise ValueError(f"#{number}'s state and holder must be strings and its step a string or null")
-        holders = {h.value: h for h in triage_states.Holder}
-        steps = {s.value: s for s in triage_states.Step}
+        holders = {h.value: h for h in model.Holder}
+        steps = {s.value: s for s in model.Step}
         if not waiting_state(state) or holder not in holders or (step is not None and step not in steps):
             return None
         return cls(number, state, holders[holder], None if step is None else steps[step])
@@ -1870,13 +1870,13 @@ class NotTaken:
         when no issue waits"""
         if not self.issues:
             return None
-        yours = [w.number for w in self.issues if w.holder is triage_states.Holder.MAINTAINER]
+        yours = [w.number for w in self.issues if w.holder is model.Holder.MAINTAINER]
         parts = []
         if yours:
             named = ", ".join(f"#{n}" for n in yours[:NOT_TAKEN_NAMED])
             more = f", and {len(yours) - NOT_TAKEN_NAMED} more" if len(yours) > NOT_TAKEN_NAMED else ""
             parts.append(f"{len(yours)} on you ({named}{more})")
-        rest = Counter(w.state for w in self.issues if w.holder is not triage_states.Holder.MAINTAINER)
+        rest = Counter(w.state for w in self.issues if w.holder is not model.Holder.MAINTAINER)
         parts += [f"{count} {state.lower().replace('_', ' ')}" for state, count in sorted(rest.items())]
         read = "" if self.at >= now else f", read {ago(now - self.at)} ago"
         return f"waiting{read}: {', '.join(parts)}"
@@ -1937,7 +1937,7 @@ def not_taken(path: Path) -> NotTaken | None:
             if state is None:
                 return None
             if state.tier is None:
-                holder = triage_states.Holder(script.held_by(row, roles))  # #2485's one rule
+                holder = model.Holder(script.held_by(row, roles))  # #2485's one rule
                 found.append(Waits(row["number"], state.name, holder, state.step))
     except ValueError:
         return None

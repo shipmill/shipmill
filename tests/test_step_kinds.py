@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.item_status import Check, Condition, Holder, PullDetail, Step, Who
+from shipmill.item_status import Check, PullDetail
+from shipmill.model import Condition, Holder, Step, Who
 from shipmill.queue import items
 from shipmill.status import Facts, Issue, Pull, Row
 from tests.test_status_item import NONE, run_item
