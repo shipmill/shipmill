@@ -3459,13 +3459,43 @@ NETWORK_CALL = re.compile(
     rf"(?:env(?:\s+-\S+)*\s+(?:{ASSIGNED})*|timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+\d\S*\s+(?:{ASSIGNED})*)*"
     r"(?:(?:\S*/)?uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?(?:\S*/)?(?:git|gh|shipmill(?:[=@]\S*)?)(?:\s|$)"
 )
+# #2493 (D-181): the parts beside a network call that print none of the project's text: the
+# shell's own builtins, anywhere, and filters of the output piped into them
+SHELL_PART = frozenset({"cd", "pushd", "popd", "echo", "printf", "true", ":", "set"})
+PIPED_FILTER = frozenset(
+    {"head", "tail", "grep", "egrep", "tee", "wc", "jq", "sort", "uniq", "cut", "tr", "sed", "awk", "cat"}
+)
+PART_RESIDUE = re.compile(r"[\s\d<>&)}]*")  # what a redirection like 2>&1, or a closing ) or }, leaves of a part
+
+
+def network_call(command: str) -> bool:
+    """#2493 (D-181): a Bash call whose output is a network call's alone: one of its parts runs
+    git, gh, or shipmill (NETWORK_CALL), and each other part is a shell builtin of SHELL_PART, a
+    filter of PIPED_FILTER reading a pipe, or what a redirection leaves. A call that runs any
+    other program, a test run chained with a push among them, answers with that program's
+    output too, which is the project's"""
+    bare = QUOTED.sub('""', without_heredocs(command))
+    found, piped, start = False, False, 0
+    for split in [*COMMAND_PARTS.finditer(bare), None]:
+        part = bare[start : len(bare) if split is None else split.start()]
+        words = part.split()
+        if NETWORK_CALL.match(part):
+            found = True
+        elif PART_RESIDUE.fullmatch(part) is None and not (
+            words[0] in SHELL_PART or (piped and words[0] in PIPED_FILTER)
+        ):
+            return False
+        if split is None:
+            break
+        piped, start = split.group() == "|", split.end()
+    return found
 
 
 def network_failed(events: Sequence[Mapping[str, object]], lines: Sequence[str]) -> bool:
     """#2493 (D-181): the network stopped a session: NETWORK in Claude Code's own error, on stderr
     or in a failed result as stream_says reads it, or in a failed tool result of its tail that
-    answers a Bash call one of whose parts runs git, gh, or shipmill (NETWORK_CALL). Any other
-    command's output, a test run's included, is the project's, never the network's"""
+    answers a Bash call that network_call reads as a network call's alone. Any other command's
+    output, a test run's included, is the project's, never the network's"""
     if stream_says(lines, NETWORK, failed=True):
         return True
     calls: set[str] = set()
@@ -3474,8 +3504,7 @@ def network_failed(events: Sequence[Mapping[str, object]], lines: Sequence[str])
             given, called = block.get("input"), block.get("id")
             command = given.get("command") if isinstance(given, dict) else None
             if block.get("type") == "tool_use" and block.get("name") == "Bash" and isinstance(command, str):
-                bare = QUOTED.sub('""', without_heredocs(command))
-                if any(NETWORK_CALL.match(part) for part in COMMAND_PARTS.split(bare)):
+                if network_call(command):
                     calls.add(str(called))
     return any(
         str(b.get("tool_use_id")) in calls and NETWORK.search(result_text(b)) is not None
