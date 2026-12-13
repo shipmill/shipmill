@@ -649,12 +649,13 @@ def test_1484_a_question_as_the_protocol_writes_it_still_posts(tmp_path: Path, h
     ids=["paragraph", "empty-own", "bad-basis", "html-comment"],
 )
 def test_1484_a_relay_out_of_its_grammar_exits_2(tmp_path: Path, host: Host, group: str, lines: list[str]) -> None:
+    # S-144-5: on an item with a question for it to answer, read before the grammar
     body = "\n\n".join([RELAY_HEADER, *lines])
-    reads, runner = ItemReads([]), Runner()
+    reads, runner = ItemReads([("romamo", "OWNER", HEADLESS)]), Runner()
     args = [group, "comment", "41", "--body-file", _body_file(tmp_path, body)]
     with pytest.raises(ReleaseError, match=r"relay grammar.*relay not counted: format.*Note:"):
         as_app_1484(tmp_path, host, args, reads, runner=runner)
-    assert (reads.calls, runner.calls) == ([], [])
+    assert runner.calls == []
 
 
 @pytest.mark.parametrize(

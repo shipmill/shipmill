@@ -2319,14 +2319,15 @@ class RelayComment:
 
 def relay_comment(args: Sequence[str]) -> RelayComment | None:
     """#1947: the comment gh's args post once `marked_args` made them, when its first line is a
-    `Decision by` relay header with an answer line past it, as answer.answers reads it; None for
-    every other call, and for an edit or a status comment, which posts no new relay"""
+    `Decision by` relay header with an answer line past it, as answer.answers reads it, or with
+    lines the relay grammar refuses (S-144-5: its question is read before its grammar); None for
+    a header alone, every other call, and an edit or a status comment, which posts no new relay"""
     comment = posted_comment(args)
     if comment is None or DECISION_BY.match(first_line(comment.body)) is None:
         return None
     from shipmill import answer  # answer reads triage_state.py through decision_label, which imports this module
 
-    if not answer.answers(comment.body):
+    if not answer.answers(comment.body) and answer.relay_refused(comment.body) is None:
         return None
     repo, number, branch = _posted_on(args, comment)
     return RelayComment(comment.what, repo, number, branch, comment.body)
@@ -2402,7 +2403,9 @@ def hold_relay_question(
         "relay to answer, and pr_gate.py counts only an answer after its question (S-055-5), so the gate would ask "
         "again. Post the question first, a comment whose first line is `<!-- shipmill:needs-decision -->` "
         f"(needs-decision.md, Asking), then relay the answer with `{cli_command()} decision answer {number} <option> "
-        f"--by <login>` (or `--own <text>`). A goal plan carries no question: relay its answer with `{cli_command()} "
+        f"--by <login>` (or `--own <text>`). A choice the maintainer made with no question to answer is recorded with "
+        f"`{cli_command()} decision note {number} --by <login> --text <choice>` (spec 144). A goal plan carries "
+        f"no question: relay its answer with `{cli_command()} "
         f"goal-plan answer {number} accept|decline|hold|send-back --by <login>`, and a project's or an "
         f"opportunity's move with `{cli_command()} project` or `{cli_command()} opportunity`"
     )

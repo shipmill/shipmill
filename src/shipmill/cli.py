@@ -202,6 +202,7 @@ from shipmill import (
     cli_command,
     decide,
     decision_label,
+    decision_note,
     deprecations,
     deprecations_report,
     earned,
@@ -419,7 +420,7 @@ from shipmill.credit import (
     with_parents,
     without_origin,
 )
-from shipmill.decision_label import hold_files_line, hold_label, hold_question, hold_zone
+from shipmill.decision_label import hold_files_line, hold_label, hold_question, hold_relay_grammar, hold_zone
 from shipmill.doctor import (
     CALLER,
     DOWNSTREAM_CALLER,
@@ -1560,8 +1561,11 @@ def _parser() -> argparse.ArgumentParser:
         q.add_argument("--relayed-by", default=answer.AGENT, help=f"the relaying agent (default: {answer.AGENT})")
         q.add_argument("--dry-run", action="store_true", help="print the comment and the label step; write nothing")
 
-    p = sub.add_parser("decision", help="relay the maintainer's answer to a needs-decision question (spec 107)")
-    q = p.add_subparsers(dest="move", required=True).add_parser(
+    p = sub.add_parser(
+        "decision", help="relay the maintainer's answer to a question (spec 107), or note a choice with none (spec 144)"
+    )
+    deciding = p.add_subparsers(dest="move", required=True)
+    q = deciding.add_parser(
         "answer", help="answer the item's open question with an option or the maintainer's own words"
     )
     q.add_argument("number", type=int, help="the issue or pull request")
@@ -1574,6 +1578,16 @@ def _parser() -> argparse.ArgumentParser:
         "approval (D-93)",
     )
     relay_args(q)
+    q = deciding.add_parser(
+        "note", help="record the maintainer's choice on an item with no needs-decision question (spec 144)"
+    )
+    q.add_argument("number", type=int, help="the issue or pull request")
+    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
+    q.add_argument("--by", required=True, help="the maintainer who chose, a login the maintainer role names")
+    q.add_argument("--text", required=True, help="the choice, on one line")
+    q.add_argument("--until", help="the condition under which the choice may be looked at again, on one line")
+    q.add_argument("--relayed-by", default=answer.AGENT, help=f"the recording agent (default: {answer.AGENT})")
+    q.add_argument("--dry-run", action="store_true", help="print the comment; write nothing")
 
     p = sub.add_parser("goal-plan", help="relay the maintainer's answer to a goal's plan (spec 107)")
     q = p.add_subparsers(dest="move", required=True).add_parser("answer", help="accept, decline, hold, or send back")
@@ -1945,6 +1959,8 @@ def main(
                 code = _opportunity(root, args, through, reader, env)
             elif args.command == "project" and args.move in tuple(moves.Verb):
                 code = _move(root, args, through, reader, env, _intake_runner(state))
+            elif args.command == "decision" and args.move == "note":
+                code = _note(root, args, through, reader, env)
             else:
                 code = _answer(root, args, through, reader, env)
             if code != 0 or args.dry_run:
@@ -3114,6 +3130,7 @@ def _gh(
         relay = None if composed_relay or edit is not None else relay_comment(gh_args)
         if relay is not None:  # #1947: the host's login asks as a person, so no bot login tells its questions
             hold_relay_question(relay, _gh_default(environ, origin), binary, env, readers.current, None)
+        hold_relay_grammar(gh_args)  # S-144-5: after the question, so a relay with none is refused once
         deciding = decided_comment(gh_args, edit)
         if deciding is not None:  # S-030-25, D-104: a decision on a known vulnerability is asked
             hold_decided(deciding, _gh_default(environ, origin), binary, env, readers.current)
@@ -3179,6 +3196,7 @@ def _gh(
     relay = None if composed_relay or edit is not None else relay_comment(gh_args)
     if relay is not None:  # #1947: as the App, before gh runs
         hold_relay_question(relay, _gh_default(environ, _known_origin(top)), binary, env, readers.current, bot_login)
+    hold_relay_grammar(gh_args)  # S-144-5: after the question, as the App, before gh runs
     deciding = decided_comment(gh_args, edit)
     if deciding is not None:  # S-030-25, D-104: as the App, before gh runs
         hold_decided(deciding, _gh_default(environ, _known_origin(top)), binary, env, readers.current)
@@ -3732,6 +3750,7 @@ def _gh_product(
     if relay is not None:  # #1947: with the product's token, the App's bot login read only when needed
         bot_login = functools.partial(app_login(signer, api), app_id, path)
         hold_relay_question(relay, target, binary, env, current, bot_login)
+    hold_relay_grammar(gh_args)  # S-144-5: after the question
     deciding = decided_comment(gh_args, edit)
     if deciding is not None:  # S-030-25, D-104
         hold_decided(deciding, target, binary, env, current)
@@ -4319,6 +4338,30 @@ def _answer(
         dry_run=args.dry_run,
     )
     return answer.run(request, _AnswerHub(top, repo, path), maintainers, lambda: _open_goals(top), print)
+
+
+def _note(
+    root: Path, args: argparse.Namespace, path: _GhPath, login: Callable[[], str], environ: Mapping[str, str]
+) -> int:
+    """Spec 144: `decision note`, in the checkout's own repo, through `shipmill gh`'s path as
+    spec 107's commands are; prints the comment's URL"""
+    if not root.is_dir():
+        raise ReleaseError(f"--repo {root} is not a folder")
+    git = Git(root)
+    if not git.ok("rev-parse", "--show-toplevel"):
+        raise ReleaseError(
+            f"decision note runs in the repo's checkout, and git can't read {root}: `git -C {root} status`"
+        )
+    top = Path(git.run("rev-parse", "--show-toplevel").strip())
+    repo = _origin_repo(top)
+    if repo is None:
+        raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so decision note has no item to write on")
+    resolved = roles.resolve(roles.configured(top), login, environ.get(roles.GATE_MAINTAINER, ""))
+    maintainers = frozenset(str(user).lower() for user in resolved[0].users)
+    request = decision_note.NoteRequest(
+        args.number, args.by.removeprefix("@"), args.text, args.until, args.relayed_by, args.dry_run
+    )
+    return decision_note.run(request, _AnswerHub(top, repo, path), maintainers, print)
 
 
 def _open_goals(top: Path) -> frozenset[str]:
