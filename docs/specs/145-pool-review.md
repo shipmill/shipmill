@@ -71,7 +71,11 @@ whether its cause changed (below).
 phrases (words lowercased, `Depends on` lines and fenced blocks left out) that no third open
 item holds. A pair already joined in any form is never a duplicate: a parent and its
 sub-issue, a blocked-by relation, a `Depends on` line, or a trusted hold sentence of one
-naming the other (`triage_state.py`'s hold reading). Each issue joins at most one duplicate,
+naming the other (`triage_state.py`'s hold reading). Nor is a pair where either issue is
+labelled `planned` (an accepted opportunity) or `goal-plan`: the maintainer's accept makes the
+request product intake grouped under it, or the plan written for it, intended work, not a
+copy. An opportunity not yet accepted that repeats its one request, as #2700 repeated #2622,
+stays a duplicate. Each issue joins at most one duplicate,
 the pair with the most shared phrases. The newer issue is the one to close, unless only the
 newer one has an open pull request, in which case the older is closed. Proposals are ranked
 by shared phrases, most first.
@@ -266,6 +270,10 @@ with `<!-- shipmill:pool-review -->` as its body's first line:
 - S-145-18: `skills/github-issue-triage/SKILL.md` has a "Review the pool" workflow naming `pool
   review`, `pool propose cluster`, `pool take`, and the decision note that declines, and
   `skills/github-ship-watch/SKILL.md`'s Weekly retro runs it
+- S-145-19: Two open issues sharing at least 20 such phrases are not proposed as a duplicate
+  when either is labelled `planned` or `goal-plan`. On the fixture, #2700 and #2622 are then
+  the only duplicate, and none of the accepted opportunities and the requests grouped under
+  them, or #2367 and #2363, is proposed
 
 ## Out of scope
 
