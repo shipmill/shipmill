@@ -176,6 +176,14 @@ ELSEWHERE = {
     Code.ISSUE_ON_PULL_REQUEST: "tests/test_progress_wait.py::test_s147_9_chains_link_json_prints_the_state_and_codes",
     Code.WAITS_ON_ITSELF: "tests/test_progress_wait.py::test_s147_7_each_rule_refuses_before_any_write",
     Code.WAITED_CLOSED: "tests/test_progress_wait.py::test_s147_7_each_rule_refuses_before_any_write",
+    # spec 150: decision ask, each triggered in tests/test_asking.py
+    Code.UNKNOWN_ZONE: "tests/test_asking.py::test_s150_3_each_rule_refuses_before_any_write",
+    Code.ASKED_BEFORE: (
+        "tests/test_asking.py::test_s150_3_a_repeat_of_an_answer_that_took_the_recommended_option_refuses_asked_before"
+    ),
+    Code.CHECKS_PENDING: "tests/test_asking.py::test_s150_2_an_unfinished_or_failed_check_refuses_before_any_write",
+    Code.CHECKS_FAILED: "tests/test_asking.py::test_s150_2_an_unfinished_or_failed_check_refuses_before_any_write",
+    Code.RECORD_MARKER: "tests/test_asking.py::test_s150_11_each_free_text_rule_refuses_before_any_write",
 }
 
 
