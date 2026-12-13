@@ -247,8 +247,9 @@ spec 141's `D-n` with this refinement, or, if spec 141's build recorded it first
 
 ## Issues
 
-The build issues, filled in once they are filed: one `- owner/repo#N: S-NNN-1, S-NNN-2` per
-line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
+- shipmill/shipmill#2837: S-149-1, S-149-3
+- shipmill/shipmill#2838: S-149-2, S-149-5, S-149-6
+- shipmill/shipmill#2839: S-149-4, S-149-7, S-149-8, S-149-9, S-149-10, S-149-11
 
 ## Verification
 

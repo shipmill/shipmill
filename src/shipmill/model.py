@@ -11,8 +11,14 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from shipmill.errors import ReleaseError
+
+# start reads claims, which read GitHub: the model names its clause for types alone, so
+# typing.get_type_hints can't resolve ClauseHold's annotations
+if TYPE_CHECKING:
+    from shipmill.start import Clause
 
 REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
 
@@ -197,6 +203,13 @@ class Item:
     blocks: tuple[Waiter, ...] = ()
     parent: str | None = None
     answer_by: str | None = None  # S-094-17: an open goal plan's answer date, from its PLAN_STATE row
+    # S-149-1: the fields the walk reads, from the reads the listing makes; None without one
+    title: str | None = None
+    state: str | None = None  # triage_state.py's state of an issue; None for a pull request
+    note: str | None = None  # that state's note, or for a pull request its watch row's
+    row: str | None = None  # the watch row that names it (spec 141)
+    tier: int | None = None  # that row's walk tier; None for a row no tier hands
+    since: str | None = None  # its last activity, ISO in UTC: an issue's updated, a pull request's updatedAt
 
     def placing(self) -> dict[str, object]:
         """S-094-8, S-094-16, S-094-17: the keys --item adds to its explanation, the same as
@@ -271,3 +284,150 @@ def carrier[H](lines: Mapping[int, tuple[H, int | None]], n: int) -> int:
     the end of its via links; placed never leaves a cycle of via links"""
     via = lines[n][1]
     return n if via is None else carrier(lines, via)
+
+
+class Walk(StrEnum):
+    """S-149-1: the walk's status of an open item, spec 141's ten"""
+
+    HAND = "hand"  # the tick would hand it now, within its room
+    DUE = "due"  # the walk would hand it, behind the items it hands now
+    RUNNING = "running"  # a live session of the gate was handed it or claims it
+    HANDED = "handed"  # handed within retry_hours to a session that ended ok
+    BACKOFF = "backoff"  # handed to a session that ended other than ok, in its backoff
+    IDLE = "idle"  # an idle hand
+    CLAIMED = "claimed"  # a live claim of another holder
+    HELD = "held"  # a start predicate's clause holds it (spec 130)
+    OBSERVE = "observe"  # a land-stage row under land observe
+    WAITING = "waiting"  # no tier's row names it
+
+
+# S-149-1: the start predicate's clauses whose holder spec 130 gives directly, by value, since the
+# model imports Clause for types alone; blocker, stack, spec and revert come through an item
+DIRECT_CLAUSES = frozenset({"veto", "claim", "wip", "questions"})
+
+
+@dataclass(frozen=True, slots=True)
+class ClauseHold:
+    """S-149-1: the start predicate's clause that holds a reading (spec 130), and the open item of
+    this repo its holder comes through (a blocker's, a stack's, a spec's, or a revert's), or None
+    for a clause whose holder spec 130 gives directly (veto, claim, wip, questions)"""
+
+    clause: Clause
+    on: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.on is not None and (isinstance(self.on, bool) or self.on < 1):
+            raise ValueError(f"a clause's item is an issue or pull request number, got {self.on!r}")
+        if (self.on is None) != (str(self.clause) in DIRECT_CLAUSES):
+            raise ValueError(f"the {self.clause} clause's holder comes through an item exactly when it isn't direct")
+
+
+@dataclass(frozen=True, slots=True)
+class Reading:
+    """S-149-1: the walk's reading of one open item. It holds the facts record it reads, never a
+    copy of its fields, and adds what the walk read of it and the holder it gives the item
+    itself, `own`, before the chain places it. `walk` is None only in a tick's record of an item
+    that tick didn't walk"""
+
+    item: Item
+    own: Holder
+    walk: Walk | None = None
+    reason: str | None = None
+    until: str | None = None  # the time it changes on its own, ISO in UTC
+    session: str | None = None  # the hand's session
+    clause: ClauseHold | None = None  # held only
+    verdict: Mapping[str, object] | None = None  # a pull request's alone: pr_gate.py's, as the merge reads it
+    verdict_error: str | None = None  # a pull request's alone: the first line of a pr_gate.py run that failed it
+
+    def __post_init__(self) -> None:
+        if (self.clause is not None) != (self.walk is Walk.HELD):
+            raise ValueError(f"#{self.item.number}: a held reading names its clause, and no other reading names one")
+        if self.item.kind is not Kind.PULL and (self.verdict is not None or self.verdict_error is not None):
+            raise ValueError(f"#{self.item.number}: only a pull request carries a merge gate verdict")
+        if self.verdict is not None and self.verdict_error is not None:
+            raise ValueError(f"#{self.item.number}: a verdict read leaves no verdict error")
+
+    @property
+    def number(self) -> int:
+        return self.item.number
+
+    @property
+    def clears(self) -> str:
+        """S-149-3: what moves it, as its root: the walk's reason, or for a facts reading its
+        state's or row's note, else the condition that places it"""
+        for told in (self.reason, self.item.note):
+            if told is not None:
+                return told
+        return self.item.why
+
+
+@dataclass(frozen=True, slots=True)
+class Placement:
+    """S-149-3: a reading placed through its chain: the first holder in PRECEDENCE among its own
+    and its chain's, the numbers from it to its chain's end (nearest first, empty when its holder
+    is its own), that end, what moves the end, and the open items whose chain passes through it
+    (nearest first)"""
+
+    holder: Holder
+    chain: tuple[int, ...]
+    root: int
+    clears: str
+    blocks: tuple[int, ...]
+
+    def record(self) -> dict[str, object]:
+        return {
+            "holder": self.holder.value,
+            "chain": list(self.chain),
+            "root": f"#{self.root}",
+            "clears": self.clears,
+            "blocks": list(self.blocks),
+        }
+
+
+def links(reading: Reading, repo: str, opened: frozenset[int]) -> tuple[int, ...]:
+    """S-149-3: the open items of this repo a reading waits on: its `waits_on` and a held
+    reading's clause item, in that order, each once"""
+    found: list[int] = []
+    for text in reading.item.waits_on:
+        ref = ItemRef.parse(text)
+        if ref.repo.casefold() == repo.casefold() and ref.number in opened:
+            found.append(ref.number)
+    if reading.clause is not None and reading.clause.on is not None and reading.clause.on in opened:
+        found.append(reading.clause.on)
+    return tuple(dict.fromkeys(n for n in found if n != reading.number))
+
+
+def chain(readings: Sequence[Reading], repo: str) -> dict[int, Placement]:
+    """S-149-3: every reading placed with `placed` over its own holder and its links, in
+    PRECEDENCE, and its chain's end named by `carrier`. No other function places a holder
+    through links"""
+    by_number = {r.number: r for r in readings}
+    if len(by_number) != len(readings):
+        raise ValueError("chain reads one reading per open item")
+    opened = frozenset(by_number)
+    lines = placed(
+        {n: r.own for n, r in by_number.items()},
+        {n: links(r, repo, opened) for n, r in by_number.items()},
+        PRECEDENCE,
+    )
+
+    def path(n: int) -> tuple[int, ...]:
+        via = lines[n][1]
+        return () if via is None else (via, *path(via))
+
+    chains = {n: path(n) for n in by_number}
+    through: dict[int, list[tuple[int, int]]] = {n: [] for n in by_number}
+    for n, ends in chains.items():
+        for distance, m in enumerate(ends):
+            through[m].append((distance, n))
+    found: dict[int, Placement] = {}
+    for n in sorted(by_number):
+        root = carrier(lines, n)
+        found[n] = Placement(
+            holder=lines[n][0],
+            chain=chains[n],
+            root=root,
+            clears=by_number[root].clears,
+            blocks=tuple(m for _, m in sorted(through[n])),
+        )
+    return found
