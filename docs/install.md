@@ -504,10 +504,12 @@ modes](design/agent-modes.md) has the details.
    and the tick's journal line record it under `switched`; the re-executed process carries
    `SHIPMILL_GATE_SWITCHED`, so it never re-executes again. When `uvx` can't run that
    release (the index unreachable, a version it won't resolve) the tick says so and runs on
-   its own version. It never re-executes into a release below 0.286.0, the first whose
-   `tick.json` read ignores a key it doesn't know: for an older plugin the tick runs on its
-   own version and records why under `switched` in its journal line and `gate --json`, not in `tick.json`, which the older plugin would refuse; update the plugin to move the gate onto
-   its version. From 0.286.0 on, a `tick.json` key a release doesn't know is ignored, while a
+   its own version. It never re-executes into a release below 0.308.0, the first that reads
+   the `tick.json` this one writes (releases before 0.286.0 refuse a key they don't know, and
+   0.295.0 to 0.307.0 refuse the `waits` of an `in_flight.handed` entry): for an older plugin
+   the tick runs on its own version and records why under `switched` in its journal line and
+   `gate --json`, not in `tick.json`, which also leaves out `handed`'s `waits`, keys the older
+   plugin would refuse; update the plugin to move the gate onto its version. From 0.286.0 on, a `tick.json` key a release doesn't know is ignored, while a
    known key's malformed value still fails the tick. The marketplace's ref moves only once PyPI serves a release (D-50), so
    `uvx` finds the version an updated plugin names. So gate, sessions, the plugin's scripts and
    its hooks run one version per machine, and one switch remains: keep the marketplace's
