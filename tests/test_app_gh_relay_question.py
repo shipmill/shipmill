@@ -1,9 +1,9 @@
 """S-143-8: `shipmill gh` refuses a relay posted by hand, before any token or thread read,
 naming its operation: a relay is written by `decision answer`, `decision note`, `decision veto`,
-`goal-plan answer`, `project`, or `opportunity`, whose own route posts it. A veto relay is the
-one exception (D-120): it posts after a decided marker and #1947's hold refuses it on an item
-with none (S-143-9). No test reaches the network: GitHub is MintApi or ProductApi, gh a Runner,
-and gh's reads ItemReads"""
+`goal-plan answer`, `project`, or `opportunity`, whose own route posts it. Spec 150 ends the
+one exception D-120 kept: a veto relay by hand, a header alone, and a bare-login header are
+refused alike (S-150-13), and `decision veto` writes the veto. No test reaches the network:
+GitHub is MintApi or ProductApi, gh a Runner, and gh's reads ItemReads"""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -13,7 +13,6 @@ import pytest
 
 from shipmill.app_gh import BodyEdit, hold_relay_by_operation
 from shipmill.cli import main
-from shipmill.errors import ReleaseError
 from shipmill.operations import Code, Refused
 
 from .test_app import BOT, FakeSigner, key_file
@@ -104,12 +103,12 @@ def test_s143_8_an_edit_that_makes_a_relay_is_refused(tmp_path: Path, host: Host
 
 
 def test_s143_8_a_veto_relay_by_hand_under_a_question_alone_is_refused(tmp_path: Path, host: Host) -> None:
-    # a question's answer is decision answer's: a hand veto answers only a decided marker
+    # S-150-13: a veto relay by hand is refused like any relay, before any read
     reads, runner = ItemReads([("romamo", "OWNER", QUESTION)], kind="Issue"), Runner()
-    with pytest.raises(Refused, match=NO_DECIDED) as refused:
+    with pytest.raises(Refused, match=BY_OPERATION) as refused:
         as_app_1484(tmp_path, host, _posting("issue", VETO_RELAY), reads, runner=runner)
-    assert [r.code for r in refused.value.refusals] == [Code.NO_DECIDED_COMMENT]
-    assert runner.calls == []
+    assert [r.code for r in refused.value.refusals] == [Code.RELAY_BY_OPERATION]
+    assert (runner.calls, _thread_reads(reads)) == ([], [])
 
 
 def test_s143_8_a_pull_request_review_comment_edit_is_no_relay() -> None:
@@ -125,25 +124,27 @@ def test_s143_8_a_pull_request_review_comment_edit_is_no_relay() -> None:
         hold_relay_by_operation(argv, False, shouted)
 
 
-def test_s143_9_a_bare_login_header_is_refused_by_the_mention_hold_first(tmp_path: Path, host: Host) -> None:
+def test_s143_9_a_bare_login_header_is_refused_by_relay_by_operation(tmp_path: Path, host: Host) -> None:
+    # S-150-13: hold_relay_mention is gone; the bare header meets RELAY_BY_OPERATION (D-61 holds)
     bare = "Decision by @romamo, relayed by Claude Code"
-    for n, body in enumerate((bare, f"{bare}\n\n1")):  # with or without an answer line (D-61)
+    for n, body in enumerate((bare, f"{bare}\n\n1")):  # with or without an answer line
         runner, where = Runner(), tmp_path / str(n)
         where.mkdir()
-        with pytest.raises(ReleaseError, match=r"@romamo bare") as refused:
+        with pytest.raises(Refused) as refused:
             as_app_1484(where, host, _posting("issue", body), ItemReads([], kind="Issue"), runner=runner)
-        assert not isinstance(refused.value, Refused)
+        assert [r.code for r in refused.value.refusals] == [Code.RELAY_BY_OPERATION]
         assert runner.calls == []
 
 
 @pytest.mark.parametrize("by", [(BOT, "NONE"), ("romamo", "OWNER")], ids=["app", "owner"])
 @pytest.mark.parametrize("answer", ["own: veto keep the flag as it is", "own: veto", "veto: keep it"])
-def test_1947_d103_a_veto_relay_after_a_decided_marker_posts(
+def test_s150_13_a_veto_relay_by_hand_after_a_decided_marker_is_refused(
     tmp_path: Path, host: Host, by: tuple[str, str], answer: str
 ) -> None:
-    reads = ItemReads([(*by, DECIDED)], kind="Issue")
-    runner = as_app_1484(tmp_path, host, _posting("issue", f"{HEADER}\n\n{answer}"), reads)
-    assert len(runner.calls) == 1
+    reads, runner = ItemReads([(*by, DECIDED)], kind="Issue"), Runner()
+    with pytest.raises(Refused, match=BY_OPERATION):
+        as_app_1484(tmp_path, host, _posting("issue", f"{HEADER}\n\n{answer}"), reads, runner=runner)
+    assert (runner.calls, _thread_reads(reads)) == ([], [])
 
 
 @pytest.mark.parametrize(
@@ -155,7 +156,7 @@ def test_1947_a_veto_relay_with_no_trusted_decided_marker_exits_2(
     tmp_path: Path, host: Host, thread: list[tuple[str, str, str]]
 ) -> None:
     reads, runner = ItemReads(thread, kind="Issue"), Runner()
-    with pytest.raises(Refused, match=NO_DECIDED):
+    with pytest.raises(Refused, match=BY_OPERATION):
         as_app_1484(tmp_path, host, _posting("issue", VETO_RELAY), reads, runner=runner)
     assert runner.calls == []
 
@@ -163,10 +164,9 @@ def test_1947_a_veto_relay_with_no_trusted_decided_marker_exits_2(
 @pytest.mark.parametrize(
     "body",
     [
-        HEADER,  # a header alone answers nothing
-        "Triage: **implement**.\n\nDecision by `@romamo`, relayed by Claude Code\n\n1",  # its first line isn't one
+        "Triage: **feature**.\n\nDecision by `@romamo`, relayed by Claude Code\n\n1",  # its first line isn't one
     ],
-    ids=["header-only", "not-first-line"],
+    ids=["not-first-line"],
 )
 def test_1947_a_comment_with_no_relayed_answer_reads_no_question(tmp_path: Path, host: Host, body: str) -> None:
     reads = ItemReads([], kind="Issue")
@@ -199,12 +199,10 @@ def test_s143_8_it_is_refused_as_the_host_too(tmp_path: Path, host: Host) -> Non
     with pytest.raises(Refused, match=BY_OPERATION):
         _as_host(root, host, _posting("issue", RELAY), reads, runner)
     assert runner.calls == []
-    reads = ItemReads([], kind="Issue")
-    with pytest.raises(Refused, match=NO_DECIDED):  # a veto with no decided marker
-        _as_host(root, host, _posting("issue", VETO_RELAY), reads, runner)
     reads = ItemReads([("romamo", "OWNER", DECIDED)], kind="Issue")
-    assert _as_host(root, host, _posting("issue", VETO_RELAY), reads, runner) == 0
-    assert len(runner.calls) == 1
+    with pytest.raises(Refused, match=BY_OPERATION):  # S-150-13: a veto after a decided marker too
+        _as_host(root, host, _posting("issue", VETO_RELAY), reads, runner)
+    assert runner.calls == []
 
 
 @dataclass
@@ -237,31 +235,13 @@ def _product(tmp_path: Path, host: Host, reads: EnvReads, runner: Runner, body: 
 
 
 def test_s143_8_under_product_a_relay_by_hand_is_refused_before_any_read(tmp_path: Path, host: Host) -> None:
-    reads, runner = EnvReads([("demo-agent[bot]", "NONE", QUESTION)], kind="Issue"), Runner()
-    with pytest.raises(Refused, match=r"a relay is written by its operation"):
-        _product(tmp_path, host, reads, runner, RELAY)
-    assert (runner.calls, _envs(reads)) == ([], [])
-
-
-def test_1947_under_product_it_reads_the_thread_with_the_product_token(tmp_path: Path, host: Host) -> None:
-    reads, runner = EnvReads([], kind="Issue"), Runner()
-    with pytest.raises(Refused, match=r"romamo/api#41 carries none"):
-        _product(tmp_path, host, reads, runner)
-    assert runner.calls == []
-    [(argv, env)] = _envs(reads)
-    assert argv[1:4] == ["api", "--paginate", "repos/romamo/api/issues/41/comments"]
-    assert (env["GH_TOKEN"], env["GH_REPO"]) == ("token-1", "romamo/api")
-
-
-def test_1947_under_product_a_veto_after_the_apps_decided_marker_posts_with_the_same_token(
-    tmp_path: Path, host: Host
-) -> None:
-    reads = EnvReads([("demo-agent[bot]", "NONE", DECIDED)], kind="Issue")
-    runner = Runner()
-    assert _product(tmp_path, host, reads, runner) == 7
-    [(_, written)] = runner.calls
-    [(_, read)] = _envs(reads)
-    assert read == written and read["GH_TOKEN"] == "token-1"
+    for n, body in enumerate((RELAY, VETO_RELAY)):  # S-150-13: a veto too
+        where = tmp_path / str(n)
+        where.mkdir()
+        reads, runner = EnvReads([("demo-agent[bot]", "NONE", QUESTION)], kind="Issue"), Runner()
+        with pytest.raises(Refused, match=r"a relay is written by its operation"):
+            _product(where, host, reads, runner, body)
+        assert (runner.calls, _envs(reads)) == ([], [])
 
 
 def test_1947_a_relay_a_spec_108_command_composed_reads_no_question(tmp_path: Path, host: Host) -> None:

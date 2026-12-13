@@ -127,8 +127,14 @@ def test_s040_12_decisions_py_refuses_the_agent_stages_in_decisions_as_the_packa
 def test_s030_21_the_four_paths() -> None:
     who = folded(section(REFERENCE.read_text(encoding="utf-8"), "## Who decides"))
     assert "**`act`:** go on. No question, no decided comment" in who
-    assert "**`notify`:** post the [decided comment](#a-decided-comment), add the `decided` label, and go on" in who
-    assert "**`ask`:** post the needs-decision question ([Asking](#asking)) with its [zone line](#the-zone-line)" in who
+    assert (
+        "**`notify`:** write the [decided comment](#a-decided-comment) with `shipmill decision decide`, "
+        "which adds the `decided` label, and go on"
+    ) in who
+    assert (
+        "**`ask`:** ask the needs-decision question with `shipmill decision ask` ([Asking](#asking)), "
+        "which writes its [zone line](#the-zone-line)"
+    ) in who
     never = who.split("**`never`:**", 1)[1]
     assert "assign it to the maintainer, label it `role:maintainer`" in never  # spec 036: `human` is read, not written
     assert "say in one comment what the maintainer does by hand, and leave it" in never
@@ -163,8 +169,8 @@ def test_s030_21_the_decided_comment_is_the_one_the_scripts_read(retro: ModuleTy
     for line in ("Why: <", "Not taken: <", "Reply with a comment starting with `veto` before"):
         assert line in comment, line
     text = folded(decided)
-    assert "posted through `--body-file`, and the `decided` label on the item" in text
-    assert "`shipmill gh label create decided`" in text
+    assert "Write both with `shipmill decision decide <n> --to <login> --zone <id>" in text  # spec 150
+    assert "adds the label, creating it when missing" in text
     assert "`until` the post time plus `veto_hours`, in UTC" in text
     assert "**The work doesn't wait.**" in text and "a `notify: <zone>: <reason>` line" in text
     assert "`decisions.py add --zone <id>`" in text and "- Zone: <id> (notify, veto until <until>)" in text
@@ -176,7 +182,7 @@ def test_s030_21_the_veto_take_up_steps() -> None:
     assert "(D-16)" in veto and "VETOED" in veto
     steps = re.findall(r"(\d)\. (\S+ \S+)", veto)
     assert [n for n, _ in steps] == ["1", "2", "3", "4"]
-    assert "the decision moves to `ask`: post the needs-decision question with the options, the vetoed one last" in veto
+    assert "the decision moves to `ask`: ask with `shipmill decision ask`, the vetoed option last" in veto
     assert "open a revert pull request for a merged change" in veto and "never unpublished" in veto
     assert "`decisions.py add --supersedes`, the veto's comment as the source" in veto
     assert "Posts `<!-- shipmill:veto-handled zone=<id> -->` as the first line" in veto
