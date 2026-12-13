@@ -4953,9 +4953,11 @@ class _PersonReads:
             settled = tick_settle(
                 top, repo, state_dir(git), key, self.home, clock, self.signer, self.api, write=True, reuse=True
             )
+            shim: Callable[[ReadsAs], Path | None] | None = partial(_report_shim, top, repo, self.environ)
         else:
             settled = no_state(top, f"{top} is not a git checkout, so it has no state folder for the read token")
-        reads = TickReads(settled, self.environ)
+            shim = None
+        reads = TickReads(settled, self.environ, shim)
         env = reads.env()
         found = reads.reads_as
         if found is None:
@@ -4973,6 +4975,26 @@ class _PersonReads:
     def state_runner(self, top: Path, repo: str) -> StateRunner:
         found = self.runner(top, repo)
         return lambda cmd: found(cmd, None)
+
+
+def _report_shim(top: Path, repo: str, environ: Mapping[str, str], found: ReadsAs) -> Path | None:
+    """#2801 (D-124, S-114-3): a person's read command's `gh` shim, first on its reads' PATH as
+    the tick's is, so every gh read the command and its scripts run goes through spec 114's
+    budget at `report` priority on the App's installation on the repo's owner; none as the
+    host, whose login is the person's own and whose reads keep their environment (S-112-21),
+    and none without gh. Kept apart from the tick's, whose priority is `tick`, in the
+    checkout's state folder"""
+    if found.identity is not ReadIdentity.APP:
+        return None
+    path = environ.get("PATH", "")
+    real = shutil.which(
+        "gh", path=os.pathsep.join(p for p in path.split(os.pathsep) if BUDGET_SHIMS not in Path(p).parts)
+    )
+    if real is None:
+        return None
+    bucket = Bucket.of_gate(app_id_of(top), repo)
+    folder = state_dir(Git(top)) / BUDGET_SHIMS / Priority.REPORT.value / bucket.name
+    return write_shim(folder, Path(sys.executable), Path(real), bucket, Priority.REPORT)
 
 
 def _person_reads(
