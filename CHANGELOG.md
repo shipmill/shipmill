@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.308.0] - 2026-12-13
+
+### Changed
+
+- `shipmill status --summary` and `shipmill queue` read the open issues past the first page of 20 by number, beside each other, instead of one page after another: triage_state.py's new `--open-by-number` lists the open issues' numbers beside its first query (its oldest page beside its newest, so up to 200 issues in one round) and reads the rest in chunks of 20 at once, the same issues in the same order, so the printed lines are unchanged; a list that fails, or a read GitHub's resource limits reject, falls back to the paged read. On shipmill's 129 open issues, triage_state.py's read took about 11 s where the paged read took 26 to 44 s; the gate's walk and the full report page as before (#1995)
+
+### Added
+
+- Docs: `docs/structure-reads.md` measures, over one week of shipmill's own gate sessions, how much of the `Read` and `Grep` output went to finding shipmill's structure rather than to code the session then changed, per session kind (triage, implement, review), with the method, its limits, and a sample of classified calls (#2723)
+
 ## [0.307.1] - 2026-12-13
 
 ### Fixed
@@ -4800,7 +4810,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.307.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.308.0...HEAD
+[0.308.0]: https://github.com/shipmill/shipmill/compare/v0.307.1...v0.308.0
 [0.307.1]: https://github.com/shipmill/shipmill/compare/v0.307.0...v0.307.1
 [0.307.0]: https://github.com/shipmill/shipmill/compare/v0.306.0...v0.307.0
 [0.306.0]: https://github.com/shipmill/shipmill/compare/v0.305.0...v0.306.0
