@@ -155,7 +155,7 @@ def test_an_error_result_with_no_network_failure_or_a_stopped_session_stays_erro
 def test_the_projects_own_output_naming_a_network_failure_is_no_network_end(
     tmp_path: Path, lines: tuple[object, ...]
 ) -> None:
-    # #2493 (D-182): a test run that prints a refused connection is the project's failure, not the
+    # #2493 (D-183): a test run that prints a refused connection is the project's failure, not the
     # host's network; read as network, the item would be handed again without limit
     logged(tmp_path, *lines)
     assert session_end(tmp_path, launch(), SESSION) is End.ERROR
@@ -191,7 +191,7 @@ PRE_PUSH = (
     "error: failed to push some refs to 'https://github.com/shipmill/shipmill.git'"
 )
 # a pre-push hook's script logging through Python's default format: ERROR:<logger>:<message>,
-# a line D-182's lowercase `error:` of git's own doesn't start
+# a line D-183's lowercase `error:` of git's own doesn't start
 PRE_PUSH_LOGGED = (
     "Running the pre-push hook\n"
     "ERROR:root:fetching http://localhost:8080/health: [Errno 61] Connection refused\n"
@@ -213,7 +213,7 @@ def test_2668_a_hooks_or_test_runs_output_inside_a_git_call_reads_error_not_netw
     tmp_path: Path, command: str, output: str
 ) -> None:
     # #2668's review: a local git call, or a push's hook, prints the project's own output, which
-    # D-182 reads as the project's; read as network, the item would be handed again without limit
+    # D-183 reads as the project's; read as network, the item would be handed again without limit
     listed = (used("Bash", "gh pr list", "g0"), answered("[]", "g0"))
     logged(tmp_path, INIT, *listed, used("Bash", command), failed(output), MAX_TURNS)
     assert session_end(tmp_path, launch(), SESSION) is End.ERROR
@@ -443,7 +443,7 @@ def test_2668_a_probe_session_ending_ok_after_30_minutes_lifts_the_refused_pause
 def test_2668_a_refused_pause_names_an_ok_probe_end_as_its_lift_since_an_error_end_lifts_nothing(
     checkout: Git, tmp_path: Path
 ) -> None:
-    # #2668's review: only an ok end lifts it (D-182), so the PAUSED line names that, not "no
+    # #2668's review: only an ok end lifts it (D-183), so the PAUSED line names that, not "no
     # refusal", which a probe ending error_max_turns also has
     gate = Gate(checkout, tmp_path)
     gate.tick(NOW)

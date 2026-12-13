@@ -504,7 +504,7 @@ class End(enum.StrEnum):
     failed and none reading GitHub's rate limit, read after github_limit and before disk
     (S-095-9, D-147). #2493: network, a session whose result is an error, or that has none,
     with a network failure in a failed git, gh, or shipmill call of its tail, or in Claude Code's
-    own error (D-182); one whose result is ok retried it, and reads ok"""
+    own error (D-183); one whose result is ok retried it, and reads ok"""
 
     OK = "ok"
     LIMIT = "limit"

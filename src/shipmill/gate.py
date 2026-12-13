@@ -386,6 +386,9 @@ class UserCarried:
 # Set to "1" in every headless session's --settings env; the delivery hook reads it from its own
 # environment to tell a gate session from a person's (D-82)
 GATE_SESSION = "SHIPMILL_GATE"
+# Beside it, the session's own id, the one --session-id names: shipmill gh writes it on the pull
+# requests the session opens (S-119-3, app_gh's SESSION_ENV, which can't import this module)
+SESSION_ENV = "SHIPMILL_SESSION"
 # Beside it, the login the headless paragraph names: the Stop hook refuses a final message that
 # asks this login for something the session put nowhere on GitHub (spec 062), and `shipmill
 # roles` reads it as the maintainer when [agents.roles] lists nobody (#1314)
@@ -1908,7 +1911,8 @@ class ClaudeCli:
         # every headless session's hooks read it as a gate session: its uv run starts only
         # Python and the project's tools (D-82), and its Stop hook reads whom its final message
         # may not ask without a request on GitHub (spec 062)
-        gate_env = {GATE_SESSION: "1", MAINTAINER: maintainer}
+        # and shipmill gh writes the pull requests it opens as this session's, by its id (S-119-3)
+        gate_env = {GATE_SESSION: "1", MAINTAINER: maintainer, SESSION_ENV: str(session)}
         allowed = HEADLESS_TOOLS
         user = UserCarried.read(self._home)
         carried: dict[str, object]
@@ -3111,7 +3115,7 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
     last `result` event has is_error false and outside_end reads no
     outside cause in its failed tool results, which otherwise names the end (spec 095); network,
     a result with is_error true or none, with a network failure as network_failed reads it: in a
-    failed git, gh, or shipmill call of its tail, or in Claude Code's own error (#2493, D-182);
+    failed git, gh, or shipmill call of its tail, or in Claude Code's own error (#2493, D-183);
     error, anything else: a
     result with is_error true, no result at all however long it ran (DEAD_WITHIN decides
     nothing here), no log, a log not stream-json (save an authentication failure in its text,
@@ -3452,7 +3456,7 @@ def github_call(block: Mapping[str, object]) -> str | None:
     return called if isinstance(command, str) and runs_github(command) else None
 
 
-# #2493 (D-182): a part that runs git, gh, or shipmill (plain or through uvx), read as GITHUB_CALL
+# #2493 (D-183): a part that runs git, gh, or shipmill (plain or through uvx), read as GITHUB_CALL
 # reads one: the calls whose network failure is the host's, never a project's own command's output;
 # a git part counts only when its subcommand talks to a remote (git_remote)
 NETWORK_CALL = re.compile(
@@ -3473,7 +3477,7 @@ GIT_NETWORK = re.compile(
     rf"^(?-i:fatal|error|ssh):.*(?:{NETWORK.pattern}|Failed to connect to|Couldn't connect to server)",
     re.IGNORECASE | re.MULTILINE,
 )
-# #2493 (D-182): the parts beside a network call that print none of the project's text: the
+# #2493 (D-183): the parts beside a network call that print none of the project's text: the
 # shell's own builtins, anywhere, and filters of the output piped into them
 SHELL_PART = frozenset({"cd", "pushd", "popd", "echo", "printf", "true", ":", "set"})
 PIPED_FILTER = frozenset(
@@ -3483,7 +3487,7 @@ PART_RESIDUE = re.compile(r"[\s\d<>&)}]*")  # what a redirection like 2>&1, or a
 
 
 def git_remote(words: Sequence[str]) -> bool:
-    """#2668 (D-182): a git call's words after git talk to a remote: its subcommand, found past
+    """#2668 (D-183): a git call's words after git talk to a remote: its subcommand, found past
     git's global options (-C <dir>, -c k=v, --git-dir=<dir>, --no-pager, ...), is one of GIT_REMOTE"""
     at = 0
     while at < len(words) and words[at].startswith("-"):
@@ -3493,7 +3497,7 @@ def git_remote(words: Sequence[str]) -> bool:
 
 
 def network_call(command: str) -> re.Pattern[str] | None:
-    """#2493 (D-182): how a Bash call's failed output reads as the network's, None when its output
+    """#2493 (D-183): how a Bash call's failed output reads as the network's, None when its output
     is not a network call's alone. One of its parts runs gh or shipmill, or git with a subcommand
     that talks to a remote (NETWORK_CALL, git_remote), and each other part is a shell builtin of
     SHELL_PART, a filter of PIPED_FILTER reading a pipe, or what a redirection leaves. A call that
@@ -3523,7 +3527,7 @@ def network_call(command: str) -> re.Pattern[str] | None:
 
 
 def network_failed(events: Sequence[Mapping[str, object]], lines: Sequence[str]) -> bool:
-    """#2493 (D-182): the network stopped a session: NETWORK in Claude Code's own error, on stderr
+    """#2493 (D-183): the network stopped a session: NETWORK in Claude Code's own error, on stderr
     or in a failed result as stream_says reads it, or a Bash call of its tail that network_call
     reads as a network call's alone whose last run's result failed with the network failure it
     reads: a call run again with the same command that then went through, or failed otherwise,
