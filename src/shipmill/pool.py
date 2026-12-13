@@ -1734,8 +1734,15 @@ def verdict_comment(p: Proposal, home: str) -> str:
         f'such as "{e["phrase"]}".',
     ]
     if e.get("cites"):
-        lines += ["", f"The line that names the other: {e['cites']}"]
+        lines += ["", f"The line that names the other: {quoted(e['cites'])}"]
     return "\n".join(lines) + "\n"
+
+
+def quoted(line: str) -> str:
+    """Another author's line in a code span, so its @logins mention no one (D-61) and its
+    markup shows as written: the span's backticks outnumber any run inside it"""
+    ticks = "`" * (max((len(run) for run in re.findall(r"`+", line)), default=0) + 1)
+    return f"{ticks}{line}{ticks}" if len(ticks) == 1 else f"{ticks} {line} {ticks}"
 
 
 def decided_comment(p: Proposal, settings: Settings) -> str:

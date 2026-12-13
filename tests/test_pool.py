@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 from shipmill import item_list, link, pool
+from shipmill.app_gh import bare_mention
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import main
 from shipmill.decide import DecisionPolicy, Level, Zone
@@ -1295,3 +1296,15 @@ def test_s145_13_new_proposals_take_only_the_room_left_so_a_kept_one_is_never_cu
     settled = pool.settle(record, pool_of(), [*kept, *better])
     assert {p.id for p in kept} <= {p.id for p in settled.open}
     assert len(settled.open) == pool.OPEN_CAP and len(settled.proposed) == pool.OPEN_CAP - len(kept)
+
+
+def test_s145_9_the_cited_line_is_quoted_in_a_code_span_so_it_mentions_no_one() -> None:
+    forge = dup_forge()
+    forge.issues[2]["body"] = words(0, 30) + "\n\ncc @bob: this is ``#1`` again"
+    hub = Hub(forge)
+    run_review(forge, hub)
+    hub.writes.clear()
+    pool.take(settings(verdict="act"), reader(forge), hub, dup_id(), False)
+    (verdict,) = [w[2] for w in item_writes(hub) if w[0] == "comment"]
+    assert "The line that names the other: ``` cc @bob: this is ``#1`` again ```" in verdict
+    assert bare_mention(verdict) is None  # D-61
