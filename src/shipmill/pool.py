@@ -29,7 +29,7 @@ from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, Hold, Stage,
 from shipmill.decide import DecisionPolicy, Level, Zone
 from shipmill.errors import ReleaseError
 from shipmill.item_list import GraphQL
-from shipmill.label_registry import DECIDED, FOCUS, HELD, POOL_REVIEW, PROJECT, look
+from shipmill.label_registry import DECIDED, FOCUS, GOAL_PLAN, HELD, PLANNED, POOL_REVIEW, PROJECT, look
 from shipmill.link import ChainsRunner
 from shipmill.operations import Code, Next, Refusal, collect, failure, refuse
 
@@ -435,10 +435,14 @@ def _names(body: str, ref: Ref, home: str) -> str | None:
     return None
 
 
+ACCEPTED = frozenset({PLANNED, GOAL_PLAN})  # S-145-19: the maintainer's accepted work is never a copy
+
+
 def duplicates(pool: Pool, joined: Mapping[Ref, set[Ref]]) -> list[Proposal]:
     """S-145-3: two open issues sharing at least SHARED phrases no third open item holds, joined
     in no form; each issue in at most one, the pair with the most; the newer closed, unless only
-    the newer has an open pull request. Ranked by shared phrases, most first"""
+    the newer has an open pull request; never a pair holding an accepted opportunity or a goal
+    plan (S-145-19). Ranked by shared phrases, most first"""
     held: dict[Ref, list[str]] = {i.ref: phrases(i.body) for i in pool.items.values()}
     frequency: dict[str, int] = {}
     for found in held.values():
@@ -462,6 +466,8 @@ def duplicates(pool: Pool, joined: Mapping[Ref, set[Ref]]) -> list[Proposal]:
     for (a, b), shared in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
         if shared < SHARED or b in joined.get(a, set()) or a in taken or b in taken:
             continue
+        if not ACCEPTED.isdisjoint(pool.items[a].labels | pool.items[b].labels):
+            continue  # S-145-19: an accepted opportunity or a goal plan, and what it groups
         taken |= {a, b}
         older, newer = sorted((pool.items[a], pool.items[b]), key=lambda i: (i.created, i.ref))
         close, keep = newer, older

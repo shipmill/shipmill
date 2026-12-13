@@ -128,6 +128,21 @@ def test_s145_2_the_fixture_proposes_2700_as_a_duplicate_of_2622_first_and_seeds
     assert {"item": "#2727", "names": "#2622"} in [{k: r[k] for k in ("item", "names")} for r in found.references]
 
 
+def test_s145_19_an_accepted_opportunity_or_a_goal_plan_is_never_a_duplicate() -> None:
+    text = words(0, 27)
+    for label in ("planned", "goal-plan"):
+        assert dupes(pool_of(issue(1, text, day=1), issue(2, text, day=2, labels=("opportunity", label)))) == []
+        assert dupes(pool_of(issue(1, text, day=1, labels=(label,)), issue(2, text, day=2))) == []
+    assert dupes(pool_of(issue(1, text, day=1), issue(2, text, day=2, labels=("opportunity",)))) == [(2, 1, 20)]
+
+
+def test_s145_19_the_fixture_proposes_2700_and_2622_as_its_only_duplicate() -> None:
+    p, viewer = fixture_pool()
+    found = pool.find(p, viewer, None, None, _gate().plan_serves)
+    duplicates = [x.items for x in found.proposals if x.kind is pool.Kind.DUPLICATE]
+    assert duplicates == [(pool.Ref.of("shipmill/shipmill", 2700), pool.Ref.of("shipmill/shipmill", 2622))]
+
+
 # -- S-145-3: duplicates -------------------------------------------------------------------------
 
 
