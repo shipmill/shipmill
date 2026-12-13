@@ -748,6 +748,15 @@ def test_s145_5_a_declined_cluster_is_refused() -> None:
     assert hub.writes[before:] == []
 
 
+def test_s145_5_a_declined_cluster_is_refused_with_every_other_failing_rule() -> None:
+    forge = cluster_forge()
+    hub = Hub(forge)
+    pid = propose(forge, hub, "1", "2")["proposal"]["id"]
+    forge.note("romamo", f"decline {pid}: not one cause", None)
+    hub.link(pool.Ref(REPO, 2), pool.Ref(REPO, 1))  # linked by hand since
+    assert codes(refused(lambda: propose(forge, hub, "1", "2"))) == ["ALREADY_LINKED", "PROPOSAL_DECLINED"]
+
+
 def test_s145_5_every_failing_rule_is_in_one_refusal() -> None:
     forge = cluster_forge()
     hub = Hub(forge)

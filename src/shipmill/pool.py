@@ -1557,6 +1557,8 @@ def propose_cluster(
     others = [r for r in (root, *named) if r.repo != home]
     closed = [r for r in (root, *named) if r.repo == home and not pool.open_issue(r)]
     cycle = [m for m in named if m in waits_on(pool, root) or m == root]
+    proposal = cluster(pool, root, named, text)
+    until = record.declines.get(proposal.id)
     collect(
         Refusal(
             Code.OTHER_REPO,
@@ -1575,16 +1577,15 @@ def propose_cluster(
         )
         if cycle
         else None,
-    )
-    proposal = cluster(pool, root, named, text)
-    if record.declined(proposal):
-        until = record.declines.get(proposal.id)
-        raise refuse(
+        Refusal(
             Code.PROPOSAL_DECLINED,
             f"{proposal.id} was declined"
             + (f" while its fingerprint is {until}" if until is not None else " until the maintainer says otherwise"),
             next=Next.MAINTAINER,
         )
+        if record.declined(proposal)
+        else None,
+    )
     writer = Writer(hub, settings.repo, dry_run or stage is Autonomy.OBSERVE)
     proposals = ranked([*(p for p in record.proposals if p.id != proposal.id), proposal])[:OPEN_CAP]
     number = writer.record(record, proposals)
