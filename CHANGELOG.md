@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.309.0] - 2026-12-13
+
+### Added
+
+- Every command form a skill prescribes to a headless gate session, each line of a `bash` or `sh` block and each `gh`, `git`, `uv`, `uvx`, or `shipmill` code span, now passes the gate's allowlist and the delivery hook, checked in CI and never run (spec 132): the skills now write `shipmill gh` for the writes they named as plain `gh`, run their scripts with `uv run --no-project python`, and drop the `cd`, `test`, `awk`, and `for` lines a headless session can't run; `skills/command-forms.toml` lists the forms the text forbids, a person runs, or writes as a synopsis (#2643)
+
 ## [0.308.0] - 2026-12-13
 
 ### Changed
@@ -4810,7 +4816,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.308.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.309.0...HEAD
+[0.309.0]: https://github.com/shipmill/shipmill/compare/v0.308.0...v0.309.0
 [0.308.0]: https://github.com/shipmill/shipmill/compare/v0.307.1...v0.308.0
 [0.307.1]: https://github.com/shipmill/shipmill/compare/v0.307.0...v0.307.1
 [0.307.0]: https://github.com/shipmill/shipmill/compare/v0.306.0...v0.307.0
