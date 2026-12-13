@@ -29,7 +29,21 @@ from shipmill.findings import HELD_ISSUES, ISSUES, PRS_OPEN, Finding, fingerprin
 from shipmill.item_list import Listing
 from shipmill.land_window import LandWindow
 from shipmill.permission_notice import Notice
-from shipmill.start import Asked, Candidate, Clause, Facts, Held, Room, Start, blocker, clauses, holds, stack_bases
+from shipmill.start import (
+    Candidate,
+    Clause,
+    Facts,
+    Held,
+    OpenPull,
+    Room,
+    Start,
+    blocker,
+    clauses,
+    gather,
+    holds,
+    stack_bases,
+)
+from shipmill.start import safe_branch as safe_branch  # spec 130's, which the gate's Stack on: lines read
 from shipmill.upgrades import Proposals
 
 CURSOR = "cursor.json"  # the last walk's cursor and the change check's signature
@@ -481,15 +495,6 @@ def stack_on(item: Finding) -> tuple[int, ...]:
     if item.state != ISSUES or item.kind == ISSUES:
         return ()
     return noted(item.detail.split(" ")[1:])[1]
-
-
-# spec 130: a head branch a Stack on: line may name, a git ref-safe token: no `..`, `//`, `@{`,
-# leading `-` or `/`, trailing `/`, `.` or `.lock`, and nothing but letters, digits, `._/-`
-BRANCH = re.compile(r"(?!-)(?!/)(?!.*\.\.)(?!.*//)[A-Za-z0-9._/-]+")
-
-
-def safe_branch(name: str) -> bool:
-    return BRANCH.fullmatch(name) is not None and not name.endswith(("/", ".", ".lock"))
 
 
 def subject_key(item: Finding, number: int) -> str:
@@ -2344,11 +2349,8 @@ def walk(
     held: dict[int, tuple[Held, ...]] = {}  # spec 130: the candidates the start predicate held
     listing_read: Listing | None = None  # spec 123: the list read, once read: the blocker clause's waits
     flying: tuple[int, ...] | None = None  # S-130-9: the agents' issues in progress, once tier 6 is read
-    # spec 130: the open pull requests a stack can branch from, and the items labelled needs-decision
-    branched = frozenset(
-        n for n, p in changes.pulls.items() if not p.fork and p.branch is not None and safe_branch(p.branch)
-    )
-    pulls_asked = frozenset(n for n, p in changes.pulls.items() if p.asked)
+    # spec 130: the open pull requests as the clauses read them: a stack base's, and the items asked
+    open_pulls = tuple(OpenPull(n, p.branch, p.fork, p.asked) for n, p in changes.pulls.items())
 
     def building() -> int:
         """S-130-9: the build subjects the walk already holds to hand, which count in progress"""
@@ -2369,14 +2371,23 @@ def walk(
         the questions limit once reached, a claim the walk read, the stack bases' pull requests,
         the items labelled needs-decision, and the wip room with more build subjects held"""
         listed = {} if listing_read is None else {n: i.blockers for n, i in listing_read.items.items()}
-        reached = None if questions is None or asked is None else Asked(questions, asked)
         # without a list read, the waiting tier's NEEDS_DECISION rows read so far name the items asked
         listed_asked = (
             frozenset(waiting_items(rows))
             if listing_read is None
             else {n for n, i in listing_read.items.items() if i.asked}
         )
-        return Facts(item.subject, listed, claim, reached, branched, pulls_asked | listed_asked, wip_room(more))
+        # asked is set once the limit is reached, so the limit reads reached exactly then
+        return gather(
+            item.subject,
+            open_pulls,
+            listed_asked,
+            blockers=listed,
+            claim=claim,
+            questions=questions,
+            waiting=asked or (),
+            wip=wip_room(more),
+        )
 
     def stacks(row: Finding) -> list[Finding]:
         """S-130-6: each of tier 6's BLOCKED candidates whose only open blockers are stack bases,
