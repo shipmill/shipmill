@@ -1,0 +1,147 @@
+"""Spec 149 (#2837): the walk's reading wraps the facts record, and one chain places every
+reading's holder with spec 146's `placed` and `carrier`"""
+
+import ast
+import dataclasses
+from pathlib import Path
+
+import pytest
+
+from shipmill import model
+from shipmill.model import ClauseHold, Holder, Item, Kind, Placement, Reading, Walk, chain
+from shipmill.start import Clause
+
+SRC = Path(model.__file__).parent
+REPO = "acme/widget"
+ISSUE, BLOCKER, PULL = 10, 11, 12
+QUESTION = "NEEDS_DECISION: waits on the maintainer's answer"
+# the modules that build or print the walk's record of an open item; other reads keep records of
+# their own (answer.Item, pool.Item), which the domain project folds in concept by concept (#2646)
+READERS = ("walk", "gate", "queue", "item_status", "item_links", "status", "status_summary")
+WALK_VALUES = {"hand", "due", "running", "handed", "backoff", "idle", "claimed", "held", "observe", "waiting"}
+
+
+def item(number: int, kind: Kind = Kind.ISSUE, *, waits_on: tuple[str, ...] = (), note: str | None = None) -> Item:
+    return Item(
+        number=number,
+        kind=kind,
+        holder=Holder.NOBODY,
+        via=None,
+        accept=None,
+        why=f"#{number}'s condition",
+        clears="",
+        step=None,
+        waits_on=waits_on,
+        conditions=(),
+        note=note,
+    )
+
+
+def blocked_behind_a_question(issue: Reading) -> list[Reading]:
+    """An issue blocked by an issue whose pull request waits on the maintainer's answer"""
+    return [
+        issue,
+        Reading(item(BLOCKER, waits_on=(f"{REPO}#{PULL}",)), own=Holder.AGENT, walk=Walk.WAITING, reason="IN_PROGRESS"),
+        Reading(item(PULL, Kind.PULL), own=Holder.MAINTAINER, walk=Walk.WAITING, reason=QUESTION),
+    ]
+
+
+def test_s149_1_reading_holds_the_item_and_declares_none_of_its_fields() -> None:
+    reading = {f.name for f in dataclasses.fields(Reading)}
+    facts = {f.name for f in dataclasses.fields(Item)}
+    assert reading >= {"item", "walk", "reason", "until", "session", "clause", "verdict", "verdict_error", "own"}
+    assert not reading & facts, reading & facts
+    assert facts >= {"title", "state", "note", "row", "tier", "since"}
+    assert {w.value for w in Walk} == WALK_VALUES
+
+
+def test_s149_1_no_module_but_model_declares_an_item_record_or_a_walk_status_enum() -> None:
+    for path in sorted(SRC.rglob("*.py")):
+        if path == SRC / "model.py":
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.ClassDef):
+                continue
+            if path.stem in READERS:
+                assert node.name not in {"Item", "Reading", "Walk"}, (path.name, node.name)
+            values = {
+                s.value.value
+                for s in node.body
+                if isinstance(s, ast.Assign) and isinstance(s.value, ast.Constant) and isinstance(s.value.value, str)
+            }
+            assert not values >= {"hand", "handed", "backoff", "waiting"}, (path.name, node.name)
+
+
+def test_s149_1_a_reading_keeps_its_clause_and_verdict_to_their_cases() -> None:
+    with pytest.raises(ValueError, match="held reading names its clause"):
+        Reading(item(ISSUE), own=Holder.POSTPONED, walk=Walk.HELD)
+    with pytest.raises(ValueError, match="held reading names its clause"):
+        Reading(item(ISSUE), own=Holder.POSTPONED, walk=Walk.WAITING, clause=ClauseHold(Clause.BLOCKER, BLOCKER))
+    with pytest.raises(ValueError, match="only a pull request"):
+        Reading(item(ISSUE), own=Holder.POSTPONED, verdict={"verdict": "READY"})
+    with pytest.raises(ValueError, match="no verdict error"):
+        Reading(item(PULL, Kind.PULL), own=Holder.AGENT, verdict={"verdict": "READY"}, verdict_error="exit 2")
+    with pytest.raises(ValueError, match="issue or pull request number"):
+        ClauseHold(Clause.BLOCKER, 0)
+    pull = Reading(item(PULL, Kind.PULL), own=Holder.AGENT, verdict={"verdict": "BLOCKED", "head": "abc", "lines": []})
+    assert pull.item.number == pull.number == PULL
+
+
+def test_s149_3_an_issue_behind_a_question_reads_the_maintainer_with_its_chain() -> None:
+    waiting = Reading(item(ISSUE, waits_on=(f"{REPO}#{BLOCKER}",)), own=Holder.POSTPONED, walk=Walk.WAITING)
+    placed = chain(blocked_behind_a_question(waiting), REPO)
+
+    issue = placed[ISSUE]
+    assert waiting.own is Holder.POSTPONED
+    assert issue == Placement(Holder.MAINTAINER, (BLOCKER, PULL), PULL, QUESTION, ())
+    assert issue.record() == {
+        "holder": "maintainer",
+        "chain": [BLOCKER, PULL],
+        "root": f"#{PULL}",
+        "clears": QUESTION,
+        "blocks": [],
+    }
+    assert placed[BLOCKER] == Placement(Holder.MAINTAINER, (PULL,), PULL, QUESTION, (ISSUE,))
+    assert placed[PULL] == Placement(Holder.MAINTAINER, (), PULL, QUESTION, (BLOCKER, ISSUE))
+
+
+@pytest.mark.parametrize("clause", [Clause.BLOCKER, Clause.STACK])
+def test_s149_3_the_same_issue_held_by_a_blocker_or_stack_clause_reads_the_same(clause: Clause) -> None:
+    waiting = Reading(item(ISSUE, waits_on=(f"{REPO}#{BLOCKER}",)), own=Holder.POSTPONED, walk=Walk.WAITING)
+    held = Reading(item(ISSUE), own=Holder.POSTPONED, walk=Walk.HELD, reason="held", clause=ClauseHold(clause, BLOCKER))
+
+    facts = chain(blocked_behind_a_question(waiting), REPO)[ISSUE]
+    gated = chain(blocked_behind_a_question(held), REPO)[ISSUE]
+    assert (gated.holder, gated.chain, gated.root) == (facts.holder, facts.chain, facts.root)
+    assert (gated.holder, gated.chain, gated.root) == (Holder.MAINTAINER, (BLOCKER, PULL), PULL)
+
+
+def test_s149_3_a_direct_clause_holder_is_the_readings_own() -> None:
+    vetoed = Reading(item(ISSUE), own=Holder.NOBODY, walk=Walk.HELD, reason="veto", clause=ClauseHold(Clause.VETO))
+    assert chain([vetoed], REPO)[ISSUE] == Placement(Holder.NOBODY, (), ISSUE, "veto", ())
+
+
+def test_s149_3_the_chain_follows_only_this_repos_open_items_and_ends_on_a_cycle() -> None:
+    elsewhere = Reading(
+        item(ISSUE, waits_on=("other/repo#3", f"{REPO}#99"), note="BLOCKED: waits elsewhere"),
+        own=Holder.ELSEWHERE,
+    )
+    assert chain([elsewhere], REPO)[ISSUE] == Placement(Holder.ELSEWHERE, (), ISSUE, "BLOCKED: waits elsewhere", ())
+
+    first = Reading(item(1, waits_on=(f"{REPO}#2",)), own=Holder.POSTPONED)
+    second = Reading(item(2, waits_on=(f"{REPO}#1",)), own=Holder.NOBODY)
+    looped = chain([first, second], REPO)
+    assert looped[1] == Placement(Holder.POSTPONED, (), 1, "#1's condition", ())
+    assert looped[2] == Placement(Holder.NOBODY, (), 2, "#2's condition", ())
+
+    with pytest.raises(ValueError, match="one reading per open item"):
+        chain([first, first], REPO)
+
+
+def test_s149_3_chain_places_with_placed_and_carrier_alone() -> None:
+    tree = ast.parse((SRC / "model.py").read_text(encoding="utf-8"))
+    (function,) = (n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "chain")
+    called = {n.func.id for n in ast.walk(function) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    assert {"placed", "carrier"} <= called
+    others = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)} - {"chain", "placed", "carrier", "links"}
+    assert not called & others, called & others
