@@ -48,6 +48,7 @@ from shipmill.status import (
     Issue,
     Pull,
     Row,
+    _row_numbers,
     gh_read,
     github,
     parked,
@@ -1568,16 +1569,17 @@ HELD_ON = {
 def start_facts(facts: Facts) -> predicate.Facts:
     """S-130-15, S-130-16: what the start predicate's clauses read, from status's own reads and
     built by the code the walk builds its with (start.gather): the open pull requests with their
-    heads and needs-decision labels, the items waiting on the maintainer's answer (the issues
-    triage_state.py reads NEEDS_DECISION and the NEEDS_DECISION row's pull requests) against
-    [agents] questions, and [agents] wip against the agents' issues triage_state.py --wip counts
-    in progress. Neither status nor queue reads claims, so the claim clause holds nothing here;
+    heads and needs-decision labels, the items waiting on the maintainer's answer counted as the
+    walk counts them (the numbers of watch_state.py's NEEDS_DECISION rows, as questions_room
+    does, so an answered question no longer counts) against [agents] questions, and [agents]
+    wip against the agents' issues triage_state.py --wip counts in progress. Neither status nor
+    queue reads claims, so the claim clause holds nothing here;
     nor the list read, whose blocked-by relations and Depends on lines the start record's
     blocker holds carry (S-130-11)"""
     asked = waiting(facts)
     named = frozenset([*asked.issues, *asked.pulls])
     pulls = tuple(predicate.OpenPull(p.number, p.branch, p.fork, p.asked) for p in facts.pulls)
-    waits = sorted(named | {p.number for p in pulls if p.asked})
+    waits = sorted(set(_row_numbers(facts.rows, "NEEDS_DECISION")))
     agents = facts.gate.agents
     room = None
     if agents is not None and agents.wip is not None:

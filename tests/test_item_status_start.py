@@ -14,7 +14,7 @@ from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.item_status import Explanation, Ref, explain, start_facts
 from shipmill.model import Holder, Who
-from shipmill.start import Hold, HoldState, Kind, OpenPull, Start, gather
+from shipmill.start import Hold, HoldState, Kind, OpenPull, Room, Start, gather
 from shipmill.status import Facts, Issue, Pull, Row, parse_issues
 from tests.test_status_item import NONE, Fake
 from tests.test_status_picture import AGENTS, NOW, REPO, facts, gate, host, repo_with_release
@@ -43,7 +43,8 @@ def in_progress() -> list[Issue]:
 # proves: S-130-15
 def test_s130_15_one_condition_per_holding_clause_with_its_holder_and_clears() -> None:
     issues = [Issue(2, "NEEDS_PR", start=Start("NEEDS_PR")), *in_progress(), Issue(7, "NEEDS_DECISION")]
-    found = configured(2, 1, issues=issues, rows=[Row("ISSUES", REPO, "NEEDS_PR #2", True)])
+    asked = Row("NEEDS_DECISION", REPO, "#7", True)
+    found = configured(2, 1, issues=issues, rows=[Row("ISSUES", REPO, "NEEDS_PR #2", True), asked])
     why = explained(found, 2)
     held = [(c.reason, c.who, c.holder, c.clears) for c in why.conditions]
     assert held == [
@@ -112,23 +113,25 @@ def test_s130_15_another_repos_blocker_is_elsewhere_and_an_open_veto_window_nobo
 
 
 # proves: S-130-15
-def test_s130_15_status_builds_the_facts_as_the_walk_does() -> None:
+def test_s130_15_status_counts_the_waiting_items_and_the_room_as_the_walk_does() -> None:
+    """The walk counts the NEEDS_DECISION rows' numbers and the agents' issues in flight: an
+    asked pull request whose question was answered (#10, in no row) no longer counts"""
     issues = [*in_progress(), Issue(7, "NEEDS_DECISION")]
     pulls = [
         Pull(10, False, "CLEAN", "main", asked=True, branch="feat/a"),
         Pull(11, False, "CLEAN", "main", branch="b", fork=True),
     ]
-    found = configured(2, 2, issues=issues, pulls=pulls)
+    found = configured(2, 2, issues=issues, pulls=pulls, rows=[Row("NEEDS_DECISION", REPO, "#7", True)])
     expected = gather(
         REPO,
         [OpenPull(10, "feat/a", False, True), OpenPull(11, "b", True, False)],
         [7],
         questions=2,
-        waiting=[7, 10],
-        wip=start_facts(found).wip,
+        waiting=[7],
+        wip=Room(2, (5, 6)),
     )
     assert start_facts(found) == expected
-    assert expected.opened == frozenset({10}) and expected.asked is not None
+    assert expected.opened == frozenset({10}) and expected.asked is None  # 1 waits, the limit is 2
     assert expected.wip is not None and expected.wip.in_progress == (5, 6) and expected.wip.full
 
 

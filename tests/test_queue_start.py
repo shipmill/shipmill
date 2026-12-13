@@ -68,7 +68,9 @@ def test_s130_16_a_stack_and_the_questions_limit_are_the_maintainers() -> None:
         None,
     )
     asked = [Issue(2, "NEEDS_PR", start=Start("NEEDS_PR")), Issue(7, "NEEDS_DECISION")]
-    limited = record_of(configured(questions=1, issues=asked, rows=[BUILD_ROW]), 2)
+    limited = record_of(
+        configured(questions=1, issues=asked, rows=[BUILD_ROW, Row("NEEDS_DECISION", "acme/web", "#7", True)]), 2
+    )
     assert (limited["holder"], limited["why"], limited["clause"]) == ("maintainer", QUESTIONS_REASON, "questions")
 
 
