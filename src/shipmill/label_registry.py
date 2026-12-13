@@ -53,6 +53,7 @@ PROJECT = "project"
 FOCUS = "focus"
 HELD = "held"
 RULE_PROPOSAL = "rule-proposal"
+POOL_REVIEW = "shipmill-pool-review"  # spec 145: the pool review's record issue
 INCIDENT = "incident"  # [operate] incident_label's default
 QUEUED = "land-queued"  # [land.window] queued_label's default
 REVERT = "revert"
@@ -563,6 +564,16 @@ REGISTRY = Registry(
             public=False,
             color=Color("d93f0b"),
             description=Description("A project head the maintainer put on hold (spec 108)"),
+            wanted=Wanted.BY_WRITER,
+        ),
+        Label(
+            LabelName(POOL_REVIEW),
+            "The pool review's record: its open proposals in the body, its runs in the comments (spec 145).",
+            _writer([C], "pool.py (shipmill pool)"),
+            ("pool.py", "triage_state.py"),
+            public=False,
+            color=Color("c5def5"),
+            description=Description(f"The pool review's open proposals and run history ({WRITTEN})"),
             wanted=Wanted.BY_WRITER,
         ),
         Label(

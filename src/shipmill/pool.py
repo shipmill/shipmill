@@ -25,7 +25,7 @@ from typing import Any
 from shipmill import item_list, triage_states
 from shipmill.errors import ReleaseError
 from shipmill.item_list import GraphQL
-from shipmill.label_registry import FOCUS, HELD, PROJECT
+from shipmill.label_registry import FOCUS, HELD, POOL_REVIEW, PROJECT
 
 # -- the shapes every layer shares --------------------------------------------------------------
 
@@ -816,3 +816,308 @@ def find(
     return Findings(
         proposals, references(pool, joined), near(pool, joined, held), digest(pool, joined, serves, held), joined
     )
+
+
+# -- the record on the forge (S-145-11, S-145-12) ------------------------------------------------
+
+TITLE = "Pool review"
+RECORD_MARKER = "<!-- shipmill:pool-review -->"
+OPEN_CAP = 30  # open proposals the body lists
+NEW_CAP = 10  # new proposals one run adds (G-22)
+RECORD_COMMENTS = 100  # the record's newest comments read: its runs and its decline notes
+_RUN = re.compile(r"^<!-- shipmill:pool-run (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z) -->$")
+_STATE = re.compile(r"^<!-- shipmill:pool-state open=([0-9a-f]{8}) direction=([0-9a-f]{8}|none) -->$", re.MULTILINE)
+_HIDDEN = re.compile(r"<!-- pool:(\{.*\}) -->\s*$")
+_EVENT = re.compile(
+    r"^- (proposed|taken|declined \(undone\)|declined|lapsed) (P-[0-9a-f]{8}) \(fingerprint ([0-9a-f]{8})\)(.*)$"
+)
+_DECLINE = re.compile(r"^decline (P-[0-9a-f]{8})\b")
+_UNTIL = re.compile(r"^the evidence of (P-[0-9a-f]{8}) changes from ([0-9a-f]{8})$")
+_REF = re.compile(r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<number>[1-9][0-9]*)")
+BY_APP = " by the App"
+BY_HAND = " by hand"
+
+
+class Event(StrEnum):
+    """What became of a proposal in a run, as its run comment lists it"""
+
+    PROPOSED = "proposed"
+    TAKEN = "taken"
+    DECLINED = "declined"
+    UNDONE = "declined (undone)"
+    LAPSED = "lapsed"
+
+
+def minute(at: dt.datetime) -> str:
+    """A run's time: UTC, ISO 8601 to the minute"""
+    return at.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%MZ")
+
+
+def run_marker(at: dt.datetime) -> str:
+    return f"<!-- shipmill:pool-run {minute(at)} -->"
+
+
+def parse_ref(text: str) -> Ref:
+    found = _REF.fullmatch(text)
+    if found is None:
+        raise ReleaseError(f"the pool review's record names {text!r}, which is no owner/name#N")
+    return Ref.of(found["repo"], int(found["number"]))
+
+
+def _hidden(data: Mapping[str, Any]) -> str:
+    """Data a later run reads back, in an HTML comment no `-->` inside it can end"""
+    text = json.dumps(data, sort_keys=True, separators=(",", ":")).replace(">", "\\u003e")
+    return f"<!-- pool:{text} -->"
+
+
+def _read_hidden(line: str) -> dict[str, Any] | None:
+    found = _HIDDEN.search(line)
+    if found is None:
+        return None
+    try:
+        data = json.loads(found.group(1))
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def summary(p: Proposal) -> str:
+    """A proposal in words, on one line"""
+    e = p.evidence
+    match p.kind:
+        case Kind.DUPLICATE:
+            shared = f'{e["shared"]} shared phrases, such as "{e["phrase"]}"'
+            return f"close {e['close']} as a duplicate of {e['keep']}: {shared}"
+        case Kind.CLUSTER:
+            return f"{', '.join(e['members'])} wait on {e['root']} as their root cause: {e['case']}"
+        case Kind.FOCUS:
+            slot = e["slot"]
+            took = (
+                "a free slot"
+                if slot.get("free")
+                else "its slot"
+                if slot.get("active")
+                else f"{slot.get('hold')}'s slot"
+            )
+            instead = f" in place of {e['unfocus']}" if e["unfocus"] else ""
+            return f"focus {e['focus']}{instead}, in {took}: it holds {e['holds'][e['focus']]} open items outside it"
+        case Kind.NO_GOAL:
+            return f"{e['pull']} serves {', '.join(e['serves'])}, none of them an open goal"
+        case Kind.IDLE_GOAL:
+            return f"{e['goal']}: no open verdict or plan serves it"
+
+
+def serialized(p: Proposal) -> dict[str, Any]:
+    return {
+        "id": p.id.value,
+        "kind": p.kind.value,
+        "items": [str(r) for r in p.items],
+        "evidence": dict(p.evidence),
+        "fingerprint": p.fingerprint.value,
+        "score": p.score,
+    }
+
+
+def deserialized(data: Mapping[str, Any]) -> Proposal:
+    try:
+        return Proposal(
+            ProposalId(str(data["id"])),
+            Kind(str(data["kind"])),
+            tuple(parse_ref(str(r)) for r in data["items"]),
+            dict(data["evidence"]),
+            Fingerprint(str(data["fingerprint"])),
+            float(data["score"]),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ReleaseError(f"the pool review's record holds a proposal it can't read: {exc}") from None
+
+
+def body(record: int | None, proposals: Sequence[Proposal]) -> str:
+    """The record's body: the marker, how to take or decline, and the open proposals ranked"""
+    number = "<this issue>" if record is None else str(record)
+    lines = [
+        RECORD_MARKER,
+        "The pool review's open proposals, ranked (spec 145). `shipmill pool take <P-id>` takes one the App may "
+        f'take; decline one with `shipmill decision note {number} --by <login> --text "decline P-<id>: <why>" '
+        '--until "the evidence of P-<id> changes from <fingerprint>"`.',
+        "",
+    ]
+    lines += [
+        f"- **{p.id}** {p.kind}: {summary(p)}; fingerprint {p.fingerprint} {_hidden(serialized(p))}" for p in proposals
+    ]
+    if not proposals:
+        lines.append("No open proposals.")
+    return "\n".join(lines) + "\n"
+
+
+def event_line(event: Event, p: Proposal, suffix: str = "") -> str:
+    data = {"kind": p.kind.value, "items": [str(r) for r in p.items]}
+    return f"- {event} {p.id} (fingerprint {p.fingerprint}){suffix}: {summary(p)} {_hidden(data)}"
+
+
+def run_comment(at: dt.datetime, open_digest: str, direction: str, count: int, lines: Sequence[str]) -> str:
+    head = [
+        run_marker(at),
+        f"<!-- shipmill:pool-state open={open_digest} direction={direction} -->",
+        f"Pool review run: {count} open proposals.",
+        "",
+    ]
+    return "\n".join([*head, *(lines or ["Nothing proposed, taken, declined, or lapsed."])]) + "\n"
+
+
+@dataclass(frozen=True, slots=True)
+class Run:
+    """One run comment: its id (REST's, to edit it), when it was posted, the run's time, its
+    body, and the open set and direction digests it ran on"""
+
+    id: str
+    created: dt.datetime
+    time: dt.datetime
+    body: str
+    open_digest: str | None
+    direction: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Happened:
+    """One event line of a run comment"""
+
+    event: Event
+    id: ProposalId
+    fingerprint: Fingerprint
+    kind: Kind | None
+    items: tuple[Ref, ...]
+    by_app: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Record:
+    """The record issue as read: its number (None before the first run that writes), the login
+    the App writes as, the open proposals its body lists (none unless the App wrote it last,
+    D-16), its runs and their events oldest first, the decline notes by proposal id with the
+    fingerprint their `Until:` names (None: declined until the maintainer says otherwise), and
+    its comments' times"""
+
+    number: int | None
+    bot: str
+    proposals: tuple[Proposal, ...] = ()
+    runs: tuple[Run, ...] = ()
+    events: tuple[Happened, ...] = ()
+    declines: Mapping[ProposalId, Fingerprint | None] = field(default_factory=dict)
+    comments: tuple[dt.datetime, ...] = ()
+
+    def latest(self) -> dict[ProposalId, Happened]:
+        found: dict[ProposalId, Happened] = {}
+        for happened in self.events:
+            found[happened.id] = happened
+        return found
+
+    def declined(self, p: Proposal, undone: Mapping[ProposalId, Fingerprint] | None = None) -> bool:
+        """S-145-12: a decline note holds it while its fingerprint is the one the `Until:` names,
+        or for good without one; an undone write while its fingerprint is the one recorded"""
+        if p.id in self.declines:
+            until = self.declines[p.id]
+            if until is None or until == p.fingerprint:
+                return True
+        if undone is not None and undone.get(p.id) == p.fingerprint:
+            return True
+        last = self.latest().get(p.id)
+        return last is not None and last.event is Event.UNDONE and last.fingerprint == p.fingerprint
+
+    def opened(self, p: ProposalId) -> Proposal | None:
+        return next((x for x in self.proposals if x.id == p), None)
+
+
+RECORD_QUERY = (
+    "query($owner: String!, $name: String!) { viewer { login } repository(owner: $owner, name: $name) {"
+    f' issues(states: OPEN, labels: ["{POOL_REVIEW}"], first: 10,'
+    " orderBy: {field: CREATED_AT, direction: ASC}) { nodes { number author { login __typename }"
+    " editor { login __typename } body"
+    f" comments(last: {RECORD_COMMENTS}) {{ nodes {{ databaseId {AUTHOR} authorAssociation body createdAt }} }}"
+    " } } } }"
+)
+
+
+def _events(text: str) -> list[Happened]:
+    found = []
+    for line in text.splitlines():
+        m = _EVENT.match(line.strip())
+        if m is None:
+            continue
+        data = _read_hidden(line) or {}
+        kind = data.get("kind")
+        items = data.get("items") if isinstance(data.get("items"), list) else []
+        found.append(
+            Happened(
+                Event(m.group(1)),
+                ProposalId(m.group(2)),
+                Fingerprint(m.group(3)),
+                Kind(kind) if kind in set(Kind) else None,
+                tuple(parse_ref(str(r)) for r in items or []),
+                m.group(4).startswith(BY_APP),
+            )
+        )
+    return found
+
+
+def read_record(repo: str, graphql: GraphQL) -> Record:
+    """The record issue and the login the App writes as, in one query: the oldest open issue
+    labelled shipmill-pool-review whose body starts with the marker and whose author is the App"""
+    owner, _, name = repo.partition("/")
+    answer = graphql(RECORD_QUERY, {"owner": owner, "name": name})
+    data = answer.get("data")
+    viewer = data.get("viewer") if isinstance(data, dict) else None
+    bot = viewer.get("login") if isinstance(viewer, dict) else None
+    if not isinstance(bot, str) or not bot:
+        raise refused("the answer names no viewer, so whose record is whose can't be read", answer)
+    ts = triage_states.script()
+    for node in _nodes(item_list.repository(answer), "issues"):
+        if not isinstance(node, dict) or not item_list.whole(node.get("number")):
+            raise refused("a record issue needs its number", node)
+        text = str(node.get("body") or "")
+        if ts.first_line(text) != RECORD_MARKER or not ts.same_login(author(node.get("author")), bot):
+            continue
+        editor = node.get("editor")
+        trusted = editor is None or ts.same_login(author(editor), bot)
+        proposals = tuple(deserialized(d) for d in map(_read_hidden, text.splitlines()) if d) if trusted else ()
+        runs: list[Run] = []
+        events: list[Happened] = []
+        times: list[dt.datetime] = []
+        comments = _nodes(node, "comments")
+        for c in comments:
+            if not isinstance(c, dict):
+                raise refused("a record comment must be an object", c)
+            created = item_list.moment(c.get("createdAt"), "a record comment's createdAt")
+            times.append(created)
+            said = str(c.get("body") or "")
+            run = _RUN.fullmatch(ts.first_line(said))
+            if run is None or not ts.same_login(author(c.get("author")), bot):
+                continue
+            state = _STATE.search(said)
+            at = dt.datetime.strptime(run.group(1), "%Y-%m-%dT%H:%MZ").replace(tzinfo=dt.UTC)
+            ident = c.get("databaseId")
+            if not item_list.whole(ident):
+                raise refused("a run comment needs its databaseId", c)
+            runs.append(
+                Run(str(ident), created, at, said, state.group(1) if state else None, state.group(2) if state else None)
+            )
+            events += _events(said)
+        declines: dict[ProposalId, Fingerprint | None] = {}
+        nodes = [
+            Said(
+                author(c.get("author")),
+                str(c.get("authorAssociation") or "NONE"),
+                str(c.get("body") or ""),
+                str(c.get("createdAt")),
+            ).node()
+            for c in comments
+        ]
+        for note in ts.decision_notes({"comments": {"nodes": nodes}}, bot):
+            choice = _DECLINE.match(note["choice"])
+            if choice is None:
+                continue
+            until = _UNTIL.fullmatch(note["until"] or "")
+            same = until is not None and until.group(1) == choice.group(1)
+            declines[ProposalId(choice.group(1))] = Fingerprint(until.group(2)) if same and until else None
+        return Record(node["number"], bot, proposals, tuple(runs), tuple(events), declines, tuple(times))
+    return Record(None, bot)

@@ -211,7 +211,8 @@ For each open issue:
                    clarify, needs a decision, plan, postponed, won't fix, duplicate,
                    upstream; spec 088), and no "verdict" otherwise. An opportunity or a
                    plan that is itself one the maintainer accepts or declines (labelled
-                   opportunity, goal-plan, or goal-proposal) carries "proposal": true; any other
+                   opportunity, goal-plan, or goal-proposal) carries "proposal": true, as
+                   the pool review's record (shipmill-pool-review, spec 145) does; any other
                    opportunity, a request handed to intake, carries "grouped", the
                    open opportunity issues (labelled opportunity) whose body's Evidence
                    section names it as #N, owner/name#N of the repo, or its URL,
@@ -1059,6 +1060,10 @@ PLAN_WORK_CLOSED = "work closed; product intake reports the outcome"
 # one a trusted author opened waits on the maintainer, read TRIAGED from the start with this note
 GOAL_PROPOSAL_LABEL = "goal-proposal"
 GOAL_PROPOSAL_NOTE = "goal proposal: waits on the maintainer"
+# Spec 145: the pool review's record issue, its proposals the maintainer's to take or decline;
+# one a trusted author opened is never work to triage (S-145-16)
+POOL_REVIEW_LABEL = "shipmill-pool-review"
+POOL_REVIEW_NOTE = "pool review record: its proposals wait on the maintainer"
 # #2073: the note of one the --bot-login opened, the App's (intake_state.py's rule: its author is
 # the --bot-login), whose sub-issue opportunity is accepted for a new goal; the note above its prefix
 APP_GOAL_PROPOSAL_NOTE = f"{GOAL_PROPOSAL_NOTE}; opened by the App"
@@ -3654,6 +3659,9 @@ def classify_open(
         # the App's says so, for shipmill queue's read of its opportunity (#2073)
         noted = APP_GOAL_PROPOSAL_NOTE if apps(issue, bot_login) else GOAL_PROPOSAL_NOTE
         return "TRIAGED", f"{noted} {note}" if note else noted
+    if not triage and pool_record(issue, bot_login):
+        # S-145-16: the record holds proposals the maintainer takes or declines, never work
+        return "TRIAGED", f"{POOL_REVIEW_NOTE} {note}" if note else POOL_REVIEW_NOTE
     if not triage:
         return "NEW", note
     if PLAN_LABEL in labels and triage[-1].lstrip()[len(marker) :].lstrip().lower().startswith(PLAN_VERDICT):
@@ -3831,6 +3839,15 @@ def goal_proposal(issue: dict[str, Any], bot_login: str | None) -> bool:
     labelled goal-proposal and opened by an OWNER, MEMBER, or COLLABORATOR or the --bot-login
     (D-16). An outsider's issue with the label is any issue to triage"""
     if GOAL_PROPOSAL_LABEL not in {n["name"] for n in issue["labels"]["nodes"]}:
+        return False
+    return trusted(login(issue.get("author")), str(issue.get("authorAssociation") or "NONE"), bot_login)
+
+
+def pool_record(issue: dict[str, Any], bot_login: str | None) -> bool:
+    """S-145-16: whether the issue is the pool review's record: labelled shipmill-pool-review and
+    opened by the --bot-login or an OWNER, MEMBER, or COLLABORATOR (D-16). An outsider's issue
+    with the label is any issue to triage"""
+    if POOL_REVIEW_LABEL not in {n["name"] for n in issue["labels"]["nodes"]}:
         return False
     return trusted(login(issue.get("author")), str(issue.get("authorAssociation") or "NONE"), bot_login)
 
@@ -4645,15 +4662,15 @@ FIXED_DATE_LABEL = "fixed-date"
 CLASS_LABELS = (EXPEDITE_LABEL, FIXED_DATE_LABEL)
 LABELED_EVENTS = 100  # an opportunity's newest label events read, for who added its class label
 CLASS_CHUNK = 50  # opportunities one label-event query reads
-# #1643: product intake's opportunity issue, a goal's plan issue, and a proposed goal (spec 106,
-# #2047), which the maintainer accepts or declines
-PROPOSAL_LABELS = frozenset({OPPORTUNITY_LABEL, PLAN_LABEL, GOAL_PROPOSAL_LABEL})
+# #1643: product intake's opportunity issue, a goal's plan issue, a proposed goal (spec 106,
+# #2047), and the pool review's record (spec 145), which the maintainer accepts or declines
+PROPOSAL_LABELS = frozenset({OPPORTUNITY_LABEL, PLAN_LABEL, GOAL_PROPOSAL_LABEL, POOL_REVIEW_LABEL})
 MARKDOWN_HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*$")  # as intake_state.py's HEADING
 
 
 def proposal(issue: dict[str, Any]) -> bool:
     """#1643: whether the issue is itself one the maintainer accepts or declines: labelled
-    opportunity, goal-plan, or goal-proposal"""
+    opportunity, goal-plan, goal-proposal, or shipmill-pool-review (spec 145)"""
     return not PROPOSAL_LABELS.isdisjoint(n["name"] for n in issue["labels"]["nodes"])
 
 
@@ -5939,6 +5956,8 @@ def main() -> int:
                 held_on = kept_open_until(issue, args.marker, args.bot_login) if verdict == "opportunity" else None
                 if held_on is not None:
                     row["note"] = f"{note}; {KEPT_NOTE}{held_on}" if note else f"{KEPT_NOTE}{held_on}"
+            elif verdict is None and pool_record(issue, args.bot_login):  # S-145-16: proposals, not work
+                row["proposal"] = True
             elif verdict == "opportunity" and issue["number"] in grouped:  # #1643: intake grouped it
                 row["grouped"] = grouped[issue["number"]]
             returns = parked_returns(issue, (state, note), args.marker, args.parked_days, args.bot_login)

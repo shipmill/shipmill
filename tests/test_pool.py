@@ -16,6 +16,8 @@ from typing import Any
 
 from shipmill import pool
 from shipmill.pr_plan import _gate
+from tests.test_triage_state import open_issue as triage_issue
+from tests.test_triage_state import run_script as triage_run
 
 FIXTURE = Path(__file__).parent / "fixtures" / "pool" / "2026-12-13.json"
 REPO = "o/r"
@@ -273,3 +275,29 @@ def test_the_digest_lists_every_item_with_its_joins_pulls_and_spans() -> None:
     first = found.items[0]
     assert first["number"] == "#1" and first["serves"] == ["G-1"] and first["joins"] == ["#2"]
     assert first["pulls"] == ["#5"] and first["spans"] == ["x.py"] and first["kind"] == "issue"
+
+
+# -- S-145-16: triage reads the record as a proposal ---------------------------------------------
+
+
+def record_node(author: str, association: str) -> dict[str, Any]:
+    node = triage_issue(7, labels=("shipmill-pool-review",))
+    node["body"] = "<!-- shipmill:pool-review -->\nPool review"
+    node["author"] = {"__typename": "Bot" if author.endswith("[bot]") else "User", "login": author.removesuffix("[bot]")}
+    node["authorAssociation"] = association
+    node["updatedAt"] = "2026-12-13T10:00:00Z"
+    return node
+
+
+def test_s145_16_triage_state_reads_the_record_as_a_proposal_never_as_work(tmp_path: Path) -> None:
+    proc = triage_run(tmp_path, [record_node("shipmill-app[bot]", "NONE")], "--bot-login", "shipmill-app[bot]")
+    rows = [json.loads(r) for r in proc.stdout.splitlines()]
+    assert [(r["state"], r.get("proposal"), r["note"]) for r in rows] == [
+        ("TRIAGED", True, "pool review record: its proposals wait on the maintainer")
+    ], proc.stderr
+
+
+def test_s145_16_an_outsiders_issue_with_the_label_is_work_to_triage(tmp_path: Path) -> None:
+    proc = triage_run(tmp_path, [record_node("someone", "NONE")], "--bot-login", "shipmill-app[bot]")
+    rows = [json.loads(r) for r in proc.stdout.splitlines()]
+    assert [(r["state"], r.get("proposal")) for r in rows] == [("NEW", None)], proc.stderr
