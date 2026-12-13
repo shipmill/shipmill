@@ -608,7 +608,7 @@ the issue that splits it.
 | `claude_auth` | Adapter | whether Claude Code can authenticate on the host |
 | `claude_pause` | Reconciler | a credential's pause, read before every launch (spec 089) |
 | `claude_token` | Adapter | the Claude token a gate's sessions run with (spec 035) |
-| `cli` | Adapter | the parser and dispatcher; wires `shipmill gh`'s holds before `gh` runs |
+| `cli` | Mixed: Adapter and Guardrails, #2727 | the parser and dispatcher; wires `shipmill gh`'s holds before `gh` runs, and holds one of its own, `_hold_never`, on `gh pr merge` (S-030-13, S-030-23, S-072-6) |
 | `command_forms` | Guardrails | CI's check that every command form a skill prescribes passes the allowlist and the hook (spec 132) |
 | `config` | Adapter | the strict reader of `.github/shipmill.toml` |
 | `credit` | Operations | the merge's Co-authored-by trailers for its deciders (spec 049) |
@@ -741,8 +741,10 @@ from the package; #2645 moves the state scripts' logic into the package:
   (`decision_label.hold_label`, `hold_zone`, `hold_files_line`, `app_gh.hold_decided`): #2731
 - **A session's progress and a pull request's wait are comments.** The status comment (spec
   090) and a pull request's wait (spec 137) have no operation: #2730
-- **The holds that read no body answer in prose.** `hold_short_head`, `hold_method`, the merge
-  gate (`merge_gate`), `handoff_close.hold_close` and `pr_gate.py`'s refusals sit in the write
+- **The holds that read no body answer in prose.** `hold_short_head`, `hold_method`,
+  `cli._hold_never` (a `never` zone, a `needs-decision` label, or a merge method the repo
+  doesn't allow, on `gh pr merge`), the merge gate (`merge_gate`), `handoff_close.hold_close`
+  and `pr_gate.py`'s refusals sit in the write
   path of a `gh` command `shipmill gh` passes through, and refuse with text a session reads:
   #2732 gives them spec 143's coded shape, and #2727 makes each write an operation
 - **`pr_gate.py` reads a pull request's text after it was written.** Its review record, plan,
