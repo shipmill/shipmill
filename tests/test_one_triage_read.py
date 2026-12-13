@@ -74,25 +74,37 @@ def watched(tmp_path_factory: pytest.TempPathFactory) -> Host:
     return Host(tmp_path_factory.mktemp("triage-out"))
 
 
+@pytest.fixture(scope="module")
+def limited(tmp_path_factory: pytest.TempPathFactory) -> Host:
+    """The same repo with [agents] wip = 2, which status reads its issues with (S-130-15)"""
+    host = Host(tmp_path_factory.mktemp("triage-out-wip"))
+    config = host.work / ".github" / "shipmill.toml"
+    config.write_text(config.read_text(encoding="utf-8").replace("app_id = 1\n", "app_id = 1\nwip = 2\n"), "utf-8")
+    return host
+
+
+@pytest.mark.parametrize("wip", [False, True])
 @pytest.mark.parametrize("flags", [["--item", "12"], ["--open-items"]])
-def test_2789_watch_state_writes_the_triage_read_it_made(watched: Host, tmp_path: Path, flags: list[str]) -> None:
+def test_2789_watch_state_writes_the_triage_read_status_would_make(
+    watched: Host, limited: Host, tmp_path: Path, flags: list[str], wip: bool
+) -> None:
+    host = limited if wip else watched
     out = tmp_path / "triage.jsonl"
-    proc, calls = watched.watch(*flags, TRIAGE_OUT, str(out))
+    proc, calls = host.watch(*flags, TRIAGE_OUT, str(out))
     assert proc.returncode in (0, 1), proc.stderr
     by_number = ["--open-by-number"] if "--open-items" in flags else []
+    limit = ["--wip", "2"] if wip else []
     triage = SCRIPT.parents[2] / "github-issue-triage" / "scripts" / "triage_state.py"
-    alone = subprocess.run(
-        [sys.executable, str(triage), "o/r", "--json", "--bot-login", BOT, *by_number],
-        capture_output=True,
-        text=True,
-        env=watched.env,
-        cwd=watched.work,
-    )
+    # status.read_issues' flags: [agents] parked_days, 7 by default, and wip
+    cmd = [sys.executable, str(triage), "o/r", "--json", "--parked-days", "7", "--bot-login", BOT, *by_number, *limit]
+    alone = subprocess.run(cmd, capture_output=True, text=True, env=host.env, cwd=host.work)
     assert alone.returncode in (0, 1), alone.stderr
     written = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
     assert written and written == [json.loads(line) for line in alone.stdout.splitlines()]
-    _, without = watched.watch(*flags)
-    assert len(calls) == len(without)  # writing it reads nothing more
+    assert ("room" in written[-1]) is wip  # S-130-9: --wip's last line, which status's parse skips
+    plain, without = host.watch(*flags)
+    assert proc.stdout == plain.stdout  # the rows are the same with --triage-out
+    assert len(calls) == len(without)  # and it reads nothing more
 
 
 @pytest.mark.parametrize("flags", [[], ["--tier", "3"], ["--sweep"]])
