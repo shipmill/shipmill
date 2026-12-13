@@ -8,7 +8,7 @@ that carries it, or that it closed without one (#2001). It only reads (S-088-12)
 import datetime as dt
 import json
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -38,7 +38,7 @@ from shipmill.item_links import (
     waiters,
 )
 from shipmill.land_window import LandWindow
-from shipmill.model import Condition, Holder, ItemRef, Kind, Step, Who
+from shipmill.model import GOAL_HOLDER, HEAD_HOLDER, Condition, Holder, ItemRef, Kind, Step, Who
 from shipmill.policy import Policy
 from shipmill.pr_plan import _gate as _pr_gate
 from shipmill.status import (
@@ -675,7 +675,7 @@ class GoalState:
     """S-106-25: one goal's state as intake_state.py --goals reads it, or a goal proposal's"""
 
     state: str
-    holder: str
+    holder: Holder  # S-152-3: the row's word through model.GOAL_HOLDER
     goal: str | None = None
     number: int | None = None  # a goal proposal's issue
     by: str | None = None  # its horizon
@@ -690,6 +690,7 @@ class HeadState:
     state: str
     check: int | None
     held: str | None  # a held head's reason: "label" (labelled held) or "check" (no check issue)
+    holder: Holder  # S-152-5: the row's word through model.HEAD_HOLDER
     checked: bool = False  # a closing head whose check issue is closed: the check ran
 
 
@@ -711,6 +712,14 @@ def unreadable(state: str, part: str) -> ReleaseError:
     return ReleaseError(f"watch_state.py's {state} row is unreadable: {part!r}")
 
 
+def holder_of(table: Mapping[str, Holder], state: str, part: str, word: str) -> Holder:
+    """S-152-6: a row's holder word as the Holder its table maps it to; a word the table lacks
+    is the row's unreadable part"""
+    if word not in table:
+        raise unreadable(state, part)
+    return table[word]
+
+
 def goal_states(facts: Facts) -> tuple[dict[str, GoalState], dict[int, GoalState]]:
     """S-106-25: each goal's state by its id and each goal proposal's by its number, from the
     watch's GOAL_STATE row; no read of its own"""
@@ -719,10 +728,12 @@ def goal_states(facts: Facts) -> tuple[dict[str, GoalState], dict[int, GoalState
     for part in parts_of(facts, GOAL_STATE):
         if (found := GOAL_PART.fullmatch(part)) is not None:
             on = int(found["on"]) if found["on"] else None
-            goals[found["goal"]] = GoalState(found["state"], found["holder"], found["goal"], None, found["by"], on)
+            holder = holder_of(GOAL_HOLDER, GOAL_STATE, part, found["holder"])
+            goals[found["goal"]] = GoalState(found["state"], holder, found["goal"], None, found["by"], on)
         elif (proposal := PROPOSAL_PART.fullmatch(part)) is not None:
             number = int(proposal["number"])
-            proposals[number] = GoalState("GOAL_PROPOSED", proposal["holder"], number=number)
+            holder = holder_of(GOAL_HOLDER, GOAL_STATE, part, proposal["holder"])
+            proposals[number] = GoalState("GOAL_PROPOSED", holder, number=number)
         else:
             raise unreadable(GOAL_STATE, part)
     return goals, proposals
@@ -819,8 +830,9 @@ def projects(facts: Facts) -> Projects:
     for part in parts_of(facts, PROJECT_STATE):
         if (head := HEAD_PART.fullmatch(part)) is not None:
             check = int(head["check"]) if head["check"] else None
+            holder = holder_of(HEAD_HOLDER, PROJECT_STATE, part, head["holder"])
             heads[int(head["number"])] = HeadState(
-                int(head["number"]), head["state"], check, head["held"], head["checked"] is not None
+                int(head["number"]), head["state"], check, head["held"], holder, head["checked"] is not None
             )
         elif (count := ACTIVE_PART.fullmatch(part)) is not None:
             active = (int(count["active"]), int(count["limit"]))
@@ -861,14 +873,14 @@ def goal_condition(facts: Facts, goal: GoalState) -> Condition:
     if goal.state in ("GOAL_MET", "GOAL_DROPPED"):
         said = GOAL_BUCKETS[goal.state]
         return Condition(f"{said}: the direction records it {said}", Who.EVENT, "nothing", where=Holder.NOBODY)
-    if goal.state == "GOAL_WRITTEN" and goal.holder == "maintainer" and goal.on is not None:
+    if goal.state == "GOAL_WRITTEN" and goal.holder is Holder.MAINTAINER and goal.on is not None:
         return Condition(
             f"written: its plan #{goal.on} waits on your answer",
             Who.MAINTAINER,
             f"answer plan #{goal.on}; {status} {goal.on} says what holds it",
             step=Step.ACCEPT,
         )
-    if goal.state == "GOAL_WRITTEN" and goal.holder == "none":  # #1905: no plan is due
+    if goal.state == "GOAL_WRITTEN" and goal.holder is Holder.NOBODY:  # #1905: no plan is due
         return Condition(
             "written: no plan is due",
             Who.EVENT,
@@ -879,7 +891,7 @@ def goal_condition(facts: Facts, goal: GoalState) -> Condition:
         return Condition(
             "written: a plan is due", Who.AGENT, "a product intake pass proposes its plan", step=Step.INTAKE
         )
-    if goal.holder == "maintainer":  # planned, its check holds: the Met edit is the maintainer's to merge
+    if goal.holder is Holder.MAINTAINER:  # planned, its check holds: the Met edit is the maintainer's to merge
         return Condition(
             "planned: its check holds, and the goal met waits on your merge",
             Who.MAINTAINER,

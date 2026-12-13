@@ -146,8 +146,8 @@ Writes to an item:
 | `item_status.Who` | `maintainer`, `agent`, `person`, `event`: who clears a condition, mapped to a `Holder` | `item_status` | `queue`, `status_summary` |
 | `item_status.Merger` | `who: Who` (None when unread), `reads`, `zones`, `command`, `error`: who may merge a pull request, the holder of its merge step (spec 104) | `item_status` (`who_merges`, `unread_merge`) | `item_status` (an item's `merge:` line) |
 | `item_status.Condition` | `reason`, `who`, `clears`, `held`, `where: Holder`, `step: Step` of one condition that places an item | `item_status` | `queue`, `status_summary` |
-| `str` holder of a goal | `maintainer`, `agent`, `projects`, `none` | `intake_state.GoalRow` (None for none), `watch_state.py` (GOAL_STATE text, `none`) | `item_status.GoalState` |
-| `str` holder of a project head | the same words as a goal's | `intake_state.ProjectRow` | `moves.Head`, `item_status.HeadState` (neither keeps it) |
+| holder word of a goal | `maintainer`, `agent`, `projects`, `none`, mapped to a `Holder` by `model.GOAL_HOLDER` (spec 152) | `intake_state.GoalRow` (None for none), `watch_state.py` (GOAL_STATE text, `none`) | `item_status.GoalState` (`holder: Holder`) |
+| holder word of a project head | its own words, `maintainer`, `agent`, `start`, `agents`, `checker`, `none` (spec 106's table), mapped to a `Holder` by `model.HEAD_HOLDER` (spec 152) | `intake_state.ProjectRow` (None for none), `watch_state.py` (PROJECT_STATE text, `none`) | `moves.Head`, `item_status.HeadState` (each `holder: Holder`) |
 | `github-issue-triage/triage_state.StateRow.holder` | a `triage_states.Holder` value, as text | `triage_state.py` | `triage_states` (checked at load, S-127-11) |
 
 ### 1.4 State
@@ -177,10 +177,10 @@ The state of a goal, a project head and a plan (product intake):
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `product-intake/intake_state.GoalRow` | `goal`, `state` (`GOAL_*`), `holder`, `by`, `number` | `intake_state.py` | `watch_state.py` (GOAL_STATE) |
-| `item_status.GoalState` | `state`, `holder: str`, `goal`, `number`, `by`, `on` | `item_status` (from the GOAL_STATE row's text) | `item_status` |
-| `product-intake/intake_state.ProjectRow` | `number`, `state`, `check`, parts open and closed | `intake_state.py` | `moves.Head`, `item_status.HeadState` |
-| `moves.Head` | `number`, `state`, `check` | `moves` | `moves` |
-| `item_status.HeadState` | `number`, `state`, `check`, `held`, `checked` | `item_status` | `item_status` |
+| `item_status.GoalState` | `state`, `holder: Holder`, `goal`, `number`, `by`, `on` | `item_status` (from the GOAL_STATE row's text) | `item_status` |
+| `product-intake/intake_state.ProjectRow` | `number`, `state`, `holder`, `check`, parts open and closed | `intake_state.py` | `moves.Head`, `item_status.HeadState` |
+| `moves.Head` | `number`, `state`, `check`, `holder: Holder` | `moves` | `moves` |
+| `item_status.HeadState` | `number`, `state`, `check`, `held`, `holder: Holder`, `checked` | `item_status` | `item_status` |
 | `product.Item`, `product.ItemId` | an entry of `docs/product.md`; with prefix G a goal: `id` (G-n), `text`, `measure`, `serves` | `product` | `product` (`product show --json`) |
 | `product-intake/intake_state.Goal` | `id`, `text`, `kind`, `state`, `by`, read from `shipmill product show --json`: the script's copy of a goal | `intake_state.py` | `intake_state.py` |
 
@@ -324,7 +324,9 @@ the trust of the read where every other declaration carries the item's kind.
 ### 2.3 A holder's vocabulary
 
 Since spec 146 (#2648) `model.Holder` is the one item holder, with spec 091's fold as its `line`:
-`status_summary.Holder` and `FOLD` are gone. A goal's holder is still text (#2756).
+`status_summary.Holder` and `FOLD` are gone. Since spec 152 (#2756) a goal's and a project
+head's holder are a `Holder` too, read from the scripts' words through `model.GOAL_HOLDER` and
+`model.HEAD_HOLDER`: the goal case below is done.
 
 Three vocabularies name who holds an item, and a fourth names who holds a goal:
 
@@ -344,7 +346,9 @@ Cases:
 - A goal with no plan due: `intake_state.py --goals --json` prints `"holder": null`,
   `watch_state.py`'s GOAL_STATE part reads `holder=none`, and `item_status` maps that string to
   `Holder.NOBODY` (#1905); a goal with an accepted plan reads `holder=projects`, a value no
-  `Holder` has, and `item_status.GoalState` holds it as text no type checks
+  `Holder` has, and `item_status.GoalState` holds it as text no type checks. Done by spec 152:
+  `model.GOAL_HOLDER` reads `none` as `Holder.NOBODY` and `projects` as `Holder.AGENT`, and a
+  word it lacks is refused
 
 ### 2.4 A step: a kind or a sentence
 

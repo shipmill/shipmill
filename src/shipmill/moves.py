@@ -23,6 +23,7 @@ from shipmill.label_registry import OPPORTUNITY as OPPORTUNITY_LABEL
 from shipmill.label_registry import PLANNED as PLANNED_LABEL
 from shipmill.label_registry import PROJECT as PROJECT_LABEL
 from shipmill.label_registry import look
+from shipmill.model import HEAD_HOLDER, Holder
 from shipmill.operations import Code, Done, Next, refuse
 
 CHECK_TITLE = "Check: "  # a check issue's title (spec 042, 106)
@@ -75,6 +76,7 @@ class Head:
     number: int
     state: str
     check: int | None
+    holder: Holder  # S-152-5: the line's word through model.HEAD_HOLDER, a JSON null as `none`
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,11 +109,12 @@ def read_projects(out: str) -> Projects:
             continue
         try:
             number, state, check = int(line["number"]), str(line["state"]), line["check"]
+            holder = HEAD_HOLDER["none" if line["holder"] is None else line["holder"]]  # S-152-6
         except KeyError, TypeError, ValueError:
             raise ReleaseError(
                 f"intake_state.py --projects printed a head without its fields: {text[:200]!r}"
             ) from None
-        heads[number] = Head(number, state, None if check is None else int(check))
+        heads[number] = Head(number, state, None if check is None else int(check), holder)
     if slots is None:
         return Projects(heads)
     try:

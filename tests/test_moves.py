@@ -15,6 +15,7 @@ from shipmill import answer, moves
 from shipmill.answer import Comment, Item
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
+from shipmill.model import Holder
 from shipmill.moves import Head, Projects, Request, Verb
 
 from .test_answer import QUESTION, at, host
@@ -41,7 +42,7 @@ def issue(
 
 
 def heads(state: str = "PROJECT_ACTIVE", check_issue: int | None = 50, **slots: int) -> Projects:
-    found = {7: Head(7, state, check_issue)}
+    found = {7: Head(7, state, check_issue, Holder.AGENT)}
     if not slots:
         return Projects(found)
     return Projects(found, slots["limit"], slots["active"], slots["room"])
@@ -234,12 +235,12 @@ def test_the_heads_are_read_from_intake_states_json_lines() -> None:
         [
             json.dumps({"autonomy": "propose", "projects": {"limit": 2, "active": 2, "room": 0}}),
             json.dumps({"kind": "opportunity", "number": 3}),
-            json.dumps({"kind": "project", "number": 7, "state": "PROJECT_HELD", "check": None}),
-            json.dumps({"kind": "project", "number": 8, "state": "PROJECT_ACTIVE", "check": 50}),
+            json.dumps({"kind": "project", "number": 7, "state": "PROJECT_HELD", "check": None, "holder": "start"}),
+            json.dumps({"kind": "project", "number": 8, "state": "PROJECT_ACTIVE", "check": 50, "holder": "agents"}),
         ]
     )
     assert moves.read_projects(out) == Projects(
-        {7: Head(7, "PROJECT_HELD", None), 8: Head(8, "PROJECT_ACTIVE", 50)}, 2, 2, 0
+        {7: Head(7, "PROJECT_HELD", None, Holder.POSTPONED), 8: Head(8, "PROJECT_ACTIVE", 50, Holder.AGENT)}, 2, 2, 0
     )
     assert moves.read_projects(json.dumps({"autonomy": "propose"})) == Projects({})
     with pytest.raises(ReleaseError, match="isn't JSON"):
@@ -300,7 +301,7 @@ class FakeGh:
 def intake(state_: str = "PROJECT_ACTIVE", check_issue: int | None = 50) -> Any:
     def run_(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         assert "--projects" in cmd and cmd[cmd.index("--bot-login") + 1] == BOT
-        row = {"kind": "project", "number": 7, "state": state_, "check": check_issue}
+        row = {"kind": "project", "number": 7, "state": state_, "check": check_issue, "holder": "agents"}
         return subprocess.CompletedProcess(cmd, 0, json.dumps({"autonomy": "propose"}) + "\n" + json.dumps(row), "")
 
     return run_

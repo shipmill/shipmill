@@ -41,6 +41,28 @@ class Holder(StrEnum):
         return self if self in (Holder.ATTENTION, Holder.MAINTAINER, Holder.AGENT) else Holder.NOBODY
 
 
+# S-152-1: a goal's holder word, as intake_state.py --goals and watch_state.py's GOAL_STATE row
+# write it (`none` for the script's null), as the Holder that reads it: a planned goal's projects
+# are built by an agent, and a goal with no plan due is nobody's (#1905)
+GOAL_HOLDER: Mapping[str, Holder] = {
+    "maintainer": Holder.MAINTAINER,
+    "agent": Holder.AGENT,
+    "projects": Holder.AGENT,
+    "none": Holder.NOBODY,
+}
+# S-152-1: a project head's holder word (spec 106's table, intake_state.py's PROJECT_HOLDERS), as
+# the Holder that reads it: a held head waits for its slot or its turn, and someone other than the
+# builder runs a closing head's check
+HEAD_HOLDER: Mapping[str, Holder] = {
+    "maintainer": Holder.MAINTAINER,
+    "agent": Holder.AGENT,
+    "start": Holder.POSTPONED,
+    "agents": Holder.AGENT,
+    "checker": Holder.PEOPLE,
+    "none": Holder.NOBODY,
+}
+
+
 class Step(StrEnum):
     """Spec 117: the kind of step that clears a condition, read from the code that prints the
     step and never from its text. A condition an event clears, or one the gate's record holds,
