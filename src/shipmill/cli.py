@@ -202,6 +202,8 @@ from shipmill import (
     cli_command,
     decide,
     decision_label,
+    decision_note,
+    decision_veto,
     deprecations,
     deprecations_report,
     earned,
@@ -216,6 +218,7 @@ from shipmill import (
     link,
     merge_checks,
     moves,
+    operations,
     plugin_clean,
     product,
     refused,
@@ -323,8 +326,10 @@ from shipmill.app_gh import (
     has_agents,
     hold_decided,
     hold_method,
+    hold_relay_by_operation,
     hold_relay_mention,
     hold_relay_question,
+    hold_repeat_question,
     hold_short_head,
     is_read,
     label_edit,
@@ -333,11 +338,13 @@ from shipmill.app_gh import (
     merge_of,
     named_method,
     named_repo,
+    origin_args,
     person_args,
     probe_gh,
     probe_through,
     product_refusal,
     pull_url,
+    question_comment,
     read_refusal,
     relay_comment,
     repo_value,
@@ -418,7 +425,7 @@ from shipmill.credit import (
     with_parents,
     without_origin,
 )
-from shipmill.decision_label import hold_files_line, hold_label, hold_question, hold_zone
+from shipmill.decision_label import hold_files_line, hold_label, hold_question, hold_relay_grammar, hold_zone
 from shipmill.doctor import (
     CALLER,
     DOWNSTREAM_CALLER,
@@ -516,16 +523,18 @@ from shipmill.land import (
     prepare,
     work_branch,
 )
+from shipmill.land_job import LOCAL_LAND
+from shipmill.land_job import REFRESH as LOCAL_LAND_REFRESH
 from shipmill.landing import ENVIRONMENT as LAND_ENVIRONMENT
 from shipmill.landing import GhRules, RulesReader
 from shipmill.launchd import (
     CHECK_EVERY_FLAG,
     DEFAULT_CHECK_EVERY,
-    DEFAULT_EVERY,
     DEFAULT_TOOL,
     EVERY_MAX,
     EVERY_MIN,
     INTERVAL_FLAG,
+    INTERVAL_MAX,
     SANDBOX_FLAG,
     build,
     gate_cli,
@@ -1169,7 +1178,8 @@ def _parser() -> argparse.ArgumentParser:
         "--land-as-app",
         action="store_true",
         help=f"set land-environment: {LAND_ENVIRONMENT} on {CALLER}'s land job, so land pushes the protected"
-        " branches as the App in [agents] app_id with the environment's SHIPMILL_LAND_KEY; needs app_id",
+        " branches as the App in [agents] app_id with the environment's SHIPMILL_LAND_KEY; needs app_id. A"
+        f" repository whose owner isn't shipmill gets the local land job, {LOCAL_LAND}, which its land job calls",
     )
     p.add_argument(
         "--runs-on",
@@ -1219,10 +1229,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--every",
         type=_every,
-        default=str(DEFAULT_EVERY),  # argparse passes a string default through type
         help=(
-            f"the least minutes between two change checks, {EVERY_MIN}..{EVERY_MAX} (default: {DEFAULT_EVERY});"
-            " every tick first runs a cheap pre-check (spec 103)"
+            f"accepted and ignored, {EVERY_MIN}..{EVERY_MAX}, so a launchd job written before spec 138 keeps"
+            " running: every tick runs a cheap pre-check, and the change check on the tick that sees a move"
         ),
     )
     p.add_argument(
@@ -1556,9 +1565,15 @@ def _parser() -> argparse.ArgumentParser:
         q.add_argument("--note", help="a Note: line after the answer, which no reader reads")
         q.add_argument("--relayed-by", default=answer.AGENT, help=f"the relaying agent (default: {answer.AGENT})")
         q.add_argument("--dry-run", action="store_true", help="print the comment and the label step; write nothing")
+        q.add_argument(
+            "--json", action="store_true", help="print the result or the refusal as one JSON object (spec 143)"
+        )
 
-    p = sub.add_parser("decision", help="relay the maintainer's answer to a needs-decision question (spec 107)")
-    q = p.add_subparsers(dest="move", required=True).add_parser(
+    p = sub.add_parser(
+        "decision", help="relay the maintainer's answer to a question (spec 107), or note a choice with none (spec 144)"
+    )
+    deciding = p.add_subparsers(dest="move", required=True)
+    q = deciding.add_parser(
         "answer", help="answer the item's open question with an option or the maintainer's own words"
     )
     q.add_argument("number", type=int, help="the issue or pull request")
@@ -1570,6 +1585,21 @@ def _parser() -> argparse.ArgumentParser:
         help="a `Basis:` line after the answer: the user answered this item, a round of several, or by a standing "
         "approval (D-93)",
     )
+    relay_args(q)
+    q = deciding.add_parser(
+        "note", help="record the maintainer's choice on an item with no needs-decision question (spec 144)"
+    )
+    q.add_argument("number", type=int, help="the issue or pull request")
+    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
+    q.add_argument("--by", required=True, help="the maintainer who chose, a login the maintainer role names")
+    q.add_argument("--text", required=True, help="the choice, on one line")
+    q.add_argument("--until", help="the condition under which the choice may be looked at again, on one line")
+    q.add_argument("--relayed-by", default=answer.AGENT, help=f"the recording agent (default: {answer.AGENT})")
+    q.add_argument("--dry-run", action="store_true", help="print the comment; write nothing")
+    q.add_argument("--json", action="store_true", help="print the result or the refusal as one JSON object (spec 143)")
+    q = deciding.add_parser("veto", help="relay the maintainer's veto of a decision taken at notify (D-103, spec 143)")
+    q.add_argument("number", type=int, help="the issue or pull request carrying the decided comment")
+    q.add_argument("--text", help="what the maintainer wants instead, on one line")
     relay_args(q)
 
     p = sub.add_parser("goal-plan", help="relay the maintainer's answer to a goal's plan (spec 107)")
@@ -1640,6 +1670,12 @@ def _parser() -> argparse.ArgumentParser:
         help="another file for the same commit, such as docs/decisions.md (repeatable)",
     )
     q.add_argument("--body-file", type=Path, help="text for the pull request's body, after its `Spec for #N` line")
+    q.add_argument(
+        "--session",
+        metavar="UUID|none",
+        help="outside a gate session, the pull request's origin (spec 119): your Claude Code session's id writes "
+        "Shipmill-Origin: steered, none writes hand; required there, refused in a gate session",
+    )
 
     p = sub.add_parser("revert", help="back out the merges that turned the default branch red (spec 079)")
     reverting = p.add_subparsers(dest="revert", required=True)
@@ -1649,6 +1685,12 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
     q.add_argument("pulls", metavar="PR", type=int, nargs="+", help="a merged pull request's number to revert")
     q.add_argument("--run", required=True, help="the URL of the failed run on the default branch's head it repairs")
+    q.add_argument(
+        "--session",
+        metavar="UUID|none",
+        help="outside a gate session, the pull request's origin (spec 119): your Claude Code session's id writes "
+        "Shipmill-Origin: steered, none writes hand; required there, refused in a gate session",
+    )
 
     p = sub.add_parser("leaks", help="check what would leave the machine for private terms and secrets (spec 081)")
     leaking = p.add_subparsers(dest="leaks", required=True)
@@ -1747,11 +1789,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--every",
         type=int,
-        default=DEFAULT_EVERY,
-        help=(
-            f"the least minutes between two change checks, passed to the job's gate, {EVERY_MIN}..{EVERY_MAX}"
-            f" (default: {DEFAULT_EVERY})"
-        ),
+        help="accepted and ignored: the job's gate runs the change check on the tick that sees a move (spec 138)",
     )
     p.add_argument(
         INTERVAL_FLAG,
@@ -1760,8 +1798,8 @@ def _parser() -> argparse.ArgumentParser:
         type=int,
         default=DEFAULT_CHECK_EVERY,
         help=(
-            f"minutes between runs, the job's StartInterval, each run a cheap pre-check, 1..--every"
-            f" (default: {DEFAULT_CHECK_EVERY}); {CHECK_EVERY_FLAG} is the same option"
+            f"minutes between runs, the job's StartInterval, each run a cheap pre-check and the change check"
+            f" on a move, 1..{INTERVAL_MAX} (default: {DEFAULT_CHECK_EVERY}); {CHECK_EVERY_FLAG} is the same option"
         ),
     )
     p.add_argument("--tool", default=DEFAULT_TOOL, help=f"where uvx gets shipmill (default: {DEFAULT_TOOL})")
@@ -1930,14 +1968,40 @@ def main(
             if args.command == "project" and args.move == "check":
                 check_reads = (_intake_runner(state), chains or link.run_chains)
                 code = _project_check(root, args, through, reader, env, check_reads)
-            elif args.command == "opportunity":
-                code = _opportunity(root, args, through, reader, env)
-            elif args.command == "project" and args.move in tuple(moves.Verb):
-                code = _move(root, args, through, reader, env, _intake_runner(state))
-            else:
-                code = _answer(root, args, through, reader, env)
-            if code != 0 or args.dry_run:
-                return code
+                if code != 0 or args.dry_run:
+                    return code
+                return _say_state(root, args.number, False, item_state or _status_item_read)
+            # spec 143: with --json the operation prints one JSON object, its result or its refusal
+            as_json = bool(getattr(args, "json", False))
+            say: Callable[[str], None] = (lambda _line: None) if as_json else print
+            operation, item = f"{args.command} {args.move}", f"{_known_origin(root) or '<repo>'}#{args.number}"
+            try:
+                if args.command == "opportunity":
+                    relayed = _opportunity(root, args, through, reader, env, say)
+                elif args.command == "project" and args.move in tuple(moves.Verb):
+                    relayed = _move(root, args, through, reader, env, _intake_runner(state), say)
+                elif args.command == "decision" and args.move == "note":
+                    relayed = _note(root, args, through, reader, env, say)
+                elif args.command == "decision" and args.move == "veto":
+                    relayed = _veto(root, args, through, reader, env, say)
+                else:
+                    relayed = _answer(root, args, through, reader, env, say)
+            except moves.StepFailed as exc:  # S-108-12: the relay is written, a step after it failed
+                if as_json:
+                    print(operations.as_json(operation, item, ReleaseError(str(exc)), exc.written))
+                else:
+                    print(f"shipmill: {exc}", file=sys.stderr)
+                return exc.code
+            except ReleaseError as exc:
+                if not as_json:
+                    raise
+                print(operations.as_json(operation, item, exc))
+                return 2
+            if as_json:
+                print(operations.as_json(operation, item, relayed))
+                return 0
+            if args.dry_run:
+                return 0
             closed = args.command == "opportunity" and args.move == "decline"
             return _say_state(root, args.number, closed, item_state or _status_item_read)
         return _spec_open(root, args, through, spec_checkout)
@@ -2099,13 +2163,21 @@ def main(
                 if given:
                     raise ReleaseError(f"--caller writes only {CALLER}, from the existing policy; drop {flag}")
             origin = _known_origin(root) if args.land_as_app else None  # the owner the opt-in needs (#1967)
-            path = init_caller(root, args.ci, args.force, runs_on, land_as_app=args.land_as_app, repo=origin)
-            print(f"wrote {path.relative_to(root)}")
+            caller = init_caller(root, args.ci, args.force, runs_on, land_as_app=args.land_as_app, repo=origin)
+            for path in caller.written:
+                print(f"wrote {path.relative_to(root)}")
+            if caller.unused_local_land:  # S-121-6
+                print(f"left {LOCAL_LAND} as it is: {CALLER} no longer calls it, so it can be deleted")
             if args.land_as_app:
                 print(
                     f"next: create the {LAND_ENVIRONMENT} environment, limited to the default branch, with the App's"
                     f" private key as its SHIPMILL_LAND_KEY secret, then run `{cli_command()} doctor`"
                 )
+                if LOCAL_LAND in (p.relative_to(root) for p in caller.written):
+                    print(
+                        f"a later shipmill release may ask to refresh {LOCAL_LAND.name} with"
+                        f" `{cli_command()} {LOCAL_LAND_REFRESH}`"
+                    )
             else:
                 print(f"next: run `{cli_command()} doctor`")
             return 0
@@ -2130,7 +2202,6 @@ def main(
             fragments=not args.no_fragments,
             runs_on=runs_on,
             land_as_app=args.land_as_app,
-            repo=_known_origin(root) if args.land_as_app else None,
         )
         for path in initialized.written:
             print(f"wrote {path.relative_to(root)}")
@@ -2615,7 +2686,7 @@ def _gate(
             rate_probe(bucket_env, real_gh, None if args.dry_run else Ledger(ledger_dir(os.environ, Path.home()))),
         ),
         reads=reads,
-        precheck=gate_precheck(git, args.slug, state_dir(git), args.every, reads),  # spec 103
+        precheck=gate_precheck(git, args.slug, state_dir(git), reads),  # spec 103; --every is read by nothing
         # spec 087, Per item: a sandboxed launch's item's labels, read as the tick reads (spec 093)
         grants=Deferred(lambda: GhCli(root, env=reads.env())) if args.sandbox else None,
         # spec 102: the claim refs, read as the tick reads (#2201) and written as `shipmill claim`
@@ -2973,7 +3044,10 @@ def _gh(
     current body can't be read exits 2 and gh never edits (spec 050). As the App, a `pr create`,
     or `api`'s POST on `repos/<owner>/<repo>/pulls`, whose body's plan pr_gate.py's
     plan_problems refuses, by the default branch's docs/product.md, exits 2 before any token
-    (S-055-17, `hold_plan`). As the App, a merge runs the wheel's pr_gate.py after those holds,
+    (S-055-17, `hold_plan`); so does one whose body's `Shipmill-Session:` and `Shipmill-Origin:`
+    lines don't hold, and in a gate session a body with neither gets both (S-119-1, S-119-2,
+    S-119-4, `origin_args`), and a pull request's body edit keeps its current lines (S-119-6).
+    As the App, a merge runs the wheel's pr_gate.py after those holds,
     exits 2 unless it reads READY, and merges only the head it judged (S-055-1 to S-055-3,
     `hold_gate`); on QUEUED it first adds the base's [land.window] queued_label as the App, and
     a merge gh ran that exited 0 removes that label, as the App, when the pull request carries
@@ -3083,6 +3157,7 @@ def _gh(
         edit = body_edit(gh_args, read)
         gh_args = marked_args(gh_args, read) if edit is None else gh_args
         hold_relay_mention(gh_args)  # #1491: once its body is read, before gh runs
+        hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8: a relay goes through its operation
         hold_question(gh_args)  # #1484: once its body is read, before gh runs
         hold_zone(gh_args, has_agents(top))  # #1922, D-130: before gh runs
         hold_files_line(gh_args, has_agents(top))  # #2708, D-177: before gh runs
@@ -3093,6 +3168,10 @@ def _gh(
         relay = None if composed_relay or edit is not None else relay_comment(gh_args)
         if relay is not None:  # #1947: the host's login asks as a person, so no bot login tells its questions
             hold_relay_question(relay, _gh_default(environ, origin), binary, env, readers.current, None)
+        asking = None if edit is not None else question_comment(gh_args)
+        if asking is not None:  # #2737, D-182: never asks again what is answered
+            hold_repeat_question(asking, _gh_default(environ, origin), binary, env, readers.current, None)
+        hold_relay_grammar(gh_args)  # S-144-5: after the question, so a relay with none is refused once
         deciding = decided_comment(gh_args, edit)
         if deciding is not None:  # S-030-25, D-104: a decision on a known vulnerability is asked
             hold_decided(deciding, _gh_default(environ, origin), binary, env, readers.current)
@@ -3139,16 +3218,19 @@ def _gh(
     edit = body_edit(gh_args, read)
     gh_args = marked_args(gh_args, read) if edit is None else gh_args
     hold_relay_mention(gh_args)  # #1491: once its body is read, before any token
+    hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8: a relay goes through its operation
     hold_question(gh_args)  # #1484: once its body is read, before any token
     hold_zone(gh_args, has_agents(top))  # #1922, D-130: before any token
     hold_files_line(gh_args, has_agents(top))  # #2708, D-177: before any token
     hold_plan(top, gh_args, repo)  # S-055-17: `pr create` and the api's create, before any token, so gh never runs
+    gh_args = origin_args(gh_args, environ)  # S-119-1, S-119-2, S-119-4: before any token, so gh never runs
     labelled = label_edit(gh_args)  # #1312: read from the args before any token, checked once it is had
     if token is None:
         token = _gh_token(cache, repo, app_id, path, hub)
     if edit is not None:
         default = _gh_default(environ, _known_origin(top))
-        gh_args = edited_args(edit, default, binary, as_app(environ, token), readers.current)
+        # S-119-6: a pull request's body edit keeps its origin lines
+        gh_args = edited_args(edit, default, binary, as_app(environ, token), readers.current, keep_origin=True)
     closing = issue_close(gh_args)
     if closing is not None:  # #1313: as the App, no parent closes over a person's open sub-issue
         hold_close(closing, _gh_default(environ, _known_origin(top)), binary, as_app(environ, token), readers.current)
@@ -3156,6 +3238,10 @@ def _gh(
     relay = None if composed_relay or edit is not None else relay_comment(gh_args)
     if relay is not None:  # #1947: as the App, before gh runs
         hold_relay_question(relay, _gh_default(environ, _known_origin(top)), binary, env, readers.current, bot_login)
+    asking = None if edit is not None else question_comment(gh_args)
+    if asking is not None:  # #2737, D-182: as the App, before gh runs
+        hold_repeat_question(asking, _gh_default(environ, _known_origin(top)), binary, env, readers.current, bot_login)
+    hold_relay_grammar(gh_args)  # S-144-5: after the question, as the App, before gh runs
     deciding = decided_comment(gh_args, edit)
     if deciding is not None:  # S-030-25, D-104: as the App, before gh runs
         hold_decided(deciding, _gh_default(environ, _known_origin(top)), binary, env, readers.current)
@@ -3689,6 +3775,7 @@ def _gh_product(
     edit = body_edit(gh_args, read)  # spec 050: before any token
     gh_args = marked_args(gh_args, read) if edit is None else gh_args
     hold_relay_mention(gh_args)  # #1491: once its body is read, before any token
+    hold_relay_by_operation(gh_args, False, edit)  # S-143-8: a relay goes through its operation
     hold_question(gh_args)  # #1484: once its body is read, before any token
     hold_zone(gh_args, has_agents(top))  # #1922, D-130: the coordinator's checkout has [agents]
     hold_files_line(gh_args, has_agents(top))  # #2708, D-177: as the zone line
@@ -3709,6 +3796,7 @@ def _gh_product(
     if relay is not None:  # #1947: with the product's token, the App's bot login read only when needed
         bot_login = functools.partial(app_login(signer, api), app_id, path)
         hold_relay_question(relay, target, binary, env, current, bot_login)
+    hold_relay_grammar(gh_args)  # S-144-5: after the question
     deciding = decided_comment(gh_args, edit)
     if deciding is not None:  # S-030-25, D-104
         hold_decided(deciding, target, binary, env, current)
@@ -4145,7 +4233,8 @@ def _spec_open(root: Path, args: argparse.Namespace, path: _GhPath, checkout: sp
     repo = _origin_repo(top)
     if repo is None:
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so spec open has no repo to open the pull request in")
-    request = spec_open.Request(args.path, args.issue, tuple(args.with_paths), args.body_file)
+    session = spec_open.SessionFlag.of(args.session, path.environ)  # S-119-5
+    request = spec_open.Request(args.path, args.issue, session, tuple(args.with_paths), args.body_file)
     hub = _SpecHub(top, repo, path)
     leaks = _SpecLeaks(top, repo, _through_vet(top, path))
     url = spec_open.open_spec(
@@ -4259,8 +4348,13 @@ _RELAYS = {
 
 
 def _answer(
-    root: Path, args: argparse.Namespace, path: _GhPath, login: Callable[[], str], environ: Mapping[str, str]
-) -> int:
+    root: Path,
+    args: argparse.Namespace,
+    path: _GhPath,
+    login: Callable[[], str],
+    environ: Mapping[str, str],
+    say: Callable[[str], None],
+) -> operations.Done:
     """Spec 107: `decision answer`, `goal-plan answer`, `project`, and `opportunity accept`, in the
     checkout's own repo, its GitHub reads and writes through
     `shipmill gh`'s path; prints the comment's URL"""
@@ -4294,7 +4388,65 @@ def _answer(
         relayed_by=args.relayed_by,
         dry_run=args.dry_run,
     )
-    return answer.run(request, _AnswerHub(top, repo, path), maintainers, lambda: _open_goals(top), print)
+    return answer.run(request, _AnswerHub(top, repo, path), maintainers, lambda: _open_goals(top), say)
+
+
+def _note(
+    root: Path,
+    args: argparse.Namespace,
+    path: _GhPath,
+    login: Callable[[], str],
+    environ: Mapping[str, str],
+    say: Callable[[str], None],
+) -> operations.Done:
+    """Spec 144: `decision note`, in the checkout's own repo, through `shipmill gh`'s path as
+    spec 107's commands are; prints the comment's URL"""
+    if not root.is_dir():
+        raise ReleaseError(f"--repo {root} is not a folder")
+    git = Git(root)
+    if not git.ok("rev-parse", "--show-toplevel"):
+        raise ReleaseError(
+            f"decision note runs in the repo's checkout, and git can't read {root}: `git -C {root} status`"
+        )
+    top = Path(git.run("rev-parse", "--show-toplevel").strip())
+    repo = _origin_repo(top)
+    if repo is None:
+        raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so decision note has no item to write on")
+    resolved = roles.resolve(roles.configured(top), login, environ.get(roles.GATE_MAINTAINER, ""))
+    maintainers = frozenset(str(user).lower() for user in resolved[0].users)
+    request = decision_note.NoteRequest(
+        args.number, args.by.removeprefix("@"), args.text, args.until, args.relayed_by, args.dry_run
+    )
+    return decision_note.run(request, _AnswerHub(top, repo, path), maintainers, say)
+
+
+def _veto(
+    root: Path,
+    args: argparse.Namespace,
+    path: _GhPath,
+    login: Callable[[], str],
+    environ: Mapping[str, str],
+    say: Callable[[str], None],
+) -> operations.Done:
+    """Spec 143: `decision veto`, in the checkout's own repo, through `shipmill gh`'s path as
+    spec 107's commands are; prints the comment's URL"""
+    if not root.is_dir():
+        raise ReleaseError(f"--repo {root} is not a folder")
+    git = Git(root)
+    if not git.ok("rev-parse", "--show-toplevel"):
+        raise ReleaseError(
+            f"decision veto runs in the repo's checkout, and git can't read {root}: `git -C {root} status`"
+        )
+    top = Path(git.run("rev-parse", "--show-toplevel").strip())
+    repo = _origin_repo(top)
+    if repo is None:
+        raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so decision veto has no item to write on")
+    resolved = roles.resolve(roles.configured(top), login, environ.get(roles.GATE_MAINTAINER, ""))
+    maintainers = frozenset(str(user).lower() for user in resolved[0].users)
+    request = decision_veto.VetoRequest(
+        args.number, args.by.removeprefix("@"), args.text, args.note, args.relayed_by, args.dry_run
+    )
+    return decision_veto.run(request, _AnswerHub(top, repo, path), maintainers, say)
 
 
 def _open_goals(top: Path) -> frozenset[str]:
@@ -4321,7 +4473,10 @@ def _accept_goals(top: Path) -> frozenset[str]:
 class _AnswerHub:
     """answer's GitHub calls, each one `shipmill gh`'s (`_gh`), gh's output read through the capture"""
 
-    _JQ = '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // ""), .created_at] | @json'
+    _JQ = (
+        '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // ""), .created_at, '
+        '((.id // "") | tostring)] | @json'
+    )
 
     def __init__(self, top: Path, repo: str, path: _GhPath) -> None:
         self._top = top
@@ -4356,7 +4511,10 @@ class _AnswerHub:
             raise ReleaseError(f"gh api {route} answered no JSON, so #{number} can't be read") from None
         if not isinstance(data, dict) or data.get("state") not in ("open", "closed"):
             raise ReleaseError(f"gh api {route} answered no issue's state, so #{number} can't be read")
-        comments = tuple(answer.Comment(str(r[0]), str(r[1]), str(r[2]), str(r[3])) for r in rows)
+        # #2625: the comment's id, which `decision answer`'s relay names; a row without it names none
+        comments = tuple(
+            answer.Comment(str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]) if len(r) > 4 else "") for r in rows
+        )
         return answer.Item(
             number,
             "pull_request" in data,
@@ -4529,7 +4687,8 @@ def _move(
     login: Callable[[], str],
     environ: Mapping[str, str],
     intake: _IntakeRunner,
-) -> int:
+    say: Callable[[str], None],
+) -> operations.Done:
     """Spec 108: `project add`, `focus`, `unfocus`, `hold`, and `resume`, in the checkout's own
     repo: the relay, then the label, through `shipmill gh`'s path; a failed label step exits
     with gh's code, naming the step and the relay's URL"""
@@ -4553,16 +4712,17 @@ def _move(
         dry_run=args.dry_run,
     )
     hub = _MoveHub(top, repo, path, resolved, intake)
-    try:
-        return moves.run(request, hub, maintainers, print)
-    except moves.StepFailed as exc:
-        print(f"shipmill: {exc}", file=sys.stderr)
-        return exc.code
+    return moves.run(request, hub, maintainers, say)
 
 
 def _opportunity(
-    root: Path, args: argparse.Namespace, path: _GhPath, login: Callable[[], str], environ: Mapping[str, str]
-) -> int:
+    root: Path,
+    args: argparse.Namespace,
+    path: _GhPath,
+    login: Callable[[], str],
+    environ: Mapping[str, str],
+    say: Callable[[str], None],
+) -> operations.Done:
     """Specs 107, 108: `opportunity accept` and `decline`: the relay, then `planned` or the close
     as not planned, through `shipmill gh`'s path"""
     if not root.is_dir():
@@ -4589,11 +4749,7 @@ def _opportunity(
         dry_run=args.dry_run,
     )
     hub = _MoveHub(top, repo, path, resolved, _intake_runner(None))
-    try:
-        return moves.run_opportunity(request, hub, maintainers, lambda: _accept_goals(top), print)
-    except moves.StepFailed as exc:
-        print(f"shipmill: {exc}", file=sys.stderr)
-        return exc.code
+    return moves.run_opportunity(request, hub, maintainers, lambda: _accept_goals(top), say)
 
 
 class _MoveHub(_AnswerHub):
@@ -4801,7 +4957,9 @@ def _revert_open(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
         raise ReleaseError(
             f"{top}'s origin isn't a GitHub repo, so revert open has no repo to open the pull request in"
         )
-    request = revert.Request(tuple(args.pulls), args.run)
+    request = revert.Request(
+        tuple(args.pulls), args.run, spec_open.SessionFlag.of(args.session, path.environ)
+    )  # S-119-5
     hub = _RevertHub(top, repo, path)
     leaks = _RevertLeaks(top, repo, _through_vet(top, path))
     opened = revert.open_revert(top, repo, request, hub, hub, lambda: _revert_app(top, path), leaks)
@@ -5478,9 +5636,11 @@ def _status_item(
             if not listed:
                 return None
             found = item_status.read_pull_detail(slug, ref.number, run)
-            # #2271: whether its answer sends a spec back for revision, as pr_gate.py reads it (D-49)
-            revise = item_status.read_spec_answer(slug, ref.number, login.result(), status.maintainer_of(resolved), run)
-            return dataclasses.replace(found, revise=revise)
+            # #2271: whether its answer sends a spec back for revision, as pr_gate.py reads it (D-49),
+            # and #2625: the answer the merge gate counts, from the same read
+            mine = status.maintainer_of(resolved)
+            revise, counted = item_status.read_pull_answer(slug, ref.number, login.result(), mine, run)
+            return dataclasses.replace(found, revise=revise, answer=counted)
 
         detail = pool.submit(own_detail)
         # S-131-8: --json names its question's zone, read only under the needs-decision label,
@@ -5662,7 +5822,8 @@ def _read_open(
         branch = pool.submit(status.landing_branch, slug, top, run)
         bot = login.result()
         parked = 0 if gate.agents is None else gate.agents.parked_days  # S-092-15: as --item reads them
-        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked)
+        # #1995: every open issue, those past the first page read beside each other, as watch_state.py's
+        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked, by_number=open_items)
         read = StateRead(bot_login=bot, roles=resolved)
         proc = run(watch_command(slug, top, read, json=True, host=False, open_items=open_items))
         sys.stderr.write(proc.stderr)  # S-008-10, as the picture writes it
@@ -6909,10 +7070,9 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
     key = _job_app_key(args.app_key)
     token: Path | None = None if args.claude_token is None else TokenSource.of(args.claude_token, home).path
     path = os.environ.get("PATH", "")
-    job = build(
+    job = build(  # S-138-15: args.every is accepted and ignored
         args.slug,
         root,
-        args.every,
         args.tool,
         args.claude_arg,
         home,
@@ -6936,8 +7096,8 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
         read_token(TokenSource(token, named=True))
     install(job)
     print(
-        f"installed {job.plist}: a pre-check every {args.interval} min, the change check at most every"
-        f" {args.every} min, log {job.log}"
+        f"installed {job.plist}: a pre-check every {args.interval} min, the change check on the tick that"
+        f" sees a move, log {job.log}"
     )
     print(f"prompt: {agents.prompt}")
     return 0
@@ -6948,6 +7108,10 @@ def run() -> None:
         code = main(sys.argv[1:])
     except LeakRefused as exc:  # spec 081: the refusal block names its own command
         print(exc, file=sys.stderr)
+        code = 2
+    except operations.Refused as exc:  # spec 143: each refusal's line starts with its code
+        for line in exc.lines():
+            print(f"shipmill: {line}", file=sys.stderr)
         code = 2
     except ReleaseError as exc:
         print(f"shipmill: {exc}", file=sys.stderr)

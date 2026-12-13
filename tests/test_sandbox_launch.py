@@ -24,6 +24,7 @@ from shipmill.gate import (
     MAINTAINER,
     RECORD,
     SANDBOX_REFUSED,
+    SESSION_ENV,
     STATE_FILES,
     Action,
     ClaudeCli,
@@ -202,6 +203,7 @@ def test_s087_2_with_an_app_the_env_is_the_sessions_and_holds_no_more_than_the_t
         "GH_CONFIG_DIR": str(state_dir(checkout).resolve() / "gh-config"),
         GATE_SESSION: "1",
         MAINTAINER: LOGIN,
+        SESSION_ENV: str(SESSION),  # S-119-3
     }
 
 
@@ -665,7 +667,9 @@ def test_s087_19_without_sandbox_a_headless_launch_is_the_one_before_this_spec(c
         "--setting-sources",  # spec 139
         "project,local",
         "--settings",
-        json.dumps({"autoMemoryEnabled": False, "env": {GATE_SESSION: "1", MAINTAINER: LOGIN}}),  # #2702
+        json.dumps(
+            {"autoMemoryEnabled": False, "env": {GATE_SESSION: "1", MAINTAINER: LOGIN, SESSION_ENV: str(SESSION)}}
+        ),  # #2702, S-119-3
         "-n",
         NAME,
         "--allowedTools",
@@ -698,15 +702,15 @@ def test_s087_14_a_launch_without_the_sandbox_records_no_sandboxed(checkout: Git
 
 def test_s087_19_launchd_sandbox_writes_the_flag_into_the_job(tmp_path: Path) -> None:
     path = str(tools(tmp_path / "bin", "claude", "uvx", "gh", "git"))
-    job = build(REPO, tmp_path / "gate", 15, "shipmill@latest", [], tmp_path, path, nothing, sandbox=True)
+    job = build(REPO, tmp_path / "gate", "shipmill@latest", [], tmp_path, path, nothing, sandbox=True)
     args = plistlib.loads(job.document)["ProgramArguments"]
     assert args[args.index("--refresh") + 1] == "--sandbox"
     parsed = _parser().parse_args(args[args.index("--repo") :])
     assert parsed.command == "gate" and parsed.sandbox is True
-    plain = build(REPO, tmp_path / "gate", 15, "shipmill@latest", [], tmp_path, path, nothing)
+    plain = build(REPO, tmp_path / "gate", "shipmill@latest", [], tmp_path, path, nothing)
     assert "--sandbox" not in plistlib.loads(plain.document)["ProgramArguments"]
     assert _parser().parse_args(["launchd", REPO, "--sandbox"]).sandbox is True
-    pinned = build(REPO, tmp_path / "gate", 15, "shipmill==0.1.0", [], tmp_path, path, nothing, sandbox=True)
+    pinned = build(REPO, tmp_path / "gate", "shipmill==0.1.0", [], tmp_path, path, nothing, sandbox=True)
     pinned.plist.parent.mkdir(parents=True)
     pinned.plist.write_bytes(pinned.document)
     fix = cli_fix(read_job(REPO, tmp_path), REPO)  # a rewrite keeps the sandbox

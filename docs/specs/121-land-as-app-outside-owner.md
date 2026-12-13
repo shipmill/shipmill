@@ -228,4 +228,6 @@ is, so it reads true in both places.
 
 ## Issues
 
+- shipmill/shipmill#2272: S-121-1, S-121-2, S-121-3, S-121-4, S-121-5, S-121-6, S-121-7, S-121-8, S-121-9, S-121-10, S-121-11, S-121-12, S-121-13
+
 ## Verification

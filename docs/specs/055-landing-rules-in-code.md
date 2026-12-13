@@ -62,6 +62,11 @@ the merge's pin.
 No flag of `shipmill gh` turns the gate off. The S-030-13 and S-030-23 holds keep running
 before it, so a `never` zone or the `needs-decision` label still refuses with its own message.
 
+Since spec 119, the merge API `PUT` through `shipmill gh` with `[agents] app_id` set is refused
+before any token, naming `shipmill gh pr merge <n> --<method>` (S-119-9), so as the App the gate
+and its pin run on `shipmill gh pr merge` alone, and the `PUT` with its `sha` field reaches
+neither.
+
 ### An agent's pull request
 
 `pr_gate.py` reads a pull request as an agent's when its author is the `--bot-login`, when
@@ -104,7 +109,11 @@ edit without `[agents]`):
    relay grammar of needs-decision.md instead of whole: lines after a `Note:` line are not
    read, a `Basis:` line is recorded only, `own: <text>` is the person's own words, and a relay
    with any other line past its answer is not counted, `needs-decision: relay not counted:
-   format`; a person's direct reply and a relay of its header and one line read as above)
+   format`; a person's direct reply and a relay of its header and one line read as above.
+   Note, D-180, #2625: a relay whose hidden `<!-- shipmill:answers <id> -->` line names another
+   comment than the question is no answer to it and replaces no earlier one, so a relay about
+   something else, such as lifting a hold, leaves the maintainer's answer standing; a relay
+   without the line reads as above)
 4. **The head it covers.** An answer covers the head its question names: a question on a pull
    request states the head's CI on the line under its first, `CI on <sha7>: ...`
    (needs-decision.md, #1028), and names that head in full on a hidden line under it,
@@ -196,8 +205,8 @@ it opens the pull request with.
 
 ## Acceptance criteria
 
-- S-055-1: `shipmill gh pr merge <n>` and the merge API `PUT`, as the App, run the wheel's `pr_gate.py` on pull request n with the checkout's repo, the checkout, and the App's bot login before gh runs, and exit 2 without running gh when it exits other than 0, printing `is refused: pr_gate.py reads #<n> <VERDICT>` and the gate's verdict and reason lines; on exit 0 they run gh
-- S-055-2: When `pr_gate.py` reads READY at head H, a merge given no pin runs gh with `--match-head-commit H` (the API `PUT` with `sha=H`), a merge pinned to H runs as given, and a merge pinned to another full SHA exits 2 naming both SHAs without running gh
+- S-055-1: `shipmill gh pr merge <n>` and the merge API `PUT`, as the App, run the wheel's `pr_gate.py` on pull request n with the checkout's repo, the checkout, and the App's bot login before gh runs, and exit 2 without running gh when it exits other than 0, printing `is refused: pr_gate.py reads #<n> <VERDICT>` and the gate's verdict and reason lines; on exit 0 they run gh. Its merge-API `PUT` part is replaced by S-119-9 for an App merge, which refuses that `PUT` before the gate runs (#2627)
+- S-055-2: When `pr_gate.py` reads READY at head H, a merge given no pin runs gh with `--match-head-commit H` (the API `PUT` with `sha=H`), a merge pinned to H runs as given, and a merge pinned to another full SHA exits 2 naming both SHAs without running gh. Its merge-API `PUT` part (`sha=H`) is replaced by S-119-9 for an App merge, which refuses that `PUT` before the gate runs (#2627)
 - S-055-3: A `pr_gate.py` that exits 2, can't be started, or prints no verdict line makes the merge exit 2 without running gh
 - S-055-4: `pr_gate.py --maintainer-accepted` exits 2 with a message saying the maintainer's acceptance is read from the answer on GitHub
 - S-055-5: `pr_gate.py` reads a pull request with an `ask` zone (or a Protected areas glob without `[agents]`) on CI alone when the newest needs-decision question on it names the judged head in full on its line `<!-- shipmill:head <40-hex sha> -->` (under its `CI on <sha7>` line) and its newest trusted answer after that question takes the `(recommended)` option by its whole reply (amended by D-89, #1199: a bare number after a reply with words takes the option, and a reply with words after a bare number holds it again); a commit's date, a force-push's `beforeCommit`, and a head sharing only the named head's 7-hex prefix are not covered, and a question without that line keeps NEEDS_DECISION with the line `` needs-decision: the question names no head: ask again with its `<!-- shipmill:head <sha> -->` line ``

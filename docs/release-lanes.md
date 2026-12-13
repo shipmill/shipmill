@@ -878,11 +878,11 @@ organization repository can't let past a rule requiring a pull request or a stat
 pushes as its App instead, which a ruleset accepts as a bypass actor (spec 054). The rule
 then reads "pull request and `checks` required; bypass: the App", and the App is the one
 identity that writes the default branch without a pull request. A repository that doesn't
-opt in lands exactly as before. The opt-in works today only for repositories under the
-`shipmill` owner: GitHub passes `secrets: inherit` only to a reusable workflow in the caller's
-own organization or enterprise, so another owner's release workflow can't hand
-`SHIPMILL_LAND_KEY` to `shipmill/shipmill`'s `land.yml` (see [Limits of the
-opt-in](#limits-of-the-opt-in)).
+opt in lands exactly as before. GitHub passes `secrets: inherit` only to a reusable workflow
+in the caller's own organization or enterprise, so another owner's release workflow can't
+hand `SHIPMILL_LAND_KEY` to `shipmill/shipmill`'s `land.yml`. A repository whose owner isn't
+`shipmill` lands as the App through the local land job instead (spec 121; see [The local
+land job](#the-local-land-job)).
 
 | Push | Without the opt-in | With it |
 |---|---|---|
@@ -906,8 +906,9 @@ opt-in](#limits-of-the-opt-in)).
    `.github/workflows/release.yml`, and `secrets: inherit` to that job: a called workflow
    reads no secret, its environment's included, unless the caller passes it.
    `shipmill init --caller --land-as-app --force` rewrites the calling workflow with both,
-   and exits 2 naming `[agents] app_id` when the config sets none, or naming the owner rule
-   when origin's owner isn't `shipmill`; either way it writes nothing
+   and exits 2 naming `[agents] app_id` when the config sets none, writing nothing. When
+   origin's owner isn't `shipmill` it also writes the local land job,
+   `.github/workflows/shipmill-land.yml`, and points the `land` job at it
 4. Create the ruleset: `uvx shipmill==<plugin version> ruleset | gh api -X POST repos/<owner>/<repo>/rulesets
    --input -`, with a login that has admin rights on the repository
 5. Run `shipmill doctor`: its `landing` row passes once every rule that refuses land's push
@@ -930,6 +931,30 @@ key, an App not installed on the repository, or an installation without those pe
 exits 2 naming the problem and its fix, having pushed nothing: it never falls back to the
 workflow token. The token reaches git through its environment, never a process argument or
 a line of output.
+
+### The local land job
+
+A repository whose owner isn't `shipmill` lands as the App through a local copy of
+`land.yml`, `.github/workflows/shipmill-land.yml`, which its release workflow's `land` job
+calls as `uses: ./.github/workflows/shipmill-land.yml` with `land-environment:
+shipmill-land` and `secrets: inherit`. GitHub passes the caller's secrets to a reusable
+workflow of the same repository, so the copy's `land` job reads `SHIPMILL_LAND_KEY` from the
+environment, which still admits only the default branch. With `[agents] app_id` set,
+`shipmill init --caller --land-as-app --force` writes both files when origin's owner isn't
+`shipmill`; without `--force`, either file already there exits 2 naming it, and nothing is
+written. A repository owned by `shipmill`, or a checkout with no known origin, keeps calling
+`shipmill/shipmill`'s `land.yml`.
+
+shipmill generates the copy from the `land.yml` its wheel ships: the line `name: shipmill
+land`, a marker line naming the shipmill that wrote it and the SHA-256 of that `land.yml`,
+comment lines saying not to edit it by hand, then `land.yml` from its `on:` line to its end,
+byte for byte. Its `tool` input floats on `@v0` as `land.yml`'s does, so a change to the CLI
+alone reaches it without a refresh. Nothing rewrites the copy behind your back: when a
+shipmill release changes `land.yml`, `shipmill doctor`'s `landing` row fails on the stale
+copy, and you refresh it with `shipmill init --caller --land-as-app --force` on a branch,
+landed by pull request. A release that leaves `land.yml` as it was asks for no refresh.
+`shipmill init --caller` without `--land-as-app` points the `land` job back at
+`shipmill/shipmill`'s `land.yml` and leaves the copy as it is, saying it can be deleted.
 
 ### `shipmill ruleset`
 
@@ -981,8 +1006,15 @@ identity, the App under the opt-in and `github-actions[bot]` without it, and:
 - FAIL when the release workflow sets `land-environment` on a job calling
   `shipmill/shipmill/.github/workflows/land.yml` and the repository's owner isn't
   `shipmill` (compared without case): the key can't reach the called workflow across owners,
-  and land pushes with the workflow token once `land-environment` is dropped. A land job
+  and land pushes with the workflow token once `land-environment` is dropped. Its fix names
+  `shipmill init --caller --land-as-app --force`, which writes the local land job. A land job
   calling a local `./.github/workflows/land.yml` isn't affected
+- For a land job calling the local land job, `.github/workflows/shipmill-land.yml`, a row
+  on the copy before the branch rules: PASS when its marker's `land.yml` digest and its text
+  without the marker line equal the running shipmill's, whatever version the marker names;
+  WARN when the marker names a newer shipmill and its digest differs; FAIL, which stops the
+  row, when the file is missing, has no marker, or its digest or text differs, naming
+  `shipmill init --caller --land-as-app --force`
 - WARN when it can't read the rules or a bypass list (no `gh`, or a 403 or 404 for a login
   without admin rights), and for an active tag ruleset that matches the next release tag and
   doesn't let the GitHub Actions integration (15368) bypass it: the tag is pushed as
@@ -999,11 +1031,13 @@ branch is cleaned up as on any failed landing, so the next run plans the release
   ruleset must let the GitHub Actions integration bypass it; shipmill doesn't create one
 - The opt-in needs `[agents]`: a repository where shipmill only cuts releases has no App id
   to land as
-- The opt-in works only for repositories under the `shipmill` owner today: GitHub passes
-  `secrets: inherit` only to a reusable workflow in the caller's own organization or
-  enterprise, so for another owner `SHIPMILL_LAND_KEY` reaches `land.yml` empty and land
-  pushes nothing. `shipmill doctor` fails such a setup and `shipmill init --land-as-app`
-  refuses it
+- A repository whose owner isn't `shipmill` can't opt in on a job calling
+  `shipmill/shipmill`'s `land.yml`: GitHub passes `secrets: inherit` only to a reusable
+  workflow in the caller's own organization or enterprise, so `SHIPMILL_LAND_KEY` reaches
+  `land.yml` empty and land pushes nothing. `shipmill doctor` fails such a setup; the local
+  land job is the way there ([The local land job](#the-local-land-job))
+- The local land job is a second copy of `land.yml` that a change to `land.yml` asks the
+  repository to refresh by pull request; nothing refreshes it without a person
 - `shipmill sync`, a person's recovery of a failed sync, only edits their checkout: on a
   protected branch they land its commit through a pull request, as any other change
 - Signed release commits are not made; the App's bypass covers a `required_signatures` rule
@@ -1365,7 +1399,7 @@ The workflows call these; you can run them locally too.
 
 | Command | What it does |
 |---|---|
-| `init` | Write the policy and the calling workflow; `--caller` rewrites the calling workflow alone from the policy, `--runs-on` names the runner, `--operate` writes the operate one and adds `rollback` and each `deploy.<env>` to `[autonomy]`, `init --downstream` the downstream tests one, `--land-as-app` sets the land job's `land-environment` ([Protected default branch](#protected-default-branch)) |
+| `init` | Write the policy and the calling workflow; `--caller` rewrites the calling workflow alone from the policy, `--runs-on` names the runner, `--operate` writes the operate one and adds `rollback` and each `deploy.<env>` to `[autonomy]`, `init --downstream` the downstream tests one, `--land-as-app` sets the land job's `land-environment`, and for an origin outside the `shipmill` owner writes the local land job it calls ([Protected default branch](#protected-default-branch)) |
 | `ruleset` | Print a branch ruleset that protects the default branch and lets the App land, for `gh api -X POST repos/<owner>/<repo>/rulesets --input -` |
 | `operate` | Check environment health, promote after the bake, roll back; `--approve <env>`, `--approve-rollback <env>`, `--dry-run` |
 | `doctor` | Check the repository is ready; exit 1 on a failure; `--app-key` checks the `[downstream]` App's installations |

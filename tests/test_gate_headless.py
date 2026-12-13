@@ -30,6 +30,7 @@ from shipmill.gate import (
     HEADLESS_TOOLS,
     MAINTAINER,
     RECORD,
+    SESSION_ENV,
     SESSIONS,
     Action,
     ClaudeCli,
@@ -397,7 +398,9 @@ def test_s005_3_headless_runs_claude_p_with_the_allowlist(checkout: Git) -> None
         "--setting-sources",  # S-139-1: the repo's settings alone
         "project,local",
         "--settings",  # D-82: the hook reads the session as the gate's; spec 062: and whom it may not ask
-        json.dumps({"autoMemoryEnabled": False, "env": {GATE_SESSION: "1", MAINTAINER: LOGIN}}),  # #2702
+        json.dumps(
+            {"autoMemoryEnabled": False, "env": {GATE_SESSION: "1", MAINTAINER: LOGIN, SESSION_ENV: str(SESSION)}}
+        ),  # #2702
         "-n",
         NAME,
         "--allowedTools",
@@ -511,7 +514,8 @@ def test_d82_a_headless_session_without_an_app_carries_the_gate_signal(checkout:
     spawned = Spawned()
     tick(checkout, headless(), ClaudeCli([], run=spawned.runner, spawn=spawned, environ=GATE_ENV), Reads())
     [(cmd, _, _)] = spawned.commands
-    assert json.loads(cmd[cmd.index("--settings") + 1])["env"] == {GATE_SESSION: "1", MAINTAINER: LOGIN}
+    env = json.loads(cmd[cmd.index("--settings") + 1])["env"]
+    assert env == {GATE_SESSION: "1", MAINTAINER: LOGIN, SESSION_ENV: str(SESSION)}
     assert spawned.envs == [{**GATE_ENV, BG_WAIT_CEILING: "0"}]  # the process env is as before
 
 
@@ -1019,5 +1023,5 @@ def test_s005_21_launchd_abandons_the_process_group(tmp_path: Path) -> None:
     for name in ("claude", "gh", "git", "uvx"):
         (folder / name).write_text("#!/bin/sh\n", encoding="utf-8")
         (folder / name).chmod(0o755)
-    job = build(REPO, tmp_path / "gate", 15, "x", [], tmp_path, str(folder), lambda _: False)
+    job = build(REPO, tmp_path / "gate", "x", [], tmp_path, str(folder), lambda _: False)
     assert plistlib.loads(job.document)["AbandonProcessGroup"] is True

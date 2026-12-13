@@ -17,7 +17,6 @@ from shipmill.catch_up import catch_up as fast_forward
 from shipmill.gate import (
     Action,
     Decision,
-    Every,
     Prechecker,
     StateRead,
     gate,
@@ -69,7 +68,7 @@ def tick(
     refresh: bool = False,
 ) -> tuple[Decision, Counting]:
     git = Counting(r.root / GATE)
-    pre = None if forge is None else Prechecker(forge, Every(15), lambda: (), lambda: "main")
+    pre = None if forge is None else Prechecker(forge, lambda: (), lambda: "main")
     decision, _, _, _ = gate(
         git,
         REPO,

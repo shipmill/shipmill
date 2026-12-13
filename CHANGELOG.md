@@ -7,6 +7,64 @@ bot.
 
 ## [Unreleased]
 
+## [0.309.0] - 2026-12-13
+
+### Added
+
+- Every command form a skill prescribes to a headless gate session, each line of a `bash` or `sh` block and each `gh`, `git`, `uv`, `uvx`, or `shipmill` code span, now passes the gate's allowlist and the delivery hook, checked in CI and never run (spec 132): the skills now write `shipmill gh` for the writes they named as plain `gh`, run their scripts with `uv run --no-project python`, and drop the `cd`, `test`, `awk`, and `for` lines a headless session can't run; `skills/command-forms.toml` lists the forms the text forbids, a person runs, or writes as a synopsis (#2643)
+
+## [0.308.0] - 2026-12-13
+
+### Changed
+
+- `shipmill status --summary` and `shipmill queue` read the open issues past the first page of 20 by number, beside each other, instead of one page after another: triage_state.py's new `--open-by-number` lists the open issues' numbers beside its first query (its oldest page beside its newest, so up to 200 issues in one round) and reads the rest in chunks of 20 at once, the same issues in the same order, so the printed lines are unchanged; a list that fails, or a read GitHub's resource limits reject, falls back to the paged read. On shipmill's 129 open issues, triage_state.py's read took about 11 s where the paged read took 26 to 44 s; the gate's walk and the full report page as before (#1995)
+
+### Added
+
+- Docs: `docs/structure-reads.md` measures, over one week of shipmill's own gate sessions, how much of the `Read` and `Grep` output went to finding shipmill's structure rather than to code the session then changed, per session kind (triage, implement, review), with the method, its limits, and a sample of classified calls (#2723)
+
+## [0.307.1] - 2026-12-13
+
+### Fixed
+
+- An opportunity the maintainer answered "keep it open until ..." no longer reads as waiting on their accept or decline: a `Kept open until: <condition>` line in its newest trusted triage comment makes `shipmill status --item` and `shipmill queue` read it as waiting until that condition, off the maintainer's lists, until its body is edited after that comment (product intake grouping a request into it), which brings it back (#2266)
+- The merge gate no longer reads a relay about something else, such as the lifting of a hold, as the newest answer to its open question, so it no longer asks a question the maintainer already answered (D-180). `shipmill decision answer` ends each relay with a hidden `<!-- shipmill:answers <id> -->` line naming the question comment it answers; `pr_gate.py`, the retro's count, and `status --item` skip a relay naming another comment, and the relay grammar leaves the line out. A relay without the line reads as before, and `status --item` names the answer the merge gate counts on a pull request's question (#2625)
+
+## [0.307.0] - 2026-12-12
+
+### Added
+
+- Docs: `docs/domain-inventory.md` lists every declaration of shipmill's domain concepts (an item, a pull request, a holder, a state, a step, a blocker, a hand, a claim, a session, a decision, an opportunity, a plan) in `src/` and the skills' scripts, who reads and writes each, where two declarations of one concept disagree with the case that shows it, the declarations that only share a name, and a proposed order for a domain types module (#2647)
+
+## [0.306.0] - 2026-12-12
+
+### Security
+
+- A headless gate session is denied the Claude token file (spec 035) wherever it lives: the path `--claude-token` names and the file it resolves to join `sandbox.filesystem.denyRead` and the `Read`/`Edit` rules of `permissions.deny`, sandboxed or not, after every `[agents.sandbox] read` entry and grant, as a Console API key file already was; before, a token outside `~/.config/shipmill`, or `~/.config/shipmill/claude-token` linked to a file elsewhere, stayed readable (#2572)
+
+### Changed
+
+- `shipmill gate` runs the change check on the tick whose pre-check sees a move, with no `--every` window between two change checks (spec 138, D-179, superseding D-146): no tick decides QUIET `change seen at …; the change check runs at …` any more, and D-146's attribution read is gone. A tick whose change check failed, or whose walk stopped before it settled, keeps in `precheck.json` the reads it started with, so the next tick reads the same move again; `precheck.json` keeps no `pending`, `tried` or `writer` (one written with them still loads), `tick.json`'s `precheck` has no `due`, and a LAUNCH tick's `seen` ready time is the tick's start. `shipmill gate --every` is still accepted and read by nothing, so a launchd job written before it keeps running; `shipmill launchd` writes no `--every` into a job, accepts and ignores its own, and takes `--interval` (`--check-every`) from 1 to 1440 minutes, and the fix that writes a job again drops `--every` and keeps its interval (#2635)
+
+## [0.305.0] - 2026-12-12
+
+### Added
+
+- A repository whose owner isn't `shipmill` can land as the App: `shipmill init --caller --land-as-app` writes it a local land job, `.github/workflows/shipmill-land.yml`, generated from the `land.yml` the wheel now ships, and points the release workflow's `land` job at it, where `secrets: inherit` reaches the environment's `SHIPMILL_LAND_KEY`. `shipmill doctor`'s `landing` row fails on a stale or hand-edited copy, naming the refresh, `shipmill init --caller --land-as-app --force`, and warns on a copy from a newer shipmill; the `workflow`, `ci`, and land-grant rows and `shipmill ruleset` take the local land job as the land job (spec 121) (#2272)
+
+### Fixed
+
+- `pr_gate.py` no longer reads `requirements.txt`, `constraints.txt`, `CMakeLists.txt`, or a markdown file under a `tests`, `test`, `fixtures`, or `fixture` folder as documentation: a `.txt` counts only under `docs/`, so such a PR needs its review record and a base that gained such a file keeps the `behind:` line; a base that set a spec to `status: built` keeps that line too, as a docs-only PR setting one needs a record (#2406)
+- Specs 030, 055, 056 and 119 and the landing reference no longer describe the merge API's `PUT` as a merge route of `shipmill gh` as the App: S-030-13, S-030-23, S-055-1 and S-055-2 now say S-119-9 replaces their `PUT` part, and spec 119 names them (#2627)
+- A repo name ending in a newline, in a `shipmill states --add` file or a fleet file, now exits 2 naming it instead of passing as another repo and splitting the table's row (#2705)
+
+## [0.304.0] - 2026-12-12
+
+### Changed
+
+- Spec 138's QUIET `handed:` part names the date of a time on another UTC day than the tick's, and `tick.json`'s `handed` entries carry `waits`, so `shipmill status` prints the same `until <owner/repo>#<N> changes` as the gate (#2641)
+- shipmill's own repository works only on what its maintainer filed or accepted: an issue an agent finds itself in shipmill's code, which no connected repository's gate is blocked on, goes under the held project #2683 and no session starts on it; in the week to 2026-12-12 such issues were about 90 of the 216 the App filed (#2683)
+
 ## [0.303.2] - 2026-12-12
 
 ### Fixed
@@ -4758,7 +4816,14 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.303.2...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.309.0...HEAD
+[0.309.0]: https://github.com/shipmill/shipmill/compare/v0.308.0...v0.309.0
+[0.308.0]: https://github.com/shipmill/shipmill/compare/v0.307.1...v0.308.0
+[0.307.1]: https://github.com/shipmill/shipmill/compare/v0.307.0...v0.307.1
+[0.307.0]: https://github.com/shipmill/shipmill/compare/v0.306.0...v0.307.0
+[0.306.0]: https://github.com/shipmill/shipmill/compare/v0.305.0...v0.306.0
+[0.305.0]: https://github.com/shipmill/shipmill/compare/v0.304.0...v0.305.0
+[0.304.0]: https://github.com/shipmill/shipmill/compare/v0.303.2...v0.304.0
 [0.303.2]: https://github.com/shipmill/shipmill/compare/v0.303.1...v0.303.2
 [0.303.1]: https://github.com/shipmill/shipmill/compare/v0.303.0...v0.303.1
 [0.303.0]: https://github.com/shipmill/shipmill/compare/v0.302.0...v0.303.0

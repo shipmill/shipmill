@@ -727,7 +727,7 @@ query($owner: String!, $name: String!, $size: Int!, $cursor: String, $since: Dat
         number state stateReason closedAt
         comments(last: 50) {
           pageInfo { hasPreviousPage startCursor }
-          nodes { body createdAt authorAssociation author { __typename login } }
+          nodes { body createdAt url authorAssociation author { __typename login } }
         }
       }
     }
@@ -740,7 +740,7 @@ query($owner: String!, $name: String!, $size: Int!, $cursor: String!, $number: I
     issue(number: $number) {
       comments(last: $size, before: $cursor) {
         pageInfo { hasPreviousPage startCursor }
-        nodes { body createdAt authorAssociation author { __typename login } }
+        nodes { body createdAt url authorAssociation author { __typename login } }
       }
     }
   }
@@ -1287,6 +1287,9 @@ CONFIG = ".github/shipmill.toml"
 DECIDED_MARK = re.compile(r"^<!-- shipmill:decided zone=([a-z][a-z-]*) until=\S+ -->$")
 VETO_HANDLED_MARK = re.compile(r"^<!-- shipmill:veto-handled zone=([a-z][a-z-]*) -->$")
 NEEDS_DECISION_MARK = "<!-- shipmill:needs-decision -->"
+WITHDRAWN_MARK = "<!-- shipmill:withdrawn -->"  # a comment taking the newest question back (D-182)
+QUESTION_HEAD = re.compile(r"(?m)^\s*<!-- shipmill:head ([0-9a-f]{40}) -->\s*$")  # pr_gate.py's ASKED_AT
+ASKED_FOR = "Asked for:"  # a question's line naming an ask the gate holds the pull request on
 ZONE_MARK = re.compile(r"^<!-- shipmill:zone ([a-z][a-z-]*)(?: answer=(recommended|other))? -->$")
 # A question's option (needs-decision.md, Asking): "1. <option> (recommended): <why>"
 OPTION = re.compile(r"^\s*([1-9][0-9]*)\.\s+(.+)$")
@@ -1311,6 +1314,10 @@ DECISION_BY = re.compile(
     r"Decision by (?:@(" + LOGIN_PATTERN + r")(?=$|\s|[,;:)]|[.!?](?:\s|$))|`@(" + LOGIN_PATTERN + r")`(?![\w`-]))"
 )
 AGENT_MARKER = re.compile(r"<!-- shipmill:agent(?:\s[^>]*)?-->")
+# #2625: a relay's hidden line naming the question it answers, by the question comment's id, as
+# `shipmill decision answer` writes it; a comment's id is the end of its url, `#issuecomment-<id>`
+ANSWERS_MARK = re.compile(r"<!-- shipmill:answers ([1-9][0-9]*) -->")
+COMMENT_URL = re.compile(r"#issuecomment-([1-9][0-9]*)$")
 # The --role flags, as triage_state.py takes them (spec 036): only the maintainer's logins are read
 MAINTAINER = "maintainer"
 ROLE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,44}")
@@ -1328,7 +1335,7 @@ THREAD_FIELDS = """
         number updatedAt
         comments(last: 50) {
           pageInfo { hasPreviousPage startCursor }
-          nodes { body createdAt authorAssociation author { __typename login } }
+          nodes { body createdAt url authorAssociation author { __typename login } }
         }
 """
 ISSUE_THREADS = (
@@ -1372,7 +1379,7 @@ query($owner: String!, $name: String!, $size: Int!, $cursor: String!, $number: I
     pullRequest(number: $number) {
       comments(last: $size, before: $cursor) {
         pageInfo { hasPreviousPage startCursor }
-        nodes { body createdAt authorAssociation author { __typename login } }
+        nodes { body createdAt url authorAssociation author { __typename login } }
       }
     }
   }
@@ -1527,13 +1534,15 @@ def by_agent(body: str) -> bool:
 class Relay:
     """A relay's body as the relay grammar reads it (D-93): its answer line past `Answered in the
     session:` and `own:` ("" with none), whether that line is the person's own words (`own:`),
-    the `Basis:` it names (recorded only: it changes no zone's outcome), and why the relay is not
-    counted (FORMAT), None when it is"""
+    the `Basis:` it names (recorded only: it changes no zone's outcome), why the relay is not
+    counted (FORMAT), None when it is, and the id of the question comment its hidden answers line
+    names (#2625), None without one"""
 
     answer: str
     own: bool
     basis: str | None
     refused: str | None
+    answers: str | None = None
 
     @property
     def option(self) -> str:
@@ -1550,13 +1559,18 @@ def parse_relay(body: str) -> Relay:
     standing` line, then nothing or a line starting `Note:`, after which nothing is read. Any
     other line before `Note:` (a paragraph, an HTML comment, a second `Basis:`), a malformed
     `Basis:`, or an empty `own:` refuses the relay with FORMAT. A header and one line reads as
-    before: that line is the answer"""
+    before: that line is the answer. The hidden `<!-- shipmill:answers <id> -->` line naming the
+    question it answers (#2625) is left out wherever it stands, as the agent marker is, and read
+    into answers; lines naming two questions refuse the relay with FORMAT"""
     lines = [line.strip() for line in body.strip().splitlines()[1:]]
     lines = [line for line in lines if line and not AGENT_MARKER.fullmatch(line)]
+    named = {found.group(1) for found in map(ANSWERS_MARK.fullmatch, lines) if found is not None}
+    lines = [line for line in lines if ANSWERS_MARK.fullmatch(line) is None]
+    answers = next(iter(named)) if len(named) == 1 else None
     if lines and lines[0].startswith(SESSION_ANSWER):
         lines = [said for said in (lines[0][len(SESSION_ANSWER) :].strip(), *lines[1:]) if said]
     if not lines:
-        return Relay("", False, None, None)
+        return Relay("", False, None, FORMAT if len(named) > 1 else None, answers)
     answer, rest = lines[0], lines[1:]
     own = answer.casefold().startswith(OWN)
     if own:
@@ -1567,7 +1581,7 @@ def parse_relay(body: str) -> Relay:
         basis = found.group(1) if found else None
         rest = rest[1:] if found else rest
     malformed = (own and not answer) or (bool(rest) and not rest[0].casefold().startswith(NOTE_START))
-    return Relay(answer, own, basis, FORMAT if malformed else None)
+    return Relay(answer, own, basis, FORMAT if malformed or len(named) > 1 else None, answers)
 
 
 def bare_words(text: str) -> list[str]:
@@ -1606,39 +1620,57 @@ def relay_refusal(question: str, relay: Relay) -> str | None:
     return None if named else FORMAT
 
 
-def relayed_answer(comment: dict[str, Any], bots: frozenset[str], maintainers: Container[str]) -> str | None:
+def comment_id(comment: dict[str, Any]) -> str | None:
+    """The id of a comment as the end of its url names it (`#issuecomment-<id>`, #2625); None
+    for a comment read without its url"""
+    url = comment.get("url")
+    found = COMMENT_URL.search(url) if isinstance(url, str) else None
+    return None if found is None else found.group(1)
+
+
+def relayed_answer(
+    comment: dict[str, Any], bots: frozenset[str], maintainers: Container[str], question: str | None = None
+) -> str | None:
     """D-68, D-70: from a comment by a --bot login whose first line is the relay `Decision by
     @<login>` naming a maintainer (the lowercased login in maintainers, asked only for a relay:
     pr_gate.py's reads GitHub then, spec 055), its answer as parse_relay reads it, past the
     template's `Answered in the session:` ("" with none, for the person's own words, and for a
-    relay not counted, D-93); None for any other comment"""
+    relay not counted, D-93); None for any other comment, and, with question the id of the
+    question comment, for a relay whose answers line names another comment (#2625): a relay
+    without the line, or a question whose id wasn't read, reads as before"""
     if not login_names(comment.get("author")) & {b.lower() for b in bots}:
         return None
     body = (comment.get("body") or "").strip()
     found = DECISION_BY.match(body.partition("\n")[0].strip())
     if found is None or (found[1] or found[2]).lower() not in maintainers:
         return None
-    return parse_relay(body).option
+    relay = parse_relay(body)
+    if question is not None and relay.answers is not None and relay.answers != question:
+        return None
+    return relay.option
 
 
-def first_answer(later: list[dict[str, Any]], bots: frozenset[str], maintainers: frozenset[str]) -> str | None:
+def first_answer(
+    later: list[dict[str, Any]], bots: frozenset[str], maintainers: frozenset[str], question: str | None = None
+) -> str | None:
     """The answer to a question from the comments after it, as answer_at reads it, or None"""
-    found = answer_at(later, bots, maintainers)
+    found = answer_at(later, bots, maintainers, question)
     return None if found is None else found[1]
 
 
 def answers_at(
-    later: list[dict[str, Any]], bots: frozenset[str], maintainers: Container[str]
+    later: list[dict[str, Any]], bots: frozenset[str], maintainers: Container[str], question: str | None = None
 ) -> Iterator[tuple[int, str]]:
     """The answers to a question from the comments after it, oldest first, up to a newer trusted
     question, each with its index in later: a person's reply (an OWNER, MEMBER, or COLLABORATOR,
     readable, without the needs-decision marker or the agent marker, D-62), its first non-blank
-    line; or a maintainer's relay, as relayed_answer reads it"""
+    line; or a maintainer's relay, as relayed_answer reads it, one naming another comment than
+    question (the question comment's id, comment_id) skipped (#2625)"""
     for i, comment in enumerate(later):
         body = comment.get("body") or ""
         if first_line(body) == NEEDS_DECISION_MARK and trusted(comment, bots):
             return
-        relayed = relayed_answer(comment, bots, maintainers)
+        relayed = relayed_answer(comment, bots, maintainers, question)
         if relayed is not None:
             yield i, relayed
             continue
@@ -1648,20 +1680,110 @@ def answers_at(
             yield i, first_line(body)
 
 
-def answer_at(later: list[dict[str, Any]], bots: frozenset[str], maintainers: Container[str]) -> tuple[int, str] | None:
+def answer_at(
+    later: list[dict[str, Any]], bots: frozenset[str], maintainers: Container[str], question: str | None = None
+) -> tuple[int, str] | None:
     """The first of answers_at, the answer the retro counts (S-030-18); None while there is none"""
-    return next(answers_at(later, bots, maintainers), None)
+    return next(answers_at(later, bots, maintainers, question), None)
 
 
 def newest_answer_at(
-    later: list[dict[str, Any]], bots: frozenset[str], maintainers: Container[str]
+    later: list[dict[str, Any]], bots: frozenset[str], maintainers: Container[str], question: str | None = None
 ) -> tuple[int, str] | None:
     """The newest of answers_at, the answer pr_gate.py's acceptance judges (D-89, S-055-5): a
-    later trusted reply replaces an earlier one; None while there is none"""
+    later trusted reply replaces an earlier one, a relay naming another comment than question
+    replacing nothing (#2625); None while there is none"""
     found = None
-    for answer in answers_at(later, bots, maintainers):
+    for answer in answers_at(later, bots, maintainers, question):
         found = answer
     return found
+
+
+def live(comments: list[dict[str, Any]], bots: frozenset[str]) -> list[dict[str, Any]]:
+    """The comments with each withdrawn question left out (D-182, #2737): a trusted comment whose
+    first line is WITHDRAWN_MARK takes back the newest trusted question before it that no other
+    withdrawn marker took back, and that question, what came after it, and the marker go, so every
+    reader of the open question skips it alike. A marker with no question before it takes back
+    nothing and stays"""
+    kept: list[dict[str, Any]] = []
+    asked: list[int] = []  # the indexes in kept of the trusted questions still standing
+    for comment in comments:
+        body = str(comment.get("body") or "")
+        if first_line(body) == WITHDRAWN_MARK and trusted(comment, bots) and asked:
+            del kept[asked.pop() :]
+            continue
+        if first_line(body) == NEEDS_DECISION_MARK and trusted(comment, bots):
+            asked.append(len(kept))
+        kept.append(comment)
+    return kept
+
+
+def asked_for(question: str) -> frozenset[str]:
+    """The asks a question names on its `Asked for: <ask>` lines (needs-decision.md, Asking)"""
+    return frozenset(
+        line.strip()[len(ASKED_FOR) :].strip() for line in question.splitlines() if line.strip().startswith(ASKED_FOR)
+    )
+
+
+def zone_of(question: str) -> str | None:
+    """The zone a question's zone line (its second line) names; None without one"""
+    lines = question.lstrip().splitlines()
+    found = ZONE_MARK.match(lines[1].strip()) if len(lines) > 1 else None
+    return None if found is None else found.group(1)
+
+
+def head_of(question: str) -> str | None:
+    """The full head a question on a pull request names on its `<!-- shipmill:head <sha> -->`
+    line, as pr_gate.py's asked_at reads it; None without one"""
+    found = QUESTION_HEAD.search(question)
+    return None if found is None else found.group(1)
+
+
+def repeats(newer: str, older: str) -> bool:
+    """Whether the question newer asks again what older asked (D-182, #2737): both name the same
+    zone on their zone line, and either newer names its asks on `Asked for:` lines and older names
+    each of them too, or newer names none and both name the same head on their head line (the
+    gate's asks at one head are one set). A question naming no ask on an issue, which names no
+    head, is never a repeat, since a zone holds many asks"""
+    zone = zone_of(newer)
+    if zone is None or zone != zone_of(older):
+        return False
+    asks = asked_for(newer)
+    if asks:
+        return asks <= asked_for(older)
+    head = head_of(newer)
+    return head is not None and head == head_of(older)
+
+
+def answered_before(
+    comments: list[dict[str, Any]], asked: int, bots: frozenset[str], maintainers: Container[str]
+) -> int | None:
+    """For the question at asked in comments (live's), while no answer follows it, the index of the
+    newest trusted question before it that it repeats and whose newest answer (newest_answer_at, a
+    relay naming another comment skipped) takes that question's recommended option: the answer the
+    maintainer already gave to the same ask (D-182, #2737). The look stops at the first question
+    it doesn't repeat, so an answer to another ask never stands for it, and at the first repeat
+    with an answer, so the maintainer's newest answer to the ask decides. None when an answer follows
+    asked, or no such question stands before it; a relay out of the grammar (relay_refusal) counts
+    as none"""
+    if newest_answer_at(comments[asked + 1 :], bots, maintainers, comment_id(comments[asked])) is not None:
+        return None
+    newer = str(comments[asked]["body"])
+    for i in range(asked - 1, -1, -1):
+        older = str(comments[i]["body"])
+        if first_line(older) != NEEDS_DECISION_MARK or not trusted(comments[i], bots):
+            continue
+        if not repeats(newer, older):
+            return None  # another ask stands between: its answer is that question's, not this one's
+        later = comments[i + 1 : asked]
+        found = newest_answer_at(later, bots, maintainers, comment_id(comments[i]))
+        if found is None:
+            continue
+        reply = later[found[0]]
+        relayed = bool(login_names(reply.get("author")) & {b.lower() for b in bots})
+        if relayed and relay_refusal(older, parse_relay(str(reply.get("body") or ""))) is not None:
+            return None  # its newest answer isn't counted: the ask stands open, not an older answer
+        return i if takes_recommended(older, found[1]) else None  # the newest answer to the ask decides
 
 
 def plain(text: str) -> str:
@@ -1731,7 +1853,7 @@ def decision_counts(
             kind, zone, recommended = found if found is not None else ("asks", None, False)
             answered = kind == "asks" and stated_answer(comment["body"]) is not None
             if kind == "asks" and stated_answer(comment["body"]) is None:
-                answer = first_answer(thread["comments"][i + 1 :], bots, maintainers)
+                answer = first_answer(thread["comments"][i + 1 :], bots, maintainers, comment_id(comment))
                 answered = answer is not None
                 recommended = answer is not None and takes_recommended(comment["body"], answer)
             posted = timestamp(comment["createdAt"])

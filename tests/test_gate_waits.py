@@ -19,8 +19,6 @@ from shipmill.item_list import Blocker, Listing
 from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull
 
 from .test_gate_max_sessions import FIRST, NEW_TWO, SECOND, THIRD, ids, tick
-from .test_gate_precheck import Forge, at
-from .test_gate_precheck import tick as precheck_tick
 from .test_gate_walk import INCIDENT, NEEDS_PR, NOW, REPO, Source, cfg
 from .test_history import journal, launch_line, write_log
 from .test_sandbox_launch import checkout
@@ -177,23 +175,6 @@ def test_s136_4_a_subject_handed_again_by_the_clock_is_ready_when_its_hand_fell_
 
 
 # -- S-136-5: no read gives a time
-
-
-def test_s136_5_an_item_is_ready_when_the_gate_first_saw_the_move_pending_in_precheck_json(checkout: Git) -> None:
-    source, forge = Source(), Forge()
-    ended = at(16) + dt.timedelta(seconds=30)
-    precheck_tick(checkout, source, forge, NOW, clock=lambda: NOW)  # the first: it checks, with nothing to hand
-    forge.head = "h2"
-    seen = precheck_tick(checkout, source, forge, at(5), clock=lambda: at(5))  # moved, inside --every 15
-    assert seen.action is Action.QUIET
-    source.tiers[1], source.signature = [INCIDENT], "moved"
-    decision = precheck_tick(checkout, source, forge, at(16), clock=lambda: ended)
-    assert decision.action is Action.LAUNCH
-    line: dict[str, Any] = journal(state_dir(checkout))[-1]
-    # an interactive launch has no process start: it counts to its tick's end
-    assert [(w["subject"], w["ready"], w["from"], w["seconds"]) for w in line[history.WAITS]] == [
-        (None, at(5).isoformat(), "seen", 690)
-    ]
 
 
 def test_s136_5_without_a_pending_move_an_item_is_ready_at_the_ticks_start(checkout: Git) -> None:

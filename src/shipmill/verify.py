@@ -36,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -380,17 +381,19 @@ class Headless:
     @classmethod
     def of(cls, claude_args: Sequence[str], environ: Mapping[str, str], home: Path) -> Headless:
         """As ClaudeCli.start starts a session: HEADLESS_TOOLS and HEADLESS_DENIED, the gate's
-        --claude-arg flags, and headless_env with GATE_SESSION set, as its --settings env sets it
-        for the session's tools"""
+        --claude-arg flags, and headless_env with GATE_SESSION set and SESSION_ENV naming a
+        session, a fresh id as each started session gets (S-119-3), as its --settings env sets
+        them for the session's tools"""
         from shipmill.gate import (  # the gate's tick runs the check
             GATE_SESSION,
             HEADLESS_DENIED,
             HEADLESS_TOOLS,
+            SESSION_ENV,
             headless_env,
         )
 
         allow, deny = flag_rules(claude_args)
-        env = {**headless_env(environ), GATE_SESSION: "1"}
+        env = {**headless_env(environ), GATE_SESSION: "1", SESSION_ENV: str(uuid.uuid4())}
         return cls((*rules(HEADLESS_TOOLS), *allow), (*rules(HEADLESS_DENIED), *deny), env, home)
 
     def allowlist(self, worktree: Path, checkout: Path) -> Allowlist:

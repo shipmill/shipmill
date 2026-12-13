@@ -17,7 +17,7 @@ the code disagree, the code wins and the page is the bug: open an issue.
 | transient network | a timeout, `deadline exceeded`, a reset or refused connection, a cut-off response (`unexpected EOF`) |
 | 5xx | GitHub answered `HTTP 5xx` |
 | rate limit | GitHub answered 403 or 429 with its rate-limit headers, or `API rate limit exceeded`, or `secondary rate limit`; or shipmill's own budget holds the call at its reserve (spec 114) |
-| refused auth | 401, or a 403 without the rate-limit headers; for Claude, a refused credential |
+| refused auth | 401, or a 403 without the rate-limit headers; for Claude, a refused credential, or its API's 403 refusing the account |
 | client 4xx | any other `HTTP 4xx`: not found, a bad query, a ref that already exists (422) |
 | disk | `No space left on device` |
 
@@ -67,7 +67,8 @@ measured from the last failed sweep's start (`walk.SweepFailed.until`, S-112-14)
 tick skips only the sweep and walks on the last good one; `--sweep` sweeps through the
 back-off, and a sweep that succeeds ends it (S-112-15). A bucket at the tick's reserve or paused ends it
 `PAUSED` before any GitHub read (D-124), and so does a host pause a launch preflight wrote for
-GitHub's outage, which asks GitHub again at most every 5 min (`host_pause.PROBE_EVERY`, D-167).
+GitHub's outage, or a session's `network` end wrote, which asks GitHub again at most every 5 min
+(`host_pause.PROBE_EVERY`, D-167, D-183).
 
 ## Claude's own retries and a session's end
 
@@ -77,22 +78,20 @@ log, once the session is gone (`gate.session_end`, `walk.End`), and what follows
 
 | End | Read from the log | What follows |
 |---|---|---|
-| `ok` | the last result has `is_error` false, and no failed tool call reads an outside cause | the hand ends its run |
+| `ok` | the last result has `is_error` false, and no failed tool call reads GitHub's limit or a full disk; a network failure the session retried on its way is no end (D-183) | the hand ends its run |
 | `limit` | a usage limit stopped it: Claude's API answered 429, a `rate_limit_event` was rejected, or the credit balance ran out | the credential pauses on every gate on the host (spec 089); it lifts on a `/usage` probe that shows room, else at the `resetsAt` the log carried, else `retry_hours` after it began |
 | `auth` | Claude's API answered 401, or the log shows a refused credential | the credential pauses (spec 089); it lifts when the token or key file changes, or, for the host login, when `claude auth status` reports a login |
+| `auth`, Claude's 403 | Claude's API answered 403 refusing the account (`api_error_status` 403, or `API Error: 403` or `organization has disabled Claude` in a failed result or on stderr, never a tool's result) | no credential pause: the host pauses on the credential (`host/claude_refused/<credential>.json`, D-183). At most once every 30 min across the host (`host_pause.REFUSED_EVERY`) one gate asks `claude auth status`; when it passes, that gate alone probes: a session launched after the latest refusal lifts the pause when it ends ok, however long it ran, and re-arms it for 30 min when the API refuses it again |
 | `github_limit` | a failed tool call read GitHub's rate limit or the budget's refusal | the bucket pauses on the host (spec 095, spec 114); it lifts once `gh api rate_limit` shows room in `core` and `graphql`, else at the reset it recorded, else 1 h on (`GITHUB_WINDOW`) |
 | `disk` | a failed tool call read `No space left on device` | the host pauses (spec 095); it lifts once the checkout's file system has 2 GiB free (`DISK_FLOOR`) |
 | `no_github` | every GitHub call the session made failed, none on a rate limit (D-147) | no pause: the tick reads `SESSION_DEAD`, naming the fix (the gate's allowlist, sandbox, or GitHub token) |
-| `error` | anything else, a network failure in a failed tool call included | the item is handed again after 15 min, 1 h, then 4 h, one delay per error end in a row (`walk.BACKOFF`), then after `retry_hours` (default 24) |
+| `network` | the last result has `is_error` true, or there is none, and a network failure (`gate.NETWORK`) shows in a failed `gh` or `shipmill` call in the log's tail, or a `git` call to a remote (`fetch`, `pull`, `push`, `clone`, `ls-remote`, `remote update`, `submodule update`) on git's own `fatal:`, `error:`, or `ssh:` line (`gate.GIT_NETWORK`), run with nothing beside it but the shell's builtins and filters of its pipe (`gate.network_call`) and not run again since with a result that went through, or in Claude Code's own error (`gate.network_failed`); a test run's, a hook's, a local `git` call's, or any other command's output never counts, chained with a `git` call or not; save a session a `STALLED` tick stopped (D-183) | the host pauses on the gate's bucket (`host/network/<bucket>.json`), read before any GitHub read of a tick; it lifts once GitHub answers the App check's `GET /app` or the host login's repo read, asked at most once every 5 min across the host (`PROBE_EVERY`) |
+| `error` | anything else | the item is handed again after 15 min, 1 h, then 4 h, one delay per error end in a row (`walk.BACKOFF`), then after `retry_hours` (default 24) |
 
-`limit`, `auth`, `github_limit`, and `disk` count no attempt: the pause is the wait. `error`
+`limit`, `auth`, `github_limit`, `disk`, and `network` count no attempt: the pause is the wait
+(`walk.CAUSED`). `error`
 and `no_github` are dead ends: after `DEAD_STREAK` (3) of them in a row the gate starts nothing
 until `retry_hours` pass.
-
-**Planned: `network`.** A session whose result is an error with network failures in its tail
-will end `network`, which counts no dead session and pauses the host until GitHub answers
-again; a network failure the session retried on its way to an ok result will read `ok`, not
-`error` (#2493).
 
 ## Where each rule is built
 
@@ -123,14 +122,12 @@ for the reports' reads (S-112-10), which are reads and so safe to run again.
 | a launch preflight's `GITHUB_AUTH` from an outage (a 5xx, a timeout, GitHub unreachable) pauses the bucket on the host; every tick reads the pause before any GitHub read, and GitHub is asked again at most every 5 min across the host (`PROBE_EVERY`) until it answers | `host_pause.py` `github_held`, `PROBE_EVERY` (D-167) | every gate on the host |
 | a pre-check read GitHub refuses (401) with the tick's cached read token: the token is minted anew at once, and the read runs once more | `gate.py` `gh_precheck`; `tick_read.py` `TickReads.refused` (spec 093, #2482) | a gate tick's pre-check |
 | a report read's secondary-limit waits of 60, 120, then 240 s | `metrics.py` `patient`, `SECONDARY_WAITS` (S-112-10, S-011-23) | `metrics.py` and `retro.py` reads (`retro.gh_output`, `retro`'s GraphQL runner) |
-| how a session's end is read | `gate.py` `session_end`, `outside_end`, `github_end` (spec 089, spec 095, D-147) | every headless session |
+| how a session's end is read | `gate.py` `session_end`, `outside_end`, `github_end`, `refused_by_claude` (spec 089, spec 095, D-147, D-183) | every headless session |
 | the credential's pause and how it lifts | `claude_pause.py` (spec 089) | `limit`, `auth` |
 | the host's pause and how it lifts | `host_pause.py` (spec 095, spec 114) | `github_limit`, `disk` |
+| a session end's pause of the host: `network` lifted once GitHub answers, at most every 5 min; Claude's 403 lifted by one probe gate's session, a probe at most every 30 min | `host_pause.py` `noted_network`, `noted_refused`, `refused_held`, `probe_passed`, `REFUSED_EVERY`; `gate.py` `noted_by_end`, `end_step` (D-183) | `network`, `auth` on Claude's 403 |
 | a failed sweep's back-off: none after one failure, 30 min after two, doubling up to `sweep_hours` | `walk.py` `FIRST_WAIT`, `SweepFailed.until`, `sweep_due`; `gate.py` `SweepError` (S-112-13 to S-112-15) | a gate tick's sweep |
-| the error backoff and `DEAD_STREAK` | `walk.py` `BACKOFF`, `Hand.backed_off`; `gate.py` `DEAD_STREAK` (spec 089) | `error`, `no_github` |
+| the error backoff and `DEAD_STREAK` | `walk.py` `BACKOFF`, `Hand.backed_off`, `CAUSED`; `gate.py` `DEAD_STREAK` (spec 089) | `error`, `no_github` |
 
-**Gaps.** These paths don't follow the rules above yet; each is its own issue:
-
-| Path | Today | Issue |
-|---|---|---|
-| a session's network failure, and Claude's account 403 | a network failure is read as `error`, a dead session, even when the session retried and ended ok; Claude's API 403 for an account refusal reads `error`, not `auth`, so nothing pauses and the next session meets the same 403 | #2493 |
+**Gaps.** None known: every path above follows the rules on this page. A path found not to is
+its own issue, listed here until it is fixed.

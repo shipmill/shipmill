@@ -57,7 +57,7 @@ class RepoName:
     value: str
 
     def __post_init__(self) -> None:
-        if not _REPO.match(self.value):
+        if not _REPO.fullmatch(self.value):  # match's $ passes a trailing newline
             raise ReleaseError(f"a repo is owner/name, such as shipmill/shipmill; got {self.value!r}")
 
     @property
@@ -103,7 +103,7 @@ def fleet_repos(path: Path) -> tuple[RepoName, ...]:
         if "repo" not in table:
             raise ReleaseError(f"{where} has no repo")
         repo = table["repo"]
-        if not isinstance(repo, str) or not _REPO.match(repo):
+        if not isinstance(repo, str) or not _REPO.fullmatch(repo):
             raise ReleaseError(f"{where}: repo {repo!r} is not in owner/name form")
         label = table.get("incident_label")
         if label is not None and (not isinstance(label, str) or not label.strip()):

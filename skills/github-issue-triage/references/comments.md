@@ -1,6 +1,6 @@
 # Issue comments
 
-Write each body to a file and post it with `gh issue comment <n> --body-file <file>`. Keep the files in the repo's `tmp/` folder. Start every triage comment with `Triage:` followed by the bolded verdict, because `triage_state.py` finds triage comments by that prefix. Follow the user's writing rules: no trailing periods on list items, and em dashes only rarely.
+Write each body to a file and post it with `shipmill gh issue comment <n> --body-file <file>`. Keep the files in the repo's `tmp/` folder. Start every triage comment with `Triage:` followed by the bolded verdict, because `triage_state.py` finds triage comments by that prefix. Follow the user's writing rules: no trailing periods on list items, and em dashes only rarely.
 
 **The goal, in the verdict line.** When the repo has `docs/product.md`, a verdict on new behaviour names the goal it serves right after the bolded verdict, `Serves: G-n.` (several as `Serves: G-2, G-3.`), from the direction's Goals; a non-goal it hits gets the Won't fix (non-goal) template, and a feature that serves no goal the Postpone (no goal) template; a user's request that serves no goal keeps the Opportunity template with `Serves no goal.` in its slot ([triage-rubric.md](triage-rubric.md), The direction). A bug fix or a contract tweak serves the quality bar and names no goal, and a repo without `docs/product.md` leaves the `{ Serves: G-n.}` slots out.
 
@@ -10,7 +10,7 @@ Write each body to a file and post it with `gh issue comment <n> --body-file <fi
 
 ## Status comment
 
-Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill gh issue comment <n> --status --body-file <file>`, or `shipmill gh pr comment <n> --status --body-file <file>`, each run as `uvx shipmill==0.303.2 gh ...`, the release the plugin pins. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `--status` refuses a bare `@login`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
+Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill gh issue comment <n> --status --body-file <file>`, or `shipmill gh pr comment <n> --status --body-file <file>`, each run as `uvx shipmill==0.309.0 gh ...`, the release the plugin pins. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `--status` refuses a bare `@login`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
 
 These stay new comments, since they reach someone or a reader dates them by their place in the thread:
 
@@ -52,7 +52,7 @@ Write the decision block for the person who owes the answer, not for the impleme
 
 In a gate session (its prompt carries the gate's `Gate session:` or `Headless:` paragraph), the block never sits in the verdict: the verdict keeps "Waits on your decision below" and the question follows as its own comment, the [needs-decision protocol](needs-decision.md)'s, with the marker as its first line and the `needs-decision` label on the issue (D-21). Without the marker and the label, the scripts read the issue as work and the gate keeps starting sessions for it.
 
-An answer the user gives in the session (to this block, to a PR's "decisions for you", or to a needs-decision question) goes on the item before you act on it. Posted as the App (`shipmill gh` with `[agents] app_id` set), its first line is ``Decision by `@<login>`, relayed by <agent>``, so the thread tells the person's decision from agent text; `<login>` is the person who answered and `<agent>` names the tool (`Claude Code`). The login sits in a code span so the record doesn't email the person (D-61); a reader still takes an older line with the login bare, `Decision by @<login>`, as the same answer:
+An answer the user gives in the session (to this block, to a PR's "decisions for you", or to a needs-decision question) goes on the item before you act on it, recorded by its command, never posted by hand with `shipmill gh issue comment` or `shipmill gh pr comment`: `shipmill decision answer` for an open needs-decision question, `shipmill decision note` for a choice on an item with no question, and `shipmill decision veto` for a veto of a decision taken at `notify` (spec 143; [Answered in the session](needs-decision.md#answered-in-the-session)). `shipmill gh` refuses a relay posted by hand with `RELAY_BY_OPERATION`, naming the command (S-143-8). Posted as the App (`shipmill gh` with `[agents] app_id` set), its first line is ``Decision by `@<login>`, relayed by <agent>``, so the thread tells the person's decision from agent text; `<login>` is the person who answered and `<agent>` names the tool (`Claude Code`). The login sits in a code span so the record doesn't email the person (D-61); a reader still takes an older line with the login bare, `Decision by @<login>`, as the same answer:
 
 ```markdown
 Decision by `@{login}`, relayed by {agent}
@@ -74,9 +74,21 @@ A request for a new capability that no accepted opportunity covers goes to produ
 Triage: **opportunity**.{ Serves: G-n.} {What the request asks for, in one sentence}: a new capability, not a bug fix or a contract tweak. It goes to product intake, which groups it with the requests for the same outcome into one opportunity issue{, likely #{open opportunity}}; the maintainer accepts or declines that opportunity, and an accepted one gets a spec before anything is built. Follow this issue for the link to the opportunity.
 ```
 
+### Kept open until
+
+When the maintainer answers an opportunity issue (labelled `opportunity`) "keep it open until {condition}", neither accepting nor declining it, record the answer in a new triage comment on it with one `Kept open until:` line (#2266):
+
+```markdown
+Triage: **opportunity**.{ Serves: G-n.} The maintainer keeps it open, neither accepted nor declined, until {condition}{, on `@login`'s answer}. Product intake still groups requests into it; a request grouped in after this comment brings it back to the maintainer's accept or decline.
+
+Kept open until: {condition, in one line}
+```
+
+`triage_state.py` notes the condition on its TRIAGED line (`kept open until: {condition}`) while this is the newest triage comment by a trusted author (D-16) and the opportunity's body was not edited after it; `shipmill status --item` and `queue` then read it as waiting until the condition, off the maintainer's lists. Product intake's Evidence update for a grouped request (any body edit) brings it back to the maintainer, and a later triage comment without the line ends the hold. As in any opportunity verdict, put no hold phrase ("waits on", "blocked by", "on hold") and no issue reference in the comment, or `triage_state.py` would read BLOCKED.
+
 ### A grouped request's close
 
-`triage_state.py` reads OPPORTUNITY_CLOSED once the opportunity a request was grouped into closed (#2054). Post the comment, then close the request: as completed for `closed planned` (`gh issue close <n> --reason completed`), as not planned for `closed declined` (`gh issue close <n> --reason "not planned"`). The maintainer decided the opportunity (D-10); this comment only tells the filer. Name the opportunity, and no hold phrase.
+`triage_state.py` reads OPPORTUNITY_CLOSED once the opportunity a request was grouped into closed (#2054). Post the comment, then close the request: as completed for `closed planned` (`shipmill gh issue close <n> --reason completed`), as not planned for `closed declined` (`shipmill gh issue close <n> --reason "not planned"`). The maintainer decided the opportunity (D-10); this comment only tells the filer. Name the opportunity, and no hold phrase.
 
 ```markdown
 Closing: this request was grouped into #{opportunity}, which the maintainer accepted, and it shipped in {the spec, `docs/specs/{NNN}-{slug}.md`, and the pull requests that built it, #{PR}}{, released in {version}}. {What the request asked for, in one sentence, and how the shipped work covers it.}
@@ -144,7 +156,7 @@ The plan:
 Revisit on: `{path}`, `{path/**}`
 ```
 
-Then add the label: `gh issue edit <n> --add-label postponed`.
+Then add the label: `shipmill gh issue edit <n> --add-label postponed`.
 
 The `Revisit on:` line names the paths the decision depends on, each in backticks, separated by commas, relative to the repo's root: `**` matches any run of characters, `/` included, `*` any run without `/`, and `?` one character other than `/` (spec 061). `triage_state.py` then reads REVISIT only when a stable release changed a file one of them matches, and POSTPONED, `waits on <paths>`, otherwise; without the line, REVISIT comes on every stable release. Leave the line out when no path decides it. When the issue waits on another issue rather than on files, link the two instead with `chains.py link <owner/repo#held> --blocked-by <owner/repo#N>` ([chains.md](chains.md)), which writes the blocked-by relation and the body's `Depends on` line; when it waits on a pull request, which takes no blocked-by relation, put the `Depends on #N` line in the issue's body by hand. Either way it reads BLOCKED until that one closes and UNBLOCKED then, so the line adds nothing. Revisiting a postponed issue whose comment has no `Revisit on:` line, add one when you postpone it again.
 
@@ -164,7 +176,7 @@ A goal added to the direction is what it waits on, so the `Revisit on:` line nam
 
 ## Won't fix (non-goal)
 
-New behaviour that hits a non-goal of `docs/product.md`. Close the issue as not planned (`gh issue close <n> --reason "not planned"`) after posting.
+New behaviour that hits a non-goal of `docs/product.md`. Close the issue as not planned (`shipmill gh issue close <n> --reason "not planned"`) after posting.
 
 ```markdown
 Triage: **won't fix**: it hits {N-n}, "{the non-goal's words}". {Why the request falls under it, in one or two sentences.}
@@ -346,7 +358,7 @@ What to do, from this issue:
 Reply `done` here when it's finished, or close the issue.
 ```
 
-**VERIFY_DUE**, the check holds: say what was checked and what came back, then close the issue as completed (`gh issue close <n> --reason completed`), which unblocks whatever it held. With no `## Check`, say "Closed on `@{login}`'s report: this issue has no ## Check" instead.
+**VERIFY_DUE**, the check holds: say what was checked and what came back, then close the issue as completed (`shipmill gh issue close <n> --reason completed`), which unblocks whatever it held. With no `## Check`, say "Closed on `@{login}`'s report: this issue has no ## Check" instead.
 
 ```markdown
 Checked: `{the check}` returned {what came back}, as the ## Check asks. Closing as done.
@@ -368,7 +380,7 @@ Reply `done` here when it's fixed, or close the issue.
 Checked after `@{login}` closed this: `{the check}` returned {what came back}.
 ```
 
-**VERIFY_CLOSED**, the check fails: reopen it (`gh issue reopen <n>`), then post a hand-off through `--body-file`; the open issue holds everything it blocks again.
+**VERIFY_CLOSED**, the check fails: reopen it (`shipmill gh issue reopen <n>`), then post a hand-off through `--body-file`; the open issue holds everything it blocks again.
 
 ```markdown
 <!-- shipmill:handoff -->
@@ -377,7 +389,7 @@ Checked after `@{login}` closed this: `{the check}` returned {what came back}.
 Reply `done` here when it's fixed, or close the issue.
 ```
 
-**STALE_HANDOFF**, the parent closed and the step is done or no longer needed: close the item (`gh issue close <n> --reason completed`, or `--reason "not planned"` for a step that went away) with a comment saying why, the parent named and the login in a code span (D-61):
+**STALE_HANDOFF**, the parent closed and the step is done or no longer needed: close the item (`shipmill gh issue close <n> --reason completed`, or `--reason "not planned"` for a step that went away) with a comment saying why, the parent named and the login in a code span (D-61):
 
 ```markdown
 Closing: its parent {owner/repo#N} closed, and {the step was done in ... / the step is no longer needed because ...}.
@@ -451,7 +463,7 @@ Checked: `{the check}` returned {what came back}, as the ## Check asks. Closed a
 - {owner/repo#M}: {completed | not planned}
 ```
 
-**VERIFY_DUE**, the check fails: the check-failed comment, so the parent reads CHECK_FAILED. On VERIFY_CLOSED, reopen it first (`gh issue reopen <n>`).
+**VERIFY_DUE**, the check fails: the check-failed comment, so the parent reads CHECK_FAILED. On VERIFY_CLOSED, reopen it first (`shipmill gh issue reopen <n>`).
 
 ```markdown
 <!-- shipmill:check-failed -->
@@ -512,11 +524,11 @@ Still open, as `shipmill status --item {n}` reads it now:
 
 - A PR was replaced, in the issue's status comment (`shipmill gh issue comment <n> --status --body-file <file>`): "Update: #{old} was replaced by #{new}, {rebased with review fixes}. This issue closes when #{new} merges."
 - The plan changed after review, e.g. main already had part of the fix, in the issue's status comment (`--status`): "Update after rebasing: {what main already does}; #{PR} now only {what remains}." Also update the PR's title and body.
-- A wrong auto-close: `gh issue reopen <n> --comment "Reopening: commit {sha} closed this because its message quotes {text}. The fix is in #{PR}, which hasn't merged yet."`
+- A wrong auto-close: `shipmill gh issue reopen <n> --comment "Reopening: commit {sha} closed this because its message quotes {text}. The fix is in #{PR}, which hasn't merged yet."`
 - A right close that reads SUSPECT_CLOSE: post the close-confirmed comment through `--body-file`, with `issue comment` once the issue is closed. Its first line is the marker exactly, and only one by an OWNER, MEMBER, or COLLABORATOR or the App, posted after the last close, counts (D-29). `gh issue close --comment` posts its comment before the close, so a marker posted that way never counts; after a reopen and a new close, post it again:
 
   ```markdown
   <!-- shipmill:close-confirmed -->
   The close is right: {why, such as "done by hand: the drill ran on 2026-10-08, see the run log" or "the fix is on main in {sha}"}.
   ```
-- A manual close after a merge: `gh issue close <n> --comment "Fixed by #{PR}{, merged with every CI job green}. {What's still unconfirmed, and how to reopen with evidence.}"`
+- A manual close after a merge: `shipmill gh issue close <n> --comment "Fixed by #{PR}{, merged with every CI job green}. {What's still unconfirmed, and how to reopen with evidence.}"`

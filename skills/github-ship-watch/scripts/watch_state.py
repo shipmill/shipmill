@@ -4240,12 +4240,14 @@ def triage_command(
     labels: Sequence[str] = (),
     parked: int = 0,
     patch: Path | None = None,
+    by_number: bool = False,
 ) -> list[str]:
     """triage_state.py's command line: with the config's [product] home as --home (spec 038),
     each of roles, a --role flag's NAME=FILLER[,FILLER...] value, as its own --role (spec
     036), each of labels as a --label, which reads only the open issues carrying one
     (spec 046), parked, the config's [agents] parked_days, as --parked-days when not 0
-    (spec 092), and patch, the gate's snapshot.json, as --patch (spec 103)"""
+    (spec 092), patch, the gate's snapshot.json, as --patch (spec 103), and by_number as
+    --open-by-number, which reads the same open issues beside each other (#1995)"""
     cmd = [sys.executable, str(TRIAGE_STATE), repo, "--json"]
     cmd += ["--bot-login", bot_login] if bot_login is not None else []
     cmd += ["--trusted-only"] if trusted_only else []
@@ -4254,6 +4256,7 @@ def triage_command(
     cmd += [item for label in labels for item in ("--label", label)]
     cmd += ["--parked-days", str(parked)] if parked else []
     cmd += ["--patch", str(patch)] if patch is not None else []
+    cmd += ["--open-by-number"] if by_number else []
     return cmd
 
 
@@ -4269,10 +4272,11 @@ def triage_run(
     labels: Sequence[str] = (),
     parked: int = 0,
     patch: Path | None = None,
+    by_number: bool = False,
 ) -> tuple[int, str]:
     """triage_state.py's exit code (0 or 1) and its --json lines; with patch, each of its
     patch drift lines goes on to stderr (spec 103, S-103-21)"""
-    cmd = triage_command(repo, bot_login, trusted_only, home, roles, labels, parked, patch)
+    cmd = triage_command(repo, bot_login, trusted_only, home, roles, labels, parked, patch, by_number)
     return triage_result(subprocess.run(cmd, capture_output=True, text=True, check=False), patch)
 
 
@@ -6024,8 +6028,8 @@ HANDED = "handed.json"  # shipmill's walk.HANDED: the gate's hands, in its state
 HAND_KEYS = frozenset({"session", "at"})
 PULL_KEYS = frozenset({"head", "rollup"})
 SUBJECT_KEY = re.compile(r"[A-Z][A-Z_]*(?: [A-Z][A-Z_]*)? #\d+")
-# shipmill's walk.End: how a hand's session ended (spec 089, spec 095)
-ENDS = ("ok", "limit", "auth", "error", "github_limit", "disk", "no_github")
+# shipmill's walk.End: how a hand's session ended (spec 089, spec 095, #2493)
+ENDS = ("ok", "limit", "auth", "error", "github_limit", "disk", "no_github", "network")
 HAND_EXTRA = frozenset({"idle", "waits", "wake", "ended", "errors", "until"})  # walk.HAND_EXTRA; errors, until: backoff
 # shipmill's walk.WAITED: the item an idle hand waits on, `<owner/repo>#<N>` (spec 092)
 WAITED_ITEM = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+#[1-9]\d*")
@@ -6668,7 +6672,6 @@ def gate_wait_rows(repo: str, repo_dir: Path, now: dt.datetime, given: Path | No
 
 GATE_PREFIX = "dev.shipmill.gate."  # shipmill's launchd.LABEL_PREFIX: each gate job's label and plist name
 GATE_OPTIONS = ("--repo", "--from")  # shipmill's launchd.OPTIONS: options before gate whose value could read "gate"
-DEFAULT_EVERY = 15  # shipmill's launchd.DEFAULT_EVERY: the least minutes between two change checks
 DEFAULT_CHECK_EVERY = 5  # shipmill's launchd.DEFAULT_CHECK_EVERY: the minutes `shipmill launchd` runs the gate every
 GATE_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")  # owner/name, matched whole
 SOME_CHECKOUT = "<its checkout>"  # the checkout a person clones, named in the fix unquoted
@@ -6698,21 +6701,14 @@ def gate_job(path: Path) -> tuple[str, dict[str, object], list[str]]:
 
 def relaunch_fix(repo: str, job: dict[str, object], args: list[str]) -> str:
     """The job written again from a checkout a person clones, as shipmill's launchd.cli_fix
-    writes it: its intervals, App key, Claude token file, and Claude Code flags kept. Spec 103:
-    a job whose gate has --every keeps it and its StartInterval as --interval (#2571; --check-every
-    before it); one written before, with no --every, keeps its StartInterval as both"""
+    writes it: its interval, App key, Claude token file, and Claude Code flags kept. Spec 138
+    (S-138-15): the job keeps its StartInterval as --interval (#2571; --check-every before it),
+    named only when it isn't the default, and is written without --every, which its gate no
+    longer reads, whether or not it had one"""
     command = [*shipmill_cli(), "--repo", SOME_CHECKOUT, "launchd", repo]
     interval = job.get("StartInterval")
     minutes = interval // 60 if isinstance(interval, int) and not isinstance(interval, bool) else None
-    if "--every" in args[:-1]:
-        every = args[args.index("--every") + 1]
-        if every != str(DEFAULT_EVERY):
-            command += ["--every", every]
-        if minutes is not None and minutes != DEFAULT_CHECK_EVERY:
-            command += ["--interval", str(minutes)]
-    elif minutes is not None:
-        if minutes != DEFAULT_EVERY:
-            command += ["--every", str(minutes)]
+    if minutes is not None and minutes != DEFAULT_CHECK_EVERY:
         command += ["--interval", str(minutes)]
     for option in ("--app-key", "--claude-token"):
         if option in args[:-1]:
@@ -9092,7 +9088,16 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
 
     def triage() -> tuple[int, str]:
         home = None if policy is None or text is None else triage_home(text, policy, args.repo)
-        return triage_run(args.repo, args.bot_login, args.trusted_only, home, args.role, parked=parked_days(table))
+        # #1995: --open-items reads every open issue, so it reads those past the first page at once
+        return triage_run(
+            args.repo,
+            args.bot_login,
+            args.trusted_only,
+            home,
+            args.role,
+            parked=parked_days(table),
+            by_number=args.open_items,
+        )
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         # with --trusted-only, PyPI's wait for the plans' shipmill leaves the issues and the pull

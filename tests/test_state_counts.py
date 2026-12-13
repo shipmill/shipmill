@@ -538,6 +538,7 @@ BROKEN: dict[str, str | bytes] = {
         lambda d: d["sources"][0]["repos"][0].update(first="2026-12-01T00:00:00+00:00")
     ),
     "a repo that is no owner/name": broken(lambda d: d["sources"][0]["repos"][0].update(repo="demo")),
+    "a repo name ending in a newline": broken(lambda d: d["sources"][0]["repos"][0].update(repo="romamo/demo\n")),
     "a repo twice": broken(lambda d: d["sources"][0].update(missing=["romamo/demo"])),
     "a host twice": broken(lambda d: d["sources"].append(d["sources"][0])),
 }

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.errors import ReleaseError
-from shipmill.gate import GATE_SESSION, MAINTAINER, SETTING_SOURCES, ClaudeCli, UserCarried
+from shipmill.gate import GATE_SESSION, MAINTAINER, SESSION_ENV, SETTING_SOURCES, ClaudeCli, UserCarried
 from shipmill.verify import Headless
 
 from .test_gate_headless import Spawned
@@ -77,7 +77,7 @@ def test_s139_2_the_user_hooks_deny_and_model_are_carried(tmp_path: Path) -> Non
     assert settings["permissions"] == {"deny": ["Read(~/.ssh/**)"]}
     # the --settings env holds the gate's own keys alone, which Claude Code applies over the
     # process environment, so they win over the user's
-    assert settings["env"] == {"K": "v", GATE_SESSION: "1", MAINTAINER: "m"}
+    assert settings["env"] == {"K": "v", GATE_SESSION: "1", MAINTAINER: "m", SESSION_ENV: str(SESSION)}  # S-119-3
 
 
 def test_s139_2_the_user_env_goes_into_the_process_environment_never_an_argument(tmp_path: Path) -> None:
@@ -106,7 +106,7 @@ def test_s139_4_without_the_file_only_the_gates_keys_go(tmp_path: Path) -> None:
     assert settings_of(launched(tmp_path / "w", tmp_path)) == {
         "autoMemoryEnabled": False,
         "claudeMdExcludes": [str(tmp_path / ".claude/**"), str(tmp_path / "CLAUDE*.md")],
-        "env": {"K": "v", GATE_SESSION: "1", MAINTAINER: "m"},
+        "env": {"K": "v", GATE_SESSION: "1", MAINTAINER: "m", SESSION_ENV: str(SESSION)},  # S-119-3
     }
 
 

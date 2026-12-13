@@ -548,14 +548,12 @@ def tools(folder: Path) -> str:
 def test_s004_13_launchd_puts_app_key_in_the_gates_arguments(tmp_path: Path) -> None:
     path = tools(tmp_path / "bin")
     key = tmp_path / "keys & <more>" / "app.pem"
-    job = build(REPO, tmp_path / "gate", 15, "x", ["--permission-mode=auto"], tmp_path, path, lambda _: False, key)
+    job = build(REPO, tmp_path / "gate", "x", ["--permission-mode=auto"], tmp_path, path, lambda _: False, key)
     args = plistlib.loads(job.document)["ProgramArguments"]
     assert args[args.index("gate") :] == [
         "gate",
         REPO,
         "--refresh",
-        "--every",  # spec 103
-        "15",
         "--app-key",
         str(key),
         "--claude-arg=--permission-mode=auto",
@@ -563,5 +561,5 @@ def test_s004_13_launchd_puts_app_key_in_the_gates_arguments(tmp_path: Path) -> 
 
 
 def test_s004_13_without_app_key_the_job_names_no_key(tmp_path: Path) -> None:
-    job = build(REPO, tmp_path / "gate", 15, "x", [], tmp_path, tools(tmp_path / "bin"), lambda _: False)
+    job = build(REPO, tmp_path / "gate", "x", [], tmp_path, tools(tmp_path / "bin"), lambda _: False)
     assert "--app-key" not in plistlib.loads(job.document)["ProgramArguments"]

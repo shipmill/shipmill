@@ -37,7 +37,9 @@ D-93; retro.py's parse_relay): past its first line, an optional `Answered in the
 answer line (an option as listed, or `own: <text>`, the person's own words), an optional
 `Basis: item|round|standing` (recorded, deciding nothing), and a `Note:` line after which nothing
 is read; a relay with any other line before `Note:`, or a number followed by words naming no
-option as listed, is not counted, `  needs-decision: relay not counted: format`. It lifts the
+option as listed, is not counted, `  needs-decision: relay not counted: format`. A relay whose
+hidden `<!-- shipmill:answers <id> -->` line names another comment than the question answers it
+not and replaces no earlier answer (#2625); one without the line reads as above. It lifts the
 asks, and CI decides, when it covers the judged head: one given on an issue
 before the PR opened covers every head; any other covers the head its question names in full
 on its line `<!-- shipmill:head <sha> -->` (under its visible `CI on <sha7>` line), that exact
@@ -293,14 +295,14 @@ URL`, one line for each number.
 A review of the merging head (spec 055): an agent's PR that changes code and would otherwise read
 READY reads UNREVIEWED, `  unreviewed: no review of <sha7> on record; review it, then record it with
 shipmill review record`, until a review record covers the judged head. A PR changes code unless
-every file it touches is documentation: a name ending .md, .mdx, .rst, or .txt, or a path under
-docs/, and none of them the agents' instructions (under skills/, .claude/, or .claude-plugin/, or
-named CLAUDE.md, AGENTS.md, or REVIEW.md), a renamed file's old path among them, read from the
-files API once every listed path is documentation, and no spec's patch from that read adds a
-`status: built` line (#1486: that line claims a feature finished; a spec whose patch GitHub omits
-reads as one); a person's PR needs no record either. The records are
-read from `repos/<o>/<r>/pulls/<n>/reviews`, one paginated read, only for such a PR: the
---bot-login's review whose body's first line is `<!-- shipmill:review merge -->` or `<!--
+every file it touches is documentation: a path under docs/, or a name ending .md, .mdx, or .rst
+with no folder named tests, test, fixtures, or fixture on its path (#2406), and none of them the
+agents' instructions (under skills/, .claude/, or .claude-plugin/, or named CLAUDE.md, AGENTS.md,
+or REVIEW.md), a renamed file's old path among them, read from the files API once every listed
+path is documentation, and no spec's patch from that read adds a `status: built` line (#1486: that
+line claims a feature finished; a spec whose patch GitHub omits reads as one); a person's PR needs
+no record either. The records are read from `repos/<o>/<r>/pulls/<n>/reviews`, one paginated
+read, only for such a PR: the --bot-login's review whose body's first line is `<!-- shipmill:review merge -->` or `<!--
 shipmill:review refuse -->`, and an APPROVED review by an OWNER, MEMBER, or COLLABORATOR, not a
 bot, whose body carries no agent marker. One covers the judged head when its commit_id is that
 head or a head whose own change is the same, as for the maintainer's answer above. The
@@ -1963,16 +1965,21 @@ def behind(branch: str, tip: str, head: str, number: int, repo: str | None) -> s
 
 
 # D-151: the files GitHub's compare of a head with the base's tip lists, the base's change since
-# their merge-base, each as [its path, a renamed file's old path or null]; GitHub lists at most 300
-GAINED = "[(.files // [])[] | [.filename, .previous_filename]]"
+# their merge-base, each as [its path, a renamed file's old path or null, its patch or null], the
+# patch read only under docs/specs/, where builds_spec reads it (#2406); GitHub lists at most 300
+GAINED = (
+    "[(.files // [])[] | [.filename, .previous_filename,"
+    ' (if (.filename | startswith("docs/specs/")) then .patch else null end)]]'
+)
 COMPARE_FILES_CAP = 300
 
 
 def docs_since(tip: str, head: str, number: int, repo: str | None) -> bool:
     """Whether every file the base changed since the head's merge-base with it is documentation,
-    as docs_only reads a path, a renamed file's old path too (D-151): one read of GitHub's compare
-    of the head with the tip. A list of 300 files may be cut, and an empty list or one the gate
-    can't read shows nothing, so each reads as code: the behind: line stays"""
+    as docs_only reads a path, a renamed file's old path too, and none a spec it sets to built
+    (D-151, #2406): one read of GitHub's compare of the head with the tip. A list of 300 files may
+    be cut, and an empty list or one the gate can't read shows nothing, so each reads as code: the
+    behind: line stays"""
     cmd, env = api([f"repos/{{owner}}/{{repo}}/compare/{head}...{tip}", "--jq", GAINED], repo)
     try:
         entries = json.loads(gh(cmd, number, env))
@@ -1981,11 +1988,14 @@ def docs_since(tip: str, head: str, number: int, repo: str | None) -> bool:
     if not isinstance(entries, list) or not entries or len(entries) >= COMPARE_FILES_CAP:
         return False
     for entry in entries:
-        if not isinstance(entry, list) or len(entry) != 2 or not isinstance(entry[0], str) or not entry[0]:
+        if not isinstance(entry, list) or len(entry) != 3 or not isinstance(entry[0], str) or not entry[0]:
             return False
-        if not isinstance(entry[1], str | None):
+        path, previous, patch = entry
+        if not isinstance(previous, str | None) or not isinstance(patch, str | None):
             return False
-        if not all(documentation(path) for path in entry if path):
+        if not all(documentation(name) for name in (path, previous) if name):
+            return False
+        if builds_spec(path, patch):
             return False
     return True
 
@@ -2403,7 +2413,7 @@ def specs_script() -> ModuleType:
 # comments, and a pull request's force-pushes; the github-pr-triage eval cases record this read
 THREAD = (
     "createdAt comments(last: 100) { pageInfo { hasPreviousPage } "
-    "nodes { author { __typename login } authorAssociation body createdAt lastEditedAt } }"
+    "nodes { author { __typename login } authorAssociation body createdAt lastEditedAt url } }"
 )
 FORCE_PUSHES = (
     "timelineItems(last: 100, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) { pageInfo { hasPreviousPage } "
@@ -2992,12 +3002,15 @@ def open_questions(
         if label not in label_names(node, f"#{n}"):
             continue
         comments, whole = comments_of(node, f"#{n}")
+        comments = rt.live(comments, bots)
         asked = newest_question(comments, bots)
         if asked is None:
             if not whole:
                 found.append(WAITS_ON_QUESTION.format(issue=n))
             continue
-        if rt.newest_answer_at(comments[asked + 1 :], bots, maintainers) is None:
+        if rt.answered_before(comments, asked, bots, maintainers) is not None:
+            continue  # D-182: it asks again what the maintainer already answered
+        if rt.newest_answer_at(comments[asked + 1 :], bots, maintainers, rt.comment_id(comments[asked])) is None:
             found.append(WAITS_ON_QUESTION.format(issue=n))
     return tuple(found)
 
@@ -3018,6 +3031,7 @@ def issue_question(
         if not isinstance(node, dict) or node.get("__typename") != "Issue":
             continue
         comments, _ = comments_of(node, f"#{n}")
+        comments = retro().live(comments, bots)
         asked = newest_question(comments, bots)
         if asked is None:
             continue
@@ -3606,19 +3620,23 @@ def acceptance(
     request, else, for a pull request the --bot-login or an OWNER, MEMBER, or COLLABORATOR
     opened, on an issue it closes or names as Part of #N; its newest trusted answer, by
     retro.py's newest_answer_at (a relay by the --bot-login counts when it names one of
-    maintainers; D-89), so a bare number after words takes the option and words after a bare
-    number hold it again; a relay out of its grammar not counted, `relay not counted: format`
+    maintainers, D-89, and no other comment than the question on its answers line, #2625), so a
+    bare number after words takes the option and words after a bare number hold it again; a
+    relay out of its grammar not counted, `relay not counted: format`
     (retro.py's relay_refusal, D-93); its whole reply taking the (recommended) option, by
     retro.py's takes_recommended; given on an issue before the pull request opened, or at the
     head the question names in full (its `<!-- shipmill:head <sha> -->` line) or one whose own
     change is the judged head's, or carried over from that head when the change since it is only
     main's (main_change_only, S-055-20, D-108), the covered answer's line then CARRIED. Anything
-    else leaves the question open. thread is the pull
+    else leaves the question open. A withdrawn question is skipped (retro.py's live), and a
+    question with no answer that asks again what an earlier one asked (retro.py's answered_before)
+    is judged by that question's answer when it covers the head (D-182, #2737). thread is the pull
     request's, and issues the threads of the issues it names, when this pass already read them"""
     rt = retro()
     bots = frozenset({bot_login}) if bot_login else frozenset()
     thread = pr_thread(number, repo) if thread is None else thread
     comments, whole = comments_of(thread, f"#{number}")
+    comments = rt.live(comments, bots)  # D-182: a withdrawn question is skipped
     asked = newest_question(comments, bots)
     on_issue = False
     if asked is None:
@@ -3630,8 +3648,35 @@ def acceptance(
         if found is None:
             return Answer(False)
         (comments, asked), on_issue = found, True
+    # D-182, #2737: a question asking again what the maintainer already answered, with no answer of
+    # its own, is judged by that answer when it covers the head; else the open question stands
+    before = rt.answered_before(comments, asked, bots, maintainers)
+    if before is not None:
+        judged = answer_to(data, number, repo, checkout, thread, comments, before, on_issue, bot_login, maintainers)
+        if judged.covered:
+            return judged
+    return answer_to(data, number, repo, checkout, thread, comments, asked, on_issue, bot_login, maintainers)
+
+
+def answer_to(
+    data: dict,
+    number: int,
+    repo: str | None,
+    checkout: str,
+    thread: dict,
+    comments: list[dict],
+    asked: int,
+    on_issue: bool,
+    bot_login: str | None,
+    maintainers: Maintainers,
+) -> Answer:
+    """acceptance's reading of the answer to the question at asked in comments (live's, on the
+    pull request, or on the issue it names when on_issue), as acceptance says"""
+    rt = retro()
+    bots = frozenset({bot_login}) if bot_login else frozenset()
     later = comments[asked + 1 :]
-    answer = rt.newest_answer_at(later, bots, maintainers)
+    # #2625: a relay naming another comment than the question, by its answers line, answers it not
+    answer = rt.newest_answer_at(later, bots, maintainers, rt.comment_id(comments[asked]))
     if answer is None:
         return Answer(False)
     index = answer[0]
@@ -3796,7 +3841,8 @@ def decided(
 REVIEW_MERGE = "<!-- shipmill:review merge -->"
 REVIEW_REFUSE = "<!-- shipmill:review refuse -->"
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16, D-29: whose approval is a record
-DOC_SUFFIXES = (".md", ".mdx", ".rst", ".txt")
+DOC_SUFFIXES = (".md", ".mdx", ".rst")  # outside docs/: a .txt there is code (#2406)
+TEST_FOLDERS = frozenset({"tests", "test", "fixtures", "fixture"})  # their markdown is what a test reads (#2406)
 INSTRUCTION_DIRS = ("skills/", ".claude/", ".claude-plugin/")  # the agents' instructions: code to review
 INSTRUCTION_NAMES = frozenset({"CLAUDE.md", "AGENTS.md", "REVIEW.md"})
 NO_REVIEW = "no review of {sha7} on record; review it, then record it with shipmill review record"
@@ -3913,12 +3959,15 @@ def not_independent(writer: str | None, commits: Callable[[], tuple[PullCommit, 
 
 
 def documentation(path: str) -> bool:
-    """Whether a changed file is documentation (spec 055): a name ending .md, .mdx, .rst, or .txt,
-    or a path under docs/, and not the agents' instructions"""
-    name = path.rsplit("/", 1)[-1]
+    """Whether a changed file is documentation (spec 055): a path under docs/, or, outside it, a
+    name ending .md, .mdx, or .rst with no folder named tests, test, fixtures, or fixture on its
+    path (#2406: requirements.txt and a test's fixture are code); never the agents' instructions"""
+    folders, _, name = path.rpartition("/")
     if path.startswith(INSTRUCTION_DIRS) or name in INSTRUCTION_NAMES:
         return False
-    return path.startswith("docs/") or name.endswith(DOC_SUFFIXES)
+    if path.startswith("docs/"):
+        return True
+    return name.endswith(DOC_SUFFIXES) and TEST_FOLDERS.isdisjoint(folders.split("/"))
 
 
 def sets_built(patch: str | None) -> bool:
@@ -3927,6 +3976,12 @@ def sets_built(patch: str | None) -> bool:
     if patch is None:
         return True
     return any(SPEC_BUILT.fullmatch(line) for line in patch.splitlines())
+
+
+def builds_spec(path: str, patch: str | None) -> bool:
+    """Whether a changed file is a spec its patch sets to built (#1486), the one check docs_only
+    and docs_since both apply to documentation (#2406)"""
+    return bool(SPEC_FILE.fullmatch(path)) and sets_built(patch)
 
 
 def docs_only(data: dict, number: int, repo: str | None) -> bool:
@@ -3942,7 +3997,7 @@ def docs_only(data: dict, number: int, repo: str | None) -> bool:
     if not all(documentation(path) for path in data["previous"]):
         return False
     patches: dict[str, str | None] = data["patch_of"]
-    return not any(sets_built(patch) for path, patch in patches.items() if SPEC_FILE.fullmatch(path))
+    return not any(builds_spec(path, patch) for path, patch in patches.items())
 
 
 def reviews_of(number: int, repo: str | None) -> list[dict]:

@@ -23,6 +23,7 @@ from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
+from shipmill.operations import Refused
 
 from .conftest import guarded_home
 from .test_app import APP_ID, BOT, GRANTED, REPO, FakeSigner, key_file
@@ -30,6 +31,8 @@ from .test_app_token import FAKE_GH, MintApi, executable
 from .test_gate import write_config
 
 ORIGIN_ELSEWHERE = "https://github.com/romamo/elsewhere.git"
+# the origin lines a pull request's body carries outside a gate session (spec 119): a person by hand
+HAND = "Shipmill-Session: none\nShipmill-Origin: hand"
 
 
 @dataclass
@@ -188,13 +191,13 @@ def test_s012_2_gh_runs_with_exactly_its_arguments_and_origins_token(
     root = checkout(tmp_path, WITH_APP)
     default_branch(root)
     key_file(tmp_path)
-    args = ["pr", "create", "--title", "two words", "--body", "", "--", "--repo", "x/y", "--app-key", "k", "-h"]
+    args = ["pr", "create", "--title", "two words", "--body", HAND, "--", "--repo", "x/y", "--app-key", "k", "-h"]
     api = MintApi()
     runner = Runner()
     assert gh(root, ["--app-key", str(tmp_path / "app.pem"), *args], host, api, runner) == 7
     [(argv, env)] = runner.calls
     # past `--` nothing is read as a flag; the body ends with the agent marker (spec 050)
-    assert argv == [host.gh, *args[:5], MARKER, *args[6:]]
+    assert argv == [host.gh, *args[:5], f"{HAND}\n\n{MARKER}", *args[6:]]
     assert env["GH_TOKEN"] == "token-1"
     assert env["PATH"] == host.env()["PATH"]
     [(_, _, body)] = api.posts
@@ -464,7 +467,7 @@ def test_1491_a_relay_naming_its_person_bare_is_refused_as_the_host_too(tmp_path
 @pytest.mark.parametrize(
     "body",
     [
-        SPAN_RELAY,
+        SPAN_RELAY.split("\n")[0],  # S-143-8: a header alone; a relay with an answer goes through its operation
         # #1484: a question on a pull request names its head, or it is refused before the mention is read
         # #1922: and its zone line
         "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone scope -->\n@romamo Decision needed: which one?\n"
@@ -647,27 +650,45 @@ def test_1484_a_question_as_the_protocol_writes_it_still_posts(tmp_path: Path, h
     ids=["paragraph", "empty-own", "bad-basis", "html-comment"],
 )
 def test_1484_a_relay_out_of_its_grammar_exits_2(tmp_path: Path, host: Host, group: str, lines: list[str]) -> None:
+    # S-143-8: by hand it is refused for going around its operation, before any read
     body = "\n\n".join([RELAY_HEADER, *lines])
-    reads, runner = ItemReads([]), Runner()
+    reads, runner = ItemReads([("romamo", "OWNER", HEADLESS)]), Runner()
+    args = [group, "comment", "41", "--body-file", _body_file(tmp_path, body)]
+    with pytest.raises(Refused, match=r"a relay is written by its operation"):
+        as_app_1484(tmp_path, host, args, reads, runner=runner)
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize("group", ["issue", "pr"])
+@pytest.mark.parametrize(
+    "lines",
+    [["own: veto keep it", "Thanks, and rename the flag later."], ["own: veto", "<!-- a comment -->"]],
+    ids=["paragraph", "html-comment"],
+)
+def test_1484_a_veto_relay_out_of_its_grammar_exits_2(tmp_path: Path, host: Host, group: str, lines: list[str]) -> None:
+    # S-143-9: the one relay by hand that passes S-143-8 still meets the grammar after its decided marker (D-120)
+    body = "\n\n".join([RELAY_HEADER, *lines])
+    decided = "<!-- shipmill:decided zone=scope until=2026-12-02T14:00:00Z -->\n@romamo Decided without waiting: x"
+    reads, runner = ItemReads([("romamo", "OWNER", decided)]), Runner()
     args = [group, "comment", "41", "--body-file", _body_file(tmp_path, body)]
     with pytest.raises(ReleaseError, match=r"relay grammar.*relay not counted: format.*Note:"):
         as_app_1484(tmp_path, host, args, reads, runner=runner)
-    assert (reads.calls, runner.calls) == ([], [])
+    assert runner.calls == []
 
 
 @pytest.mark.parametrize(
     "lines",
     [
-        ["Answered in the session: 1"],
-        ["Answered in the session: own: keep it, and document it"],
-        ["Answered in the session: 1", "Basis: item", "Note: checked against the diff"],
-        ["2"],  # a header and one line reads as before
+        ["Answered in the session: own: veto keep it, and document it"],
+        ["own: veto", "Note: checked against the diff"],
         [],  # a header alone
     ],
-    ids=["option", "own", "basis-and-note", "one-line", "header-only"],
+    ids=["veto", "veto-and-note", "header-only"],
 )
-def test_1484_a_relay_in_its_grammar_still_posts(tmp_path: Path, host: Host, lines: list[str]) -> None:
+def test_1484_a_veto_relay_in_its_grammar_still_posts(tmp_path: Path, host: Host, lines: list[str]) -> None:
+    # S-143-8: by hand, only a veto (after its decided marker, D-120) and a header alone post
     body = "\n\n".join([RELAY_HEADER, *lines])
+    decided = "<!-- shipmill:decided zone=scope until=2026-12-02T14:00:00Z -->\n@romamo Decided without waiting: x"
     args = ["pr", "comment", "41", "--body-file", _body_file(tmp_path, body)]
-    runner = as_app_1484(tmp_path, host, args, ItemReads([(BOT, "NONE", HEADED)]))  # #1947: under its question
+    runner = as_app_1484(tmp_path, host, args, ItemReads([(BOT, "NONE", decided)]))
     assert len(runner.calls) == 1

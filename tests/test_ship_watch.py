@@ -1452,7 +1452,7 @@ def test_a_gate_job_whose_checkout_is_gone_is_an_action_for_a_person(ws: ModuleT
     cli = " ".join(ws.shipmill_cli())
     assert rows[0].fix == (
         f"clone acme/old, then write its job again from that checkout: {cli} --repo <its checkout> launchd acme/old"
-        " --every 30 --interval 30 --app-key /k/app.pem --claude-arg=--model=opus"  # spec 103: its interval as both
+        " --interval 30 --app-key /k/app.pem --claude-arg=--model=opus"  # spec 138: its interval, no --every
     )
     assert "GATE_CHECKOUT_MISSING" in ws.ACTION and "GATE_CHECKOUT_MISSING" not in ws.AGENT
     assert not any("GATE_CHECKOUT_MISSING" in states for states in ws.TIERS.values())  # D-58: never a tier's
@@ -1465,8 +1465,8 @@ def test_a_gate_job_whose_checkout_is_gone_is_an_action_for_a_person(ws: ModuleT
 def test_a_gone_checkouts_fix_keeps_the_jobs_intervals_as_cli_fix_does(
     ws: ModuleType, extra: tuple[str, ...], interval: int
 ) -> None:
-    """Spec 103: a job written since passes --every to its gate and runs every --check-every; its
-    fix keeps both, as shipmill's launchd.cli_fix does, and an older job's interval as both"""
+    """Spec 138: a job's fix keeps its interval and drops any --every, as shipmill's
+    launchd.cli_fix does"""
     from shipmill import launchd
 
     args = ["/u/bin/uvx", "--from", launchd.OLD_TOOL, "shipmill", "--repo", "/g", "gate", "acme/web", *extra]

@@ -38,7 +38,7 @@ The first line names the goal of the direction the outcome serves (SKILL.md, rul
 `intake_state.py` reads members only from the Evidence section, so link every request there and nowhere else counts. Other sections may link issues freely.
 
 ```bash
-gh issue create -R {owner/repo} --title "{outcome}" --label opportunity --body-file tmp/opportunity-{slug}.md
+uvx shipmill==<version> gh issue create -R {owner/repo} --title "{outcome}" --label opportunity --body-file tmp/opportunity-{slug}.md
 ```
 
 ## Intake's triage line on the opportunity
@@ -47,7 +47,7 @@ gh issue create -R {owner/repo} --title "{outcome}" --label opportunity --body-f
 Triage: **opportunity**.{ Serves: G-n.} {N} requests ask for this outcome; it waits for the maintainer's call: accept it with `shipmill opportunity accept {n} G-n --by <login>`, or decline it with `shipmill opportunity decline {n} --by <login> --reason "<why>"`, or answer in a session, which runs the same command. For a class of service other than standard, accept it, then add `expedite`, or `fixed-date` with a due date on the milestone it is in. Once accepted, it goes through the spec gate as a feature.
 ```
 
-`G-n` names only an open goal of kind goal, the one the accept would name: read the goals with `shipmill product show --json`, whose `kind` is `goal` and `state` null for one. A measure, a goal of no kind, or a met or dropped goal is never named here; with no such goal, use the template for an opportunity that serves no goal below. The maintainer's accept may still name a standing measure the direction lists, which `shipmill opportunity accept` takes as that measure's plan request (D-152), while a met, dropped, or unlisted goal or one of no kind exits 2. The accept adds `planned` and the decline closes it as not planned with the reason (spec 108); `<login>` is the maintainer's, who runs the command or answers in a session that relays it (D-115). Without `uv tool install shipmill`, each command here runs as `uvx shipmill==0.303.2 ...`, the release this plugin pins (spec 031).
+`G-n` names only an open goal of kind goal, the one the accept would name: read the goals with `shipmill product show --json`, whose `kind` is `goal` and `state` null for one. A measure, a goal of no kind, or a met or dropped goal is never named here; with no such goal, use the template for an opportunity that serves no goal below. The maintainer's accept may still name a standing measure the direction lists, which `shipmill opportunity accept` takes as that measure's plan request (D-152), while a met, dropped, or unlisted goal or one of no kind exits 2. The accept adds `planned` and the decline closes it as not planned with the reason (spec 108); `<login>` is the maintainer's, who runs the command or answers in a session that relays it (D-115). Without `uv tool install shipmill`, each command here runs as `uvx shipmill==0.309.0 ...`, the release this plugin pins (spec 031).
 
 The class of service is the maintainer's choice (spec 070): only a label a person adds counts, so never add `expedite` or `fixed-date` yourself, and never copy one onto a build issue.
 
@@ -58,6 +58,18 @@ Triage: **opportunity**. Serves no goal{; hits N-n: "{the non-goal's words}"}. {
 ```
 
 A repo without `docs/product.md` leaves `{ Serves: G-n.}` out and uses the first template only. Never use the word "implement" here: `triage_state.py` reads the newest triage comment's verdict from it.
+
+## Kept open on a condition
+
+When the maintainer answers neither accept nor decline but "keep it open until {condition}", record the answer in a new triage comment on the opportunity, through `shipmill gh`, with the `Kept open until:` line on a line of its own (#2266):
+
+```markdown
+Triage: **opportunity**.{ Serves: G-n.} The maintainer keeps it open, neither accepted nor declined, until {condition}{, on `@login`'s answer}. Product intake still groups requests into it; a request grouped in after this comment brings it back to the maintainer's accept or decline.
+
+Kept open until: {condition, in one line}
+```
+
+`triage_state.py` reads the line only from the newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the `--bot-login` (D-16), and only while the opportunity's body was not edited after that comment: `shipmill status --item` and `queue` then read it as waiting until the condition, off the maintainer's lists. Editing its Evidence for a grouped request (any body edit) brings it back to the maintainer, and a later triage comment without the line ends the hold. Write the line again in a new comment only on the maintainer's new answer.
 
 ## On each grouped request
 

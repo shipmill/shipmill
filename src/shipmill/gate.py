@@ -44,7 +44,7 @@ from typing import Any, Protocol, runtime_checkable
 from shipmill import gh_call, item_list, land_window
 from shipmill import history as journal
 from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
-from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, WriteAs, app_id_of
+from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, app_id_of
 from shipmill.app import APP_KEY, BOT_IDS, HELPERS, AppCheck, Identity
 from shipmill.autonomy import AGENT_STAGES, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
 from shipmill.bundle import skills_dir as skills_dir
@@ -118,10 +118,14 @@ from shipmill.host_pause import (
     PreflightPause,
     PreflightReads,
     bucket_held,
+    ended_held,
     github_held,
     host_paused,
     noted_host,
+    noted_network,
+    noted_refused,
     preflight_held,
+    probe_passed,
     start_preflight,
 )
 from shipmill.land_window import LandWindow
@@ -263,6 +267,9 @@ AUTH_FAILURE = re.compile(
 # spec 100 (S-100-13): what the API answers a Console API key whose credit ran out; a session
 # whose log holds it ended limit, as on a usage limit
 CREDIT_EXHAUSTED = re.compile(r"credit balance is too low", re.IGNORECASE)
+# #2493: what Claude's API answers an account it refuses, such as an organization that disabled
+# Claude Code's access, on stderr or in a failed result; the session ended auth and pauses the host
+CLAUDE_REFUSED = re.compile(r"API Error: 403\b|organization has disabled Claude", re.IGNORECASE)
 LOG_TAIL = 64 * 1024  # how much of a session's log the gate reads, from its end
 STREAM_HEAD = 256 * 1024  # how much of a session's log's start tells stream-json from text (S-048-17)
 
@@ -379,6 +386,9 @@ class UserCarried:
 # Set to "1" in every headless session's --settings env; the delivery hook reads it from its own
 # environment to tell a gate session from a person's (D-82)
 GATE_SESSION = "SHIPMILL_GATE"
+# Beside it, the session's own id, the one --session-id names: shipmill gh writes it on the pull
+# requests the session opens (S-119-3, app_gh's SESSION_ENV, which can't import this module)
+SESSION_ENV = "SHIPMILL_SESSION"
 # Beside it, the login the headless paragraph names: the Stop hook refuses a final message that
 # asks this login for something the session put nowhere on GitHub (spec 062), and `shipmill
 # roles` reads it as the maintainer when [agents.roles] lists nobody (#1314)
@@ -1895,12 +1905,14 @@ class ClaudeCli:
         carries its sandbox and permissions and its env gains the uv cache and gh config
         folders, and the allowlist's Edit and Write are narrowed to the write scope; nothing is
         written to a settings file. A token or a key file (specs 035, 100) goes into the
-        process env alone, never an argument; a key file's path is denied to the session,
-        sandboxed or not, after every read entry and grant (S-100-20)"""
+        process env alone, never an argument; its file's path, never its value, is denied to
+        the session, sandboxed or not, after every read entry and grant, wherever it lives
+        (S-087-3, S-100-20)"""
         # every headless session's hooks read it as a gate session: its uv run starts only
         # Python and the project's tools (D-82), and its Stop hook reads whom its final message
         # may not ask without a request on GitHub (spec 062)
-        gate_env = {GATE_SESSION: "1", MAINTAINER: maintainer}
+        # and shipmill gh writes the pull requests it opens as this session's, by its id (S-119-3)
+        gate_env = {GATE_SESSION: "1", MAINTAINER: maintainer, SESSION_ENV: str(session)}
         allowed = HEADLESS_TOOLS
         user = UserCarried.read(self._home)
         carried: dict[str, object]
@@ -1910,9 +1922,10 @@ class ClaudeCli:
             carried = {"env": {**(env or {}), **sandbox.env, **gate_env}, **sandbox.settings}
             allowed = sandbox.tools(HEADLESS_TOOLS)
         carried = user.into({**unloaded(self._home), **carried})
-        if isinstance(token, ApiKey):
+        if token is not None:
             # the path as named, which a launchd job keeps a link (#2560), then the file it
-            # resolves to, last, so neither name reads the key (S-100-20)
+            # resolves to, last, so neither name reads the token or key, even one outside
+            # ~/.config/shipmill (S-087-3, S-100-20, #2572)
             for path in dict.fromkeys((token.path, token.path.resolve())):
                 carried = deny_file(carried, path)
         settings = ["--settings", json.dumps(carried)]
@@ -2787,8 +2800,10 @@ OUTSIDE_WHY = {
     End.GITHUB_LIMIT: ", its tool calls hit GitHub's rate limit",
     End.DISK: ", its tool calls found no space left on device",
     End.NO_GITHUB: ", it never reached GitHub: each of its gh calls was refused or failed",  # S-095-9
+    End.NETWORK: ", the network failed it before it ended with an error or no result",  # #2493
 }
 AUTH_WHY = ", its log shows an authentication failure"
+REFUSED_WHY = ", Claude's API refused its account (403)"  # #2493
 LAST_LINE_SAID = "its log's last line: "
 # #1672: the last line Dead.summary writes with !r, ended by the reason's next part or its end
 SAID_LINE = re.compile("; " + re.escape(LAST_LINE_SAID) + r"""('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")(?:; |$)""")
@@ -2828,9 +2843,12 @@ class Dead:
     token: Path | None = None  # the token or key file the gate's sessions use (spec 035, 100); None: the login
     end: End | None = None  # a headless session's end, as session_end reads it (spec 089); None: interactive
     credential: Kind = Kind.TOKEN_FILE  # what token names: a token file, or an API key file (spec 100)
+    refused: bool = False  # #2493: an auth end that is Claude's API 403, not a refused credential
 
     @property
     def fix(self) -> str:
+        if self.refused and self.log is not None:  # #2493: a new login or token can't help; its log says why
+            return f"tail -n 20 {self.log}"
         if self.auth:  # S-035-13: with a token, logging in can't help; S-100-12: nor with a key
             if self.token is None:
                 return AUTH_FIX
@@ -2845,7 +2863,7 @@ class Dead:
         if self.state is not None:
             within = "" if self.seconds is None else f", within {self.seconds} s of its launch"
             return f"session {self.session} ended {self.state} in claude agents{within}{streak}"
-        why = AUTH_WHY if self.auth else ""
+        why = (REFUSED_WHY if self.refused else AUTH_WHY) if self.auth else ""
         why = OUTSIDE_WHY.get(self.end, why) if self.end is not None else why
         said = f"{LAST_LINE_SAID}{self.last_line!r}" if self.last_line else "its log is empty"
         lead = f"session {self.session} ended {self.seconds} s after its launch{why}"
@@ -2876,7 +2894,7 @@ def dead_cause(reason: str) -> str | None:
     reason holds escaped, read as spaces. A quoted line that isn't a string literal is a
     ReleaseError"""
     lead = reason.partition("; ")[0]  # the session, its end, and its run: no log text
-    for why in (AUTH_WHY, *OUTSIDE_WHY.values()):
+    for why in (AUTH_WHY, REFUSED_WHY, *OUTSIDE_WHY.values()):
         if why in lead:
             return why.removeprefix(", ")
     found = SAID_LINE.search(reason)
@@ -3011,11 +3029,30 @@ def ended_dead(last: Launch | None, state: Path) -> Dead | None:
     shown = ""
     if log.is_file():
         shown = stream_last_line(tail_lines(log)) if is_stream_json(log) else last_line(log_tail(log))
-    return Dead(last.session, log, seconds, end is End.AUTH, shown, counted(last), end=end)
+    refused = end is End.AUTH and account_refused(state, last.session)
+    return Dead(last.session, log, seconds, end is End.AUTH, shown, counted(last), end=end, refused=refused)
 
 
 LIMITED = 429  # a stream-json event's api_error_status when a usage limit refused the request
 UNAUTHORIZED = 401  # and when the credential was refused
+FORBIDDEN = 403  # and when Claude's API refused the account, such as an organization's disabled access (#2493)
+
+
+def refused_by_claude(events: Sequence[Mapping[str, object]], lines: Sequence[str]) -> bool:
+    """#2493: Claude's API refused the session's account: an event holds an api_error_status of
+    403, or CLAUDE_REFUSED shows on stderr or in a failed result, as stream_says reads it. A
+    tool's result, GitHub's 403 among them, never counts"""
+    return any(e.get("api_error_status") == FORBIDDEN for e in events) or stream_says(lines, CLAUDE_REFUSED, True)
+
+
+def account_refused(state: Path, session: str) -> bool:
+    """#2493: whether the session's log reads as refused_by_claude; False for no log, or one not
+    stream-json"""
+    log = session_log(state, session)
+    if not log.is_file() or not is_stream_json(log):
+        return False
+    lines = tail_lines(log)
+    return refused_by_claude(log_events(log, session, lines), lines)
 
 
 def checked_event(event: Mapping[str, object]) -> Mapping[str, object]:
@@ -3070,13 +3107,16 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
     as stream_says reads it on stderr or a failed result (S-100-13), whatever its result says
     and however long it ran;
     auth, an api_error_status of 401 or an authentication failure as stream_auth_failed reads
-    one (#822); github_limit, its whole log holds a GitHub call answered by a failed result and
+    one (#822), or Claude's API refusing the account as refused_by_claude reads it (#2493);
+    github_limit, its whole log holds a GitHub call answered by a failed result and
     none that succeeded, and one of those failed results reads GitHub's rate limit, whatever its
     result says; no_github, the same without the rate limit, unless a failed tool result in its
     tail reads GitHub's rate limit, which S-095-1 reads (github_end, S-095-9, D-147); ok, the
     last `result` event has is_error false and outside_end reads no
-    outside cause in its failed tool results, which otherwise names the end (spec 095); error,
-    anything else: a
+    outside cause in its failed tool results, which otherwise names the end (spec 095); network,
+    a result with is_error true or none, with a network failure as network_failed reads it: in a
+    failed git, gh, or shipmill call of its tail, or in Claude Code's own error (#2493, D-183);
+    error, anything else: a
     result with is_error true, no result at all however long it ran (DEAD_WITHIN decides
     nothing here), no log, a log not stream-json (save an authentication failure in its text,
     auth as ended_dead reads it), or the last launch, when a STALLED tick stopped it. A
@@ -3092,7 +3132,11 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
     events = log_events(log, session, lines)
     if any(limited(e) for e in events) or stream_says(lines, CREDIT_EXHAUSTED, failed=True):
         return End.LIMIT
-    if any(e.get("api_error_status") == UNAUTHORIZED for e in events) or stream_auth_failed(lines):
+    if (
+        any(e.get("api_error_status") == UNAUTHORIZED for e in events)
+        or stream_auth_failed(lines)
+        or refused_by_claude(events, lines)
+    ):
         return End.AUTH
     # S-095-9 (D-147): a session whose GitHub calls all failed ends github_limit when one of them
     # read GitHub's rate limit, in the tail or out of it, and whatever the result says; else
@@ -3106,8 +3150,8 @@ def session_end(state: Path, last: Launch | None, session: str) -> End:
     if last is not None and last.session == session and last.stopped is not None:
         return End.ERROR
     results = [e for e in events if e["type"] == "result"]
-    if not results or results[-1]["is_error"] is not False:
-        return End.ERROR
+    if not results or results[-1]["is_error"] is not False:  # #2493: network, when the network stopped it
+        return End.NETWORK if network_failed(events, lines) else End.ERROR
     return outside_end(events) or End.OK
 
 
@@ -3157,15 +3201,14 @@ def failed_results(events: Sequence[Mapping[str, object]]) -> list[Mapping[str, 
 def outside_end(events: Sequence[Mapping[str, object]]) -> End | None:
     """Spec 095 (S-095-1): an outside cause read from the failed tool results of a
     session whose result is ok, in this order: github_limit, a result reads GitHub's rate limit;
-    disk, `No space left on device`; error, a network failure. None for any other failure, a
-    denied permission too, so the session ends ok as spec 089 reads it"""
+    disk, `No space left on device`. None for any other failure, a denied permission too, so the
+    session ends ok as spec 089 reads it, and a network failure, which the session retried on
+    its way to its result (#2493, replacing D-112's error)"""
     texts = [result_text(b) for b in failed_results(events)]
     if any(GITHUB_LIMITED.search(t) for t in texts):
         return End.GITHUB_LIMIT
     if any(DISK_FULL.search(t) for t in texts):
         return End.DISK
-    if any(NETWORK.search(t) for t in texts):
-        return End.ERROR
     return None
 
 
@@ -3411,6 +3454,105 @@ def github_call(block: Mapping[str, object]) -> str | None:
         return None
     command = given.get("command") if isinstance(given, dict) else None
     return called if isinstance(command, str) and runs_github(command) else None
+
+
+# #2493 (D-183): a part that runs git, gh, or shipmill (plain or through uvx), read as GITHUB_CALL
+# reads one: the calls whose network failure is the host's, never a project's own command's output;
+# a git part counts only when its subcommand talks to a remote (git_remote)
+NETWORK_CALL = re.compile(
+    rf"\s*(?:(?:then|do|else|!)\s+)?(?:{ASSIGNED})*"
+    rf"(?:env(?:\s+-\S+)*\s+(?:{ASSIGNED})*|timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+\d\S*\s+(?:{ASSIGNED})*)*"
+    r"(?:(?:\S*/)?uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?(?:\S*/)?(?P<program>git|gh|shipmill(?:[=@]\S*)?)(?:\s|$)"
+)
+# #2668: git's global options that take the next word as their value, skipped to find its subcommand
+GIT_VALUED = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"})
+# #2668: the git subcommands that talk to a remote; every other one (commit, bisect, rebase, ...)
+# is local, and what it prints, a hook's or a test run's, is the project's
+GIT_REMOTE = frozenset({"fetch", "pull", "push", "clone", "ls-remote", "remote update", "submodule update"})
+# #2668: git's own remote failure, a line git or ssh prints itself (fatal:, error:, ssh:) that names
+# a network failure; a hook's output inside a push or pull prints its lines otherwise, so a refused
+# connection in its test run is the project's; the prefix is git's and ssh's own lowercase, so a
+# hook's ERROR:root: log line isn't one
+GIT_NETWORK = re.compile(
+    rf"^(?-i:fatal|error|ssh):.*(?:{NETWORK.pattern}|Failed to connect to|Couldn't connect to server)",
+    re.IGNORECASE | re.MULTILINE,
+)
+# #2493 (D-183): the parts beside a network call that print none of the project's text: the
+# shell's own builtins, anywhere, and filters of the output piped into them
+SHELL_PART = frozenset({"cd", "pushd", "popd", "echo", "printf", "true", ":", "set"})
+PIPED_FILTER = frozenset(
+    {"head", "tail", "grep", "egrep", "tee", "wc", "jq", "sort", "uniq", "cut", "tr", "sed", "awk", "cat"}
+)
+PART_RESIDUE = re.compile(r"[\s\d<>&)}]*")  # what a redirection like 2>&1, or a closing ) or }, leaves of a part
+
+
+def git_remote(words: Sequence[str]) -> bool:
+    """#2668 (D-183): a git call's words after git talk to a remote: its subcommand, found past
+    git's global options (-C <dir>, -c k=v, --git-dir=<dir>, --no-pager, ...), is one of GIT_REMOTE"""
+    at = 0
+    while at < len(words) and words[at].startswith("-"):
+        at += 2 if words[at] in GIT_VALUED else 1
+    named = words[at : at + 2]
+    return bool(named) and (named[0] in GIT_REMOTE or " ".join(named) in GIT_REMOTE)
+
+
+def network_call(command: str) -> re.Pattern[str] | None:
+    """#2493 (D-183): how a Bash call's failed output reads as the network's, None when its output
+    is not a network call's alone. One of its parts runs gh or shipmill, or git with a subcommand
+    that talks to a remote (NETWORK_CALL, git_remote), and each other part is a shell builtin of
+    SHELL_PART, a filter of PIPED_FILTER reading a pipe, or what a redirection leaves. A call that
+    runs any other program, a local git call (whose hooks run the project's commands) or a test
+    run chained with a push among them, answers with that program's output too, which is the
+    project's. NETWORK reads a gh or shipmill call's output; GIT_NETWORK, git's own failure lines
+    alone, reads one with a git part, since a push's or pull's hooks print the project's text"""
+    bare = QUOTED.sub('""', without_heredocs(command))
+    found: re.Pattern[str] | None = None
+    piped, start = False, 0
+    for split in [*COMMAND_PARTS.finditer(bare), None]:
+        part = bare[start : len(bare) if split is None else split.start()]
+        words = part.split()
+        called = NETWORK_CALL.match(part)
+        if called is not None and called.group("program") != "git":
+            found = found or NETWORK
+        elif called is not None and git_remote(part[called.end() :].split()):
+            found = GIT_NETWORK
+        elif PART_RESIDUE.fullmatch(part) is None and not (
+            words[0] in SHELL_PART or (piped and words[0] in PIPED_FILTER)
+        ):
+            return None
+        if split is None:
+            break
+        piped, start = split.group() == "|", split.end()
+    return found
+
+
+def network_failed(events: Sequence[Mapping[str, object]], lines: Sequence[str]) -> bool:
+    """#2493 (D-183): the network stopped a session: NETWORK in Claude Code's own error, on stderr
+    or in a failed result as stream_says reads it, or a Bash call of its tail that network_call
+    reads as a network call's alone whose last run's result failed with the network failure it
+    reads: a call run again with the same command that then went through, or failed otherwise,
+    was not stopped by the network. Any other command's output, a test run's included, is the
+    project's, never the network's"""
+    if stream_says(lines, NETWORK, failed=True):
+        return True
+    calls: dict[str, tuple[str, re.Pattern[str]]] = {}
+    stopped: set[str] = set()  # the commands whose last run failed on the network
+    for event in events:
+        for block in content_blocks(event):
+            given, called = block.get("input"), str(block.get("id"))
+            command = given.get("command") if isinstance(given, dict) else None
+            bash = event["type"] == "assistant" and block.get("type") == "tool_use" and block.get("name") == "Bash"
+            if bash and isinstance(command, str) and (reads := network_call(command)) is not None:
+                calls[called] = (command, reads)
+            answers = calls.get(str(block.get("tool_use_id")))
+            if event["type"] != "user" or block.get("type") != "tool_result" or answers is None:
+                continue
+            ran, reads = answers
+            if block.get("is_error") is True and reads.search(result_text(block)) is not None:
+                stopped.add(ran)
+            else:
+                stopped.discard(ran)
+    return bool(stopped)
 
 
 def github_end(log: Path, session: str) -> End | None:
@@ -5643,8 +5785,11 @@ def noted_pause(folder: Path, state: Path, last: Launch | None, dead: Dead | Non
 
 def noted_end(folder: Path, state: Path, launch: Launch | None, end: End | None, dry_run: bool) -> Pause | None:
     """noted_pause for one launch and its end, as read from its own log: the newest launch's, or
-    one of gate.json's live launches' (S-116-13)"""
+    one of gate.json's live launches' (S-116-13). #2493: an auth end that is Claude's API 403
+    writes none, since no new token lifts it: it pauses the host (noted_by_end)"""
     if end not in CAUSES or launch is None or launch.credential is None:
+        return None
+    if end is End.AUTH and account_refused(state, launch.session):
         return None
     found = load_pause(folder, launch.credential)
     if found is not None and found.session == launch.session:
@@ -5667,11 +5812,45 @@ class LiveNoted:
 
     credentials: tuple[tuple[str, Pause], ...] = ()
     host: HostPause | None = None
+    ended: tuple[PreflightPause, ...] = ()  # #2493: the network and claude_refused pauses written
 
     def credential(self, named: str) -> Pause | None:
         """The pause a live launch's end wrote for the credential named, the last one written"""
         found = [pause for credential, pause in self.credentials if credential == named]
         return found[-1] if found else None
+
+
+@dataclass(frozen=True, slots=True)
+class EndSeams:
+    """#2493: what a session's end needs to pause the host: the host's folder, the gate's
+    bucket and repo, and the credential its sessions run with now, for a launch gate.json
+    recorded none for"""
+
+    folder: Path
+    bucket: Bucket
+    repo: str
+    credential: str
+
+
+def noted_by_end(
+    seams: EndSeams, state: Path, launch: Launch, end: End | None, now: dt.datetime, dry_run: bool
+) -> PreflightPause | None:
+    """#2493: a network end pauses the host on the gate's bucket (noted_network), and an auth end
+    that is Claude's API 403 on the launch's credential (noted_refused); an ok end of a headless
+    session launched after the refusal the credential's claude_refused pause holds for, which
+    only a probe gate starts, lifts it (probe_passed). The pause written, which a dry run didn't write"""
+    if end is End.OK and launch.process is not None:
+        credential = launch.credential or seams.credential
+        probe_passed(seams.folder, credential, seams.repo, launch.session, launch.at, now, dry_run)
+        return None
+    if end is End.NETWORK:
+        died = log_written(session_log(state, launch.session), launch)
+        return noted_network(seams.folder, seams.bucket, launch.session, died, seams.repo, dry_run)
+    if end is End.AUTH and account_refused(state, launch.session):
+        died = log_written(session_log(state, launch.session), launch)
+        credential = launch.credential or seams.credential
+        return noted_refused(seams.folder, credential, launch.session, launch.at, died, seams.repo, now, dry_run)
+    return None
 
 
 def noted_live(
@@ -5681,13 +5860,17 @@ def noted_live(
     host_seams: HostSeams | None,
     bucket: Bucket | None,
     dry_run: bool,
+    by_end: EndSeams | None = None,
+    now: dt.datetime | None = None,
 ) -> LiveNoted:
     """S-116-13: a limit or auth end of a live launch, not only the newest, writes its
     credential's pause as noted_pause writes the newest's, and a github_limit or disk end writes
     the host's or the bucket's pause as noted_host does, on the tick that records the end; the
-    launch then leaves live, so no later tick reads that end again"""
+    launch then leaves live, so no later tick reads that end again. #2493: a network end, or
+    Claude's API 403, pauses the host as noted_by_end does, given by_end"""
     credentials: list[tuple[str, Pause]] = []
     host: HostPause | None = None
+    by_ends: list[PreflightPause] = []
     for launch, end in ended:
         if pauses is not None and launch.credential is not None:
             pause = noted_end(pauses, state, launch, end, dry_run)
@@ -5697,7 +5880,10 @@ def noted_live(
             died = log_written(session_log(state, launch.session), launch)
             wrote = noted_host(host_seams, end, launch.session, died, dry_run, bucket)
             host = wrote if host is None else host
-    return LiveNoted(tuple(credentials), host)
+        if by_end is not None and now is not None:
+            noted = noted_by_end(by_end, state, launch, end, now, dry_run)
+            by_ends += [] if noted is None else [noted]
+    return LiveNoted(tuple(credentials), host, tuple(by_ends))
 
 
 def pause_step(
@@ -5716,12 +5902,14 @@ def pause_step(
     now: dt.datetime,
     dry_run: bool,
     usage: UsageProbe | None,
+    by_end: EndSeams | None = None,
 ) -> Decision | None:
     """Spec 089: a limit or auth end pauses its credential, and a paused credential starts
     nothing; spec 095: a github_limit or disk end pauses the host, and a paused host starts
     nothing, as above. The newest launch's end is noted here, and the pauses the live launches'
-    ends wrote this tick (S-116-13) hold as its own do. The PAUSED decision, None when no pause
-    holds"""
+    ends wrote this tick (S-116-13) hold as its own do. #2493: given by_end, a network end or
+    Claude's API 403 pauses the host (noted_by_end), and the network or claude_refused pause
+    that holds this gate stops it too. The PAUSED decision, None when no pause holds"""
     if pauses is not None and current is not None:
         noted = noted_pause(pauses, state, last, dead, dry_run)
         mine = noted if last is not None and last.credential == current else None
@@ -5737,7 +5925,29 @@ def pause_step(
         held_by = host_paused(host_seams, noted_by or live.host, checkout, now, dry_run, bucket)
         if held_by is not None:
             return Decision(Action.PAUSED, held_by.reason, ())
-    return None
+    return None if by_end is None else end_step(by_end, state, last, dead, live, now, dry_run)
+
+
+def end_step(
+    by_end: EndSeams,
+    state: Path,
+    last: Launch | None,
+    dead: Dead | None,
+    live: LiveNoted,
+    now: dt.datetime,
+    dry_run: bool,
+) -> Decision | None:
+    """#2493: the newest launch's end noted as noted_by_end notes it, an ok one being a headless
+    launch with no dead end, then the network or claude_refused pause that holds this gate: the
+    one written now, which a dry run didn't write, else the one on disk. The PAUSED decision,
+    None when none holds"""
+    wrote = None
+    if last is not None and (dead is not None or last.process is not None):
+        wrote = noted_by_end(by_end, state, last, End.OK if dead is None else dead.end, now, dry_run)
+    if dry_run and (wrote is not None or live.ended):  # the pause a real tick would write holds it
+        return Decision(Action.PAUSED, (wrote or live.ended[0]).held().reason, ())
+    held = ended_held(by_end.folder, by_end.credential, by_end.bucket, by_end.repo, now)
+    return None if held is None else Decision(Action.PAUSED, held.reason, ())
 
 
 def plugin_version(git: Git, plugin: PluginHost | None) -> Callable[[], str | None]:
@@ -6061,17 +6271,19 @@ def denied_step(state: Path, session: str | None, now: dt.datetime, dry_run: boo
 # #2483: the change check runs at least this often only while the last one found a wait on
 # another repo's item, whose close no pre-check read sees (D-135); every other gate's floor is the sweep
 OUTSIDE_FLOOR = dt.timedelta(minutes=60)
-EVERY_RANGE = (EVERY_MIN, EVERY_MAX)  # `shipmill gate --every`'s, as `shipmill launchd --every`'s
+EVERY_RANGE = (EVERY_MIN, EVERY_MAX)  # `shipmill gate --every`'s, accepted and read by nothing (S-138-15)
 _PRECHECK_SCRIPT = ("github-ship-watch", "scripts", "precheck.py")
 _PRECHECK_NAME = "shipmill_precheck"
-PRECHECK_KEYS = {"reads", "checked", "tried", "pending", "hold", "flight", "default", "writer", "outside"}
-# keys a precheck.json may lack: written before #2209 (writer, S-103-28) or before #2483 (outside)
-PRECHECK_LATER = frozenset({"writer", "outside"})
-PRECHECK_RUN_KEYS = {"moved", "requests", "not_modified", "due"}
+PRECHECK_KEYS = {"reads", "checked", "hold", "flight", "default"}
+# keys a precheck.json may lack: written before #2483 (outside)
+PRECHECK_LATER = frozenset({"outside"})
+# S-138-14: keys a precheck.json written before spec 138 may hold, ignored on load and dropped by the next save
+PRECHECK_GONE = frozenset({"tried", "pending", "writer"})
+PRECHECK_RUN_KEYS = {"moved", "requests", "not_modified"}
+PRECHECK_RUN_GONE = "due"  # S-138-14: a tick.json or journal line written before spec 138 may hold it, ignored
 PRECHECK_WHY = "why"  # #2484: written only by a tick whose change check ran
 # #2484: why a change check ran, as precheck.why and the decision line's `; checked:` name each
 WHY_MOVED = "moved"  # a pre-check read moved
-WHY_PENDING = "pending"  # a move seen earlier waited for --every
 WHY_NO_PRECHECK = "no precheck.json"  # the first tick, or one after precheck.json was deleted
 WHY_NEVER_CHECKED = "no change check yet"  # precheck.json kept, no change check went through since
 WHY_OUTSIDE = "outside wait"  # 60 minutes since the last one found a wait on another repo's item (#2483)
@@ -6084,8 +6296,6 @@ WHY_SWEEP = "sweep due"
 WHY_VERSION = "new version"  # D-171: the upgrade proposal or permission notice last ran at another version
 WHY_WINDOW = "land window"  # a pull request queued for an open land window (spec 056)
 WHY_WALK, WHY_SWEEP_NOW = "--walk", "--sweep"
-TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16: whose comment runs it at once
-ONE_WRITE = dt.timedelta(seconds=5)  # a comment and its item's updated_at stamped by one write (S-103-25)
 
 # (path, the ETag kept or None) -> (HTTP status, 0 for no answer; the answer's ETag or None; its body)
 PrecheckTransport = Callable[[str, str | None], tuple[int, str | None, str]]
@@ -6093,7 +6303,8 @@ PrecheckTransport = Callable[[str, str | None], tuple[int, str | None, str]]
 
 @dataclass(frozen=True, slots=True)
 class Every:
-    """`shipmill gate --every`: the least minutes between two change checks (S-103-9)"""
+    """`shipmill gate --every`: accepted so a launchd job written before spec 138 keeps running,
+    within 5..1440 minutes as it was written, and read by nothing (S-138-15)"""
 
     minutes: int
 
@@ -6101,10 +6312,6 @@ class Every:
         low, high = EVERY_RANGE
         if isinstance(self.minutes, bool) or not isinstance(self.minutes, int) or not low <= self.minutes <= high:
             raise ValueError(f"--every must be {low}..{high} minutes, got {self.minutes!r}")
-
-    @property
-    def span(self) -> dt.timedelta:
-        return dt.timedelta(minutes=self.minutes)
 
 
 @functools.cache
@@ -6146,12 +6353,11 @@ def never(now: dt.datetime) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class Prechecker:
-    """The tick's pre-check (spec 103): its reads' transport, --every, the watched workflows
-    (D-58), the default branch before the first change check read one (the checkout's
-    origin/HEAD), and whether a pull request is queued for an open land window (spec 056)"""
+    """The tick's pre-check (spec 103): its reads' transport, the watched workflows (D-58), the
+    default branch before the first change check read one (the checkout's origin/HEAD), and
+    whether a pull request is queued for an open land window (spec 056)"""
 
     transport: PrecheckTransport
-    every: Every
     workflows: Callable[[], tuple[str, ...]]
     branch: Callable[[], str]
     queued: Callable[[dt.datetime], bool] = never
@@ -6171,26 +6377,21 @@ class KeptRead:
 
 @dataclass(frozen=True, slots=True)
 class Prechecks:
-    """precheck.json (spec 103): each read, when the change check last ran (checked), when a
-    tick last set out to run it with its hold read (tried: --every spaces the hold read too, so
-    a tick held, paused, or failed before the change check doesn't read the hold again on each
-    tick), when a move no change check read yet was first seen (pending), the hold the last
-    hold read found, what was in flight at the last change check, the default branch it
-    read, and the login the gate's sessions write as that it kept (writer, #2209; None under
-    identity = "none", and in a file written before #2209), and whether the last change check
-    found an open pull request's Depends on line or an idle hand's waits naming another repo's
-    item (outside, #2483: true in a file written before it, so the 60-minute floor holds until a
-    change check records it). A cache of the forge (N-2): without it every read is a move and
-    the change check runs"""
+    """precheck.json (spec 103): each read, when the change check last ran (checked), the hold
+    the last hold read found, what was in flight at the last change check, the default branch
+    it read, and whether the last change check found an open pull request's Depends on line or
+    an idle hand's waits naming another repo's item (outside, #2483: true in a file written
+    before it, so the 60-minute floor holds until a change check records it). The reads are
+    those the last change check that went through started from, so a move it didn't settle is
+    read again (S-138-13). A file written before spec 138 may also hold tried, pending and
+    writer, which load ignores and the next save drops (S-138-14). A cache of the forge (N-2):
+    without it every read is a move and the change check runs"""
 
     reads: tuple[KeptRead, ...] = ()
     checked: dt.datetime | None = None
-    tried: dt.datetime | None = None
-    pending: dt.datetime | None = None
     hold: Hold = Hold()
     flight: InFlight | None = None
     default: str | None = None
-    writer: str | None = None
     outside: bool = True
 
     @classmethod
@@ -6199,8 +6400,11 @@ class Prechecks:
             return cls()
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or set(data) - PRECHECK_LATER != PRECHECK_KEYS - PRECHECK_LATER:
-                raise ValueError(f"expected exactly {', '.join(sorted(PRECHECK_KEYS))}")
+            if not isinstance(data, dict):
+                raise ValueError(f"expected exactly {', '.join(sorted(PRECHECK_KEYS | PRECHECK_LATER))}")
+            data = {k: v for k, v in data.items() if k not in PRECHECK_GONE}  # S-138-14: ignored
+            if set(data) - PRECHECK_LATER != PRECHECK_KEYS:
+                raise ValueError(f"expected exactly {', '.join(sorted(PRECHECK_KEYS | PRECHECK_LATER))}")
             outside = data.get("outside", True)  # #2483: absent before it, read as a wait outside
             if not isinstance(outside, bool):
                 raise ValueError("outside must be true or false")
@@ -6218,19 +6422,13 @@ class Prechecks:
             if not isinstance(hold, list):
                 raise ValueError("hold must be a list of issues")
             default = data["default"]
-            writer = data.get("writer")  # S-103-28: absent before #2209, read as null
-            checked, tried, pending = (
-                None if data[k] is None else _moment(data[k], k) for k in ("checked", "tried", "pending")
-            )
+            checked = None if data["checked"] is None else _moment(data["checked"], "checked")
             return cls(
                 tuple(kept),
                 checked,
-                tried,
-                pending,
                 Hold(tuple(_text(issue, "hold") for issue in hold)),
                 _in_flight(data["flight"]),
                 None if default is None else _text(default, "default"),
-                None if writer is None else _text(writer, "writer"),
                 outside,
             )
         except ValueError as exc:  # json.JSONDecodeError is one
@@ -6242,12 +6440,9 @@ class Prechecks:
             {
                 "reads": [r.record() for r in self.reads],
                 "checked": None if self.checked is None else self.checked.isoformat(),
-                "tried": None if self.tried is None else self.tried.isoformat(),
-                "pending": None if self.pending is None else self.pending.isoformat(),
                 "hold": list(self.hold.issues),
                 "flight": None if self.flight is None else self.flight.record(),
                 "default": self.default,
-                "writer": self.writer,
                 "outside": self.outside,
             },
         )
@@ -6255,15 +6450,14 @@ class Prechecks:
 
 @dataclass(frozen=True, slots=True)
 class PrecheckRun:
-    """What a tick's pre-check did (S-103-11): the reads that moved, the reads made, how many
-    answered 304, and when a pending change check runs (None when none is pending); why, each
-    reason the change check ran, in WHY's words (#2484), () when it ran none, which record
-    leaves out"""
+    """What a tick's pre-check did (S-103-11): the reads that moved, the reads made, and how many
+    answered 304; why, each reason the change check ran, in WHY's words (#2484), () when it ran
+    none, which record leaves out. No change check waits for a later tick, so it has no due
+    (S-138-14)"""
 
     moved: tuple[str, ...]
     requests: int
     not_modified: int
-    due: dt.datetime | None
     why: tuple[str, ...] = ()
 
     def record(self) -> dict[str, object]:
@@ -6271,7 +6465,6 @@ class PrecheckRun:
             "moved": list(self.moved),
             "requests": self.requests,
             "not_modified": self.not_modified,
-            "due": None if self.due is None else self.due.isoformat(),
         }
         if self.why:
             found[PRECHECK_WHY] = list(self.why)
@@ -6283,14 +6476,17 @@ class PrecheckRun:
 
     @classmethod
     def of(cls, value: object) -> PrecheckRun | None:
-        """tick.json's precheck, as record writes it, or null; why only when the check ran"""
+        """tick.json's precheck, as record writes it, or null; why only when the check ran. A
+        line written before spec 138 may hold due, read as before and dropped (S-138-14)"""
         if value is None:
             return None
-        if not isinstance(value, dict) or set(value) - {PRECHECK_WHY} != PRECHECK_RUN_KEYS:
+        if not isinstance(value, dict) or set(value) - {PRECHECK_WHY, PRECHECK_RUN_GONE} != PRECHECK_RUN_KEYS:
             raise ValueError(
                 f"precheck: expected exactly {', '.join(sorted(PRECHECK_RUN_KEYS))}, and {PRECHECK_WHY}"
                 " when the change check ran, or null"
             )
+        if value.get(PRECHECK_RUN_GONE) is not None:
+            _moment(value[PRECHECK_RUN_GONE], f"precheck.{PRECHECK_RUN_GONE}")  # read as before, then dropped
         moved, requests, not_modified = value["moved"], value["requests"], value["not_modified"]
         if not isinstance(moved, list):
             raise ValueError("precheck.moved must be a list of reads")
@@ -6300,41 +6496,19 @@ class PrecheckRun:
         why = value.get(PRECHECK_WHY, [])
         if not isinstance(why, list) or (PRECHECK_WHY in value and not why):
             raise ValueError(f"precheck.{PRECHECK_WHY} must be a list of reasons, written only with one")
-        due = None if value["due"] is None else _moment(value["due"], "precheck.due")
         reasons = tuple(_text(w, f"precheck.{PRECHECK_WHY}") for w in why)
-        return cls(tuple(_text(m, "precheck.moved") for m in moved), requests, not_modified, due, reasons)
-
-
-@dataclass(frozen=True, slots=True)
-class NewestItem:
-    """The issue or pull request the pre-check's issues read found newest, when that read
-    moved with a 200 answer (#2209): its number and updated_at"""
-
-    number: int
-    updated: dt.datetime
+        return cls(tuple(_text(m, "precheck.moved") for m in moved), requests, not_modified, reasons)
 
 
 @dataclass(frozen=True, slots=True)
 class PrecheckReads:
     """The pre-check's reads through precheck.py: what to keep, the paths that moved (a failed
-    read is one, S-103-3), how many answered 304, and the issues read's newest item when that
-    read moved with a 200 answer"""
+    read is one, S-103-3), and how many answered 304"""
 
     reads: tuple[KeptRead, ...]
     moved: tuple[str, ...]
     not_modified: int
-    newest: NewestItem | None
     head: str | None = None  # the head read's digest, None when it or the release read failed or moved (D-158)
-
-
-def github_time(value: str) -> dt.datetime | None:
-    """A REST answer's timestamp (`2026-10-27T11:00:00Z`) as an aware datetime; None for one
-    that doesn't read as that, which the attribution can't use, so the move keeps the window"""
-    try:
-        found = dt.datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return found if found.tzinfo is not None else None
 
 
 def read_prechecks(repo: str, default: str, prechecker: Prechecker, kept: Sequence[KeptRead]) -> PrecheckReads:
@@ -6351,12 +6525,7 @@ def read_prechecks(repo: str, default: str, prechecker: Prechecker, kept: Sequen
         found = list(pool.map(read, paths))
     reads = tuple(KeptRead(r.kept.path, r.kept.etag, r.kept.digest) for r in found)
     moved = tuple(str(r.kept.path) for r in found if r.moved)
-    issues = found[0]  # precheck.py's first read is the issues read
-    newest = None
-    if issues.moved and not issues.failed and issues.newest is not None:
-        updated = github_time(str(issues.newest.updated_at))
-        newest = None if updated is None else NewestItem(int(issues.newest.number), updated)
-    return PrecheckReads(reads, moved, sum(1 for r in found if r.not_modified), newest, current_head(found))
+    return PrecheckReads(reads, moved, sum(1 for r in found if r.not_modified), current_head(found))
 
 
 def current_head(found: Sequence[Any]) -> str | None:
@@ -6370,36 +6539,21 @@ def current_head(found: Sequence[Any]) -> str | None:
     return None if head.kept.digest is None else str(head.kept.digest)
 
 
-def trusted_comment(repo: str, newest: NewestItem, writer: str, prechecker: Prechecker) -> bool:
-    """Spec 103, amended in #2209 (S-103-25, S-103-26): one attribution read, the repo's newest
-    issue comment, tells whether the issues read's move is a trusted person's comment: on that
-    newest item, no more than ONE_WRITE before its updated_at, by an OWNER, MEMBER, or
-    COLLABORATOR (D-16) whose login is not the gate's writer. A failed or unreadable read, or a
-    repo with no comment, can't tell, so the move keeps the window"""
-    comment = precheck_script().attribution(repo, prechecker.transport)
-    if comment is None or comment.number != newest.number:
-        return False
-    stamped = github_time(str(comment.updated_at))
-    return (
-        stamped is not None
-        and dt.timedelta(0) <= newest.updated - stamped <= ONE_WRITE  # before the item, never after it
-        and comment.association in TRUSTED_ASSOCIATIONS
-        and comment.login != writer
-    )
-
-
 @dataclass(frozen=True, slots=True)
 class Prechecked:
     """A tick's pre-check and what it decided (spec 103): the precheck.json to keep, whether the
-    change check runs, whether one is wanted, the record, and the cursor a QUIET line names"""
+    change check runs, whether one is wanted, the record, the cursor a QUIET line names, and
+    the reads this tick's pre-check made. kept holds the reads the tick started with while the
+    change check is wanted, so a tick that stops before its change check went through leaves
+    the move to be read again (S-138-13); else this tick's"""
 
     kept: Prechecks
     runs: bool
     wanted: bool
     run: PrecheckRun
-    every: Every
     cursor: Cursor | None
     head: str | None = None  # the digest of kept.default's head, when the tick may trust it (D-158)
+    reads: tuple[KeptRead, ...] = ()
 
     def settle(self, git: Git) -> bool:
         """D-158: origin/<default> marked current on git when the head read's digest is its
@@ -6420,40 +6574,37 @@ class Prechecked:
         if not dry_run:  # S-103-8: a dry run writes no precheck.json
             self.kept.save(state / PRECHECK)
 
-    def holding(self, hold: Hold, now: dt.datetime, state: Path, dry_run: bool) -> Prechecked:
-        """S-103-7: a tick that runs the change check reads the hold first and keeps it, and
-        when it set out to (tried)"""
-        found = replace(self, kept=replace(self.kept, hold=hold, tried=now))
+    def holding(self, hold: Hold, state: Path, dry_run: bool) -> Prechecked:
+        """S-103-7: a tick that runs the change check reads the hold first and keeps it, with
+        the reads it started with until its change check goes through (S-138-13)"""
+        found = replace(self, kept=replace(self.kept, hold=hold))
         found.save(state, dry_run)
         return found
 
-    def checked(
-        self, changes: Changes, now: dt.datetime, state: Path, dry_run: bool, writer: str | None, outside: bool
-    ) -> Prechecked:
-        """S-103-8: the change check's reads went through: checked is the tick's start and
-        pending clears; what was in flight and the default branch it read are kept, the login
-        the gate's sessions write as (S-103-28), and whether it found a wait on another repo's
-        item (outside, #2483). The pre-check as it kept it"""
+    def held(self, state: Path, dry_run: bool) -> None:
+        """A tick an open shipmill-hold issue stops keeps the reads it made with the hold it read:
+        the hold's close moves the issues read, and the change check that move runs reads every
+        change since the cursor, so a move the hold kept is read then, and the ticks between
+        read no hold (S-103-7)"""
+        replace(self, kept=replace(self.kept, reads=self.reads)).save(state, dry_run)
+
+    def checked(self, changes: Changes, now: dt.datetime, state: Path, dry_run: bool, outside: bool) -> Prechecked:
+        """S-103-8: the change check's reads went through: checked is the tick's start and the
+        reads are this tick's; what was in flight and the default branch it read are kept, and
+        whether it found a wait on another repo's item (outside, #2483). The pre-check as it
+        kept it"""
         default = changes.known.get("default_branch")
         kept = replace(
             self.kept,
+            reads=self.reads,
             checked=now,
-            pending=None,
             flight=self.kept.flight if changes.flight is None else InFlight.of(changes.flight, None),
             default=default if isinstance(default, str) else self.kept.default,
-            writer=writer,
             outside=outside,
         )
         found = replace(self, kept=kept)
         found.save(state, dry_run)
         return found
-
-    def unsettled(self, now: dt.datetime, state: Path, dry_run: bool) -> None:
-        """#2200: a tick that walked and stopped before it settled its decision (a preflight
-        stop, or a launch withdrawn or lost to another holder) wrote no cursor.json, so the
-        change it read stays pending from the tick's start: the next tick wants the change
-        check and runs it once --every is due"""
-        replace(self, kept=replace(self.kept, pending=now)).save(state, dry_run)
 
     def quiet(
         self,
@@ -6462,21 +6613,14 @@ class Prechecked:
         questions: Questions | None = None,
         hands: Callable[[InFlight], InFlight] | None = None,
     ) -> Decision:
-        """The QUIET of a tick that runs no change check (S-103-1, S-103-4). questions, the
-        [agents] questions limit the last walk found reached (questions.json, spec 120), is
-        named on a tick with no change seen (S-120-7). hands adds to what was in flight the
-        hands handed.json holds on it (S-138-10); None adds none"""
+        """The QUIET of a tick that runs no change check (S-103-1): no change was wanted, as a
+        tick with no session of the gate working runs every change check it wants (S-138-12).
+        questions, the [agents] questions limit the last walk found reached (questions.json,
+        spec 120), is named on a tick with no change seen (S-120-7). hands adds to what was in
+        flight the hands handed.json holds on it (S-138-10); None adds none"""
         walk = WalkRun(False, (), False, self.run)
-        if self.wanted:
-            seen, runs_at = self.kept.pending, self.run.due
-            if seen is None or runs_at is None:
-                raise ValueError("a change check wanted and not due has a pending move and a time it runs at")
-            line = (
-                f"change seen at {seen:%H:%M}; the change check runs at {runs_at:%H:%M} (--every {self.every.minutes})"
-            )
-            return Decision(Action.QUIET, line, (), walk=walk)
-        if self.cursor is None:
-            raise ValueError("a change check not wanted has a cursor")
+        if self.wanted or self.cursor is None:
+            raise ValueError("a QUIET tick wants no change check and has a cursor")
         since = self.cursor.at.isoformat(timespec="minutes")
         reason = f"no change since {since}; pre-check unchanged"
         if questions is not None:
@@ -6487,15 +6631,6 @@ class Prechecked:
         if flight is not None:
             reason = f"{reason}; {flight.line(now)}"
         return Decision(Action.QUIET, reason, (), walk=walk, in_flight=flight, questions=questions)
-
-
-def writer_of(identity: Identity | None, agents: AgentsConfig, host: LoginReader) -> str | None:
-    """S-103-28: the login the gate's sessions write as: the App's with app_id (D-14), the
-    host's gh login under identity = "host", read at most once a tick, and None under
-    identity = "none", whose gate writes nothing to GitHub"""
-    if identity is not None:
-        return identity.login
-    return host() if agents.identity is WriteAs.HOST else None
 
 
 def gate_side(
@@ -6557,25 +6692,21 @@ def prechecked(
     forced: tuple[str, ...],
     proposes: Proposes | None = None,
 ) -> Prechecked:
-    """Spec 103: the pre-check, the tick's first GitHub read, and whether the change check
-    runs: when it is wanted (a move, a pending one, a change due on the gate's side, the sweep
-    among them, the last launch's session ended at max_sessions 1 with no change check since
-    its launch, #2499, or no checked yet; and 60 minutes since checked while the last change
-    check found a wait on another repo's item, outside, #2483) and checked is --every or more
-    ago, or none; --walk and
-    --sweep force it (forced, the flags given). A session still working or waiting runs none either, as busy and
-    still working would stop the tick before it, so the hold is read no more often than the
-    change check runs. pending keeps the first time a wanted change check didn't run.
-
-    Inside the --every window (D-146, spec 103 amended in #2209): a tick whose change check is
-    wanted and not due, whose issues read moved, with no session of this gate working and a
-    writer kept, makes one attribution read, counted in requests; a trusted person's comment
-    (trusted_comment) runs the change check on that tick, and every other move keeps the window.
+    """Spec 103, amended by spec 138: the pre-check, the tick's first GitHub read, and whether
+    the change check runs: whenever it is wanted (a move, a change due on the gate's side, the
+    sweep among them, the last launch's session ended at max_sessions 1 with no change check
+    since its launch, #2499, or no checked yet; and 60 minutes since checked while the last
+    change check found a wait on another repo's item, outside, #2483) and no session of the
+    gate works, on that tick whatever checked says, with no window (S-138-12); --walk and
+    --sweep force it (forced, the flags given). A session still working or waiting runs none
+    either, as busy and still working would stop the tick before it, so the hold is read no
+    more often than the change check runs. A move keeps the reads the tick started with in
+    precheck.json until a change check goes through, so the next pre-check reads it again
+    (S-138-13).
 
     #2484: a tick whose change check runs records why, each reason that held, in WHY's words:
-    the move, the pending one, no precheck.json or no change check yet, the outside wait, the
-    gate side's reason (read on that tick whatever else wanted it), a trusted comment with its
-    item, and each forcing flag"""
+    the move, no precheck.json or no change check yet, the outside wait, the gate side's reason
+    (read on that tick whatever else wanted it), and each forcing flag"""
     exists = (state / PRECHECK).is_file()
     kept = Prechecks.load(state / PRECHECK)
     default = kept.default if kept.default is not None else prechecker.branch()
@@ -6601,8 +6732,6 @@ def prechecked(
     working = busy(sessions, last, now) is not None or still_working(last, state, started, now) is not None
     alone = launches is None or launches.live is None  # max_sessions 1, as decided reads it
     reasons = [WHY_MOVED] if moved else []
-    if kept.pending is not None:
-        reasons.append(WHY_PENDING)
     if checked is None:
         reasons.append(WHY_NEVER_CHECKED if exists else WHY_NO_PRECHECK)
     elif kept.outside and now - checked >= OUTSIDE_FLOOR:
@@ -6612,29 +6741,17 @@ def prechecked(
     if alone and last is not None and not working and (checked is None or checked <= last.at):
         reasons.append(WHY_SESSION)
     wanted = bool(reasons) or gate_reason() is not None
-    tries = [t for t in (checked, kept.tried) if t is not None]
-    last_try = max(tries) if tries else None
-    due = last_try is None or now - last_try >= prechecker.every.span
     if launches is not None and launches.live is not None:  # spec 116: a count, not one session
         working = sessions_held(launches, settings(), sessions, started, working)
-    runs = bool(forced) or (wanted and due and not working)
-    attributed = 0  # S-103-27: the attribution read, made at most once a tick
-    newest, writer = found_reads.newest, kept.writer
-    commented = None  # #2484: the item whose trusted comment ran it
-    if not runs and wanted and not working and newest is not None and writer is not None:
-        attributed = 1
-        runs = trusted_comment(repo, newest, writer, prechecker)  # S-103-25, S-103-26
-        commented = newest.number if runs else None
-    pending = (kept.pending or now) if wanted or runs else None
-    later = None if runs or pending is None or last_try is None else last_try + prechecker.every.span
+    runs = bool(forced) or (wanted and not working)  # S-138-12: whatever checked says
     why: tuple[str, ...] = ()
     if runs:  # #2484: every reason that held, the gate side's read now if a cheaper one wanted it
         named = gate_reason()
-        comment = () if commented is None else (f"comment #{commented}",)
-        why = (*reasons, *(() if named is None or named in reasons else (named,)), *comment, *forced)
-    run = PrecheckRun(moved, len(reads) + attributed, not_modified, later, why)
-    found = replace(kept, reads=reads, pending=pending, default=default)
-    return Prechecked(found, runs, wanted, run, prechecker.every, Cursor.load(state / CURSOR), found_reads.head)
+        why = (*reasons, *(() if named is None or named in reasons else (named,)), *forced)
+    run = PrecheckRun(moved, len(reads), not_modified, why)
+    # S-138-13: a move is kept unread until a change check goes through (Prechecked.checked)
+    found = replace(kept, reads=kept.reads if moved else reads, default=default)
+    return Prechecked(found, runs, wanted, run, Cursor.load(state / CURSOR), found_reads.head, reads)
 
 
 @dataclass(frozen=True, slots=True)
@@ -6679,12 +6796,11 @@ def origin_head(git: Git) -> str:
     return git.default_branch()
 
 
-def gate_precheck(git: Git, repo: str, state: Path, every: Every, reads: TickReads) -> Prechecker:
+def gate_precheck(git: Git, repo: str, state: Path, reads: TickReads) -> Prechecker:
     """The CLI's pre-check: `gh api -i` as the tick's reads go (spec 093), the checkout's watched
     workflows, its origin/HEAD, and its land window's queue"""
     return Prechecker(
         gh_precheck(git.root, reads),
-        every,
         lambda: watched(git.root),
         lambda: origin_head(git),
         known_queued(git.root, state),
@@ -7401,7 +7517,8 @@ def decided(
         after its running sessions' decision, which renews their claims (S-102-9, S-116-15), and
         after a STALLED session is stopped and the last launch's end is recorded (spec 048)"""
         reads = PreflightReads(plugin_version(git, plugin), auth_passes(auth, token))
-        return preflight_held(folder, credential_id(token), reads, now, dry_run, config().mode is Mode.HEADLESS)
+        headless_now = config().mode is Mode.HEADLESS
+        return preflight_held(folder, credential_id(token), reads, now, dry_run, headless_now, repo)
 
     preflight_later: Path | None = None  # above max_sessions 1: the host's folder, read after the live sessions
     if host_seams is not None and bucket is not None:
@@ -7453,12 +7570,14 @@ def decided(
         head_current = pre.settle(git)  # a head that didn't move is fetched by neither the walk nor the catch-up
     if pre is None or pre.runs:
         on_hold = hold()
-        pre = None if pre is None else pre.holding(on_hold, now, state, dry_run)  # S-103-7: read, then kept
+        pre = None if pre is None else pre.holding(on_hold, state, dry_run)  # S-103-7: read, then kept
     else:
         on_hold = pre.kept.hold  # S-103-7: no hold read from GitHub
         pre.save(state, dry_run)
     stopped = held(on_hold, sessions)
     if stopped is not None:
+        if pre is not None:  # S-103-7: a held tick keeps this tick's reads, so it reads no hold again until a move
+            pre.held(state, dry_run)
         return replace(stopped, credential=kind), None, waiting
     # before busy: its RUNNING line names the last launch's item (S-048-15)
     launches = load_launches(record)
@@ -7468,7 +7587,13 @@ def decided(
         () if launches is None else launches.others, state, started, stop, now, lambda: config().stall_minutes, dry_run
     )
     # S-116-13: a live launch's limit, auth, github_limit, or disk end writes its pause on the tick that records it
-    noted_by_live = noted_live(live.ended, state, pauses, host_seams, bucket, dry_run)
+    # #2493: a network end, or Claude's API 403, pauses the host on the tick that records it
+    by_end = (
+        None
+        if host_seams is None or bucket is None
+        else EndSeams(host_seams.folder, bucket, repo, credential_id(token))
+    )
+    noted_by_live = noted_live(live.ended, state, pauses, host_seams, bucket, dry_run, by_end, now)
     if launches is not None and launches.others and not dry_run:
         ended_live(live, state, hub, lambda: dt.timedelta(hours=config().retry_hours), now)
         if live.live != launches.others:
@@ -7541,7 +7666,7 @@ def decided(
         if host_held is not None:  # S-116-14: PAUSED instead of a launch, naming the live sessions it leaves running
             paused = naming_live(Decision(Action.PAUSED, host_held.reason, ()), running_now, now)
             return replace(paused, dead=dead, credential=kind), None, waiting
-    if pre is not None and not pre.runs:  # S-103-1, S-103-4: nothing else from GitHub
+    if pre is not None and not pre.runs:  # S-103-1: nothing else from GitHub
         live_ids = frozenset(() if running_now is None else (o.session for o in running_now.own))
 
         def hands(flight: InFlight) -> InFlight:
@@ -7585,6 +7710,7 @@ def decided(
         now,
         dry_run,
         usage,
+        by_end,
     )
     if pause is not None:  # S-116-14: under the cap, naming the live sessions it leaves running
         pause = naming_live(pause, running_now, now)
@@ -7696,15 +7822,15 @@ def decided(
     ticked = pruned_claims(ticked, hub, listings, timing, now, dry_run)  # S-102-18: before sweep.json is saved
     proposed_step()
     questions_step(state, agents.questions, ticked.decision, dry_run)  # spec 120
-    after_check = None  # the pre-check as the change check kept it
     if pre is not None:  # S-103-8: the change check's reads went through
-        writer = writer_of(identity, agents, host_read)
-        after_check = pre.checked(ticked.changes, now, state, dry_run, writer, waits_outside(ticked, repo))
+        pre.checked(ticked.changes, now, state, dry_run, waits_outside(ticked, repo))
 
     def unsettled() -> None:
-        """#2200: the tick returns without settling its walk, so the change it read stays pending"""
-        if after_check is not None:
-            after_check.unsettled(now, state, dry_run)
+        """#2200, S-138-13: the tick returns without settling its walk, so precheck.json goes
+        back to what the tick started with, its hold read kept: the next pre-check reads the
+        same move, or wants the same change, and runs the change check again"""
+        if pre is not None:
+            pre.save(state, dry_run)
 
     waits = waiting_rows(ticked, source, state / DECISIONS, repo) if headless else []
     if ticked.swept is not None and not dry_run:  # every read went through: the sweep stands, whatever the decision
@@ -7821,9 +7947,8 @@ def decided(
     first = [True]  # the tick's first launch, which stops the finished sessions and writes the snapshot
     starts: list[SessionStart] = []  # #2484: when each session this tick started began
     ready: list[journal.Ready] = []  # spec 136: when what each session was handed became ready
-    # S-136-5: when the gate first saw the move this change check read, precheck.json's pending as
-    # the tick found it (kept here, though the change check cleared it in the file), or the tick's start
-    seen_at = now if pre is None or pre.kept.pending is None else pre.kept.pending
+    # S-136-5, S-138-16: the tick that saw the move runs the change check, so what it read was seen at its start
+    seen_at = now
 
     def ready_now(session: str, item: Finding, woke: Collection[int]) -> None:
         """Spec 136: the ready times of item, handed to session, against the hands it replaces"""
@@ -7884,7 +8009,7 @@ def decided(
         if first[0]:
             first[0] = False
             walked = decision.walk.tiers if decision.walk is not None else ()
-            kept = () if pre is None else tuple(r.record() for r in pre.kept.reads)
+            kept = () if pre is None else tuple(r.record() for r in pre.reads)  # this tick's reads (S-103-14)
             save_snapshot(snapshot, now, flags, kept, walked, ticked.rows, ticked.sweep_rows)
             for session in decision.stop:
                 claude.stop(session)

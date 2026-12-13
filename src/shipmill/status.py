@@ -80,7 +80,10 @@ UV_CAUSE = re.compile(r"^\s+Caused by: (.*)$")  # the chain uv prints under its 
 # #848: uv couldn't reach the index: its fetch failed on DNS or on the connection itself
 UV_OFFLINE = re.compile(r"^(?:dns error\b|client error \(Connect\)$)")
 # #2492: a PAUSED line of a preflight's pause of the host, as host_pause.PreflightPause.reason writes it
-HOST_PREFLIGHT = re.compile(r"^PAUSED: (hooks_failed|claude_auth|github_auth): .*? reads GitHub until (.*)$")
+# #2492's preflight pauses, and #2493's that a session's end writes
+HOST_PREFLIGHT = re.compile(
+    r"^PAUSED: (hooks_failed|claude_auth|github_auth|network|claude_refused): .*? reads GitHub until (.*)$"
+)
 # spec 100: the fixes the gate writes after "; fix: " for an API key file, as claude_token
 # writes them: KEY_REJECTED a key's authentication failure (key_rejected_fix: the preflight's,
 # a dead session's, an auth pause's), and KEY_FIX every CLAUDE_AUTH fix a key file brings
@@ -328,6 +331,9 @@ class Issue:
     # #2485: its line's holder, S-094-4's included, which triage_state.py alone computes; None
     # on a line without one
     holder: Holder | None = None
+    # #2266: the condition a TRIAGED opportunity issue is kept open on, its note's last part
+    # "kept open until: <condition>"; None for any other
+    kept: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -491,10 +497,40 @@ def parse_issues(text: str) -> list[Issue]:
         number, state, note, closed = int(r["number"]), str(r["state"]), str(r["note"]), r.get("closed") is True
         parked = parked_of(r)
         holder = holder_of(r)
+        kept = kept_of(state, verdict, proposal, note)
         issues.append(
-            Issue(number, state, note, people, closed, teams, verdict, parent, proposal, grouped, title, parked, holder)
+            Issue(
+                number,
+                state,
+                note,
+                people,
+                closed,
+                teams,
+                verdict,
+                parent,
+                proposal,
+                grouped,
+                title,
+                parked,
+                holder,
+                kept,
+            )
         )
     return issues
+
+
+# #2266: triage_state.py's KEPT_NOTE, the last part of a kept opportunity issue's note
+KEPT_NOTE = re.compile(r"(?:^|; )kept open until: (?P<condition>\S.*)\Z", re.DOTALL)
+
+
+def kept_of(state: str, verdict: str | None, proposal: bool, note: str) -> str | None:
+    """#2266: the condition a TRIAGED opportunity issue (a proposal) is kept open on, from its
+    note's last part, which triage_state.py writes only from a trusted triage comment's line;
+    None for any other line, or a note without it"""
+    if state != "TRIAGED" or verdict != "opportunity" or not proposal:
+        return None
+    found = KEPT_NOTE.search(note)
+    return None if found is None else found["condition"]
 
 
 def holder_of(raw: Mapping[str, Any]) -> Holder | None:
@@ -625,14 +661,21 @@ def maintainer_of(roles: Sequence[ResolvedRole]) -> tuple[Filler, ...]:
 
 
 def read_issues(
-    repo: str, run: StateRunner, bot_login: str | None, roles: Sequence[ResolvedRole] = (), parked_days: int = 0
+    repo: str,
+    run: StateRunner,
+    bot_login: str | None,
+    roles: Sequence[ResolvedRole] = (),
+    parked_days: int = 0,
+    by_number: bool = False,
 ) -> list[Issue]:
     """triage_state.py's states, read as watch_state.py read them (the same --bot-login and
-    --role flags, spec 036, and [agents] parked_days as --parked-days when not 0, spec 092)"""
+    --role flags, spec 036, and [agents] parked_days as --parked-days when not 0, spec 092);
+    by_number reads the open issues past the first page beside each other (#1995)"""
     script = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
     login = [] if bot_login is None else ["--bot-login", bot_login]
     parked = ["--parked-days", str(parked_days)] if parked_days else []
-    proc = run([sys.executable, str(script), repo, "--json", *arguments(roles), *parked, *login])
+    faster = ["--open-by-number"] if by_number else []
+    proc = run([sys.executable, str(script), repo, "--json", *arguments(roles), *parked, *login, *faster])
     if proc.returncode not in (0, 1):  # 1: an issue needs triage, an answer like 0
         raise ReleaseError(f"triage_state.py failed (exit {proc.returncode}): {proc.stderr.strip()[-500:]}")
     return parse_issues(proc.stdout)
