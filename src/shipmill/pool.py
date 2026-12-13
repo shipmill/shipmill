@@ -17,15 +17,21 @@ import itertools
 import json
 import math
 import re
+import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from pathlib import Path
+from typing import Any, Protocol
 
-from shipmill import item_list, triage_states
+from shipmill import agent_marker, cli_command, item_list, link, triage_states
+from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
+from shipmill.decide import DecisionPolicy, Level, Zone
 from shipmill.errors import ReleaseError
 from shipmill.item_list import GraphQL
-from shipmill.label_registry import FOCUS, HELD, POOL_REVIEW, PROJECT
+from shipmill.label_registry import DECIDED, FOCUS, HELD, POOL_REVIEW, PROJECT, look
+from shipmill.link import ChainsRunner
+from shipmill.operations import Code, Next, Refusal, collect, failure, refuse
 
 # -- the shapes every layer shares --------------------------------------------------------------
 
@@ -554,10 +560,15 @@ def near(pool: Pool, joined: Mapping[Ref, set[Ref]], held: Spans) -> list[dict[s
     issues = [i.ref for i in pool.issues()]
     total = len(issues)
     norms = {r: math.sqrt(sum(held.weight(s, total) ** 2 for s in held.of[r])) for r in issues}
+    holders: dict[str, list[Ref]] = {}
+    for r in issues:
+        for span in held.of[r]:
+            holders.setdefault(span, []).append(r)
+    pairs = {pair for refs in holders.values() for pair in itertools.combinations(sorted(refs), 2)}
     found: list[tuple[float, Ref, Ref, list[str]]] = []
-    for a, b in itertools.combinations(issues, 2):
+    for a, b in sorted(pairs):
         shared = held.of[a] & held.of[b]
-        if not shared or not norms[a] or not norms[b] or b in joined.get(a, set()):
+        if not norms[a] or not norms[b] or b in joined.get(a, set()):
             continue
         cosine = sum(held.weight(s, total) ** 2 for s in shared) / (norms[a] * norms[b])
         if cosine >= NEAR:
@@ -1121,3 +1132,655 @@ def read_record(repo: str, graphql: GraphQL) -> Record:
             declines[ProposalId(choice.group(1))] = Fingerprint(until.group(2)) if same and until else None
         return Record(node["number"], bot, proposals, tuple(runs), tuple(events), declines, tuple(times))
     return Record(None, bot)
+
+
+# -- what a run reads and spends (S-145-13, S-145-14) --------------------------------------------
+
+
+@dataclass(slots=True)
+class Meter:
+    """A repository's GraphQL reads, each asking GitHub's rateLimit for its cost: the calls made
+    and the points they cost"""
+
+    graphql: GraphQL
+    calls: int = 0
+    points: int = 0
+
+    def __call__(self, query: str, variables: Mapping[str, str]) -> dict[str, Any]:
+        stripped = query.rstrip()
+        if not stripped.endswith("}"):
+            raise ReleaseError(f"a GraphQL query ends with its closing brace; got {stripped[-40:]!r}")
+        answer = self.graphql(stripped[:-1] + " rateLimit { cost } }", variables)
+        self.calls += 1
+        errors = answer.get("errors")
+        if errors:
+            raise refused("GitHub answered errors", errors)
+        data = answer.get("data")
+        limit = data.get("rateLimit") if isinstance(data, dict) else None
+        cost = limit.get("cost") if isinstance(limit, dict) else None
+        if isinstance(cost, int) and not isinstance(cost, bool):
+            self.points += cost
+        return answer
+
+
+type Reader = Callable[[str], GraphQL]  # a repository's GraphQL: the home's as the App, another's with the read token
+
+
+# -- writes, through `shipmill gh`'s path ---------------------------------------------------------
+
+
+class LinkRefused(ReleaseError):
+    """chains.py link refused a link, with its message"""
+
+
+class Hub(Protocol):
+    """The record's and the takes' writes, each one `shipmill gh`'s; rest_calls counts the REST
+    calls they made"""
+
+    rest_calls: int
+
+    def open_issue(self, title: str, text: str, label: str) -> int:
+        """Open an issue labelled label; its number"""
+        ...
+
+    def edit_body(self, number: int, text: str) -> None: ...
+
+    def comment(self, number: int, text: str) -> str:
+        """Post a comment; its URL"""
+        ...
+
+    def edit_comment(self, comment_id: str, text: str) -> None: ...
+
+    def close_duplicate(self, number: int) -> None:
+        """Close the issue with GitHub's `duplicate` state reason"""
+        ...
+
+    def add_label(self, number: int, label: str) -> None: ...
+
+    def repo_labels(self) -> frozenset[str]: ...
+
+    def create_label(self, name: str, color: str, description: str) -> None: ...
+
+    def link(self, member: Ref, root: Ref) -> None:
+        """member's blocked-by link to root, through `shipmill link`'s path; LinkRefused when
+        chains.py refuses it"""
+        ...
+
+
+def chains_link(runner: ChainsRunner, root_dir: Path, member: Ref, root: Ref) -> None:
+    """S-145-4: member's blocked-by link to root through chains.py link, run from the checkout as
+    `shipmill link` runs it (spec 041, spec 126); LinkRefused with its message when it refuses"""
+    request = link.LinkRequest(
+        False, link.LinkRef(member.repo, member.number), link.LinkRef(root.repo, root.number), False
+    )
+    proc = runner(request.command(sys.executable, link.chains_script()), root_dir)
+    if proc.returncode != 0:
+        said = (proc.stderr.strip() or proc.stdout.strip() or f"chains.py link exited {proc.returncode}").splitlines()
+        raise LinkRefused(f"{member} --blocked-by {root}: {said[-1]}")
+
+
+# -- the operations (spec 143's shape) ------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    """What a pool command reads besides GitHub: the home repository, the policy's autonomy and
+    decision levels, `[agents] projects`, the maintainer a decided comment names, the direction
+    on the default branch, the plan reader, the moment, and with --product the other repos"""
+
+    repo: str
+    autonomy: AutonomyPolicy
+    decisions: DecisionPolicy
+    slots: int | None
+    maintainer: str | None
+    direction: Direction | None
+    plan_serves: PlanServes
+    now: dt.datetime
+    product: tuple[str, ...] = ()
+
+    @property
+    def home(self) -> str:
+        return self.repo.lower()
+
+
+def level(settings: Settings, listing: item_list.Listing) -> Autonomy:
+    """The triage stage's effective level: an open shipmill-hold issue turns act into propose"""
+    held = tuple(f"#{i.number} {i.title}" for i in listing.items.values() if not i.pull and HOLD_LABEL in i.labels)
+    return settings.autonomy.effective(Stage(StageKind.TRIAGE), Hold(held))
+
+
+def _open_digest(listings: Mapping[str, item_list.Listing], record: int | None, home: str) -> str:
+    refs = sorted(
+        f"{repo.lower()}#{n}"
+        for repo, listing in listings.items()
+        for n in listing.items
+        if not (repo.lower() == home and n == record)
+    )
+    return _hex(*refs)
+
+
+def unchanged(
+    record: Record, listings: Mapping[str, item_list.Listing], open_digest: str, direction: str, home: str
+) -> bool:
+    """S-145-13: nothing changed since the newest run comment: no open item updated after its
+    time, the same open set and direction, and no comment on the record since"""
+    if not record.runs:
+        return False
+    run = record.runs[-1]
+    if run.open_digest != open_digest or run.direction != direction:
+        return False
+    if any(at > run.created for at in record.comments):
+        return False
+    return all(
+        item.updated <= run.time
+        for repo, listing in listings.items()
+        for n, item in listing.items.items()
+        if not (repo.lower() == home and n == record.number)
+    )
+
+
+def _pool(settings: Settings, meters: Mapping[str, Meter], record: Record) -> Pool:
+    items: dict[Ref, Item] = {}
+    partial = False
+    for repo, meter in meters.items():
+        found, cut = read_full(repo, meter)
+        partial = partial or cut
+        items |= {i.ref: i for i in found if not (i.ref.repo == settings.home and i.ref.number == record.number)}
+    return Pool(settings.home, items, partial)
+
+
+def _duplicate_print(close: Item, keep: Item) -> Fingerprint:
+    return fingerprint(str(close.ref), close.edited or "", str(keep.ref), keep.edited or "")
+
+
+def current(p: Proposal, pool: Pool) -> Proposal | None:
+    """A recorded cluster or duplicate re-read on the pool, its evidence and fingerprint as they
+    stand; None when one of its items is no longer open"""
+    if not all(r in pool.items for r in p.items):
+        return None
+    if p.kind is Kind.CLUSTER:
+        return cluster(pool, p.items[0], p.items[1:], str(p.evidence.get("case", "")))
+    if p.kind is Kind.DUPLICATE:
+        return Proposal(
+            p.id, p.kind, p.items, p.evidence, _duplicate_print(pool.items[p.items[0]], pool.items[p.items[1]]), p.score
+        )
+    return p
+
+
+def linked(pool: Pool, root: Ref, members: Iterable[Ref]) -> bool:
+    return all(root in pool.items[m].blockers for m in members if m in pool.items)
+
+
+@dataclass(frozen=True, slots=True)
+class Settled:
+    """A run's open proposals, ranked, and its run comment's event lines"""
+
+    open: list[Proposal]
+    lines: list[str]
+    proposed: list[Proposal]
+
+
+def settle(record: Record, pool: Pool, found: Sequence[Proposal]) -> Settled:
+    """What became of each earlier proposal, and the new ones this run adds: a recorded one is
+    taken by hand when its links, close or focus are there, lapses when its cause is gone or an
+    item closed, and is declined by a note; an App's write that was undone declines it
+    (S-145-12); at most NEW_CAP new ones, the best evidenced first, and OPEN_CAP open in all"""
+    computed = {p.id: p for p in found}
+    lines: list[str] = []
+    undone: dict[ProposalId, Fingerprint] = {}
+    for pid, last in record.latest().items():
+        if last.event is not Event.TAKEN or not last.by_app or not all(r in pool.items for r in last.items):
+            continue
+        if last.kind is Kind.CLUSTER and not linked(pool, last.items[0], last.items[1:]):
+            again = cluster(pool, last.items[0], last.items[1:], "")
+        elif last.kind is Kind.DUPLICATE:  # the App closed it, and it is open again
+            print_ = _duplicate_print(pool.items[last.items[0]], pool.items[last.items[1]])
+            again = Proposal(pid, Kind.DUPLICATE, last.items, {}, print_)
+        else:
+            continue
+        undone[pid] = again.fingerprint
+        lines.append(_undone(again))
+    kept: list[Proposal] = []
+    for prev in record.proposals:
+        now = current(prev, pool) if prev.kind is Kind.CLUSTER else computed.get(prev.id)
+        if _by_hand(prev, pool):
+            lines.append(event_line(Event.TAKEN, now or prev, BY_HAND))
+        elif now is None:
+            lines.append(event_line(Event.LAPSED, prev))
+        elif record.declined(now, undone):
+            lines.append(event_line(Event.DECLINED, now))
+        else:
+            kept.append(now)
+    known = {p.id for p in record.proposals}
+    fresh = [p for p in found if p.id not in known and not record.declined(p, undone)][:NEW_CAP]
+    opened = ranked([*kept, *fresh])[:OPEN_CAP]
+    proposed = [p for p in opened if p.id not in known]
+    lines += [event_line(Event.PROPOSED, p) for p in proposed]
+    return Settled(opened, lines, proposed)
+
+
+def _by_hand(p: Proposal, pool: Pool) -> bool:
+    """A proposal whose links, close, or focus are found already there"""
+    if p.kind is Kind.CLUSTER:
+        return all(r in pool.items for r in p.items) and linked(pool, p.items[0], p.items[1:])
+    if p.kind is Kind.DUPLICATE:
+        return p.items[0] not in pool.items and p.items[1] in pool.items
+    if p.kind is Kind.FOCUS:
+        return p.items[0] in pool.items and FOCUS in pool.items[p.items[0]].labels
+    return False
+
+
+def _undone(p: Proposal) -> str:
+    """The event line of an App's write found undone, named by its kind and items"""
+    data = {"kind": p.kind.value, "items": [str(r) for r in p.items]}
+    named = ", ".join(str(r) for r in p.items)
+    return f"- {Event.UNDONE} {p.id} (fingerprint {p.fingerprint}): {p.kind} {named} {_hidden(data)}"
+
+
+@dataclass(slots=True)
+class Writer:
+    """The record's writes for one command: what it would write, and, unless dry, the writes"""
+
+    hub: Hub
+    repo: str
+    dry: bool
+    lines: list[str] = field(default_factory=list)
+
+    def ensure_label(self) -> None:
+        if POOL_REVIEW.lower() in {name.lower() for name in self.hub.repo_labels()}:
+            return
+        self.lines.append(f"label: create `{POOL_REVIEW}`")
+        if not self.dry:
+            self.hub.create_label(POOL_REVIEW, *look(POOL_REVIEW))
+
+    def record(self, record: Record, proposals: Sequence[Proposal]) -> int | None:
+        """Open the record with these proposals, or rewrite its body; its number (None on a dry
+        run that would open it)"""
+        if record.number is None:
+            if self.dry:
+                self.lines.append(f"open: `{TITLE}`, labelled `{POOL_REVIEW}`, with {len(proposals)} open proposals")
+                return None
+            self.ensure_label()
+            number = self.hub.open_issue(TITLE, body(None, proposals), POOL_REVIEW)
+            self.hub.edit_body(number, body(number, proposals))
+            return number
+        self.lines.append(f"body: #{record.number} lists {len(proposals)} open proposals")
+        if not self.dry:
+            self.hub.edit_body(record.number, body(record.number, proposals))
+        return record.number
+
+    def run(self, number: int | None, text: str) -> None:
+        self.lines.append(f"comment: {text.splitlines()[0]}")
+        if not self.dry and number is not None:
+            self.hub.comment(number, text)
+
+    def add_to_run(
+        self, record: Record, number: int | None, extra: Sequence[str], at: dt.datetime, digests: tuple[str, str]
+    ) -> None:
+        """S-145-11: `pool propose` and `pool take` add to the run comment of the run they follow,
+        by editing it; with no run yet, they post the first"""
+        if not record.runs:
+            self.run(number, run_comment(at, digests[0], digests[1], len(record.proposals), extra))
+            return
+        last = record.runs[-1]
+        text = agent_marker.unmarked(last.body).rstrip("\n")
+        text = text.replace("\nNothing proposed, taken, declined, or lapsed.", "")
+        self.lines.append(f"edit: run comment {last.id}: {len(extra)} lines")
+        if not self.dry:
+            self.hub.edit_comment(last.id, text + "\n" + "\n".join(extra) + "\n")
+
+
+def _result(settings: Settings, proposals: Sequence[Proposal], **more: Any) -> dict[str, Any]:
+    return {"proposals": [p.record(settings.home, "open") for p in proposals], **more}
+
+
+def _spend(meters: Iterable[Meter], hub: Hub, start: int) -> dict[str, int]:
+    found = list(meters)
+    return {
+        "graphql_points": sum(m.points for m in found),
+        "graphql_calls": sum(m.calls for m in found),
+        "rest_calls": hub.rest_calls - start,
+    }
+
+
+def review(settings: Settings, reader: Reader, hub: Hub, dry_run: bool) -> dict[str, Any]:
+    """`pool review`: reads the record and the list query first, and when nothing changed since
+    the newest run prints the open proposals as they stand and writes nothing (S-145-13); else
+    one full read, the proposals, what became of the earlier ones, and under propose or act the
+    record's body and one run comment (S-145-11)"""
+    start = hub.rest_calls
+    repos = (settings.repo, *settings.product)
+    meters = {repo: Meter(reader(repo)) for repo in repos}
+    record = read_record(settings.repo, meters[settings.repo])
+    listings = {repo: item_list.read(repo, meters[repo]) for repo in repos}
+    digests = (
+        _open_digest(listings, record.number, settings.home),
+        settings.direction.digest if settings.direction else "none",
+    )
+    stage = level(settings, listings[settings.repo])
+    common = {"record": record.number, "level": stage.value, "dry_run": dry_run or stage is Autonomy.OBSERVE}
+    if unchanged(record, listings, *digests, settings.home):
+        return _result(
+            settings,
+            record.proposals,
+            events=[],
+            references=[],
+            near=[],
+            items=[],
+            unchanged=True,
+            partial=False,
+            spend=_spend(meters.values(), hub, start),
+            writes=[],
+            **common,
+        )
+    pool = _pool(settings, meters, record)
+    findings = find(pool, record.bot, settings.direction, settings.slots, settings.plan_serves)
+    settled = settle(record, pool, findings.proposals)
+    writer = Writer(hub, settings.repo, bool(common["dry_run"]))
+    number = writer.record(record, settled.open)
+    writer.run(number, run_comment(settings.now, *digests, len(settled.open), settled.lines))
+    return _result(
+        settings,
+        settled.open,
+        events=[_line_text(x) for x in settled.lines],
+        references=findings.references,
+        near=findings.near,
+        items=findings.items,
+        unchanged=False,
+        partial=pool.partial,
+        spend=_spend(meters.values(), hub, start),
+        writes=writer.lines,
+        **(common | {"record": number}),
+    )
+
+
+def _line_text(line: str) -> str:
+    return _HIDDEN.sub("", line).strip().removeprefix("- ")
+
+
+def parse_item(text: str, home: str) -> Ref | None:
+    """`N`, `#N`, or `owner/name#N`; None for anything else"""
+    given = text.strip()
+    if re.fullmatch(r"#?[1-9][0-9]*", given):
+        return Ref.of(home, int(given.lstrip("#")))
+    found = _REF.fullmatch(given)
+    return None if found is None else Ref.of(found["repo"], int(found["number"]))
+
+
+def propose_cluster(
+    settings: Settings, reader: Reader, hub: Hub, root_text: str, member_texts: Sequence[str], case: str, dry_run: bool
+) -> dict[str, Any]:
+    """`pool propose cluster`: records the cluster a session judged, with its case, after every
+    rule (S-145-5) holds, in the record's body and the run comment"""
+    home = settings.home
+    root, members = parse_item(root_text, home), [parse_item(m, home) for m in member_texts]
+    bad = [t for t, r in zip((root_text, *member_texts), (root, *members), strict=True) if r is None]
+    text = case.strip()
+    argued = [
+        Refusal(Code.BAD_ARGUMENTS, f"{', '.join(bad)} is no item: write N, #N, or owner/name#N", rule="S-145-5")
+        if bad
+        else None,
+        Refusal(
+            Code.BAD_ARGUMENTS,
+            "--case is empty or on several lines; give the session's case on one line",
+            rule="S-145-5",
+        )
+        if not text or "\n" in text
+        else None,
+    ]
+    collect(*argued)
+    assert root is not None
+    named = [m for m in members if m is not None]
+    collect(
+        Refusal(Code.BAD_ARGUMENTS, "a cluster's root is never one of its members", rule="S-145-5")
+        if root in named
+        else None,
+        Refusal(Code.BAD_ARGUMENTS, "a member is named twice", rule="S-145-5")
+        if len(set(named)) != len(named)
+        else None,
+    )
+    meter = Meter(reader(settings.repo))
+    record = read_record(settings.repo, meter)
+    pool = _pool(settings, {settings.repo: meter}, record)
+    stage = level(settings, item_list.Listing({r.number: _listed(i) for r, i in pool.items.items() if r.repo == home}))
+    others = [r for r in (root, *named) if r.repo != home]
+    closed = [r for r in (root, *named) if r.repo == home and not pool.open_issue(r)]
+    cycle = [m for m in named if m in waits_on(pool, root) or m == root]
+    collect(
+        Refusal(
+            Code.OTHER_REPO,
+            f"{', '.join(map(str, others))} is in another repository; a review writes only in {settings.repo}",
+            next=Next.YOU,
+        )
+        if others
+        else None,
+        Refusal(Code.NOT_OPEN, f"{', '.join(r.short(home) for r in closed)} is no open issue") if closed else None,
+        Refusal(Code.ALREADY_LINKED, f"every member already waits on {root.short(home)}")
+        if not closed and not others and linked(pool, root, named)
+        else None,
+        Refusal(
+            Code.LINK_CYCLE,
+            f"{root.short(home)} already waits on {', '.join(m.short(home) for m in cycle)}: linking would cycle",
+        )
+        if cycle
+        else None,
+    )
+    proposal = cluster(pool, root, named, text)
+    if record.declined(proposal):
+        until = record.declines.get(proposal.id)
+        raise refuse(
+            Code.PROPOSAL_DECLINED,
+            f"{proposal.id} was declined"
+            + (f" while its fingerprint is {until}" if until is not None else " until the maintainer says otherwise"),
+            next=Next.MAINTAINER,
+        )
+    writer = Writer(hub, settings.repo, dry_run or stage is Autonomy.OBSERVE)
+    proposals = ranked([*(p for p in record.proposals if p.id != proposal.id), proposal])[:OPEN_CAP]
+    number = writer.record(record, proposals)
+    digests = (
+        (record.runs[-1].open_digest or "0" * 8, record.runs[-1].direction or "none")
+        if record.runs
+        else ("0" * 8, "none")
+    )
+    writer.add_to_run(record, number, [event_line(Event.PROPOSED, proposal)], settings.now, digests)
+    return {
+        "proposal": proposal.record(home, "open"),
+        "record": number,
+        "level": stage.value,
+        "dry_run": writer.dry,
+        "writes": writer.lines,
+    }
+
+
+def _listed(item: Item) -> item_list.Listed:
+    return item_list.Listed(item.ref.number, item.pull, item.title, item.updated, item.labels)
+
+
+def maintainer_fix(p: Proposal, settings: Settings, pool: Pool) -> str | None:
+    """S-145-8: the spec 108 command that takes a maintainer's move, None when it is by hand"""
+    by = settings.maintainer or "<login>"
+    if p.kind is Kind.FOCUS:
+        return f"{cli_command()} project focus {p.items[0].number} --by {by}"
+    if p.kind is Kind.NO_GOAL:
+        head = project_head(pool, p.items[0]) if p.items and p.items[0] in pool.items else None
+        return None if head is None else f"{cli_command()} project hold {head.number} --by {by}"
+    return None
+
+
+def take(settings: Settings, reader: Reader, hub: Hub, pid_text: str, dry_run: bool) -> dict[str, Any]:
+    """`pool take`: checks every rule before any write (S-145-8 to S-145-10), then writes a
+    cluster's links and its root's comment, or a duplicate's close, and the record"""
+    if not _PROPOSAL_ID.fullmatch(pid_text):
+        raise refuse(Code.BAD_ARGUMENTS, f"{pid_text!r} is no proposal id: P- and eight hex digits", rule="S-145-10")
+    pid = ProposalId(pid_text)
+    home = settings.home
+    meter = Meter(reader(settings.repo))
+    record = read_record(settings.repo, meter)
+    found = record.opened(pid)
+    if found is None:
+        raise refuse(
+            Code.PROPOSAL_UNKNOWN,
+            f"{pid} is no open proposal of the record",
+            f"{cli_command()} pool review --json",
+        )
+    pool = _pool(settings, {settings.repo: meter}, record)
+    if found.kind in MAINTAINER_KINDS:
+        raise refuse(
+            Code.MAINTAINER_MOVE,
+            f"{pid} is a {found.kind} proposal: a focus, hold or close is the maintainer's move (spec 108)",
+            maintainer_fix(found, settings, pool),
+            Next.MAINTAINER,
+        )
+    stage = level(settings, item_list.Listing({r.number: _listed(i) for r, i in pool.items.items() if r.repo == home}))
+    zone = Zone.IMPLEMENTATION if found.kind is Kind.CLUSTER else Zone.TRIAGE_VERDICT
+    at = settings.decisions.level(zone)
+    others = [r for r in found.items if r.repo != home]
+    gone = [r for r in found.items if r not in pool.items]
+    now = current(found, pool)
+    done = now is not None and found.kind is Kind.CLUSTER and linked(pool, found.items[0], found.items[1:])
+    collect(
+        Refusal(Code.OTHER_REPO, f"{pid} names {', '.join(map(str, others))}, another repository's", rule="S-145-10")
+        if others
+        else None,
+        Refusal(Code.PROPOSAL_STALE, f"{', '.join(r.short(home) for r in gone)} closed since {pid} was proposed")
+        if gone and not others
+        else None,
+        Refusal(Code.PROPOSAL_STALE, f"every member of {pid} already waits on its root") if done else None,
+        Refusal(
+            Code.PROPOSAL_DECLINED,
+            f"the maintainer declined {pid} and its evidence is unchanged",
+            next=Next.MAINTAINER,
+            rule="S-145-10",
+        )
+        if now is not None and record.declined(now)
+        else None,
+        Refusal(
+            Code.LEVEL_PROPOSES,
+            f"[autonomy] triage is {stage} here, so the App only proposes; the maintainer takes {pid} by hand",
+            next=Next.MAINTAINER,
+        )
+        if stage is Autonomy.PROPOSE
+        else None,
+        Refusal(
+            Code.LEVEL_PROPOSES,
+            f"[decisions] {zone} is never, so the maintainer takes {pid} by hand",
+            next=Next.MAINTAINER,
+        )
+        if at is Level.NEVER
+        else None,
+    )
+    assert now is not None
+    writer = Writer(hub, settings.repo, dry_run or stage is Autonomy.OBSERVE)
+    wrote = _take_cluster(now, pool, writer) if now.kind is Kind.CLUSTER else _take_duplicate(now, settings, at, writer)
+    proposals = [p for p in record.proposals if p.id != pid]
+    number = writer.record(record, proposals)
+    digests = (
+        (record.runs[-1].open_digest or "0" * 8, record.runs[-1].direction or "none")
+        if record.runs
+        else ("0" * 8, "none")
+    )
+    writer.add_to_run(record, number, [event_line(Event.TAKEN, now, f"{BY_APP} ({wrote})")], settings.now, digests)
+    return {
+        "proposal": now.record(home, "taken"),
+        "record": number,
+        "level": stage.value,
+        "zone": {"zone": zone.value, "level": at.value},
+        "dry_run": writer.dry,
+        "writes": writer.lines,
+    }
+
+
+def _take_cluster(p: Proposal, pool: Pool, writer: Writer) -> str:
+    root, members = p.items[0], p.items[1:]
+    home = pool.home
+    linking = [m for m in members if root not in pool.items[m].blockers]
+    for member in linking:
+        writer.lines.append(f"link: {member.short(home)} --blocked-by {root.short(home)}")
+        if not writer.dry:
+            try:
+                writer.hub.link(member, root)
+            except LinkRefused as exc:
+                raise refuse(Code.LINK_REFUSED, str(exc), rule="S-145-10") from None
+    text = (
+        f"Pool review {p.id}: {', '.join(m.short(home) for m in members)} wait on this issue as their root cause, "
+        f"each now blocked by it.\n\nCase: {p.evidence['case']}\n"
+    )
+    writer.lines.append(f"comment: {root.short(home)}: {text.splitlines()[0]}")
+    if not writer.dry:
+        writer.hub.comment(root.number, text)
+    return f"linked {', '.join(m.short(home) for m in linking)} to {root.short(home)}"
+
+
+def verdict_comment(p: Proposal, home: str) -> str:
+    """S-145-9: the duplicate's triage verdict: `Triage: **duplicate** of #<n>.`, then the id and
+    evidence"""
+    e = p.evidence
+    lines = [
+        f"Triage: **duplicate** of {p.items[1].short(home)}.",
+        "",
+        f"Pool review {p.id}: {e['shared']} eight-word phrases these two issues share and no other open item holds, "
+        f'such as "{e["phrase"]}".',
+    ]
+    if e.get("cites"):
+        lines += ["", f"The line that names the other: {e['cites']}"]
+    return "\n".join(lines) + "\n"
+
+
+def decided_comment(p: Proposal, settings: Settings) -> str:
+    """D-184: the decided comment a duplicate's close carries at notify and at ask
+    (needs-decision.md, A decided comment)"""
+    until = settings.now.astimezone(dt.UTC) + dt.timedelta(hours=int(settings.decisions.veto_hours))
+    mention = f"@{settings.maintainer} " if settings.maintainer else ""
+    home = settings.home
+    return (
+        f"<!-- shipmill:decided zone={Zone.TRIAGE_VERDICT} until={until.strftime('%Y-%m-%dT%H:%M:%SZ')} -->\n"
+        f"{mention}Decided without waiting: closed {p.items[0].short(home)} as a duplicate of {p.items[1].short(home)} "
+        f"({p.id})\n\n"
+        f"Why: the two share {p.evidence['shared']} eight-word phrases no other open item holds (S-145-9, D-184)\n"
+        f"Not taken: keep both open, so the same report is worked twice\n\n"
+        f"Reply with a comment starting with `veto` before {until.strftime('%Y-%m-%d %H:%M')} UTC to reverse it, "
+        "adding what you want instead if you like. A later veto still counts and gets a follow-up.\n"
+    )
+
+
+def _take_duplicate(p: Proposal, settings: Settings, at: Level, writer: Writer) -> str:
+    """S-145-9, D-184: at act the close and its verdict; at notify and at ask the decided comment
+    and the `decided` label too; never a needs-decision question"""
+    close = p.items[0]
+    home = settings.home
+    steps: list[tuple[str, Callable[[], object]]] = [
+        (
+            f"comment: {close.short(home)}: Triage: **duplicate** of {p.items[1].short(home)}.",
+            lambda: writer.hub.comment(close.number, verdict_comment(p, home)),
+        ),
+    ]
+    if at in (Level.NOTIFY, Level.ASK):
+        steps.append(
+            (
+                f"comment: {close.short(home)}: decided zone={Zone.TRIAGE_VERDICT}",
+                lambda: writer.hub.comment(close.number, decided_comment(p, settings)),
+            )
+        )
+        if DECIDED.lower() not in {n.lower() for n in writer.hub.repo_labels()}:
+            steps.append((f"label: create `{DECIDED}`", lambda: writer.hub.create_label(DECIDED, *look(DECIDED))))
+        steps.append(
+            (f"label: {close.short(home)} add `{DECIDED}`", lambda: writer.hub.add_label(close.number, DECIDED))
+        )
+    steps.append((f"close: {close.short(home)} as a duplicate", lambda: writer.hub.close_duplicate(close.number)))
+    for line, do in steps:
+        writer.lines.append(line)
+        if not writer.dry:
+            do()
+    return f"closed {close.short(home)} as a duplicate of {p.items[1].short(home)}" + (
+        f", decided at {at}" if at in (Level.NOTIFY, Level.ASK) else ""
+    )
+
+
+def as_json(operation: str, item: str, outcome: Mapping[str, Any] | ReleaseError) -> str:
+    """The one JSON object every pool command's --json prints, in spec 143's envelope"""
+    if isinstance(outcome, ReleaseError):
+        refused_ = failure(outcome)
+        return json.dumps(
+            {"ok": False, "operation": operation, "item": item, "refusals": [r.as_dict() for r in refused_.refusals]}
+        )
+    return json.dumps({"ok": True, "operation": operation, "item": item, "result": dict(outcome)})
