@@ -3,12 +3,14 @@ readers and `shipmill script <name>` for every other script, its stem with - for
 
 A command runs its script in process from the package's own skills/ (skills_dir()), as __main__,
 with sys.argv its path and every argument after the name untouched, so its --help is the script's
-usage, and returns the script's exit code. The CLI hands a command here before argparse reads a
-word of it."""
+usage, and returns the script's exit code. A script whose logic moved into the package (MOVED)
+has its command call that module's main in process instead. The CLI hands a command here before
+argparse reads a word of it."""
 
+import importlib
 import runpy
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from shipmill.bundle import skills_dir
@@ -48,6 +50,13 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
     },
 }
 
+# The commands whose script's logic moved into the package (spec 148, "Where the code goes"): each
+# calls its module's main in process, with the words after its name, and loads no file
+MOVED: Mapping[str, Mapping[str, str]] = {
+    STATE: {},
+    SCRIPT: {"gh-call": "shipmill.scripts.gh_call"},
+}
+
 HELP = {
     STATE: "run a skill's state reader: triage, upstream, watch, intake, or setup, with its arguments (spec 148)",
     SCRIPT: "run another skill script by its name, its file's stem with - for _, such as pr-gate or specs check,"
@@ -79,6 +88,8 @@ def run(group: str, words: Sequence[str], skills: Path | None = None) -> int:
     if name not in named:
         print(f"{usage(group)}\nshipmill {group}: no command {name!r}", file=sys.stderr)
         return 2
+    if name in MOVED[group]:
+        return moved(MOVED[group][name], passed)
     script = (skills_dir() if skills is None else skills) / named[name]
     argv, path = sys.argv, sys.path[:]
     # as `python <script>` runs it: its folder first on the path, where it imports its siblings
@@ -90,6 +101,16 @@ def run(group: str, words: Sequence[str], skills: Path | None = None) -> int:
     finally:
         sys.argv, sys.path[:] = argv, path
     return 0
+
+
+def moved(module: str, passed: Sequence[str]) -> int:
+    """A moved script's command: its module's main called with the words, and its exit code as
+    run() returns a script's"""
+    main: Callable[[Sequence[str]], int] = importlib.import_module(module).main
+    try:
+        return main(list(passed))
+    except SystemExit as exc:
+        return exit_code(exc.code)
 
 
 def exit_code(code: object) -> int:

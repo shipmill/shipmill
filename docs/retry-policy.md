@@ -96,8 +96,10 @@ until `retry_hours` pass.
 ## Where each rule is built
 
 One implementation runs gh for shipmill's own code: `gh_call.py`
-(`skills/github-ship-watch/scripts/gh_call.py`, which the package loads as
-`shipmill.gh_call`), under the budget's entry point, `shipmill.github_budget.call`. A path that
+(`src/shipmill/scripts/gh_call.py` since spec 148 moved it there, S-148-4; the package reaches it
+through `shipmill.gh_call`, and `skills/github-ship-watch/scripts/gh_call.py`, which every skill
+script loads, is the guard and a shim that hands them that module), under the budget's entry
+point, `shipmill.github_budget.call`. A path that
 retries on its own joins them rather than adding a second mechanism. Two paths predate this
 page and keep their own: `land.py`'s pushes, which are git's, not gh's, and never land twice
 (the tag's runs again only once `git ls-remote` shows no tag on origin; the sync's is rebuilt
