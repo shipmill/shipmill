@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.item_status import Holder, Step
+from shipmill.model import Holder, Step
 from tests import test_chain_integrity as chain_integrity
 from tests import test_cycle_states as cycle_states
 from tests import test_direction_ids_revisit as direction_ids

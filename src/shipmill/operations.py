@@ -28,6 +28,47 @@ class Code(StrEnum):
     NOT_READ_BACK = "NOT_READ_BACK"
     NO_DECIDED_COMMENT = "NO_DECIDED_COMMENT"
     RELAY_BY_OPERATION = "RELAY_BY_OPERATION"
+    NOT_OPEN = "NOT_OPEN"
+    ALREADY_LINKED = "ALREADY_LINKED"
+    LINK_CYCLE = "LINK_CYCLE"
+    OTHER_REPO = "OTHER_REPO"
+    PROPOSAL_DECLINED = "PROPOSAL_DECLINED"
+    PROPOSAL_UNKNOWN = "PROPOSAL_UNKNOWN"
+    PROPOSAL_STALE = "PROPOSAL_STALE"
+    MAINTAINER_MOVE = "MAINTAINER_MOVE"
+    LEVEL_PROPOSES = "LEVEL_PROPOSES"
+    LINK_REFUSED = "LINK_REFUSED"
+    WAIT_BY_OPERATION = "WAIT_BY_OPERATION"
+    MENTION = "MENTION"
+    MARKER_IN_TEXT = "MARKER_IN_TEXT"
+    TOO_LONG = "TOO_LONG"
+    LEAK = "LEAK"
+    CYCLE = "CYCLE"
+    CROSS_REPO = "CROSS_REPO"
+    ISSUE_ON_PULL_REQUEST = "ISSUE_ON_PULL_REQUEST"
+    WAITS_ON_ITSELF = "WAITS_ON_ITSELF"
+    WAITED_CLOSED = "WAITED_CLOSED"
+    SHORT_HEAD = "SHORT_HEAD"
+    METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
+    LEVELS_UNREADABLE = "LEVELS_UNREADABLE"
+    MERGE_OTHER_REPO = "MERGE_OTHER_REPO"
+    DECISION_LABELLED = "DECISION_LABELLED"
+    ZONE_NEVER = "ZONE_NEVER"
+    GATE_NO_VERDICT = "GATE_NO_VERDICT"
+    GATE_NOT_READY = "GATE_NOT_READY"
+    GATE_QUEUED = "GATE_QUEUED"
+    HEAD_MOVED = "HEAD_MOVED"
+    QUESTION_BY_OPERATION = "QUESTION_BY_OPERATION"
+    DECIDED_BY_OPERATION = "DECIDED_BY_OPERATION"
+    VERDICT_BY_OPERATION = "VERDICT_BY_OPERATION"
+    UNKNOWN_ZONE = "UNKNOWN_ZONE"
+    ASKED_BEFORE = "ASKED_BEFORE"
+    CHECKS_PENDING = "CHECKS_PENDING"
+    CHECKS_FAILED = "CHECKS_FAILED"
+    ADVISORY = "ADVISORY"
+    NOT_NOTIFY = "NOT_NOTIFY"
+    FILES_UNREADABLE = "FILES_UNREADABLE"
+    RECORD_MARKER = "RECORD_MARKER"
     FAILED = "FAILED"
 
 
@@ -46,6 +87,47 @@ RULES: dict[Code, str | None] = {
     Code.NOT_READ_BACK: "D-93",
     Code.NO_DECIDED_COMMENT: "D-103",
     Code.RELAY_BY_OPERATION: "S-143-8",
+    Code.NOT_OPEN: "S-145-5",
+    Code.ALREADY_LINKED: "S-145-5",
+    Code.LINK_CYCLE: "S-145-5",
+    Code.OTHER_REPO: "S-145-5",
+    Code.PROPOSAL_DECLINED: "S-145-12",
+    Code.PROPOSAL_UNKNOWN: "S-145-10",
+    Code.PROPOSAL_STALE: "S-145-10",
+    Code.MAINTAINER_MOVE: "S-145-8",
+    Code.LEVEL_PROPOSES: "S-145-9",
+    Code.LINK_REFUSED: "S-145-10",
+    Code.WAIT_BY_OPERATION: "S-147-10",
+    Code.MENTION: "D-61",
+    Code.MARKER_IN_TEXT: "S-090-4",
+    Code.TOO_LONG: "S-050-5",
+    Code.LEAK: "D-94",
+    Code.CYCLE: "S-041-11",
+    Code.CROSS_REPO: "S-038-11",
+    Code.ISSUE_ON_PULL_REQUEST: "S-017-9",
+    Code.WAITS_ON_ITSELF: "S-041-11",
+    Code.WAITED_CLOSED: "D-111",
+    Code.SHORT_HEAD: "S-030-24",
+    Code.METHOD_NOT_ALLOWED: "S-072-6",
+    Code.LEVELS_UNREADABLE: "S-030-13",
+    Code.MERGE_OTHER_REPO: "S-030-13",
+    Code.DECISION_LABELLED: "S-030-23",
+    Code.ZONE_NEVER: "D-48",
+    Code.GATE_NO_VERDICT: "S-055-3",
+    Code.GATE_NOT_READY: "S-055-1",
+    Code.GATE_QUEUED: "S-056-8",
+    Code.HEAD_MOVED: "S-055-2",
+    Code.QUESTION_BY_OPERATION: "S-150-12",
+    Code.DECIDED_BY_OPERATION: "S-150-12",
+    Code.VERDICT_BY_OPERATION: "S-150-12",
+    Code.UNKNOWN_ZONE: "D-130",
+    Code.ASKED_BEFORE: "D-182",
+    Code.CHECKS_PENDING: "S-150-2",
+    Code.CHECKS_FAILED: "S-150-2",
+    Code.ADVISORY: "D-104",
+    Code.NOT_NOTIFY: "S-150-8",
+    Code.FILES_UNREADABLE: "D-177",
+    Code.RECORD_MARKER: "S-150-11",
     Code.FAILED: None,
 }
 
@@ -120,18 +202,21 @@ def collect(*refusals: Refusal | None) -> None:
 @dataclass(frozen=True, slots=True)
 class Done:
     """An operation's result: the comment it wrote (None on a dry run), whether needs-decision
-    came off, and on a dry run the lines it would write"""
+    came off, on a dry run the lines it would write, and the keys one operation adds, such as
+    progress's `created` and wait's `link` (spec 147)"""
 
     comment: str | None
     dry_run: bool
     label_removed: bool
     lines: tuple[str, ...] = ()
+    extra: tuple[tuple[str, object], ...] = ()
 
     def as_dict(self) -> dict[str, object]:
         result: dict[str, object] = {
             "comment": self.comment,
             "dry_run": self.dry_run,
             "label_removed": self.label_removed,
+            **dict(self.extra),
         }
         if self.dry_run:
             result["lines"] = list(self.lines)

@@ -2,7 +2,6 @@
 
 import importlib.util
 import json
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -830,20 +829,18 @@ def test_s040_13_the_310_reader_reads_the_stages_as_tomllib_does(ss: ModuleType)
         ss.agent_stages_set_310('autonomy.triage = "act"\n' + GATE, where, ws)
 
 
-def test_s040_13_autonomy_implicit_runs_under_python_310(tmp_path: Path) -> None:
+def test_s040_13_autonomy_implicit_runs_loaded_by_path(tmp_path: Path) -> None:
     write(tmp_path, ".github/shipmill.toml", GATE + '\n[autonomy]\nrelease = "act"\n')
     write(tmp_path, "set/.github/shipmill.toml", GATE + '\n[autonomy]\nland = "propose"\n')
-    uv = shutil.which("uv")
-    assert uv is not None, "uv runs the skill scripts"
     code = (
         "import importlib.util, sys; from pathlib import Path\n"
         "spec = importlib.util.spec_from_file_location('setup_state', sys.argv[1])\n"
         "ss = importlib.util.module_from_spec(spec); sys.modules['setup_state'] = ss; spec.loader.exec_module(ss)\n"
-        "ws = ss.watch_module(); assert ws.tomllib is None, 'tomllib on 3.10'\n"
+        "ws = ss.watch_module()\n"
         "root = Path(sys.argv[2])\n"
         "print([r.state for r in ss.autonomy_rows(root, ws)], ss.autonomy_rows(root / 'set', ws))\n"
     )
-    command = [uv, "run", "--no-project", "--python", "3.10", "python", "-c", code, str(SCRIPT), str(tmp_path)]
+    command = [sys.executable, "-c", code, str(SCRIPT), str(tmp_path)]
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "['AUTONOMY_IMPLICIT'] []"
@@ -1085,21 +1082,19 @@ def test_s015_12_the_310_reader_reads_lanes_and_environments_as_tomllib_does(ss:
         ss.lane_runner_config_310("[lanes]\nstable = { quiet_minutes = 30 }\n", where, ws)
 
 
-def test_s015_12_runner_shared_runs_under_python_310(tmp_path: Path) -> None:
+def test_s015_12_runner_shared_runs_loaded_by_path(tmp_path: Path) -> None:
     runner_repo(tmp_path, '\'["self-hosted","linux"]\'', "[self-hosted]")
-    uv = shutil.which("uv")
-    assert uv is not None, "uv runs the skill scripts"
     code = (
         "import importlib.util, sys; from pathlib import Path\n"
         "spec = importlib.util.spec_from_file_location('setup_state', sys.argv[1])\n"
         "ss = importlib.util.module_from_spec(spec); sys.modules['setup_state'] = ss; spec.loader.exec_module(ss)\n"
-        "ws = ss.watch_module(); assert ws.tomllib is None, 'tomllib on 3.10'\n"
+        "ws = ss.watch_module()\n"
         "print(sys.version_info[:2], [r.state for r in ss.runner_rows(Path(sys.argv[2]), ws)])\n"
     )
-    command = [uv, "run", "--no-project", "--python", "3.10", "python", "-c", code, str(SCRIPT), str(tmp_path)]
+    command = [sys.executable, "-c", code, str(SCRIPT), str(tmp_path)]
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == "(3, 10) ['RUNNER_SHARED']"
+    assert done.stdout.strip() == f"{tuple(sys.version_info[:2])} ['RUNNER_SHARED']"
 
 
 # -- #496, D-42: CHANGELOG_RULES ------------------------------------------------------------
@@ -1176,10 +1171,8 @@ def test_496_a_rules_file_that_isnt_utf8_fails(ss: ModuleType, tmp_path: Path) -
     assert exc.value.code == 2
 
 
-def test_496_changelog_rules_runs_under_python_310(tmp_path: Path) -> None:
+def test_496_changelog_rules_runs_loaded_by_path(tmp_path: Path) -> None:
     rules_repo(tmp_path)
-    uv = shutil.which("uv")
-    assert uv is not None, "uv runs the skill scripts"
     code = (
         "import importlib.util, sys; from pathlib import Path\n"
         "spec = importlib.util.spec_from_file_location('setup_state', sys.argv[1])\n"
@@ -1187,10 +1180,12 @@ def test_496_changelog_rules_runs_under_python_310(tmp_path: Path) -> None:
         "print(sys.version_info[:2], [r.detail.split(' ')[0] for r in ss.changelog_rule_rows(Path(sys.argv[2]),"
         " ss.watch_module())])\n"
     )
-    command = [uv, "run", "--no-project", "--python", "3.10", "python", "-c", code, str(SCRIPT), str(tmp_path)]
+    command = [sys.executable, "-c", code, str(SCRIPT), str(tmp_path)]
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == "(3, 10) ['CLAUDE.md:3', 'CONTRIBUTING.md:4', '.github/CONTRIBUTING.md:1']"
+    assert done.stdout.strip() == (
+        f"{tuple(sys.version_info[:2])} ['CLAUDE.md:3', 'CONTRIBUTING.md:4', '.github/CONTRIBUTING.md:1']"
+    )
 
 
 # -- product (spec 043) ----------------------------------------------------------------------
@@ -1390,17 +1385,15 @@ def test_s043_6_a_malformed_own_product_table_exits_2(ss: ModuleType, tmp_path: 
     assert gh.calls == []
 
 
-def test_s043_3_the_product_rows_run_under_python_310(tmp_path: Path) -> None:
+def test_s043_3_the_product_rows_run_loaded_by_path(tmp_path: Path) -> None:
     product_repo(tmp_path)
     write(tmp_path, "set/.github/shipmill.toml", APP + "\n[product]\nstandalone = true\n")
     configs = {"me/api": APP, "me/product": APP + '\n[product]\nrepos = ["me/demo"]\n', "me/bare": None}
-    uv = shutil.which("uv")
-    assert uv is not None, "uv runs the skill scripts"
     code = (
         "import importlib.util, json, sys; from pathlib import Path\n"
         "spec = importlib.util.spec_from_file_location('setup_state', sys.argv[1])\n"
         "ss = importlib.util.module_from_spec(spec); sys.modules['setup_state'] = ss; spec.loader.exec_module(ss)\n"
-        "ws = ss.watch_module(); assert ws.tomllib is None, 'tomllib on 3.10'\n"
+        "ws = ss.watch_module()\n"
         "configs = json.loads(sys.argv[3])\n"
         "def gh(cmd):\n"
         "    if cmd[:3] == ['gh', 'api', 'user']: return 'me'\n"
@@ -1411,7 +1404,7 @@ def test_s043_3_the_product_rows_run_under_python_310(tmp_path: Path) -> None:
         "print([r.state for r in ss.product_rows('me/demo', root, ws, gh)],"
         " [r.state for r in ss.product_rows('me/demo', root / 'set', ws, gh)])\n"
     )
-    command = [uv, "run", "--no-project", "--python", "3.10", "python", "-c", code, str(SCRIPT), str(tmp_path)]
+    command = [sys.executable, "-c", code, str(SCRIPT), str(tmp_path)]
     done = subprocess.run([*command, json.dumps(configs)], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "['PRODUCT_LISTED'] ['PRODUCT_OK']"

@@ -1115,8 +1115,7 @@ def test_1485_the_lanes_release_workflows_are_read_from_every_lane() -> None:
 
 def test_1485_python_310_reads_the_lanes_release_workflows_as_tomllib_does() -> None:
     """Without tomllib, plain [lanes.<name>] tables are read, and a form it can't read stops the gate"""
-    uv = shutil.which("uv")
-    assert uv is not None
+    # S-148-2: a script runs on 3.14 with the package, so the 3.10 readers are called by name
     configs = [
         RELEASE_CONFIG,
         "[lanes.stable]\ndispatch = [\n  'publish.yml',  # PyPI\n  \"pages.yml\",\n]\n",
@@ -1131,15 +1130,15 @@ def test_1485_python_310_reads_the_lanes_release_workflows_as_tomllib_does() -> 
         "import importlib.util, json, sys\n"
         "spec = importlib.util.spec_from_file_location('pr_gate', sys.argv[1])\n"
         "pg = importlib.util.module_from_spec(spec); sys.modules['pr_gate'] = pg; spec.loader.exec_module(pg)\n"
-        "assert pg.watch_state().tomllib is None, 'tomllib on 3.10'\n"
         "def read(text):\n"
         "    try:\n"
-        "        return sorted(pg.release_workflows(text, 'cfg'))\n"
+        "        ws = pg.watch_state()\n"
+        "        return sorted(pg.release_workflows_310(text, 'cfg', ws) | pg.deploy_workflows_310(text, 'cfg', ws))\n"
         "    except pg.GateError:\n"
         "        return 'refused'\n"
         "print(json.dumps([read(t) for t in json.loads(sys.argv[2])]))\n"
     )
-    command = [uv, "run", "--no-project", "--python", "3.10", "python", "-c", code, str(SCRIPT), json.dumps(configs)]
+    command = [sys.executable, "-c", code, str(SCRIPT), json.dumps(configs)]
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout) == [
@@ -1204,8 +1203,7 @@ def test_2198_a_malformed_environments_table_stops_the_gate(config: str) -> None
 
 def test_2198_python_310_reads_the_environments_deploy_workflows_as_tomllib_does() -> None:
     """Without tomllib, plain [environments.<name>] tables are read, and a form it can't read stops the gate"""
-    uv = shutil.which("uv")
-    assert uv is not None
+    # S-148-2: a script runs on 3.14 with the package, so the 3.10 readers are called by name
     configs = [
         DEPLOY_CONFIG,
         "[environments.docs]\nworkflow = 'deploy.yml'  # Pages\n[environments.prod]\nfrom = \"docs\"\n",
@@ -1220,15 +1218,15 @@ def test_2198_python_310_reads_the_environments_deploy_workflows_as_tomllib_does
         "import importlib.util, json, sys\n"
         "spec = importlib.util.spec_from_file_location('pr_gate', sys.argv[1])\n"
         "pg = importlib.util.module_from_spec(spec); sys.modules['pr_gate'] = pg; spec.loader.exec_module(pg)\n"
-        "assert pg.watch_state().tomllib is None, 'tomllib on 3.10'\n"
         "def read(text):\n"
         "    try:\n"
-        "        return sorted(pg.release_workflows(text, 'cfg'))\n"
+        "        ws = pg.watch_state()\n"
+        "        return sorted(pg.release_workflows_310(text, 'cfg', ws) | pg.deploy_workflows_310(text, 'cfg', ws))\n"
         "    except pg.GateError:\n"
         "        return 'refused'\n"
         "print(json.dumps([read(t) for t in json.loads(sys.argv[2])]))\n"
     )
-    command = [uv, "run", "--no-project", "--python", "3.10", "python", "-c", code, str(SCRIPT), json.dumps(configs)]
+    command = [sys.executable, "-c", code, str(SCRIPT), json.dumps(configs)]
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout) == [
@@ -4608,10 +4606,9 @@ def test_s056_6_a_base_without_land_window_reads_neither_window_nor_labels(tmp_p
     assert uvx_calls(record) == [] and label_reads(tmp_path) == []
 
 
-def test_s056_4_python_310_finds_every_form_of_land_window() -> None:
-    """Without tomllib, a dotted or inline [land.window] still runs `shipmill window`, never lets a held PR through"""
-    uv = shutil.which("uv")
-    assert uv is not None
+def test_s056_4_a_loaded_script_finds_every_form_of_land_window() -> None:
+    """A dotted or inline [land.window] still runs `shipmill window`, never lets a held PR through; loaded by
+    path, a script runs on the package's Python (S-148-2), so tomllib reads each form"""
     configs = [
         '[land.window]\ntimezone = "UTC"\n',
         '[land]\nwindow.timezone = "UTC"\n',
@@ -4623,10 +4620,9 @@ def test_s056_4_python_310_finds_every_form_of_land_window() -> None:
         "import importlib.util, json, sys\n"
         "spec = importlib.util.spec_from_file_location('pr_gate', sys.argv[1])\n"
         "pg = importlib.util.module_from_spec(spec); sys.modules['pr_gate'] = pg; spec.loader.exec_module(pg)\n"
-        "assert pg.watch_state().tomllib is None, 'tomllib on 3.10'\n"
         "print([pg.has_land_window(t, 'cfg') for t in json.loads(sys.argv[2])])\n"
     )
-    command = [uv, "run", "--no-project", "--python", "3.10", "python", "-c", code, str(SCRIPT), json.dumps(configs)]
+    command = [sys.executable, "-c", code, str(SCRIPT), json.dumps(configs)]
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "[True, True, True, True, False]"

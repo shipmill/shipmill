@@ -2,12 +2,12 @@
 """Write and show the links of a chain of work across issues and repos (spec 017).
 
 Usage:
-  chains.py link <owner/repo#N> --blocked-by <owner/repo#M> [--no-text]
-  chains.py link <owner/repo#P> --child <owner/repo#C> [--no-text]
+  chains.py link <owner/repo#N> --blocked-by <owner/repo#M> [--no-text] [--json]
+  chains.py link <owner/repo#P> --child <owner/repo#C> [--no-text] [--json]
   chains.py link --product <owner/repo#P> --child <owner/repo#C> [--no-text]
   chains.py link --product <owner/repo#N> --blocked-by <owner/repo#M> [--no-text]
-  chains.py unlink <owner/repo#N> --blocked-by <owner/repo#M>
-  chains.py unlink <owner/repo#P> --child <owner/repo#C>
+  chains.py unlink <owner/repo#N> --blocked-by <owner/repo#M> [--json]
+  chains.py unlink <owner/repo#P> --child <owner/repo#C> [--json]
   chains.py show <owner/repo#N>... [--json] [--trusted-only] [--bot-login LOGIN]
   chains.py impact [<owner/repo#N>...] [--repo OWNER/NAME]... [--json] [--trusted-only] [--bot-login LOGIN]
   chains.py stalled [<owner/repo#N>...] [--repo OWNER/NAME]... [--days N] [--json] [--trusted-only]
@@ -81,6 +81,12 @@ link  writes a link in both forms triage_state.py reads:
       are already in place on a cycle: link never exits 0 on one. A closed item holds
       nothing, so no cycle runs through one. With --product, the walk reads a listed repo's
       items through `shipmill gh --product <that repo>`, any other's through plain gh.
+
+      With --json, link and unlink print one object (spec 147): {"ok": true, "link":
+      "linked" | "already linked" | "text only" | "not linked"}, with "error" beside text only,
+      or {"ok": false, "code": <CODE>, "message": <text>} with exit 2, the code CYCLE,
+      CROSS_REPO, ISSUE_ON_PULL_REQUEST (an issue held on a pull request), BAD_ARGUMENTS, or
+      FAILED. Without it a refusal's stderr line is "error: <CODE>: <message>".
 
       Exit 0 when the link is in place (or text only), 2 on a malformed reference, an
       issue that doesn't exist or is a pull request, an issue linked to itself (each
@@ -232,10 +238,21 @@ Needs the gh CLI, authenticated, and for link with an [agents] section uvx. Pyth
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folder, holding the guard
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import _shipmill_guard
+
+_shipmill_guard.check(__file__, ("script", "chains"), __name__ == "__main__")  # spec 148
+
 import argparse
 import base64
+import contextlib
 import datetime as dt
 import importlib.util
+import io
 import json
 import re
 import subprocess
@@ -472,9 +489,31 @@ class Refused(Exception):
     """The forge refused to read or write the native relation; its first error line"""
 
 
-def fail(message: str) -> NoReturn:
-    sys.stderr.write(f"error: {message}\n")
-    raise SystemExit(2)
+# spec 147: link's and unlink's refusal codes, the one object --json prints and shipmill reads
+CYCLE = "CYCLE"
+CROSS_REPO = "CROSS_REPO"
+ISSUE_ON_PULL_REQUEST = "ISSUE_ON_PULL_REQUEST"
+BAD_ARGUMENTS = "BAD_ARGUMENTS"
+FAILED = "FAILED"
+
+
+class Failure(SystemExit):
+    """A refusal that exits 2: its code and its message (S-147-9). link and unlink print it as
+    `error: <CODE>: <message>`, or as --json's object; every other command as `error: <message>`"""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(2)
+        self.code_name = code
+        self.message = message
+
+
+CODED: list[bool] = [False]  # while link or unlink runs, main prints a refusal with its code
+
+
+def fail(message: str, code: str = FAILED) -> NoReturn:
+    if not CODED[0]:
+        sys.stderr.write(f"error: {message}\n")
+    raise Failure(code, message)
 
 
 # github-ship-watch's gh_call.py: the one way shipmill's scripts run gh, a read that failed on
@@ -680,14 +719,16 @@ def refuse_outside(product: Product | None, refs: Sequence[Ref], coordinated: bo
         if product is None or not product.repos:
             fail(
                 f"--product is the coordinator's: it needs [product] repos in {CONFIG}, which only the "
-                "product's home repo has (D-47)"
+                "product's home repo has (D-47)",
+                BAD_ARGUMENTS,
             )
         home = product.origin or "the checkout's origin, which can't be told"
         for ref in refs:
             if not product.is_listed(ref) and not product.is_origin(ref):
                 fail(
                     f"--product links only the product's repos: {ref} is in neither a repo [product] repos "
-                    f"lists ({', '.join(product.repos)}) nor the home repo ({home})"
+                    f"lists ({', '.join(product.repos)}) nor the home repo ({home})",
+                    CROSS_REPO,
                 )
         return
     if product is None or product.home is None:
@@ -699,7 +740,8 @@ def refuse_outside(product: Product | None, refs: Sequence[Ref], coordinated: bo
                 f"{ref} is in another repo than this one ({own}), a component of {product.home} "
                 "([product] home): an item here waits only on items in the same repo (D-47); report work "
                 "for another repo in this repo, labelled upstream. A link across the product's repos is "
-                f"the coordinator's, from {product.home} with --product"
+                f"the coordinator's, from {product.home} with --product",
+                CROSS_REPO,
             )
 
 
@@ -711,7 +753,8 @@ def refuse_home_blocker(product: Product, target: Ref, other: Ref) -> None:
         fail(
             f"{target} is in a listed repo of the product and {other} in its home repo: no component "
             "issue waits on a home-repo item (D-60); file the component's part once the home item is "
-            "done, or link the home issue as blocked by the component's"
+            "done, or link the home issue as blocked by the component's",
+            CROSS_REPO,
         )
 
 
@@ -784,7 +827,7 @@ def product_writer(product: Product, parent: Ref, child: Ref) -> list[str]:
 def parse_ref(text: str) -> Ref:
     m = REFERENCE.match(text.strip())
     if m is None:
-        fail(f"malformed reference {text!r}: want owner/repo#N")
+        fail(f"malformed reference {text!r}: want owner/repo#N", BAD_ARGUMENTS)
     return Ref(m["owner"], m["name"], int(m["num"]))
 
 
@@ -801,10 +844,10 @@ def errors_of(response: dict[str, Any]) -> list[Any]:
     return list(errors)
 
 
-def resolve(run: Runner, ref: Ref, pull: bool = False) -> Issue:
+def resolve(run: Runner, ref: Ref, pull: bool = False, pull_code: str = BAD_ARGUMENTS) -> Issue:
     """The issue ref names, or with pull a pull request too (spec 041: the item that waits on a
     --blocked-by link); exits 2 naming it when it doesn't exist or is a pull request pull
-    doesn't allow"""
+    doesn't allow, the latter with pull_code (S-147-9)"""
     response = run(RESOLVE, {"owner": ref.owner, "name": ref.name, "number": ref.number})
     errors = errors_of(response)
     if errors and all(isinstance(e, dict) and e.get("type") == "NOT_FOUND" for e in errors):
@@ -816,7 +859,7 @@ def resolve(run: Runner, ref: Ref, pull: bool = False) -> Issue:
         fail(f"no issue {ref}")
     kind = node.get("__typename")
     if kind != "Issue" and not (pull and kind == "PullRequest"):
-        fail(f"{ref} is a pull request, not an issue")
+        fail(f"{ref} is a pull request, not an issue", pull_code)
     body = str(node["body"] or "")
     labels = frozenset(str(n.get("name")) for n in ((node.get("labels") or {}).get("nodes") or []))
     plan = kind == "Issue" and goal_plan(node, body)
@@ -1032,16 +1075,20 @@ def link(
     loses it when the relation the call adds leaves no Depends on line that none records"""
     labeller: Label = label if label is not None else no_label
     if target.same(other):
-        fail(f"{target} can't be linked to itself")
+        fail(f"{target} can't be linked to itself", BAD_ARGUMENTS)
     read_other = run if run_other is None else run_other
     issue = resolve(run, target, pull=not child)
-    upstream = resolve(read_other, other, pull=issue.pull)  # S-137-2: only a pull request waits on one
+    on_pull = BAD_ARGUMENTS if child else ISSUE_ON_PULL_REQUEST  # S-017-9: an issue never waits on a pull request
+    upstream = resolve(read_other, other, pull=issue.pull, pull_code=on_pull)  # S-137-2: a pull request may
     loop = closed_loop(read_for or (lambda ref: run), target, other, pulls=upstream.pull)
     if loop is not None:
-        fail(f"linking {target} to {other} closes a cycle: {' -> '.join(str(ref) for ref in loop)}")
+        fail(f"linking {target} to {other} closes a cycle: {' -> '.join(str(ref) for ref in loop)}", CYCLE)
     if issue.pull:
         if not text:
-            fail(f"{target} is a pull request: its link is a Depends on line alone, which --no-text never writes")
+            fail(
+                f"{target} is a pull request: its link is a Depends on line alone, which --no-text never writes",
+                BAD_ARGUMENTS,
+            )
         if names(issue.body, target, other):
             print("already linked")
         else:
@@ -1179,7 +1226,7 @@ def unlink(
     leaves no Depends on line that no blocked-by relation records, read as link reads them:
     blocker_reader gives a home issue's listed blocker its own token (#2603)"""
     if target.same(other):
-        fail(f"{target} can't be linked to itself")
+        fail(f"{target} can't be linked to itself", BAD_ARGUMENTS)
     read_other = run if run_other is None else run_other
     issue = resolve(run, target, pull=not child)
     upstream = resolve(read_other, other, pull=issue.pull)  # S-137-4: a pull request's line on one
@@ -2082,6 +2129,9 @@ def main(
             help="the issue it waits on (a pull request too, for a pull request)",
         )
         how.add_argument("--child", metavar="OWNER/REPO#C", help="the issue to put under it as a sub-issue")
+        linking.add_argument(
+            "--json", action="store_true", help="print one object: the link's state, or the refusal's code (spec 147)"
+        )
     link_parser.add_argument(
         "--product",
         action="store_true",
@@ -2161,6 +2211,57 @@ def main(
         if args.command == "impact":
             return impact(reader, contents, starts, args.json, moment)
         return stalled(reader, contents, starts, args.json, moment, args.days)
+    CODED[0] = True
+    said = io.StringIO()
+    try:
+        if args.json:
+            with contextlib.redirect_stdout(said):
+                code = linking_command(args, run, write, checkout, execute, edit, comment, label)
+        else:
+            code = linking_command(args, run, write, checkout, execute, edit, comment, label)
+    except Failure as exc:
+        if args.json:
+            print(json.dumps({"ok": False, "code": exc.code_name, "message": exc.message}))
+        else:
+            sys.stderr.write(f"error: {exc.code_name}: {exc.message}\n")
+        raise SystemExit(2) from None
+    except SystemExit as exc:  # a gh failure: its error is on stderr already
+        if not args.json or exc.code in (0, None):
+            raise
+        why = exc.code if isinstance(exc.code, str) else "gh failed; its error is on stderr"
+        print(json.dumps({"ok": False, "code": FAILED, "message": why}))
+        raise SystemExit(2) from None
+    finally:
+        CODED[0] = False
+    if args.json:
+        print(json.dumps(linked_state(args.command, said.getvalue())))
+    return code
+
+
+def linked_state(command: str, printed: str) -> dict[str, Any]:
+    """S-147-9: --json's object for what link or unlink printed: the link's state after it,
+    "linked", "already linked", "text only" (with the forge's error), or "not linked" """
+    lines = [line.strip() for line in printed.splitlines() if line.strip()]
+    refused = next((line.removeprefix("text only: ") for line in lines if line.startswith("text only: ")), None)
+    if refused is not None:
+        return {"ok": True, "link": "text only", "error": refused}
+    if command == "unlink":
+        return {"ok": True, "link": "not linked"}
+    wrote = any(line.startswith(("linked: ", "added to ")) for line in lines)
+    return {"ok": True, "link": "already linked" if "already linked" in lines and not wrote else "linked"}
+
+
+def linking_command(
+    args: argparse.Namespace,
+    run: Runner,
+    write: Runner | None,
+    checkout: Path | None,
+    execute: Execute,
+    edit: Edit | None,
+    comment: Comment | None,
+    label: Label | None,
+) -> int:
+    """link or unlink as main parsed it"""
     target = parse_ref(args.issue)
     other = parse_ref(args.child if args.child is not None else args.blocked_by)
     product_flag = getattr(args, "product", False)  # unlink takes no --product

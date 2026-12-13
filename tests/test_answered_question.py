@@ -13,9 +13,10 @@ from shipmill import answer, item_status
 from shipmill.agent_marker import marked
 from shipmill.agents import Login
 from shipmill.answer import Comment, Item, Kind, Request
+from shipmill.asking import Row, repeat_of
 from shipmill.errors import ReleaseError
 
-from .test_app_gh import Host, ItemReads, Runner, as_app_1484, host
+from .test_app_gh import host
 from .test_pr_gate import (
     DIRECTION,
     HEAD_SHA,
@@ -246,7 +247,8 @@ def test_2737_decision_answer_refuses_only_when_no_question_is_open() -> None:
         relay_of(answered)
 
 
-# shipmill gh posts no question that asks again what the maintainer answered at the same head (#2737)
+# `decision ask` posts no question that asks again what the maintainer answered at the same head
+# (#2737); spec 150 moved the rule from shipmill gh into the operation, `asking.repeat_of`
 
 GH_BOT = "demo-agent[bot]"
 GH_QUESTION = zoned(asks=(ASK,))
@@ -254,22 +256,20 @@ GH_RELAY = (
     "Decision by `@romamo`, relayed by Claude Code\n\n1. Land it\n\n<!-- shipmill:answers 1 -->\n\n"
     "<!-- shipmill:agent -->\n"
 )
+URL = "https://github.com/romamo/demo/pull/41#issuecomment-"
 
 
-def posting(body: str) -> list[str]:
-    return ["pr", "comment", "41", "--body", body]
+def thread_of(*rows: tuple[str, str, str]) -> list[Row]:
+    return [Row(login, association, body, f"{URL}{n + 1}") for n, (login, association, body) in enumerate(rows)]
 
 
-def answered_thread(*more: tuple[str, str, str]) -> ItemReads:
-    return ItemReads([(GH_BOT, "NONE", GH_QUESTION), (GH_BOT, "NONE", GH_RELAY), *more])
+def answered_thread(*more: tuple[str, str, str]) -> list[Row]:
+    return thread_of((GH_BOT, "NONE", GH_QUESTION), (GH_BOT, "NONE", GH_RELAY), *more)
 
 
 @pytest.mark.parametrize("repeat", [zoned(), zoned(asks=(ASK,))], ids=["2734: no ask named", "the same ask"])
-def test_2737_shipmill_gh_refuses_a_repeat_of_an_answered_question(tmp_path: Path, host: Host, repeat: str) -> None:
-    runner = Runner(code=0)
-    with pytest.raises(ReleaseError, match=r"asked the same.*same head.*D-182.*pr_gate.py again"):
-        as_app_1484(tmp_path, host, posting(repeat), answered_thread(), runner=runner)
-    assert runner.calls == []
+def test_2737_decision_ask_refuses_a_repeat_of_an_answered_question(repeat: str) -> None:
+    assert repeat_of(repeat, answered_thread(), GH_BOT) == f"{URL}1"
 
 
 @pytest.mark.parametrize(
@@ -278,14 +278,11 @@ def test_2737_shipmill_gh_refuses_a_repeat_of_an_answered_question(tmp_path: Pat
         (zoned(head="b" * 40), answered_thread()),  # another head: the gate judges whether the answer covers it
         (zoned("security"), answered_thread()),  # another zone
         (zoned(asks=(ASK, "security: x")), answered_thread()),  # a new ask
-        (zoned(), ItemReads([(GH_BOT, "NONE", GH_QUESTION)])),  # the earlier question has no answer
-        (zoned(), ItemReads([(GH_BOT, "NONE", GH_QUESTION), ("romamo", "OWNER", "2")])),  # another option
+        (zoned(), thread_of((GH_BOT, "NONE", GH_QUESTION))),  # the earlier question has no answer
+        (zoned(), thread_of((GH_BOT, "NONE", GH_QUESTION), ("romamo", "OWNER", "2"))),  # another option
         (zoned(), answered_thread((GH_BOT, "NONE", WITHDRAWN))),  # nothing stands: the answered one withdrawn
     ],
     ids=["another head", "another zone", "a new ask", "unanswered", "another option", "withdrawn"],
 )
-def test_2737_shipmill_gh_posts_a_question_the_gate_may_still_need(
-    tmp_path: Path, host: Host, repeat: str, thread: ItemReads
-) -> None:
-    runner = as_app_1484(tmp_path, host, posting(repeat), thread)
-    assert len(runner.calls) == 1
+def test_2737_decision_ask_posts_a_question_the_gate_may_still_need(repeat: str, thread: list[Row]) -> None:
+    assert repeat_of(repeat, thread, GH_BOT) is None

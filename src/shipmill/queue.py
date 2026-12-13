@@ -9,43 +9,42 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from shipmill import item_status
-from shipmill.item_links import Holds, ItemRef, Waiter, local_holds, merged, waiters
-from shipmill.item_status import CHILDREN, WAIT, Condition, Holder, Kind, PullDetail, Ref, Step, bucket, explain
+from shipmill.item_links import Holds, local_holds, merged, waiters
+from shipmill.item_status import (
+    CHILDREN,
+    HELD_ON,
+    WAIT,
+    PullDetail,
+    Ref,
+    bucket,
+    explain,
+    held_condition,
+    start_facts,
+    start_read,
+)
 from shipmill.land_window import LandWindow
+from shipmill.model import (
+    LINES,
+    PRECEDENCE,
+    Condition,
+    Holder,
+    Item,
+    ItemRef,
+    Kind,
+    Waiter,
+    carrier,
+    own_holder,
+    placed,
+)
+from shipmill.start import Held
 from shipmill.status import CLOSED_STATES, Facts, Issue, QuestionsRoom, questions_room
 
 SCHEMA = 1  # S-094-9: raised by a change that removes or renames a key, or changes a value's meaning
-# S-091-5, S-091-6, S-094-5: an item counts on the first of these that holds
-PRECEDENCE = (
-    Holder.ATTENTION,
-    Holder.MAINTAINER,
-    Holder.AGENT,
-    Holder.PEOPLE,
-    Holder.ELSEWHERE,
-    Holder.POSTPONED,
-    Holder.NOBODY,
-)
-# S-091-1, S-094-7: the lines in the order they print, with their labels
-LINES = (
-    (Holder.MAINTAINER, "waits on you"),
-    (Holder.AGENT, "agent takes it"),
-    (Holder.ATTENTION, "needs attention"),
-    (Holder.PEOPLE, "waits on people"),
-    (Holder.ELSEWHERE, "waits elsewhere"),
-    (Holder.POSTPONED, "postponed"),
-    (Holder.NOBODY, "waits on nobody"),
-)
 LINKED_STATES = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})  # its open pull requests, as --item reads
 OPEN_PULL = re.compile(r"(?<![\w/])#(\d+):(?:open|draft)\b")
 DONE = frozenset({"closed", "merged", "not_planned"})
 RATE_LIMIT = re.compile(r"rate limit", re.IGNORECASE)  # S-094-12: GitHub's primary or secondary limit
 ON_IT = re.compile(r"\bon it\b")  # S-094-7: a clears that acts on the item, named for one placed through another
-
-
-def own_holder(conditions: Sequence[Condition]) -> Holder:
-    """S-091-5, S-091-6, S-094-5: the first holder in PRECEDENCE among its conditions'; nobody
-    for none"""
-    return min((c.holder for c in conditions), key=PRECEDENCE.index, default=Holder.NOBODY)
 
 
 def linked(repo: str, issue: Issue, opened: frozenset[int]) -> tuple[int, ...]:
@@ -89,91 +88,10 @@ def pull_links(repo: str, number: int, on: Sequence[str], opened: frozenset[int]
     return tuple(dict.fromkeys(found))
 
 
-def placed[H](
-    own: Mapping[int, H], links: Mapping[int, tuple[int, ...]], order: Sequence[H]
-) -> dict[int, tuple[H, int | None]]:
-    """S-091-7, S-094-2: each item's line, the first in order among its own and its links'
-    lines, and the link it took it from (None for its own, which wins a tie); an item on a
-    cycle of links counts by its own conditions alone, so every walk ends"""
-
-    def reaches(start: int) -> bool:
-        seen: set[int] = set()
-        todo = list(links.get(start, ()))
-        while todo:
-            n = todo.pop()
-            if n == start:
-                return True
-            if n not in seen:
-                seen.add(n)
-                todo.extend(links.get(n, ()))
-        return False
-
-    looped = {n for n in own if reaches(n)}
-    found: dict[int, tuple[H, int | None]] = {}
-
-    def line(n: int) -> H:
-        if n not in found:
-            best: tuple[H, int | None] = (own[n], None)
-            for m in () if n in looped else links.get(n, ()):
-                theirs = line(m)
-                if order.index(theirs) < order.index(best[0]):
-                    best = (theirs, m)
-            found[n] = best
-        return found[n][0]
-
-    for n in own:
-        line(n)
-    return found
-
-
 def blocking(repo: str, number: int, holds: Holds, buckets: Mapping[int, str]) -> tuple[Waiter, ...]:
     """S-094-14: the open issues that wait on the item, by the code --item's blocks come from
     (S-088-14): each of the repo with its bucket, any other with its walk state's line"""
     return waiters(ItemRef(repo, number), holds, buckets.get)
-
-
-@dataclass(frozen=True, slots=True)
-class Item:
-    """S-094-1: one open item's record: its line, the link it took it from, what it waits on,
-    what waits on it, its umbrella, and the condition that places it"""
-
-    number: int
-    kind: Kind
-    holder: Holder
-    via: int | None
-    accept: str | None
-    why: str
-    clears: str
-    step: Step | None  # S-117-3: the step kind of the condition that places it
-    waits_on: tuple[str, ...]
-    conditions: tuple[Condition, ...]
-    blocks: tuple[Waiter, ...] = ()
-    parent: str | None = None
-    answer_by: str | None = None  # S-094-17: an open goal plan's answer date, from its PLAN_STATE row
-
-    def placing(self) -> dict[str, object]:
-        """S-094-8, S-094-16, S-094-17: the keys --item adds to its explanation, the same as
-        the summary's; its blocks come from its own walk (S-088-14)"""
-        return {
-            "holder": self.holder.value,
-            "via": self.via,
-            "accept": self.accept,
-            "why": self.why,
-            "clears": self.clears,
-            "step_kind": None if self.step is None else self.step.value,
-            "waits_on": list(self.waits_on),
-            "parent": self.parent,
-            "answer_by": self.answer_by,
-        }
-
-    def record(self) -> dict[str, object]:
-        return {
-            "number": self.number,
-            "kind": self.kind.value,
-            **self.placing(),
-            "blocks": [w.record() for w in self.blocks],
-            "conditions": [c.record() for c in self.conditions],
-        }
 
 
 def local_links(facts: Facts) -> tuple[Holds, dict[int, str]]:
@@ -186,6 +104,20 @@ def local_links(facts: Facts) -> tuple[Holds, dict[int, str]]:
     pulls = item_status.pull_holds(facts)
     buckets |= {ref.number: bucket(facts, ref.number, Kind.PULL) for ref, _, _, _ in pulls.values()}
     return holds | pulls, buckets
+
+
+def held_first(facts: Facts) -> dict[int, Held]:
+    """S-130-16: the first clause of the start predicate that holds each open candidate, from
+    queue's own read of the repo's facts; never held.json, the gate's cache"""
+    found = start_facts(facts)
+    held = {}
+    for issue in facts.issues:
+        if issue.state in CLOSED_STATES or issue.closed or issue.start is None:
+            continue
+        holds = start_read(facts, issue, found).holds
+        if holds:
+            held[issue.number] = holds[0]
+    return held
 
 
 def items(
@@ -209,6 +141,10 @@ def items(
     links |= {
         n: tuple(dict.fromkeys((*links.get(n, ()), *pull_links(facts.repo, n, on, opened)))) for n, on in idle.items()
     }
+    # S-130-16: a held candidate whose first clause names a holder sits on that holder alone,
+    # with that clause's reason and clears, and counts with no other item
+    first = {n: h for n, h in held_first(facts).items() if h.holder in HELD_ON}
+    links |= {n: () for n in first}
     todo = list(kinds if start is None else start)
     conditions: dict[int, tuple[Condition, ...]] = {}
     while todo:  # the closure over links, each item explained once
@@ -216,16 +152,13 @@ def items(
         if n not in conditions:
             conditions[n] = explain(facts, Ref(str(n), n, kinds.get(n)), read_detail, window).conditions
             todo.extend(links.get(n, ()))
-    own = {n: own_holder(found) for n, found in conditions.items()}
+    own = {n: HELD_ON[first[n].holder] if n in first else own_holder(found) for n, found in conditions.items()}
     lines = placed(own, {n: links.get(n, ()) for n in conditions}, PRECEDENCE)
 
-    def carrier(n: int) -> int:
-        """S-094-7: the item whose own condition places it, at the end of its via links"""
-        via = lines[n][1]
-        return n if via is None else carrier(via)
-
     def deciding(n: int) -> Condition:
-        on = carrier(n)
+        on = carrier(lines, n)
+        if on in first:  # S-130-16: its first clause's reason and clears place it
+            return held_condition(first[on])
         return next(c for c in conditions[on] if c.holder is lines[on][0])
 
     holds, buckets = local_links(facts) if held is None else held
@@ -247,7 +180,7 @@ def items(
             via,
             None if issue is None else item_status.accepts(facts, issue),
             decided.reason,
-            named(decided.clears, via, carrier(n)),
+            named(decided.clears, via, carrier(lines, n)),
             decided.step,
             tuple(
                 dict.fromkeys(
@@ -285,6 +218,7 @@ class Queue:
     holds: Holds = field(default_factory=dict)  # S-094-15: its BLOCKED issues' holds, for the fleet
     buckets: Mapping[int, str] = field(default_factory=dict)  # and their buckets
     questions: QuestionsRoom | None = None  # S-120-10: [agents] questions against what waits; None without the key
+    clauses: Mapping[int, str] = field(default_factory=dict)  # S-130-16: each held candidate's first clause
 
     def linked(self, fleet: Holds) -> Queue:
         """S-094-15: its records with what waits on each across the fleet's repos, its own
@@ -302,10 +236,17 @@ class Queue:
             "split": {
                 h.value: {"issues": list(ks[Kind.ISSUE]), "pulls": list(ks[Kind.PULL])} for h, ks in split.items()
             },
-            "items": [i.record() for i in self.items],
+            "items": [self.item_record(i) for i in self.items],
         }
         if self.questions is not None:  # S-120-10: an added key, there only with [agents] questions
             found["questions"] = self.questions.record()
+        return found
+
+    def item_record(self, item: Item) -> dict[str, object]:
+        """S-094-1's record of the item; a held candidate's adds the clause that places it (S-130-16)"""
+        found = item.record()
+        if item.number in self.clauses:
+            found["clause"] = self.clauses[item.number]
         return found
 
     def text(self) -> str:
@@ -376,7 +317,8 @@ def queue(facts: Facts, read_detail: Callable[[int], PullDetail], window: LandWi
     issues = sum(1 for i in facts.issues if i.state not in CLOSED_STATES and not i.closed)
     holds, buckets = local_links(facts)
     found = tuple(items(facts, read_detail, window, held=(holds, buckets)).values())
-    return Queue(facts.repo, issues, len(facts.pulls), found, holds, buckets, questions_room(facts))
+    clauses = {n: h.clause.value for n, h in held_first(facts).items()}
+    return Queue(facts.repo, issues, len(facts.pulls), found, holds, buckets, questions_room(facts), clauses)
 
 
 def fleet_linked(queues: Sequence[Queue]) -> list[Queue]:

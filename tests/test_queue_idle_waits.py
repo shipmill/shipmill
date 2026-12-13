@@ -11,12 +11,13 @@ import pytest
 
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import main
-from shipmill.item_status import Holder
-from shipmill.queue import Item, items
+from shipmill.model import Holder, Item
+from shipmill.queue import items
 from shipmill.status import Facts, Issue, Pull, Row
 from tests.test_status_item import NONE
 from tests.test_status_picture import REPO, VERSION_JSON, facts, host, repo_with_release
 from tests.test_status_summary import SummaryFake, configured
+from tests.triage_out import answer_triage_out
 
 WROTE_NOTHING = "the gate handed it to a session that wrote nothing on it; it waits for a change"
 IDLE = "idle since 2026-11-26 10:00 UTC (5 d ago): session s1"
@@ -112,6 +113,7 @@ class IdleFake(SummaryFake):
     """SummaryFake's picture with the four items of #1981 and the items they wait on"""
 
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        answer_triage_out(self, cmd)
         if cmd[1].endswith("watch_state.py") and "--host" not in cmd:
             self.seen.append(cmd)
             rows = [*(row_json(r) for r in ROWS), VERSION_JSON]

@@ -548,7 +548,7 @@ def test_s005_17_the_reference_defines_the_protocol() -> None:
     assert "1. <option> (recommended):" in first and "2. <option>:" in first
     for rule in (
         "The marker is the comment's first line",
-        "Add the `needs-decision` label",
+        "adds the `needs-decision` label",
         "Leave the item",
         "A denied tool call is a decision",
         "Removes the `needs-decision` label before it acts",

@@ -1,6 +1,6 @@
 # Goal plans and the comments around them
 
-Write each body to a file in the repo's `tmp/` and post it with `--body-file`, as for an opportunity ([opportunity.md](opportunity.md)). Every write runs as `shipmill gh` (SKILL.md, rule 7), as `uvx shipmill==0.309.0 gh ...`, the release this plugin pins (spec 031), in every session: the `<version>` the commands below write. Every comment intake writes on a plan issue starts with `Triage:` or a `<!-- shipmill:... -->` marker, so `intake_state.py` never reads it as the maintainer's answer, even where the session writes as the maintainer's own login.
+Write each body to a file in the repo's `tmp/` and post it with `--body-file`, as for an opportunity ([opportunity.md](opportunity.md)). Every write runs as `shipmill gh` (SKILL.md, rule 7), as `uvx shipmill==0.312.0 gh ...`, the release this plugin pins (spec 031), in every session: the `<version>` the commands below write. Every comment intake writes on a plan issue starts with `Triage:` or a `<!-- shipmill:... -->` marker, so `intake_state.py` never reads it as the maintainer's answer, even where the session writes as the maintainer's own login.
 
 ## The plan issue
 
@@ -49,7 +49,7 @@ none
 - A plan for a row with `follows` (spec 097) adds `Follows: #{P}` to the Goal section, on its own line right after the `Measure:` line (the `By:` line for a goal of kind goal), naming the finished plan it follows. `plans.py check` accepts one such line there and refuses any other line starting `Follows:`; a goal's first plan has none. Each line of the row's `missing` is answered: a Work item that reaches it, or a line under Notes saying why this plan leaves it out; the Order says what the last plan left missing and how this one reaches it
 
 ```bash
-uv run --no-project python <skill>/scripts/plans.py check tmp/plan-G-{n}.md
+uvx shipmill==<version> script plans check tmp/plan-G-{n}.md
 uvx shipmill==<version> gh issue create -R {owner/repo} --title "Plan for G-{n}: {goal text}" --label goal-plan --body-file tmp/plan-G-{n}.md
 ```
 

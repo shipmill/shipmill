@@ -10,11 +10,11 @@ import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from shipmill import doctor, label_registry
+from shipmill import start as predicate
 from shipmill.agents import Filler, Login
 from shipmill.autonomy import HOLD_LABEL, Autonomy, Source, StageKind, StageLevel
 from shipmill.classify import DEFAULT_REF, Detected
@@ -27,7 +27,6 @@ from shipmill.item_links import (
     FAILED,
     PENDING,
     Holds,
-    ItemRef,
     Links,
     OpenPull,
     Reach,
@@ -39,6 +38,7 @@ from shipmill.item_links import (
     waiters,
 )
 from shipmill.land_window import LandWindow
+from shipmill.model import Condition, Holder, ItemRef, Kind, Step, Who
 from shipmill.policy import Policy
 from shipmill.pr_plan import _gate as _pr_gate
 from shipmill.status import (
@@ -48,6 +48,7 @@ from shipmill.status import (
     Issue,
     Pull,
     Row,
+    _row_numbers,
     gh_read,
     github,
     parked,
@@ -56,8 +57,6 @@ from shipmill.status import (
     to_merge,
     waiting,
 )
-from shipmill.triage_states import Holder as Holder  # spec 127: the state table's types, read here as before
-from shipmill.triage_states import Step as Step
 from shipmill.triage_states import issue_bucket, stage_of
 from shipmill.version import PATTERN, TAG_PREFIX, Version
 
@@ -85,39 +84,11 @@ PAUSE_CAUSES = {
 }
 
 
-class Kind(StrEnum):
-    ISSUE = "issue"
-    PULL = "pull"
-
-
 SAID = {Kind.ISSUE: "an issue", Kind.PULL: "a pull request"}
-
-
-class Who(StrEnum):
-    """Who clears a condition: the maintainer, an agent (a gate tick), a person (an assignee or
-    the reporter), or an event (a check finishing, the window opening, an item closing)"""
-
-    MAINTAINER = "maintainer"
-    AGENT = "agent"
-    PERSON = "person"
-    EVENT = "event"
-
-    @property
-    def text(self) -> str:
-        return {"maintainer": "the maintainer", "agent": "an agent", "person": "a person", "event": "an event"}[
-            self.value
-        ]
 
 
 # S-117-2: the kind of the step a gate session takes on an item of each stage it works
 STAGE_STEP = {StageKind.TRIAGE: Step.TRIAGE, StageKind.FIX: Step.BUILD, StageKind.LAND: Step.LAND}
-# S-094-4: a condition's holder from its who, unless the condition names another
-WHO_HOLDER = {
-    Who.MAINTAINER: Holder.MAINTAINER,
-    Who.AGENT: Holder.AGENT,
-    Who.PERSON: Holder.PEOPLE,
-    Who.EVENT: Holder.NOBODY,
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,41 +295,6 @@ def read_pull_answer(
 
 
 @dataclass(frozen=True, slots=True)
-class Condition:
-    reason: str
-    who: Who
-    clears: str
-    held: bool = False  # spec 091: the gate's record holds it (GATE_RETRY, GATE_IDLE, GATE_PAUSED)
-    where: Holder | None = None  # S-094-4: a holder other than its who's
-    step: Step | None = None  # S-117-1: the kind of step that clears it
-
-    def __post_init__(self) -> None:
-        """S-117-1: a condition the maintainer, an agent or a person clears names its step kind,
-        and one an event clears or the gate's record holds names none"""
-        stepped = self.who is not Who.EVENT and not self.held
-        if stepped and self.step is None:
-            raise ValueError(f"a condition {self.who.text} clears needs its step kind: {self.reason!r}")
-        if not stepped and self.step is not None:
-            raise ValueError(f"a condition an event clears or the gate holds has no step kind: {self.reason!r}")
-
-    @property
-    def holder(self) -> Holder:
-        """S-094-4: attention when the gate's record holds it, else where, else its who's"""
-        if self.held:
-            return Holder.ATTENTION
-        return self.where if self.where is not None else WHO_HOLDER[self.who]
-
-    def record(self) -> dict[str, str | None]:
-        return {
-            "reason": self.reason,
-            "who": self.who.value,
-            "clears": self.clears,
-            "holder": self.holder.value,
-            "step_kind": None if self.step is None else self.step.value,  # S-117-3
-        }
-
-
-@dataclass(frozen=True, slots=True)
 class Explanation:
     repo: str
     number: int
@@ -369,6 +305,7 @@ class Explanation:
     merge: Merger | None = None  # S-104-6: a pull request item's own merge: line, when read
     own: OpenPull | None = None  # S-104-10: a pull request item's own state, its one entry in --json's pulls
     answer: str | None = None  # #2625: the url of the answer the merge gate counts, when read
+    start: StartRead | None = None  # S-130-15: the start predicate's answer, None for an explanation built without it
 
     @property
     def url(self) -> str:
@@ -1587,6 +1524,90 @@ def idle_wait(facts: Facts, on: str) -> Condition:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class StartRead:
+    """S-130-15: whether an issue is a candidate for build work (it carries a start record,
+    S-130-11), and every clause of the start predicate that holds it, in their order"""
+
+    candidate: bool
+    holds: tuple[predicate.Held, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.holds and not self.candidate:
+            raise ValueError("only a candidate for build work is held by the start predicate")
+
+    def record(self) -> dict[str, object]:
+        if not self.candidate:
+            return {"candidate": False}
+        return {
+            "candidate": True,
+            "holds": [
+                {"clause": h.clause.value, "reason": h.reason, "clears": h.clears, "holder": h.holder}
+                for h in self.holds
+            ],
+        }
+
+
+NO_CANDIDATE = StartRead(False)
+# S-130-15: a held clause's holder as a condition's who, where, and step kind; an item's own ref
+# (the blocker, spec, and revert clauses on this repo's item) is an event's, as a waits-on condition
+HELD_AS: dict[str, tuple[Who, Holder | None, Step | None]] = {
+    predicate.MAINTAINER: (Who.MAINTAINER, None, Step.DECIDE),
+    predicate.AGENT: (Who.AGENT, None, Step.LAND),
+    predicate.ELSEWHERE: (Who.EVENT, Holder.ELSEWHERE, None),
+    predicate.NOBODY: (Who.EVENT, None, None),
+}
+# S-130-16: the holders queue places a held candidate on itself, each a line of its own
+HELD_ON = {
+    predicate.MAINTAINER: Holder.MAINTAINER,
+    predicate.AGENT: Holder.AGENT,
+    predicate.ELSEWHERE: Holder.ELSEWHERE,
+    predicate.NOBODY: Holder.NOBODY,
+}
+
+
+def start_facts(facts: Facts) -> predicate.Facts:
+    """S-130-15, S-130-16: what the start predicate's clauses read, from status's own reads and
+    built by the code the walk builds its with (start.gather): the open pull requests with their
+    heads and needs-decision labels, the items waiting on the maintainer's answer counted as the
+    walk counts them (the numbers of watch_state.py's NEEDS_DECISION rows, as questions_room
+    does, so an answered question no longer counts) against [agents] questions, and [agents]
+    wip against the agents' issues triage_state.py --wip counts in progress. Neither status nor
+    queue reads claims, so the claim clause holds nothing here;
+    nor the list read, whose blocked-by relations and Depends on lines the start record's
+    blocker holds carry (S-130-11)"""
+    asked = waiting(facts)
+    named = frozenset([*asked.issues, *asked.pulls])
+    pulls = tuple(predicate.OpenPull(p.number, p.branch, p.fork, p.asked) for p in facts.pulls)
+    waits = sorted(set(_row_numbers(facts.rows, "NEEDS_DECISION")))
+    agents = facts.gate.agents
+    room = None
+    if agents is not None and agents.wip is not None:
+        opened = (i for i in facts.issues if i.state not in CLOSED_STATES and not i.closed)
+        room = predicate.Room(agents.wip, tuple(sorted(i.number for i in opened if i.flight)))
+    questions = None if agents is None else agents.questions
+    return predicate.gather(facts.repo, pulls, named, questions=questions, waiting=waits, wip=room)
+
+
+def start_read(facts: Facts, issue: Issue, found: predicate.Facts | None = None) -> StartRead:
+    """S-130-15: the start predicate's answer for the issue, from found (start_facts' when None)"""
+    if issue.start is None:
+        return NO_CANDIDATE
+    read = start_facts(facts) if found is None else found
+    return StartRead(True, predicate.holds(predicate.Candidate(issue.number, issue.start), read, facts.now))
+
+
+def held_condition(held: predicate.Held) -> Condition:
+    """S-130-15: a clause that holds a candidate as its condition, with its holder and clears"""
+    if held.holder in HELD_AS:
+        who, where, step = HELD_AS[held.holder]
+    elif predicate.ITEM.fullmatch(held.holder) is not None:
+        who, where, step = Who.EVENT, None, None  # this repo's item: placed as the item it waits on
+    else:
+        raise ReleaseError(f"the start predicate's {held.clause} clause names {held.holder!r}, which holds nothing")
+    return Condition(held.reason, who, held.clears, where=where, step=step)
+
+
 def gate_conditions(facts: Facts, number: int, kind: Kind, stage: str | None) -> list[Condition]:
     """S-088-9: the gate's work is the rows it starts a session on (their agent mark), and the
     open pull requests unless land is observe (gate.decide); an item it handed to a session that
@@ -1700,12 +1721,17 @@ def landing_conditions(facts: Facts, ready: Sequence[OpenPull], window: LandWind
 
 
 def issue_conditions(
-    facts: Facts, issue: Issue, ready: Sequence[OpenPull] = (), window: LandWindow | None = None
+    facts: Facts,
+    issue: Issue,
+    ready: Sequence[OpenPull] = (),
+    window: LandWindow | None = None,
+    start: StartRead = NO_CANDIDATE,
 ) -> list[Condition]:
     """S-088-6, S-088-8: the issue's triage_state.py state and its note; S-106-25: a project
     head's state first, a goal proposal's, and an open plan's answer date (#2100); #2309: a held
     head with a ready pull request that closes it (ready, from the item's own read) reads that
-    pull request in place of its hold"""
+    pull request in place of its hold. S-130-15: a candidate the start predicate holds reads
+    one condition per clause that holds it, in place of its state's"""
     product = projects(facts)
     head = product.heads.get(issue.number)
     found = None if head is None else head_condition(facts, head, product)
@@ -1717,6 +1743,8 @@ def issue_conditions(
     proposal = goal_states(facts)[1].get(issue.number)
     if proposal is not None:
         return [goal_condition(facts, proposal)]
+    if start.holds:
+        return [held_condition(h) for h in start.holds]
     dated = plan_states(facts).get(issue.number) if issue.state not in ("TRIAGED", "NEEDS_DECISION") else None
     if dated is not None and dated["state"] is not None:
         # #2100: a plan open for an answer that triage reads otherwise (BLOCKED on its children,
@@ -2298,9 +2326,10 @@ def explain(
     else:
         stage = stage_of(issue.state)  # S-127-8: from its state's step, not from its bucket
     conditions = repo_conditions(facts, stage if shown in ("to triage", "to build", "to land") else None)
+    start = NO_CANDIDATE if issue is None else start_read(facts, issue)
     if issue is not None:  # #2309: the ready pull requests that close it, from the item's own read
         ready = () if reach is None else tuple(p for p in reach.read.pulls if not p.draft)
-        conditions += issue_conditions(facts, issue, ready, window)
+        conditions += issue_conditions(facts, issue, ready, window, start)
     merge = None
     own = None
     if pull is not None and detail is not None:
@@ -2319,7 +2348,8 @@ def explain(
                 (),
                 checks,
             )
-    conditions += gate_conditions(facts, ref.number, kind, stage)
+    if not start.holds:  # S-130-12: the gate hands no held candidate, so it neither takes it up nor reads it idle
+        conditions += gate_conditions(facts, ref.number, kind, stage)
     if not conditions:
         conditions.append(
             Condition(
@@ -2328,7 +2358,8 @@ def explain(
         )
     links = None if reach is None else _links(facts, ItemRef(facts.repo, ref.number), reach, merge_read)
     answer = None if detail is None else detail.answer
-    return Explanation(facts.repo, ref.number, kind, shown, tuple(dict.fromkeys(conditions)), links, merge, own, answer)
+    found = tuple(dict.fromkeys(conditions))
+    return Explanation(facts.repo, ref.number, kind, shown, found, links, merge, own, answer, start)
 
 
 def _links(facts: Facts, item: ItemRef, reach: Reach, merge_read: MergeRead | None = None) -> Links:

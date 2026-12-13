@@ -211,7 +211,8 @@ For each open issue:
                    clarify, needs a decision, plan, postponed, won't fix, duplicate,
                    upstream; spec 088), and no "verdict" otherwise. An opportunity or a
                    plan that is itself one the maintainer accepts or declines (labelled
-                   opportunity, goal-plan, or goal-proposal) carries "proposal": true; any other
+                   opportunity, goal-plan, or goal-proposal) carries "proposal": true, as
+                   the pool review's record (shipmill-pool-review, spec 145) does; any other
                    opportunity, a request handed to intake, carries "grouped", the
                    open opportunity issues (labelled opportunity) whose body's Evidence
                    section names it as #N, owner/name#N of the repo, or its URL,
@@ -482,6 +483,19 @@ issue as owner/repo#N, in any repo and whatever the child's own state, from the 
 query reads (spec 094: shipmill queue's record); a line without an open parent, or read on
 a forge without sub-issues, has no "parent".
 
+With --json, a candidate for build work (spec 130, S-130-11: an open issue that reads NEEDS_PR
+or UNBLOCKED, or reads BLOCKED where, without its holds, it would read one of them) carries
+"start": {"unheld": that state, "holds": [...]}, each hold {"kind": "blocker" | "spec" |
+"revert" | "veto", "on": "<owner/repo#N>", "state": "open" | "closed" | "merged", "until": the
+veto window's end (UTC) or null, "vetoed": the vetoing login or null, "pr": "#P" or null}.
+blocker: an item it waits on (a Depends on line, a trusted hold sentence, a blocked-by relation, a
+sub-issue); spec: its spec pull request; revert: a standing revert of its merged pull request;
+veto: the merged spec pull request whose veto window or unanswered veto holds it. pr names, on a
+blocker of the repo that reads IN_PROGRESS through exactly one open pull request that is no
+draft and closes it, that pull request. A hold read in no state reads open. The record is data
+for the gate: the issue's state and note are read as without it, and any other issue has no
+"start".
+
 With --label LABEL (repeatable), only the open issues carrying any of the labels are read
 and classified, the recently closed ones as without it: shipmill gate's tier 4 reads the
 items labelled needs-decision or decided this way (spec 046).
@@ -489,7 +503,8 @@ items labelled needs-decision or decided this way (spec 046).
 With --wip N (a work-in-progress limit, such as the config's [agents] wip), a last
 line says how many issues are IN_PROGRESS, AGENT_DRAFT, or AGENT_DRAFT_HELD (counting an
 OFF_MILESTONE one with an open PR), the room left under N, and the issues
-ready to start (NEEDS_PR or UNBLOCKED), oldest first; with --json, as one JSON object.
+ready to start (NEEDS_PR or UNBLOCKED), oldest first; with --json, as one JSON object, and
+each issue it counts in progress has "in_flight": true on its line (spec 130, S-130-9).
 A person's item never counts as in progress or ready: the limit is on agents' work. The
 issues of an expedite outcome (spec 070: an open opportunity labelled planned and expedite,
 the expedite label added by a person and no fixed-date label a person added beside it, and
@@ -513,13 +528,15 @@ nobody" (D-60, #773): the session leaves the item and asks nobody, and the state
 BLOCKED. Without --home, or with --home naming the repo itself, no `shipmill gh` runs. No
 uvx, or a broken plugin.json, when a read is due exits 2.
 
---patch FILE (spec 103, Part 3; with --json, never with --label or --wip) is the gate's tier 6
+--patch FILE (spec 103, Part 3; with --json, never with --label) is the gate's tier 6
 read: FILE is its snapshot.json, whose "triage" keeps each open issue's reading by number (its
 --json row, "links": the repo's numbers the reading depends on, "due": when the clock alone
 changes it (the earliest of a veto window's end, a TRIAGED issue's --parked-days, and a
 BLOCKED `check waits until <time>` reading's time, spec 133), or null, "updated": its
-updatedAt), with "inputs" (a digest of the newest stable tag, the milestones, the roles,
---home, the markers, --parked-days, and the newest direction commit),
+updatedAt, on an IN_PROGRESS reading "base": the pull request a start record's pr names, or
+none, and "flight": true on an agents' issue --wip counts in progress), with "inputs" (a
+digest of the newest stable tag, the milestones, the roles,
+--home, the markers, --parked-days, the newest direction commit, and the start record's shape),
 "reconciled" (the last read in full), and "read" (the last read at all). With a "triage" read
 with this run's flags (--role, --trusted-only, --bot-login), the same inputs, "reconciled"
 under 24 hours ago, at most 100 issues and 100 pull requests updated since "read" (less 5
@@ -557,6 +574,15 @@ CLI, authenticated. Python 3.10+, standard library only.
 """
 
 from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folder, holding the guard
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import _shipmill_guard
+
+_shipmill_guard.check(__file__, ("state", "triage"), __name__ == "__main__")  # spec 148
 
 import argparse
 import datetime as dt
@@ -1059,6 +1085,10 @@ PLAN_WORK_CLOSED = "work closed; product intake reports the outcome"
 # one a trusted author opened waits on the maintainer, read TRIAGED from the start with this note
 GOAL_PROPOSAL_LABEL = "goal-proposal"
 GOAL_PROPOSAL_NOTE = "goal proposal: waits on the maintainer"
+# Spec 145: the pool review's record issue, its proposals the maintainer's to take or decline;
+# one a trusted author opened is never work to triage (S-145-16)
+POOL_REVIEW_LABEL = "shipmill-pool-review"
+POOL_REVIEW_NOTE = "pool review record: its proposals wait on the maintainer"
 # #2073: the note of one the --bot-login opened, the App's (intake_state.py's rule: its author is
 # the --bot-login), whose sub-issue opportunity is accepted for a new goal; the note above its prefix
 APP_GOAL_PROPOSAL_NOTE = f"{GOAL_PROPOSAL_NOTE}; opened by the App"
@@ -1125,6 +1155,16 @@ TRIAGE_VERDICTS = (
 VERDICT_WORD = re.compile(r"\*\*([^*\n]{1,60})\*\*")
 IN_FLIGHT = ("IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD")  # an open PR does its work: in progress under --wip
 CLOSED_STATES = ("CLOSED", "NOT_PLANNED", "MERGED")  # a hold in one of these holds nothing
+# Spec 130 (S-130-11): the states a candidate for build work reads without its holds, and a hold's
+# state as its start record names it; a hold read in no such state (unread) holds, so reads open
+CANDIDATES = ("NEEDS_PR", "UNBLOCKED")
+HOLD_STATES = {
+    "OPEN": "open",
+    "MERGED": "merged",
+    "CLOSED": "closed",
+    "NOT_PLANNED": "closed",
+    "CLOSED_UNMERGED": "closed",
+}
 HOLD = re.compile(r"\b(?:on hold|blocked|waits? on|waiting on|pending|depends on)\b", re.IGNORECASE)
 # Where a sentence of a comment line ends: a hold phrase holds only on the links of its own
 # sentence, so "a command whose run length depends on its input" in one sentence of a
@@ -1913,9 +1953,15 @@ def until_time(text: str, number: int) -> dt.datetime:
     fail(f"pull request #{number}'s decided comment has until={text}, not a UTC time such as 2026-10-20T14:00:00Z")
 
 
-def window_hold(
+# Spec 067's hold of a build issue, as spec 130's start record names it (S-130-11): the spec
+# pull request, its window's end as a UTC time (None once vetoed), and the vetoing login (None
+# while its window runs)
+Veto = tuple[int, str | None, str | None]
+
+
+def veto_hold(
     pull: dict[str, Any], bot_login: str | None, now: dt.datetime, maintainers: Container[str] = frozenset()
-) -> str | None:
+) -> Veto | None:
     """What a merged spec pull request approved at notify (an accepted-spec decided comment,
     spec 067) holds its build issues on, or None once nothing does. An unanswered trusted veto
     (a maintainer's relayed one too, D-103) holds them whenever it came: a veto never releases
@@ -1928,7 +1974,7 @@ def window_hold(
     number = pull["number"]
     who = vetoed(comment_tuples(pull), bot_login, maintainers)
     if who is not None:
-        return f"#{number} vetoed by @{who}"
+        return number, None, who
     comment, text = marks[-1]
     until = until_time(text, number)
     span = until - timestamp(comment["createdAt"])
@@ -1937,7 +1983,53 @@ def window_hold(
     end = max(until, timestamp(pull["mergedAt"]) + span)
     if now >= end:
         return None
-    return f"veto window of #{number} until {end.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}"
+    return number, f"{end.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}", None
+
+
+def veto_note(hold: Veto) -> str:
+    """A veto_hold as the BLOCKED note names it"""
+    number, until, who = hold
+    return f"#{number} vetoed by @{who}" if who is not None else f"veto window of #{number} until {until}"
+
+
+def window_hold(
+    pull: dict[str, Any], bot_login: str | None, now: dt.datetime, maintainers: Container[str] = frozenset()
+) -> str | None:
+    """veto_hold's hold as its BLOCKED note names it, or None once nothing holds"""
+    found = veto_hold(pull, bot_login, now, maintainers)
+    return None if found is None else veto_note(found)
+
+
+def veto_holds(
+    repo: str,
+    issues: list[dict[str, Any]],
+    bot_login: str | None,
+    now: dt.datetime | None = None,
+    run: Runner = gh_graphql,
+    maintainers: Container[str] = frozenset(),
+) -> dict[int, list[Veto]]:
+    """Spec 067 (S-067-9): each open build issue held by its spec's approval at notify, with each
+    veto_hold that holds it. The decided pull requests are read once, and only when an open issue
+    is a build issue; ``now`` (default: the clock) is when the windows are read; ``maintainers``,
+    whom a relayed veto may name (D-103)"""
+    builds = {issue["number"]: build_spec(issue) for issue in issues}
+    if not any(builds.values()):
+        return {}
+    moment = now if now is not None else dt.datetime.now(UTC)
+    holds: dict[str, list[Veto]] = {}
+    pulls = fetch_decided_prs(repo, bot_login, moment, run)
+    for pull in sorted(pulls, key=lambda p: (p["mergedAt"], p["number"])):
+        hold = veto_hold(pull, bot_login, moment, maintainers)
+        if hold is None:
+            continue
+        for path in dict.fromkeys(str(f["path"]) for f in pull["files"]["nodes"]):
+            holds.setdefault(path, []).append(hold)
+    return {n: holds[path] for n, path in builds.items() if path is not None and path in holds}
+
+
+def window_notes(holds: Mapping[int, list[Veto]]) -> dict[int, str]:
+    """veto_holds as each issue's BLOCKED note"""
+    return {n: " | ".join(veto_note(h) for h in found) for n, found in holds.items()}
 
 
 def veto_windows(
@@ -1948,23 +2040,8 @@ def veto_windows(
     run: Runner = gh_graphql,
     maintainers: Container[str] = frozenset(),
 ) -> dict[int, str]:
-    """Spec 067 (S-067-9): each open build issue held by its spec's approval at notify, as its
-    BLOCKED note. The decided pull requests are read once, and only when an open issue is a
-    build issue; ``now`` (default: the clock) is when the windows are read; ``maintainers``,
-    whom a relayed veto may name (D-103)"""
-    builds = {issue["number"]: build_spec(issue) for issue in issues}
-    if not any(builds.values()):
-        return {}
-    moment = now if now is not None else dt.datetime.now(UTC)
-    holds: dict[str, list[str]] = {}
-    pulls = fetch_decided_prs(repo, bot_login, moment, run)
-    for pull in sorted(pulls, key=lambda p: (p["mergedAt"], p["number"])):
-        hold = window_hold(pull, bot_login, moment, maintainers)
-        if hold is None:
-            continue
-        for path in dict.fromkeys(str(f["path"]) for f in pull["files"]["nodes"]):
-            holds.setdefault(path, []).append(hold)
-    return {n: " | ".join(holds[path]) for n, path in builds.items() if path is not None and path in holds}
+    """veto_holds as each open build issue's BLOCKED note"""
+    return window_notes(veto_holds(repo, issues, bot_login, now, run, maintainers))
 
 
 def keyword_closes(title: str, body: str) -> set[int]:
@@ -2082,6 +2159,66 @@ def own_drafts(issue: dict[str, Any], bot_login: str | None) -> dict[int, bool]:
             continue
         found[int(pr["number"])] = DECISION_LABEL in {n["name"] for n in pr["labels"]["nodes"]}
     return found
+
+
+def stack_base(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> int | None:
+    """Spec 130 (S-130-11): the one open pull request of the repo that is no draft and closes the
+    whole issue, as linked_prs reads a closer, neither its spec pull request nor a revert; None
+    with none or several. Read for an issue reading IN_PROGRESS, so a start record names it on a
+    blocker of that issue (its `pr`)"""
+    skip = set(spec_prs(issue, repo, bot_login)) | set(reverts(issue, bot_login).values())
+    drafts = {
+        int(pr["number"])
+        for node in issue["timelineItems"]["nodes"]
+        for pr in [(node.get("subject") if "subject" in node else node.get("source")) or {}]
+        if "number" in pr and pr.get("isDraft") is True
+    }
+    found = [n for n, s, whole in linked_prs(issue) if s == "OPEN" and whole and n not in skip | drafts]
+    return found[0] if len(found) == 1 else None
+
+
+def start_hold(
+    kind: str, ref: tuple[str, str, int], state: str | None, until: str | None = None, vetoed: str | None = None
+) -> dict[str, Any]:
+    """One hold of a start record (spec 130, S-130-11): its kind (blocker, spec, revert, veto),
+    the item it is on as owner/repo#N, that item's state as HOLD_STATES names it, the veto
+    window's end, the vetoing login, and pr, which stacked fills in"""
+    return {
+        "kind": kind,
+        "on": f"{ref[0]}/{ref[1]}#{ref[2]}",
+        "state": HOLD_STATES.get(state or "", "open"),
+        "until": until,
+        "vetoed": vetoed,
+        "pr": None,
+    }
+
+
+def start_record(state: str, unheld: str, holds: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Spec 130 (S-130-11): a candidate's start record, None for an issue that is none. A
+    candidate reads NEEDS_PR or UNBLOCKED, or reads BLOCKED where its read without its holds
+    (unheld) reads one of them; the record names that state and every hold. Data for the gate:
+    the issue's state and note stay as read"""
+    if state in CANDIDATES:
+        return {"unheld": state, "holds": holds}
+    if state == "BLOCKED" and unheld in CANDIDATES:
+        return {"unheld": unheld, "holds": holds}
+    return None
+
+
+def stacked(row: dict[str, Any], bases: Mapping[int, int], repo: tuple[str, str]) -> dict[str, Any]:
+    """A row whose start record holds on a blocker of the repo that reads IN_PROGRESS through its
+    one open non-draft closer (bases, by number, stack_base) with that pull request as the hold's
+    pr, `#P`; any other row as it is"""
+    start = row.get("start")
+    if start is None:
+        return row
+    own = "/".join(repo).lower()
+    holds = []
+    for hold in start["holds"]:
+        where, _, number = str(hold["on"]).rpartition("#")
+        base = bases.get(int(number)) if hold["kind"] == "blocker" and where.lower() == own else None
+        holds.append({**hold, "pr": None if base is None else f"#{base}"})
+    return {**row, "start": {**start, "holds": holds}}
 
 
 def merged_mentions(issue: dict[str, Any]) -> list[int]:
@@ -3389,6 +3526,7 @@ def classify_open(
     project: str | None = None,
     started: Started | None = None,
     now: dt.datetime | None = None,
+    holds: list[dict[str, Any]] | None = None,
 ) -> tuple[str, str]:
     """An open issue's state once gated found none; ``issues`` are the holds read as issues,
     the only ones HOLD_UNLINKED names (#1645); ``closes`` says when each closed hold
@@ -3409,7 +3547,12 @@ def classify_open(
     ``started``, the started project the issue heads or checks (started_projects, #1802): its
     check issue never reads NEW, but BLOCKED until the project's work is done and then by its
     ## Check; its head is never held on its check issue, and reads BLOCKED on it once done.
-    ``now``, the time a check-after comment's is read against (spec 133), is the clock's when None"""
+    ``now``, the time a check-after comment's is read against (spec 133), is the clock's when None.
+    ``holds``, a list, makes the read the issue's without its holds (spec 130, S-130-11): a
+    standing revert holds nothing and every open blocker or spec pull request reads as cleared
+    (closed, or merged), as once it clears, so a feature issue held by its open spec pull request
+    reads UNBLOCKED; each is appended to ``holds`` as start_hold gives it (a closed one too), and
+    the caller passes no ``window``"""
     moment = now if now is not None else dt.datetime.now(UTC)
     stale = stale_handoff(issue, bot_login)
     if stale is not None:
@@ -3473,7 +3616,9 @@ def classify_open(
     if open_prs and not human:
         return "IN_PROGRESS", note
     pending = [f"revert #{r} of #{n} {s.lower()}" for n, (r, s) in sorted(standing.items()) if s != "MERGED"]
-    if pending and not human:
+    if holds is not None:  # S-130-11: the read without its holds records each instead
+        holds += [start_hold("revert", (*repo, r), s) for _, (r, s) in sorted(standing.items())]
+    elif pending and not human:
         # Spec 079: nothing builds the fix again until the revert lands
         return "BLOCKED", " | ".join(pending)
     # The body's dependencies are older than every comment; a comment naming one too is newer.
@@ -3547,6 +3692,13 @@ def classify_open(
     waits = sorted(
         r for r, i in named.items() if (states.get(r) != "CLOSED_UNMERGED" or refused_holds(r, i)) and r not in taken
     )
+    if holds is not None:
+        # S-130-11: an open blocker or spec pull request reads as cleared, closed or merged, so the
+        # read is the one once it clears (a feature issue's spec PR merging reads it UNBLOCKED)
+        holds += [start_hold("spec" if r in spec_refs else "blocker", r, states.get(r)) for r in waits]
+        for r in waits:
+            if states.get(r) not in (*CLOSED_STATES, "CLOSED_UNMERGED"):
+                states[r] = "MERGED" if r in spec_refs else "CLOSED"
     shown = " ".join(f"{o}/{n}#{k}:{states.get((o, n, k), '?').lower()}{marks.get((o, n, k), '')}" for o, n, k in waits)
     if children:
         closed = sum(1 for s in children if s in ("CLOSED", "NOT_PLANNED"))
@@ -3654,6 +3806,9 @@ def classify_open(
         # the App's says so, for shipmill queue's read of its opportunity (#2073)
         noted = APP_GOAL_PROPOSAL_NOTE if apps(issue, bot_login) else GOAL_PROPOSAL_NOTE
         return "TRIAGED", f"{noted} {note}" if note else noted
+    if not triage and pool_record(issue, bot_login):
+        # S-145-16: the record holds proposals the maintainer takes or declines, never work
+        return "TRIAGED", f"{POOL_REVIEW_NOTE} {note}" if note else POOL_REVIEW_NOTE
     if not triage:
         return "NEW", note
     if PLAN_LABEL in labels and triage[-1].lstrip()[len(marker) :].lstrip().lower().startswith(PLAN_VERDICT):
@@ -3831,6 +3986,15 @@ def goal_proposal(issue: dict[str, Any], bot_login: str | None) -> bool:
     labelled goal-proposal and opened by an OWNER, MEMBER, or COLLABORATOR or the --bot-login
     (D-16). An outsider's issue with the label is any issue to triage"""
     if GOAL_PROPOSAL_LABEL not in {n["name"] for n in issue["labels"]["nodes"]}:
+        return False
+    return trusted(login(issue.get("author")), str(issue.get("authorAssociation") or "NONE"), bot_login)
+
+
+def pool_record(issue: dict[str, Any], bot_login: str | None) -> bool:
+    """S-145-16: whether the issue is the pool review's record: labelled shipmill-pool-review and
+    opened by the --bot-login or an OWNER, MEMBER, or COLLABORATOR (D-16). An outsider's issue
+    with the label is any issue to triage"""
+    if POOL_REVIEW_LABEL not in {n["name"] for n in issue["labels"]["nodes"]}:
         return False
     return trusted(login(issue.get("author")), str(issue.get("authorAssociation") or "NONE"), bot_login)
 
@@ -4645,15 +4809,15 @@ FIXED_DATE_LABEL = "fixed-date"
 CLASS_LABELS = (EXPEDITE_LABEL, FIXED_DATE_LABEL)
 LABELED_EVENTS = 100  # an opportunity's newest label events read, for who added its class label
 CLASS_CHUNK = 50  # opportunities one label-event query reads
-# #1643: product intake's opportunity issue, a goal's plan issue, and a proposed goal (spec 106,
-# #2047), which the maintainer accepts or declines
-PROPOSAL_LABELS = frozenset({OPPORTUNITY_LABEL, PLAN_LABEL, GOAL_PROPOSAL_LABEL})
+# #1643: product intake's opportunity issue, a goal's plan issue, a proposed goal (spec 106,
+# #2047), and the pool review's record (spec 145), which the maintainer accepts or declines
+PROPOSAL_LABELS = frozenset({OPPORTUNITY_LABEL, PLAN_LABEL, GOAL_PROPOSAL_LABEL, POOL_REVIEW_LABEL})
 MARKDOWN_HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*$")  # as intake_state.py's HEADING
 
 
 def proposal(issue: dict[str, Any]) -> bool:
     """#1643: whether the issue is itself one the maintainer accepts or declines: labelled
-    opportunity, goal-plan, or goal-proposal"""
+    opportunity, goal-plan, goal-proposal, or shipmill-pool-review (spec 145)"""
     return not PROPOSAL_LABELS.isdisjoint(n["name"] for n in issue["labels"]["nodes"])
 
 
@@ -5232,7 +5396,11 @@ RECONCILED_KEY = "reconciled"  # when tier 6 was last read in full
 READ_KEY = "read"  # when tier 6 was last read, in full or patched: the patched read's since
 FLAGS_KEY = "flags"  # the flags the snapshot's rows and readings were read with (D-16)
 PATCH_KEYS = (TRIAGE_KEY, INPUTS_KEY, RECONCILED_KEY, READ_KEY)
-KEPT = ("links", "due", "updated")  # what triage keeps of an issue beside its row
+# what triage keeps of an issue beside its row; base, an IN_PROGRESS issue's stack_base (S-130-11);
+# flight, true on an issue --wip counts in progress (S-130-9)
+KEPT = ("links", "due", "updated", "base", "flight")
+# S-130-11, S-130-9: the inputs name it, so readings kept before start records, or before flight, are read again
+START_READ = 2
 RECONCILE = dt.timedelta(hours=24)  # a reading this old or older is read in full again
 # the patched read asks for what changed since a little before the last read, so a clock that
 # runs behind GitHub's misses nothing; an issue unchanged since its reading is told by updatedAt
@@ -5315,6 +5483,11 @@ def stored_row(key: object, row: object) -> tuple[int, dict[str, Any]]:
             raise ValueError(f"triage's #{key} has no {field}")
         if row[field] is not None:
             stored_time(row[field], f"triage's #{key} {field}")
+    base = row.get("base")
+    if base is not None and (type(base) is not int or base < 1):
+        raise ValueError(f"triage's #{key} has base {str(base)[:20]!r}, not a pull request's number")
+    if "flight" in row and row["flight"] is not True:
+        raise ValueError(f"triage's #{key} has flight {str(row['flight'])[:20]!r}, not true")
     return int(key), row
 
 
@@ -5390,6 +5563,7 @@ def inputs_of(
         "stable_tags": args.stable_tag_regex,
         "parked_days": args.parked_days,  # spec 092: when a TRIAGED reading turns PARKED_DUE
         "direction": direction,
+        "start": START_READ,
     }
     return hashlib.sha256(json.dumps(read, sort_keys=True).encode()).hexdigest()[:16]
 
@@ -5541,6 +5715,7 @@ def printed_row(row: Mapping[str, Any]) -> dict[str, Any]:
 class Patch:
     """One --patch read (spec 103, Part 3): the file, what it kept, this run's flags and inputs,
     and the issues read again with the ones that closed (reread None: every open issue is read).
+    bases: each reading's base after rows, the kept ones' too, for stacked (S-130-11).
     patched: the read is by number; compare: a full read with a patched one to compare against"""
 
     def __init__(
@@ -5556,6 +5731,8 @@ class Patch:
     ) -> None:
         self.path, self.data, self.stored, self.flags, self.inputs = path, data, stored, flags, inputs
         self.reread, self.closed, self.now = reread, closed, now
+        self.bases: dict[int, int] = {}  # rows' readings' stack_base by number (S-130-11), once rows ran
+        self.flight: set[int] = set()  # the readings --wip counts in progress (S-130-9), once rows ran
         self.patched = stored is not None and reread is not None and now - stored.reconciled < RECONCILE
         self.compare = stored is not None and reread is not None and not self.patched
 
@@ -5578,6 +5755,8 @@ class Patch:
                 self.drifted(stored, fresh, drift)
             readings, reconciled = dict(fresh), self.now
         self.save(readings, reconciled)
+        self.bases = {n: int(r["base"]) for n, r in readings.items() if r.get("base") is not None}
+        self.flight = {n for n, r in readings.items() if r.get("flight") is True}
         return [printed_row(r) for r in readings.values()]
 
     def drifted(self, stored: Stored, fresh: dict[int, dict[str, Any]], drift: Callable[[str], None]) -> None:
@@ -5750,8 +5929,8 @@ def main() -> int:
         return 0
     if args.repo is None:
         parser.error("the repo owner/name is required, except with --states")
-    if args.patch is not None and (not args.json or args.label or args.wip is not None):
-        parser.error("--patch goes with --json, and without --label and --wip")
+    if args.patch is not None and (not args.json or args.label):
+        parser.error("--patch goes with --json, and without --label")
     roles: Roles | None = None
     if args.role is not None:
         try:
@@ -5860,7 +6039,8 @@ def main() -> int:
     untrusted = {n for n, verdict in gates.items() if verdict is not None and verdict[0] == "UNTRUSTED"}
     loops = cycles(issues, (owner, name), args.marker, untrusted)
     # Spec 067: the build issues of a spec approved at notify wait out its veto window
-    windows = veto_windows(args.repo, issues, args.bot_login, run=ahead.graphql, maintainers=maintainers)
+    vetoes = veto_holds(args.repo, issues, args.bot_login, run=ahead.graphql, maintainers=maintainers)
+    windows = window_notes(vetoes)
     grouped = grouped_in(issues, (owner, name))  # #1643: the requests open opportunities name
     held = held_projects(issues, (owner, name))  # spec 106: a held project's issues wait
     started = started_projects(
@@ -5890,10 +6070,44 @@ def main() -> int:
             started=started.get(issue["number"]),
             now=now,
         )
+        return settled(issue, found)
+
+    def settled(issue: dict[str, Any], found: tuple[str, str]) -> tuple[str, str]:
         revisited = direction_revisit(issue, found, args.marker, args.bot_login, ids)
         # #2054: a request whose opportunity closed is triage's to close
         ended = opportunity_closed(revisited, opportunities[issue["number"]], states, planned)
         return parked_due(issue, ended, args.marker, args.parked_days, now, args.bot_login)
+
+    def start_of(issue: dict[str, Any], state: str, cycle: Cycle | None) -> dict[str, Any] | None:
+        """S-130-11: a candidate's start record, from its read without its holds, read as read
+        reads it but with no veto window and no Revisit on: line, which only a postponed issue,
+        never a candidate, reads"""
+        if state not in (*CANDIDATES, "BLOCKED") or gates[issue["number"]] is not None:
+            return None
+        holds: list[dict[str, Any]] = []
+        unheld = classify_open(
+            issue,
+            args.marker,
+            args.postponed_label,
+            states,
+            stable,
+            (owner, name),
+            args.bot_login,
+            closes,
+            roles=roles,
+            cycle=cycle,
+            home=args.home,
+            issues=read_issues | frozenset(native),
+            project=held.get(issue["number"]),
+            started=started.get(issue["number"]),
+            now=now,
+            holds=holds,
+        )
+        holds += [
+            start_hold("veto", (owner, name, pull), "MERGED", until, who)
+            for pull, until, who in vetoes.get(issue["number"], [])
+        ]
+        return start_record(state, settled(issue, unheld)[0], holds)
 
     # An issue on a loop that waits on a question, or reads MALFORMED_DEPENDS (read before
     # CYCLE, so it reads so whatever its loop), breaks the loop: the others wait on it (spec 041)
@@ -5905,12 +6119,15 @@ def main() -> int:
     }
     by_number = {int(i["number"]): i for i in issues}
     kept: dict[int, dict[str, Any]] = {}  # with --patch, each printed reading as triage keeps it
+    bases: dict[int, int] = {}  # S-130-11: each IN_PROGRESS issue's stack_base, by number
+    flight: set[int] = set()  # S-130-9: each agents' issue --wip counts in progress, by number
     for issue in printed:
         if person_item(issue):
             people.add(issue["number"])
         loop = loops.get(issue["number"])
         breaker = None if loop is None else next((r for r in loop if r[2] in breakers - {issue["number"]}), None)
-        state, note = read(issue, None if loop is None else (loop, breaker))
+        cycle = None if loop is None else (loop, breaker)
+        state, note = read(issue, cycle)
         if state == "OFF_MILESTONE":
             usual = classify_open(
                 issue,
@@ -5927,7 +6144,15 @@ def main() -> int:
             )
             if usual[0] in IN_FLIGHT:
                 busy.add(issue["number"])
+        if not person_item(issue) and (state in IN_FLIGHT or issue["number"] in busy):
+            flight.add(int(issue["number"]))  # S-130-9: as wip_room counts it
         row: dict[str, Any] = {"number": issue["number"], "state": state, "title": issue["title"], "note": note}
+        start = start_of(issue, state, cycle)
+        if start is not None:  # S-130-11: data for the gate's start predicate, beside the state as read
+            row["start"] = start
+        base = stack_base(issue, (owner, name), args.bot_login) if state == "IN_PROGRESS" else None
+        if base is not None:  # S-130-11: the stack base a candidate's blocker names, kept beside the row
+            bases[int(issue["number"])] = base
         if state == "TRIAGED":  # spec 088: what it was triaged as, for shipmill status
             verdict = triage_verdict(issue, args.marker)
             if verdict is not None:
@@ -5939,6 +6164,8 @@ def main() -> int:
                 held_on = kept_open_until(issue, args.marker, args.bot_login) if verdict == "opportunity" else None
                 if held_on is not None:
                     row["note"] = f"{note}; {KEPT_NOTE}{held_on}" if note else f"{KEPT_NOTE}{held_on}"
+            elif verdict is None and pool_record(issue, args.bot_login):  # S-145-16: proposals, not work
+                row["proposal"] = True
             elif verdict == "opportunity" and issue["number"] in grouped:  # #1643: intake grouped it
                 row["grouped"] = grouped[issue["number"]]
             returns = parked_returns(issue, (state, note), args.marker, args.parked_days, args.bot_login)
@@ -5986,8 +6213,15 @@ def main() -> int:
             # spec 133: a check waiting until a time is read again then, with nothing changed on GitHub
             due = kept_due([window_due(window), parked, check_after_due(state, note)])
             kept[number] = {**row, "links": links, "due": due, "updated": issue.get("updatedAt")}
+            if base is not None:
+                kept[number]["base"] = base
+            if number in flight:
+                kept[number]["flight"] = True
     if patch is not None:  # every open issue's reading, the kept ones' beside those read now
         rows = patch.rows(kept, sys.stderr.write)
+        bases = patch.bases
+        flight = patch.flight
+    rows = [stacked(r, bases, (owner, name)) for r in rows]
     rows += closed_rows(data, args.closed, args.hold_label, args.incident_label, args.bot_login, maintainers)
     if ids is not None and declines:
         # Spec 111: a closed issue VETOED reads nothing else, so it gets no second line
@@ -5998,7 +6232,8 @@ def main() -> int:
     rows.sort(key=lambda r: (ORDER.index(r["state"]), -r["number"]))
     for r in rows:
         if args.json:  # spec 127: with its state's tier, place, holder and step; #2485: S-094-4's holder
-            print(json.dumps({**r, **row_fields(r["state"]), "holder": held_by(r, roles)}, sort_keys=True))
+            flying = {"in_flight": True} if args.wip is not None and r["number"] in flight else {}  # S-130-9
+            print(json.dumps({**r, **row_fields(r["state"]), "holder": held_by(r, roles), **flying}, sort_keys=True))
         else:
             note = "; ".join(
                 part for part in (r["note"], decided_text(r["decided"]) if r.get("decided") else "") if part
@@ -6007,7 +6242,9 @@ def main() -> int:
     if args.wip is not None:
         # spec 070: the expedite outcomes' issues go first among the ready ones
         expedite = expedite_issues(issues, expedite_outcomes(args.repo, issues, args.bot_login), args.repo)
-        room = wip_room(rows, args.wip, frozenset(people), frozenset(busy), expedite)
+        # S-130-9: flight is every reading's, a patched read's kept ones too: an IN_FLIGHT one not in it is a person's
+        unflown = {r["number"] for r in rows if r["state"] in IN_FLIGHT and r["number"] not in flight}
+        room = wip_room(rows, args.wip, frozenset(people | unflown), frozenset(busy | flight), expedite)
         if args.json:
             print(json.dumps(room, sort_keys=True))
         else:

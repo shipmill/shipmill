@@ -2,7 +2,6 @@
 
 import importlib.util
 import re
-import shutil
 import subprocess
 import sys
 import tomllib
@@ -340,11 +339,9 @@ def add(root: Path, name: str, text: str) -> None:
     git(root, "commit", "-q", "-m", f"Add {name}")
 
 
-def guard_310(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """The guard on Python 3.10, as a skill may run it, with no tomllib"""
-    uv = shutil.which("uv")
-    assert uv is not None, "uv runs the skill scripts"
-    command = [uv, "run", "--no-project", "--python", "3.10", "python", str(SCRIPT), *args]
+def guard_run(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """The guard run as a program, as its CLI command runs it (S-148-1)"""
+    command = [sys.executable, str(SCRIPT), *args]
     return subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)
 
 
@@ -438,14 +435,14 @@ def test_s013_14_a_missing_folder_or_a_bad_setting_is_bad_input(tmp_path: Path) 
     assert done.returncode == 2 and "fragments is a folder relative to the repo root" in done.stderr
 
 
-def test_s013_14_on_python_3_10(tmp_path: Path) -> None:
+def test_s013_14_run_as_a_program(tmp_path: Path) -> None:
     root = with_fragments(tmp_path)
     add(root, "12-a-fix.md", GOOD)
-    done = guard_310(root, "check", "--base", "main")
+    done = guard_run(root, "check", "--base", "main")
     assert done.returncode == 0, done.stdout + done.stderr
     add(root, "3-bare.md", "- Feature A (#3)\n")
     commit(root, BEFORE.replace("- A\n", "- A\n- B (#12)\n"), "entry under Unreleased")
-    done = guard_310(root, "check", "--base", "main")
+    done = guard_run(root, "check", "--base", "main")
     assert done.returncode == 1, done.stdout + done.stderr
     assert "added under Unreleased, line 8: - B (#12)" in done.stdout
     assert "changelog.d/3-bare.md:1: an entry has no '### ' category heading" in done.stdout
@@ -555,13 +552,13 @@ def test_d78_a_breaking_entry_under_unreleased_in_a_hand_written_changelog_fails
     assert done.returncode == 0, done.stdout + done.stderr
 
 
-def test_d78_on_python_3_10(tmp_path: Path) -> None:
+def test_d78_run_as_a_program(tmp_path: Path) -> None:
     root = with_fragments(tmp_path, MAJOR_CONFIG)
     add(root, "12-a-fix.md", "### Breaking\n\n- **Breaking:** drop the old flag (#12)\n")
-    done = guard_310(root, "check", "--base", "main")
+    done = guard_run(root, "check", "--base", "main")
     assert done.returncode == 0, done.stdout + done.stderr
     add(root, "13-other.md", "### Changed\n\n- **Breaking:** drop the other flag (#13)\n")
-    done = guard_310(root, "check", "--base", "main")
+    done = guard_run(root, "check", "--base", "main")
     assert done.returncode == 1, done.stdout + done.stderr
     assert f"changelog.d/13-other.md:3: {MOVE_IT}" in done.stdout
 

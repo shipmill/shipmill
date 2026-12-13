@@ -5,7 +5,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.item_status import Holder
+from shipmill.model import Holder
 from shipmill.queue import queue
 from shipmill.status import Facts, Issue, Row
 

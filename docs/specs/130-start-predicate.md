@@ -1,6 +1,6 @@
 # S-130: The gate's walk alone decides whether build work starts, from one start predicate
 
-status: approved
+status: built
 serves: G-23
 
 ## Problem
@@ -239,3 +239,24 @@ this spec:
 The build's pull request also closes shipmill/shipmill#2312, whose answer the `wip` clause builds.
 
 ## Verification
+
+- S-130-1: tests/test_start.py's `test_s130_1_*`, built in shipmill/shipmill#2764 (#2656); holds
+- S-130-2: tests/test_start.py's `test_s130_2_*`, built in shipmill/shipmill#2764 (#2656); holds
+- S-130-3: tests/test_start.py's `test_s130_3_*`, built in shipmill/shipmill#2764 (#2656); holds
+- S-130-4: tests/test_start.py's `test_s130_4_*`, built in shipmill/shipmill#2764 (#2656); holds
+- S-130-5: tests/test_start.py's `test_s130_5_*`, built in shipmill/shipmill#2764 (#2656); holds
+- S-130-6: tests/test_start.py's `test_s130_6_*`, built in shipmill/shipmill#2778 (#2657); holds
+- S-130-7: tests/test_start.py's `test_s130_7_*`, built in shipmill/shipmill#2764 (#2656); holds
+- S-130-8: tests/test_start.py's `test_s130_8_*`, built in shipmill/shipmill#2764 (#2656); holds
+- S-130-9: tests/test_start.py and tests/test_watch_state_start.py's `test_s130_9_*`, built in shipmill/shipmill#2778 (#2657); holds
+- S-130-10: tests/test_start.py's `test_s130_10_*`, built in shipmill/shipmill#2764 (#2656); holds
+- S-130-11: tests/test_triage_state.py and tests/test_watch_state_start.py's `test_s130_11_*`, built in shipmill/shipmill#2682 (#2655); holds
+- S-130-12: tests/test_start.py's `test_s130_12_*`, built in shipmill/shipmill#2764 (#2656); holds
+- S-130-13: tests/test_start.py's `test_s130_13_*`, built in shipmill/shipmill#2778 (#2657); holds
+- S-130-14: tests/test_gate_held.py's `test_s130_14_*`, built in shipmill/shipmill#2780 (#2658); holds
+- S-130-15: tests/test_item_status_start.py's `test_s130_15_*`, built in shipmill/shipmill#2782 (#2659); holds
+- S-130-16: tests/test_queue_start.py's `test_s130_16_*`, built in shipmill/shipmill#2782 (#2659); holds
+- S-130-17: dropped in #2395, see S-131-1
+- S-130-18: dropped in #2395, see S-131-11
+- S-130-19: tests/test_skill_start_prose.py's `test_s130_19_*`, built in shipmill/shipmill#2784 (#2660); holds
+- S-130-20: tests/test_item_status_start.py and tests/test_queue_start.py's `test_s130_20_*`, built in shipmill/shipmill#2782 (#2659); holds

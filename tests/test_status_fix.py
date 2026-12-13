@@ -448,7 +448,7 @@ def test_s011_17_the_pull_request_read_asks_for_the_merge_state() -> None:
         return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
 
     assert read_pulls(REPO, run) == [Pull(8, False, "BEHIND", "main")]
-    assert "number,isDraft,mergeStateStatus,baseRefName,labels" in seen[0]
+    assert "number,isDraft,mergeStateStatus,baseRefName,labels,headRefName,isCrossRepository" in seen[0]  # spec 130
 
 
 def test_s011_18_in_progress_names_its_pull_requests_and_parked_says_why() -> None:

@@ -11,8 +11,9 @@ from shipmill import decision_label, status, triage_states
 from shipmill.autonomy import Autonomy, AutonomyPolicy, StageKind
 from shipmill.bundle import skills_dir
 from shipmill.errors import ReleaseError
-from shipmill.item_status import CHILDREN, Condition, Holder, Kind, PullDetail, Ref, Step, Who, bucket, explain
-from shipmill.queue import own_holder, queue
+from shipmill.item_status import CHILDREN, PullDetail, Ref, bucket, explain
+from shipmill.model import Condition, Holder, Kind, Step, Who, own_holder
+from shipmill.queue import queue
 from shipmill.status import CLOSED_STATES, Facts, Issue, Pull, Row, report
 from shipmill.triage_states import ISSUE_BUCKETS, bucket_of, issue_bucket, stage_of
 from tests.test_status_picture import REPO, facts

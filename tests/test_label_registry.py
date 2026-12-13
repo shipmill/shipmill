@@ -71,7 +71,7 @@ SURVEY_KEYS = {
 EXAMPLES = ("rollout:high", "full-ci")
 # Landed on main after the survey: spec 126's build created and writes text-wait and leaves it
 # to spec 128's build to add to the registry (docs/specs/126-native-waits.md)
-LATER_NAMES = ("text-wait",)
+LATER_NAMES = ("text-wait", "shipmill-pool-review")  # and spec 145's record issue
 
 
 def survey_records() -> list[Label]:

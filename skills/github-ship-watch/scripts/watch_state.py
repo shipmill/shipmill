@@ -720,7 +720,13 @@ triage_state.py --label needs-decision --label decided, less a DECIDED read from
 tier 6 runs triage_state.py on every open issue, and gives its DECIDED read from a relay with
 the label off, then fetches the landing branch and gives SPEC_UNSPLIT (spec 053), read on
 every tier 6 read, not on a sweep: a spec merging or an issue changing is a change the gate's
-check sees; tiers 5 and 7 read as --sweep does, below. No --tier or --sweep read builds spec
+check sees. Its --json ISSUES rows carry "start", each candidate's start record by number as
+triage_state.py gives it (spec 130, S-130-11), and its candidates triage reads BLOCKED are one
+ISSUES_OPEN row `BLOCKED #N ...` with theirs, no action and no agent's, so the walk neither
+hands nor takes it. With [agents] wip it runs triage_state.py --wip N and adds one
+ISSUES_IN_PROGRESS row `#N ...` (maybe empty), no action: the agents' issues triage_state.py
+counts in progress, which the gate's wip clause counts (spec 130, S-130-9); tiers 5 and 7 read
+as --sweep does, below. No --tier or --sweep read builds spec
 027's goal report (D-165, superseding D-125): with --trusted-only, tiers 4 and 6 read the plan
 issues with intake_state.py --no-goal-triggers, and tiers 5 and 7 and the sweep run it with
 --plans --projects --no-goal-triggers, so no gate tick runs retro.py gather --goals or takes
@@ -764,6 +770,15 @@ shipmill` with --tool.
 """
 
 from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folder, holding the guard
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import _shipmill_guard
+
+_shipmill_guard.check(__file__, ("state", "watch"), __name__ == "__main__")  # spec 148
 
 import argparse
 import datetime as dt
@@ -951,6 +966,12 @@ TRIAGE = triage_module()
 ISSUE_ROW: str = TRIAGE.ISSUES_ROW
 TRIAGE_ACTION = frozenset(r.name for r in TRIAGE.STATES if r.tier is not None)
 BY_PULL_REQUEST = frozenset(r.name for r in TRIAGE.STATES if r.tier is not None and r.row != ISSUE_ROW)
+# S-130-11: the open issues no row hands; tier 6 prints its BLOCKED candidates in one, no action
+HELD_ISSUES = "ISSUES_OPEN"
+# S-130-9: tier 6's row of the agents' issues in progress under [agents] wip, `#N ...`, no action
+IN_PROGRESS_ISSUES = "ISSUES_IN_PROGRESS"
+START_KINDS = frozenset({"blocker", "spec", "revert", "veto"})
+HOLD_STATES = frozenset({"open", "closed", "merged"})
 GATE_SESSION = "shipmill "  # shipmill gate names its sessions "shipmill <owner/repo> ..."
 LAUNCH_AGENTS = Path.home() / "Library" / "LaunchAgents"
 SHIPMILL_REPO = "shipmill/shipmill"  # where shipmill releases
@@ -1133,6 +1154,40 @@ class Refused(SystemExit):
 
 
 @dataclass(frozen=True)
+class Hold:
+    """One hold of a start record (spec 130, S-130-11), as triage_state.py --json gives it"""
+
+    kind: str
+    on: str
+    state: str
+    until: str | None
+    vetoed: str | None
+    pr: str | None
+
+    def json(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "on": self.on,
+            "state": self.state,
+            "until": self.until,
+            "vetoed": self.vetoed,
+            "pr": self.pr,
+        }
+
+
+@dataclass(frozen=True)
+class Start:
+    """A candidate's start record (spec 130, S-130-11): the state it reads without its holds, and
+    each hold"""
+
+    unheld: str
+    holds: tuple[Hold, ...]
+
+    def json(self) -> dict[str, Any]:
+        return {"unheld": self.unheld, "holds": [h.json() for h in self.holds]}
+
+
+@dataclass(frozen=True)
 class Row:
     """One finding. fix is the one line that clears it, built from trusted values only (the
     repo, numbers, run ids, tags, paths, config keys), never an issue's or a pull request's
@@ -1146,7 +1201,10 @@ class Row:
     needs_agent, on a BASE_RED row only, is its own verdict that it needs an agent (S-079-6):
     the state alone doesn't say, so BASE_RED is in no AGENT set. impact, on an ISSUES row of a
     read that ran the chain walk only (spec 086), is (number, held) for each of its issues
-    that holds 1 or more, most held first: in --json only, as "impact"; None prints no key"""
+    that holds 1 or more, most held first: in --json only, as "impact"; None prints no key.
+    start, on a tier 6 ISSUES or ISSUES_OPEN row only, is (number, Start) for each of its
+    issues that is a candidate for build work (spec 130, S-130-11): in --json only, as "start"
+    by number; () prints no key"""
 
     state: str
     subject: str
@@ -1157,10 +1215,13 @@ class Row:
     expedite: bool = False
     needs_agent: bool = False
     impact: tuple[tuple[int, int], ...] | None = None
+    start: tuple[tuple[int, Start], ...] = ()
 
     def __post_init__(self) -> None:
         if self.impact is not None and self.state != "ISSUES":
             raise ValueError(f"only an ISSUES row has impact, not {self.state}")
+        if self.start and self.state not in ("ISSUES", HELD_ISSUES):
+            raise ValueError(f"only an ISSUES or {HELD_ISSUES} row has start records, not {self.state}")
         if self.state in FIXED and not self.fix:
             raise ValueError(f"a {self.state} row needs a fix: {self.subject} {self.detail}")
         if self.needs_agent and self.state != BASE_RED:
@@ -1194,6 +1255,8 @@ class Row:
             found["expedite"] = True
         if self.impact is not None:
             found["impact"] = [[number, held] for number, held in self.impact]
+        if self.start:
+            found["start"] = {str(number): record.json() for number, record in self.start}
         return found
 
 
@@ -4192,13 +4255,15 @@ def triage_command(
     parked: int = 0,
     patch: Path | None = None,
     by_number: bool = False,
+    wip: int | None = None,
 ) -> list[str]:
     """triage_state.py's command line: with the config's [product] home as --home (spec 038),
     each of roles, a --role flag's NAME=FILLER[,FILLER...] value, as its own --role (spec
     036), each of labels as a --label, which reads only the open issues carrying one
     (spec 046), parked, the config's [agents] parked_days, as --parked-days when not 0
-    (spec 092), patch, the gate's snapshot.json, as --patch (spec 103), and by_number as
-    --open-by-number, which reads the same open issues beside each other (#1995)"""
+    (spec 092), patch, the gate's snapshot.json, as --patch (spec 103), by_number as
+    --open-by-number, which reads the same open issues beside each other (#1995), and wip, the
+    config's [agents] wip, as --wip (spec 130, S-130-9)"""
     cmd = [sys.executable, str(TRIAGE_STATE), repo, "--json"]
     cmd += ["--bot-login", bot_login] if bot_login is not None else []
     cmd += ["--trusted-only"] if trusted_only else []
@@ -4208,6 +4273,7 @@ def triage_command(
     cmd += ["--parked-days", str(parked)] if parked else []
     cmd += ["--patch", str(patch)] if patch is not None else []
     cmd += ["--open-by-number"] if by_number else []
+    cmd += ["--wip", str(wip)] if wip is not None else []
     return cmd
 
 
@@ -4224,10 +4290,12 @@ def triage_run(
     parked: int = 0,
     patch: Path | None = None,
     by_number: bool = False,
+    wip: int | None = None,
 ) -> tuple[int, str]:
     """triage_state.py's exit code (0 or 1) and its --json lines; with patch, each of its
-    patch drift lines goes on to stderr (spec 103, S-103-21)"""
-    cmd = triage_command(repo, bot_login, trusted_only, home, roles, labels, parked, patch, by_number)
+    patch drift lines goes on to stderr (spec 103, S-103-21); with wip, its last line is the
+    room under it (S-130-9), which the caller takes off"""
+    cmd = triage_command(repo, bot_login, trusted_only, home, roles, labels, parked, patch, by_number, wip)
     return triage_result(subprocess.run(cmd, capture_output=True, text=True, check=False), patch)
 
 
@@ -7891,9 +7959,11 @@ def issue_rows(args: argparse.Namespace, repo_dir: Path, text: str | None, known
     home = None if text is None else triage_home(text, POLICY, args.repo)
     # spec 092: a TRIAGED issue with nothing new for [agents] parked_days reads PARKED_DUE
     parked = parked_days(table)
+    wip = None if table is None else plan_wip(table, POLICY)  # S-130-9: the gate's wip clause counts from it
     code, triage = triage_run(
-        args.repo, args.bot_login, args.trusted_only, home, args.role, parked=parked, patch=args.patch
+        args.repo, args.bot_login, args.trusted_only, home, args.role, parked=parked, patch=args.patch, wip=wip
     )
+    triage, flying = in_flight(triage, wip)
     owned = Upgrades([], [], frozenset(i.number for i in upgrade_issues(args.repo, text)))
     directions = triage_directions(triage) if table is not None else frozenset()
 
@@ -7908,7 +7978,87 @@ def issue_rows(args: argparse.Namespace, repo_dir: Path, text: str | None, known
     found = [r for r in split_issues(rows, decided=False) if r.state == "ISSUES"] + relayed_rows(rows, triage)
     found = tier_expedite(args, text, found) + spec_rows(args.repo, repo_dir, branch, triage)
     # spec 086: each row's impact, from one chain walk over the open issues triage read
-    return tier_impact(args, found, lambda: chain_starts(args.repo, triage))
+    found = tier_impact(args, found, lambda: chain_starts(args.repo, triage))
+    # S-130-11: every candidate's start record, a BLOCKED one's in a row of its own that is no action
+    found = with_start(found, start_records(triage), untrusted | owned.owned | directions, args.repo)
+    if flying is not None:  # S-130-9: the agents' issues in progress under [agents] wip, no action
+        found.append(Row(IN_PROGRESS_ISSUES, args.repo, " ".join(f"#{n}" for n in flying)))
+    return found
+
+
+def in_flight(triage: str, wip: int | None) -> tuple[str, tuple[int, ...] | None]:
+    """S-130-9: triage_state.py --json --wip's lines less its last, the room under the limit, and
+    the issues it counts in progress (its lines with "in_flight": true), in number order; the
+    lines as they are and None without wip. A last line that is no room object is refused"""
+    if wip is None:
+        return triage, None
+    *lines, last = triage.splitlines() or [""]
+    try:
+        room = json.loads(last)
+    except json.JSONDecodeError:
+        room = None
+    if not isinstance(room, dict) or set(room) != {"wip", "in_progress", "room", "ready"} or room["wip"] != wip:
+        raise Refused(f"error: triage_state.py --wip {wip} printed {last[:200]!r} last, not the room under it")
+    flying = sorted(int(row["number"]) for row in map(json.loads, lines) if row.get("in_flight") is True)
+    if len(flying) != room["in_progress"]:
+        raise Refused(f"error: triage_state.py counts {room['in_progress']} in progress, yet marks {len(flying)}")
+    return "".join(f"{line}\n" for line in lines), tuple(flying)
+
+
+def start_records(triage: str) -> dict[int, tuple[str, Start]]:
+    """triage_state.py --json's start records (S-130-11), each with its issue's state, by number;
+    a record of any other shape is refused (exit 2), never guessed"""
+    found: dict[int, tuple[str, Start]] = {}
+    for line in triage.splitlines():
+        row = json.loads(line)
+        if "start" in row:
+            found[int(row["number"])] = (str(row["state"]), start_of(row["start"], int(row["number"])))
+    return found
+
+
+def start_of(value: object, number: int) -> Start:
+    """One start record as triage_state.py --json gives it: unheld NEEDS_PR or UNBLOCKED, and its
+    holds, each with exactly kind, on, state, until, vetoed, and pr"""
+    shown = f"error: triage_state.py's #{number} has start {str(value)[:200]}"
+    if not isinstance(value, dict) or set(value) != {"unheld", "holds"} or not isinstance(value["holds"], list):
+        raise Refused(f"{shown}, not {{unheld, holds}}")
+    if value["unheld"] not in TRIAGE.CANDIDATES:
+        raise Refused(f"{shown}: unheld must be one of {', '.join(TRIAGE.CANDIDATES)}")
+    holds = []
+    for hold in value["holds"]:
+        if not isinstance(hold, dict) or set(hold) != {"kind", "on", "state", "until", "vetoed", "pr"}:
+            raise Refused(f"{shown}: a hold needs exactly kind, on, state, until, vetoed, and pr")
+        texts = [hold[k] for k in ("until", "vetoed", "pr")]
+        if (
+            hold["kind"] not in START_KINDS
+            or hold["state"] not in HOLD_STATES
+            or not isinstance(hold["on"], str)
+            or re.fullmatch(r"[\w.-]+/[\w.-]+#[1-9]\d*", hold["on"]) is None
+            or not all(t is None or isinstance(t, str) for t in texts)
+            or (hold["pr"] is not None and re.fullmatch(r"#[1-9]\d*", hold["pr"]) is None)
+        ):
+            raise Refused(f"{shown}: a hold is malformed")
+        holds.append(Hold(hold["kind"], hold["on"], hold["state"], hold["until"], hold["vetoed"], hold["pr"]))
+    return Start(value["unheld"], tuple(holds))
+
+
+def with_start(
+    rows: list[Row], records: Mapping[int, tuple[str, Start]], skipped: frozenset[int], repo: str
+) -> list[Row]:
+    """S-130-11: each ISSUES row with the start record of each of its issues that has one, and
+    the candidates triage_state.py reads BLOCKED, less those no issue row may list (skipped: an
+    untrusted plan, an upgrade or a direction issue), in one HELD_ISSUES row `BLOCKED #N ...`
+    with theirs: no action, no agent's, so the walk neither hands nor takes it"""
+    marked = []
+    for row in rows:
+        numbers = issue_numbers(row) if row.state == "ISSUES" else None
+        found = tuple((n, records[n][1]) for n in dict.fromkeys(numbers or ()) if n in records)
+        marked.append(replace(row, start=found) if found else row)
+    held = sorted(n for n, (state, _) in records.items() if state == "BLOCKED" and n not in skipped)
+    if held:
+        detail = "BLOCKED " + " ".join(f"#{n}" for n in held)
+        marked.append(Row(HELD_ISSUES, repo, detail, start=tuple((n, records[n][1]) for n in held)))
+    return marked
 
 
 def relayed_rows(rows: list[Row], triage: str) -> list[Row]:
@@ -8407,6 +8557,13 @@ def arguments() -> argparse.ArgumentParser:
         help="print only the full report's rows `shipmill status --summary` and `shipmill queue` read: --item's"
         " sections, for every open item at once, without the rows only an --item read prints (#1855) save"
         " OPPORTUNITY_STATE (#2098), and without the PLANS row's goal parts, as no goal's trigger is read (#1866)",
+    )
+    parser.add_argument(
+        "--triage-out",
+        type=Path,
+        metavar="FILE",
+        help="with --item or --open-items: write the triage_state.py --json lines this read ran to FILE,"
+        " so `shipmill status` takes its issues from them instead of running triage_state.py again (#2789)",
     )
     parser.add_argument(
         "--snapshot",
@@ -8981,8 +9138,11 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
 
     def triage() -> tuple[int, str]:
         home = None if policy is None or text is None else triage_home(text, policy, args.repo)
+        # #2789: for --triage-out, read as `shipmill status` reads the issues, with [agents] wip
+        # (S-130-9), whose room line the rows below never read
+        wip = None if args.triage_out is None or table is None else plan_wip(table, POLICY)
         # #1995: --open-items reads every open issue, so it reads those past the first page at once
-        return triage_run(
+        code, lines = triage_run(
             args.repo,
             args.bot_login,
             args.trusted_only,
@@ -8990,7 +9150,11 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
             args.role,
             parked=parked_days(table),
             by_number=args.open_items,
+            wip=wip,
         )
+        if args.triage_out is not None:  # #2789: the caller's issues, from this one run
+            args.triage_out.write_text(lines, encoding="utf-8")
+        return code, in_flight(lines, wip)[0]
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         # with --trusted-only, PyPI's wait for the plans' shipmill leaves the issues and the pull
@@ -9118,6 +9282,8 @@ def main() -> int:
         parser.error("--item reads the full report's rows: it goes without --tier, --sweep, and --host")
     if args.open_items and (args.item is not None or args.tier is not None or args.sweep or args.host is not None):
         parser.error("--open-items reads the full report's rows: it goes without --item, --tier, --sweep, and --host")
+    if args.triage_out is not None and args.item is None and not args.open_items:
+        parser.error("--triage-out goes with --item or --open-items")
     if args.snapshot is not None and (
         args.item is not None or args.open_items or args.tier is not None or args.sweep or args.host is not None
     ):

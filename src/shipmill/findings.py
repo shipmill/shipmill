@@ -7,12 +7,17 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from shipmill.errors import ReleaseError
+from shipmill.start import Start, parse_start
 
 NEEDS_DECISION = "NEEDS_DECISION"  # watch_state.py's items waiting on a reply, `#N` only (S-005-9)
 PRS_OPEN = "PRS_OPEN"  # watch_state.py's open pull requests: work unless [autonomy] land is observe (S-040-9)
 HEAD_SHA = re.compile(r"[0-9a-f]{40}")  # a PRS_OPEN row's head SHA, as --json prints it (#546)
 ISSUES = "ISSUES"  # triage's work; in a tier read, one row per triage state, `STATE #N ...` (spec 046)
+HELD_ISSUES = "ISSUES_OPEN"  # S-130-11: tier 6's row of the candidates triage reads BLOCKED, no action
+# S-130-9: tier 6's row of the agents' issues in progress under [agents] wip, `#N ...` or empty, no action
+IN_PROGRESS_ISSUES = "ISSUES_IN_PROGRESS"
 TRIAGE_STATE = re.compile(r"[A-Z][A-Z_]*")
+LISTED = re.compile(r"(?:#[1-9][0-9]*(?: #[1-9][0-9]*)*)?")
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,7 +30,10 @@ class Finding:
     requests closing one (S-070-3), which the walk takes before the tier's standard rows; it
     joins no fingerprint, so a row hashes as it did before spec 070. impact is (number, held)
     for each of the row's issues that holds open issues (spec 086), most held first, which
-    orders tiers 4 and 6; () without, and it joins no fingerprint either (S-046-13, D-87)"""
+    orders tiers 4 and 6; () without, and it joins no fingerprint either (S-046-13, D-87).
+    start is (number, Start) for each of a tier 6 ISSUES or ISSUES_OPEN row's issues that is a
+    candidate for build work (spec 130, S-130-11), which the start predicate reads; () without,
+    and it joins no fingerprint"""
 
     state: str
     subject: str
@@ -35,6 +43,11 @@ class Finding:
     fix: str | None = None
     expedite: bool = False
     impact: tuple[tuple[int, int], ...] = ()
+    start: tuple[tuple[int, Start], ...] = ()
+
+    def started(self, number: int) -> Start | None:
+        """The start record of one of its issues, None without one (S-130-11)"""
+        return next((record for n, record in self.start if n == number), None)
 
     @property
     def held(self) -> int:
@@ -97,7 +110,16 @@ def parse_findings(text: str) -> list[Finding]:
         if not isinstance(expedite, bool):
             raise ReleaseError(f"watch_state.py printed {line[:200]!r}: a row's expedite must be true or false")
         impact = parse_impact(row["impact"], line) if "impact" in row else ()
-        found = Finding(row["state"], row["subject"], row["detail"], row["agent"], heads, fix, expedite, impact)
+        if "start" in row and row["state"] not in (ISSUES, HELD_ISSUES):
+            raise ReleaseError(
+                f"watch_state.py printed {line[:200]!r}: only an {ISSUES} or {HELD_ISSUES} row has start"
+            )
+        start = parse_start(row["start"]) if "start" in row else ()
+        if row["state"] == IN_PROGRESS_ISSUES and (row["agent"] or LISTED.fullmatch(row["detail"]) is None):
+            raise ReleaseError(
+                f"watch_state.py printed {line[:200]!r}: an {IN_PROGRESS_ISSUES} row lists #N only and needs no agent"
+            )
+        found = Finding(row["state"], row["subject"], row["detail"], row["agent"], heads, fix, expedite, impact, start)
         findings.append(found)
     return findings
 
@@ -151,3 +173,16 @@ def waiting_items(findings: Iterable[Finding]) -> list[int]:
                 raise ReleaseError(f"watch_state.py's {NEEDS_DECISION} row lists {token[:50]!r}, not #N")
             items.add(int(token[1:]))
     return sorted(items)
+
+
+def in_progress(findings: Iterable[Finding]) -> tuple[int, ...] | None:
+    """S-130-9: the agents' issues in progress the tier 6 read's ISSUES_IN_PROGRESS row lists, as
+    triage_state.py --wip counts them; None without the row (no [agents] wip, or another tier)"""
+    rows = [f for f in findings if f.state == IN_PROGRESS_ISSUES]
+    if not rows:
+        return None
+    if len(rows) > 1:
+        raise ReleaseError(f"watch_state.py printed {len(rows)} {IN_PROGRESS_ISSUES} rows, not one")
+    if LISTED.fullmatch(rows[0].detail) is None:
+        raise ReleaseError(f"watch_state.py's {IN_PROGRESS_ISSUES} row lists {rows[0].detail[:100]!r}, not #N only")
+    return tuple(int(token[1:]) for token in rows[0].detail.split())

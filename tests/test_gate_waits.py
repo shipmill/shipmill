@@ -122,7 +122,8 @@ def test_s136_3_a_listed_issue_is_ready_at_the_latest_of_updated_and_its_blocker
     checkout: Git, closed: dt.datetime, expected: str
 ) -> None:
     updated = NOW - 2 * HOUR
-    blockers = (Blocker(REPO, 2, True, closed), Blocker(REPO, 4, True, closed - HOUR), Blocker(REPO, 8, False, None))
+    # an open blocker would hold #7 (S-130-2), so every blocker here closed
+    blockers = (Blocker(REPO, 2, True, closed), Blocker(REPO, 4, True, closed - HOUR))
     source = Listed4({6: [NEEDS_PR]}, listed=Listing({7: item(7, updated=updated, blockers=blockers)}))
     line = launched(checkout, source, headless(state_labels=True))
     assert source.reads.count("list") == 1  # the walk's own list read, made once

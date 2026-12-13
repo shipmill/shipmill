@@ -5,7 +5,7 @@
 A run's logs exist only once the whole run has completed; `--log-failed` refuses while jobs are still running. Then:
 
 ```bash
-uv run --no-project python <skill>/scripts/failed_tests.py <run-id>        # failing tests, assertion lines, and the summary, per job
+uvx shipmill==<version> script failed-tests <run-id>        # failing tests, assertion lines, and the summary, per job
 gh run list --branch <branch> --limit 3 --json databaseId,conclusion,headSha
 ```
 

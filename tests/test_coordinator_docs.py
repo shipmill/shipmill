@@ -60,7 +60,7 @@ def test_s038_22_triage_has_a_reports_from_other_repos_section_for_the_coordinat
     assert "since that token covers the home too" in reports and "else through the session's own token" in reports
     # the coordinator's session finds the section from Take stock and the scripts table
     skill = doc(TRIAGE / "SKILL.md")
-    assert "scripts/upstream_state.py <owner/repo> --bot-login '<slug>[bot]'" in skill
+    assert "state upstream <owner/repo> --bot-login '<slug>[bot]'" in skill  # S-148-3: upstream_state.py's command
     assert "| `scripts/upstream_state.py <owner/home>` |" in skill
 
 

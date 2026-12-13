@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 
-from shipmill import queue, status
+from shipmill import model, queue, status
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
@@ -34,26 +34,14 @@ from shipmill.gate import (
     load_launch,
     load_tick,
 )
-from shipmill.item_status import GATE_PAUSED, PAUSE_CAUSES, Condition, Kind, PullDetail
-from shipmill.item_status import Holder as ItemHolder
+from shipmill.item_status import GATE_PAUSED, PAUSE_CAUSES, PullDetail
 from shipmill.land_window import LandWindow
+from shipmill.model import Condition, Holder, Kind
 from shipmill.operate import excerpt
 from shipmill.queue import linked as linked
 from shipmill.status import CHECK_FAILURES, CLOSED_STATES, Facts, Row, ago, first_line, gh_read, no_job_fix
 from shipmill.walk import HISTORY, LANDED, Landed, last_landed
 
-
-class Holder(StrEnum):
-    """Who holds an open item, one of the summary's four lines (spec 091)"""
-
-    MAINTAINER = "maintainer"
-    AGENT = "agent"
-    ATTENTION = "attention"
-    NOBODY = "nobody"
-
-
-# S-091-5, S-091-6: an item counts on the first of these that holds
-PRECEDENCE = (Holder.ATTENTION, Holder.MAINTAINER, Holder.AGENT, Holder.NOBODY)
 # S-091-1: the lines in the order they print, with their labels
 LINES = (
     (Holder.MAINTAINER, "waits on you"),
@@ -80,29 +68,18 @@ PAUSE_SCOPE = {
 }
 
 
-# S-094-13: the finer holders of spec 094 count on the four lines; a person, another repo, or a
-# postponement is outside the factory, as spec 091's waits on nobody
-FOLD = {
-    ItemHolder.ATTENTION: Holder.ATTENTION,
-    ItemHolder.MAINTAINER: Holder.MAINTAINER,
-    ItemHolder.AGENT: Holder.AGENT,
-    ItemHolder.PEOPLE: Holder.NOBODY,
-    ItemHolder.ELSEWHERE: Holder.NOBODY,
-    ItemHolder.POSTPONED: Holder.NOBODY,
-    ItemHolder.NOBODY: Holder.NOBODY,
-}
-
-
 def own_holder(conditions: Sequence[Condition]) -> Holder:
     """S-091-5, S-091-6: attention when the gate's record holds it, else the maintainer, else
-    an agent, else nobody (a person or an event), folded from queue's holder (S-094-13)"""
-    return FOLD[queue.own_holder(conditions)]
+    an agent, else nobody (a person or an event): model.own_holder's holder, folded by its line
+    (S-094-13)"""
+    return model.own_holder(conditions).line
 
 
 def resolve(own: Mapping[int, Holder], links: Mapping[int, tuple[int, ...]]) -> dict[int, Holder]:
-    """S-091-7: each item's line, the first in PRECEDENCE among its own and its links' lines;
-    an item on a cycle of links counts by its own conditions alone, so every walk ends"""
-    return {n: holder for n, (holder, _) in queue.placed(own, links, PRECEDENCE).items()}
+    """S-091-7: each item's line, the first in model.PRECEDENCE among its own and its links'
+    lines; an item on a cycle of links counts by its own conditions alone, so every walk ends.
+    Line keeps PRECEDENCE's order, so placing the folded holders gives the folded placing (S-146-4)"""
+    return {n: holder.line for n, (holder, _) in model.placed(own, links, model.PRECEDENCE).items()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,7 +91,9 @@ class Split:
     pulls: Mapping[Holder, tuple[int, ...]]
 
     def record(self) -> dict[str, object]:
-        return {h.value: {"issues": list(self.issues.get(h, ())), "pulls": list(self.pulls.get(h, ()))} for h in Holder}
+        return {
+            h.value: {"issues": list(self.issues.get(h, ())), "pulls": list(self.pulls.get(h, ()))} for h, _ in LINES
+        }
 
 
 def split(facts: Facts, read_detail: Callable[[int], PullDetail], window: LandWindow | None) -> Split:
@@ -123,7 +102,7 @@ def split(facts: Facts, read_detail: Callable[[int], PullDetail], window: LandWi
     by_issue: dict[Holder, list[int]] = {}
     by_pull: dict[Holder, list[int]] = {}
     for n, item in queue.items(facts, read_detail, window).items():
-        (by_issue if item.kind is Kind.ISSUE else by_pull).setdefault(FOLD[item.holder], []).append(n)
+        (by_issue if item.kind is Kind.ISSUE else by_pull).setdefault(item.holder.line, []).append(n)
     return Split(
         {h: tuple(sorted(ns)) for h, ns in by_issue.items()},
         {h: tuple(sorted(ns)) for h, ns in by_pull.items()},

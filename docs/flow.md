@@ -28,12 +28,12 @@ Plain wording works the same, and the repo can be left out inside its checkout: 
 
 ## One stage at a time
 
-`$S` below is the `skills` folder of this repo; run the scripts with `uv run --no-project python` or plain `python3` (3.10+).
+Each skill script runs as a command of the CLI at the plugin's release, `uvx shipmill==<plugin version> state <reader>` for a state reader and `uvx shipmill==<plugin version> script <name>` for the others, its file's stem with `-` for `_` (spec 148, D-160).
 
 | Stage | Say | Stops at |
 |---|---|---|
-| Status only | `python3 $S/github-issue-triage/scripts/triage_state.py <owner/repo>` | A list of each issue's state; nothing changes |
-| Feedback status | `python3 $S/product-intake/scripts/intake_state.py <owner/repo>` | Each opportunity's state and the requests no opportunity groups yet; nothing changes |
+| Status only | `uvx shipmill==<plugin version> state triage <owner/repo>` | A list of each issue's state; nothing changes |
+| Feedback status | `uvx shipmill==<plugin version> state intake <owner/repo>` | Each opportunity's state and the requests no opportunity groups yet; nothing changes |
 | Group feedback | `/shipmill:product-intake <owner/repo>` or "group the feature requests" | Opportunity issues opened or updated; the accept or decline is yours |
 | Triage the backlog | `/shipmill:github-issue-triage <owner/repo>` or "triage the new issues" | Comments, labels, and open PRs; nothing merged |
 | One issue | `/shipmill:github-issue-resolve 57` or "fix #57" | One PR and the issue comment |
@@ -41,18 +41,18 @@ Plain wording works the same, and the repo can be left out inside its checkout: 
 | Review PRs | `/shipmill:github-pr-triage` or "review open PRs" | Verdicts and local fixes, no pushes |
 | Merge | "merge #75" or "merge the PRs when they're green" | Merged on green CI |
 | Release | "tag <X>" | Readiness check, tag, publish |
-| Which issues a release fixed | `python3 $S/github-pr-triage/scripts/shipped.py <owner/repo> <prev> <tag> [--json]` | Prints them; posts nothing (D-69) |
-| Release check only | `python3 $S/github-pr-triage/scripts/release_ready.py <owner/repo> <sha> <X>` | A pass/fail report |
+| Which issues a release fixed | `uvx shipmill==<plugin version> script shipped <owner/repo> <prev> <tag> [--json]` | Prints them; posts nothing (D-69) |
+| Release check only | `uvx shipmill==<plugin version> script release-ready <owner/repo> <sha> <X>` | A pass/fail report |
 
 ## Other stacks
 
-| Situation | Flag |
+| Situation | Flag, on the command above |
 |---|---|
-| Version in a file other than `pyproject.toml`, `Cargo.toml`, or `package.json` | `release_ready.py --manifest <file>` |
-| Version only in the tag (Go) | `release_ready.py --no-manifest` |
-| No Keep a Changelog file | `release_ready.py --no-changelog` |
-| Tags aren't `vX.Y.Z` (CalVer, `release-1.2`) | `triage_state.py --stable-tag-regex '<regex>'` |
-| Triage comments use another prefix, or deferrals another label | `triage_state.py --marker '<prefix>' --postponed-label <label>` |
+| Version in a file other than `pyproject.toml`, `Cargo.toml`, or `package.json` | `script release-ready --manifest <file>` |
+| Version only in the tag (Go) | `script release-ready --no-manifest` |
+| No Keep a Changelog file | `script release-ready --no-changelog` |
+| Tags aren't `vX.Y.Z` (CalVer, `release-1.2`) | `state triage --stable-tag-regex '<regex>'` |
+| Triage comments use another prefix, or deferrals another label | `state triage --marker '<prefix>' --postponed-label <label>` |
 
 The bump, registry, and install commands per ecosystem (Python, Node, Rust, Go, none) are in `github-pr-triage/references/landing.md`, under Ecosystems. GitLab and other hosts aren't supported: every script calls `gh`.
 
@@ -231,7 +231,7 @@ A parent over such a chain can carry a `## Check` of its own: what must hold in 
 - `shipmill gate` on launchd: a new background session on this machine only when the repo needs one, with the prompt from the config's `[agents]` section; quiet ticks make no model call (shipmill-setup, The gate)
 - `/loop 30m /shipmill:github-ship-watch <owner/repo> — watch and triage`: every 30 minutes in this session
 - `/schedule`: a cloud routine, with the prompt below that clones shipmill
-- Status only: `python3 $S/github-ship-watch/scripts/watch_state.py <owner/repo>` (exit 1 when anything needs action)
+- Status only: `uvx shipmill==<plugin version> state watch <owner/repo>` (exit 1 when anything needs action)
 
 The plugin is installed per person by default (`[agents] plugin = "host"`, spec 033). To enable it in every local session of a repo instead, a contributor's too, set `[agents] plugin = "repo"` and commit this to its `.claude/settings.json`:
 

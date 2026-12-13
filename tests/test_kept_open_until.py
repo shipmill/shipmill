@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from shipmill import queue as queue_mod
-from shipmill.item_status import Ref, Who, explain
+from shipmill.item_status import Ref, explain
+from shipmill.model import Holder, Who
 from shipmill.status import Facts, Issue, parse_issues
-from shipmill.status_summary import Holder, split
+from shipmill.status_summary import split
 
 from .test_opportunity_closed import request, run, said
 from .test_status_item import NONE

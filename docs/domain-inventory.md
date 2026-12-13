@@ -323,6 +323,9 @@ the trust of the read where every other declaration carries the item's kind.
 
 ### 2.3 A holder's vocabulary
 
+Since spec 146 (#2648) `model.Holder` is the one item holder, with spec 091's fold as its `line`:
+`status_summary.Holder` and `FOLD` are gone. A goal's holder is still text (#2756).
+
 Three vocabularies name who holds an item, and a fourth names who holds a goal:
 
 - `triage_states.Holder`, seven values, which `queue` and `status --item` print
@@ -562,10 +565,11 @@ A module that holds one family's model and that family's operations (`answer.py`
 
 ### Where each lives
 
-- **The model**: in the domain types module #2648 builds, one concept at a time in Part 5's
-  order. It doesn't exist yet. Until then a concept lives where Part 1 finds it; `triage_states`
-  (spec 127) and `label_registry` (spec 128) are the two already in one place, and
-  `docs/state-model.md` maps the facts the model reads
+- **The model**: in `src/shipmill/model.py` ([spec 146](specs/146-domain-model.md), #2648), one
+  concept at a time in Part 5's order. It holds the one `Holder`, the open item record (`Item`)
+  and the rules that fill its holder and chain (`own_holder`, `placed`, `carrier`). A concept not
+  moved yet lives where Part 1 finds it; `triage_states` (spec 127) and `label_registry` (spec
+  128) keep theirs in one place too, and `docs/state-model.md` maps the facts the model reads
 - **The operations**: as [spec 143](specs/143-domain-operations.md) says, the relay family first
   (#2729), then a session's progress and waits (#2730), asking and deciding (#2731), and coded
   refusals for the remaining holds (#2732), all under #2727
@@ -595,7 +599,7 @@ the issue that splits it.
 | `answer` | Operations | the relay family: `decision answer`, `goal-plan answer`, `project`, `opportunity accept` (spec 107, spec 143) |
 | `app` | Adapter | the App's key, JWT and installation checks |
 | `app_create` | Adapter | setup: creates the App (spec 006) |
-| `app_gh` | Mixed: Adapter and Guardrails, #2729, #2731, #2732 | `shipmill gh`'s passthrough to `gh` as the App, and the holds that read a write's arguments and body (`hold_relay_question`, `hold_relay_mention`, `hold_decided`, `hold_short_head`, `hold_method`) |
+| `app_gh` | Mixed: Adapter and Guardrails, #2729, #2731, #2732 | `shipmill gh`'s passthrough to `gh` as the App, and the routing that refuses a record an operation writes (`hold_relay_by_operation`, `hold_wait_by_operation`, `hold_record_by_operation`) and the holds that read a write's arguments (`hold_short_head`, `hold_method`) |
 | `app_install` | Adapter | setup: installs the App on more repos (spec 007) |
 | `app_login` | Adapter | setup: a person's consent to the App writing as them (spec 051) |
 | `area_record` | Model | an area's production record: failed releases and clean ones since (spec 083) |
@@ -613,7 +617,8 @@ the issue that splits it.
 | `config` | Adapter | the strict reader of `.github/shipmill.toml` |
 | `credit` | Operations | the merge's Co-authored-by trailers for its deciders (spec 049) |
 | `decide` | Policy | `[decisions]`: each zone's level (spec 030, D-48) |
-| `decision_label` | Guardrails | the needs-decision label's add and remove, the relay grammar, the zone and `Files:` lines, read from a write's body or the thread (`hold_label`, `hold_question`, `hold_relay_grammar`, `hold_zone`, `hold_files_line`) |
+| `decision_label` | Guardrails | the needs-decision label's add and remove, read from the thread (`hold_label`), and the zone and head readers |
+| `asking` | Operations | asking, deciding, and the allowing verdict: `decision ask`, `decision decide`, `triage verdict` (spec 150) |
 | `decision_note` | Operations | `decision note`: a choice on an item with no question (spec 144) |
 | `deploy_runner` | Adapter | a doctor row on self-hosted deploy runners (spec 063) |
 | `deprecations` | Adapter | the catalogue of deprecated config keys (D-63) |
@@ -658,6 +663,7 @@ the issue that splits it.
 | `merge_checks` | Model | what the checks gating a merge prove (spec 080) |
 | `merge_gate` | Guardrails | runs `pr_gate.py` inside `shipmill gh pr merge` and merges only the head it read READY (spec 055) |
 | `milestones` | Model | whether a milestone's goal is done (spec 022) |
+| `model` | Model | the one `Holder`, the open item record, and the rules that fill its holder and chain (spec 146) |
 | `moves` | Operations | a project head's add, focus, unfocus, resume, and hold (spec 108) |
 | `operate` | Reconciler | environments: promotes, records health, rolls back |
 | `permission_notice` | Operations | files the notice for a missing App permission, from the sweep (spec 060) |
@@ -687,7 +693,7 @@ the issue that splits it.
 | `stamp` | Operations | writes a release into a checkout |
 | `state_counts` | Adapter | a report: how often each triage state is read and handed (spec 129) |
 | `status` | Mixed: Adapter and Model, #2648 | `shipmill status`'s report, with its own item and pull request records (`status.Issue`, `status.Pull`) |
-| `status_summary` | Mixed: Adapter and Model, #2648 | `status --summary`'s report, with a second `Holder` |
+| `status_summary` | Adapter | `status --summary`'s report, its four lines `model.Holder`'s `line` (spec 146) |
 | `tick_read` | Adapter | the tick's read-only token (spec 093) |
 | `ticks` | Adapter | the release workflow's scheduled ticks, from the policy (spec 015) |
 | `triage_states` | Model | the state table, typed (spec 127) |
@@ -719,7 +725,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-pr-triage/shipped.py` | Adapter | a report: the closed issues a release fixed |
 | `github-pr-triage/test_proof.py` | Guardrails | whether a change's tests prove it, from its history (spec 076) |
 | `github-ship-watch/fleet.py` | Adapter | a report over many repos, with its own copies of rows and items |
-| `github-ship-watch/gh_call.py` | Adapter | the one way every script runs `gh` (D-174) |
+| `github-ship-watch/gh_call.py` | Adapter | the one way every script runs `gh` (D-174); its logic is `src/shipmill/scripts/gh_call.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/metrics.py` | Adapter | a report: DORA and factory measures |
 | `github-ship-watch/precheck.py` | Reconciler | the tick's conditional reads that tell whether anything moved (spec 103) |
 | `github-ship-watch/retro.py` | Adapter | a report: the weekly retro |
@@ -736,9 +742,9 @@ from the package; #2645 moves the state scripts' logic into the package:
   `hold_relay_mention`, `decision_label.hold_question`, `hold_relay_grammar`). #2726 gave a
   choice with no question its operation, `decision note`; #2729 builds spec 143's relay family,
   which routes every relay to its operation
-- **Asking and deciding are free comments.** The needs-decision question and its label, the
-  decided comment, and the triage verdict's zone and `Files:` lines are checked from the body
-  (`decision_label.hold_label`, `hold_zone`, `hold_files_line`, `app_gh.hold_decided`): #2731
+- **Asking and deciding were free comments.** #2731 (spec 150) gave the needs-decision
+  question, the decided comment, and the allowing verdict their operations (`asking.py`), and
+  `shipmill gh` refuses each by hand; only `decision_label.hold_label` still reads the thread
 - **A session's progress and a pull request's wait are comments.** The status comment (spec
   090) and a pull request's wait (spec 137) have no operation: #2730
 - **The holds that read no body answer in prose.** `hold_short_head`, `hold_method`,
@@ -755,9 +761,10 @@ from the package; #2645 moves the state scripts' logic into the package:
   parses their stdout: #2645 moves their logic into the package, and #2733 has the gate call
   the operations in process
 - **The model is computed in several places.** The holder rule is in `triage_state.py`
-  (`held_by`), and `item_status`, `queue`, `walk` and `status_summary` each build their own
-  record on it, so two readers can name different holders: #2648 gives one module, #2649 and
-  #2667 make `queue` and the walk read it
+  (`held_by`), and `queue` and `walk` each build their own record on it, so two readers can name
+  different holders: #2648 gave one module, `model` (spec 146), with one `Holder`, the record and
+  the chain rules, which `queue` and `status_summary` read; #2649 and #2667 make the walk read it
+  too, and #2645 moves `held_by` and `STATES` into it
 - **The start rule is decided in several places.** Blockers in `triage_state.py`, `[agents]
   questions` in the walk, and `wip` and the stack rule in skill prose: #2352 puts them in one
   predicate the walk reads

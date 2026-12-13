@@ -1,7 +1,8 @@
 """#2259 (S-104-1, S-104-2): a waiter the step or body names only as the item's parent, as what
 waits on the item, or in its check is no loop; any other mention of it still warns"""
 
-from shipmill.item_links import ItemRef, Step, references
+from shipmill.item_links import Step, references
+from shipmill.model import ItemRef
 from tests.test_status_item import row
 from tests.test_status_item_warnings import CHAIN, ITEM, LOOP_263, body_of, node, plan, said, step
 from tests.test_status_picture import REPO

@@ -11,41 +11,15 @@ import importlib.util
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from types import ModuleType
 
 from shipmill.autonomy import StageKind
 from shipmill.bundle import skills_dir
 from shipmill.errors import ReleaseError
+from shipmill.model import Holder, Step
 
 _TRIAGE = ("github-issue-triage", "scripts", "triage_state.py")
 _NAME = "shipmill_triage_state"
-
-
-class Step(StrEnum):
-    """Spec 117: the kind of step that clears a condition, read from the code that prints the
-    step and never from its text. A condition an event clears, or one the gate's record holds,
-    has none"""
-
-    DECIDE = "decide"  # the maintainer answers a question on the item or settles it
-    ACCEPT = "accept"  # the maintainer accepts, declines or edits a proposal
-    LAND = "land"  # a pull request moves to its merge, by the maintainer or a session
-    BUILD = "build"  # the work itself, by an agent
-    INTAKE = "intake"  # a product intake pass
-    TRIAGE = "triage"  # a triage pass, the spec gate's included
-    PERSON = "person"  # a person's step: an assignee's, the reporter's, a draft's author's
-
-
-class Holder(StrEnum):
-    """Who holds an open item, one of the summary's lines (spec 091, finer in spec 094)"""
-
-    MAINTAINER = "maintainer"
-    AGENT = "agent"
-    ATTENTION = "attention"
-    PEOPLE = "people"
-    ELSEWHERE = "elsewhere"
-    POSTPONED = "postponed"
-    NOBODY = "nobody"
 
 
 HOLDERS = frozenset(h.value for h in Holder)

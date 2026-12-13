@@ -1,15 +1,30 @@
 """Release lanes driven by a hand-written CHANGELOG"""
 
-import importlib.metadata
 import os
 import shutil
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-# The CLI from PyPI with nothing installed, pinned to the running release (spec 031): what a
-# hint names when no `shipmill` on PATH is the running one (#223), and what a file init writes
-# names, since anyone may read it
-UVX = f"uvx shipmill=={importlib.metadata.version('shipmill')}"
+if TYPE_CHECKING:
+    # The CLI from PyPI with nothing installed, pinned to the running release (spec 031): what a
+    # hint names when no `shipmill` on PATH is the running one (#223), and what a file init writes
+    # names, since anyone may read it
+    UVX: str
+
+
+def _uvx() -> str:
+    import importlib.metadata
+
+    return f"uvx shipmill=={importlib.metadata.version('shipmill')}"
+
+
+def __getattr__(name: str) -> str:
+    """UVX, read when asked: importing the package reads no metadata, so a skill script's guard
+    imports it cheaply, and from a plugin folder that installed no metadata (spec 148)"""
+    if name == "UVX":
+        return _uvx()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def cli_command(path: str | None = None, prefix: str = sys.prefix) -> str:
@@ -27,4 +42,4 @@ def cli_command(path: str | None = None, prefix: str = sys.prefix) -> str:
     found = shutil.which("shipmill", path=os.pathsep.join(outside))
     if found is not None and Path(found).resolve().is_relative_to(own):
         return "shipmill"
-    return UVX
+    return _uvx()

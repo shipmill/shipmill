@@ -13,7 +13,7 @@ passed, and a breaking change waits for the maintainer's hand start.
 Run the tool with:
 
 ```bash
-CR="uvx shipmill==0.309.0"
+CR="uvx shipmill==0.312.0"
 ```
 
 the release this plugin pins, from PyPI (spec 031), in every session, a headless gate's
@@ -362,7 +362,7 @@ or the tags are wrong; fix those, not the version.
 1. Open the pull request with the policy, the workflow, and the prerequisite changes
 2. After it merges: run the Release workflow by hand (lane empty, dry-run on) and read the
    release commit in the run summary
-3. Run the checklist: `uv run --no-project python <skill>/scripts/setup_state.py <owner/repo>`.
+3. Run the checklist, setup_state.py as its CLI command: `$CR state setup <owner/repo>`.
    It reports releases, the `[agents]` section, where the plugin loads, and
    the labels (`postponed`, `blocked`, `shipmill-hold`, `text-wait`, the blocker label, and with an
    `[agents]` section, in either mode, `needs-decision`, `role:maintainer` and
@@ -1135,7 +1135,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    becomes the needs-decision protocol
    ([needs-decision.md](../github-issue-triage/references/needs-decision.md)): a comment
    whose first line is `<!-- shipmill:needs-decision -->`, mentioning the host's `gh`
-   login, and the `needs-decision` label. The item waits on GitHub, out of the gate's work,
+   login, and the `needs-decision` label, both written by `shipmill decision ask`. The item waits on GitHub, out of the gate's work,
    until an OWNER, MEMBER, or COLLABORATOR replies; the rest of the repo keeps moving. Tell
    the user:
    - **The settings it loads** (spec 139): the repo's settings alone

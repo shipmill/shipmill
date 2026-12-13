@@ -45,7 +45,7 @@ shipmill==<plugin version> <command>`, the plugin's release (D-160).
 | W10 | Spec gate hold | a W3 hold sentence naming the spec pull request, whose first line is `Spec for #N` | sessions, by `spec-gate.md` | TS (BLOCKED, then UNBLOCKED or SPEC_REFUSED) | script |
 | W11 | Spec veto window | a build issue's first line `Builds part of spec S-NNN`, and a decided marker with `until=` | `specs.py split` | TS `window_hold` (BLOCKED) | script |
 | W12 | Revert hold | `<!-- shipmill:reverted #N by #R -->` | `revert.py` (spec 079) | TS (BLOCKED while the revert is open) | script |
-| W13 | waits-on marker | a comment whose first line is `<!-- shipmill:waits-on owner/repo#N -->` | sessions, by `comments.md` and `landing.md`, named in the gate's prompt | `walk.py` (an idle hand's `waits`); `gate.py` (`waited_items`, read in any repo); `item_status.py` | code reads, prose writes |
+| W13 | waits-on marker | a comment whose first line is `<!-- shipmill:waits-on owner/repo#N -->` | `shipmill wait` (spec 147), which sessions run by `comments.md` and `landing.md`; `shipmill gh` refuses one by hand (`WAIT_BY_OPERATION`) | `walk.py` (an idle hand's `waits`); `gate.py` (`waited_items`, read in any repo); `item_status.py` | code writes, code reads |
 | W14 | `blocked` label | the label | a person, or a session by triage prose | TS (BLOCKED, "labelled blocked") | script |
 | W15 | Cycle | derived from W1, W4 and W5 | none: `link` refuses to close one (S-041-11) | TS (CYCLE); `chains.py show`; `queue.py` | script |
 
@@ -214,6 +214,7 @@ Workflow labels:
 | `shipmill-direction` | shipmill's question for the product's missing direction. | a session: github-ship-watch | triage_state.py | with [agents] | no |
 | `shipmill-hold` | While an issue carrying it is open, no lane releases except a hotfix started by hand. | a person | autonomy.py, the planner, operate.py, milestones.py, pr_gate.py, watch_state.py, doctor.py | always | yes |
 | `shipmill-permission` | The App's owner's item for a permission a release added, to grant and accept on the installation. | code: permission_notice.py | permission_notice.py | with [agents] app_id | yes |
+| `shipmill-pool-review` | The pool review's record: its open proposals in the body, its runs in the comments (spec 145). | code: pool.py (shipmill pool) | triage_state.py, pool.py | by its writer | no |
 | `shipmill-proposal` | An issue shipmill opened proposing a release or a deploy that waits for a person. | code: propose.py through github.py | watch_state.py, intake_state.py (skip) | by its writer | no |
 | `shipmill-ready` | A pull request a session found ready under land = "propose", which a person may merge. | a session: github-pr-triage | status.py, item_status.py, watch_state.py, fleet.py | by its writer | no |
 | `shipmill-upgrade` | An issue shipmill opened proposing a config upgrade for the maintainer to decide. | code: the upgrade workflow, upgrades.py through github.py | triage_state.py, doctor.py | by its writer | yes |

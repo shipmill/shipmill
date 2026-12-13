@@ -8,17 +8,9 @@ import pytest
 
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.item_links import (
-    ItemRead,
-    ItemRef,
-    Reach,
-    Step,
-    chain_holds,
-    newest_step,
-    parse_item_read,
-    references,
-)
+from shipmill.item_links import ItemRead, Reach, Step, chain_holds, newest_step, parse_item_read, references
 from shipmill.item_status import Ref, explain
+from shipmill.model import ItemRef
 from shipmill.status import Facts, Issue
 from tests.test_status_item import AUTHORED, NO_PULLS, NONE, Fake, handoff, row
 from tests.test_status_picture import REPO, facts, host, repo_with_release

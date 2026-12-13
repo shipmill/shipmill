@@ -7,6 +7,70 @@ bot.
 
 ## [Unreleased]
 
+## [0.312.0] - 2026-12-13
+
+### Changed
+
+- `gh_call.py`'s logic, the one way shipmill runs gh, moves as it is into the package module `shipmill.scripts.gh_call`, typed under strict mypy (spec 148, S-148-4): `skills/github-ship-watch/scripts/gh_call.py` keeps only the guard and a shim, so a skill script that loads it by its path gets the package module's names as the same objects and its rebindings, `shipmill.gh_call` imports the module instead of loading the script, and `shipmill script gh-call` calls its `main` in process; no retry, wait, or output changes (#2766)
+
+## [0.311.0] - 2026-12-13
+
+### Added
+
+- `shipmill gate` names the candidates the start predicate held at the end of its decision line, `start held: #a (<clause>), ...`, carries them as `held` in `gate --json`, and keeps them in `held.json` in its state directory, a cache for people and the reports that decides no hand (#2658)
+- `shipmill progress <n>` writes an item's one status comment, and `shipmill wait <n> --on <owner/repo#M>` links an issue or pull request to the item it waits on and posts the waits-on hold (`--turn` for a pull request's merge-order wait), each with `--json` and coded refusals; `shipmill link --json` and `chains.py link|unlink --json` give a link's refusal its code, and `shipmill gh` refuses a hand-written waits-on marker with `WAIT_BY_OPERATION` (#2730)
+- `shipmill decision ask` posts a needs-decision question (or files it as a new issue with `--new`), `shipmill decision decide` a decided comment with its `decided` label, and `shipmill triage verdict` an implement verdict or a proposed plan with its `Files:` line, each with `--json` and coded refusals checked before any write; `shipmill gh` refuses these records written by hand (`QUESTION_BY_OPERATION`, `DECIDED_BY_OPERATION`, `VERDICT_BY_OPERATION`) and every relay header by hand, a veto's included (#2731)
+- Every skill script runs as a command of the CLI: `shipmill state triage|upstream|watch|intake|setup` for the state readers and `shipmill script <name>` for the rest (`script pr-gate`, `script specs check`), each with the script's arguments, output, and exit code; a script run on an interpreter older than 3.14 or without the package beside it hands itself to `uvx shipmill==<plugin version>` and that command, and the skills, the gate's session prompt, and the docs name the commands (spec 148) (#2765)
+
+### Changed
+
+- `status --item N` and `shipmill queue` evaluate the start predicate themselves: `status --item` prints one condition per clause that holds a build candidate, with its holder and what clears it, and `--json` carries `start` with `candidate` and `holds`; `queue` places a held candidate on its first clause's holder with that clause's reason, never on `needs attention`, and its `--json` adds `clause` to such an item; an item `[agents] wip` holds reads as waiting for room under `wip` on the agent's line in `status --item`, `status --summary` and `queue`, naming the in-progress issues whose landing frees it (spec 130, #2659)
+- github-issue-triage leaves the start of build work to the gate's start predicate: a gate session stacks only on a base its prompt's `Stack on:` lines name and counts no `[agents] wip` room itself, and a session the gate didn't start builds only when `shipmill status --item N --json` reads an empty `start.holds`; spec 130 is built (#2660)
+- Spec 150 (asking, deciding, and the allowing verdict as operations) lists its five build issues, #2793 to #2797 (#2731)
+- `shipmill gh`'s merge holds refuse with a code, as spec 143's operations do: the line reads `shipmill: <CODE>: <message>`, the message unchanged. A short head is `SHORT_HEAD`, a method the repo doesn't allow `METHOD_NOT_ALLOWED`, levels that can't be read `LEVELS_UNREADABLE`, another repo's pull request `MERGE_OTHER_REPO`, the `needs-decision` label `DECISION_LABELLED`, a never zone `ZONE_NEVER`, and the merge gate's outcomes `GATE_NO_VERDICT`, `GATE_NOT_READY`, `GATE_QUEUED` and `HEAD_MOVED`; each names its rule, its fix and whose step it is. A bot login that can't be read is `FAILED` (spec 154, #2732)
+- `shipmill status --item` (its text form), `status --summary`, and `queue` run triage_state.py once: they take the open issues from the read `watch_state.py` makes anyway, which it writes to the file `--triage-out` names, instead of running triage_state.py again with the same flags; on shipmill/shipmill one `status --item` made 60 gh calls, 37 of them GraphQL, where it made 82 and 52, with the same output. With `[agents] wip` the read is made with `--wip`, as status reads it. `status --item --json` and a repo with `[product]` keep their own read (#2789)
+- `pr_gate.py --wait` polls cheaply between its judgments: conditional reads (`If-None-Match`) of each pull request, its head's check runs and commit statuses, and each base branch head's, which GitHub answers `304 Not Modified` while nothing changed, spending no rate limit; the full judgment (`gh pr view`, the thread and review GraphQL reads, the base's checks, the reviews, the compare: 4 GraphQL and 12 REST calls) runs again only once one of them moved, or at the timeout, so the verdict it prints is still a full judgment's (#2790)
+
+### Fixed
+
+- Spec 130's S-130-19 Verification line names the pull request that built it, #2784, as the other lines do (#2660)
+- A person's read command that reads as the App (`shipmill status`, `queue`, `goals report`, `product plans`, spec 112) runs its gh reads, its scripts' included, through spec 114's budget at `report` priority on the App's installation, as D-124 says the reports do: they stop at the 20% reserve (waiting out a reset at most 5 minutes away, else exiting 75), so interactive reads can no longer spend the installation down to 0 and stall the gate's ticks, claims, pushes and merges; reads as the host keep the person's environment (#2801)
+
+## [0.310.0] - 2026-12-13
+
+### Changed
+
+- Spec 119 (every merge carries its origin as Shipmill-Session and Shipmill-Origin trailers, and the metrics split merges by origin) is `built`, its Verification naming how each criterion was checked on main (#2039)
+- github-issue-resolve and the implementer brief tell a session to open its pull request with the `Shipmill-Session:` and `Shipmill-Origin:` lines (a person's session writes `${CLAUDE_SESSION_ID}` with `steered`; in a gate session shipmill gh writes them), the spec gate, the CI-failure revert and product intake's project stop run `shipmill spec open` and `shipmill revert open` with `--session ${CLAUDE_SESSION_ID}` outside a gate session, and github-ship-watch names Merges by origin among metrics.py's measures (spec 119) (#2206)
+- A session's end is read from its result: a network failure it retried on its way to an ok result reads `ok`, not `error`; a session whose result is an error, or that has none, after network failures in its `gh` or `shipmill` calls, git's own error in a `git` fetch, pull, or push, or Claude's own API error (never a test run's or a git hook's output) ends `network`, which counts toward no `DEAD_STREAK` and pauses the host until GitHub answers; Claude's API 403 refusing the account ends `auth` and pauses the host until one probe session, started by one gate at most every 30 minutes once `claude auth status` passes, ends ok (D-183) (#2493)
+- Spec 148 (the skill scripts' logic moves into the package, each script a CLI command) lists its eight build issues, #2765 to #2772 (#2645)
+- The gate's walk hands a build row (ISSUES NEEDS_PR or UNBLOCKED) only when the new start predicate, `src/shipmill/start.py`, holds nothing for it: an open blocker on the list read or in its start record, an open spec pull request, a standing revert, an open veto window or unanswered veto, another holder's live claim, or the `[agents] questions` limit. A held candidate is neither handed nor recorded, and the walk names each held candidate with its clauses (D-186, #2656)
+- The gate's start predicate gains the `stack` and `wip` clauses (spec 130): a candidate whose only open blockers are issues in progress through one open pull request is handed as `ISSUES UNBLOCKED #N stack on #P`, its session's prompt naming `Stack on: #P (branch <head>)`, unless that pull request or its issue waits on the maintainer's answer; with `[agents] wip = N`, the walk hands no build row once N of the agents' issues are in progress, counting the ones it hands, and still hands triage, decided and pull-request work, with a `WIP limit:` line in the prompt of a session started while the limit holds every candidate (#2657, #2312)
+- `shipmill gh` reads a relay's needs-decision question before its grammar: a relay on an item with no question is refused once, for the question, and the refusal names `shipmill decision note` (#2726)
+- `shipmill gh` refuses a relay posted by hand (`Decision by ...` with an answer line) with `RELAY_BY_OPERATION` before any read, naming the command that writes it; a veto relay after a decided marker still posts (D-120), and one under a question alone is refused (#2729)
+- A relay command's refusal line starts with its code (`shipmill: NOT_MAINTAINER: ...`), and `decision answer` reports a `--by` that isn't the maintainer and a missing question together (#2729)
+- Spec 145: a pool review never proposes as a duplicate a pair where either issue is an accepted opportunity (`planned`) or a goal plan, since the request intake grouped under it, or the plan written for it, is intended work (#2740)
+- One domain model module, `shipmill.model`, holds the one `Holder` (with spec 091's summary line as `Holder.line`), the open item record and the rules that place an item on its holder through its chain; `status --summary` folds that `Holder` instead of keeping a second one, and every output stays the same (spec 146, #2773)
+
+### Added
+
+- With `[agents] app_id` set, `shipmill gh pr create` and the API's pull request create read the body's `Shipmill-Session:` and `Shipmill-Origin:` lines before any token: outside a gate session a body missing either, giving one twice or out of form, or naming origin `gate` exits 2; in a gate session a body with neither gets both above the agent marker from `SHIPMILL_SESSION`, which `shipmill gate` now sets in each headless session's env; a pull request's body edit keeps its current lines (spec 119) (#2202)
+- `shipmill spec open` and `shipmill revert open` open their pull request with its `Shipmill-Session:` and `Shipmill-Origin:` lines: in a gate session the gate's, from `SHIPMILL_SESSION`, and elsewhere from a new `--session <uuid|none>` (`steered` for a session's id, `hand` for `none`); outside a gate session without it they exit 2 before any push or write (#2205)
+- `triage_state.py --json` gives each candidate for build work (NEEDS_PR or UNBLOCKED, or BLOCKED that would read so without its holds) a `start` record naming the state it reads without its holds and each blocker, spec pull request, revert, and veto window that holds it, with the stack base's pull request on a blocker in progress; its states and notes are unchanged. `watch_state.py`'s tier 6 read carries the record for every candidate and lists the BLOCKED ones in an `ISSUES_OPEN` row that is no action (#2655)
+- `shipmill decision note <n> --by <login> --text "<choice>" [--until "<condition>"]` records a maintainer's choice made in a session on an item with no needs-decision question, under its own `<!-- shipmill:decision-note -->` marker; `triage_state.py` and `intake_state.py` give the item's row `decided`, so triage and intake don't propose its declined or deferred work again before its condition holds (spec 144, D-181) (#2726)
+- Spec 143: a layer of domain operations with one JSON refusal shape (a stable code, the rule's source, the fix as a command, and who takes the next step), the relay family first: `--json` on every relay command, a `decision veto` command, and `shipmill gh` refusing a relay composed by hand in favour of its operation (#2727)
+- `--json` on `shipmill decision answer`, `decision note`, `goal-plan answer`, `project` and `opportunity`: one JSON object on stdout, the result (`comment`, `dry_run`, `label_removed`) or every refusal at once, each with a stable `code`, its `rule`, the `fix` command and who takes the `next` step, and `written` when a step after the relay failed (spec 143) (#2729)
+- `shipmill decision veto <n> --by <login> [--text "<what instead>"]` relays the maintainer's veto of a decision taken at notify, read back as their veto first (D-103, spec 143) (#2729)
+- Spec 145: a pool review that reads a repository's open issues and pull requests as a whole and proposes duplicates to close, root-cause clusters a session judges from its seeds, a focus move, and the goals and pull requests out of step with the direction; it takes links and duplicate closes as the App under the repository's policy, leaves focus and holds to the maintainer, and keeps its record of what was proposed, taken and declined in one issue on the forge (#2740)
+- `shipmill pool review`, `pool propose cluster` and `pool take` read a repository's open issues and pull requests as a whole and propose duplicates to close, root-cause clusters a session judged, focus moves, pull requests serving no open goal and open goals no work serves; the record lives in one issue labelled `shipmill-pool-review`, a decision note declines a proposal until its evidence changes, `pool take` writes a cluster's links or closes a duplicate under `[autonomy] triage`, and github-issue-triage's "Review the pool" workflow runs them from github-ship-watch's Weekly retro (spec 145) (#2740)
+- Docs: `docs/domain-inventory.md` gains a Layers section naming shipmill's four layers (the model, the operations, the guardrails, the policy) beside the reconciler and the adapters, the rule that a guardrail lives inside the operation it guards, where each layer lives, a table placing every module under `src/shipmill/` and every skill script in one place, and the places that break the rule today, each linked to its issue (#2742)
+
+### Fixed
+
+- Decisions: the merge gate, `status --item`, and `decision answer` skip a withdrawn needs-decision question; the gate reads a question that asks again what the maintainer already answered by that answer while it covers the head, `shipmill gh` refuses such a repeat at the same head, and `decision answer` answers an open question without the `needs-decision` label (#2737)
+- `shipmill pool propose cluster` refuses a `--case` holding a carriage return or any other line break the record's reader splits at, not only a newline, so the run comment keeps that event's kind and items (#2740)
+- A pull request's body edited through `gh api -X PATCH repos/<owner>/<repo>/issues/<n>` keeps its origin lines as an edit on the pulls path does; the remaining skill steps that open a pull request name the origin lines or `--session`; `shipmill verify`'s headless env carries `SHIPMILL_SESSION` as a gate session's does (spec 119) (#2744)
+
 ## [0.309.0] - 2026-12-13
 
 ### Added
@@ -4816,7 +4880,10 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.309.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.312.0...HEAD
+[0.312.0]: https://github.com/shipmill/shipmill/compare/v0.311.0...v0.312.0
+[0.311.0]: https://github.com/shipmill/shipmill/compare/v0.310.0...v0.311.0
+[0.310.0]: https://github.com/shipmill/shipmill/compare/v0.309.0...v0.310.0
 [0.309.0]: https://github.com/shipmill/shipmill/compare/v0.308.0...v0.309.0
 [0.308.0]: https://github.com/shipmill/shipmill/compare/v0.307.1...v0.308.0
 [0.307.1]: https://github.com/shipmill/shipmill/compare/v0.307.0...v0.307.1

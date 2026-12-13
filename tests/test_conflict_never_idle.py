@@ -11,7 +11,7 @@ import pytest
 from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
 from shipmill.gitrepo import Git
-from shipmill.item_status import Who
+from shipmill.model import Who
 from shipmill.status import Pull as StatusPull
 from shipmill.status import Row
 from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull, Swept, walk
