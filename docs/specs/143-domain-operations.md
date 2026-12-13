@@ -136,7 +136,14 @@ cites, so it moves first:
   `RELAY_BY_OPERATION` for every relay but a veto. So `hold_relay_question` reads only a veto
   relay (D-120's own case), and the relay-grammar check in `hold_question` meets only a veto
   relay. `hold_relay_mention` is kept as it is: it refuses a bare-login header with or without an
-  answer line (D-61), and `RELAY_BY_OPERATION` covers only a header with one
+  answer line (D-61). It runs before `RELAY_BY_OPERATION`, which so covers only a header that
+  names its login in a code span and has an answer line
+- #2726's `shipmill gh` refusal of a relay on an item with no question reads the thread to name
+  the missing question and `decision note`. With this slice, a relay composed by hand that is no
+  veto ends at `RELAY_BY_OPERATION` before that read, whose message names `decision note` among
+  the operations. That refusal of #2726 is then reached only by a veto relay, and the tests that
+  prove it change to match: a veto relay on an item with no decided marker is still refused, and
+  one after a decided marker still posts (D-103, D-120)
 - The skills name the operations. `skills/github-issue-triage/references/comments.md` and
   `skills/github-issue-triage/references/needs-decision.md` say that a relay is recorded with
   `decision answer`, `decision note`, or `decision veto`, never posted by hand with `gh issue
@@ -189,7 +196,8 @@ adapter can be generated from the same registry, with no rule of its own.
   (D-120)
 - S-143-9: `hold_relay_question` is reached only by a veto relay, and a relay composed by hand
   that is no veto is refused with `RELAY_BY_OPERATION` before it. A header naming a login bare
-  is still refused by `hold_relay_mention`, with or without an answer line (D-61)
+  is still refused by `hold_relay_mention`, with or without an answer line, before
+  `RELAY_BY_OPERATION` is checked (D-61)
 - S-143-10: `comments.md` and `needs-decision.md` name `decision answer`, `decision note`, and
   `decision veto` as the way to record a relay. No skill file tells a session to post a relay
   with `gh issue comment` or `gh pr comment`, and the relay blocks S-012-6 and S-050-14 test
