@@ -25,7 +25,7 @@ from typing import Any, Protocol
 from shipmill import label_registry, triage_states
 from shipmill.claims import Claim
 from shipmill.errors import ReleaseError
-from shipmill.findings import ISSUES, PRS_OPEN, Finding, fingerprint, waiting_items
+from shipmill.findings import HELD_ISSUES, ISSUES, PRS_OPEN, Finding, fingerprint, waiting_items
 from shipmill.item_list import Listing
 from shipmill.land_window import LandWindow
 from shipmill.permission_notice import Notice
@@ -473,9 +473,6 @@ def cut(item: Finding, numbers: Sequence[int]) -> Finding:
     impact = tuple((n, held) for n, held in item.impact if n in numbers)
     records = tuple((n, record) for n, record in item.start if n in numbers)
     return replace(item, detail=state + " ".join(f"#{n}" for n in numbers), heads=heads, impact=impact, start=records)
-
-
-HELD_ISSUES = "ISSUES_OPEN"  # S-130-11: tier 6's row of the candidates triage reads BLOCKED, no action
 
 
 def candidate(item: Finding, number: int) -> Candidate:
@@ -2217,7 +2214,9 @@ def walk(
         """Spec 130: a build row less the subjects the start predicate holds, None when it holds
         every one; each held subject's idle hand keeps its mark, save one due after idle_days,
         whose hand drops (S-130-12, as S-120-2 says)"""
-        numbers = subjects(item) or ()
+        numbers = subjects(item)
+        if not numbers:  # a build row naming no issue: none can be asked, so none starts
+            return None
         free = []
         for n in numbers:
             found = holds(candidate(item, n), facts(item), now)

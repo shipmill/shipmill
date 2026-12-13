@@ -311,6 +311,15 @@ def test_s130_1_the_gate_reads_a_rows_start_records_and_the_snapshot_prints_them
         [],
         {"x": {"unheld": "NEEDS_PR", "holds": []}},
         {"7": {"unheld": "TRIAGED", "holds": []}},
+        {"7": {"unheld": ["NEEDS_PR"], "holds": []}},
+        {
+            "7": {
+                "unheld": "NEEDS_PR",
+                "holds": [
+                    {"kind": ["spec"], "on": "o/r#2", "state": "open", "until": None, "vetoed": None, "pr": None}
+                ],
+            }
+        },
         {"7": {"unheld": "NEEDS_PR", "holds": [{"kind": "label"}]}},
         {
             "7": {
@@ -323,3 +332,9 @@ def test_s130_1_the_gate_reads_a_rows_start_records_and_the_snapshot_prints_them
 def test_s130_1_a_malformed_start_record_is_refused(found: object) -> None:
     with pytest.raises(ReleaseError):
         parse_start(found)
+
+
+def test_s130_1_only_an_issues_or_issues_open_row_carries_start_records() -> None:
+    line = {"state": "PRS_OPEN", "subject": REPO, "detail": "#3", "agent": False, "fix": None, "start": {}}
+    with pytest.raises(ReleaseError, match="only an ISSUES or ISSUES_OPEN row has start"):
+        parse_findings(json.dumps(line))

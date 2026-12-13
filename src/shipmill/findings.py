@@ -13,6 +13,7 @@ NEEDS_DECISION = "NEEDS_DECISION"  # watch_state.py's items waiting on a reply, 
 PRS_OPEN = "PRS_OPEN"  # watch_state.py's open pull requests: work unless [autonomy] land is observe (S-040-9)
 HEAD_SHA = re.compile(r"[0-9a-f]{40}")  # a PRS_OPEN row's head SHA, as --json prints it (#546)
 ISSUES = "ISSUES"  # triage's work; in a tier read, one row per triage state, `STATE #N ...` (spec 046)
+HELD_ISSUES = "ISSUES_OPEN"  # S-130-11: tier 6's row of the candidates triage reads BLOCKED, no action
 TRIAGE_STATE = re.compile(r"[A-Z][A-Z_]*")
 
 
@@ -106,6 +107,10 @@ def parse_findings(text: str) -> list[Finding]:
         if not isinstance(expedite, bool):
             raise ReleaseError(f"watch_state.py printed {line[:200]!r}: a row's expedite must be true or false")
         impact = parse_impact(row["impact"], line) if "impact" in row else ()
+        if "start" in row and row["state"] not in (ISSUES, HELD_ISSUES):
+            raise ReleaseError(
+                f"watch_state.py printed {line[:200]!r}: only an {ISSUES} or {HELD_ISSUES} row has start"
+            )
         start = parse_start(row["start"]) if "start" in row else ()
         found = Finding(row["state"], row["subject"], row["detail"], row["agent"], heads, fix, expedite, impact, start)
         findings.append(found)

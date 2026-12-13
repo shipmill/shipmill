@@ -119,7 +119,7 @@ def hold_of(number: str, found: object) -> Hold:
     if not isinstance(found, dict) or set(found) != {"kind", "on", "state", "until", "vetoed", "pr"}:
         raise refused(number, found, "a hold needs exactly kind, on, state, until, vetoed, and pr")
     kind, on, state, vetoed, pr = (found[k] for k in ("kind", "on", "state", "vetoed", "pr"))
-    if kind not in set(Kind) or state not in set(HoldState):
+    if not isinstance(kind, str) or not isinstance(state, str) or kind not in set(Kind) or state not in set(HoldState):
         raise refused(number, found, "a hold's kind or state is unknown")
     if not isinstance(on, str) or ITEM.fullmatch(on) is None:
         raise refused(number, found, "a hold is on an owner/repo#N")
@@ -162,10 +162,10 @@ def parse_start(found: object) -> tuple[tuple[int, Start], ...]:
             raise ReleaseError(f"watch_state.py's start names {str(key)[:50]!r}, not an issue number")
         if not isinstance(value, dict) or set(value) != {"unheld", "holds"} or not isinstance(value["holds"], list):
             raise refused(key, value, "a record needs exactly unheld and holds")
-        if value["unheld"] not in UNHELD:
+        if not isinstance(value["unheld"], str) or value["unheld"] not in UNHELD:
             raise refused(key, value, "unheld must be NEEDS_PR or UNBLOCKED")
         records.append((int(key), Start(value["unheld"], tuple(hold_of(key, h) for h in value["holds"]))))
-    return tuple(sorted(records, key=lambda pair: pair[0]))
+    return tuple(records)  # in the order printed, so the snapshot prints them back as they were
 
 
 @dataclass(frozen=True, slots=True)
