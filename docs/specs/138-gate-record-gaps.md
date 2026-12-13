@@ -1,6 +1,6 @@
 # S-138: The gate's record says what each session did, follows live in one time zone, names QUIET's holds, and checks a pre-check move at once
 
-status: approved
+status: built
 serves: G-15
 
 ## Problem
@@ -247,3 +247,27 @@ spec:
 - shipmill/shipmill#2635: S-138-12, S-138-13, S-138-14, S-138-15, S-138-16, S-138-17
 
 ## Verification
+
+Checked on main at ece0390c plus the pull request closing shipmill/shipmill#2641 (#2632, #2633,
+#2634 and #2635 closed). The tests naming each criterion pass there (`tests/test_history_session_did.py`,
+`tests/test_history_follow.py`, `tests/test_gate_quiet_handed.py`, `tests/test_gate_precheck_move.py`
+and `tests/test_launchd_precheck.py`, with `tests/test_gate_switch.py` and `tests/test_status.py`
+passing). Nothing ran against GitHub.
+
+- S-138-1: read `gate.headless_paragraph`; `test_s138_1_*` in `tests/test_history_session_did.py`, passing; holds
+- S-138-2: read the end step's `summary`, the first non-empty line of the last `result` event cleaned and cut; `test_s138_2_*`, a non-string `result` the tick's `history failed:` line, passing; holds
+- S-138-3: read `gate.session_touched`, successful write verbs and create URLs on the gate's repo alone; `test_s138_3_*`, a failed call, a read and another repo adding none, passing; holds
+- S-138-4: read the `sessions.jsonl` load, both keys absent reading as null and one alone failing; `test_s138_4_*`, passing; holds
+- S-138-5: read `shipmill history`'s session end, the summary after it and `; also #N` for the numbers the LAUNCH didn't hand; `test_s138_5_*`, passing; holds
+- S-138-6: read the LAUNCH tick's line per started session and `--json`'s `session_ends`; `test_s138_6_*`, passing; holds
+- S-138-7: read `history.follow`, each tick and session end printed once across a retention rewrite; `test_s138_7_*`, with `--json`, `--fleet`, SIGINT and a malformed line, passing; holds
+- S-138-8: `test_s138_8_follow_refuses_chart_waits_and_until_naming_both`, passing; holds
+- S-138-9: `test_s138_9_*`, UTC times, `--json`'s offsets, and `--chart`'s local zone and midnight, passing; holds
+- S-138-10: read `gate.hand_held`, `handed_pulls` and `InFlight.held`, a time dated against the tick's UTC day (#2641); `test_s138_10_*` in `tests/test_gate_quiet_handed.py`, including a time on another day and `status` dating it by the tick's day, passing; holds
+- S-138-11: read `HandedPull.record` and `gate._handed_pulls`, `waits` written and an entry without it loading with null (#2641); `test_s138_11_*`, including `status` printing `until <owner/repo>#<N> changes`, passing; holds. `plugin.SWITCH_FLOOR` is the release that writes `waits` (D-164), `test_2641_*` in `tests/test_gate_switch.py`
+- S-138-12: `test_s138_12_*` in `tests/test_gate_precheck_move.py`, a move running the change check on its tick, passing; holds
+- S-138-13: `test_s138_13_*`, failed reads and an unsettled walk leaving the move for the next tick, passing; holds
+- S-138-14: `test_s138_14_*`, no attribution read, no `pending`, `tried` or `writer`, and no `due`, passing; holds
+- S-138-15: read `launchd.cli_fix`; `test_s138_15_*` in `tests/test_launchd_precheck.py`, passing; holds
+- S-138-16: `test_s138_16_a_launch_ticks_seen_ready_time_is_the_ticks_at`, passing; holds
+- S-138-17: `test_s138_17_the_docs_say_a_move_runs_the_change_check_on_the_same_tick`, passing; holds
