@@ -1,0 +1,256 @@
+# S-149: queue and the walk read one open item record with its chain
+
+status: approved
+serves: G-23
+
+## Problem
+
+shipmill/shipmill#2649 and shipmill/shipmill#2667, both under the foundation project #2646.
+
+`shipmill queue` and the gate's walk build their own views of the open items, so they can name
+different holders and chains for one item. An issue blocked by an issue whose pull request waits
+on the maintainer's answer reads under `postponed` in `queue`, while its blocker reads as
+waiting on the maintainer (#2649). And the walk can't answer the three questions a maintainer
+asks of a repo in one read: what waits on me and in what order, what blocks what, and what the
+gate takes and why it passed the rest (#2667). Since #2486 every tick, a quiet or unchanged one
+included, writes `not_taken` to `tick.json` from `snapshot.json` alone: the open issues whose
+state no tier hands, each with its state, holder, and step. It has no chain, no pull request, no
+item a tier names, and no forecast of what an answer frees.
+
+Two specs set the ground this builds on, and neither closes the gap alone:
+
+- Spec 141 (shipmill/shipmill#2637) makes `queue` and `status --item` print
+  `gate --dry-run --walk`'s listing of every open item, so the two can't decide a holder apart.
+  But its `waiting` holder is the item's own row's alone (S-141-4), so a blocked issue still reads
+  `postponed` behind a blocker that waits on the maintainer: the symptom of #2649 stays. It drops
+  `via`, `why`, and `clears` because they were a second placement algorithm, and keeps its
+  holder table in `src/shipmill/walk.py`
+- Spec 146 (shipmill/shipmill#2758) moves the open item record, `Item`, and the chain rules,
+  `placed` and `carrier`, into `src/shipmill/model.py`, the model layer, with no output change.
+  It leaves the walk's reading of an item, the fields this needs, and spec 141's holder table to
+  this spec
+
+This spec makes the walk's reading a type of the model that wraps the facts record, places
+every item's holder through its chain with spec 146's one rule over the walk's holders, and
+writes the result into the listing, `queue`, and every tick's `tick.json`. It builds on
+spec 141's listing and spec 146's record, and supersedes the parts of spec 141 named below.
+
+## Behaviour
+
+Adds: `model.Reading`, `model.Walk`, `model.WAITING`, `model.waiting_holder`, `model.chain`, `model.next_of`, `Item.title`, `Item.state`, `Item.note`, `Item.row`, `Item.tier`, `Item.since`, `own`, `chain`, `root`, `since`, `next`, `takes`, `frees`, `clause`, `read_at`, `--view`; it builds on `src/shipmill/model.py`, which spec 146 adds, and `src/shipmill/state/`, which #2645 adds, and reads and writes only the gate's state files `tick.json` and `snapshot.json`, which exist at run time
+
+This changes the model (`src/shipmill/model.py`, spec 146), the walk and the gate
+(`src/shipmill/walk.py`, `src/shipmill/gate.py`, spec 141's listing, `tick.json`, beside #2486's `not_taken`),
+the tier 7 read of `skills/github-ship-watch/scripts/watch_state.py` (section 1's plans),
+`shipmill queue` (`src/shipmill/queue.py`), `shipmill status --item`
+(`src/shipmill/item_status.py`, `src/shipmill/status.py`), and the CLI (`src/shipmill/cli.py`).
+It reads triage_state.py's readings through the package (`src/shipmill/triage_states.py`, and
+`src/shipmill/state/` once #2645 moves the script's logic there), never by running the script
+anew. It writes nothing on GitHub; on disk it writes only what a tick already writes,
+`tick.json`.
+
+### 1. The facts record gains the fields the walk reads
+
+Spec 146's `model.Item` stays the facts record: what GitHub's facts alone say of an open item,
+built with no gate on the host. It gains, each read from the reads `queue` makes today:
+
+- `title`; `state` and `note`, triage_state.py's state and note of an issue, null for a pull
+  request; `row` and `tier`, spec 141's watch row and its walk tier, or null
+- `since`: the item's last activity, as the reads already hold it: an issue's `updated` from
+  its triage_state.py reading (`snapshot.json`), a pull request's `updatedAt` from the change
+  check's read, ISO in UTC, or null when no read gives one. It moves on any comment or edit,
+  not only a change of state: when the item entered its state would need a timeline read per
+  item, which no tick makes
+- a goal plan that waits on the maintainer's accept (its PLAN_STATE row PLAN_OPEN or
+  PLAN_OVERDUE, the rows spec 094's S-094-17 reads) is an open item like any issue, with its row
+  `PLAN_OPEN` and its own holder `maintainer`. PLAN_OPEN and PLAN_OVERDUE are in no `--tier`
+  read today (`skills/github-ship-watch/scripts/watch_state.py`), so the tier 7 read, whose
+  intake_state.py run already reads them, prints them too, as rows of no tier: no walk hands
+  them, and they reach a tick only when its read reached tier 7
+
+### 2. The walk's reading wraps the facts record
+
+`model.Reading` is the walk's reading of one open item. It holds the `Item` it reads, never a
+copy of its fields, and adds:
+
+- `walk`, a `model.Walk`: spec 141's ten statuses (`hand`, `due`, `running`, `handed`,
+  `backoff`, `idle`, `claimed`, `held`, `observe`, `waiting`), or null when no gate is seen
+- `reason`, `until`, `session`: spec 141's, null without a gate
+- `clause`: for `held`, the start predicate's clause that holds it (spec 130: `blocker`,
+  `spec`, `revert`, `veto`, `stack`, `claim`, `wip`, `questions`), with its reason as `reason`;
+  spec 141's questions-limit `held` is the `questions` clause. Null for every other status. A
+  clause whose holder spec 130 gives directly (`veto` nobody, `claim` elsewhere, `wip` the agent,
+  `questions` the maintainer) is the reading's `own`. A clause whose holder comes through an item
+  (`blocker` and `stack` through what it waits on, `spec` through its spec pull request, `revert`
+  through #R) gives no holder of its own: `own` is `model.waiting_holder(item)`, the clause's item
+  is one of its links, and `model.chain` places it (section 3), so a held reading and the same
+  item's facts reading name the same holder and chain
+- `verdict` and `verdict_error`: spec 141's, a pull request's alone
+- `own`: the holder spec 141's table gives the item itself, by its `walk` status, or for
+  `waiting` by `model.waiting_holder`
+
+`model.WAITING` is spec 141's `waiting` holder table, moved out of `src/shipmill/walk.py` into the
+model with no change to its rows: an issue's holder is its state row's `held_by` read through
+`status.Issue.holder` (spec 146), a pull request's is its watch row's. `model.waiting_holder(item)`
+reads it. This refines spec 141's sentence that the table "lives in `src/shipmill/walk.py`",
+and no other module holds a copy.
+
+Without a gate on the host every reading's `walk`, `reason`, `until`, `session`, `clause`, and
+`verdict` are null and `own` is `model.waiting_holder(item)` (S-141-9).
+
+### 3. One chain, placed over the readings
+
+`model.chain(readings)` places every reading with spec 146's `model.placed`, its own holder
+`own` and its links the open items of this repo it waits on (`waits_on`, and a held reading's
+clause item, section 2), in `PRECEDENCE`, then
+names each one's chain end with `model.carrier`. Each reading gets:
+
+- `holder`: the placed holder, the first in `PRECEDENCE` among its own and its chain's
+- `chain`: the numbers from the item to its chain's end, nearest first, `[]` when its holder is
+  its own
+- `root`: the chain's end, the item whose own holder places it, as `#N`; itself when `chain` is
+  empty
+- `clears`: what moves the root, the root's own reason (its `reason`, or for a facts reading its
+  state's or row's note)
+- `blocks`: the open items whose `chain` passes through it, nearest first (S-094-14's shape)
+
+So an issue blocked by an issue whose pull request waits on the maintainer's answer reads
+`holder` `maintainer` with that pull request as its `root`, in `queue` and in the walk alike,
+whether the walk reads it `waiting` or holds it by spec 130's `blocker` or `stack` clause.
+No other function places a holder through links: `queue`, the listing, `status --item`, and the
+tick all call `model.chain`.
+
+### 4. What reads the records
+
+- **The listing** (`gate --dry-run --walk`, spec 141 section 1) builds one `Reading` per open
+  item and runs `model.chain` once over them; `--json`'s `items` is each reading's record,
+  ascending by number, with spec 141's keys plus `own`, `chain`, `root`, `clears`, `blocks`,
+  `since`, `title`, `clause`
+- **`queue`** prints those records (spec 141 section 2): on a gated host the listing's, without
+  a gate the facts readings through `model.chain`. `split` puts each record on its placed
+  `holder`
+- **`status --item N`** prints the record of N from the same listing, its `walk:` line
+  naming the root when the holder came through the chain: `  walk:    waiting: <reason> (maintainer
+  via #<root>)`
+- **Every tick** writes the records it can build from its own reads into `tick.json` as `items`,
+  beside `not_taken`, which stays as #2486 writes it (the open issues whose state no tier hands,
+  and the summary a quiet or unchanged line ends with). It makes no read for them that it doesn't
+  already make. A tick that didn't walk (quiet, unchanged) writes the issues of `snapshot.json`
+  alone, each with `walk` null and `reason` `no walk this tick`. A walking tick writes:
+  - the open issues of `snapshot.json` (tier 6's newest readings), the open pull requests of
+    the tick's own list read, and, when its read reached tier 7, the plans that tier's read
+    printed (section 1), each a `Reading` with `walk`, `reason`, `until`, `session`, and
+    `clause` as the walk read them this tick, chained with `model.chain` over that set
+  - an item the walk didn't reach this tick has `walk` null and a `reason` that says why: `not
+    reached: the tick handed #N` behind the item a tick hands (D-58), or `tier <n> skipped by the
+    list read` for a tier the list read showed nothing due in (D-154); no new status
+  - `read_at`: when the readings it was built from were read, the tick's time for its list read
+    and its tier 7 read, `snapshot.json`'s `at` for an issue's state
+  - the keys only the listing has, `verdict`, `verdict_error`, and the `due` status, are absent
+    from a tick's records: a tick runs no `pr_gate.py` for them and stops at the item it hands
+    (D-58, D-154)
+
+### 5. What the gate takes and what an answer frees
+
+The listing's `--json` and a walking tick's `tick.json` carry a top-level `next`:
+
+- `takes`: the numbers the walk hands now (`hand`), in its order
+- `frees`: one `{"root": "#N", "frees": ["#M", "#K"]}` per reading the maintainer holds as its
+  own (`own` is `maintainer`), each listing the readings whose `root` is it, nearest first;
+  roots that free nothing are left out
+
+A reading under a root moves when its root does: `model.chain` places it again, on its next
+blocker's holder or its own, which need not unblock it. An item with two blockers, one whose root
+the maintainer holds and one an agent's pull request, sits under the maintainer's root, and once
+that root moves it reads the agent's. `model.next_of(readings)` computes `next`. The text prints, after the decision line,
+`  next: takes #a, #b` and one `  after #N moves, #M and #K move` line per entry of `frees`.
+
+### 6. The listing's text view
+
+The text of `gate --dry-run --walk` groups its records by placed holder, in spec 094's label
+order (`waits on you`, `agent takes it`, `needs attention`, `waits on people`, `waits
+elsewhere`, `postponed`, `waits on nobody`, as `queue` prints them), each line `#N <kind> <walk>: <reason>` and ` via #<root>` when the holder
+came through the chain, and S-094-7's `[K wait behind it: #a, #b]`. `--view tier` prints the
+walk's order instead, by tier and row as the walk reads them, with the items no tier names last.
+`--view` is valid only with `--dry-run --walk`; the default is `holder`. `--json` is the same
+under both views.
+
+### What this supersedes
+
+- S-141-4: a `waiting` item's own holder is still its row's, now `own`; its `holder` is placed
+  through its chain (section 3), so a blocked issue reads its root's holder
+- S-141-1, S-141-7, S-141-12: the record gains `own`, `chain`, `root`, `clears`, `blocks`,
+  `since`, `title`, and `clause`; the schema stays 2
+- S-141-6: the text of `gate --dry-run --walk` is grouped by holder (section 6), its ascending
+  order moving to `--json` alone
+- spec 141's sentence that the `waiting` table lives in `src/shipmill/walk.py`: it lives in
+  `model` (section 2)
+- spec 141's removal of `clears` (its section 2): `clears` returns, read from the root through
+  the one chain, not from a condition's own holder; `via` and `why` stay removed, replaced by
+  `root` and `reason`
+
+### Decision to record
+
+Spec 141's "Decision to record" says, without a gate, "each item's holder its own row's". The
+build records spec 141's `D-n` with this refinement, or, if spec 141's build recorded it
+first, adds a new `D-n` that refines it:
+
+- **D-n: an open item's holder is placed through its chain by the model's one rule**
+- Rule: `queue`, `status --item`, `gate --dry-run --walk`, and the tick's `items` read one
+  record per open item, `model.Reading` over `model.Item`, and place its holder through the open
+  items it waits on with `model.chain` (spec 146's `placed` and `carrier`) over the walk's own
+  holders, or the facts holders without a gate. No module keeps a second rule for who holds an
+  item or for its chain
+- Why: a blocked issue read `postponed` in `queue` while its blocker waited on the maintainer
+  (#2649), and the walk's record couldn't say what waits on the maintainer behind what (#2667)
+- Applies to: `src/shipmill/model.py`, `src/shipmill/walk.py`, `src/shipmill/gate.py`,
+  `src/shipmill/queue.py`, `src/shipmill/item_status.py`, `shipmill queue`,
+  `shipmill status --item`, `shipmill gate --dry-run --walk`, `tick.json`
+- Supersedes: none; refines spec 141's `D-n`
+
+## Acceptance criteria
+
+- S-149-1: `model.Reading` holds a `model.Item` and adds `walk`, `reason`, `until`, `session`, `clause`, `verdict`, `verdict_error`, and `own`, and declares none of `Item`'s fields; `model.Item` gains `title`, `state`, `note`, `row`, `tier`, and `since`, and no module but `model` declares an open item record or a walk status enum
+- S-149-2: `model.WAITING` holds spec 141's `waiting` rows, `model.waiting_holder` gives each case of S-141-4 its holder, and `src/shipmill/walk.py`, `queue.py`, and `item_status.py` hold no copy of the table
+- S-149-3: `model.chain` places every reading with `model.placed` and `model.carrier` alone, over each reading's `own` and its open in-repo `waits_on` and clause item; on fixture readings an issue blocked by an issue whose pull request is `waiting` on `NEEDS_DECISION` reads `holder` `maintainer`, `own` `postponed`, `chain` `[<blocker>, <pull>]`, `root` the pull request, and `clears` the pull request's reason, and the pull request's `blocks` lists both issues nearest first; the same issue held on a gated host by spec 130's `blocker` or `stack` clause reads the same `holder`, `chain`, and `root`
+- S-149-4: on one set of readings built from one fixture of facts and gate state, `queue --json`'s and `gate --dry-run --walk --json`'s records give every open item the same `holder`, `own`, `chain`, `root`, and `clears`, and a test builds both views from that one set and compares them record for record
+- S-149-5: `status --item N --json` carries the same `holder`, `own`, `chain`, `root`, and `clears` as `queue --json`'s record of N, and its text's `walk:` line names `via #<root>` when the holder came through the chain
+- S-149-6: without a gate on the host, `queue --json`'s records carry `walk`, `reason`, `until`, `session`, `clause`, and `verdict` null, `own` from `model.waiting_holder`, and `holder`, `chain`, and `root` from `model.chain` over those facts holders, so the blocked issue of S-149-3 reads `maintainer` there too
+- S-149-7: each record carries `since`, an issue's `updated` from its triage_state.py reading and a pull request's `updatedAt` from the change check's read, or null when neither gives one, and `title`; a held candidate's record carries `clause` with spec 130's clause, a `veto`, `claim`, `wip`, or `questions` clause's holder as `own`, and for a `blocker`, `spec`, `revert`, or `stack` clause `own` from `model.waiting_holder` with the clause's item among its links; every other record has `clause` null
+- S-149-8: a goal plan whose PLAN_STATE row is PLAN_OPEN or PLAN_OVERDUE is a record with row `PLAN_OPEN`, `own` `maintainer`, and its `answer_by`, in the listing, `queue`, and the `items` of a tick whose read reached tier 7, and in no tick's that stopped before it; the tier 7 read prints the plan as a row no tier hands, and a plan in any other plan state is none
+- S-149-9: the listing's `--json` and a walking tick's `tick.json` carry `next`: `takes` the numbers the walk hands, in order, and `frees` one entry per reading the maintainer holds as its own that is the `root` of another, listing those readings nearest first; on S-149-3's fixture `frees` is `[{"root": "#<pull>", "frees": ["#<blocker>", "#<issue>"]}]`, and the text prints `after #<pull> moves, #<blocker> and #<issue> move`; an issue with a second blocker, an agent's pull request that reads `handed`, is listed under the maintainer's root and, on the same fixture with that root closed, reads `holder` `agent` with the agent's pull request as its `root`
+- S-149-10: a walking tick writes `items` records for the open issues of `snapshot.json`, the open pull requests of its list read, and the plans of its tier 7 read when it reached tier 7, each with `read_at`, chained by `model.chain` over that set, and none with `verdict`, `verdict_error`, or the `due` status; on a fixture where the tick hands #N, an item of a later tier reads `walk` null and `reason` `not reached: the tick handed #N`, and on one where the list read shows nothing due in tier 4, a tier 4 item reads `walk` null and `reason` `tier 4 skipped by the list read`; the tick makes no GitHub read and runs no `pr_gate.py` it didn't make before this spec, as counted on the same fixture before and after; `not_taken` is the same as before this spec on that fixture, and a tick that didn't walk writes `items` with the issues of `snapshot.json` alone, each `walk` null and `reason` `no walk this tick`
+- S-149-11: the text of `gate --dry-run --walk` groups its records under spec 094's holder labels in their order with ` via #<root>` on a chained line, `--view tier` prints them in the walk's tier and row order with untiered items last, `--view` without `--dry-run --walk` exits 2 naming the flag, and `--json` is byte-for-byte the same under both views
+
+## Out of scope
+
+- `queue` reading the last tick's `tick.json` instead of running the listing (#2667's cost of
+  about half a minute per `queue`): a later spec, which must say how old a tick's records may be
+  before `queue` reads the listing anew
+- `status --summary`: it keeps its own placement, as spec 141 leaves it
+- Changing what the walk hands, or when, or what `pr_gate.py` decides: the records report only
+- A chain across repos: `model.chain` follows this repo's open items; an item that waits on
+  another repo's reads `own` `elsewhere` as spec 141 says, and `queue --fleet`'s `blocks` stays
+  S-094-15's
+- Moving triage_state.py's logic and `held_by` into the package: #2645, after which
+  `model.WAITING` reads `held_by` from `model` instead of the script's line
+- The module's name: `model` here follows spec 146's, and changes with its decision 1
+
+## Decisions relied on
+
+- D-5
+- D-55
+- D-58
+- D-87
+- D-153
+- D-154
+
+## Issues
+
+The build issues, filled in once they are filed: one `- owner/repo#N: S-NNN-1, S-NNN-2` per
+line, naming the criteria that issue delivers. Each criterion belongs to exactly one.
+
+## Verification
+
+Filled in when the spec reaches `built`: one line per criterion id, saying how it was
+checked against the default branch (beyond its tests) and the result.
