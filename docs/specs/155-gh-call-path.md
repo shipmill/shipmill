@@ -41,7 +41,7 @@ built them, and run the same policy.
 
 ## Behaviour
 
-Adds: `D-188`, `shipmill budget spend`, `shipmill budget spend --bucket --since --by --json`, `src/shipmill/gh_kind.py`, `src/shipmill/call_ledger.py`, `SHIPMILL_GH_BUCKET`, `SHIPMILL_GH_CALLER`, `LIMIT_TRIES`, `PAST_RESET_SPREAD`, `AMBIGUOUS_WAITS`, `CALLS_DAYS`, `CALL_MARKER`, `GH_SPENT`, `SECONDARY_HOLD`, `REPORT_SECONDARY_WAITS`.
+Adds: `D-188`, `shipmill budget spend`, `shipmill budget spend --bucket --since --by --json`, `src/shipmill/gh_kind.py`, `src/shipmill/call_ledger.py`, `SHIPMILL_GH_BUCKET`, `SHIPMILL_GH_CALLER`, `LIMIT_TRIES`, `PAST_RESET_SPREAD`, `AMBIGUOUS_WAITS`, `CALLS_DAYS`, `CALL_MARKER`, `GH_SPENT`, `SECONDARY_HOLD`, `REPORT_SECONDARY_WAITS`, `SESSION_WAIT`.
 
 ### One function
 
@@ -140,13 +140,21 @@ before the real reset.
 
 | Failure | read | idempotent write | marked write | once write |
 |---|---|---|---|---|
-| primary limit | waits until the reset plus 5 to 15 s (`READ_SPREAD`) when the reset is at most `WAIT_MAX` (5 min) away, then runs again | as a read, the spread 0 to 5 s (`WRITE_SPREAD`) | read back first (below); runs again only when the marker is absent | runs again as a read does when it is one request (`gh api` without `--paginate`); else once, with `WRITE_UNSURE` |
+| primary limit | waits until the reset plus 5 to 15 s (`READ_SPREAD`) when the reset is within the call's bound (below), then runs again | as a read, the spread 0 to 5 s (`WRITE_SPREAD`) | read back first (below); runs again only when the marker is absent | runs again as a read does when it is one request (`gh api` without `--paginate`); else once, with `WRITE_UNSURE` |
 | primary limit, reset already past | runs again after 5 to 15 s (`PAST_RESET_SPREAD`) | the same | read back first, then the same | as above |
 | secondary limit | after 60 s, then 120 s (`SECONDARY_WAITS`) | the same | read back first, then the same | the same, one request only |
 | ambiguous | once more after 5 s (`GH_PAUSE`) | runs again after 5 s, then 15 s (`AMBIGUOUS_WAITS`) | read back; runs once more only when the marker is absent | once, with `WRITE_UNSURE` |
 
-A call runs at most `LIMIT_TRIES` (4) times in all. A limit whose reset is more than `WAIT_MAX`
-away is not waited out: the call exits `REFUSED_EXIT` (75) and its stderr ends
+**The bound.** A call whose priority before the write override is `session` (the default, a
+person's or a session's script and its writes) waits at most `SESSION_WAIT` (90 s) in all, its
+admission wait included, so it ends inside Claude Code's 2 min Bash timeout; a `tick` or `report`
+call waits up to `WAIT_MAX` (5 min) for each limit, as admission does (S-114-5). A wait that would
+take a `session` call past 90 s in all is not taken: so a `session` call gets the secondary
+limit's 60 s wait and not its 120 s one, and an admission whose reset is further away than what is
+left of 90 s exits 75 as S-114-5's refusal does.
+
+A call runs at most `LIMIT_TRIES` (4) times in all. A limit whose reset is beyond the call's bound
+is not waited out: the call exits `REFUSED_EXIT` (75) and its stderr ends
 `GitHub's <resource> limit of <bucket> is spent until <time>` (`GH_SPENT`), and the reset is saved
 in the bucket's record, so the next call on it is refused by admission (S-114-5) without spending.
 A retried idempotent write whose answer says the state already holds is done: a 404 removing a
@@ -241,6 +249,8 @@ the page and the code change together).
 - S-011-21, S-011-22, S-011-23: `--include` now goes on GraphQL calls too, the 60 s
   `GH_LIMIT_WAIT` gives way to `WAIT_MAX`, and the no-double-wait rule holds by `_attempts`
   owning every wait
+- S-114-5, for a `session` call: its admission waits at most what is left of `SESSION_WAIT`
+  (90 s), not `WAIT_MAX`; a `tick`, `report`, or `write` call outside a session keeps 5 min
 - S-114-2, S-114-6: the record is also filled from each answer's headers, a missing record is
   seeded by them rather than probed, and its `graphql` is probed by GraphQL; a primary refusal is
   waited out as above, its reset still recorded
@@ -270,9 +280,13 @@ the page and the code change together).
   it answers, never from REST `/rate_limit`'s `graphql`
 - S-155-5: a read refused on the primary limit whose reset is already past runs again after 5 to
   15 s; a call refused four times stops with the last refusal
-- S-155-6: a read refused on a reset more than 5 min away is not waited out: it exits 75 with
+- S-155-6: a `tick` read refused on a reset more than 5 min away, and a `session` read refused
+  on a reset more than 90 s away, is not waited out: it exits 75 with
   `GitHub's graphql limit of <bucket> is spent until <time>`, the reset is saved in the bucket's
-  record, and the next call on the bucket is refused by admission without running gh
+  record, and the next call on the bucket is refused by admission without running gh; a `session`
+  read refused on a reset 80 s away waits it out, while one already past 30 s of admission wait
+  exits 75 rather than going past 90 s in all, and one refused twice on the secondary limit stops
+  after the 60 s wait
 - S-155-7: an idempotent write (`gh pr edit --add-label`, `gh api -X PATCH`, `gh api -X POST
   .../issues/<n>/labels`, `gh pr merge --match-head-commit`) refused on the primary or the
   secondary limit waits and runs again; one that fails ambiguously (a 502, `unexpected EOF`) runs
