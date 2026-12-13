@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.314.0] - 2026-12-13
+
+### Added
+
+- The model gains the walk's reading of an open item, `model.Reading` over the facts record, and `model.chain`, which places every reading's holder through the open items it waits on with spec 146's one rule (#2837, spec 149)
+
 ## [0.313.0] - 2026-12-13
 
 ### Added
@@ -4887,7 +4893,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.313.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.314.0...HEAD
+[0.314.0]: https://github.com/shipmill/shipmill/compare/v0.313.0...v0.314.0
 [0.313.0]: https://github.com/shipmill/shipmill/compare/v0.312.0...v0.313.0
 [0.312.0]: https://github.com/shipmill/shipmill/compare/v0.311.0...v0.312.0
 [0.311.0]: https://github.com/shipmill/shipmill/compare/v0.310.0...v0.311.0
