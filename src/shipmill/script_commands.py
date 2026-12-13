@@ -61,6 +61,7 @@ MOVED: Mapping[str, Mapping[str, str]] = {
         "watch": "shipmill.state.watch",
     },
     SCRIPT: {
+        "decisions": "shipmill.scripts.decisions",
         "gh-call": "shipmill.scripts.gh_call",
         "chains": "shipmill.scripts.chains",
         "metrics": "shipmill.scripts.metrics",
@@ -68,6 +69,7 @@ MOVED: Mapping[str, Mapping[str, str]] = {
         "precheck": "shipmill.scripts.precheck",
         "retro": "shipmill.scripts.retro",
         "suite-lock": "shipmill.scripts.suite_lock",
+        "specs": "shipmill.scripts.specs",
         "trends": "shipmill.scripts.trends",
         # github-pr-triage's (S-148-9)
         "base-red": "shipmill.scripts.base_red",

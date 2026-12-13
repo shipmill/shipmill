@@ -134,7 +134,8 @@ def test_s030_17_the_repos_own_log_passes_check() -> None:
     assert decisions(repo, "check").returncode == 0
 
 
-def test_s030_17_the_decisions_table_reads_the_same_without_tomllib(tmp_path: Path) -> None:
+def test_s030_17_policy_reads_the_decisions_table(tmp_path: Path) -> None:
+    # S-148-8: the 3.10 reader went with the move; policy() reads the table with tomllib
     spec = importlib.util.spec_from_file_location("decisions_script", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -142,33 +143,9 @@ def test_s030_17_the_decisions_table_reads_the_same_without_tomllib(tmp_path: Pa
     spec.loader.exec_module(module)
     text = "[agents]\nmode = \"headless\"\n\n[decisions]  # levels\nveto_hours = 12\ntriage-verdict = 'ask'\n"
     path = tmp_path / "shipmill.toml"
-    assert module.decisions_table_310(text, path) == {"veto_hours": 12, "triage-verdict": "ask"}
     path.write_text(text, encoding="utf-8")
     found = module.policy(path)
     assert (found.veto_hours, found.levels["triage-verdict"], found.levels["scope"]) == (12, "ask", "ask")
-    for unreadable in ("[decisions]\nscope = { a = 1 }\n", 'decisions.scope = "ask"\n', "[decisions.sub]\n"):
-        with pytest.raises(module.LogError, match=r"can't read \[decisions\] on Python 3.10"):
-            module.decisions_table_310(unreadable, path)
-
-
-def test_s030_17_the_310_reader_refuses_what_tomllib_refuses(tmp_path: Path) -> None:
-    """An array of tables, a table declared twice, a spaced dotted subtable, and a leading-zero
-    integer are invalid or no plain table to tomllib, so the 3.10 reader refuses them too"""
-    spec = importlib.util.spec_from_file_location("decisions_script", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    path = tmp_path / "shipmill.toml"
-    for unreadable in (
-        '[[decisions]]\nscope = "ask"\n',
-        '[decisions]\nscope = "ask"\n[agents]\n[decisions]\nsecurity = "ask"\n',
-        '[ decisions . sub ]\nx = "ask"\n',
-        "[decisions]\nveto_hours = 012\n",
-    ):
-        with pytest.raises(module.LogError, match=r"can't read \[decisions\] on Python 3.10"):
-            module.decisions_table_310(unreadable, path)
-    assert module.decisions_table_310("[ decisions ]\nveto_hours = 0\n", path) == {"veto_hours": 0}
 
 
 def script_module() -> object:
@@ -222,16 +199,6 @@ def test_s083_2_policy_refuses_each_malformed_value(tmp_path: Path, text: str, m
     with pytest.raises(module.LogError) as caught:
         module.policy(path)
     assert message in str(caught.value)
-
-
-def test_s083_2_the_310_reader_asks_for_311_for_a_config_holding_earned(tmp_path: Path) -> None:
-    """policy() reads [decisions] with decisions_table_310 on Python 3.10, which has no tomllib"""
-    module: Any = script_module()
-    path = tmp_path / "shipmill.toml"
-    for text in (EARNED, '[decisions.earned]\nprotected = "act"\n', '[decisions]\nearned = { protected = "act" }\n'):
-        with pytest.raises(module.LogError, match=r"can't read \[decisions\] on Python 3.10: use 3.11\+"):
-            module.decisions_table_310(text, path)
-    assert module.decisions_table_310("[decisions]\nclean_releases = 2\n", path) == {"clean_releases": 2}
 
 
 def test_s083_3_the_script_lists_area_record_after_protected_at_act(tmp_path: Path) -> None:

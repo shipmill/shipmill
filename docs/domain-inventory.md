@@ -729,8 +729,8 @@ from the package; #2645 moves the state scripts' logic into the package:
 | Script | Place | What its code does |
 |---|---|---|
 | `github-issue-triage/chains.py` | Operations | link and unlink, with the cycle refusal before the write, and `show`'s walk of a chain (spec 017); its logic is `src/shipmill/scripts/chains.py` since spec 148, the script a guard and a shim |
-| `github-issue-triage/decisions.py` | Model | the decisions log: check, find, add |
-| `github-issue-triage/specs.py` | Model | the specs: new, check, find, criteria, coverage |
+| `github-issue-triage/decisions.py` | Model | the decisions log: check, find, add; its logic is `src/shipmill/scripts/decisions.py` since spec 148, the script a guard and a shim |
+| `github-issue-triage/specs.py` | Model | the specs: new, check, find, criteria, coverage; its logic is `src/shipmill/scripts/specs.py` since spec 148, the script a guard and a shim |
 | `github-issue-triage/suite_lock.py` | Adapter | a machine-wide slot for a full test suite; its logic is `src/shipmill/scripts/suite_lock.py` since spec 148, the script a guard and a shim |
 | `github-issue-triage/triage_state.py` | Model | each issue's triage state, the state table and the holder rule; #2645, #2648; its logic is `src/shipmill/state/triage.py` since spec 148, the script a guard and a shim |
 | `github-issue-triage/upstream_state.py` | Model | a product's open upstream reports (spec 038); #2645; its logic is `src/shipmill/state/upstream.py` since spec 148, the script a guard and a shim |
