@@ -170,8 +170,25 @@ def test_2497_the_gate_never_re_executes_into_a_release_below_the_floor(plugin: 
 
     found = switch(ARGV, {}, RUNNING, lambda: below, no_probe, no_exec)
     assert found is not None and (found.source, found.target) == (RUNNING, below)
-    assert found.error is not None and "0.286.0" in found.error and "reads tick.json" in found.error
+    assert found.error is not None and str(SWITCH_FLOOR) in found.error and "reads tick.json" in found.error
     assert found.line().startswith(f"plugin version: the gate couldn't re-execute from {RUNNING} to {below}")
+
+
+@pytest.mark.parametrize("plugin", ["0.295.0", "0.306.0"])
+def test_2641_the_gate_never_re_executes_into_a_release_that_refuses_handed_waits(plugin: str) -> None:
+    """Releases 0.295.0 to 0.307.0 read in_flight.handed's entries as exactly number, until and
+    why, so the waits key #2641 writes would fail their every tick after the first that wrote it:
+    the floor sits above them (D-164)"""
+    below = Version.parse(plugin)
+
+    def no_probe(cmd: list[str]) -> str:
+        raise AssertionError("a plugin below the floor gets no probe")
+
+    def no_exec(argv: list[str], env: dict[str, str]) -> None:
+        raise AssertionError("a plugin below the floor gets no re-exec")
+
+    found = switch(ARGV, {}, RUNNING, lambda: below, no_probe, no_exec)
+    assert found is not None and found.below_floor and found.target == below
 
 
 def test_2497_an_exec_that_fails_is_reported_and_the_tick_runs_on_its_own() -> None:
@@ -332,6 +349,25 @@ def test_2497_switch_floor_is_the_release_that_ships_this_change() -> None:
     assert ships_in == SWITCH_FLOOR, (
         f"SWITCH_FLOOR is {SWITCH_FLOOR}, but #2497 ships in {ships_in}: move the floor and the"
         " changelog fragment's version to it"
+    )
+
+
+def test_2641_switch_floor_is_the_release_that_writes_handed_waits() -> None:
+    """tick.json's in_flight.handed entries carry waits from #2641 on, a key every release from
+    0.295.0 up to the one before it refuses, so SWITCH_FLOOR is at least the release that ships
+    #2641 (D-164). While its changelog fragment is unreleased, that is the version the release
+    flow cuts next; once a release consumes the fragment, the floor names a released version"""
+    if not (ROOT / "changelog.d" / "2641-handed-date-waits.md").exists():
+        pytest.skip("#2641 has shipped: SWITCH_FLOOR names a released version")
+    policy = Policy.load(ROOT / ".github" / "shipmill.toml")
+    changelog = Changelog((ROOT / policy.changelog).read_text(encoding="utf-8"), policy.style)
+    pending = changelog.pending(fragments.entries(fragments.in_checkout(ROOT, policy)))
+    part = Planner(Git(ROOT), policy, FakeGitHub(), NOW)._part(pending, "HEAD", None)
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    ships_in = Version.parse(pyproject["project"]["version"]).bump(part)
+    assert SWITCH_FLOOR >= ships_in, (
+        f"SWITCH_FLOOR is {SWITCH_FLOOR}, but #2641's handed waits ships in {ships_in}: a re-exec into"
+        " an older release would refuse the tick.json this one writes"
     )
 
 
