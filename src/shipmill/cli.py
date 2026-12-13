@@ -189,7 +189,7 @@ import time
 import uuid
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import partial
@@ -6182,6 +6182,7 @@ def _status_item(
     prune and tick records, the sessions and shipmill sections, agent-as-person): --item
     prints no factory line (D-55), and the explanation reads none of them"""
     pool = ThreadPoolExecutor(max_workers=8)
+    scratch = tempfile.TemporaryDirectory(prefix="shipmill-item-")  # #2789: watch_state.py's triage read
     try:  # a closed item's exit waits on no read: what hasn't started is cancelled
         login = pool.submit(status.read_login, slug, top, home, platform, bot_login)
         state = item_status.item_state(slug, ref.number, run)
@@ -6215,7 +6216,10 @@ def _status_item(
         bot = login.result()
         parked = 0 if gate.agents is None else gate.agents.parked_days  # S-092-15: as the watch reads them
         wip = None if gate.agents is None else gate.agents.wip  # S-130-15: the wip clause's in-progress issues
-        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked, wip=wip)
+        # #2789: watch_state.py's own triage_state.py read gives the issues, unless they are read
+        # before it (--json's links) or its read adds --home ([product]); then status reads its own
+        out = None if as_json else _triage_out(top, scratch.name)
+        issues = out or pool.submit(status.read_issues, slug, run, bot, resolved, parked, wip=wip)
         # #1473: the item's hand-off and closing pull requests, and the walk of what waits on
         # it, beside the reads above, so they add no step to --item's wait (#1469)
         item = model.ItemRef(slug, ref.number)
@@ -6231,9 +6235,11 @@ def _status_item(
         # S-094-8: a record placed through the open items it counts with reads their rows too,
         # so --json then reads the open items' rows, the ones queue reads (#2156), not the whole
         # report; only an open issue links, and the open-items read lists every open item
-        links = () if not as_json else _item_links(slug, ref.number, issues.result(), pulls.result())
+        links = () if not as_json else _item_links(slug, ref.number, _issues(issues), pulls.result())
         only = None if links else ref.number
-        proc = run(watch_command(slug, top, read, json=True, host=False, item=only, open_items=bool(links)))
+        proc = run(
+            watch_command(slug, top, read, json=True, host=False, item=only, open_items=bool(links), triage_out=out)
+        )
         sys.stderr.write(proc.stderr)  # S-008-10, as the picture writes it
         if state_failed(proc):
             print(f"shipmill: watch_state.py failed (exit {proc.returncode})", file=sys.stderr)
@@ -6243,7 +6249,7 @@ def _status_item(
         facts = status.Facts(
             repo=slug,
             rows=status.parse_rows(proc.stdout),
-            issues=issues.result(),
+            issues=_issues(issues),
             pulls=pulls.result(),
             main=main,
             version=status.describe(git, main.remote),
@@ -6274,6 +6280,7 @@ def _status_item(
             zone = _question_zone(slug, ref.number, bot, run)  # S-131-8, S-117-5: no comment read without the label
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
+        scratch.cleanup()
     if record is None:
         sys.stdout.write(why.text())
     else:  # S-094-9: the schema first
@@ -6381,6 +6388,7 @@ def _read_open(
     states, and watch_state.py's rows, with open_items only those of the sections an open
     item's rows come from (#1855)"""
     pool = ThreadPoolExecutor(max_workers=8)
+    scratch = tempfile.TemporaryDirectory(prefix="shipmill-open-")  # #2789: watch_state.py's triage read
     try:
         login = pool.submit(status.read_login, slug, top, home, platform, bot_login)
         gate = status.agents_gate(top, platform)
@@ -6391,10 +6399,12 @@ def _read_open(
         bot = login.result()
         parked = 0 if gate.agents is None else gate.agents.parked_days  # S-092-15: as --item reads them
         wip = None if gate.agents is None else gate.agents.wip  # S-130-16: the wip clause's in-progress issues
-        # #1995: every open issue, those past the first page read beside each other, as watch_state.py's
-        issues = pool.submit(status.read_issues, slug, run, bot, resolved, parked, by_number=open_items, wip=wip)
+        # #1995: every open issue, those past the first page read beside each other, as watch_state.py's;
+        # #2789: from watch_state.py's own read of them when it gives one with the same flags
+        out = _triage_out(top, scratch.name) if open_items else None
+        issues = out or pool.submit(status.read_issues, slug, run, bot, resolved, parked, by_number=open_items, wip=wip)
         read = StateRead(bot_login=bot, roles=resolved)
-        proc = run(watch_command(slug, top, read, json=True, host=False, open_items=open_items))
+        proc = run(watch_command(slug, top, read, json=True, host=False, open_items=open_items, triage_out=out))
         sys.stderr.write(proc.stderr)  # S-008-10, as the picture writes it
         if state_failed(proc):  # S-094-12: its own error, so a fleet read sees a rate limit in it
             said = [line for line in proc.stderr.splitlines() if line.strip()]
@@ -6404,7 +6414,7 @@ def _read_open(
         facts = status.Facts(
             repo=slug,
             rows=status.parse_rows(proc.stdout),
-            issues=issues.result(),
+            issues=_issues(issues),
             pulls=pulls.result(),
             main=main,
             version=status.describe(git, main.remote),
@@ -6425,7 +6435,28 @@ def _read_open(
         window = land_window_of(top) if (top / CONFIG_PATH).is_file() else None
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
+        scratch.cleanup()
     return _Open(facts, found, window, bot)
+
+
+def _triage_out(top: Path, scratch: str) -> Path | None:
+    """#2789: the file `watch_state.py --triage-out` writes its triage_state.py read to, for
+    status to take its issues from instead of running triage_state.py again with the same
+    flags; None in a repo with [product], whose watch_state.py read adds --home, which
+    status.read_issues doesn't"""
+    return None if ProductConfig.load(top) is not None else Path(scratch) / "triage.jsonl"
+
+
+def _issues(reading: Path | Future[list[status.Issue]]) -> list[status.Issue]:
+    """The open issues status explains: status.read_issues' own read, or the triage_state.py
+    read watch_state.py wrote to --triage-out (#2789), which a watch that ended well wrote"""
+    if not isinstance(reading, Path):
+        return reading.result()
+    try:
+        text = reading.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise ReleaseError(f"watch_state.py wrote no triage_state.py read to --triage-out {reading}") from None
+    return status.parse_issues(text)
 
 
 def _queue_command(
