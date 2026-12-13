@@ -670,7 +670,13 @@ FIX = (
 
 
 class LeakRefused(ReleaseError):
-    """A write the leak check refused; its message is the whole stderr block, printed as it is"""
+    """A write the leak check refused; its message is the whole stderr block, printed as it is,
+    and kinds the kinds of leak it found (each finding's detector, or `private-file`), never a
+    term or a value (S-147-2)"""
+
+    def __init__(self, message: str, kinds: Sequence[str] = ()) -> None:
+        super().__init__(message)
+        self.kinds = tuple(dict.fromkeys(kinds))
 
 
 def refusal(command: str, destination: Destination, findings: Sequence[Finding], fix: str = FIX) -> LeakRefused:
@@ -681,7 +687,7 @@ def refusal(command: str, destination: Destination, findings: Sequence[Finding],
     if len(findings) > LISTED:
         lines.append(f"  and {len(findings) - LISTED} more")
     lines.append(fix)
-    return LeakRefused("\n".join(lines))
+    return LeakRefused("\n".join(lines), [finding.detector.value for finding in findings])
 
 
 def missing_private(command: str, destination: Destination, path: Path) -> LeakRefused:
@@ -693,7 +699,7 @@ def missing_private(command: str, destination: Destination, path: Path) -> LeakR
         f"Create it, an empty one is enough: `mkdir -p {path.parent} && touch {path}`; then list your\n"
         "private names under terms, as docs/leaks.md describes",
     ]
-    return LeakRefused("\n".join(lines))
+    return LeakRefused("\n".join(lines), ["private-file"])
 
 
 # An owner/name reference (S-081-18): a GitHub login (letters, digits, single inner hyphens, 39

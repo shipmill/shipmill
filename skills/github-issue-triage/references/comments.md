@@ -10,7 +10,7 @@ Write each body to a file and post it with `shipmill gh issue comment <n> --body
 
 ## Status comment
 
-Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill gh issue comment <n> --status --body-file <file>`, or `shipmill gh pr comment <n> --status --body-file <file>`, each run as `uvx shipmill==0.310.0 gh ...`, the release the plugin pins. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `--status` refuses a bare `@login`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
+Once a question mentions the maintainer on an item, GitHub emails them every later comment there; an edit emails nobody (spec 090). So a session keeps one status comment per issue or pull request and writes its progress by editing it: `shipmill progress <n> --body-file <file>` (spec 147), on an issue and a pull request alike, run as `uvx shipmill==0.310.0 progress ...`, the release the plugin pins. The first call creates it and every later one edits it; shipmill gh writes `<!-- shipmill:status -->` as its first line, `Updated <YYYY-MM-DD HH:MM> UTC` under it, then your text, which says where the item stands now (each write replaces the whole text; GitHub's edit history keeps the earlier ones). Write a login in it in a code span: `shipmill progress` refuses a bare `@login` with `MENTION`. No reader reads the status comment, so a line in it holds, answers, or decides nothing.
 
 These stay new comments, since they reach someone or a reader dates them by their place in the thread:
 
@@ -60,7 +60,7 @@ Decision by `@{login}`, relayed by {agent}
 {The option chosen, or the user's own words}
 ```
 
-Once the PR is up, in the issue's [status comment](#status-comment), `shipmill gh issue comment <n> --status --body-file <file>`:
+Once the PR is up, in the issue's [status comment](#status-comment), `shipmill progress <n> --body-file <file>`:
 
 ```markdown
 The fix is in #{PR}: {what it does, in one or two sentences}. {Any trade-off or behaviour change, e.g. "a real permission error takes up to 2 s to surface on Windows".} {The answer to the issue's open question, if it had one.} This issue closes when #{PR} merges.
@@ -301,16 +301,22 @@ On hold: {why, e.g. #PR goes below the spec's default of 5 rotated files}, decid
 
 Put the same line on the held PR.
 
-**Name the item it waits on for the gate** (spec 089). When a session leaves an issue or a pull request it was handed unchanged because it waits on another item (an answer on another issue, a pull request to land, an upstream report), its hold comment on that subject starts with a marker line naming the item, then the hold sentence:
+**Name the item it waits on for the gate** (specs 089, 147). When a session leaves an issue or a pull request it was handed unchanged because it waits on another item (an answer on another issue, a pull request to land, an upstream report), it records the wait with `shipmill wait`, one call that links the two and posts the hold:
 
-```markdown
-<!-- shipmill:waits-on {owner/repo}#{N} -->
-On hold: waits on {owner/repo}#{N}, {what it waits for there}.
+```bash
+uvx shipmill==0.310.0 wait <N> --on <owner/repo#M> --why "<what it waits for there>"
 ```
 
-The marker is the comment's first line, the item written as `owner/repo#N` even in the same repo, its owner as GitHub spells it (`gh repo view <owner/repo> --json nameWithOwner`), and the comment is posted through `shipmill gh` as the App, since the gate reads only its `--bot-login`'s marker. The gate otherwise marks a subject nobody wrote on idle and leaves it until the subject itself changes; with the marker, it hands the subject again once the named item is updated. A later hold on the same subject posts a new marker: the newest one counts.
+It writes this comment, its marker the first line, the item written as `owner/repo#M` even in the same repo, its owner as GitHub spells it, through `shipmill gh` as the App, since the gate reads only its `--bot-login`'s marker:
 
-When the line holds an issue on an issue, link the two first with `shipmill link <owner/repo#held> --blocked-by <owner/repo#N>` ([chains.md](chains.md)), as the Upstream report does: it writes the blocked-by relation and the body's `Depends on` line (`text only:` where the forge refuses the relation), so the hold shows in GitHub's dependency view and to tools outside the gate, and the line stays as its reason. When it exits 2 with `closes a cycle:`, the issue would wait on itself, as a part held on its own parent does (#772): post no hold line either, which would deadlock it the same way, and name that issue as context in a sentence with no hold phrase. A hold that names a pull request, or a hold on a pull request, stays the line alone: GitHub has no blocked-by relation on a pull request. In a component, `chains.py link` refuses another repo's item (S-038-11): wait on a local stand-in instead ([Upstream report](#upstream-report)).
+```markdown
+<!-- shipmill:waits-on {owner/repo}#{M} -->
+On hold: waits on {owner/repo}#{M}, {what it waits for there}.
+```
+
+Never post the marker by hand in a comment of your own: `shipmill gh` refuses a comment whose first line is a waits-on marker with `WAIT_BY_OPERATION`, naming `shipmill wait` (S-147-10). The gate otherwise marks a subject nobody wrote on idle and leaves it until the subject itself changes; with the marker, it hands the subject again once the named item is updated. A later wait on the same subject posts a new marker: the newest one counts.
+
+Before the hold, `shipmill wait` links the two as `shipmill link` does ([chains.md](chains.md)): an issue on an issue gets the blocked-by relation and the body's `Depends on` line (`text only` where the forge refuses the relation), and a pull request on any item its strict `Depends on` line, so the hold shows in GitHub's dependency view and to tools outside the gate. An issue on a pull request gets no link (S-017-9): the comment alone holds it. Every rule is checked before any write, each refusal with its code (`--json` prints one object): `CYCLE` when the issue would wait on itself, as a part held on its own parent does (#772): nothing is posted, and name that issue as context in a sentence with no hold phrase; `CROSS_REPO` in a component, for another repo's item (S-038-11): wait on a local stand-in instead ([Upstream report](#upstream-report)); and `WAITS_ON_ITSELF`, `WAITED_CLOSED`, `ITEM_CLOSED`, `MENTION`, `BAD_ARGUMENTS`. A hold between issues with no marker comment, such as an Upstream report's, still runs `shipmill link` alone.
 
 ## A cycle
 
@@ -509,7 +515,7 @@ On "leave it open", post the check-waiting comment, through `--body-file`, on th
 The ## Check can't run before then: {what in it names the time, such as "it needs v0.280.0, tagged 2026-12-07T06:16:00Z, out for 14 days"}.
 ```
 
-**A check run that waits** (#2474): a run on VERIFY_DUE that neither passes nor fails, such as one whose change hasn't reached production yet, writes no new comment. When it says why the check waits, it edits the parent's [status comment](#status-comment), `shipmill gh issue comment <n> --status --body-file <file>`; shipmill gh writes the status marker, which no reader reads, so the parent's state stays what it was. The comment names a hold's state only as `shipmill status --item <n>` prints it in the same pass (the item's sub-issues, `Depends on` and blocked-by targets as GitHub reports them, a hold it doesn't list being no longer open), or names no state at all: never from the issue's prose, its `## Check` text, or an earlier comment, which go stale as holds close:
+**A check run that waits** (#2474): a run on VERIFY_DUE that neither passes nor fails, such as one whose change hasn't reached production yet, writes no new comment. When it says why the check waits, it edits the parent's [status comment](#status-comment), `shipmill progress <n> --body-file <file>`; shipmill gh writes the status marker, which no reader reads, so the parent's state stays what it was. The comment names a hold's state only as `shipmill status --item <n>` prints it in the same pass (the item's sub-issues, `Depends on` and blocked-by targets as GitHub reports them, a hold it doesn't list being no longer open), or names no state at all: never from the issue's prose, its `## Check` text, or an earlier comment, which go stale as holds close:
 
 ```markdown
 The ## Check waits: `{the check}` returned {what came back}, and it must return {what the ## Check asks}. {Why it waits, such as "the deploy run for #{PR} is still going"}.
@@ -522,8 +528,8 @@ Still open, as `shipmill status --item {n}` reads it now:
 
 ## Follow-ups
 
-- A PR was replaced, in the issue's status comment (`shipmill gh issue comment <n> --status --body-file <file>`): "Update: #{old} was replaced by #{new}, {rebased with review fixes}. This issue closes when #{new} merges."
-- The plan changed after review, e.g. main already had part of the fix, in the issue's status comment (`--status`): "Update after rebasing: {what main already does}; #{PR} now only {what remains}." Also update the PR's title and body.
+- A PR was replaced, in the issue's status comment (`shipmill progress <n> --body-file <file>`): "Update: #{old} was replaced by #{new}, {rebased with review fixes}. This issue closes when #{new} merges."
+- The plan changed after review, e.g. main already had part of the fix, in the issue's status comment (`shipmill progress <n> --body-file <file>`): "Update after rebasing: {what main already does}; #{PR} now only {what remains}." Also update the PR's title and body.
 - A wrong auto-close: `shipmill gh issue reopen <n> --comment "Reopening: commit {sha} closed this because its message quotes {text}. The fix is in #{PR}, which hasn't merged yet."`
 - A right close that reads SUSPECT_CLOSE: post the close-confirmed comment through `--body-file`, with `issue comment` once the issue is closed. Its first line is the marker exactly, and only one by an OWNER, MEMBER, or COLLABORATOR or the App, posted after the last close, counts (D-29). `gh issue close --comment` posts its comment before the close, so a marker posted that way never counts; after a reopen and a new close, post it again:
 

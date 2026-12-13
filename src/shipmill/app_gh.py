@@ -39,7 +39,7 @@ from shipmill.github import MergeMethods
 from shipmill.github_budget import reads_stdin, run_relayed
 from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
-from shipmill.operations import Code, refuse
+from shipmill.operations import Code, Refusal, collect, refuse
 
 GhRunner = Callable[[Sequence[str], Mapping[str, str]], int]  # argv and env in, gh's exit code out
 
@@ -2387,6 +2387,35 @@ def hold_relay_by_operation(args: Sequence[str], composed_relay: bool, edit: Bod
     )
 
 
+# S-147-10: a waits-on marker line (W13), however it names its item: one only `shipmill wait` writes
+_WAITS_ON_LINE = re.compile(r"<!--\s*shipmill:waits-on\b.*-->", re.IGNORECASE)
+
+
+def hold_wait_by_operation(args: Sequence[str], composed_wait: bool, edit: BodyEdit | None = None) -> None:
+    """S-147-10: exit 2 with WAIT_BY_OPERATION, before any token, thread read, or gh, for a
+    comment gh's args post by hand whose first line is a waits-on marker, through every route
+    `hold_relay_by_operation` reads, an edit that makes a comment one included. `shipmill wait`
+    writes the marker, naming the waited item as GitHub spells it, after the link it needs, so
+    composed_wait (its own route) passes"""
+    if composed_wait:
+        return
+    comment = posted_comment(args)
+    if edit is not None and _COMMENT_EDIT.fullmatch(edit.path) is not None:
+        comment = PostedComment(edit.what, edit.body)
+    if comment is None or _WAITS_ON_LINE.fullmatch(first_line(comment.body).strip()) is None:
+        return
+    number = None if edit is not None else _posted_on(args, comment)[1]
+    n = "<n>" if number is None else str(number)
+    command = f'{cli_command()} wait {n} --on <owner/repo#M> --why "<what it waits for>"'
+    raise refuse(
+        Code.WAIT_BY_OPERATION,
+        f"{comment.what} is refused: a waits-on marker is written by `{cli_command()} wait`, which links the item "
+        "first and names the waited item as GitHub spells it (spec 147), never by hand. Record the wait with "
+        f"`{command}`, or `{cli_command()} wait {n} --on <owner/repo#M> --turn` for a pull request waiting its turn",
+        command,
+    )
+
+
 def _told(bot_login: Callable[[], str], refused: str) -> Callable[[], str]:
     """bot_login, its failure refusing the write with the reason it couldn't be read"""
 
@@ -2706,18 +2735,46 @@ def status_write(args: Sequence[str], read: BodyRead) -> tuple[StatusWrite | Non
         )
     name, value = bodies[-1]
     text = value if name in ("--body", "-b") else read(name, value)
+    collect(*status_refusals(f"{what} {number} {STATUS}", text))
+    return StatusWrite(what, repo, number, text), rest
+
+
+def status_refusals(what: str, text: str) -> list[Refusal]:
+    """S-147-2: every rule a status comment's text breaks, each with its code, independent ones
+    together (S-143-4): an empty text (BAD_ARGUMENTS), a line that is the status marker
+    (MARKER_IN_TEXT), a login mentioned bare (MENTION), and a whole body over GitHub's limit
+    (TOO_LONG); none when the text may be written. what names the write, such as `shipmill
+    progress 12`"""
+    if not text.strip():
+        return [Refusal(Code.BAD_ARGUMENTS, f"{what} is refused: its text is empty; give the progress to write")]
+    found: list[Refusal] = []
     if any(line.strip() == STATUS_MARKER for line in text.splitlines()):
-        raise ReleaseError(
-            f"{what} {number} {STATUS} is refused: its text has a line `{STATUS_MARKER}`, the line shipmill gh puts "
-            "first; give the text alone"
+        found.append(
+            Refusal(
+                Code.MARKER_IN_TEXT,
+                f"{what} is refused: its text has a line `{STATUS_MARKER}`, the line shipmill puts first; give the "
+                "text alone",
+            )
         )
     login = bare_mention(text)
     if login is not None:
-        raise ReleaseError(
-            f"{what} {number} {STATUS} is refused: its text mentions @{login} bare, which emails them for progress "
-            f"that doesn't wait on them (D-61); write the login in a code span: `@{login}`"
+        found.append(
+            Refusal(
+                Code.MENTION,
+                f"{what} is refused: its text mentions @{login} bare, which emails them for progress that doesn't "
+                f"wait on them (D-61); write the login in a code span: `@{login}`",
+            )
         )
-    return StatusWrite(what, repo, number, text), rest
+    size = len(status_body(text, dt.datetime.now(dt.UTC)))
+    if size > BODY_LIMIT:
+        found.append(
+            Refusal(
+                Code.TOO_LONG,
+                f"{what} is refused: the status comment would be {size:,} characters, over GitHub's limit of "
+                f"{BODY_LIMIT:,}; shorten the text",
+            )
+        )
+    return found
 
 
 def status_body(text: str, now: dt.datetime) -> str:

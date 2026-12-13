@@ -1,0 +1,171 @@
+"""Spec 147: `shipmill wait` records that an issue or a pull request waits on another item, in
+one call: it checks every rule before any write, links the two as `shipmill link` does (chains.py
+link, read through its `--json` object), and posts the one hold comment whose first line is the
+waits-on marker (W13), naming the waited item as GitHub spells its `nameWithOwner`, so the gate's
+marker read (`walk.py`'s WAITS_ON) matches it. `--turn` is a pull request left behind the one
+ahead of it in the merge order: no link, and a hold with no hold phrase."""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Protocol
+
+from shipmill import cli_command
+from shipmill.agent_marker import marked
+from shipmill.app_gh import bare_mention
+from shipmill.errors import ReleaseError
+from shipmill.operations import Code, Done, Refusal, collect
+
+REF = re.compile(r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<number>[1-9]\d*)")
+MARKER = "<!-- shipmill:waits-on {item} -->"
+
+LINKED = "linked"
+NONE = "none"
+
+
+@dataclass(frozen=True, slots=True)
+class WaitRequest:
+    number: int  # the subject, an issue or a pull request of the hub's repo
+    on: str  # owner/repo#M as typed
+    why: str | None = None
+    turn: bool = False
+    dry_run: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Facts:
+    """An item as GitHub answers it: its repo as GitHub spells it, its number, whether it is
+    open, and whether it is a pull request"""
+
+    repo: str
+    number: int
+    open: bool
+    pull: bool
+
+    def __str__(self) -> str:
+        return f"{self.repo}#{self.number}"
+
+
+class WaitHub(Protocol):
+    @property
+    def repo(self) -> str:
+        """The subject's repo, owner/name"""
+        ...
+
+    def home(self) -> str | None:
+        """The product's home repo when this checkout is a component ([product] home); else None"""
+        ...
+
+    def facts(self, repo: str, number: int) -> Facts: ...
+
+    def link(self, subject: str, on: str) -> str:
+        """chains.py link `subject --blocked-by on`: the link's state, "linked", "already
+        linked", or "text only"; a refusal raises `Refused` with its code before any write"""
+        ...
+
+    def comment(self, subject: Facts, body: str) -> str:
+        """Post body on the subject through shipmill gh's own route for a wait; its URL"""
+        ...
+
+
+def _bad(message: str) -> Refusal:
+    return Refusal(Code.BAD_ARGUMENTS, f"shipmill wait is refused: {message}", rule="S-147-13")
+
+
+def _argument_refusals(request: WaitRequest) -> list[Refusal]:
+    """The rules the arguments alone break, each independent of the others"""
+    found: list[Refusal] = []
+    if REF.fullmatch(request.on.strip()) is None:
+        found.append(_bad(f"--on {request.on!r} is no owner/repo#M reference"))
+    if request.turn and request.why is not None:
+        found.append(_bad("--turn posts no reason: give --turn or --why, not both"))
+    elif not request.turn and (request.why is None or not request.why.strip()):
+        found.append(_bad('--why is empty: say what it waits for, as --why "<what it waits for>"'))
+    elif request.why is not None and ("\n" in request.why.strip() or "\r" in request.why):
+        found.append(_bad("--why holds several lines; the hold line reads one"))
+    login = None if request.why is None else bare_mention(request.why)
+    if login is not None:
+        found.append(
+            Refusal(
+                Code.MENTION,
+                f"shipmill wait is refused: --why mentions @{login} bare, which emails them for a hold that doesn't "
+                f"wait on them (D-61); write the login in a code span: `@{login}`",
+            )
+        )
+    return found
+
+
+def body(waited: Facts, request: WaitRequest) -> str:
+    """The hold comment: the waits-on marker naming waited as GitHub spells it, the hold line
+    (or, with --turn, the merge-order line with no hold phrase), and the agent marker"""
+    item = str(waited)
+    if request.turn:
+        line = f"Behind, waiting its turn after {item}."
+    else:
+        why = (request.why or "").strip().rstrip(".")
+        line = f"On hold: waits on {item}, {why}."
+    return marked(f"{MARKER.format(item=item)}\n{line}")
+
+
+def run(request: WaitRequest, hub: WaitHub, say: Callable[[str], None]) -> Done:
+    """Check every rule, link, and post the hold; print its URL, or with --dry-run the link it
+    would write and the comment. Every independent refusal comes in one `Refused`; a cycle,
+    which chains.py's walk finds, comes from the link, still before any write"""
+    found = _argument_refusals(request)
+    parsed = REF.fullmatch(request.on.strip())
+    subject = hub.facts(hub.repo, request.number)
+    if not subject.open:
+        found.append(
+            Refusal(
+                Code.ITEM_CLOSED,
+                f"shipmill wait is refused: {subject} is closed, so nothing waits",
+                rule="S-108-3",
+            )
+        )
+    if request.turn and not subject.pull:
+        found.append(_bad(f"--turn is a pull request's merge-order wait, and {subject} is an issue"))
+    waited: Facts | None = None
+    if parsed is not None:
+        repo, number = parsed["repo"], int(parsed["number"])
+        home = hub.home()
+        if repo.lower() == hub.repo.lower() and number == request.number:
+            found.append(
+                Refusal(
+                    Code.WAITS_ON_ITSELF, f"shipmill wait is refused: {subject} can't wait on itself", rule="S-041-11"
+                )
+            )
+        elif home is not None and repo.lower() != hub.repo.lower():
+            report = f'{cli_command()} wait {request.number} --on {hub.repo}#<report> --why "<what it waits for>"'
+            found.append(
+                Refusal(
+                    Code.CROSS_REPO,
+                    f"shipmill wait is refused: {repo}#{number} is in another repo than this one ({hub.repo}), a "
+                    f"component of {home} ([product] home): an item here waits only on items in the same repo (D-47); "
+                    "report the work in this repo as an issue labelled upstream (comments.md, Upstream report), and "
+                    "wait on that report",
+                    report,
+                )
+            )
+        else:
+            waited = hub.facts(repo, number)
+            if not waited.open:
+                found.append(
+                    Refusal(
+                        Code.WAITED_CLOSED,
+                        f"shipmill wait is refused: {waited} is closed, so its closing would never wake {subject}",
+                    )
+                )
+    collect(*found)
+    if waited is None:  # collect raised for every --on that names no item to read
+        raise ReleaseError(f"shipmill wait read no item for --on {request.on!r}")
+    linking = not request.turn and (subject.pull or not waited.pull)  # S-017-9: an issue on a pull request
+    comment = body(waited, request)
+    if request.dry_run:
+        lines = (f"link: {subject} --blocked-by {waited}" if linking else "link: none", comment)
+        for line in lines:
+            say(line)
+        return Done(None, True, False, lines, (("link", LINKED if linking else NONE),))
+    state = hub.link(str(subject), str(waited)) if linking else NONE
+    url = hub.comment(subject, comment)
+    say(url)
+    return Done(url, False, False, extra=(("link", state),))

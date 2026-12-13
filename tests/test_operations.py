@@ -161,6 +161,21 @@ ELSEWHERE = {
     Code.MAINTAINER_MOVE: "tests/test_pool.py::test_s145_8_focus_no_goal_and_idle_goal_are_the_maintainers_moves",
     Code.LEVEL_PROPOSES: "tests/test_pool.py::test_s145_9_at_never_it_refuses_level_proposes",
     Code.LINK_REFUSED: "tests/test_pool.py::test_s145_10_a_refused_link_is_link_refused_and_a_failed_write_is_failed",
+    # spec 147: progress, wait, and the hand-written wait, each triggered in tests/test_progress_wait.py
+    Code.WAIT_BY_OPERATION: (
+        "tests/test_progress_wait.py::test_s147_10_a_hand_written_waits_on_marker_is_refused_before_any_read"
+    ),
+    Code.MENTION: "tests/test_progress_wait.py::test_s147_2_mention_and_marker_refuse_together_with_nothing_written",
+    Code.MARKER_IN_TEXT: (
+        "tests/test_progress_wait.py::test_s147_2_mention_and_marker_refuse_together_with_nothing_written"
+    ),
+    Code.TOO_LONG: "tests/test_progress_wait.py::test_s147_2_each_text_rule_refuses_before_any_write",
+    Code.LEAK: "tests/test_progress_wait.py::test_s147_2_a_leak_refuses_naming_its_kind_and_never_the_term",
+    Code.CYCLE: "tests/test_progress_wait.py::test_s147_7_a_cycle_chains_py_finds_refuses_before_the_hold",
+    Code.CROSS_REPO: "tests/test_progress_wait.py::test_s147_7_another_repos_item_in_a_component_refuses_cross_repo",
+    Code.ISSUE_ON_PULL_REQUEST: "tests/test_progress_wait.py::test_s147_9_chains_link_json_prints_the_state_and_codes",
+    Code.WAITS_ON_ITSELF: "tests/test_progress_wait.py::test_s147_7_each_rule_refuses_before_any_write",
+    Code.WAITED_CLOSED: "tests/test_progress_wait.py::test_s147_7_each_rule_refuses_before_any_write",
 }
 
 

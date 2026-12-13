@@ -16,7 +16,8 @@ from shipmill.agent_marker import BODY_LIMIT, MARKER
 from shipmill.app_gh import STATUS_MARKER, bare_mention, own_status, status_body
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.leaks import PRIVATE_FILE, LeakRefused
+from shipmill.leaks import PRIVATE_FILE
+from shipmill.operations import Code, Refused
 
 from .conftest import guarded_home
 from .test_app import BOT, REPO, FakeSigner, key_file
@@ -402,8 +403,10 @@ def test_s090_5_a_private_term_in_the_text_refuses_the_write(
     private.write_text('terms = ["Acme Rocket"]\n', encoding="utf-8")
     for comments in ([], [(7, BOT, status("Rebased"))]):  # a create, and an edit
         thread = Thread(comments=list(comments))
-        with pytest.raises(LeakRefused):
+        with pytest.raises(Refused) as refused:  # S-147-2: LEAK, naming the kind and never the term
             run(root, host, thread, ["issue", "comment", "5", "--status", "-b", "acme rocket is pending"], app=key)
+        assert [r.code for r in refused.value.refusals] == [Code.LEAK]
+        assert "term" in str(refused.value) and "acme" not in str(refused.value).lower()
         assert thread.writes == []
 
 
@@ -411,8 +414,10 @@ def test_s090_5_a_token_in_the_text_refuses_the_write_as_the_host(tmp_path: Path
     root = checkout(tmp_path, HOST_CONFIG)
     token = "ghp" + "_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
     thread = Thread(comments=[(9, HOST_LOGIN, status("mine"))], login=HOST_LOGIN)
-    with pytest.raises(LeakRefused):
+    with pytest.raises(Refused) as refused:  # S-147-2: LEAK, naming the kind and never the value
         run(root, host, thread, ["issue", "comment", "5", "--status", "-b", f"used {token}"])
+    assert [r.code for r in refused.value.refusals] == [Code.LEAK]
+    assert "ghp" not in str(refused.value)
     assert thread.writes == []
 
 
