@@ -27,6 +27,7 @@ from tests.test_status_summary import SummaryFake, configured
 from tests.test_triage_off_milestone import FAKE_GH
 from tests.test_triage_off_milestone import SCRIPT as TRIAGE_STATE
 from tests.test_triage_state import first_page, open_issue
+from tests.triage_out import answer_triage_out
 
 OTHER = "other/lib"
 TS = script()  # the wheel's triage_state.py, whose held_by computes S-094-4 (#2485)
@@ -289,6 +290,7 @@ class RetryFake(LinkedFake):
     keeps only for #9, as its item_row does"""
 
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        answer_triage_out(self, cmd)
         if cmd[1].endswith("watch_state.py") and "--host" not in cmd:
             proc = super().__call__(cmd)
             retry = {
@@ -414,6 +416,7 @@ class StateLimitedFake(SummaryFake):
         self.limited = limited
 
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        answer_triage_out(self, cmd)
         if cmd[1].endswith("watch_state.py") and self.limited in cmd:
             self.seen.append(cmd)
             said = f"error: gh repo view {self.limited}: GraphQL: API rate limit already exceeded for user ID 1.\n"
