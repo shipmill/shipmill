@@ -35,6 +35,7 @@ UNBLOCKED = Finding("ISSUES", REPO, "UNBLOCKED #10", True, (), "triage")
 URGENT = Finding("ISSUES", REPO, "NEEDS_PR #11", True, (), "triage", True)  # an expedite outcome's issue
 HELD = "the questions limit holds build work"
 SAID = "2 wait on your answer, the limit is 2 ([agents] questions), 1 answer frees it"
+STARTED = "start held: #7 (questions)"  # S-130-14: the build row the limit holds, after its text
 CURSORED = (NOW - CURSOR_OVERLAP).isoformat(timespec="minutes")
 
 
@@ -129,12 +130,13 @@ def test_s120_3_at_the_limit_landing_answers_and_triage_go_on(
 
 def test_s120_4_the_quiet_line_says_what_the_limit_holds_and_how_many_answers_free_it(checkout: Git) -> None:
     decision = tick(checkout, Source({4: [WAITING], 6: [NEEDS_PR]}), agents=cfg(questions=2))
-    assert decision.reason == f"nothing needs an agent; read tiers 1-7; {HELD} on #7: {SAID}"
+    assert decision.reason == f"nothing needs an agent; read tiers 1-7; {HELD} on #7: {SAID}; {STARTED}"
 
 
 def test_s120_4_a_launch_at_the_limit_says_it_too(checkout: Git) -> None:
     decision = tick(checkout, Source({4: [WAITING], 6: [NEEDS_PR, NEW]}), agents=cfg(questions=2))
-    assert decision.reason == f"ISSUES NEW {REPO} needs an agent (tier 6); read tiers 1-6; {HELD} on #7: {SAID}"
+    said = f"read tiers 1-6; {HELD} on #7: {SAID}; {STARTED}"
+    assert decision.reason == f"ISSUES NEW {REPO} needs an agent (tier 6); {said}"
 
 
 def test_s120_4_an_unchanged_tick_at_the_limit_says_it_too(checkout: Git) -> None:
@@ -142,7 +144,7 @@ def test_s120_4_an_unchanged_tick_at_the_limit_says_it_too(checkout: Git) -> Non
     tick(checkout, source, agents=cfg(questions=2))
     decision = tick(checkout, source, LATER, agents=cfg(questions=2), walk_now=True)
     assert decision.action is Action.UNCHANGED
-    assert decision.reason.endswith(f"; read tiers 1-7; {HELD} on #7: {SAID}")
+    assert decision.reason.endswith(f"; read tiers 1-7; {HELD} on #7: {SAID}; {STARTED}")
 
 
 @pytest.mark.parametrize(
