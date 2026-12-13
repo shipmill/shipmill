@@ -7,6 +7,29 @@ bot.
 
 ## [Unreleased]
 
+## [0.311.0] - 2026-12-13
+
+### Added
+
+- `shipmill gate` names the candidates the start predicate held at the end of its decision line, `start held: #a (<clause>), ...`, carries them as `held` in `gate --json`, and keeps them in `held.json` in its state directory, a cache for people and the reports that decides no hand (#2658)
+- `shipmill progress <n>` writes an item's one status comment, and `shipmill wait <n> --on <owner/repo#M>` links an issue or pull request to the item it waits on and posts the waits-on hold (`--turn` for a pull request's merge-order wait), each with `--json` and coded refusals; `shipmill link --json` and `chains.py link|unlink --json` give a link's refusal its code, and `shipmill gh` refuses a hand-written waits-on marker with `WAIT_BY_OPERATION` (#2730)
+- `shipmill decision ask` posts a needs-decision question (or files it as a new issue with `--new`), `shipmill decision decide` a decided comment with its `decided` label, and `shipmill triage verdict` an implement verdict or a proposed plan with its `Files:` line, each with `--json` and coded refusals checked before any write; `shipmill gh` refuses these records written by hand (`QUESTION_BY_OPERATION`, `DECIDED_BY_OPERATION`, `VERDICT_BY_OPERATION`) and every relay header by hand, a veto's included (#2731)
+- Every skill script runs as a command of the CLI: `shipmill state triage|upstream|watch|intake|setup` for the state readers and `shipmill script <name>` for the rest (`script pr-gate`, `script specs check`), each with the script's arguments, output, and exit code; a script run on an interpreter older than 3.14 or without the package beside it hands itself to `uvx shipmill==<plugin version>` and that command, and the skills, the gate's session prompt, and the docs name the commands (spec 148) (#2765)
+
+### Changed
+
+- `status --item N` and `shipmill queue` evaluate the start predicate themselves: `status --item` prints one condition per clause that holds a build candidate, with its holder and what clears it, and `--json` carries `start` with `candidate` and `holds`; `queue` places a held candidate on its first clause's holder with that clause's reason, never on `needs attention`, and its `--json` adds `clause` to such an item; an item `[agents] wip` holds reads as waiting for room under `wip` on the agent's line in `status --item`, `status --summary` and `queue`, naming the in-progress issues whose landing frees it (spec 130, #2659)
+- github-issue-triage leaves the start of build work to the gate's start predicate: a gate session stacks only on a base its prompt's `Stack on:` lines name and counts no `[agents] wip` room itself, and a session the gate didn't start builds only when `shipmill status --item N --json` reads an empty `start.holds`; spec 130 is built (#2660)
+- Spec 150 (asking, deciding, and the allowing verdict as operations) lists its five build issues, #2793 to #2797 (#2731)
+- `shipmill gh`'s merge holds refuse with a code, as spec 143's operations do: the line reads `shipmill: <CODE>: <message>`, the message unchanged. A short head is `SHORT_HEAD`, a method the repo doesn't allow `METHOD_NOT_ALLOWED`, levels that can't be read `LEVELS_UNREADABLE`, another repo's pull request `MERGE_OTHER_REPO`, the `needs-decision` label `DECISION_LABELLED`, a never zone `ZONE_NEVER`, and the merge gate's outcomes `GATE_NO_VERDICT`, `GATE_NOT_READY`, `GATE_QUEUED` and `HEAD_MOVED`; each names its rule, its fix and whose step it is. A bot login that can't be read is `FAILED` (spec 154, #2732)
+- `shipmill status --item` (its text form), `status --summary`, and `queue` run triage_state.py once: they take the open issues from the read `watch_state.py` makes anyway, which it writes to the file `--triage-out` names, instead of running triage_state.py again with the same flags; on shipmill/shipmill one `status --item` made 60 gh calls, 37 of them GraphQL, where it made 82 and 52, with the same output. With `[agents] wip` the read is made with `--wip`, as status reads it. `status --item --json` and a repo with `[product]` keep their own read (#2789)
+- `pr_gate.py --wait` polls cheaply between its judgments: conditional reads (`If-None-Match`) of each pull request, its head's check runs and commit statuses, and each base branch head's, which GitHub answers `304 Not Modified` while nothing changed, spending no rate limit; the full judgment (`gh pr view`, the thread and review GraphQL reads, the base's checks, the reviews, the compare: 4 GraphQL and 12 REST calls) runs again only once one of them moved, or at the timeout, so the verdict it prints is still a full judgment's (#2790)
+
+### Fixed
+
+- Spec 130's S-130-19 Verification line names the pull request that built it, #2784, as the other lines do (#2660)
+- A person's read command that reads as the App (`shipmill status`, `queue`, `goals report`, `product plans`, spec 112) runs its gh reads, its scripts' included, through spec 114's budget at `report` priority on the App's installation, as D-124 says the reports do: they stop at the 20% reserve (waiting out a reset at most 5 minutes away, else exiting 75), so interactive reads can no longer spend the installation down to 0 and stall the gate's ticks, claims, pushes and merges; reads as the host keep the person's environment (#2801)
+
 ## [0.310.0] - 2026-12-13
 
 ### Changed
@@ -4851,7 +4874,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.310.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.311.0...HEAD
+[0.311.0]: https://github.com/shipmill/shipmill/compare/v0.310.0...v0.311.0
 [0.310.0]: https://github.com/shipmill/shipmill/compare/v0.309.0...v0.310.0
 [0.309.0]: https://github.com/shipmill/shipmill/compare/v0.308.0...v0.309.0
 [0.308.0]: https://github.com/shipmill/shipmill/compare/v0.307.1...v0.308.0

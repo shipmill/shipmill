@@ -1,3 +1,0 @@
-### Changed
-
-- `status --item N` and `shipmill queue` evaluate the start predicate themselves: `status --item` prints one condition per clause that holds a build candidate, with its holder and what clears it, and `--json` carries `start` with `candidate` and `holds`; `queue` places a held candidate on its first clause's holder with that clause's reason, never on `needs attention`, and its `--json` adds `clause` to such an item; an item `[agents] wip` holds reads as waiting for room under `wip` on the agent's line in `status --item`, `status --summary` and `queue`, naming the in-progress issues whose landing frees it (spec 130, #2659)
