@@ -148,6 +148,19 @@ TRIGGERS: dict[Code, Callable[[], None]] = {
 ELSEWHERE = {
     Code.RELAY_BY_OPERATION: "tests/test_app_gh_relay_question.py::test_s143_8_a_relay_by_hand_exits_2_before_any_read",
     Code.FAILED: "tests/test_operations.py::test_s143_5_a_failed_read_is_refused_as_failed",
+    # spec 145: the pool's operations, each triggered by its test in tests/test_pool.py
+    Code.NOT_OPEN: "tests/test_pool.py::test_s145_5_each_rule_refuses_with_nothing_written",
+    Code.ALREADY_LINKED: "tests/test_pool.py::test_s145_5_each_rule_refuses_with_nothing_written",
+    Code.LINK_CYCLE: "tests/test_pool.py::test_s145_5_each_rule_refuses_with_nothing_written",
+    Code.OTHER_REPO: "tests/test_pool.py::test_s145_10_take_refuses_another_repositorys_item",
+    Code.PROPOSAL_DECLINED: "tests/test_pool.py::test_s145_5_a_declined_cluster_is_refused",
+    Code.PROPOSAL_UNKNOWN: (
+        "tests/test_pool.py::test_s145_10_take_refuses_unknown_stale_and_declined_with_nothing_written"
+    ),
+    Code.PROPOSAL_STALE: "tests/test_pool.py::test_s145_10_take_refuses_a_cluster_whose_links_are_there_already",
+    Code.MAINTAINER_MOVE: "tests/test_pool.py::test_s145_8_focus_no_goal_and_idle_goal_are_the_maintainers_moves",
+    Code.LEVEL_PROPOSES: "tests/test_pool.py::test_s145_9_at_never_it_refuses_level_proposes",
+    Code.LINK_REFUSED: "tests/test_pool.py::test_s145_10_a_refused_link_is_link_refused_and_a_failed_write_is_failed",
 }
 
 

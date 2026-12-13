@@ -1,6 +1,6 @@
 # S-145: A pool review proposes root-cause clusters, duplicates, work serving no goal, and focus moves
 
-status: approved
+status: built
 serves: G-22, G-23
 
 ## Problem
@@ -307,4 +307,28 @@ with `<!-- shipmill:pool-review -->` as its body's first line:
 
 ## Issues
 
+- shipmill/shipmill#2751: S-145-1, S-145-2, S-145-3, S-145-6, S-145-7, S-145-11, S-145-12, S-145-13, S-145-14, S-145-16, S-145-17, S-145-19
+- shipmill/shipmill#2752: S-145-4, S-145-5, S-145-8, S-145-9, S-145-10, S-145-15
+- shipmill/shipmill#2753: S-145-18
+
 ## Verification
+
+- S-145-1: ran `shipmill pool review --dry-run --json` on shipmill/shipmill on 2026-12-13: one object, `ok` true, `result` with every key named, exit 0
+- S-145-2: `pool review` on the fixture: #2700 over #2622 first with 99 shared phrases, and #2727 naming #2622 in `references`; holds
+- S-145-3: the rule's tests on built pools (20 and 19 phrases, a third holder, each join form, the open pull request case); holds
+- S-145-4: the fixture's cluster recorded and taken on the fake hub: three blocked-by links through chains.py link and one comment on #2727 naming the id; holds
+- S-145-5: each refusal of `pool propose cluster` triggered with nothing written, and several in one refusal, a declined cluster included; holds
+- S-145-6: the focus tests at each threshold, with a free slot, a head to hold, and none; holds
+- S-145-7: `idle-goal` and `no-goal` on built pools; the live run proposed G-25 as idle, the one open goal no open item names; holds
+- S-145-8: `pool take` of each maintainer's kind refuses `MAINTAINER_MOVE` with `next` `maintainer`; holds
+- S-145-9: a duplicate taken at act, notify, ask and never; no question posted at any level (D-184); a cluster under propose refuses; holds
+- S-145-10: each refusal of `pool take` with nothing written, links checked before the first write, and a write failing after others named as `FAILED`; holds
+- S-145-11: the first writing run opens the record, the body caps at 30 and a run adds at most 10, a kept proposal is never cut; holds
+- S-145-12: declines by a note (with and without `Until:`), an undone link and a reopened duplicate, a decline older than 100 record comments included; holds
+- S-145-13: an unchanged run reads the record and the list query only and writes nothing; holds
+- S-145-14: the fake counts points per page and stops at 4,000 items across both kinds; the live run spent 14 points in 6 GraphQL calls and no REST for 151 open items; holds
+- S-145-15: `observe` and `--dry-run` write nothing in each command; the live run was a dry run and wrote nothing; holds
+- S-145-16: `triage_state.py` reads a `shipmill-pool-review` issue as `"proposal": true`; holds
+- S-145-17: `--product` reads each component through `shipmill gh --product <repo>`, checked on the argv, and writes nothing there; holds
+- S-145-18: the triage skill's "Review the pool" workflow and the Weekly retro's step name the commands and the decline note; holds
+- S-145-19: built pools with `planned` and `goal-plan`, and the fixture, where #2700 and #2622 are the only duplicate; holds
