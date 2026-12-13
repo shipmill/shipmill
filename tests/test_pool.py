@@ -421,7 +421,11 @@ class Forge:
     def graphql(self, query: str, variables: Mapping[str, str]) -> dict[str, Any]:
         assert query.rstrip().endswith("rateLimit { cost } }"), query[-80:]
         if "viewer { login }" in query:
-            return self.answer("record", 1, {"viewer": {"login": self.viewer}, "repository": self.record_page()})
+            return self.answer("record", 1, {"viewer": {"login": self.viewer}, "repository": self.record_page(query)})
+        if "before: $before" in query:
+            assert self.record is not None and f"issue(number: {RECORD})" in query
+            page = self.comments_page(query, int(variables["before"]))
+            return self.answer("record comments", 1, {"repository": {"issue": {"comments": page}}})
         if "closingIssuesReferences" in query:
             return self.full("pullRequests", self.pulls, query, variables, 2)
         if "lastEditedAt" in query:
@@ -469,11 +473,18 @@ class Forge:
         assert self.record is not None
         return gnode(RECORD, self.record["body"], updated=self.record["updatedAt"], labels=("shipmill-pool-review",))
 
-    def record_page(self) -> dict[str, Any]:
+    def record_page(self, query: str) -> dict[str, Any]:
         if self.record is None:
             return {"issues": {"nodes": []}}
-        node = {**self.record, "comments": {"nodes": self.record_comments}}
+        node = {**self.record, "comments": self.comments_page(query, len(self.record_comments))}
         return {"issues": {"nodes": [node]}}
+
+    def comments_page(self, query: str, before: int) -> dict[str, Any]:
+        """The record's `comments(last: N[, before: cursor])`, a cursor being a comment's index"""
+        last = int(query.split("comments(last: ", 1)[1].split(")", 1)[0].split(",", 1)[0])
+        start = max(0, before - last)
+        info = {"hasPreviousPage": start > 0, "startCursor": str(start)}
+        return {"pageInfo": info, "nodes": self.record_comments[start:before]}
 
     def stamp(self) -> str:
         return self.clock.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -968,6 +979,25 @@ def test_s145_12_a_decline_note_holds_until_the_fingerprint_it_names_changes() -
     touch(forge, 2)
     again = run_review(forge, hub)["proposals"]
     assert [p["id"] for p in again] == [first["id"]] and again[0]["fingerprint"] != first["fingerprint"]
+
+
+def test_s145_12_a_decline_older_than_a_page_of_record_comments_still_holds() -> None:
+    forge = dup_forge()
+    hub = Hub(forge)
+    run_review(forge, hub)
+    forge.note("romamo", f"decline {dup_id()}: they differ", None)
+    for n in range(150):
+        forge.record_comments.append(
+            {
+                "databaseId": 1000 + n,
+                "author": {"login": "bob", "__typename": "User"},
+                "authorAssociation": "NONE",
+                "body": "+1",
+                "createdAt": forge.stamp(),
+            }
+        )
+    assert run_review(forge, hub)["proposals"] == []
+    assert "record comments" in forge.calls  # the note is older than the newest 100 comments
 
 
 def test_s145_12_a_decline_note_without_until_holds_whatever_the_fingerprint() -> None:

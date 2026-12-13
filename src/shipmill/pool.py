@@ -862,7 +862,7 @@ TITLE = "Pool review"
 RECORD_MARKER = "<!-- shipmill:pool-review -->"
 OPEN_CAP = 30  # open proposals the body lists
 NEW_CAP = 10  # new proposals one run adds (G-22)
-RECORD_COMMENTS = 100  # the record's newest comments read: its runs and its decline notes
+RECORD_COMMENTS = 100  # a page of the record's comments, read newest first back to its first (S-145-12)
 _RUN = re.compile(r"^<!-- shipmill:pool-run (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z) -->$")
 _STATE = re.compile(r"^<!-- shipmill:pool-state open=([0-9a-f]{8}) direction=([0-9a-f]{8}|none) -->$", re.MULTILINE)
 _HIDDEN = re.compile(r"<!-- pool:(\{.*\}) -->\s*$")
@@ -1067,14 +1067,47 @@ class Record:
         return next((x for x in self.proposals if x.id == p), None)
 
 
+_COMMENTS = (
+    f"pageInfo {{ hasPreviousPage startCursor }} nodes {{ databaseId {AUTHOR} authorAssociation body createdAt }}"
+)
 RECORD_QUERY = (
     "query($owner: String!, $name: String!) { viewer { login } repository(owner: $owner, name: $name) {"
     f' issues(states: OPEN, labels: ["{POOL_REVIEW}"], first: 10,'
     " orderBy: {field: CREATED_AT, direction: ASC}) { nodes { number author { login __typename }"
     " editor { login __typename } body"
-    f" comments(last: {RECORD_COMMENTS}) {{ nodes {{ databaseId {AUTHOR} authorAssociation body createdAt }} }}"
+    f" comments(last: {RECORD_COMMENTS}) {{ {_COMMENTS} }}"
     " } } } }"
 )
+
+
+def older_comments_query(number: int) -> str:
+    """The page of the record's comments before a cursor; the number inline, as `gh api graphql
+    -f` sends every variable as a string"""
+    return (
+        "query($owner: String!, $name: String!, $before: String!) { repository(owner: $owner, name: $name) {"
+        f" issue(number: {number}) {{ comments(last: {RECORD_COMMENTS}, before: $before) {{ {_COMMENTS} }} }} }} }}"
+    )
+
+
+def _comments(repo: str, graphql: GraphQL, node: Mapping[str, Any]) -> list[Any]:
+    """Every comment of the record issue, oldest first: the newest page came with the record,
+    the older ones are read page by page, so no decline note or undone line is forgotten"""
+    owner, _, name = repo.partition("/")
+    connection = node.get("comments")
+    found: list[Any] = []
+    while True:
+        if not isinstance(connection, dict) or not isinstance(connection.get("pageInfo"), dict):
+            raise refused("the record's comments need their nodes and pageInfo", connection)
+        found = [*_nodes({"comments": connection}, "comments"), *found]
+        info = connection["pageInfo"]
+        if not info.get("hasPreviousPage"):
+            return found
+        cursor = info.get("startCursor")
+        if not isinstance(cursor, str) or not cursor:
+            raise refused("a record comments page with an older one needs its startCursor", info)
+        answer = graphql(older_comments_query(node["number"]), {"owner": owner, "name": name, "before": cursor})
+        issue = item_list.repository(answer).get("issue")
+        connection = issue.get("comments") if isinstance(issue, dict) else None
 
 
 def _events(text: str) -> list[Happened]:
@@ -1122,7 +1155,7 @@ def read_record(repo: str, graphql: GraphQL) -> Record:
         runs: list[Run] = []
         events: list[Happened] = []
         times: list[dt.datetime] = []
-        comments = _nodes(node, "comments")
+        comments = _comments(repo, graphql, node)
         for c in comments:
             if not isinstance(c, dict):
                 raise refused("a record comment must be an object", c)
