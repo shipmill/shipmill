@@ -1052,15 +1052,28 @@ def test_s145_14_a_full_read_costs_at_most_three_points_per_hundred_and_reads_no
     full = sum(cost for kind, cost in forge.costs if kind in ("issues", "pullRequests"))
     rest = sum(cost for kind, cost in forge.costs if kind in ("record", "list"))
     assert spend["graphql_points"] == full + rest and 0 < full <= 3 * -(-count // 100)
-    assert forge.calls == ["record", "list", "issues", "issues", "pullRequests"]
+    assert forge.calls == ["record", "list", "issues", "pullRequests", "issues"]
 
 
 def test_s145_14_a_run_stops_at_four_thousand_open_items_and_says_partial() -> None:
     forge = Forge(REPO, [gnode(n, updated=f"2026-12-01T{n % 24:02d}:00:00Z") for n in range(1, 4101)], [pnode(9000)])
     meter = pool.Meter(forge.graphql)
     items, partial = pool.read_full(REPO, meter)
-    assert len(items) == 4000 and partial is True and meter.calls == 40
+    assert len(items) == 4000 and partial is True and meter.calls == 41  # 40 pages of issues, 1 of pulls
     assert all(not i.pull for i in items)
+
+
+def test_s145_14_the_cap_keeps_the_most_recently_updated_of_issues_and_pull_requests_alike() -> None:
+    old = [gnode(n, updated="2026-11-01T00:00:00Z") for n in range(1, 151)]
+    forge = Forge(REPO, old, [pnode(9000 + n, updated="2026-12-01T00:00:00Z") for n in range(20)])
+    items, partial = pool.read_full(REPO, pool.Meter(forge.graphql), limit=150)
+    assert len(items) == 150 and sum(i.pull for i in items) == 20 and partial is True
+
+
+def test_s145_14_exactly_the_cap_of_open_items_is_not_partial() -> None:
+    forge = Forge(REPO, [gnode(n) for n in range(1, 151)], [])
+    items, partial = pool.read_full(REPO, pool.Meter(forge.graphql), limit=150)
+    assert len(items) == 150 and partial is False
 
 
 # -- S-145-15: observe and --dry-run --------------------------------------------------------------

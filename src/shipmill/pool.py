@@ -313,24 +313,42 @@ def _page(answer: Mapping[str, Any], connection: str) -> tuple[list[object], str
 
 
 def read_full(repo: str, graphql: GraphQL, limit: int = LIMIT) -> tuple[list[Item], bool]:
-    """S-145-14: a repository's open issues, then its open pull requests, each the most recently
-    updated first, in pages of PAGE, at most limit items in all; and whether more were left"""
+    """S-145-14: a repository's open issues and open pull requests, the most recently updated of
+    both kinds first, in pages of PAGE, at most limit items in all; and whether more were left,
+    which only a page that has a next one, or a read item past the cap, says"""
     owner, _, name = repo.partition("/")
+    kinds = (_Stream("issues", ISSUE_FIELDS, False), _Stream("pullRequests", PULL_FIELDS, True))
     found: list[Item] = []
-    partial = False
-    for connection, fields, pull in (("issues", ISSUE_FIELDS, False), ("pullRequests", PULL_FIELDS, True)):
-        after: str | None = None
-        while True:
-            room = limit - len(found)
-            if room <= 0:
-                partial = True
-                break
-            variables = {"owner": owner, "name": name} | ({} if after is None else {"after": after})
-            nodes, after = _page(graphql(full_query(connection, fields, after, min(PAGE, room)), variables), connection)
-            found += (item_of(n, repo, pull) for n in nodes)
-            if after is None:
-                break
-    return found, partial
+    while len(found) < limit:
+        for kind in kinds:
+            if not kind.waiting and kind.more:
+                kind.fetch(repo, owner, name, graphql, min(PAGE, limit - len(found)))
+        heads = [k for k in kinds if k.waiting]
+        if not heads:
+            return found, False
+        newest = max(heads, key=lambda k: (k.waiting[0].updated, not k.pull))  # an issue first on a tie
+        found.append(newest.waiting.pop(0))
+    return found, any(k.waiting or k.more for k in kinds)
+
+
+@dataclass(slots=True)
+class _Stream:
+    """One kind of open item as the full read pages through it, the most recently updated first:
+    the items read and not yet taken, and the cursor of the next page; more until a page has none"""
+
+    connection: str
+    fields: str
+    pull: bool
+    waiting: list[Item] = field(default_factory=list)
+    after: str | None = None
+    more: bool = True
+
+    def fetch(self, repo: str, owner: str, name: str, graphql: GraphQL, page: int) -> None:
+        variables = {"owner": owner, "name": name} | ({} if self.after is None else {"after": self.after})
+        answer = graphql(full_query(self.connection, self.fields, self.after, page), variables)
+        nodes, self.after = _page(answer, self.connection)
+        self.more = self.after is not None
+        self.waiting += (item_of(n, repo, self.pull) for n in nodes)
 
 
 @dataclass(frozen=True, slots=True)
