@@ -1596,7 +1596,7 @@ def current_record(capture: GhCapture, binary: Path, env: Mapping[str, str], rec
     if body is not None and not isinstance(body, str):
         raise refused(f"its body is {type(body).__name__}, not text")
     path = _RECORD_PATH.search(record)
-    pull = path is not None and (path.group(1) == "pulls" or found.get("pull_request") is not None)
+    pull = path is not None and (path.group(1).lower() == "pulls" or found.get("pull_request") is not None)
     return CurrentRecord(body or "", pull)
 
 
@@ -1627,7 +1627,7 @@ _ORIGIN_LINE = re.compile(rf"({SESSION_KEY}|{ORIGIN_KEY}):(.*)", re.IGNORECASE)
 _ORIGIN_KEYS = {SESSION_KEY.lower(): SESSION_KEY, ORIGIN_KEY.lower(): ORIGIN_KEY}
 _WRITTEN = frozenset({Origin.GATE, Origin.STEERED, Origin.HAND})  # a body names these; unknown only a merge writes
 # the end of an issue's or a pull request's REST path, `repos/<owner>/<name>/<kind>/<n>`, as `BodyEdit.record` gives it
-_RECORD_PATH = re.compile(r"/(issues|pulls)/[0-9]+\Z")
+_RECORD_PATH = re.compile(r"/(issues|pulls)/[0-9]+\Z", re.IGNORECASE)  # as _API_EDITS reads it
 
 
 @dataclass(frozen=True, slots=True)
