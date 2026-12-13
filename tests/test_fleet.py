@@ -705,7 +705,7 @@ def test_s001_9_the_skill_documents_the_fleet_file_the_report_and_a_routine(fl: 
     assert "scripts/fleet.py report --fleet" in section  # the report
     for flag in ("--metrics", "--json", "REPO_ERROR"):
         assert flag in section
-    assert "/schedule" in section and "fleet.py report" in section.split("/schedule", 1)[1]  # a routine runs it
+    assert "/schedule" in section and "script fleet report" in section.split("/schedule", 1)[1]  # a routine runs it
     example = section.split("```toml\n", 1)[1].split("```", 1)[0]
     assert fl.parse_plain(example, Path("fleet.toml")) == {
         "repos": [{"repo": "shipmill/shipmill"}, {"repo": "owner/other", "incident_label": "sev"}]

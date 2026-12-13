@@ -47,7 +47,7 @@ There is no `act`: shipmill refuses it, since an opportunity is a proposal by na
 
 ## The script
 
-`scripts/intake_state.py <owner/repo>` answers the status question. Run it with `uv run --no-project python` (or `python3`, 3.10+) from the repo's checkout, at the start of a pass and again before the report. Exit 0 means nothing needs action, 1 that a row below does, 2 a gh failure or malformed config (report it and stop).
+`scripts/intake_state.py <owner/repo>` answers the status question. Run it as its CLI command, `uvx shipmill==<version> state intake <owner/repo>` at this plugin's pin, from the repo's checkout, at the start of a pass and again before the report. Exit 0 means nothing needs action, 1 that a row below does, 2 a gh failure or malformed config (report it and stop).
 
 | State | Means | Do |
 |---|---|---|
@@ -114,7 +114,7 @@ github-issue-triage sends a user's request for a new capability here instead of 
 ### 1. Take stock
 
 ```bash
-uv run --no-project python <skill>/scripts/intake_state.py <owner/repo> [--bot-login '<slug>[bot]']
+uvx shipmill==<version> state intake <owner/repo> [--bot-login '<slug>[bot]']
 gh label list -R <owner/repo>
 ```
 

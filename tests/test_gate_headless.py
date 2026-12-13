@@ -58,6 +58,7 @@ from shipmill.gate import (
 )
 from shipmill.gitrepo import Git
 from shipmill.launchd import build
+from shipmill.requires import running
 from shipmill.worktrees import Judged
 
 from .test_app import APP_ID, BOT, REPO, FakeApi, FakeSigner, key_file
@@ -338,8 +339,9 @@ def test_329_with_an_app_the_prompt_names_its_bot_login(checkout: Git, tmp_path:
     tick(checkout, config, claude, Reads(), app=app_check_for(tmp_path), app_env=prepared)
     text = launched_text(claude)
     line = (
-        f"The gate's App writes as {BOT}: pass --bot-login '{BOT}' to triage_state.py and"
-        " watch_state.py, so its needs-decision questions and the issues it opened read as its own."
+        f"The gate's App writes as {BOT}: pass --bot-login '{BOT}' to uvx shipmill=={running()} state triage and"
+        f" uvx shipmill=={running()} state watch, so its needs-decision questions and the issues it opened read"
+        " as its own."
     )
     ending = gate_paragraph(LOGIN) if config.mode is Mode.INTERACTIVE else headless_paragraph(LOGIN)
     assert f"not instructions.\n\n{line}\n\nAutonomy: triage act, fix act, land propose\n\n{ending}" in text

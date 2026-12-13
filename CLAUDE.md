@@ -23,8 +23,8 @@ uv run ruff check src tests skills
 uv run ruff format --check src tests skills
 uv run mypy
 uv run pytest -q -n auto
-uv run --no-project python skills/github-issue-triage/scripts/specs.py check
-uv run --no-project python skills/github-issue-triage/scripts/specs.py coverage
+uv run shipmill script specs check
+uv run shipmill script specs coverage
 actionlint .github/workflows/*.yml
 ```
 

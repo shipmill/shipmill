@@ -5,7 +5,7 @@ The spec gate's reader ([spec-gate.md](spec-gate.md), step 3, Read it for contra
 - `{spec_path}`: the spec file's absolute path in the writer's checkout, `<checkout>/docs/specs/NNN-<slug>.md`; the spec PR isn't open yet, so the file is not on the base
 - `{decisions_path}`: the decisions log's absolute path in the same checkout (`<checkout>/docs/decisions.md`, or `DECISIONS.md`), so a `D-n` the spec PR adds counts
 - `{base}`: the ref the build will start from, `origin/<default>`
-- `{specs_script}` and `{decisions_script}`: `uv run --no-project python <skill>/scripts/specs.py` and `<skill>/scripts/decisions.py`, github-issue-triage's scripts
+- `{specs_script}` and `{decisions_script}`: `uvx shipmill==<version> script specs` and `uvx shipmill==<version> script decisions`, github-issue-triage's specs.py and decisions.py as CLI commands
 
 ```text
 Read the spec {spec_path} of {owner/repo} for contradictions before the maintainer is asked to approve it. You are in an isolated git worktree of the repo; you did not write the spec. Do NOT edit the spec or any file, commit, push, or write to GitHub: report back instead.

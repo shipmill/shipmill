@@ -232,6 +232,15 @@ Needs the gh CLI, authenticated, and for link with an [agents] section uvx. Pyth
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folder, holding the guard
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import _shipmill_guard
+
+_shipmill_guard.check(__file__, ("script", "chains"), __name__ == "__main__")  # spec 148
+
 import argparse
 import base64
 import datetime as dt

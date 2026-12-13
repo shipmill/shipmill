@@ -22,6 +22,15 @@ Exit codes: 0 ok; 1 a problem was found (check) or nothing to do (move, union);
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folder, holding the guard
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import _shipmill_guard
+
+_shipmill_guard.check(__file__, ("script", "changelog-guard"), __name__ == "__main__")  # spec 148
+
 import argparse
 import re
 import subprocess

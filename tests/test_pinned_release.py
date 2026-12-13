@@ -276,8 +276,9 @@ def uv() -> str:
 
 
 def writers(root: Path, checkout: Path, only: str = "all") -> subprocess.CompletedProcess[str]:
-    """The scripts' writing gh, under Python 3.10 as a skill runs them, from the plugin at root"""
-    command = [uv(), "run", "--no-project", "--python", "3.10", "python", "-c", WRITERS, str(root), str(checkout), only]
+    """The scripts' writing gh, from the plugin at root, with this Python and the package beside them, as
+    each script's guard runs it (S-148-2)"""
+    command = [sys.executable, "-c", WRITERS, str(root), str(checkout), only]
     return subprocess.run(command, capture_output=True, text=True, check=False)
 
 
@@ -294,7 +295,7 @@ def test_s031_4_the_scripts_run_the_pinned_cli_in_the_repo_layout(tmp_path: Path
     done = writers(ROOT, checkout)
     assert done.returncode == 0, done.stderr
     found = json.loads(done.stdout)
-    assert found.pop("python") == [3, 10]
+    assert found.pop("python") == list(sys.version_info[:2])
     want = ["uvx", f"shipmill=={version()}", "--repo", str(checkout), "gh"]
     assert found == dict.fromkeys(SCRIPTS, want)
 
@@ -350,7 +351,7 @@ def checkout_with(tmp_path: Path, text: str | None) -> Path:
 
 @pytest.mark.parametrize("text", AGENTS_CONFIGS + NO_AGENTS_CONFIGS)
 def test_s050_7_every_writer_is_shipmill_gh_with_agents_and_plain_gh_without(tmp_path: Path, text: str | None) -> None:
-    """Every script's writing gh, under Python 3.10's reader and this Python's tomllib alike:
+    """Every script's writing gh, loaded by path and as this Python's tomllib reads the config:
     `shipmill gh` for any [agents] section, with app_id, identity = "host", or neither; plain
     gh only without a config or an [agents] section"""
     checkout = checkout_with(tmp_path, text)
@@ -358,7 +359,7 @@ def test_s050_7_every_writer_is_shipmill_gh_with_agents_and_plain_gh_without(tmp
     done = writers(ROOT, checkout)
     assert done.returncode == 0, done.stderr
     found = json.loads(done.stdout)
-    assert found.pop("python") == [3, 10]
+    assert found.pop("python") == list(sys.version_info[:2])
     assert found == dict.fromkeys(SCRIPTS, want)
     assert load("watch_state", WATCH / "watch_state.py").gh_writer(checkout) == want  # tomllib
 
@@ -367,8 +368,6 @@ def test_s050_7_every_writer_is_shipmill_gh_with_agents_and_plain_gh_without(tmp
     "text",
     [
         '[agents\nprompt = "/t"\n',  # TOML's syntax error
-        'agents.prompt = "/t"\n',  # [agents] as a root dotted key, which 3.10's table reader skips
-        'agents = { prompt = "/t" }\n',  # and as an inline table
         "[release]\napp_id = 7\n",  # an app_id outside [agents]
     ],
 )
@@ -381,6 +380,18 @@ def test_s050_7_a_config_the_reader_cannot_place_fails_rather_than_writing_with_
         assert done.returncode != 0, (script, done.stdout)
         assert "error:" in done.stderr, (script, done.stderr)
         assert done.stdout == "", (script, done.stdout)
+
+
+@pytest.mark.parametrize("text", ['agents.prompt = "/t"\n', 'agents = { prompt = "/t" }\n'])
+def test_s050_7_a_dotted_or_inline_agents_table_writes_through_shipmill_gh(tmp_path: Path, text: str) -> None:
+    """3.10's table reader refused these; a script now runs on the package's Python, whose tomllib
+    reads each as [agents] (S-148-2)"""
+    checkout = checkout_with(tmp_path, text)
+    done = writers(ROOT, checkout)
+    assert done.returncode == 0, done.stderr
+    found = json.loads(done.stdout)
+    found.pop("python")
+    assert found == dict.fromkeys(SCRIPTS, ["uvx", f"shipmill=={version()}", "--repo", str(checkout), "gh"])
 
 
 BROKEN = [
@@ -396,6 +407,7 @@ BROKEN = [
 def test_s031_4_a_broken_plugin_json_exits_2_naming_the_path(tmp_path: Path, text: str | None, said: str) -> None:
     plugin = tmp_path / "plugin"
     shutil.copytree(ROOT / "skills", plugin / "skills")
+    (plugin / "src").symlink_to(ROOT / "src")  # the package beside the scripts, which their guard runs them with
     path = plugin / ".claude-plugin" / "plugin.json"
     if text is not None:
         path.parent.mkdir()
@@ -438,5 +450,5 @@ def test_s031_4_the_scripts_run_the_pinned_cli_from_the_wheel(wheel: Path, tmp_p
     done = writers(site / "shipmill", checkout)
     assert done.returncode == 0, done.stderr
     found = json.loads(done.stdout)
-    assert found.pop("python") == [3, 10]
+    assert found.pop("python") == list(sys.version_info[:2])
     assert found == dict.fromkeys(SCRIPTS, ["uvx", f"shipmill=={version()}", "--repo", str(checkout), "gh"])

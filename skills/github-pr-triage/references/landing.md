@@ -103,10 +103,10 @@ In a library whose `.github/shipmill.toml` has `[downstream]` (spec 032), each p
 **New entries in a released section:** when a release lands on the default branch between your commit and the rebase, git applies your hunk by context and can drop your entries into the new release's section, with no conflict. A union next to the release heading does the same: after 0.5.2 one put `### Added` and its entry inside `## [0.5.2]`. After every rebase, before the push, run:
 
 ```bash
-uv run --no-project python <skill>/scripts/changelog_guard.py check --base origin/<default>
+uvx shipmill==<version> script changelog-guard check --base origin/<default>
 # on exit 1:
-uv run --no-project python <skill>/scripts/changelog_guard.py move --base origin/<default>
-uv run --no-project python <skill>/scripts/changelog_guard.py check --base origin/<default>
+uvx shipmill==<version> script changelog-guard move --base origin/<default>
+uvx shipmill==<version> script changelog-guard check --base origin/<default>
 git commit --amend --no-edit --trailer "Shipmill-Session: <session id>" CHANGELOG.md  # the planner reads the committed CHANGELOG, not the working tree
 # then the release planner's dry run, where the repo has one (shipmill: `uvx shipmill==0.309.0 plan --dry-run`, the release this plugin pins, in every session)
 # then read CHANGELOG.md's Unreleased section with the Read tool

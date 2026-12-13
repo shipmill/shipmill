@@ -2151,6 +2151,8 @@ PROOF_CALLS = [
     f"uv run --no-project python -IX dev {PROOF} fix --base origin/main -- {{inner}}",
     f"uv run --no-project python -Wignore {PROOF} fix --base origin/main -- {{inner}}",
     f"uv run --no-project python --check-hash-based-pycs default {PROOF} fix --base origin/main -- {{inner}}",
+    # S-148-1: test_proof.py as its CLI command, which a session runs at the plugin's pin
+    "uvx shipmill==0.309.0 script test-proof fix --base origin/main -- {inner}",
 ]
 PROOF_REFUSED = ["uv run sh -c 'pytest {tests}'", "uv run env X=1 pytest {tests}", "env X=1 uv run sh -c ls"]
 PROOF_ALLOWED = ["uv run pytest tests/test_a.py", "uv run pytest -q {tests}", "uv run --no-project python -m pytest"]

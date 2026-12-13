@@ -1926,6 +1926,7 @@ def uv_run(cmd: Simple) -> UvRun | None:
 # A call to test_proof.py starts the command after its `--` (spec 076), so a gate session judges
 # that command as a call of its own (S-076-11)
 TEST_PROOF = "test_proof.py"
+SHIPMILL_PROOF = ("script", "test-proof")  # test_proof.py as a command of the CLI (spec 148)
 PYTHONS = frozenset({"python", "python3"})
 PYTHON_CODE_OPTIONS = "cm"  # -c and -m: no script; the rest is the program's arguments
 PYTHON_SHORT_VALUES = "XW"  # -X and -W: the rest of the word, or the next word, is the value
@@ -1962,12 +1963,26 @@ def _python_script(words: Sequence[str], at: int) -> int | None:
     return i if i < len(words) else None
 
 
+def _shipmill_proof(words: Sequence[str]) -> int | None:
+    """The index of `test-proof` in a call of its CLI command, `shipmill script test-proof`, as
+    `uvx shipmill==<version>`, `uv run shipmill` or a path to shipmill writes it (spec 148)"""
+    for i, word in enumerate(words[:-2]):
+        named = os.path.basename(word) == "shipmill" or word.startswith("shipmill==")
+        if named and tuple(words[i + 1 : i + 3]) == SHIPMILL_PROOF:
+            return i + 2
+    return None
+
+
 def _proof_words(cmd: Simple) -> list[str] | None:
     """The words after a test_proof.py call's first `--`, as the call wrote them: run directly,
-    through python or python3, or through uv run either way. None for any other command, and for
-    a call with no `--`, which test_proof.py refuses running nothing"""
+    through python or python3, through uv run either way, or as `shipmill script test-proof`. None
+    for any other command, and for a call with no `--`, which test_proof.py refuses running nothing"""
     words = cmd.words
-    at: int | None = 0
+    at: int | None = _shipmill_proof(words)
+    if at is not None:
+        rest = words[at + 1 :]
+        return list(rest[rest.index("--") + 1 :]) if "--" in rest else None
+    at = 0
     found = uv_run(cmd)
     if found is not None:
         at = found.at

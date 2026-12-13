@@ -36,7 +36,7 @@ A bug fix that restores documented behaviour skips the gate. So does an internal
 Record when the user settles something that later work must respect: an answer to a gate question, to a PR's "decisions for you", or to a **clarify** question about intended behaviour. Don't record what the code already makes obvious, or a one-off call about a single PR.
 
 ```bash
-uv run --no-project python <skill>/scripts/decisions.py add \
+uvx shipmill==<version> script decisions add \
   --title "Representation is --format" \
   --rule "Output representation is chosen with --format; no command adds --output for it" \
   --why "--output names a destination file in the spec; one meaning per flag" \

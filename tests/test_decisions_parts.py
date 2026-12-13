@@ -128,6 +128,7 @@ def test_s057_10_the_310_reader_refuses_a_paths_table(dm: ModuleType, tmp_path: 
 
 
 def test_s057_10_policy_under_python_310_raises_use_311(tmp_path: Path) -> None:
+    # S-148-2: a script runs on 3.14 with the package, so policy()'s 3.10 reader is called by name
     path = config(tmp_path, VALID)
     uv = shutil.which("uv")
     assert uv is not None, "uv runs the skill scripts"
@@ -136,10 +137,11 @@ def test_s057_10_policy_under_python_310_raises_use_311(tmp_path: Path) -> None:
         "spec = importlib.util.spec_from_file_location('decisions_script', sys.argv[1])\n"
         "dm = importlib.util.module_from_spec(spec); sys.modules['decisions_script'] = dm\n"
         "spec.loader.exec_module(dm)\n"
-        "assert dm.tomllib is None, 'tomllib on 3.10'\n"
-        "try:\n    dm.policy(Path(sys.argv[2]))\nexcept dm.LogError as exc:\n    print(exc)\n"
+        "path = Path(sys.argv[2])\n"
+        "try:\n    dm.policy_from(dm.decisions_table_310(path.read_text(), path), path)\n"
+        "except dm.LogError as exc:\n    print(exc)\n"
     )
-    command = [uv, "run", "--no-project", "--python", "3.10", "python", "-c", code, str(SCRIPT), str(path)]
+    command = [sys.executable, "-c", code, str(SCRIPT), str(path)]
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == (
