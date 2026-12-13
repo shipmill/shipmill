@@ -599,7 +599,7 @@ the issue that splits it.
 | `answer` | Operations | the relay family: `decision answer`, `goal-plan answer`, `project`, `opportunity accept` (spec 107, spec 143) |
 | `app` | Adapter | the App's key, JWT and installation checks |
 | `app_create` | Adapter | setup: creates the App (spec 006) |
-| `app_gh` | Mixed: Adapter and Guardrails, #2729, #2731, #2732 | `shipmill gh`'s passthrough to `gh` as the App, and the holds that read a write's arguments and body (`hold_relay_question`, `hold_relay_mention`, `hold_decided`, `hold_short_head`, `hold_method`) |
+| `app_gh` | Mixed: Adapter and Guardrails, #2729, #2731, #2732 | `shipmill gh`'s passthrough to `gh` as the App, and the routing that refuses a record an operation writes (`hold_relay_by_operation`, `hold_wait_by_operation`, `hold_record_by_operation`) and the holds that read a write's arguments (`hold_short_head`, `hold_method`) |
 | `app_install` | Adapter | setup: installs the App on more repos (spec 007) |
 | `app_login` | Adapter | setup: a person's consent to the App writing as them (spec 051) |
 | `area_record` | Model | an area's production record: failed releases and clean ones since (spec 083) |
@@ -617,7 +617,8 @@ the issue that splits it.
 | `config` | Adapter | the strict reader of `.github/shipmill.toml` |
 | `credit` | Operations | the merge's Co-authored-by trailers for its deciders (spec 049) |
 | `decide` | Policy | `[decisions]`: each zone's level (spec 030, D-48) |
-| `decision_label` | Guardrails | the needs-decision label's add and remove, the relay grammar, the zone and `Files:` lines, read from a write's body or the thread (`hold_label`, `hold_question`, `hold_relay_grammar`, `hold_zone`, `hold_files_line`) |
+| `decision_label` | Guardrails | the needs-decision label's add and remove, read from the thread (`hold_label`), and the zone and head readers |
+| `asking` | Operations | asking, deciding, and the allowing verdict: `decision ask`, `decision decide`, `triage verdict` (spec 150) |
 | `decision_note` | Operations | `decision note`: a choice on an item with no question (spec 144) |
 | `deploy_runner` | Adapter | a doctor row on self-hosted deploy runners (spec 063) |
 | `deprecations` | Adapter | the catalogue of deprecated config keys (D-63) |
@@ -741,9 +742,9 @@ from the package; #2645 moves the state scripts' logic into the package:
   `hold_relay_mention`, `decision_label.hold_question`, `hold_relay_grammar`). #2726 gave a
   choice with no question its operation, `decision note`; #2729 builds spec 143's relay family,
   which routes every relay to its operation
-- **Asking and deciding are free comments.** The needs-decision question and its label, the
-  decided comment, and the triage verdict's zone and `Files:` lines are checked from the body
-  (`decision_label.hold_label`, `hold_zone`, `hold_files_line`, `app_gh.hold_decided`): #2731
+- **Asking and deciding were free comments.** #2731 (spec 150) gave the needs-decision
+  question, the decided comment, and the allowing verdict their operations (`asking.py`), and
+  `shipmill gh` refuses each by hand; only `decision_label.hold_label` still reads the thread
 - **A session's progress and a pull request's wait are comments.** The status comment (spec
   090) and a pull request's wait (spec 137) have no operation: #2730
 - **The holds that read no body answer in prose.** `hold_short_head`, `hold_method`,

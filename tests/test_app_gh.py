@@ -23,7 +23,7 @@ from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
-from shipmill.operations import Refused
+from shipmill.operations import Code, Refused
 
 from .conftest import guarded_home
 from .test_app import APP_ID, BOT, GRANTED, REPO, FakeSigner, key_file
@@ -441,7 +441,8 @@ def test_1491_a_relay_naming_its_person_bare_exits_2_before_github(
     args, stdin = _comment_args(tmp_path, how, lead + BARE_RELAY)
     api = MintApi()
     runner = Runner()
-    with pytest.raises(ReleaseError, match="D-61") as raised:
+    # S-150-13: a bare-login header is refused as every relay header is, by RELAY_BY_OPERATION (D-61 holds)
+    with pytest.raises(Refused) as raised:
         main(
             ["--repo", str(root), "gh", "--app-key", str(tmp_path / "app.pem"), *args],
             api=api,
@@ -451,14 +452,14 @@ def test_1491_a_relay_naming_its_person_bare_exits_2_before_github(
             gh_runner=runner,
             stdin=stdin,
         )
-    assert SPAN_LINE in str(raised.value)
+    assert [r.code for r in raised.value.refusals] == [Code.RELAY_BY_OPERATION]
     assert (runner.calls, api.posts) == ([], [])  # no token minted, gh never ran
 
 
 def test_1491_a_relay_naming_its_person_bare_is_refused_as_the_host_too(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, '[agents]\nprompt = "/t"\nidentity = "host"\n')
     runner = Runner()
-    with pytest.raises(ReleaseError, match="D-61"):
+    with pytest.raises(Refused, match="a relay is written by its operation"):
         gh(root, ["issue", "comment", "5", "--body", BARE_RELAY], host, MintApi(), runner)
     assert runner.calls == []
 
@@ -467,16 +468,12 @@ def test_1491_a_relay_naming_its_person_bare_is_refused_as_the_host_too(tmp_path
 @pytest.mark.parametrize(
     "body",
     [
-        SPAN_RELAY.split("\n")[0],  # S-143-8: a header alone; a relay with an answer goes through its operation
-        # #1484: a question on a pull request names its head, or it is refused before the mention is read
-        # #1922: and its zone line
-        "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone scope -->\n@romamo Decision needed: which one?\n"
-        f"<!-- shipmill:head {'a' * 40} -->",
-        "<!-- shipmill:decided zone=scope until=2026-11-24T10:20:00Z -->\n@romamo Decided without waiting: this",
-        "Thanks @romamo.\n\nDecision by @romamo, relayed by Claude Code",  # not a relay: its first line isn't
+        # a header alone, a question, and a decided comment go through their operations (S-150-12, S-150-13)
+        "Thanks `@romamo`.\n\nDecision by @romamo, relayed by Claude Code",  # not a relay: its first line isn't
+        "Thanks `@romamo`, taken up below",
     ],
 )
-def test_1491_a_code_span_relay_and_the_comments_that_mention_on_purpose_still_post(
+def test_1491_a_comment_whose_first_line_is_no_relay_still_posts(
     tmp_path: Path, host: Host, how: str, body: str
 ) -> None:
     root = checkout(tmp_path, WITH_APP)
@@ -617,7 +614,8 @@ def test_1484_a_pull_request_question_without_its_head_line_exits_2(tmp_path: Pa
     }
     flags, stdin = given[how]
     reads, runner = ItemReads([]), Runner()
-    with pytest.raises(ReleaseError, match=r"no `<!-- shipmill:head <sha> -->` line.*headRefOid"):
+    # S-150-12: a question by hand is refused; `decision ask` writes the head line from the head it reads
+    with pytest.raises(Refused, match="decision ask"):
         as_app_1484(tmp_path, host, ["pr", "comment", "41", *flags], reads, stdin, runner)
     assert (reads.calls, runner.calls) == ([], [])  # nothing read or written
 
@@ -630,9 +628,15 @@ def test_1484_a_pull_request_question_without_its_head_line_exits_2(tmp_path: Pa
     ],
     ids=["pull-request", "issue"],
 )
-def test_1484_a_question_as_the_protocol_writes_it_still_posts(tmp_path: Path, host: Host, args: list[str]) -> None:
-    runner = as_app_1484(tmp_path, host, args)
-    assert len(runner.calls) == 1
+def test_1484_a_question_as_the_protocol_writes_it_by_hand_is_refused(
+    tmp_path: Path, host: Host, args: list[str]
+) -> None:
+    # S-150-12: only `decision ask`'s own route posts it
+    runner = Runner()
+    with pytest.raises(Refused) as raised:
+        as_app_1484(tmp_path, host, args, runner=runner)
+    assert [r.code for r in raised.value.refusals] == [Code.QUESTION_BY_OPERATION]
+    assert runner.calls == []
 
 
 # (3) a relay out of the relay grammar (D-93), read by retro.py's parse_relay
@@ -666,14 +670,14 @@ def test_1484_a_relay_out_of_its_grammar_exits_2(tmp_path: Path, host: Host, gro
     ids=["paragraph", "html-comment"],
 )
 def test_1484_a_veto_relay_out_of_its_grammar_exits_2(tmp_path: Path, host: Host, group: str, lines: list[str]) -> None:
-    # S-143-9: the one relay by hand that passes S-143-8 still meets the grammar after its decided marker (D-120)
+    # S-150-13: a veto relay by hand is refused too, before any read; `decision veto` writes it
     body = "\n\n".join([RELAY_HEADER, *lines])
     decided = "<!-- shipmill:decided zone=scope until=2026-12-02T14:00:00Z -->\n@romamo Decided without waiting: x"
     reads, runner = ItemReads([("romamo", "OWNER", decided)]), Runner()
     args = [group, "comment", "41", "--body-file", _body_file(tmp_path, body)]
-    with pytest.raises(ReleaseError, match=r"relay grammar.*relay not counted: format.*Note:"):
+    with pytest.raises(Refused, match=r"a relay is written by its operation"):
         as_app_1484(tmp_path, host, args, reads, runner=runner)
-    assert runner.calls == []
+    assert (reads.calls, runner.calls) == ([], [])
 
 
 @pytest.mark.parametrize(
@@ -685,10 +689,12 @@ def test_1484_a_veto_relay_out_of_its_grammar_exits_2(tmp_path: Path, host: Host
     ],
     ids=["veto", "veto-and-note", "header-only"],
 )
-def test_1484_a_veto_relay_in_its_grammar_still_posts(tmp_path: Path, host: Host, lines: list[str]) -> None:
-    # S-143-8: by hand, only a veto (after its decided marker, D-120) and a header alone post
+def test_1484_a_veto_relay_in_its_grammar_by_hand_is_refused(tmp_path: Path, host: Host, lines: list[str]) -> None:
+    # S-150-13: the veto relay by hand that D-120 let post, and a header alone, are refused
     body = "\n\n".join([RELAY_HEADER, *lines])
     decided = "<!-- shipmill:decided zone=scope until=2026-12-02T14:00:00Z -->\n@romamo Decided without waiting: x"
     args = ["pr", "comment", "41", "--body-file", _body_file(tmp_path, body)]
-    runner = as_app_1484(tmp_path, host, args, ItemReads([(BOT, "NONE", decided)]))
-    assert len(runner.calls) == 1
+    runner = Runner()
+    with pytest.raises(Refused, match=r"a relay is written by its operation"):
+        as_app_1484(tmp_path, host, args, ItemReads([(BOT, "NONE", decided)]), runner=runner)
+    assert runner.calls == []

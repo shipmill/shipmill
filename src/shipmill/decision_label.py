@@ -13,26 +13,21 @@ wheel's `triage_state.py` is the one reading: its `question`, `replies`, `relaye
 question or a relay itself. The relay is read after the question found here, a person's when
 one asked after the App, not after the one `relayed` would find (#1340).
 
-#1484: on a pull request the label goes on only under a question naming its current head, and
-`shipmill gh` posts no question on a pull request without its head line nor a relay out of the
-relay grammar (D-93), each read by pr_gate.py's and retro.py's own readers (`hold_question`).
+#1484: on a pull request the label goes on only under a question naming its current head.
 
-#1922, D-130: in a checkout whose config has [agents], `shipmill gh` posts no needs-decision
-question, as a comment, an issue, a pull request, or a review, without a zone line naming a known
-zone id among its marker lines at the top (`hold_zone`).
-
-#2708, D-177: in such a checkout it posts no `Triage: **implement**` or `Proposed plan:` verdict
-holding a `Files:` line pr_gate.py can't read for the issue's allowed files (`hold_files_line`).
+Spec 150: the question itself, its zone line (D-130) and head line, and an allowing verdict's
+`Files:` line (D-177) are `asking.py`'s to compose and check; `shipmill gh` writes none of them by
+hand. `known_zones` and `question_zone` stay here, read by the operations and spec 117.
 """
 
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
 
 from shipmill import cli_command, triage_states
-from shipmill.app_gh import DECISION_LABEL, GhCapture, LabelEdit, posted_comment, written_body
+from shipmill.app_gh import DECISION_LABEL, GhCapture, LabelEdit
 from shipmill.decide import ReleaseZone, zones
 from shipmill.errors import ReleaseError
 from shipmill.pr_plan import _gate as _pr_gate
@@ -140,12 +135,11 @@ def adding_refusal(comments: list[Comment], bot_login: str, edit: LabelEdit, rep
     """Why adding the label is refused, or None: the newest question waits, with nothing after it
     that answers or touches it (#1331). An item with no question, or whose newest question a
     person's reply, a relay (counted or not, D-93), or a withdrawn marker follows, is refused"""
-    group = edit.what.split()[1]
     head = f"{edit.what} {edit.number} --add-label {DECISION_LABEL} is refused"
     item = f"{repo}#{edit.number}"
     ask = (
-        f"a comment whose first line is `{QUESTION_MARKER}` (`{cli_command()} gh {group} comment {edit.number} "
-        "--body-file <file>`, as github-issue-triage's needs-decision.md says), then add the label"
+        f"with `{cli_command()} decision ask {edit.number} --to <login> --question ... --option ... --zone <id>`, "
+        "which posts it and adds the label (spec 150)"
     )
     asked = _asked(comments, bot_login)
     if asked is None:
@@ -243,7 +237,7 @@ def hold_label(
         raise ReleaseError("\n".join(refusals))
 
 
-# -- #1484: a question on a pull request names its head, and a relay keeps to its grammar ---------
+# -- #1484: a question on a pull request names its head ---------------------------------------------
 
 _HEAD_QUERY = (
     "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { "
@@ -299,55 +293,13 @@ def head_refusal(question: str, head: str, edit: LabelEdit, repo: str) -> str | 
     found = "names no head" if named is None else f"names {named}, not its head"
     return (
         f"{edit.what} {edit.number} --add-label {DECISION_LABEL} is refused: {repo}#{edit.number} is a pull request, "
-        f"and its newest needs-decision question {found}, so pr_gate.py would discard the answer (S-055-5). Post "
-        f"the question again with `<!-- shipmill:head {head} -->` under its `CI on` line (needs-decision.md, "
-        "Asking), then add the label"
+        f"and its newest needs-decision question {found}, so pr_gate.py would discard the answer (S-055-5). Ask "
+        f"again with `{cli_command()} decision ask {edit.number} ...`, which writes `<!-- shipmill:head {head} -->` "
+        "under its `CI on` line and adds the label (spec 150)"
     )
 
 
-def hold_question(args: Sequence[str]) -> None:
-    """#1484: exit 2, before any token or gh, for a comment gh's args post (once `marked_args`
-    made them) that the gate would discard: a needs-decision question on a pull request (`gh pr
-    comment`, `gh pr close|reopen --comment`) with no `shipmill:head` line pr_gate.py's asked_at
-    reads. Read from the args alone; a question on an issue, which names no head, and every
-    other call pass. A relay's grammar is `hold_relay_grammar`'s, read after its question"""
-    comment = posted_comment(args)
-    if comment is None:
-        return
-    ts = _triage()
-    if comment.what.startswith("gh pr ") and ts.marked(comment.body) and _pr_gate().asked_at(comment.body) is None:
-        raise ReleaseError(
-            f"{comment.what} is refused: it asks a needs-decision question on a pull request with no `{HEAD_LINE}` "
-            "line, so pr_gate.py would discard its answer (S-055-5); put the head in full on that line under the "
-            "question's `CI on` line (needs-decision.md, Asking), as `gh pr view <n> --json headRefOid -q "
-            ".headRefOid` prints it"
-        )
-
-
-def hold_relay_grammar(args: Sequence[str]) -> None:
-    """#1484: exit 2, before gh, for a relay gh's args post whose first line is a `Decision by`
-    header that retro.py's parse_relay, the reading pr_gate.py and the retro share, refuses
-    (D-93). S-144-5: called after `hold_relay_question`, so a relay on an item with no question
-    is refused once, for the question, and never first for its format. Read from the args alone"""
-    comment = posted_comment(args)
-    if comment is None:
-        return
-    ts = _triage()
-    rt = ts.retro_module()
-    if rt.DECISION_BY.match(ts.first_line(comment.body)) is None:
-        return
-    reason: str | None = rt.parse_relay(comment.body).refused
-    if reason is None:
-        return
-    raise ReleaseError(
-        f"{comment.what} is refused: its relay is out of the relay grammar, so pr_gate.py and triage would read it "
-        f"{ts.RELAY_NOT_COUNTED.format(reason=reason)} (D-93). Past the `Decision by` line write the answer line "
-        "(an option as listed, or `own: <text>`), an optional `Basis: item|round|standing` line, then nothing or a "
-        "line starting `Note:` (needs-decision.md, The relay grammar)"
-    )
-
-
-# -- #1922, D-130: a needs-decision question names its zone ----------------------------------------
+# -- #1922, D-130, spec 117: the zone a needs-decision question names --------------------------------
 
 # a marker line, such as `<!-- shipmill:zone scope -->` or `<!-- shipmill-direction -->`
 _MARKER_LINE = re.compile(r"<!-- shipmill[:-].*-->")
@@ -384,79 +336,3 @@ def question_zone(comments: list[Comment], bot_login: str | None, known: frozens
     top = marker_lines(comments[asked][2])
     named = [found.group(1) for found in map(_ZONE_LINE.fullmatch, top[1:]) if found is not None]
     return next((zone for zone in named if zone in known), None)
-
-
-def zone_problem(body: str, known: frozenset[str]) -> str | None:
-    """#1922: why body, a needs-decision question, names no zone, or None when it isn't one or
-    one of its marker lines at the top is a zone line naming a known zone id"""
-    top = marker_lines(body)
-    if top[0] != QUESTION_MARKER:
-        return None
-    named = [found.group(1) for found in map(_ZONE_LINE.fullmatch, top[1:]) if found is not None]
-    if any(zone in known for zone in named):
-        return None
-    if not named:
-        return "carries no zone line among its marker lines at the top"
-    return f"names {', '.join(named)}, no zone id"
-
-
-def hold_zone(args: Sequence[str], agents: bool) -> None:
-    """#1922, D-130: exit 2, before any token or gh, for a comment, issue, pull request, or
-    review body gh's args create (once `marked_args` made them) whose first line is the
-    needs-decision marker and whose marker lines at the top carry no zone line naming a known
-    zone id, in a checkout whose config has [agents] (agents). Without [agents] there are no
-    zones, and every call passes; an edit of an existing record writes no new question"""
-    if not agents:
-        return
-    written = written_body(args)
-    if written is None:
-        return
-    known = known_zones()
-    problem = zone_problem(written.body, known)
-    if problem is None:
-        return
-    raise ReleaseError(
-        f"{written.what} is refused: its needs-decision question {problem}, so a reader can't tell whose decision "
-        f"it is (D-130). Put `{ZONE_LINE}` right under the `{QUESTION_MARKER}` line, naming the zone the decision "
-        "falls in, `unknown` when none fits (github-issue-triage's needs-decision.md, The zone line); zone ids: "
-        f"{', '.join(sorted(known))}"
-    )
-
-
-# -- #2708, D-177: a verdict's `Files:` line is one pr_gate.py can read -----------------------------
-
-FILES_FORM = "- Files: `{path}`, `{glob}`"  # comments.md's form of the allowed files
-
-
-def files_line_problem(body: str) -> str | None:
-    """#2708: why pr_gate.py can't read the allowed files of body, a verdict that would count for
-    them (its allowing_line starts one of ALLOWING), as files_problem words it; None when body is
-    no such verdict, has no `Files:` line, or every `Files:` line reads. pr_gate.py's own
-    allowing_line and files_lines are the reading, so the two never drift (spec 085)"""
-    gate = _pr_gate()
-    if not gate.allowing_line(body).startswith(gate.ALLOWING):
-        return None
-    why: str = gate.files_lines(body)[1]
-    return why or None
-
-
-def hold_files_line(args: Sequence[str], agents: bool) -> None:
-    """#2708, D-177: exit 2, before any token or gh, for a comment, issue, pull request, or review
-    body gh's args create (once `marked_args` made them, D-130's bodies) that is a `Triage:
-    **implement**` or `Proposed plan:` verdict holding a `Files:` line pr_gate.py can't read, in a
-    checkout whose config has [agents] (agents): the gate would hold its pull request (spec 085).
-    Without [agents] every call passes; an edit of an existing record is not read"""
-    if not agents:
-        return
-    written = written_body(args)
-    if written is None:
-        return
-    problem = files_line_problem(written.body)
-    if problem is None:
-        return
-    raise ReleaseError(
-        f"{written.what} is refused: it is a verdict whose {problem}, so pr_gate.py can't read the issue's allowed "
-        "files and holds its pull request (spec 085, D-177). Write the paths on the `Files:` line itself, each in "
-        f"backticks and relative to the repo's root, as `{FILES_FORM}` (github-issue-triage's comments.md, The "
-        "allowed files); a list under a bare `Files:` line isn't read"
-    )

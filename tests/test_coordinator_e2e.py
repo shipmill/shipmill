@@ -187,10 +187,18 @@ class Forge:
             self.calls.append(Call(env["GH_TOKEN"], env.get("GH_REPO"), tuple(args)))
             if args[2:] == ["--jq", ".visibility"]:  # the leak check's read of a repo a body names (S-081-18)
                 return 0, "public\n"
+            if args[:2] == ["issue", "comment"]:  # an operation's own write, whose URL it reads (spec 150)
+                flags = dict(zip(args[3::2], args[4::2], strict=False))
+                owner, name = flags["-R"].split("/")
+                self.find(owner, name, int(args[2])).comments.append(
+                    Note(flags["--body"], self.now(), SLUG, True, "NONE")
+                )
+                return 0, f"https://github.com/{flags['-R']}/issues/{args[2]}#issuecomment-1\n"
             assert len(args) == 2 and args[0] == "api", args
             owner, name, kind, number = args[1].removeprefix("repos/").split("/")
             assert kind == "issues", args
-            return 0, json.dumps({"number": int(number), "body": self.find(owner, name, int(number)).body or None})
+            ticket = self.find(owner, name, int(number))  # `triage verdict` reads its state too (spec 150)
+            return 0, json.dumps({"number": int(number), "body": ticket.body or None, "state": ticket.state.lower()})
 
         return read
 
@@ -536,8 +544,8 @@ def test_s038_26_a_fault_in_one_component_is_routed_to_another_and_closed_back(
     forge = product.forge
     issue = forge.open(A, "Checkout fails on a big order", "", [], "maria", False, "OWNER")
     waiting = issue.ref
-    verdict = product.body("t1", "Triage: **implement**.")
-    assert product.shipmill(A, "gh", "issue", "comment", "1", "--body-file", verdict) == 0
+    plan = product.body("t1", "The plan:\n\n- read the order's lines in pages")
+    assert product.shipmill(A, "triage", "verdict", "1", "implement", "--plan-file", plan) == 0  # spec 150
 
     # 1. A's session traces it to B's code and reports it in its own repo (resolve, Phase 2)
     filed = ["issue", "create", "--label", "upstream", "--title", "Orders over 100 lines fail"]

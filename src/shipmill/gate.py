@@ -1683,9 +1683,10 @@ def gate_paragraph(login: str) -> str:
     is the host's gh login, the person who decides"""
     return (
         "Gate session: shipmill's gate started you, and nobody may be attached. Before you ask the user"
-        " anything, post the question with the needs-decision protocol (github-issue-triage's"
-        f" references/needs-decision.md): mention @{login} and label the item needs-decision. Then ask in"
-        " this session too. An answer here: post it on the item, remove the label, and go on."
+        " anything, ask it with shipmill's `decision ask`, the needs-decision protocol (github-issue-triage's"
+        f" references/needs-decision.md), which mentions @{login} and labels the item needs-decision. Then ask in"
+        " this session too. An answer here: record it with shipmill's `decision answer`, which removes the"
+        " label, and go on."
     )
 
 
