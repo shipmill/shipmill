@@ -365,7 +365,7 @@ def test_2641_switch_floor_is_the_release_that_writes_handed_waits() -> None:
     part = Planner(Git(ROOT), policy, FakeGitHub(), NOW)._part(pending, "HEAD", None)
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     ships_in = Version.parse(pyproject["project"]["version"]).bump(part)
-    assert SWITCH_FLOOR >= ships_in, (
+    assert ships_in <= SWITCH_FLOOR, (
         f"SWITCH_FLOOR is {SWITCH_FLOOR}, but #2641's handed waits ships in {ships_in}: a re-exec into"
         " an older release would refuse the tick.json this one writes"
     )
