@@ -725,7 +725,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-pr-triage/shipped.py` | Adapter | a report: the closed issues a release fixed |
 | `github-pr-triage/test_proof.py` | Guardrails | whether a change's tests prove it, from its history (spec 076) |
 | `github-ship-watch/fleet.py` | Adapter | a report over many repos, with its own copies of rows and items |
-| `github-ship-watch/gh_call.py` | Adapter | the one way every script runs `gh` (D-174) |
+| `github-ship-watch/gh_call.py` | Adapter | the one way every script runs `gh` (D-174); its logic is `src/shipmill/scripts/gh_call.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/metrics.py` | Adapter | a report: DORA and factory measures |
 | `github-ship-watch/precheck.py` | Reconciler | the tick's conditional reads that tell whether anything moved (spec 103) |
 | `github-ship-watch/retro.py` | Adapter | a report: the weekly retro |
