@@ -2,6 +2,7 @@
 runs on a local bare origin and its clone; GitHub is a recording fake answering each `gh api`
 read by its endpoint, and nothing reaches the network"""
 
+import datetime as dt
 import json
 import re
 import subprocess
@@ -12,19 +13,27 @@ from typing import Any
 
 import pytest
 
+from shipmill.app_gh import SessionId, origin_args
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
-from shipmill.revert import Opened, Request, _base_red, open_revert
+from shipmill.revert import LABEL, Opened, Request, _base_red, open_revert
+from shipmill.spec_open import SessionFlag
 
 from .conftest import POLICY
+from .test_app import FakeSigner, key_file
+from .test_app_gh import WITH_APP
+from .test_app_token import MintApi
 
 REPO = "demo/app"
 API = "repos/{owner}/{repo}"
 BOT = "shipmill-demo[bot]"
 RUN = "https://github.com/demo/app/actions/runs/900"
 PULL = 20
+SESSION = "0b9e6a52-3c1f-4d8e-9a7b-2f5c8d1e4a60"
+GATE = SessionId(SESSION)  # the id the gate put in SHIPMILL_SESSION
+IN_GATE = SessionFlag(None, gate=GATE)
 URL = f"https://github.com/{REPO}/pull/{PULL}"
 PRODUCT = "# Demo\n\n## Goals\n\n- G-1: one\n- G-2: two\n\n## Quality bar\n\n- Q-1: fail fast\n"
 A_BODY = "Adds more.\n\n## Plan\n\n- Serves: G-2\n- Files: `a.txt`\n- Order: one\n- Proof: tests\n\nFixes #5\n"
@@ -220,14 +229,16 @@ def app() -> str:
     return BOT
 
 
-def opened(w: World, gh: FakeGitHub, *pulls: int) -> Opened:
-    return open_revert(w.root, REPO, Request(pulls or (11, 12), RUN), gh, gh, app, NoLeaks())
+def opened(w: World, gh: FakeGitHub, *pulls: int, session: SessionFlag = IN_GATE) -> Opened:
+    return open_revert(w.root, REPO, Request(pulls or (11, 12), RUN, session), gh, gh, app, NoLeaks())
 
 
-def refused(w: World, gh: FakeGitHub, *pulls: int, run: str = RUN, as_app: Any = app) -> str:
+def refused(
+    w: World, gh: FakeGitHub, *pulls: int, run: str = RUN, as_app: Any = app, session: SessionFlag = IN_GATE
+) -> str:
     """The refusal's message; nothing was pushed and nothing written to GitHub"""
     with pytest.raises(ReleaseError) as raised:
-        open_revert(w.root, REPO, Request(pulls or (11, 12), run), gh, gh, as_app, NoLeaks())
+        open_revert(w.root, REPO, Request(pulls or (11, 12), run, session), gh, gh, as_app, NoLeaks())
     assert gh.writes == []
     assert w.remote_branches() == ["refs/heads/main"]
     return str(raised.value)
@@ -491,3 +502,82 @@ def test_s079_8_the_command_refuses_under_observe_and_without_app_id_running_no_
         command(other, tmp_path, gh)
     assert gh.calls == []
     assert other.remote_branches() == ["refs/heads/main"]
+
+
+# --- S-119-5: the pull request carries its origin lines ------------------------------------------
+
+
+def revert_body(gh: FakeGitHub) -> str:
+    [(_, _, body, _, _, _)] = [write for write in gh.writes if write[0] == "pull"]
+    return str(body)
+
+
+@pytest.mark.parametrize(
+    ("given", "lines"),
+    [
+        (SESSION, f"Shipmill-Session: {SESSION}\nShipmill-Origin: steered"),
+        ("none", "Shipmill-Session: none\nShipmill-Origin: hand"),
+    ],
+)
+def test_s119_5_outside_the_gate_session_writes_the_origin_lines_as_the_last_paragraph(
+    tmp_path: Path, given: str, lines: str
+) -> None:
+    w = build(tmp_path)
+    gh = github_for(w)
+    opened(w, gh, 11, 12, session=SessionFlag(given, gate=None))
+    body = revert_body(gh)
+    assert body.endswith(f"this pull request's head\n\n{lines}")
+    args = ["pr", "create", "--body", body, "--label", LABEL]
+    assert origin_args(args, {}) == args  # the body S-119-1 accepts outside a gate session
+    gate = _base_red().gate
+    ids = gate.direction_ids(lambda path: PRODUCT if path == gate.DIRECTION else None)
+    assert gate.plan_problems(body, ids) == []
+    assert gate.is_revert(body) and gate.repairs_of(body) == [RUN]
+
+
+def test_s119_5_in_a_gate_session_the_body_ends_with_the_lines_shipmill_gh_would_write(tmp_path: Path) -> None:
+    w = build(tmp_path)
+    gh = github_for(w)
+    opened(w, gh, 11, 12)
+    body = revert_body(gh)
+    assert body.endswith(f"\n\nShipmill-Session: {SESSION}\nShipmill-Origin: gate")
+    args = ["pr", "create", "--body", body, "--label", LABEL]
+    assert origin_args(args, {"SHIPMILL_GATE": "1", "SHIPMILL_SESSION": SESSION}) == args
+
+
+@pytest.mark.parametrize(
+    ("session", "said"),
+    [
+        (SessionFlag(None, gate=None), "revert open needs --session outside a session shipmill gate started"),
+        (SessionFlag(SESSION, gate=GATE), "revert open --session is refused in a session shipmill gate started"),
+        (SessionFlag("12345", gate=None), "revert open --session '12345' is no session id"),
+    ],
+)
+def test_s119_5_a_missing_or_misplaced_session_exits_2_before_any_write(
+    tmp_path: Path, session: SessionFlag, said: str
+) -> None:
+    w = build(tmp_path)
+    gh = github_for(w)
+    message = refused(w, gh, session=session)
+    assert message.startswith(said) and message.endswith("Nothing was written")
+    assert gh.reads == []
+
+
+def test_s119_5_the_command_without_session_outside_the_gate_runs_no_gh(tmp_path: Path) -> None:
+    w = build(tmp_path)
+    write(w.root, str(CONFIG_PATH), config("act") + "\n" + WITH_APP)
+    git(w.root, "commit", "-q", "-am", "Connect the App")
+    git(w.root, "push", "-q", "origin", "main")
+    gh = RecordingGh()
+    signer, api = FakeSigner(), MintApi(expires_from=dt.datetime.now(dt.UTC))
+    with pytest.raises(ReleaseError, match="revert open needs --session"):
+        main(
+            ["--repo", str(w.root), "revert", "open", "11", "--run", RUN],
+            environ={"SHIPMILL_APP_KEY": str(key_file(tmp_path))},
+            home=tmp_path,
+            gh_capture=gh,
+            api=api,
+            signer=signer,
+        )
+    assert gh.calls == []
+    assert w.remote_branches() == ["refs/heads/main"]

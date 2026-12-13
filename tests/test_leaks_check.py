@@ -188,7 +188,7 @@ def test_s081_13_a_malformed_private_file_exits_2(host: Host) -> None:
 
 def spec_open_cli(root: Path, host: Host, gh: SpecGh, fake: FakeCheckout, body: Path) -> int:
     return main(
-        ["--repo", str(root), "spec", "open", SPEC, "--issue", "7", "--body-file", str(body)],
+        ["--repo", str(root), "spec", "open", SPEC, "--issue", "7", "--session", "none", "--body-file", str(body)],
         api=MintApi(),
         signer=FakeSigner(),
         environ=host.env(GH_TOKEN=""),
