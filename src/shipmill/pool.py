@@ -1621,7 +1621,7 @@ def propose_cluster(
             "--case is empty or on several lines; give the session's case on one line",
             rule="S-145-5",
         )
-        if not text or "\n" in text
+        if len(text.splitlines()) != 1  # empty, or any break str.splitlines reads, as the record's reader splits
         else None,
     ]
     collect(*argued)
