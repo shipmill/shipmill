@@ -54,7 +54,12 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
 # calls its module's main in process, with the words after its name, and loads no file
 MOVED: Mapping[str, Mapping[str, str]] = {
     STATE: {},
-    SCRIPT: {"gh-call": "shipmill.scripts.gh_call"},
+    SCRIPT: {
+        "gh-call": "shipmill.scripts.gh_call",
+        "metrics": "shipmill.scripts.metrics",
+        "retro": "shipmill.scripts.retro",
+        "trends": "shipmill.scripts.trends",
+    },
 }
 
 HELP = {

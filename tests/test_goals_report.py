@@ -33,8 +33,9 @@ def test_s112_22_goals_report_runs_retro_gather_with_the_checkout_default(capsys
     runner = Runner(err="a note\n")
     assert _read(["goals", "report", "acme/widget"], runner) == 0
     [(cmd, cwd)] = runner.runs
-    script = str(skills_dir().joinpath(*_RETRO))
-    assert cmd == [sys.executable, script, "gather", "acme/widget", "--goals", "--checkout", ".", "--json"]
+    module = [sys.executable, "-P", "-m", "shipmill.scripts.retro"]  # the package's, with the read token's env
+    assert cmd == [*module, "gather", "acme/widget", "--goals", "--checkout", ".", "--json"]
+    assert list(_RETRO) == module
     assert cwd == Path(".")
     out = capsys.readouterr()
     assert out.out == REPORT  # unchanged
@@ -46,7 +47,7 @@ def test_s112_22_goals_report_passes_checkout_and_each_bot(tmp_path: Path, capsy
     argv = ["goals", "report", "acme/widget", "--checkout", str(tmp_path), "--bot", "a[bot]", "--bot", "b[bot]"]
     assert _read(argv, runner) == 1
     [(cmd, _)] = runner.runs
-    assert cmd[2:] == [
+    assert cmd[len(_RETRO) :] == [
         "gather",
         "acme/widget",
         "--goals",
@@ -93,12 +94,12 @@ def test_s112_22_main_runs_goals_report_through_the_state_runner(
 
     # a checkout with no config: the repo's own would read as its App (spec 112)
     assert main(["goals", "report", "acme/widget", "--checkout", str(tmp_path)], state=state) == 1
-    assert seen[0][2:4] == ["gather", "acme/widget"]
+    assert seen[0][len(_RETRO) : len(_RETRO) + 2] == ["gather", "acme/widget"]
     assert capsys.readouterr().out == REPORT
 
 
 def test_the_scripts_ship_in_the_wheel_skills() -> None:
-    assert skills_dir().joinpath(*_RETRO).is_file()
+    assert skills_dir().joinpath("github-ship-watch", "scripts", "retro.py").is_file()
     assert skills_dir().joinpath(*_INTAKE_STATE).is_file()
 
 

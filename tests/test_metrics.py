@@ -444,7 +444,7 @@ class FakeGitHub:
         }
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-        name = next(k for k, v in vars(self.mx).items() if v is query and k.isupper())
+        name = next(k for k in dir(self.mx) if getattr(self.mx, k) is query and k.isupper())  # the shim's names
         self.calls.append((name, dict(variables)))
         if variables.get("size", 0) > self.limit:
             return {"errors": [{"type": "RESOURCE_LIMITS_EXCEEDED", "message": "too costly"}]}
@@ -702,8 +702,8 @@ def test_s066_6_comments_are_paged_only_until_the_first_agent_comment(mx: Module
 
 
 def logic() -> str:
-    """metrics.py's code after its guard, whose path finds the package beside it and reads nothing (S-148-2)"""
-    return SCRIPT.read_text().split("  # spec 148\n", 1)[1]
+    """metrics.py's code, in the package module since spec 148 (S-148-9), after its docstring"""
+    return (SCRIPT.parents[3] / "src" / "shipmill" / "scripts" / "metrics.py").read_text().split('"""\n', 1)[1]
 
 
 def test_s066_6_metrics_reads_nothing_but_github_through_gh(mx: ModuleType) -> None:
