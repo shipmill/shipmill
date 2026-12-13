@@ -3453,11 +3453,24 @@ def github_call(block: Mapping[str, object]) -> str | None:
 
 
 # #2493 (D-181): a part that runs git, gh, or shipmill (plain or through uvx), read as GITHUB_CALL
-# reads one: the calls whose network failure is the host's, never a project's own command's output
+# reads one: the calls whose network failure is the host's, never a project's own command's output;
+# a git part counts only when its subcommand talks to a remote (git_remote)
 NETWORK_CALL = re.compile(
     rf"\s*(?:(?:then|do|else|!)\s+)?(?:{ASSIGNED})*"
     rf"(?:env(?:\s+-\S+)*\s+(?:{ASSIGNED})*|timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+\d\S*\s+(?:{ASSIGNED})*)*"
-    r"(?:(?:\S*/)?uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?(?:\S*/)?(?:git|gh|shipmill(?:[=@]\S*)?)(?:\s|$)"
+    r"(?:(?:\S*/)?uvx\s+(?:--from\s+\S+\s+|-\S+\s+)*)?(?:\S*/)?(?P<program>git|gh|shipmill(?:[=@]\S*)?)(?:\s|$)"
+)
+# #2668: git's global options that take the next word as their value, skipped to find its subcommand
+GIT_VALUED = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"})
+# #2668: the git subcommands that talk to a remote; every other one (commit, bisect, rebase, ...)
+# is local, and what it prints, a hook's or a test run's, is the project's
+GIT_REMOTE = frozenset({"fetch", "pull", "push", "clone", "ls-remote", "remote update", "submodule update"})
+# #2668: git's own remote failure, a line git or ssh prints itself (fatal:, error:, ssh:) that names
+# a network failure; a hook's output inside a push or pull prints its lines otherwise, so a refused
+# connection in its test run is the project's
+GIT_NETWORK = re.compile(
+    rf"^(?:fatal|error|ssh):.*(?:{NETWORK.pattern}|Failed to connect to|Couldn't connect to server)",
+    re.IGNORECASE | re.MULTILINE,
 )
 # #2493 (D-181): the parts beside a network call that print none of the project's text: the
 # shell's own builtins, anywhere, and filters of the output piped into them
@@ -3468,23 +3481,40 @@ PIPED_FILTER = frozenset(
 PART_RESIDUE = re.compile(r"[\s\d<>&)}]*")  # what a redirection like 2>&1, or a closing ) or }, leaves of a part
 
 
-def network_call(command: str) -> bool:
-    """#2493 (D-181): a Bash call whose output is a network call's alone: one of its parts runs
-    git, gh, or shipmill (NETWORK_CALL), and each other part is a shell builtin of SHELL_PART, a
-    filter of PIPED_FILTER reading a pipe, or what a redirection leaves. A call that runs any
-    other program, a test run chained with a push among them, answers with that program's
-    output too, which is the project's"""
+def git_remote(words: Sequence[str]) -> bool:
+    """#2668 (D-181): a git call's words after git talk to a remote: its subcommand, found past
+    git's global options (-C <dir>, -c k=v, --git-dir=<dir>, --no-pager, ...), is one of GIT_REMOTE"""
+    at = 0
+    while at < len(words) and words[at].startswith("-"):
+        at += 2 if words[at] in GIT_VALUED else 1
+    named = words[at : at + 2]
+    return bool(named) and (named[0] in GIT_REMOTE or " ".join(named) in GIT_REMOTE)
+
+
+def network_call(command: str) -> re.Pattern[str] | None:
+    """#2493 (D-181): how a Bash call's failed output reads as the network's, None when its output
+    is not a network call's alone. One of its parts runs gh or shipmill, or git with a subcommand
+    that talks to a remote (NETWORK_CALL, git_remote), and each other part is a shell builtin of
+    SHELL_PART, a filter of PIPED_FILTER reading a pipe, or what a redirection leaves. A call that
+    runs any other program, a local git call (whose hooks run the project's commands) or a test
+    run chained with a push among them, answers with that program's output too, which is the
+    project's. NETWORK reads a gh or shipmill call's output; GIT_NETWORK, git's own failure lines
+    alone, reads one with a git part, since a push's or pull's hooks print the project's text"""
     bare = QUOTED.sub('""', without_heredocs(command))
-    found, piped, start = False, False, 0
+    found: re.Pattern[str] | None = None
+    piped, start = False, 0
     for split in [*COMMAND_PARTS.finditer(bare), None]:
         part = bare[start : len(bare) if split is None else split.start()]
         words = part.split()
-        if NETWORK_CALL.match(part):
-            found = True
+        called = NETWORK_CALL.match(part)
+        if called is not None and called.group("program") != "git":
+            found = found or NETWORK
+        elif called is not None and git_remote(part[called.end() :].split()):
+            found = GIT_NETWORK
         elif PART_RESIDUE.fullmatch(part) is None and not (
             words[0] in SHELL_PART or (piped and words[0] in PIPED_FILTER)
         ):
-            return False
+            return None
         if split is None:
             break
         piped, start = split.group() == "|", split.end()
@@ -3493,23 +3523,31 @@ def network_call(command: str) -> bool:
 
 def network_failed(events: Sequence[Mapping[str, object]], lines: Sequence[str]) -> bool:
     """#2493 (D-181): the network stopped a session: NETWORK in Claude Code's own error, on stderr
-    or in a failed result as stream_says reads it, or in a failed tool result of its tail that
-    answers a Bash call that network_call reads as a network call's alone. Any other command's
-    output, a test run's included, is the project's, never the network's"""
+    or in a failed result as stream_says reads it, or a Bash call of its tail that network_call
+    reads as a network call's alone whose last run's result failed with the network failure it
+    reads: a call run again with the same command that then went through, or failed otherwise,
+    was not stopped by the network. Any other command's output, a test run's included, is the
+    project's, never the network's"""
     if stream_says(lines, NETWORK, failed=True):
         return True
-    calls: set[str] = set()
+    calls: dict[str, tuple[str, re.Pattern[str]]] = {}
+    stopped: set[str] = set()  # the commands whose last run failed on the network
     for event in events:
-        for block in content_blocks(event) if event["type"] == "assistant" else []:
-            given, called = block.get("input"), block.get("id")
+        for block in content_blocks(event):
+            given, called = block.get("input"), str(block.get("id"))
             command = given.get("command") if isinstance(given, dict) else None
-            bash = block.get("type") == "tool_use" and block.get("name") == "Bash"
-            if bash and isinstance(command, str) and network_call(command):
-                calls.add(str(called))
-    return any(
-        str(b.get("tool_use_id")) in calls and NETWORK.search(result_text(b)) is not None
-        for b in failed_results(events)
-    )
+            bash = event["type"] == "assistant" and block.get("type") == "tool_use" and block.get("name") == "Bash"
+            if bash and isinstance(command, str) and (reads := network_call(command)) is not None:
+                calls[called] = (command, reads)
+            answers = calls.get(str(block.get("tool_use_id")))
+            if event["type"] != "user" or block.get("type") != "tool_result" or answers is None:
+                continue
+            ran, reads = answers
+            if block.get("is_error") is True and reads.search(result_text(block)) is not None:
+                stopped.add(ran)
+            else:
+                stopped.discard(ran)
+    return bool(stopped)
 
 
 def github_end(log: Path, session: str) -> End | None:
