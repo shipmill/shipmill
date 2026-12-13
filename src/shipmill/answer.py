@@ -8,8 +8,10 @@ project head (`project`, its stop, spec 106), or an accepted opportunity (`oppor
 `planned`, its goal, spec 106). The comment is always the relay header, a blank line, the bare
 answer line, and an optional `Note:` line: the one form every reader reads alike. A question's
 answer may add the grammar's `Basis:` line between the answer and `Note:` (#1920), which only
-retro.py's `parse_relay` reads. Before any write, the comment is read back by the reader that
-will count it, so a drift fails here."""
+retro.py's `parse_relay` reads, and ends with the hidden `<!-- shipmill:answers <id> -->` line
+naming the question comment it answers (#2625), which the merge gate reads to skip a relay
+naming another comment. Before any write, the comment is read back by the reader that will
+count it, so a drift fails here."""
 
 import datetime as dt
 import functools
@@ -41,6 +43,8 @@ _INTAKE = ("product-intake", "scripts", "intake_state.py")
 _INTAKE_NAME = "shipmill_intake_state"
 # A send-back is an edit: its text may not start as another answer would read (intake_state.py)
 _OTHER_ANSWERS = ("accept", "decline", "hold until", "answer by")
+# #2625: a relay's hidden line naming the question comment it answers, retro.py's ANSWERS_MARK
+ANSWERS_LINE = "<!-- shipmill:answers {id} -->"
 
 
 class Kind(StrEnum):
@@ -103,6 +107,7 @@ class Comment:
     association: str
     body: str
     created_at: str  # ISO 8601, as GitHub writes it
+    database_id: str = ""  # #2625: REST's id, which a relay's answers line names; "" when unread
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,14 +212,20 @@ def _line(name: str, value: str) -> str:
     return text
 
 
-def open_question(item: Item, bot_login: str) -> str | None:
-    """The body of the item's newest needs-decision question when nothing answers or touches it
-    yet, as `shipmill gh`'s label rule reads it (#1312, #1331); None otherwise"""
+def open_asked(item: Item, bot_login: str) -> Comment | None:
+    """The item's newest needs-decision question when nothing answers or touches it yet, as
+    `shipmill gh`'s label rule reads it (#1312, #1331); None otherwise"""
     comments = item.triage_comments()
     asked = _asked(comments, bot_login)
     if asked is None or _settled_by(comments, bot_login, asked) is not None:
         return None
-    return comments[asked][2]
+    return item.comments[asked]
+
+
+def open_question(item: Item, bot_login: str) -> str | None:
+    """The body of open_asked's question; None without one"""
+    asked = open_asked(item, bot_login)
+    return None if asked is None else asked.body
 
 
 def answers(body: str) -> bool:
@@ -375,7 +386,8 @@ def compose(
             f"--by {request.by} is not the maintainer (`{cli_command()} roles` gives {names}), and no reader "
             "counts a relay naming anyone else (D-68)"
         )
-    question = open_question(item, bot_login) if DECISION_LABEL in item.labels else None
+    asked = open_asked(item, bot_login) if DECISION_LABEL in item.labels else None
+    question = None if asked is None else asked.body
     given = request.flags()
     kind = request.kind
     if kind is Kind.QUESTION:
@@ -434,9 +446,16 @@ def compose(
         body += f"\n\nBasis: {request.basis.value}"  # the grammar's order: after the answer, before Note:
     if request.note is not None:
         body += f"\n\nNote: {_line('note', request.note)}"
+    named = asked.database_id if kind is Kind.QUESTION and asked is not None and asked.database_id.isdigit() else None
+    if named is not None:
+        # #2625: the hidden line naming the question it answers, so the merge gate skips a relay
+        # that names another comment; retro.py's parse_relay leaves it out of the grammar
+        body += f"\n\n{ANSWERS_LINE.format(id=named)}"
     # the label comes off only after an open question, as shipmill gh's label rule allows (#1312)
     composed = Composed(kind, body, question is not None)
     read_back(item, composed, line, request, bot_login, maintainers)
+    if named is not None and _triage().retro_module().parse_relay(marked(body)).answers != named:
+        raise ReleaseError(f"#{item.number}'s relay doesn't name its question {named} (#2625); nothing was written")
     return composed
 
 

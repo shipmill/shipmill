@@ -109,7 +109,11 @@ edit without `[agents]`):
    relay grammar of needs-decision.md instead of whole: lines after a `Note:` line are not
    read, a `Basis:` line is recorded only, `own: <text>` is the person's own words, and a relay
    with any other line past its answer is not counted, `needs-decision: relay not counted:
-   format`; a person's direct reply and a relay of its header and one line read as above)
+   format`; a person's direct reply and a relay of its header and one line read as above.
+   Note, D-180, #2625: a relay whose hidden `<!-- shipmill:answers <id> -->` line names another
+   comment than the question is no answer to it and replaces no earlier one, so a relay about
+   something else, such as lifting a hold, leaves the maintainer's answer standing; a relay
+   without the line reads as above)
 4. **The head it covers.** An answer covers the head its question names: a question on a pull
    request states the head's CI on the line under its first, `CI on <sha7>: ...`
    (needs-decision.md, #1028), and names that head in full on a hidden line under it,
