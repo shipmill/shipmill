@@ -7771,6 +7771,8 @@ def decided(
         StartHeld.load(state / HELD)  # S-130-14: a malformed held.json fails the tick here too, kept as it is
         quiet = beside(pre.quiet(now, result, Questions.load(state / QUESTIONS), hands), running_now, now)
         return replace(quiet, credential=kind), None, waiting
+    # S-130-14: a malformed held.json fails the tick before it writes anything, on GitHub or here
+    StartHeld.load(state / HELD)
     detached = refresh(git, detach=True, clock=lambda: now) if refresh_checkout and not dry_run else None
     agents = config()
     if app_key_named and agents.app_id is None:  # read after the refresh, so a stale checkout can't stall it

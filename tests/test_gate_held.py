@@ -168,6 +168,14 @@ def test_s130_14_a_malformed_held_json_fails_the_tick_naming_its_path(checkout: 
     assert path.read_text(encoding="utf-8") == text  # left for the maintainer to delete
 
 
+def test_s130_14_a_dry_run_reads_a_malformed_held_json_and_fails_too(checkout: Git) -> None:
+    path = state_dir(checkout) / HELD
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}", encoding="utf-8")
+    with pytest.raises(ReleaseError, match="held.json is malformed"):
+        tick(checkout, Source({6: [BLOCKED]}), dry_run=True)
+
+
 def test_s130_14_a_malformed_held_json_fails_a_tick_with_no_change_too(checkout: Git) -> None:
     source = Source({6: [BLOCKED]}, signature="same")
     tick(checkout, source)
