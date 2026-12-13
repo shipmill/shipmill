@@ -503,7 +503,8 @@ items labelled needs-decision or decided this way (spec 046).
 With --wip N (a work-in-progress limit, such as the config's [agents] wip), a last
 line says how many issues are IN_PROGRESS, AGENT_DRAFT, or AGENT_DRAFT_HELD (counting an
 OFF_MILESTONE one with an open PR), the room left under N, and the issues
-ready to start (NEEDS_PR or UNBLOCKED), oldest first; with --json, as one JSON object.
+ready to start (NEEDS_PR or UNBLOCKED), oldest first; with --json, as one JSON object, and
+each issue it counts in progress has "in_flight": true on its line (spec 130, S-130-9).
 A person's item never counts as in progress or ready: the limit is on agents' work. The
 issues of an expedite outcome (spec 070: an open opportunity labelled planned and expedite,
 the expedite label added by a person and no fixed-date label a person added beside it, and
@@ -527,13 +528,13 @@ nobody" (D-60, #773): the session leaves the item and asks nobody, and the state
 BLOCKED. Without --home, or with --home naming the repo itself, no `shipmill gh` runs. No
 uvx, or a broken plugin.json, when a read is due exits 2.
 
---patch FILE (spec 103, Part 3; with --json, never with --label or --wip) is the gate's tier 6
+--patch FILE (spec 103, Part 3; with --json, never with --label) is the gate's tier 6
 read: FILE is its snapshot.json, whose "triage" keeps each open issue's reading by number (its
 --json row, "links": the repo's numbers the reading depends on, "due": when the clock alone
 changes it (the earliest of a veto window's end, a TRIAGED issue's --parked-days, and a
 BLOCKED `check waits until <time>` reading's time, spec 133), or null, "updated": its
-updatedAt, and on an IN_PROGRESS reading "base": the pull request a start record's pr names, or
-none), with "inputs" (a digest of the newest stable tag, the milestones, the roles,
+updatedAt, on an IN_PROGRESS reading "base": the pull request a start record's pr names, or
+none, and "flight": true on an agents' issue --wip counts in progress), with "inputs" (a digest of the newest stable tag, the milestones, the roles,
 --home, the markers, --parked-days, the newest direction commit, and the start record's shape),
 "reconciled" (the last read in full), and "read" (the last read at all). With a "triage" read
 with this run's flags (--role, --trusted-only, --bot-login), the same inputs, "reconciled"
@@ -5385,9 +5386,11 @@ RECONCILED_KEY = "reconciled"  # when tier 6 was last read in full
 READ_KEY = "read"  # when tier 6 was last read, in full or patched: the patched read's since
 FLAGS_KEY = "flags"  # the flags the snapshot's rows and readings were read with (D-16)
 PATCH_KEYS = (TRIAGE_KEY, INPUTS_KEY, RECONCILED_KEY, READ_KEY)
-# what triage keeps of an issue beside its row; base, an IN_PROGRESS issue's stack_base (S-130-11)
-KEPT = ("links", "due", "updated", "base")
-START_READ = 1  # S-130-11: the inputs name it, so readings kept before start records are read again
+# what triage keeps of an issue beside its row; base, an IN_PROGRESS issue's stack_base (S-130-11);
+# flight, true on an issue --wip counts in progress (S-130-9)
+KEPT = ("links", "due", "updated", "base", "flight")
+# S-130-11, S-130-9: the inputs name it, so readings kept before start records, or before flight, are read again
+START_READ = 2
 RECONCILE = dt.timedelta(hours=24)  # a reading this old or older is read in full again
 # the patched read asks for what changed since a little before the last read, so a clock that
 # runs behind GitHub's misses nothing; an issue unchanged since its reading is told by updatedAt
@@ -5473,6 +5476,8 @@ def stored_row(key: object, row: object) -> tuple[int, dict[str, Any]]:
     base = row.get("base")
     if base is not None and (type(base) is not int or base < 1):
         raise ValueError(f"triage's #{key} has base {str(base)[:20]!r}, not a pull request's number")
+    if "flight" in row and row["flight"] is not True:
+        raise ValueError(f"triage's #{key} has flight {str(row['flight'])[:20]!r}, not true")
     return int(key), row
 
 
@@ -5717,6 +5722,7 @@ class Patch:
         self.path, self.data, self.stored, self.flags, self.inputs = path, data, stored, flags, inputs
         self.reread, self.closed, self.now = reread, closed, now
         self.bases: dict[int, int] = {}  # rows' readings' stack_base by number (S-130-11), once rows ran
+        self.flight: set[int] = set()  # the readings --wip counts in progress (S-130-9), once rows ran
         self.patched = stored is not None and reread is not None and now - stored.reconciled < RECONCILE
         self.compare = stored is not None and reread is not None and not self.patched
 
@@ -5740,6 +5746,7 @@ class Patch:
             readings, reconciled = dict(fresh), self.now
         self.save(readings, reconciled)
         self.bases = {n: int(r["base"]) for n, r in readings.items() if r.get("base") is not None}
+        self.flight = {n for n, r in readings.items() if r.get("flight") is True}
         return [printed_row(r) for r in readings.values()]
 
     def drifted(self, stored: Stored, fresh: dict[int, dict[str, Any]], drift: Callable[[str], None]) -> None:
@@ -5912,8 +5919,8 @@ def main() -> int:
         return 0
     if args.repo is None:
         parser.error("the repo owner/name is required, except with --states")
-    if args.patch is not None and (not args.json or args.label or args.wip is not None):
-        parser.error("--patch goes with --json, and without --label and --wip")
+    if args.patch is not None and (not args.json or args.label):
+        parser.error("--patch goes with --json, and without --label")
     roles: Roles | None = None
     if args.role is not None:
         try:
@@ -6103,6 +6110,7 @@ def main() -> int:
     by_number = {int(i["number"]): i for i in issues}
     kept: dict[int, dict[str, Any]] = {}  # with --patch, each printed reading as triage keeps it
     bases: dict[int, int] = {}  # S-130-11: each IN_PROGRESS issue's stack_base, by number
+    flight: set[int] = set()  # S-130-9: each agents' issue --wip counts in progress, by number
     for issue in printed:
         if person_item(issue):
             people.add(issue["number"])
@@ -6126,6 +6134,8 @@ def main() -> int:
             )
             if usual[0] in IN_FLIGHT:
                 busy.add(issue["number"])
+        if not person_item(issue) and (state in IN_FLIGHT or issue["number"] in busy):
+            flight.add(int(issue["number"]))  # S-130-9: as wip_room counts it
         row: dict[str, Any] = {"number": issue["number"], "state": state, "title": issue["title"], "note": note}
         start = start_of(issue, state, cycle)
         if start is not None:  # S-130-11: data for the gate's start predicate, beside the state as read
@@ -6195,9 +6205,12 @@ def main() -> int:
             kept[number] = {**row, "links": links, "due": due, "updated": issue.get("updatedAt")}
             if base is not None:
                 kept[number]["base"] = base
+            if number in flight:
+                kept[number]["flight"] = True
     if patch is not None:  # every open issue's reading, the kept ones' beside those read now
         rows = patch.rows(kept, sys.stderr.write)
         bases = patch.bases
+        flight = patch.flight
     rows = [stacked(r, bases, (owner, name)) for r in rows]
     rows += closed_rows(data, args.closed, args.hold_label, args.incident_label, args.bot_login, maintainers)
     if ids is not None and declines:
@@ -6209,7 +6222,8 @@ def main() -> int:
     rows.sort(key=lambda r: (ORDER.index(r["state"]), -r["number"]))
     for r in rows:
         if args.json:  # spec 127: with its state's tier, place, holder and step; #2485: S-094-4's holder
-            print(json.dumps({**r, **row_fields(r["state"]), "holder": held_by(r, roles)}, sort_keys=True))
+            flying = {"in_flight": True} if args.wip is not None and r["number"] in flight else {}  # S-130-9
+            print(json.dumps({**r, **row_fields(r["state"]), "holder": held_by(r, roles), **flying}, sort_keys=True))
         else:
             note = "; ".join(
                 part for part in (r["note"], decided_text(r["decided"]) if r.get("decided") else "") if part
@@ -6218,7 +6232,9 @@ def main() -> int:
     if args.wip is not None:
         # spec 070: the expedite outcomes' issues go first among the ready ones
         expedite = expedite_issues(issues, expedite_outcomes(args.repo, issues, args.bot_login), args.repo)
-        room = wip_room(rows, args.wip, frozenset(people), frozenset(busy), expedite)
+        # S-130-9: flight is every reading's, a patched read's kept ones too: an IN_FLIGHT one not in it is a person's
+        unflown = {r["number"] for r in rows if r["state"] in IN_FLIGHT and r["number"] not in flight}
+        room = wip_room(rows, args.wip, frozenset(people | unflown), frozenset(busy | flight), expedite)
         if args.json:
             print(json.dumps(room, sort_keys=True))
         else:
