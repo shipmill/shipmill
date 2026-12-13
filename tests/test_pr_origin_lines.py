@@ -407,3 +407,11 @@ def test_s119_6_an_issues_path_edit_of_an_issue_keeps_no_lines(tmp_path: Path, h
     edit = ["api", "-X", "PATCH", f"{ISSUES}/7", "-f", "body=new"]
     runner, _, code = run(connected(tmp_path), host, edit, current=current)
     assert code == 7 and body_sent(runner.calls[0][0]) == f"new\n\n{MARKER}"
+
+
+@pytest.mark.parametrize("path", [f"repos/{REPO}/ISSUES/7", f"repos/{REPO}/Pulls/7"])
+def test_s119_6_the_edit_path_is_read_without_case(tmp_path: Path, host: Host, path: str) -> None:
+    # gh api's endpoints match without case (_API_EDITS), so the pull request's path does too
+    current = pull_record(f"old\n\n{STEERED}\n\n{MARKER}")
+    runner, _, code = run(connected(tmp_path), host, ["api", "-X", "PATCH", path, "-f", "body=new"], current=current)
+    assert code == 7 and body_sent(runner.calls[0][0]) == f"new\n\n{STEERED}\n\n{MARKER}"
