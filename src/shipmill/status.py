@@ -658,14 +658,21 @@ def maintainer_of(roles: Sequence[ResolvedRole]) -> tuple[Filler, ...]:
 
 
 def read_issues(
-    repo: str, run: StateRunner, bot_login: str | None, roles: Sequence[ResolvedRole] = (), parked_days: int = 0
+    repo: str,
+    run: StateRunner,
+    bot_login: str | None,
+    roles: Sequence[ResolvedRole] = (),
+    parked_days: int = 0,
+    by_number: bool = False,
 ) -> list[Issue]:
     """triage_state.py's states, read as watch_state.py read them (the same --bot-login and
-    --role flags, spec 036, and [agents] parked_days as --parked-days when not 0, spec 092)"""
+    --role flags, spec 036, and [agents] parked_days as --parked-days when not 0, spec 092);
+    by_number reads the open issues past the first page beside each other (#1995)"""
     script = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
     login = [] if bot_login is None else ["--bot-login", bot_login]
     parked = ["--parked-days", str(parked_days)] if parked_days else []
-    proc = run([sys.executable, str(script), repo, "--json", *arguments(roles), *parked, *login])
+    faster = ["--open-by-number"] if by_number else []
+    proc = run([sys.executable, str(script), repo, "--json", *arguments(roles), *parked, *login, *faster])
     if proc.returncode not in (0, 1):  # 1: an issue needs triage, an answer like 0
         raise ReleaseError(f"triage_state.py failed (exit {proc.returncode}): {proc.stderr.strip()[-500:]}")
     return parse_issues(proc.stdout)

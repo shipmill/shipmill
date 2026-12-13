@@ -4191,12 +4191,14 @@ def triage_command(
     labels: Sequence[str] = (),
     parked: int = 0,
     patch: Path | None = None,
+    by_number: bool = False,
 ) -> list[str]:
     """triage_state.py's command line: with the config's [product] home as --home (spec 038),
     each of roles, a --role flag's NAME=FILLER[,FILLER...] value, as its own --role (spec
     036), each of labels as a --label, which reads only the open issues carrying one
     (spec 046), parked, the config's [agents] parked_days, as --parked-days when not 0
-    (spec 092), and patch, the gate's snapshot.json, as --patch (spec 103)"""
+    (spec 092), patch, the gate's snapshot.json, as --patch (spec 103), and by_number as
+    --open-by-number, which reads the same open issues beside each other (#1995)"""
     cmd = [sys.executable, str(TRIAGE_STATE), repo, "--json"]
     cmd += ["--bot-login", bot_login] if bot_login is not None else []
     cmd += ["--trusted-only"] if trusted_only else []
@@ -4205,6 +4207,7 @@ def triage_command(
     cmd += [item for label in labels for item in ("--label", label)]
     cmd += ["--parked-days", str(parked)] if parked else []
     cmd += ["--patch", str(patch)] if patch is not None else []
+    cmd += ["--open-by-number"] if by_number else []
     return cmd
 
 
@@ -4220,10 +4223,11 @@ def triage_run(
     labels: Sequence[str] = (),
     parked: int = 0,
     patch: Path | None = None,
+    by_number: bool = False,
 ) -> tuple[int, str]:
     """triage_state.py's exit code (0 or 1) and its --json lines; with patch, each of its
     patch drift lines goes on to stderr (spec 103, S-103-21)"""
-    cmd = triage_command(repo, bot_login, trusted_only, home, roles, labels, parked, patch)
+    cmd = triage_command(repo, bot_login, trusted_only, home, roles, labels, parked, patch, by_number)
     return triage_result(subprocess.run(cmd, capture_output=True, text=True, check=False), patch)
 
 
@@ -8977,7 +8981,16 @@ def item_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> Ite
 
     def triage() -> tuple[int, str]:
         home = None if policy is None or text is None else triage_home(text, policy, args.repo)
-        return triage_run(args.repo, args.bot_login, args.trusted_only, home, args.role, parked=parked_days(table))
+        # #1995: --open-items reads every open issue, so it reads those past the first page at once
+        return triage_run(
+            args.repo,
+            args.bot_login,
+            args.trusted_only,
+            home,
+            args.role,
+            parked=parked_days(table),
+            by_number=args.open_items,
+        )
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         # with --trusted-only, PyPI's wait for the plans' shipmill leaves the issues and the pull
