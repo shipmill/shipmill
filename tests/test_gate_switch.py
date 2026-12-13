@@ -4,6 +4,7 @@ before it reads GitHub, and the re-executed tick records it in tick.json and its
 an environment marker stops a second re-exec, and a re-exec that can't run is reported while
 the tick runs on its own version. No launch reads PyPI (tests/test_gate_plugin.py)"""
 
+import dataclasses
 import json
 import tomllib
 from collections.abc import Sequence
@@ -34,6 +35,10 @@ from shipmill.gate import (
     TICK,
     TICK_KEYS,
     Action,
+    HandedPull,
+    HandWhy,
+    InFlight,
+    TickRecord,
     gate,
     load_tick,
     run_command,
@@ -50,6 +55,7 @@ from shipmill.policy import Policy
 from shipmill.requires import running
 from shipmill.verify import plugin_root
 from shipmill.version import Version
+from shipmill.walk import Waited
 
 from .conftest import FakeGitHub
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host
@@ -305,6 +311,23 @@ def test_2497_a_switch_refused_for_the_floor_leaves_switched_out_of_tick_json(ch
     [line] = journal.load_ticks(state_dir(checkout) / journal.TICKS)
     assert line.record[SWITCHED_KEY] == refused.record()  # the journal line keeps the refusal
     assert tick_record(decision, launched, waiting, pruned, dry_run=False)[SWITCHED_KEY] == refused.record()
+
+
+def test_2641_a_switch_refused_for_the_floor_leaves_handed_waits_out_of_tick_json(tmp_path: Path) -> None:
+    """Releases 0.295.0 to 0.307.0 read in_flight.handed's entries as exactly number, until and
+    why: a tick that stays on its own version for a plugin below the floor writes tick.json as
+    that plugin's status reads it (D-164), waits left out, while a tick with no refusal keeps it"""
+    handed = (HandedPull(772, None, HandWhy.IDLE, Waited("other/lib", 5)), HandedPull(774, None, HandWhy.RUNNING))
+    flight = InFlight((), (), (772, 774), None, None, handed=handed)
+    record = TickRecord(NOW, "QUIET", "x", None, None, None, flight)
+    refused = Switch(RUNNING, Version.parse("0.306.0"), "below the floor")
+    path = tmp_path / TICK
+    save_tick(path, dataclasses.replace(record, switched=refused))
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert [set(e) for e in written["in_flight"]["handed"]] == [{"number", "until", "why"}] * 2
+    save_tick(path, record)
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert written["in_flight"]["handed"][0]["waits"] == "other/lib#5"
 
 
 def test_2497_tick_json_with_a_key_this_release_doesnt_know_still_reads(checkout: Git) -> None:

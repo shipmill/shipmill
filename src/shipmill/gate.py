@@ -5435,11 +5435,16 @@ def load_tick(path: Path) -> TickRecord | None:
 def save_tick(path: Path, record: TickRecord) -> None:
     """Written to a temporary file and moved into place, so a reader never sees half of one. A
     switch refused for the floor stays out of it (D-164): the older plugin's strict load_tick, in
-    its status or a later tick on it, would refuse the key; the journal line and --json keep it"""
+    its status or a later tick on it, would refuse the key; the journal line and --json keep it.
+    So do in_flight.handed's waits (#2641), which 0.295.0 to 0.307.0 refuse"""
     path.parent.mkdir(parents=True, exist_ok=True)
     found = record.record()
     if record.switched is not None and record.switched.below_floor:
         del found[SWITCHED_KEY]
+        flight = found["in_flight"]
+        if isinstance(flight, dict) and isinstance(handed := flight.get(HANDED_KEY), list):
+            for entry in handed:
+                entry.pop(HANDED_WAITS, None)
     temp = path.with_name(f".{path.name}.tmp")
     temp.write_text(json.dumps(found, indent=2) + "\n", encoding="utf-8")
     os.replace(temp, path)
