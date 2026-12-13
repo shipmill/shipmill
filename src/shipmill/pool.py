@@ -946,10 +946,11 @@ def deserialized(data: Mapping[str, Any]) -> Proposal:
 def body(record: int | None, proposals: Sequence[Proposal]) -> str:
     """The record's body: the marker, how to take or decline, and the open proposals ranked"""
     number = "<this issue>" if record is None else str(record)
+    cli = cli_command()
     lines = [
         RECORD_MARKER,
-        "The pool review's open proposals, ranked (spec 145). `shipmill pool take <P-id>` takes one the App may "
-        f'take; decline one with `shipmill decision note {number} --by <login> --text "decline P-<id>: <why>" '
+        f"The pool review's open proposals, ranked (spec 145). `{cli} pool take <P-id>` takes one the App may "
+        f'take; decline one with `{cli} decision note {number} --by <login> --text "decline P-<id>: <why>" '
         '--until "the evidence of P-<id> changes from <fingerprint>"`.',
         "",
     ]

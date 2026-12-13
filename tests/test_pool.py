@@ -13,7 +13,7 @@ import dataclasses
 import datetime as dt
 import json
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -21,12 +21,19 @@ import pytest
 
 from shipmill import item_list, link, pool
 from shipmill.autonomy import Autonomy, AutonomyPolicy
+from shipmill.cli import main
 from shipmill.decide import DecisionPolicy, Level, Zone
 from shipmill.errors import ReleaseError
 from shipmill.operations import Refused
 from shipmill.pr_plan import _gate
+from tests.test_app import REPO as GH_REPO
+from tests.test_app import FakeSigner
+from tests.test_app_gh import Host, checkout, host
+from tests.test_app_token import MintApi
 from tests.test_triage_state import open_issue as triage_issue
 from tests.test_triage_state import run_script as triage_run
+
+__all__ = ["host"]  # the fixture, shared with test_app_gh
 
 FIXTURE = Path(__file__).parent / "fixtures" / "pool" / "2026-12-13.json"
 REPO = "o/r"
@@ -1072,3 +1079,111 @@ def test_s145_17_with_product_a_run_reads_each_repo_with_its_reader_and_writes_o
     assert asked == [REPO, "o/c"] and component.calls == ["list", "issues", "pullRequests"]
     assert result["proposals"][0]["items"] == ["o/c#2", "#1"]
     assert all(w[1] in (RECORD, "Pool review", "shipmill-pool-review") for w in hub.writes)
+
+
+# -- the CLI: `shipmill pool`, through shipmill gh's path ------------------------------------------
+
+CONFIG = 'name = "demo"\nmode = "off"\nbranch = "main"\n\n[agents]\nprompt = "/t"\nidentity = "host"\n'
+
+
+class GhForge:
+    """gh as `shipmill gh` runs it, its output captured: GraphQL reads answered by the forge, and
+    the pool's writes made to it through the test hub"""
+
+    def __init__(self, forge: Forge) -> None:
+        self.forge = forge
+        self.hub = Hub(forge)
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
+        args = list(argv[1:])
+        self.calls.append(args)
+        flags = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in args if "=" in a}
+        if args[:2] == ["api", "graphql"]:
+            query = flags.pop("query")
+            return 0, json.dumps(self.forge.graphql(query, flags))
+        if args[:2] == ["api", "--paginate"] and args[2].endswith("/labels"):
+            return 0, "".join(f"{n}\n" for n in self.forge.labels)
+        if args[:2] == ["label", "create"]:
+            self.hub.create_label(args[2], "", "")
+            return 0, ""
+        if args[:2] == ["issue", "create"]:
+            text = self.text(args)
+            number = self.hub.open_issue(args[args.index("--title") + 1], text, args[args.index("--label") + 1])
+            return 0, f"https://github.com/{REPO}/issues/{number}\n"
+        if args[:2] == ["issue", "edit"] and ("--body-file" in args or "--body" in args):
+            self.hub.edit_body(int(args[2]), self.text(args))
+            return 0, ""
+        if args[:2] == ["issue", "comment"]:
+            return 0, self.hub.comment(int(args[2]), self.text(args)) + "\n"
+        if args[0] == "api" and "PATCH" in args:
+            return 0, ""
+        if args[0] == "api":  # an item read shipmill gh makes before a write
+            data = {"state": "open", "title": "t", "labels": [], "body": "", "created_at": "2026-12-01T00:00:00Z"}
+            return (0, "") if "--paginate" in args else (0, json.dumps(data))
+        return 0, ""
+
+    @staticmethod
+    def text(args: list[str]) -> str:
+        """A write's body, as shipmill gh hands it to gh: --body, or the file of --body-file"""
+        if "--body" in args:
+            return args[args.index("--body") + 1]
+        return Path(args[args.index("--body-file") + 1]).read_text(encoding="utf-8")
+
+
+def pool_cli(root: Path, host: Host, gh: GhForge, *args: str) -> int:
+    return main(
+        ["--repo", str(root), "pool", *args],
+        api=MintApi(expires_from=dt.datetime.now(dt.UTC)),
+        signer=FakeSigner(),
+        environ=host.env(),
+        home=host.home,
+        gh_capture=gh,
+        login=lambda: "amy",
+        now=NOW,
+    )
+
+
+def test_s145_1_through_the_cli_review_json_prints_one_object_and_exits_0(
+    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = checkout(tmp_path, CONFIG)
+    gh = GhForge(Forge(GH_REPO, [gnode(1, words(0, 30)), gnode(2, words(0, 30), created="2026-12-02T00:00:00Z")], []))
+    assert pool_cli(root, host, gh, "review", "--json") == 0
+    out, err = capsys.readouterr()
+    (line,) = out.splitlines()
+    printed = json.loads(line)
+    assert printed["ok"] is True and printed["operation"] == "pool review" and printed["item"] == GH_REPO
+    assert {"proposals", "references", "near", "items", "unchanged", "partial", "spend"} <= set(printed["result"])
+    assert printed["result"]["proposals"][0]["kind"] == "duplicate"
+    assert any(call[:2] == ["issue", "create"] for call in gh.calls)
+
+
+def test_s145_5_through_the_cli_a_refusal_exits_2_with_its_json(
+    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = checkout(tmp_path, CONFIG)
+    gh = GhForge(Forge(GH_REPO, [gnode(1), gnode(2)], []))
+    code = pool_cli(root, host, gh, "propose", "cluster", "--root", "1", "--member", "77", "--case", "c", "--json")
+    printed = json.loads(capsys.readouterr().out)
+    assert code == 2 and printed["ok"] is False and printed["refusals"][0]["code"] == "NOT_OPEN"
+    assert not any(call[0] == "issue" for call in gh.calls)
+
+
+def test_s145_15_through_the_cli_dry_run_writes_nothing(
+    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = checkout(tmp_path, CONFIG)
+    gh = GhForge(Forge(GH_REPO, [gnode(1, words(0, 30)), gnode(2, words(0, 30), created="2026-12-02T00:00:00Z")], []))
+    assert pool_cli(root, host, gh, "review", "--dry-run") == 0
+    out = capsys.readouterr().out
+    assert "would write: open: `Pool review`" in out
+    assert not any(call[0] in ("issue", "label") for call in gh.calls)
+
+
+def test_identity_none_exits_2_before_any_write(tmp_path: Path, host: Host) -> None:
+    root = checkout(tmp_path, CONFIG.replace('"host"', '"none"'))
+    gh = GhForge(Forge(GH_REPO, [gnode(1)], []))
+    with pytest.raises(ReleaseError):
+        pool_cli(root, host, gh, "review")
+    assert not any(call[0] in ("issue", "label") for call in gh.calls)
