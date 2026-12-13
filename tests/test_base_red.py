@@ -174,6 +174,7 @@ def base_red(tmp_path: Path, github: GitHubAnswers, *args: str) -> subprocess.Co
     env = {
         **os.environ,
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],  # the test's own host state (spec 155)
         "FAKE_GH_DATA": str(data),
         "FAKE_GH_CALLS": str(tmp_path / "gh-calls"),
     }
@@ -605,6 +606,7 @@ def test_s079_5_the_default_branch_is_read_without_branch(tmp_path: Path) -> Non
     env = {
         **os.environ,
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],  # the test's own host state (spec 155)
         "FAKE_GH_DATA": str(tmp_path / "gh.json"),
         "FAKE_GH_CALLS": str(tmp_path / "gh-calls"),
     }

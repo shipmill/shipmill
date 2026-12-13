@@ -405,7 +405,11 @@ def run_script(tmp_path: Path, cwd: Path, *flags: str) -> tuple[subprocess.Compl
             }
         },
     }
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_LOG": str(tmp_path / "calls.log")}
+    env = {
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "FAKE_LOG": str(tmp_path / "calls.log"),
+    }
     for key, value in files.items():
         (tmp_path / f"{key}.json").write_text(json.dumps(value), encoding="utf-8")
         env[key] = str(tmp_path / f"{key}.json")

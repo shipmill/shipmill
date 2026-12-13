@@ -307,6 +307,7 @@ def test_s053_12_triage_state_prints_the_specs_an_open_issue_links(tmp_path: Pat
     (tmp_path / "first.json").write_text(json.dumps(first), encoding="utf-8")
     env = {
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],  # the test's own host state (spec 155)
         "FAKE_LOG": str(tmp_path / "gh.log"),
         "FAKE_FIRST": str(tmp_path / "first.json"),
         "FAKE_PULLS": "{}",

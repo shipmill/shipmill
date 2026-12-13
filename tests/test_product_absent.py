@@ -7,6 +7,7 @@ import datetime as dt
 import importlib.util
 import io
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -162,7 +163,7 @@ def test_s038_4_the_gates_helpers_and_app_check_are_as_before(tmp_path: Path, co
     save_token(
         state_dir(git) / CACHE, Token("cached-secret", dt.datetime.now(dt.UTC) + dt.timedelta(hours=1), REPO, APP_ID)
     )
-    env = {"PATH": path, "RECORD": str(record)}
+    env = {"XDG_STATE_HOME": os.environ["XDG_STATE_HOME"], "PATH": path, "RECORD": str(record)}
     done = subprocess.run(
         [str(helpers.git_credential), "get"], input=GET, capture_output=True, text=True, check=False, env=env
     )

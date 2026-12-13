@@ -120,7 +120,11 @@ def test_s022_12_the_script_reports_off_milestone_and_exits_1(tmp_path: Path) ->
     data = tmp_path / "gh.json"
     page = first_page([build(None, "1.5.0")])
     data.write_text(json.dumps({"data": {"repository": page}}), encoding="utf-8")
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+    env = {
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "FAKE_GH_DATA": str(data),
+    }
     # a checkout without docs/product.md: spec 111's reads stay off
     proc = subprocess.run(
         [sys.executable, str(SCRIPT), "o/r", "--json"],
@@ -156,7 +160,11 @@ def test_s022_12_an_off_milestone_issue_with_an_open_pr_still_counts_against_the
     item["timelineItems"]["nodes"] = [{"willCloseTarget": True, "source": {"number": 8, "state": "OPEN"}}]
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"data": {"repository": first_page([item])}}), encoding="utf-8")
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+    env = {
+        "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"],
+        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "FAKE_GH_DATA": str(data),
+    }
     proc = subprocess.run(
         [sys.executable, str(SCRIPT), "o/r", "--json", "--wip", "1"],
         capture_output=True,

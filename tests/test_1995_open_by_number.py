@@ -6,6 +6,7 @@ falls back to the paged read; a numbered read that fails keeps its own error"""
 
 import importlib.util
 import json
+import os
 import random
 import re
 import subprocess
@@ -70,7 +71,7 @@ def issue(number: int) -> dict[str, Any]:
 def values(cmd: list[str]) -> tuple[str, dict[str, str]]:
     """A gh api graphql command's query and its variables"""
     query = next(a for a in cmd if a.startswith("query="))[len("query=") :]
-    found = dict(a.split("=", 1) for a in cmd[5:] if a not in ("-f", "-F") and not a.startswith("query="))
+    found = dict(a.split("=", 1) for a in cmd[5:] if a not in ("-f", "-F", "--include") and not a.startswith("query="))
     return query, found
 
 
@@ -266,7 +267,7 @@ def test_1995_the_script_prints_the_same_lines_by_number(tmp_path: Path) -> None
         encoding="utf-8",
     )
     gh.chmod(0o700)
-    env = {"PATH": f"{fakes}:/usr/bin:/bin"}
+    env = {"PATH": f"{fakes}:/usr/bin:/bin", "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"]}
     outputs = []
     for flags in ([], ["--open-by-number"]):
         proc = subprocess.run(
