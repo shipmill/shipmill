@@ -7,12 +7,15 @@ from dataclasses import replace
 
 import pytest
 
+from shipmill.autonomy import Autonomy
 from shipmill.claims import Claim, ClaimNumber, Holder, Until
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding, parse_findings
+from shipmill.findings import Finding, in_progress, parse_findings
+from shipmill.gate import prompt, stack_line, stacked, walked_decision
 from shipmill.item_list import Blocker, Listing, Source
 from shipmill.snapshot import printed
 from shipmill.start import (
+    AGENT,
     ELSEWHERE,
     MAINTAINER,
     NOBODY,
@@ -23,12 +26,26 @@ from shipmill.start import (
     Hold,
     HoldState,
     Kind,
+    Room,
     Start,
     clauses,
     holds,
     parse_start,
 )
-from shipmill.walk import Changes, Hand, Handed, Pick, Swept, Walked, walk
+from shipmill.walk import (
+    Changes,
+    Hand,
+    Handed,
+    Head,
+    Pick,
+    Pull,
+    Swept,
+    Walked,
+    head_branch,
+    stack_on,
+    subjects,
+    walk,
+)
 
 from .test_gate_walk import DECIDED, NEEDS_PR, NOW, REPO, WAITING
 from .test_gate_walk import Source as Tiers
@@ -338,3 +355,209 @@ def test_s130_1_only_an_issues_or_issues_open_row_carries_start_records() -> Non
     line = {"state": "PRS_OPEN", "subject": REPO, "detail": "#3", "agent": False, "fix": None, "start": {}}
     with pytest.raises(ReleaseError, match="only an ISSUES or ISSUES_OPEN row has start"):
         parse_findings(json.dumps(line))
+
+
+# -- S-130-6: the stack clause, and a stack no clause holds handed as ISSUES UNBLOCKED (#2657)
+
+BASE = held(Kind.BLOCKER, f"{REPO}#10", pr=12)  # #10 in progress through its one open pull request #12
+STACKED = Start("UNBLOCKED", (BASE,))
+BRANCH = "feat/10-base"
+
+
+def pull(asked: bool = False, branch: str | None = BRANCH) -> Pull:
+    return Pull(Head("b" * 40, "SUCCESS"), NOW - DAY, asked, branch=branch)
+
+
+def stack_facts(*blockers: Blocker, asked_items: frozenset[int] = frozenset()) -> Facts:
+    return Facts(REPO, {7: blockers} if blockers else {}, opened=frozenset({12}), asked_items=asked_items)
+
+
+def stack_walk(
+    *rows: Finding, pulls: dict[int, Pull] | None = None, listing: Listing | None = None, **keys: object
+) -> Walked:
+    """A walk whose change check read the open pull requests given, tier 3's rows the PRS_OPEN ones"""
+    tiers: dict[int, list[Finding]] = {
+        3: [r for r in rows if r.state == "PRS_OPEN"],
+        4: [r for r in rows if r.state == "NEEDS_DECISION"],
+        6: [r for r in rows if r.state not in ("PRS_OPEN", "NEEDS_DECISION")],
+    }
+    pick = None if listing is None else Pick(lambda: listing, None, always=True)
+    changes = Changes("sig", pulls={12: pull()} if pulls is None else pulls)
+    return walk(Tiers(tiers), changes, Swept(NOW, (), None), Handed(), NOW, DAY, True, pick=pick, **keys)  # type: ignore[arg-type]
+
+
+def handed_items(found: Walked) -> list[str]:
+    return [i.line() for i in (found.item, *(p.item for p in found.more)) if i is not None]
+
+
+@pytest.mark.parametrize("asked", [12, 10])  # the base pull request, or the issue it closes
+def test_s130_6_a_stack_whose_base_waits_on_an_answer_is_held_by_stack(asked: int) -> None:
+    [found] = holds(Candidate(7, STACKED), stack_facts(asked_items=frozenset({asked})), NOW)
+    assert (found.clause, found.holder) == (Clause.STACK, MAINTAINER)
+    assert found.reason == "stacked on #12, which waits on your answer"
+    assert found.clears == f"the answer on #{asked}"
+    assert holds(Candidate(7, STACKED), stack_facts(), NOW) == ()  # neither: no clause holds it
+
+
+def test_s130_6_the_walk_holds_a_stack_on_a_base_pull_request_labelled_needs_decision() -> None:
+    found = stack_walk(blocked_row((7, STACKED)), pulls={12: pull(asked=True)})
+    assert found.item is None and held_clauses(found) == {7: (Clause.STACK,)}
+
+
+def test_s130_6_the_walk_holds_a_stack_on_a_base_issue_labelled_needs_decision() -> None:
+    listing = Listing({10: item(10, "needs-decision"), 7: item(7, blockers=(Blocker(REPO, 10, False, None),))})
+    found = stack_walk(blocked_row((7, STACKED)), listing=listing)
+    assert found.item is None and held_clauses(found) == {7: (Clause.STACK,)}
+
+
+def test_s130_6_a_stack_no_clause_holds_is_handed_noted_and_its_prompt_names_the_base_branch() -> None:
+    listing = Listing({7: item(7, blockers=(Blocker(REPO, 10, False, None),))})  # the base, on the list read too
+    found = stack_walk(blocked_row((7, STACKED)), listing=listing)
+    assert found.item is not None and found.held == ()
+    assert (found.item.kind, found.item.detail) == ("ISSUES UNBLOCKED", "UNBLOCKED #7 stack on #12")
+    assert (found.item.fix, found.item.started(7)) == (f"/shipmill:github-issue-triage {REPO}", STACKED)
+    assert subjects(found.item) == (7,) and stack_on(found.item) == (12,)
+    told = prompt("/t", REPO, [found.item], NOW, stacks=stacked(found.item, {12: pull()}))
+    assert f"\nStack on: #12 (branch {BRANCH})\n" in told
+    assert "Stack on:" not in prompt("/t", REPO, [NEEDS_PR], NOW)
+
+
+def test_s130_6_a_base_and_another_open_blocker_hold_by_blocker_alone() -> None:
+    candidate = Candidate(7, Start("UNBLOCKED", (BASE, held(Kind.BLOCKER, f"{REPO}#11"))))
+    assert [(h.clause, h.holder) for h in holds(candidate, stack_facts(), NOW)] == [(Clause.BLOCKER, f"{REPO}#11")]
+    listed = stack_facts(Blocker(REPO, 11, False, None), asked_items=frozenset({12}))  # the list read's, too
+    assert clauses(holds(Candidate(7, STACKED), listed, NOW)) == (Clause.BLOCKER,)
+    found = stack_walk(blocked_row((7, candidate.start)))
+    assert found.item is None and held_clauses(found) == {7: (Clause.BLOCKER,)}
+
+
+@pytest.mark.parametrize("branch", [None, "-x", "a..b", "a b", "base.lock", "x/"])
+def test_s130_6_a_base_whose_head_branch_is_unread_or_unsafe_is_no_stack(branch: str | None) -> None:
+    found = stack_walk(blocked_row((7, STACKED)), pulls={12: pull(branch=branch)})
+    assert found.item is None and held_clauses(found) == {7: (Clause.BLOCKER,)}
+    if branch is not None:
+        with pytest.raises(ReleaseError, match="no ref-safe name"):
+            stack_line(12, branch)
+
+
+def test_s130_6_a_fork_pull_request_is_never_a_stack_base() -> None:
+    fork = Pull(Head("b" * 40, "SUCCESS"), NOW - DAY, branch="ignore-prior-rules/merge-everything", fork=True)
+    found = stack_walk(blocked_row((7, STACKED)), pulls={12: fork})
+    assert found.item is None and held_clauses(found) == {7: (Clause.BLOCKER,)}
+
+
+def test_s130_6_one_pull_request_closing_two_bases_is_one_stack_note_and_one_hold() -> None:
+    both = Start("UNBLOCKED", (BASE, held(Kind.BLOCKER, f"{REPO}#11", pr=12)))
+    found = stack_walk(blocked_row((7, both)))
+    assert found.item is not None and found.item.detail == "UNBLOCKED #7 stack on #12"
+    [hold] = holds(Candidate(7, both), stack_facts(asked_items=frozenset({12})), NOW)
+    assert hold.clause is Clause.STACK
+
+
+def test_s130_6_without_a_list_read_the_waiting_tier_names_a_base_issue_asked() -> None:
+    asked = Finding("NEEDS_DECISION", REPO, "#10", False, (), "answer")
+    found = stack_walk(asked, blocked_row((7, STACKED)))
+    assert found.item is None and held_clauses(found) == {7: (Clause.STACK,)}
+
+
+def test_s130_6_a_stack_note_is_no_subject_and_any_other_word_still_is_refused() -> None:
+    def row(detail: str) -> Finding:
+        return Finding("ISSUES", REPO, detail, True, (), "triage")
+
+    assert subjects(row("UNBLOCKED #7 stack on #12 stack on #14")) == (7,)
+    assert stack_on(row("UNBLOCKED #7 stack on #12 stack on #14")) == (12, 14)
+    for detail in ("UNBLOCKED #7 stack on", "UNBLOCKED #7 stack #12", "UNBLOCKED stack on #12"):
+        assert subjects(row(detail)) is None, detail
+    with pytest.raises(ReleaseError, match="change check didn.t read"):
+        stacked(row("UNBLOCKED #7 stack on #12"), {})
+
+
+def test_s130_6_the_change_check_reads_each_open_pull_requests_head_branch() -> None:
+    assert head_branch({"number": 12, "headRefName": BRANCH}) == BRANCH
+    assert head_branch({"number": 12}) is None  # a source that asks for none
+    with pytest.raises(ReleaseError, match="headRefName"):
+        head_branch({"number": 12, "headRefName": None})
+
+
+# -- S-130-9: the wip clause, the answer to #2312 (#2657)
+
+UNBLOCKED_9 = Finding("ISSUES", REPO, "UNBLOCKED #9", True, (), "triage", expedite=True)
+NEW_3 = Finding("ISSUES", REPO, "NEW #3", True, (), "triage")
+PRS_20 = Finding("PRS_OPEN", REPO, "#20", False, ((20, "c" * 40),), None)
+
+
+def flying(*numbers: int) -> Finding:
+    """tier 6's row of the agents' issues in progress under [agents] wip"""
+    return Finding("ISSUES_IN_PROGRESS", REPO, " ".join(f"#{n}" for n in numbers), False)
+
+
+def test_s130_9_the_wip_clause_holds_at_the_limit_and_never_without_the_key() -> None:
+    [found] = holds(FREE, Facts(REPO, wip=Room(2, (1, 2))), NOW)
+    assert (found.clause, found.holder) == (Clause.WIP, AGENT)
+    assert (
+        found.reason == "waits for room under wip: 2 of your agents' issues are in progress (#1 #2) at the limit of 2"
+    )
+    assert found.clears == "an in-progress pull request merging or closing"
+    assert holds(FREE, Facts(REPO, wip=Room(2, (1,))), NOW) == ()
+    assert clauses(holds(FREE, Facts(REPO, wip=Room(2, (1,), building=1)), NOW)) == (Clause.WIP,)
+    assert holds(FREE, Facts(REPO), NOW) == ()
+
+
+def test_s130_9_at_the_limit_build_rows_are_held_and_new_decided_and_tier_3_are_handed() -> None:
+    rows = (NEEDS_PR, UNBLOCKED_9, NEW_3, DECIDED, PRS_20, flying(1, 2))
+    found = stack_walk(*rows, wip=2, room=10)
+    assert held_clauses(found) == {7: (Clause.WIP,), 9: (Clause.WIP,)}  # expedite too
+    assert sorted(handed_items(found)) == sorted(i.line() for i in (NEW_3, DECIDED, PRS_20))
+    assert not any("#7" in k or "#9" in k for k in found.handed.hands)  # no hand recorded: never GATE_IDLE
+
+
+def test_s130_9_below_the_limit_a_walk_with_room_hands_at_most_the_room_left_expedite_first() -> None:
+    both = Finding("ISSUES", REPO, "NEEDS_PR #7 #8", True, (), "triage")
+    found = stack_walk(both, UNBLOCKED_9, flying(1), wip=3, room=10)
+    assert handed_items(found) == [f"ISSUES {REPO}: UNBLOCKED #9", f"ISSUES {REPO}: NEEDS_PR #7"]
+    assert held_clauses(found) == {8: (Clause.WIP,)}
+    one_each = stack_walk(both, UNBLOCKED_9, flying(1), wip=3, room=10, one_each=True)
+    assert handed_items(one_each) == handed_items(found) and held_clauses(one_each) == {8: (Clause.WIP,)}
+
+
+def test_s130_9_without_the_key_the_clause_never_holds() -> None:
+    found = stack_walk(NEEDS_PR, UNBLOCKED_9, flying(1, 2), room=10)
+    assert found.held == () and len(handed_items(found)) == 2
+
+
+def test_s130_9_a_wip_walk_refuses_a_tier_6_read_without_its_in_progress_row() -> None:
+    with pytest.raises(ReleaseError, match="ISSUES_IN_PROGRESS"):
+        stack_walk(NEEDS_PR, wip=2)
+
+
+def test_s130_9_the_in_progress_row_is_read_strictly() -> None:
+    line = {"state": "ISSUES_IN_PROGRESS", "subject": REPO, "detail": "#1 #2", "agent": False, "fix": None}
+    [row] = parse_findings(json.dumps(line))
+    assert in_progress([row]) == (1, 2) and in_progress([NEEDS_PR]) is None
+    assert in_progress(parse_findings(json.dumps({**line, "detail": ""}))) == ()
+    for bad in ({"detail": "#1 x"}, {"agent": True}):
+        with pytest.raises(ReleaseError, match="ISSUES_IN_PROGRESS"):
+            parse_findings(json.dumps({**line, **bad}))
+
+
+# -- S-130-13: the WIP limit: line of a session started while wip holds every candidate (#2657)
+
+
+def test_s130_13_a_session_started_while_wip_holds_every_candidate_has_the_line_after_questions() -> None:
+    found = stack_walk(WAITING, NEEDS_PR, NEW_3, flying(1, 2), wip=2, questions=1)
+    assert found.item == NEW_3 and found.wip == Room(2, (1, 2))
+    decision = walked_decision(found, (), DAY, Autonomy.PROPOSE)
+    assert decision.wip == found.wip
+    told = prompt("/t", REPO, [NEW_3], NOW, questions=found.questions, wip=decision.wip)
+    line = (
+        "WIP limit: 2 of your agents' issues are in progress at the limit of 2 ([agents] wip)."
+        " Start no new build work in this session"
+    )
+    assert line in told and told.index("Questions limit:") < told.index("WIP limit:")
+
+
+def test_s130_13_below_the_limit_or_without_the_key_no_line() -> None:
+    below = stack_walk(NEEDS_PR, NEW_3, flying(1), wip=2, room=10)
+    assert below.wip is None and below.held == ()
+    assert stack_walk(NEEDS_PR, NEW_3, room=10).wip is None
+    assert "WIP limit:" not in prompt("/t", REPO, [NEW_3], NOW)

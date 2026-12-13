@@ -27,7 +27,9 @@ class Clause(StrEnum):
     SPEC = "spec"
     REVERT = "revert"
     VETO = "veto"
+    STACK = "stack"
     CLAIM = "claim"
+    WIP = "wip"
     QUESTIONS = "questions"
 
 
@@ -54,6 +56,7 @@ PULL = re.compile(r"#(?P<number>[1-9]\d*)")
 ELSEWHERE = "elsewhere"  # the holder of what another repo's item or another holder clears
 NOBODY = "nobody"  # the veto window's holder: the clock
 MAINTAINER = "maintainer"
+AGENT = "agent"  # the wip clause's holder: an in-progress pull request of the agents' landing
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,16 +193,66 @@ class Asked:
 
 
 @dataclass(frozen=True, slots=True)
+class Room:
+    """The [agents] wip limit (spec 130's wip clause): the limit, the agents' issues in progress
+    as the tier 6 read counts them (triage_state.py --wip's rule), and the build subjects the
+    walk already holds to hand (spec 116), which count in progress too"""
+
+    limit: int
+    in_progress: tuple[int, ...] = ()
+    building: int = 0
+
+    def __post_init__(self) -> None:
+        if self.limit < 1 or self.building < 0:
+            raise ValueError(f"a wip limit is at least 1 and building at least 0, got {self.limit}, {self.building}")
+
+    @property
+    def count(self) -> int:
+        """The issues in progress, the build subjects this walk holds among them"""
+        return len(self.in_progress) + self.building
+
+    @property
+    def full(self) -> bool:
+        return self.count >= self.limit
+
+    @property
+    def left(self) -> int:
+        """How many more build subjects may start under the limit"""
+        return max(self.limit - self.count, 0)
+
+    def named(self) -> str:
+        return " ".join(f"#{n}" for n in self.in_progress)
+
+    def prompt_line(self) -> str:
+        """S-130-13: the line a session's prompt carries when the gate starts it while wip holds
+        every candidate, worded as spec 120's Questions limit: line, from the digits the gate
+        parsed (D-16)"""
+        return (
+            f"WIP limit: {self.count} of your agents' issues are in progress at the limit of {self.limit}"
+            " ([agents] wip). Start no new build work in this session: dispatch no implementer and open no pull"
+            " request for an issue that reads NEEDS_PR or UNBLOCKED, or that this session's triage gives an"
+            " implement verdict; triage, take up answers, review, and land as usual."
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class Facts:
     """What the clauses read beside the candidate's start record: the repo (owner/name); the
     list read's blockers by issue number (spec 123, spec 126), each issue's waits of either
     source; a live claim by another holder on the candidate (spec 102), None without one or
-    before the walk read claims; and the questions limit when reached (spec 120)"""
+    before the walk read claims; the questions limit when reached (spec 120); the open pull
+    requests the change check read whose head a stack can branch from (opened, spec 130's stack
+    base); the numbers of the repo's open issues and pull requests labelled needs-decision, from
+    the change check and the list read (asked_items); and the [agents] wip room, None without the
+    key"""
 
     repo: str
     blockers: Mapping[int, tuple[Blocker, ...]] = field(default_factory=dict)
     claim: Claim | None = None
     asked: Asked | None = None
+    opened: frozenset[int] = frozenset()
+    asked_items: frozenset[int] = frozenset()
+    wip: Room | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,12 +271,30 @@ def holder_of(item_repo: str, repo: str, named: str) -> str:
     return named if item_repo.lower() == repo.lower() else ELSEWHERE
 
 
+def stack_bases(candidate: Candidate, facts: Facts) -> tuple[Hold, ...]:
+    """Spec 130: the candidate's stack bases, each an open blocker hold of its start record on an
+    issue of its own repo with `pr` set, a pull request the change check read open with a head a
+    stack can branch from (facts.opened); a base whose pull request it didn't read is none, so
+    the blocker clause holds it"""
+    return tuple(
+        h
+        for h in candidate.start.holds
+        if h.kind is Kind.BLOCKER
+        and h.state is HoldState.OPEN
+        and h.pr is not None
+        and h.pr in facts.opened
+        and h.repo.lower() == facts.repo.lower()
+    )
+
+
 def blocker(candidate: Candidate, facts: Facts) -> list[Held]:
     """S-130-2: each open item the candidate waits on, from the list read's blocked-by relations
-    and text-wait lines, and the start record's open blocker holds; each named once"""
+    and text-wait lines, and the start record's open blocker holds; each named once. S-130-6: a
+    stack base, from either source, is the stack clause's, never this one's"""
     named: dict[str, Held] = {}
+    bases = {h.on.lower() for h in stack_bases(candidate, facts)}
     for b in facts.blockers.get(candidate.number, ()):
-        if b.closed:
+        if b.closed or b.named.lower() in bases:
             continue
         shown = b.named
         named.setdefault(
@@ -236,7 +307,7 @@ def blocker(candidate: Candidate, facts: Facts) -> list[Held]:
             ),
         )
     for h in candidate.start.holds:
-        if h.kind is Kind.BLOCKER and h.state is HoldState.OPEN:
+        if h.kind is Kind.BLOCKER and h.state is HoldState.OPEN and h.on.lower() not in bases:
             named.setdefault(
                 h.on.lower(),
                 Held(Clause.BLOCKER, f"waits on {h.on}", f"{h.on} closing", holder_of(h.repo, facts.repo, h.on)),
@@ -302,6 +373,27 @@ def veto(candidate: Candidate, now: dt.datetime) -> list[Held]:
     return found
 
 
+def stack(candidate: Candidate, facts: Facts, blocked: bool) -> list[Held]:
+    """S-130-6: a candidate whose only open blockers are stack bases (blocked: the blocker clause
+    holds nothing) is held while a base's pull request, or the issue it closes, is labelled
+    needs-decision; each such base named once"""
+    if blocked:
+        return []
+    found: dict[int | None, Held] = {}
+    for h in stack_bases(candidate, facts):
+        if h.pr in facts.asked_items or h.number in facts.asked_items:
+            found.setdefault(
+                h.pr,
+                Held(
+                    Clause.STACK,
+                    f"stacked on #{h.pr}, which waits on your answer",
+                    f"the answer on #{h.pr if h.pr in facts.asked_items else h.number}",
+                    MAINTAINER,
+                ),
+            )
+    return list(found.values())
+
+
 def claim(candidate: Candidate, facts: Facts) -> list[Held]:
     """S-130-8: a live claim by a holder other than the gate's own sessions holds it"""
     held = facts.claim
@@ -313,6 +405,24 @@ def claim(candidate: Candidate, facts: Facts) -> list[Held]:
             f"claimed by {held.holder} until {held.until}",
             "the claim's release or lapse",
             ELSEWHERE,
+        )
+    ]
+
+
+def wip(facts: Facts) -> list[Held]:
+    """S-130-9: [agents] wip is set and its limit or more of the agents' issues are in progress,
+    the build subjects this walk already holds among them; never without the key"""
+    room = facts.wip
+    if room is None or not room.full:
+        return []
+    named = f" ({room.named()})" if room.in_progress else ""
+    return [
+        Held(
+            Clause.WIP,
+            f"waits for room under wip: {room.count} of your agents' issues are in progress{named}"
+            f" at the limit of {room.limit}",
+            "an in-progress pull request merging or closing",
+            AGENT,
         )
     ]
 
@@ -336,12 +446,15 @@ def questions(facts: Facts) -> list[Held]:
 def holds(candidate: Candidate, facts: Facts, now: dt.datetime) -> tuple[Held, ...]:
     """Every clause that holds the candidate, in the order Clause names (S-130-1); empty: it may
     start"""
+    blocked = blocker(candidate, facts)
     return (
-        *blocker(candidate, facts),
+        *blocked,
         *spec(candidate, facts),
         *revert(candidate, facts),
         *veto(candidate, now),
+        *stack(candidate, facts, bool(blocked)),
         *claim(candidate, facts),
+        *wip(facts),
         *questions(facts),
     )
 

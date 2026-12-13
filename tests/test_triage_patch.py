@@ -494,7 +494,6 @@ def test_s103_patch_an_unwritable_snapshot_exits_2_naming_it(tmp_path: Path) -> 
 def test_s103_patch_goes_with_json_alone(tmp_path: Path) -> None:
     for flags in (
         ["--patch", "x"],
-        ["--json", "--patch", "x", "--wip", "2"],
         ["--json", "--patch", "x", "--label", "y"],
     ):
         proc = subprocess.run([sys.executable, str(SCRIPT), "o/r", *flags], capture_output=True, text=True, check=False)
