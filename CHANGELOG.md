@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.312.0] - 2026-12-13
+
+### Changed
+
+- `gh_call.py`'s logic, the one way shipmill runs gh, moves as it is into the package module `shipmill.scripts.gh_call`, typed under strict mypy (spec 148, S-148-4): `skills/github-ship-watch/scripts/gh_call.py` keeps only the guard and a shim, so a skill script that loads it by its path gets the package module's names as the same objects and its rebindings, `shipmill.gh_call` imports the module instead of loading the script, and `shipmill script gh-call` calls its `main` in process; no retry, wait, or output changes (#2766)
+
 ## [0.311.0] - 2026-12-13
 
 ### Added
@@ -4874,7 +4880,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.311.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.312.0...HEAD
+[0.312.0]: https://github.com/shipmill/shipmill/compare/v0.311.0...v0.312.0
 [0.311.0]: https://github.com/shipmill/shipmill/compare/v0.310.0...v0.311.0
 [0.310.0]: https://github.com/shipmill/shipmill/compare/v0.309.0...v0.310.0
 [0.309.0]: https://github.com/shipmill/shipmill/compare/v0.308.0...v0.309.0
