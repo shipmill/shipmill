@@ -3467,9 +3467,10 @@ GIT_VALUED = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "
 GIT_REMOTE = frozenset({"fetch", "pull", "push", "clone", "ls-remote", "remote update", "submodule update"})
 # #2668: git's own remote failure, a line git or ssh prints itself (fatal:, error:, ssh:) that names
 # a network failure; a hook's output inside a push or pull prints its lines otherwise, so a refused
-# connection in its test run is the project's
+# connection in its test run is the project's; the prefix is git's and ssh's own lowercase, so a
+# hook's ERROR:root: log line isn't one
 GIT_NETWORK = re.compile(
-    rf"^(?:fatal|error|ssh):.*(?:{NETWORK.pattern}|Failed to connect to|Couldn't connect to server)",
+    rf"^(?-i:fatal|error|ssh):.*(?:{NETWORK.pattern}|Failed to connect to|Couldn't connect to server)",
     re.IGNORECASE | re.MULTILINE,
 )
 # #2493 (D-181): the parts beside a network call that print none of the project's text: the
