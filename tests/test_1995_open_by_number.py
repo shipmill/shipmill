@@ -285,3 +285,58 @@ def test_1995_the_script_prints_the_same_lines_by_number(tmp_path: Path) -> None
 def test_1995_the_list_narrows_by_label_as_the_open_issues_pages_do(ts: ModuleType) -> None:
     assert 'issues(states: OPEN, labels: ["a"], first: 100' in ts.numbers_query(["a"])
     assert "direction: ASC" in ts.numbers_query(direction="ASC") and "totalCount" in ts.numbers_query()
+
+
+class Shifting(Forge):
+    """The newest list is answered first; then #1150 closes and #999 reopens; then the oldest
+    list, so the two lists, read at different moments, hold as many numbers as are open"""
+
+    def __init__(self) -> None:
+        super().__init__(newest_first(200))
+        self.newest_done = threading.Event()
+
+    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        query, found = values(cmd)
+        kind = self.kind(query, found)
+        if kind.startswith("oldest:"):
+            assert self.newest_done.wait(10)
+            with self.lock:
+                self.numbers = [n for n in self.numbers if n != 1150] + [999]
+        proc = super().__call__(cmd)
+        if kind == "newest:c0":
+            self.newest_done.set()
+        return proc
+
+    def answer(self, kind: str, query: str, found: dict[str, str]) -> dict[str, Any]:
+        if kind.startswith("numbered:"):
+            asked = [int(n) for n in kind.split(":", 1)[1].split(",")]
+            state = {n: ("OPEN" if n in self.numbers else "CLOSED") for n in asked}
+            return {"data": {"repository": {f"i{n}": {**issue(n), "state": state[n]} for n in asked}}}
+        return super().answer(kind, query, found)
+
+
+def test_1995_lists_that_do_not_overlap_are_not_taken_for_the_whole(ts: ModuleType) -> None:
+    """A close in the newest list and a reopen past the oldest list's end between the two reads
+    leave the total unchanged; an issue open the whole time between the two lists is still read"""
+    got = [i["number"] for i in by_number(ts, Shifting())["open"]["nodes"]]
+    assert 1100 in got
+    assert got == sorted(got, reverse=True) and len(got) == len(set(got))
+
+
+class Opened(Forge):
+    """The first query sees #1300, opened after the list was read"""
+
+    def answer(self, kind: str, query: str, found: dict[str, str]) -> dict[str, Any]:
+        data = super().answer(kind, query, found)
+        if kind == "first":
+            nodes = [issue(n) for n in ([1300] + self.numbers)[: int(found["size"])]]
+            data["data"]["repository"]["open"]["nodes"] = nodes
+        return data
+
+
+def test_1995_a_change_in_the_first_page_reads_no_number_twice(ts: ModuleType) -> None:
+    forge = Opened(newest_first(129))
+    got = [i["number"] for i in by_number(ts, forge)["open"]["nodes"]]
+    assert got == [1300, *newest_first(129)]
+    asked = [int(n) for c in forge.made("numbered:") for n in c.split(":", 1)[1].split(",")]
+    assert sorted(asked) == sorted(newest_first(129)[19:])  # the list's 20th, which the first page lost, too
