@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.agent_marker import MARKER
-from shipmill.app_gh import read_origin
+from shipmill.app_gh import carries_origin, read_origin
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.gate import GATE_SESSION, SESSION_ENV, ClaudeCli
@@ -187,6 +187,19 @@ def test_s119_1_lines_are_read_one_to_a_line_and_well_formed() -> None:
     assert read_origin(f"text Shipmill-Session: {SESSION}\nShipmill-Origin: steered")[1] == [
         "Shipmill-Session: missing"
     ]
+
+
+def test_s119_1_a_key_is_read_without_case_as_the_merge_reads_it() -> None:
+    """A body read alike at create and at merge (credit.carried_origin reads keys without case)"""
+    assert read_origin(f"shipmill-session: {SESSION}\nSHIPMILL-ORIGIN: steered")[0] is not None
+    assert read_origin(f"shipmill-session: none\n\n{HAND}")[1] == ["Shipmill-Session: given 2 times; write it once"]
+
+
+def test_s119_4_a_lowercase_key_in_a_gate_session_is_read_not_added_to(tmp_path: Path, host: Host) -> None:
+    """A lowercase line is one the merge counts, so the gate refuses it rather than add a second pair"""
+    assert carries_origin("shipmill-origin: steered")
+    said = refused(connected(tmp_path), host, create("x\n\nshipmill-origin: steered"), env={GATE_SESSION: "1"})
+    assert "  Shipmill-Session: missing" in said.splitlines()
 
 
 # -- S-119-2: origin gate only from a session the gate started ------------------------------------

@@ -106,7 +106,7 @@ def test_s139_4_without_the_file_only_the_gates_keys_go(tmp_path: Path) -> None:
     assert settings_of(launched(tmp_path / "w", tmp_path)) == {
         "autoMemoryEnabled": False,
         "claudeMdExcludes": [str(tmp_path / ".claude/**"), str(tmp_path / "CLAUDE*.md")],
-        "env": {"K": "v", GATE_SESSION: "1", MAINTAINER: "m", SESSION_ENV: str(SESSION)},  # S-119-3,
+        "env": {"K": "v", GATE_SESSION: "1", MAINTAINER: "m", SESSION_ENV: str(SESSION)},  # S-119-3
     }
 
 

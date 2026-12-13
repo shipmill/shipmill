@@ -1608,7 +1608,9 @@ def edited_args(
 
 GATE_ENV = "SHIPMILL_GATE"  # `1` in a session `shipmill gate` started, as the delivery hook reads it (D-82)
 SESSION_ENV = "SHIPMILL_SESSION"  # the id `shipmill gate` started its headless session with
-_ORIGIN_LINE = re.compile(rf"({SESSION_KEY}|{ORIGIN_KEY}):(.*)")
+# its key read without case, as credit.carried_origin reads a merge's, so a body reads alike at create and merge
+_ORIGIN_LINE = re.compile(rf"({SESSION_KEY}|{ORIGIN_KEY}):(.*)", re.IGNORECASE)
+_ORIGIN_KEYS = {SESSION_KEY.lower(): SESSION_KEY, ORIGIN_KEY.lower(): ORIGIN_KEY}
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _NONE = NO_SESSION
 _WRITTEN = frozenset({Origin.GATE, Origin.STEERED, Origin.HAND})  # a body names these; unknown only a merge writes
@@ -1662,12 +1664,12 @@ class OriginLines:
 
 def _origin_values(body: str) -> dict[str, list[str]]:
     """The values of every line of body that is, stripped, a `Shipmill-Session:` or
-    `Shipmill-Origin:` line, by key, each value stripped"""
+    `Shipmill-Origin:` line, its key read without case, by key, each value stripped"""
     found: dict[str, list[str]] = {SESSION_KEY: [], ORIGIN_KEY: []}
     for line in body.splitlines():
         matched = _ORIGIN_LINE.fullmatch(line.strip())
         if matched is not None:
-            found[matched.group(1)].append(matched.group(2).strip())
+            found[_ORIGIN_KEYS[matched.group(1).lower()]].append(matched.group(2).strip())
     return found
 
 
