@@ -63,7 +63,10 @@ class Probed:
             elif "/status?" in path:  # the judgment reads the base head's statuses by this path too (D-75)
                 body = {"sha": HEAD_SHA if HEAD_SHA in path else "ba5e0123456789", "total_count": 0, "statuses": []}
             out = "" if status == 304 else json.dumps(body)
-            return gate.gh_call.Response(cmd, 0 if status == 200 else 1, out, "", status, {"etag": etag})
+            answer: subprocess.CompletedProcess[str] = gate.gh_call.Response(
+                cmd, 0 if status == 200 else 1, out, "", status, {"etag": etag}
+            )
+            return answer
         if cmd[:3] == ["gh", "pr", "view"]:
             self.judged += 1
         return self.rest(cmd, env)
