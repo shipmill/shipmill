@@ -304,9 +304,6 @@ def module() -> ModuleType:
     return loaded
 
 
-def test_the_310_reader_reads_project_scripts_as_tomllib_does(module: ModuleType) -> None:
-    text = PYPROJECT + "\n[project.scripts.extra]\nx = 1\n"
-    expected = {"tool": "tool.cli:run"}
-    assert module.project_scripts(PYPROJECT) == expected
-    assert module.project_scripts_310(PYPROJECT) == expected
-    assert module.project_scripts_310(text.replace('tool = "', "'tool' = \"")) == expected
+def test_project_scripts_reads_the_table_with_tomllib(module: ModuleType) -> None:
+    # S-148-8: the 3.10 reader went with the move, a 3.14 module always having tomllib
+    assert module.project_scripts(PYPROJECT) == {"tool": "tool.cli:run"}

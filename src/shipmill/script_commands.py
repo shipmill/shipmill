@@ -55,9 +55,11 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
 MOVED: Mapping[str, Mapping[str, str]] = {
     STATE: {},
     SCRIPT: {
+        "decisions": "shipmill.scripts.decisions",
         "gh-call": "shipmill.scripts.gh_call",
         "metrics": "shipmill.scripts.metrics",
         "retro": "shipmill.scripts.retro",
+        "specs": "shipmill.scripts.specs",
         "trends": "shipmill.scripts.trends",
     },
 }
