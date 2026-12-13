@@ -584,7 +584,7 @@ def test_1484_adding_the_label_under_a_question_not_naming_the_head_exits_2(
     reads, runner = ItemReads([(BOT, "NONE", question)]), Runner()
     with pytest.raises(ReleaseError, match=rf"{found}.*<!-- shipmill:head {HEAD} -->") as raised:
         as_app_1484(tmp_path, host, [group, "edit", "41", "--add-label", "needs-decision"], reads, runner=runner)
-    assert "then add the label" in str(raised.value)
+    assert "decision ask 41" in str(raised.value) and "adds the label" in str(raised.value)  # spec 150
     assert runner.calls == []  # gh never ran
 
 
