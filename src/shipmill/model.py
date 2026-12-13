@@ -15,7 +15,9 @@ from typing import TYPE_CHECKING
 
 from shipmill.errors import ReleaseError
 
-if TYPE_CHECKING:  # start reads claims, which read GitHub: the model names its clause for types alone
+# start reads claims, which read GitHub: the model names its clause for types alone, so
+# typing.get_type_hints can't resolve ClauseHold's annotations
+if TYPE_CHECKING:
     from shipmill.start import Clause
 
 REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
@@ -204,7 +206,7 @@ class Item:
     # S-149-1: the fields the walk reads, from the reads the listing makes; None without one
     title: str | None = None
     state: str | None = None  # triage_state.py's state of an issue; None for a pull request
-    note: str | None = None  # that state's note
+    note: str | None = None  # that state's note, or for a pull request its watch row's
     row: str | None = None  # the watch row that names it (spec 141)
     tier: int | None = None  # that row's walk tier; None for a row no tier hands
     since: str | None = None  # its last activity, ISO in UTC: an issue's updated, a pull request's updatedAt
@@ -299,6 +301,11 @@ class Walk(StrEnum):
     WAITING = "waiting"  # no tier's row names it
 
 
+# S-149-1: the start predicate's clauses whose holder spec 130 gives directly, by value, since the
+# model imports Clause for types alone; blocker, stack, spec and revert come through an item
+DIRECT_CLAUSES = frozenset({"veto", "claim", "wip", "questions"})
+
+
 @dataclass(frozen=True, slots=True)
 class ClauseHold:
     """S-149-1: the start predicate's clause that holds a reading (spec 130), and the open item of
@@ -311,6 +318,8 @@ class ClauseHold:
     def __post_init__(self) -> None:
         if self.on is not None and (isinstance(self.on, bool) or self.on < 1):
             raise ValueError(f"a clause's item is an issue or pull request number, got {self.on!r}")
+        if (self.on is None) != (str(self.clause) in DIRECT_CLAUSES):
+            raise ValueError(f"the {self.clause} clause's holder comes through an item exactly when it isn't direct")
 
 
 @dataclass(frozen=True, slots=True)

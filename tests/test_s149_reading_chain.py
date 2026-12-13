@@ -15,9 +15,15 @@ SRC = Path(model.__file__).parent
 REPO = "acme/widget"
 ISSUE, BLOCKER, PULL = 10, 11, 12
 QUESTION = "NEEDS_DECISION: waits on the maintainer's answer"
-# the modules that build or print the walk's record of an open item; other reads keep records of
-# their own (answer.Item, pool.Item), which the domain project folds in concept by concept (#2646)
-READERS = ("walk", "gate", "queue", "item_status", "item_links", "status", "status_summary")
+# S-149-1's open item record is the walk's record: these are other reads' records, each named with
+# its read, which the domain project folds in concept by concept (#2646)
+OTHER_RECORDS = {
+    ("answer", "Item"),  # an item as the answer reader reads its comments
+    ("pool", "Item"),  # an item as the pool review's full read gives it
+    ("product", "Item"),  # a goal, non-goal or quality bar line of docs/product.md
+    ("review_history", "Item"),  # an entry of a pull request's review history
+    ("merge_checks", "Reading"),  # a CI job's commands as read from its workflow
+}
 WALK_VALUES = {"hand", "due", "running", "handed", "backoff", "idle", "claimed", "held", "observe", "waiting"}
 
 
@@ -62,7 +68,7 @@ def test_s149_1_no_module_but_model_declares_an_item_record_or_a_walk_status_enu
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.ClassDef):
                 continue
-            if path.stem in READERS:
+            if (path.stem, node.name) not in OTHER_RECORDS:
                 assert node.name not in {"Item", "Reading", "Walk"}, (path.name, node.name)
             values = {
                 s.value.value
@@ -83,6 +89,10 @@ def test_s149_1_a_reading_keeps_its_clause_and_verdict_to_their_cases() -> None:
         Reading(item(PULL, Kind.PULL), own=Holder.AGENT, verdict={"verdict": "READY"}, verdict_error="exit 2")
     with pytest.raises(ValueError, match="issue or pull request number"):
         ClauseHold(Clause.BLOCKER, 0)
+    with pytest.raises(ValueError, match="comes through an item"):
+        ClauseHold(Clause.VETO, BLOCKER)
+    with pytest.raises(ValueError, match="comes through an item"):
+        ClauseHold(Clause.BLOCKER)
     pull = Reading(item(PULL, Kind.PULL), own=Holder.AGENT, verdict={"verdict": "BLOCKED", "head": "abc", "lines": []})
     assert pull.item.number == pull.number == PULL
 
@@ -136,6 +146,20 @@ def test_s149_3_the_chain_follows_only_this_repos_open_items_and_ends_on_a_cycle
 
     with pytest.raises(ValueError, match="one reading per open item"):
         chain([first, first], REPO)
+
+    outside = Reading(item(3, waits_on=(f"{REPO}#1",)), own=Holder.NOBODY)
+    assert chain([first, second, outside], REPO)[3] == Placement(Holder.POSTPONED, (1,), 1, "#1's condition", ())
+
+
+def test_s149_3_a_clause_item_also_waited_on_is_one_link() -> None:
+    held = Reading(
+        item(ISSUE, waits_on=(f"{REPO}#{BLOCKER}",)),
+        own=Holder.POSTPONED,
+        walk=Walk.HELD,
+        reason="held",
+        clause=ClauseHold(Clause.BLOCKER, BLOCKER),
+    )
+    assert model.links(held, REPO, frozenset({ISSUE, BLOCKER, PULL})) == (BLOCKER,)
 
 
 def test_s149_3_chain_places_with_placed_and_carrier_alone() -> None:
