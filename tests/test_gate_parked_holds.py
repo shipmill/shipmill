@@ -15,7 +15,8 @@ import pytest
 from shipmill.findings import Finding
 from shipmill.gate import Action, StateRead, WatchState, held_items, state_dir
 from shipmill.gitrepo import Git
-from shipmill.walk import CURSOR_OVERLAP, Changes, Hand, Handed, Head, Pull, Waited, WaitedItem
+from shipmill.model import ItemRef, Kind
+from shipmill.walk import CURSOR_OVERLAP, Changes, Hand, Handed, Head, Pull, WaitedItem
 
 from .test_gate import checkout
 from .test_gate_walk import LATER, NOW, REPO, Source, cfg, handed, tick
@@ -29,8 +30,8 @@ __all__ = ["checkout", "ws"]  # the fixtures, imported for the tests below
 SHA = "a" * 40
 HEAD = Head(SHA, "SUCCESS")
 BEFORE = NOW - dt.timedelta(hours=25)  # a hand past retry_hours (24)
-UPSTREAM = Waited("o/lib", 12)  # the component repo's item the parked pull request names
-OWN = Waited(REPO, 40)  # an issue of the gate's own repo
+UPSTREAM = ItemRef("o/lib", 12)  # the component repo's item the parked pull request names
+OWN = ItemRef(REPO, 40)  # an issue of the gate's own repo
 PARKED = Finding("PRS_PARKED", REPO, "WAITS_ON #4 (o/lib#12)", False)
 OPENED = Finding("PRS_OPEN", REPO, "#4", False, ((4, SHA),), "land")
 CURSOR_AT = NOW - CURSOR_OVERLAP  # the first tick's cursor
@@ -78,7 +79,7 @@ def test_s092_17_the_change_check_reads_the_items_open_pull_requests_depends_on_
         pr(11, "Depends on o_x/r#1"),  # a name no GitHub repo can have
         pr(12, "Depends on #0 and o/lib#0"),  # a number no item can have
     )
-    assert held_items(changes, REPO) == [Waited("o/lib", 12), Waited(REPO, 40), Waited("x/y", 7)]
+    assert held_items(changes, REPO) == [ItemRef("o/lib", 12), ItemRef(REPO, 40), ItemRef("x/y", 7)]
 
 
 def test_s092_17_a_source_reading_no_pull_requests_names_no_item() -> None:
@@ -93,7 +94,7 @@ def test_s092_17_no_such_query_without_waits_or_a_pull_request_naming_an_item(ch
 
 
 def test_s092_17_one_read_for_both_the_waits_and_the_depends_on_items(checkout: Git) -> None:
-    waits = Waited("o/r", 5)
+    waits = ItemRef("o/r", 5)
     idle = {"PRS_OPEN #3": Hand("s0", BEFORE, HEAD, idle=True, waits=waits)}
     Handed(idle).save(state_dir(checkout) / "handed.json")
     prs = [pr(3), pr(4, "Depends on o/lib#12")]
@@ -113,10 +114,10 @@ def test_s092_17_the_gate_reads_100_items_in_one_query_and_101_in_two(checkout: 
         return json.dumps({"data": {}})
 
     read = WatchState(REPO, checkout.root, StateRead(), state_dir(checkout), NOW, gh)
-    items = [Waited("o/r", n) for n in range(1, 61)] + [Waited("o/lib", n) for n in range(1, 41)]
+    items = [ItemRef("o/r", n) for n in range(1, 61)] + [ItemRef("o/lib", n) for n in range(1, 41)]
     read.waited_items(items)
     assert len(calls) == 1
-    read.waited_items([*items, Waited("o/lib", 41)])
+    read.waited_items([*items, ItemRef("o/lib", 41)])
     assert len(calls) == 3
 
 
@@ -124,9 +125,9 @@ def test_s092_17_the_gate_reads_100_items_in_one_query_and_101_in_two(checkout: 
 
 
 @pytest.mark.parametrize("item", [UPSTREAM, OWN], ids=["another-repo", "own-issue-closed-by-hand"])
-def test_s092_18_an_item_updated_after_the_cursor_walks_and_reads_tier_3(checkout: Git, item: Waited) -> None:
+def test_s092_18_an_item_updated_after_the_cursor_walks_and_reads_tier_3(checkout: Git, item: ItemRef) -> None:
     named = "o/lib#12" if item == UPSTREAM else "#40"
-    parked = Finding("PRS_PARKED", REPO, f"WAITS_ON #4 ({item.named})", False)
+    parked = Finding("PRS_PARKED", REPO, f"WAITS_ON #4 ({item})", False)
     source = Bodies({3: [parked]}, prs=[pr(4, f"Depends on {named}")])
     source.items[item] = WaitedItem(CURSOR_AT - dt.timedelta(hours=1), False)
     first(checkout, source)
@@ -134,7 +135,7 @@ def test_s092_18_an_item_updated_after_the_cursor_walks_and_reads_tier_3(checkou
     source.tiers[3] = [OPENED]  # tier 3 reads its only hold closed
     decision = tick(checkout, source, LATER, cfg(sweep_hours=48))
     assert decision.action is Action.LAUNCH
-    assert source.reads[:2] == ["changes", f"waited items {item.named}"] and "tier 3" in source.reads
+    assert source.reads[:2] == ["changes", f"waited items {item}"] and "tier 3" in source.reads
     assert "PRS_OPEN #4" in handed(checkout)
 
 
@@ -245,7 +246,7 @@ def test_s092_19_with_state_labels_the_wake_reads_tier_6_though_no_listed_item_i
     class Listing39(Closing):
         def listing(self) -> Listing:
             self.reads.append("list")
-            return Listing({39: Listed(39, False, "parked", CURSOR_AT - dt.timedelta(hours=1), Labels())})
+            return Listing({39: Listed(39, Kind.ISSUE, "parked", CURSOR_AT - dt.timedelta(hours=1), Labels())})
 
     source = Listing39({6: []})
     tick(checkout, source, NOW, cfg(sweep_hours=48, state_labels=True))

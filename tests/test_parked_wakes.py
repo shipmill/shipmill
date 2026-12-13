@@ -15,7 +15,8 @@ from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, StateRead, WatchState, state_dir
 from shipmill.gitrepo import Git
-from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull, Waited, WaitedItem, waited_items
+from shipmill.model import ItemRef
+from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull, WaitedItem, waited_items
 
 from .test_config import agents, refusal
 from .test_gate import checkout
@@ -28,7 +29,7 @@ SHA = "a" * 40
 HEAD = Head(SHA, "SUCCESS")
 BEFORE = NOW - dt.timedelta(hours=25)  # a hand past retry_hours (24)
 PRS = Finding("PRS_OPEN", REPO, "#3", False, ((3, SHA),), "land")
-UPSTREAM = Waited("o/r", 5)
+UPSTREAM = ItemRef("o/r", 5)
 
 
 def unchanged() -> dict[int, Pull]:
@@ -179,15 +180,15 @@ def test_s092_3_the_change_check_takes_the_mark_and_waits_off_a_stirred_hand() -
     hands = Handed(
         {
             "PRS_OPEN #3": Hand("s0", BEFORE, HEAD, idle=True, waits=UPSTREAM),
-            "ISSUES NEW #4": Hand("s0", BEFORE, idle=True, waits=Waited("o/r", 6)),
+            "ISSUES NEW #4": Hand("s0", BEFORE, idle=True, waits=ItemRef("o/r", 6)),
             "ISSUES NEW #7": Hand("s0", BEFORE, idle=True),
         }
     )
     read = {
         UPSTREAM: WaitedItem(BEFORE + dt.timedelta(minutes=1), False),
-        Waited("o/r", 6): WaitedItem(BEFORE, False),  # not after the hand
+        ItemRef("o/r", 6): WaitedItem(BEFORE, False),  # not after the hand
     }
-    assert hands.waiting() == [UPSTREAM, Waited("o/r", 6)]
+    assert hands.waiting() == [UPSTREAM, ItemRef("o/r", 6)]
     assert hands.stirred(read) == ["PRS_OPEN #3"]
     assert hands.unmarked(hands.stirred(read)).hands["PRS_OPEN #3"] == Hand("s0", BEFORE, HEAD)
 
@@ -223,12 +224,12 @@ class Counted:
 
 def test_s092_4_the_change_check_reads_the_items_in_one_query_per_100() -> None:
     graphql = Counted()
-    items = [Waited("o/r", n) for n in range(1, 151)] + [Waited("o/gone", 1)]
+    items = [ItemRef("o/r", n) for n in range(1, 151)] + [ItemRef("o/gone", 1)]
     found = waited_items(items, graphql)
     assert len(graphql.queries) == 2
     assert all("updatedAt closed" in q for q in graphql.queries)
-    assert len(found) == 150 and Waited("o/gone", 1) not in found
-    assert found[Waited("o/r", 1)] == WaitedItem(dt.datetime(2026, 10, 27, 12, tzinfo=dt.UTC), False)
+    assert len(found) == 150 and ItemRef("o/gone", 1) not in found
+    assert found[ItemRef("o/r", 1)] == WaitedItem(dt.datetime(2026, 10, 27, 12, tzinfo=dt.UTC), False)
 
 
 def test_s092_4_the_gates_read_is_one_gh_api_graphql_call(checkout: Git) -> None:

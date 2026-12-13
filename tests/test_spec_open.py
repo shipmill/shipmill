@@ -19,6 +19,7 @@ from shipmill.app_gh import SessionId, origin_args
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
+from shipmill.model import Kind
 from shipmill.spec_open import GitCheckout, Record, Request, SessionFlag, lowered, open_spec
 
 from .conftest import guarded_home
@@ -109,7 +110,7 @@ def clone(tmp_path: Path) -> Path:
 class FakeHub:
     """GitHub: each number's record, and every write in order"""
 
-    records: dict[int, Record | None] = field(default_factory=lambda: {7: Record(pull=False, open=True)})
+    records: dict[int, Record | None] = field(default_factory=lambda: {7: Record(kind=Kind.ISSUE, open=True)})
     reads: list[int] = field(default_factory=list)
     writes: list[tuple[str, ...]] = field(default_factory=list)
 
@@ -385,9 +386,9 @@ def test_s053_3_through_the_cli_it_exits_2_and_runs_no_gh(tmp_path: Path, host: 
 @pytest.mark.parametrize(
     ("found", "said"),
     [
-        (Record(pull=False, open=False), "#7 in o/r is closed"),
-        (Record(pull=True, open=True), "#7 in o/r is a pull request"),
-        (Record(pull=True, open=False), "#7 in o/r is a pull request"),
+        (Record(kind=Kind.ISSUE, open=False), "#7 in o/r is closed"),
+        (Record(kind=Kind.PULL, open=True), "#7 in o/r is a pull request"),
+        (Record(kind=Kind.PULL, open=False), "#7 in o/r is a pull request"),
         (None, "#7 is no issue of o/r"),
     ],
 )

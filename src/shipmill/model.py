@@ -165,30 +165,67 @@ class Condition:
         }
 
 
-@dataclass(frozen=True, slots=True, order=True)
+REPO = re.compile(r"[\w.-]+/[\w.-]+")  # S-153-1: an owner/name in REF's grammar
+_HOME_REF = re.compile(r"#(?P<number>[1-9]\d*)")
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class ItemRef:
-    """An issue or pull request as owner/name#N; compared case-blind on its repo"""
+    """S-153-1, S-153-3: the one reference to an issue or pull request, owner/name#N. It refuses
+    a repo outside REF's grammar or a number below 1 at construction, so it never holds a quote,
+    a space or a #; equality, hash and order follow `key`, the repo compared case-blind, and its
+    str keeps the repo as it was read"""
 
     repo: str
     number: int
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.repo, str) or REPO.fullmatch(self.repo) is None:
+            raise ReleaseError(f"{self.repo!r} is no owner/name repo")
+        if isinstance(self.number, bool) or not isinstance(self.number, int) or self.number < 1:
+            raise ReleaseError(f"{self.number!r} is no item number of {self.repo}")
+
     @classmethod
-    def parse(cls, text: str) -> ItemRef:
+    def parse(cls, text: str, home: str | None = None) -> ItemRef:
+        """owner/name#N, or #N as an item of home when a home repo is given; any other text,
+        and #N with no home, is refused"""
         found = REF.fullmatch(text)
-        if found is None:
-            raise ReleaseError(f"{text!r} is no owner/name#N reference")
-        return cls(found["repo"], int(found["number"]))
+        if found is not None:
+            return cls(found["repo"], int(found["number"]))
+        own = _HOME_REF.fullmatch(text)
+        if own is not None and home is not None:
+            return cls(home, int(own["number"]))
+        raise ReleaseError(f"{text!r} is no owner/name#N reference")
 
     @property
     def key(self) -> tuple[str, int]:
         return self.repo.casefold(), self.number
 
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, ItemRef) and self.key == other.key
+
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+    def __lt__(self, other: ItemRef) -> bool:
+        return self.key < other.key
+
+    def __le__(self, other: ItemRef) -> bool:
+        return self.key <= other.key
+
+    def __gt__(self, other: ItemRef) -> bool:
+        return self.key > other.key
+
+    def __ge__(self, other: ItemRef) -> bool:
+        return self.key >= other.key
+
     def __str__(self) -> str:
         return f"{self.repo}#{self.number}"
 
-    def shown(self, home: ItemRef) -> str:
-        """#N in home's repo, else owner/name#N"""
-        return f"#{self.number}" if self.repo.casefold() == home.repo.casefold() else str(self)
+    def shown(self, home: ItemRef | str) -> str:
+        """#N in home's repo (an item's, or a repo's owner/name), else owner/name#N"""
+        repo = home.repo if isinstance(home, ItemRef) else home
+        return f"#{self.number}" if self.repo.casefold() == repo.casefold() else str(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,10 +260,10 @@ class Item:
     why: str
     clears: str
     step: Step | None  # S-117-3: the step kind of the condition that places it
-    waits_on: tuple[str, ...]
+    waits_on: tuple[ItemRef, ...]  # S-153-4
     conditions: tuple[Condition, ...]
     blocks: tuple[Waiter, ...] = ()
-    parent: str | None = None
+    parent: ItemRef | None = None
     answer_by: str | None = None  # S-094-17: an open goal plan's answer date, from its PLAN_STATE row
     # S-149-1: the fields the walk reads, from the reads the listing makes; None without one
     title: str | None = None
@@ -246,8 +283,8 @@ class Item:
             "why": self.why,
             "clears": self.clears,
             "step_kind": None if self.step is None else self.step.value,
-            "waits_on": list(self.waits_on),
-            "parent": self.parent,
+            "waits_on": [str(r) for r in self.waits_on],
+            "parent": None if self.parent is None else str(self.parent),
             "answer_by": self.answer_by,
         }
 

@@ -16,9 +16,9 @@ from shipmill.errors import ReleaseError
 from shipmill.gate import StateRead, WatchState, state_dir
 from shipmill.gitrepo import Git
 from shipmill.item_status import Ref, explain
-from shipmill.model import Kind
+from shipmill.model import ItemRef, Kind
 from shipmill.status import Pull, Row
-from shipmill.walk import PAGE, Waited, WaitedItem, waited_items, waited_query
+from shipmill.walk import PAGE, WaitedItem, waited_items, waited_query
 
 from .test_gate import checkout
 from .test_shipmill_link import no_comments, pr
@@ -114,7 +114,7 @@ CLOSED = "2026-12-10T10:00:00Z"
 
 
 def test_s137_6_the_query_reads_closed_at_beside_updated_at_for_an_issue_and_a_pull_request() -> None:
-    query = waited_query([Waited("o/r", 1)])
+    query = waited_query([ItemRef("o/r", 1)])
     assert "... on Issue { updatedAt closed closedAt }" in query
     assert "... on PullRequest { updatedAt closed closedAt }" in query
 
@@ -124,19 +124,19 @@ def test_s137_6_each_items_closed_at_is_read_with_no_query_added() -> None:
     answers["o/r#1"] = {"updatedAt": UPDATED, "closed": True, "closedAt": CLOSED}  # a merged pull request
     answers["o/r#2"] = {"updatedAt": UPDATED, "closed": False, "closedAt": CLOSED}  # reopened: open
     graphql = Answers(answers)
-    found = waited_items([Waited("o/r", n) for n in range(1, PAGE + 1)], graphql)
+    found = waited_items([ItemRef("o/r", n) for n in range(1, PAGE + 1)], graphql)
     assert len(graphql.queries) == 1  # 100 items, one query, as S-092-17
     at = dt.datetime(2026, 12, 10, 10, tzinfo=dt.UTC)
-    assert found[Waited("o/r", 1)] == WaitedItem(at + dt.timedelta(seconds=5), True, at)
-    assert found[Waited("o/r", 2)].closed_at is None and found[Waited("o/r", 3)].closed_at is None
-    waited_items([Waited("o/r", n) for n in range(1, PAGE + 2)], graphql)
+    assert found[ItemRef("o/r", 1)] == WaitedItem(at + dt.timedelta(seconds=5), True, at)
+    assert found[ItemRef("o/r", 2)].closed_at is None and found[ItemRef("o/r", 3)].closed_at is None
+    waited_items([ItemRef("o/r", n) for n in range(1, PAGE + 2)], graphql)
     assert len(graphql.queries) == 3  # 101 items, two queries
 
 
 def test_s137_6_a_closed_item_without_its_closed_at_is_refused() -> None:
     graphql = Answers({"o/r#1": {"updatedAt": UPDATED, "closed": True, "closedAt": None}})
     with pytest.raises(ReleaseError, match="o/r#1 closed with no closedAt"):
-        waited_items([Waited("o/r", 1)], graphql)
+        waited_items([ItemRef("o/r", 1)], graphql)
 
 
 def test_s137_6_an_open_item_carries_no_closed_at() -> None:
@@ -151,6 +151,6 @@ def test_s137_6_the_gates_read_stays_one_gh_api_graphql_call(checkout: Git) -> N
         calls.append(cmd)
         return json.dumps({"data": {"w0": {"updatedAt": UPDATED, "closed": True, "closedAt": CLOSED}}})
 
-    read = WatchState(REPO, checkout.root, StateRead(), state_dir(checkout), NOW, gh).waited_items([Waited("o/r", 1)])
-    assert read[Waited("o/r", 1)].closed_at == dt.datetime(2026, 12, 10, 10, tzinfo=dt.UTC)
+    read = WatchState(REPO, checkout.root, StateRead(), state_dir(checkout), NOW, gh).waited_items([ItemRef("o/r", 1)])
+    assert read[ItemRef("o/r", 1)].closed_at == dt.datetime(2026, 12, 10, 10, tzinfo=dt.UTC)
     assert len(calls) == 1 and calls[0][:3] == ["gh", "api", "graphql"]

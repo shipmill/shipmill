@@ -35,6 +35,7 @@ from shipmill.gate import (
 )
 from shipmill.gitrepo import Git
 from shipmill.host_pause import HostPause, HostSeams, save_host_pause
+from shipmill.model import ItemRef
 from shipmill.walk import (
     CURSOR,
     CURSOR_OVERLAP,
@@ -48,7 +49,6 @@ from shipmill.walk import (
     Handed,
     SweepFailed,
     Swept,
-    Waited,
     WaitedItem,
     item_key,
 )
@@ -374,7 +374,7 @@ def outside_hold(git: Git) -> Bodies:
 
 def outside_wait(git: Git) -> Bodies:
     """An idle hand waiting on another repo's item (S-092-2), as a walk keeps it"""
-    waits = Waited("o/r", 5)
+    waits = ItemRef("o/r", 5)
     Handed({"PRS_OPEN #3": Hand("s0", BEFORE, HEAD, idle=True, waits=waits)}).save(state_dir(git) / HANDED)
     source = Bodies({3: [Finding("PRS_OPEN", REPO, "#3", False, ((3, SHA),), "land")]}, prs=[parked_pr(3)])
     source.named[3] = waits

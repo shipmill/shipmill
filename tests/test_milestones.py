@@ -279,7 +279,7 @@ def test_a_spec_with_an_unknown_status_in_the_milestone_fails_its_lane(repos: Re
 
 
 def test_parse_spec_reads_status_and_issues() -> None:
-    found = parse_spec("021-goal.md", spec(21, "built", "o/demo#11", "#12", "other/lib#3"))
+    found = parse_spec("021-goal.md", spec(21, "built", "o/demo#11", "#12", "other/lib#3"), "o/demo")
     assert found.status == "built"
     assert found.numbers("O/Demo") == [11, 12]
 

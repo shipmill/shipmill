@@ -25,6 +25,7 @@ from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import main
 from shipmill.decide import DecisionPolicy, Level, Zone
 from shipmill.errors import ReleaseError
+from shipmill.model import ItemRef, Kind
 from shipmill.operations import Refused
 from shipmill.pr_plan import _gate
 from tests.test_app import REPO as GH_REPO
@@ -52,13 +53,13 @@ def fixture() -> dict[str, Any]:
 
 def fixture_pool() -> tuple[pool.Pool, str]:
     data = fixture()
-    items = [pool.item_of(n, data["repo"], False) for n in data["issues"]]
-    items += [pool.item_of(n, data["repo"], True) for n in data["pulls"]]
+    items = [pool.item_of(n, data["repo"], Kind.ISSUE) for n in data["issues"]]
+    items += [pool.item_of(n, data["repo"], Kind.PULL) for n in data["pulls"]]
     return pool.Pool(data["repo"], {i.ref: i for i in items}), data["viewer"]
 
 
-def ref(number: int, repo: str = REPO) -> pool.Ref:
-    return pool.Ref.of(repo, number)
+def ref(number: int, repo: str = REPO) -> ItemRef:
+    return pool.ref_of(repo, number)
 
 
 def issue(
@@ -75,7 +76,7 @@ def issue(
     at = T0 + dt.timedelta(days=day)
     return pool.Item(
         ref(number),
-        False,
+        Kind.ISSUE,
         f"issue {number}",
         body,
         at,
@@ -91,7 +92,7 @@ def issue(
 def pull(number: int, body: str = "", *, closes: tuple[int, ...] = (), head: str = "a" * 40) -> pool.Item:
     return pool.Item(
         ref(number),
-        True,
+        Kind.PULL,
         f"pull {number}",
         body,
         T0,
@@ -135,7 +136,7 @@ def test_s145_2_the_fixture_proposes_2700_as_a_duplicate_of_2622_first_and_seeds
     p, viewer = fixture_pool()
     found = pool.find(p, viewer, None, None, _gate().plan_serves)
     duplicates = [x for x in found.proposals if x.kind is pool.Kind.DUPLICATE]
-    assert duplicates[0].items == (pool.Ref.of("shipmill/shipmill", 2700), pool.Ref.of("shipmill/shipmill", 2622))
+    assert duplicates[0].items == (pool.ref_of("shipmill/shipmill", 2700), pool.ref_of("shipmill/shipmill", 2622))
     assert duplicates[0].evidence["shared"] == 99
     assert all(d.score <= duplicates[0].score for d in duplicates)
     assert {"item": "#2727", "names": "#2622"} in [{k: r[k] for k in ("item", "names")} for r in found.references]
@@ -153,7 +154,7 @@ def test_s145_19_the_fixture_proposes_2700_and_2622_as_its_only_duplicate() -> N
     p, viewer = fixture_pool()
     found = pool.find(p, viewer, None, None, _gate().plan_serves)
     duplicates = [x.items for x in found.proposals if x.kind is pool.Kind.DUPLICATE]
-    assert duplicates == [(pool.Ref.of("shipmill/shipmill", 2700), pool.Ref.of("shipmill/shipmill", 2622))]
+    assert duplicates == [(pool.ref_of("shipmill/shipmill", 2700), pool.ref_of("shipmill/shipmill", 2622))]
 
 
 # -- S-145-3: duplicates -------------------------------------------------------------------------
@@ -595,7 +596,7 @@ class Hub:
         self.wrote("create-label", name)
         self.forge.labels.add(name)
 
-    def link(self, member: pool.Ref, root: pool.Ref) -> None:
+    def link(self, member: ItemRef, root: ItemRef) -> None:
         if member.number in self.refuse_links:
             raise pool.LinkRefused(f"{member} --blocked-by {root}: the forge refused it")
         self.wrote("link", member.number, root.number)
@@ -783,7 +784,7 @@ def test_s145_5_a_declined_cluster_is_refused_with_every_other_failing_rule() ->
     hub = Hub(forge)
     pid = propose(forge, hub, "1", "2")["proposal"]["id"]
     forge.note("romamo", f"decline {pid}: not one cause", None)
-    hub.link(pool.Ref(REPO, 2), pool.Ref(REPO, 1))  # linked by hand since
+    hub.link(pool.ref_of(REPO, 2), pool.ref_of(REPO, 1))  # linked by hand since
     assert codes(refused(lambda: propose(forge, hub, "1", "2"))) == ["ALREADY_LINKED", "PROPOSAL_DECLINED"]
 
 
@@ -941,7 +942,7 @@ def test_s145_10_a_cycle_that_appeared_since_the_proposal_is_refused_before_any_
     forge = cluster_forge()
     hub = Hub(forge)
     pid = propose(forge, hub, "1", "2", "5")["proposal"]["id"]
-    hub.link(pool.Ref(REPO, 1), pool.Ref(REPO, 5))  # the root now waits on a member
+    hub.link(pool.ref_of(REPO, 1), pool.ref_of(REPO, 5))  # the root now waits on a member
     hub.writes.clear()
     error = refused(lambda: pool.take(settings(), reader(forge), hub, pid, False))
     assert codes(error) == ["LINK_CYCLE"] and [w for w in hub.writes if w[0] == "link"] == []
@@ -1132,14 +1133,14 @@ def test_s145_14_a_run_stops_at_four_thousand_open_items_and_says_partial() -> N
     meter = pool.Meter(forge.graphql)
     items, partial = pool.read_full(REPO, meter)
     assert len(items) == 4000 and partial is True and meter.calls == 41  # 40 pages of issues, 1 of pulls
-    assert all(not i.pull for i in items)
+    assert all(i.kind is Kind.ISSUE for i in items)
 
 
 def test_s145_14_the_cap_keeps_the_most_recently_updated_of_issues_and_pull_requests_alike() -> None:
     old = [gnode(n, updated="2026-11-01T00:00:00Z") for n in range(1, 151)]
     forge = Forge(REPO, old, [pnode(9000 + n, updated="2026-12-01T00:00:00Z") for n in range(20)])
     items, partial = pool.read_full(REPO, pool.Meter(forge.graphql), limit=150)
-    assert len(items) == 150 and sum(i.pull for i in items) == 20 and partial is True
+    assert len(items) == 150 and sum(i.kind is Kind.PULL for i in items) == 20 and partial is True
 
 
 def test_s145_14_exactly_the_cap_of_open_items_is_not_partial() -> None:
@@ -1371,7 +1372,7 @@ def test_s145_17_through_the_cli_a_component_is_read_with_the_product_token(
 
 def test_s145_13_new_proposals_take_only_the_room_left_so_a_kept_one_is_never_cut() -> None:
     def proposal(kind: pool.Kind, n: int) -> pool.Proposal:
-        items = (pool.Ref(GH_REPO, n),)
+        items = (pool.ref_of(GH_REPO, n),)
         said = {"close": f"#{n}", "keep": "#1", "shared": 1, "phrase": "p", "goal": f"#{n}"}
         return pool.Proposal(pool.proposal_id(kind, items), kind, items, said, pool.fingerprint(str(n)))
 

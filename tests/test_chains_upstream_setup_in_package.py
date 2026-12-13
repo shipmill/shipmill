@@ -14,6 +14,7 @@ from types import ModuleType
 import pytest
 
 from shipmill import link, script_commands
+from shipmill.model import ItemRef
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -103,7 +104,7 @@ def test_s148_9_no_package_module_loads_a_moved_script_by_its_path() -> None:
 
 def test_s148_9_a_link_runs_chains_in_process() -> None:
     """The command names no interpreter or file that exists: run as a process it could not start"""
-    request = link.LinkRequest(False, link.LinkRef("o/r", 5), link.LinkRef("o/r", 5), False)
+    request = link.LinkRequest(False, ItemRef("o/r", 5), ItemRef("o/r", 5), False)
     cmd = request.command("/nonexistent/python", Path("/nonexistent/chains.py"))
     proc = link.run_chains(cmd, ROOT)
     assert proc.args == cmd
@@ -119,7 +120,7 @@ def test_s148_9_a_link_that_crashes_exits_1_with_its_traceback_as_the_process_di
     run_link passed on and run_json and the pool read as a failed link; in process it is the
     same CompletedProcess, never the OSError out of run_chains"""
     monkeypatch.setenv("PATH", str(tmp_path))
-    request = link.LinkRequest(False, link.LinkRef("o/r", 5), link.LinkRef("o/r", 6), False)
+    request = link.LinkRequest(False, ItemRef("o/r", 5), ItemRef("o/r", 6), False)
     proc = link.run_chains(request.command(sys.executable, link.chains_script()), tmp_path)
     assert proc.returncode == 1
     assert "Traceback" in proc.stderr and "FileNotFoundError" in proc.stderr

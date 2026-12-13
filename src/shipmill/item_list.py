@@ -22,6 +22,7 @@ from typing import Any
 
 from shipmill import label_registry, model
 from shipmill.errors import ReleaseError
+from shipmill.model import Kind
 
 PAGE = 100  # items of each kind a page asks for, and the items a body or state query reads
 TEXT_WAIT = label_registry.TEXT_WAIT  # spec 126: an issue whose body holds a wait no relation records
@@ -84,7 +85,7 @@ class Listed:
     """One open issue or pull request as the list read gives it"""
 
     number: int
-    pull: bool
+    kind: Kind  # S-153-2
     title: str
     updated: dt.datetime
     labels: model.Labels
@@ -103,7 +104,7 @@ class Listed:
     @property
     def text_waits(self) -> bool:
         """Spec 126: an issue labelled text-wait, whose body holds a wait no relation records"""
-        return not self.pull and TEXT_WAIT in self.labels
+        return self.kind is Kind.ISSUE and TEXT_WAIT in self.labels
 
     def freed(self, since: dt.datetime) -> bool:
         """S-123-4, S-126-12: a blocker of it, a relation's or a line's, closed at or after since"""
@@ -174,19 +175,19 @@ def blocker(node: object) -> Blocker:
     return Blocker(owned, node["number"], closed, closed_at)
 
 
-def listed(node: object, pull: bool) -> Listed:
+def listed(node: object, kind: Kind) -> Listed:
     """S-123-1: one node of a page; any other shape is refused"""
     if not isinstance(node, dict) or not whole(node.get("number")) or not isinstance(node.get("title"), str):
         raise refused("an item needs a number and a title", node)
     blockers: tuple[Blocker, ...] = ()
-    if not pull:
+    if kind is Kind.ISSUE:
         related = node.get("blockedBy")
         nodes = related.get("nodes") if isinstance(related, dict) else None
         if not isinstance(nodes, list):
             raise refused("an issue's blockedBy must hold a list of nodes", node)
         blockers = tuple(blocker(n) for n in nodes)
     return Listed(
-        node["number"], pull, node["title"], moment(node.get("updatedAt"), "updatedAt"), names(node), blockers
+        node["number"], kind, node["title"], moment(node.get("updatedAt"), "updatedAt"), names(node), blockers
     )
 
 
@@ -317,7 +318,7 @@ def with_lines(repo: str, items: Sequence[Listed], graphql: GraphQL) -> dict[int
         _, unread = waits.get(item.number, ((), ()))
         unknown = tuple(Blocker(repo, None, False, None, Source.LINE, text) for text in unread)
         found[item.number] = Listed(
-            item.number, item.pull, item.title, item.updated, item.labels, (*item.blockers, *lines, *unknown)
+            item.number, item.kind, item.title, item.updated, item.labels, (*item.blockers, *lines, *unknown)
         )
     return found
 
@@ -336,7 +337,7 @@ def read(repo: str, graphql: GraphQL) -> Listing:
         for connection_name in after:
             nodes, info = page_of(data, connection_name)
             for node in nodes:
-                item = listed(node, connection_name == "pulls")
+                item = listed(node, Kind.PULL if connection_name == "pulls" else Kind.ISSUE)
                 found[item.number] = item
             if info["hasNextPage"]:
                 more[connection_name] = info["endCursor"]

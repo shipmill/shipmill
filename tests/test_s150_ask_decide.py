@@ -18,6 +18,7 @@ from shipmill.asking import AskRequest, Checks, DecideRequest, Facts, RelayRefus
 from shipmill.cli import main
 from shipmill.decide import Level
 from shipmill.errors import ReleaseError
+from shipmill.model import Kind
 from shipmill.operations import Code, Refusal, Refused, Written
 from shipmill.pr_plan import _gate
 
@@ -49,8 +50,8 @@ class Hub:
 
     def facts(self, number: int) -> Facts:
         if self.pull:
-            return Facts(number, True, True, self.body, HEAD, self.checks)
-        return Facts(number, False, True, self.body)
+            return Facts(number, Kind.PULL, True, self.body, HEAD, self.checks)
+        return Facts(number, Kind.ISSUE, True, self.body)
 
     def rows(self, number: int) -> Sequence[Row]:
         return self.comments

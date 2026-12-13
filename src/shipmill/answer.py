@@ -26,6 +26,7 @@ from shipmill.agent_marker import marked
 from shipmill.decision_label import _asked, _settled_by, _triage, live_indexes
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import GOAL_PLAN, NEEDS_DECISION, OPPORTUNITY, PLANNED, PROJECT
+from shipmill.model import Kind as ItemKind
 from shipmill.operations import Code, Done, Next, Refusal, Written, collect, refuse
 
 # The labels' names are the registry's (spec 128)
@@ -102,7 +103,7 @@ class Comment:
 @dataclass(frozen=True, slots=True)
 class Item:
     number: int
-    pull: bool
+    kind: ItemKind  # S-153-2
     open: bool
     labels: model.Labels
     body: str

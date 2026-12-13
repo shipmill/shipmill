@@ -17,6 +17,7 @@ from shipmill.app_gh import LabelEdit
 from shipmill.cli import main
 from shipmill.decision_label import _triage, removing_refusal
 from shipmill.errors import ReleaseError
+from shipmill.model import Kind as ItemKind
 from shipmill.model import Labels
 
 from .conftest import guarded_home
@@ -41,7 +42,7 @@ def at(minute: int) -> str:
 def item(
     labels: Sequence[str] = (), comments: Sequence[Comment] = (), body: str = "", open_: bool = True, number: int = 7
 ) -> Item:
-    return Item(number, False, open_, Labels.of(labels), body, at(0), tuple(comments))
+    return Item(number, ItemKind.ISSUE, open_, Labels.of(labels), body, at(0), tuple(comments))
 
 
 def asked(body: str = QUESTION) -> Comment:
@@ -75,7 +76,7 @@ def compose(found: Item, req: Request, goals: frozenset[str] = frozenset({"G-1"}
 def posted(found: Item, body: str) -> Item:
     return Item(
         found.number,
-        found.pull,
+        found.kind,
         found.open,
         found.labels,
         found.body,

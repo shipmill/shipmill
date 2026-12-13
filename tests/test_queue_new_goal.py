@@ -5,7 +5,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.model import Holder
+from shipmill.model import Holder, ItemRef
 from shipmill.queue import queue
 from shipmill.status import Facts, Issue, Row
 
@@ -44,7 +44,7 @@ def open_items(ws: ModuleType, ist: ModuleType, ts: ModuleType) -> Facts:
     rows = [Row(r.state, r.subject, r.detail, bool(r.json()["agent"]), r.fix) for r in read]
     assert {r.state for r in rows} == {"PLANS", "OPPORTUNITY_STATE"}
     issues = [
-        Issue(1445, "TRIAGED", verdict="opportunity", proposal=True, parent=f"{REPO}#2043"),
+        Issue(1445, "TRIAGED", verdict="opportunity", proposal=True, parent=ItemRef(REPO, 2043)),
         Issue(1882, "TRIAGED", verdict="opportunity", proposal=True),
         Issue(2043, "TRIAGED", note=read_proposal(ts, proposed_goal(BOT, "NONE"))[1]),  # the App's (#2073)
         Issue(45, "TRIAGED", verdict="opportunity", proposal=True),

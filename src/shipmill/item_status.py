@@ -1517,7 +1517,7 @@ def rehanded(facts: Facts, row: Row, base: str) -> Condition:
     )
 
 
-def idle_waits(facts: Facts, number: int) -> str | None:
+def idle_waits(facts: Facts, number: int) -> ItemRef | None:
     """#1981: the item, owner/name#N, the gate's idle hand on the item waits on: the one its
     subject's newest waits-on marker by the bot named when the gate marked it idle (D-111), as
     its GATE_IDLE row names it; None without one, with no gate or under a hold (as
@@ -1531,24 +1531,23 @@ def idle_waits(facts: Facts, number: int) -> str | None:
     for r in facts.rows:
         found = IDLE_WAITS.search(r.detail) if r.state == GATE_IDLE and names(r, number) else None
         if found is not None:
-            own, _, n = found["ref"].rpartition("#")
-            mine = own.casefold() == facts.repo.casefold()
+            ref = ItemRef.parse(found["ref"])  # S-153-4: parsed once, where the row is read
+            mine = ref.repo.casefold() == facts.repo.casefold()
             opened = {i.number for i in facts.issues if i.state not in CLOSED_STATES and not i.closed}
-            if not mine or (int(n) != number and int(n) in opened | {p.number for p in facts.pulls}):
-                return found["ref"]
+            if not mine or (ref.number != number and ref.number in opened | {p.number for p in facts.pulls}):
+                return ref
     return None
 
 
-def idle_wait(facts: Facts, on: str) -> Condition:
+def idle_wait(facts: Facts, on: ItemRef) -> Condition:
     """#1981: what an idle item whose hand waits on another item says: it waits on that item,
     held where that item is, and the gate hands it again once that item changes (D-111)"""
-    own, _, n = on.rpartition("#")
-    mine = own.casefold() == facts.repo.casefold()
+    mine = on.repo.casefold() == facts.repo.casefold()
     clears = f"{on} changing, which hands it again"
     return Condition(
         f"waits on {on}, as the agent's hold on it says",
         Who.EVENT,
-        f"{clears}; {facts.command} status --item {n} says what holds it" if mine else clears,
+        f"{clears}; {facts.command} status --item {on.number} says what holds it" if mine else clears,
         where=None if mine else Holder.ELSEWHERE,
     )
 
@@ -1734,7 +1733,7 @@ def landing_conditions(facts: Facts, ready: Sequence[OpenPull], window: LandWind
     """#2309: the open, non-draft pull requests that close the item, as its own read gives them,
     each read as an issue's open pull request is, then, for one of this repo, what holds its
     merge (pull_conditions), from the state that read gave: no read of its own"""
-    home = ItemRef(facts.repo, 0)
+    home = facts.repo
     found = []
     for p in ready:
         shown = p.ref.shown(home)
@@ -1844,11 +1843,11 @@ def check_holds(facts: Facts, head: HeadState) -> list[Condition]:
     return hold_conditions(facts, check.note, Holder.POSTPONED if check.note.startswith(CHILDREN) else None)
 
 
-def check_waits(facts: Facts, head: HeadState) -> tuple[str, ...]:
+def check_waits(facts: Facts, head: HeadState) -> tuple[ItemRef, ...]:
     """#2188: the references of the open items a closing head's check waits on, the ones its
     head_condition names; none for another head, a check that ran, or one the facts don't hold"""
     check = None if head.state != "PROJECT_CLOSING" or head.checked else blocked_check(facts, head)
-    return () if check is None else tuple(w["ref"] for w in open_waits(check.note))
+    return () if check is None else tuple(ItemRef.parse(w["ref"]) for w in open_waits(check.note))
 
 
 def state_conditions(facts: Facts, issue: Issue) -> list[Condition]:
@@ -2038,10 +2037,11 @@ def read_state(facts: Facts, issue: Issue) -> list[Condition]:
     return []
 
 
-def pull_waits(facts: Facts, number: int) -> tuple[str, ...]:
+def pull_waits(facts: Facts, number: int) -> tuple[ItemRef, ...]:
     """S-041-22: the items still open that the pull request's Depends on lines name, as
-    watch_state.py's PRS_PARKED row lists them (WAITS_ON), owner/name#N"""
-    return next((on for n, on in parked(facts.rows).waits if n == number), ())
+    watch_state.py's PRS_PARKED row lists them (WAITS_ON); S-153-4: parsed where the row is read"""
+    on = next((on for n, on in parked(facts.rows).waits if n == number), ())
+    return tuple(ItemRef.parse(r) for r in on)
 
 
 def parked_for_maintainer(facts: Facts, number: int) -> str | None:
@@ -2069,7 +2069,7 @@ def pull_holds(facts: Facts) -> Holds:
         on = pull_waits(facts, p.number)
         if on:
             ref = ItemRef(facts.repo, p.number)
-            found[ref.key] = (ref, "BLOCKED", tuple(ItemRef.parse(r) for r in on), None)  # no title read
+            found[ref.key] = (ref, "BLOCKED", on, None)  # no title read
     return found
 
 
@@ -2115,7 +2115,7 @@ def pull_conditions(
             f"waits on {ref} (open)",
             Who.EVENT,
             f"{ref} closing or merging",
-            where=None if ref.rpartition("#")[0].casefold() == facts.repo.casefold() else Holder.ELSEWHERE,
+            where=None if ref.repo.casefold() == facts.repo.casefold() else Holder.ELSEWHERE,
         )
         for ref in pull_waits(facts, pull.number)
     ]

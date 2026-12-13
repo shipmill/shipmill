@@ -39,6 +39,7 @@ from shipmill.gate import (
 from shipmill.gitrepo import Git
 from shipmill.land_window import LandWindow
 from shipmill.land_window import read as read_window
+from shipmill.model import ItemRef
 from shipmill.walk import (
     CURSOR,
     CURSOR_OVERLAP,
@@ -53,7 +54,6 @@ from shipmill.walk import (
     Pull,
     SweepFailed,
     Swept,
-    Waited,
     WaitedItem,
     check,
     item_key,
@@ -99,8 +99,8 @@ class Source:
     pulls: dict[int, Pull] = field(default_factory=dict)  # spec 061: the open pull requests the change check read
     issued: dict[int, dt.datetime] = field(default_factory=dict)  # spec 061: each issue's updatedAt on GitHub
     waits: dict[int, dt.datetime] = field(default_factory=dict)  # spec 089: the waited item's updatedAt per subject
-    named: dict[int, Waited] = field(default_factory=dict)  # spec 092: the item a subject's marker names
-    items: dict[Waited, WaitedItem] = field(default_factory=dict)  # spec 092: the waited items on GitHub
+    named: dict[int, ItemRef] = field(default_factory=dict)  # spec 092: the item a subject's marker names
+    items: dict[ItemRef, WaitedItem] = field(default_factory=dict)  # spec 092: the waited items on GitHub
 
     def changes(self, since: dt.datetime | None) -> Changes:
         self.reads.append("changes")
@@ -116,13 +116,13 @@ class Source:
         self.reads.append(f"waited {' '.join(f'#{n}' for n in numbers)}")
         found = {}
         for n in (n for n in numbers if n in self.waits or n in self.named):
-            item = self.named.get(n, Waited(REPO, 99))
+            item = self.named.get(n, ItemRef(REPO, 99))
             at = self.waits.get(n)
             found[n] = Marker(item, self.items.get(item, None if at is None else WaitedItem(at, False)))
         return found
 
-    def waited_items(self, items: Sequence[Waited]) -> Mapping[Waited, WaitedItem]:
-        self.reads.append(f"waited items {' '.join(w.named for w in items)}")
+    def waited_items(self, items: Sequence[ItemRef]) -> Mapping[ItemRef, WaitedItem]:
+        self.reads.append(f"waited items {' '.join(str(w) for w in items)}")
         return {w: self.items[w] for w in items if w in self.items}
 
     def tier(self, number: int, changes: Changes) -> list[Finding]:

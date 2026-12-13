@@ -2156,8 +2156,8 @@ def main(
         origin = _origin_repo(root)
         request = link.LinkRequest(
             args.command == "unlink",
-            link.LinkRef.parse(args.item, origin),
-            link.LinkRef.parse(args.child if args.child is not None else args.blocked_by, origin),
+            link.parse(args.item, origin),
+            link.parse(args.child if args.child is not None else args.blocked_by, origin),
             args.child is not None,
             getattr(args, "product", False),
             getattr(args, "no_text", False),
@@ -4517,7 +4517,8 @@ class _SpecHub:
             raise ReleaseError(f"gh api {route} exited {code}, so #{number} can't be read")
         if not isinstance(data, dict) or data.get("state") not in ("open", "closed"):
             raise ReleaseError(f"gh api {route} answered no issue's state: {out.strip()[:200]!r}")
-        return spec_open.Record(pull="pull_request" in data, open=data["state"] == "open")
+        kind = model.Kind.PULL if "pull_request" in data else model.Kind.ISSUE
+        return spec_open.Record(kind=kind, open=data["state"] == "open")
 
     def open_pull(self, title: str, body: str, head: str, base: str) -> str:
         args = ["pr", "create", "-R", self._repo, "--head", head, "--base", base, "--title", title, "--body", body]
@@ -4863,7 +4864,7 @@ class _PoolHub:
         comments = self._run(["api", "--paginate", f"{route}/comments", "--jq", '.[] | (.body // "")'], "api comments")
         return body + "\n" + comments
 
-    def link(self, member: pool_mod.Ref, root: pool_mod.Ref) -> None:
+    def link(self, member: model.ItemRef, root: model.ItemRef) -> None:
         pool_mod.chains_link(self._chains, self._top, member, root)
 
 
@@ -4935,7 +4936,7 @@ class _AnswerHub:
         )
         return answer.Item(
             number,
-            "pull_request" in data,
+            model.Kind.PULL if "pull_request" in data else model.Kind.ISSUE,
             data["state"] == "open",
             model.Labels.of(str(label["name"]) for label in data.get("labels") or []),
             str(data.get("body") or ""),
@@ -4945,7 +4946,7 @@ class _AnswerHub:
         )
 
     def comment(self, item: answer.Item, body: str) -> str:
-        group = "pr" if item.pull else "issue"
+        group = "pr" if item.kind is model.Kind.PULL else "issue"
         folder = self._top / "tmp"
         folder.mkdir(exist_ok=True)
         with tempfile.NamedTemporaryFile("w", suffix=".md", dir=folder, delete=False, encoding="utf-8") as file:
@@ -4964,7 +4965,7 @@ class _AnswerHub:
         return lines[-1]
 
     def unlabel(self, item: answer.Item) -> None:
-        group = "pr" if item.pull else "issue"
+        group = "pr" if item.kind is model.Kind.PULL else "issue"
         self._run(
             [group, "edit", str(item.number), "-R", self._repo, "--remove-label", answer.DECISION_LABEL],
             f"{group} edit",
@@ -5234,7 +5235,7 @@ class _MoveHub(_AnswerHub):
         self._intake = intake
 
     def label(self, item: answer.Item, add: str | None, remove: str | None) -> None:
-        group = "pr" if item.pull else "issue"
+        group = "pr" if item.kind is model.Kind.PULL else "issue"
         edit = ["--add-label", add] if add is not None else ["--remove-label", remove or ""]
         code, out = _through_gh(self._top, self._path, [group, "edit", str(item.number), "-R", self._repo, *edit])
         if code != 0:
@@ -5311,7 +5312,7 @@ class _CheckHub(_MoveHub):
         return lines[-1]
 
     def link_child(self, head: int, child: int) -> None:
-        request = link.LinkRequest(False, link.LinkRef(self._repo, head), link.LinkRef(self._repo, child), True)
+        request = link.LinkRequest(False, model.ItemRef(self._repo, head), model.ItemRef(self._repo, child), True)
         proc = self._chains(request.command(sys.executable, link.chains_script()), self._top)
         sys.stderr.write(proc.stderr)
         if proc.returncode != 0:
@@ -5693,7 +5694,7 @@ class _AskingHub:
         pull = "pull_request" in data
         body = str(data.get("body") or "")
         if not pull:
-            return asking.Facts(number, False, data["state"] == "open", body)
+            return asking.Facts(number, model.Kind.ISSUE, data["state"] == "open", body)
         view = self._json(
             ["pr", "view", str(number), "-R", self._repo, "--json", "headRefOid,statusCheckRollup"], "pr view"
         )
@@ -5711,7 +5712,7 @@ class _AskingHub:
                 pending += check.get("status") != "COMPLETED"
                 failed += check.get("status") == "COMPLETED" and str(check.get("conclusion") or "") in _CHECK_FAILED
         checks = asking.Checks(len(rollup), pending, failed)
-        return asking.Facts(number, True, data["state"] == "open", body, head, checks)
+        return asking.Facts(number, model.Kind.PULL, data["state"] == "open", body, head, checks)
 
     def rows(self, number: int) -> list[asking.Row]:
         route = f"repos/{self._repo}/issues/{number}/comments"
@@ -5949,19 +5950,28 @@ class _WaitHub:
             raise ReleaseError(f"gh api answered no JSON for {what}") from None
         if not isinstance(data, dict) or data.get("state") not in ("open", "closed") or not isinstance(spelled, str):
             raise ReleaseError(f"gh api answered no state and repo for {what}")
-        return wait_mod.Facts(spelled, number, data["state"] == "open", "pull_request" in data)
+        kind = model.Kind.PULL if "pull_request" in data else model.Kind.ISSUE
+        return wait_mod.Facts(spelled, number, data["state"] == "open", kind)
 
     def vet(self, subject: wait_mod.Facts, body: str) -> list[operations.Refusal]:
-        argv = ["pr" if subject.pull else "issue", "comment", str(subject.number), "-R", self._repo, "--body", body]
+        argv = [
+            "pr" if subject.kind is model.Kind.PULL else "issue",
+            "comment",
+            str(subject.number),
+            "-R",
+            self._repo,
+            "--body",
+            body,
+        ]
         return _vetted(self._top, self._path, argv, self._repo, f"shipmill wait {subject.number}")
 
     def link(self, subject: str, on: str) -> str:
-        request = link.LinkRequest(False, link.LinkRef.parse(subject, None), link.LinkRef.parse(on, None), False)
+        request = link.LinkRequest(False, link.parse(subject, None), link.parse(on, None), False)
         state, _ = link.run_json(request, self._top, self._chains)
         return state
 
     def comment(self, subject: wait_mod.Facts, body: str) -> str:
-        group = "pr" if subject.pull else "issue"
+        group = "pr" if subject.kind is model.Kind.PULL else "issue"
         written = _comment_file(self._top, body)
         argv = [group, "comment", str(subject.number), "-R", self._repo, "--body-file", str(written)]
         try:
@@ -6027,7 +6037,7 @@ def _link_migrate(root: Path, args: argparse.Namespace, path: _GhPath, chains: l
             return response
         raise ReleaseError(f"gh api graphql exited {code}: {out.strip()[:200]}")
 
-    def labeller(issue: link.LinkRef, add: bool) -> None:
+    def labeller(issue: model.ItemRef, add: bool) -> None:
         route = f"repos/{issue.repo}/issues/{issue.number}/labels"
         if add:
             argv = ["api", "--silent", "-X", "POST", route, "-f", f"labels[]={link.TEXT_WAIT}"]

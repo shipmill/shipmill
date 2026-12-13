@@ -18,6 +18,7 @@ from shipmill.errors import ReleaseError
 from shipmill.fragments import AtRevision
 from shipmill.github import CloseReason, GitHub, IssueClose, IssueComment, MilestoneIssues, OpenIssue
 from shipmill.gitrepo import Git
+from shipmill.model import ItemRef
 
 SPECS = "docs/specs"
 NOT_SPECS = ("TEMPLATE.md", "README.md")
@@ -52,22 +53,11 @@ class SpecId:
 
 
 @dataclass(frozen=True, slots=True)
-class IssueRef:
-    """A line of a spec's Issues section: owner/repo#N, or #N for this repository"""
-
-    repo: str | None
-    number: int
-
-    def here(self, repo: str) -> bool:
-        return self.repo is None or self.repo.lower() == repo.lower()
-
-
-@dataclass(frozen=True, slots=True)
 class Spec:
     id: SpecId
     file: str  # its name in docs/specs
     status: str  # as written; checked once the spec belongs to a milestone
-    issues: tuple[IssueRef, ...]
+    issues: tuple[ItemRef, ...]  # S-153-1: its Issues lines, #N an item of the repo it was read in
 
     def built(self) -> SpecStatus:
         """Its status; ReleaseError for one the spec gate doesn't know"""
@@ -78,12 +68,13 @@ class Spec:
 
     def numbers(self, repo: str) -> list[int]:
         """Its build issues in this repository, in the order it lists them"""
-        return [ref.number for ref in self.issues if ref.here(repo)]
+        return [ref.number for ref in self.issues if ref == ItemRef(repo, ref.number)]
 
 
-def parse_spec(name: str, text: str) -> Spec:
-    """The status line under the title and the Issues section's items; a line of another
-    shape is the spec checker's to report, and is skipped here"""
+def parse_spec(name: str, text: str, repo: str) -> Spec:
+    """The status line under the title and the Issues section's items, #N an item of repo, the
+    one the milestone is read in; a line of another shape is the spec checker's to report, and is
+    skipped here"""
     match = SPEC_FILE.match(name)
     if match is None:
         raise ReleaseError(f"{SPECS}/{name} is not named NNN-<slug>.md")
@@ -95,21 +86,30 @@ def parse_spec(name: str, text: str) -> Spec:
             section = line[3:].strip()
         elif section is None and not status and (found := STATUS.match(line)):
             status = found.group(1)
-        elif section == "Issues" and (item := ISSUE_ITEM.match(line.strip())):
-            issues.append(IssueRef(item.group(1), int(item.group(2))))
+        elif section == "Issues" and (item := ISSUE_ITEM.match(line.strip())) and int(item.group(2)) > 0:
+            issues.append(ItemRef(item.group(1) or repo, int(item.group(2))))
     return Spec(SpecId(int(match.group(1))), name, status, tuple(issues))
 
 
-def specs_at(git: Git, rev: str) -> list[Spec]:
-    """The specs in docs/specs at rev, by number; none when rev has no such folder. A file
-    not named NNN-<slug>.md is no spec: the spec checker reports it, and a repository that
-    keeps other notes there plans as before (S-022-7)"""
+def spec_texts(git: Git, rev: str) -> list[tuple[str, str]]:
+    """Each spec file's name and text in docs/specs at rev, by name; none when rev has no such
+    folder. A file not named NNN-<slug>.md is no spec: the spec checker reports it, and a
+    repository that keeps other notes there plans as before (S-022-7)"""
     source = AtRevision(git, rev)
     if not source.has(SPECS):
         return []
     names = sorted(n for n in source.files(SPECS) if n not in NOT_SPECS and SPEC_FILE.match(n))
-    specs = [parse_spec(n, source.text(f"{SPECS}/{n}")) for n in names]
-    return sorted(specs, key=lambda s: s.id)
+    return [(n, source.text(f"{SPECS}/{n}")) for n in names]
+
+
+def specs_of(texts: Sequence[tuple[str, str]], repo: str) -> list[Spec]:
+    """The specs of texts, read in repo, by number"""
+    return sorted((parse_spec(n, text, repo) for n, text in texts), key=lambda s: s.id)
+
+
+def specs_at(git: Git, rev: str, repo: str) -> list[Spec]:
+    """The specs in docs/specs at rev, by number, read in repo (spec_texts)"""
+    return specs_of(spec_texts(git, rev), repo)
 
 
 def belonging(specs: Sequence[Spec], listed: MilestoneIssues) -> list[Spec]:
@@ -269,10 +269,11 @@ def verdict(
 
 
 def _verdict(git: Git, github: GitHub, title: str, head: str, base: str, where: str, app_id: int | None) -> Verdict:
-    specs = specs_at(git, head)
-    if not specs:
+    texts = spec_texts(git, head)
+    if not texts:
         return Verdict(title, (), ())
     listed = github.milestone_issues(title)
+    specs = specs_of(texts, listed.repo)  # S-153-1: a spec's #N is an item of the milestone's repo
     members = belonging(specs, listed)
     waits: list[Wait] = []
     built = []

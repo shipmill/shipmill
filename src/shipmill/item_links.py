@@ -478,6 +478,8 @@ def _named(mentions: Iterable[re.Match[str]], home: ItemRef) -> tuple[ItemRef, .
     home itself never"""
     found: dict[tuple[str, int], ItemRef] = {}
     for m in mentions:
+        if int(m["num"]) < 1:
+            continue  # S-153-1: a #0 names no item
         repo = home.repo if m["owner"] is None else f"{m['owner']}/{m['name']}"
         ref = ItemRef(repo, int(m["num"]))
         if ref.key != home.key:
@@ -718,6 +720,8 @@ def strict_refs(body: str, repo: str) -> tuple[ItemRef, ...]:
         if strict is None:
             continue
         for m in REFERENCE.finditer(strict["refs"]):
+            if int(m["num"]) < 1:
+                continue  # S-153-1: a #0 names no item
             ref = ItemRef(repo if m["owner"] is None else f"{m['owner']}/{m['name']}", int(m["num"]))
             found.setdefault(ref.key, ref)
     return tuple(found.values())

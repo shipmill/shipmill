@@ -18,8 +18,8 @@ import pytest
 from shipmill import link as linking
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.link import Found, LinkRef, OpenIssue
-from shipmill.model import Labels
+from shipmill.link import Found, OpenIssue
+from shipmill.model import ItemRef, Labels
 
 from .conftest import guarded_home
 from .test_app import FakeSigner
@@ -56,7 +56,7 @@ class Repo:
             me = item["id"]
             found.append(
                 OpenIssue(
-                    LinkRef("o/r", number),
+                    ItemRef("o/r", number),
                     item["body"],
                     Labels.of(sorted(self.forge.carried[me])),
                     self._keys([b for a, b in self.forge.blocked if a == me]),
@@ -66,7 +66,7 @@ class Repo:
             )
         return found
 
-    def kinds(self, refs: Sequence[LinkRef]) -> dict[tuple[str, int], Found]:
+    def kinds(self, refs: Sequence[ItemRef]) -> dict[tuple[str, int], Found]:
         found = {}
         for ref in refs:
             owner, _, name = ref.repo.lower().partition("/")
@@ -79,7 +79,7 @@ class Repo:
                 found[ref.key] = Found.OPEN_ISSUE if item["state"] == "OPEN" else Found.CLOSED_ISSUE
         return found
 
-    def link(self, issue: LinkRef, target: LinkRef) -> subprocess.CompletedProcess[str]:
+    def link(self, issue: ItemRef, target: ItemRef) -> subprocess.CompletedProcess[str]:
         self.linked.append((str(issue), str(target)))
         argv = ["link", str(issue), "--blocked-by", str(target)]
         out, err = io.StringIO(), io.StringIO()
@@ -92,7 +92,7 @@ class Repo:
                 code = int(exited.code or 0)
         return subprocess.CompletedProcess(argv, code, out.getvalue(), err.getvalue())
 
-    def label(self, issue: LinkRef, add: bool) -> None:
+    def label(self, issue: ItemRef, add: bool) -> None:
         if self.broken_label:
             raise ReleaseError("gh api -X POST repos/o/r/issues/6/labels exited 1: timeout")
         owner, _, name = issue.repo.partition("/")
@@ -137,8 +137,8 @@ def test_s126_1_the_hub_runs_chains_py_link_from_the_checkout(tmp_path: Path) ->
 
     labelled: list[tuple[str, bool]] = []
     hub = linking.GhMigrateHub("o/r", tmp_path, no_graphql, chains, lambda ref, add: labelled.append((str(ref), add)))
-    hub.link(LinkRef("o/r", 5), LinkRef("o/r", 4))
-    hub.label(LinkRef("o/r", 5), True)
+    hub.link(ItemRef("o/r", 5), ItemRef("o/r", 4))
+    hub.label(ItemRef("o/r", 5), True)
     [(cmd, cwd)] = ran
     assert cmd[1:] == [str(linking.chains_script()), "link", "o/r#5", "--blocked-by", "o/r#4"]
     assert cwd == tmp_path and labelled == [("o/r#5", True)]
@@ -409,10 +409,10 @@ def test_the_hub_reads_every_open_issue_its_comments_and_what_the_lines_name(tmp
     hub = linking.GhMigrateHub("o/r", tmp_path, graphql, no_chains, no_label)
     first, second = hub.open_issues()
     assert first == OpenIssue(
-        LinkRef("o/r", 5), "Depends on #4", Labels.of([TEXT_WAIT]), frozenset({("x/y", 9)}), frozenset(), ("a", "b")
+        ItemRef("o/r", 5), "Depends on #4", Labels.of([TEXT_WAIT]), frozenset({("x/y", 9)}), frozenset(), ("a", "b")
     )
-    assert second.ref == LinkRef("o/r", 6) and second.comments == ()
-    kinds = hub.kinds([LinkRef("o/r", 4), LinkRef("o/r", 7), LinkRef("O/R", 4), LinkRef("o/r", 404)])
+    assert second.ref == ItemRef("o/r", 6) and second.comments == ()
+    kinds = hub.kinds([ItemRef("o/r", 4), ItemRef("o/r", 7), ItemRef("O/R", 4), ItemRef("o/r", 404)])
     assert kinds == {("o/r", 4): Found.OPEN_ISSUE, ("o/r", 7): Found.PULL_REQUEST, ("o/r", 404): Found.UNREADABLE}
     assert graphql.calls[-1][1] == {
         "o0": "o",
@@ -435,7 +435,7 @@ def test_the_hub_fails_on_an_error_that_is_no_unreadable_item_and_on_a_connectio
     with pytest.raises(ReleaseError, match="API rate limit exceeded"):
         hub.open_issues()
     with pytest.raises(ReleaseError, match="RATE_LIMITED"):
-        hub.kinds([LinkRef("o/r", 4)])
+        hub.kinds([ItemRef("o/r", 4)])
 
     def crowded(query: str, variables: linking.Variables) -> dict[str, Any]:
         many = node(5, "", page([], None))
@@ -450,7 +450,7 @@ def no_chains(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     raise AssertionError("no link expected")
 
 
-def no_label(ref: LinkRef, add: bool) -> None:
+def no_label(ref: ItemRef, add: bool) -> None:
     raise AssertionError("no label expected")
 
 
