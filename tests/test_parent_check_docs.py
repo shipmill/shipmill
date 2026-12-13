@@ -34,7 +34,9 @@ def flat(text: str) -> str:
 
 def marker(script: str, name: str) -> str:
     """A marker constant as the script defines it, so the docs can't drift from the code"""
-    found = re.search(rf'^{name} = "([^"]+)"$', doc(SCRIPTS / script), re.MULTILINE)
+    # triage_state.py's logic is the package's since S-148-5, the script a guard and a shim
+    path = ROOT / "src" / "shipmill" / "state" / "triage.py" if script == "triage_state.py" else SCRIPTS / script
+    found = re.search(rf'^{name} = "([^"]+)"$', doc(path), re.MULTILINE)
     assert found is not None, name
     return found.group(1)
 

@@ -535,7 +535,9 @@ COMMENT_NODES = re.compile(r"comments\([^)]*\)\s*\{.*?nodes\s*\{(?P<fields>[^}]*
 
 @pytest.mark.parametrize("name", list(READERS))
 def test_s090_7_no_reader_asks_github_for_a_comments_edit_time(name: str) -> None:
-    text = READERS[name].read_text(encoding="utf-8")
+    # triage_state.py's logic is the package's since S-148-5, the script a guard and a shim
+    source = ROOT / "src" / "shipmill" / "state" / "triage.py" if name == "triage_state.py" else READERS[name]
+    text = source.read_text(encoding="utf-8")
     if name == "pr_gate.py":
         # save S-085-13 (D-106): edited_since reads lastEditedAt once, and only allowance calls it:
         # an allowance's comments, and the issue body naming a spec (S-122-7)
