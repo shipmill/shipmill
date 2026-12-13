@@ -197,9 +197,10 @@ def removing_refusal(comments: list[Comment], bot_login: str, edit: LabelEdit, r
         found = f"its relay isn't counted ({ts.RELAY_NOT_COUNTED.format(reason=reason)}, D-93)"
     return (
         f"{head}: after {item}'s newest needs-decision question, {found}. The label comes off after one of: a reply "
-        "by an OWNER, MEMBER, or COLLABORATOR without the agent marker; a relay of an answer given in the session, "
-        "``Decision by `@<login>`, relayed by <agent>`` with its answer line in the relay grammar (needs-decision.md, "
-        f"The relay grammar); or, to take the question back, a comment whose first line is `{WITHDRAWN_MARKER}`, "
+        "by an OWNER, MEMBER, or COLLABORATOR without the agent marker; the relay of an answer given in the session, "
+        f"recorded with `{cli_command()} decision answer <n> <option> --by <login>` (or `--own <text>`), which writes "
+        "it in the relay grammar (spec 143), never by hand; or, to take the question back, a comment whose first "
+        f"line is `{WITHDRAWN_MARKER}`, "
         "by the App, saying why"
     )
 

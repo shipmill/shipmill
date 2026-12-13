@@ -1,0 +1,415 @@
+"""Spec 143: domain operations with coded refusals, the relay family first. The operations'
+shared types, the one JSON shape of a result and a refusal, a refusal per code, and
+`decision veto`. No test reaches the network: GitHub is MintApi, gh a FakeGh"""
+
+import dataclasses
+import json
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+from shipmill import answer, decision_note, decision_veto, moves, operations
+from shipmill.agent_marker import marked
+from shipmill.answer import Comment, Composed, Kind
+from shipmill.cli import main
+from shipmill.decision_label import _triage
+from shipmill.decision_note import NoteRequest
+from shipmill.decision_veto import VetoRequest
+from shipmill.errors import ReleaseError
+from shipmill.operations import Code, Done, Next, Refusal, Refused
+
+from .test_answer import BOT, MAINTAINERS, QUESTION, FakeHub, asked, at, compose, decision, goal_plan, item, opportunity
+from .test_app import FakeSigner
+from .test_app_gh import Host, checkout, host
+from .test_app_gh_relay_question import HOST_CONFIG
+from .test_app_token import MintApi
+from .test_moves import FakeGh, ItemState, intake
+from .test_plans import PLAN
+
+__all__ = ["host"]  # the fixture, shared with test_app_gh
+
+DECIDED = (
+    "<!-- shipmill:decided zone=contract-change until=2026-12-02T14:00:00Z -->\n"
+    "@amy Decided without waiting: rename the flag"
+)
+
+
+def codes(raised: pytest.ExceptionInfo[Refused]) -> list[Code]:
+    return [r.code for r in raised.value.refusals]
+
+
+# -- S-143-1 ---------------------------------------------------------------------------------
+
+
+def test_s143_1_every_code_has_a_rule_source_and_only_failed_has_none() -> None:
+    assert set(operations.RULES) == set(Code)
+    assert [code for code, rule in operations.RULES.items() if rule is None] == [Code.FAILED]
+    with pytest.raises(ReleaseError, match="names no rule"):
+        Refusal(Code.FAILED, "a read failed", rule="D-1")
+
+
+def test_s143_1_refused_is_a_release_error_whose_fix_is_its_first_refusals() -> None:
+    refused = Refused(
+        [Refusal(Code.NOT_MAINTAINER, "a", None, Next.MAINTAINER), Refusal(Code.NO_OPEN_QUESTION, "b", "x")]
+    )
+    assert isinstance(refused, ReleaseError)
+    assert (str(refused), refused.fix) == ("a; b", None)
+    assert refused.lines() == ["NOT_MAINTAINER: a", "NO_OPEN_QUESTION: b"]
+    assert Refused([Refusal(Code.BAD_ARGUMENTS, "c", "run it")]).fix == "run it"
+    with pytest.raises(ReleaseError):
+        Refused([])
+
+
+def test_s143_1_a_refusal_names_a_narrower_rule_of_its_code_when_given() -> None:
+    assert Refusal(Code.NO_OPEN_QUESTION, "m").source == "S-055-5"
+    assert Refusal(Code.NO_OPEN_QUESTION, "m", rule="S-107-3").source == "S-107-3"
+
+
+# -- S-143-6: a refusal per code, named -------------------------------------------------------
+
+GOALS = frozenset({"G-1"})
+
+
+def _not_maintainer() -> None:
+    answer.compose(
+        item(["needs-decision"], [asked()]),
+        dataclasses.replace(decision("1"), by="zed"),
+        BOT,
+        MAINTAINERS,
+        lambda: GOALS,
+    )
+
+
+def _no_open_question() -> None:
+    compose(item(), decision("1"))
+
+
+def _open_question() -> None:
+    decision_note.compose(item(["needs-decision"], [asked()]), NoteRequest(7, "amy", "keep it"), BOT, MAINTAINERS)
+
+
+def _no_such_option() -> None:
+    compose(item(["needs-decision"], [asked()]), decision("9"))
+
+
+def _bad_arguments() -> None:
+    compose(item(["needs-decision"], [asked()]), decision(None, own="  "))
+
+
+def _not_this_kind() -> None:
+    compose(item(), goal_plan("accept"))
+
+
+def _item_closed() -> None:
+    compose(item(["goal-plan"], body=PLAN, open_=False), goal_plan("accept"))
+
+
+def _unclear_answer() -> None:
+    compose(item(["goal-plan"], body=PLAN), goal_plan("hold", until="whenever it suits"))
+
+
+def _goal_not_open() -> None:
+    compose(item(["opportunity", "planned"]), opportunity("G-99"))
+
+
+def _move_conflict() -> None:
+    request = moves.OpportunityRequest("decline", 7, "amy", reason="not now")
+    moves.compose_opportunity(item(["opportunity", "planned"]), request, BOT, MAINTAINERS, lambda: GOALS)
+
+
+def _not_read_back() -> None:
+    body = "Decision by `@amy`, relayed by Claude Code\n\nsomething else"
+    plan = item(["goal-plan"], body=PLAN)
+    answer.read_back(plan, Composed(Kind.PLAN, body, False), "accept", goal_plan("accept"), BOT, MAINTAINERS)
+
+
+def _no_decided_comment() -> None:
+    decision_veto.compose(item(), VetoRequest(7, "amy", "keep it"), BOT, MAINTAINERS)
+
+
+# each code and the case that raises it; RELAY_BY_OPERATION and FAILED have their own tests below
+TRIGGERS: dict[Code, Callable[[], None]] = {
+    Code.NOT_MAINTAINER: _not_maintainer,
+    Code.NO_OPEN_QUESTION: _no_open_question,
+    Code.OPEN_QUESTION: _open_question,
+    Code.NO_SUCH_OPTION: _no_such_option,
+    Code.BAD_ARGUMENTS: _bad_arguments,
+    Code.NOT_THIS_KIND: _not_this_kind,
+    Code.ITEM_CLOSED: _item_closed,
+    Code.UNCLEAR_ANSWER: _unclear_answer,
+    Code.GOAL_NOT_OPEN: _goal_not_open,
+    Code.MOVE_CONFLICT: _move_conflict,
+    Code.NOT_READ_BACK: _not_read_back,
+    Code.NO_DECIDED_COMMENT: _no_decided_comment,
+}
+# the codes proved elsewhere, by the test that names them
+ELSEWHERE = {
+    Code.RELAY_BY_OPERATION: "tests/test_app_gh_relay_question.py::test_s143_8_a_relay_by_hand_exits_2_before_any_read",
+    Code.FAILED: "tests/test_operations.py::test_s143_5_a_failed_read_is_refused_as_failed",
+}
+
+
+def test_s143_6_every_code_has_a_test_that_triggers_it() -> None:
+    assert set(TRIGGERS) | set(ELSEWHERE) == set(Code)
+    assert not set(TRIGGERS) & set(ELSEWHERE)
+
+
+@pytest.mark.parametrize("code", list(TRIGGERS), ids=[c.value for c in TRIGGERS])
+def test_s143_6_each_relay_refusal_carries_its_code(code: Code) -> None:
+    with pytest.raises(Refused) as raised:
+        TRIGGERS[code]()
+    assert codes(raised) == [code]
+    assert raised.value.refusals[0].source is not None
+
+
+# -- S-143-4 ---------------------------------------------------------------------------------
+
+
+def test_s143_4_decision_answer_reports_every_independent_rule_at_once() -> None:
+    req = dataclasses.replace(decision("1"), by="zed")
+    with pytest.raises(Refused) as raised:
+        answer.compose(item(), req, BOT, MAINTAINERS, lambda: GOALS)
+    assert codes(raised) == [Code.NOT_MAINTAINER, Code.NO_OPEN_QUESTION]
+    first, second = raised.value.refusals
+    assert (first.next, second.next) == (Next.MAINTAINER, Next.YOU)
+    assert second.fix is not None and "decision note 7 --by zed" in second.fix
+
+
+def test_s143_4_decision_note_and_veto_report_both_too() -> None:
+    with pytest.raises(Refused) as raised:
+        decision_note.compose(item(["needs-decision"], [asked()]), NoteRequest(7, "zed", "x"), BOT, MAINTAINERS)
+    assert codes(raised) == [Code.NOT_MAINTAINER, Code.OPEN_QUESTION]
+    with pytest.raises(Refused) as raised:
+        decision_veto.compose(item(), VetoRequest(7, "zed"), BOT, MAINTAINERS)
+    assert codes(raised) == [Code.NOT_MAINTAINER, Code.NO_DECIDED_COMMENT]
+
+
+# -- S-143-7: decision veto --------------------------------------------------------------------
+
+
+def _decided_item(*after: Comment) -> answer.Item:
+    return item([], [Comment(BOT, "NONE", DECIDED, at(1)), *after])
+
+
+def test_s143_7_decision_veto_writes_a_relay_read_as_the_maintainers_veto() -> None:
+    hub = FakeHub(_decided_item())
+    said: list[str] = []
+    done = decision_veto.run(VetoRequest(7, "amy", "keep the flag"), hub, MAINTAINERS, said.append)
+    [(_, body)] = hub.written
+    assert body == "Decision by `@amy`, relayed by Claude Code\n\nown: veto keep the flag"
+    assert done == Done("https://github.com/o/r/issues/7#issuecomment-1", False, False)
+    ts = _triage()
+    comments = _decided_item(Comment(BOT, "NONE", marked(body), at(5))).triage_comments()
+    assert ts.vetoed(comments, BOT, MAINTAINERS) == "amy"  # D-103: read as amy's veto
+    assert ts.retro_module().parse_relay(marked(body)).refused is None
+
+
+def test_s143_7_a_bare_veto_and_a_dry_run() -> None:
+    hub = FakeHub(_decided_item())
+    said: list[str] = []
+    done = decision_veto.run(VetoRequest(7, "amy", dry_run=True), hub, MAINTAINERS, said.append)
+    assert said == ["Decision by `@amy`, relayed by Claude Code\n\nown: veto"]
+    assert (done.dry_run, done.comment, hub.written) == (True, None, [])
+
+
+def test_s143_7_a_veto_with_no_decided_marker_or_one_vetoed_already_is_refused() -> None:
+    with pytest.raises(Refused) as raised:
+        decision_veto.compose(item(), VetoRequest(7, "amy"), BOT, MAINTAINERS)
+    assert codes(raised) == [Code.NO_DECIDED_COMMENT]
+    outsider = item([], [Comment("stranger", "NONE", DECIDED, at(1))])
+    with pytest.raises(Refused):
+        decision_veto.compose(outsider, VetoRequest(7, "amy"), BOT, MAINTAINERS)
+    veto = Comment(BOT, "NONE", marked("Decision by `@amy`, relayed by Claude Code\n\nown: veto"), at(2))
+    with pytest.raises(Refused, match="vetoed already") as raised:
+        decision_veto.compose(_decided_item(veto), VetoRequest(7, "amy"), BOT, MAINTAINERS)
+    assert codes(raised) == [Code.NO_DECIDED_COMMENT]
+
+
+# -- S-143-2, S-143-3, S-143-5: the CLI's --json ---------------------------------------------
+
+
+@dataclass
+class ThreadGh(FakeGh):
+    """FakeGh whose item carries the given comments, (login, association, body) each"""
+
+    thread: tuple[tuple[str, str, str], ...] = ()
+    fail_item: bool = False
+
+    def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
+        args = list(argv[1:])
+        if args[:2] == ["api", "--paginate"] and args[2].endswith("/comments"):
+            self.calls.append(args)
+            rows = [
+                json.dumps([login, assoc, body, at(i + 1), str(100 + i)])
+                for i, (login, assoc, body) in enumerate(self.thread)
+            ]
+            return 0, "".join(f"{row}\n" for row in rows)
+        if self.fail_item and args[0] == "api" and args[1:2] != ["graphql"] and "--paginate" not in args:
+            self.calls.append(args)
+            return 1, "HTTP 502\n"
+        return super().__call__(argv, env)
+
+
+def _run(root: Path, host: Host, gh: FakeGh, *args: str, by: str = "amy") -> int:
+    return main(
+        ["--repo", str(root), *args, "--by", by],
+        api=MintApi(),
+        signer=FakeSigner(),
+        environ=host.env(),
+        home=host.home,
+        gh_capture=gh,
+        login=lambda: "amy",
+        state=intake(),
+        item_state=ItemState(),
+    )
+
+
+def _writes(gh: FakeGh) -> list[list[str]]:
+    return [call for call in gh.calls if call[:2] in (["issue", "comment"], ["issue", "edit"], ["pr", "comment"])]
+
+
+def test_s143_2_decision_answer_json_prints_one_result(
+    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = checkout(tmp_path, HOST_CONFIG)
+    gh = ThreadGh(labels=("needs-decision",), thread=((BOT, "NONE", marked(QUESTION)),))
+    assert _run(root, host, gh, "decision", "answer", "7", "1", "--json") == 0
+    out, err = capsys.readouterr()
+    found = json.loads(out)
+    assert found["ok"] is True and found["operation"] == "decision answer" and found["item"].endswith("#7")
+    assert found["result"] == {
+        "comment": "https://github.com/o/r/issues/7#issuecomment-1",
+        "dry_run": False,
+        "label_removed": True,
+    }
+    assert err == ""
+
+
+@pytest.mark.parametrize(
+    ("args", "thread", "removed"),
+    [
+        (("decision", "note", "7", "--text", "keep it"), (), False),
+        (("decision", "veto", "7", "--text", "keep it"), ((BOT, "NONE", DECIDED),), False),
+    ],
+    ids=["note", "veto"],
+)
+def test_s143_2_note_and_veto_json_print_one_result(
+    tmp_path: Path,
+    host: Host,
+    capsys: pytest.CaptureFixture[str],
+    args: tuple[str, ...],
+    thread: tuple[tuple[str, str, str], ...],
+    removed: bool,
+) -> None:
+    root = checkout(tmp_path, HOST_CONFIG)
+    gh = ThreadGh(labels=(), thread=thread)
+    assert _run(root, host, gh, *args, "--json") == 0
+    found = json.loads(capsys.readouterr().out)
+    assert found["ok"] is True and found["operation"] == f"decision {args[1]}"
+    assert found["result"]["label_removed"] is removed and found["result"]["comment"]
+
+
+def test_s143_2_a_dry_run_json_carries_the_lines(
+    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = checkout(tmp_path, HOST_CONFIG)
+    gh = ThreadGh(labels=())
+    assert _run(root, host, gh, "decision", "note", "7", "--text", "keep it", "--dry-run", "--json") == 0
+    found = json.loads(capsys.readouterr().out)
+    assert found["result"]["dry_run"] is True and found["result"]["comment"] is None
+    assert "Choice: keep it" in found["result"]["lines"][0]
+    assert _writes(gh) == []
+
+
+def test_s143_2_project_and_opportunity_moves_take_json(
+    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = checkout(tmp_path, HOST_CONFIG)
+    assert _run(root, host, FakeGh(), "project", "focus", "7", "--json") == 0
+    assert json.loads(capsys.readouterr().out)["operation"] == "project focus"
+
+
+def test_s143_3_a_refusal_json_prints_every_refusal_writes_nothing_and_exits_2(
+    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = checkout(tmp_path, HOST_CONFIG)
+    gh = ThreadGh(labels=())
+    assert _run(root, host, gh, "decision", "answer", "7", "1", "--json", by="zed") == 2
+    out, err = capsys.readouterr()
+    found = json.loads(out)
+    assert (found["ok"], found["operation"]) == (False, "decision answer")
+    assert [r["code"] for r in found["refusals"]] == ["NOT_MAINTAINER", "NO_OPEN_QUESTION"]
+    for refusal in found["refusals"]:
+        assert set(refusal) == {"code", "rule", "message", "fix", "next"}
+    assert [r["next"] for r in found["refusals"]] == ["maintainer", "you"]
+    assert found["refusals"][1]["rule"] == "S-107-3"
+    assert err == "" and _writes(gh) == []
+
+
+def test_s143_3_without_json_each_refusal_line_starts_with_its_code(
+    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = checkout(tmp_path, HOST_CONFIG)
+    gh = ThreadGh(labels=())
+    with pytest.raises(Refused) as raised:
+        _run(root, host, gh, "decision", "answer", "7", "1", by="zed")
+    assert raised.value.lines()[0].startswith("NOT_MAINTAINER: --by zed")
+    assert _writes(gh) == []
+
+
+def test_s143_3_a_failure_after_the_relay_names_what_it_wrote() -> None:
+    found = json.loads(operations.as_json("project focus", "o/r#7", ReleaseError("label failed"), "https://x/1"))
+    assert (found["ok"], found["written"], found["refusals"][0]["code"]) == (False, "https://x/1", "FAILED")
+    written = operations.Written("needs-decision is still on", "https://x/2")
+    assert json.loads(operations.as_json("decision answer", "o/r#7", written))["written"] == "https://x/2"
+    assert "written" not in json.loads(operations.as_json("decision answer", "o/r#7", ReleaseError("read failed")))
+
+
+def test_s143_3_decision_answer_raises_written_when_the_label_stays() -> None:
+    @dataclass
+    class StuckHub(FakeHub):
+        def unlabel(self, found: answer.Item) -> None:
+            raise ReleaseError("HTTP 502")
+
+    hub = StuckHub(item(["needs-decision"], [asked()]))
+    with pytest.raises(operations.Written) as raised:
+        answer.run(decision("1"), hub, MAINTAINERS, lambda: GOALS, lambda _line: None)
+    assert raised.value.comment == "https://github.com/o/r/issues/7#issuecomment-1"
+
+
+def test_s143_5_a_failed_read_is_refused_as_failed(
+    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = checkout(tmp_path, HOST_CONFIG)
+    gh = ThreadGh(labels=(), fail_item=True)
+    assert _run(root, host, gh, "decision", "note", "7", "--text", "keep it", "--json") == 2
+    [refusal] = json.loads(capsys.readouterr().out)["refusals"]
+    assert (refusal["code"], refusal["rule"], refusal["fix"], refusal["next"]) == ("FAILED", None, None, "you")
+    assert _writes(gh) == []
+
+
+# -- S-143-10: the skills name the operations ------------------------------------------------
+
+SKILLS = Path(__file__).resolve().parents[1] / "skills"
+
+
+@pytest.mark.parametrize("doc", ["comments.md", "needs-decision.md"])
+def test_s143_10_the_protocol_names_the_relay_commands(doc: str) -> None:
+    text = (SKILLS / "github-issue-triage" / "references" / doc).read_text(encoding="utf-8")
+    for command in ("decision answer", "decision note", "decision veto"):
+        assert f"shipmill {command}" in text
+    assert "RELAY_BY_OPERATION" in text
+
+
+def test_s143_10_no_skill_tells_a_session_to_post_a_relay_by_hand() -> None:
+    found = []
+    for path in sorted(SKILLS.rglob("*.md")):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            names_relay = "relay" in line.lower() or "Decision by" in line
+            posts = any(form in line for form in ("gh issue comment", "gh pr comment"))
+            forbids = any(word in line for word in ("never", "Never", "refuse", "RELAY_BY_OPERATION"))
+            if names_relay and posts and not forbids:
+                found.append(f"{path.relative_to(SKILLS)}:{number}")
+    assert found == []
