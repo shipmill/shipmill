@@ -651,11 +651,11 @@ def noted_refused(
     now: dt.datetime,
     dry_run: bool,
 ) -> PreflightPause | None:
-    """#2493: a session Claude's API refused with a 403 pauses the host on its credential. The
-    probe session of the gate of repo, launched at or after its probe began, refused again: the
-    pause stays, no gate probes, and the next probe starts REFUSED_EVERY after now. Else as
-    start_preflight writes it, once per session, a pause that holds kept. A dry run writes
-    nothing. The pause written, None when none is"""
+    """#2493: a session Claude's API refused with a 403 pauses the host on its credential. A
+    session launched after the refusal the pause holds for, which only a probe gate starts while
+    it holds, refused again: the pause stays, now for this refusal, no gate probes, and the next
+    probe starts REFUSED_EVERY after now. Else as start_preflight writes it, once per session, a
+    pause that holds kept. A dry run writes nothing. The pause written, None when none is"""
     pause = PreflightPause(
         Preflight.REFUSED,
         credential,
@@ -667,8 +667,8 @@ def noted_refused(
     )
     with _Locked(folder):
         found = load_preflight(folder, Preflight.REFUSED, credential)
-        if found is not None and found.holds and found.probe == repo and launched >= (found.checked or found.at):
-            again = replace(found, session=session, checked=now, probe=None)
+        if found is not None and found.holds and launched >= found.at:
+            again = replace(found, at=ended, session=session, checked=now, probe=None)
             if not dry_run:
                 write(preflight_path(folder, Preflight.REFUSED, credential), again.record())
             return again
@@ -680,11 +680,13 @@ def noted_refused(
 def probe_passed(
     folder: Path, credential: str, repo: str, session: str, launched: dt.datetime, now: dt.datetime, dry_run: bool
 ) -> bool:
-    """#2493: the gate of repo probes the credential's claude_refused pause, and its session
-    launched at or after the probe began ended with no refusal of Claude's API: the pause lifts.
-    A dry run lifts nothing. True when it lifted, or would"""
+    """#2493: a session of the gate of repo, launched after the refusal the credential's
+    claude_refused pause holds for, ended ok: Claude's API accepted it, so the pause lifts. While
+    the pause holds only a probe gate starts one, and it lifts the pause however long it ran,
+    though a later ask made another gate the probe or this one again (#2668's review). A dry run
+    lifts nothing. True when it lifted, or would"""
     found = load_preflight(folder, Preflight.REFUSED, credential)
-    if found is None or not found.holds or found.probe != repo or found.checked is None or launched < found.checked:
+    if found is None or not found.holds or launched < found.at:
         return False
     if not dry_run:
         lift_preflight(folder, found, now, f"probe session {session} of {repo} ended with no refusal")

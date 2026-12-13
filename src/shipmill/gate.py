@@ -5794,8 +5794,8 @@ def noted_by_end(
 ) -> PreflightPause | None:
     """#2493: a network end pauses the host on the gate's bucket (noted_network), and an auth end
     that is Claude's API 403 on the launch's credential (noted_refused); an ok end of a headless
-    session, launched as this gate's probe of the credential's claude_refused pause, lifts it
-    (probe_passed). The pause written, which a dry run didn't write"""
+    session launched after the refusal the credential's claude_refused pause holds for, which
+    only a probe gate starts, lifts it (probe_passed). The pause written, which a dry run didn't write"""
     if end is End.OK and launch.process is not None:
         credential = launch.credential or seams.credential
         probe_passed(seams.folder, credential, seams.repo, launch.session, launch.at, now, dry_run)
