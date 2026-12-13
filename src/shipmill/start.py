@@ -379,16 +379,19 @@ def stack(candidate: Candidate, facts: Facts, blocked: bool) -> list[Held]:
     needs-decision; each such base named once"""
     if blocked:
         return []
-    return [
-        Held(
-            Clause.STACK,
-            f"stacked on #{h.pr}, which waits on your answer",
-            f"the answer on #{h.pr if h.pr in facts.asked_items else h.number}",
-            MAINTAINER,
-        )
-        for h in stack_bases(candidate, facts)
-        if h.pr in facts.asked_items or h.number in facts.asked_items
-    ]
+    found: dict[int | None, Held] = {}
+    for h in stack_bases(candidate, facts):
+        if h.pr in facts.asked_items or h.number in facts.asked_items:
+            found.setdefault(
+                h.pr,
+                Held(
+                    Clause.STACK,
+                    f"stacked on #{h.pr}, which waits on your answer",
+                    f"the answer on #{h.pr if h.pr in facts.asked_items else h.number}",
+                    MAINTAINER,
+                ),
+            )
+    return list(found.values())
 
 
 def claim(candidate: Candidate, facts: Facts) -> list[Held]:

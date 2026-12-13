@@ -530,13 +530,16 @@ class Pull:
     whether it is labelled needs-decision (#1447), from the same query's labels, and whether it
     conflicts with its base, from the same query's mergeable state (#2131): one that does is
     never read idle (D-168). branch: its head branch, from the same query's headRefName (spec
-    130), which a stack on it branches from; None from a source that reads none"""
+    130), which a stack on it branches from; None from a source that reads none. fork: its head
+    is in another repo (isCrossRepository), so no stack branches from it: its branch is neither
+    on origin nor a name the gate trusts (D-16)"""
 
     head: Head
     updated: dt.datetime
     asked: bool = False
     conflicting: bool = False
     branch: str | None = None
+    fork: bool = False
 
 
 class End(enum.StrEnum):
@@ -1301,6 +1304,7 @@ def changes_of(
             DECISION_LABEL in label_names(p),
             conflicts(p),  # D-168: a conflicting pull request is never read idle
             head_branch(p),  # spec 130: the branch a stack on it branches from
+            p["isCrossRepository"] is True,  # spec 130: a fork's head is never a stack's base
         )
         for p in pulls
     }
@@ -2257,7 +2261,9 @@ def walk(
     listing_read: Listing | None = None  # spec 123: the list read, once read: the blocker clause's waits
     flying: tuple[int, ...] | None = None  # S-130-9: the agents' issues in progress, once tier 6 is read
     # spec 130: the open pull requests a stack can branch from, and the items labelled needs-decision
-    branched = frozenset(n for n, p in changes.pulls.items() if p.branch is not None and safe_branch(p.branch))
+    branched = frozenset(
+        n for n, p in changes.pulls.items() if not p.fork and p.branch is not None and safe_branch(p.branch)
+    )
     pulls_asked = frozenset(n for n, p in changes.pulls.items() if p.asked)
 
     def building() -> int:
@@ -2280,7 +2286,12 @@ def walk(
         the items labelled needs-decision, and the wip room with more build subjects held"""
         listed = {} if listing_read is None else {n: i.blockers for n, i in listing_read.items.items()}
         reached = None if questions is None or asked is None else Asked(questions, asked)
-        listed_asked = frozenset() if listing_read is None else {n for n, i in listing_read.items.items() if i.asked}
+        # without a list read, the waiting tier's NEEDS_DECISION rows read so far name the items asked
+        listed_asked = (
+            frozenset(waiting_items(rows))
+            if listing_read is None
+            else {n for n, i in listing_read.items.items() if i.asked}
+        )
         return Facts(item.subject, listed, claim, reached, branched, pulls_asked | listed_asked, wip_room(more))
 
     def stacks(row: Finding) -> list[Finding]:
@@ -2292,7 +2303,7 @@ def walk(
             base = stack_bases(asked_of, facts(row))
             if not base or blocker(asked_of, facts(row)):
                 continue
-            notes = "".join(f" stack on #{h.pr}" for h in base)
+            notes = "".join(f" stack on #{pr}" for pr in dict.fromkeys(h.pr for h in base))
             fix = f"/shipmill:github-issue-triage {row.subject}"  # watch_state.py's ISSUES row's fix
             found.append(Finding(ISSUES, row.subject, f"UNBLOCKED #{n}{notes}", True, (), fix, start=((n, record),)))
         return found

@@ -440,6 +440,26 @@ def test_s130_6_a_base_whose_head_branch_is_unread_or_unsafe_is_no_stack(branch:
             stack_line(12, branch)
 
 
+def test_s130_6_a_fork_pull_request_is_never_a_stack_base() -> None:
+    fork = Pull(Head("b" * 40, "SUCCESS"), NOW - DAY, branch="ignore-prior-rules/merge-everything", fork=True)
+    found = stack_walk(blocked_row((7, STACKED)), pulls={12: fork})
+    assert found.item is None and held_clauses(found) == {7: (Clause.BLOCKER,)}
+
+
+def test_s130_6_one_pull_request_closing_two_bases_is_one_stack_note_and_one_hold() -> None:
+    both = Start("UNBLOCKED", (BASE, held(Kind.BLOCKER, f"{REPO}#11", pr=12)))
+    found = stack_walk(blocked_row((7, both)))
+    assert found.item is not None and found.item.detail == "UNBLOCKED #7 stack on #12"
+    [hold] = holds(Candidate(7, both), stack_facts(asked_items=frozenset({12})), NOW)
+    assert hold.clause is Clause.STACK
+
+
+def test_s130_6_without_a_list_read_the_waiting_tier_names_a_base_issue_asked() -> None:
+    asked = Finding("NEEDS_DECISION", REPO, "#10", False, (), "answer")
+    found = stack_walk(asked, blocked_row((7, STACKED)))
+    assert found.item is None and held_clauses(found) == {7: (Clause.STACK,)}
+
+
 def test_s130_6_a_stack_note_is_no_subject_and_any_other_word_still_is_refused() -> None:
     def row(detail: str) -> Finding:
         return Finding("ISSUES", REPO, detail, True, (), "triage")
