@@ -22,7 +22,6 @@ import datetime as dt
 import enum
 import functools
 import hashlib
-import importlib
 import json
 import os
 import re
@@ -2096,26 +2095,10 @@ def state_failed(proc: subprocess.CompletedProcess[str]) -> bool:
 
 def run_state(cmd: list[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """watch_state.py in the gate's own environment, or in env when given (the tick's read
-    token, S-093-2), which every command it runs in turn gets. Spec 148 (The gate reads in
-    process): a read of the watch, triage, or chains, as watch_command, factory's host_command,
-    status's triage read and item_links' chains walk build it, is its module's main called in
-    this process on the words after its program, starting no child, its run returned as its
-    process returned it; any other command runs as a child"""
-    module = IN_PROCESS_READS.get(Path(cmd[1]).name) if cmd[:1] == [sys.executable] and len(cmd) > 1 else None
-    if module is not None:
-        from shipmill.state import watch  # noqa: PLC0415 - the watch's import stays off the CLI's start-up
-
-        with watch.gh_call.environment(env):
-            return watch.main_in_process(Path(cmd[1]).name, importlib.import_module(module).main, cmd[2:])
+    token, S-093-2), which every script it runs in turn inherits: status's, queue's and
+    factory's reads, which still run the watch as a child; the tick's tiers and sweep read in
+    process (WatchState, S-148-10)"""
     return gh_call.run(cmd, env=env)  # its own gh reads, too, run once more on a transient error (#2117)
-
-
-# spec 148: the reads run_state calls in process, by their script's name, and the module holding each one's main
-IN_PROCESS_READS = {
-    "watch_state.py": "shipmill.state.watch",
-    "triage_state.py": "shipmill.state.triage",
-    "chains.py": "shipmill.scripts.chains",
-}
 
 
 StateRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]

@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.errors import ReleaseError
-from shipmill.gate import ERROR, TICK, Finding, StateRead, WatchState, parse_findings, run_state, skills_dir, state_dir
+from shipmill.gate import ERROR, TICK, Finding, StateRead, WatchState, parse_findings, state_dir
 from shipmill.gitrepo import Git
 from shipmill.state import watch
 from shipmill.walk import Changes
@@ -112,10 +112,15 @@ def test_s148_12_an_in_process_read_runs_gh_in_the_gates_env_and_leaves_the_proc
 ) -> None:
     work, env, log = tier_env(tmp_path)
     env["GH_TOKEN"] = "read-token"
+    fakes, tokens = tmp_path / "fakes", tmp_path / "tokens"
+    (fakes / "gh").rename(fakes / "gh-fake")  # gh records the GH_TOKEN it got, then answers as the fake
+    (fakes / "gh").write_text(f'#!/bin/sh\necho "$GH_TOKEN" >> "{tokens}"\nexec "{fakes / "gh-fake"}" "$@"\n')
+    (fakes / "gh").chmod(0o700)
     before = (dict(os.environ), list(sys.argv), Path.cwd())
     source = WatchState("o/r", work, StateRead(), tmp_path / "state", NOW, env=lambda: env)
     source.tier(3, Changes("sig", known=known(prs=[pr(5, "needs-decision")])))
     assert log.read_text(encoding="utf-8").strip()  # gh ran, found on env's PATH alone, and logged where env said
+    assert set(tokens.read_text(encoding="utf-8").split()) == {"read-token"}  # every gh call got the read token
     assert (dict(os.environ), list(sys.argv), Path.cwd()) == before
     assert "FAKE_LOG" not in os.environ
 
@@ -139,7 +144,7 @@ def test_s148_11_a_tier_read_that_raises_fails_the_tick_naming_the_tier_and_is_r
     assert str(record["reason"]).startswith("watch_state.py --tier 3 failed (exit 2): ")
 
 
-def test_s148_11_an_uncaught_error_in_the_read_is_a_failed_read_not_the_gates_crash() -> None:
+def test_s148_11_a_refused_read_is_a_failed_read_with_its_exit_code_not_the_gates_exit() -> None:
     with pytest.raises(watch.GateReadFailed) as caught:
         watch.gate_read(["o/r", "--repo-dir", "/nonexistent/x", "--json", "--tier", "1"], known={"bad": 1})
     assert caught.value.code == 2 and "the change check's read" in caught.value.stderr
@@ -158,19 +163,3 @@ def test_s148_13_the_rule_is_recorded_in_two_places_and_the_310_rule_holds_the_s
     assert "A skill script is a guard and a shim alone" in claude
     assert "only those\n  few lines must stay Python 3.10 compatible" in claude
     assert "Skill scripts run with `uv run --no-project python`" not in claude
-
-
-@pytest.mark.parametrize(
-    "script",
-    [
-        "github-ship-watch/scripts/watch_state.py",
-        "github-issue-triage/scripts/triage_state.py",
-        "github-issue-triage/scripts/chains.py",
-    ],
-)
-def test_s148_10_status_and_factorys_runner_calls_the_reads_in_process(script: str) -> None:
-    """run_state, the runner of status's, queue's and factory's reads and of the item walk"""
-    with started() as commands:
-        proc = run_state([sys.executable, str(skills_dir() / script), "--help"])
-    assert proc.returncode == 0 and "usage:" in proc.stdout, proc.stderr
-    assert not [c for c in commands if a_watch_child(c)], commands

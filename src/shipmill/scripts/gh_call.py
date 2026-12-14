@@ -61,7 +61,10 @@ class _Place:
     S-148-12): the gate's tick reads as the App with its read token in GH_TOKEN, which a child
     process got from its environment, never from os.environ. env None is this process's own"""
 
-    lock = threading.RLock()  # one read's place at a time; the same thread may enter again
+    # one read's place at a time; the same thread may enter again. The place is the process's,
+    # not a thread's: a read's pool threads take it, and so would any other thread spawning while
+    # it is set, so only the gate's tick, which reads on one thread at a time, sets one
+    lock = threading.RLock()
     env: Mapping[str, str] | None = None
 
 

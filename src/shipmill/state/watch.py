@@ -4447,7 +4447,8 @@ def specs_module() -> ModuleType:
 
 def git_bytes(cmd: list[str], repo_dir: Path, stdin: bytes = b"") -> bytes:
     """A git command's output as bytes; a failed one stops the watch (exit 2)"""
-    proc = subprocess.run(cmd, cwd=repo_dir, input=stdin, capture_output=True, check=False)
+    # the place's env, the gate's read token in an in-process read (S-148-12)
+    proc = subprocess.run(cmd, cwd=repo_dir, input=stdin, capture_output=True, check=False, env=gh_call.environ())
     if proc.returncode != 0:
         said = proc.stderr.decode("utf-8", errors="replace").strip()
         sys.stderr.write(f"error: {shown_command(cmd)}: {said}\n")
