@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.327.0] - 2026-12-14
+
+### Changed
+
+- `queue` (the gate's `--dry-run --walk` listing) lists each open item under the holder placed through its chain, ends a line placed through it with ` via #<root>`, lists the goal plans waiting on your accept, and opens with what the gate takes next and what each of your answers frees (`after #9 moves, #11 and #4 move`); each `--json` record adds `since`, `title`, and a held item's `clause`, and the listing adds `next`. Every real tick writes the open items' records to `tick.json` as `items`, built from its own reads with `read_at`, and a walking tick adds `next` (spec 149) (#2839)
+
 ## [0.326.0] - 2026-12-14
 
 ### Changed
@@ -4996,7 +5002,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.326.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.327.0...HEAD
+[0.327.0]: https://github.com/shipmill/shipmill/compare/v0.326.0...v0.327.0
 [0.326.0]: https://github.com/shipmill/shipmill/compare/v0.325.0...v0.326.0
 [0.325.0]: https://github.com/shipmill/shipmill/compare/v0.324.0...v0.325.0
 [0.324.0]: https://github.com/shipmill/shipmill/compare/v0.323.1...v0.324.0
