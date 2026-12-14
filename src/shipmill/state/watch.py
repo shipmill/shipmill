@@ -1235,6 +1235,11 @@ class Row:
         """Whether the row needs action, so the watch exits 1"""
         return self.state in ACTION and not self.report_only
 
+    @property
+    def agent(self) -> bool:
+        """Whether the row needs an agent: --json's "agent", and the gate's Finding.agent"""
+        return (self.state in AGENT and not self.report_only) or self.needs_agent
+
     def text(self) -> str:
         return row_text(self.state, self.subject, self.detail, self.fix)
 
@@ -1243,7 +1248,7 @@ class Row:
             "state": self.state,
             "subject": self.subject,
             "detail": self.detail,
-            "agent": (self.state in AGENT and not self.report_only) or self.needs_agent,
+            "agent": self.agent,
             "fix": self.fix,
         }
         if self.heads:
@@ -7551,6 +7556,16 @@ def read_known(path: Path) -> Known:
     """--known's file, refused unless it holds exactly what Known names, base_read or not"""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:  # json.JSONDecodeError is a ValueError
+        raise Refused(f"error: --known {path}: {exc}") from None
+    return known_of(data, f"--known {path}")
+
+
+def known_of(data: object, where: str) -> Known:
+    """What the change check read, as --known's file holds it (S-148-10: the gate passes it as a
+    value), refused unless it holds exactly what Known names, base_read or not; where names it in
+    the refusal"""
+    try:
         if not isinstance(data, dict) or set(data) - {BASE_READ} != KNOWN_KEYS:
             raise ValueError("expected exactly default_branch, held, prs, incidents, and runs, and base_read or not")
         if not isinstance(data["default_branch"], str) or not data["default_branch"]:
@@ -7589,8 +7604,8 @@ def read_known(path: Path) -> Known:
             )
             for r in data["runs"]
         ]
-    except (OSError, KeyError, TypeError, ValueError) as exc:  # json.JSONDecodeError is a ValueError
-        raise Refused(f"error: --known {path}: {exc}") from None
+    except (KeyError, TypeError, ValueError) as exc:
+        raise Refused(f"error: {where}: {exc}") from None
     return Known(data["default_branch"], data["held"], list(data["prs"]), incidents, runs, data.get(BASE_READ, True))
 
 

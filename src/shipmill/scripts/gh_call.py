@@ -19,12 +19,14 @@ through shipmill.gh_call, so the rule and its tests live in one place. docs/retr
 (D-174) is the policy its retries and waits follow.
 """
 
+import contextlib
 import math
 import os
 import re
 import subprocess
+import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from email.utils import parsedate_to_datetime
 
 # a failure whose stderr names one of these is transient: a server error, a timeout, a reset
@@ -52,6 +54,33 @@ GH_LIMIT_NAMED = re.compile(r"rate limited: resets in \d+ s$")
 GH_BUDGET_WAITED = re.compile(r"GitHub's secondary limit refused gh on ")
 
 Execute = Callable[[list[str]], subprocess.CompletedProcess[str]]
+
+
+class _Place:
+    """The environment a read run in this process gives the children it starts (spec 148,
+    S-148-12): the gate's tick reads as the App with its read token in GH_TOKEN, which a child
+    process got from its environment, never from os.environ. env None is this process's own"""
+
+    lock = threading.RLock()  # one read's place at a time; the same thread may enter again
+    env: Mapping[str, str] | None = None
+
+
+@contextlib.contextmanager
+def environment(env: Mapping[str, str] | None) -> Iterator[None]:
+    """While the block runs, every command spawn starts without an env of its own, on any thread,
+    runs with env; None keeps this process's own. One block at a time across threads, and
+    os.environ is never touched"""
+    with _Place.lock:
+        before, _Place.env = _Place.env, env
+        try:
+            yield
+        finally:
+            _Place.env = before
+
+
+def placed(env: Mapping[str, str] | None) -> Mapping[str, str] | None:
+    """The environment a command starts with: its own when given, else the place's"""
+    return env if env is not None else _Place.env
 
 
 class Response(subprocess.CompletedProcess[str]):
@@ -207,10 +236,11 @@ def spawn(
     single-page gh api read runs with --include and comes back a Response, its stdout the body
     alone (S-011-21)"""
     words = list(cmd)
+    given = placed(env)
     proc = subprocess.run(
         included(words),
         cwd=cwd,
-        env=None if env is None else dict(env),
+        env=None if given is None else dict(given),
         input=stdin,
         capture_output=True,
         text=True,
