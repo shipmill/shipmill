@@ -79,6 +79,15 @@ def test_s141_7_queue_runs_the_gate_dry_run_walk_in_the_gate_jobs_checkout(
     assert argv == ["--repo", str(checkout.root), "gate", REPO, "--dry-run", "--walk", *passed]
 
 
+def test_s141_7_queue_owner_name_with_a_gate_job_needs_no_checkout_of_its_own(checkout: Git, tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    gate_job(home, REPO, checkout.root)
+    nowhere = tmp_path / "not-a-checkout"  # as `queue --fleet`'s refusal says: `queue owner/name` from anywhere
+    nowhere.mkdir()
+    argv = ran_as(["--repo", str(nowhere), "queue", REPO], home)
+    assert argv == ["--repo", str(checkout.root), "gate", REPO, "--dry-run", "--walk"]
+
+
 def test_s141_7_queue_keeps_no_reading_of_its_own() -> None:
     assert not (SRC / "queue.py").exists()  # no holder rule, record builder, grouping, or form
     cli = (SRC / "cli.py").read_text(encoding="utf-8")

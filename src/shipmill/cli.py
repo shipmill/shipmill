@@ -6822,6 +6822,9 @@ def _queue_gate(root: Path, args: argparse.Namespace, home: Path) -> list[str]:
             "queue --fleet was removed by spec 141: each repo is read by its own walk; run"
             f" `{cli_command()} queue owner/name` for each repo"
         )
+    flags = (["--json"] if args.json else []) + ([] if args.view is None else ["--view", args.view])
+    if args.slug is not None and read_job(args.slug, home) is not None:  # S-141-7: the job's checkout, from anywhere
+        return _listing_argv(root, args.slug, home, flags)
     git = Git(root)
     if not git.ok("rev-parse", "--show-toplevel"):
         raise ReleaseError(f"{root} is not a git checkout; run queue in a checkout of the repo, or pass --repo PATH")
@@ -6829,7 +6832,6 @@ def _queue_gate(root: Path, args: argparse.Namespace, home: Path) -> list[str]:
     slug: str | None = args.slug if args.slug is not None else _origin_repo(top)
     if slug is None:
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo, such as owner/name")
-    flags = (["--json"] if args.json else []) + ([] if args.view is None else ["--view", args.view])
     argv = _listing_argv(top, slug, home, flags)
     if argv[1] == str(top):  # S-141-9: no gate job, so the checkout's own [agents], the gate's message
         AgentsConfig.load(top, slug)
