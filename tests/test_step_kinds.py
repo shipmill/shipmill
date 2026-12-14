@@ -123,7 +123,7 @@ def test_s117_3_status_item_json_carries_step_kind_beside_its_step(
     root = repo_with_release(tmp_path / "repo")
     code, out, _ = run_item(root, capsys, "4", "--json")
     found = json.loads(out)
-    assert code == 0 and found["schema"] == 1
+    assert code == 0 and found["schema"] == 2  # S-141-11
     assert found["step"] is None  # spec 088's hand-off keeps its key and its meaning
     assert found["step_kind"] == "accept" and [c["step_kind"] for c in found["conditions"]] == ["accept"]
     code, out, _ = run_item(root, capsys, "4")
