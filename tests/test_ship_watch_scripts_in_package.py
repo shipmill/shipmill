@@ -114,7 +114,7 @@ def test_s148_9_the_command_and_the_script_print_the_scripts_usage(
     """`shipmill script <stem>` calls the module's main in process, reading no file of the skills
     folder (an empty one stands in), and the script run as a program calls it too: each prints
     the usage under the script's own name, as the script did"""
-    assert script_commands.run(script_commands.SCRIPT, [stem, "--help"], tmp_path) == 0
+    assert script_commands.run(script_commands.SCRIPT, [stem, "--help"]) == 0
     assert capsys.readouterr().out.startswith(f"usage: {stem}.py ")
     ran = subprocess.run(
         [sys.executable, str(SCRIPTS / f"{stem}.py"), "--help"], capture_output=True, text=True, cwd=tmp_path

@@ -11,9 +11,7 @@ the agent stages (triage, fix, land; spec 040) keep their levels in [autonomy]: 
 can't set them, nor the fixed zones."""
 
 import functools
-import importlib.util
 import re
-import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -21,9 +19,9 @@ from types import ModuleType
 from typing import Any
 
 from shipmill.autonomy import Autonomy, AutonomyPolicy
-from shipmill.bundle import skills_dir
 from shipmill.config import Table
 from shipmill.errors import ReleaseError
+from shipmill.scripts import decisions as _decisions
 
 VETO_HOURS_KEY = "veto_hours"
 
@@ -119,20 +117,12 @@ _WHY = {
     Zone.SECURITY: "a change to workflows, secrets, or permissions is always told (D-48)",
     Zone.UNKNOWN: "a decision no zone covers waits for the maintainer (D-48)",
 }
-_TABLE = ("github-issue-triage", "scripts", "decisions.py")
 
 
-@functools.cache
 def _log() -> ModuleType:
-    """decisions.py, the decisions log's script: the zone table and the log's parser live there"""
-    script = skills_dir().joinpath(*_TABLE)
-    spec = importlib.util.spec_from_file_location("shipmill_decisions_log", script)
-    if spec is None or spec.loader is None:
-        raise ReleaseError(f"can't load {script}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # its dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    """shipmill.scripts.decisions, the decisions log's module (decisions.py's logic since spec
+    148, S-148-8): the zone table and the log's parser live there"""
+    return _decisions
 
 
 @functools.cache
@@ -141,7 +131,7 @@ def zones() -> Mapping[Zone, ZoneRule]:
     copy, decisions.py's ZONES and LEVELS, which the skill scripts read too; a table that
     disagrees with Zone or Level stops here rather than being guessed at"""
     module = _log()
-    script = skills_dir().joinpath(*_TABLE)
+    script = module.__file__
     levels, table = tuple(module.LEVELS), dict(module.ZONES)
     if levels != tuple(Level):
         raise ReleaseError(f"{script}: LEVELS {list(levels)} are not {[level.value for level in Level]}")

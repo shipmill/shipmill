@@ -594,7 +594,6 @@ from typing import Any, NoReturn
 from urllib.parse import quote
 
 from shipmill import gh_call as gh_call_bridge
-from shipmill.bundle import skills_dir
 
 # An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work;
 # a cross-referenced PR's authorAssociation tells a trusted spec PR from an outsider's (#2478)
@@ -979,8 +978,6 @@ Runner = Callable[[str, Variables], dict[str, Any]]
 Sizes = dict[str, int]
 # Runs one command, such as `shipmill gh --product ... api graphql`, and returns its result
 Execute = Callable[[list[str]], subprocess.CompletedProcess[str]]
-# Where how a skill script runs the CLI is read from (spec 031): github-ship-watch's script
-WATCH_STATE = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
 RELAY_NOT_COUNTED = "relay not counted: {reason}"  # as pr_gate.py words a relay out of its grammar
 
 
@@ -2508,28 +2505,16 @@ def product_states(
 
 
 def watch_module() -> ModuleType:
-    """github-ship-watch's watch_state.py, loaded once, for how a skill script runs the CLI"""
-    loaded = sys.modules.get("shipmill_watch_state")
-    if loaded is not None:
-        return loaded
-    spec = importlib.util.spec_from_file_location("shipmill_watch_state", WATCH_STATE)
-    if spec is None or spec.loader is None:
-        fail(f"can't load {WATCH_STATE}")
-    ws = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = ws  # its dataclasses look their module up by name
-    spec.loader.exec_module(ws)
-    return ws
+    """github-ship-watch's watch_state.py's logic, for how a skill script runs the CLI: the
+    package's shipmill.state.watch (S-148-7), loading no file; imported when first asked, as it
+    imports this module"""
+    return importlib.import_module("shipmill.state.watch")
 
 
 def retro_module() -> ModuleType:
     """retro.py's logic: the package's shipmill.scripts.retro (S-148-9), loading no file; a
     script loading retro.py's shim shares its names"""
     return importlib.import_module("shipmill.scripts.retro")
-
-
-# github-ship-watch's gh_call.py: the one way shipmill's scripts run gh, a read that failed on
-# a transient error run once more (S-011-11, #2117)
-GH_CALL = skills_dir() / "github-ship-watch" / "scripts" / "gh_call.py"
 
 
 def gh_call_module() -> ModuleType:

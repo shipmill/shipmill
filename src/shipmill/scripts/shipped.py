@@ -39,25 +39,20 @@ Needs git and an authenticated gh CLI. Python 3.10+, standard library only.
 # keeps the guard and the shim, so a reader that loads it by its path gets this module's names
 
 import argparse
-import importlib.util
 import json
 import re
 import sys
 from collections.abc import Callable
-from pathlib import Path
-from types import ModuleType
 from typing import Any
 
-from shipmill.bundle import skills_dir
 from shipmill.scripts import gh_call
+from shipmill.state import triage
 
 PRE_RELEASE, STABLE = "pre-release", "stable"
 ENVIRONMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # shipmill's environments._NAME
 # a version tag as shipmill cuts it: X.Y.Z with an optional a, b, or rc pre-release and .devN
 VERSION_TAG = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?(?:\.dev(\d+))?$")
 PRE_RANK = {"a": 1, "b": 2, "rc": 3}
-# github-issue-triage's triage_state.py: one reading of a PR's closing keywords for both (#416)
-TRIAGE_STATE = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
 KEYWORDS = r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)"
 TRAILER = re.compile(rf"^\s*(?:[-*]\s*)?{KEYWORDS}:?\s+#(\d+)\b", re.IGNORECASE | re.MULTILINE)
 # reads are batched in aliased GraphQL queries (#754); GitHub refuses a query that may ask for
@@ -212,18 +207,9 @@ def pr_closes(repo: str, pr: dict[str, Any]) -> set[int]:
     return found | keywords
 
 
-def load(name: str, path: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        sys.stderr.write(f"error: can't load {path}\n")
-        raise SystemExit(2)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # its dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
-
-
-TRIAGE = load("shipmill_triage_state", TRIAGE_STATE)
+# github-issue-triage's triage_state.py's logic: one reading of a PR's closing keywords for both
+# (#416), the package's shipmill.state.triage (S-148-9), loading no file
+TRIAGE = triage
 
 
 def version_key(tag: str) -> tuple[int, ...] | None:

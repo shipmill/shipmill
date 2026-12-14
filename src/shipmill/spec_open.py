@@ -11,8 +11,6 @@ feature verdict on #N in comments.md's Feature template, whose hold line holds t
 pull request until it merges. It never files the feature issue and asks no question.
 """
 
-import functools
-import importlib.util
 import os
 import re
 import stat
@@ -22,7 +20,6 @@ import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from types import ModuleType
 from typing import Protocol
 
 from shipmill.app_gh import (
@@ -36,13 +33,12 @@ from shipmill.app_gh import (
 )
 from shipmill.credit import NO_SESSION, ORIGIN_KEY, Origin
 from shipmill.errors import ReleaseError
-from shipmill.gate import skills_dir
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.model import Kind
+from shipmill.scripts import specs as _specs
 
 _PATH = re.compile(r"docs/specs/(\d{3,})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md")
 _GOAL = re.compile(r"G-[1-9][0-9]*")
-_SCRIPTS = ("github-issue-triage", "scripts")
 QUALITY_BAR = "quality bar"
 APPROVED = "approved"
 NO_ISSUE = (
@@ -358,40 +354,25 @@ def _body_text(path: Path | None) -> str:
         raise ReleaseError(f"--body-file {path} can't be read: {exc}") from None
 
 
-def _script(name: str) -> Path:
-    return skills_dir().joinpath(*_SCRIPTS, name)
+def _specs_command(*words: str) -> list[str]:
+    """A `specs.py` command as the package's module runs it (S-148-8): in a child whose current
+    directory is the repo's root, since the module reads the specs, the decisions log and git
+    from there, and a call in this process would have to change the current directory; -P keeps
+    that directory off sys.path, so a repo's own `argparse.py` or `shipmill/` shadows nothing"""
+    return [sys.executable, "-P", "-m", _specs.__name__, *words]
 
 
 def check_specs(top: Path) -> None:
     """`specs.py check` in the repo's root, as CI runs it; its messages when it fails"""
-    done = subprocess.run(
-        [sys.executable, str(_script("specs.py")), "check"], cwd=top, capture_output=True, text=True, check=False
-    )
+    done = subprocess.run(_specs_command("check"), cwd=top, capture_output=True, text=True, check=False)
     if done.returncode != 0:
         said = "\n".join(part.strip() for part in (done.stdout, done.stderr) if part.strip())
         raise ReleaseError(f"the specs don't pass specs.py check, so nothing was written:\n{said}")
 
 
-def _load(name: str, script: Path) -> ModuleType:
-    found = importlib.util.spec_from_file_location(name, script)
-    if found is None or found.loader is None:
-        raise ReleaseError(f"can't load {script}")
-    module = importlib.util.module_from_spec(found)
-    sys.modules[name] = module  # its dataclasses look their module up by name
-    found.loader.exec_module(module)
-    return module
-
-
-@functools.cache
-def _specs() -> ModuleType:
-    """specs.py, which the wheel ships; it imports decisions.py by that name, so that loads first"""
-    _load("decisions", _script("decisions.py"))
-    return _load("shipmill_specs", _script("specs.py"))
-
-
 def read_spec(top: Path, path: PurePosixPath) -> Spec:
     """The spec's title, status, and goals, as specs.py parses them"""
-    parsed, problems = _specs().parse(top / path)
+    parsed, problems = _specs.parse(top / path)
     if parsed is None or problems:
         raise ReleaseError("\n".join(problems))
     serves: str | None = parsed.serves
@@ -429,15 +410,13 @@ class GitCheckout:
     def contradictions(self, base: str, spec: PurePosixPath) -> tuple[str, ...]:
         self._fetch(base)
         done = subprocess.run(
-            [
-                sys.executable,
-                str(_script("specs.py")),
+            _specs_command(
                 "contradictions",
                 "--new-only",  # S-099-15: an amendment answers only for the findings it adds
                 "--base",
                 f"{REMOTE}/{base}",
                 spec.as_posix(),
-            ],
+            ),
             cwd=self._top,
             capture_output=True,
             text=True,

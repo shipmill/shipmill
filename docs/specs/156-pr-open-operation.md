@@ -262,4 +262,8 @@ their operation makes, and keeps D-34's rule that an agent's pull request carrie
 
 ## Issues
 
+- shipmill/shipmill#2867: S-156-1, S-156-2, S-156-3, S-156-4, S-156-5, S-156-6, S-156-7, S-156-14
+- shipmill/shipmill#2868: S-156-12, S-156-13
+- shipmill/shipmill#2869: S-156-8, S-156-9, S-156-10, S-156-11
+
 ## Verification

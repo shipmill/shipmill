@@ -325,5 +325,36 @@ The `shipmill gh` part needs no move and is built first, reading the gate's pros
 
 ## Verification
 
-Filled in when the spec reaches `built`: one line per criterion id, saying how it was
-checked against the default branch (beyond its tests) and the result.
+- S-154-1: read `Code` and `RULES` in `src/shipmill/operations.py` against both tables, the merge
+  holds' rules and the 46 codes of `pr_gate.py`'s, and ran S-143-6's map of each code to the test
+  that triggers it: every code is a member with its table's rule, each triggered by a test, holds
+- S-154-2: ran `shipmill gh pr merge 7 --match-head-commit abc123` and a merge naming a method the
+  repo refuses, as the App with test_coded_gh_refusals.py's stand-ins: `shipmill: SHORT_HEAD: ` and
+  `shipmill: METHOD_NOT_ALLOWED: ` before today's messages, exit 2, gh never ran, holds
+- S-154-3: ran each merge hold as the App with a stand-in gh and pr_gate.py: each stderr line starts
+  `shipmill: <CODE>: ` with today's message, QUEUED still adds `queued_label`, holds
+- S-154-4: ran `pr_gate.py 7 --json` on an UNREVIEWED pull request whose record names no writer and
+  fed its object to `shipmill gh pr merge 7`: GATE_NOT_READY, fix null, next gate, its message the
+  object's lines; a closed pull request's first refusal PR_CLOSED gives next maintainer; an object
+  with no entry for #7, or none, is GATE_NO_VERDICT, holds
+- S-154-5: read each rule in `src/shipmill/scripts/pr_gate.py` (`Gate.verdict`, `serves_missed`,
+  `closing_problems`, `open_questions`, `vetoes_of`, `Incidents.holds`) and ran each condition:
+  the verdicts the criterion names, holds
+- S-154-6: ran every test file that runs pr_gate.py, its fixtures and assertions unchanged, without
+  `--json`: stdout, stderr, and exit code as before, and no line names a code, holds
+- S-154-7: ran `pr_gate.py 7 --json` on each condition, with `--wait` and `--park` too: one object,
+  its keys as listed, `lines` the prose run's lines, stderr empty, the same exit code; NO_CHECKS's
+  `next` gate, and maintainer once `--park` parked it, holds
+- S-154-8: ran a closed, conflicting pull request with a failed check, and an UNKNOWN one with a
+  pending check on a red base: PR_CLOSED, HEAD_CONFLICTS, MERGEABILITY_PENDING first, then each
+  line's refusal in the order the lines print, holds
+- S-154-9: ran `pr_gate.py --json` with `--checkout` naming no checkout (exit 2) and with a gh that
+  fails (exit 1): `prs` empty, one FAILED refusal holding the message the prose prints after
+  `pr_gate: `, stderr empty, holds
+- S-154-10: ran `pr_gate.py 7 --json` on a merge record naming no writer: REVIEW_NO_WRITER, rule
+  S-118-11, fix null, next gate, its message the `unreviewed:` line's text, holds
+- S-154-11: searched `src/shipmill/` and `skills/` for a code of this spec as a string literal: none
+  outside `operations.py`, and `pr_gate.py` imports `Code` from `shipmill.operations`, holds
+- S-154-12: read `skills/github-pr-triage/SKILL.md` hard rule 1 and `references/landing.md`'s
+  "Before any outward action": both say `--json` gives each refusal's code, `fix` and `next`, and
+  that a `gate` or `maintainer` step is no relaying session's own; no quoted line changed, holds

@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from shipmill.gate import StateRead, WatchState
+from shipmill.state.watch import GateRead
 from tests.test_intake_goal_report import gathered, goal_entry
 from tests.test_intake_plans import BOT
 from tests.test_intake_plans import SCRIPT as INTAKE_STATE
@@ -184,12 +185,12 @@ def test_2021_stale_report_goes_with_plans_and_the_goal_triggers(extra: list[str
 def test_2488_the_gate_passes_on_no_stale_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """D-165: no sweep reads a kept goal report, so the gate's log carries no stale line"""
 
-    def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        assert "--sweep" in cmd
-        return subprocess.CompletedProcess(cmd, 0, "", f"other\n{STALE}\n")
+    def read(words: list[str], env: Any, known: Any) -> GateRead:
+        assert "--sweep" in words
+        return GateRead([], f"other\n{STALE}\n")
 
     now = dt.datetime(2026, 12, 2, tzinfo=UTC)
-    source = WatchState("o/r", tmp_path, StateRead(), tmp_path / "state", now, run=run)
+    source = WatchState("o/r", tmp_path, StateRead(), tmp_path / "state", now, reader=read)
     assert source.sweep(None) == []  # type: ignore[arg-type]  # the sweep reads no change
     assert capsys.readouterr().err == ""
 

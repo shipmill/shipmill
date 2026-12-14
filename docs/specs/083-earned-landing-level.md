@@ -190,7 +190,7 @@ record`), `src/shipmill/github.py`, `src/shipmill/merge_checks.py` (read),
 ## Acceptance criteria
 
 - S-083-1: `Policy.parse` keeps `[decisions.earned] protected = "act"`, `security = "notify"`, and `max_lines = 200`, and `shipmill decide levels --json` gives `protected` the row key `"earned": "act"` and every zone without a bound `"earned": null`; the parse exits 2 naming the key for a bound on any zone but `protected` and `security`, a value that is no level, `security = "act"` (below its floor notify), and a `max_lines` or `clean_releases` that isn't an integer in its range
-- S-083-2: `decisions.py`'s `policy()` on Python 3.11+ reads a config holding valid `[decisions.earned]` and `clean_releases` with every zone's level unchanged, raises `LogError` for each malformed value S-083-1 names, and on Python 3.10 raises its "use 3.11+" `LogError` for a config holding `[decisions.earned]`
+- S-083-2: `decisions.py`'s `policy()` on Python 3.11+ reads a config holding valid `[decisions.earned]` and `clean_releases` with every zone's level unchanged, raises `LogError` for each malformed value S-083-1 names, and on Python 3.10 raises its "use 3.11+" `LogError` for a config holding `[decisions.earned]`. Its Python 3.10 part is replaced by S-148-8, which moved `decisions.py`'s logic into the package, where it runs on 3.14 only and its 3.10 reader went (#2770); the Python 3.11+ part holds
 - S-083-3: the zone table lists `area-record` after `protected` with the default `act` and no floor, `[decisions] area-record = "ask"` parses, and a config without the key reads `act`
 - S-083-4: `shipmill decide record --json` reads an incident labelled `incident`, opened by a bot, whose body holds `<!-- shipmill:incident env=production tag=v1.4.0 to=v1.3.2 state=rolled-back -->`, as a failed release raising the parent directories of `git diff --name-only v1.3.2 v1.4.0`; with `to=-` it diffs from the newest earlier tag by version; the same issue opened by a user whose association is NONE, or without the line, raises nothing
 - S-083-5: after that incident, an area reads `RAISED` with `1 of 3 clean releases since` when one later tag reached `success` in `production`, has no incident, and touched it, and `CLEARED` after three; a later tag that didn't touch the area, didn't reach `success` there, or has its own incident is not counted; `clean_releases = 1` clears it after one
@@ -240,7 +240,8 @@ record`), `src/shipmill/github.py`, `src/shipmill/merge_checks.py` (read),
   under it (`earned act  config [decisions.earned]`); with `security = "act"` it exits 2 naming
   the floor notify; the other refusals by `tests/test_decide.py`, passed
 - S-083-2: read `decisions.py`'s `policy()` beside `decide.py`'s parse, and ran
-  `tests/test_decisions.py`, its 3.10 reader's case included, passed
+  `tests/test_decisions.py`, its 3.10 reader's case included, passed; the 3.10 part, and its
+  test, went with S-148-8 (#2770)
 - S-083-3: the same `decide levels` lists `area-record` right after `protected`, at the
   config's `ask`; without the key it reads `act` with no floor (`tests/test_decide_cli.py`),
   passed

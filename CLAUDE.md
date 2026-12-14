@@ -8,7 +8,7 @@ its own workflows.
 
 - `src/shipmill/`: the package and CLI (`shipmill.cli:run`)
 - `skills/<name>/`: `SKILL.md` plus `scripts/`, `agents/`, `references/`; shipped in the
-  wheel because the gate runs the skills' state scripts
+  wheel because the plugin's skills and the scripts' guards need them
 - `.github/workflows/`: CI and the reusable release and operate workflows
 - `.claude-plugin/`: the `shipmill@shipmill` plugin and marketplace
 - `docs/decisions.md`, `docs/specs/`, `docs/postmortems/`, `docs/flow.md`
@@ -34,8 +34,8 @@ actionlint .github/workflows/*.yml
 
 - An agent runs the fast checks and the touched files' tests and leaves the full suite to the PR's CI
 - Package code needs Python 3.14 and strict mypy
-- Skill scripts run with `uv run --no-project python` and must stay Python 3.10 compatible
-  with no dependencies
+- A skill script is a guard and a shim alone, its logic a package module (D-185): only those
+  few lines must stay Python 3.10 compatible, standard library only
 
 ## Rules
 

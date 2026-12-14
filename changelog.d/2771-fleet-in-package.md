@@ -1,0 +1,3 @@
+### Changed
+
+- `fleet.py`'s logic, the report, queue and overview over many repos, moves as it is into the package module `shipmill.scripts.fleet`, typed under strict mypy (spec 148, S-148-9), and with it every skill script is a guard and a shim: `shipmill script fleet` calls its `main` in process, its child reads run the package's `shipmill state watch`, `state triage`, `state intake`, `script metrics` and `script chains` commands rather than the scripts' files, the merge gate, `retro`, the watch, `shipped` and intake import `specs`, `decisions` and `triage_state`'s modules instead of loading the scripts, and the fleet file's Python 3.10 plain-form reader goes with the move; no argument, output, or exit code changes (#2771)

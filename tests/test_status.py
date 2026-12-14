@@ -6,7 +6,7 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
@@ -17,6 +17,7 @@ from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRead, WatchState, skills_dir, watch_command
 from shipmill.roles import GATE_MAINTAINER
+from shipmill.state.watch import GateRead, GateReadFailed, Row
 from shipmill.walk import Changes
 
 NOW = dt.datetime(2026, 10, 27, 12, 0, tzinfo=dt.UTC)
@@ -38,6 +39,18 @@ class Script:
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
         self.seen.append(cmd)
         return subprocess.CompletedProcess(cmd, self.code, self.stdout, self.stderr)
+
+    def read(self, words: list[str], env: Mapping[str, str] | None, known: Mapping[str, object]) -> GateRead:
+        """The gate's in-process read of the same answer (S-148-10): its rows, or the failure a
+        process that exited this way stands for (S-148-11)"""
+        self.seen.append(words)
+        if self.code not in (0, 1) or (self.code == 1 and not self.stdout.strip()):
+            raise GateReadFailed(self.code, self.stderr)
+        rows = [json.loads(line) for line in self.stdout.splitlines()]
+        # a FIXED row needs a fix to be a row at all; ROW, the gate's line, names none
+        return GateRead(
+            [Row(r["state"], r["subject"], r["detail"], r.get("fix") or "rerun") for r in rows], self.stderr
+        )
 
 
 def plain_git(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -196,8 +209,9 @@ def test_s008_7_the_gate_and_status_share_watch_command(tmp_path: Path) -> None:
         "x[bot]",
     ]
     script = Script(stdout=ROW)
-    WatchState(REPO, root, StateRead(), tmp_path / "state", NOW, run=script).sweep(Changes("x"))
-    assert script.seen == [[*base, "--json", "--sweep"]]  # spec 046: the gate's reads are a tier or the sweep
+    WatchState(REPO, root, StateRead(), tmp_path / "state", NOW, reader=script.read).sweep(Changes("x"))
+    # spec 046: the gate's reads are a tier or the sweep, made in process on the words after the program
+    assert script.seen == [[*base[2:], "--json", "--sweep"]]
 
 
 def test_s008_8_the_docstring_names_status_and_its_exit_1() -> None:
@@ -240,7 +254,8 @@ def test_s008_11_the_gate_fails_on_a_crashed_script_with_the_end_of_stderr(tmp_p
 
     def read(script: Script) -> list[str]:
         return [
-            f.state for f in WatchState(REPO, root, StateRead(), tmp_path / "state", NOW, run=script).tier(2, CHANGES)
+            f.state
+            for f in WatchState(REPO, root, StateRead(), tmp_path / "state", NOW, reader=script.read).tier(2, CHANGES)
         ]
 
     with pytest.raises(
